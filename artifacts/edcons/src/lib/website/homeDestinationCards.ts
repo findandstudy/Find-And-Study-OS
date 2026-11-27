@@ -60,6 +60,7 @@ export function hydrateManagedHomeDestinations(blocks: PageBlock[], destinations
     .slice(0, 3)
     .map(item => ({ title: item.title, imageUrl: item.imageUrl, canonicalPath: item.canonicalPath, flagEmoji: item.flagEmoji }));
   return blocks.map(block => {
+    if (block.content.dataMode === "manual") return block;
     if (block.blockType === "catalog_grid" && block.content.source === "destinations") {
       return { ...block, content: { ...block.content, items } };
     }
@@ -119,7 +120,7 @@ export function hydrateManagedHomeUniversities(
     ? logos.filter(logo => allowedCountries.has(logo.countryKey))
     : logos;
   if (!logos.length) return blocks;
-  return blocks.map(block => block.blockType === "logo_grid" && block.content.variant === "home-universities"
+  return blocks.map(block => block.content.dataMode !== "manual" && block.blockType === "logo_grid" && block.content.variant === "home-universities"
     ? { ...block, content: { ...block.content, logos: filteredLogos, countryTabs } }
     : block);
 }
