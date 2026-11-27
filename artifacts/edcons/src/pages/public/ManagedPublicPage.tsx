@@ -6,6 +6,7 @@ import { CmsBlock, CmsPageCanvas } from "./PublicPage";
 import type { ManagedTemplateSlug } from "./useTemplatePage";
 import { SITE_NAME } from "@/hooks/use-json-ld";
 import "./innerPagesVistara.css";
+import "./aboutEditorial.css";
 
 type ManagedPublicPageProps = {
   template: Exclude<ManagedTemplateSlug, "home">;
