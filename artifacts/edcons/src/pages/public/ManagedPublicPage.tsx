@@ -34,7 +34,7 @@ export function ManagedPublicPage({
 }: ManagedPublicPageProps) {
   const sourceBlocks = sharedPageHeaderBlocks(page?.data.blocks?.length
     ? enrichManagedPageBlocks(template, page.data.blocks, lang)
-    : managedPageStarterBlocks(template, lang), page?.data.title || template, lang);
+    : managedPageStarterBlocks(template, lang), page?.data.title || template, lang, template);
   const aboutBlockOrder = new Map([
     ["hero", 0],
     ["counter_grid", 1],
