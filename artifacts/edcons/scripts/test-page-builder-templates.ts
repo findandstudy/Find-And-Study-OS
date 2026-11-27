@@ -166,8 +166,8 @@ test("Home uses live university logos without fabricating institution cards", ()
   assert.match(source("pages/public/homeVistaraParity.css"), /\.home-university-slider-track/);
   assert.match(source("pages/public/homeVistaraParity.css"), /calc\(18\.1818% - 18px\)/);
   assert.match(source("lib/website/managedPageStarters.ts"), /managedHomeSectionTemplates/);
-  assert.match(source("pages/admin/website/PageEditor.tsx"), /Homepage ready templates/);
-  assert.match(source("pages/admin/website/PageEditor.tsx"), /addPreparedBlock\(template\.block\)/);
+  assert.match(source("pages/admin/website/PageEditor.tsx"), /SECTION_PRESETS/);
+  assert.match(source("pages/admin/website/PageEditor.tsx"), /createSectionPreset/);
 });
 
 test("managed editor previews collection-backed blocks with the same data contract as public pages", () => {

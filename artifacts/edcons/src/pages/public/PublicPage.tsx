@@ -161,8 +161,8 @@ export function CmsBlock({ block, index, variables, preview = false }: { block: 
 function HomePresetBody({block,index}:{block:PageBlock;index:number}) {
   const {lang}=useI18n();const live=block.content.dataMode==="live";
   const destinations=useQuery<HomeDestination[]>({queryKey:["home-featured-destinations",lang],queryFn:()=>customFetch(`/api/public/destinations?locale=${encodeURIComponent(lang)}`),enabled:live,staleTime:300000,retry:false});
-  const universities=useQuery<{data:HomeUniversity[]}>({queryKey:["home-featured-universities"],queryFn:()=>customFetch("/api/universities?limit=100&offset=0"),enabled:live&&block.blockType==="logo_grid",staleTime:300000,retry:false});
-  const enriched=live?hydrateManagedHomeUniversities(hydrateManagedHomeDestinations([{...block,isVisible:true}],destinations.data||[]),universities.data?.data||[])[0]:block;
+  const universities=useQuery<{data:HomeUniversity[]}>({queryKey:["home-featured-universities"],queryFn:()=>customFetch("/api/public/home-universities"),enabled:live&&block.blockType==="logo_grid",staleTime:300000,retry:false});
+  const enriched=live?hydrateManagedHomeUniversities(hydrateManagedHomeDestinations([{...block,isVisible:true}],destinations.data||[]),universities.data?.data||[],destinations.data||[],lang)[0]:block;
   return <Block block={enriched} index={index}/>;
 }
 function EditorialCollectionBody({block,index}:{block:PageBlock;index:number}) {
