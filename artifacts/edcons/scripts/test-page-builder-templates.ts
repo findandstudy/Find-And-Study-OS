@@ -237,12 +237,12 @@ test("managed inner pages share the Vistara-inspired responsive presentation con
   assert.match(publicPage, /about-native-story-visual/);
   assert.match(publicPage, /cms-inner-faq-intro/);
   assert.match(publicPage, /cms-inner-faq-list/);
-  assert.match(source("pages/public/Countries.tsx"), /inner-destination-card/);
-  assert.match(source("pages/public/Countries.tsx"), /inner-destination-flag/);
+  assert.match(source("pages/public/Countries.tsx"), /CountryDirectory/); assert.match(source("pages/public/CountryDirectory.tsx"), /country-directory-card/);
+  assert.match(source("pages/public/CountryDirectory.tsx"), /CountryFlag/);
   assert.match(source("pages/public/Contact.tsx"), /sd-form-panel/);
   assert.match(source("pages/public/Contact.tsx"), /sd-contact-visual/);
   assert.match(source("pages/public/Blog.tsx"), /inner-blog-sidebar/);
-  assert.match(source("pages/public/GuideDetail.tsx"), /inner-guide-hero/);
+  assert.match(source("pages/public/GuideDetail.tsx"), /PublicPageHeader/);
   assert.match(css, /\.inner-blog-layout/);
   assert.match(css, /\.inner-guide-related-grid/);
   assert.match(css, /managed-agency-page--countries/);
