@@ -59,7 +59,9 @@ export function ManagedPublicPage({
     en: "Home", tr: "Ana Sayfa", fr: "Accueil", es: "Inicio",
     ru: "Главная", zh: "首页", ar: "الرئيسية", fa: "خانه",
   };
+  const isIndependentPreset = (block: PageBlock) => Boolean(block.content.sectionPreset || String(block.content.variant || "").startsWith("about-"));
   const decoratedBlocks = orderedBlocks.map(block => {
+    if (isIndependentPreset(block)) return block;
     if (block.blockType === "hero") {
       return {
         ...block,
@@ -112,15 +114,15 @@ export function ManagedPublicPage({
 
     return block;
   });
-  const blocks = transformBlock ? decoratedBlocks.map(transformBlock) : decoratedBlocks;
-  const hasSlot = Boolean(slotBlockType && blocks.some(block => block.blockType === slotBlockType));
+  const blocks = transformBlock ? decoratedBlocks.map(block => isIndependentPreset(block) ? block : transformBlock(block)) : decoratedBlocks;
+  const hasSlot = Boolean(slotBlockType && blocks.some(block => block.blockType === slotBlockType && !isIndependentPreset(block)));
   let insertedFallbackSlot = false;
 
   return (
     <CmsPageCanvas className={`managed-public-page managed-agency-page managed-agency-page--${template}`}>
       <div data-managed-template={template} data-public-page-version={page?.data.versionNumber ?? "starter"}>
         {blocks.map((block, index) => {
-          if (slotBlockType && block.blockType === slotBlockType) {
+          if (slotBlockType && block.blockType === slotBlockType && !isIndependentPreset(block)) {
             return <div key={`live-slot-${slotBlockType}-${index}`} data-managed-live-slot={slotBlockType}>{slotContent}</div>;
           }
           const rendered = <CmsBlock block={block} index={index} variables={{ siteName: SITE_NAME, pageTitle: page?.data.title ?? template, pageSlug: page?.data.slug ?? template, pageLocale: lang }} key={`${block.blockType}-${block.sortOrder}-${index}`} />;
