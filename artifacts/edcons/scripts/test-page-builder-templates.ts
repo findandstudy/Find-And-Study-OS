@@ -239,8 +239,8 @@ test("managed inner pages share the Vistara-inspired responsive presentation con
   assert.match(publicPage, /cms-inner-faq-list/);
   assert.match(source("pages/public/Countries.tsx"), /inner-destination-card/);
   assert.match(source("pages/public/Countries.tsx"), /inner-destination-flag/);
-  assert.match(source("pages/public/Contact.tsx"), /inner-contact-form-card/);
-  assert.match(source("pages/public/Contact.tsx"), /inner-contact-intro/);
+  assert.match(source("pages/public/Contact.tsx"), /sd-form-panel/);
+  assert.match(source("pages/public/Contact.tsx"), /sd-contact-visual/);
   assert.match(source("pages/public/Blog.tsx"), /inner-blog-sidebar/);
   assert.match(source("pages/public/GuideDetail.tsx"), /inner-guide-hero/);
   assert.match(css, /\.inner-blog-layout/);
