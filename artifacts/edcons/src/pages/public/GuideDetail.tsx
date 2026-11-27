@@ -1,3 +1,4 @@
+import { PublicPageHeader } from "./PublicPageHeader";
 import { useEffect, useState } from "react";
 import { customFetch } from "@workspace/api-client-react";
 import { ArrowLeft, ArrowRight, BookOpen, Calendar, Clock } from "lucide-react";
@@ -118,25 +119,10 @@ export default function GuideDetail({ routeKey }: { routeKey: string }) {
     );
   }
 
-  const heroImage = "/images/auth-bg.png";
+
   return (
     <main className="inner-guide-page">
-      <header className="inner-guide-hero">
-        <img src={heroImage} alt="" aria-hidden="true" />
-        <div className="inner-guide-hero-overlay" />
-        <div className="inner-guide-hero-content">
-          <nav className="inner-guide-breadcrumb" aria-label="Breadcrumb">
-            <Link href={localePath("/")}>{t("nav.home")}</Link><ArrowRight aria-hidden="true" />
-            <Link href={localePath("/blog")}>{copy("blog.badge", "The Blog")}</Link><ArrowRight aria-hidden="true" />
-            <span>{guide.data.title}</span>
-          </nav>
-          <h1>{guide.data.title}</h1>
-          <div className="inner-guide-meta">
-            <span><Calendar aria-hidden="true" />{new Date(guide.data.publishedAt).toLocaleDateString(lang)}</span>
-            {guide.data.readTime ? <span><Clock aria-hidden="true" />{guide.data.readTime} {copy("blog.minRead", "min read")}</span> : null}
-          </div>
-        </div>
-      </header>
+      <PublicPageHeader title={guide.data.title} parents={[{title:copy("blog.badge","Blog"),url:localePath("/blog")}]}/>
       <div className="inner-guide-stage">
         {guide.meta.ogImageUrl ? <figure className="inner-guide-cover"><img src={guide.meta.ogImageUrl} alt="" /></figure> : null}
         <article className="inner-guide-article">
