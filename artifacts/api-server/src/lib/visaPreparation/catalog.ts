@@ -1,0 +1,132 @@
+import {
+  publishedVisaVersion, visaEditableData,
+  type VisaCatalog, type VisaPreviewResult, type VisaRecord, type VisaRoute, type VisaRouteIssue,
+} from "@workspace/api-zod";
+
+export class VisaPreparationError extends Error {
+  constructor(public readonly status: number, public readonly code: string) {
+    super(code);
+  }
+}
+
+export const emptyVisaCatalog = (): VisaCatalog => ({ routes: {}, sources: {}, instructions: {} });
+export const visaToday = () => new Date().toISOString().slice(0, 10);
+
+export function routeScope(route: VisaRoute): string {
+  return JSON.stringify([
+    route.nationality, route.residence, route.applicationCountry, route.destination,
+    route.visaType, route.consularRegion,
+  ].map((part) => part.normalize("NFKC").toLowerCase().replace(/\s+/g, " ")));
+}
+
+export function sameVisaContent(a: unknown, b: unknown): boolean {
+  // JSONB reparses object keys in a different order. Arrays retain meaningful order.
+  const ordered = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(ordered);
+    if (!value || typeof value !== "object") return value;
+    return Object.fromEntries(Object.entries(value).sort(([x], [y]) => x.localeCompare(y))
+      .map(([key, item]) => [key, ordered(item)]));
+  };
+  return JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
+}
+
+export function saveVisaDraft<T extends { code: string }>(
+  records: Record<string, VisaRecord<T>>, data: T, actorId: number, now: string, reopen = false,
+): boolean {
+  const record = records[data.code];
+  if (record && sameVisaContent(data, visaEditableData(record)) && (record.draft || !reopen)) return false;
+  if (!record && Object.keys(records).length >= 200) throw new VisaPreparationError(422, "catalog_limit");
+  const draft = { data, editors: [...new Set([...(record?.draft?.editors ?? []), actorId])], savedAt: now };
+  records[data.code] = { draft, activeVersion: record?.activeVersion ?? null, versions: record?.versions ?? [] };
+  return true;
+}
+
+function publishRecord<T>(
+  record: VisaRecord<T> | undefined,
+  actorId: number,
+  now: string,
+  metadata: { scope?: string; sourceVersions?: Record<string, number> },
+): void {
+  if (!record?.draft) throw new VisaPreparationError(409, "missing_draft");
+  if (record.draft.editors.includes(actorId)) throw new VisaPreparationError(403, "independent_reviewer");
+  if (record.versions.length >= 100) throw new VisaPreparationError(422, "catalog_limit");
+  const version = (record.versions.at(-1)?.version ?? 0) + 1;
+  record.versions.push({ version, data: record.draft.data, publishedBy: actorId, publishedAt: now, ...metadata });
+  record.activeVersion = version;
+  delete record.draft;
+}
+
+export function visaRouteIssues(
+  catalog: VisaCatalog, route: VisaRoute, today: string, pins?: Record<string, number>,
+): VisaRouteIssue[] {
+  const issues = new Set<VisaRouteIssue>();
+  const scope = routeScope(route);
+  if (route.reviewOn < today) issues.add("review_due");
+  if (!route.requirements.length || !route.steps.length) issues.add("missing_rules");
+  if (Object.values(catalog.routes).some((record) => {
+    const current = publishedVisaVersion(record);
+    return current && current.data.code !== route.code && routeScope(current.data) === scope;
+  })) issues.add("route_conflict");
+
+  for (const row of [...route.requirements, ...route.steps]) {
+    const source = catalog.sources[row.sourceCode];
+    const current = publishedVisaVersion(source);
+    if (!current || current.data.routeCode !== route.code || current.scope !== scope
+      || current.data.checkedOn > today || current.data.validThrough < today
+      || current.data.conflict || source?.draft?.data.conflict || (!current.data.text && !current.data.pdf)) {
+      issues.add("invalid_source");
+    } else if (pins && pins[row.sourceCode] !== current.version) {
+      issues.add("source_changed");
+    }
+  }
+  return [...issues];
+}
+
+export function publishVisaRecord(
+  catalog: VisaCatalog, kind: keyof VisaCatalog, code: string, actorId: number, now: string,
+): void {
+  const today = now.slice(0, 10);
+  const record = catalog[kind][code];
+  if (!record?.draft) throw new VisaPreparationError(409, "missing_draft");
+  if (record.draft.editors.includes(actorId)) throw new VisaPreparationError(403, "independent_reviewer");
+  if (kind === "routes") {
+    const route = catalog.routes[code]!.draft!.data;
+    const [problem] = visaRouteIssues(catalog, route, today);
+    if (problem) throw new VisaPreparationError(422, problem);
+    const pins = Object.fromEntries([...route.requirements, ...route.steps].map(({ sourceCode }) =>
+      [sourceCode, publishedVisaVersion(catalog.sources[sourceCode])!.version]));
+    publishRecord(catalog.routes[code], actorId, now, { sourceVersions: pins });
+  } else if (kind === "sources") {
+    const source = catalog.sources[code]!.draft!.data;
+    const route = catalog.routes[source.routeCode];
+    if (!route || source.conflict || source.checkedOn > today || source.validThrough < today
+      || (!source.text && !source.pdf)) throw new VisaPreparationError(422, "invalid_source");
+    publishRecord(catalog.sources[code], actorId, now, { scope: routeScope(visaEditableData(route)) });
+  } else {
+    publishRecord(catalog.instructions[code], actorId, now, {});
+  }
+}
+
+export function previewVisaPreparation(
+  catalog: VisaCatalog, code: string, scenario: "complete" | "missing" | "unresolved", today: string,
+): VisaPreviewResult {
+  const route = publishedVisaVersion(catalog.routes[code]);
+  if (!route) throw new VisaPreparationError(422, "unapproved");
+  const [problem] = visaRouteIssues(catalog, route.data, today, route.sourceVersions);
+  if (problem) throw new VisaPreparationError(422, problem);
+  const instructions = publishedVisaVersion(catalog.instructions["TEST-INSTRUCTIONS"]);
+  if (!instructions) throw new VisaPreparationError(422, "instructions_unapproved");
+
+  const target = route.data.requirements.find((item) => item.requirement !== "optional");
+  const requirements: VisaPreviewResult["requirements"] = route.data.requirements.map((item) => ({
+    code: item.code, name: item.name, sourceCode: item.sourceCode,
+    state: item.requirement === "optional" ? "optional"
+      : item.code === target?.code && scenario !== "complete" ? scenario : "verified",
+  }));
+  return {
+    routeVersion: route.version, instructionVersion: instructions.version,
+    language: instructions.data.language, tone: instructions.data.tone, format: instructions.data.format,
+    requirements, steps: [...route.data.steps].sort((a, b) => a.position - b.position),
+    complete: requirements.every((item) => item.state === "verified" || item.state === "optional"),
+  };
+}

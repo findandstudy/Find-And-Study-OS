@@ -118,6 +118,7 @@ const AdminDashboard = lazyRetry(() => import("@/pages/admin/Dashboard"));
 const AdminUsers = lazyRetry(() => import("@/pages/admin/Users"));
 const AdminBranches = lazyRetry(() => import("@/pages/admin/Branches"));
 const AdminCatalog = lazyRetry(() => import("@/pages/admin/Catalog"));
+const AdminVisaPreparation = lazyRetry(() => import("@/pages/admin/VisaPreparation"));
 const AdminCampaigns = lazyRetry(() => import("@/pages/admin/Campaigns"));
 const AdminAiPersonas = lazyRetry(() => import("@/pages/admin/AiPersonas"));
 const AdminTeamDesigner = lazyRetry(() => import("@/pages/admin/TeamDesigner"));
@@ -378,6 +379,11 @@ function StaffAdminShell() {
           <Route path="/admin/catalog">
             <ProtectedRoute allowedRoles={ADMIN_ROLES}><AdminCatalog /></ProtectedRoute>
           </Route>
+          {(window.location.origin === "https://staging.findandstudy.com" || import.meta.env.DEV) && (
+            <Route path="/admin/visa-preparation">
+              <ProtectedRoute allowedRoles={ADMIN_ROLES}><AdminVisaPreparation /></ProtectedRoute>
+            </Route>
+          )}
           <Route path="/admin/campaigns">
             <ProtectedRoute allowedRoles={ADMIN_ROLES}><AdminCampaigns /></ProtectedRoute>
           </Route>

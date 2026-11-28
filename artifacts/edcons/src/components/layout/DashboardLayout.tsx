@@ -195,6 +195,8 @@ function getMenuForRole(
 
     const catalogAcademyItems: MenuItem[] = [
       { title: t("dashboard.catalog"), icon: Library, url: '/admin/catalog' },
+      ...(origin === "https://staging.findandstudy.com" || import.meta.env.DEV
+        ? [{ title: t("visaPreparation.title"), icon: ClipboardCheck, url: "/admin/visa-preparation" }] : []),
       ...(hasPermFn?.('academy.access') ? [{
         title: t("dashboard.academy"),
         icon: ExternalLink,
