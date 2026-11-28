@@ -258,6 +258,7 @@ function ActionLink({ href, label, secondary = false }: { href: unknown; label: 
 }
 
 function UniversityCountrySlider({ content }: { content: Record<string, unknown> }) {
+  const { t: sliderText } = useUiLanguage();
   const trackRef = useRef<HTMLDivElement>(null);
   const [isPointerPaused, setIsPointerPaused] = useState(false);
   const logos = useMemo(() => items(content.logos, 2_000), [content.logos]);
@@ -321,12 +322,12 @@ function UniversityCountrySlider({ content }: { content: Record<string, unknown>
       {content.eyebrow ? <p className="home-section-kicker text-center">{text(content.eyebrow, 200)}</p> : null}
       <h2 className="text-center text-3xl font-bold">{text(content.title, 500)}</h2>
       {content.subtitle ? <p className="home-university-wall-subtitle">{text(content.subtitle, 2_000)}</p> : null}
-      <div className="home-university-tabs" role="tablist" aria-label="Choose a study country">
+      <div className="home-university-tabs" role="tablist" aria-label={sliderText('catalogPage.countriesTitle')}>
         {tabs.map(tab => <button key={tab.key} type="button" role="tab" aria-selected={tab.key === activeTab?.key} onClick={() => setActiveKey(tab.key)}>{tab.label}</button>)}
       </div>
       <div className="home-university-slider-shell">
-        <button className="home-university-slider-control is-previous" type="button" onClick={() => move(-1)} aria-label="Previous universities"><ArrowLeft aria-hidden="true" /></button>
-        <div ref={trackRef} className="home-university-slider-track" role="tabpanel" aria-label={`${activeTab?.label || "Selected country"} universities`}>
+        <button className="home-university-slider-control is-previous" type="button" onClick={() => move(-1)} aria-label={sliderText('common.previous')}><ArrowLeft aria-hidden="true" /></button>
+        <div ref={trackRef} className="home-university-slider-track" role="tabpanel" aria-label={sliderText('catalogPage.universitiesTitle')}>
           {activeLogos.length ? activeLogos.map((logo, index) => {
             const image = safeImageUrl(logo.imageUrl);
             const href = safeUrl(logo.linkUrl);
@@ -334,7 +335,7 @@ function UniversityCountrySlider({ content }: { content: Record<string, unknown>
             return href ? <a key={text(logo.id, 64) || index} href={href} rel={href.startsWith("http") ? "noopener noreferrer" : undefined}>{visual}</a> : <div key={text(logo.id, 64) || index}>{visual}</div>;
           }) : <p className="home-university-empty">No active institutions are listed for this country yet.</p>}
         </div>
-        <button className="home-university-slider-control is-next" type="button" onClick={() => move(1)} aria-label="Next universities"><ArrowRight aria-hidden="true" /></button>
+        <button className="home-university-slider-control is-next" type="button" onClick={() => move(1)} aria-label={sliderText('common.next')}><ArrowRight aria-hidden="true" /></button>
       </div>
     </section>
   );
