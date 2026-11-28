@@ -1044,6 +1044,13 @@
       "when": 1795968000000,
       "tag": "0148_pipeline_notice_transition_binding",
       "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1795971600000,
+      "tag": "0149_visa_preparation_catalog",
+      "breakpoints": true
     }
   ]
 }
