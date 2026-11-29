@@ -269,7 +269,10 @@ export default function ContractTemplatesPage() {
           ? { requireEmailVerification: spc.requireEmailVerification }
           : spc,
       };
-      const body = JSON.stringify(payload);
+      // The published body and signing configuration are immutable. Only send the availability change.
+      const body = JSON.stringify(editing?.publicationStatus === "published"
+        ? { isActive: form.isActive }
+        : payload);
       if (editing) {
         await customFetch(`/api/contract-templates/${editing.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body });
       } else {
