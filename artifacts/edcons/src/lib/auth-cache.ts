@@ -64,9 +64,9 @@ export function setAuthCache(data: unknown): void {
 }
 
 export function clearAuthCache(): void {
+  clearStickyUser();
   try {
     window.localStorage.removeItem(CACHE_KEY);
-    clearStickyUser();
   } catch {
     // Ignore
   }

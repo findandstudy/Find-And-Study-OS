@@ -1,3 +1,5 @@
+import { accountRoute } from "@/lib/accountRoute";
+import { clearAuthCache } from "@/lib/auth-cache";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { whilePageVisible } from "@/lib/visibleSubscription";
 import { ReactNode, useEffect, useRef, useState } from "react";
@@ -134,6 +136,7 @@ function getMenuForRole(
           label: t("institution.nav.workspace"),
           items: [
             { title: t("institution.nav.home"), icon: LayoutDashboard, url: "/institution" },
+            { title: t("dashboard.myAccount"), icon: UserCircle, url: "/institution/account" },
             { title: t("institution.nav.reviewQueue"), icon: Inbox, url: "/institution/review-queue", permKey: "institution.applications.review" },
             { title: t("institution.nav.applications"), icon: FileSearch, url: "/institution/applications", permKey: "institution.applications.review|institution.audit.read" },
             { title: t("institution.nav.decisions"), icon: ClipboardCheck, url: "/institution/decisions", permKey: "institution.decisions.draft|institution.decisions.approve|institution.audit.read" },
@@ -971,7 +974,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                 <DropdownMenuContent side="top" align="start" className="w-56 mb-1">
                   <DropdownMenuItem
                     onClick={() => {
-                      const url = ['super_admin','admin','manager'].includes(user.role) ? '/admin/settings' : ['agent','sub_agent'].includes(user.role) ? '/agent/account' : user.role === 'student' ? '/student/account' : '/staff/settings';
+                      const url = accountRoute(user.role);
                       navigate(url);
                     }}
                   >
@@ -1068,6 +1071,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                 onClick={async () => {
                   try {
                     await customFetch("/api/agents/me/return-to-agent", { method: "POST", headers: { "Content-Type": "application/json" } });
+                    clearAuthCache();
                     window.location.href = `${import.meta.env.BASE_URL?.replace(/\/$/, "") || ""}/`;
                   } catch {
                     window.location.href = `${import.meta.env.BASE_URL?.replace(/\/$/, "") || ""}/login`;

@@ -1,3 +1,4 @@
+import { clearAuthCache } from "@/lib/auth-cache";
 import { AdminPageHeader, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
 import { useState, useEffect, useCallback, useRef } from "react";
@@ -357,6 +358,7 @@ function UsersTab() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
+      clearAuthCache();
       if ((res as any).redirectTo) {
         const base = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
         window.location.href = `${base}${(res as any).redirectTo}`;
