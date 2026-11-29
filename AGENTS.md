@@ -932,3 +932,8 @@ Ayrıntı AGENT_ACADEMY_INITIAL_ACCESS_2026-11-28.md.
 ## 29 Kasım 2026 — staging vize ikinci dilim
 
 Ayrı feature branch `codex/staging-visa-workflow-20261129`, draft PR #43, code `7df3c947`. Staging integration `0c1f6c1c`, release `staging-20261129T092410Z-0c1f6c1cd45b`, ledger152/152. Ayrıntı `docs/VISA_PREPARATION_GUNCEL.md`. Gerçek application writer/öğrenci-belge/OCR/sağlayıcı gönderimi/pilot kapalı; yalnız TEST simülasyonu ve izole sentetik HTTP testleri. Onaysız kaynaklara sonuç yok. Sonraki oturum gerçek yetenek tamamlandı diye yorumlamaz. Önceki SEO işi bitirildi ve bu release’te korundu. Tüm UI değişikliklerinde mevcut 23 dil/RTL kapsamı korunacak.
+
+
+## 29 Kasım 2026 — staging vize yönetim ekranı
+
+Ayrı branch `codex/staging-visa-admin-workspace-20261129`, taslak PR #44; kod kaynağı `20c3c5e4`. Staging release `staging-20261129T112501Z-8cbc6b163139`, entegrasyon commit `8cbc6b1631396cbaaf31662fced7c0aca3e4e3b0`, HTTP health/dbConnected doğrulandı. Destinasyon kapsamı, odaklı gereklilik/adım editörleri, kaynak yetki türü, geriye uyumlu Excel ve yeni TEST toplam skor 95 tavanı eklendi. 41 yerel odaklı, 190 staging frontend + 46 odaklı build testi geçti. UI kaydet/reload ve mobil kontrolü yapıldı. Gerçek öğrenci/Application writer/OCR/provider ve partner PDF branding hâlâ bağlı değildir; global kaynak nüfusu ve temel kural paketi kalıtımı tamamlanmış değildir. Production ve gerçek gönderimler kapalı. Son durum ve kanıt: docs/VISA_PREPARATION_GUNCEL.md; tasarım: docs/VISA_ADMIN_WORKSPACE_2026-11-29.md. Önceki SEO işi korunur.
