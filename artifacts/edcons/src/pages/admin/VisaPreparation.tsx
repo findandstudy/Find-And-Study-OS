@@ -222,7 +222,7 @@ export default function VisaPreparation() {
   const countryName = useVisaCountryNames();
   const [mainTab, setMainTab] = useState("overview");
   const [tab, setTab] = useState("routes");
-  const { t } = useI18n();
+  const { t, dir } = useI18n();
   const { toast } = useToast();
   const query = useQuery({
     queryKey: ["visa-preparation-catalog"],
@@ -470,6 +470,7 @@ export default function VisaPreparation() {
         {t("visaPreparation.synthetic")}
       </p>
       <Tabs
+        dir={dir}
         value={mainTab}
         onValueChange={(next) => {
           setMainTab(next);
@@ -546,6 +547,7 @@ export default function VisaPreparation() {
                 </Button>
               </div>
               <Tabs
+                dir={dir}
                 value={tab}
                 onValueChange={(next) => {
                   setTab(next);
