@@ -1,4 +1,4 @@
-import { blogPresentation } from "@workspace/api-zod";
+import { blogPresentation, blogReadingTools, blogReadingLabels } from "@workspace/api-zod";
 import { contentNetworkTitles } from "@workspace/api-zod";
 import { blogArticleStructuredData } from "@workspace/api-zod";
 import { projectPublicTuition, publicMinorAmount, publicCurrency } from "./publicCatalogTuition";
@@ -1151,7 +1151,9 @@ function articlePlainText(value: string): string {
 function renderArticleDetail(model: Extract<PublicCatalogRenderModel, { kind: "article_detail" }>): string {
   const article = model.article;
   const presentation = blogPresentation(article.body, article.editorial);
-  const body = articlePlainText(presentation.body);
+  const reading = blogReadingTools(sanitizePublicHtmlSection(presentation.body));
+  const labels=blogReadingLabels[model.locale]!;
+  const worksheet=`/api/public/web/guides/${encodeURIComponent(model.canonicalPath.split('/').pop()!)}/worksheet.csv?locale=${encodeURIComponent(model.locale)}`;
   const related = model.relatedArticles.length > 0
     ? `<section class="mt-14" aria-label="Related guides"><h2 class="text-2xl font-bold">Related guides</h2><div class="mt-5 grid gap-4 sm:grid-cols-2">${model.relatedArticles.map((item) => `<article><a href="${escapeHtml(item.canonicalPath)}" class="font-semibold">${escapeHtml(item.title)}</a>${item.excerpt ? `<p>${escapeHtml(item.excerpt)}</p>` : ""}</article>`).join("")}</div></section>`
     : "";
@@ -1166,7 +1168,9 @@ function renderArticleDetail(model: Extract<PublicCatalogRenderModel, { kind: "a
       ${article.imageUrl && safePublicImageUrl(article.imageUrl) ? `<img src="${escapeHtml(article.imageUrl)}" alt="${escapeHtml(article.editorial?.imageAlt || article.title)}" class="mt-6 w-full rounded-2xl" />` : ""}
       ${article.authorName ? `<p>${escapeHtml(article.authorName)}</p>` : ""}
       ${article.editorial?.shortAnswer ? `<p class="mt-6 text-lg">${escapeHtml(article.editorial.shortAnswer)}</p>` : ""}
-      <div class="mt-10 whitespace-pre-line leading-7">${escapeHtml(body)}</div>
+      ${reading.outline.length>=3 ? `<nav aria-label="${escapeHtml(labels.contents)}" class="guide-contents mt-7 rounded-2xl border p-5"><strong>${escapeHtml(labels.contents)}</strong><ul>${reading.outline.map(item=>`<li><a href="#${item.id}">${escapeHtml(item.title)}</a></li>`).join('')}</ul></nav>` : ''}
+      ${reading.csv ? `<a href="${escapeHtml(worksheet)}" download class="mt-5 inline-flex rounded-full border px-5 py-2.5">${escapeHtml(labels.download)}</a>` : ''}
+      <div class="guide-html mt-10 leading-7">${reading.body}</div>
       ${presentation.faq.length ? `<section class="mt-8">${presentation.faq.map(item => `<details><summary>${escapeHtml(item.question)}</summary><p>${escapeHtml(item.answer)}</p></details>`).join("")}</section>` : ""}
       ${presentation.sourceUrls.length ? `<ul>${presentation.sourceUrls.map(url => `<li><a href="${escapeHtml(url)}" rel="noopener noreferrer">${escapeHtml(article.editorial?.sourceLabels?.[url]||url)}</a></li>`).join("")}</ul>` : ""}
       ${article.editorial?.reviewerName ? `<p>${escapeHtml(article.editorial.reviewerName)}${article.editorial.reviewedOn ? " · " + escapeHtml(article.editorial.reviewedOn) : ""}</p>` : ""}
@@ -1223,7 +1227,7 @@ const PUBLIC_HTML_SECTION_FORBIDDEN = new Set([
   "script", "style", "iframe", "object", "embed", "form", "input", "button", "textarea", "select", "option", "svg", "math",
 ]);
 
-function sanitizePublicHtmlSection(value: unknown): string {
+export function sanitizePublicHtmlSection(value: unknown): string {
   const source = typeof value === "string" ? value.slice(0, 200_000) : "";
   const body = new JSDOM(`<!doctype html><body>${source}</body>`).window.document.body;
   for (const element of Array.from(body.querySelectorAll("*"))) {

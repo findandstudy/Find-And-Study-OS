@@ -185,6 +185,26 @@ router.get("/public/web/guides", async (req: Request, res: Response): Promise<vo
   });
 });
 
+router.get('/public/web/guides/:routeKey/worksheet.csv',async(req,res):Promise<void>=>{
+  const {blogReadingTools}=await import('@workspace/api-zod');
+  const {PROGRAM_SUPPORTED_LOCALES}=await import('../lib/programTranslationContract');
+  if(typeof req.query.locale!=='string'||!(PROGRAM_SUPPORTED_LOCALES as readonly string[]).includes(req.query.locale)){res.sendStatus(400);return;}
+  const locale=req.query.locale;
+  const route=matchPublicCatalogRenderPath(`/${locale}/guides/${String(req.params.routeKey)}`);
+  if(!route||route.kind!=='article_detail'||!route.identity){res.sendStatus(404);return;}
+  res.setHeader('Cache-Control','no-store');
+  try{
+    const {value}=await getPublicCatalogRenderModel(route);
+    if(value.kind!=='article_detail'){res.sendStatus(404);return;}
+    const {sanitizePublicHtmlSection}=await import('../lib/publicCatalogRenderContract');
+    const {csv}=blogReadingTools(sanitizePublicHtmlSection(value.article.body));
+    if(!csv){res.sendStatus(404);return;}
+    res.setHeader('Content-Disposition',`attachment; filename="study-worksheet-${value.article.id}-${locale}.csv"`);
+    res.setHeader('X-Robots-Tag','noindex, nofollow');
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.type('text/csv; charset=utf-8').send(csv);
+  }catch{res.sendStatus(503);}
+});
 router.get('/public/web/guides/:routeKey/visual.png',async(req,res):Promise<void>=>{
   const locale=normalizeProgramLocale(req.query.locale);
   const route=matchPublicCatalogRenderPath(`/${locale}/guides/${String(req.params.routeKey)}`);

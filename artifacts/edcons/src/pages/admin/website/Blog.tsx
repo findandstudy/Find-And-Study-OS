@@ -1059,7 +1059,7 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
               </div>
             </div>
 
-            <BlogEditorialFields locale={editLocale} value={form.editorial} onChange={editorial => setForm(f => ({ ...f, editorial }))} />
+            <BlogEditorialFields postId={editPost?.id} locale={editLocale} value={form.editorial} onChange={editorial => setForm(f => ({ ...f, editorial }))} />
             <details className="rounded-xl border p-4">
               <summary className="cursor-pointer font-semibold">JSON-LD · {t("common.preview")}</summary>
               <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs" dir="ltr">{JSON.stringify(blogArticleStructuredData({
