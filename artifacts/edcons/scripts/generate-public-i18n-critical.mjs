@@ -12,6 +12,23 @@ const namespaces = [
   "countries", "countryDetail", "catalogDetail", "programs",
   "courseFinderPage", "studentJourney", "common", "seo", "apply", "about", "blog", "contact", "phone",
 ];
+// Public pages render before the full portal dictionary is loaded. Include
+// their literal translation keys automatically as new controls are added.
+const publicSourceDir = path.join(root, "src", "pages", "public");
+function publicTranslationKeys(directory) {
+  const keys = new Set();
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const filename = path.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      for (const key of publicTranslationKeys(filename)) keys.add(key);
+    } else if (/\.tsx?$/.test(entry.name)) {
+      const text = fs.readFileSync(filename, "utf8");
+      for (const match of text.matchAll(/\bt\(\s*["']([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)["']/g)) keys.add(match[1]);
+    }
+  }
+  return keys;
+}
+const publicKeys = [...publicTranslationKeys(publicSourceDir)].sort();
 const publicCatalogDetailKeys = [
   "advancedFee",
   "applicationFee",
@@ -44,6 +61,16 @@ for (const file of files) {
     }
     return [key, source[key]];
   }));
+  for (const key of publicKeys) {
+    const parts = key.split(".");
+    const value = parts.reduce((object, part) => object?.[part], source);
+    if (typeof value !== "string" || !value.trim()) {
+      throw new Error(`${file} is missing initial public translation ${key}`);
+    }
+    let target = critical;
+    for (const part of parts.slice(0, -1)) target = target[part] ??= {};
+    target[parts.at(-1)] = value;
+  }
   critical.uiText = Object.fromEntries(publicUiTextKeys.map(key => {
     if (typeof source.uiText?.[key] !== 'string') throw new Error(`${file} missing public UI text ${key}`);
     return [key, source.uiText[key]];
