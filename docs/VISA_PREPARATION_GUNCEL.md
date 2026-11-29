@@ -1,5 +1,7 @@
 # Güncel — 29 Kasım 2026, logolu grafik rapor
 
+**Öğrenciye yönelik açıklamalar:** son release `staging-20261129T205006Z-e523f94242d2`. Kişiye hitap eden özet ve her belge için sonraki adım; 23 dil, kaynak/koşul/durum bağlı içerik, sıcak kart tasarımı. Aynı TEST dosyada v6 PDF UI'den indirildi; dört sayfası kontrol edildi. Puan ve değerlendirme kapıları değişmedi. Eski v4 PDF hash'i aynı. 61 API PASS +1 opt-in DB SKIP, 4 admin PASS; migration/production/gerçek gönderim yok. [Açıklamalı rapor ve kabul kanıtı](VISA_REPORT_STUDENT_GUIDANCE_2026-11-29.md).
+
 **Son tasarım revizyonu:** referanstaki aktivite halkalarından uyarlanan dört iç içe halka, yanında bölüm başlığı/puanı, altında ayrı genel skor. Release `staging-20261129T202841Z-1460ebde894f`; aynı TEST öğrenci için v4 PDF UI'den indirildi ve üç sayfası kontrol edildi. Skor hâlâ 6/100. 59 API PASS +1 opt-in DB SKIP, 4 admin PASS. Önceki PDF'ler korunur. [Halka tasarımı ve kabul kanıtı](VISA_REPORT_BRANDING_2026-11-29.md).
 
 Yeni rapor tasarımı staging'de: mevcut logo, sahibin marka renkleri, toplam puan halkası, dört alan kartı/çubuğu ve kaynak kartları. Aynı TEST öğrenci #11 / başvuru #6 için v3 ön rapor UI'den indirildi; üç sayfa görsel doğrulandı. Skor 6/100 ve eksikler değişmedi; eski v1 PDF hash'i aynı kaldı. Son release `staging-20261129T200626Z-6db5b63d56cc`; migration/production/gerçek gönderim yok. 58 API PASS +1 opt-in SKIP, 4 admin PASS. [Rapor tasarımı ve test kanıtı](VISA_REPORT_BRANDING_2026-11-29.md).
