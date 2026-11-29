@@ -1,3 +1,4 @@
+import { clearAuthCache } from "@/lib/auth-cache";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { whilePageVisible } from "@/lib/visibleSubscription";
 import { ReactNode, useEffect, useRef, useState } from "react";
@@ -1068,6 +1069,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                 onClick={async () => {
                   try {
                     await customFetch("/api/agents/me/return-to-agent", { method: "POST", headers: { "Content-Type": "application/json" } });
+                    clearAuthCache();
                     window.location.href = `${import.meta.env.BASE_URL?.replace(/\/$/, "") || ""}/`;
                   } catch {
                     window.location.href = `${import.meta.env.BASE_URL?.replace(/\/$/, "") || ""}/login`;

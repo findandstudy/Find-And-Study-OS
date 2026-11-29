@@ -1,3 +1,4 @@
+import { clearAuthCache } from "@/lib/auth-cache";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useRef } from "react";
 import { useAuth } from "@/hooks/use-auth";
@@ -315,6 +316,7 @@ export default function AgentSubAgents() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
+      clearAuthCache();
       window.location.href = `${BASE_URL}/agent`;
     } catch (err: any) {
       toast({ title: t("subAgentsPage.error"), description: err.message, variant: "destructive" });
