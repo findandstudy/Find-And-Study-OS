@@ -11733,7 +11733,8 @@
     "criticalIncomplete": "Hökmany barlaglar tamamlanmady. Ýetmeýän ýa-da näbelli bentleri gözden geçiriň.",
     "evidenceChanged": "Resminama üýtgedi. Gaýtadan ibermezden öň iň soňky nusgasyny ýükläň ýa-da baglanyşdyryň.",
     "uploadTestHint": "Diňe emeli TEST faýllaryny ulanyň: PDF, JPG ýa-da PNG, iň köp 2 MB.",
-    "withdrawConsent": "Razylygy yzyna al"
+    "withdrawConsent": "Razylygy yzyna al",
+    "checklist": "Resminamalary barlamak sanawy"
   },
   "visaAdmin": {
     "overview": "Umumy syn",

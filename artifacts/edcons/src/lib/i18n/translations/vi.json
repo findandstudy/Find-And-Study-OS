@@ -11733,7 +11733,8 @@
     "criticalIncomplete": "Các bước kiểm tra bắt buộc chưa hoàn tất. Hãy xem lại các mục còn thiếu hoặc chưa được xác định.",
     "evidenceChanged": "Một tài liệu đã thay đổi. Hãy tải lên hoặc liên kết phiên bản mới nhất trước khi gửi lại.",
     "uploadTestHint": "Chỉ sử dụng tệp TEST tổng hợp: PDF, JPG hoặc PNG, tối đa 2 MB.",
-    "withdrawConsent": "Rút lại sự đồng ý"
+    "withdrawConsent": "Rút lại sự đồng ý",
+    "checklist": "Danh sách kiểm tra hồ sơ"
   },
   "visaAdmin": {
     "overview": "Tổng quan",

@@ -97,6 +97,23 @@ test("all supported report locales share the same frozen assessment and expose n
   assert.throws(() => visaReportHtml(tampered, "en"), /report_integrity/);
   assert.throws(() => visaReportHtml(report, "xx"), /unsupported_language/);
 });
+test("new checklist uses frozen findings, escapes document content and leaves historic presentation unchanged", () => {
+  const report=reportFixture();
+  assert.equal(report.presentationVersion,7);
+  report.assessment.checks[0]!.name='TEST <script>alert(1)</script>';
+  const {snapshotHash,...snapshot}=report;report.snapshotHash=visaHash(snapshot);
+  for(const locale of Object.keys(visaWorkflowLabels)){
+    const html=visaReportHtml(report,locale);
+    assert.match(html,/class="document-checklist"/);
+    assert.ok(html.includes(visaWorkflowLabels[locale]!.checklist!));
+    assert.match(html,/TEST &lt;script&gt;/);
+    assert.doesNotMatch(html,/<script>/);
+  }
+  const historic={...report,presentationVersion:6 as const};
+  const {snapshotHash:oldHash,...oldSnapshot}=historic;historic.snapshotHash=visaHash(oldSnapshot);
+  assert.doesNotMatch(visaReportHtml(historic,'en'),/class="document-checklist"/);
+});
+
 test("nested rings preserve distinct area values, zero stays empty and overall follows the breakdown", () => {
   const report = reportFixture();
   report.assessment.areas = {
@@ -363,8 +380,9 @@ test("real network-isolated Chromium renders EN/TR/AR/ZH and long multipage repo
       visaReportHtml(report, locale),
     );
   }
-  const long = reportFixture(true),
-    bytes = await renderVisaReportPdf(long, "en");
+  const long = reportFixture(true);
+  await writeFile(`${dir}/TEST-preliminary-long-en.html`, visaReportHtml(long, "en"));
+  const bytes = await renderVisaReportPdf(long, "en");
   const pdf = await PDFDocument.load(bytes);
   assert.ok(pdf.getPageCount() > 2);
   assert.ok(pdf.getPageCount() <= 20);

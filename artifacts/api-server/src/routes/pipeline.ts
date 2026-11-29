@@ -1,6 +1,7 @@
 import {configurePipelineNotice} from "../lib/notifications/pipelineNoticeConfiguration";
 import {NOTICE_VARIABLES} from "../lib/notifications/pipelineNoticeContext";
 import { readPipelineNoticeHistory } from "../lib/notifications/pipelineNoticeHistory";
+import { projectStudentApplicationStages } from "../lib/studentApplicationStages";
 import { Router, type IRouter } from "express";
 import {
   channelAccountsTable,
@@ -365,6 +366,22 @@ router.get("/document-types", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_
   } catch {}
   const set = new Set<string>([...BUILTIN_DOC_TYPES, ...extra]);
   res.json([...set].sort());
+});
+
+// Read-only student projection: only keys already present on their own cases or
+// issued stage documents. Never exposes automation accounts, grants or transitions.
+router.get("/students/me/application-stages", requireAuth, requireRole("student"), async (req, res): Promise<void> => {
+  res.set("Cache-Control", "private, no-store");
+  const { rows } = await pool.query<{key:string}>(`SELECT DISTINCT stage AS key FROM (
+    SELECT a.stage FROM applications a JOIN students s ON s.id=a.student_id
+      WHERE s.user_id=$1 AND s.deleted_at IS NULL AND a.deleted_at IS NULL
+    UNION SELECT d.stage FROM application_stage_documents d
+      JOIN applications a ON a.id=d.application_id JOIN students s ON s.id=a.student_id
+      WHERE s.user_id=$1 AND s.deleted_at IS NULL AND a.deleted_at IS NULL
+  ) owned_stages`, [req.user!.id]);
+  const stages = await db.select().from(pipelineStagesTable)
+    .where(eq(pipelineStagesTable.entityType,"application")).orderBy(asc(pipelineStagesTable.sortOrder));
+  res.json(projectStudentApplicationStages(stages, rows.map(row=>row.key)));
 });
 
 router.get("/pipeline-stages/:entityType", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {

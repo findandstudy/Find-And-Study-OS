@@ -11733,7 +11733,8 @@
     "criticalIncomplete": "必需检查尚未完成。请检查缺失或尚未确定的项目。",
     "evidenceChanged": "某份文件已更改。再次提交前，请上传或关联最新版本。",
     "uploadTestHint": "仅使用合成 TEST 文件：PDF、JPG 或 PNG，最大 2 MB。",
-    "withdrawConsent": "撤回同意"
+    "withdrawConsent": "撤回同意",
+    "checklist": "材料核对清单"
   },
   "visaAdmin": {
     "overview": "概览",

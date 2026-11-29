@@ -11733,7 +11733,8 @@
     "criticalIncomplete": "I controlli obbligatori sono incompleti. Esamina gli elementi mancanti o non risolti.",
     "evidenceChanged": "Un documento è cambiato. Carica o collega la versione più recente prima di inviare di nuovo.",
     "uploadTestHint": "Usa solo file TEST sintetici: PDF, JPG o PNG, fino a 2 MB.",
-    "withdrawConsent": "Revoca il consenso"
+    "withdrawConsent": "Revoca il consenso",
+    "checklist": "Lista di controllo dei documenti"
   },
   "visaAdmin": {
     "overview": "Panoramica",

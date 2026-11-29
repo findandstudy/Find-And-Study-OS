@@ -1,3 +1,4 @@
+import { StudentApplicationStage, studentApplicationStageLabel } from "@/components/StudentApplicationStage";
 import { useListApplications } from "@workspace/api-client-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -104,7 +105,7 @@ export default function StudentApplications() {
   function getStageDisplay(stageKey: string): { label: string; color: string; icon: typeof CheckCircle; isLost: boolean } {
     const override = STAGE_OVERRIDES[stageKey];
     const meta = stageMetaByKey.get(stageKey);
-    const label = override ? t(override.tKey) : (meta?.label || stageKey);
+    const label = override ? t(override.tKey) : studentApplicationStageLabel(stageKey, pipelineStages, t);
     const fallback = variantFallback(meta?.variant);
     // Honor admin-configured per-stage icon when present; otherwise fall
     // back to override (built-in default) or variant-based icon.
@@ -153,9 +154,9 @@ export default function StudentApplications() {
               const StageIcon = stageCfg.icon;
 
               return (
-                <Card key={app.id} className="border-none shadow-lg shadow-black/5 overflow-hidden">
+                <Card key={app.id} className="overflow-hidden rounded-2xl border border-border/70 shadow-sm">
                   {/* Header */}
-                  <div className="p-6 border-b border-border/50">
+                  <div className="p-5">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div>
                         <div className="flex items-center gap-2 mb-1">
@@ -187,64 +188,21 @@ export default function StudentApplications() {
                     </div>
                   </div>
 
-                  {/* Progress Tracker — students only see steps up to current */}
-                  {!stageCfg.isLost && STEPS.length > 0 && (() => {
-                    const visibleSteps = currentStep > 0 ? STEPS.slice(0, currentStep) : STEPS;
-                    return (
-                    <div className="px-6 py-6 bg-secondary/20">
-                      <div className="relative">
-                        <div className="absolute top-5 left-5 right-5 h-0.5 bg-border" />
-                        <div
-                          className="absolute top-5 left-5 h-0.5 bg-primary transition-all duration-500"
-                          style={{ width: visibleSteps.length > 1 ? `${((visibleSteps.length - 1) / Math.max(1, visibleSteps.length - 1)) * 100}%` : "0%" }}
-                        />
-                        <div className="relative flex justify-between">
-                          {visibleSteps.map((step, i) => {
-                            const info = getStageDisplay(step);
-                            const isDone = currentStep > i + 1;
-                            const isCurrent = currentStep === i + 1;
-                            return (
-                              <div key={step} className="flex flex-col items-center gap-2 relative z-10">
-                                <div className={`w-10 h-10 rounded-full border-2 flex items-center justify-center transition-all
-                                  ${isDone ? "bg-primary border-primary text-white shadow-md shadow-primary/30" :
-                                    isCurrent ? "bg-white border-primary text-primary shadow-md shadow-primary/30" :
-                                    "bg-background border-border text-muted-foreground"}`}>
-                                  {isDone ? <CheckCircle className="w-5 h-5" /> : (
-                                    <span className="text-xs font-bold">{i + 1}</span>
-                                  )}
-                                </div>
-                                <p className={`text-[10px] font-medium text-center max-w-[60px] leading-tight hidden md:block
-                                  ${isCurrent ? "text-primary font-bold" : isDone ? "text-foreground" : "text-muted-foreground"}`}>
-                                  {info.label}
-                                </p>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                    );
-                  })()}
+                  <div className="px-5 pb-4"><StudentApplicationStage stage={app.stage} applicationId={app.id}/></div>
 
-                  {stageCfg.isLost && (
-                    <div className="px-6 py-4 bg-rose-50 border-t border-rose-200">
-                      <div className="flex items-center gap-2 text-rose-700">
-                        <XCircle className="w-4 h-4" />
-                        <p className="text-sm font-medium">{t("studentApps.notSuccessful")}</p>
-                      </div>
-                    </div>
-                  )}
+                  {stageCfg.isLost && <p className="mx-5 mb-4 rounded-xl bg-destructive/5 p-3 text-sm text-destructive">{t("studentApps.notSuccessful")}</p>}
 
                   {/* Notes */}
                   {app.notes && (
-                    <div className="px-6 py-4 border-t border-border/50">
+                    <div className="mx-5 mb-4 rounded-xl bg-secondary/40 p-3">
                       <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">{t("studentApps.advisorNotes")}</p>
                       <p className="text-sm text-foreground">{app.notes}</p>
                     </div>
                   )}
 
-                  <div className="px-6 py-4 border-t border-border/50 space-y-4">
+                  <div className="space-y-3 border-t border-border/60 bg-secondary/10 p-4 sm:p-5">
                     <ApplicationDocumentsPanel
+                      compact
                       applicationId={app.id}
                       userRole="student"
                       currentStage={app.stage}

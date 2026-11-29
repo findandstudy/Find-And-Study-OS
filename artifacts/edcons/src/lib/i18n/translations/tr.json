@@ -11733,7 +11733,8 @@
     "criticalIncomplete": "Zorunlu kontroller tamamlanmadı. Eksik veya çözümlenmemiş maddeleri inceleyin.",
     "evidenceChanged": "Bir belge değişti. Tekrar göndermeden önce güncel sürümünü yükleyin veya bağlayın.",
     "uploadTestHint": "Yalnız sentetik TEST dosyaları kullanın: PDF, JPG veya PNG, en fazla 2 MB.",
-    "withdrawConsent": "Onayı geri çek"
+    "withdrawConsent": "Onayı geri çek",
+    "checklist": "Belge kontrol listesi"
   },
   "visaAdmin": {
     "overview": "Genel bakış",

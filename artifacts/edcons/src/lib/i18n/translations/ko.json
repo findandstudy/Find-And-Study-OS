@@ -11733,7 +11733,8 @@
     "criticalIncomplete": "필수 확인이 완료되지 않았습니다. 누락되거나 확인되지 않은 항목을 검토하세요.",
     "evidenceChanged": "문서가 변경되었습니다. 다시 제출하기 전에 최신 버전을 업로드하거나 연결하세요.",
     "uploadTestHint": "합성 TEST 파일만 사용하세요. PDF, JPG 또는 PNG, 최대 2MB입니다.",
-    "withdrawConsent": "동의 철회"
+    "withdrawConsent": "동의 철회",
+    "checklist": "서류 확인 목록"
   },
   "visaAdmin": {
     "overview": "개요",

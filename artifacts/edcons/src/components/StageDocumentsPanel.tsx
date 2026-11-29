@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useI18n } from "@/hooks/use-i18n";
+import { downloadApplicationStageDocument } from "@/lib/downloadApplicationStageDocument";
 import { validateApplicationDocumentFileObj as validateFile, sanitizeFileName, APPLICATION_DOCUMENT_ACCEPT_ATTRIBUTE, APPLICATION_DOCUMENT_HELP_TEXT } from "@/lib/fileUploadValidation";
 import { DocumentScanner } from "@/components/DocumentScanner";
 
@@ -288,13 +289,9 @@ function StageSection({
     if (fileRef.current) fileRef.current.value = "";
   }
 
-  function handleDownload(doc: any) {
-    const downloadUrl = `${BASE_URL}/api/applications/${applicationId}/stage-documents/${doc.id}/download`;
-    const a = document.createElement("a");
-    a.href = downloadUrl;
-    a.download = doc.fileName;
-    a.target = "_blank";
-    a.click();
+  async function handleDownload(doc: any) {
+    try { await downloadApplicationStageDocument(applicationId, doc.id, doc.fileName); }
+    catch { toast({title:t("common.error"),variant:"destructive"}); }
   }
 
   const isAdminOnlyStage = uploadPermissionLevel === "admin_only";

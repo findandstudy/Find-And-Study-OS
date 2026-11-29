@@ -773,7 +773,7 @@ function EditStudentDialog({ open, onClose, student, stages }: { open: boolean; 
     staleTime: 5 * 60_000,
   });
   const allCountries: Array<{ id: number; name: string; code?: string; flagEmoji?: string | null }> = countriesResp?.data ?? [];
-  const { data: educationRecords = [] } = useQuery<any[]>({
+  const { data: educationRecords } = useQuery<any[]>({
     queryKey: ["/api/students", student?.id, "education-records"],
     queryFn: () =>
       fetch(`${BASE_URL}/api/students/${student.id}/education-records`, {
@@ -803,7 +803,7 @@ function EditStudentDialog({ open, onClose, student, stages }: { open: boolean; 
         /master/.test(level) ? "bachelor" :
         /bachelor|associate|certificate/.test(level) ? "high_school" :
         "";
-      const priorRecord = educationRecords.find(
+      const priorRecord = educationRecords?.find(
         (record: any) => record.level === priorLevel,
       );
       const gpaRaw = priorRecord?.gpa || student.gpa || "";

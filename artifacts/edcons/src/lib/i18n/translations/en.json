@@ -11733,7 +11733,8 @@
     "criticalIncomplete": "Required checks are incomplete. Review the missing or unresolved items.",
     "evidenceChanged": "A document changed. Upload or link its latest version before submitting again.",
     "uploadTestHint": "Use synthetic TEST files only: PDF, JPG or PNG, up to 2 MB.",
-    "withdrawConsent": "Withdraw consent"
+    "withdrawConsent": "Withdraw consent",
+    "checklist": "Document checklist"
   },
   "visaAdmin": {
     "overview": "Overview",

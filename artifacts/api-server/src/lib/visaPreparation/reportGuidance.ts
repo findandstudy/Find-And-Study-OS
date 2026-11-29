@@ -42,7 +42,7 @@ export function visaReportGuidance(report: VisaCaseReport, locale: string) {
         (row) => row.code === check.code,
       );
       const document =
-        report.presentationVersion === 6 ? `“${check.name}”` : check.name;
+        [6, 7].includes(report.presentationVersion ?? 0) ? `“${check.name}”` : check.name;
       let advice: string;
       if (check.state === "verified") advice = text("ready");
       else if (check.state === "optional" || check.state === "not_applicable")
@@ -57,7 +57,7 @@ export function visaReportGuidance(report: VisaCaseReport, locale: string) {
         advice = text("condition", {
           document,
           condition:
-            report.presentationVersion === 6
+            [6, 7].includes(report.presentationVersion ?? 0)
               ? guidance.condition.trim().replace(/[.!?。！？।]+$/u, "")
               : guidance.condition,
         });
