@@ -1,3 +1,19 @@
+# Güncel — Tüm pipeline aşamalarında Vize Hazırlığı
+
+29 Kasım 2026 · **Staging / yalnız TEST**
+
+- [Settings → Pipeline Stages](https://staging.findandstudy.com/admin/settings): Lead, Student ve Application için her kayıtlı aşamada görünür Vize Hazırlığı aç/kapat anahtarı. [Bağımsız pipeline’lar](https://staging.findandstudy.com/staff/pipelines): Pipeline settings → Stages bölümünde her kayıtlı aşamada aynı kontrol. Birden fazla aşama seçilebilir. Vize ayarının ayrı Save düğmesi olduğu ekranda belirtilir.
+- [Taslak PR #45](https://github.com/findandstudy/Find-And-Study-OS/pull/45), runtime kod kaynakları `267667a7` + `4cdf998f`. Staging entegrasyon commit’i `f3de21d7ccf94833da08a1ad4c9273e85ae3cb5c`, release `staging-20261129T115602Z-f3de21d7ccf9`, imaj `findandstudy-staging-app:editorial-f3de21d7`. Deploy exit=0; public health yeni sürüm ve dbConnected=true; kaynak temiz. DB konteyneri aynı kaldı; migration/backfill yok. PR’lar merge edilmedi.
+- Ayar kimliği pipeline türü + bağımsız board kimliği + aşama anahtarıdır. Eski türsüz ayarlar Application olarak okunur. Eski Application davet dedup anahtarı korunur. E-posta/WhatsApp seçimi mevcut merkezi kütüphanede doğrulanır. Pasifleştirme, kullanılamayan bir gönderici yüzünden engellenmez. Geçersiz/başka tenant/arşivlenmiş bağımsız aşama yeni aktivasyonu ve mock taşıyıcıyı engeller.
+- **Test:** 43/43 odaklı yerel test ve son pasifleştirme düzeltmesinde 9/9 HTTP/PostgreSQL tekrarı geçti. API/UI TypeScript ve 23 dil parity PASS. Son staging build’inde 190/190 ön yüz, 3/3 admin ve 44/44 blog+vize domain/PDF testi PASS. Disposable PostgreSQL test sonunda durduruldu. Guard’lı scope-fixture SQL yalnız bu disposable DB’de kullanıldı; staging’e uygulanmadı.
+- **UI kanıtı:** Lead/New, Student/Active ve Application/Inquiry kontrolleri ayrı ayrı açılıp Save ile kaydedildi. Reload sonrası üçü de açıktı. Lead kapatıldıktan sonra Student hâlâ açıktı. Sentetik “TEST — UI ve çeviri kontrolü” bağımsız pipeline’ında ilk iki aşama birlikte açıldı; reload sonrası [true,true,false] okundu. İlkini kapatınca ikincisi açık kaldı. İş bitiminde denenmiş üç core kontrol ve üç bağımsız kontrol reload sonrası [false,false,false] olarak doğrulandı. Kayıt/öğrenci taşınmadı, stage adı/renk/akış değiştirilmedi. Kullanıcı için Visa OK aşama editörü açık bırakıldı.
+- **Sınır:** Bu teslim aşama yapılandırması ve sentetik yürütmedir. Gerçek Lead/Student/Application/work-card writer’ları gerçek öğrenci dosyası açmaya bağlanmış değildir. Gerçek öğrenci pilotu, model sağlayıcısı ve gerçek e-posta/WhatsApp gönderimleri kapalıdır. Onaylı rota, kabul/depozito uygunluğu ve öğrenci rızası/gönderimi koşulları atlanmaz. Eski rapor ve belgeler korunur.
+- Yeni iki açıklama 23 dilde eklendi. Kaynak branch’teki geliştirme amaçlı i18n üreticisi ayrıca mevcut ek anahtarları silmeden koruyacak şekilde düzeltildi; bu utility runtime’da çalıştırılmıyor.
+
+Ayrıntı: [Tüm pipeline aşamaları notu](VISA_ALL_PIPELINE_STAGES_2026-11-29.md). Önceki admin workspace ve içerik/SEO işleri aşağıdaki kanıtlarıyla korunur.
+
+---
+
 # Güncel — Vize Hazırlığı
 
 29 Kasım 2026 · Destinasyon ve rota odaklı yönetim · **Staging / yalnız TEST**

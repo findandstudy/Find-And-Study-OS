@@ -34,7 +34,7 @@ const areas={en:['Document completeness','Document currency','Information consis
 for(const locale of Object.keys(rows))rows[locale].push(...areas[locale]);
 const locales=fs.readdirSync(dir).filter(name=>name.endsWith('.json'));
 if(locales.length!==Object.keys(rows).length)throw Error('Locale denominator changed');
-for(const name of locales){const locale=path.basename(name,'.json'),values=rows[locale];if(!values||values.length!==keys.length)throw Error('Missing translation '+locale);const file=new URL(name,dir),data=JSON.parse(fs.readFileSync(file,'utf8'));data.visaWorkflow=Object.fromEntries(keys.map((key,index)=>[key,values[index]]));fs.writeFileSync(file,JSON.stringify(data,null,2)+'\n');}
+for(const name of locales){const locale=path.basename(name,'.json'),values=rows[locale];if(!values||values.length!==keys.length)throw Error('Missing translation '+locale);const file=new URL(name,dir),data=JSON.parse(fs.readFileSync(file,'utf8'));data.visaWorkflow={...data.visaWorkflow,...Object.fromEntries(keys.map((key,index)=>[key,values[index]]))};fs.writeFileSync(file,JSON.stringify(data,null,2)+'\n');}
 console.log('Visa workflow: '+locales.length+' languages, '+keys.length+' translated labels each');
 // Small shared projection for the API's PDF renderer, instead of bundling the
 // complete frontend dictionaries or introducing a second translation engine.
