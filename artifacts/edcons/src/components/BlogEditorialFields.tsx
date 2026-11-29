@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import type { BlogEditorial } from "@workspace/api-zod";
 import { useI18n } from "@/hooks/use-i18n";
 import { Input } from "@/components/ui/input";
@@ -9,6 +10,15 @@ export function BlogEditorialFields({ value, onChange }: {
   value: BlogEditorial; onChange: (value: BlogEditorial) => void;
 }) {
   const { t } = useI18n();
+  const sourceValue = (value.sourceUrls ?? []).join("\n");
+  const [sourceText, setSourceText] = useState(sourceValue);
+  const lastSourceValue = useRef(sourceValue);
+  useEffect(() => {
+    if (sourceValue !== lastSourceValue.current) {
+      lastSourceValue.current = sourceValue;
+      setSourceText(sourceValue);
+    }
+  }, [sourceValue]);
   const update = (patch: Partial<BlogEditorial>) => onChange({ ...value, ...patch });
   const field = (key: "focusKeyword" | "relatedKeywords" | "shortAnswer" | "imageAlt" | "reviewerName",
     label: string, multiline = false) => <div className="space-y-1.5" key={key}>
@@ -37,8 +47,14 @@ export function BlogEditorialFields({ value, onChange }: {
           onChange={e => update({ reviewedOn: e.target.value || undefined })} /></div>
     </div>
     <div className="space-y-1.5"><Label htmlFor="blog-sources">{t("blogSeo.sources")}</Label>
-      <Textarea id="blog-sources" dir="ltr" value={(value.sourceUrls ?? []).join("\n")}
-        onChange={e => update({ sourceUrls: e.target.value.split("\n").filter(line => line.trim()) })} /></div>
+      <Textarea id="blog-sources" dir="ltr" value={sourceText}
+        onChange={e => {
+          const raw = e.target.value;
+          const sourceUrls = raw.split("\n").map(line => line.trim()).filter(Boolean);
+          lastSourceValue.current = sourceUrls.join("\n");
+          setSourceText(raw);
+          update({ sourceUrls });
+        }} /></div>
     <div className="flex items-center justify-between"><h5 className="font-medium">{t("blogSeo.faq")}</h5>
       <Button type="button" size="sm" variant="outline" disabled={(value.faq?.length ?? 0) >= 12}
         onClick={() => update({ faq: [...(value.faq ?? []), { question: "", answer: "" }] })}>{t("common.add")}</Button></div>
