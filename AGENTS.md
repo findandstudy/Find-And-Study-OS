@@ -951,3 +951,14 @@ release staging-20261129T053414Z-2b7e81159b57. Typecheck/frontend build190test/
 bundle/health PASS. Gerçek UI'da Enter+ikinci URL yazımı ve save/reopen PASS.
 İlk kayıttaki admin-login kabul beklemesi kapandı. TEST taslak yayınlanmadı;
 indexing OFF. Yeni migration veya Apply production etkisi yok.
+
+### 29 Kasım — gerçek OpenAI blog üretimi UI testi
+Kullanıcı onayıyla UI Create with AI üzerinden1 İngilizce taslak ID2 üretildi.
+Alt kategori TEST Applications hedefi editorial yönergeyle otomatik seçildi.
+Body/excerpt/slug,focus+5related keywords,kısa yanıt,4FAQ,meta56/152,OG/Twitter
+ve Article/Breadcrumb preview reload/reopen sonrası korundu. Taslak yayınlanmadı.
+İki açık eksik: AI formunda explicit category picker yok; başarılı UCAS source
+record/body mevcutken yeni sourceUrls alanı boş, JSON-LD citation yok. Bunlar
+bu testte elle doldurulmadı veya onarıldı diye sunulmadı. Reviewer/date isteğe
+uygun boş; görsel üretilmediğinden cover/alt/social image boş. Sonraki düzeltmede
+bu iki entegrasyon boşluğunu ele al. Detay mevcut blog SEO kabul raporunda.

@@ -49,3 +49,23 @@ User signed in and authorized continuation. All changes below used the browser U
 - Retested Enter followed by typing a second source character by character; both URLs persisted through save, full reload and reopen. Existing keyword, summary, date and FAQ remained intact.
 - Exact release health200/dbConnected true and deployment gates PASS.
 Two TEST categories and one TEST draft remain for review. No test blog article was published; no AI API generation or real messaging was invoked. Mobile viewport and external Google Rich Results were not tested in this acceptance.
+
+## Real system AI generation UI test — 29 November 2026
+User explicitly authorized generating one blog through the staging UI and checking automatic field population. Used Create with AI, English, standard depth, the public https://www.ucas.com/international URL plus general planning notes. Editorial direction named the existing child TEST Applications under TEST Blog UI. No generated fields were manually populated after creation.
+
+Created draft ID2, slug how-to-organise-university-application-documents, title How to Organise Your University Application Documents: A Practical Checklist. The UI reported OpenAI and one web source used. Full page reload and reopening confirmed persistence.
+
+Observed PASS:
+- AI assigned the intended child category; editor and JSON-LD breadcrumb contain parent and child.
+- Article HTML, excerpt, slug, author assignment, read time generated.
+- Focus keyword university application documents, five comma-separated related keywords, concise answer and four question-answer pairs generated.
+- Meta title56 characters and description152 characters; OG/Twitter title and description generated and visible in search/social previews.
+- Article/WebPage/BreadcrumbList preview generated with saved ID2 canonical path.
+- Reviewer/date remained empty as explicitly requested because no human review occurred.
+- Cover/social images and image alt remained empty; no image was generated or supplied in this flow. This test does not prove image generation.
+
+Observed defects/limitations (not repaired or masked during this test):
+1. AI creation form has no explicit category/subcategory picker. Targeting the existing child worked via editorial direction, but this is not a deterministic user selection control.
+2. AI source record and article body reference the successfully read UCAS URL, while the new Source URLs field stays empty after reload. Article JSON-LD citation is consequently absent. Sources are not lost from the source record/body, but the new editorial-source projection is not fully connected.
+
+Draft remains unpublished. No manual source patch, regeneration, code deployment, production action or external student/agent message was performed in this test. Previous UI-save acceptance remains valid; this separate live-provider generation test identified the two remaining integration gaps.
