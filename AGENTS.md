@@ -971,3 +971,7 @@ UI üzerinden 24 yeni tam kapsam eklendi: toplam 28 rota, 130 rotaya bağlı kay
 ### 29 Kasım 2026 — Öğrenci portalı ara işi
 
 Vize korunarak ayrı codex/staging-student-portal-fit-20261129 worktree/branch ve draft PR #48 oluşturuldu. Kod 8048b5ba; staging integration da3c3479675a90852b77969058895c4ce3a1be27 / release staging-20261129T163221Z-da3c3479675a. Account/Messages fit, Course Finder ortak araç çubuğu ve student self belge/AI/review akışı. 199+4+46 remote test, 23 dil, TypeScript/build PASS; deploy exit0/health dbConnected=true. Öğrenci oturumunda staging UI son kontrolü açık; yalnız localhost sentetik mock AI uçtan uca geçti. Migration/production/gerçek gönderim yok. Vize 28 taslak kapsam ve 8121ee01 dönüş noktası korunur. Ayrıntı docs/STUDENT_PORTAL_UX_GUNCEL_2026-11-29.md.
+
+### 29 Kasım 2026 — Ortak self-service parola formu (deploy bekliyor)
+
+Kod 7e29173a, PR #48: Student/Agent/Staff-Admin ortak AccountPasswordForm, mevcut authenticated self API; 8 karakter/büyük harf/rakam politikası. 202 test, TypeScript, 23 dil, build/budget PASS. Sentetik boş form desktop/390px UI PASS; gerçek parola değişimi yapılmadı. Hostinger terminal expired ve kullanıcı öğrenci oturumu bağlı browser 2'de görünmedi; son staging release da3c3479675a, yeni parola formu henüz deploy değil. Erişimden sonra yalnız 7e29173a cherry-pick/build/CAS deploy ve öğrenci UI testi tamamlanmalı. Vize dönüş noktası aynı; docs/STUDENT_PORTAL_UX_GUNCEL_2026-11-29.md.
