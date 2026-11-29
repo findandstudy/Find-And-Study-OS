@@ -74,7 +74,7 @@ import { readWebsiteCatalogInventory } from "../lib/websiteCatalogInventory";
 import detailContentRouter from "./website-detail-content";
 import translationJobsRouter from "./website-translation-jobs";
 import { inspectWebsitePageBlockLinks, inspectWebsitePageTranslations, type PublicationPreflightIssue } from "../lib/websitePagePublicationPreflight";
-import { BLOG_AI_LIMITS, parseBlogAiDraft, readBlogAiSources, bindBlogInternalLinks, blogLinkedReferences } from "../lib/blogAiDraft";
+import { BLOG_AI_LIMITS, parseBlogAiDraft, readBlogAiSources, bindBlogInternalLinks, blogLinkedReferences, blogLinkBindings } from "../lib/blogAiDraft";
 import { regenerateDetailContentDraft } from "../lib/websiteDetailRegeneration";
 import { decryptConfig, isEncrypted } from "../lib/encryption";
 import { DEFAULT_WEBSITE_AI_SETTINGS, mergeWebsiteAiSettings, parseWebsiteAiSettings, readWebsiteAiSettings } from "../lib/websiteAiContentPolicy";
@@ -2174,6 +2174,7 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
     const category = selectedCategory ?? categories.find(item => item.slug === draft.categorySlug);
     const editorial = { ...draft.editorial, authorType:'Organization' as const, authorName:'Find And Study',
       relatedEntities:approvedContentReferences([...(draft.editorial.relatedEntities??[]),...blogLinkedReferences(draft.bodyHtml,linkCandidates)],linkCandidates),
+      linkBindings:blogLinkBindings(draft.bodyHtml,linkCandidates),
       sourceLabels:Object.fromEntries(availableSources.map(source=>[source.url,source.title||new URL(source.url).hostname])),
       sourceUrls: [...new Set(availableSources.map(source => source.url))] };
     const tagIds = tags.filter(item => draft.tagSlugs.includes(item.slug)).map(item => item.id);

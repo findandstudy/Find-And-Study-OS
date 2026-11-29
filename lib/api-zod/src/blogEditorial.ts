@@ -23,6 +23,7 @@ export function blogCategoryPath(categories: readonly BlogCategoryNode[], id: nu
 
 export const blogEditorialSchema = z.object({
   relatedEntities: z.array(contentReferenceSchema).max(8).optional(),
+  linkBindings: z.array(contentReferenceSchema.extend({path:z.string().max(2048).regex(/^\/[a-z]{2,3}\/(?:guides|countries|destinations|cities|universities|programs)\/[a-z0-9-]+$/)})).max(16).optional(),
   excludedEntities: z.array(contentReferenceSchema).max(30).optional(),
   automaticLinks: z.boolean().optional(),
   authorType: z.enum(["Organization", "Person"]).optional(),
@@ -49,6 +50,13 @@ export type BlogEditorial = z.infer<typeof blogEditorialSchema>;
 export function readBlogEditorial(value: unknown): BlogEditorial {
   const result = blogEditorialSchema.safeParse(value);
   return result.success ? result.data : {};
+}
+
+/** Share stable identities across translations, never untranslated prose/FAQ or review claims. */
+export function readLocalizedBlogEditorial(source:unknown,localized:unknown):BlogEditorial{
+  const base=readBlogEditorial(source),local=readBlogEditorial(localized);
+  const {relatedEntities,excludedEntities,automaticLinks,linkBindings,authorType,authorName,authorUrl}=base;
+  return {...{relatedEntities,excludedEntities,automaticLinks,linkBindings,authorType,authorName,authorUrl},...local};
 }
 
 export function blogArticleStructuredData(input: {

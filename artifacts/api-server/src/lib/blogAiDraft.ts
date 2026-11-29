@@ -147,6 +147,30 @@ export function blogLinkedReferences(body:string,candidates:readonly import('@wo
   return candidates.filter(candidate=>paths.has(candidate.canonicalPath)).map(({kind,id})=>({kind,id})).slice(0,8);
 }
 
+export function blogLinkBindings(body:string,candidates:readonly import('@workspace/api-zod').ContentLink[]){
+  const refs=blogLinkedReferences(body,candidates);
+  return refs.flatMap(ref=>{const target=candidates.find(item=>item.kind===ref.kind&&item.id===ref.id);return target?[{...ref,path:target.canonicalPath}]:[];});
+}
+
+/** Resolve persisted URL bindings against today's published, same-language nodes.
+ * Unpublished targets become plain text. Legacy ID-bearing URLs also survive slug changes. */
+export function resolveBlogBodyLinks(body:string,bindings:NonNullable<import('@workspace/api-zod').BlogEditorial['linkBindings']>,candidates:readonly import('@workspace/api-zod').ContentNode[],locale:string):string{
+  const document=new JSDOM(body).window.document;
+  const segments:Record<string,string>={guides:'article',countries:'destination',destinations:'destination',cities:'city',universities:'university',programs:'program'};
+  for(const anchor of document.querySelectorAll('a[href]')){
+    const raw=anchor.getAttribute('href')??'';
+    let path=raw;
+    try{const url=new URL(raw);if(!['findandstudy.com','www.findandstudy.com','staging.findandstudy.com'].includes(url.hostname))continue;path=url.pathname;}catch{/* Relative path. */}
+    const match=path.match(/^\/[a-z]{2,3}\/(guides|countries|destinations|cities|universities|programs)\/([a-z0-9-]+)$/);
+    if(!match)continue;
+    const bound=bindings.find(item=>item.path===path);
+    const legacyId=Number(match[2]!.match(/-(\d+)$/)?.[1]);
+    const target=candidates.find(item=>item.locale===locale&&(bound?item.kind===bound.kind&&item.id===bound.id:legacyId?item.kind===segments[match[1]!]&&item.id===legacyId:item.canonicalPath===path.replace(/^\/[a-z]{2,3}\//,`/${locale}/`)));
+    if(target)anchor.setAttribute('href',target.canonicalPath);else anchor.replaceWith(...anchor.childNodes);
+  }
+  return document.body.innerHTML;
+}
+
 export function parseBlogAiDraft(raw: string, allowedCategories: string[], allowedTags: string[]): BlogAiDraft {
   const withoutFence = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
   let value: Record<string, unknown>;

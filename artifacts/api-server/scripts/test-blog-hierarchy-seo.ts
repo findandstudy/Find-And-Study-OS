@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { blogPublicationDate } from "../src/lib/blogPublicationDate";
 import { selectContentLinks, contentNetworkTitles, type ContentNode } from '@workspace/api-zod';
-import { bindBlogInternalLinks, blogLinkedReferences } from '../src/lib/blogAiDraft';
+import { readLocalizedBlogEditorial } from '@workspace/api-zod';
+import { bindBlogInternalLinks, blogLinkedReferences, blogLinkBindings, resolveBlogBodyLinks } from '../src/lib/blogAiDraft';
 import { blogGuideVisual } from '../src/lib/blogGuideVisual';
 import { blogPresentation, blogCategoryTrail, blogCategoryPath, blogEditorialSchema, readBlogEditorial, blogArticleStructuredData } from "@workspace/api-zod";
 import { renderPublicCatalogHtml } from "../src/lib/publicCatalogRenderContract";
@@ -125,4 +126,19 @@ test('article schema identifies editorial teams honestly and provides a real vis
   assert.equal(data['@graph'][0]?.author?.['@type'],'Organization');
   const png=await blogGuideVisual('TEST guide <script>','<h2>Compare documents</h2><h2>Record questions</h2><h2>Plan next steps</h2>');
   assert.equal(png.subarray(1,4).toString(),'PNG');assert.ok(png.length>1000);
+});
+test('body links follow stable identities after slug changes and disappear on withdrawal',()=>{
+  const body='<p><a href="/en/countries/turkey">Turkey</a><a href="/en/programs/old-program-4">Programme</a><a href="https://www.ucas.com/international">UCAS</a></p>';
+  const bindings=blogLinkBindings(body,network);
+  const changed=network.map(node=>node.kind==='destination'?{...node,canonicalPath:'/en/countries/turkiye'}:node);
+  const html=resolveBlogBodyLinks(body,bindings,changed,'en');
+  assert.ok(html.includes('href="/en/countries/turkiye"'));assert.ok(html.includes('href="/en/programs/test-medicine-4"'));
+  const withdrawn=resolveBlogBodyLinks(body,bindings,[],'en');
+  assert.ok(!withdrawn.includes('href="/en/'));assert.ok(withdrawn.includes('Programme'));assert.ok(withdrawn.includes('https://www.ucas.com/international'));
+  const translated=resolveBlogBodyLinks(body,bindings,network.map(node=>({...node,locale:'tr',canonicalPath:node.canonicalPath.replace('/en/','/tr/')})),'tr');
+  assert.ok(translated.includes('href="/tr/countries/turkey"'));assert.ok(!translated.includes('href="/en/'));
+});
+test('translations inherit reference identities without copying English FAQ or review claims',()=>{
+  const value=readLocalizedBlogEditorial({relatedEntities:[{kind:'program',id:4}],faq:[{question:'English?',answer:'English answer'}],reviewerName:'TEST Reviewer'},{shortAnswer:'Türkçe özet'});
+  assert.deepEqual(value.relatedEntities,[{kind:'program',id:4}]);assert.equal(value.shortAnswer,'Türkçe özet');assert.equal(value.faq,undefined);assert.equal(value.reviewerName,undefined);
 });
