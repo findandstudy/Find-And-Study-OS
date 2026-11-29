@@ -169,7 +169,7 @@ export type VisaCaseReport = {
   program: string;
   brand: "Find And Study";
   /** Frozen presentation; absent on historical reports. Never resolved at download. */
-  presentationVersion?: 2 | 3 | 4 | 5;
+  presentationVersion?: 2 | 3 | 4 | 5 | 6;
   guidance?: {
     requirements: Array<{
       code: string;

@@ -41,6 +41,8 @@ export function visaReportGuidance(report: VisaCaseReport, locale: string) {
       const guidance = report.guidance?.requirements.find(
         (row) => row.code === check.code,
       );
+      const document =
+        report.presentationVersion === 6 ? `“${check.name}”` : check.name;
       let advice: string;
       if (check.state === "verified") advice = text("ready");
       else if (check.state === "optional" || check.state === "not_applicable")
@@ -53,8 +55,11 @@ export function visaReportGuidance(report: VisaCaseReport, locale: string) {
         guidance.conditionDecision === "unknown"
       )
         advice = text("condition", {
-          document: check.name,
-          condition: guidance.condition,
+          document,
+          condition:
+            report.presentationVersion === 6
+              ? guidance.condition.trim().replace(/[.!?。！？।]+$/u, "")
+              : guidance.condition,
         });
       else
         advice = text(
@@ -65,7 +70,7 @@ export function visaReportGuidance(report: VisaCaseReport, locale: string) {
               : check.state === "conflicting"
                 ? "clarify"
                 : "pending",
-          { document: check.name },
+          { document },
         );
       const explanation = guidance?.explanation;
       const extra =
