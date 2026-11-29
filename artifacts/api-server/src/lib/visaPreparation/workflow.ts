@@ -520,7 +520,7 @@ export function createVisaReport(
     (row) =>
       row.assessment.inputHash === assessment.inputHash &&
       row.kind === kind &&
-      row.presentationVersion === 3 &&
+      row.presentationVersion === 4 &&
       visaHash(row.branding ?? null) === visaHash(branding ?? null),
   );
   if (existing) return existing;
@@ -557,7 +557,7 @@ export function createVisaReport(
     institution: item.application.institution,
     program: item.application.program,
     brand: "Find And Study" as const,
-    presentationVersion: 3 as const,
+    presentationVersion: 4 as const,
     ...(branding ? { branding: structuredClone(branding) } : {}),
     sourceLanguage: instruction.data.language,
     sources,
