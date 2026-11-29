@@ -137,7 +137,7 @@ Requirements:
 - Keep metaTitle at most 60 characters and metaDescription at most 160 characters.
 - Choose a natural focus keyword and related phrases from the article's actual topic. Write an evidence-based short answer that stands alone. Include at most five useful question-answer pairs supported by the supplied evidence. Leave faq empty when the evidence does not support useful answers. Do not invent an image description when no image is supplied. Never invent a reviewer or review date.
 - Choose categorySlug and tagSlugs only from the supplied allowed values; otherwise return an empty value.
-- If source URLs are supplied, cite material claims with descriptive links and finish with a compact References section. Do not expose internal source notes or editorial instructions.
+- Keep bodyHtml for the main article only. Put all FAQ pairs exclusively in editorial.faq; never repeat them in bodyHtml. The system renders the sources list, so do not append a References/Sources section. Inline contextual source links are allowed. Never include draft, test, workflow-status or AI-production labels in any output language. Do not expose internal source notes or editorial instructions.
 
 ${ctx}`,
   improveTone: (ctx) => `Improve the tone and make this text more professional and engaging: ${ctx}. Return only the improved text.`,

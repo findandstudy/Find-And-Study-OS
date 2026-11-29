@@ -1,3 +1,4 @@
+import { blogPresentation } from "@workspace/api-zod";
 import { blogArticleStructuredData } from "@workspace/api-zod";
 import { projectPublicTuition, publicMinorAmount, publicCurrency } from "./publicCatalogTuition";
 import { JSDOM } from "jsdom";
@@ -1147,7 +1148,8 @@ function articlePlainText(value: string): string {
 
 function renderArticleDetail(model: Extract<PublicCatalogRenderModel, { kind: "article_detail" }>): string {
   const article = model.article;
-  const body = articlePlainText(article.body);
+  const presentation = blogPresentation(article.body, article.editorial);
+  const body = articlePlainText(presentation.body);
   const related = model.relatedArticles.length > 0
     ? `<section class="mt-14" aria-label="Related guides"><h2 class="text-2xl font-bold">Related guides</h2><div class="mt-5 grid gap-4 sm:grid-cols-2">${model.relatedArticles.map((item) => `<article><a href="${escapeHtml(item.canonicalPath)}" class="font-semibold">${escapeHtml(item.title)}</a>${item.excerpt ? `<p>${escapeHtml(item.excerpt)}</p>` : ""}</article>`).join("")}</div></section>`
     : "";
@@ -1163,8 +1165,8 @@ function renderArticleDetail(model: Extract<PublicCatalogRenderModel, { kind: "a
       ${article.authorName ? `<p>${escapeHtml(article.authorName)}</p>` : ""}
       ${article.editorial?.shortAnswer ? `<p class="mt-6 text-lg">${escapeHtml(article.editorial.shortAnswer)}</p>` : ""}
       <div class="mt-10 whitespace-pre-line leading-7">${escapeHtml(body)}</div>
-      ${article.editorial?.faq?.length ? `<section class="mt-8">${article.editorial.faq.map(item => `<details><summary>${escapeHtml(item.question)}</summary><p>${escapeHtml(item.answer)}</p></details>`).join("")}</section>` : ""}
-      ${article.editorial?.sourceUrls?.length ? `<ul>${article.editorial.sourceUrls.map(url => `<li><a href="${escapeHtml(url)}" rel="noopener noreferrer">${escapeHtml(url)}</a></li>`).join("")}</ul>` : ""}
+      ${presentation.faq.length ? `<section class="mt-8">${presentation.faq.map(item => `<details><summary>${escapeHtml(item.question)}</summary><p>${escapeHtml(item.answer)}</p></details>`).join("")}</section>` : ""}
+      ${presentation.sourceUrls.length ? `<ul>${presentation.sourceUrls.map(url => `<li><a href="${escapeHtml(url)}" rel="noopener noreferrer">${escapeHtml(url)}</a></li>`).join("")}</ul>` : ""}
       ${article.editorial?.reviewerName ? `<p>${escapeHtml(article.editorial.reviewerName)}${article.editorial.reviewedOn ? " · " + escapeHtml(article.editorial.reviewedOn) : ""}</p>` : ""}
     </article>
     ${related}

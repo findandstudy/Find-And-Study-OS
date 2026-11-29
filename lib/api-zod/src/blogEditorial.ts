@@ -80,3 +80,16 @@ export function blogArticleStructuredData(input: {
     }],
   };
 }
+
+// Shared by server HTML, client rendering and listing/detail read-time projections.
+export function blogPresentation(html: string, editorial: BlogEditorial = {}) {
+  const body = html.replace(/^(\s*(?:<article\b[^>]*>\s*)?)(?:<p\b[^>]*>\s*(?:<strong\b[^>]*>)?\s*(?:Draft planning guide|Draft article|AI-generated draft|Draft)\s*(?:<\/strong>)?\s*<\/p>)\s*/i, "$1");
+  const plain = (value: string) => value.replace(/<[^>]*>/g, " ").replace(/&(?:nbsp|amp|quot|apos|#\d+);/gi, " ").replace(/\s+/g, " ").trim().toLocaleLowerCase();
+  const bodyText = plain(body);
+  const faq = (editorial.faq ?? []).filter(item => !(bodyText.includes(plain(item.question)) && bodyText.includes(plain(item.answer))));
+  const referenceLists = [...body.matchAll(/<(?:ul|ol)\b[^>]*>[\s\S]*?<\/(?:ul|ol)>/gi)].map(match => match[0]).join(" ");
+  const linked = new Set([...referenceLists.matchAll(/href\s*=\s*["']([^"']+)["']/gi)].map(match => match[1]!.replace(/&amp;/g, "&")));
+  const sourceUrls = [...new Set(editorial.sourceUrls ?? [])].filter(url => !linked.has(url));
+  const visibleText = [bodyText, plain(editorial.shortAnswer ?? ""), ...faq.map(item => plain(item.question + " " + item.answer))].join(" ");
+  return { body, faq, sourceUrls, readTime: Math.max(1, Math.ceil(visibleText.split(/\s+/).filter(Boolean).length / 200)) };
+}

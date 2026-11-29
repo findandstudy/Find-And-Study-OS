@@ -1,5 +1,5 @@
 import { safeOutboundRequest } from "./safeOutboundRequest";
-import { readBlogEditorial, type BlogEditorial } from "@workspace/api-zod";
+import { blogPresentation, readBlogEditorial, type BlogEditorial } from "@workspace/api-zod";
 
 export const BLOG_AI_LIMITS = {
   maxSources: 4,
@@ -150,7 +150,7 @@ export function parseBlogAiDraft(raw: string, allowedCategories: string[], allow
     title,
     slug: safeBlogSlug(value.slug, title),
     excerpt,
-    bodyHtml,
+    bodyHtml: blogPresentation(bodyHtml).body,
     metaTitle,
     metaDescription,
     ogTitle: cleanString(value.ogTitle, 180) || metaTitle,

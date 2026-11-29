@@ -1,3 +1,4 @@
+import { blogPresentation } from "@workspace/api-zod";
 import { blogArticleStructuredData, type BlogEditorial } from "@workspace/api-zod";
 import { PublicPageHeader } from "./PublicPageHeader";
 import { useEffect, useState } from "react";
@@ -124,10 +125,10 @@ export default function GuideDetail({ routeKey }: { routeKey: string }) {
         {guide.data.editorial?.shortAnswer ? <p className="mt-7 text-lg leading-8">{guide.data.editorial.shortAnswer}</p> : null}
         <div
           className="guide-html prose prose-slate mt-10 max-w-none dark:prose-invert"
-          dangerouslySetInnerHTML={{ __html: sanitizePublicHtmlContent(guide.data.body) }}
+          dangerouslySetInnerHTML={{ __html: sanitizePublicHtmlContent(blogPresentation(guide.data.body, guide.data.editorial).body) }}
         />
-        {guide.data.editorial?.faq?.length ? <section className="mt-10 space-y-3">{guide.data.editorial.faq.map(item => <details key={item.question} className="rounded-xl border p-4"><summary className="cursor-pointer font-semibold">{item.question}</summary><p className="mt-3 whitespace-pre-line leading-7">{item.answer}</p></details>)}</section> : null}
-        {guide.data.editorial?.sourceUrls?.length ? <ul className="mt-8 space-y-2">{guide.data.editorial.sourceUrls.map(url => <li key={url}><a href={url} rel="noopener noreferrer" className="break-all text-primary underline">{url}</a></li>)}</ul> : null}
+        {blogPresentation(guide.data.body, guide.data.editorial).faq.length ? <section className="mt-10 space-y-3">{blogPresentation(guide.data.body, guide.data.editorial).faq.map(item => <details key={item.question} className="rounded-xl border p-4"><summary className="cursor-pointer font-semibold">{item.question}</summary><p className="mt-3 whitespace-pre-line leading-7">{item.answer}</p></details>)}</section> : null}
+        {blogPresentation(guide.data.body, guide.data.editorial).sourceUrls.length ? <ul className="mt-8 space-y-2">{blogPresentation(guide.data.body, guide.data.editorial).sourceUrls.map(url => <li key={url}><a href={url} rel="noopener noreferrer" className="break-all text-primary underline">{url}</a></li>)}</ul> : null}
         {guide.data.editorial?.reviewerName ? <p className="mt-6 text-sm text-muted-foreground">{guide.data.editorial.reviewerName}{guide.data.editorial.reviewedOn ? " · " + guide.data.editorial.reviewedOn : ""}</p> : null}
       </article>
       {guide.related.length > 0 ? (
