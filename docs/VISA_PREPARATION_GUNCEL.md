@@ -1,5 +1,33 @@
 # Güncel — Vize Hazırlığı
 
+29 Kasım 2026 · İkinci dilim · **Staging / yalnız TEST**
+
+- [Yönetim ekranı](https://staging.findandstudy.com/admin/visa-preparation): beşinci **Preparation workflow / Hazırlık akışı** sekmesi eklendi. Application aşama editörü aynı kural bileşenini kullanır.
+- [Taslak PR #43](https://github.com/findandstudy/Find-And-Study-OS/pull/43), kaynak `7df3c94758f2f2f048af75b3c6608d7780384da9`; ilk dilim PR #41 ayrı kaldı. PR’lar merge edilmedi.
+- Staging entegrasyon commit’i `0c1f6c1cd45ba9b25d030eb8dfa5c2752c192aaf`; release `staging-20261129T092410Z-0c1f6c1cd45b`; imaj `findandstudy-staging-app:editorial-0c1f6c1c`. `/api/health` yeni release ve `dbConnected=true` döndürdü. Kaynak ağacı temiz; DB konteyneri yeniden başlatılmadı.
+- `0151` yetkili `fas_migrator` çalıştırıcısıyla uygulandı: **152/152 ledger**, altı visa tablosunda FORCE RLS. Yeni tablo dışında mevcut kayıt backfill’i veya veri aktarımı yok.
+- Migration öncesi `staging-backup-20261129T091253Z-0c1f6c1cd45b` checksum doğrulandı ve ayrı, ağ erişimi kapalı PostgreSQL’e geri yüklenip 151 kayıtlık ledger doğrulandı. Geçici geri yükleme/test konteynerleri kapandı; migration için geçici secret kopyası kaldırıldı.
+- Gerçek e-posta/WhatsApp kapalı, arka plan işleri kapalı, Journey off, non-root `10042:10042` ve read-only rootfs korundu. Apply production’a dokunulmadı.
+
+## Son kabul kanıtı
+
+| Kontrol | Sonuç |
+| --- | --- |
+| Windows, ayrı disposable PostgreSQL 16 / HTTP / gerçek PDF | **34/34 PASS**. Yetki, CSRF, tenant RLS, Excel hata/çakışma/tekrar/roundtrip, bağımsız kaynak onayı, consent/submission, kritik eksik, mock bildirim, yarış/rollback, immutable PDF, eksik artefakt üretimi ve HTTP listener restart sonrası aynı SHA-256. |
+| Linux, VPS’te ağ erişimsiz sentetik PostgreSQL ve HTTP | Aynı **34/34 PASS**. Gerçek staging kullanıcı/öğrenci tablosu veya gerçek gönderim kullanılmadı. Test HTTP harness’i session/CSRF kullandı; tam uygulamadaki tüm gerçek rol/grant varyasyonlarının pilot kabulü olduğu iddia edilmez. |
+| Birleşik staging build | **190/190** ön yüz regresyonu ve **40/40** blog+vize odaklı test PASS; API/UI TypeScript, build, 23 dil key/placeholder ve bundle kontrolleri PASS. |
+| Staging UI | Beşinci sekme açıldı. TEST aşama kuralı kaydedildi ve yeniden yüklemede korundu. Mevcut merkezi e-posta/WhatsApp seçimleri gösterildi; eksik seçimde Save kapalı ve automatic delivery disabled uyarısı görüldü. Onaysız rota ile aktivasyon **Source review required** gösterdi; dosya oluşmadı. Test kuralı pasife döndürüldü ve tekrar yüklemede pasif olduğu doğrulandı. |
+| Mobil UI | 390 px viewport’ta 375 px belge genişliği; yatay taşma ve ham çeviri anahtarı yok. Masaüstü görünümü tekrar kontrol edildi. |
+| PDF görsel | EN/TR/AR/ZH örnekleri bir sayfa; uzun ön değerlendirme 11 sayfa. Arapça RTL ve Çince glifler, satır/sayfa taşması kontrol edildi. Tüm 23 dilde aynı değerlendirme snapshot’ı kontrol edildi; resmî kural içerikleri kaynak dilinde açıkça korunur. |
+
+**Açık sınır:** Staging ana katalogdaki TEST rota/kaynak/talimat taslakları bağımsız onay bekler; bu kapı atlanmadı. Bu nedenle ana staging UI’de pozitif öğrenci dosyası/PDF örneği yaratılmadı; pozitif onay→belge→rapor→download ve tekrar/izolasyon senaryoları izole sentetik HTTP/PostgreSQL’de kanıtlandı. Gerçek application writer’ı, gerçek belge/OCR ingest’i, gerçek öğrenci onayı/pilotu ve sağlayıcı gönderimi bağlı değildir. Model sağlayıcısı yolu hazırlanmış fakat etkinleştirilmemiştir; varsayılan sentetik açıklama simülasyonudur. TEST skoru gerçek ürün ağırlık onayı değildir. Bunlar tamamlanmış canlı yetenek olarak sunulamaz.
+
+Önceki SEO/içerik işine dönüş noktası: `Find-And-Study-OS-Staging-Blog-Seo/STAGING_EDITORIAL_IMPROVEMENTS_2026-11-29.md`, kaynak `236065ff`, önceki staging `d96fe6ad`; içerik/okuma araçları bu vize release’inde korunmuştur. Bu işte yeniden içerik üretimi veya yayın durumu değişikliği yapılmadı.
+
+---
+
+# Önceki teslim ve uygulama kaydı
+
 28 Kasım 2026 · İlk teslim · Staging
 
 - [Vize Hazırlığı yönetimi](https://staging.findandstudy.com/admin/visa-preparation), Katalog ve Akademi menüsü altında. Mevcut yönetici oturumu gerekir.
