@@ -66,7 +66,7 @@ export function visaReportHtml(report: VisaCaseReport, locale: string): string {
   <p class="meta">${label("language")}: ${escape(report.sourceLanguage)} → ${escape(locale)}</p>
   <p><a href="${statusUrl}">${label("current")}</a></p><footer class="footer">${escape(report.reference)} · ${escape(report.createdAt.slice(0, 10))} · TEST</footer>
   </body></html>`;
-  if (report.presentationVersion !== 2) return html;
+  if (![2, 3].includes(report.presentationVersion ?? 0)) return html;
   const brand = report.branding;
   const color = (value: string | undefined, fallback: string) =>
     value && /^#[a-f0-9]{6}$/i.test(value) ? value : fallback;
@@ -107,6 +107,7 @@ export function visaReportHtml(report: VisaCaseReport, locale: string): string {
   const styles = `<style>
     :root{--brand:${primary};--accent:${accent}}body{color:#17283e}h2{color:var(--brand)}
     .report-header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e0e7ef;padding-bottom:16px;gap:20px}.brand-lockup{max-width:72%}.report-logo{display:block;max-width:220px;max-height:65px;object-fit:contain}.brand{color:var(--brand)}.report-meta{text-align:end;color:#64748b;font-size:10px}.report-title{display:flex;gap:13px;align-items:center;padding:20px 0 8px}.title-mark{width:5px;height:49px;background:var(--accent);border-radius:8px}.report-title h1{color:var(--brand);margin:0 0 4px}.notice{font-size:9px;background:#f7f9fc}.identity{margin-bottom:15px}.score-dashboard{break-inside:avoid;border:1px solid #e0e7ef;border-radius:16px;padding:17px;background:#fafcfe;margin:16px 0}.overall{display:flex;align-items:center;gap:20px;padding-bottom:17px;border-bottom:1px solid #e0e7ef}.overall h2{font-size:16px;margin:0 0 7px}.overall .meta{max-width:300px}.ring{position:relative;flex:0 0 110px;width:110px;height:110px}.ring svg{width:110px;height:110px}.ring-value{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:800;color:var(--brand);direction:ltr}.ring-value small{font-size:11px;margin:9px 0 0 3px}.area-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:14px}.area-card{background:white;border:1px solid #e6ebf2;border-radius:10px;padding:12px}.area-heading{display:flex;justify-content:space-between;align-items:center;direction:ltr}.area-index{font-size:10px;color:#72829a}.area-heading strong{font-size:20px;color:var(--brand)}.area-heading small{font-size:10px;font-weight:400}.area-card p{font-weight:600;font-size:11px;margin:4px 0 10px}.track{height:5px;background:#e9eef5;border-radius:6px;overflow:hidden}.track div{height:5px;border-radius:6px}th{background:#eef2f7;color:var(--brand)}a{color:var(--brand)}.source{padding:9px 12px;border:1px solid #e3e9f1;border-radius:8px}.footer{border-top:1px solid #e0e7ef;padding-top:10px}
+  ${report.presentationVersion === 3 ? "li{break-inside:avoid;margin-bottom:8px}" : ""}
   </style>`;
   return html
     .replace("</head>", styles + "</head>")
