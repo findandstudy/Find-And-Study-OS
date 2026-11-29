@@ -50,7 +50,7 @@ const LANGUAGES = SYSTEM_LANGUAGE_OPTIONS;
 
 export default function StudentAccount() {
   const { user } = useAuth(true);
-  const { t, lang, setLang } = useI18n();
+  const { t, lang, dir, setLang } = useI18n();
   const { toast } = useToast();
   const qc = useQueryClient();
 
@@ -217,20 +217,22 @@ export default function StudentAccount() {
   const initials = `${user?.firstName?.[0] || ""}${user?.lastName?.[0] || user?.email?.[0] || "?"}`.toUpperCase();
 
   return (
-      <div className="space-y-6 max-w-3xl">
+      <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
         <div>
           <h1 className="text-2xl font-display font-bold text-foreground">{t("studentAccount.title")}</h1>
           <p className="text-muted-foreground text-sm mt-1">{t("studentAccount.subtitle")}</p>
         </div>
 
-        <Tabs defaultValue="profile">
-          <TabsList className="rounded-xl bg-secondary/50 p-1">
+        <Tabs defaultValue="profile" dir={dir} className="min-w-0">
+          <div className="max-w-full overflow-x-auto pb-1">
+          <TabsList className="w-max min-w-full justify-start rounded-xl bg-secondary/50 p-1 sm:min-w-0">
             <TabsTrigger value="profile"     className="rounded-lg gap-2"><User className="w-4 h-4" /> {t("account.profileTab")}</TabsTrigger>
             <TabsTrigger value="student"     className="rounded-lg gap-2"><GraduationCap className="w-4 h-4" /> {t("account.studentInfoTab")}</TabsTrigger>
             <TabsTrigger value="documents"   className="rounded-lg gap-2"><FolderOpen className="w-4 h-4" /> {t("account.documentsTab")}</TabsTrigger>
             <TabsTrigger value="language"    className="rounded-lg gap-2"><Globe className="w-4 h-4" /> {t("account.languageTab")}</TabsTrigger>
             <TabsTrigger value="security"    className="rounded-lg gap-2"><Shield className="w-4 h-4" /> {t("account.securityTab")}</TabsTrigger>
           </TabsList>
+          </div>
 
           {/* ── Profile ── */}
           <TabsContent value="profile" className="mt-6">
