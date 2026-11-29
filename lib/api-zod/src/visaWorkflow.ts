@@ -66,6 +66,15 @@ export type VisaWorkflowActor = {
   synthetic: boolean;
 };
 export type VisaTestApplication = {
+  /** Server-resolved staging record, never a production enrollment decision. */
+  recordBinding?: {
+    applicationId: number;
+    studentId: number;
+    finalDocumentId: number;
+    finalDocumentHash: string;
+    confirmedBy: number;
+    confirmedAt: string;
+  };
   code: string;
   studentCode: string;
   studentActorId: number;
@@ -97,6 +106,7 @@ export type VisaTestApplication = {
   >;
 };
 export type VisaTestDocument = {
+  sourceDocumentId?: number;
   code: string;
   requirementCode: string;
   version: number;
