@@ -17,6 +17,12 @@ import {
   renderVisaReportPdf,
 } from "../src/lib/visaPreparation/reportPdf";
 import { renderContractHtmlToPdf } from "../src/lib/contractPdf";
+import sharp from "sharp";
+import {
+  snapshotVisaLogo,
+  resolveVisaReportBranding,
+} from "../src/lib/visaPreparation/reportBranding";
+import type { PoolClient } from "pg";
 
 const admin = { id: 980001, role: "admin", synthetic: false },
   student = { id: 980101, role: "student", synthetic: true },
@@ -65,7 +71,9 @@ test("all supported report locales share the same frozen assessment and expose n
   for (const locale of Object.keys(visaWorkflowLabels)) {
     const html = visaReportHtml(report, locale);
     assert.ok(html.includes(visaWorkflowLabels[locale]!.policy!));
-    assert.match(html, />100\/100</);
+    assert.match(html, /<strong>100<small>\/100<\/small>/);
+    assert.match(html, /class="ring-value">95<small>/);
+    assert.equal((html.match(/class="area-card"/g) || []).length, 4);
     assert.match(html, /TEST-VISA-/);
     assert.match(html, /\/status/);
     assert.match(html, /https:\/\/staging.findandstudy.com\/api\//);
@@ -114,6 +122,90 @@ test("the reused HTML renderer denies all external resource requests", async () 
   await renderContractHtmlToPdf({ newPage: async () => page }, "<p>TEST</p>");
   assert.deepEqual(decisions, ["abort", "abort", "abort", "continue"]);
   assert.equal(closed, true);
+});
+
+test("branding is frozen, owner-bound, normalized and cannot introduce remote/executable assets", async () => {
+  const png = await sharp({
+    create: { width: 1200, height: 120, channels: 4, background: "#184578" },
+  })
+    .png()
+    .toBuffer();
+  const logo = await snapshotVisaLogo(
+    "data:image/png;base64," + png.toString("base64"),
+  );
+  assert.ok(logo);
+  assert.ok(
+    (await sharp(Buffer.from(logo.dataUrl.split(",")[1], "base64")).metadata())
+      .width! <= 1024,
+  );
+  await assert.rejects(
+    snapshotVisaLogo("http://127.0.0.1/private"),
+    /branding_logo_local_required/,
+  );
+  await assert.rejects(
+    snapshotVisaLogo("data:image/svg+xml;base64,PHN2Zy8+"),
+    /branding_logo_invalid/,
+  );
+  const report = reportFixture();
+  report.branding = {
+    owner: "agency",
+    ownerId: 78,
+    name: "TEST Agency <script>",
+    primaryColor: "#592B83",
+    accentColor: "#A34D0D",
+    logo,
+  };
+  const { snapshotHash: oldHash, ...body } = report;
+  report.snapshotHash = visaHash(body);
+  const html = visaReportHtml(report, "en");
+  assert.match(html, /data:image\/png;base64/);
+  assert.match(html, /--brand:#592B83/);
+  assert.match(html, /TEST Agency &lt;script&gt;/);
+  assert.doesNotMatch(html, /<script|src="https?:/);
+  const changed = structuredClone(report);
+  changed.branding!.logo!.sha256 = "0".repeat(64);
+  const { snapshotHash: ignored, ...changedBody } = changed;
+  changed.snapshotHash = visaHash(changedBody);
+  assert.throws(() => visaReportHtml(changed, "en"), /report_integrity/);
+  const historical = structuredClone(report);
+  delete historical.presentationVersion;
+  delete historical.branding;
+  const { snapshotHash: ignored2, ...historicalBody } = historical;
+  historical.snapshotHash = visaHash(historicalBody);
+  assert.match(visaReportHtml(historical, "en"), /class="hero"/);
+  assert.doesNotMatch(visaReportHtml(historical, "en"), /score-dashboard|<img/);
+  const { state, catalog, application } = workflowFixture();
+  const item = activateVisaCase(state, catalog, application, admin, now);
+  item.application.agentActorId = 980201;
+  const query = async (sql: string, args?: unknown[]) => {
+    assert.match(sql, /FROM agents WHERE user_id=\$1/);
+    assert.deepEqual(args, [980201]);
+    return {
+      rows: [
+        {
+          id: 78,
+          name: "TEST Agency",
+          logo: null,
+          primary: "#592B83",
+          accent: "#A34D0D",
+        },
+      ],
+    };
+  };
+  const selected = await resolveVisaReportBranding(
+    { query } as unknown as PoolClient,
+    item,
+  );
+  assert.equal(selected.owner, "agency");
+  assert.equal(selected.ownerId, 78);
+  assert.equal(selected.primaryColor, "#592B83");
+  await assert.rejects(
+    resolveVisaReportBranding(
+      { query: async () => ({ rows: [] }) } as unknown as PoolClient,
+      item,
+    ),
+    /branding_owner_unavailable/,
+  );
 });
 test("real network-isolated Chromium renders EN/TR/AR/ZH and long multipage reports", async () => {
   const dir = "output/pdf/visa-workflow";

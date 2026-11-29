@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { resolveVisaReportBranding } from "../lib/visaPreparation/reportBranding";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod/v4";
 import { createHash } from "node:crypto";
@@ -341,7 +342,7 @@ router.get(
       );
       const documents = (
         await client.query(
-        `SELECT id,file_name AS name FROM application_stage_documents WHERE application_id=$1 AND stage='final_acceptance' AND is_missing_doc_note IS NOT TRUE AND mime_type='application/pdf' AND file_data IS NOT NULL ORDER BY id DESC LIMIT 100`,
+          `SELECT id,file_name AS name FROM application_stage_documents WHERE application_id=$1 AND stage='final_acceptance' AND is_missing_doc_note IS NOT TRUE AND mime_type='application/pdf' AND file_data IS NOT NULL ORDER BY id DESC LIMIT 100`,
           [id],
         )
       ).rows.filter((d) => /^TEST\b/i.test(d.name));
@@ -676,6 +677,11 @@ async function applyCommand(req: Request, res: Response, simulation: boolean) {
     // student's consent. The transaction receipt retains the actual operator.
     const before = visaHash(current.document);
     let report;
+    const branding = ["submit", "preliminary", "completed"].includes(
+      input.action,
+    )
+      ? await resolveVisaReportBranding(client, item)
+      : undefined;
     if (input.action !== "revoke") {
       visaCaseAccess(
         item,
@@ -701,6 +707,7 @@ async function applyCommand(req: Request, res: Response, simulation: boolean) {
         who,
         assessment.complete ? "completed" : "preliminary",
         now,
+        branding,
       );
     } else if (input.action === "document") {
       if (!input.requirementCode || !input.status || !input.origin)
@@ -717,7 +724,15 @@ async function applyCommand(req: Request, res: Response, simulation: boolean) {
     } else if (input.action === "revoke") {
       manager(req);
       revokeVisaCase(item, actor(req), now);
-    } else report = createVisaReport(catalog, item, who, input.action, now);
+    } else
+      report = createVisaReport(
+        catalog,
+        item,
+        who,
+        input.action,
+        now,
+        branding,
+      );
     const operation = {
       consent: "consent",
       submit: "submission",
