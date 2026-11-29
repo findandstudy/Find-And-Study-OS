@@ -973,3 +973,13 @@ API/UI typecheck,23dil i18n,4blog,190build,bundle,health PASS. UI'da dropdown'da
 alt kategori seçip yeni İngilizce taslakID3 üretildi; kaynak alanı ve Article
 citation otomatik doldu,full reload/reopen ile korundu. İki açık gap kapandı.
 Yeni migration/backfill/production yok; taslaklar yayınlanmadı. Detay blograporu.
+
+### 29 Kasım — AI blog ID3 yayınlandı ve önyüz kontrol edildi
+Kullanıcı yayınlama onayıyla ID3 UI Publish üzerinden published oldu. Public
+/en/guides/university-application-timeline-document-tracker-3 açıldı; üst/alt
+kategori filtreleri,summary,FAQdisclosure,source,meta,OG/Twitter,canonical ve
+Article/Breadcrumb/citation/date/keywords PASS.1H1,horizontal overflow yok.
+Staging noindex,follow korundu. Dört kalan kusur raporlandı: body+ayrıFAQ tekrarı,
+References+ayrısourcelist tekrarı,Draft planning guide gövdede kalması,liste5/detay6
+min read tutarsızlığı. Bu yalnız yayın/kontrol görevinde düzeltilmedi. Sonraki
+istekte kalıcı AI/template çözümünü ele al. Diğer2taslak yayınlanmadı.

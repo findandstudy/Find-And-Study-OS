@@ -91,3 +91,22 @@ UI test:
 - Cancel/reload/reopen confirmed the saved category trail, source URL, citation,keyword and summary persisted. Draft remained unpublished.
 - Exact-release health200,dbConnected true,guarded deployment PASS; existing staging integration/notification safety settings unchanged.
 Both previously reported gaps are closed for new AI generation. Existing draftID2 was preserved unchanged. No production Apply, real messages or signed records were touched.
+
+## Published frontend acceptance — 29 November 2026
+User authorized publishing the latest AI draft and checking public hierarchy,SEO and editorial fields. Published ID3 through the admin Publish button; admin row shows Published and an Open public article link.
+Public URL: https://staging.findandstudy.com/en/guides/university-application-timeline-document-tracker-3
+
+Verified through public browser UI/DOM:
+- Page opens with one H1 and no horizontal overflow at the default desktop viewport.
+- Breadcrumb Home → The Blog → TEST Blog UI → TEST Applications → article; parent and child links open their actual category filters. Both return the published child article. Other two test posts remain drafts.
+- Summary,author/date,read time,body HTML/table/lists,FAQ disclosures and source URL are visible;FAQ disclosure opens its saved answer.
+- Title/description,OG/Twitter fields,canonical and single Article/WebPage/BreadcrumbList JSON-LD graph are present. Keywords,category ancestry,citation,published/modified dates match the saved article. No duplicated schema graph observed.
+- Robots noindex,follow remains in place on staging. No indexability changes or external Google rich-result validation performed.
+- Cover absent as expected because generation supplied no cover;global OG image fallback used.
+
+Remaining presentation/content issues found (not changed in this publication-only check):
+1. Same3FAQs occur in generated body and dedicated FAQ disclosures. First question appears twice in h3/summary DOM.
+2. Generated References plus dedicated source output repeat the same reference;3 main UCAS anchors total including inline contextual link.
+3. Generated body still starts with Draft planning guide after publication.
+4. Blog listing shows5min read while article detail shows6min read.
+Published article left open for user review. No new code/runtime deployment,production change or other article publication was performed in this step.
