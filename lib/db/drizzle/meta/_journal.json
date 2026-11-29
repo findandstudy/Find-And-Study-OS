@@ -1051,6 +1051,20 @@
       "when": 1795971600000,
       "tag": "0149_visa_preparation_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1795986000000,
+      "tag": "0150_blog_category_hierarchy",
+      "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1795993200000,
+      "tag": "0151_visa_preparation_synthetic_workflow",
+      "breakpoints": true
     }
   ]
 }

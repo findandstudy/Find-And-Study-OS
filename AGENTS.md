@@ -927,3 +927,8 @@ staging-20261128T090314Z-59a28b040637. API/UI/DB typecheck,11 local DB+ilk login
 plan/eksik yetki kaydı exact-scope auditli işlemle onarıldı; eksik0/audit2,
 ledger146, apphealthy. Dış Academy handoff staging'de kapalı; production yok.
 Ayrıntı AGENT_ACADEMY_INITIAL_ACCESS_2026-11-28.md.
+
+
+## 29 Kasım 2026 — staging vize ikinci dilim
+
+Ayrı feature branch `codex/staging-visa-workflow-20261129`, draft PR #43, code `7df3c947`. Staging integration `0c1f6c1c`, release `staging-20261129T092410Z-0c1f6c1cd45b`, ledger152/152. Ayrıntı `docs/VISA_PREPARATION_GUNCEL.md`. Gerçek application writer/öğrenci-belge/OCR/sağlayıcı gönderimi/pilot kapalı; yalnız TEST simülasyonu ve izole sentetik HTTP testleri. Onaysız kaynaklara sonuç yok. Sonraki oturum gerçek yetenek tamamlandı diye yorumlamaz. Önceki SEO işi bitirildi ve bu release’te korundu. Tüm UI değişikliklerinde mevcut 23 dil/RTL kapsamı korunacak.

@@ -11679,5 +11679,28 @@
     "location": "Email templates: Messages. Sender accounts: Integrations.",
     "enableEmail": "Send an email when a record enters this stage",
     "inactive": "Automatic delivery is disabled in this environment."
+  },
+  "visaWorkflow": {
+    "title": "Preparation workflow",
+    "notice": "TEST simulation only. No real student consent, documents or messages. Rule text retains its approved source language.",
+    "stageRule": "Visa preparation at this stage",
+    "activate": "Activate TEST case",
+    "consent": "Record TEST student consent",
+    "submit": "Submit TEST preparation",
+    "reuse": "Reuse existing TEST document",
+    "document": "Add TEST document version",
+    "preliminary": "Preliminary report",
+    "completed": "Completed preparation report",
+    "score": "TEST preparation score",
+    "current": "Current version",
+    "outdated": "Outdated version",
+    "notifications": "Test notifications",
+    "policy": "Provisional TEST scoring policy; this is not a visa outcome prediction.",
+    "unreadable": "Unreadable",
+    "notApplicable": "Not applicable",
+    "completeness": "Document completeness",
+    "currency": "Document currency",
+    "consistency": "Information consistency",
+    "requirements": "Requirements met"
   }
 }

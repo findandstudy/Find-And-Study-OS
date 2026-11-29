@@ -1,0 +1,215 @@
+import { z } from "zod/v4";
+import { visaCode } from "./visaPreparation";
+
+export const VISA_TEST_NOTICE = "TEST-NOTICE-1";
+export const VISA_TEST_SCORE_POLICY = "TEST-SCORE-1";
+export const visaTestIdentity = z
+  .string()
+  .regex(/^TEST-[A-Z0-9][A-Z0-9_-]{0,60}$/);
+export const visaWorkflowChannel = z.enum(["email", "whatsapp"]);
+export const visaStageRule = z
+  .object({
+    stageKey: z.string().min(1).max(100),
+    routeCode: visaCode,
+    enabled: z.boolean(),
+    audience: z.enum(["individual", "agent", "both"]),
+    channels: z
+      .array(
+        z.object({
+          channel: visaWorkflowChannel,
+          senderId: z.number().int().positive(),
+          templateId: z.number().int().positive(),
+        }),
+      )
+      .max(2),
+  })
+  .refine(
+    (rule) =>
+      new Set(rule.channels.map((row) => row.channel)).size ===
+      rule.channels.length,
+    "Duplicate channel",
+  );
+export type VisaStageRule = z.infer<typeof visaStageRule>;
+export type VisaWorkflowActor = {
+  id: number;
+  role: string;
+  synthetic: boolean;
+};
+export type VisaTestApplication = {
+  code: string;
+  studentCode: string;
+  studentActorId: number;
+  agentActorId: number | null;
+  name: string;
+  institution: string;
+  program: string;
+  nationality: string;
+  residence: string;
+  applicationCountry: string;
+  destination: string;
+  visaType: string;
+  consularRegion: string;
+  stageKey: string;
+  finalAcceptanceVerified: boolean;
+  separatePaymentVerified: boolean;
+  contacts: Record<
+    "student" | "agent",
+    Record<
+      "email" | "whatsapp",
+      {
+        verified: boolean;
+        permission: boolean;
+        suppressed: boolean;
+        quietUntil?: string;
+      }
+    >
+  >;
+};
+export type VisaTestDocument = {
+  code: string;
+  requirementCode: string;
+  version: number;
+  hash: string;
+  origin: "existing" | "new";
+  status: "verified" | "unreadable" | "expired" | "conflicting" | "unverified";
+  receivedAt: string;
+  deleted: boolean;
+};
+export type VisaCaseCheck = {
+  code: string;
+  name: string;
+  requirement: "required" | "conditional" | "optional";
+  sourceCode: string;
+  state:
+    | "verified"
+    | "missing"
+    | "unresolved"
+    | "unreadable"
+    | "expired"
+    | "conflicting"
+    | "not_applicable"
+    | "optional";
+  critical: boolean;
+};
+export type VisaCaseAssessment = {
+  policy: typeof VISA_TEST_SCORE_POLICY;
+  total: number;
+  areas: {
+    completeness: number;
+    currency: number;
+    consistency: number;
+    requirements: number;
+  };
+  complete: boolean;
+  checks: VisaCaseCheck[];
+  inputHash: string;
+  routeVersion: number;
+  instructionVersion: number;
+  sourceVersions: Record<string, number>;
+};
+export type VisaCaseReport = {
+  id: string;
+  version: number;
+  createdAt: string;
+  kind: "preliminary" | "completed";
+  assessment: VisaCaseAssessment;
+  reference: string;
+  applicationCode: string;
+  name: string;
+  institution: string;
+  program: string;
+  brand: "Find And Study";
+  sourceLanguage: string;
+  sources: Array<{
+    code: string;
+    institution: string;
+    url: string;
+    checkedOn: string;
+    version: number;
+  }>;
+  steps: Array<{
+    position: number;
+    name: string;
+    description: string;
+    sourceCode: string;
+  }>;
+  snapshotHash: string;
+};
+export type VisaCase = {
+  id: string;
+  application: VisaTestApplication;
+  routeCode: string;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  active: boolean;
+  documents: VisaTestDocument[];
+  conditions: Record<string, boolean | "unknown">;
+  consent?: {
+    actorId: number;
+    noticeVersion: typeof VISA_TEST_NOTICE;
+    recordedAt: string;
+    routeVersion: number;
+  };
+  submission?: { actorId: number; recordedAt: string; inputHash: string };
+  reports: VisaCaseReport[];
+  helpAttempts?: Array<{
+    id: string;
+    requirementCode: string;
+    locale: string;
+    inputHash: string;
+    createdAt: string;
+    status: "pending" | "completed" | "failed" | "cancelled";
+    mode: "simulation" | "synthetic_provider";
+    text?: string;
+    quote?: string;
+    sourceCode?: string;
+    sourceUrl?: string;
+  }>;
+  receipts: Array<{
+    event: string;
+    actorId: number;
+    at: string;
+    inputHash?: string;
+  }>;
+};
+export type VisaMockInvitation = {
+  key: string;
+  applicationCode: string;
+  stageKey: string;
+  channel: "email" | "whatsapp";
+  recipient: "student" | "agent";
+  senderId: number;
+  templateId: number;
+  configRevision: number;
+  status: "recorded" | "cancelled" | "delivered_mock";
+  recordedAt: string;
+  deliveredAt?: string;
+  portalPath?: string;
+  reason?: string;
+};
+export type VisaWorkflowState = {
+  schemaVersion: 1;
+  rules: VisaStageRule[];
+  configRevision: number;
+  cases: Record<string, VisaCase>;
+  invitations: Record<string, VisaMockInvitation>;
+};
+export type VisaWorkflowResponse = {
+  revision: number;
+  state: Omit<VisaWorkflowState, "cases"> & {
+    cases: Record<
+      string,
+      VisaCase & { checklist?: VisaCaseCheck[]; sourceBlocked?: boolean }
+    >;
+  };
+  deliveryMode: "test_only";
+  realDelivery: false;
+};
+export const emptyVisaWorkflow = (): VisaWorkflowState => ({
+  schemaVersion: 1,
+  rules: [],
+  configRevision: 0,
+  cases: {},
+  invitations: {},
+});

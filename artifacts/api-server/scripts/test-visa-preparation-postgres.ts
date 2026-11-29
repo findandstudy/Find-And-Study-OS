@@ -16,21 +16,22 @@ test("visa configuration with real HTTP sessions, scoped PostgreSQL and syntheti
   const url = new URL(process.env.DATABASE_URL ?? "invalid:");
   assert.equal(url.protocol, "postgresql:");
   assert.equal(url.hostname, "127.0.0.1");
-  assert.equal(url.port, "5433");
-  assert.equal(url.pathname, "/fasos_apply_local");
+  const workflowFixture=process.env.VISA_TEST_FIXTURE==='disposable_workflow';
+  assert.equal(url.port, workflowFixture?"5437":"5433");
+  assert.equal(url.pathname, workflowFixture?"/fasos_visa_workflow_test":"/fasos_apply_local");
   assert.equal(url.username, "fas_app");
   assert.equal(url.search, "");
   assert.equal(process.env.NODE_ENV, "test");
   assert.equal(process.env.WORK_PIPELINES_ENV, undefined);
   assert.equal(process.env.ALLOW_LIVE_INTEGRATIONS, "false");
   assert.equal(process.env.EMAIL_DELIVERY_DISABLED, "true");
-  assert.equal(process.env.VISA_TEST_FIXTURE, "disposable");
+  assert.ok(["disposable","disposable_workflow"].includes(process.env.VISA_TEST_FIXTURE??''));
 
   const { pool } = await import("@workspace/db");
   t.after(() => pool.end());
-  assert.equal((await pool.query(`SELECT current_database() = 'fasos_apply_local'
-    AND current_user = 'fas_app' AND inet_server_port() = 5433
-    AND to_regclass('public.visa_test_marker') IS NOT NULL AS fixture`)).rows[0]?.fixture, true);
+  assert.equal((await pool.query(`SELECT current_database() = $1
+    AND current_user = 'fas_app' AND inet_server_port() = $2
+    AND to_regclass('public.visa_test_marker') IS NOT NULL AS fixture`,[workflowFixture?'fasos_visa_workflow_test':'fasos_apply_local',workflowFixture?5437:5433])).rows[0]?.fixture, true);
   const tenant = randomUUID();
   const originalTenant = process.env.WORK_PIPELINES_TENANT_ID;
   process.env.WORK_PIPELINES_TENANT_ID = tenant;

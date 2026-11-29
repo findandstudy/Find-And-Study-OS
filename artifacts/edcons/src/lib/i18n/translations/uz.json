@@ -11679,5 +11679,28 @@
     "location": "Pochta shablonlari: Xabarlar. Yuboruvchi hisoblari: Integratsiyalar.",
     "enableEmail": "Yozuv ushbu bosqichga kirganda email yuborish",
     "inactive": "Bu muhitda avtomatik yuborish o‘chirilgan."
+  },
+  "visaWorkflow": {
+    "title": "Tayyorgarlik jarayoni",
+    "notice": "Faqat TEST simulyatsiyasi. Haqiqiy talaba roziligi, hujjat yoki xabar yoʻq. Qoidalar tasdiqlangan manba tilida qoladi.",
+    "stageRule": "Ushbu bosqichda viza tayyorgarligi",
+    "activate": "TEST ishini faollashtirish",
+    "consent": "TEST talaba roziligini qayd etish",
+    "submit": "TEST tayyorgarligini yuborish",
+    "reuse": "Mavjud TEST hujjatidan foydalanish",
+    "document": "TEST hujjat versiyasini qoʻshish",
+    "preliminary": "Dastlabki hisobot",
+    "completed": "Tugallangan tayyorgarlik hisoboti",
+    "score": "TEST tayyorgarlik bali",
+    "current": "Joriy versiya",
+    "outdated": "Eskirgan versiya",
+    "notifications": "Sinov bildirishnomalari",
+    "policy": "Vaqtinchalik TEST baholash siyosati; viza natijasi bashorati emas.",
+    "unreadable": "Oʻqib boʻlmaydi",
+    "notApplicable": "Tatbiq etilmaydi",
+    "completeness": "Hujjatlar toʻliqligi",
+    "currency": "Hujjatlar dolzarbligi",
+    "consistency": "Maʼlumotlar izchilligi",
+    "requirements": "Talablar bajarilishi"
   }
 }

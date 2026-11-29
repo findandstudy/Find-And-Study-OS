@@ -11679,5 +11679,28 @@
     "location": "邮件模板：消息。发件人账户：集成。",
     "enableEmail": "记录进入此阶段时发送邮件",
     "inactive": "此环境已禁用自动发送。"
+  },
+  "visaWorkflow": {
+    "title": "准备流程",
+    "notice": "仅限 TEST 模拟，不涉及真实学生同意、文件或消息。规则保留已批准的来源语言。",
+    "stageRule": "此阶段的签证准备",
+    "activate": "启用 TEST 案例",
+    "consent": "记录 TEST 学生同意",
+    "submit": "提交 TEST 准备",
+    "reuse": "复用现有 TEST 文件",
+    "document": "添加 TEST 文件版本",
+    "preliminary": "初步报告",
+    "completed": "准备完成报告",
+    "score": "TEST 准备评分",
+    "current": "当前版本",
+    "outdated": "过期版本",
+    "notifications": "测试通知",
+    "policy": "临时 TEST 评分规则，不预测签证结果。",
+    "unreadable": "无法读取",
+    "notApplicable": "不适用",
+    "completeness": "文件完整性",
+    "currency": "文件时效性",
+    "consistency": "信息一致性",
+    "requirements": "要求满足情况"
   }
 }
