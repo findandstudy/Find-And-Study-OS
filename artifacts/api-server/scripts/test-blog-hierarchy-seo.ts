@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { blogPublicationDate } from "../src/lib/blogPublicationDate";
 import { blogPresentation, blogCategoryTrail, blogCategoryPath, blogEditorialSchema, readBlogEditorial, blogArticleStructuredData } from "@workspace/api-zod";
 import { renderPublicCatalogHtml } from "../src/lib/publicCatalogRenderContract";
 
@@ -8,6 +9,14 @@ const categories = [
   { id: 2, parentId: 1, name: "TEST Applications", slug: "test-applications" },
   { id: 3, parentId: 2, name: "TEST Documents", slug: "test-documents" },
 ];
+
+test("publication writes preserve JSON dates and reject invalid dates before SQL", () => {
+  assert.equal(blogPublicationDate("2026-11-29T06:17:00.000Z")?.toISOString(), "2026-11-29T06:17:00.000Z");
+  assert.equal(blogPublicationDate("2026-11-29T09:17:00+03:00")?.toISOString(), "2026-11-29T06:17:00.000Z");
+  assert.equal(blogPublicationDate(null), null);
+  assert.equal(blogPublicationDate(undefined), undefined);
+  for (const value of ["", "not a date", "2026-99-99T06:17:00Z", 0, {}, "2026-11-29T06:17"]) assert.throws(() => blogPublicationDate(value));
+});
 
 test("category hierarchy is ordered, preserves flat categories and stops cycles", () => {
   assert.equal(blogCategoryPath(categories, 3), "TEST Study / TEST Applications / TEST Documents");

@@ -556,6 +556,11 @@ registerCrud("/website/global-components", websiteGlobalComponentsTable, website
 registerCrud("/website/forms", websiteFormsTable, websiteFormsTable.id);
 registerCrud("/website/form-fields", websiteFormFieldsTable, websiteFormFieldsTable.id, websiteFormFieldsTable.sortOrder);
 router.use(["/website/blog-posts", "/website/blog-posts/:id"], ...adminOnly, async (req, res, next) => {
+  if (["POST", "PUT"].includes(req.method) && req.body?.publishedAt !== undefined) {
+    const { blogPublicationDate } = await import("../lib/blogPublicationDate");
+    try { req.body.publishedAt = blogPublicationDate(req.body.publishedAt); }
+    catch { res.status(400).json({ error: "Invalid publication date" }); return; }
+  }
   if (!["POST", "PUT"].includes(req.method) || req.body?.content?.seo === undefined) { next(); return; }
   const { blogEditorialSchema } = await import("@workspace/api-zod");
   if (!blogEditorialSchema.safeParse(req.body.content.seo).success) {
