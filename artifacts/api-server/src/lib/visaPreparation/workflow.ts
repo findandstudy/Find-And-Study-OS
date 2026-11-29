@@ -62,20 +62,36 @@ export function visaCaseAccess(
   actor: VisaWorkflowActor,
   operation: "read" | "document" | "consent" | "submit" | "report",
 ) {
+  const binding = item.application.recordBinding;
+  const membership = actor.recordAccess;
+  const bound = Boolean(
+    binding &&
+    membership &&
+    membership.applicationId === binding.applicationId &&
+    membership.studentId === binding.studentId,
+  );
   const student =
     actor.synthetic &&
     actor.role === "student" &&
-    actor.id === item.application.studentActorId;
+    (binding
+      ? bound && membership!.student
+      : actor.id === item.application.studentActorId);
   const agent =
     actor.synthetic &&
     ["agent", "sub_agent", "agent_staff"].includes(actor.role) &&
-    actor.id === item.application.agentActorId;
+    (binding
+      ? bound && membership!.agency
+      : actor.id === item.application.agentActorId);
   if (
     !item.active ||
     (operation === "consent" || operation === "submit"
       ? !student
       : operation === "document"
-        ? !(student || agent)
+        ? !(
+            student ||
+            (agent && membership?.agencyDocuments !== false) ||
+            admin(actor)
+          )
         : !(student || agent || admin(actor)))
   )
     fail("forbidden", 403);
@@ -184,6 +200,80 @@ export function activateVisaCase(
   manual = false,
 ): VisaCase {
   if (!admin(actor)) fail("forbidden", 403);
+  return activateVisaCaseCore(state, catalog, application, actor, now, manual);
+}
+
+/** Stage hooks may only activate a previously administrator-confirmed record.
+ * They cannot introduce or alter identity, entitlement, route or contacts. */
+export function activateRegisteredVisaCase(
+  state: VisaWorkflowState,
+  catalog: VisaCatalog,
+  application: VisaTestApplication,
+  actor: VisaWorkflowActor,
+  now: string,
+): VisaCase {
+  const registered = state.registrations?.[application.code];
+  const identity = (app: VisaTestApplication) => ({
+    ...app,
+    stageKey: undefined,
+    trigger: undefined,
+  });
+  if (
+    !registered?.recordBinding ||
+    visaHash(identity(registered)) !== visaHash(identity(application))
+  )
+    fail("application_binding_changed", 409);
+  return activateVisaCaseCore(state, catalog, application, actor, now, false);
+}
+
+export function registerVisaApplication(
+  state: VisaWorkflowState,
+  application: VisaTestApplication,
+  actor: VisaWorkflowActor,
+) {
+  if (!admin(actor)) fail("forbidden", 403);
+  requireVisaTestApplication(application);
+  if (!application.recordBinding || !application.finalAcceptanceVerified)
+    fail("entitlement_missing");
+  const all = [
+    ...Object.values(state.cases).map((item) => item.application),
+    ...Object.values(state.registrations ?? {}),
+  ];
+  if (
+    all.some(
+      (app) =>
+        app.studentCode === application.studentCode &&
+        app.code !== application.code,
+    )
+  )
+    fail("one_active_application", 409);
+  if (
+    new Set([...all.map((app) => app.studentCode), application.studentCode])
+      .size > 10
+  )
+    fail("cohort_limit");
+  const existing = state.registrations?.[application.code];
+  const identity = (app: VisaTestApplication) => ({
+    ...app,
+    stageKey: undefined,
+    trigger: undefined,
+  });
+  if (
+    existing &&
+    visaHash(identity(existing)) !== visaHash(identity(application))
+  )
+    fail("application_binding_changed", 409);
+  (state.registrations ??= {})[application.code] = structuredClone(application);
+}
+
+function activateVisaCaseCore(
+  state: VisaWorkflowState,
+  catalog: VisaCatalog,
+  application: VisaTestApplication,
+  actor: VisaWorkflowActor,
+  now: string,
+  manual: boolean,
+): VisaCase {
   requireVisaTestApplication(application);
   const rule = state.rules.find(
     (row) =>

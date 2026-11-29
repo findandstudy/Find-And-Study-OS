@@ -99,7 +99,17 @@ test("normal application identity survives case, consent, report and repeated ac
   );
   assert.equal(Object.keys(state.cases).length, 1);
   assert.equal(Object.keys(state.invitations).length, 0);
-  const student = { id: app.studentActorId, role: "student", synthetic: true };
+  const student = {
+    id: app.studentActorId,
+    role: "student",
+    synthetic: true,
+    recordAccess: {
+      applicationId: 6,
+      studentId: 11,
+      student: true,
+      agency: false,
+    },
+  };
   assert.throws(
     () => createVisaReport(catalog, item, admin, "preliminary", now),
     /student_submission_required/,
@@ -142,7 +152,17 @@ test("unapproved route never yields an assessment for a linked application", () 
       consentVisaCase(
         catalog,
         item,
-        { id: app.studentActorId, role: "student", synthetic: true },
+        {
+          id: app.studentActorId,
+          role: "student",
+          synthetic: true,
+          recordAccess: {
+            applicationId: 6,
+            studentId: 11,
+            student: true,
+            agency: false,
+          },
+        },
         VISA_TEST_NOTICE,
         now,
       ),

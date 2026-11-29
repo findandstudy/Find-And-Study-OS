@@ -95,8 +95,9 @@ export async function resolveVisaReportBranding(
   item: VisaCase,
 ): Promise<VisaReportBranding> {
   // Ownership comes from the frozen case, never the downloading/admin actor.
-  // Current record bridge deliberately permits direct synthetic applications only.
+  // A bound agency is an exact institution record, not the downloading parent.
   const agentActorId = item.application.agentActorId;
+  const agentRecordId = item.application.recordBinding?.agentId;
   const agency =
     agentActorId === null
       ? null
@@ -104,8 +105,8 @@ export async function resolveVisaReportBranding(
           await client.query(
             `SELECT id, company_name AS name, business_name AS business, logo_url AS logo,
       primary_brand_color AS primary, secondary_brand_color AS accent
-     FROM agents WHERE user_id=$1 AND deleted_at IS NULL AND status='active'`,
-            [agentActorId],
+     FROM agents WHERE ${agentRecordId ? "id" : "user_id"}=$1 AND deleted_at IS NULL AND status='active'`,
+            [agentRecordId ?? agentActorId],
           )
         ).rows;
   if (agency && agency.length !== 1)

@@ -1,3 +1,4 @@
+import { maybeReconcileVisaApplication } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request } from "express";
 import express from "express";
 import { db, applicationStageDocumentsTable, applicationsTable, studentsTable, usersTable, pipelineStagesTable, universitiesTable, programsTable, documentsTable, auditLogsTable } from "@workspace/db";
@@ -336,6 +337,7 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
   // check runs. If all mandatory docs are now present, advance to "inquiry".
   void reEvaluateMandatoryDocs(applicationId);
 
+  await maybeReconcileVisaApplication(applicationId, user.id);
   res.status(201).json(doc);
 });
 

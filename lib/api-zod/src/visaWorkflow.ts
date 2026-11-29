@@ -64,12 +64,21 @@ export type VisaWorkflowActor = {
   id: number;
   role: string;
   synthetic: boolean;
+  /** Per-request, server-resolved membership. Never accepted from a command. */
+  recordAccess?: {
+    applicationId: number;
+    studentId: number;
+    student: boolean;
+    agency: boolean;
+    agencyDocuments?: boolean;
+  };
 };
 export type VisaTestApplication = {
   /** Server-resolved staging record, never a production enrollment decision. */
   recordBinding?: {
     applicationId: number;
     studentId: number;
+    agentId?: number;
     finalDocumentId: number;
     finalDocumentHash: string;
     confirmedBy: number;
@@ -257,6 +266,8 @@ export type VisaMockInvitation = {
 };
 export type VisaWorkflowState = {
   schemaVersion: 1;
+  /** Durable, explicitly confirmed synthetic application context, awaiting stage. */
+  registrations?: Record<string, VisaTestApplication>;
   rules: VisaStageRule[];
   configRevision: number;
   cases: Record<string, VisaCase>;
@@ -267,7 +278,11 @@ export type VisaWorkflowResponse = {
   state: Omit<VisaWorkflowState, "cases"> & {
     cases: Record<
       string,
-      VisaCase & { checklist?: VisaCaseCheck[]; sourceBlocked?: boolean }
+      VisaCase & {
+        checklist?: VisaCaseCheck[];
+        sourceBlocked?: boolean;
+        assessmentBlocked?: boolean;
+      }
     >;
   };
   deliveryMode: "test_only";
