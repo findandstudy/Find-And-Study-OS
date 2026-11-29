@@ -11710,7 +11710,8 @@
     "criticalIncomplete": "As verificações obrigatórias estão incompletas. Reveja os itens em falta ou por resolver.",
     "evidenceChanged": "Um documento foi alterado. Carregue ou associe a versão mais recente antes de enviar novamente.",
     "uploadTestHint": "Utilize apenas ficheiros TEST sintéticos: PDF, JPG ou PNG, até 2 MB.",
-    "withdrawConsent": "Retirar o consentimento"
+    "withdrawConsent": "Retirar o consentimento",
+    "checklist": "Lista de verificação de documentos"
   },
   "visaAdmin": {
     "overview": "Visão geral",

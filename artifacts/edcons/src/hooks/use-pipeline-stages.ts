@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
 const BASE_URL = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
@@ -112,10 +113,19 @@ async function saveStages(entityType: string, stages: PipelineStage[], expectedS
 
 export function usePipelineStages(entityType: string, includeHidden = false) {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const student = user?.role === "student";
 
   const query = useQuery<PipelineStage[]>({
-    queryKey: ["pipeline-stages", entityType, includeHidden],
-    queryFn: () => fetchStages(entityType, includeHidden),
+    queryKey: ["pipeline-stages", entityType, includeHidden, user?.id, user?.role],
+    queryFn: async () => {
+      if (!student) return fetchStages(entityType, includeHidden);
+      if (entityType !== "application") return [];
+      const response = await fetch(`${BASE_URL}/api/students/me/application-stages`, {credentials:"include"});
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    },
+    enabled: !!user,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
   });
@@ -129,7 +139,7 @@ export function usePipelineStages(entityType: string, includeHidden = false) {
     mutationFn: ({ stages, expectedStageIds }: { stages: PipelineStage[]; expectedStageIds: number[] }) =>
       saveStages(entityType, stages, expectedStageIds),
     onSuccess: (data) => {
-      queryClient.setQueryData(["pipeline-stages", entityType, includeHidden], data.stages);
+      queryClient.setQueryData(["pipeline-stages", entityType, includeHidden, user?.id, user?.role], data.stages);
     },
   });
 

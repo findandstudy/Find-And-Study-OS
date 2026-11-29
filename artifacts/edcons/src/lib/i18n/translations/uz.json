@@ -11710,7 +11710,8 @@
     "criticalIncomplete": "Majburiy tekshiruvlar tugallanmagan. Yetishmayotgan yoki aniqlanmagan bandlarni ko‘rib chiqing.",
     "evidenceChanged": "Hujjat o‘zgardi. Qayta yuborishdan oldin eng so‘nggi nusxasini yuklang yoki bog‘lang.",
     "uploadTestHint": "Faqat sun’iy TEST fayllaridan foydalaning: PDF, JPG yoki PNG, ko‘pi bilan 2 MB.",
-    "withdrawConsent": "Rozilikni qaytarib olish"
+    "withdrawConsent": "Rozilikni qaytarib olish",
+    "checklist": "Hujjatlarni tekshirish roʻyxati"
   },
   "visaAdmin": {
     "overview": "Umumiy ko‘rinish",

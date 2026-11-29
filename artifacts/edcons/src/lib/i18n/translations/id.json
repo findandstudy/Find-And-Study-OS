@@ -11711,7 +11711,8 @@
     "criticalIncomplete": "Pemeriksaan wajib belum selesai. Tinjau bagian yang belum ada atau belum dipastikan.",
     "evidenceChanged": "Dokumen berubah. Unggah atau tautkan versi terbaru sebelum mengirim ulang.",
     "uploadTestHint": "Gunakan hanya berkas TEST sintetis: PDF, JPG, atau PNG, maksimal 2 MB.",
-    "withdrawConsent": "Tarik persetujuan"
+    "withdrawConsent": "Tarik persetujuan",
+    "checklist": "Daftar periksa dokumen"
   },
   "visaAdmin": {
     "overview": "Ringkasan",
