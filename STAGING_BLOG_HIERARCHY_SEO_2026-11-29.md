@@ -28,7 +28,7 @@ Staging-specific Blog and GuideDetail design differences were preserved during i
 - Guarded deployment PASS; public health200 dbConnected true with exact release, non-root10042:10042 and read-only root filesystem preserved. Staging-only delivery safety settings unchanged.
 - Public category endpoint200; anonymous admin category endpoint401. Public Blog page loads in the browser.
 
-## Remaining UI acceptance
+## Initial UI acceptance limitation (superseded below)
 Admin sessions in both browsers had expired. No authenticated category-create/article-save/reopen UI test was completed on staging. Login required to finish that acceptance. No test article was published and no existing article/category content was modified for verification.
 No Google Rich Results external live validation or ranking/AI-citation promise is made. FAQ content is visible reader content; schema is not fabricated to claim eligibility.
 Production Apply, real messages, signatures and real AI-generation jobs were not touched.
@@ -36,3 +36,16 @@ Production Apply, real messages, signatures and real AI-generation jobs were not
 Management URL: https://staging.findandstudy.com/admin/website/blog
 Public URL: https://staging.findandstudy.com/en/blog
 Deployment records: /tmp/staging-blog-d2a53307 on the staging host.
+
+## Authenticated UI acceptance completed
+User signed in and authorized continuation. All changes below used the browser UI on staging.
+- Created TEST Blog UI parent and TEST Applications child. Category paths appeared correctly in listing and article selection. Editing the parent offered neither itself nor its descendant as a parent.
+- Updated child description; reopening preserved the parent relationship.
+- Created a single synthetic draft with body, excerpt, child category, focus/related keywords, concise answer, image alt, BlogPosting type, reviewer/date, FAQs, HTTPS sources, meta and social fields. Search indexing is off.
+- Incomplete FAQ save was rejected without creating a duplicate post. Completed FAQ allowed creation. Updated summary saved. Full reload/reopen preserved the entered fields and draft state.
+- Live article, search/social and JSON-LD previews were checked visually. Review date2026-11-29 persisted after normal keyboard interaction.
+- Found an actual multiline-source UX defect: Enter immediately removed the trailing newline. Fixed by retaining raw editor text separately from trimmed nonempty persisted URLs. Local TypeScript and staging frontend build/190-test suite/bundle checks PASS.
+- Fix feature commit4667c6f2; staging integration2b7e81159b5759a770b9d6cd30b6c26ca1265fdc; release staging-20261129T053414Z-2b7e81159b57; image findandstudy-staging-app:blog-source-2b7e8115. No additional migration.
+- Retested Enter followed by typing a second source character by character; both URLs persisted through save, full reload and reopen. Existing keyword, summary, date and FAQ remained intact.
+- Exact release health200/dbConnected true and deployment gates PASS.
+Two TEST categories and one TEST draft remain for review. No test blog article was published; no AI API generation or real messaging was invoked. Mobile viewport and external Google Rich Results were not tested in this acceptance.

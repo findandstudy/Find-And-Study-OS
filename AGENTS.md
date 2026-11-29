@@ -940,3 +940,14 @@ public categories200,anonymous admin401. Staging Blog/GuideDetail tasarımı kor
 Admin session expired olduğundan authenticated UI create/save/reopen kabulü
 bekliyor; tamamlandı diye sunma. Gerçek blog içeriği veya production değişmedi.
 Detay STAGING_BLOG_HIERARCHY_SEO_2026-11-29.md.
+
+### 29 Kasım — blog authenticated UI kabulü ve kaynak satır sonu düzeltmesi
+Kullanıcı girişinden sonra staging UI'da2 TEST kategori+1 TEST taslak ile
+create/edit/save/reload/reopen tamamlandı. Parent/path/döngü seçeneği koruması,
+meta/social/JSON-LD önizleme, eksik FAQ reddi ve date dahil alan kalıcılığı PASS.
+Kaynak textarea Enter satırını siliyordu; raw edit state/normalized stored URL
+ayrıldı. Local4667c6f2; staging2b7e81159b5759a770b9d6cd30b6c26ca1265fdc,
+release staging-20261129T053414Z-2b7e81159b57. Typecheck/frontend build190test/
+bundle/health PASS. Gerçek UI'da Enter+ikinci URL yazımı ve save/reopen PASS.
+İlk kayıttaki admin-login kabul beklemesi kapandı. TEST taslak yayınlanmadı;
+indexing OFF. Yeni migration veya Apply production etkisi yok.
