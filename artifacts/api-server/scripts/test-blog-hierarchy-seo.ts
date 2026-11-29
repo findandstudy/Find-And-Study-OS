@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { blogPublicationDate } from "../src/lib/blogPublicationDate";
 import { selectContentLinks, contentNetworkTitles, type ContentNode } from '@workspace/api-zod';
-import { bindBlogInternalLinks } from '../src/lib/blogAiDraft';
+import { bindBlogInternalLinks, blogLinkedReferences } from '../src/lib/blogAiDraft';
 import { blogGuideVisual } from '../src/lib/blogGuideVisual';
 import { blogPresentation, blogCategoryTrail, blogCategoryPath, blogEditorialSchema, readBlogEditorial, blogArticleStructuredData } from "@workspace/api-zod";
 import { renderPublicCatalogHtml } from "../src/lib/publicCatalogRenderContract";
@@ -118,6 +118,7 @@ test('content links stay bounded, unique and localized in all supported interfac
 test('AI internal anchors resolve only to approved published candidates without losing the copy',()=>{
   const html=bindBlogInternalLinks('<p><a href="/en/countries/invented">Keep this text</a><a href="/en/countries/turkey">Turkey</a><a href="https://www.ucas.com/international">UCAS</a></p>',['/en/countries/turkey']);
   assert.ok(!html.includes('href="/en/countries/invented"'));assert.ok(html.includes('Keep this text'));assert.ok(html.includes('href="/en/countries/turkey"'));assert.ok(html.includes('https://www.ucas.com/international'));
+  assert.deepEqual(blogLinkedReferences(html,network),[{kind:'destination',id:1}]);
 });
 test('article schema identifies editorial teams honestly and provides a real visual',async()=>{
   const data=blogArticleStructuredData({siteUrl:'https://example.test',canonicalPath:'/en/guides/test-1',locale:'en',title:'TEST Guide',description:'TEST',authorName:'TEST Admin',imageUrl:'/api/public/web/guides/test-1/visual.png',editorial:{authorType:'Organization',authorName:'Find And Study'}});
