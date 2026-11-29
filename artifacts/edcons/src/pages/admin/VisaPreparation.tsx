@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Download, Plus } from "lucide-react";
 import { customFetch } from "@workspace/api-client-react";
 import {
   publishedVisaVersion,
+  visaSourceRoutes,
   visaEditableData,
   type VisaCatalogResponse,
   type VisaInstructions,
@@ -238,6 +239,8 @@ export default function VisaPreparation() {
   const [destination, setDestination] = useState("all");
   const [upload, setUpload] = useState<File | null>(null);
   const [excel, setExcel] = useState<VisaWorkbookPreview | null>(null);
+  const [excelPage, setExcelPage] = useState(0);
+  useEffect(() => setExcelPage(0), [excel?.hash]);
   const [testRoute, setTestRoute] = useState("");
   const [testScenario, setTestScenario] = useState("complete");
   const [preview, setPreview] = useState<VisaPreviewResult | null>(null);
@@ -819,8 +822,9 @@ export default function VisaPreparation() {
                                   destination === "all" ||
                                   routes.some(
                                     (route) =>
-                                      route.code ===
-                                        visaEditableData(record).routeCode &&
+                                      visaSourceRoutes(
+                                        visaEditableData(record),
+                                      ).includes(route.code) &&
                                       route.destination === destination,
                                   ),
                               )
@@ -854,7 +858,9 @@ export default function VisaPreparation() {
                                         </a>
                                       )}
                                     </TableCell>
-                                    <TableCell>{source.routeCode}</TableCell>
+                                    <TableCell className="max-w-72 break-words">
+                                      {visaSourceRoutes(source).join(", ")}
+                                    </TableCell>
                                     <TableCell>{source.checkedOn}</TableCell>
                                     <TableCell>{source.validThrough}</TableCell>
                                     <TableCell>
@@ -1110,52 +1116,99 @@ export default function VisaPreparation() {
                             </Button>
                           )}
                         </div>
+                        <p className="text-sm text-muted-foreground">
+                          {t("visaAdmin.workbookCapacity")}
+                        </p>
                         {excel && (
-                          <Table>
-                            <TableHeader>
-                              <TableRow>
-                                <TableHead>{t("workPipelines.row")}</TableHead>
-                                <TableHead>
-                                  {t("visaPreparation.routeCode")}
-                                </TableHead>
-                                <TableHead>{t("common.status")}</TableHead>
-                                <TableHead>{t("common.description")}</TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {excel.rows.map((row) => (
-                                <TableRow key={row.sheet + ":" + row.row}>
-                                  <TableCell>
-                                    {row.sheet} · {row.row}
-                                  </TableCell>
-                                  <TableCell>{row.code}</TableCell>
-                                  <TableCell>
-                                    {t(
-                                      {
-                                        new: "common.create",
-                                        updated: "common.update",
-                                        unchanged: "workPipelines.unchanged",
-                                        error: "common.error",
-                                        conflict:
-                                          "visaPreparation.sourceConflict",
-                                      }[row.action],
-                                    )}
-                                  </TableCell>
-                                  <TableCell>
-                                    {row.issue ? (
-                                      <span className="text-destructive">
-                                        {row.action === "conflict"
-                                          ? t("visaPreparation.sourceConflict")
-                                          : errorLabel(row.issue)}
-                                      </span>
-                                    ) : (
-                                      "—"
-                                    )}
-                                  </TableCell>
+                          <>
+                            <div
+                              className="flex flex-wrap items-center gap-2"
+                              aria-label={t("visaPreparation.excel")}
+                            >
+                              <Button
+                                variant="outline"
+                                disabled={excelPage === 0}
+                                onClick={() => setExcelPage((page) => page - 1)}
+                              >
+                                {t("common.previous")}
+                              </Button>
+                              <span className="text-sm" role="status">
+                                {Math.min(
+                                  excel.rows.length,
+                                  excelPage * 100 + 1,
+                                )}
+                                –
+                                {Math.min(
+                                  excel.rows.length,
+                                  (excelPage + 1) * 100,
+                                )}{" "}
+                                / {excel.rows.length}
+                              </span>
+                              <Button
+                                variant="outline"
+                                disabled={
+                                  (excelPage + 1) * 100 >= excel.rows.length
+                                }
+                                onClick={() => setExcelPage((page) => page + 1)}
+                              >
+                                {t("common.next")}
+                              </Button>
+                            </div>
+                            <Table>
+                              <TableHeader>
+                                <TableRow>
+                                  <TableHead>
+                                    {t("workPipelines.row")}
+                                  </TableHead>
+                                  <TableHead>
+                                    {t("visaPreparation.routeCode")}
+                                  </TableHead>
+                                  <TableHead>{t("common.status")}</TableHead>
+                                  <TableHead>
+                                    {t("common.description")}
+                                  </TableHead>
                                 </TableRow>
-                              ))}
-                            </TableBody>
-                          </Table>
+                              </TableHeader>
+                              <TableBody>
+                                {excel.rows
+                                  .slice(excelPage * 100, (excelPage + 1) * 100)
+                                  .map((row) => (
+                                    <TableRow key={row.sheet + ":" + row.row}>
+                                      <TableCell>
+                                        {row.sheet} · {row.row}
+                                      </TableCell>
+                                      <TableCell>{row.code}</TableCell>
+                                      <TableCell>
+                                        {t(
+                                          {
+                                            new: "common.create",
+                                            updated: "common.update",
+                                            unchanged:
+                                              "workPipelines.unchanged",
+                                            error: "common.error",
+                                            conflict:
+                                              "visaPreparation.sourceConflict",
+                                          }[row.action],
+                                        )}
+                                      </TableCell>
+                                      <TableCell>
+                                        {row.issue ? (
+                                          <span className="text-destructive">
+                                            {row.action === "conflict"
+                                              ? t(
+                                                  "visaPreparation.sourceConflict",
+                                                )
+                                              : errorLabel(row.issue)}
+                                          </span>
+                                        ) : (
+                                          "—"
+                                        )}
+                                      </TableCell>
+                                    </TableRow>
+                                  ))}
+                              </TableBody>
+                            </Table>
+                          </>
                         )}
                       </CardContent>
                     </Card>

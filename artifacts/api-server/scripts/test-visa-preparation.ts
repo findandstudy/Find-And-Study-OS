@@ -413,3 +413,166 @@ test("destination sheet and authority metadata roundtrip without duplicates; leg
     ),
   );
 });
+
+test("shared source requires explicit reviewed scope for each route and pins every consumer", () => {
+  const state = imported();
+  const original = structuredClone(state.routes[routeCode]!.draft!.data);
+  const second = { ...original, code: "TEST-SECOND", nationality: "MN" };
+  saveVisaDraft(state.routes, second, 101, now.toISOString());
+  const source = structuredClone(state.sources[sourceCode]!.draft!.data);
+  saveVisaDraft(
+    state.sources,
+    { ...source, additionalRouteCodes: [second.code] },
+    101,
+    now.toISOString(),
+  );
+  approval(state);
+  publishVisaRecord(state, "routes", second.code, 102, now.toISOString());
+  assert(
+    previewVisaPreparation(state, second.code, "complete", today).complete,
+  );
+  assert.equal(
+    publishedVisaVersion(state.sources[sourceCode])!.routeScopes?.[
+      second.code
+    ] !== undefined,
+    true,
+  );
+  const wrong = structuredClone(state);
+  wrong.routes[second.code]!.versions[0]!.data.residence = "US";
+  assert.throws(
+    () => previewVisaPreparation(wrong, second.code, "complete", today),
+    /invalid_source/,
+  );
+  const unbound = structuredClone(state);
+  unbound.sources[sourceCode]!.versions[0]!.data.additionalRouteCodes = [];
+  assert.throws(
+    () => previewVisaPreparation(unbound, second.code, "complete", today),
+    /invalid_source/,
+  );
+  const frozen = JSON.stringify(state.sources[sourceCode]!.versions);
+  saveVisaDraft(
+    state.sources,
+    {
+      ...source,
+      additionalRouteCodes: [second.code],
+      text: "Updated official source",
+    },
+    101,
+    now.toISOString(),
+  );
+  assert.equal(JSON.stringify(state.sources[sourceCode]!.versions), frozen);
+  publishVisaRecord(state, "sources", sourceCode, 102, now.toISOString());
+  for (const code of [routeCode, second.code])
+    assert.throws(
+      () => previewVisaPreparation(state, code, "complete", today),
+      /source_changed/,
+    );
+});
+
+test("shared source workbook roundtrip and old ten-column import preserve links and PDFs", () => {
+  const state = imported();
+  const route = {
+    ...structuredClone(state.routes[routeCode]!.draft!.data),
+    code: "TEST-SECOND",
+    nationality: "MN",
+  };
+  saveVisaDraft(state.routes, route, 101, now.toISOString());
+  const source = {
+    ...state.sources[sourceCode]!.draft!.data,
+    additionalRouteCodes: [route.code],
+    pdf: { id: "test-id", hash: "test-hash", name: "TEST.pdf" },
+  };
+  saveVisaDraft(state.sources, source, 101, now.toISOString());
+  const bytes = createVisaWorkbook(state);
+  const roundtrip = prepareVisaWorkbook(bytes, state, 1);
+  assert(roundtrip.preview.canImport);
+  assert(roundtrip.preview.rows.every((row) => row.action === "unchanged"));
+  const workbook = XLSX.read(bytes, { type: "buffer" });
+  const sheet = workbook.Sheets.Kaynaklar!;
+  delete sheet.K1;
+  delete sheet.K2;
+  sheet["!ref"] = "A1:J2";
+  const legacy = prepareVisaWorkbook(
+    XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }),
+    state,
+    1,
+  );
+  assert(legacy.preview.canImport);
+  assert.deepEqual(legacy.sources[0]!.additionalRouteCodes, [route.code]);
+  assert.deepEqual(legacy.sources[0]!.pdf, source.pdf);
+  sheet.K1 = { t: "s", v: "AdditionalRouteCodes" };
+  sheet.K2 = { t: "s", v: "TEST-UNKNOWN" };
+  sheet["!ref"] = "A1:K2";
+  const invalid = prepareVisaWorkbook(
+    XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }),
+    state,
+    1,
+  );
+  assert(!invalid.preview.canImport);
+  assert(invalid.preview.rows.some((row) => row.issue === "unknown_route"));
+});
+
+test("more than 1000 data rows export and reimport without truncation or copies", () => {
+  const state = imported();
+  const original = state.routes[routeCode]!.draft!.data;
+  for (let i = 0; i < 600; i++)
+    saveVisaDraft(
+      state.routes,
+      {
+        ...structuredClone(original),
+        code: "TEST-BULK-" + i,
+        consularRegion: "TEST region " + i,
+      },
+      101,
+      now.toISOString(),
+    );
+  saveVisaDraft(
+    state.sources,
+    {
+      ...state.sources[sourceCode]!.draft!.data,
+      additionalRouteCodes: Object.keys(state.routes)
+        .filter((code) => code !== routeCode)
+        .sort(),
+    },
+    101,
+    now.toISOString(),
+  );
+  const repeat = prepareVisaWorkbook(createVisaWorkbook(state), state, 2);
+  assert.equal(repeat.preview.rows.length, 1804);
+  assert(repeat.preview.canImport);
+  assert(repeat.preview.rows.every((row) => row.action === "unchanged"));
+});
+
+test("workbook row budget remains bounded and aggregate overflow is rejected", () => {
+  const workbook = XLSX.read(fixture, { type: "buffer" });
+  workbook.Sheets.Belgeler!["!ref"] = "A1:F20002";
+  assert.throws(() =>
+    prepareVisaWorkbook(
+      XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }),
+      emptyVisaCatalog(),
+      0,
+    ),
+  );
+  const state = imported();
+  const original = state.routes[routeCode]!.draft!.data;
+  for (let i = 0; i < 101; i++)
+    saveVisaDraft(
+      state.routes,
+      {
+        ...structuredClone(original),
+        code: "TEST-LIMIT-" + i,
+        consularRegion: "TEST " + i,
+        requirements: Array.from({ length: 100 }, (_, j) => ({
+          ...original.requirements[0]!,
+          code: "TEST-DOC-" + j,
+        })),
+        steps: Array.from({ length: 100 }, (_, j) => ({
+          ...original.steps[0]!,
+          position: j + 1,
+        })),
+      },
+      101,
+      now.toISOString(),
+    );
+  assert.throws(() => createVisaWorkbook(state), /catalog_limit/);
+});

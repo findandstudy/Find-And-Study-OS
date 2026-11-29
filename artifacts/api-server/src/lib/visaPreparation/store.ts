@@ -1,5 +1,10 @@
 import { pool } from "@workspace/db";
 import type { PoolClient } from "pg";
+import {
+  VISA_MAX_CATALOG_BYTES,
+  VISA_MAX_ROWS,
+  visaCatalogRows,
+} from "./limits";
 import { z } from "zod/v4";
 import type { VisaCatalog } from "@workspace/api-zod";
 import { workPipelineEnvironmentAllowed } from "../workPipelineEnvironment";
@@ -120,7 +125,10 @@ export async function writeVisaCatalog(
   document: VisaCatalog,
 ): Promise<number> {
   const json = JSON.stringify(document);
-  if (Buffer.byteLength(json) > 4 * 1024 * 1024)
+  if (
+    Buffer.byteLength(json) > VISA_MAX_CATALOG_BYTES ||
+    visaCatalogRows(document) > VISA_MAX_ROWS
+  )
     throw new VisaPreparationError(422, "catalog_limit");
   const values = [tenant, json, expected];
   const result =

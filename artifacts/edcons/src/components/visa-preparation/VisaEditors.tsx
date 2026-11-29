@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { DialogFooter } from "@/components/ui/dialog";
+import { visaSourceCoversRoute } from "@workspace/api-zod";
 import type {
   VisaInstructions,
   VisaRequirement,
@@ -140,7 +141,7 @@ export function VisaRouteEditor({
   const sourceOptions = [
     { value: "", label: t("common.select") },
     ...sources
-      .filter((source) => source.routeCode === route.code)
+      .filter((source) => visaSourceCoversRoute(source, route.code))
       .map((source) => ({
         value: source.code,
         label: source.code + " · " + source.institution,
@@ -410,6 +411,7 @@ export function VisaSourceEditor({
   const { t } = useI18n();
   const [source, setSource] = useState(initial);
   const [pdf, setPdf] = useState<File | null>(null);
+  const [routeSearch, setRouteSearch] = useState("");
   const update = (value: Partial<VisaSourceContent>) =>
     setSource((previous) => ({ ...previous, ...value }));
   return (
@@ -489,6 +491,49 @@ export function VisaSourceEditor({
           update={(validThrough) => update({ validThrough })}
         />
       </div>
+      <fieldset className="space-y-2 rounded-lg border p-3">
+        <legend className="px-1 text-sm font-medium">
+          {t("visaAdmin.sharedRoutes")}
+        </legend>
+        <Input
+          aria-label={t("common.search")}
+          placeholder={t("common.search")}
+          value={routeSearch}
+          onChange={(event) => setRouteSearch(event.target.value)}
+        />
+        <div className="grid max-h-48 gap-2 overflow-y-auto sm:grid-cols-2">
+          {routes
+            .filter(
+              (route) =>
+                route.code !== source.routeCode &&
+                (route.name + " " + route.code)
+                  .toLocaleLowerCase()
+                  .includes(routeSearch.toLocaleLowerCase()),
+            )
+            .map((route) => (
+              <label
+                key={route.code}
+                className="flex min-w-0 items-start gap-2 text-sm"
+              >
+                <input
+                  type="checkbox"
+                  checked={
+                    source.additionalRouteCodes?.includes(route.code) ?? false
+                  }
+                  onChange={(event) => {
+                    const codes = new Set(source.additionalRouteCodes ?? []);
+                    if (event.target.checked) codes.add(route.code);
+                    else codes.delete(route.code);
+                    update({ additionalRouteCodes: [...codes].sort() });
+                  }}
+                />
+                <span className="break-words">
+                  {route.name} · {route.code}
+                </span>
+              </label>
+            ))}
+        </div>
+      </fieldset>
       <VisaText
         label={t("visaPreparation.sourceText")}
         value={source.text}

@@ -11752,6 +11752,8 @@
     "pause": "Ushbu mamlakat tayyorgarligini to‘xtatish",
     "catalogAvailability": "Yo‘nalishlar ochiq faol muassasasi va bo‘sh yoki belgilanmagan kvotali kamida bitta faol dasturi bor faol katalog mamlakatlaridan olinadi. Bu viza manbalari tayyorligini anglatmaydi.",
     "sharedTools": "AI ko‘rsatmalari va Excel import/eksporti barcha yo‘nalishlar uchun umumiy. Importdan oldin mamlakat va marshrut kodlarini tekshiring.",
-    "caseScope": "Faqat ruxsat berilgan TEST ishlari ko‘rsatiladi. Rozilik, hujjat tekshiruvlari va sanali hisobotlar faqat o‘qish uchun; haqiqiy talabalar kirishi yopiq."
+    "caseScope": "Faqat ruxsat berilgan TEST ishlari ko‘rsatiladi. Rozilik, hujjat tekshiruvlari va sanali hisobotlar faqat o‘qish uchun; haqiqiy talabalar kirishi yopiq.",
+    "sharedRoutes": "Ushbu manbadan foydalanadigan qo‘shimcha yo‘nalishlar",
+    "workbookCapacity": "Har bir faylda ko‘pi bilan 20 000 ta ma’lumot qatori va 8 MB. Ko‘rib chiqish: har sahifada 100 qator."
   }
 }
