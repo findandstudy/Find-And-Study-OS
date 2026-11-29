@@ -983,3 +983,17 @@ Staging noindex,follow korundu. Dört kalan kusur raporlandı: body+ayrıFAQ tek
 References+ayrısourcelist tekrarı,Draft planning guide gövdede kalması,liste5/detay6
 min read tutarsızlığı. Bu yalnız yayın/kontrol görevinde düzeltilmedi. Sonraki
 istekte kalıcı AI/template çözümünü ele al. Diğer2taslak yayınlanmadı.
+
+### 29 Kasım — Dört blog sunum kusuru kalıcı düzeltildi
+Feature c1c7b85d + f491d6c7, staging integration aa018b1b942f441587bf0b1d7183c49c881bdb06,
+release staging-20261129T063251Z-aa018b1b942f sağlıklı ve guarded deploy exit0.
+AI FAQ/reference tek alan talimatı, workflow etiketi yasağı ve ortak blogPresentation
+server/client/list/readmodel gösterimi eklendi. FAQ/source tekrarları bastırılır,
+contextual link ve JSON-LD citation korunur; reading time ortak hesaplanır.
+ID3 UI save ilk denemesinde publishedAt string→Drizzle Date 500 ortaya çıktı;
+yazma sınırında tarih parse/400 doğrulamasıyla giderildi. UI Post updated PASS.
+Son public UI:FAQ1,kaynak2(inline+References),draftfalse,liste/detay7min,H1=1,
+overflowfalse,OGdüzeltmesi kalıcı,citation ve noindexfollow korunmuş.
+7blog/date+190frontend test,API/UI typecheck/build,23dil i18n,bundle PASS.
+Yeni AI çağrısı/migration/production/gerçekmesaj yok. ID1/2 taslak kaldı.
+Ayrıntılar STAGING_BLOG_HIERARCHY_SEO_2026-11-29.md içinde.

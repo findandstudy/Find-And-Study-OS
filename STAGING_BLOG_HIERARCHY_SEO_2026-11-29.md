@@ -110,3 +110,15 @@ Remaining presentation/content issues found (not changed in this publication-onl
 3. Generated body still starts with Draft planning guide after publication.
 4. Blog listing shows5min read while article detail shows6min read.
 Published article left open for user review. No new code/runtime deployment,production change or other article publication was performed in this step.
+
+## Permanent presentation fixes — 29 November 2026
+Supersedes the four remaining issues above. Feature commits c1c7b85d and f491d6c7 pushed to codex/staging-blog-hierarchy-seo-20261129. Exact staging integration aa018b1b942f441587bf0b1d7183c49c881bdb06; release staging-20261129T063251Z-aa018b1b942f, guarded deployment exit0, HTTP200/dbConnected true. Existing staging design preserved during integration.
+
+- AI prompt puts FAQ only in editorial.faq and references only in source fields; permits contextual inline links and prohibits workflow/draft labels in all output languages.
+- Shared blogPresentation used by server HTML, client detail, listing and read model suppresses duplicate FAQ/reference output, removes exact leading standalone workflow labels and computes one reading time. Original editorial citations remain available to JSON-LD. Distinct questions and contextual source links remain.
+- Existing ID3 body workflow paragraph and OG draft wording corrected through admin UI. Initial save exposed publishedAt JSON string reaching Drizzle Date serialization (500 t.toISOString). Added publication-date boundary conversion and invalid-date400 validation for blog POST/PUT. UI subsequently returned Post updated; article remained published.
+- Tests:7 focused blog/date tests, API/UI TypeScript, API/UI production build,190 frontend build tests,23-locale key/placeholder parity and bundle budget PASS. No UI strings introduced.
+- Final refreshed browser UI/DOM: first FAQ question appears once, UCAS anchors2 (contextual link plus single References item), no Draft planning guide, listing/detail both7min read, singleH1, no horizontal overflow. OG description persisted without draft wording; JSON-LD citation retained. Staging noindex,follow preserved. FAQ/source section screenshots inspected.
+- No additional live AI generation in this repair turn; future behavior covered by prompt/parser/shared-render changes and regression checks. No migration, production Apply, real communications or other article publication. ID1/ID2 unchanged drafts.
+
+Matching uses normalized question/answer containment and exact source URL comparison; it is not a semantic similarity detector. No external Google rich-result/indexing validation claimed.
