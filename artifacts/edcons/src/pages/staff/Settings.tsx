@@ -1,3 +1,4 @@
+import { AccountPasswordForm } from "@/components/AccountPasswordForm";
 import { Table } from "@/components/ui/table";
 import { AdminPageDescription, AdminPageTitle } from "@/components/layout/AdminPage";
 import { DeadlineReminderSettings } from "@/components/DeadlineReminderSettings";
@@ -234,8 +235,7 @@ export default function SettingsPage() {
   const [avatarUploading, setAvatarUploading] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
-  const [pwForm, setPwForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
-  const [pwSaving, setPwSaving] = useState(false);
+
   const [notifications, setNotifications] = useState({ newLeads: true, applicationUpdates: true, documentAlerts: true, financeAlerts: false });
   const [settings, setSettings] = useState<Record<string, any>>({});
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -404,32 +404,6 @@ export default function SettingsPage() {
     } finally { setSaving(false); }
   }
 
-  async function handleChangePassword() {
-    if (!pwForm.currentPassword || !pwForm.newPassword) {
-      toast({ title: translateUi(uiLanguage, "Please fill in all password fields"), variant: "destructive" });
-      return;
-    }
-    if (pwForm.newPassword.length < 6) {
-      toast({ title: translateUi(uiLanguage, "New password must be at least 6 characters"), variant: "destructive" });
-      return;
-    }
-    if (pwForm.newPassword !== pwForm.confirmPassword) {
-      toast({ title: translateUi(uiLanguage, "New passwords do not match"), variant: "destructive" });
-      return;
-    }
-    setPwSaving(true);
-    try {
-      await customFetch(`/api/users/me/change-password`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentPassword: pwForm.currentPassword, newPassword: pwForm.newPassword }),
-      });
-      setPwForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
-      toast({ title: translateUi(uiLanguage, "Password changed successfully") });
-    } catch (err: any) {
-      toast({ title: translateUi(uiLanguage, "Error"), description: err.message || translateUi(uiLanguage, "Failed to change password"), variant: "destructive" });
-    } finally { setPwSaving(false); }
-  }
-
   async function handleSaveLang(code: string) {
     if (!user) return;
     const switched = await setLang(code as any);
@@ -586,24 +560,7 @@ export default function SettingsPage() {
         </div>
         <div className="mt-6"><SaveButton onClick={handleSaveProfile} saving={saving} /></div>
       </Card>
-      <Card className="border-none shadow-lg shadow-black/5 p-6 mt-6">
-        <SectionHeader title={t("settingsPage.changePassword")} description={t("settingsPage.changePasswordDesc")} />
-        <div className="space-y-4 max-w-md">
-          <FieldGroup label={translateUi(uiLanguage, "Current Password")}>
-            <Input type="password" value={pwForm.currentPassword} onChange={e => setPwForm(f => ({ ...f, currentPassword: e.target.value }))} placeholder={translateUi(uiLanguage, "Enter current password")} className="rounded-xl" />
-          </FieldGroup>
-          <FieldGroup label={translateUi(uiLanguage, "New Password")}>
-            <Input type="password" value={pwForm.newPassword} onChange={e => setPwForm(f => ({ ...f, newPassword: e.target.value }))} placeholder={translateUi(uiLanguage, "Enter new password")} className="rounded-xl" />
-          </FieldGroup>
-          <FieldGroup label={translateUi(uiLanguage, "Confirm New Password")}>
-            <Input type="password" value={pwForm.confirmPassword} onChange={e => setPwForm(f => ({ ...f, confirmPassword: e.target.value }))} placeholder={translateUi(uiLanguage, "Confirm new password")} className="rounded-xl" />
-          </FieldGroup>
-        </div>
-        <div className="mt-6">
-          <Button onClick={handleChangePassword} disabled={pwSaving || !pwForm.currentPassword || !pwForm.newPassword || !pwForm.confirmPassword} className="rounded-xl gap-2">
-            {pwSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />} {translateUi(uiLanguage, "Change Password")} </Button>
-        </div>
-      </Card>
+      <Card className="border shadow-sm p-6"><AccountPasswordForm /></Card>
     </>);
   }
 
