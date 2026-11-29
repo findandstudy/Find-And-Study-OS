@@ -1,4 +1,21 @@
 {
+  "blogSeo": {
+    "editorial": "검색 및 AI 가시성",
+    "focusKeyword": "핵심 키워드",
+    "relatedKeywords": "관련 키워드",
+    "shortAnswer": "간단한 답변 요약",
+    "imageAlt": "이미지 대체 텍스트",
+    "articleType": "기사 스키마 유형",
+    "reviewer": "검토자",
+    "reviewedOn": "검토 날짜",
+    "sources": "출처 URL, 한 줄에 하나",
+    "faq": "질문과 답변",
+    "question": "질문",
+    "answer": "답변",
+    "previewHint": "검색 미리보기는 예상입니다. 키워드는 콘텐츠 기획에 사용됩니다. 구조화된 데이터는 보이는 콘텐츠를 설명하며 리치 결과를 보장하지 않습니다.",
+    "invalid": "필드, HTTPS 출처 URL 및 질문과 답변을 확인하세요.",
+    "parentCategory": "상위 카테고리"
+  },
   "universityStatus": {
     "activateConfirm": "선택한 대학 {count}개를 활성화하시겠습니까? 자체 상태가 활성인 프로그램만 다시 표시됩니다. 기존 지원서에는 영향이 없습니다.",
     "deactivateConfirm": "선택한 대학 {count}개를 비활성화하시겠습니까? 해당 대학과 프로그램이 검색 및 공개 페이지에서 숨겨집니다. 기록과 기존 지원서는 삭제되지 않습니다."

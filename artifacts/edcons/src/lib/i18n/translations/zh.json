@@ -1,4 +1,21 @@
 {
+  "blogSeo": {
+    "editorial": "搜索与人工智能可见性",
+    "focusKeyword": "核心关键词",
+    "relatedKeywords": "相关关键词",
+    "shortAnswer": "简短回答摘要",
+    "imageAlt": "图片替代文字",
+    "articleType": "文章结构化数据类型",
+    "reviewer": "审核人",
+    "reviewedOn": "审核日期",
+    "sources": "来源网址，每行一个",
+    "faq": "问题与回答",
+    "question": "问题",
+    "answer": "回答",
+    "previewHint": "搜索预览仅供参考。关键词用于内容规划。结构化数据描述可见内容，不保证出现富媒体结果。",
+    "invalid": "请检查字段、HTTPS来源网址及完整的问题与回答。",
+    "parentCategory": "上级分类"
+  },
   "universityStatus": {
     "activateConfirm": "确定要启用所选的 {count} 所大学吗？只有自身状态为启用的专业项目才会重新显示。现有申请不受影响。",
     "deactivateConfirm": "确定要停用所选的 {count} 所大学吗？这些大学及其专业项目将不再显示在搜索结果和公开页面中。记录和现有申请不会被删除。"

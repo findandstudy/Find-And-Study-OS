@@ -1,3 +1,4 @@
+import { blogCategoryPath, type BlogCategoryNode } from "@workspace/api-zod";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
@@ -32,21 +33,17 @@ export default function Blog() {
   };
   const page = useTemplatePage("blog", lang);
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All");
+  const [category, setCategory] = useState(() => new URLSearchParams(window.location.search).get("category") || "All");
   const { data: postsResponse, isLoading } = useQuery<{ data?: Guide[] }>({
-    queryKey: ["public-web-guides", lang],
-    queryFn: () => customFetch(`/api/public/web/guides?locale=${encodeURIComponent(lang)}&limit=24`, { cache: "no-store" }),
+    queryKey: ["public-web-guides", lang, category],
+    queryFn: () => customFetch(`/api/public/web/guides?locale=${encodeURIComponent(lang)}&limit=24${category === "All" ? "" : "&category=" + encodeURIComponent(category)}`, { cache: "no-store" }),
   });
   const posts = Array.isArray(postsResponse?.data) ? postsResponse.data : [];
-  const categories = [
-    ["All", copy("blog.all", "All")],
-    ["University Guide", t("blog.universityGuide")],
-    ["Visa Tips", t("blog.visaTips")],
-    ["Scholarships", t("blog.scholarships")],
-    ["Student Life", t("blog.studentLife")],
-    ["Career Advice", t("blog.careerAdvice")],
-  ];
-  const filtered = posts.filter(post => (!search || post.title.toLowerCase().includes(search.toLowerCase())) && (category === "All" || post.category === category));
+  const { data: categoryRows = [] } = useQuery<BlogCategoryNode[]>({
+    queryKey: ["public-blog-categories"], queryFn: () => customFetch("/api/public/web/blog-categories"),
+  });
+  const categories = [["All", copy("blog.all", "All")], ...categoryRows.map(item => [item.slug, blogCategoryPath(categoryRows, item.id)])];
+  const filtered = posts.filter(post => !search || post.title.toLowerCase().includes(search.toLowerCase()));
 
   useSeo({ title: page?.meta.title || t("seo.blogTitle"), description: page?.meta.description || t("seo.blogDesc"), lang,
     noindex: page ? !page.meta.indexable : false, alternates: page?.meta.alternatePaths });
@@ -54,9 +51,9 @@ export default function Blog() {
   useJsonLd({
     "@context": "https://schema.org",
     "@type": "Blog",
-    "@id": `${SITE_URL}/en/blog#blog`,
+    "@id": `${SITE_URL}/${lang}/blog#blog`,
     name: `${SITE_NAME} Blog`,
-    url: `${SITE_URL}/en/blog`,
+    url: `${SITE_URL}/${lang}/blog`,
     description: "International education guides, application advice, scholarship information, and student stories.",
   });
 
@@ -73,7 +70,7 @@ export default function Blog() {
         </div>
         <div className="inner-blog-categories" role="group" aria-label={copy("blog.filterByCategory", "Filter by category")}>
           <h2>{copy("blog.filterByCategory", "Filter by category")}</h2>
-          {categories.map(([key, label]) => <button key={key} type="button" onClick={() => setCategory(key)} aria-pressed={category === key}>{label}<span aria-hidden="true">›</span></button>)}
+          {categories.map(([key, label]) => <button key={key} type="button" onClick={() => { setCategory(key); const next = new URL(window.location.href); key === "All" ? next.searchParams.delete("category") : next.searchParams.set("category", key); window.history.replaceState({}, "", next); }} aria-pressed={category === key}>{label}<span aria-hidden="true">›</span></button>)}
         </div>
       </aside>
     </div>

@@ -17,6 +17,7 @@ import auditRouter from "./audit";
 import statsRouter from "./stats";
 import catalogRouter from "./catalog";
 import visaPreparationRouter from "./visaPreparation";
+import blogCategoriesRouter from "./blogCategories";
 import aiExtractRouter from "./ai-extract";
 import pipelineRouter from "./pipeline";
 import workPipelinesRouter from "./workPipelines";
@@ -239,6 +240,7 @@ router.use(documentsRouter);
 // cannot interpret "import-template" as an id.
 router.use(catalogRouter);
 router.use(visaPreparationRouter);
+router.use(blogCategoriesRouter);
 router.use(universitiesRouter);
 router.use(deadlineRemindersRouter);
 router.use(financeRouter);

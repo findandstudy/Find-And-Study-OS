@@ -1,3 +1,4 @@
+import { blogArticleStructuredData } from "@workspace/api-zod";
 import { projectPublicTuition, publicMinorAmount, publicCurrency } from "./publicCatalogTuition";
 import { JSDOM } from "jsdom";
 import { renderReusableEditorial } from "./reusableEditorialRender";
@@ -387,6 +388,10 @@ type PublicCatalogRenderModelData =
         title: string;
         excerpt: string | null;
         body: string;
+        editorial?: import("@workspace/api-zod").BlogEditorial;
+        categories?: Array<{ name: string; canonicalPath: string }>;
+        imageUrl?: string | null;
+        authorName?: string | null;
         publishedAt: string;
         updatedAt: string;
         readTime: number | null;
@@ -1147,14 +1152,20 @@ function renderArticleDetail(model: Extract<PublicCatalogRenderModel, { kind: "a
     ? `<section class="mt-14" aria-label="Related guides"><h2 class="text-2xl font-bold">Related guides</h2><div class="mt-5 grid gap-4 sm:grid-cols-2">${model.relatedArticles.map((item) => `<article><a href="${escapeHtml(item.canonicalPath)}" class="font-semibold">${escapeHtml(item.title)}</a>${item.excerpt ? `<p>${escapeHtml(item.excerpt)}</p>` : ""}</article>`).join("")}</div></section>`
     : "";
   return `<main data-public-render-shell="article-detail" class="mx-auto max-w-3xl px-4 py-24">
-    <nav aria-label="Breadcrumb"><a href="/${escapeHtml(model.locale)}/blog">Blog</a> / <span>${escapeHtml(article.title)}</span></nav>
+    <nav aria-label="Breadcrumb"><a href="/${escapeHtml(model.locale)}/blog">Blog</a> / ${(article.categories ?? []).map(category => `<a href="${escapeHtml(category.canonicalPath)}">${escapeHtml(category.name)}</a> / `).join("")}<span>${escapeHtml(article.title)}</span></nav>
     <article class="mt-8">
       <header>
         <h1 class="text-4xl font-bold">${escapeHtml(article.title)}</h1>
         <p class="mt-3 text-sm text-muted-foreground"><time datetime="${escapeHtml(article.publishedAt)}">${escapeHtml(article.publishedAt.slice(0, 10))}</time>${article.readTime ? ` · ${article.readTime} min` : ""}</p>
         ${article.excerpt ? `<p class="mt-5 text-lg text-muted-foreground">${escapeHtml(article.excerpt)}</p>` : ""}
       </header>
+      ${article.imageUrl && safePublicImageUrl(article.imageUrl) ? `<img src="${escapeHtml(article.imageUrl)}" alt="${escapeHtml(article.editorial?.imageAlt || article.title)}" class="mt-6 w-full rounded-2xl" />` : ""}
+      ${article.authorName ? `<p>${escapeHtml(article.authorName)}</p>` : ""}
+      ${article.editorial?.shortAnswer ? `<p class="mt-6 text-lg">${escapeHtml(article.editorial.shortAnswer)}</p>` : ""}
       <div class="mt-10 whitespace-pre-line leading-7">${escapeHtml(body)}</div>
+      ${article.editorial?.faq?.length ? `<section class="mt-8">${article.editorial.faq.map(item => `<details><summary>${escapeHtml(item.question)}</summary><p>${escapeHtml(item.answer)}</p></details>`).join("")}</section>` : ""}
+      ${article.editorial?.sourceUrls?.length ? `<ul>${article.editorial.sourceUrls.map(url => `<li><a href="${escapeHtml(url)}" rel="noopener noreferrer">${escapeHtml(url)}</a></li>`).join("")}</ul>` : ""}
+      ${article.editorial?.reviewerName ? `<p>${escapeHtml(article.editorial.reviewerName)}${article.editorial.reviewedOn ? " · " + escapeHtml(article.editorial.reviewedOn) : ""}</p>` : ""}
     </article>
     ${related}
   </main>`;
@@ -1806,21 +1817,8 @@ function structuredData(model: PublicCatalogRenderModel, siteUrl: string): unkno
     };
   }
   if (model.kind === "article_detail") {
-    return {
-      "@context": "https://schema.org",
-      "@type": "Article",
-      headline: model.article.title,
-      description: model.description,
-      url: `${siteUrl}${model.canonicalPath}`,
-      datePublished: model.article.publishedAt,
-      dateModified: model.article.updatedAt,
-      inLanguage: model.locale,
-      publisher: {
-        "@type": "EducationalOrganization",
-        name: "Find And Study",
-        url: siteUrl,
-      },
-    };
+    return blogArticleStructuredData({ ...model.article, title: model.article.title,
+      siteUrl, canonicalPath: model.canonicalPath, locale: model.locale, description: model.description });
   }
   if (model.kind === "page_detail") {
     const webPage = {

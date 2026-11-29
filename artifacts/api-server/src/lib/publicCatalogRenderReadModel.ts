@@ -11,10 +11,13 @@ import {
   programTranslationsTable,
   universitiesTable,
   websiteBlogPostsTable,
+  websiteBlogCategoriesTable,
+  usersTable,
   websitePagesTable,
   websitePageVersionsTable,
   websiteGlobalComponentsTable,
 } from "@workspace/db";
+import { blogCategoryTrail, readBlogEditorial } from "@workspace/api-zod";
 import { and, asc, desc, eq, gte, isNotNull, isNull, lte, ne, or, sql, inArray } from "drizzle-orm";
 import { publicCatalogInvalidationBus, type PublicCatalogInvalidation } from "./publicCatalogInvalidationBus";
 import {
@@ -1637,6 +1640,8 @@ async function readArticleDetail(
       publishedAt: websiteBlogPostsTable.publishedAt,
       updatedAt: websiteBlogPostsTable.updatedAt,
       categoryId: websiteBlogPostsTable.categoryId,
+      featuredImageUrl: websiteBlogPostsTable.featuredImageUrl,
+      authorId: websiteBlogPostsTable.authorId,
     })
     .from(websiteBlogPostsTable)
     .where(and(
@@ -1659,6 +1664,13 @@ async function readArticleDetail(
 
   const baseContent = isRecord(post.content) ? post.content : {};
   const baseSeo = isRecord(baseContent.seo) ? baseContent.seo : {};
+  const categoryRows = await db.select().from(websiteBlogCategoriesTable);
+  const categoryTrail = blogCategoryTrail(categoryRows, post.categoryId).map(category => ({
+    name: category.name,
+    canonicalPath: `/${route.locale}/blog?category=${encodeURIComponent(category.slug)}`,
+  }));
+  const [author] = post.authorId ? await db.select({ firstName: usersTable.firstName, lastName: usersTable.lastName })
+    .from(usersTable).where(eq(usersTable.id, post.authorId)).limit(1) : [];
   const translations = isRecord(post.translations) ? post.translations : {};
   const translated = isRecord(translations[route.locale])
     ? translations[route.locale] as Record<string, unknown>
@@ -1686,6 +1698,7 @@ async function readArticleDetail(
     ? boundedString(translated.metaDescription, 2_000).trim()
     : post.metaDescription;
   const localizedSeo = translationAvailable && translated ? translated : baseSeo;
+  const editorial = readBlogEditorial(translationAvailable && translated ? translated.editorial ?? {} : baseSeo);
   const ogTitle = boundedString(localizedSeo.ogTitle, 500).trim() || null;
   const ogDescription = boundedString(localizedSeo.ogDescription, 2_000).trim() || null;
   const ogImageUrl = boundedString(baseSeo.ogImageUrl, 2_048).trim() || null;
@@ -1793,6 +1806,10 @@ async function readArticleDetail(
       title,
       excerpt,
       body,
+      editorial,
+      categories: categoryTrail,
+      imageUrl: post.featuredImageUrl,
+      authorName: author ? [author.firstName, author.lastName].filter(Boolean).join(" ") : null,
       publishedAt: post.publishedAt.toISOString(),
       updatedAt: post.updatedAt.toISOString(),
       readTime: Number.isSafeInteger(readTimeValue) && readTimeValue > 0 && readTimeValue <= 240

@@ -1,4 +1,21 @@
 {
+  "blogSeo": {
+    "editorial": "Hiển thị trên tìm kiếm và AI",
+    "focusKeyword": "Từ khóa chính",
+    "relatedKeywords": "Từ khóa liên quan",
+    "shortAnswer": "Tóm tắt câu trả lời",
+    "imageAlt": "Văn bản thay thế ảnh",
+    "articleType": "Loại lược đồ bài viết",
+    "reviewer": "Người duyệt",
+    "reviewedOn": "Ngày duyệt",
+    "sources": "URL nguồn, mỗi dòng một URL",
+    "faq": "Câu hỏi và câu trả lời",
+    "question": "Câu hỏi",
+    "answer": "Câu trả lời",
+    "previewHint": "Bản xem trước chỉ là ước tính. Từ khóa định hướng nội dung. Dữ liệu có cấu trúc mô tả nội dung hiển thị và không đảm bảo kết quả nhiều định dạng.",
+    "invalid": "Kiểm tra các trường, URL HTTPS và các cặp câu hỏi, câu trả lời đầy đủ.",
+    "parentCategory": "Danh mục cha"
+  },
   "universityStatus": {
     "activateConfirm": "Kích hoạt {count} trường đại học đã chọn? Chỉ những chương trình có trạng thái đang hoạt động mới hiển thị trở lại. Các hồ sơ đăng ký hiện có không thay đổi.",
     "deactivateConfirm": "Vô hiệu hóa {count} trường đại học đã chọn? Các trường đại học và chương trình của họ sẽ bị ẩn khỏi mục khám phá và các trang công khai. Dữ liệu và hồ sơ đăng ký hiện có sẽ không bị xóa."

@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { blogCategoryTrail, blogCategoryPath, blogEditorialSchema, readBlogEditorial, blogArticleStructuredData } from "@workspace/api-zod";
+import { renderPublicCatalogHtml } from "../src/lib/publicCatalogRenderContract";
+
+const categories = [
+  { id: 1, parentId: null, name: "TEST Study", slug: "test-study" },
+  { id: 2, parentId: 1, name: "TEST Applications", slug: "test-applications" },
+  { id: 3, parentId: 2, name: "TEST Documents", slug: "test-documents" },
+];
+
+test("category hierarchy is ordered, preserves flat categories and stops cycles", () => {
+  assert.equal(blogCategoryPath(categories, 3), "TEST Study / TEST Applications / TEST Documents");
+  assert.equal(blogCategoryPath(categories, 1), "TEST Study");
+  assert.deepEqual(blogCategoryTrail(categories, null), []);
+  assert.deepEqual(blogCategoryTrail([{ ...categories[0]!, parentId: 2 }, categories[1]!], 2), []);
+});
+
+test("editorial validation rejects unsafe sources and incomplete questions", () => {
+  assert.equal(blogEditorialSchema.safeParse({ sourceUrls: ["javascript:alert(1)"] }).success, false);
+  assert.equal(blogEditorialSchema.safeParse({ faq: [{ question: "TEST?", answer: "" }] }).success, false);
+  assert.deepEqual(readBlogEditorial({ canonicalUrl: "/en/guides/test-1" }), {});
+  assert.deepEqual(readBlogEditorial(null), {});
+});
+
+test("article and breadcrumb schema uses visible editorial data without fabricated ratings or FAQs", () => {
+  const data = blogArticleStructuredData({
+    siteUrl: "https://example.test", canonicalPath: "/en/guides/test-1", locale: "en",
+    title: "TEST Guide", description: "TEST description", publishedAt: "2026-11-29T00:00:00Z",
+    updatedAt: "2026-11-29T01:00:00Z", authorName: "TEST Author", imageUrl: "/test.png",
+    categories: [{ name: "TEST Study", canonicalPath: "/en/blog?category=test-study" }],
+    editorial: { focusKeyword: "TEST keyword", articleType: "BlogPosting", sourceUrls: ["https://example.test/evidence"] },
+  });
+  const json = JSON.stringify(data);
+  assert.match(json, /BlogPosting/);
+  assert.match(json, /BreadcrumbList/);
+  assert.match(json, /TEST keyword/);
+  assert.match(json, /TEST Author/);
+  assert.match(json, /https:\/\/example.test\/test.png/);
+  assert.doesNotMatch(json, /aggregateRating|FAQPage/);
+});
+
+test("server HTML includes the same summary, questions, sources and hierarchy as the article projection", () => {
+  const html = renderPublicCatalogHtml({
+    indexHtml: '<!doctype html><html><head></head><body><div id="root"></div></body></html>',
+    siteUrl: "https://example.test", nonce: "test",
+    model: {
+      kind: "article_detail", locale: "en", canonicalPath: "/en/guides/test-1",
+      title: "TEST Guide", description: "TEST description", indexable: false, alternatePaths: {},
+      social: { robotsFollow: true, ogTitle: null, ogDescription: null, ogImageUrl: null,
+        twitterTitle: null, twitterDescription: null, twitterImageUrl: null },
+      relatedArticles: [], article: {
+        id: 1, title: "TEST Guide", body: "<p>TEST body</p>", excerpt: null,
+        publishedAt: "2026-11-29T00:00:00Z", updatedAt: "2026-11-29T01:00:00Z", readTime: 1,
+        categories: [{ name: "TEST Study", canonicalPath: "/en/blog?category=test-study" }],
+        editorial: { shortAnswer: "TEST concise answer", faq: [{ question: "TEST question?", answer: "TEST answer" }],
+          sourceUrls: ["https://example.test/evidence"] },
+      },
+    },
+  });
+  assert.match(html, /TEST concise answer/);
+  assert.match(html, /TEST question/);
+  assert.match(html, /https:\/\/example.test\/evidence/);
+  assert.match(html, /BreadcrumbList/);
+});

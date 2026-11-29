@@ -1,4 +1,21 @@
 {
+  "blogSeo": {
+    "editorial": "Search and AI visibility",
+    "focusKeyword": "Focus keyword",
+    "relatedKeywords": "Related keywords",
+    "shortAnswer": "Short answer summary",
+    "imageAlt": "Image alternative text",
+    "articleType": "Article schema type",
+    "reviewer": "Reviewed by",
+    "reviewedOn": "Review date",
+    "sources": "Source URLs, one per line",
+    "faq": "Questions and answers",
+    "question": "Question",
+    "answer": "Answer",
+    "previewHint": "Search previews are estimates. Keywords guide editorial planning. Structured data describes visible content and does not guarantee a rich result.",
+    "invalid": "Check the editorial fields, HTTPS source URLs and complete question-answer pairs.",
+    "parentCategory": "Parent category"
+  },
   "universityStatus": {
     "activateConfirm": "Activate {count} selected universities? Only programs whose own status is active become visible again. Existing applications are unchanged.",
     "deactivateConfirm": "Deactivate {count} selected universities? The universities and their programs will be hidden from discovery and public pages. Records and existing applications will not be deleted."

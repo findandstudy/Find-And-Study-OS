@@ -1,4 +1,21 @@
 {
+  "blogSeo": {
+    "editorial": "Visibilitas pencarian dan AI",
+    "focusKeyword": "Kata kunci utama",
+    "relatedKeywords": "Kata kunci terkait",
+    "shortAnswer": "Ringkasan jawaban",
+    "imageAlt": "Teks alternatif gambar",
+    "articleType": "Jenis skema artikel",
+    "reviewer": "Ditinjau oleh",
+    "reviewedOn": "Tanggal peninjauan",
+    "sources": "URL sumber, satu per baris",
+    "faq": "Pertanyaan dan jawaban",
+    "question": "Pertanyaan",
+    "answer": "Jawaban",
+    "previewHint": "Pratinjau merupakan perkiraan. Kata kunci memandu penulisan. Data terstruktur menjelaskan konten yang terlihat dan tidak menjamin hasil kaya.",
+    "invalid": "Periksa kolom, URL HTTPS dan kelengkapan pertanyaan serta jawaban.",
+    "parentCategory": "Kategori induk"
+  },
   "universityStatus": {
     "activateConfirm": "Aktifkan {count} universitas yang dipilih? Hanya program yang statusnya aktif yang akan terlihat kembali. Pendaftaran yang sudah ada tidak berubah.",
     "deactivateConfirm": "Nonaktifkan {count} universitas yang dipilih? Universitas beserta programnya akan disembunyikan dari pencarian dan halaman publik. Data dan pendaftaran yang sudah ada tidak akan dihapus."

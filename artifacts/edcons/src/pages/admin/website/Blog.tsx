@@ -1,3 +1,6 @@
+import { blogArticleStructuredData, blogCategoryPath, blogCategoryTrail, blogEditorialSchema, readBlogEditorial, type BlogEditorial } from "@workspace/api-zod";
+import { BlogEditorialFields } from "@/components/BlogEditorialFields";
+import { useI18n } from "@/hooks/use-i18n";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
 import { useState, useEffect, useRef } from "react";
@@ -46,7 +49,7 @@ interface BlogPostContent {
   featured?: boolean;
   readTime?: number;
   ogImageUrl?: string;
-  seo?: {
+  seo?: BlogEditorial & {
     canonicalUrl?: string;
     robotsIndex?: boolean;
     robotsFollow?: boolean;
@@ -62,6 +65,7 @@ interface BlogPostContent {
 }
 
 interface BlogCategory {
+  parentId: number | null;
   id: number;
   name: string;
   slug: string;
@@ -99,6 +103,7 @@ interface WebsitePageSummary {
 }
 
 interface PostFormData {
+  editorial: BlogEditorial;
   title: string;
   slug: string;
   excerpt: string;
@@ -125,6 +130,7 @@ interface PostFormData {
 }
 
 interface CategoryFormData {
+  parentId: string;
   name: string;
   slug: string;
   description: string;
@@ -151,6 +157,7 @@ interface BlogPostPayload {
 }
 
 interface CategoryPayload {
+  parentId: number | null;
   name: string;
   slug: string;
   description: string | null;
@@ -193,6 +200,7 @@ function readTime(text: string): number {
 }
 
 const EMPTY_FORM: PostFormData = {
+  editorial: {},
   title: "", slug: "", excerpt: "", body: "", featuredImageUrl: "",
   categoryId: "", authorId: "", locale: "en", metaTitle: "", metaDescription: "",
   canonicalUrl: "", robotsIndex: true, robotsFollow: true,
@@ -214,6 +222,7 @@ const EMPTY_AI_BRIEF: AiBlogBrief = {
 
 export default function WebsiteBlog({ embedded = false }: { embedded?: boolean } = {}) {
   const { lang: uiLanguage } = useUiLanguage();
+  const { t } = useI18n();
   const qc = useQueryClient();
   const { toast } = useToast();
   const [tab, setTab] = useState("posts");
@@ -229,7 +238,7 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
 
   const [catDialog, setCatDialog] = useState(false);
   const [editCat, setEditCat] = useState<BlogCategory | null>(null);
-  const [catForm, setCatForm] = useState<CategoryFormData>({ name: "", slug: "", description: "" });
+  const [catForm, setCatForm] = useState<CategoryFormData>({ name: "", slug: "", description: "", parentId: "" });
 
   const [tagDialog, setTagDialog] = useState(false);
   const [editTag, setEditTag] = useState<BlogTag | null>(null);
@@ -391,6 +400,7 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
     const assignedTagIds = postTags.filter(pt => pt.postId === p.id).map(pt => pt.tagId);
     const pubDate = p.publishedAt ? new Date(p.publishedAt).toISOString().slice(0, 16) : "";
     const formData: PostFormData = {
+      editorial: readBlogEditorial(content.seo),
       title: p.title,
       slug: p.slug,
       excerpt: p.excerpt ?? "",
@@ -451,14 +461,17 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
       }
     }
 
+    if (!blogEditorialSchema.safeParse(form.editorial).success) {
+      toast({ title: t("common.error"), description: t("blogSeo.invalid"), variant: "destructive" }); return;
+    }
     const rt = readTime(form.body);
     const publishedAt = form.status === "published" && form.publishDate
       ? new Date(form.publishDate).toISOString()
       : form.status === "published" ? new Date().toISOString() : null;
 
-    const TRANSLATABLE_BLOG = ["title", "excerpt", "body", "metaTitle", "metaDescription", "ogTitle", "ogDescription", "twitterTitle", "twitterDescription"] as const;
+    const TRANSLATABLE_BLOG = ["title", "excerpt", "body", "metaTitle", "metaDescription", "ogTitle", "ogDescription", "twitterTitle", "twitterDescription", "editorial"] as const;
     if (editLocale !== "en") {
-      const partial: Record<string, string> = {};
+      const partial: Record<string, unknown> = {};
       for (const f of TRANSLATABLE_BLOG) partial[f] = form[f];
       blogTranslationsRef.current[editLocale] = partial as Partial<PostFormData>;
     }
@@ -472,10 +485,13 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
       slug: baseForm.slug.trim(),
       excerpt: baseForm.excerpt.trim() || null,
       content: {
+        ...editPost?.content,
         body: baseForm.body,
         featured: baseForm.featured,
         readTime: rt,
         seo: {
+          ...editPost?.content?.seo,
+          ...baseForm.editorial,
           canonicalUrl: baseForm.canonicalUrl.trim() || undefined,
           robotsIndex: baseForm.robotsIndex,
           robotsFollow: baseForm.robotsFollow,
@@ -689,7 +705,7 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
           <TabsContent value="categories" className="mt-6 space-y-4">
             <div className="flex justify-between items-center">
               <p className="text-muted-foreground text-sm">{translateUi(uiLanguage, "Organize your blog posts with categories.")}</p>
-              <Button onClick={() => { setEditCat(null); setCatForm({ name: "", slug: "", description: "" }); setCatDialog(true); }} className="rounded-xl gap-2"><Plus className="w-4 h-4" /> {translateUi(uiLanguage, "Add Category")}</Button>
+              <Button onClick={() => { setEditCat(null); setCatForm({ name: "", slug: "", description: "", parentId: "" }); setCatDialog(true); }} className="rounded-xl gap-2"><Plus className="w-4 h-4" /> {translateUi(uiLanguage, "Add Category")}</Button>
             </div>
             <Card className="border-none shadow-lg shadow-black/5 overflow-hidden">
               <div className="overflow-x-auto">
@@ -705,12 +721,12 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
                       <tr><td colSpan={4} className="py-12 text-center text-muted-foreground">{translateUi(uiLanguage, "No categories yet")}</td></tr>
                     ) : categories.map(c => (
                       <tr key={c.id} className="border-b border-border/30 hover:bg-secondary/30">
-                        <td className="py-3 px-4 font-medium">{c.name}</td>
+                        <td className="py-3 px-4 font-medium">{blogCategoryPath(categories, c.id)}</td>
                         <td className="py-3 px-4 text-muted-foreground">{c.slug}</td>
                         <td className="py-3 px-4 text-muted-foreground text-xs">{c.description || "-"}</td>
                         <td className="py-3 px-4 text-right">
                           <div className="flex gap-1 justify-end">
-                            <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => { setEditCat(c); setCatForm({ name: c.name, slug: c.slug, description: c.description || "" }); setCatDialog(true); }}><Edit className="w-3.5 h-3.5" /></Button>
+                            <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => { setEditCat(c); setCatForm({ name: c.name, slug: c.slug, description: c.description || "", parentId: c.parentId ? String(c.parentId) : "" }); setCatDialog(true); }}><Edit className="w-3.5 h-3.5" /></Button>
                             <Button size="icon" variant="ghost" className="w-7 h-7 text-destructive" onClick={() => { if (confirm("Delete?")) catDelMut.mutate(c.id); }}><Trash2 className="w-3.5 h-3.5" /></Button>
                           </div>
                         </td>
@@ -912,7 +928,7 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
                   <SelectTrigger className="rounded-xl"><SelectValue placeholder={translateUi(uiLanguage, "Select category")} /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="__none__">{translateUi(uiLanguage, "None")}</SelectItem>
-                    {categories.map(c => <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>)}
+                    {categories.map(c => <SelectItem key={c.id} value={String(c.id)}>{blogCategoryPath(categories, c.id)}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
@@ -932,11 +948,11 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
               <div className="space-y-1.5">
                 <Label>{translateUi(uiLanguage, "Editing Locale")}</Label>
                 <Select value={editLocale} onValueChange={v => {
-                  const TRANSLATABLE = ["title", "excerpt", "body", "metaTitle", "metaDescription", "ogTitle", "ogDescription", "twitterTitle", "twitterDescription"] as const;
+                  const TRANSLATABLE = ["title", "excerpt", "body", "metaTitle", "metaDescription", "ogTitle", "ogDescription", "twitterTitle", "twitterDescription", "editorial"] as const;
                   if (editLocale === "en") {
                     defaultFormRef.current = { ...form };
                   } else {
-                    const partial: Record<string, string> = {};
+                    const partial: Record<string, unknown> = {};
                     for (const f of TRANSLATABLE) partial[f] = form[f];
                     blogTranslationsRef.current[editLocale] = partial as Partial<PostFormData>;
                   }
@@ -946,7 +962,7 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
                     const base = { ...defaultFormRef.current };
                     const tr = blogTranslationsRef.current[v];
                     if (tr && Object.values(tr).some(val => val && String(val).trim())) {
-                      setForm({ ...base, ...tr });
+                      setForm({ ...base, ...tr, editorial: tr.editorial ?? {} });
                     } else {
                       setForm(base);
                       toast({ title: translateUi(uiLanguage, "No translation yet"), description: translateUi(uiLanguage, "Showing default content. Edit to create translation.") });
@@ -973,8 +989,8 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
                     <p className="text-[10px] text-blue-600">{translateUi(uiLanguage, "Editing translation for")} {LANGUAGE_META[editLocale as keyof typeof LANGUAGE_META]?.name}.</p>
                     <Button type="button" variant="outline" size="sm" className="h-6 text-[10px] px-2" onClick={() => {
                       const base = defaultFormRef.current;
-                      const TRANSLATABLE = ["title", "excerpt", "body", "metaTitle", "metaDescription", "ogTitle", "ogDescription", "twitterTitle", "twitterDescription"] as const;
-                      const copy: Record<string, string> = {};
+                      const TRANSLATABLE = ["title", "excerpt", "body", "metaTitle", "metaDescription", "ogTitle", "ogDescription", "twitterTitle", "twitterDescription", "editorial"] as const;
+                      const copy: Record<string, unknown> = {};
                       for (const f of TRANSLATABLE) copy[f] = base[f];
                       setForm(f => ({ ...f, ...copy }));
                       toast({ title: translateUi(uiLanguage, "Copied from default (English)") });
@@ -1030,6 +1046,20 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
               </div>
             </div>
 
+            <BlogEditorialFields value={form.editorial} onChange={editorial => setForm(f => ({ ...f, editorial }))} />
+            <details className="rounded-xl border p-4">
+              <summary className="cursor-pointer font-semibold">JSON-LD · {t("common.preview")}</summary>
+              <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs" dir="ltr">{JSON.stringify(blogArticleStructuredData({
+                siteUrl: "https://findandstudy.com", canonicalPath: "/" + editLocale + "/guides/" + (form.slug || "article") + "-" + (editPost?.id ?? "draft"),
+                locale: editLocale, title: form.title, description: form.metaDescription || form.excerpt,
+                publishedAt: editPost?.publishedAt ?? undefined, updatedAt: editPost?.updatedAt,
+                imageUrl: form.featuredImageUrl, authorName: users.find(user => String(user.id) === form.authorId)
+                  ? [users.find(user => String(user.id) === form.authorId)?.firstName, users.find(user => String(user.id) === form.authorId)?.lastName].filter(Boolean).join(" ") : undefined,
+                categories: blogCategoryTrail(categories, Number(form.categoryId)).map(category => ({ name: category.name,
+                  canonicalPath: "/" + editLocale + "/blog?category=" + encodeURIComponent(category.slug) })),
+                editorial: form.editorial,
+              }), null, 2)}</pre>
+            </details>
             <div className="border-t pt-4">
               <h4 className="font-semibold text-sm mb-3 flex items-center gap-2">{translateUi(uiLanguage, "SEO Settings")} <AiFieldButton action="generateMetaTitle" context={form.title + " " + (form.excerpt || form.body.slice(0, 200))} locale={form.locale} onResult={r => setForm(f => ({ ...f, metaTitle: r }))} label={translateUi(uiLanguage, "AI Meta Title")} /> <AiFieldButton action="generateMetaDescription" context={form.title + " " + (form.excerpt || form.body.slice(0, 300))} locale={form.locale} onResult={r => setForm(f => ({ ...f, metaDescription: r }))} label={translateUi(uiLanguage, "AI Meta Desc")} /></h4>
               <div className="space-y-4">
@@ -1084,6 +1114,11 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>{editCat ? translateUi(uiLanguage, "Edit Category") : translateUi(uiLanguage, "New Category")}</DialogTitle></DialogHeader>
           <div className="space-y-4">
+            <div className="space-y-1.5"><Label htmlFor="blog-parent">{t("blogSeo.parentCategory")}</Label>
+              <select id="blog-parent" className="w-full rounded-xl border bg-background p-2" value={catForm.parentId} onChange={e => setCatForm(f => ({ ...f, parentId: e.target.value }))}>
+                <option value="">{translateUi(uiLanguage, "None")}</option>
+                {categories.filter(c => !editCat || !blogCategoryTrail(categories, c.id).some(parent => parent.id === editCat.id)).map(c => <option key={c.id} value={c.id}>{blogCategoryPath(categories, c.id)}</option>)}
+              </select></div>
             <div className="space-y-1.5">
               <Label>{translateUi(uiLanguage, "Name *")}</Label>
               <Input value={catForm.name} onChange={e => { setCatForm(f => ({ ...f, name: e.target.value, slug: editCat ? f.slug : slugify(e.target.value) })); }} className="rounded-xl" />
@@ -1098,7 +1133,7 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
             </div>
             <div className="flex gap-3 justify-end">
               <Button variant="outline" onClick={() => setCatDialog(false)} className="rounded-xl">{translateUi(uiLanguage, "Cancel")}</Button>
-              <Button onClick={() => catMut.mutate({ name: catForm.name, slug: catForm.slug, description: catForm.description || null })} disabled={catMut.isPending} className="rounded-xl">
+              <Button onClick={() => catMut.mutate({ name: catForm.name, slug: catForm.slug, description: catForm.description || null, parentId: catForm.parentId ? Number(catForm.parentId) : null })} disabled={catMut.isPending} className="rounded-xl">
                 {editCat ? translateUi(uiLanguage, "Update") : translateUi(uiLanguage, "Create")}
               </Button>
             </div>
