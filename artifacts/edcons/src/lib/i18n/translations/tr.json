@@ -1,4 +1,21 @@
 {
+  "blogSeo": {
+    "editorial": "Arama ve AI görünürlüğü",
+    "focusKeyword": "Odak anahtar kelime",
+    "relatedKeywords": "İlgili anahtar kelimeler",
+    "shortAnswer": "Kısa yanıt özeti",
+    "imageAlt": "Görsel alternatif metni",
+    "articleType": "Makale şema türü",
+    "reviewer": "İnceleyen",
+    "reviewedOn": "İnceleme tarihi",
+    "sources": "Kaynak URL’leri, her satıra bir tane",
+    "faq": "Sorular ve yanıtlar",
+    "question": "Soru",
+    "answer": "Yanıt",
+    "previewHint": "Arama önizlemeleri tahminidir. Anahtar kelimeler içerik planlamasına yön verir. Yapılandırılmış veri görünür içeriği açıklar ve zengin sonuç garantisi vermez.",
+    "invalid": "İçerik alanlarını, HTTPS kaynak URL’lerini ve soru-yanıt çiftlerini kontrol edin.",
+    "parentCategory": "Üst kategori"
+  },
   "universityStatus": {
     "activateConfirm": "Seçilen {count} üniversite aktif edilsin mi? Yalnız kendi durumu aktif olan programlar yeniden görünür. Mevcut başvurular değişmez.",
     "deactivateConfirm": "Seçilen {count} üniversite pasif edilsin mi? Üniversiteler ve bağlı programları arama ve halka açık sayfalardan gizlenir. Kayıtlar ve mevcut başvurular silinmez."

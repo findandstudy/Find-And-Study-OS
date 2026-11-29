@@ -1,3 +1,4 @@
+import { blogArticleStructuredData, type BlogEditorial } from "@workspace/api-zod";
 import { PublicPageHeader } from "./PublicPageHeader";
 import { useEffect, useState } from "react";
 import { customFetch } from "@workspace/api-client-react";
@@ -18,6 +19,10 @@ type GuideResponse = {
     title: string;
     excerpt: string | null;
     body: string;
+    editorial?: BlogEditorial;
+    categories?: Array<{ name: string; canonicalPath: string }>;
+    imageUrl?: string | null;
+    authorName?: string | null;
     publishedAt: string;
     updatedAt: string;
     readTime: number | null;
@@ -81,22 +86,9 @@ export default function GuideDetail({ routeKey }: { routeKey: string }) {
     alternates: guide?.meta.alternatePaths,
   });
 
-  useJsonLd(guide ? [{
-    "@context": "https://schema.org",
-    "@type": "Article",
-    "@id": `${SITE_URL}${guide.meta.canonicalPath}#article`,
-    headline: guide.data.title,
-    description: guide.meta.description,
-    url: `${SITE_URL}${guide.meta.canonicalPath}`,
-    datePublished: guide.data.publishedAt,
-    dateModified: guide.data.updatedAt,
-    inLanguage: lang,
-    publisher: {
-      "@type": "EducationalOrganization",
-      name: SITE_NAME,
-      url: SITE_URL,
-    },
-  }] : []);
+  useJsonLd(guide ? blogArticleStructuredData({ ...guide.data,
+    siteUrl: SITE_URL, canonicalPath: guide.meta.canonicalPath, locale: lang,
+    description: guide.meta.description }) : []);
 
   if (loading) {
     return <main className="mx-auto max-w-3xl px-4 py-28"><div className="h-10 w-3/4 animate-pulse rounded bg-secondary" /><div className="mt-8 h-72 animate-pulse rounded-2xl bg-secondary" /></main>;
@@ -115,22 +107,28 @@ export default function GuideDetail({ routeKey }: { routeKey: string }) {
   }
 
   return (
-    <><PublicPageHeader title={guide.data.title} parents={[{title:t("nav.blog"),url:localePath("/blog")}]}/><main className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
+    <><PublicPageHeader title={guide.data.title} parents={[{title:t("nav.blog"),url:localePath("/blog")}, ...(guide.data.categories ?? []).map(category => ({title:category.name,url:category.canonicalPath}))]}/><main className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
       <Link href={localePath("/blog")} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary">
         <ArrowLeft className="h-4 w-4" />{t("blog.badge")}
       </Link>
       <article className="mt-8">
         <header>
+          {guide.data.imageUrl ? <img src={guide.data.imageUrl} alt={guide.data.editorial?.imageAlt || guide.data.title} className="mb-6 w-full rounded-2xl" /> : null}
+          {guide.data.authorName ? <p className="text-sm text-muted-foreground">{guide.data.authorName}</p> : null}
           <div className="mt-5 flex flex-wrap items-center gap-5 text-sm text-muted-foreground">
             <span className="inline-flex items-center gap-2"><Calendar className="h-4 w-4" />{new Date(guide.data.publishedAt).toLocaleDateString(lang)}</span>
             {guide.data.readTime ? <span className="inline-flex items-center gap-2"><Clock className="h-4 w-4" />{guide.data.readTime} {t("blog.minRead")}</span> : null}
           </div>
           {guide.data.excerpt ? <p className="mt-7 text-xl leading-8 text-muted-foreground">{guide.data.excerpt}</p> : null}
         </header>
+        {guide.data.editorial?.shortAnswer ? <p className="mt-7 text-lg leading-8">{guide.data.editorial.shortAnswer}</p> : null}
         <div
           className="guide-html prose prose-slate mt-10 max-w-none dark:prose-invert"
           dangerouslySetInnerHTML={{ __html: sanitizePublicHtmlContent(guide.data.body) }}
         />
+        {guide.data.editorial?.faq?.length ? <section className="mt-10 space-y-3">{guide.data.editorial.faq.map(item => <details key={item.question} className="rounded-xl border p-4"><summary className="cursor-pointer font-semibold">{item.question}</summary><p className="mt-3 whitespace-pre-line leading-7">{item.answer}</p></details>)}</section> : null}
+        {guide.data.editorial?.sourceUrls?.length ? <ul className="mt-8 space-y-2">{guide.data.editorial.sourceUrls.map(url => <li key={url}><a href={url} rel="noopener noreferrer" className="break-all text-primary underline">{url}</a></li>)}</ul> : null}
+        {guide.data.editorial?.reviewerName ? <p className="mt-6 text-sm text-muted-foreground">{guide.data.editorial.reviewerName}{guide.data.editorial.reviewedOn ? " · " + guide.data.editorial.reviewedOn : ""}</p> : null}
       </article>
       {guide.related.length > 0 ? (
         <section className="mt-16 border-t border-border pt-10" aria-label={t("blog.badge")}>

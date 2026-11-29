@@ -555,8 +555,15 @@ registerCrud("/website/theme-tokens", websiteThemeTokensTable, websiteThemeToken
 registerCrud("/website/global-components", websiteGlobalComponentsTable, websiteGlobalComponentsTable.id);
 registerCrud("/website/forms", websiteFormsTable, websiteFormsTable.id);
 registerCrud("/website/form-fields", websiteFormFieldsTable, websiteFormFieldsTable.id, websiteFormFieldsTable.sortOrder);
+router.use(["/website/blog-posts", "/website/blog-posts/:id"], ...adminOnly, async (req, res, next) => {
+  if (!["POST", "PUT"].includes(req.method) || req.body?.content?.seo === undefined) { next(); return; }
+  const { blogEditorialSchema } = await import("@workspace/api-zod");
+  if (!blogEditorialSchema.safeParse(req.body.content.seo).success) {
+    res.status(400).json({ error: "Invalid article editorial fields" }); return;
+  }
+  next();
+});
 registerCrud("/website/blog-posts", websiteBlogPostsTable, websiteBlogPostsTable.id, undefined, invalidateArticlePublicationCaches);
-registerCrud("/website/blog-categories", websiteBlogCategoriesTable, websiteBlogCategoriesTable.id, websiteBlogCategoriesTable.sortOrder);
 registerCrud("/website/blog-tags", websiteBlogTagsTable, websiteBlogTagsTable.id);
 registerCrud("/website/blog-post-tags", websiteBlogPostTagsTable, websiteBlogPostTagsTable.id);
 registerCrud("/website/collections/offices", websiteCollectionsOfficesTable, websiteCollectionsOfficesTable.id, websiteCollectionsOfficesTable.sortOrder);
@@ -2110,7 +2117,7 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
 
     const [sources, categories, tags] = await Promise.all([
       readBlogAiSources(sourceUrls),
-      db.select({ id: websiteBlogCategoriesTable.id, name: websiteBlogCategoriesTable.name, slug: websiteBlogCategoriesTable.slug }).from(websiteBlogCategoriesTable).orderBy(asc(websiteBlogCategoriesTable.sortOrder)),
+      db.select().from(websiteBlogCategoriesTable).orderBy(asc(websiteBlogCategoriesTable.sortOrder)),
       db.select({ id: websiteBlogTagsTable.id, name: websiteBlogTagsTable.name, slug: websiteBlogTagsTable.slug }).from(websiteBlogTagsTable).orderBy(asc(websiteBlogTagsTable.name)),
     ]);
     const availableSources = sources.filter(source => source.text);
@@ -2128,7 +2135,7 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
     }));
     const context = [
       `EDITORIAL_BRIEF=${JSON.stringify({ topic, locale, audience, tone, desiredWords, instructions })}`,
-      `ALLOWED_CATEGORIES=${JSON.stringify(categories.map(category => ({ name: category.name, slug: category.slug })))}`,
+      `ALLOWED_CATEGORIES=${JSON.stringify(categories.map(category => ({ name: category.name, slug: category.slug, parentId: category.parentId })))}`,
       `ALLOWED_TAGS=${JSON.stringify(tags.map(tag => ({ name: tag.name, slug: tag.slug })))}`,
       `SOURCE_NOTES=${JSON.stringify(sourceNotes)}`,
       `SOURCE_EVIDENCE=${JSON.stringify(sourceEvidence)}`,
@@ -2161,6 +2168,7 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
           sources: sources.filter(source => source.text).map(source => ({ url: source.url, title: source.title })),
           aiGeneration: { provider: aiService.getProvider(), sourceCount: availableSources.length, generatedAt: new Date().toISOString() },
           seo: {
+            ...draft.editorial,
             robotsIndex: true,
             robotsFollow: true,
             ogTitle: draft.ogTitle,

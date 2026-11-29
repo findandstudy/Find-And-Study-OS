@@ -1,4 +1,21 @@
 {
+  "blogSeo": {
+    "editorial": "Visibilidad en búsquedas e IA",
+    "focusKeyword": "Palabra clave principal",
+    "relatedKeywords": "Palabras clave relacionadas",
+    "shortAnswer": "Resumen de la respuesta",
+    "imageAlt": "Texto alternativo de imagen",
+    "articleType": "Tipo de esquema de artículo",
+    "reviewer": "Revisado por",
+    "reviewedOn": "Fecha de revisión",
+    "sources": "URL de fuentes, una por línea",
+    "faq": "Preguntas y respuestas",
+    "question": "Pregunta",
+    "answer": "Respuesta",
+    "previewHint": "Las vistas previas son aproximadas. Las palabras clave orientan la redacción. Los datos estructurados describen el contenido visible sin garantizar resultados enriquecidos.",
+    "invalid": "Revisa los campos, las URL HTTPS y las preguntas y respuestas completas.",
+    "parentCategory": "Categoría superior"
+  },
   "universityStatus": {
     "activateConfirm": "¿Activar {count} universidades seleccionadas? Solo volverán a ser visibles los programas cuyo estado sea activo. Las solicitudes existentes no cambiarán.",
     "deactivateConfirm": "¿Desactivar {count} universidades seleccionadas? Las universidades y sus programas se ocultarán de los resultados de búsqueda y las páginas públicas. No se eliminarán los registros ni las solicitudes existentes."

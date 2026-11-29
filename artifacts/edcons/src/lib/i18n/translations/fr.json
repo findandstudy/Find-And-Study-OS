@@ -1,4 +1,21 @@
 {
+  "blogSeo": {
+    "editorial": "Visibilité dans la recherche et l’IA",
+    "focusKeyword": "Mot-clé principal",
+    "relatedKeywords": "Mots-clés associés",
+    "shortAnswer": "Résumé de la réponse",
+    "imageAlt": "Texte alternatif de l’image",
+    "articleType": "Type de schéma d’article",
+    "reviewer": "Relu par",
+    "reviewedOn": "Date de révision",
+    "sources": "URL des sources, une par ligne",
+    "faq": "Questions et réponses",
+    "question": "Question",
+    "answer": "Réponse",
+    "previewHint": "Les aperçus sont estimatifs. Les mots-clés guident la rédaction. Les données structurées décrivent le contenu visible sans garantir un résultat enrichi.",
+    "invalid": "Vérifiez les champs, les URL HTTPS et les questions-réponses complètes.",
+    "parentCategory": "Catégorie parente"
+  },
   "universityStatus": {
     "activateConfirm": "Activer les {count} universités sélectionnées ? Seuls les programmes dont le statut est actif redeviendront visibles. Les candidatures existantes restent inchangées.",
     "deactivateConfirm": "Désactiver les {count} universités sélectionnées ? Les universités et leurs programmes seront masqués dans les résultats de recherche et sur les pages publiques. Les dossiers et les candidatures existantes ne seront pas supprimés."

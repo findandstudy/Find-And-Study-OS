@@ -1,0 +1,82 @@
+import { z } from "zod/v4";
+
+export type BlogCategoryNode = { id: number; parentId?: number | null; name: string; slug: string };
+
+export function blogCategoryTrail<T extends BlogCategoryNode>(categories: readonly T[], id: number | null | undefined): T[] {
+  const byId = new Map(categories.map(category => [category.id, category]));
+  const trail: T[] = [];
+  const visited = new Set<number>();
+  let current = id ? byId.get(id) : undefined;
+  while (current) {
+    if (visited.has(current.id)) return [];
+    visited.add(current.id);
+    trail.unshift(current);
+    current = current.parentId ? byId.get(current.parentId) : undefined;
+  }
+  return trail;
+}
+
+export function blogCategoryPath(categories: readonly BlogCategoryNode[], id: number): string {
+  return blogCategoryTrail(categories, id).map(category => category.name).join(" / ");
+}
+
+export const blogEditorialSchema = z.object({
+  focusKeyword: z.string().trim().max(150).optional(),
+  relatedKeywords: z.string().trim().max(1000).optional(),
+  shortAnswer: z.string().trim().max(2000).optional(),
+  articleType: z.enum(["Article", "BlogPosting"]).optional(),
+  imageAlt: z.string().trim().max(300).optional(),
+  reviewerName: z.string().trim().max(150).optional(),
+  reviewedOn: z.iso.date().optional(),
+  sourceUrls: z.array(z.url({ protocol: /^https$/ }).max(2048)).max(20).optional(),
+  faq: z.array(z.object({
+    question: z.string().trim().min(1).max(300),
+    answer: z.string().trim().min(1).max(2000),
+  })).max(12).optional(),
+});
+export type BlogEditorial = z.infer<typeof blogEditorialSchema>;
+
+// Unknown legacy SEO fields remain on the original content object. Only this
+// bounded projection is used for public editorial additions.
+export function readBlogEditorial(value: unknown): BlogEditorial {
+  const result = blogEditorialSchema.safeParse(value);
+  return result.success ? result.data : {};
+}
+
+export function blogArticleStructuredData(input: {
+  siteUrl: string; canonicalPath: string; locale: string; title: string; description: string;
+  publishedAt?: string; updatedAt?: string; imageUrl?: string | null; authorName?: string | null;
+  categories?: Array<{ name: string; canonicalPath: string }>; editorial?: BlogEditorial;
+}) {
+  const url = input.siteUrl + input.canonicalPath;
+  const editorial = input.editorial ?? {};
+  const trail = [
+    { name: "Blog", canonicalPath: `/${input.locale}/blog` },
+    ...(input.categories ?? []),
+    { name: input.title, canonicalPath: input.canonicalPath },
+  ];
+  return {
+    "@context": "https://schema.org",
+    "@graph": [{
+      "@type": editorial.articleType ?? "Article", "@id": url + "#article",
+      headline: input.title, description: input.description, url,
+      mainEntityOfPage: { "@id": url + "#webpage" },
+      datePublished: input.publishedAt, dateModified: input.updatedAt, inLanguage: input.locale,
+      ...(input.imageUrl ? { image: [input.imageUrl.startsWith("/") ? input.siteUrl + input.imageUrl : input.imageUrl] } : {}),
+      ...(input.authorName ? { author: { "@type": "Person", name: input.authorName } } : {}),
+      ...(editorial.focusKeyword || editorial.relatedKeywords
+        ? { keywords: [editorial.focusKeyword, editorial.relatedKeywords].filter(Boolean).join(", ") } : {}),
+      ...(input.categories?.length ? { articleSection: input.categories.map(category => category.name) } : {}),
+      ...(editorial.sourceUrls?.length ? { citation: editorial.sourceUrls } : {}),
+      publisher: { "@type": "Organization", name: "Find And Study", url: input.siteUrl },
+    }, {
+      "@type": "WebPage", "@id": url + "#webpage", url, name: input.title,
+      breadcrumb: { "@id": url + "#breadcrumb" },
+    }, {
+      "@type": "BreadcrumbList", "@id": url + "#breadcrumb",
+      itemListElement: trail.map((item, index) => ({
+        "@type": "ListItem", position: index + 1, name: item.name, item: input.siteUrl + item.canonicalPath,
+      })),
+    }],
+  };
+}

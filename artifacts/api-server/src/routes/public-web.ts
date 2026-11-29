@@ -1,6 +1,7 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db, websiteBlogCategoriesTable, websiteBlogPostsTable, websiteThemeTokensTable } from "@workspace/db";
-import { and, desc, eq, isNotNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, lt, lte, or, sql } from "drizzle-orm";
+import { blogCategoryTrail } from "@workspace/api-zod";
 
 import {
   getPublicCatalogRenderModel,
@@ -63,6 +64,17 @@ function text(value: unknown, maximum: number): string {
   return typeof value === "string" ? value.slice(0, maximum).trim() : "";
 }
 
+router.get("/public/web/blog-categories", async (_req, res) => {
+  try {
+    const categories = await db.select({
+      id: websiteBlogCategoriesTable.id, name: websiteBlogCategoriesTable.name,
+      slug: websiteBlogCategoriesTable.slug, parentId: websiteBlogCategoriesTable.parentId,
+    }).from(websiteBlogCategoriesTable);
+    setPublicHeaders(res);
+    res.json(categories);
+  } catch { res.status(503).json({ error: "Categories unavailable" }); }
+});
+
 router.get("/public/web/guides", async (req: Request, res: Response): Promise<void> => {
   const locale = normalizeProgramLocale(req.query.locale);
   const rawLimit = Number(req.query.limit ?? 12);
@@ -85,6 +97,16 @@ router.get("/public/web/guides", async (req: Request, res: Response): Promise<vo
     ),
   ];
   if (rawCursor !== null) conditions.push(lt(websiteBlogPostsTable.id, rawCursor));
+  if (req.query.category !== undefined) {
+    if (typeof req.query.category !== "string" || !/^[a-z0-9-]{1,200}$/.test(req.query.category)) {
+      res.status(400).json({ error: "Invalid category" }); return;
+    }
+    const categories = await db.select().from(websiteBlogCategoriesTable);
+    const selected = categories.find(category => category.slug === req.query.category);
+    const ids = selected ? categories.filter(category =>
+      blogCategoryTrail(categories, category.id).some(item => item.id === selected.id)).map(category => category.id) : [];
+    conditions.push(ids.length ? inArray(websiteBlogPostsTable.categoryId, ids) : sql`false`);
+  }
 
   const rows = await db
     .select({

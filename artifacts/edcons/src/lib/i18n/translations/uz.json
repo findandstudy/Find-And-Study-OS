@@ -1,4 +1,21 @@
 {
+  "blogSeo": {
+    "editorial": "Qidiruv va AIda ko‘rinish",
+    "focusKeyword": "Asosiy kalit so‘z",
+    "relatedKeywords": "Tegishli kalit so‘zlar",
+    "shortAnswer": "Qisqa javob",
+    "imageAlt": "Rasmning muqobil matni",
+    "articleType": "Maqola sxemasi turi",
+    "reviewer": "Tekshiruvchi",
+    "reviewedOn": "Tekshirish sanasi",
+    "sources": "Manba URLlari, har qatorda bitta",
+    "faq": "Savollar va javoblar",
+    "question": "Savol",
+    "answer": "Javob",
+    "previewHint": "Qidiruv ko‘rinishi taxminiy. Kalit so‘zlar matnni rejalashga yordam beradi. Tuzilmali ma’lumotlar ko‘rinadigan mazmunni tavsiflaydi va boy natijani kafolatlamaydi.",
+    "invalid": "Maydonlar, HTTPS manbalar va to‘liq savol-javoblarni tekshiring.",
+    "parentCategory": "Yuqori turkum"
+  },
   "universityStatus": {
     "activateConfirm": "Tanlangan {count} ta universitet faollashtirilsinmi? Faqat o‘z holati faol bo‘lgan dasturlar yana ko‘rinadi. Mavjud arizalar o‘zgarmaydi.",
     "deactivateConfirm": "Tanlangan {count} ta universitet faolsizlantirilsinmi? Universitetlar va ularning dasturlari qidiruvdan va ommaviy sahifalardan yashiriladi. Yozuvlar va mavjud arizalar o‘chirilmaydi."

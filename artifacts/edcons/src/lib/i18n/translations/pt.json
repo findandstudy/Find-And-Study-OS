@@ -1,4 +1,21 @@
 {
+  "blogSeo": {
+    "editorial": "Visibilidade na pesquisa e na IA",
+    "focusKeyword": "Palavra-chave principal",
+    "relatedKeywords": "Palavras-chave relacionadas",
+    "shortAnswer": "Resumo da resposta",
+    "imageAlt": "Texto alternativo da imagem",
+    "articleType": "Tipo de esquema de artigo",
+    "reviewer": "Revisado por",
+    "reviewedOn": "Data de revisão",
+    "sources": "URLs das fontes, uma por linha",
+    "faq": "Perguntas e respostas",
+    "question": "Pergunta",
+    "answer": "Resposta",
+    "previewHint": "As prévias são estimativas. As palavras-chave orientam a redação. Os dados estruturados descrevem o conteúdo visível sem garantir resultados enriquecidos.",
+    "invalid": "Verifique os campos, URLs HTTPS e perguntas e respostas completas.",
+    "parentCategory": "Categoria superior"
+  },
   "universityStatus": {
     "activateConfirm": "Ativar {count} universidades selecionadas? Apenas os programas cujo próprio estado esteja ativo voltarão a ficar visíveis. As candidaturas existentes permanecem inalteradas.",
     "deactivateConfirm": "Desativar {count} universidades selecionadas? As universidades e os respetivos programas deixarão de aparecer nas pesquisas e nas páginas públicas. Os registos e as candidaturas existentes não serão eliminados."

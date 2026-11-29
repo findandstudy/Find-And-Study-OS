@@ -1,3 +1,4 @@
+import { blogCategoryPath, type BlogCategoryNode } from "@workspace/api-zod";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
@@ -28,21 +29,18 @@ export default function Blog() {
   const { t, lang } = useI18n();
   const page = useTemplatePage("blog", lang);
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All");
+  const [category, setCategory] = useState(() => new URLSearchParams(window.location.search).get("category") || "All");
   const { data: postsResponse, isLoading } = useQuery<{ data?: Guide[] }>({
-    queryKey: ["public-web-guides", lang],
-    queryFn: () => customFetch(`/api/public/web/guides?locale=${encodeURIComponent(lang)}&limit=24`, { cache: "no-store" }),
+    queryKey: ["public-web-guides", lang, category],
+    queryFn: () => customFetch(`/api/public/web/guides?locale=${encodeURIComponent(lang)}&limit=24${category === "All" ? "" : "&category=" + encodeURIComponent(category)}`, { cache: "no-store" }),
   });
   const posts = Array.isArray(postsResponse?.data) ? postsResponse.data : [];
-  const categories = [
-    ["All", t("blog.all")],
-    ["University Guide", t("blog.universityGuide")],
-    ["Visa Tips", t("blog.visaTips")],
-    ["Scholarships", t("blog.scholarships")],
-    ["Student Life", t("blog.studentLife")],
-    ["Career Advice", t("blog.careerAdvice")],
-  ];
-  const filtered = posts.filter(post => (!search || post.title.toLowerCase().includes(search.toLowerCase())) && (category === "All" || post.category === category));
+  const { data: categoryRows = [] } = useQuery<BlogCategoryNode[]>({
+    queryKey: ["public-blog-categories"], queryFn: () => customFetch("/api/public/web/blog-categories"),
+  });
+  const categories = [["All", t("blog.all")], ...categoryRows.map(item => [item.slug, blogCategoryPath(categoryRows, item.id)])];
+  const filtered = posts.filter(post => !search || post.title.toLowerCase().includes(search.toLowerCase()));
+
 
   useSeo({ title: page?.meta.title || t("seo.blogTitle"), description: page?.meta.description || t("seo.blogDesc"), lang,
     noindex: page ? !page.meta.indexable : false, alternates: page?.meta.alternatePaths });
@@ -50,9 +48,9 @@ export default function Blog() {
   useJsonLd({
     "@context": "https://schema.org",
     "@type": "Blog",
-    "@id": `${SITE_URL}/en/blog#blog`,
+    "@id": `${SITE_URL}/${lang}/blog#blog`,
     name: `${SITE_NAME} Blog`,
-    url: `${SITE_URL}/en/blog`,
+    url: `${SITE_URL}/${lang}/blog`,
     description: "International education guides, application advice, scholarship information, and student stories.",
   });
 
@@ -62,7 +60,7 @@ export default function Blog() {
         <div className="relative"><Search className="absolute start-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><Input id="blog-search" value={search} onChange={event => setSearch(event.target.value)} placeholder={t("blog.searchPlaceholder")} aria-label={t("blog.searchPlaceholder")} className="h-12 rounded-xl border-0 ps-12 shadow-none" /></div>
       </div>
       <div className="mt-8 flex flex-wrap justify-center gap-3" role="group" aria-label={t("blog.filterByCategory")}>
-        {categories.map(([key, label]) => <button key={key} type="button" onClick={() => setCategory(key)} aria-pressed={category === key} className={`rounded-full px-5 py-2 text-sm font-medium transition ${category === key ? "bg-primary text-primary-foreground shadow-md" : "bg-secondary text-muted-foreground hover:text-primary"}`}>{label}</button>)}
+        {categories.map(([key, label]) => <button key={key} type="button" onClick={() => { setCategory(key); const url = new URL(window.location.href); if (key === "All") url.searchParams.delete("category"); else url.searchParams.set("category", key); window.history.replaceState(null, "", url.pathname + url.search); }} aria-pressed={category === key} className={`rounded-full px-5 py-2 text-sm font-medium transition ${category === key ? "bg-primary text-primary-foreground shadow-md" : "bg-secondary text-muted-foreground hover:text-primary"}`}>{label}</button>)}
       </div>
       {isLoading ? <div className="mt-12 grid gap-8 md:grid-cols-2 lg:grid-cols-3">{Array.from({ length: 6 }, (_, index) => <div key={index} className="h-80 animate-pulse rounded-3xl bg-secondary" />)}</div>
         : filtered.length === 0 ? <div className="py-24 text-center"><BookOpen className="mx-auto mb-4 h-16 w-16 text-muted-foreground/30" /><h2 className="text-xl font-bold">{t("blog.noArticles")}</h2><p className="mt-2 text-muted-foreground">{t("blog.tryAdjusting")}</p></div>

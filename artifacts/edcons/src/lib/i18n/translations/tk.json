@@ -1,4 +1,21 @@
 {
+  "blogSeo": {
+    "editorial": "Gözlegde we AI-da görünmek",
+    "focusKeyword": "Esasy açar söz",
+    "relatedKeywords": "Baglanyşykly açar sözler",
+    "shortAnswer": "Gysga jogap",
+    "imageAlt": "Suratyň alternatiw teksti",
+    "articleType": "Makala shemasynyň görnüşi",
+    "reviewer": "Barlan",
+    "reviewedOn": "Barlag senesi",
+    "sources": "Çeşme URL-leri, her setirde biri",
+    "faq": "Soraglar we jogaplar",
+    "question": "Sorag",
+    "answer": "Jogap",
+    "previewHint": "Gözlegiň deslapky görnüşi takmynydyr. Açar sözler mazmuny meýilleşdirmäge kömek edýär. Düzümli maglumat görünýän mazmuny düşündirýär we baý netijäni kepillendirmeýär.",
+    "invalid": "Meýdanlary, HTTPS çeşmeleri we doly sorag-jogaplary barlaň.",
+    "parentCategory": "Ýokarky kategoriýa"
+  },
   "universityStatus": {
     "activateConfirm": "Saýlanan {count} uniwersiteti işjeňleşdirmelimi? Diňe öz ýagdaýy işjeň bolan okuw maksatnamalary gaýtadan görüner. Bar bolan arzalara üýtgeşme girizilmez.",
     "deactivateConfirm": "Saýlanan {count} uniwersiteti işjeňsizleşdirmelimi? Uniwersitetler we olaryň okuw maksatnamalary gözlegden we köpçülige açyk sahypalardan gizlener. Ýazgylar we bar bolan arzalar pozulmaz."
