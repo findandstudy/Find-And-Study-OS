@@ -187,6 +187,7 @@ const STUDENT_ROLES = _SHARED_STUDENT_ROLES;
 const AGENT_ROLES = _SHARED_AGENT_ROLES;
 const INSTITUTION_ROLES: string[] = ["institution_user"];
 
+const InstitutionAccount = lazyRetry(() => import("@/pages/institution/Account"));
 const InstitutionWorkspace = lazyRetry(() => import("@/pages/institution/Workspace"));
 
 function ShellLoader() {
@@ -649,6 +650,7 @@ function InstitutionShell() {
             <Route path="/institution/applications/:id">
               {(params) => <InstitutionWorkspace view="application" applicationId={params.id} />}
             </Route>
+            <Route path="/institution/account" component={InstitutionAccount} />
             <Route path="/institution/review-queue"><InstitutionWorkspace view="review-queue" /></Route>
             <Route path="/institution/applications"><InstitutionWorkspace view="applications" /></Route>
             <Route path="/institution/decisions"><InstitutionWorkspace view="decisions" /></Route>
