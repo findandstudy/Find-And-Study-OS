@@ -142,7 +142,7 @@ export function visaReportHtml(report: VisaCaseReport, locale: string): string {
         })
         .join(
           "",
-        )}<circle cx="120" cy="120" r="14" fill="${primary}" fill-opacity=".06"/><path d="M114 120l4 4 8-9" fill="none" stroke="${primary}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        )}<circle cx="120" cy="120" r="14" fill="${primary}" fill-opacity=".06"/><circle cx="120" cy="120" r="4" fill="${primary}"/></svg></div>
       <div class="nested-legend">${areas.map((area, index) => `<div class="legend-row"><span class="legend-dot" style="background:${area.color}"></span><div class="legend-label"><small>0${index + 1}</small><span>${label(area.key)}</span></div><strong>${area.score}<small>/100</small></strong></div>`).join("")}</div></div>
       <div class="overall-result"><div><h2>${label("score")}</h2><p class="meta">${label("policy")}</p></div><div class="overall-number">${total}<small>/100</small></div></div></section>`;
   }
