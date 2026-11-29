@@ -142,6 +142,7 @@ export type VisaCaseCheck = {
   critical: boolean;
 };
 export type VisaCaseAssessment = {
+  evaluationHash?: string;
   policy: string; // Historical reports retain their original scoring policy.
   total: number;
   areas: {
@@ -219,6 +220,21 @@ export type VisaCase = {
   active: boolean;
   documents: VisaTestDocument[];
   conditions: Record<string, boolean | "unknown">;
+  evaluations?: Array<{
+    id: string;
+    inputHash: string;
+    policy: "TEST-KNOWN-ANSWER-1";
+    status: "pending" | "completed" | "cancelled";
+    startedAt: string;
+    completedAt?: string;
+    outputHash?: string;
+    results?: Array<{
+      requirementCode: string;
+      documentHash: string;
+      status: VisaTestDocument["status"];
+      condition?: boolean | "unknown";
+    }>;
+  }>;
   consent?: {
     actorId: number;
     noticeVersion: typeof VISA_TEST_NOTICE;

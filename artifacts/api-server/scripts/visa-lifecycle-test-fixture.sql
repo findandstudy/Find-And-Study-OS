@@ -14,3 +14,4 @@ CREATE TABLE application_stage_documents(id integer PRIMARY KEY,application_id i
 CREATE TABLE documents(id integer PRIMARY KEY,student_id integer,application_id integer,name text,type text,file_data text,file_key text,file_url text,mime_type text,deleted_at timestamptz);
 CREATE TABLE settings(id integer PRIMARY KEY,public_brand_name text,company_name text,pdf_logo_url text,logo_url text,pdf_primary_color text,theme_primary text,pdf_accent_color text,theme_accent text);
 GRANT SELECT,INSERT,UPDATE ON users,agents,students,applications,application_stage_documents,documents,settings TO fas_app;
+GRANT TRUNCATE ON users,agents,students,applications,application_stage_documents,documents,settings TO fas_app;

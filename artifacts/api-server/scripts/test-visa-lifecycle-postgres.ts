@@ -35,6 +35,9 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
     today = new Date().toISOString().slice(0, 10);
   f.catalog.sources["TEST-SOURCE"]!.versions[0]!.data.checkedOn = today;
   await visaTransaction(async (c, scope) => {
+    await c.query(
+      "TRUNCATE users,agents,students,applications,application_stage_documents,documents,settings",
+    );
     await writeVisaCatalog(c, scope, 0, f.catalog);
     await writeVisaWorkflow(c, scope, 0, f.state, 1, "rules");
     await c.query(`INSERT INTO users(id,role,email,is_active,email_verified) VALUES
@@ -67,13 +70,13 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
   });
   serverApp.use(csrfProtection);
   serverApp.use("/api", router);
-  const server = serverApp.listen(0, "127.0.0.1");
+  let server = serverApp.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => {
     server.close();
     server.closeAllConnections();
   });
-  const origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+  let origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
   async function login(id: number, role: string) {
     return createSession({
       access_token: "TEST-disabled",
@@ -249,6 +252,94 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
       assert.equal(item.submission, undefined);
       assert.equal(item.reports.length, 1);
       assert.equal(item.reports[0].current, false);
+    },
+  );
+  await t.test(
+    "persisted known-answer job resumes after listener restart, completes one report and downloads authorized PDF",
+    async () => {
+      const { visaEvaluationContext, visaKnownAnswerPdf, beginVisaEvaluation } =
+        await import("../src/lib/visaPreparation/evaluation");
+      const current = await read(),
+        item = current.state.cases["TEST-APPLICATION-6"];
+      const bytes = await visaKnownAnswerPdf(
+        visaEvaluationContext(f.catalog, item, today),
+        "TEST-IDENTITY",
+      );
+      await visaTransaction((c) =>
+        c.query(
+          `INSERT INTO documents VALUES(9,11,6,'TEST known answer.pdf','passport',$1,null,null,'application/pdf',null)`,
+          [bytes.toString("base64")],
+        ),
+      );
+      await request(200, "/applications/6/reuse-document", student, {
+        revision: current.revision,
+        requirementCode: "TEST-IDENTITY",
+        documentId: 9,
+      });
+      await request(200, "/command", student, {
+        revision: (await read()).revision,
+        caseCode: "TEST-APPLICATION-6",
+        action: "submit",
+      });
+      const jobId = await visaTransaction(async (c, scope) => {
+        const current = await readVisaWorkflow(c, scope),
+          item = current.document.cases["TEST-APPLICATION-6"]!;
+        const job = beginVisaEvaluation(
+          f.catalog,
+          item,
+          { id: 42, role: "student", synthetic: true },
+          new Date().toISOString(),
+        );
+        await writeVisaWorkflow(
+          c,
+          scope,
+          current.revision,
+          current.document,
+          42,
+          "ai_help",
+        );
+        return job.id;
+      });
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      server = serverApp.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+      const first = await request(200, "/evaluate-test", student, {
+        revision: (await read()).revision,
+        caseCode: "TEST-APPLICATION-6",
+      });
+      assert.equal(first.mode, "known_answer");
+      assert.equal(first.realProcessing, false);
+      const state = await read(),
+        evaluated = state.state.cases["TEST-APPLICATION-6"];
+      assert.equal(evaluated.evaluations.at(-1).id, jobId);
+      assert.equal(evaluated.reports.at(-1).kind, "completed");
+      assert.equal(evaluated.reports.at(-1).assessment.total, 95);
+      const second = await request(200, "/evaluate-test", student, {
+        revision: state.revision,
+        caseCode: "TEST-APPLICATION-6",
+      });
+      assert.equal(first.reportId, second.reportId);
+      assert.equal(second.replayed, true);
+      const response = await fetch(
+        origin +
+          "/api/visa-preparation/workflow/reports/TEST-APPLICATION-6/" +
+          first.reportId +
+          ".pdf?locale=en",
+        { headers: { cookie: `sid=${student}` } },
+      );
+      assert.equal(response.status, 200);
+      assert.match(
+        response.headers.get("content-type") ?? "",
+        /application\/pdf/,
+      );
+      assert.equal(
+        Buffer.from(await response.arrayBuffer())
+          .subarray(0, 5)
+          .toString(),
+        "%PDF-",
+      );
     },
   );
   await t.test(

@@ -47,6 +47,11 @@ import {
 import { resolveVisaPortalActor } from "../lib/visaPreparation/portalIdentity";
 import { reconcileVisaApplication } from "../lib/visaPreparation/lifecycle";
 import { visaDocumentBytes } from "../lib/visaPreparation/documentEvidence";
+import {
+  beginVisaEvaluation,
+  completeVisaEvaluation,
+  runVisaKnownAnswers,
+} from "../lib/visaPreparation/evaluation";
 import { visaApplicationFixture } from "../lib/visaPreparation/testFixture";
 import {
   readSyntheticApplication,
@@ -854,6 +859,169 @@ router.post(
 router.post(
   base + "/simulate-student",
   handler((req, res) => applyCommand(req, res, true)),
+);
+
+router.post(
+  base + "/evaluate-test",
+  handler(async (req, res) => {
+    const input = z
+      .object({ revision: expected, caseCode: code })
+      .parse(req.body);
+    const claim = await visaTransaction(async (client, tenant) => {
+      const current = await readVisaWorkflow(client, tenant);
+      if (current.revision !== input.revision)
+        throw new VisaPreparationError(409, "stale_revision");
+      const item = current.document.cases[input.caseCode];
+      if (!item?.application.recordBinding)
+        throw new VisaPreparationError(404, "not_found");
+      const who = await resolveVisaPortalActor(client, item, actor(req));
+      visaCaseAccess(
+        item,
+        who,
+        managers.includes(who.role) ? "read" : "submit",
+      );
+      await validateApplicationBinding(
+        client,
+        item,
+        new Date().toISOString().slice(0, 10),
+      );
+      const { document: catalog } = await readVisaCatalog(client, tenant),
+        now = new Date().toISOString();
+      const before = visaHash(current.document),
+        job = beginVisaEvaluation(catalog, item, who, now);
+      const latest = new Map(
+        item.documents
+          .filter((doc) => !doc.deleted)
+          .map((doc) => [doc.requirementCode, doc]),
+      );
+      const documents: Array<{
+        requirementCode: string;
+        hash: string;
+        bytes: Buffer;
+      }> = [];
+      let bytes = 0;
+      const started = Date.now();
+      for (const doc of latest.values()) {
+        if (!doc.sourceDocumentId || Date.now() - started > 10000)
+          throw new VisaPreparationError(422, "workflow_limit");
+        const source = (
+          await client.query(
+            `SELECT name,file_data AS "fileData",file_key AS "fileKey",file_url AS "fileUrl",mime_type AS "mimeType"
+        FROM documents WHERE id=$1 AND student_id=$2 AND (application_id IS NULL OR application_id=$3)
+        AND deleted_at IS NULL FOR SHARE`,
+            [
+              doc.sourceDocumentId,
+              item.application.recordBinding.studentId,
+              item.application.recordBinding.applicationId,
+            ],
+          )
+        ).rows[0];
+        if (!source)
+          throw new VisaPreparationError(409, "application_binding_changed");
+        const loaded = await visaDocumentBytes(source);
+        bytes += loaded.bytes.length;
+        if (bytes > 20 * 1024 * 1024 || loaded.hash !== doc.hash)
+          throw new VisaPreparationError(409, "application_binding_changed");
+        documents.push({
+          requirementCode: doc.requirementCode,
+          hash: loaded.hash,
+          bytes: loaded.bytes,
+        });
+      }
+      if (before !== visaHash(current.document))
+        await writeVisaWorkflow(
+          client,
+          tenant,
+          current.revision,
+          current.document,
+          req.user!.id,
+          "ai_help",
+        );
+      return { catalog, item: structuredClone(item), documents, jobId: job.id };
+    });
+    // Local known-answer adapter only: no network, provider SDK, web tool or raw
+    // document transfer. It cannot be selected by a production environment.
+    const results = await runVisaKnownAnswers(
+      claim.catalog,
+      claim.item,
+      claim.documents,
+      new Date().toISOString().slice(0, 10),
+    );
+    const result = await visaTransaction(async (client, tenant) => {
+      const current = await readVisaWorkflow(client, tenant),
+        item = current.document.cases[input.caseCode];
+      if (!item) throw new VisaPreparationError(404, "not_found");
+      const who = await resolveVisaPortalActor(client, item, actor(req));
+      visaCaseAccess(
+        item,
+        who,
+        managers.includes(who.role) ? "read" : "submit",
+      );
+      await validateApplicationBinding(
+        client,
+        item,
+        new Date().toISOString().slice(0, 10),
+      );
+      const { document: catalog } = await readVisaCatalog(client, tenant),
+        now = new Date().toISOString(),
+        before = visaHash(current.document);
+      const completed = completeVisaEvaluation(
+        catalog,
+        item,
+        claim.jobId,
+        results,
+        who,
+        now,
+      );
+      const job = item.evaluations?.find((row) => row.id === claim.jobId);
+      if (job?.status !== "completed") {
+        if (before !== visaHash(current.document))
+          await writeVisaWorkflow(
+            client,
+            tenant,
+            current.revision,
+            current.document,
+            req.user!.id,
+            "ai_help",
+          );
+        return {
+          status: "cancelled",
+          mode: "known_answer",
+          realProcessing: false,
+        };
+      }
+      const assessment = assessVisaCase(catalog, item, now);
+      const branding = await resolveVisaReportBranding(client, item);
+      const report = createVisaReport(
+        catalog,
+        item,
+        who,
+        assessment.complete ? "completed" : "preliminary",
+        now,
+        branding,
+      );
+      const revision =
+        before === visaHash(current.document)
+          ? current.revision
+          : await writeVisaWorkflow(
+              client,
+              tenant,
+              current.revision,
+              current.document,
+              req.user!.id,
+              "report",
+            );
+      return {
+        status: "completed",
+        mode: "known_answer",
+        realProcessing: false,
+        revision,
+        reportId: report.id,
+        replayed: !completed,
+      };
+    });
+    res.status(result.status === "cancelled" ? 409 : 200).json(result);
+  }),
 );
 
 router.post(
