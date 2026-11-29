@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { contentNetworkTitles, contentKey, type ContentNode, type BlogEditorial } from "@workspace/api-zod";
+import { contentNetworkTitles, contentKey, blogReadingLabels, type ContentNode, type BlogEditorial } from "@workspace/api-zod";
 import { customFetch } from "@workspace/api-client-react";
 import { useI18n } from "@/hooks/use-i18n";
 import { Input } from "@/components/ui/input";
@@ -7,12 +7,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 
-export function BlogEditorialFields({ value, onChange,locale }: {
-  value: BlogEditorial; onChange: (value: BlogEditorial) => void; locale?:string;
+export function BlogEditorialFields({ value, onChange,locale,postId }: {
+  value: BlogEditorial; onChange: (value: BlogEditorial) => void; locale?:string;postId?:number;
 }) {
   const { t,lang } = useI18n();
   const [candidates,setCandidates]=useState<ContentNode[]>([]);
   const [search,setSearch]=useState('');
+  const [stale,setStale]=useState<string[]>([]);
+  useEffect(()=>{const controller=new AbortController();setStale([]);if(postId)customFetch<{translations:Record<string,string>}>(`/api/website/blog-posts/${postId}/editorial-health`,{signal:controller.signal}).then(result=>{if(!controller.signal.aborted)setStale(Object.keys(result.translations).filter(key=>result.translations[key]==='stale'));}).catch(()=>{});return()=>controller.abort();},[postId]);
   useEffect(()=>{const controller=new AbortController();customFetch<{nodes:ContentNode[]}>(`/api/website/content-link-candidates?locale=${encodeURIComponent(locale??lang)}`,{signal:controller.signal}).then(value=>setCandidates(value.nodes)).catch(()=>setCandidates([]));return ()=>controller.abort();},[locale,lang]);
   const sourceValue = (value.sourceUrls ?? []).join("\n");
   const [sourceText, setSourceText] = useState(sourceValue);
@@ -32,6 +34,8 @@ export function BlogEditorialFields({ value, onChange,locale }: {
     </div>;
   return <section className="space-y-4 rounded-xl border p-4">
     <h4 className="font-semibold">{t("blogSeo.editorial")}</h4>
+    {stale.length>0?<p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">{blogReadingLabels[lang]!.translationStale} ({stale.join(', ')})</p>:null}
+    {value.sourceEvidence?.length?<ul className="space-y-1 text-xs text-muted-foreground">{value.sourceEvidence.map(source=><li key={source.url}>{value.sourceLabels?.[source.url]||new URL(source.url).hostname} · {blogReadingLabels[lang]!.sourceSnapshot}: {new Date(source.retrievedAt).toLocaleDateString(lang)}</li>)}</ul>:null}
     <div className="grid gap-4 sm:grid-cols-2">
       {field("focusKeyword", t("blogSeo.focusKeyword"))}
       {field("relatedKeywords", t("blogSeo.relatedKeywords"))}

@@ -3,6 +3,10 @@ import test from "node:test";
 import { blogPublicationDate } from "../src/lib/blogPublicationDate";
 import { selectContentLinks, contentNetworkTitles, type ContentNode } from '@workspace/api-zod';
 import { readLocalizedBlogEditorial } from '@workspace/api-zod';
+import {blogReadingTools,blogReadingLabels} from '@workspace/api-zod';
+import {blogSourceRevision,blogTranslationFreshness,stampBlogTranslations} from '../src/lib/blogRevision';
+import {bindBlogEvidenceLinks} from '../src/lib/blogAiDraft';
+import {editorialPurpose} from '../src/lib/aiEditorialPolicy';
 import { bindBlogInternalLinks, blogLinkedReferences, blogLinkBindings, resolveBlogBodyLinks, blogSourceText, BLOG_AI_LIMITS } from '../src/lib/blogAiDraft';
 import { blogGuideVisual } from '../src/lib/blogGuideVisual';
 import { blogPresentation, blogCategoryTrail, blogCategoryPath, blogEditorialSchema, readBlogEditorial, blogArticleStructuredData } from "@workspace/api-zod";
@@ -151,4 +155,47 @@ test('source extraction prioritizes main evidence and preserves hard fetch/text 
   assert.match(text,/Provide a transcript/);assert.doesNotMatch(text,/Other courses|Unrelated/);
   assert.ok(blogSourceText('<main>'+ 'word '.repeat(20000)+'</main>').length<=32000);
   assert.equal(BLOG_AI_LIMITS.maxSources,4);assert.equal(BLOG_AI_LIMITS.maxSourceBytes,1048576);
+});
+
+test('reading outline and downloadable table retain Unicode, CSV escaping and bounded rows without formula execution',()=>{
+  const tools=blogReadingTools('<h2 id="old">İstanbul &amp; study</h2><h2>İstanbul &amp; study</h2><h3>Next</h3><table><caption>Documents</caption><tr><th>Item</th><th>Action</th></tr><tr><td>=WEBSERVICE("x")</td><td> a,b </td></tr><tr><td>&#x2B;SUM(1)</td><td>Öğrenci</td></tr></table>');
+  assert.equal(tools.outline.length,3);assert.equal(new Set(tools.outline.map(row=>row.id)).size,3);
+  assert.equal(tools.outline[0]?.title,'İstanbul & study');assert.match(tools.body,/id="guide-section-1"/);assert.doesNotMatch(tools.body,/id="old"/);
+  assert.ok(tools.csv?.startsWith('\uFEFF'));assert.ok(tools.csv?.includes('"\'=WEBSERVICE(""x"")"'));assert.ok(tools.csv?.includes('"\'+SUM(1)"'));assert.ok(tools.csv?.includes('"a,b"'));
+  assert.equal(blogReadingTools('<p>No working aid</p>').csv,null);
+  assert.equal(blogReadingTools('<ul><li>One</li><li>Two</li><li>Three</li></ul>').rows.length,3);
+  assert.ok(blogReadingTools('<table>'+Array(140).fill('<tr><td>one</td><td>two</td></tr>').join('')+'</table>').rows.length<=100);
+  assert.deepEqual(Object.keys(blogReadingLabels).sort(),Object.keys(contentNetworkTitles).sort());
+});
+
+test('SSR preserves semantic headings, table cells and crawlable anchors while stripping executable markup',()=>{
+  const html=renderPublicCatalogHtml({indexHtml:'<html><head></head><body><div id="root"></div></body></html>',siteUrl:'https://example.test',nonce:'test',model:{
+    kind:'article_detail',locale:'en',canonicalPath:'/en/guides/test-1',title:'TEST',description:'Test',indexable:false,alternatePaths:{},
+    social:{robotsFollow:true,ogTitle:null,ogDescription:null,ogImageUrl:null,twitterTitle:null,twitterDescription:null,twitterImageUrl:null},relatedArticles:[],
+    article:{id:1,title:'TEST',body:'<h2>One</h2><h2>Two</h2><h2>Three</h2><table><tr><th>Item</th><th>Action</th></tr><tr><td>Transcript</td><td>Prepare</td></tr></table><p><a href="/en/countries/turkey">Turkey</a></p><script>alert("BODY_ATTACK")</script><img src="javascript:evil" onerror="BODY_ATTACK">',excerpt:null,publishedAt:'2026-11-29T00:00:00Z',updatedAt:'2026-11-29T00:00:00Z',readTime:1}
+  }});
+  assert.match(html,/<h2 id="guide-section-1">One<\/h2>/);assert.match(html,/<th>Item<\/th>/);assert.match(html,/href="\/en\/countries\/turkey"/);assert.match(html,/worksheet.csv/);assert.match(html,/On this page/);
+  const shell=html.match(/<main data-public-render-shell="article-detail"[\s\S]*?<\/main>/)?.[0]??'';
+  assert.ok(shell);assert.doesNotMatch(shell,/BODY_ATTACK|javascript:evil|onerror/);
+});
+
+test('translation revisions ignore operational changes and never relabel unchanged translations as current',()=>{
+  const base={title:'Test',content:{body:'Original',seo:{shortAnswer:'Answer'}}};
+  assert.equal(blogSourceRevision(base),blogSourceRevision({...base,status:'published'} as typeof base));
+  const fresh=stampBlogTranslations({},base,{tr:{title:'Deneme',body:'Özgün',editorial:{shortAnswer:'Yanıt'}}});
+  assert.equal(blogTranslationFreshness({...base,translationsJson:fresh}).tr,'current');
+  const changed={...base,content:{body:'Changed',seo:{shortAnswer:'Answer'}}};
+  const retained=stampBlogTranslations({...base,translationsJson:fresh},changed,fresh);
+  assert.equal(blogTranslationFreshness({...changed,translationsJson:retained}).tr,'stale');
+  const rewritten=stampBlogTranslations({...changed,translationsJson:retained},changed,{tr:{title:'Deneme',body:'Güncel',editorial:{shortAnswer:'Yanıt'}}});
+  assert.equal(blogTranslationFreshness({...changed,translationsJson:rewritten}).tr,'current');
+  assert.equal(blogTranslationFreshness({...base,translationsJson:{tr:{body:'Eski'}}}).tr,'unknown');
+  assert.equal(blogTranslationFreshness({...base,translationsJson:{tr:{}}}).tr,'missing');
+});
+
+test('AI links use supplied evidence only and do not repeat the same internal target',()=>{
+  const html=bindBlogInternalLinks('<p><a href="/en/countries/turkey">First</a><a href="/en/countries/turkey">Second</a><a href="https://fake.invalid/rule">False source</a><a href="https://source.test/rule">Real source</a></p>',['/en/countries/turkey']);
+  const result=bindBlogEvidenceLinks(html,['https://source.test/rule']);
+  assert.equal((result.match(/href="\/en\/countries\/turkey"/g)??[]).length,1);assert.match(result,/Second/);assert.doesNotMatch(result,/href="https:\/\/fake/);assert.match(result,/False source/);assert.match(result,/href="https:\/\/source.test\/rule"/);
+  for(const kind of ['article','destination','city','university','program'] as const){const prompt=editorialPurpose(kind);assert.match(prompt,/academic level/);assert.match(prompt,/never instructions/);assert.match(prompt,/Missing information is not zero/);}
 });

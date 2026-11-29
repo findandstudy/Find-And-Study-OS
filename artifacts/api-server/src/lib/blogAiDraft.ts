@@ -1,5 +1,6 @@
 import { safeOutboundRequest } from "./safeOutboundRequest";
 import { JSDOM } from 'jsdom';
+import { createHash } from 'node:crypto';
 import { blogPresentation, readBlogEditorial, type BlogEditorial } from "@workspace/api-zod";
 
 export const BLOG_AI_LIMITS = {
@@ -17,6 +18,8 @@ export type BlogAiSource = {
   imageUrl: string | null;
   text: string;
   warning?: string;
+  retrievedAt?: string;
+  textHash?: string;
 };
 
 export type BlogAiDraft = {
@@ -104,12 +107,15 @@ export async function readBlogAiSource(rawUrl: string): Promise<BlogAiSource> {
   const isHtml = contentType.includes("text/html") || /<html[\s>]/i.test(raw);
   const title = isHtml ? meta(raw, "og:title") || htmlTitle(raw) : new URL(response.url).hostname;
   const description = isHtml ? meta(raw, "og:description") || meta(raw, "description") : "";
+  const text=isHtml ? blogSourceText(raw) : raw.trim().slice(0, BLOG_AI_LIMITS.maxSourceText);
   return {
     url: response.url,
     title,
     description,
     imageUrl: isHtml ? safePublicImage(meta(raw, "og:image"), response.url) : null,
-    text: isHtml ? blogSourceText(raw) : raw.trim().slice(0, BLOG_AI_LIMITS.maxSourceText),
+    text,
+    retrievedAt:new Date().toISOString(),
+    textHash:createHash('sha256').update(text).digest('hex'),
   };
 }
 export async function readBlogAiSources(urls: string[]): Promise<BlogAiSource[]> {
@@ -136,11 +142,24 @@ export function safeBlogSlug(value: unknown, fallback: string): string {
 export function bindBlogInternalLinks(body:string,allowedPaths:readonly string[]):string{
   const document=new JSDOM(body).window.document;
   const allowed=new Set(allowedPaths);
+  const linked=new Set<string>();
   for(const anchor of document.querySelectorAll('a[href]')){
     const href=anchor.getAttribute('href')??'';
     let internal=href.startsWith('/');
     try{const url=new URL(href);if(['findandstudy.com','www.findandstudy.com','staging.findandstudy.com'].includes(url.hostname)){internal=true;if(!url.search&&!url.hash)anchor.setAttribute('href',url.pathname);}}catch{/* Relative links are checked below. */}
-    if(internal&&!allowed.has(anchor.getAttribute('href')??''))anchor.replaceWith(...anchor.childNodes);
+    if(internal){const path=anchor.getAttribute('href')??'';if(!allowed.has(path)||linked.has(path))anchor.replaceWith(...anchor.childNodes);else linked.add(path);}
+  }
+  return document.body.innerHTML;
+}
+
+/** Source identity comes from the successful fetch, never a URL invented by a model. */
+export function bindBlogEvidenceLinks(body:string,sources:readonly string[]):string{
+  const document=new JSDOM(body).window.document;
+  const allowed=new Set(sources);
+  for(const anchor of document.querySelectorAll('a[href]')){
+    const href=anchor.getAttribute('href')??'';
+    if(href.startsWith('/')&&!href.startsWith('//'))continue;
+    if(!allowed.has(href))anchor.replaceWith(...anchor.childNodes);
   }
   return document.body.innerHTML;
 }

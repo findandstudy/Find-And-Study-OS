@@ -161,6 +161,8 @@
   background: linear-gradient(135deg, #07162f, #123a82);
   color: #fff;
 }
+.guide-html h2,.guide-html h3 { scroll-margin-top: 7rem; }
+.guide-contents a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .guide-html .blog-html-cta h2,
 .guide-html .blog-html-cta p { color: inherit; }
 .guide-html .blog-html-button {

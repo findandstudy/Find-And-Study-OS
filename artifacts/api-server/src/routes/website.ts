@@ -556,6 +556,16 @@ registerCrud("/website/global-components", websiteGlobalComponentsTable, website
 registerCrud("/website/forms", websiteFormsTable, websiteFormsTable.id);
 registerCrud("/website/form-fields", websiteFormFieldsTable, websiteFormFieldsTable.id, websiteFormFieldsTable.sortOrder);
 router.use(["/website/blog-posts", "/website/blog-posts/:id"], ...adminOnly, async (req, res, next) => {
+  if (["POST","PUT"].includes(req.method) && req.body?.translationsJson !== undefined) {
+    try {
+      const {stampBlogTranslations}=await import('../lib/blogRevision');
+      // router.use's collection prefix also matches detail URLs; its params
+      // therefore do not reliably contain :id here.
+      const id=Number(req.path.match(/^\/website\/blog-posts\/([1-9][0-9]*)(?:\/|$)/)?.[1]);
+      const [previous]=Number.isSafeInteger(id)&&id>0?await db.select().from(websiteBlogPostsTable).where(eq(websiteBlogPostsTable.id,id)):[];
+      req.body.translationsJson=stampBlogTranslations(previous??{}, {...previous,...req.body},req.body.translationsJson);
+    } catch(error){next(error);return;}
+  }
   if (["POST", "PUT"].includes(req.method) && req.body?.publishedAt !== undefined) {
     const { blogPublicationDate } = await import("../lib/blogPublicationDate");
     try { req.body.publishedAt = blogPublicationDate(req.body.publishedAt); }
@@ -2171,11 +2181,14 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
     const raw = await aiService.generate({ action: "generateBlogPost", context, locale });
     const draft = parseBlogAiDraft(raw, categories.map(item => item.slug), tags.map(item => item.slug));
     draft.bodyHtml=bindBlogInternalLinks(draft.bodyHtml,linkCandidates.map(item=>item.canonicalPath));
+    const {bindBlogEvidenceLinks}=await import('../lib/blogAiDraft');
+    draft.bodyHtml=bindBlogEvidenceLinks(draft.bodyHtml,availableSources.map(source=>source.url));
     const category = selectedCategory ?? categories.find(item => item.slug === draft.categorySlug);
     const editorial = { ...draft.editorial, authorType:'Organization' as const, authorName:'Find And Study',
       relatedEntities:approvedContentReferences([...(draft.editorial.relatedEntities??[]),...blogLinkedReferences(draft.bodyHtml,linkCandidates)],linkCandidates),
       linkBindings:blogLinkBindings(draft.bodyHtml,linkCandidates),
       sourceLabels:Object.fromEntries(availableSources.map(source=>[source.url,source.title||new URL(source.url).hostname])),
+      sourceEvidence:availableSources.filter(source=>source.retrievedAt&&source.textHash).map(source=>({url:source.url,retrievedAt:source.retrievedAt!,textHash:source.textHash!})),
       sourceUrls: [...new Set(availableSources.map(source => source.url))] };
     const tagIds = tags.filter(item => draft.tagSlugs.includes(item.slug)).map(item => item.id);
     let featuredImageUrl:string|null = null;
@@ -2314,10 +2327,22 @@ router.put("/website/pages/:id/translations", ...adminOnly, async (req: Request,
   }
 });
 
+router.get('/website/blog-posts/:id/editorial-health',...adminOnly,async(req,res):Promise<void>=>{
+  res.setHeader('Cache-Control','private, no-store');
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<1){res.sendStatus(400);return;}
+  const [post]=await db.select().from(websiteBlogPostsTable).where(eq(websiteBlogPostsTable.id,id));
+  if(!post){res.sendStatus(404);return;}
+  const {blogTranslationFreshness}=await import('../lib/blogRevision');
+  res.json({translations:blogTranslationFreshness(post)});
+});
 router.put("/website/blog-posts/:id/translations", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
+    const [previous]=await db.select().from(websiteBlogPostsTable).where(eq(websiteBlogPostsTable.id,Number(req.params.id)));
+    if(!previous)return void res.status(404).json({error:'Not found'});
+    const {stampBlogTranslations}=await import('../lib/blogRevision');
     const [post] = await db.update(websiteBlogPostsTable)
-      .set({ translationsJson: req.body.translations || {} })
+      .set({ translationsJson: stampBlogTranslations(previous,previous,req.body.translations || {}) })
       .where(eq(websiteBlogPostsTable.id, Number(req.params.id)))
       .returning();
     if (!post) return void res.status(404).json({ error: "Not found" });

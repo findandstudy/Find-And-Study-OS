@@ -19,6 +19,7 @@ export function selectContentLinks(source: ContentNode, candidates: readonly Con
   const refs = new Set((source.references ?? []).map(contentKey));
   const excluded = new Set((source.excluded ?? []).map(contentKey));
   const terms = new Set(contentTerms(source.title + " " + (source.keywords ?? "")));
+  const byKey=new Map(candidates.map(node=>[contentKey(node),node]));
   const scored = candidates.flatMap(target => {
     const key = contentKey(target);
     if (key === contentKey(source) || excluded.has(key) || target.excluded?.some(ref=>contentKey(ref)===contentKey(source)) || target.locale !== source.locale || !safeContentPath(target.canonicalPath, source.locale) || !target.title.trim()) return [];
@@ -33,8 +34,8 @@ export function selectContentLinks(source: ContentNode, candidates: readonly Con
       };
       // A guide about a real programme also belongs to its actual institution,
       // city and country. This never expands an institution into all its programmes.
-      if(!score&&source.kind==='article'&&source.references?.some(ref=>{const child=candidates.find(item=>contentKey(item)===contentKey(ref));return child&&parentOf(target,child);}))score=85;
-      if(!score&&target.kind==='article'&&target.references?.some(ref=>{const child=candidates.find(item=>contentKey(item)===contentKey(ref));return child&&parentOf(source,child);}))score=85;
+      if(!score&&source.kind==='article'&&source.references?.some(ref=>{const child=byKey.get(contentKey(ref));return child&&parentOf(target,child);}))score=85;
+      if(!score&&target.kind==='article'&&target.references?.some(ref=>{const child=byKey.get(contentKey(ref));return child&&parentOf(source,child);}))score=85;
       // Catalogue relationships, not generic keyword matches, connect catalogue pages.
       const sameCountry = !!source.country && !!target.country && normalize(source.country) === normalize(target.country);
       const sameCity = sameCountry && !!source.city && !!target.city && normalize(source.city) === normalize(target.city);
