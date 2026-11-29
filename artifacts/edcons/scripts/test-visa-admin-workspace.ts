@@ -18,6 +18,10 @@ const route: VisaRoute = {
 };
 function fixture(): VisaCatalogResponse {
   return {
+    availableDestinations: [
+      { country: "CA", name: "Canada", institutions: 1, programs: 2 },
+      { country: "TR", name: "Türkiye", institutions: 2, programs: 3 },
+    ],
     revision: 0,
     actorId: 1,
     canPublish: false,
@@ -86,4 +90,23 @@ test("all visa admin messages exist in every locale with no English fallback", (
         assert.notEqual(value, en[key], file + key);
     }
   }
+});
+
+test("catalog availability is independent of visa readiness and preserves inactive history", () => {
+  const current = fixture();
+  current.availableDestinations = [];
+  const rows = visaDestinationSummary(current, "2026-11-29");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.availability, undefined);
+  assert.equal(current.catalog.destinations?.CA?.data.name, "Canada");
+  current.availableDestinations = [
+    { country: "TR", name: "Türkiye", institutions: 2, programs: 8 },
+  ];
+  const active = visaDestinationSummary(current, "2026-11-29").filter(
+    (row) => row.availability,
+  );
+  assert.equal(active.length, 1);
+  assert.equal(active[0]?.country, "TR");
+  assert.equal(active[0]?.availability?.programs, 8);
+  assert.equal(active[0]?.approved, 0);
 });

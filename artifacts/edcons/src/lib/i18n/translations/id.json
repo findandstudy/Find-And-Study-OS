@@ -11727,6 +11727,9 @@
     "consulate": "Konsulat",
     "authorized_provider": "Penyedia berwenang",
     "authorization": "URL rujukan izin resmi",
-    "pause": "Jeda persiapan tujuan ini"
+    "pause": "Jeda persiapan tujuan ini",
+    "catalogAvailability": "Destinasi berasal dari negara katalog aktif dengan institusi aktif dan terbuka serta setidaknya satu program aktif dengan kuota tersedia atau belum ditentukan. Ini tidak berarti sumber visa sudah siap.",
+    "sharedTools": "Instruksi AI dan impor/ekspor Excel digunakan bersama antar destinasi. Periksa kode destinasi dan rute sebelum mengimpor.",
+    "caseScope": "Hanya kasus TEST yang diizinkan ditampilkan. Persetujuan, pemeriksaan dokumen dan laporan bertanggal hanya dapat dibaca; akses mahasiswa nyata tetap ditutup."
   }
 }

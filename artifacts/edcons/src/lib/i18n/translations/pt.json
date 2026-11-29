@@ -11726,6 +11726,9 @@
     "consulate": "Consulado",
     "authorized_provider": "Prestador autorizado",
     "authorization": "URL da autorização oficial",
-    "pause": "Pausar a preparação deste destino"
+    "pause": "Pausar a preparação deste destino",
+    "catalogAvailability": "Os destinos vêm de países ativos do catálogo com instituição ativa e aberta e pelo menos um programa ativo com vagas disponíveis ou não especificadas. Isto não indica que as fontes de visto estejam prontas.",
+    "sharedTools": "As instruções de IA e a importação/exportação Excel são partilhadas entre destinos. Verifique os códigos de destino e rota antes de importar.",
+    "caseScope": "Apenas processos TEST autorizados são mostrados. Vista só de leitura do consentimento, documentos e relatórios datados; o acesso de estudantes reais permanece fechado."
   }
 }

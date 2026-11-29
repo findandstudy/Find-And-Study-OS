@@ -185,7 +185,14 @@ export type VisaRouteIssue =
   | "source_changed"
   | "missing_rules"
   | "route_conflict";
+export type VisaCatalogDestination = {
+  country: string;
+  name: string;
+  institutions: number;
+  programs: number;
+};
 export type VisaCatalogResponse = {
+  availableDestinations?: VisaCatalogDestination[];
   revision: number;
   catalog: VisaCatalog;
   canPublish: boolean;

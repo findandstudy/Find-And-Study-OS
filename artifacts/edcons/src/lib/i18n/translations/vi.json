@@ -11726,6 +11726,9 @@
     "consulate": "Lãnh sự quán",
     "authorized_provider": "Đơn vị được ủy quyền",
     "authorization": "URL căn cứ ủy quyền chính thức",
-    "pause": "Tạm dừng chuẩn bị cho điểm đến này"
+    "pause": "Tạm dừng chuẩn bị cho điểm đến này",
+    "catalogAvailability": "Điểm đến lấy từ các quốc gia đang hoạt động trong danh mục có trường đang mở và ít nhất một chương trình hoạt động còn chỉ tiêu hoặc chưa xác định chỉ tiêu. Điều này không có nghĩa nguồn thị thực đã sẵn sàng.",
+    "sharedTools": "Hướng dẫn AI và nhập/xuất Excel dùng chung cho các điểm đến. Kiểm tra mã điểm đến và tuyến trước khi nhập.",
+    "caseScope": "Chỉ hiển thị hồ sơ TEST được phép. Xem chỉ đọc về đồng ý, kiểm tra giấy tờ và báo cáo có ngày; truy cập của sinh viên thật vẫn đóng."
   }
 }
