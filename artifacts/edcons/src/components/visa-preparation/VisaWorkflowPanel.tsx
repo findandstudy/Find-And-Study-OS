@@ -13,6 +13,10 @@ import { VisaSelect } from "./VisaEditors";
 import { VISA_WORKFLOW_API, VisaStageRuleFields } from "./VisaStageRuleFields";
 import { useAuth } from "@/hooks/use-auth";
 import type { VisaBridgeResponse } from "./VisaApplicationBridge";
+import {
+  uploadDocumentFile,
+  createDocumentRecord,
+} from "@/lib/uploadDocumentFile";
 
 export function VisaWorkflowPanel({
   portal = false,
@@ -26,7 +30,7 @@ export function VisaWorkflowPanel({
   const { t, lang } = useI18n(),
     { user } = useAuth();
   const query = useQuery({
-    queryKey: ["visa-workflow"],
+    queryKey: ["visa-workflow", user?.id, user?.role],
     queryFn: () => customFetch<VisaWorkflowResponse>(VISA_WORKFLOW_API),
     retry: false,
   });
@@ -62,6 +66,61 @@ export function VisaWorkflowPanel({
       ? data?.state.cases[applicationCaseCode]
       : (data?.state.cases[caseCode] ??
         Object.values(data?.state.cases ?? {})[0]);
+  const portalDocuments = useQuery({
+    queryKey: [
+      "visa-application",
+      item?.application.recordBinding?.applicationId,
+      user?.id,
+      user?.role,
+    ],
+    queryFn: () =>
+      customFetch<VisaBridgeResponse>(
+        VISA_WORKFLOW_API +
+          "/applications/" +
+          item!.application.recordBinding!.applicationId,
+      ),
+    enabled: portal && !!item?.application.recordBinding,
+    retry: false,
+  });
+  const availableDocuments = bridge ?? portalDocuments.data;
+  useEffect(() => {
+    setAccepted(false);
+    setExistingDocument("");
+    setError(null);
+  }, [item?.id, user?.id]);
+  const upload = async (requirementCode: string, file: File) => {
+    if (!item?.application.recordBinding || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (!/^TEST\b/i.test(file.name) || file.size > 2 * 1024 * 1024)
+        throw Error("synthetic_document_required");
+      const stored = await uploadDocumentFile(file);
+      const document = await createDocumentRecord({
+        ...stored,
+        name: file.name,
+        originalFileName: file.name,
+        type: "visa_" + requirementCode.toLowerCase(),
+        studentId: item.application.recordBinding.studentId,
+        applicationId: item.application.recordBinding.applicationId,
+      });
+      await run(
+        "/applications/" +
+          item.application.recordBinding.applicationId +
+          "/reuse-document",
+        {
+          requirementCode,
+          documentId: document.id,
+          verified: false,
+        },
+      );
+      await portalDocuments.refetch();
+    } catch {
+      setError(t("common.error") + " · " + t("visaWorkflow.notice"));
+    } finally {
+      setBusy(false);
+    }
+  };
   const run = async (path: string, body: object) => {
     setBusy(true);
     setError(null);
@@ -279,7 +338,9 @@ export function VisaWorkflowPanel({
             </p>
             <p className="text-sm">
               {t("visaPreparation.routeCode")}:{" "}
-              <code dir="ltr">{item.routeCode || t("visaPreparation.sourceIssue")}</code>
+              <code dir="ltr">
+                {item.routeCode || t("visaPreparation.sourceIssue")}
+              </code>
             </p>
             {(!portal || student) && (
               <div className="space-y-3 rounded-xl border p-4">
@@ -293,7 +354,12 @@ export function VisaWorkflowPanel({
                 </label>
                 <div className="flex flex-wrap gap-2">
                   <Button
-                    disabled={busy || item.sourceBlocked || !accepted}
+                    disabled={
+                      busy ||
+                      item.sourceBlocked ||
+                      item.assessmentBlocked ||
+                      !accepted
+                    }
                     onClick={() =>
                       action("consent", { notice: VISA_TEST_NOTICE })
                     }
@@ -302,7 +368,12 @@ export function VisaWorkflowPanel({
                   </Button>
                   <Button
                     variant="outline"
-                    disabled={busy || item.sourceBlocked || !item.consent}
+                    disabled={
+                      busy ||
+                      item.sourceBlocked ||
+                      item.assessmentBlocked ||
+                      !item.consent
+                    }
                     onClick={() => action("submit")}
                   >
                     {t("visaWorkflow.submit")}
@@ -322,7 +393,7 @@ export function VisaWorkflowPanel({
                 onChange={setExistingDocument}
                 options={[
                   { value: "", label: t("common.select") },
-                  ...(bridge?.existingDocuments ?? []).map((d) => ({
+                  ...(availableDocuments?.existingDocuments ?? []).map((d) => ({
                     value: String(d.id),
                     label: d.name,
                   })),
@@ -420,7 +491,7 @@ export function VisaWorkflowPanel({
                                       {
                                         requirementCode: check.code,
                                         documentId: Number(existingDocument),
-                                        verified: true,
+                                        verified: !portal,
                                       },
                                     )
                                   : action("document", {
@@ -432,29 +503,54 @@ export function VisaWorkflowPanel({
                             >
                               {t("visaWorkflow.reuse")}
                             </Button>
+                            {portal && item.application.recordBinding ? (
+                              <label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 focus-within:ring-2 focus-within:ring-ring">
+                                {t("visaWorkflow.document")}
+                                <input
+                                  className="sr-only"
+                                  type="file"
+                                  accept="application/pdf,image/jpeg,image/png"
+                                  aria-label={
+                                    t("visaWorkflow.document") +
+                                    " · " +
+                                    check.name
+                                  }
+                                  disabled={busy || item.sourceBlocked}
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = "";
+                                    if (file) void upload(check.code, file);
+                                  }}
+                                />
+                              </label>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={
+                                  busy ||
+                                  item.sourceBlocked ||
+                                  !!item.application.recordBinding
+                                }
+                                onClick={() =>
+                                  action("document", {
+                                    requirementCode: check.code,
+                                    status: docState,
+                                    origin: "new",
+                                  })
+                                }
+                              >
+                                {t("visaWorkflow.document")}
+                              </Button>
+                            )}
                             <Button
                               size="sm"
                               variant="outline"
                               disabled={
                                 busy ||
                                 item.sourceBlocked ||
-                                !!item.application.recordBinding
-                              }
-                              onClick={() =>
-                                action("document", {
-                                  requirementCode: check.code,
-                                  status: docState,
-                                  origin: "new",
-                                })
-                              }
-                            >
-                              {t("visaWorkflow.document")}
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={
-                                busy || item.sourceBlocked || !item.submission
+                                item.assessmentBlocked ||
+                                !item.submission
                               }
                               onClick={() => help(check.code)}
                             >
@@ -471,13 +567,23 @@ export function VisaWorkflowPanel({
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="outline"
-                disabled={busy || item.sourceBlocked || !item.submission}
+                disabled={
+                  busy ||
+                  item.sourceBlocked ||
+                  item.assessmentBlocked ||
+                  !item.submission
+                }
                 onClick={() => action("preliminary")}
               >
                 {t("visaWorkflow.preliminary")}
               </Button>
               <Button
-                disabled={busy || item.sourceBlocked || !item.submission}
+                disabled={
+                  busy ||
+                  item.sourceBlocked ||
+                  item.assessmentBlocked ||
+                  !item.submission
+                }
                 onClick={() => action("completed")}
               >
                 {t("visaWorkflow.completed")}

@@ -60,6 +60,7 @@ export function VisaApplicationBridge({
             routeCode,
             finalDocumentId: Number(documentId),
             confirmed,
+            waitForStage: true,
           }),
         },
       );
@@ -135,7 +136,7 @@ export function VisaApplicationBridge({
               }
               onClick={() => void activate()}
             >
-              {t("visaWorkflow.activate")}
+              {t("common.save")}
             </Button>
           </>
         )}

@@ -2,21 +2,25 @@ import type { PoolClient } from "pg";
 import type { VisaCase, VisaTestApplication } from "@workspace/api-zod";
 import { VisaPreparationError } from "./catalog";
 import { visaHash } from "./workflow";
+import { visaDocumentBytes } from "./documentEvidence";
 
 const deny = () => {
   throw new VisaPreparationError(404, "synthetic_application_required");
 };
-export function assertSyntheticApplication(row: {
-  name: string;
-  email: string | null;
-  notes: string | null;
-  agentId: number | null;
-}) {
+export function assertSyntheticApplication(
+  row: {
+    name: string;
+    email: string | null;
+    notes: string | null;
+    agentId: number | null;
+  },
+  verifiedSyntheticAgency = false,
+) {
   if (
     !/^TEST\b/i.test(row.name) ||
     !/^test[-+][^@]+@example\.invalid$/i.test(row.email ?? "") ||
     !/TEST/i.test(row.notes ?? "") ||
-    row.agentId !== null
+    (row.agentId !== null && !verifiedSyntheticAgency)
   )
     deny();
 }
@@ -32,7 +36,25 @@ export async function readSyntheticApplication(client: PoolClient, id: number) {
     )
   ).rows[0];
   if (!row) deny();
-  assertSyntheticApplication(row);
+  let verifiedSyntheticAgency = false;
+  if (row.agentId !== null) {
+    verifiedSyntheticAgency = Boolean(
+      (
+        await client.query(
+          `SELECT g.id FROM agents g
+      JOIN users u ON u.id=g.user_id JOIN students s ON s.id=$2
+      WHERE g.id=$1 AND s.agent_id=g.id AND g.status='active' AND g.deleted_at IS NULL
+        AND u.is_active=true AND u.deleted_at IS NULL AND u.email_verified=true
+        AND u.role IN ('agent','sub_agent')
+        AND u.email ~* '^test[-+][^@]+@example[.]invalid$'
+        AND g.email ~* '^test[-+][^@]+@example[.]invalid$'
+        AND g.notes ~* 'TEST' FOR SHARE OF g,u,s`,
+          [row.agentId, row.studentId],
+        )
+      ).rowCount,
+    );
+  }
+  assertSyntheticApplication(row, verifiedSyntheticAgency);
   return row as {
     id: number;
     studentId: number;
@@ -43,7 +65,7 @@ export async function readSyntheticApplication(client: PoolClient, id: number) {
     name: string;
     email: string;
     notes: string;
-    agentId: null;
+    agentId: number | null;
   };
 }
 export function finalDocumentDigest(
@@ -99,7 +121,11 @@ export function bridgeApplication(
   },
   proof: NonNullable<VisaTestApplication["recordBinding"]>,
 ): VisaTestApplication {
-  if (row.id !== proof.applicationId || row.studentId !== proof.studentId)
+  if (
+    row.id !== proof.applicationId ||
+    row.studentId !== proof.studentId ||
+    row.agentId !== (proof.agentId ?? null)
+  )
     deny();
   // Ordinary catalog labels are display-only. Synthetic names remain explicit.
   const contact = { verified: false, permission: false, suppressed: true };
@@ -107,7 +133,7 @@ export function bridgeApplication(
     code: `TEST-APPLICATION-${row.id}`,
     studentCode: `TEST-RECORD-STUDENT-${row.studentId}`,
     studentActorId: 990000 + row.studentId,
-    agentActorId: null,
+    agentActorId: row.agentId === null ? null : 990000 + row.agentId,
     name: row.name,
     institution: `TEST ${row.institution}`,
     program: `TEST ${row.program}`,
@@ -131,6 +157,7 @@ export async function validateApplicationBinding(
   client: PoolClient,
   item: VisaCase,
   today: string,
+  options: { documents?: boolean } = {},
 ) {
   const binding = item.application.recordBinding;
   if (!binding) return;
@@ -143,27 +170,30 @@ export async function validateApplicationBinding(
   );
   if (
     row.studentId !== binding.studentId ||
+    row.agentId !== (binding.agentId ?? null) ||
     hash !== binding.finalDocumentHash ||
     row.stage !== item.application.stageKey ||
     `TEST ${row.institution}` !== item.application.institution ||
     `TEST ${row.program}` !== item.application.program
   )
     throw new VisaPreparationError(409, "application_binding_changed");
+  if (options.documents === false) return;
+  const started = Date.now();
   for (const doc of item.documents.filter(
     (d) => !d.deleted && d.sourceDocumentId,
   )) {
+    if (Date.now() - started > 10000)
+      throw new VisaPreparationError(422, "workflow_limit");
     const record = (
       await client.query(
-        `SELECT id,file_data AS "fileData",name FROM documents WHERE id=$1 AND student_id=$2 AND deleted_at IS NULL AND (application_id IS NULL OR application_id=$3) FOR SHARE`,
+        `SELECT id,file_data AS "fileData",file_key AS "fileKey",file_url AS "fileUrl",mime_type AS "mimeType",name FROM documents WHERE id=$1 AND student_id=$2 AND deleted_at IS NULL AND (application_id IS NULL OR application_id=$3) FOR SHARE`,
         [doc.sourceDocumentId, row.studentId, row.id],
       )
     ).rows[0];
     if (
       !record ||
       !/^TEST\b/i.test(record.name) ||
-      !record.fileData ||
-      visaHash(Buffer.from(record.fileData, "base64").toString("base64")) !==
-        doc.hash
+      (await visaDocumentBytes(record)).hash !== doc.hash
     )
       throw new VisaPreparationError(409, "application_binding_changed");
   }

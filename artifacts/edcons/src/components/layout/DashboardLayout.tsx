@@ -467,6 +467,12 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
   const { season, setSeason, availableYears } = useSeason();
   const { mode, setMode, resolvedTheme, settings: themeSettings } = useTheme();
   const isAgentRole = !!user && (user.role === "agent" || user.role === "sub_agent" || user.role === "agent_staff");
+  const { data: visaPortalAccess } = useQuery<{enabled:boolean}>({
+    queryKey:["visa-portal-access",user?.id,user?.role],
+    queryFn:()=>customFetch("/api/visa-preparation/workflow/access"),
+    enabled:!!user && (user.role==="student"||isAgentRole) && /^test[-+][^@]+@example\.invalid$/i.test(user.email??""),
+    staleTime:0,refetchInterval:30_000,retry:false,
+  });
   const isInstitutionRole = user?.role === "institution_user";
 
   useEffect(() => {
@@ -687,6 +693,11 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
   );
   if(workPipelinesFeature?.enabled && groups[0]) {
     groups[0].items.push({title:t("workPipelines.title"),icon:ListChecks,url:"/staff/pipelines"});
+  }
+  if(visaPortalAccess?.enabled && groups[0] && (isStudent||isAgentRole)) {
+    groups[0].items.push({title:t("visaPreparation.title"),icon:ClipboardCheck,
+      url:isStudent?"/student/visa-preparation":"/agent/visa-preparation",
+      ...(isAgentRole?{permKey:"applications"}:{})});
   }
   const allItems = groups.flatMap(g => g.items);
 

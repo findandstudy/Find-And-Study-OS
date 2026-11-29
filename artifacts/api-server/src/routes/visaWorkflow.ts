@@ -29,6 +29,7 @@ import {
 import { VisaPreparationError } from "../lib/visaPreparation/catalog";
 import {
   activateVisaCase,
+  registerVisaApplication,
   resolveVisaPreparationRoute,
   bindVisaPreparationRoute,
   assessVisaCase,
@@ -43,6 +44,9 @@ import {
   visaHash,
   visaReportCurrent,
 } from "../lib/visaPreparation/workflow";
+import { resolveVisaPortalActor } from "../lib/visaPreparation/portalIdentity";
+import { reconcileVisaApplication } from "../lib/visaPreparation/lifecycle";
+import { visaDocumentBytes } from "../lib/visaPreparation/documentEvidence";
 import { visaApplicationFixture } from "../lib/visaPreparation/testFixture";
 import {
   readSyntheticApplication,
@@ -120,6 +124,35 @@ router.use(
 );
 
 router.get(
+  base + "/access",
+  handler(async (req, res) => {
+    const enabled = await visaTransaction(async (client, tenant) => {
+      const { document } = await readVisaWorkflow(client, tenant);
+      for (const item of Object.values(document.cases)) {
+        try {
+          visaCaseAccess(
+            item,
+            await resolveVisaPortalActor(client, item, actor(req)),
+            "read",
+          );
+          await validateApplicationBinding(
+            client,
+            item,
+            new Date().toISOString().slice(0, 10),
+            { documents: false },
+          );
+          return true;
+        } catch (error) {
+          if (!(error instanceof VisaPreparationError)) throw error;
+        }
+      }
+      return false;
+    });
+    res.json({ enabled, realDelivery: false });
+  }),
+);
+
+router.get(
   base,
   handler(async (req, res) => {
     const result = await visaTransaction(async (client, tenant) => {
@@ -131,8 +164,24 @@ router.get(
       const who = actor(req),
         isManager = managers.includes(who.role);
       const invalidBindings = new Set<string>();
+      const invalidIdentities = new Set<string>();
+      const memberships = new Map<string, VisaWorkflowActor>();
       for (const item of Object.values(state.cases)) {
+        memberships.set(
+          item.id,
+          await resolveVisaPortalActor(client, item, who),
+        );
         if (!item.application.recordBinding) continue;
+        try {
+          await validateApplicationBinding(
+            client,
+            item,
+            new Date().toISOString().slice(0, 10),
+            { documents: false },
+          );
+        } catch {
+          invalidIdentities.add(item.id);
+        }
         try {
           await validateApplicationBinding(
             client,
@@ -147,7 +196,7 @@ router.get(
         Object.entries(state.cases)
           .filter(([, item]) => {
             try {
-              visaCaseAccess(item, who, "read");
+              visaCaseAccess(item, memberships.get(item.id)!, "read");
               return true;
             } catch {
               return false;
@@ -167,7 +216,7 @@ router.get(
             let checklist: unknown[] = [],
               sourceBlocked = false;
             try {
-              if (invalidBindings.has(item.id))
+              if (invalidIdentities.has(item.id))
                 throw new VisaPreparationError(
                   409,
                   "application_binding_changed",
@@ -198,6 +247,7 @@ router.get(
                 ...item,
                 checklist,
                 sourceBlocked,
+                assessmentBlocked: invalidBindings.has(item.id),
                 reports: item.reports.map((report) => ({
                   ...report,
                   current:
@@ -213,7 +263,9 @@ router.get(
         state: {
           ...state,
           cases,
-          ...(!isManager ? { rules: [], invitations: {} } : {}),
+          ...(!isManager
+            ? { rules: [], invitations: {}, registrations: {} }
+            : {}),
         },
         deliveryMode: "test_only",
         realDelivery: false,
@@ -326,7 +378,6 @@ router.put(
 router.get(
   base + "/applications/:id",
   handler(async (req, res) => {
-    manager(req);
     const id = z.coerce
       .number()
       .int()
@@ -335,6 +386,23 @@ router.get(
       .parse(req.params.id);
     const result = await visaTransaction(async (client, tenant) => {
       const application = await readSyntheticApplication(client, id);
+      const workflow = await readVisaWorkflow(client, tenant);
+      const isManager = managers.includes(req.user!.role);
+      if (!isManager) {
+        const item = workflow.document.cases[`TEST-APPLICATION-${id}`];
+        if (!item) throw new VisaPreparationError(404, "not_found");
+        visaCaseAccess(
+          item,
+          await resolveVisaPortalActor(client, item, actor(req)),
+          "document",
+        );
+        await validateApplicationBinding(
+          client,
+          item,
+          new Date().toISOString().slice(0, 10),
+          { documents: false },
+        );
+      }
       const { document: catalog } = await readVisaCatalog(client, tenant);
       const destinations = await readVisaCatalogDestinations(client);
       const destination = destinations.find((d) =>
@@ -348,7 +416,7 @@ router.get(
       ).rows.filter((d) => /^TEST\b/i.test(d.name));
       const existingDocuments = (
         await client.query(
-          `SELECT id,name,type FROM documents WHERE student_id=$1 AND deleted_at IS NULL AND (application_id IS NULL OR application_id=$2) AND file_data IS NOT NULL ORDER BY id DESC LIMIT 100`,
+          `SELECT id,name,type FROM documents WHERE student_id=$1 AND deleted_at IS NULL AND (application_id IS NULL OR application_id=$2) AND (file_data IS NOT NULL OR file_key IS NOT NULL) ORDER BY id DESC LIMIT 100`,
           [application.studentId, id],
         )
       ).rows.filter((d) => /^TEST\b/i.test(d.name));
@@ -356,14 +424,13 @@ router.get(
         .map(visaEditableData)
         .filter((r) => r.destination === destination?.country)
         .map((r) => ({ code: r.code, name: r.name }));
-      const workflow = await readVisaWorkflow(client, tenant);
       return {
         applicationId: id,
         caseCode: `TEST-APPLICATION-${id}`,
         stage: application.stage,
-        documents,
+        documents: isManager ? documents : [],
         existingDocuments,
-        routes,
+        routes: isManager ? routes : [],
         binding:
           workflow.document.cases[`TEST-APPLICATION-${id}`]?.application
             .recordBinding ?? null,
@@ -388,6 +455,7 @@ router.post(
         routeCode: code,
         finalDocumentId: z.number().int().positive(),
         confirmed: z.literal(true),
+        waitForStage: z.boolean().optional(),
       })
       .parse(req.body);
     const result = await visaTransaction(async (client, tenant) => {
@@ -420,6 +488,7 @@ router.post(
       const proof = existing?.application.recordBinding ?? {
         applicationId: id,
         studentId: row.studentId,
+        ...(row.agentId !== null ? { agentId: row.agentId } : {}),
         finalDocumentId: input.finalDocumentId,
         finalDocumentHash,
         confirmedBy: req.user!.id,
@@ -443,6 +512,19 @@ router.post(
         proof,
       );
       const before = visaHash(current.document);
+      if (input.waitForStage) {
+        registerVisaApplication(current.document, app, actor(req));
+        if (before !== visaHash(current.document))
+          await writeVisaWorkflow(
+            client,
+            tenant,
+            current.revision,
+            current.document,
+            req.user!.id,
+            "activation",
+          );
+        return reconcileVisaApplication(client, tenant, id, actor(req), now);
+      }
       const item = activateVisaCase(
         current.document,
         catalog,
@@ -470,7 +552,6 @@ router.post(
 router.post(
   base + "/applications/:id/reuse-document",
   handler(async (req, res) => {
-    manager(req);
     const id = z.coerce
       .number()
       .int()
@@ -482,7 +563,7 @@ router.post(
         revision: expected,
         requirementCode: code,
         documentId: z.number().int().positive(),
-        verified: z.literal(true),
+        verified: z.boolean().optional(),
       })
       .parse(req.body);
     const result = await visaTransaction(async (client, tenant) => {
@@ -492,48 +573,50 @@ router.post(
       const item = current.document.cases[`TEST-APPLICATION-${id}`];
       if (!item?.application.recordBinding)
         throw new VisaPreparationError(404, "not_found");
+      const who = await resolveVisaPortalActor(client, item, actor(req));
+      visaCaseAccess(item, who, "document");
+      if (input.verified && !managers.includes(who.role))
+        throw new VisaPreparationError(403, "forbidden");
       const now = new Date().toISOString();
-      await validateApplicationBinding(client, item, now.slice(0, 10));
+      await validateApplicationBinding(client, item, now.slice(0, 10), {
+        documents: false,
+      });
       const source = (
         await client.query(
-          `SELECT id,name,file_data AS "fileData" FROM documents WHERE id=$1 AND student_id=$2 AND deleted_at IS NULL AND (application_id IS NULL OR application_id=$3) FOR SHARE`,
+          `SELECT id,name,file_data AS "fileData",file_key AS "fileKey",file_url AS "fileUrl",mime_type AS "mimeType" FROM documents WHERE id=$1 AND student_id=$2 AND deleted_at IS NULL AND (application_id IS NULL OR application_id=$3) FOR SHARE`,
           [input.documentId, item.application.recordBinding.studentId, id],
         )
       ).rows[0];
-      if (
-        !source ||
-        !/^TEST\b/i.test(source.name) ||
-        !source.fileData ||
-        source.fileData.length > 3_000_000
-      )
+      if (!source || !/^TEST\b/i.test(source.name))
         throw new VisaPreparationError(422, "synthetic_document_required");
       const { document: catalog } = await readVisaCatalog(client, tenant);
-      const who = {
-        id: item.application.studentActorId,
-        role: "student",
-        synthetic: true,
-      };
       bindVisaPreparationRoute(catalog, item, who, now);
-      const hash = visaHash(
-        Buffer.from(source.fileData, "base64").toString("base64"),
-      );
+      const { hash } = await visaDocumentBytes(source);
       const previous = item.documents
         .filter((d) => d.requirementCode === input.requirementCode)
         .at(-1);
+      const status = input.verified
+        ? "verified"
+        : previous?.sourceDocumentId === input.documentId &&
+            previous.hash === hash &&
+            !previous.deleted
+          ? previous.status
+          : "unverified";
       if (
         previous?.sourceDocumentId === input.documentId &&
         previous.hash === hash &&
-        previous.status === "verified" &&
+        previous.status === status &&
         !previous.deleted
       )
         return { revision: current.revision };
+      if (previous) previous.deleted = true;
       // Explicit TEST-only review. Upload/AI extraction alone never marks evidence verified.
       const receipt = attachVisaTestDocument(
         catalog,
         item,
         who,
         input.requirementCode,
-        "verified",
+        status,
         "existing",
         now,
       );
@@ -659,10 +742,7 @@ async function applyCommand(req: Request, res: Response, simulation: boolean) {
       item,
       new Date().toISOString().slice(0, 10),
     );
-    if (
-      item.application.recordBinding &&
-      (!simulation || input.action === "document")
-    )
+    if (item.application.recordBinding && input.action === "document")
       throw new VisaPreparationError(403, "synthetic_simulation_only");
     const { document: catalog } = await readVisaCatalog(client, tenant);
     const now = new Date().toISOString();
@@ -671,8 +751,18 @@ async function applyCommand(req: Request, res: Response, simulation: boolean) {
           id: item.application.studentActorId,
           role: "student",
           synthetic: true,
+          ...(item.application.recordBinding
+            ? {
+                recordAccess: {
+                  applicationId: item.application.recordBinding.applicationId,
+                  studentId: item.application.recordBinding.studentId,
+                  student: true,
+                  agency: false,
+                },
+              }
+            : {}),
         }
-      : actor(req);
+      : await resolveVisaPortalActor(client, item, actor(req));
     // Simulation is explicitly an admin-operated TEST case, never a real
     // student's consent. The transaction receipt retains the actual operator.
     const before = visaHash(current.document);
@@ -868,7 +958,11 @@ router.post(
       const current = await readVisaWorkflow(client, tenant),
         item = current.document.cases[input.caseCode];
       if (!item) throw new VisaPreparationError(404, "not_found");
-      visaCaseAccess(item, actor(req), "read");
+      visaCaseAccess(
+        item,
+        await resolveVisaPortalActor(client, item, actor(req)),
+        "read",
+      );
       const { document: catalog } = await readVisaCatalog(client, tenant);
       const now = new Date().toISOString();
       const payload = visaHelpPayload(
@@ -971,7 +1065,11 @@ router.post(
       const current = await readVisaWorkflow(client, tenant),
         item = current.document.cases[input.caseCode];
       if (!item) throw new VisaPreparationError(404, "not_found");
-      visaCaseAccess(item, actor(req), "read");
+      visaCaseAccess(
+        item,
+        await resolveVisaPortalActor(client, item, actor(req)),
+        "read",
+      );
       const attempt = item.helpAttempts?.find(
         (row) => row.id === input.idempotencyKey,
       );
@@ -1041,7 +1139,11 @@ router.get(
         const { document } = await readVisaWorkflow(client, tenant),
           item = document.cases[caseCode];
         if (!item) throw new VisaPreparationError(404, "not_found");
-        visaCaseAccess(item, actor(req), "report");
+        visaCaseAccess(
+          item,
+          await resolveVisaPortalActor(client, item, actor(req)),
+          "report",
+        );
         await validateApplicationBinding(
           client,
           item,
@@ -1081,7 +1183,11 @@ router.get(
         const { document } = await readVisaWorkflow(client, tenant),
           item = document.cases[caseCode];
         if (!item) throw new VisaPreparationError(404, "not_found");
-        visaCaseAccess(item, actor(req), "report");
+        visaCaseAccess(
+          item,
+          await resolveVisaPortalActor(client, item, actor(req)),
+          "report",
+        );
         await validateApplicationBinding(
           client,
           item,
@@ -1132,7 +1238,11 @@ router.get(
         { document: catalog } = await readVisaCatalog(client, tenant),
         item = document.cases[caseCode];
       if (!item) throw new VisaPreparationError(404, "not_found");
-      visaCaseAccess(item, actor(req), "read");
+      visaCaseAccess(
+        item,
+        await resolveVisaPortalActor(client, item, actor(req)),
+        "read",
+      );
       const report = item.reports.find((row) => row.id === reportId);
       if (!report) throw new VisaPreparationError(404, "not_found");
       let bindingCurrent = true;
