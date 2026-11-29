@@ -11725,5 +11725,27 @@
     "currency": "文件时效性",
     "consistency": "信息一致性",
     "requirements": "要求满足情况"
+  },
+  "visaAdmin": {
+    "overview": "概览",
+    "destinations": "目的地",
+    "requirements": "材料要求",
+    "approvedRoutes": "已批准且有效的路线",
+    "addDestination": "添加目的地",
+    "coverage": "路线覆盖",
+    "coverageHint": "一个目的地不代表涵盖所有国籍和居住地。仅可使用准确匹配、已批准且有效的路线。",
+    "support": "为现有申请人提供准备支持",
+    "activation": "获得最终录取后开放；不再重复要求已确认的押金。",
+    "evidence": "复用现有材料、补充缺失材料，并在评估前取得知情同意。",
+    "assessment": "仅使用已批准且有效的路线来源，不进行网络搜索或签证结果预测。",
+    "reporting": "带日期和版本的准备报告列明缺项和建议，不保证签证结果。",
+    "scoreRule": "准备评分最高为95/100，并非获签概率。",
+    "branding": "报告品牌应遵循获授权的学生与代理关系。合作方标志支持尚待实现。",
+    "authorityType": "来源机构类型",
+    "government": "政府机构",
+    "consulate": "领事馆",
+    "authorized_provider": "授权服务商",
+    "authorization": "官方授权依据网址",
+    "pause": "暂停此目的地的准备服务"
   }
 }

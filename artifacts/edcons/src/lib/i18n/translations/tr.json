@@ -11725,5 +11725,27 @@
     "currency": "Belge güncelliği",
     "consistency": "Bilgi tutarlılığı",
     "requirements": "Gerekliliklerin karşılanması"
+  },
+  "visaAdmin": {
+    "overview": "Genel bakış",
+    "destinations": "Destinasyonlar",
+    "requirements": "Belge gereklilikleri",
+    "approvedRoutes": "Onaylı ve güncel rotalar",
+    "addDestination": "Destinasyon ekle",
+    "coverage": "Rota kapsamı",
+    "coverageHint": "Bir destinasyon tüm vatandaşlık ve ikametleri kapsamaz. Yalnız onaylı, güncel ve birebir eşleşen rotalar uygundur.",
+    "support": "Mevcut başvuru sahiplerine hazırlık desteği",
+    "activation": "Final kabulden sonra erişim açılır; teyitli depozito tekrar istenmez.",
+    "evidence": "Mevcut belgeleri kullan, eksikleri iste; değerlendirmeden önce bilgilendirilmiş onay al.",
+    "assessment": "Yalnız onaylı ve güncel rota kaynakları kullanılır; web araması veya vize sonucu tahmini yapılmaz.",
+    "reporting": "Tarihli ve sürümlü hazırlık raporu eksikleri ve önerileri gösterir; vize garantisi vermez.",
+    "scoreRule": "Hazırlık puanı en fazla 95/100 olur. Vize alma olasılığını göstermez.",
+    "branding": "Rapor logosu yetkili öğrenci–acente ilişkisine göre belirlenmelidir. Partner logosu desteği henüz bekliyor.",
+    "authorityType": "Kaynak yetkisi",
+    "government": "Devlet kurumu",
+    "consulate": "Konsolosluk",
+    "authorized_provider": "Yetkilendirilmiş kuruluş",
+    "authorization": "Resmî yetkilendirme referans URL’si",
+    "pause": "Bu destinasyonun hazırlığını duraklat"
   }
 }

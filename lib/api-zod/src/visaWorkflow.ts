@@ -2,7 +2,8 @@ import { z } from "zod/v4";
 import { visaCode } from "./visaPreparation";
 
 export const VISA_TEST_NOTICE = "TEST-NOTICE-1";
-export const VISA_TEST_SCORE_POLICY = "TEST-SCORE-1";
+export const VISA_TEST_SCORE_POLICY = "TEST-SCORE-2-CAP95";
+export const VISA_PREPARATION_SCORE_CEILING = 95;
 export const visaTestIdentity = z
   .string()
   .regex(/^TEST-[A-Z0-9][A-Z0-9_-]{0,60}$/);
@@ -92,7 +93,7 @@ export type VisaCaseCheck = {
   critical: boolean;
 };
 export type VisaCaseAssessment = {
-  policy: typeof VISA_TEST_SCORE_POLICY;
+  policy: string; // Historical reports retain their original scoring policy.
   total: number;
   areas: {
     completeness: number;

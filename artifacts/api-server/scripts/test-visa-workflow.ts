@@ -204,7 +204,7 @@ test("existing evidence is reused and every changed document invalidates the sub
   submitVisaCase(catalog, item, student, now);
   const first = assessVisaCase(catalog, item, now);
   assert.equal(first.complete, true);
-  assert.equal(first.total, 100);
+  assert.equal(first.total, 95);
   assert.deepEqual(first, assessVisaCase(catalog, item, now));
   attachVisaTestDocument(
     catalog,

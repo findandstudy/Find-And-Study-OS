@@ -303,7 +303,7 @@ test("separate disposable PostgreSQL and HTTP workflow with synthetic principals
       const first = await read();
       const item = first.state.cases["TEST-APP-1"]!;
       assert.equal(item.reports.length, 2);
-      assert.equal(item.reports[1]!.assessment.total, 100);
+      assert.equal(item.reports[1]!.assessment.total, 95);
       const finalId = item.reports[1]!.id,
         path = "/reports/TEST-APP-1/" + finalId + ".pdf?locale=en";
       await req(401, path);
