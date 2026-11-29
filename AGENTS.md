@@ -962,7 +962,11 @@ Güncel New York 61300e70… 2026 PDF'si resmî 2 Haziran menüsünden indirildi
 
 Diğer 14 kaynakta Conflict=false olsa da 15 yeni kaynak ve dört rota hâlâ yayımlanmamış taslaktır; bağımsız onay yoktur. Bütün dünya vatandaşlık/ikamet kapsamı tamamlandı iddia etme. Tarihler bugünkü idari yeniden kontrol tarihidir; resmî son geçerlilik tarihi değildir. Gerçek dosya sayısı 0; production, kod, deploy, migration, öğrenci, sağlayıcı veya gönderim değişikliği yapılmadı. Runtime 43027bb6 korundu. Ayrıntı: docs/VISA_TURKEY_OFFICIAL_SOURCES_2026-11-29.md.
 
-### 29 Kasım 2026 — Türkiye kapsam genişletmesi (yukarıdaki dört kapsam sayısını supersede eder)
+### 29 Kasım 2026 — Moğolistan ikameti kaynak taslakları (en güncel sayılar)
+
+Sekiz yeni MN ikamet/başvuru kapsamı UI ile taslağa kaydedildi (vatandaşlık MN, PK, IN, BD, NP, BT, CN, KZ). Seed hariç toplam 36 rota / 138 kaynak / 609 belge / 202 adım; seed dahil 37 rota / 139 kaynak. Ulanbator resmî PDF erişilebilir ve hash kaydedildi, HTML indeks 404: PDF revizyon/güncel uygulanabilirlik teyidi açık, 8 kaynak Conflict=true. Teyit verilmeden aktif değerlendirme yok. Sekiz rota ve sekiz kaynak editörü kontrol edildi. İlk 167 Create, tekrar 167 Unchanged, tam export UI roundtrip 990 Unchanged; kanonik importer testi PASS. Dosya 1000 satır tavanına yakındır; global kapsam için ortak paketler ve sürdürülebilir Excel işlemi hâlâ açık. Gerçek dünya kapsamı tamamlandı denmez. Kod/deploy/migration/production/gerçek öğrenci/provider/send yok. Öğrenci portalı değişiklikleri korunur; runtime 63fe2c4d / staging-20261129T172015Z-63fe2c4d8c69 değişmedi. Güncel not ve evidence: docs/VISA_PREPARATION_GUNCEL.md, docs/evidence/VISA_TURKEY_MONGOLIA_VERIFICATION_2026-11-29.json. Untracked PDF çıktıları korunur.
+
+### 29 Kasım 2026 — Önceki Türkiye kapsam genişletmesi
 
 UI üzerinden 24 yeni tam kapsam eklendi: toplam 28 rota, 130 rotaya bağlı kaynak/14 farklı URL, 498 belge, 162 adım. On vatandaşlık ve altı ikamet/başvuru ülkesi; seed ayrıca korunur (29 rota/131 kaynak). Yeni Delhi canlı Contact + 2022 VAC/yetki + 3 Mayıs 2024 genel sayfanın 2020 eğitim listesine yönlendirmesiyle yayınlanmış kanal/yetki bağı çözüldü; Conflict kaldırıldı. Bu 2026 liste revizyonu veya şahsi konsolosluk teyidi iddiası değildir. Dakka/Mosaic ve Nijerya/Sefa güncel duyuruları, Haziran Lagos açılışı ve yabancı ikamet farkları korunur.
 

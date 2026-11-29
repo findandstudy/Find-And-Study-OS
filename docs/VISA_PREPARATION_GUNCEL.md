@@ -1,4 +1,19 @@
-# Güncel — Türkiye vatandaşlık / ikamet kapsam genişletmesi
+# Güncel — Moğolistan ikameti için Türkiye kaynak taslakları
+
+29 Kasım 2026 · Staging admin UI · Yayın ve gerçek gönderim yok
+
+- Türkiye'ye yönelik sekiz yeni vatandaşlık/ikamet/başvuru kapsamı kaydedildi: MN, PK, IN, BD, NP, BT, CN, KZ vatandaşları; ikamet ve başvuru ülkesi MN. Ulanbator Büyükelçiliğinin resmî öğrenim vizesi PDF'sinden 8 kaynak, 111 belge maddesi ve 40 süreç adımı hazırlandı. Yabancı vatandaşların Moğolistan ikamet kartı şartı ayrı korundu.
+- Seed hariç toplam **36 rota, 138 kaynak kaydı, 609 belge maddesi, 202 süreç adımı**; seed dahil UI 37 rota / 139 kaynak / 610 belge gösterir. Bağımsız onaylı güncel rota **0**. Dünya çapındaki kombinasyonlar tamamlanmış değildir.
+- Kaynak PDF erişilebilir ve SHA-256 ile kaydedildi. Onu listeleyen HTML sayfası tarayıcıda 404 verdi; PDF revizyon/güncel uygulanabilirlik teyidi açık. Sekiz kaynak **Conflict=true**, hepsi taslak. İndeks tarihi belge revizyon tarihi sayılmadı; ücret ve fotoğraf ölçü birimi teyitsiz güncel kural yapılmadı. Valid through idari yeniden kontrol tarihidir, resmî hukukî bitiş tarihi değildir.
+- UI önizleme: **167 Create, 0 hata/çakışma**. Kaydetme sonrası aynı dosya **167/167 Unchanged**. Tam sistem export'u tekrar UI önizlemesine alındı: **990/990 Unchanged**. Sekiz rota ve sekiz kaynak editörü ayrı ayrı açılarak alanlar kontrol edildi. Kanonik importer testi de geçti.
+- **Ölçek sınırı:** tam export 1000 satır tavanına yaklaştı (990). Sonraki kapsam eklemesinden önce ortak kaynak/kural paketleri ve Excel sınırının sürdürülebilir çözümü gerekir; koruma kaldırılmadı, ALL eşleşmesi uydurulmadı.
+- Bu teslim yalnız staging kaynak verisidir; kod/deploy/migration yok. Önceki öğrenci portalı işi korundu. Mevcut staging release `staging-20261129T172015Z-63fe2c4d8c69` (kaynak head `63fe2c4d8c69810b9ec8748063aae6d792f3352a`) değişmedi. Production, gerçek öğrenci, AI sağlayıcısı ve e-posta/WhatsApp gönderimi kullanılmadı.
+
+[Kontrol kanıtı](evidence/VISA_TURKEY_MONGOLIA_VERIFICATION_2026-11-29.json) · [Resmî PDF](https://ulanbator-be.mfa.gov.tr/Content/assets/consulate/images/localCache/1/478fffc4-ad10-4eaa-994e-0c33748e9d4e.pdf)
+
+---
+
+# Önceki teslim — Türkiye vatandaşlık / ikamet kapsam genişletmesi
 
 29 Kasım 2026 · **Staging admin UI / yalnız yayımlanmamış taslaklar**
 
