@@ -489,6 +489,14 @@ export default function VisaPreparation() {
             onNavigate={navigate}
             onDestination={editDestination}
           />
+          <details className="mt-4 rounded-xl border bg-card p-4">
+            <summary className="cursor-pointer text-sm font-medium">
+              {t("visaPreparation.simulation")}
+            </summary>
+            <div className="mt-4">
+              <VisaWorkflowPanel />
+            </div>
+          </details>
         </TabsContent>
         <TabsContent value="students">
           <VisaAdminStudents />
@@ -497,7 +505,10 @@ export default function VisaPreparation() {
           <p className="text-sm text-muted-foreground">
             {t("visaAdmin.catalogAvailability")}
           </p>
-          {destination === "all" ? (
+          {destination === "all" ||
+          !current.availableDestinations?.some(
+            (row) => row.country === destination,
+          ) ? (
             <Card>
               <CardHeader>
                 <CardTitle>{t("visaAdmin.destinations")}</CardTitle>
@@ -1148,7 +1159,7 @@ export default function VisaPreparation() {
                     </Card>
                   </TabsContent>
                   <TabsContent value="workflow">
-                    <VisaWorkflowPanel />
+                    <VisaPreparationPolicies />
                   </TabsContent>
                 </div>
               </Tabs>
