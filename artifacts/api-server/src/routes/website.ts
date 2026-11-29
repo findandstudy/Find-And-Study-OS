@@ -2109,6 +2109,10 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
     const locale = typeof req.body?.locale === "string" && /^[a-z]{2,5}$/i.test(req.body.locale) ? req.body.locale.toLowerCase() : "en";
     const tone = ["authoritative", "helpful", "practical", "inspiring"].includes(req.body?.tone) ? req.body.tone : "helpful";
     const length = ["short", "standard", "deep"].includes(req.body?.length) ? req.body.length : "standard";
+    const selectedCategoryId = req.body?.categoryId ?? null;
+    if (selectedCategoryId !== null && (!Number.isSafeInteger(selectedCategoryId) || selectedCategoryId < 1)) {
+      return void res.status(400).json({ error: "Invalid category" });
+    }
     const sourceUrls = Array.isArray(req.body?.sourceUrls)
       ? req.body.sourceUrls.filter((value: unknown): value is string => typeof value === "string").slice(0, BLOG_AI_LIMITS.maxSources)
       : [];
@@ -2120,6 +2124,8 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
       db.select().from(websiteBlogCategoriesTable).orderBy(asc(websiteBlogCategoriesTable.sortOrder)),
       db.select({ id: websiteBlogTagsTable.id, name: websiteBlogTagsTable.name, slug: websiteBlogTagsTable.slug }).from(websiteBlogTagsTable).orderBy(asc(websiteBlogTagsTable.name)),
     ]);
+    const selectedCategory = selectedCategoryId === null ? null : categories.find(category => category.id === selectedCategoryId);
+    if (selectedCategoryId !== null && !selectedCategory) return void res.status(400).json({ error: "Category not found" });
     const availableSources = sources.filter(source => source.text);
     if (!sourceNotes && availableSources.length === 0) {
       return void res.status(422).json({ error: "None of the supplied source URLs could be read", sources });
@@ -2134,7 +2140,7 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
       text: source.text,
     }));
     const context = [
-      `EDITORIAL_BRIEF=${JSON.stringify({ topic, locale, audience, tone, desiredWords, instructions })}`,
+      `EDITORIAL_BRIEF=${JSON.stringify({ topic, locale, audience, tone, desiredWords, instructions, selectedCategory: selectedCategory ? { name: selectedCategory.name, slug: selectedCategory.slug } : null })}`,
       `ALLOWED_CATEGORIES=${JSON.stringify(categories.map(category => ({ name: category.name, slug: category.slug, parentId: category.parentId })))}`,
       `ALLOWED_TAGS=${JSON.stringify(tags.map(tag => ({ name: tag.name, slug: tag.slug })))}`,
       `SOURCE_NOTES=${JSON.stringify(sourceNotes)}`,
@@ -2145,7 +2151,8 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
     const aiService = new AiContentService(aiConfig);
     const raw = await aiService.generate({ action: "generateBlogPost", context, locale });
     const draft = parseBlogAiDraft(raw, categories.map(item => item.slug), tags.map(item => item.slug));
-    const category = categories.find(item => item.slug === draft.categorySlug);
+    const category = selectedCategory ?? categories.find(item => item.slug === draft.categorySlug);
+    const editorial = { ...draft.editorial, sourceUrls: [...new Set(availableSources.map(source => source.url))] };
     const tagIds = tags.filter(item => draft.tagSlugs.includes(item.slug)).map(item => item.id);
     const featuredImageUrl = availableSources.find(source => source.imageUrl)?.imageUrl ?? null;
     const [slugHit] = await db.select({ id: websiteBlogPostsTable.id }).from(websiteBlogPostsTable).where(eq(websiteBlogPostsTable.slug, draft.slug));
@@ -2157,6 +2164,11 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
       : draft.slug;
     const articleText = draft.bodyHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     const post = await db.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('website_blog_categories_hierarchy'))`);
+      if (category) {
+        const [currentCategory] = await tx.select({ id: websiteBlogCategoriesTable.id }).from(websiteBlogCategoriesTable).where(eq(websiteBlogCategoriesTable.id, category.id));
+        if (!currentCategory) throw new Error("AI_BLOG_CATEGORY_UNAVAILABLE");
+      }
       const [created] = await tx.insert(websiteBlogPostsTable).values({
         title: draft.title,
         slug: finalSlug,
@@ -2168,7 +2180,7 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
           sources: sources.filter(source => source.text).map(source => ({ url: source.url, title: source.title })),
           aiGeneration: { provider: aiService.getProvider(), sourceCount: availableSources.length, generatedAt: new Date().toISOString() },
           seo: {
-            ...draft.editorial,
+            ...editorial,
             robotsIndex: true,
             robotsFollow: true,
             ogTitle: draft.ogTitle,
@@ -2198,6 +2210,7 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
       post,
       draft: {
         ...draft,
+        editorial,
         slug: finalSlug,
         categoryId: category?.id ?? null,
         authorId: req.user?.id ?? null,

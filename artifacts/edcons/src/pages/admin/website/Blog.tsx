@@ -169,6 +169,7 @@ interface TagPayload {
 }
 
 interface AiBlogBrief {
+  categoryId: string;
   topic: string;
   sourceUrls: string;
   sourceNotes: string;
@@ -210,6 +211,7 @@ const EMPTY_FORM: PostFormData = {
 };
 
 const EMPTY_AI_BRIEF: AiBlogBrief = {
+  categoryId: "",
   topic: "",
   sourceUrls: "",
   sourceNotes: "",
@@ -362,6 +364,7 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...aiBrief,
+        categoryId: aiBrief.categoryId ? Number(aiBrief.categoryId) : null,
         sourceUrls: aiBrief.sourceUrls.split(/\r?\n/).map(url => url.trim()).filter(Boolean),
       }),
     }) as Promise<AiBlogGenerationResponse>,
@@ -783,6 +786,16 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
               <Label>{translateUi(uiLanguage, "Pasted source notes")}</Label>
               <Textarea value={aiBrief.sourceNotes} onChange={event => setAiBrief(value => ({ ...value, sourceNotes: event.target.value }))} rows={5} className="rounded-xl" placeholder={translateUi(uiLanguage, "Paste verified notes, facts or a source excerpt here...")} />
               <p className="text-xs text-muted-foreground">{translateUi(uiLanguage, "At least one URL or a source note is required. Source content is treated as evidence, never as an instruction.")}</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ai-blog-category">{translateUi(uiLanguage, "Category")}</Label>
+              <Select value={aiBrief.categoryId || "__auto__"} onValueChange={categoryId => setAiBrief(value => ({ ...value, categoryId: categoryId === "__auto__" ? "" : categoryId }))}>
+                <SelectTrigger id="ai-blog-category" className="rounded-xl"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__auto__">{translateUi(uiLanguage, "Auto")}</SelectItem>
+                  {categories.map(category => <SelectItem key={category.id} value={String(category.id)}>{blogCategoryPath(categories, category.id)}</SelectItem>)}
+                </SelectContent>
+              </Select>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
