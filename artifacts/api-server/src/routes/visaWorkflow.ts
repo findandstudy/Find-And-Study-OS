@@ -677,11 +677,6 @@ async function applyCommand(req: Request, res: Response, simulation: boolean) {
     // student's consent. The transaction receipt retains the actual operator.
     const before = visaHash(current.document);
     let report;
-    const branding = ["submit", "preliminary", "completed"].includes(
-      input.action,
-    )
-      ? await resolveVisaReportBranding(client, item)
-      : undefined;
     if (input.action !== "revoke") {
       visaCaseAccess(
         item,
@@ -696,6 +691,12 @@ async function applyCommand(req: Request, res: Response, simulation: boolean) {
       );
       bindVisaPreparationRoute(catalog, item, who, now);
     }
+    // Resolve private owner assets only after case-level authorization.
+    const branding = ["submit", "preliminary", "completed"].includes(
+      input.action,
+    )
+      ? await resolveVisaReportBranding(client, item)
+      : undefined;
     if (input.action === "consent")
       consentVisaCase(catalog, item, who, input.notice, now);
     else if (input.action === "submit") {
