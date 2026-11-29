@@ -55,6 +55,37 @@ test("visa configuration with real HTTP sessions, scoped PostgreSQL and syntheti
     ).rows[0]?.fixture,
     true,
   );
+  await t.test(
+    "destinations reuse catalog aliases and exclude closed schools, inactive programs, full quotas and inactive countries",
+    async () => {
+      const { readVisaCatalogDestinations } =
+        await import("../src/lib/visaPreparation/destinations");
+      const client = await pool.connect();
+      try {
+        const rows = await readVisaCatalogDestinations(client);
+        assert.deepEqual(rows.map((row) => row.country).sort(), ["CA", "TR"]);
+        assert.equal(rows.find((row) => row.country === "TR")?.programs, 1);
+        await client.query("BEGIN");
+        await client.query("UPDATE programs SET is_active=false WHERE id=1");
+        assert.equal(
+          (await readVisaCatalogDestinations(client)).some(
+            (row) => row.country === "TR",
+          ),
+          false,
+        );
+        await client.query("ROLLBACK");
+        assert.equal(
+          (await readVisaCatalogDestinations(client)).some(
+            (row) => row.country === "TR",
+          ),
+          true,
+        );
+      } finally {
+        await client.query("ROLLBACK");
+        client.release();
+      }
+    },
+  );
   const tenant = randomUUID();
   const originalTenant = process.env.WORK_PIPELINES_TENANT_ID;
   process.env.WORK_PIPELINES_TENANT_ID = tenant;

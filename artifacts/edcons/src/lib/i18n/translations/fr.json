@@ -11749,6 +11749,9 @@
     "consulate": "Consulat",
     "authorized_provider": "Prestataire agréé",
     "authorization": "URL de l’autorisation officielle",
-    "pause": "Suspendre la préparation pour cette destination"
+    "pause": "Suspendre la préparation pour cette destination",
+    "catalogAvailability": "Les destinations proviennent des pays actifs du catalogue avec un établissement actif et ouvert et au moins un programme actif avec quota disponible ou non précisé. Cela ne signifie pas que les sources visa sont prêtes.",
+    "sharedTools": "Les instructions IA et les imports/exports Excel sont communs aux destinations. Vérifiez les codes de destination et de parcours de chaque fichier avant import.",
+    "caseScope": "Seuls les dossiers TEST autorisés sont affichés. Vue en lecture seule des consentements, contrôles et rapports datés ; l’accès des vrais étudiants reste fermé."
   }
 }

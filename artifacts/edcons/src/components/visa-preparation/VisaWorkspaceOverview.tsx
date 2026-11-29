@@ -43,7 +43,7 @@ export function VisaWorkspaceOverview({
     rows = visaDestinationSummary(
       current,
       new Date().toISOString().slice(0, 10),
-    );
+    ).filter((row) => Boolean(row.availability));
   const metrics = [
     {
       key: "visaAdmin.destinations",
@@ -89,9 +89,12 @@ export function VisaWorkspaceOverview({
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
             <CardTitle>{t("visaAdmin.coverage")}</CardTitle>
-            <Button variant="outline" size="sm" onClick={() => onDestination()}>
-              <Plus className="size-4" />
-              {t("visaAdmin.addDestination")}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onNavigate("destinations")}
+            >
+              {t("common.view")}
             </Button>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -148,7 +151,7 @@ export function VisaDestinationTable({
     rows = visaDestinationSummary(
       current,
       new Date().toISOString().slice(0, 10),
-    );
+    ).filter((row) => Boolean(row.availability));
   if (!rows.length)
     return (
       <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
@@ -160,6 +163,9 @@ export function VisaDestinationTable({
       <TableHeader>
         <TableRow>
           <TableHead>{t("visaPreparation.destination")}</TableHead>
+          <TableHead>
+            {t("common.universities")} / {t("nav.programs")}
+          </TableHead>
           <TableHead>{t("visaPreparation.routes")}</TableHead>
           <TableHead>{t("visaAdmin.approvedRoutes")}</TableHead>
           <TableHead>{t("visaPreparation.sources")}</TableHead>
@@ -170,9 +176,7 @@ export function VisaDestinationTable({
         {rows.map((row) => (
           <TableRow key={row.country}>
             <TableCell>
-              <div className="font-medium">
-                {row.entry?.data.name || name(row.country)}
-              </div>
+              <div className="font-medium">{name(row.country)}</div>
               <span className="text-xs text-muted-foreground">
                 {row.country}
               </span>
@@ -181,6 +185,10 @@ export function VisaDestinationTable({
                   {t("common.inactive")}
                 </Badge>
               )}
+            </TableCell>
+            <TableCell>
+              {row.availability?.institutions ?? 0} /{" "}
+              {row.availability?.programs ?? 0}
             </TableCell>
             <TableCell>{row.routes}</TableCell>
             <TableCell>

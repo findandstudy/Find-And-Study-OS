@@ -11749,6 +11749,9 @@
     "consulate": "Konsullik",
     "authorized_provider": "Vakolatli xizmat ko‘rsatuvchi",
     "authorization": "Rasmiy vakolat manzili",
-    "pause": "Ushbu mamlakat tayyorgarligini to‘xtatish"
+    "pause": "Ushbu mamlakat tayyorgarligini to‘xtatish",
+    "catalogAvailability": "Yo‘nalishlar ochiq faol muassasasi va bo‘sh yoki belgilanmagan kvotali kamida bitta faol dasturi bor faol katalog mamlakatlaridan olinadi. Bu viza manbalari tayyorligini anglatmaydi.",
+    "sharedTools": "AI ko‘rsatmalari va Excel import/eksporti barcha yo‘nalishlar uchun umumiy. Importdan oldin mamlakat va marshrut kodlarini tekshiring.",
+    "caseScope": "Faqat ruxsat berilgan TEST ishlari ko‘rsatiladi. Rozilik, hujjat tekshiruvlari va sanali hisobotlar faqat o‘qish uchun; haqiqiy talabalar kirishi yopiq."
   }
 }

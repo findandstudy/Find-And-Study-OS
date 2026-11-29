@@ -123,8 +123,10 @@ export function VisaRouteEditor({
   busy,
   onSave,
   section = "all",
+  destinationLocked = false,
 }: {
   section?: "all" | "requirements" | "steps";
+  destinationLocked?: boolean;
   initial: VisaRoute;
   existing: boolean;
   sources: VisaSourceContent[];
@@ -187,6 +189,7 @@ export function VisaRouteEditor({
           <VisaCountrySelect
             label={t("visaPreparation.destination")}
             value={route.destination}
+            disabled={destinationLocked}
             onChange={(destination) => update({ destination })}
           />
           <VisaText
