@@ -538,7 +538,7 @@ test("more than 1000 data rows export and reimport without truncation or copies"
     now.toISOString(),
   );
   const repeat = prepareVisaWorkbook(createVisaWorkbook(state), state, 2);
-  assert.equal(repeat.preview.rows.length, 1804);
+  assert.equal(repeat.preview.rows.length, 2404);
   assert(repeat.preview.canImport);
   assert(repeat.preview.rows.every((row) => row.action === "unchanged"));
 });
@@ -575,4 +575,54 @@ test("workbook row budget remains bounded and aggregate overflow is rejected", (
       now.toISOString(),
     );
   assert.throws(() => createVisaWorkbook(state), /catalog_limit/);
+});
+
+test("normalized source bindings avoid Excel cell length limits and reject duplicate links", () => {
+  const state = imported();
+  const original = state.routes[routeCode]!.draft!.data;
+  const codes = Array.from(
+    { length: 1200 },
+    (_, i) => "TEST-SCOPE-" + String(i).padStart(25, "0"),
+  ).sort();
+  for (const code of codes)
+    saveVisaDraft(
+      state.routes,
+      { ...structuredClone(original), code, consularRegion: code },
+      101,
+      now.toISOString(),
+    );
+  saveVisaDraft(
+    state.sources,
+    { ...state.sources[sourceCode]!.draft!.data, additionalRouteCodes: codes },
+    101,
+    now.toISOString(),
+  );
+  assert(codes.join(",").length > 32767);
+  const bytes = createVisaWorkbook(state);
+  const workbook = XLSX.read(bytes, { type: "buffer" });
+  assert.equal(workbook.Sheets.Kaynaklar!.K2?.v, "");
+  assert.equal(
+    XLSX.utils.sheet_to_json(workbook.Sheets["Kaynak Bağlantıları"]!).length,
+    1200,
+  );
+  const repeat = prepareVisaWorkbook(bytes, state, 1);
+  assert(repeat.preview.canImport);
+  assert(repeat.preview.rows.every((row) => row.action === "unchanged"));
+  XLSX.utils.sheet_add_aoa(
+    workbook.Sheets["Kaynak Bağlantıları"]!,
+    [[sourceCode, codes[0]]],
+    { origin: "A1202" },
+  );
+  const invalid = prepareVisaWorkbook(
+    XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }),
+    state,
+    1,
+  );
+  assert(!invalid.preview.canImport);
+  assert.equal(
+    invalid.preview.rows.filter(
+      (row) => row.sheet === "Kaynak Bağlantıları" && row.action === "conflict",
+    ).length,
+    2,
+  );
 });
