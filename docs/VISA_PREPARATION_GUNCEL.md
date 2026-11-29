@@ -2,7 +2,11 @@
 
 Normal CRUD ile oluşturulmuş aynı TEST öğrenci #11 / başvuru #6 için ayrı Final Acceptance aşaması ve belge grubu hazır; TEST-APPLICATION-6 vize dosyası staging UI'de açıldı. Aşama geçişindeki mikro/milisaniye CAS hatası düzeltildi. Son release: staging-20261129T190506Z-8d1ec2f84926. Migration ve production değişikliği yok.
 
-**Değerlendirme/PDF henüz kapanmadı:** 4 kaynak, rota ve TEST-INSTRUCTIONS bağımsız yayın onayında. Kapı atlanmadı, skor veya başvuru#6 raporu üretilmedi. [Ayrıntılı sonuç ve kalanlar](VISA_APPLICATION_BRIDGE_2026-11-29.md).
+**29 Kasım devam testi: değerlendirme ve ön PDF doğrulandı.** Kullanıcının açık test onayıyla, taslak editörü #1 dışında mevcut sentetik admin #3 normal giriş yaptı; dört TEST kaynak, tam kapsamlı Karachi rotası ve TEST-INSTRUCTIONS mevcut yayın API'siyle onaylandı (katalog revizyonları 17–22). Yetki, aktör veya editör kaydı değiştirilmedi; bu otomasyon testi bağımsız insan/hukuk incelemesi iddiası değildir.
+
+Aynı öğrenci #11 / başvuru #6 üzerinde UI ile TEST rıza simülasyonu, kendi final kabul belgesinin yalnız kabul gerekliliğine eşlenmesi ve gönderim yapıldı. `TEST-VISA-TEST-APPLICATION-6-1`, v1, 2026-11-29 tarihli **6/100 ön değerlendirme** oluştu; üç sayfalı PDF UI'den indirildi ve tüm sayfaları görsel incelendi. Tekrarlanan ön rapor talebinde rapor sayısı 1 kaldı. Tamamlanmış rapor isteği HTTP 422 `critical_incomplete` verdi: 13 belge eksik, iki koşullu kontrol belirsiz. Admin Students görünümünde Submitted / 15 açık kontrol / 1 rapor doğrulandı. Eksikler tamamlanmış veya AI ile doğrulanmış sayılmadı.
+
+Bu turda uygulama kodu/migration/deploy yapılmadı; mevcut staging release korundu. Gerçek öğrenci, gerçek mesaj ve production etkisi yok. [Ayrıntılı sonuç ve kalanlar](VISA_APPLICATION_BRIDGE_2026-11-29.md).
 
 ---
 

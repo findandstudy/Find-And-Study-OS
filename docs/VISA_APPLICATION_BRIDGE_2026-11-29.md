@@ -33,7 +33,7 @@ PATCH artık ekrandaki milisaniye sürümünü yalnız server-read sürümle eş
 - Saf bridge testleri: sentetik olmayan/acenteli kayıt reddi; yanlış/süresi geçmiş/PDF olmayan belge; tekrarlı aktivasyon; rızasız değerlendirme reddi; kritik eksikte final rapor reddi;95tavanı; onaysız rota; değişen/silinen final belge ve başvuru bağı.
 - Mevcut dış ağsız PDF render testleri EN/TR/AR/ZH ve uzun çok sayfalı raporda PASS. Bu testler başvuru#6 için staging UI PDF indirildiği anlamına gelmez.
 
-## Zorunlu kalan adım: bağımsız içerik onayı
+## Önceki teslimde kalan adım: bağımsız içerik onayı
 
 Aşağıdakiler UI'de Draft ve `A reviewer who did not edit this draft must publish it.` durumunda:
 
@@ -41,7 +41,19 @@ Aşağıdakiler UI'de Draft ve `A reviewer who did not edit this draft must publ
 - `TEST-TR-PK-PK-KHI` rota.
 - Ortak `TEST-INSTRUCTIONS` AI talimatı.
 
-Taslağı düzenleyen mevcut hesaptan publish engeli atlanmadı; alternatif aktör taklidi veya DB üzerinden onay yapılmadı. Bağımsız yetkili inceleme/yayın ve güncel kaynak kontrolünden sonra aynı dosyada açık TEST rıza simülasyonu→mevcut TEST belge eşleme→gönderim→ön rapor→eksikleri tamamlama→final rapor→PDF indirme UI testi yapılmalı. Bu nedenle kullanıcı isteğinin değerlendirme/PDF bölümü henüz kapanmadı.
+İlk teslimde taslağı düzenleyen mevcut hesaptan publish engeli atlanmadı. Aşağıdaki devam testi bu bekleyen test onayını ve ön rapor/PDF adımını tamamlar; eksikleri tamamlama ve tamamlanmış rapor ayrı kalır.
+
+## 29 Kasım devam testi — aynı başvurudan ön rapor/PDF
+
+- Kullanıcı gerekli staging test onaylarının tamamlanmasını açıkça istedi. Mevcut sentetik `audit-admin@audit.test` (#3) hesabıyla normal login kullanıldı. Var olan credential yalnız sunucuda bellekte okundu; loga, repoya veya tarayıcıya yazılmadı. Rol/grant/password/editor değiştirilmedi, impersonation ve DB onayı kullanılmadı. Bu test otomasyonu gerçek bağımsız insan içerik onayı yerine geçmez.
+- Dört yukarıdaki kaynak, ardından rota, ardından TEST-INSTRUCTIONS yayın API'siyle onaylandı; editör #1 / yayıncı #3, katalog revizyonları 17–22. Kaynak metinleri, aynı gün idari kontrol tarihleri ve kapsam değiştirilmedi. Genel Türkiye kaynaklarının tamamı onaylanmış değildir.
+- UI: aynı TEST öğrenci #11 / application #6 / TEST-APPLICATION-6; açık TEST consent simulation; own final PDF yalnız TEST-TR-ADMISSION gerekliliğine bağlandı; gönderim ön değerlendirmeyi oluşturdu.
+- Rapor ID `9843f2a2-cf48-45a0-bae3-7f9b728ad4b3`; ref `TEST-VISA-TEST-APPLICATION-6-1`; v1 / 2026-11-29 / 6/100 / provisional TEST-SCORE-2-CAP95. Dört alanın her biri 6/100; bu gerçek OCR veya vize sonucu tahmini değildir.
+- UI Download PDF ile 3 sayfalı dosya indirildi. Metin çıkarımı ve üç sayfanın raster görsel kontrolü yapıldı: tarih/sürüm/ref, alan skorları, 16 kontrol, süreç ve dört kaynak sürümü/URL mevcut; kesilme veya kırık görsel görülmedi. Ham evrak, banka hesabı veya pasaport numarası raporda yok.
+- Ön rapor tekrar istendi; rapor sayısı 1 kaldı. Tamamlanmış rapor UI'de denendi, ayrıca normal test admin API isteği HTTP422 `critical_incomplete` doğruladı. 1 doğrulanmış kabul belgesi, 13 eksik belge ve 2 çözümlenmemiş koşul bulunuyor; bunlar başka PDF ile sahte tamamlanmadı.
+- Admin Students yeniden yüklemede Submitted / 15 açık kontrol / 1 rapor; detayda TEST consent Done ve Submitted Done görüldü. Aynı başvuruya sonuç notu eklendi.
+- Canlı gönderim kapalı; TEST bildirim kontrolünde gönderilecek kanal yok. Yeni kod, migration, production işlemi veya yeni deploy yok; `staging-20261129T190506Z-8d1ec2f84926` korunur.
+- Kalan: tamamlanmış rapor pozitif akışı için doğru türlerde sentetik eksik belgeler ve koşul kararlarının desteklenmesi; gerçek portal/acente/AI açılışı bu testin parçası değildir. UI'deki iki koşullu satırın admin detay rozetinde Required görünmesi ayrıca iyileştirilmelidir; değerlendirme motoru bunları doğru biçimde unresolved tutar.
 
 ## Bilinen sınırlar
 
