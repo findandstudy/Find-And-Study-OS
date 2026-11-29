@@ -1,0 +1,49 @@
+{
+  "beforeRows": 990,
+  "deltaRows": 141,
+  "deltaActions": {
+    "updated": 141
+  },
+  "replay": 141,
+  "fullRows": 990,
+  "largePreviewRows": 1191,
+  "sourceCode": "TEST-TR-MN-MN-ULA-LIST",
+  "additionalRoutes": [
+    "TEST-TR-BD-MN-ULA",
+    "TEST-TR-BT-MN-ULA",
+    "TEST-TR-CN-MN-ULA",
+    "TEST-TR-IN-MN-ULA",
+    "TEST-TR-KZ-MN-ULA",
+    "TEST-TR-NP-MN-ULA",
+    "TEST-TR-PK-MN-ULA"
+  ],
+  "finalExportRows": 997,
+  "finalUiUnchanged": 997,
+  "normalizedBindingRows": 7,
+  "pdfLinksPreserved": 2,
+  "onlyChangedRouteReferences": 7,
+  "allOtherContentExact": true,
+  "sourceConflictPreserved": true,
+  "approvedCurrentRoutes": 0,
+  "capacityPreviewSaved": false,
+  "tests": {
+    "frontend": 206,
+    "visaAdmin": 4,
+    "blogVisaWorkflowPdf": 51,
+    "catalogWorkbookLocal": 14,
+    "workflowPdfLocal": 18,
+    "locales": 23
+  },
+  "staging": {
+    "sourceCommit": "ef05b7da527374384d4fdee55b2ce8794cecd362",
+    "release": "staging-20261129T180429Z-ef05b7da5273",
+    "image": "findandstudy-staging-app:editorial-ef05b7da",
+    "buildExit": 0,
+    "deployExit": 0,
+    "health": "ok",
+    "dbConnected": true,
+    "migration": false,
+    "production": false,
+    "realMessaging": false
+  }
+}
