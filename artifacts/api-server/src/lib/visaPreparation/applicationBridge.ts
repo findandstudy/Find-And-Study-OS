@@ -172,7 +172,6 @@ export async function validateApplicationBinding(
     row.studentId !== binding.studentId ||
     row.agentId !== (binding.agentId ?? null) ||
     hash !== binding.finalDocumentHash ||
-    row.stage !== item.application.stageKey ||
     `TEST ${row.institution}` !== item.application.institution ||
     `TEST ${row.program}` !== item.application.program
   )

@@ -36,14 +36,14 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
   f.catalog.sources["TEST-SOURCE"]!.versions[0]!.data.checkedOn = today;
   await visaTransaction(async (c, scope) => {
     await c.query(
-      "TRUNCATE users,agents,students,applications,application_stage_documents,documents,settings",
+      "TRUNCATE users,agents,students,applications,application_stage_documents,documents,settings,leads",
     );
     await writeVisaCatalog(c, scope, 0, f.catalog);
     await writeVisaWorkflow(c, scope, 0, f.state, 1, "rules");
     await c.query(`INSERT INTO users(id,role,email,is_active,email_verified) VALUES
       (42,'student','test-student@example.invalid',true,true),(43,'student','test-stranger@example.invalid',true,true)`);
     await c.query(
-      `INSERT INTO students VALUES(11,42,null,'TEST','Student','test-student@example.invalid',null)`,
+      `INSERT INTO students(id,user_id,agent_id,first_name,last_name,email,deleted_at) VALUES(11,42,null,'TEST','Student','test-student@example.invalid',null)`,
     );
     await c.query(
       `INSERT INTO applications VALUES(6,11,'offer','Turkey','TEST Catalog University','TEST Catalog Program',null,'TEST only',null)`,
@@ -103,11 +103,12 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
     path: string,
     sid = admin,
     body?: unknown,
+    method?: string,
   ) {
     const response = await fetch(
       origin + "/api/visa-preparation/workflow" + path,
       {
-        method: body === undefined ? "GET" : "POST",
+        method: method ?? (body === undefined ? "GET" : "POST"),
         headers: {
           cookie: `sid=${sid}; csrf_token=${csrf}`,
           "x-csrf-token": csrf,
@@ -156,6 +157,13 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
           ),
         );
       await Promise.all([activate(), activate()]);
+      await request(403, "/applications/6/reconcile", student, {
+        revision: (await read()).revision,
+      });
+      await request(409, "/applications/6/reconcile", admin, { revision: 0 });
+      await request(200, "/applications/6/reconcile", admin, {
+        revision: (await read()).revision,
+      });
       const active = await read();
       assert.equal(Object.keys(active.state.cases).length, 1);
       assert.equal(
@@ -351,6 +359,377 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
       assert.equal((await request(200, "/access", student)).enabled, false);
       assert.equal(Object.keys((await read(student)).state.cases).length, 0);
       await request(403, "/applications/6", student);
+    },
+  );
+  await t.test(
+    "Lead Student and explicitly linked work-card stages read committed state and stay isolated",
+    async () => {
+      const boardId = randomUUID(),
+        cardId = randomUUID(),
+        wait = randomUUID(),
+        ready = randomUUID();
+      await visaTransaction(async (c, scope) => {
+        await c.query("SELECT set_config('app.work_pipeline_tenant',$1,true)", [
+          scope,
+        ]);
+        await c.query(`INSERT INTO students(id,user_id,agent_id,first_name,last_name,email,deleted_at,status) VALUES
+        (12,null,null,'TEST','Lead source','test-lead-source@example.invalid',null,'TEST-wait'),
+        (13,null,null,'TEST','Student source','test-student-source@example.invalid',null,'TEST-wait'),
+        (14,null,null,'TEST','Work source','test-work-source@example.invalid',null,'TEST-wait')`);
+        await c.query(`INSERT INTO applications VALUES
+        (7,12,'offer','Turkey','TEST Catalog University','TEST Catalog Program',null,'TEST source',null),
+        (8,13,'offer','Turkey','TEST Catalog University','TEST Catalog Program',null,'TEST source',null),
+        (9,14,'offer','Turkey','TEST Catalog University','TEST Catalog Program',null,'TEST source',null)`);
+        await c.query(
+          `INSERT INTO application_stage_documents SELECT n,n+3,'final_acceptance','TEST final source.pdf',$1,'application/pdf',null,false FROM generate_series(4,6) AS n`,
+          [Buffer.from("%PDF-1.7 TEST source proof").toString("base64")],
+        );
+        await c.query(`INSERT INTO leads VALUES(31,12,'TEST-wait','TEST Lead','test-lead@example.invalid',null),
+        (32,999,'TEST-wait','TEST Other','test-other@example.invalid',null)`);
+        const board = {
+          id: boardId,
+          name: "TEST Visa activation",
+          description: "TEST",
+          createdBy: 1,
+          memberIds: [1],
+          archived: false,
+          stages: [
+            {
+              id: wait,
+              name: "TEST Waiting",
+              color: "#000000",
+              result: "open",
+            },
+            { id: ready, name: "TEST Ready", color: "#000000", result: "open" },
+          ],
+          sources: [],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          history: [],
+        };
+        await c.query(
+          "INSERT INTO local_work_pipelines.boards VALUES($1,$2,$3)",
+          [scope, boardId, board],
+        );
+        await c.query(
+          "INSERT INTO local_work_pipelines.cards(tenant_id,board_id,id,document) VALUES($1,$2,$3,$4)",
+          [
+            scope,
+            boardId,
+            cardId,
+            {
+              id: cardId,
+              title: "TEST Visa source",
+              stageId: wait,
+              assigneeId: null,
+              description: "TEST",
+              tasks: [],
+              priority: "normal",
+              status: "active",
+              contactName: "TEST",
+              email: "test-source@example.invalid",
+              phone: "",
+              dueDate: null,
+              history: [],
+              notes: [],
+            },
+          ],
+        );
+      });
+      const current = await read();
+      await request(
+        200,
+        "/rules",
+        admin,
+        {
+          revision: current.revision,
+          rules: [
+            ...current.state.rules,
+            {
+              entityType: "lead",
+              stageKey: "TEST-shared",
+              enabled: true,
+              audience: "both",
+              channels: [],
+            },
+            {
+              entityType: "student",
+              stageKey: "TEST-shared",
+              enabled: true,
+              audience: "both",
+              channels: [],
+            },
+            {
+              entityType: "work",
+              boardId,
+              stageKey: ready,
+              enabled: true,
+              audience: "both",
+              channels: [],
+            },
+          ],
+        },
+        "PUT",
+      );
+      const input = (
+        revision: number,
+        finalDocumentId: number,
+        activationBinding: object,
+      ) => ({
+        revision,
+        routeCode: "TEST-EDUCATION",
+        finalDocumentId,
+        confirmed: true,
+        waitForStage: true,
+        activationBinding,
+      });
+      await request(
+        422,
+        "/applications/7/activate",
+        admin,
+        input((await read()).revision, 4, {
+          entityType: "lead",
+          recordId: "32",
+        }),
+      );
+      await request(
+        422,
+        "/applications/7/activate",
+        admin,
+        input((await read()).revision, 4, {
+          entityType: "student",
+          recordId: "13",
+        }),
+      );
+      const manager = await login(9, "manager");
+      await request(
+        422,
+        "/applications/9/activate",
+        manager,
+        input((await read()).revision, 6, {
+          entityType: "work",
+          boardId,
+          recordId: cardId,
+        }),
+      );
+      const bindings = [
+        { entityType: "lead", recordId: "31" },
+        { entityType: "student", recordId: "13" },
+        { entityType: "work", boardId, recordId: cardId },
+      ];
+      for (let index = 0; index < bindings.length; index++) {
+        const response = await request(
+          200,
+          `/applications/${7 + index}/activate`,
+          admin,
+          input((await read()).revision, 4 + index, bindings[index]!),
+        );
+        assert.equal(response.status, "waiting_stage");
+      }
+      assert.equal(Object.keys((await read()).state.cases).length, 1);
+      await visaTransaction(async (c, scope) => {
+        await c.query("UPDATE leads SET status='TEST-shared' WHERE id=31");
+        await c.query("UPDATE students SET status='TEST-shared' WHERE id=13");
+        await c.query("SELECT set_config('app.work_pipeline_tenant',$1,true)", [
+          scope,
+        ]);
+        await c.query(
+          "UPDATE local_work_pipelines.cards SET document=jsonb_set(document,'{stageId}',to_jsonb($2::text)) WHERE tenant_id=$1 AND id=$3",
+          [scope, ready, cardId],
+        );
+      });
+      for (const id of [7, 8, 9])
+        await visaTransaction((c, scope) =>
+          reconcileVisaApplication(
+            c,
+            scope,
+            id,
+            { id: 1, role: "visa_lifecycle", synthetic: false },
+            new Date().toISOString(),
+          ),
+        );
+      const activated = await read();
+      assert.equal(Object.keys(activated.state.cases).length, 4);
+      assert.equal(
+        activated.state.cases["TEST-APPLICATION-7"].application.trigger
+          .entityType,
+        "lead",
+      );
+      assert.equal(
+        activated.state.cases["TEST-APPLICATION-8"].application.trigger
+          .entityType,
+        "student",
+      );
+      assert.equal(
+        activated.state.cases["TEST-APPLICATION-9"].application.trigger.boardId,
+        boardId,
+      );
+      const original = activated.state.cases["TEST-APPLICATION-7"].id;
+      await visaTransaction((c) =>
+        c.query("UPDATE leads SET status='TEST-next' WHERE id=31"),
+      );
+      await visaTransaction((c, scope) =>
+        reconcileVisaApplication(
+          c,
+          scope,
+          7,
+          { id: 1, role: "visa_lifecycle", synthetic: false },
+          new Date().toISOString(),
+        ),
+      );
+      const latched = (await read()).state.cases["TEST-APPLICATION-7"];
+      assert.equal(latched.id, original);
+      assert.equal(latched.active, true);
+      assert.equal(latched.application.stageKey, "TEST-next");
+      await visaTransaction(async (c, scope) => {
+        await c.query("SELECT set_config('app.work_pipeline_tenant',$1,true)", [
+          scope,
+        ]);
+        await c.query(
+          "UPDATE local_work_pipelines.cards SET document=document||jsonb_build_object('removedAt',now()::text) WHERE tenant_id=$1 AND id=$2",
+          [scope, cardId],
+        );
+      });
+      await visaTransaction((c, scope) =>
+        reconcileVisaApplication(
+          c,
+          scope,
+          9,
+          { id: 1, role: "visa_lifecycle", synthetic: false },
+          new Date().toISOString(),
+        ),
+      );
+      assert.equal(
+        (await read()).state.cases["TEST-APPLICATION-9"].active,
+        true,
+      );
+      assert.equal(Object.keys((await read()).state.invitations).length, 0); // no channel enrollment by inference
+    },
+  );
+  await t.test(
+    "agency hierarchy and staff document grants are revalidated per request",
+    async () => {
+      await visaTransaction(async (c) => {
+        await c.query(`INSERT INTO users(id,role,email,is_active,email_verified,managing_agent_id,agent_staff_permissions) VALUES
+        (44,'sub_agent','test-child@example.invalid',true,true,null,null),
+        (45,'agent','test-parent@example.invalid',true,true,null,null),
+        (46,'agent_staff','test-staff@example.invalid',true,true,9,'["applications","documents"]'),
+        (47,'agent','test-unrelated@example.invalid',true,true,null,null),
+        (48,'student','test-agency-student@example.invalid',true,true,null,null)`);
+        await c.query(`INSERT INTO agents(id,user_id,parent_agent_id,email,notes,status,company_name,primary_brand_color) VALUES
+        (8,45,null,'test-parent@example.invalid','TEST only','active','TEST Parent','#123456'),
+        (9,44,8,'test-child@example.invalid','TEST only','active','TEST Child','#654321'),
+        (10,47,null,'test-unrelated@example.invalid','TEST only','active','TEST Unrelated','#345678')`);
+        await c.query(
+          `INSERT INTO students(id,user_id,agent_id,first_name,last_name,email) VALUES(15,48,9,'TEST','Agency Student','test-agency-student@example.invalid')`,
+        );
+        await c.query(
+          `INSERT INTO applications VALUES(10,15,'final_acceptance','Turkey','TEST Catalog University','TEST Catalog Program',9,'TEST only',null)`,
+        );
+        await c.query(
+          `INSERT INTO application_stage_documents VALUES(7,10,'final_acceptance','TEST agency final.pdf',$1,'application/pdf',null,false)`,
+          [Buffer.from("%PDF-1.7 TEST final fixture").toString("base64")],
+        );
+        await c.query(
+          `INSERT INTO documents VALUES(20,15,10,'TEST agency identity.pdf','passport',$1,null,null,'application/pdf',null)`,
+          [Buffer.from("%PDF-1.7 TEST agency fixture").toString("base64")],
+        );
+      });
+      const child = await login(44, "sub_agent"),
+        parent = await login(45, "agent"),
+        staff = await login(46, "agent_staff"),
+        unrelated = await login(47, "agent"),
+        owner = await login(48, "student");
+      await request(200, "/applications/10/activate", admin, {
+        revision: (await read()).revision,
+        routeCode: "TEST-EDUCATION",
+        finalDocumentId: 7,
+        confirmed: true,
+        waitForStage: true,
+      });
+      for (const sid of [child, parent, staff, owner]) {
+        await request(200, "/applications/10", sid);
+        assert.equal((await request(200, "/access", sid)).enabled, true);
+      }
+      await request(403, "/applications/10", unrelated);
+      for (const sid of [child, parent, staff])
+        await request(403, "/command", sid, {
+          revision: (await read()).revision,
+          caseCode: "TEST-APPLICATION-10",
+          action: "consent",
+          notice: VISA_TEST_NOTICE,
+        });
+      await request(200, "/applications/10/reuse-document", staff, {
+        revision: (await read()).revision,
+        requirementCode: "TEST-IDENTITY",
+        documentId: 20,
+      });
+      await request(200, "/command", owner, {
+        revision: (await read()).revision,
+        caseCode: "TEST-APPLICATION-10",
+        action: "consent",
+        notice: VISA_TEST_NOTICE,
+      });
+      await request(200, "/command", owner, {
+        revision: (await read()).revision,
+        caseCode: "TEST-APPLICATION-10",
+        action: "submit",
+      });
+      const item = (await read()).state.cases["TEST-APPLICATION-10"];
+      assert.equal(item.consent.actorId, 48);
+      assert.equal(item.application.recordBinding.agentId, 9);
+      await visaTransaction((c) =>
+        c.query(
+          `UPDATE users SET agent_staff_permissions='["applications"]' WHERE id=46`,
+        ),
+      );
+      assert.ok((await read(staff)).state.cases["TEST-APPLICATION-10"]);
+      await request(403, "/applications/10", staff);
+      await request(403, "/applications/10/reuse-document", staff, {
+        revision: (await read()).revision,
+        requirementCode: "TEST-IDENTITY",
+        documentId: 20,
+      });
+      await visaTransaction((c) =>
+        c.query("UPDATE users SET managing_agent_id=null WHERE id=46"),
+      );
+      await request(403, "/applications/10", staff);
+      await visaTransaction((c) =>
+        c.query("UPDATE agents SET parent_agent_id=10 WHERE id=9"),
+      );
+      await request(403, "/applications/10", parent);
+      await request(200, "/applications/10", child);
+    },
+  );
+  await t.test(
+    "consent withdrawal remains available with stale sources and prevents further evaluation",
+    async () => {
+      await visaTransaction(async (c, scope) => {
+        const { document } = await (
+          await import("../src/lib/visaPreparation/store")
+        ).readVisaCatalog(c, scope);
+        document.sources["TEST-SOURCE"]!.versions[0]!.data.checkedOn =
+          "2020-01-01";
+        const { revision } = await (
+          await import("../src/lib/visaPreparation/store")
+        ).readVisaCatalog(c, scope);
+        await writeVisaCatalog(c, scope, revision, document);
+      });
+      const before = (await read()).state.cases["TEST-APPLICATION-10"];
+      const owner = await login(48, "student");
+      await request(200, "/command", owner, {
+        revision: (await read()).revision,
+        caseCode: "TEST-APPLICATION-10",
+        action: "withdraw",
+      });
+      const after = (await read()).state.cases["TEST-APPLICATION-10"];
+      assert.equal(after.consent, undefined);
+      assert.equal(after.submission, undefined);
+      assert.deepEqual(after.reports, before.reports);
+      await request(422, "/evaluate-test", owner, {
+        revision: (await read()).revision,
+        caseCode: "TEST-APPLICATION-10",
+      });
     },
   );
 });

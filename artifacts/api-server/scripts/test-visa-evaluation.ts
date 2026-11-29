@@ -10,6 +10,7 @@ import {
   createVisaReport,
   visaReportCurrent,
   visaHash,
+  withdrawVisaConsent,
 } from "../src/lib/visaPreparation/workflow";
 import {
   beginVisaEvaluation,
@@ -214,4 +215,16 @@ test("worker restart resumes the same pending input; cross-document and duplicat
     true,
   );
   assert.equal(assessVisaCase(catalog, reloaded, now).complete, true);
+});
+
+test("withdrawal is independent of source freshness, cancels pending work and is idempotent", async () => {
+  const { catalog, item, student } = await fixture();
+  const job = beginVisaEvaluation(catalog, item, student, now);
+  withdrawVisaConsent(item, student, "2026-12-20T12:00:00.000Z");
+  assert.equal(job.status, "cancelled");
+  assert.equal(item.consent, undefined);
+  assert.equal(item.submission, undefined);
+  const hash = visaHash(item);
+  withdrawVisaConsent(item, student, now);
+  assert.equal(visaHash(item), hash);
 });

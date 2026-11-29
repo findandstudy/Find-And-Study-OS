@@ -2474,6 +2474,7 @@ router.post("/applications/bulk-action", requireAuth, requireRole(...STAFF_ROLES
         await autoCancelSiblingApplications(app.id, app.studentId);
       }
 
+      await maybeReconcileVisaApplication(app.id,user.id);
       updated++;
     }
     if (bulkSkipped.length > 0) {

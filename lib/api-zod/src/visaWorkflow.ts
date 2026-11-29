@@ -64,6 +64,7 @@ export type VisaWorkflowActor = {
   id: number;
   role: string;
   synthetic: boolean;
+  simulation?: true;
   /** Per-request, server-resolved membership. Never accepted from a command. */
   recordAccess?: {
     applicationId: number;
@@ -74,6 +75,11 @@ export type VisaWorkflowActor = {
   };
 };
 export type VisaTestApplication = {
+  activationBinding?: {
+    entityType: VisaPipelineType;
+    recordId: string;
+    boardId?: string;
+  };
   /** Server-resolved staging record, never a production enrollment decision. */
   recordBinding?: {
     applicationId: number;
@@ -126,6 +132,7 @@ export type VisaTestDocument = {
   deleted: boolean;
 };
 export type VisaCaseCheck = {
+  condition?: string;
   code: string;
   name: string;
   requirement: "required" | "conditional" | "optional";
@@ -298,6 +305,7 @@ export type VisaWorkflowResponse = {
         checklist?: VisaCaseCheck[];
         sourceBlocked?: boolean;
         assessmentBlocked?: boolean;
+        evaluationComplete?: boolean;
       }
     >;
   };

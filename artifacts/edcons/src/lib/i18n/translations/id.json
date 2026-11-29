@@ -11705,7 +11705,13 @@
     "requirements": "Pemenuhan persyaratan",
     "stageRuleHint": "Simpan pengaturan visa ini secara terpisah. Persyaratan kelayakan permohonan dan persetujuan siswa tetap berlaku.",
     "saveStageFirst": "Simpan alur dan tahap terlebih dahulu, lalu atur persiapan visa.",
-    "routeAutomatic": "Aturan visa dicocokkan otomatis dari kewarganegaraan, domisili, negara pengajuan dan tujuan siswa. Tahap ini berlaku untuk semua tujuan."
+    "routeAutomatic": "Aturan visa dicocokkan otomatis dari kewarganegaraan, domisili, negara pengajuan dan tujuan siswa. Tahap ini berlaku untuk semua tujuan.",
+    "awaitingAssessment": "Diunggah — menunggu penilaian",
+    "explainRequirement": "Jelaskan persyaratan",
+    "criticalIncomplete": "Pemeriksaan wajib belum selesai. Tinjau bagian yang belum ada atau belum dipastikan.",
+    "evidenceChanged": "Dokumen berubah. Unggah atau tautkan versi terbaru sebelum mengirim ulang.",
+    "uploadTestHint": "Gunakan hanya berkas TEST sintetis: PDF, JPG, atau PNG, maksimal 2 MB.",
+    "withdrawConsent": "Tarik persetujuan"
   },
   "visaAdmin": {
     "overview": "Ringkasan",

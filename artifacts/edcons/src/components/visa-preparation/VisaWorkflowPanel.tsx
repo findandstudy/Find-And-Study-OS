@@ -7,7 +7,7 @@ import {
   type VisaCaseReport,
 } from "@workspace/api-zod";
 import { useI18n } from "@/hooks/use-i18n";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { VisaSelect } from "./VisaEditors";
 import { VISA_WORKFLOW_API, VisaStageRuleFields } from "./VisaStageRuleFields";
@@ -145,8 +145,10 @@ export function VisaWorkflowPanel({
           : ["consent_required", "student_submission_required"].includes(code)
             ? t("visaWorkflow.consent")
             : code === "critical_incomplete"
-              ? t("visaPreparation.missing")
-              : t("visaPreparation.invalidFields"),
+              ? t("visaWorkflow.criticalIncomplete")
+              : code === "application_binding_changed"
+                ? t("visaWorkflow.evidenceChanged")
+                : t("visaPreparation.invalidFields"),
       );
       await query.refetch();
     } finally {
@@ -215,6 +217,12 @@ export function VisaWorkflowPanel({
     }
   };
   const student = portal && user?.role === "student";
+  const ownConsent =
+    !!item?.consent &&
+    item.consent.actorId ===
+      (portal ? user?.id : item.application.studentActorId);
+  const testStudentControls =
+    (!portal || student) && (portal || !item?.consent || ownConsent);
   const stateLabel = (state: string) =>
     state === "verified"
       ? t("sign.verified")
@@ -336,13 +344,15 @@ export function VisaWorkflowPanel({
             <p className="text-sm text-muted-foreground">
               {t("visaWorkflow.policy")}
             </p>
-            <p className="text-sm">
-              {t("visaPreparation.routeCode")}:{" "}
-              <code dir="ltr">
-                {item.routeCode || t("visaPreparation.sourceIssue")}
-              </code>
-            </p>
-            {(!portal || student) && (
+            {!portal && (
+              <p className="text-sm">
+                {t("visaPreparation.routeCode")}:{" "}
+                <code dir="ltr">
+                  {item.routeCode || t("visaPreparation.sourceIssue")}
+                </code>
+              </p>
+            )}
+            {testStudentControls && (
               <div className="space-y-3 rounded-xl border p-4">
                 <label className="flex items-start gap-2 text-sm">
                   <input
@@ -358,7 +368,8 @@ export function VisaWorkflowPanel({
                       busy ||
                       item.sourceBlocked ||
                       item.assessmentBlocked ||
-                      !accepted
+                      !accepted ||
+                      ownConsent
                     }
                     onClick={() =>
                       action("consent", { notice: VISA_TEST_NOTICE })
@@ -372,18 +383,37 @@ export function VisaWorkflowPanel({
                       busy ||
                       item.sourceBlocked ||
                       item.assessmentBlocked ||
-                      !item.consent
+                      !ownConsent
                     }
                     onClick={() => action("submit")}
                   >
                     {t("visaWorkflow.submit")}
                   </Button>
+                  {ownConsent && (
+                    <Button
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => action("withdraw")}
+                    >
+                      {t("visaWorkflow.withdrawConsent")}
+                    </Button>
+                  )}
                 </div>
               </div>
             )}
             {item.sourceBlocked && (
               <p role="alert" className="text-sm text-destructive">
                 {t("visaPreparation.sourceIssue")}
+              </p>
+            )}
+            {item.assessmentBlocked && !item.sourceBlocked && (
+              <p role="alert" className="text-sm text-destructive">
+                {t("visaWorkflow.evidenceChanged")}
+              </p>
+            )}
+            {portal && item.application.recordBinding && (
+              <p className="text-xs text-muted-foreground">
+                {t("visaWorkflow.uploadTestHint")}
               </p>
             )}
             {item.application.recordBinding ? (
@@ -442,6 +472,12 @@ export function VisaWorkflowPanel({
                       <tr key={check.code} className="border-t">
                         <td className="p-3">
                           {check.name}
+                          {check.requirement === "conditional" && (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {t("visaPreparation.conditional")}
+                              {check.condition ? " · " + check.condition : ""}
+                            </p>
+                          )}
                           {explanation && (
                             <details className="mt-2 rounded-lg border p-2">
                               <summary className="cursor-pointer">
@@ -468,7 +504,10 @@ export function VisaWorkflowPanel({
                           )}
                         </td>
                         <td className="p-3">
-                          {stateLabel(doc?.status ?? check.state)}
+                          {doc?.status === "unverified" &&
+                          !item.evaluationComplete
+                            ? t("visaWorkflow.awaitingAssessment")
+                            : stateLabel(check.state)}
                         </td>
                         <td className="p-3">
                           <div className="flex flex-wrap gap-2">
@@ -504,7 +543,14 @@ export function VisaWorkflowPanel({
                               {t("visaWorkflow.reuse")}
                             </Button>
                             {portal && item.application.recordBinding ? (
-                              <label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 focus-within:ring-2 focus-within:ring-ring">
+                              <label
+                                className={buttonVariants({
+                                  variant: "outline",
+                                  size: "sm",
+                                  className:
+                                    "cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 focus-within:ring-2 focus-within:ring-ring",
+                                })}
+                              >
                                 {t("visaWorkflow.document")}
                                 <input
                                   className="sr-only"
@@ -554,7 +600,7 @@ export function VisaWorkflowPanel({
                               }
                               onClick={() => help(check.code)}
                             >
-                              {t("visaPreparation.aiTest")}
+                              {t("visaWorkflow.explainRequirement")}
                             </Button>
                           </div>
                         </td>
