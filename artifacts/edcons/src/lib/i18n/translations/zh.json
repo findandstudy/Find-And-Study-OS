@@ -11726,7 +11726,8 @@
     "consistency": "信息一致性",
     "requirements": "要求满足情况",
     "stageRuleHint": "请单独保存此签证设置。仍须满足申请资格并获得学生同意。",
-    "saveStageFirst": "请先保存流程和阶段，再配置签证准备。"
+    "saveStageFirst": "请先保存流程和阶段，再配置签证准备。",
+    "routeAutomatic": "系统根据学生的国籍、居住地、申请国家和目的地自动匹配签证规则。此阶段适用于所有目的地。"
   },
   "visaAdmin": {
     "overview": "概览",

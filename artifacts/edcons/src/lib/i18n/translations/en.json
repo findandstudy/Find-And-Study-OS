@@ -11726,7 +11726,8 @@
     "consistency": "Information consistency",
     "requirements": "Requirements met",
     "stageRuleHint": "Save this visa setting separately. Application eligibility and student consent remain required.",
-    "saveStageFirst": "Save the pipeline and stage first, then configure visa preparation."
+    "saveStageFirst": "Save the pipeline and stage first, then configure visa preparation.",
+    "routeAutomatic": "Visa rules are matched automatically from the student’s nationality, residence, application country and destination. This stage applies to all destinations."
   },
   "visaAdmin": {
     "overview": "Overview",

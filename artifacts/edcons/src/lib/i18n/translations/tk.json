@@ -11726,7 +11726,8 @@
     "consistency": "Maglumatlaryň ylalaşyklylygy",
     "requirements": "Talaplaryň ýerine ýetirilmegi",
     "stageRuleHint": "Bu wiza sazlamasyny aýratyn ýatda saklaň. Arzanyň laýyklygy we talybyň razylygy talaplary saklanýar.",
-    "saveStageFirst": "Ilki prosesi we tapgyry ýatda saklap, soň wiza taýýarlygyny sazlaň."
+    "saveStageFirst": "Ilki prosesi we tapgyry ýatda saklap, soň wiza taýýarlygyny sazlaň.",
+    "routeAutomatic": "Wiza düzgünleri talybyň raýatlygy, ýaşaýan ýeri, ýüz tutýan we barjak ýurdy boýunça awtomatik gabat getirilýär. Bu tapgyr ähli ýurtlary gurşaýar."
   },
   "visaAdmin": {
     "overview": "Umumy syn",

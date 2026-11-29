@@ -11726,7 +11726,8 @@
     "consistency": "정보 일관성",
     "requirements": "요건 충족",
     "stageRuleHint": "이 비자 설정은 별도로 저장하세요. 신청 자격과 학생 동의 요건은 유지됩니다.",
-    "saveStageFirst": "파이프라인과 단계를 먼저 저장한 뒤 비자 준비를 설정하세요."
+    "saveStageFirst": "파이프라인과 단계를 먼저 저장한 뒤 비자 준비를 설정하세요.",
+    "routeAutomatic": "학생의 국적, 거주지, 신청 국가 및 목적지에 따라 비자 규정이 자동으로 연결됩니다. 이 단계는 모든 목적지에 적용됩니다."
   },
   "visaAdmin": {
     "overview": "개요",

@@ -11726,7 +11726,8 @@
     "consistency": "Maʼlumotlar izchilligi",
     "requirements": "Talablar bajarilishi",
     "stageRuleHint": "Bu viza sozlamasini alohida saqlang. Ariza muvofiqligi va talaba roziligi talablari saqlanadi.",
-    "saveStageFirst": "Avval jarayon va bosqichni saqlang, keyin viza tayyorgarligini sozlang."
+    "saveStageFirst": "Avval jarayon va bosqichni saqlang, keyin viza tayyorgarligini sozlang.",
+    "routeAutomatic": "Viza qoidalari talabaning fuqaroligi, yashash joyi, ariza mamlakati va manziliga qarab avtomatik moslanadi. Bosqich barcha yo‘nalishlarni qamraydi."
   },
   "visaAdmin": {
     "overview": "Umumiy ko‘rinish",

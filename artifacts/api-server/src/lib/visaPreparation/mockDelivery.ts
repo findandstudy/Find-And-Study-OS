@@ -4,13 +4,12 @@ import type {
   VisaMockInvitation,
   VisaWorkflowState,
 } from "@workspace/api-zod";
-import { currentVisaRules } from "./workflow";
 
 /** Test transport only. No address, phone number, raw document, provider SDK or
  * real queue is accepted. A receipt is never authority to access the portal. */
 export function visaInvitationDecision(
   state: VisaWorkflowState,
-  catalog: VisaCatalog,
+  _catalog: VisaCatalog,
   invitation: VisaMockInvitation,
   now: string,
 ): "ready" | "wait" | string {
@@ -45,11 +44,11 @@ export function visaInvitationDecision(
     (item.application.agentActorId === null ? "student" : "agent")
   )
     return "recipient_changed";
-  try {
-    currentVisaRules(catalog, item, now.slice(0, 10));
-  } catch {
-    return "source_changed";
-  }
+  if (
+    !item.application.finalAcceptanceVerified &&
+    !item.application.separatePaymentVerified
+  )
+    return "entitlement_missing";
   const contact =
     item.application.contacts[invitation.recipient][invitation.channel];
   if (!contact.verified || !contact.permission || contact.suppressed)

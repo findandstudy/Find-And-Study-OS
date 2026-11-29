@@ -11727,7 +11727,8 @@
     "consistency": "Konsistensi informasi",
     "requirements": "Pemenuhan persyaratan",
     "stageRuleHint": "Simpan pengaturan visa ini secara terpisah. Persyaratan kelayakan permohonan dan persetujuan siswa tetap berlaku.",
-    "saveStageFirst": "Simpan alur dan tahap terlebih dahulu, lalu atur persiapan visa."
+    "saveStageFirst": "Simpan alur dan tahap terlebih dahulu, lalu atur persiapan visa.",
+    "routeAutomatic": "Aturan visa dicocokkan otomatis dari kewarganegaraan, domisili, negara pengajuan dan tujuan siswa. Tahap ini berlaku untuk semua tujuan."
   },
   "visaAdmin": {
     "overview": "Ringkasan",

@@ -11726,7 +11726,8 @@
     "consistency": "Cohérence des informations",
     "requirements": "Exigences satisfaites",
     "stageRuleHint": "Enregistrez ce réglage visa séparément. Les conditions du dossier et le consentement étudiant restent requis.",
-    "saveStageFirst": "Enregistrez d’abord le pipeline et l’étape, puis configurez la préparation du visa."
+    "saveStageFirst": "Enregistrez d’abord le pipeline et l’étape, puis configurez la préparation du visa.",
+    "routeAutomatic": "Les règles sont associées automatiquement selon la nationalité, la résidence, le pays de dépôt et la destination de l’étudiant. Cette étape concerne toutes les destinations."
   },
   "visaAdmin": {
     "overview": "Vue d’ensemble",
