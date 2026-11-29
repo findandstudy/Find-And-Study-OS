@@ -1,3 +1,11 @@
+# Güncel — 29 Kasım 2026, başvuru bağlantısı
+
+Normal CRUD ile oluşturulmuş aynı TEST öğrenci #11 / başvuru #6 için ayrı Final Acceptance aşaması ve belge grubu hazır; TEST-APPLICATION-6 vize dosyası staging UI'de açıldı. Aşama geçişindeki mikro/milisaniye CAS hatası düzeltildi. Son release: staging-20261129T190506Z-8d1ec2f84926. Migration ve production değişikliği yok.
+
+**Değerlendirme/PDF henüz kapanmadı:** 4 kaynak, rota ve TEST-INSTRUCTIONS bağımsız yayın onayında. Kapı atlanmadı, skor veya başvuru#6 raporu üretilmedi. [Ayrıntılı sonuç ve kalanlar](VISA_APPLICATION_BRIDGE_2026-11-29.md).
+
+---
+
 # Güncel — Ortak kaynaklar ve ölçeklenebilir Excel
 
 29 Kasım 2026 · Staging · [Vize Hazırlığı](https://staging.findandstudy.com/admin/visa-preparation) · [Taslak PR #49](https://github.com/findandstudy/Find-And-Study-OS/pull/49)
