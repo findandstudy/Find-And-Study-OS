@@ -53,3 +53,11 @@ hPanel mevcut oturumundan yeni web terminali açıldı; kullanıcıdan yeni cred
 - Mobil form 390px localhost sentetik UI ile doğrulandı. Staging tabında viewport override uygulanmadı (1280 kaldı); staging mobil doğrulandı iddiası yok. Kurum/diğer rol varyasyonları ortak route/policy testleriyle kontrol edildi, her biri için ayrı staging login yapıldı denmez. Gerçek parola değişimi, gerçek AI analizi veya gerçek gönderim yapılmadı.
 
 Vize taslakları ve önceki dönüş noktası korunur. Bu çalışma yalnız staging'dir; Apply production'a dokunulmadı.
+
+## Course Finder — Enrolment Fee yanındaki araç çubuğu
+
+29 Kasım 2026: sıralama, Select All, grid/list ve sonuç sayısı masaüstünde Enrolment Fee ile aynı grid satırına alındı. Küçük ekranlarda tam satır ve flex-wrap korunur. Yeni metin/çeviri, API veya veri değişikliği yok.
+
+Kod commit `5a5dcd6c`; staging integration `55367e3342ab358001cabe742ff4ef6f80491284`, release `staging-20261129T174308Z-55367e3342ab`, image `editorial-55367e33`. İzole offline build/typecheck/regresyon ve deploy exit0; health ok/dbConnected=true. CAS/rollback, non-root/read-only, DB kimliği/start zamanı ve send-off kontrolleri geçti; production/migration yok.
+
+Sentetik Audit Student UI: Enrolment Fee x228.5/w243.44, toolbar x481.69/w749.81; alt kenarlar aynı (y396.69). Görsel kontrol PASS. 390px viewportta toolbar width/scrollWidth 309/309, document width375; yatay taşma yok. Geçici viewport override kaldırıldı. Vize taslakları korunur.
