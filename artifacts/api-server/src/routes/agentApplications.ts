@@ -777,7 +777,9 @@ router.post("/public/agent-applications/:token/sign", publicLimiter, async (req,
     if (!application.emailVerifiedAt) { res.status(409).json({ error: "The business email must be verified" }); return; }
     const [template] = await db.select().from(contractTemplatesTable)
       .where(eq(contractTemplatesTable.id, application.contractTemplateId));
-    if (!template || !template.isActive || template.publicationStatus !== "published" || template.deletedAt) {
+    // This applicant has a verified, previously sent invitation pinned to this
+    // immutable version. Retirement must prevent new selections, not break it.
+    if (!template || template.publicationStatus !== "published" || template.deletedAt) {
       res.status(409).json({ error: "The selected contract template is no longer available" });
       return;
     }
