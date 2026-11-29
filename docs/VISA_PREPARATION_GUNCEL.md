@@ -1,4 +1,44 @@
-# Güncel — 29 Kasım 2026, logolu grafik rapor
+# Güncel — 30 Kasım 2026, staging süreç zinciri
+
+[Yönetim](https://staging.findandstudy.com/admin/visa-preparation) · [Öğrenci TEST portalı](https://staging.findandstudy.com/student/visa-preparation) · [Taslak PR #51](https://github.com/findandstudy/Find-And-Study-OS/pull/51)
+
+**Dağıtılmış kaynak:** `36031c3ff020a78f37ebeb84a99d45f1f9c195ec`; release `staging-20261129T222825Z-36031c3ff020`; image `findandstudy-staging-app:editorial-36031c3f`. Kaynak feature commit'leri `cbc5400e`, `0d918add`, `7228cc11`. Ayrı branch/PR zinciri korundu; merge yapılmadı. Sunucudaki UTC tarih 29 Kasım, yerel tarih 30 Kasım'dır.
+
+## Çalışan staging kapsamı
+
+- Adminin TEST kabul belgesi/rota/başvuru bağını doğrulayıp kaydetmesinden sonra, yapılandırılan Application, kendi Student/converted Lead veya açıkça seçilen TEST work-card aşaması kalıcı kaydı idempotent açar. Tekil ve toplu stage writer hook'ları commit sonrası çalışır. Bekleyen kayıtta Retry, commit/hook arasındaki kesintiyi telafi eder. Rastgele Lead veya iş kartından öğrenciyi tahmin etmez. Başvuru/final kabul kanıtı olmayan lead'e vize dosyası açılmaz.
+- Normal, doğrulanmış TEST öğrenci hesabı sunucunun güncel sahiplik kontrolüyle kendi portalını açar. Acente/alt acente/personel ilişkileri her istekte yeniden okunur; belge yazma yetkisi ayrıca aranır. Acente öğrenci adına rıza/gönderim yapamaz. Sonraki aşamaya geçiş kazanılmış dosyayı kapatmaz; yetki, kabul kanıtı ve açık iptal kontrolleri devam eder.
+- Canonical storage ile PDF/JPEG/PNG (2 MiB, içerik/MIME kontrolü) yükleme ve mevcut belgeyi kullanma. Kendi yüklemesi doğrulama sayılmaz. Yeni belge sürümü önceki gönderimi geçersiz kılar; eski kayıt ve PDF korunur. Öğrenci rızasını, kaynak eskimiş olsa bile geri çekebilir. Tekrar rıza/gönderim/evaluation kopya iş veya rapor üretmez.
+- `TEST-KNOWN-ANSWER-1` kalıcı pending/completed/cancelled işi yalnız önceden bilinen sentetik PDF byte hash'lerini değerlendirir. Koşul true/false/unknown; doğru, onaylı, tarihli kaynak ve rıza/gönderim hash'i zorunludur. İş sonucu ayrı türev veridir; ham belge receipt'i kendiliğinden verified yapılmaz. Bu adapter gerçek AI/OCR veya vize doğruluğu değildir. Model/web/gerçek taşıyıcı çağrısı yapılmadı.
+- Portalda koşullar, değerlendirme bekleyen dosya, kritik eksik ve kaynak engeli ayrıldı; hesap/rol bağlı query cache kullanıldı. Altı yeni metin 23 dilde tamamlandı. Login ekranındaki dayanaksız “95% visa approval success rate” gösterimi kaldırıldı.
+
+## Kabul kanıtı
+
+| Kontrol | Sonuç |
+|---|---|
+| Yerel TypeScript | API ve arayüz PASS. |
+| Unit/render | 57/57; gerçek ağsız Chromium ile EN/TR/AR/ZH ve uzun PDF. |
+| İzole PostgreSQL/normal-session HTTP | Son lifecycle 10/10; eşzamanlı aşama açılışı, açık dört pipeline türü, üst/alt acente/staff yetki iptali, güncel ownership, stale-source withdraw, pending iş + listener restart, aynı final report ID ve yetkili PDF. Önceki catalog 7/7 ve workflow 10/10 ayrıca geçti. Yalnız disposable `127.0.0.1:5437/fasos_visa_workflow_test`; cluster test sonunda durduruldu. |
+| Birleşik Linux build | API/UI typecheck ve build; frontend 206/206, admin 5/5, API blog/CAS/visa/render 77/77. 23 dil key/placeholder parity PASS. Build/deploy exit0. |
+| Staging öğrenci UI | Normal TEST user #15 / student #11 / application #6. Normal OTP doğrulaması; kendi rıza/gönderim actor ID'si 15. Canonical upload, withdraw → gönderim kapalı → tekrar açık rıza → submit → known-answer evaluation. 16 kontrollü TEST belge, 15 applicable verified + 1 not applicable; v9 tamamlanmış rapor 95/100. İkinci evaluation aynı v9; önceki sekiz rapor korundu. Bu sonuç bilinen cevaplı fixture kabulüdür; gerçek kişi değerlendirmesi değildir. |
+| PDF | V9 EN ve AR normal öğrenci UI'den indirildi. EN ve AR dört sayfanın tamamı görsel incelendi. Eski v7 ve yeni v9 EN/AR tekrar indirmede aynı SHA-256. Logo/halkalar/alanlar/overall/tarih/sürüm/ref korunur. Hassas veya gerçek öğrenci belgesi yoktur. |
+| UI/RTL | EN ve AR masaüstü 1280 px; Arapça yön ve butonlar kontrol edildi, hesap dili EN'e geri alındı. Yeni 390 px viewport isteği bu tarayıcıda uygulanmadı (ölçülen innerWidth 1280); **mobil görsel kabul PASS sayılmadı**. Geçici viewport ayarı sıfırlandı. |
+| Runtime | HTTP 200, dbConnected=true, non-root 10042:10042, read-only rootfs, healthy. DB konteyneri yeniden oluşturulmadı. Live integrations=false, email disabled=true, background jobs=false, Journey=off. Migration/production/gerçek mesaj yok. |
+
+## Açık kalan ürün ve kabul kapıları
+
+1. Gerçek belge OCR/extraction/model sağlayıcısı ve doğruluk değerlendirmesi, üretim skor ağırlıkları ve koşulların gerçek evidence doğrulaması. Kontrollü fixture testi bunların yerine geçmez.
+2. Tüm vatandaşlık/ikamet/başvuru bölgesi kombinasyonları için bağımsız resmî kaynak onayı. Katalogda 38 rota/140 kaynak korunur; yayımlanmamış veya teyitsiz kapsam hazır sayılmaz, kaynak kontrol tarihi otomatik ileri alınmadı.
+3. Gerçek öğrenci/acente kullanımına ve gönderimine açılış. Normal record-bound TEST başvuruda iletişim izni varsayılmaz, contact suppression kaldırılmaz. Mock taşıyıcı/suppression/quiet-hours/dedup testleri unit/izole HTTP'dedir; gerçek sağlayıcı gönderimi kapalıdır.
+4. Güncel portalın gerçek dar viewport'ta görsel kabulü ve normal acente tarayıcı kabulü. Agency hierarchy/staff HTTP testleri geçti; bu, tüm cihazlarda gerçek portal pilotu iddiası değildir.
+
+Bu görev staging/sentetik altyapı ve kabul kapsamını ilerletti; yukarıdaki açık kapılar nedeniyle “tüm vize ürünü canlıya hazır” kararı verilmiyor. [İş listesi ve ayrıntılar](VISA_LIFECYCLE_WORKLIST_2026-11-30.md).
+
+Önceki SEO/içerik dönüş noktası `Find-And-Study-OS-Staging-Blog-Seo/STAGING_EDITORIAL_IMPROVEMENTS_2026-11-29.md` / `236065ff`; yeni içerik yayını yapılmadı. Öğrenci hesabı/Course Finder ve önceki PDF tasarımı korunur.
+
+---
+
+# Önceki güncel — 29 Kasım 2026, logolu grafik rapor
 
 **Öğrenciye yönelik açıklamalar:** son release `staging-20261129T205006Z-e523f94242d2`. Kişiye hitap eden özet ve her belge için sonraki adım; 23 dil, kaynak/koşul/durum bağlı içerik, sıcak kart tasarımı. Aynı TEST dosyada v6 PDF UI'den indirildi; dört sayfası kontrol edildi. Puan ve değerlendirme kapıları değişmedi. Eski v4 PDF hash'i aynı. 61 API PASS +1 opt-in DB SKIP, 4 admin PASS; migration/production/gerçek gönderim yok. [Açıklamalı rapor ve kabul kanıtı](VISA_REPORT_STUDENT_GUIDANCE_2026-11-29.md).
 

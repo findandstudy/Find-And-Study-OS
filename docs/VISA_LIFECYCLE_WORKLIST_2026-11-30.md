@@ -55,3 +55,20 @@ Lead/Student/bağımsız pipeline olaylarının açık başvuru bağları; kayna
 - Windows: API/UI TypeScript PASS; 57 unit/render PASS (EN/TR/AR/ZH gerçek ağsız Chromium dahil), 5 admin/i18n PASS, 23 dil key/placeholder parity PASS. Disposable normal-session HTTP 10/10 PASS: parent/sub-agent/staff izin iptali, rıza geri çekme, stale kaynak, bütün stage türleri, listener restart ve idempotent tamamlanmış TEST raporu dahil. Bu sayı sentetik doğruluk testidir; gerçek AI/OCR accuracy kanıtı değildir.
 - Eksik ürün kapıları: gerçek belge extraction/model sağlayıcısı ve ürün skor ağırlıkları onayı, tüm vatandaşlık/ikamet kombinasyonlarında bağımsız kaynak doğrulaması, gerçek kişilerle izinli pilot. Hiçbiri bu TEST kabulüyle otomatik açılmaz. Normal record-bound case iletişim izni varsayılmaz; gerçek kuyruk ve sağlayıcılar kapalıdır.
 - Bu dilimin staging build/deploy, güncel UI ve final sentetik fixture değerlendirmesi sonraki kanıt kaydında belirtilecek; henüz dağıtılmış sayılmaz.
+
+## Son durum — staging release ve kapanış ayrımı
+
+Son kabul ve açık kapılar `VISA_PREPARATION_GUNCEL.md` başında kanonik olarak tutulur. Taslak PR #51; source feature `7228cc11`, staging integration `36031c3ff020a78f37ebeb84a99d45f1f9c195ec`, release `staging-20261129T222825Z-36031c3ff020`.
+
+| İş | Son doğrulanmış durum |
+|---|---|
+| 1 Aşama bağlantısı | Önceden doğrulanmış TEST registration için Application/Student/converted Lead/explicit work-card tekil+bulk hook ve idempotent Retry uygulandı; isolated HTTP PASS. |
+| 2 Portal/onay | Normal öğrenci staging UI PASS; parent/subagent/staff/stranger ve revocation HTTP PASS. Normal acente browser pilotu açık. |
+| 3 Belgeler | Canonical object upload staging normal öğrenciyle 16 TEST belge; ayrı koşul fixture sürümü; değiştirme/silme/hash/MIME/URL/red testleri PASS. Tarihsel dosyalar korunur. |
+| 4 Koşullu gereklilik | Sürüm bağlı true/false/unknown; unknown kritik engel. Staging kontrollü 1 not applicable/15 verified türev sonuç. Gerçek koşul evidence doğruluğu onayı açık. |
+| 5 Değerlendirme | Kalıcı known-answer fixture adapter, consent/submission/input/source/hash kontrolleri, restart/retry PASS. Gerçek AI/OCR sağlayıcı değerlendirmesi tamamlanmadı. |
+| 6 Kaynaklar | 38 rota/140 kaynak korundu; güncel/onaylı/tam eşleşme zorunlu. Tüm kombinasyonların kaynak onayı tamamlanmış değildir. |
+| 7 Bildirim/E2E | Mock ve deny/dedup/suppression/quiet-hour testleri PASS. Normal TEST öğrenci v9 completed95 PDF UI PASS; gerçek gönderim yok. |
+| 8 Son kontrol | Birleşik Linux build 206+5+77 PASS; 23 dil; EN/AR UI + 4'er PDF sayfası. V7 ve V9 hashes aynı; production/migration yok. Güncel mobil viewport görsel kabulü açık; mevcut araç 390 isteğine rağmen1280 ölçüldü. |
+
+Disposable PostgreSQL5437 test cluster durduruldu. Eski output/pdf dosyaları korunur; git'e alınmaz. Kapsam dışı canlı kapılar tamamlandı diye etiketlenmez.
