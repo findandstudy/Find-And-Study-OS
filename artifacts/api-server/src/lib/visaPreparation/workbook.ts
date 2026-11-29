@@ -60,6 +60,7 @@ const sheetHeaders = {
     "AuthorizationURL",
     "AdditionalRouteCodes",
   ],
+  "Kaynak Bağlantıları": ["SourceCode", "RouteCode"],
   Belgeler: [
     "RouteCode",
     "DocumentCode",
@@ -317,12 +318,16 @@ export function prepareVisaWorkbook(
     : [];
   const routes = getLines(workbook, "Rotalar");
   const sources = getLines(workbook, "Kaynaklar");
+  const bindings = workbook.Sheets["Kaynak Bağlantıları"]
+    ? getLines(workbook, "Kaynak Bağlantıları")
+    : [];
   const documents = getLines(workbook, "Belgeler");
   const steps = getLines(workbook, "Süreç Adımları");
   const lines = [
     ...destinations,
     ...routes,
     ...sources,
+    ...bindings,
     ...documents,
     ...steps,
   ];
@@ -453,6 +458,49 @@ export function prepareVisaWorkbook(
     };
     setChange(line, existing, data);
     addUnique(proposedSources, code, data, line);
+  }
+
+  const seenBindings = new Map<string, WorkbookLine>();
+  for (const line of bindings) {
+    if (line.result.issue) continue;
+    const sourceCode = visaCode.safeParse(line.cell.SourceCode);
+    const routeCode = visaCode.safeParse(line.cell.RouteCode);
+    const source = sourceCode.success
+      ? proposedSources.get(sourceCode.data)
+      : undefined;
+    if (
+      !source ||
+      !routeCode.success ||
+      (!proposedRoutes.has(routeCode.data) && !current.routes[routeCode.data])
+    ) {
+      mark(line, "invalid_source");
+      continue;
+    }
+    const key = source.data.code + "/" + routeCode.data;
+    if (seenBindings.has(key)) {
+      mark(seenBindings.get(key)!, "duplicate_code", "conflict");
+      mark(line, "duplicate_code", "conflict");
+      continue;
+    }
+    seenBindings.set(key, line);
+    const previous =
+      current.sources[source.data.code] &&
+      visaEditableData(current.sources[source.data.code]);
+    setChange(
+      line,
+      previous && visaSourceCoversRoute(previous, routeCode.data)
+        ? key
+        : undefined,
+      key,
+    );
+    if (routeCode.data !== source.data.routeCode)
+      source.data.additionalRouteCodes = [
+        ...new Set([
+          ...(source.data.additionalRouteCodes ?? []),
+          routeCode.data,
+        ]),
+      ].sort();
+    setChange(source.line, previous, source.data);
   }
 
   function resolvesSource(routeCode: string, sourceCode: string) {
@@ -645,8 +693,11 @@ export function createVisaWorkbook(catalog: VisaCatalog): Buffer {
       String(x.conflict),
       x.authorityType ?? "",
       x.authorizationUrl ?? "",
-      (x.additionalRouteCodes ?? []).join(","),
+      "", // Normalized binding rows avoid Excel's 32,767-character cell limit.
     ]),
+    "Kaynak Bağlantıları": sources.flatMap((source) =>
+      (source.additionalRouteCodes ?? []).map((code) => [source.code, code]),
+    ),
     Belgeler: routes.flatMap((x) =>
       x.requirements.map((d) => [
         x.code,
