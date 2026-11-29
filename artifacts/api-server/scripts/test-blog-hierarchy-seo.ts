@@ -102,6 +102,10 @@ test('content links work across all five types and reverse explicit article rela
   assert.equal(selectContentLinks(network[4]!,network).length,4);
   for(const node of network.slice(0,4))assert.ok(selectContentLinks(node,network).some(link=>link.id===5&&link.kind==='article'));
   assert.ok(selectContentLinks(network[2]!,network).some(link=>link.kind==='program'));
+  const programmeGuide={...network[4]!,references:[{kind:'program' as const,id:4}]};
+  const graph=[...network.slice(0,4),programmeGuide];
+  for(const node of graph.slice(0,4))assert.ok(selectContentLinks(node,graph).some(link=>link.kind==='article'));
+  assert.equal(selectContentLinks(programmeGuide,graph).length,4);
 });
 test('content links reject unrelated, other-language, unsafe, self and excluded targets',()=>{
   const source:ContentNode={kind:'article',id:9,title:'How to build a document tracker',canonicalPath:'/en/guides/document-tracker-9',locale:'en'};
