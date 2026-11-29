@@ -565,6 +565,26 @@ export function VisaWorkflowPanel({
               </table>
             </div>
             <div className="flex flex-wrap gap-2">
+              {item.application.recordBinding && (!portal || student) && (
+                <Button
+                  variant="outline"
+                  disabled={
+                    busy ||
+                    item.sourceBlocked ||
+                    item.assessmentBlocked ||
+                    !item.submission
+                  }
+                  onClick={() =>
+                    void run("/evaluate-test", {
+                      caseCode: item.application.code,
+                    })
+                  }
+                >
+                  {t("visaPreparation.simulation") +
+                    " · " +
+                    t("visaWorkflow.score")}
+                </Button>
+              )}
               <Button
                 variant="outline"
                 disabled={

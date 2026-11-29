@@ -532,11 +532,19 @@ export function assessVisaCase(
   )
     fail("student_submission_required");
   const { route } = currentVisaRules(catalog, item, today);
+  const evaluation = currentVisaEvaluation(item, inputHash);
   const checks = route.data.requirements.map((requirement) => {
     const evidence = item.documents
       .filter((row) => row.requirementCode === requirement.code)
       .at(-1);
-    const condition = item.conditions[requirement.code];
+    const result = evaluation?.results?.find(
+      (row) =>
+        row.requirementCode === requirement.code &&
+        row.documentHash === evidence?.hash &&
+        !evidence?.deleted,
+    );
+    const condition = result?.condition ?? item.conditions[requirement.code];
+    const status = result?.status ?? evidence?.status;
     const state =
       requirement.requirement === "optional"
         ? "optional"
@@ -546,9 +554,9 @@ export function assessVisaCase(
             ? "unresolved"
             : !evidence || evidence.deleted
               ? "missing"
-              : evidence.status === "unverified"
+              : status === "unverified"
                 ? "unresolved"
-                : evidence.status;
+                : status!;
     return {
       code: requirement.code,
       name: requirement.name,
@@ -577,6 +585,9 @@ export function assessVisaCase(
     requirements: score((state) => state === "verified"),
   };
   return {
+    ...(evaluation?.outputHash
+      ? { evaluationHash: evaluation.outputHash }
+      : {}),
     policy: VISA_TEST_SCORE_POLICY,
     total: Math.min(
       VISA_PREPARATION_SCORE_CEILING,
@@ -594,6 +605,19 @@ export function assessVisaCase(
     instructionVersion: snapshot.instructionVersion,
     sourceVersions: snapshot.sourceVersions,
   };
+}
+
+export function currentVisaEvaluation(item: VisaCase, inputHash: string) {
+  return item.evaluations
+    ?.filter(
+      (job) =>
+        job.status === "completed" &&
+        job.policy === "TEST-KNOWN-ANSWER-1" &&
+        job.inputHash === inputHash &&
+        job.results &&
+        job.outputHash === visaHash(job.results),
+    )
+    .at(-1);
 }
 export function createVisaReport(
   catalog: VisaCatalog,
@@ -649,7 +673,11 @@ export function createVisaReport(
         code: requirement.code,
         condition: requirement.condition,
         conditionDecision:
-          item.conditions[requirement.code] ?? ("unknown" as const),
+          currentVisaEvaluation(item, assessment.inputHash)?.results?.find(
+            (row) => row.requirementCode === requirement.code,
+          )?.condition ??
+          item.conditions[requirement.code] ??
+          ("unknown" as const),
         ...(explanation
           ? {
               explanation: {
@@ -666,6 +694,7 @@ export function createVisaReport(
   const existing = item.reports.find(
     (row) =>
       row.assessment.inputHash === assessment.inputHash &&
+      visaHash(row.assessment) === visaHash(assessment) &&
       row.kind === kind &&
       row.presentationVersion === 6 &&
       visaHash(row.branding ?? null) === visaHash(branding ?? null) &&
@@ -711,7 +740,9 @@ export function visaReportCurrent(
       item.consent.routeVersion === report.assessment.routeVersion &&
       item.submission.inputHash === report.assessment.inputHash &&
       visaHash(visaInputSnapshot(catalog, item, today)) ===
-        report.assessment.inputHash
+        report.assessment.inputHash &&
+      visaHash(assessVisaCase(catalog, item, today + "T12:00:00.000Z")) ===
+        visaHash(report.assessment)
     );
   } catch {
     return false;

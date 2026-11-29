@@ -36,3 +36,12 @@
 ### Henüz kapanmayanlar
 
 Lead/Student/bağımsız pipeline olaylarının açık başvuru bağları; kaynakla sürümlü koşul değerlendirmesi; rıza bağlı değerlendirme yürütmesi; tam portal upload/negatif UI kabulü; pozitif tamamlanmış rapor için doğru türlerde TEST belgeler; normal-session agency HTTP testleri; mock kanal tekrar/izolasyon/restart kabulü; staging deploy ve son uçtan uca inceleme. Gerçek öğrenci/AI sağlayıcı açılışı ve ürün skoru onayı bu sentetik teslimle elde edilmiş sayılmaz.
+
+## Yerel dilim 2 — kalıcı sentetik değerlendirme yürütmesi
+
+- `TEST-KNOWN-ANSWER-1` yalnız test doğruluğu önceden bilinen, deterministik PDF fixture byte hash'lerini tanır. Yabancı/gerçek görünen belgeyi doğrulanmış saymaz; OCR veya gerçek AI belge doğruluğu iddiası yoktur. Dosya/model/web aktarımı yapılmaz. Aynı adapter sözleşmesi gerçek sağlayıcı için açılmış değildir.
+- İş, öğrencinin onay/gönderim hash'ine ve doğru/onaylı/güncel kaynaklara bağlı olarak kalıcı pending/completed/cancelled durumları tutar. Aynı input aynı işi sürdürür; source/evidence/consent değişimi geç gelen çıktıyı reddeder. Ham belge receipt'i değiştirilmez; değerlendirme ayrı türev sonuçtur.
+- Koşul true/false/unknown çıktısı aynı kaynak ve girdi sürümüne bağlıdır. Unknown koşul finali engeller. Bu, yetkili gerçek kural/fact doğrulaması yerine konacak bir serbest admin karar alanı değildir.
+- Yeni çıktıda assessment hash'i rapor tekilleştirme ve güncellik kontrolüne dahil edildi; eski ön rapor, aynı ham input üzerinde yeni değerlendirme sonucu çıkınca güncel gösterilmez. Eski PDF bytes/snapshot korunur.
+- Dört yeni evaluation testi ve mevcut workflow/render ile 26/26 PASS. Disposable HTTP lifecycle 7/7: normal oturum → rıza/gönderim → pending job → listener restart → aynı job → sentetik 95/100 tamamlanmış rapor → yetkili PDF; ikinci çağrıda aynı report ID. Gerçek kişiler, gerçek mesaj, production veya migration kullanılmadı.
+- İlk dilim için staging birleşik aday `fd0cc2355afc3641cc459d0bb98a37f893bd7e46`; izole Linux build exit0, image `editorial-fd0cc235`. Dağıtım başlatıldı; health/runtime/UI kabulü ayrıca doğrulanacak. Bu ikinci yerel dilim henüz staging'e gönderilmedi.
