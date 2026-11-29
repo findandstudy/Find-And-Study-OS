@@ -486,6 +486,11 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
     }
     return program?.id ? [] : getDocTypesForDegree(program?.degree);
   }, [programReqs, programReqsFetched, programReqsError, program?.id, program?.degree, resolveDocMeta]);
+  // An explicitly empty catalog policy has no mandatory requirements. Still
+  // let portal students provide supporting evidence for the AI review.
+  const uploadDocTypes: DocType[] = studentPortal && programReqsFetched && !programReqsLoading && !programReqsError && docTypes.length === 0
+    ? [{ key: 'other', labelKey: 'docTypes.other_certificates_documents', icon: '📄', accept: '.pdf,.jpg,.jpeg,.png', required: false }]
+    : docTypes;
   const requiredDocs = docTypes.filter(d => d.required);
   const reusableForProgram: Record<string, ExistingDocInfo> = {};
   for (const dt of docTypes) {
@@ -498,7 +503,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
   const newUploadsCount = Object.keys(docs).length;
   const reusedCount = Object.keys(reusableForProgram).length;
   const uploadedCount = newUploadsCount + reusedCount;
-  const totalCount = docTypes.length;
+  const totalCount = uploadDocTypes.length;
   const missingRequired = requiredDocs.filter(d => !docs[d.key] && !reusableForProgram[d.key]);
   const allRequiredOnFile =
     isLoggedInStudent &&
@@ -994,7 +999,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
             </div>
 
             <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-sm text-foreground">{t("apply.requiredDocuments")}</h3>
+              <h3 className="font-semibold text-sm text-foreground">{t(requiredDocs.length ? "apply.requiredDocuments" : "account.uploadDocument")}</h3>
               <span className="text-xs text-muted-foreground">{t("apply.uploaded", { count: uploadedCount, total: totalCount })}</span>
             </div>
 
@@ -1013,7 +1018,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
             )}
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {docTypes.map((dt) => {
+              {uploadDocTypes.map((dt) => {
                 const reused = reusableForProgram[dt.key];
                 if (reused) {
                   return (
