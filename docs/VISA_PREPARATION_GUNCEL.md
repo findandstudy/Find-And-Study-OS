@@ -1,4 +1,10 @@
-# Güncel — 29 Kasım 2026, başvuru bağlantısı
+# Güncel — 29 Kasım 2026, logolu grafik rapor
+
+Yeni rapor tasarımı staging'de: mevcut logo, sahibin marka renkleri, toplam puan halkası, dört alan kartı/çubuğu ve kaynak kartları. Aynı TEST öğrenci #11 / başvuru #6 için v3 ön rapor UI'den indirildi; üç sayfa görsel doğrulandı. Skor 6/100 ve eksikler değişmedi; eski v1 PDF hash'i aynı kaldı. Son release `staging-20261129T200626Z-6db5b63d56cc`; migration/production/gerçek gönderim yok. 58 API PASS +1 opt-in SKIP, 4 admin PASS. [Rapor tasarımı ve test kanıtı](VISA_REPORT_BRANDING_2026-11-29.md).
+
+---
+
+# Önceki teslim — başvuru bağlantısı
 
 Normal CRUD ile oluşturulmuş aynı TEST öğrenci #11 / başvuru #6 için ayrı Final Acceptance aşaması ve belge grubu hazır; TEST-APPLICATION-6 vize dosyası staging UI'de açıldı. Aşama geçişindeki mikro/milisaniye CAS hatası düzeltildi. Son release: staging-20261129T190506Z-8d1ec2f84926. Migration ve production değişikliği yok.
 
