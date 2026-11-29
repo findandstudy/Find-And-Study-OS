@@ -6,6 +6,7 @@ import { tryWithRenderLock } from "../renderLock";
 import { VisaPreparationError } from "./catalog";
 import { visaHash } from "./workflow";
 import { validateContractLogoSnapshot } from "../contractPdfAssets";
+import { visaReportGuidance } from "./reportGuidance";
 
 const escape = (value: unknown) =>
   String(value ?? "").replace(
@@ -66,7 +67,7 @@ export function visaReportHtml(report: VisaCaseReport, locale: string): string {
   <p class="meta">${label("language")}: ${escape(report.sourceLanguage)} → ${escape(locale)}</p>
   <p><a href="${statusUrl}">${label("current")}</a></p><footer class="footer">${escape(report.reference)} · ${escape(report.createdAt.slice(0, 10))} · TEST</footer>
   </body></html>`;
-  if (![2, 3, 4].includes(report.presentationVersion ?? 0)) return html;
+  if (![2, 3, 4, 5].includes(report.presentationVersion ?? 0)) return html;
   const brand = report.branding;
   const color = (value: string | undefined, fallback: string) =>
     value && /^#[a-f0-9]{6}$/i.test(value) ? value : fallback;
@@ -102,7 +103,7 @@ export function visaReportHtml(report: VisaCaseReport, locale: string): string {
           `<div class="area-card"><div class="area-heading"><span class="area-index">0${index + 1}</span><strong>${numeric(score)}<small>/100</small></strong></div><p>${label(key)}</p><div class="track"><div style="width:${numeric(score)}%;background:${index % 2 ? accent : primary}"></div></div></div>`,
       )
       .join("")}</div></section>`;
-  if (report.presentationVersion === 4) {
+  if ([4, 5].includes(report.presentationVersion ?? 0)) {
     const mix = (a: string, b: string) =>
       "#" +
       [1, 3, 5]
@@ -151,16 +152,33 @@ export function visaReportHtml(report: VisaCaseReport, locale: string): string {
   const styles = `<style>
     :root{--brand:${primary};--accent:${accent}}body{color:#17283e}h2{color:var(--brand)}
     .report-header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e0e7ef;padding-bottom:16px;gap:20px}.brand-lockup{max-width:72%}.report-logo{display:block;max-width:220px;max-height:65px;object-fit:contain}.brand{color:var(--brand)}.report-meta{text-align:end;color:#64748b;font-size:10px}.report-title{display:flex;gap:13px;align-items:center;padding:20px 0 8px}.title-mark{width:5px;height:49px;background:var(--accent);border-radius:8px}.report-title h1{color:var(--brand);margin:0 0 4px}.notice{font-size:9px;background:#f7f9fc}.identity{margin-bottom:15px}.score-dashboard{break-inside:avoid;border:1px solid #e0e7ef;border-radius:16px;padding:17px;background:#fafcfe;margin:16px 0}.overall{display:flex;align-items:center;gap:20px;padding-bottom:17px;border-bottom:1px solid #e0e7ef}.overall h2{font-size:16px;margin:0 0 7px}.overall .meta{max-width:300px}.ring{position:relative;flex:0 0 110px;width:110px;height:110px}.ring svg{width:110px;height:110px}.ring-value{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:800;color:var(--brand);direction:ltr}.ring-value small{font-size:11px;margin:9px 0 0 3px}.area-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:14px}.area-card{background:white;border:1px solid #e6ebf2;border-radius:10px;padding:12px}.area-heading{display:flex;justify-content:space-between;align-items:center;direction:ltr}.area-index{font-size:10px;color:#72829a}.area-heading strong{font-size:20px;color:var(--brand)}.area-heading small{font-size:10px;font-weight:400}.area-card p{font-weight:600;font-size:11px;margin:4px 0 10px}.track{height:5px;background:#e9eef5;border-radius:6px;overflow:hidden}.track div{height:5px;border-radius:6px}th{background:#eef2f7;color:var(--brand)}a{color:var(--brand)}.source{padding:9px 12px;border:1px solid #e3e9f1;border-radius:8px}.footer{border-top:1px solid #e0e7ef;padding-top:10px}
-  ${[3, 4].includes(report.presentationVersion ?? 0) ? "li{break-inside:avoid;margin-bottom:8px}" : ""}
-  ${report.presentationVersion === 4 ? `.nested-dashboard{padding:20px;background:#fafcfe}.nested-breakdown{display:flex;align-items:center;gap:24px}.nested-chart{width:225px;flex:0 0 225px;direction:ltr}.nested-chart svg{display:block;width:225px;height:225px}.nested-legend{flex:1;min-width:0}.legend-row{display:flex;align-items:center;gap:10px;border-bottom:1px solid #e4eaf2;padding:13px 0;break-inside:avoid}.legend-row:last-child{border:0}.legend-dot{width:9px;height:9px;border-radius:50%;flex:0 0 9px}.legend-label{flex:1;min-width:0}.legend-label small{display:block;font-size:8px;letter-spacing:1px;color:#7a879b}.legend-label span{font-size:11px;font-weight:600}.legend-row strong{font-size:23px;white-space:nowrap;color:var(--brand);direction:ltr}.legend-row strong small{font-size:9px;font-weight:400;margin-inline-start:2px}.overall-result{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-top:15px;padding:17px 17px 12px;border-top:1px solid #dce5ef;background:white;border-radius:10px}.overall-result h2{font-size:15px;margin:0 0 5px}.overall-result .meta{font-size:9px;max-width:300px}.overall-number{font-size:47px;font-weight:800;color:var(--brand);line-height:1.2;white-space:nowrap;direction:ltr}.overall-number small{font-size:12px;font-weight:500;color:#72829a;margin-inline-start:3px}` : ""}
+  ${[3, 4, 5].includes(report.presentationVersion ?? 0) ? "li{break-inside:avoid;margin-bottom:8px}" : ""}
+  ${[4, 5].includes(report.presentationVersion ?? 0) ? `.nested-dashboard{padding:20px;background:#fafcfe}.nested-breakdown{display:flex;align-items:center;gap:24px}.nested-chart{width:225px;flex:0 0 225px;direction:ltr}.nested-chart svg{display:block;width:225px;height:225px}.nested-legend{flex:1;min-width:0}.legend-row{display:flex;align-items:center;gap:10px;border-bottom:1px solid #e4eaf2;padding:13px 0;break-inside:avoid}.legend-row:last-child{border:0}.legend-dot{width:9px;height:9px;border-radius:50%;flex:0 0 9px}.legend-label{flex:1;min-width:0}.legend-label small{display:block;font-size:8px;letter-spacing:1px;color:#7a879b}.legend-label span{font-size:11px;font-weight:600}.legend-row strong{font-size:23px;white-space:nowrap;color:var(--brand);direction:ltr}.legend-row strong small{font-size:9px;font-weight:400;margin-inline-start:2px}.overall-result{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-top:15px;padding:17px 17px 12px;border-top:1px solid #dce5ef;background:white;border-radius:10px}.overall-result h2{font-size:15px;margin:0 0 5px}.overall-result .meta{font-size:9px;max-width:300px}.overall-number{font-size:47px;font-weight:800;color:var(--brand);line-height:1.2;white-space:nowrap;direction:ltr}.overall-number small{font-size:12px;font-weight:500;color:#72829a;margin-inline-start:3px}` : ""}
   </style>`;
-  return html
+  let rendered = html
     .replace("</head>", styles + "</head>")
-    .replace(/<header class="hero">[\s\S]*?<\/header>/, newHeader)
+    .replace(/<header class="hero">[\s\S]*?<\/header>/, () => newHeader)
     .replace(
       /<h2>[^<]*<\/h2><p class="score">[\s\S]*?<\/tbody><\/table>/,
-      summary,
+      () => summary,
     );
+  if (report.presentationVersion === 5) {
+    const guidance = visaReportGuidance(report, locale);
+    rendered = rendered
+      .replace(
+        /(<section class="identity">[\s\S]*?<\/section>)/,
+        (_match, identity) => identity + guidance.introduction,
+      )
+      .replace(
+        /<h2>[^<]*<\/h2><table><thead>[\s\S]*?<\/tbody><\/table>/,
+        () => guidance.actions,
+      )
+      .replace(
+        "</head>",
+        `<style>.student-welcome{background:#fffaf2;border-inline-start:4px solid var(--accent);border-radius:10px;padding:14px 17px;margin:15px 0;break-inside:avoid}.student-welcome h2{margin:0 0 8px;font-size:16px}.student-greeting{font-weight:700}.student-welcome p{margin:7px 0}.student-action{break-inside:avoid;border:1px solid #e3e6eb;border-radius:11px;padding:13px 15px;margin:10px 0;background:#fffdfa}.action-title{display:flex;align-items:flex-start;gap:12px;justify-content:space-between}.action-title h3{font-size:12px;line-height:1.4;margin:0 0 7px;color:var(--brand);max-width:80%}.action-status{font-size:9px;white-space:nowrap;border:1px solid #dce3ec;border-radius:10px;padding:2px 7px;color:#5b6473}.student-action p{margin:5px 0 9px}.action-ready{background:#f5faf7}.source-explanation{border-top:1px solid #e1e8ed;padding-top:8px}blockquote{border-inline-start:2px solid #d5dfeb;margin:8px 0;padding-inline-start:10px;color:#566477;font-size:9px}</style></head>`,
+      );
+  }
+  return rendered;
 }
 
 export function renderVisaReportPdf(
