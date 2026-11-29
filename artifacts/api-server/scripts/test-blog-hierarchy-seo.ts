@@ -3,7 +3,7 @@ import test from "node:test";
 import { blogPublicationDate } from "../src/lib/blogPublicationDate";
 import { selectContentLinks, contentNetworkTitles, type ContentNode } from '@workspace/api-zod';
 import { readLocalizedBlogEditorial } from '@workspace/api-zod';
-import { bindBlogInternalLinks, blogLinkedReferences, blogLinkBindings, resolveBlogBodyLinks } from '../src/lib/blogAiDraft';
+import { bindBlogInternalLinks, blogLinkedReferences, blogLinkBindings, resolveBlogBodyLinks, blogSourceText, BLOG_AI_LIMITS } from '../src/lib/blogAiDraft';
 import { blogGuideVisual } from '../src/lib/blogGuideVisual';
 import { blogPresentation, blogCategoryTrail, blogCategoryPath, blogEditorialSchema, readBlogEditorial, blogArticleStructuredData } from "@workspace/api-zod";
 import { renderPublicCatalogHtml } from "../src/lib/publicCatalogRenderContract";
@@ -145,4 +145,10 @@ test('body links follow stable identities after slug changes and disappear on wi
 test('translations inherit reference identities without copying English FAQ or review claims',()=>{
   const value=readLocalizedBlogEditorial({relatedEntities:[{kind:'program',id:4}],faq:[{question:'English?',answer:'English answer'}],reviewerName:'TEST Reviewer'},{shortAnswer:'Türkçe özet'});
   assert.deepEqual(value.relatedEntities,[{kind:'program',id:4}]);assert.equal(value.shortAnswer,'Türkçe özet');assert.equal(value.faq,undefined);assert.equal(value.reviewerName,undefined);
+});
+test('source extraction prioritizes main evidence and preserves hard fetch/text ceilings',()=>{
+  const text=blogSourceText('<nav>Unrelated marketing</nav><main><nav>Other courses</nav><h1>Application documents</h1><p>Provide a transcript.</p><footer>Unrelated footer</footer></main>');
+  assert.match(text,/Provide a transcript/);assert.doesNotMatch(text,/Other courses|Unrelated/);
+  assert.ok(blogSourceText('<main>'+ 'word '.repeat(20000)+'</main>').length<=32000);
+  assert.equal(BLOG_AI_LIMITS.maxSources,4);assert.equal(BLOG_AI_LIMITS.maxSourceBytes,1048576);
 });
