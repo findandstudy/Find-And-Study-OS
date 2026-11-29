@@ -122,3 +122,13 @@ Supersedes the four remaining issues above. Feature commits c1c7b85d and f491d6c
 - No additional live AI generation in this repair turn; future behavior covered by prompt/parser/shared-render changes and regression checks. No migration, production Apply, real communications or other article publication. ID1/ID2 unchanged drafts.
 
 Matching uses normalized question/answer containment and exact source URL comparison; it is not a semantic similarity detector. No external Google rich-result/indexing validation claimed.
+
+## Fresh AI generation and publication acceptance — 29 November 2026
+User explicitly requested a new AI article with a child category and publication. Entire workflow used staging admin/public UI; no direct API writes or manual article-body edits.
+
+- Create with AI: topic How to Compare University Entry Requirements Without Missing Important Details; English, Helpful, Standard depth; selected TEST Blog UI / TEST Applications. UCAS https://www.ucas.com/international and general comparison-scope notes supplied. Additional editorial direction left empty; no per-run workaround for the four regressions.
+- AI created ID4, slug how-to-compare-university-entry-requirements. Source URL, focus/related keywords, summary, two FAQs, SEO and social fields filled automatically. Raw body has no FAQ/References section or draft production label. Source notes contained no personal data.
+- Published using row Publish; admin status Published and Status updated toast. URL https://staging.findandstudy.com/en/guides/how-to-compare-university-entry-requirements-4
+- Public UI: both FAQ questions appear once; first disclosure clicked and answer visible. Source list appears once; one contextual UCAS link plus one dedicated reference (2 anchors total, intended). No draft label in body or description/OG/Twitter descriptions. Listing card and article both7min read. No edits were needed to obtain this result.
+- Breadcrumb Home → The Blog → TEST Blog UI → TEST Applications; singleH1, no horizontal overflow, metadata description and JSON-LD source citation present. Screenshots of hero/readtime and FAQ/source inspected. New article left open.
+- Four regressions did not recur in this fresh English generation. No code/runtime redeploy, other-language generation, production change or message sending in this acceptance turn. Previously published ID3 preserved; ID1/2 remain drafts.

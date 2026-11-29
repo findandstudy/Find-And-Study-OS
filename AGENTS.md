@@ -997,3 +997,14 @@ overflowfalse,OGdüzeltmesi kalıcı,citation ve noindexfollow korunmuş.
 7blog/date+190frontend test,API/UI typecheck/build,23dil i18n,bundle PASS.
 Yeni AI çağrısı/migration/production/gerçekmesaj yok. ID1/2 taslak kaldı.
 Ayrıntılar STAGING_BLOG_HIERARCHY_SEO_2026-11-29.md içinde.
+
+### 29 Kasım — Yeni AI üretiminde dört blog düzeltmesi doğrulandı
+UI Create with AI ile İngilizce ID4 how-to-compare-university-entry-requirements
+oluşturuldu; TEST Blog UI / TEST Applications alt kategorisi seçildi. UCAS URL
+ve genel konu notları kullanıldı, ek editorial direction boş bırakıldı.
+GövdedeFAQ/References/draft etiketi yok; otomatikFAQ2,source,SEO/social dolu.
+UI Publish→Published. Public FAQ2 birer kez,ilk yanıt açılır;source listesi1,
+inlinekaynak1;draft body/metayok;liste/detay7min. Breadcrumb,1H1,citation,
+overflowyok PASS;görsel screenshot kontrol edildi. Manuelbody düzeltmesi yok.
+URL /en/guides/how-to-compare-university-entry-requirements-4. Bu tur koddeploy,
+production,diğerdil veya gerçekmesaj yok. Ayrıntılar blograporunda.
