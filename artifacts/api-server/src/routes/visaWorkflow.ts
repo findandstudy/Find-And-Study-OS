@@ -1,8 +1,11 @@
+import type { PoolClient } from "pg";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod/v4";
 import { createHash } from "node:crypto";
 import {
   visaStageRule,
+  visaStageScope,
+  visaStageBindingKey,
   visaTestIdentity,
   VISA_TEST_NOTICE,
   publishedVisaVersion,
@@ -179,6 +182,40 @@ router.get(
   }),
 );
 
+async function visaStageAvailable(
+  client: PoolClient,
+  tenant: string,
+  scope: {
+    entityType?: "lead" | "student" | "application" | "work";
+    boardId?: string;
+    stageKey: string;
+  },
+) {
+  const kind = scope.entityType ?? "application";
+  if (kind !== "work")
+    return Boolean(
+      (
+        await client.query(
+          "SELECT 1 FROM pipeline_stages WHERE entity_type=$1 AND key=$2",
+          [kind, scope.stageKey],
+        )
+      ).rowCount,
+    );
+  await client.query("SELECT set_config('app.work_pipeline_tenant',$1,true)", [
+    tenant,
+  ]);
+  const result = await client.query(
+    "SELECT document FROM local_work_pipelines.boards WHERE tenant_id=$1 AND id=$2",
+    [tenant, scope.boardId],
+  );
+  const board = result.rows[0]?.document;
+  return Boolean(
+    board &&
+    !board.archived &&
+    board.stages?.some((stage: { id: string }) => stage.id === scope.stageKey),
+  );
+}
+
 router.put(
   base + "/rules",
   handler(async (req, res) => {
@@ -193,17 +230,14 @@ router.put(
       // Existing central template/sender IDs only. No new editor, provider, secret
       // resolution or sending is invoked from this module.
       for (const rule of input.rules) {
-        const stage = await client.query(
-          "SELECT 1 FROM pipeline_stages WHERE entity_type='application' AND key=$1",
-          [rule.stageKey],
-        );
-        if (!stage.rowCount)
+        const kind = rule.entityType ?? "application";
+        if (rule.enabled && !(await visaStageAvailable(client, tenant, rule)))
           throw new VisaPreparationError(422, "unknown_stage");
         for (const channel of rule.channels) {
           try {
             await configurePipelineNotice(
               req,
-              "application",
+              kind,
               channel.channel,
               {
                 enabled: true,
@@ -254,6 +288,7 @@ router.post(
     manager(req);
     const input = z
       .object({
+        ...visaStageScope.shape,
         revision: expected,
         index: z.number().int().min(1).max(10),
         stageKey: z.string().min(1).max(100),
@@ -261,19 +296,29 @@ router.post(
         manual: z.boolean().default(false),
       })
       .parse(req.body);
+    visaStageScope.parse(input);
     const result = await visaTransaction(async (client, tenant) => {
       const current = await readVisaWorkflow(client, tenant);
       if (current.revision !== input.revision)
         throw new VisaPreparationError(409, "stale_revision");
       const { document: catalog } = await readVisaCatalog(client, tenant),
         before = visaHash(current.document);
+      if (!(await visaStageAvailable(client, tenant, input)))
+        throw new VisaPreparationError(422, "unknown_stage");
       const application = visaApplicationFixture(
         input.index,
         input.stageKey,
         input.agency,
       );
+      if (input.entityType)
+        application.trigger = {
+          entityType: input.entityType,
+          ...(input.boardId ? { boardId: input.boardId } : {}),
+        };
       const rule = current.document.rules.find(
-        (row) => row.enabled && row.stageKey === input.stageKey,
+        (row) =>
+          row.enabled &&
+          visaStageBindingKey(row) === visaStageBindingKey(input),
       );
       const approved =
         rule && publishedVisaVersion(catalog.routes[rule.routeCode]);
@@ -428,11 +473,16 @@ router.post(
           invitation,
           now,
         );
+        if (
+          decision === "ready" &&
+          !(await visaStageAvailable(client, tenant, invitation))
+        )
+          decision = "stage_unavailable";
         if (decision === "ready") {
           try {
             await configurePipelineNotice(
               req,
-              "application",
+              invitation.entityType ?? "application",
               invitation.channel,
               {
                 enabled: true,

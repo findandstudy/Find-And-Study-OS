@@ -11724,7 +11724,9 @@
     "completeness": "Độ đầy đủ tài liệu",
     "currency": "Tính cập nhật tài liệu",
     "consistency": "Tính nhất quán thông tin",
-    "requirements": "Đáp ứng yêu cầu"
+    "requirements": "Đáp ứng yêu cầu",
+    "stageRuleHint": "Lưu riêng cài đặt thị thực này. Vẫn phải đáp ứng điều kiện hồ sơ và có sự đồng ý của sinh viên.",
+    "saveStageFirst": "Lưu quy trình và giai đoạn trước, rồi cấu hình chuẩn bị thị thực."
   },
   "visaAdmin": {
     "overview": "Tổng quan",

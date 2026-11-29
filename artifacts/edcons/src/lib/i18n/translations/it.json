@@ -11724,7 +11724,9 @@
     "completeness": "Completezza documentale",
     "currency": "Attualità dei documenti",
     "consistency": "Coerenza delle informazioni",
-    "requirements": "Requisiti soddisfatti"
+    "requirements": "Requisiti soddisfatti",
+    "stageRuleHint": "Salva questa impostazione del visto separatamente. Restano necessari i requisiti della domanda e il consenso dello studente.",
+    "saveStageFirst": "Salva prima il processo e la fase, poi configura la preparazione del visto."
   },
   "visaAdmin": {
     "overview": "Panoramica",

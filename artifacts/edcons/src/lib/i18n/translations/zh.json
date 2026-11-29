@@ -11724,7 +11724,9 @@
     "completeness": "文件完整性",
     "currency": "文件时效性",
     "consistency": "信息一致性",
-    "requirements": "要求满足情况"
+    "requirements": "要求满足情况",
+    "stageRuleHint": "请单独保存此签证设置。仍须满足申请资格并获得学生同意。",
+    "saveStageFirst": "请先保存流程和阶段，再配置签证准备。"
   },
   "visaAdmin": {
     "overview": "概览",

@@ -11724,7 +11724,9 @@
     "completeness": "Complétude des documents",
     "currency": "Actualité des documents",
     "consistency": "Cohérence des informations",
-    "requirements": "Exigences satisfaites"
+    "requirements": "Exigences satisfaites",
+    "stageRuleHint": "Enregistrez ce réglage visa séparément. Les conditions du dossier et le consentement étudiant restent requis.",
+    "saveStageFirst": "Enregistrez d’abord le pipeline et l’étape, puis configurez la préparation du visa."
   },
   "visaAdmin": {
     "overview": "Vue d’ensemble",

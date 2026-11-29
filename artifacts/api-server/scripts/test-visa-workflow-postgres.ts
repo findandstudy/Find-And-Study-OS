@@ -457,4 +457,153 @@ test("separate disposable PostgreSQL and HTTP workflow with synthetic principals
       assert.ok(receiptCount > 0);
     },
   );
+  await t.test(
+    "all pipeline stage switches persist with board/tenant scope, several stages and disable isolation",
+    async () => {
+      const boardA = randomUUID(),
+        boardB = randomUUID(),
+        stageId = randomUUID(),
+        foreign = randomUUID();
+      await visaTransaction(async (client, scope) => {
+        await client.query(
+          "SELECT set_config('app.work_pipeline_tenant',$1,true)",
+          [scope],
+        );
+        for (const id of [boardA, boardB])
+          await client.query(
+            "INSERT INTO local_work_pipelines.boards(tenant_id,id,document) VALUES($1,$2,$3)",
+            [
+              scope,
+              id,
+              JSON.stringify({
+                name: "TEST visa board",
+                archived: false,
+                stages: [{ id: stageId, name: "TEST shared" }],
+              }),
+            ],
+          );
+      });
+      await visaTransaction(async (client) => {
+        const other = randomUUID();
+        await client.query(
+          "SELECT set_config('app.work_pipeline_tenant',$1,true)",
+          [other],
+        );
+        await client.query(
+          "INSERT INTO local_work_pipelines.boards(tenant_id,id,document) VALUES($1,$2,$3)",
+          [
+            other,
+            foreign,
+            JSON.stringify({
+              name: "TEST other tenant",
+              archived: false,
+              stages: [{ id: stageId }],
+            }),
+          ],
+        );
+      });
+      const base = {
+        routeCode: "TEST-EDUCATION",
+        enabled: true,
+        audience: "both",
+        channels: [],
+      };
+      let current = await read();
+      const rules = [
+        ...current.state.rules,
+        ...["lead", "student", "application"].map((entityType) => ({
+          ...base,
+          entityType,
+          stageKey: "TEST-shared",
+        })),
+        ...[boardA, boardB].map((boardId) => ({
+          ...base,
+          entityType: "work",
+          boardId,
+          stageKey: stageId,
+        })),
+      ];
+      await req(200, "/rules", owner, "PUT", {
+        revision: current.revision,
+        rules,
+      });
+      current = await read();
+      assert.equal(current.state.rules.length, rules.length);
+      await req(200, "/activate-test", owner, "POST", {
+        revision: current.revision,
+        index: 2,
+        stageKey: "TEST-shared",
+        entityType: "lead",
+      });
+      current = await read();
+      assert.equal(
+        current.state.cases["TEST-APP-2"]?.application.trigger?.entityType,
+        "lead",
+      );
+      await req(200, "/rules", owner, "PUT", {
+        revision: current.revision,
+        rules: rules.map((r) =>
+          r.entityType === "lead" ? { ...r, enabled: false } : r,
+        ),
+      });
+      current = await read();
+      await req(422, "/activate-test", owner, "POST", {
+        revision: current.revision,
+        index: 2,
+        stageKey: "TEST-shared",
+        entityType: "lead",
+      });
+      await req(200, "/activate-test", owner, "POST", {
+        revision: current.revision,
+        index: 2,
+        stageKey: "TEST-shared",
+        entityType: "student",
+      });
+      current = await read();
+      await req(200, "/activate-test", owner, "POST", {
+        revision: current.revision,
+        index: 2,
+        stageKey: stageId,
+        entityType: "work",
+        boardId: boardA,
+      });
+      current = await read();
+      await req(200, "/activate-test", owner, "POST", {
+        revision: current.revision,
+        index: 2,
+        stageKey: stageId,
+        entityType: "work",
+        boardId: boardB,
+      });
+      current = await read();
+      assert.equal(
+        current.state.cases["TEST-APP-2"]?.application.trigger?.boardId,
+        boardB,
+      );
+      await req(422, "/rules", owner, "PUT", {
+        revision: current.revision,
+        rules: [
+          ...rules,
+          { ...base, entityType: "work", boardId: foreign, stageKey: stageId },
+        ],
+      });
+      await visaTransaction(async (client, scope) => {
+        await client.query(
+          "SELECT set_config('app.work_pipeline_tenant',$1,true)",
+          [scope],
+        );
+        await client.query(
+          "UPDATE local_work_pipelines.boards SET document=jsonb_set(document,'{archived}','true') WHERE tenant_id=$1 AND id=$2",
+          [scope, boardB],
+        );
+      });
+      await req(422, "/activate-test", owner, "POST", {
+        revision: current.revision,
+        index: 2,
+        stageKey: stageId,
+        entityType: "work",
+        boardId: boardB,
+      });
+    },
+  );
 });
