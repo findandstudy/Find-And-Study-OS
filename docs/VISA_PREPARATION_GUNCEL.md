@@ -1,3 +1,18 @@
+# Güncel — Türkiye resmî kaynak taslakları
+
+29 Kasım 2026 · **Staging admini / yayımlanmamış kaynaklar**
+
+- [Vize Hazırlığı → Destinations → Türkiye](https://staging.findandstudy.com/admin/visa-preparation): 4 yeni kesin kapsam; PK/PK/Karaçi, IN/IN/Yeni Delhi, US/US/New York ve PK/US/New York. **7 resmî URL, 15 rotaya bağlı kaynak, 56 belge, 21 süreç adımı.** Bütün dünya vatandaşlık/ikamet kapsamı tamamlandı denmez.
+- Kayıtlar mevcut Excel UI'sinden taslağa alındı. Dört rota ve 15 kaynak editörü tek tek kontrol edildi. Gereklilik, koşul ve kaynak bağları; pasaport, ebeveyn/sponsor, ikamet statüsü, ABD vatandaşlığına göre harç farkları korundu. Önceden var olan TEST seed kayıtları değişmedi.
+- Resmî menüdeki güncel iki sayfalı New York 2026 PDF'si kullanıldı; eski indeks dosyası değiştirildi. **Üç aylık banka dökümü/sponsor alternatifi**, altı aylık sigorta ve ülke vatandaşlığına göre harç ayrımı düzeltildi. İki PDF eki UI'den kaydedildi ve indirme hash'i özgün resmî dosyayla aynı çıktı.
+- Tek açık kaynak engeli Yeni Delhi'nin **22 Ocak 2020** listesinin güncel kapsam/kanal teyididir. Diğer kaynakların canlı resmî metinleri tarayıcı/web ile okundu. 14 kaynakta ek Conflict engeli yoktur ama hepsi hâlâ **taslak**; bağımsız onay verilmedi. Dört önizleme Approval required ile bloke oldu.
+- Son UI tekrar önizlemesi **96/96 Değişmedi**; sistemden export edilen alanlar hazırlanan paketle birebir aynı. Eski kayıtlar korundu; gerçek dosya sayısı 0. Kod değişikliği/deploy/migration/production, gerçek öğrenci veya gerçek gönderim yok. Runtime son sürümü hâlâ 43027bb6 / staging-20261129T132528Z-43027bb6bc4d.
+- Tarihler idari yeniden kontrol tarihi olarak bugün girildi; resmî son geçerlilik tarihi uydurulmadı. Diğer vatandaşlık/ikamet kombinasyonları otomatik kapsama eklenmedi.
+
+[Kaynaklar, kapsam, UI kontrolü ve teyit bekleyenler](VISA_TURKEY_OFFICIAL_SOURCES_2026-11-29.md).
+
+---
+
 # Güncel — Katalog bağlantılı Vize Hazırlığı admini
 
 29 Kasım 2026 · **Staging / yalnız TEST**

@@ -1,0 +1,54 @@
+{
+  "date": "2026-11-29",
+  "routes": 4,
+  "distinctOfficialUrls": 7,
+  "sources": 15,
+  "documents": 56,
+  "steps": 21,
+  "unresolved": [
+    "TEST-TR-IN-IN-DEL-LIST"
+  ],
+  "liveVerifiedSources": 14,
+  "sourcePdfSha256": "a3309b0e1fa10fbdcd76c6c9cdbed57d1f996e403b475bc0996ae4d2156c0022",
+  "pdfDownloadIdentical": true,
+  "exportMatchesPrepared": true,
+  "existingSeedRetained": true,
+  "uiReimportRows": 96,
+  "uiUnchangedRows": 96,
+  "publishedNewRoutes": 0,
+  "realCases": 0,
+  "details": [
+    {
+      "code": "TEST-TR-PK-PK-KHI",
+      "nationality": "PK",
+      "residence": "PK",
+      "applicationCountry": "PK",
+      "documents": 16,
+      "steps": 5
+    },
+    {
+      "code": "TEST-TR-IN-IN-DEL",
+      "nationality": "IN",
+      "residence": "IN",
+      "applicationCountry": "IN",
+      "documents": 14,
+      "steps": 5
+    },
+    {
+      "code": "TEST-TR-US-US-NYC",
+      "nationality": "US",
+      "residence": "US",
+      "applicationCountry": "US",
+      "documents": 12,
+      "steps": 5
+    },
+    {
+      "code": "TEST-TR-PK-US-NYC",
+      "nationality": "PK",
+      "residence": "US",
+      "applicationCountry": "US",
+      "documents": 14,
+      "steps": 6
+    }
+  ]
+}
