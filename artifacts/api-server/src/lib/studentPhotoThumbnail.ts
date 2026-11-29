@@ -64,20 +64,46 @@ async function renderPdfFirstPage(buffer: Buffer): Promise<Buffer | null> {
   if (buffer.length === 0 || buffer.length > MAX_RENDERABLE_PDF_BYTES) return null;
 
   return withPdfRenderSlot(async () => {
-    const tempDirectory = await mkdtemp(join(tmpdir(), "fas-student-photo-"));
-    const pdfPath = join(tempDirectory, "source.pdf");
-    const outputBase = join(tempDirectory, "page");
-    const outputPath = `${outputBase}.jpg`;
+    // The bundled renderer must be the first path. Some production containers
+    // intentionally mount /tmp read-only; creating a temporary directory
+    // before trying pdf-parse would turn a valid PDF into an initials fallback.
     try {
+      const parser = new PDFParse({ data: buffer });
+      try {
+        const screenshot = await parser.getScreenshot({
+          first: 1,
+          desiredWidth: 512,
+          imageBuffer: true,
+          imageDataUrl: false,
+        });
+        const page = screenshot.pages[0];
+        return page?.data ? Buffer.from(page.data) : null;
+      } finally {
+        await parser.destroy();
+      }
+    } catch {
+      // Fall through to optional system renderers. This path is best-effort;
+      // it is deliberately after the bundled renderer so read-only /tmp does
+      // not affect normal PDF photo serving.
+    }
+
+    let tempDirectory: string | undefined;
+    try {
+      tempDirectory = await mkdtemp(join(tmpdir(), "fas-student-photo-"));
+      const pdfPath = join(tempDirectory, "source.pdf");
+      const outputBase = join(tempDirectory, "page");
+      const outputPath = `${outputBase}.jpg`;
       await writeFile(pdfPath, buffer);
-      let rendered = false;
+
       try {
         await execFileAsync(
           "pdftoppm",
           ["-jpeg", "-f", "1", "-l", "1", "-scale-to", "512", "-singlefile", pdfPath, outputBase],
           { timeout: 20_000, maxBuffer: 1024 * 1024 },
         );
-        rendered = true;
+        const renderedBuffer = await readFile(outputPath);
+        await sharp(renderedBuffer).metadata();
+        return renderedBuffer;
       } catch {
         try {
           await execFileAsync(
@@ -95,43 +121,17 @@ async function renderPdfFirstPage(buffer: Buffer): Promise<Buffer | null> {
             ],
             { timeout: 20_000, maxBuffer: 1024 * 1024 },
           );
-          rendered = true;
-        } catch {
-          // Fall through to the bundled, cross-platform renderer below. The
-          // deployed runtime may not have pdftoppm or Ghostscript installed.
-        }
-      }
-      if (rendered) {
-        try {
           const renderedBuffer = await readFile(outputPath);
-          // A renderer can exit successfully but leave an unusable output
-          // behind. Validate it before accepting it as the canonical image.
           await sharp(renderedBuffer).metadata();
           return renderedBuffer;
         } catch {
-          // Use the bundled renderer below.
+          return null;
         }
       }
-
-      // Do not turn a valid PDF photograph into a successful initials image
-      // merely because an optional system binary is unavailable. pdf-parse
-      // ships with pdf.js and a Node canvas implementation, so this fallback
-      // works in the same application bundle on staging and production.
-      const parser = new PDFParse({ data: buffer });
-      try {
-        const screenshot = await parser.getScreenshot({
-          first: 1,
-          desiredWidth: 512,
-          imageBuffer: true,
-          imageDataUrl: false,
-        });
-        const page = screenshot.pages[0];
-        return page?.data ? Buffer.from(page.data) : null;
-      } finally {
-        await parser.destroy();
-      }
+    } catch {
+      return null;
     } finally {
-      await rm(tempDirectory, { recursive: true, force: true });
+      if (tempDirectory) await rm(tempDirectory, { recursive: true, force: true });
     }
   });
 }
