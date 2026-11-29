@@ -138,7 +138,14 @@ export function VisaStageRuleFields({
         ...workflow.data!.state.rules.filter(
           (row) => visaStageBindingKey(row) !== bindingKey,
         ),
-        rule,
+        rule.enabled
+          ? rule
+          : {
+              ...rule,
+              channels: rule.channels.filter(
+                (row) => row.senderId > 0 && row.templateId > 0,
+              ),
+            },
       ];
       await customFetch(VISA_WORKFLOW_API + "/rules", {
         method: "PUT",
@@ -307,7 +314,10 @@ export function VisaStageRuleFields({
             !available ||
             !stageKey ||
             !rule.routeCode ||
-            rule.channels.some((row) => row.senderId < 1 || row.templateId < 1)
+            (rule.enabled &&
+              rule.channels.some(
+                (row) => row.senderId < 1 || row.templateId < 1,
+              ))
           }
           onClick={() => void save()}
         >

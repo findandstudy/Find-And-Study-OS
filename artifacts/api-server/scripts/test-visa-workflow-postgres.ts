@@ -529,6 +529,26 @@ test("separate disposable PostgreSQL and HTTP workflow with synthetic principals
       });
       current = await read();
       assert.equal(current.state.rules.length, rules.length);
+      await req(200, "/rules", owner, "PUT", {
+        revision: current.revision,
+        rules: rules.map((r) =>
+          r.entityType === "lead"
+            ? {
+                ...r,
+                enabled: false,
+                channels: [
+                  { channel: "email", senderId: 999999, templateId: 999999 },
+                ],
+              }
+            : r,
+        ),
+      });
+      current = await read();
+      await req(200, "/rules", owner, "PUT", {
+        revision: current.revision,
+        rules,
+      });
+      current = await read();
       await req(200, "/activate-test", owner, "POST", {
         revision: current.revision,
         index: 2,

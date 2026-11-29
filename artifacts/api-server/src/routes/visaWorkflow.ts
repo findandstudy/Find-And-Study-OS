@@ -233,7 +233,7 @@ router.put(
         const kind = rule.entityType ?? "application";
         if (rule.enabled && !(await visaStageAvailable(client, tenant, rule)))
           throw new VisaPreparationError(422, "unknown_stage");
-        for (const channel of rule.channels) {
+        for (const channel of rule.enabled ? rule.channels : []) {
           try {
             await configurePipelineNotice(
               req,
