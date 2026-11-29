@@ -927,3 +927,16 @@ staging-20261128T090314Z-59a28b040637. API/UI/DB typecheck,11 local DB+ilk login
 plan/eksik yetki kaydı exact-scope auditli işlemle onarıldı; eksik0/audit2,
 ledger146, apphealthy. Dış Academy handoff staging'de kapalı; production yok.
 Ayrıntı AGENT_ACADEMY_INITIAL_ACCESS_2026-11-28.md.
+
+### 29 Kasım — blog alt kategorileri ve editorial SEO
+Feature d2a53307; staging integration c91f456253138fa27608e1082117144cbb0066de,
+release staging-20261129T051230Z-c91f45625313. Additive0150 ile ledger151/151.
+Kategori parent/path/descendant filtreleri, cycle/delete korumaları; editörde
+odak kelime/kısa yanıt/FAQ/kaynak/alt metin/reviewer ve ortak JSON-LD önizleme.
+AI parser/prompt yeni alanları destekler, edit kaynakları korur.23 dil eşliği,
+API/UI typecheck,4 pure/render,disposable PostgreSQL cycle/delete/concurrency,
+190 mevcut build testi ve bundle-budget PASS. Health200/dbConnected true;
+public categories200,anonymous admin401. Staging Blog/GuideDetail tasarımı korundu.
+Admin session expired olduğundan authenticated UI create/save/reopen kabulü
+bekliyor; tamamlandı diye sunma. Gerçek blog içeriği veya production değişmedi.
+Detay STAGING_BLOG_HIERARCHY_SEO_2026-11-29.md.
