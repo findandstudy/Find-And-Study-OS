@@ -18,6 +18,7 @@ import {
   visaInstructions,
   visaRoute,
   visaSource,
+  visaSourceRoutes,
   type VisaCatalogResponse,
 } from "@workspace/api-zod";
 import {
@@ -205,7 +206,7 @@ router.put(
         changed = saveVisaDraft(document.routes, route, actor, now, true);
       } else if (kind === "sources") {
         const source = visaSource.parse(req.body.data);
-        if (!document.routes[source.routeCode])
+        if (visaSourceRoutes(source).some((code) => !document.routes[code]))
           throw new VisaPreparationError(422, "unknown_route");
         const previous =
           document.sources[source.code] &&

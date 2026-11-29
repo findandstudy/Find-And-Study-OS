@@ -1,3 +1,19 @@
+# Güncel — Ortak kaynaklar ve ölçeklenebilir Excel
+
+29 Kasım 2026 · Staging · [Vize Hazırlığı](https://staging.findandstudy.com/admin/visa-preparation) · [Taslak PR #49](https://github.com/findandstudy/Find-And-Study-OS/pull/49)
+
+- Excel: 20.000 veri satırı / 8 MiB; aynı import/export bütçesi, ZIP/formül/güvenlik kontrolleri, 100 satırlık UI önizleme sayfaları. Mevcut 4 MiB katalog JSON sınırı korunur; sınırsız kapasite iddiası veya migration yok.
+- Bir kaynak, açıkça seçilen birden çok rotada kullanılabilir. Aramalı seçim, her rota için dondurulan kaynak kapsamı, bağımsız onay ve sürüm pinleri korunur. Vatandaşlık/ikamet ayrımı otomatik genişlemez.
+- Yeni Excel'de Kaynak Bağlantıları sayfası: SourceCode / RouteCode. Tek hücreye uzun kod listesi yazılmaz. Önceki 8/10 sütunlu dosyalar ve ara AdditionalRouteCodes biçimi okunur; PDF ve eski metadata korunur.
+- Moğolistan ikametli sekiz kapsam tek resmî kaynak kaydına bağlandı; eski yedi kopya kayıt silinmedi. **37 rota / 139 kaynak / 610 belge / 203 adım / 2 PDF** korunur (seed dahil). Yalnız yedi rotanın sourceCode referansı değişti; kalan alanlar birebir aynı. Teyit engeli ve yayımlanmamış durum korunur; bağımsız onaylı güncel rota 0.
+- UI: eski 990/990 Unchanged; 1.191 satırlık sentetik dosya geçerli önizleme aldı, kaydedilmedi. Ortak kaynak aktarımı 141 Update, tekrar 141 Unchanged. Son normalize export/reimport **997/997 Unchanged** (yedi yeni bağlantı satırı), sıfır hata/çakışma.
+- Son staging release **staging-20261129T180429Z-ef05b7da5273**, source **ef05b7da527374384d4fdee55b2ce8794cecd362**. Build/deploy exit0, health ok/dbConnected=true. Exact-candidate frontend206 + admin4 + blog/visa/workflow/PDF51 = **261 PASS**. 23 dil parity, TypeScript ve production build geçti.
+- Önceki öğrenci portalı/Course Finder işleri ve vize taslakları korunur. Production, migration/backfill, gerçek öğrenci, sağlayıcı, e-posta/WhatsApp veya rota/kaynak yayını yapılmadı.
+
+[Kullanım ve teknik sınırlar](VISA_SHARED_SOURCES_AND_WORKBOOK_2026-11-29.md) · [Doğrulama kanıtı](evidence/VISA_SHARED_SOURCES_VERIFICATION_2026-11-29.json)
+
+---
+
 # Güncel — Moğolistan ikameti için Türkiye kaynak taslakları
 
 29 Kasım 2026 · Staging admin UI · Yayın ve gerçek gönderim yok

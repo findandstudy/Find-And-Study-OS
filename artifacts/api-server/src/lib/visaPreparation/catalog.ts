@@ -1,5 +1,7 @@
 import {
   publishedVisaVersion,
+  visaSourceRoutes,
+  visaSourceCoversRoute,
   visaEditableData,
   type VisaCatalog,
   type VisaRecordKind,
@@ -9,6 +11,8 @@ import {
   type VisaRoute,
   type VisaRouteIssue,
 } from "@workspace/api-zod";
+
+import { VISA_MAX_RECORDS } from "./limits";
 
 export class VisaPreparationError extends Error {
   constructor(
@@ -67,7 +71,7 @@ export function saveVisaDraft<T extends { code: string }>(
     (record.draft || !reopen)
   )
     return false;
-  if (!record && Object.keys(records).length >= 200)
+  if (!record && Object.keys(records).length >= VISA_MAX_RECORDS)
     throw new VisaPreparationError(422, "catalog_limit");
   const draft = {
     data,
@@ -86,7 +90,11 @@ function publishRecord<T>(
   record: VisaRecord<T> | undefined,
   actorId: number,
   now: string,
-  metadata: { scope?: string; sourceVersions?: Record<string, number> },
+  metadata: {
+    scope?: string;
+    routeScopes?: Record<string, string>;
+    sourceVersions?: Record<string, number>;
+  },
 ): void {
   if (!record?.draft) throw new VisaPreparationError(409, "missing_draft");
   if (record.draft.editors.includes(actorId))
@@ -135,8 +143,10 @@ export function visaRouteIssues(
     const current = publishedVisaVersion(source);
     if (
       !current ||
-      current.data.routeCode !== route.code ||
-      current.scope !== scope ||
+      !visaSourceCoversRoute(current.data, route.code) ||
+      (current.routeScopes?.[route.code] ??
+        (current.data.routeCode === route.code ? current.scope : undefined)) !==
+        scope ||
       current.data.checkedOn > today ||
       current.data.validThrough < today ||
       current.data.conflict ||
@@ -186,6 +196,7 @@ export function publishVisaRecord(
       throw new VisaPreparationError(422, "invalid_source");
     if (
       !route ||
+      visaSourceRoutes(source).some((code) => !catalog.routes[code]) ||
       source.conflict ||
       source.checkedOn > today ||
       source.validThrough < today ||
@@ -194,6 +205,16 @@ export function publishVisaRecord(
       throw new VisaPreparationError(422, "invalid_source");
     publishRecord(catalog.sources[code], actorId, now, {
       scope: routeScope(visaEditableData(route)),
+      ...(source.additionalRouteCodes?.length
+        ? {
+            routeScopes: Object.fromEntries(
+              visaSourceRoutes(source).map((code) => [
+                code,
+                routeScope(visaEditableData(catalog.routes[code]!)),
+              ]),
+            ),
+          }
+        : {}),
     });
   } else {
     publishRecord(catalog.instructions[code], actorId, now, {});

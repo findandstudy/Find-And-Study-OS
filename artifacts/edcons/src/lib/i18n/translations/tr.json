@@ -11729,6 +11729,8 @@
     "pause": "Bu destinasyonun hazırlığını duraklat",
     "catalogAvailability": "Destinasyonlar, açık ve aktif bir okulu ve kontenjanı mevcut veya belirtilmemiş en az bir aktif programı olan aktif katalog ülkelerinden gelir. Bu, vize kaynaklarının hazır olduğu anlamına gelmez.",
     "sharedTools": "AI talimatları ve Excel içe/dışa aktarımı tüm destinasyonlar için ortaktır. İçe aktarmadan önce dosyadaki destinasyon ve rota kodlarını kontrol edin.",
-    "caseScope": "Yalnız yetkili TEST dosyaları gösterilir. Onay, belge kontrolleri ve tarihli raporlar salt okunur izlenir; gerçek öğrenci erişimi kapalıdır."
+    "caseScope": "Yalnız yetkili TEST dosyaları gösterilir. Onay, belge kontrolleri ve tarihli raporlar salt okunur izlenir; gerçek öğrenci erişimi kapalıdır.",
+    "sharedRoutes": "Bu kaynağı kullanan ek rotalar",
+    "workbookCapacity": "Dosya başına en fazla 20.000 veri satırı ve 8 MB. Önizleme: sayfa başına 100 satır."
   }
 }

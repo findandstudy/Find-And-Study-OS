@@ -91,6 +91,12 @@ export const visaSource = z
   .object({
     code: visaCode,
     routeCode: visaCode,
+    // Explicit additional bindings; omitted on historical single-route sources.
+    additionalRouteCodes: z
+      .array(visaCode)
+      .max(1999)
+      .transform((codes) => [...new Set(codes)].sort())
+      .optional(),
     institution: shortText,
     url: officialUrl,
     text: sourceText,
@@ -105,6 +111,15 @@ export const visaSource = z
   .refine((source) => source.checkedOn <= source.validThrough, {
     path: ["validThrough"],
     message: "Expiry precedes review date",
+  })
+  .transform((source) => {
+    if (source.additionalRouteCodes)
+      source.additionalRouteCodes = source.additionalRouteCodes.filter(
+        (code) => code !== source.routeCode,
+      );
+    if (!source.additionalRouteCodes?.length)
+      delete source.additionalRouteCodes;
+    return source;
   });
 
 /** Operational registry only. Listing a destination grants no route or AI access. */
@@ -149,6 +164,7 @@ export type VisaVersion<T> = {
   publishedBy: number;
   publishedAt: string;
   scope?: string;
+  routeScopes?: Record<string, string>;
   sourceVersions?: Record<string, number>;
 };
 export type VisaRecord<T> = {
@@ -231,4 +247,19 @@ export function visaEditableData<T>(record: VisaRecord<T>): T {
     publishedVisaVersion(record)?.data ??
     record.versions.at(-1)!.data
   );
+}
+
+/** No wildcard or inferred country coverage: every binding is explicit. */
+export function visaSourceRoutes(
+  source: Pick<VisaSource, "routeCode" | "additionalRouteCodes">,
+): string[] {
+  return [
+    ...new Set([source.routeCode, ...(source.additionalRouteCodes ?? [])]),
+  ];
+}
+export function visaSourceCoversRoute(
+  source: Pick<VisaSource, "routeCode" | "additionalRouteCodes">,
+  routeCode: string,
+): boolean {
+  return visaSourceRoutes(source).includes(routeCode);
 }
