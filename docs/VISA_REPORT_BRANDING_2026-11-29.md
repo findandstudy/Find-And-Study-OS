@@ -1,5 +1,13 @@
 # Vize raporu — marka kimliği ve grafikler
 
+## İç içe halkalar — ikinci tasarım revizyonu
+
+Kullanıcının aktivite halkası referansıyla yeni `presentationVersion=4`: belge tamamlığı, güncellik, tutarlılık ve gereklilikler için dört eş merkezli halka; yanında sabit sırada renk anahtarı/başlık/gerçek puan. Genel hazırlık puanı bu kırılımın altında ayrı ve büyük gösterilir. Sıfır puanlı alanın ilerleme yayı çizilmez; iz halkası soluk kalır. Ortada tamamlandı anlamına gelebilecek onay simgesi kullanılmaz. Marka paletinden türetilen dört ton, mevcut diller ve RTL korunur.
+
+Önceki sunum sürümleri ve PDF dosyaları değiştirilmez. Yeni tasarım yeni rapor sürümü yaratır. Yeni test farklı alan puanlarında yay uzunluklarını, sıfır değerde boş halkayı ve genel puanın kırılımdan sonra geldiğini doğrular. Yerel workflow/PDF/bridge testleri 24 PASS; ek halka testi ve gerçek EN/TR/AR/ZH render seti 5 PASS.
+
+Staging kabulü: `staging-20261129T202841Z-1460ebde894f`, entegrasyon head `1460ebde894fb2c3b341c63a2786b03ce165e721`; kaynak commit'leri `194a3fe5` ve `c04b5f91`. API typecheck/build ve 59 API PASS +1 opt-in DB SKIP, 4 admin PASS; `DEPLOY_OK`. Aynı TEST başvuru #6 UI'de v4 ön rapor üretti: `TEST-VISA-TEST-APPLICATION-6-4`, report ID `e19abfb8-f50c-4540-b15a-121126608cb0`. UI indirmesi 3 sayfa / 185701 byte; üç sayfa raster incelendi. Dört halka, sabit sıralı renk anahtarı, başlıklar ve altta genel skor doğru; puan 6/100 korunur. Yerel RTL tasarımında da yön ve hizalar kontrol edildi. Eski raporlar, belgeler ve skor politikası değişmedi; migration, production veya gerçek gönderim yok.
+
 ## Davranış
 
 Yeni raporlar `presentationVersion=3` ile toplam skor halkası ve dört alan kartı/çubuğu kullanır. İlk grafik sürümü 2 de tarihsel olarak desteklenir; sürüm 3 süreç adımlarını kaynak koduyla aynı sayfada tutar. Bunlar hazırlık kontrollerinin görselleştirmesidir; vize olasılığı değildir. Puanlama, 95 toplam tavanı ve kritik eksik kapısı değişmez. Mevcut 23 rapor dili ve RTL aynı etiketleri kullanır.
