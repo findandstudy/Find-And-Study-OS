@@ -72,8 +72,9 @@ test("all supported report locales share the same frozen assessment and expose n
     const html = visaReportHtml(report, locale);
     assert.ok(html.includes(visaWorkflowLabels[locale]!.policy!));
     assert.match(html, /<strong>100<small>\/100<\/small>/);
-    assert.match(html, /class="ring-value">95<small>/);
-    assert.equal((html.match(/class="area-card"/g) || []).length, 4);
+    assert.match(html, /class="overall-number">95<small>/);
+    assert.equal((html.match(/class="legend-row"/g) || []).length, 4);
+    assert.equal((html.match(/class="area-ring"/g) || []).length, 4);
     assert.match(html, /TEST-VISA-/);
     assert.match(html, /\/status/);
     assert.match(html, /https:\/\/staging.findandstudy.com\/api\//);
@@ -92,6 +93,43 @@ test("all supported report locales share the same frozen assessment and expose n
   assert.throws(() => visaReportHtml(tampered, "en"), /report_integrity/);
   assert.throws(() => visaReportHtml(report, "xx"), /unsupported_language/);
 });
+test("nested rings preserve distinct area values, zero stays empty and overall follows the breakdown", () => {
+  const report = reportFixture();
+  report.assessment.areas = {
+    completeness: 80,
+    currency: 55,
+    consistency: 30,
+    requirements: 0,
+  };
+  report.assessment.total = 41;
+  const { snapshotHash, ...snapshot } = report;
+  report.snapshotHash = visaHash(snapshot);
+  const html = visaReportHtml(report, "en");
+  const rings = [
+    ...html.matchAll(
+      /class="area-ring" data-area="([^"]+)"[\s\S]*?r="([0-9]+)"[\s\S]*?stroke-dasharray="([0-9.]+) /g,
+    ),
+  ];
+  assert.deepEqual(
+    rings.map((row) => row[1]),
+    ["completeness", "currency", "consistency"],
+  );
+  rings.forEach((row, index) =>
+    assert.ok(
+      Math.abs(
+        Number(row[3]) / (2 * Math.PI * Number(row[2])) -
+          [0.8, 0.55, 0.3][index],
+      ) < 0.00001,
+    ),
+  );
+  assert.match(html, /<strong>0<small>\/100/);
+  assert.match(html, /class="overall-number">41<small>/);
+  assert.ok(
+    html.indexOf('class="nested-breakdown"') <
+      html.indexOf('class="overall-result"'),
+  );
+});
+
 test("the reused HTML renderer denies all external resource requests", async () => {
   let closed = false;
   const decisions: string[] = [];

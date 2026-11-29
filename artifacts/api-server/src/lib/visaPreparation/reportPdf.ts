@@ -66,7 +66,7 @@ export function visaReportHtml(report: VisaCaseReport, locale: string): string {
   <p class="meta">${label("language")}: ${escape(report.sourceLanguage)} → ${escape(locale)}</p>
   <p><a href="${statusUrl}">${label("current")}</a></p><footer class="footer">${escape(report.reference)} · ${escape(report.createdAt.slice(0, 10))} · TEST</footer>
   </body></html>`;
-  if (![2, 3].includes(report.presentationVersion ?? 0)) return html;
+  if (![2, 3, 4].includes(report.presentationVersion ?? 0)) return html;
   const brand = report.branding;
   const color = (value: string | undefined, fallback: string) =>
     value && /^#[a-f0-9]{6}$/i.test(value) ? value : fallback;
@@ -94,7 +94,7 @@ export function visaReportHtml(report: VisaCaseReport, locale: string): string {
     return n;
   };
   const total = numeric(report.assessment.total);
-  const summary = `<section class="score-dashboard">
+  let summary = `<section class="score-dashboard">
     <div class="overall"><div class="ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="51" fill="none" stroke="#e5ebf3" stroke-width="9"/><circle cx="60" cy="60" r="51" fill="none" stroke="${primary}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${total * 3.2044} 320.44" transform="rotate(-90 60 60)"/></svg><div class="ring-value">${total}<small>/100</small></div></div><div><h2>${label("score")}</h2><p class="meta">${label("policy")}</p></div></div>
     <div class="area-grid">${Object.entries(report.assessment.areas)
       .map(
@@ -102,12 +102,57 @@ export function visaReportHtml(report: VisaCaseReport, locale: string): string {
           `<div class="area-card"><div class="area-heading"><span class="area-index">0${index + 1}</span><strong>${numeric(score)}<small>/100</small></strong></div><p>${label(key)}</p><div class="track"><div style="width:${numeric(score)}%;background:${index % 2 ? accent : primary}"></div></div></div>`,
       )
       .join("")}</div></section>`;
+  if (report.presentationVersion === 4) {
+    const mix = (a: string, b: string) =>
+      "#" +
+      [1, 3, 5]
+        .map((offset) =>
+          Math.round(
+            (parseInt(a.slice(offset, offset + 2), 16) +
+              parseInt(b.slice(offset, offset + 2), 16)) /
+              2,
+          )
+            .toString(16)
+            .padStart(2, "0"),
+        )
+        .join("");
+    const colors = [
+      primary,
+      accent,
+      mix(accent, "#059669"),
+      mix(primary, "#a855f7"),
+    ];
+    const keys = [
+      "completeness",
+      "currency",
+      "consistency",
+      "requirements",
+    ] as const;
+    const areas = keys.map((key, index) => ({
+      key,
+      score: numeric(report.assessment.areas[key]),
+      color: colors[index],
+      radius: 98 - index * 22,
+    }));
+    summary = `<section class="score-dashboard nested-dashboard">
+      <div class="nested-breakdown"><div class="nested-chart"><svg viewBox="0 0 240 240" aria-hidden="true">${areas
+        .map((area) => {
+          const circumference = 2 * Math.PI * area.radius;
+          return `<circle cx="120" cy="120" r="${area.radius}" fill="none" stroke="${area.color}" stroke-opacity=".10" stroke-width="15"/>${area.score > 0 ? `<circle class="area-ring" data-area="${area.key}" cx="120" cy="120" r="${area.radius}" fill="none" stroke="${area.color}" stroke-width="15" stroke-linecap="round" stroke-dasharray="${(area.score * circumference) / 100} ${circumference}" transform="rotate(-90 120 120)"/>` : ""}`;
+        })
+        .join(
+          "",
+        )}<circle cx="120" cy="120" r="14" fill="${primary}" fill-opacity=".06"/><path d="M114 120l4 4 8-9" fill="none" stroke="${primary}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <div class="nested-legend">${areas.map((area, index) => `<div class="legend-row"><span class="legend-dot" style="background:${area.color}"></span><div class="legend-label"><small>0${index + 1}</small><span>${label(area.key)}</span></div><strong>${area.score}<small>/100</small></strong></div>`).join("")}</div></div>
+      <div class="overall-result"><div><h2>${label("score")}</h2><p class="meta">${label("policy")}</p></div><div class="overall-number">${total}<small>/100</small></div></div></section>`;
+  }
   const newHeader = `<header class="report-header"><div class="brand-lockup">${logo ? `<img class="report-logo" src="${escape(logo.dataUrl)}" alt="${escape(brand?.name || report.brand)}"/>` : `<div class="brand">${escape(brand?.name || report.brand)}</div>`}</div><div class="report-meta"><strong>${escape(report.createdAt.slice(0, 10))}</strong><br><span>v${report.version}</span></div></header><section class="report-title"><div class="title-mark"></div><div><h1>${title}</h1><p class="meta">${escape(report.reference)}</p></div></section>`;
   // Static CSS/SVG only: no JS, canvas, third-party fonts or render-time network.
   const styles = `<style>
     :root{--brand:${primary};--accent:${accent}}body{color:#17283e}h2{color:var(--brand)}
     .report-header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e0e7ef;padding-bottom:16px;gap:20px}.brand-lockup{max-width:72%}.report-logo{display:block;max-width:220px;max-height:65px;object-fit:contain}.brand{color:var(--brand)}.report-meta{text-align:end;color:#64748b;font-size:10px}.report-title{display:flex;gap:13px;align-items:center;padding:20px 0 8px}.title-mark{width:5px;height:49px;background:var(--accent);border-radius:8px}.report-title h1{color:var(--brand);margin:0 0 4px}.notice{font-size:9px;background:#f7f9fc}.identity{margin-bottom:15px}.score-dashboard{break-inside:avoid;border:1px solid #e0e7ef;border-radius:16px;padding:17px;background:#fafcfe;margin:16px 0}.overall{display:flex;align-items:center;gap:20px;padding-bottom:17px;border-bottom:1px solid #e0e7ef}.overall h2{font-size:16px;margin:0 0 7px}.overall .meta{max-width:300px}.ring{position:relative;flex:0 0 110px;width:110px;height:110px}.ring svg{width:110px;height:110px}.ring-value{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:800;color:var(--brand);direction:ltr}.ring-value small{font-size:11px;margin:9px 0 0 3px}.area-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:14px}.area-card{background:white;border:1px solid #e6ebf2;border-radius:10px;padding:12px}.area-heading{display:flex;justify-content:space-between;align-items:center;direction:ltr}.area-index{font-size:10px;color:#72829a}.area-heading strong{font-size:20px;color:var(--brand)}.area-heading small{font-size:10px;font-weight:400}.area-card p{font-weight:600;font-size:11px;margin:4px 0 10px}.track{height:5px;background:#e9eef5;border-radius:6px;overflow:hidden}.track div{height:5px;border-radius:6px}th{background:#eef2f7;color:var(--brand)}a{color:var(--brand)}.source{padding:9px 12px;border:1px solid #e3e9f1;border-radius:8px}.footer{border-top:1px solid #e0e7ef;padding-top:10px}
-  ${report.presentationVersion === 3 ? "li{break-inside:avoid;margin-bottom:8px}" : ""}
+  ${[3, 4].includes(report.presentationVersion ?? 0) ? "li{break-inside:avoid;margin-bottom:8px}" : ""}
+  ${report.presentationVersion === 4 ? `.nested-dashboard{padding:20px;background:#fafcfe}.nested-breakdown{display:flex;align-items:center;gap:24px}.nested-chart{width:225px;flex:0 0 225px;direction:ltr}.nested-chart svg{display:block;width:225px;height:225px}.nested-legend{flex:1;min-width:0}.legend-row{display:flex;align-items:center;gap:10px;border-bottom:1px solid #e4eaf2;padding:13px 0;break-inside:avoid}.legend-row:last-child{border:0}.legend-dot{width:9px;height:9px;border-radius:50%;flex:0 0 9px}.legend-label{flex:1;min-width:0}.legend-label small{display:block;font-size:8px;letter-spacing:1px;color:#7a879b}.legend-label span{font-size:11px;font-weight:600}.legend-row strong{font-size:23px;white-space:nowrap;color:var(--brand);direction:ltr}.legend-row strong small{font-size:9px;font-weight:400;margin-inline-start:2px}.overall-result{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-top:15px;padding:17px 17px 12px;border-top:1px solid #dce5ef;background:white;border-radius:10px}.overall-result h2{font-size:15px;margin:0 0 5px}.overall-result .meta{font-size:9px;max-width:300px}.overall-number{font-size:47px;font-weight:800;color:var(--brand);line-height:1.2;white-space:nowrap;direction:ltr}.overall-number small{font-size:12px;font-weight:500;color:#72829a;margin-inline-start:3px}` : ""}
   </style>`;
   return html
     .replace("</head>", styles + "</head>")
