@@ -3,6 +3,7 @@ import crypto from "crypto";
 export type RegistrationTemplateCandidate = {
   id: number;
   entityType: string;
+  name?: string | null;
   language: string;
   version: number;
   publishedAt?: Date | string | null;
@@ -21,7 +22,11 @@ function time(value: Date | string | null | undefined): number {
 
 /** Choose one deterministic, newest published template per type/language pair. */
 export function pickLatestRegistrationTemplates<T extends RegistrationTemplateCandidate>(rows: T[]): T[] {
-  const sorted = [...rows].sort((a, b) =>
+  // Specialty agreements share the legacy Company/Individual schema, but
+  // are not standard agency-onboarding options.
+  const sorted = rows.filter((row) =>
+    !/^(?:campus ambassador|dorm booking)\b/u.test(normalizeRegistrationKey(row.name)),
+  ).sort((a, b) =>
     (b.version - a.version)
     || (time(b.publishedAt) - time(a.publishedAt))
     || (time(b.createdAt) - time(a.createdAt))
