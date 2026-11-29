@@ -1,5 +1,7 @@
 # Türkiye — resmî vize kaynakları ve UI kayıt kontrolü
 
+**Güncel ek:** Aşağıdaki ilk dört kapsamlı kayıt tarihsel teslimdir. Aynı gün yapılan [kapsam genişletmesi](VISA_TURKEY_COVERAGE_EXPANSION_2026-11-29.md) toplamı 28 rotaya çıkardı; Yeni Delhi'nin resmî yetki/kanal bağlantısı çözüldü. Güncel rakam ve sınırlar ek belgede yer alır.
+
 29 Kasım 2026 · Yalnız staging admini · Tüm yeni kayıtlar yayımlanmamış taslak
 
 ## Kaydedilen kapsam

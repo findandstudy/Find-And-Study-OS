@@ -1,4 +1,20 @@
-# Güncel — Türkiye resmî kaynak taslakları
+# Güncel — Türkiye vatandaşlık / ikamet kapsam genişletmesi
+
+29 Kasım 2026 · **Staging admin UI / yalnız yayımlanmamış taslaklar**
+
+- [Vize Hazırlığı → Destinations → Türkiye](https://staging.findandstudy.com/admin/visa-preparation): **24 yeni tam kapsam**, toplam **28 rota, 130 rotaya bağlı kaynak / 14 farklı resmî veya yetkilendirilmiş URL, 498 belge maddesi, 162 süreç adımı**. Önceden var olan TEST seed bu sayılara dahil değildir ve korunmuştur.
+- On vatandaşlık (PK, IN, US, BD, NG, NP, BT, CN, KZ, MN), altı ikamet/başvuru ülkesi (PK, IN, US, BD, NP, NG). Herkesin kendi ülkesinden başvuru yaptığı varsayılmadı: ABD, Hindistan ve Nijerya'daki yabancı ikamet şartları ayrı kayıtlıdır. Kathmandu/Nepal, New Delhi/India ile karıştırılmaz. Bütün dünya veya bu on ülkenin bütün yerel konsoloslukları kapsandı denmez.
+- **Yeni Delhi:** canlı resmî Contact, 20 Nisan 2022 VAC/yetki bölgesi ve 3 Mayıs 2024 genel sticker sayfası okundu. Sonuncu öğrenim başvurularını açıkça 22 Ocak 2020 eğitim listesine yönlendirir, Gateway kanalını doğrular. Eski “erişilemedi/kanal/yetki bölgesi bilinmiyor” metni kaldırıldı; kaynak Conflict=false. Bu bir 2026 belge-listesi güncellemesi veya elçilikten şahsi yazılı teyit iddiası değildir; yayın tarihleri kaynak metninde kalır. 2022 ücretleri güncel sayılmadı.
+- **Dakka:** resmî eğitim notu, İngilizce belgeler, bir yıllık banka/solvency ve kurumsal kabul iletimi; Şubat 2026 Mosaic tek yetkili merkez duyurusu. **Nijerya:** elçiliğin Haziran 2026 duyurusuyla yetkilendirilmiş Sefa Student Visa listesi, altı aylık banka/son on günde düzenlenme, merkez sigortası ve yabancılarda Nijerya ikameti. Ocak Lagos kapanışı, Haziran açılış duyurusu karşısında güncel kural yapılmadı. TRNC transit hükümleri alınmadı.
+- **UI testi:** 28 rota ve 130 gerçek kaynak editörü tek tek açıldı. Vatandaşlık/ikamet/başvuru/hedef, belge koşulları, kaynak rota bağları ve sağlayıcının resmî yetkilendirme bağlantıları kontrol edildi. İlk Excel önizlemesi 722 Create + 7 Update + 16 Unchanged, sıfır hata/çakışma; Save draft sonrası yeniden önizleme **745/745 Unchanged**. Export dosyası kanonik parser ile tekrar karşılaştırıldı. Öğrenci sayısı hâlâ **0**; hepsi taslak/Approval required.
+- **Açık sınır:** mevcut model her eşleşmeyi ayrı tutar; her kayıt türünde 200 kayıt, dosyada 1000 satır sınırı vardır. Şu an toplam seed dahil 29 rota/131 kaynak vardır. Tüm dünya çarpımı tamamlanmadı. Bunun için ortak ülke/ikamet/mission kural paketleri ve açık istisnalarla kalıtım gerekir; sahte ALL vatandaşlığı, varsayılan eşleşme veya farklı ülke listesinin kopyası eklenmedi. Zorunlu Valid through alanına girilen gün, yalnız idari tekrar-kontrol günüdür; resmî geçerlilik süresi iddiası değildir.
+- Veri UI ile staging'e kaydedildi; uygulama kodu, migration, deploy, production, gerçek öğrenci, model çağrısı veya mesaj gönderimi yok. Bağımsız kaynak/rota onayı verilmedi. Runtime **43027bb6** korunur. Önceki işler ve untracked PDF çıktıları korunur.
+
+[Kapsam ve kanıt](VISA_TURKEY_COVERAGE_EXPANSION_2026-11-29.md) · [Export/tekrar test verisi](evidence/VISA_TURKEY_EXPANSION_VERIFICATION_2026-11-29.json).
+
+---
+
+# Önceki teslim — Türkiye resmî kaynak taslakları
 
 29 Kasım 2026 · **Staging admini / yayımlanmamış kaynaklar**
 
