@@ -7,6 +7,7 @@ import {
   type VisaWorkflowResponse,
   type VisaStageRule,
 } from "@workspace/api-zod";
+import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
@@ -27,6 +28,10 @@ export function VisaStageRuleFields({
   available?: boolean;
 }) {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const canConfigure = ["super_admin", "admin", "manager"].includes(
+    user?.role ?? "",
+  );
   const binding = {
     stageKey,
     ...(entityType !== "application" ? { entityType } : {}),
@@ -38,6 +43,7 @@ export function VisaStageRuleFields({
     queryKey: ["visa-workflow"],
     queryFn: () => customFetch<VisaWorkflowResponse>(VISA_WORKFLOW_API),
     retry: false,
+    enabled: canConfigure,
   });
   const templates = useQuery({
     queryKey: ["visa-workflow", "wa-templates"],
@@ -90,7 +96,7 @@ export function VisaStageRuleFields({
     );
   }, [bindingKey, workflow.data]);
   // This module is absent outside the exact staging/local capability boundary.
-  if (workflow.isError) return null;
+  if (!canConfigure || workflow.isError) return null;
   if (!workflow.data) return <p role="status">{t("common.loading")}</p>;
   const email = rule.channels.find((row) => row.channel === "email"),
     wa = rule.channels.find((row) => row.channel === "whatsapp");
