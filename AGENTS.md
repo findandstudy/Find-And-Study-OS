@@ -1032,3 +1032,18 @@ Application Guides / Planning and Documents oldu. Yeniörnek
 Eski bütün gövdeler yeniden yazılmadı; yeniAIkuralları kalıcı,ortaknetwork mevcut
 yayınlara uygulanır. Reader hardcap2000detail+2000blog; daha büyük hacim için
 indeks/pagination kapısı açık. Tamkanıt STAGING_CONTENT_NETWORK_2026-11-29.md.
+
+### 29 Kasım — kaynak kapsamı, okuma araçları ve çeviri sürümü
+Feature236065ff origin'de; staging integrationb874219b+d96fe6ad,
+release staging-20261129T081013Z-d96fe6ad3ad4,health/dbConnected true.
+Beş türe özel AI amaç/kaynak kapsamı; gerçek okuma timestamp+hash;
+AI dışkaynak allowlist+tekrarlı içlink temizliği; kaynak-hash bağlı çeviri
+staleuyarısı; semantik SSR; ortak23dil bölüm menüsü ve yayınlıCSVindirme.
+19odaklı+190frontendtest/API/UItypecheck/build/i18n/bundle PASS.
+UI ID7 menü tıklama ve gerçekCSVdownload11satır/3sütun PASS.
+YeniUIAI ID8 gerçeksourceEvidence1+FAQ3/SEO dolu,taslak kaldı.
+İlkfrontendaktarım boşluğu gerçekUI'da yakalanıp ayrıadaya alındı ve düzeltildi.
+Sonstaginglayoutuyarlaması Git'te d96fe6ad; integrationremote push henüz
+kanıtlanmadı (terminal input0width). Production/migration/gerçekmesaj yok.
+Detay STAGING_EDITORIAL_IMPROVEMENTS_2026-11-29.md. Bu iş uygulama/test
+olarak kapandı; sıradaki yetkili iş ayrı VisaPreparationcheckout ikinci dilimi.
