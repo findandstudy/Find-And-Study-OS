@@ -1,3 +1,4 @@
+import { AccountPasswordForm } from "@/components/AccountPasswordForm";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useAuth } from "@/hooks/use-auth";
@@ -439,14 +440,7 @@ export default function StudentAccount() {
             <Card className="border-none shadow-lg shadow-black/5 p-6">
               <h2 className="font-display font-bold text-lg mb-6">{t("account.securityTitle")}</h2>
               <div className="space-y-4">
-                <div className="p-5 rounded-xl bg-blue-50 border border-blue-200">
-                  <p className="font-bold text-blue-800 flex items-center gap-2">
-                    <Shield className="w-5 h-5" /> {t("account.securedAccount")}
-                  </p>
-                  <p className="text-sm text-blue-700 mt-2">
-                    {t("account.securedAccountDesc")}
-                  </p>
-                </div>
+                <AccountPasswordForm />
                 <div className="p-5 rounded-xl border border-border/50 space-y-2">
                   <p className="font-semibold text-foreground">{t("account.accountDetails")}</p>
                   <div className="flex justify-between text-sm">

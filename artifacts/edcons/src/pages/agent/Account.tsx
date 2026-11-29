@@ -1,3 +1,4 @@
+import { AccountPasswordForm } from "@/components/AccountPasswordForm";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/hooks/use-auth";
@@ -114,8 +115,7 @@ export default function AgentAccount() {
   const [form, setForm] = useState({ firstName: "", lastName: "", phoneCode: "+90", phoneNumber: "", email: "", avatarUrl: "" });
   const [saving, setSaving] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
-  const [pwForm, setPwForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
-  const [changingPw, setChangingPw] = useState(false);
+
 
   useEffect(() => {
     if (user) {
@@ -203,29 +203,6 @@ export default function AgentAccount() {
     } finally {
       setSaving(false);
     }
-  }
-
-  async function handleChangePassword() {
-    if (pwForm.newPassword !== pwForm.confirmPassword) {
-      toast({ title: t("account.toastError"), description: t("login.passwordsNoMatch"), variant: "destructive" });
-      return;
-    }
-    if (pwForm.newPassword.length < 6) {
-      toast({ title: t("account.toastError"), description: t("teamPage.passwordMinLength"), variant: "destructive" });
-      return;
-    }
-    setChangingPw(true);
-    try {
-      await customFetch("/api/users/me/change-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentPassword: pwForm.currentPassword, newPassword: pwForm.newPassword }),
-      });
-      setPwForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
-      toast({ title: t("teamPage.passwordUpdated"), description: t("teamPage.passwordUpdated") });
-    } catch (err: any) {
-      toast({ title: t("account.toastError"), description: err.message, variant: "destructive" });
-    } finally { setChangingPw(false); }
   }
 
   async function handleSaveLang(code: string) {
@@ -386,34 +363,7 @@ export default function AgentAccount() {
                   </div>
                 </Card>
 
-                <Card className="border shadow-sm p-6">
-                  <div className="flex items-center gap-3 mb-5">
-                    <div className="w-8 h-8 rounded-lg bg-amber-500/10 flex items-center justify-center">
-                      <KeyRound className="w-4 h-4 text-amber-600" />
-                    </div>
-                    <h3 className="font-display font-semibold text-base">{t("settingsPage.changePassword")}</h3>
-                  </div>
-                  <div className="grid sm:grid-cols-3 gap-4">
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-medium text-muted-foreground">{t("common.current")} {t("login.passwordLabel")}</Label>
-                      <Input type="password" value={pwForm.currentPassword} onChange={e => setPwForm(f => ({ ...f, currentPassword: e.target.value }))} className="h-10" />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-medium text-muted-foreground">{t("login.newPassword")}</Label>
-                      <Input type="password" value={pwForm.newPassword} onChange={e => setPwForm(f => ({ ...f, newPassword: e.target.value }))} placeholder={t("teamPage.passwordPlaceholder")} className="h-10" />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-medium text-muted-foreground">{t("login.confirmPassword")}</Label>
-                      <Input type="password" value={pwForm.confirmPassword} onChange={e => setPwForm(f => ({ ...f, confirmPassword: e.target.value }))} className="h-10" />
-                    </div>
-                  </div>
-                  <div className="flex justify-end mt-5 pt-4 border-t border-border/50">
-                    <Button onClick={handleChangePassword} disabled={changingPw || !pwForm.currentPassword || !pwForm.newPassword} variant="outline" size="sm" className="gap-2 px-6">
-                      {changingPw ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
-                      {t("teamPage.updatePassword")}
-                    </Button>
-                  </div>
-                </Card>
+                <Card className="border shadow-sm p-6"><AccountPasswordForm /></Card>
               </div>
             </div>
           </TabsContent>
