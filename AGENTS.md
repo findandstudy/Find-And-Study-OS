@@ -962,3 +962,14 @@ record/body mevcutken yeni sourceUrls alanı boş, JSON-LD citation yok. Bunlar
 bu testte elle doldurulmadı veya onarıldı diye sunulmadı. Reviewer/date isteğe
 uygun boş; görsel üretilmediğinden cover/alt/social image boş. Sonraki düzeltmede
 bu iki entegrasyon boşluğunu ele al. Detay mevcut blog SEO kabul raporunda.
+
+### 29 Kasım — AI blog kategori seçici ve sourceUrls boşluğu kapandı
+Code5fc37a81; stagingde75d272e9ce0e490aaa7613920a947996d3d477,
+release staging-20261129T061250Z-de75d272e9ce. AI formunda Auto+parent/child
+kategori seçimi var; seçilenID serverda doğrulanıp model seçiminden öncelikli
+korunur. Insert öncesi hierarchylock altında yeniden kontrol edilir. sourceUrls
+başarıyla okunan gerçek kaynaklardan otomatik tekilleştirilir; modelden alınmaz.
+API/UI typecheck,23dil i18n,4blog,190build,bundle,health PASS. UI'da dropdown'dan
+alt kategori seçip yeni İngilizce taslakID3 üretildi; kaynak alanı ve Article
+citation otomatik doldu,full reload/reopen ile korundu. İki açık gap kapandı.
+Yeni migration/backfill/production yok; taslaklar yayınlanmadı. Detay blograporu.

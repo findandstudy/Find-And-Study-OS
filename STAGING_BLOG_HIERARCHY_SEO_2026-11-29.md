@@ -69,3 +69,25 @@ Observed defects/limitations (not repaired or masked during this test):
 2. AI source record and article body reference the successfully read UCAS URL, while the new Source URLs field stays empty after reload. Article JSON-LD citation is consequently absent. Sources are not lost from the source record/body, but the new editorial-source projection is not fully connected.
 
 Draft remains unpublished. No manual source patch, regeneration, code deployment, production action or external student/agent message was performed in this test. Previous UI-save acceptance remains valid; this separate live-provider generation test identified the two remaining integration gaps.
+
+## AI category picker and source mapping closure
+User requested fixing both remaining live-generation gaps and staging UI reacceptance.
+Feature commit5fc37a81; staging integrationde75d272e9ce0e490aaa7613920a947996d3d477.
+Release staging-20261129T061250Z-de75d272e9ce; image findandstudy-staging-app:blog-ai-de75d272.
+
+Changes:
+- AI form now has a labelled Category control with Auto plus full stored parent/child paths. Explicit selection is sent as a validated numeric category ID and takes precedence over model category output. Omitted/null preserves existing automatic selection.
+- Invalid/missing selected categories are rejected. Before inserting the draft, the category is rechecked under the same hierarchy advisory lock to avoid a concurrent deletion leaving an orphan assignment.
+- Editorial sourceUrls are populated server-side from successfully read sources, deduplicated independently of model-produced links. Source records and article body are retained. No old article backfill was performed.
+- Existing translated Category/Auto labels were reused. API/UI TypeScript,23-locale key/placeholder checks,4 blog tests,full API/UI builds,190 existing frontend tests and bundle budget PASS. No migration.
+
+UI test:
+- Created English article How to Build a University Application Timeline and Document Tracker through Create with AI.
+- Chose TEST Blog UI / TEST Applications from the new dropdown BEFORE generation. Editorial direction did not name or request a category.
+- Supplied https://www.ucas.com/international plus general planning notes. UI source record confirmed one successfully read web source.
+- System generated draftID3,slug university-application-timeline-document-tracker,with selected child,body/excerpt,focus/related keywords,summary,3FAQs,meta title52/meta description159,OG/Twitter text.
+- New Source URLs field contained the UCAS URL automatically; no manual source entry or correction after generation.
+- JSON-LD Article citation contained the same URL and BreadcrumbList contained Blog → TEST Blog UI → TEST Applications → article.
+- Cancel/reload/reopen confirmed the saved category trail, source URL, citation,keyword and summary persisted. Draft remained unpublished.
+- Exact-release health200,dbConnected true,guarded deployment PASS; existing staging integration/notification safety settings unchanged.
+Both previously reported gaps are closed for new AI generation. Existing draftID2 was preserved unchanged. No production Apply, real messages or signed records were touched.
