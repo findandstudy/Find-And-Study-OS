@@ -72,7 +72,9 @@ import {
   selectLocalizedEntityDelivery,
 } from "./publicLocalizedEntityContract";
 import fs from "node:fs";
-import { readPublicContentLinks } from "./publicContentNetwork";
+import { readPublicContentNavigation } from "./publicContentNetwork";
+import { readLocalizedBlogEditorial } from '@workspace/api-zod';
+import { resolveBlogBodyLinks } from './blogAiDraft';
 import path from "node:path";
 
 const PILOT_LIST_LIMIT = 12;
@@ -1700,7 +1702,7 @@ async function readArticleDetail(
     ? boundedString(translated.metaDescription, 2_000).trim()
     : post.metaDescription;
   const localizedSeo = translationAvailable && translated ? translated : baseSeo;
-  const editorial = readBlogEditorial(translationAvailable && translated ? translated.editorial ?? {} : baseSeo);
+  const editorial = translationAvailable && translated?readLocalizedBlogEditorial(baseSeo,translated.editorial??{}):readBlogEditorial(baseSeo);
   if(!editorial.sourceLabels && Array.isArray(baseContent.sources))editorial.sourceLabels=Object.fromEntries(baseContent.sources.flatMap(source=>isRecord(source)&&typeof source.url==='string'&&typeof source.title==='string'?[[source.url,source.title]]:[]));
   const guideImage=post.featuredImageUrl||`/api/public/web/guides/${post.slug}-${post.id}/visual.png?locale=${route.locale}`;
   const ogTitle = boundedString(localizedSeo.ogTitle, 500).trim() || null;
@@ -2059,7 +2061,11 @@ export async function getPublicCatalogRenderModel(route:PublicCatalogRenderRoute
   const value={...result.value};
   const ref=value.kind==='article_detail'?{kind:'article' as const,id:value.article.id}:value.kind==='program_detail'?{kind:'program' as const,id:value.program.id}:value.kind==='university_detail'?{kind:'university' as const,id:value.university.id}:value.kind==='city_detail'?{kind:'city' as const,id:value.city.id}:value.kind==='destination_detail'&&value.destination.catalogCountryId?{kind:'destination' as const,id:value.destination.catalogCountryId}:undefined;
   if(ref){
-    try{value.contentLinks=await readPublicContentLinks({locale:route.locale,ref});}catch{value.contentLinks=[];console.error('[content-network] Related content unavailable');}
+    try{
+      const navigation=await readPublicContentNavigation({locale:route.locale,ref,...(value.kind==='article_detail'?{body:value.article.body,bindings:value.article.editorial?.linkBindings}:{})});
+      value.contentLinks=navigation.links;
+      if(value.kind==='article_detail'&&navigation.body!==undefined)value.article={...value.article,body:navigation.body};
+    }catch{value.contentLinks=[];if(value.kind==='article_detail')value.article={...value.article,body:resolveBlogBodyLinks(value.article.body,[],[],route.locale)};console.error('[content-network] Related content unavailable');}
     if(value.kind==='article_detail')value.relatedArticles=[];
   }
   return {...result,value};

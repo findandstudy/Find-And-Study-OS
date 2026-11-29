@@ -1,10 +1,11 @@
 import { db, websiteBlogPostsTable } from "@workspace/db";
 import { and, eq, isNotNull, lte, sql } from "drizzle-orm";
-import { contentKey, contentReferenceSchema, readBlogEditorial, selectContentLinks, type ContentNode, type ContentReference } from "@workspace/api-zod";
+import { contentKey, contentReferenceSchema, readBlogEditorial, readLocalizedBlogEditorial, selectContentLinks, type ContentNode, type ContentReference } from "@workspace/api-zod";
 import { parseDetailContent } from "./websiteDetailContentContract";
 import { publicCatalogSlug, publicCatalogRouteKey } from "./publicCatalogRouteContract";
 import { PROGRAM_SUPPORTED_LOCALES } from "./programTranslationContract";
 import { readRegisteredContentLinkPaths } from './publicWebDiscoveryReadModel';
+import { resolveBlogBodyLinks } from './blogAiDraft';
 
 // The deployed CMS is single-site, like the existing public page/blog readers.
 // No caller-supplied tenant/organization or private CRM tables are accepted here.
@@ -78,7 +79,7 @@ export async function readContentNetworkNodes(locale: string): Promise<ContentNo
     const title=source?post.title:post.translatedTitle;
     if(typeof title!=='string'||!title.trim()||!(source?post.hasBody:post.translatedBody))continue;
     const raw=source?post.editorial:post.translatedEditorial;
-    const editorial=readBlogEditorial(raw);
+    const editorial=source?readBlogEditorial(raw):readLocalizedBlogEditorial(post.editorial,raw);
     if((raw as Record<string,unknown>|null)?.robotsIndex===false)continue;
     nodes.push({kind:'article',id:post.id,title,canonicalPath:`/${locale}/guides/${post.slug}-${post.id}`,locale,
       keywords:[editorial.focusKeyword,editorial.relatedKeywords].filter(Boolean).join(' '),references:editorial.relatedEntities,excluded:editorial.excludedEntities,automatic:editorial.automaticLinks});
@@ -88,9 +89,12 @@ export async function readContentNetworkNodes(locale: string): Promise<ContentNo
 }
 
 export async function readPublicContentLinks(input:{locale:string;path?:string;ref?:ContentReference}) {
+  return (await readPublicContentNavigation(input)).links;
+}
+export async function readPublicContentNavigation(input:{locale:string;path?:string;ref?:ContentReference;body?:string;bindings?:NonNullable<import('@workspace/api-zod').BlogEditorial['linkBindings']>}) {
   const nodes=await readContentNetworkNodes(input.locale);
   const source=nodes.find(node=>input.ref?contentKey(node)===contentKey(input.ref):node.canonicalPath===input.path);
-  return source?selectContentLinks(source,nodes):[];
+  return {links:source?selectContentLinks(source,nodes):[],body:input.body===undefined?undefined:resolveBlogBodyLinks(input.body,input.bindings??[],nodes,input.locale)};
 }
 export function approvedContentReferences(value:unknown,candidates:readonly ContentNode[]):ContentReference[]{
   if(!Array.isArray(value))return [];
