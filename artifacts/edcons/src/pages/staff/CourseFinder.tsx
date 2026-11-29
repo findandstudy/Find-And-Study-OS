@@ -818,7 +818,7 @@ export default function CourseFinder() {
             />
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">{t("courseFinderPage.country")}</Label>
               <MultiSelectFilter
@@ -933,9 +933,7 @@ export default function CourseFinder() {
               </Select>
             </div>
 
-          </div>
-
-          <div className="flex min-w-0 flex-wrap items-center gap-2" data-testid="course-finder-results-toolbar">
+          <div className="col-span-full flex min-w-0 flex-wrap items-center gap-2 self-end lg:col-span-3" data-testid="course-finder-results-toolbar">
               <div
                 className="inline-flex h-9 items-center overflow-hidden rounded-xl border border-border/70 bg-muted/50 p-0.5 shadow-sm"
                 role="group"
@@ -1091,6 +1089,7 @@ export default function CourseFinder() {
                   {meta.total} {translateUi(uiLanguage, "program")}{meta.total !== 1 ? "s" : ""} {translateUi(uiLanguage, "found")} </div>
               )}
             </div>
+          </div>
           </div>
         </div>
 
