@@ -279,7 +279,7 @@ export function VisaWorkflowPanel({
             </p>
             <p className="text-sm">
               {t("visaPreparation.routeCode")}:{" "}
-              <code dir="ltr">{item.routeCode}</code>
+              <code dir="ltr">{item.routeCode || t("visaPreparation.sourceIssue")}</code>
             </p>
             {(!portal || student) && (
               <div className="space-y-3 rounded-xl border p-4">
