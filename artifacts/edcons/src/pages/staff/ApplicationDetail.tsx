@@ -135,6 +135,8 @@ export default function ApplicationDetail({ id, basePath = "/staff" }: Props) {
     switch (result.kind) {
       case "ok":
         queryClient.invalidateQueries({ queryKey: [`/api/applications/${id}`] });
+        queryClient.invalidateQueries({ queryKey: ["visa-application", Number(id)] });
+        queryClient.invalidateQueries({ queryKey: ["visa-workflow"] });
         toast({ title: t("applicationDetailPage.stageUpdated") });
         return true;
       case "conflict":
