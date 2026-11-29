@@ -11702,5 +11702,27 @@
     "currency": "Resminamalaryň täzeligi",
     "consistency": "Maglumatlaryň ylalaşyklylygy",
     "requirements": "Talaplaryň ýerine ýetirilmegi"
+  },
+  "visaAdmin": {
+    "overview": "Umumy syn",
+    "destinations": "Niýetlenen ýurtlar",
+    "requirements": "Resminama talaplary",
+    "approvedRoutes": "Tassyklanan hereket edýän ugurlar",
+    "addDestination": "Ýurt goşmak",
+    "coverage": "Ugurlaryň gurşawy",
+    "coverageHint": "Bir ýurt ähli raýatlyk we ýaşaýyş ýerlerini gurşamaýar. Diňe takyk gabat gelýän, tassyklanan we hereket edýän ugurlar laýykdyr.",
+    "support": "Bar bolan ýüz tutujylara taýýarlyk goldawy",
+    "activation": "Soňky kabuldan soň açylýar; tassyklanan depozit gaýtadan soralmaýar.",
+    "evidence": "Bar resminamalary ulanyň, ýetmeýänini soraň we baha bermezden öň habarly razylyk alyň.",
+    "assessment": "Diňe tassyklanan häzirki çeşmeler; web gözlegi ýa-da wiza netijesini çaklamak ýok.",
+    "reporting": "Seneli we wersiýaly hasabat kemçilikleri hem maslahatlary görkezýär, wiza kepilligi ýok.",
+    "scoreRule": "Taýýarlyk baly iň köp 95/100; wiza almak ähtimallygy däl.",
+    "branding": "Hasabat nyşany ygtyýarly talyp–agentlik gatnaşygyna laýyk. Hyzmatdaş nyşany goldawy garaşylýar.",
+    "authorityType": "Çeşmäniň ygtyýary",
+    "government": "Döwlet edarasy",
+    "consulate": "Konsullyk",
+    "authorized_provider": "Ygtyýarly üpjün ediji",
+    "authorization": "Resmi ygtyýar salgysy",
+    "pause": "Bu ýurt boýunça taýýarlygy duruzmak"
   }
 }

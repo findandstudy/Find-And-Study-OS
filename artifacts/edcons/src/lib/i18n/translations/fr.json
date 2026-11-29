@@ -11702,5 +11702,27 @@
     "currency": "Actualité des documents",
     "consistency": "Cohérence des informations",
     "requirements": "Exigences satisfaites"
+  },
+  "visaAdmin": {
+    "overview": "Vue d’ensemble",
+    "destinations": "Destinations",
+    "requirements": "Documents requis",
+    "approvedRoutes": "Parcours approuvés et à jour",
+    "addDestination": "Ajouter une destination",
+    "coverage": "Couverture des parcours",
+    "coverageHint": "Une destination ne couvre pas toutes les nationalités et résidences. Seuls les parcours exacts approuvés et à jour sont admissibles.",
+    "support": "Aide à la préparation pour les candidats existants",
+    "activation": "Accès après admission définitive ; aucun nouveau dépôt confirmé n’est demandé.",
+    "evidence": "Réutiliser les documents, demander les pièces manquantes et recueillir un consentement éclairé avant évaluation.",
+    "assessment": "Uniquement les sources du parcours approuvées et à jour ; aucune recherche web ni prédiction de visa.",
+    "reporting": "Rapports datés et versionnés indiquant les manques et conseils, sans garantie de visa.",
+    "scoreRule": "Score de préparation plafonné à 95/100 ; ce n’est pas une probabilité de visa.",
+    "branding": "La marque du rapport respecte la relation autorisée étudiant–agence. Le logo partenaire reste en attente.",
+    "authorityType": "Autorité de la source",
+    "government": "Organisme public",
+    "consulate": "Consulat",
+    "authorized_provider": "Prestataire agréé",
+    "authorization": "URL de l’autorisation officielle",
+    "pause": "Suspendre la préparation pour cette destination"
   }
 }

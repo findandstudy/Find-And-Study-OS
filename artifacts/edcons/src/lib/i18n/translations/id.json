@@ -11703,5 +11703,27 @@
     "currency": "Kemutakhiran dokumen",
     "consistency": "Konsistensi informasi",
     "requirements": "Pemenuhan persyaratan"
+  },
+  "visaAdmin": {
+    "overview": "Ringkasan",
+    "destinations": "Tujuan",
+    "requirements": "Persyaratan dokumen",
+    "approvedRoutes": "Rute disetujui dan berlaku",
+    "addDestination": "Tambah tujuan",
+    "coverage": "Cakupan rute",
+    "coverageHint": "Satu tujuan tidak mencakup semua kewarganegaraan atau domisili. Hanya rute tepat yang disetujui dan berlaku dapat digunakan.",
+    "support": "Dukungan persiapan bagi pemohon yang sudah terdaftar",
+    "activation": "Akses setelah penerimaan akhir; deposit terkonfirmasi tidak diminta kembali.",
+    "evidence": "Gunakan dokumen yang ada, minta yang kurang, dan dapatkan persetujuan setelah penjelasan sebelum penilaian.",
+    "assessment": "Hanya sumber rute yang disetujui dan berlaku; tanpa pencarian web atau prediksi hasil visa.",
+    "reporting": "Laporan bertanggal dan berversi menunjukkan kekurangan dan saran tanpa jaminan visa.",
+    "scoreRule": "Skor kesiapan maksimal 95/100; bukan peluang memperoleh visa.",
+    "branding": "Merek laporan mengikuti hubungan siswa–agen yang berwenang. Dukungan logo mitra masih menunggu.",
+    "authorityType": "Otoritas sumber",
+    "government": "Instansi pemerintah",
+    "consulate": "Konsulat",
+    "authorized_provider": "Penyedia berwenang",
+    "authorization": "URL rujukan izin resmi",
+    "pause": "Jeda persiapan tujuan ini"
   }
 }

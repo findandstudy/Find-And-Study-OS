@@ -11702,5 +11702,27 @@
     "currency": "Attualità dei documenti",
     "consistency": "Coerenza delle informazioni",
     "requirements": "Requisiti soddisfatti"
+  },
+  "visaAdmin": {
+    "overview": "Panoramica",
+    "destinations": "Destinazioni",
+    "requirements": "Documenti richiesti",
+    "approvedRoutes": "Percorsi approvati e aggiornati",
+    "addDestination": "Aggiungi destinazione",
+    "coverage": "Copertura dei percorsi",
+    "coverageHint": "Una destinazione non copre tutte le cittadinanze o residenze. Sono validi solo percorsi esatti, approvati e aggiornati.",
+    "support": "Supporto alla preparazione per candidati esistenti",
+    "activation": "Accesso dopo ammissione definitiva; il deposito confermato non viene richiesto di nuovo.",
+    "evidence": "Riutilizzare i documenti, richiedere quelli mancanti e ottenere il consenso informato prima della valutazione.",
+    "assessment": "Solo fonti approvate e aggiornate del percorso; nessuna ricerca web o previsione del visto.",
+    "reporting": "Rapporti datati e versionati con carenze e raccomandazioni, senza garanzia del visto.",
+    "scoreRule": "Punteggio di preparazione massimo 95/100; non è una probabilità di ottenere il visto.",
+    "branding": "Il marchio del rapporto segue il rapporto autorizzato studente–agenzia. Logo partner in attesa.",
+    "authorityType": "Autorità della fonte",
+    "government": "Ente pubblico",
+    "consulate": "Consolato",
+    "authorized_provider": "Fornitore autorizzato",
+    "authorization": "URL dell’autorizzazione ufficiale",
+    "pause": "Sospendi la preparazione per questa destinazione"
   }
 }

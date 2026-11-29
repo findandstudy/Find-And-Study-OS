@@ -11702,5 +11702,27 @@
     "currency": "Tính cập nhật tài liệu",
     "consistency": "Tính nhất quán thông tin",
     "requirements": "Đáp ứng yêu cầu"
+  },
+  "visaAdmin": {
+    "overview": "Tổng quan",
+    "destinations": "Điểm đến",
+    "requirements": "Yêu cầu hồ sơ",
+    "approvedRoutes": "Lộ trình đã duyệt còn hiệu lực",
+    "addDestination": "Thêm điểm đến",
+    "coverage": "Phạm vi lộ trình",
+    "coverageHint": "Một điểm đến không bao gồm mọi quốc tịch và nơi cư trú. Chỉ dùng lộ trình khớp chính xác, đã duyệt và còn hiệu lực.",
+    "support": "Hỗ trợ chuẩn bị cho người đã nộp đơn",
+    "activation": "Mở sau khi có thư chấp nhận cuối cùng; không yêu cầu lại khoản đặt cọc đã xác nhận.",
+    "evidence": "Dùng lại hồ sơ hiện có, yêu cầu phần thiếu và lấy đồng ý sau khi được thông tin trước đánh giá.",
+    "assessment": "Chỉ dùng nguồn đã duyệt, còn hiệu lực của lộ trình; không tìm web hay dự đoán thị thực.",
+    "reporting": "Báo cáo có ngày và phiên bản nêu phần thiếu và khuyến nghị, không bảo đảm thị thực.",
+    "scoreRule": "Điểm sẵn sàng tối đa 95/100; không phải xác suất được cấp thị thực.",
+    "branding": "Thương hiệu báo cáo theo quan hệ sinh viên–đại lý được cấp quyền. Hỗ trợ logo đối tác đang chờ.",
+    "authorityType": "Thẩm quyền nguồn",
+    "government": "Cơ quan nhà nước",
+    "consulate": "Lãnh sự quán",
+    "authorized_provider": "Đơn vị được ủy quyền",
+    "authorization": "URL căn cứ ủy quyền chính thức",
+    "pause": "Tạm dừng chuẩn bị cho điểm đến này"
   }
 }
