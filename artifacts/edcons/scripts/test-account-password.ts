@@ -5,6 +5,7 @@ import { validatePasswordPolicy } from '../src/components/password-policy';
 import { validatePassword } from '../../api-server/src/lib/passwordPolicy';
 import { AGENT_ROLES, STAFF_ROLES } from '../../../lib/roles/src';
 import { clearAuthCache, getAuthCache, getStickyUser, setAuthCache, setStickyUser } from '../src/lib/auth-cache';
+import { accountRoute } from '../src/lib/accountRoute';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 test('self-service policy matches the API for short, incomplete and valid passwords', () => {
@@ -13,7 +14,7 @@ test('self-service policy matches the API for short, incomplete and valid passwo
   }
 });
 test('student, partner and staff surfaces reuse the same accessible credential form', () => {
-  for (const path of ['student/Account.tsx', 'agent/Account.tsx', 'staff/Settings.tsx']) {
+  for (const path of ['student/Account.tsx', 'agent/Account.tsx', 'staff/Settings.tsx', 'institution/Account.tsx']) {
     const source = read(`../src/pages/${path}`);
     assert.match(source, /<AccountPasswordForm\s*\/>/);
     assert.doesNotMatch(source, /newPassword\.length < 6|handleChangePassword/);
@@ -24,6 +25,14 @@ test('student, partner and staff surfaces reuse the same accessible credential f
   assert.match(form, /validatePasswordPolicy\(form.newPassword\)/);
   assert.match(form, /form.newPassword !== form.confirmPassword/);
   assert.doesNotMatch(form, /localStorage|sessionStorage|console\./);
+});
+test('profile menu sends each supported account to its own portal settings', () => {
+  for (const role of ['agent', 'sub_agent', 'agent_staff']) assert.equal(accountRoute(role), '/agent/account');
+  for (const role of ['admin', 'super_admin', 'manager']) assert.equal(accountRoute(role), '/admin/settings');
+  for (const role of ['staff', 'consultant', 'editor', 'accountant']) assert.equal(accountRoute(role), '/staff/settings');
+  assert.equal(accountRoute('student'), '/student/account');
+  assert.equal(accountRoute('institution_user'), '/institution/account');
+  assert.match(read('../src/App.tsx'), /path="\/institution\/account" component=\{InstitutionAccount\}/);
 });
 test('all existing account-role families retain their shared account routes', () => {
   assert.deepEqual(AGENT_ROLES, ['agent', 'sub_agent', 'agent_staff']);
