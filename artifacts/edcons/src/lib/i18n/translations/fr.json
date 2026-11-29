@@ -14,7 +14,13 @@
     "answer": "Réponse",
     "previewHint": "Les aperçus sont estimatifs. Les mots-clés guident la rédaction. Les données structurées décrivent le contenu visible sans garantir un résultat enrichi.",
     "invalid": "Vérifiez les champs, les URL HTTPS et les questions-réponses complètes.",
-    "parentCategory": "Catégorie parente"
+    "parentCategory": "Catégorie parente",
+    "authorType": "Type d’auteur",
+    "authorName": "Nom de l’auteur",
+    "authorUrl": "URL du profil de l’auteur",
+    "organization": "Équipe éditoriale",
+    "person": "Auteur individuel",
+    "automaticLinks": "Ajouter automatiquement les liens pertinents"
   },
   "universityStatus": {
     "activateConfirm": "Activer les {count} universités sélectionnées ? Seuls les programmes dont le statut est actif redeviendront visibles. Les candidatures existantes restent inchangées.",

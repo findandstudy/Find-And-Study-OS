@@ -72,6 +72,7 @@ import {
   selectLocalizedEntityDelivery,
 } from "./publicLocalizedEntityContract";
 import fs from "node:fs";
+import { readPublicContentLinks } from "./publicContentNetwork";
 import path from "node:path";
 
 const PILOT_LIST_LIMIT = 12;
@@ -1700,12 +1701,14 @@ async function readArticleDetail(
     : post.metaDescription;
   const localizedSeo = translationAvailable && translated ? translated : baseSeo;
   const editorial = readBlogEditorial(translationAvailable && translated ? translated.editorial ?? {} : baseSeo);
+  if(!editorial.sourceLabels && Array.isArray(baseContent.sources))editorial.sourceLabels=Object.fromEntries(baseContent.sources.flatMap(source=>isRecord(source)&&typeof source.url==='string'&&typeof source.title==='string'?[[source.url,source.title]]:[]));
+  const guideImage=post.featuredImageUrl||`/api/public/web/guides/${post.slug}-${post.id}/visual.png?locale=${route.locale}`;
   const ogTitle = boundedString(localizedSeo.ogTitle, 500).trim() || null;
   const ogDescription = boundedString(localizedSeo.ogDescription, 2_000).trim() || null;
-  const ogImageUrl = boundedString(baseSeo.ogImageUrl, 2_048).trim() || null;
+  const ogImageUrl = boundedString(baseSeo.ogImageUrl, 2_048).trim() || guideImage;
   const twitterTitle = boundedString(localizedSeo.twitterTitle, 500).trim() || null;
   const twitterDescription = boundedString(localizedSeo.twitterDescription, 2_000).trim() || null;
-  const twitterImageUrl = boundedString(baseSeo.twitterImageUrl, 2_048).trim() || null;
+  const twitterImageUrl = boundedString(baseSeo.twitterImageUrl, 2_048).trim() || guideImage;
   const readTimeValue = Number(baseContent.readTime);
   const seoState = await resolvePublishedEntitySeoState({
     entityType: "article",
@@ -1809,8 +1812,8 @@ async function readArticleDetail(
       body,
       editorial,
       categories: categoryTrail,
-      imageUrl: post.featuredImageUrl,
-      authorName: author ? [author.firstName, author.lastName].filter(Boolean).join(" ") : null,
+      imageUrl: guideImage,
+      authorName: editorial.authorName || (editorial.authorType==='Person'&&author?[author.firstName,author.lastName].filter(Boolean).join(' '):'Find And Study'),
       publishedAt: post.publishedAt.toISOString(),
       updatedAt: post.updatedAt.toISOString(),
       readTime: blogPresentation(body, editorial).readTime,
@@ -2018,7 +2021,7 @@ function refresh(key: string, route: PublicCatalogRenderRoute): Promise<PublicCa
   return pending;
 }
 
-export async function getPublicCatalogRenderModel(
+async function getBasePublicCatalogRenderModel(
   route: PublicCatalogRenderRoute,
 ): Promise<{ value: PublicCatalogRenderModel; cacheStatus: PublicCatalogRenderCacheStatus }> {
   const key = cacheKey(route);
@@ -2048,6 +2051,19 @@ export async function getPublicCatalogRenderModel(
 }
 
 export function getPublicCatalogCacheGeneration(): number { return cacheGeneration; }
+
+/** Link authority is read fresh, outside the long-lived page cache. A withdrawn
+ * target must not remain linked because an unrelated source page was cached. */
+export async function getPublicCatalogRenderModel(route:PublicCatalogRenderRoute):Promise<{value:PublicCatalogRenderModel;cacheStatus:PublicCatalogRenderCacheStatus}>{
+  const result=await getBasePublicCatalogRenderModel(route);
+  const value={...result.value};
+  const ref=value.kind==='article_detail'?{kind:'article' as const,id:value.article.id}:value.kind==='program_detail'?{kind:'program' as const,id:value.program.id}:value.kind==='university_detail'?{kind:'university' as const,id:value.university.id}:value.kind==='city_detail'?{kind:'city' as const,id:value.city.id}:value.kind==='destination_detail'&&value.destination.catalogCountryId?{kind:'destination' as const,id:value.destination.catalogCountryId}:undefined;
+  if(ref){
+    try{value.contentLinks=await readPublicContentLinks({locale:route.locale,ref});}catch{value.contentLinks=[];console.error('[content-network] Related content unavailable');}
+    if(value.kind==='article_detail')value.relatedArticles=[];
+  }
+  return {...result,value};
+}
 
 export function applyPublicCatalogRenderCacheInvalidation(input: PublicCatalogInvalidation = {}): number {
   if (input.detailTemplate) invalidatePublishedDetailLayout(input.detailTemplate);

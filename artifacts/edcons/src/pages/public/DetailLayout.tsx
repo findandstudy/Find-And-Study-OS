@@ -4,6 +4,7 @@ import { DetailPreviewContext } from "./DetailPreviewContext";
 import { customFetch } from "@workspace/api-client-react";
 import { defaultDetailLayout, parseDetailLayout, type DetailLayoutKind, type DetailSectionPresentation } from "@/lib/website/detailLayoutContract";
 import { LanguageCourseBanner } from "./LanguageCourseBanner";
+import { ContentLinks } from "@/components/public/ContentLinks";
 
 const previewSectionLabels: Record<string, string> = {
   gallery: "Image gallery", highlights: "Highlights", cautions: "Things to consider", curriculum: "Curriculum",
@@ -167,5 +168,5 @@ export function DetailLayout({ kind, children, sectionOrder, sectionPresentation
       return order(a) - order(b);
     });
   const nonce = typeof document !== "undefined" ? document.querySelector<HTMLMetaElement>('meta[name="csp-nonce"]')?.content : undefined;
-  return <div ref={root} className={`public-detail detail-${kind}`}>{appearanceCss && <style nonce={nonce} data-detail-appearance>{appearanceCss}</style>}{nodes}</div>;
+  return <div ref={root} className={`public-detail detail-${kind}`}>{appearanceCss && <style nonce={nonce} data-detail-appearance>{appearanceCss}</style>}{nodes}{!templatePreview && <ContentLinks />}</div>;
 }

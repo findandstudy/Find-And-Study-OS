@@ -1,3 +1,4 @@
+import { ContentLinks } from "@/components/public/ContentLinks";
 import { blogPresentation } from "@workspace/api-zod";
 import { blogArticleStructuredData, type BlogEditorial } from "@workspace/api-zod";
 import { PublicPageHeader } from "./PublicPageHeader";
@@ -125,27 +126,13 @@ export default function GuideDetail({ routeKey }: { routeKey: string }) {
             {guide.data.readTime ? <span>{guide.data.readTime} {t("blog.minRead")}</span> : null}
           </div>
           {guide.data.editorial?.shortAnswer ? <p className="mb-6 text-lg leading-8">{guide.data.editorial.shortAnswer}</p> : null}
-          {guide.data.excerpt ? <p className="inner-guide-lead">{guide.data.excerpt}</p> : null}
+          {!guide.data.editorial?.shortAnswer && guide.data.excerpt ? <p className="inner-guide-lead">{guide.data.excerpt}</p> : null}
           <div className="guide-html prose prose-slate max-w-none dark:prose-invert" dangerouslySetInnerHTML={{ __html: sanitizePublicHtmlContent(blogPresentation(guide.data.body, guide.data.editorial).body) }} />
           {blogPresentation(guide.data.body, guide.data.editorial).faq.length ? <section className="mt-8 space-y-3">{blogPresentation(guide.data.body, guide.data.editorial).faq.map(item => <details key={item.question} className="rounded-xl border p-4"><summary className="cursor-pointer font-semibold">{item.question}</summary><p className="mt-3 whitespace-pre-line leading-7">{item.answer}</p></details>)}</section> : null}
-          {blogPresentation(guide.data.body, guide.data.editorial).sourceUrls.length ? <ul className="mt-8 space-y-2">{blogPresentation(guide.data.body, guide.data.editorial).sourceUrls.map(url => <li key={url}><a href={url} rel="noopener noreferrer" className="break-all text-primary underline">{url}</a></li>)}</ul> : null}
+          {blogPresentation(guide.data.body, guide.data.editorial).sourceUrls.length ? <ul className="mt-8 space-y-2">{blogPresentation(guide.data.body, guide.data.editorial).sourceUrls.map(url => <li key={url}><a href={url} rel="noopener noreferrer" className="break-all text-primary underline">{guide.data.editorial?.sourceLabels?.[url]||url}</a></li>)}</ul> : null}
           {guide.data.editorial?.reviewerName ? <p className="mt-6 text-sm text-muted-foreground">{guide.data.editorial.reviewerName}{guide.data.editorial.reviewedOn ? " · " + guide.data.editorial.reviewedOn : ""}</p> : null}
         </article>
-        {guide.related.length > 0 ? (
-          <section className="inner-guide-related" aria-label={copy("blog.badge", "The Blog")}>
-            <div className="inner-guide-related-heading"><span>{copy("blog.badge", "The Blog")}</span><h2>{copy("blog.readMore", "Read more")}</h2></div>
-            <div className="inner-guide-related-grid">
-              {guide.related.map((item) => (
-                <Link key={item.id} href={item.canonicalPath} className="inner-guide-related-card">
-                  <p>{new Date(item.publishedAt).toLocaleDateString(lang)}</p>
-                  <h3>{item.title}</h3>
-                  {item.excerpt ? <span>{item.excerpt}</span> : null}
-                  <strong>{copy("blog.readMore", "Read more")}<ArrowRight aria-hidden="true" /></strong>
-                </Link>
-              ))}
-            </div>
-          </section>
-        ) : null}
+        <ContentLinks />
         <Link href={localePath("/blog")} className="inner-guide-back"><ArrowLeft aria-hidden="true" />{copy("blog.badge", "The Blog")}</Link>
       </div>
     </main>

@@ -14,7 +14,13 @@
     "answer": "Jogap",
     "previewHint": "Gözlegiň deslapky görnüşi takmynydyr. Açar sözler mazmuny meýilleşdirmäge kömek edýär. Düzümli maglumat görünýän mazmuny düşündirýär we baý netijäni kepillendirmeýär.",
     "invalid": "Meýdanlary, HTTPS çeşmeleri we doly sorag-jogaplary barlaň.",
-    "parentCategory": "Ýokarky kategoriýa"
+    "parentCategory": "Ýokarky kategoriýa",
+    "authorType": "Awtor görnüşi",
+    "authorName": "Awtoryň ady",
+    "authorUrl": "Awtoryň profil salgysy",
+    "organization": "Redaksiýa topary",
+    "person": "Aýratyn awtor",
+    "automaticLinks": "Degişli baglanyşyklary awtomatik goş"
   },
   "universityStatus": {
     "activateConfirm": "Saýlanan {count} uniwersiteti işjeňleşdirmelimi? Diňe öz ýagdaýy işjeň bolan okuw maksatnamalary gaýtadan görüner. Bar bolan arzalara üýtgeşme girizilmez.",

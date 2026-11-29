@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import type { BlogEditorial } from "@workspace/api-zod";
+import { contentNetworkTitles, contentKey, type ContentNode, type BlogEditorial } from "@workspace/api-zod";
+import { customFetch } from "@workspace/api-client-react";
 import { useI18n } from "@/hooks/use-i18n";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 
-export function BlogEditorialFields({ value, onChange }: {
-  value: BlogEditorial; onChange: (value: BlogEditorial) => void;
+export function BlogEditorialFields({ value, onChange,locale }: {
+  value: BlogEditorial; onChange: (value: BlogEditorial) => void; locale?:string;
 }) {
-  const { t } = useI18n();
+  const { t,lang } = useI18n();
+  const [candidates,setCandidates]=useState<ContentNode[]>([]);
+  const [search,setSearch]=useState('');
+  useEffect(()=>{const controller=new AbortController();customFetch<{nodes:ContentNode[]}>(`/api/website/content-link-candidates?locale=${encodeURIComponent(locale??lang)}`,{signal:controller.signal}).then(value=>setCandidates(value.nodes)).catch(()=>setCandidates([]));return ()=>controller.abort();},[locale,lang]);
   const sourceValue = (value.sourceUrls ?? []).join("\n");
   const [sourceText, setSourceText] = useState(sourceValue);
   const lastSourceValue = useRef(sourceValue);
@@ -34,6 +38,20 @@ export function BlogEditorialFields({ value, onChange }: {
     </div>
     {field("shortAnswer", t("blogSeo.shortAnswer"), true)}
     {field("imageAlt", t("blogSeo.imageAlt"))}
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Label>{t('blogSeo.authorType')}<select className="mt-2 w-full rounded-lg border bg-background p-2" value={value.authorType??'Organization'} onChange={e=>update({authorType:e.target.value as 'Organization'|'Person'})}><option value="Organization">{t('blogSeo.organization')}</option><option value="Person">{t('blogSeo.person')}</option></select></Label>
+      <Label>{t('blogSeo.authorName')}<Input value={value.authorName??'Find And Study'} onChange={e=>update({authorName:e.target.value})}/></Label>
+      <Label>{t('blogSeo.authorUrl')}<Input type="url" value={value.authorUrl??''} onChange={e=>update({authorUrl:e.target.value||undefined})}/></Label>
+    </div>
+    <fieldset className="space-y-3 rounded-xl border p-4">
+      <legend className="px-2 font-semibold">{contentNetworkTitles[lang]}</legend>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={value.automaticLinks!==false} onChange={e=>update({automaticLinks:e.target.checked})}/>{t('blogSeo.automaticLinks')}</label>
+      <Input aria-label={t('common.search')} placeholder={t('common.search')} value={search} onChange={e=>setSearch(e.target.value)}/>
+      <div className="max-h-52 space-y-2 overflow-y-auto">{candidates.filter(item=>item.title.toLocaleLowerCase().includes(search.toLocaleLowerCase())).slice(0,80).map(item=>{
+        const selected=value.relatedEntities?.some(ref=>contentKey(ref)===contentKey(item))??false;
+        return <label key={contentKey(item)} className="flex items-start gap-2 text-sm"><input type="checkbox" checked={selected} disabled={!selected&&(value.relatedEntities?.length??0)>=8} onChange={e=>{const ref={kind:item.kind,id:item.id};update({relatedEntities:e.target.checked?[...(value.relatedEntities??[]),ref]:(value.relatedEntities??[]).filter(r=>contentKey(r)!==contentKey(item)),excludedEntities:e.target.checked?(value.excludedEntities??[]).filter(r=>contentKey(r)!==contentKey(item)):[...(value.excludedEntities??[]).filter(r=>contentKey(r)!==contentKey(item)),ref].slice(0,30)});}}/><span>{item.title}</span></label>;
+      })}</div>
+    </fieldset>
     <div className="space-y-1.5"><Label htmlFor="blog-article-type">{t("blogSeo.articleType")}</Label>
       <select id="blog-article-type" className="w-full rounded-lg border bg-background p-2" value={value.articleType ?? "Article"}
         onChange={e => update({ articleType: e.target.value as "Article" | "BlogPosting" })}>

@@ -18,6 +18,16 @@ import {
 } from "../lib/programTranslationContract";
 
 const router: IRouter = Router();
+router.get("/public/web/content-links", async (req,res):Promise<void> => {
+  const {contentLinkLocale,readPublicContentLinks}=await import("../lib/publicContentNetwork");
+  const locale=contentLinkLocale(req.query.locale);
+  const path=typeof req.query.path==='string'?req.query.path:'';
+  const {safeContentPath}=await import('@workspace/api-zod');
+  if(!locale||!safeContentPath(path,locale)){res.status(400).json({error:'Invalid content path'});return;}
+  res.setHeader('Cache-Control','no-store');
+  try{res.json({links:await readPublicContentLinks({locale,path})});}
+  catch{res.status(503).json({error:'Related content unavailable'});}
+});
 const PUBLIC_THEME_KEYS = new Set([
   "colors.primary", "colors.secondary", "colors.accent", "colors.background", "colors.card", "colors.border", "colors.text", "colors.muted",
   "colors.heroStart", "colors.heroEnd", "colors.heroText", "colors.heroOverlay", "buttons.primaryBg", "buttons.primaryText",
@@ -175,6 +185,18 @@ router.get("/public/web/guides", async (req: Request, res: Response): Promise<vo
   });
 });
 
+router.get('/public/web/guides/:routeKey/visual.png',async(req,res):Promise<void>=>{
+  const locale=normalizeProgramLocale(req.query.locale);
+  const route=matchPublicCatalogRenderPath(`/${locale}/guides/${String(req.params.routeKey)}`);
+  if(!route||route.kind!=='article_detail'||!route.identity){res.sendStatus(404);return;}
+  try{
+    const {value}=await getPublicCatalogRenderModel(route);
+    if(value.kind!=='article_detail'){res.sendStatus(404);return;}
+    const {blogGuideVisual}=await import('../lib/blogGuideVisual');
+    const png=await blogGuideVisual(value.article.title,value.article.body);
+    res.setHeader('Cache-Control','public,max-age=60');res.type('png').send(png);
+  }catch{res.sendStatus(503);}
+});
 router.get("/public/web/guides/:routeKey", async (req: Request, res: Response): Promise<void> => {
   const locale = normalizeProgramLocale(req.query.locale);
   const path = `/${locale}/guides/${String(req.params.routeKey)}`;

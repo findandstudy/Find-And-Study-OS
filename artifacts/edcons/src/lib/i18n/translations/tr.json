@@ -14,7 +14,13 @@
     "answer": "Yanıt",
     "previewHint": "Arama önizlemeleri tahminidir. Anahtar kelimeler içerik planlamasına yön verir. Yapılandırılmış veri görünür içeriği açıklar ve zengin sonuç garantisi vermez.",
     "invalid": "İçerik alanlarını, HTTPS kaynak URL’lerini ve soru-yanıt çiftlerini kontrol edin.",
-    "parentCategory": "Üst kategori"
+    "parentCategory": "Üst kategori",
+    "authorType": "Yazar türü",
+    "authorName": "Yazar adı",
+    "authorUrl": "Yazar profil bağlantısı",
+    "organization": "Editör ekibi",
+    "person": "Bireysel yazar",
+    "automaticLinks": "İlgili bağlantıları otomatik ekle"
   },
   "universityStatus": {
     "activateConfirm": "Seçilen {count} üniversite aktif edilsin mi? Yalnız kendi durumu aktif olan programlar yeniden görünür. Mevcut başvurular değişmez.",

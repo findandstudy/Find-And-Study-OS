@@ -14,7 +14,13 @@
     "answer": "답변",
     "previewHint": "검색 미리보기는 예상입니다. 키워드는 콘텐츠 기획에 사용됩니다. 구조화된 데이터는 보이는 콘텐츠를 설명하며 리치 결과를 보장하지 않습니다.",
     "invalid": "필드, HTTPS 출처 URL 및 질문과 답변을 확인하세요.",
-    "parentCategory": "상위 카테고리"
+    "parentCategory": "상위 카테고리",
+    "authorType": "작성자 유형",
+    "authorName": "작성자 이름",
+    "authorUrl": "작성자 프로필 URL",
+    "organization": "편집팀",
+    "person": "개인 작성자",
+    "automaticLinks": "관련 링크 자동 추가"
   },
   "universityStatus": {
     "activateConfirm": "선택한 대학 {count}개를 활성화하시겠습니까? 자체 상태가 활성인 프로그램만 다시 표시됩니다. 기존 지원서에는 영향이 없습니다.",

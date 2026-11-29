@@ -14,7 +14,13 @@
     "answer": "Jawaban",
     "previewHint": "Pratinjau merupakan perkiraan. Kata kunci memandu penulisan. Data terstruktur menjelaskan konten yang terlihat dan tidak menjamin hasil kaya.",
     "invalid": "Periksa kolom, URL HTTPS dan kelengkapan pertanyaan serta jawaban.",
-    "parentCategory": "Kategori induk"
+    "parentCategory": "Kategori induk",
+    "authorType": "Jenis penulis",
+    "authorName": "Nama penulis",
+    "authorUrl": "URL profil penulis",
+    "organization": "Tim editorial",
+    "person": "Penulis individu",
+    "automaticLinks": "Tambahkan tautan relevan secara otomatis"
   },
   "universityStatus": {
     "activateConfirm": "Aktifkan {count} universitas yang dipilih? Hanya program yang statusnya aktif yang akan terlihat kembali. Pendaftaran yang sudah ada tidak berubah.",

@@ -1,4 +1,5 @@
 import { safeOutboundRequest } from "./safeOutboundRequest";
+import { JSDOM } from 'jsdom';
 import { blogPresentation, readBlogEditorial, type BlogEditorial } from "@workspace/api-zod";
 
 export const BLOG_AI_LIMITS = {
@@ -125,6 +126,19 @@ export function safeBlogSlug(value: unknown, fallback: string): string {
   const supplied = cleanString(value, 160).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   const fromFallback = fallback.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   return (supplied || fromFallback || "generated-article").slice(0, 120).replace(/-+$/g, "");
+}
+
+/** Model-generated internal anchors are references, never URL authority. */
+export function bindBlogInternalLinks(body:string,allowedPaths:readonly string[]):string{
+  const document=new JSDOM(body).window.document;
+  const allowed=new Set(allowedPaths);
+  for(const anchor of document.querySelectorAll('a[href]')){
+    const href=anchor.getAttribute('href')??'';
+    let internal=href.startsWith('/');
+    try{const url=new URL(href);if(['findandstudy.com','www.findandstudy.com','staging.findandstudy.com'].includes(url.hostname)){internal=true;if(!url.search&&!url.hash)anchor.setAttribute('href',url.pathname);}}catch{/* Relative links are checked below. */}
+    if(internal&&!allowed.has(anchor.getAttribute('href')??''))anchor.replaceWith(...anchor.childNodes);
+  }
+  return document.body.innerHTML;
 }
 
 export function parseBlogAiDraft(raw: string, allowedCategories: string[], allowedTags: string[]): BlogAiDraft {

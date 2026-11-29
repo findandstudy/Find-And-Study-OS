@@ -2,3 +2,4 @@ export * from "./generated/api";
 export * as Types from "./generated/types";
 export * from "./visaPreparation";
 export * from "./blogEditorial";
+export * from "./contentNetwork";

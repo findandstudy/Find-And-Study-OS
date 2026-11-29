@@ -74,7 +74,7 @@ import { readWebsiteCatalogInventory } from "../lib/websiteCatalogInventory";
 import detailContentRouter from "./website-detail-content";
 import translationJobsRouter from "./website-translation-jobs";
 import { inspectWebsitePageBlockLinks, inspectWebsitePageTranslations, type PublicationPreflightIssue } from "../lib/websitePagePublicationPreflight";
-import { BLOG_AI_LIMITS, parseBlogAiDraft, readBlogAiSources } from "../lib/blogAiDraft";
+import { BLOG_AI_LIMITS, parseBlogAiDraft, readBlogAiSources, bindBlogInternalLinks } from "../lib/blogAiDraft";
 import { regenerateDetailContentDraft } from "../lib/websiteDetailRegeneration";
 import { decryptConfig, isEncrypted } from "../lib/encryption";
 import { DEFAULT_WEBSITE_AI_SETTINGS, mergeWebsiteAiSettings, parseWebsiteAiSettings, readWebsiteAiSettings } from "../lib/websiteAiContentPolicy";
@@ -2096,6 +2096,14 @@ router.post("/website/ai/write", ...adminOnly, async (req: Request, res: Respons
   }
 });
 
+router.get('/website/content-link-candidates',...adminOnly,async(req,res):Promise<void>=>{
+  const {contentLinkLocale,readContentNetworkNodes}=await import('../lib/publicContentNetwork');
+  const locale=contentLinkLocale(req.query.locale);
+  if(!locale){res.status(400).json({error:'Invalid locale'});return;}
+  res.setHeader('Cache-Control','private, no-store');
+  try{res.json({nodes:(await readContentNetworkNodes(locale)).map(({kind,id,title,canonicalPath,locale})=>({kind,id,title,canonicalPath,locale}))});}
+  catch{res.status(503).json({error:'Published content unavailable'});}
+});
 router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
   try {
@@ -2144,22 +2152,32 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
       description: source.description,
       text: source.text,
     }));
+    const {readContentNetworkNodes,approvedContentReferences}=await import('../lib/publicContentNetwork');
+    const {contentTerms}=await import('@workspace/api-zod');
+    const topicTerms=new Set(contentTerms(topic));
+    const linkCandidates=(await readContentNetworkNodes(locale)).map(node=>({node,score:contentTerms(node.title+' '+(node.keywords??'')).filter(term=>topicTerms.has(term)).length}))
+      .filter(item=>item.score>0).sort((a,b)=>b.score-a.score).slice(0,32).map(item=>item.node);
     const context = [
       `EDITORIAL_BRIEF=${JSON.stringify({ topic, locale, audience, tone, desiredWords, instructions, selectedCategory: selectedCategory ? { name: selectedCategory.name, slug: selectedCategory.slug } : null })}`,
       `ALLOWED_CATEGORIES=${JSON.stringify(categories.map(category => ({ name: category.name, slug: category.slug, parentId: category.parentId })))}`,
       `ALLOWED_TAGS=${JSON.stringify(tags.map(tag => ({ name: tag.name, slug: tag.slug })))}`,
       `SOURCE_NOTES=${JSON.stringify(sourceNotes)}`,
       `SOURCE_EVIDENCE=${JSON.stringify(sourceEvidence)}`,
+      `INTERNAL_LINK_CANDIDATES=${JSON.stringify(linkCandidates.map(({kind,id,title,canonicalPath})=>({kind,id,title,canonicalPath})))}`,
     ].join("\n");
 
     const { AiContentService } = await import("../lib/aiService");
     const aiService = new AiContentService(aiConfig);
     const raw = await aiService.generate({ action: "generateBlogPost", context, locale });
     const draft = parseBlogAiDraft(raw, categories.map(item => item.slug), tags.map(item => item.slug));
+    draft.bodyHtml=bindBlogInternalLinks(draft.bodyHtml,linkCandidates.map(item=>item.canonicalPath));
     const category = selectedCategory ?? categories.find(item => item.slug === draft.categorySlug);
-    const editorial = { ...draft.editorial, sourceUrls: [...new Set(availableSources.map(source => source.url))] };
+    const editorial = { ...draft.editorial, authorType:'Organization' as const, authorName:'Find And Study',
+      relatedEntities:approvedContentReferences(draft.editorial.relatedEntities,linkCandidates),
+      sourceLabels:Object.fromEntries(availableSources.map(source=>[source.url,source.title||new URL(source.url).hostname])),
+      sourceUrls: [...new Set(availableSources.map(source => source.url))] };
     const tagIds = tags.filter(item => draft.tagSlugs.includes(item.slug)).map(item => item.id);
-    const featuredImageUrl = availableSources.find(source => source.imageUrl)?.imageUrl ?? null;
+    let featuredImageUrl:string|null = null;
     const [slugHit] = await db.select({ id: websiteBlogPostsTable.id }).from(websiteBlogPostsTable).where(eq(websiteBlogPostsTable.slug, draft.slug));
     const finalSlug = slugHit
       ? await nextAvailableSlug(draft.slug, async candidate => {
@@ -2207,7 +2225,10 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
         publishedAt: null,
       }).returning();
       if (tagIds.length) await tx.insert(websiteBlogPostTagsTable).values(tagIds.map(tagId => ({ postId: created.id, tagId })));
-      return created;
+      featuredImageUrl=`/api/public/web/guides/${finalSlug}-${created.id}/visual.png?locale=${locale}`;
+      editorial.imageAlt=draft.title;
+      const [withVisual]=await tx.update(websiteBlogPostsTable).set({featuredImageUrl,content:{...created.content as Record<string,unknown>,seo:{...(created.content as {seo:Record<string,unknown>}).seo,imageAlt:draft.title,ogImageUrl:featuredImageUrl,twitterImageUrl:featuredImageUrl}}}).where(eq(websiteBlogPostsTable.id,created.id)).returning();
+      return withVisual;
     });
     invalidateArticlePublicationCaches(post.id);
 
