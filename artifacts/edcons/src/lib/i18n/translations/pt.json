@@ -14,7 +14,13 @@
     "answer": "Resposta",
     "previewHint": "As prévias são estimativas. As palavras-chave orientam a redação. Os dados estruturados descrevem o conteúdo visível sem garantir resultados enriquecidos.",
     "invalid": "Verifique os campos, URLs HTTPS e perguntas e respostas completas.",
-    "parentCategory": "Categoria superior"
+    "parentCategory": "Categoria superior",
+    "authorType": "Tipo de autor",
+    "authorName": "Nome do autor",
+    "authorUrl": "URL do perfil do autor",
+    "organization": "Equipa editorial",
+    "person": "Autor individual",
+    "automaticLinks": "Adicionar ligações relevantes automaticamente"
   },
   "universityStatus": {
     "activateConfirm": "Ativar {count} universidades selecionadas? Apenas os programas cujo próprio estado esteja ativo voltarão a ficar visíveis. As candidaturas existentes permanecem inalteradas.",

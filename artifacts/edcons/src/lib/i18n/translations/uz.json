@@ -14,7 +14,13 @@
     "answer": "Javob",
     "previewHint": "Qidiruv ko‘rinishi taxminiy. Kalit so‘zlar matnni rejalashga yordam beradi. Tuzilmali ma’lumotlar ko‘rinadigan mazmunni tavsiflaydi va boy natijani kafolatlamaydi.",
     "invalid": "Maydonlar, HTTPS manbalar va to‘liq savol-javoblarni tekshiring.",
-    "parentCategory": "Yuqori turkum"
+    "parentCategory": "Yuqori turkum",
+    "authorType": "Muallif turi",
+    "authorName": "Muallif ismi",
+    "authorUrl": "Muallif profili havolasi",
+    "organization": "Tahririyat jamoasi",
+    "person": "Alohida muallif",
+    "automaticLinks": "Tegishli havolalarni avtomatik qo‘shish"
   },
   "universityStatus": {
     "activateConfirm": "Tanlangan {count} ta universitet faollashtirilsinmi? Faqat o‘z holati faol bo‘lgan dasturlar yana ko‘rinadi. Mavjud arizalar o‘zgarmaydi.",

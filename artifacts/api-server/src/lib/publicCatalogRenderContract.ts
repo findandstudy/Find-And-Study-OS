@@ -1,4 +1,5 @@
 import { blogPresentation } from "@workspace/api-zod";
+import { contentNetworkTitles } from "@workspace/api-zod";
 import { blogArticleStructuredData } from "@workspace/api-zod";
 import { projectPublicTuition, publicMinorAmount, publicCurrency } from "./publicCatalogTuition";
 import { JSDOM } from "jsdom";
@@ -109,6 +110,7 @@ export type PublicCatalogRenderRoute =
     };
 
 export type PublicCatalogRenderModel = PublicCatalogRenderModelData & {
+  contentLinks?: import('@workspace/api-zod').ContentLink[];
   editorial?: import("./websiteDetailContentContract").DetailContent | null;
   detailLayout?: import("./websiteDetailLayoutContract").DetailLayout;
   consentCopy?: {
@@ -1159,14 +1161,14 @@ function renderArticleDetail(model: Extract<PublicCatalogRenderModel, { kind: "a
       <header>
         <h1 class="text-4xl font-bold">${escapeHtml(article.title)}</h1>
         <p class="mt-3 text-sm text-muted-foreground"><time datetime="${escapeHtml(article.publishedAt)}">${escapeHtml(article.publishedAt.slice(0, 10))}</time>${article.readTime ? ` · ${article.readTime} min` : ""}</p>
-        ${article.excerpt ? `<p class="mt-5 text-lg text-muted-foreground">${escapeHtml(article.excerpt)}</p>` : ""}
+        ${!article.editorial?.shortAnswer && article.excerpt ? `<p class="mt-5 text-lg text-muted-foreground">${escapeHtml(article.excerpt)}</p>` : ""}
       </header>
       ${article.imageUrl && safePublicImageUrl(article.imageUrl) ? `<img src="${escapeHtml(article.imageUrl)}" alt="${escapeHtml(article.editorial?.imageAlt || article.title)}" class="mt-6 w-full rounded-2xl" />` : ""}
       ${article.authorName ? `<p>${escapeHtml(article.authorName)}</p>` : ""}
       ${article.editorial?.shortAnswer ? `<p class="mt-6 text-lg">${escapeHtml(article.editorial.shortAnswer)}</p>` : ""}
       <div class="mt-10 whitespace-pre-line leading-7">${escapeHtml(body)}</div>
       ${presentation.faq.length ? `<section class="mt-8">${presentation.faq.map(item => `<details><summary>${escapeHtml(item.question)}</summary><p>${escapeHtml(item.answer)}</p></details>`).join("")}</section>` : ""}
-      ${presentation.sourceUrls.length ? `<ul>${presentation.sourceUrls.map(url => `<li><a href="${escapeHtml(url)}" rel="noopener noreferrer">${escapeHtml(url)}</a></li>`).join("")}</ul>` : ""}
+      ${presentation.sourceUrls.length ? `<ul>${presentation.sourceUrls.map(url => `<li><a href="${escapeHtml(url)}" rel="noopener noreferrer">${escapeHtml(article.editorial?.sourceLabels?.[url]||url)}</a></li>`).join("")}</ul>` : ""}
       ${article.editorial?.reviewerName ? `<p>${escapeHtml(article.editorial.reviewerName)}${article.editorial.reviewedOn ? " · " + escapeHtml(article.editorial.reviewedOn) : ""}</p>` : ""}
     </article>
     ${related}
@@ -1933,6 +1935,11 @@ export function renderPublicCatalogHtml(input: {
                 : renderNotFound(model);
   shell = mergeHybridDetailContent(shell, model);
   shell = shell.replace("</main>", `${renderDetailContent(model)}</main>`);
+  if(model.contentLinks?.length){
+    const links=model.contentLinks;
+    const html=`<section data-content-links class="mx-auto my-8 w-full max-w-7xl px-4 sm:px-6"><h2 class="text-2xl font-bold">${escapeHtml(contentNetworkTitles[model.locale]??'')}</h2><div class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">${links.map(link=>`<a class="rounded-2xl border p-5 font-semibold" href="${escapeHtml(link.canonicalPath)}">${escapeHtml(link.title)} →</a>`).join('')}</div></section><script id="public-content-links" type="application/json">${JSON.stringify({path:model.canonicalPath,locale:model.locale,links}).replace(/</g,'\\u003c')}</script>`;
+    shell=shell.replace('</main>',html+'</main>');
+  }
   const appearanceRules: string[] = [];
   if (model.detailLayout) {
     const layout = model.detailLayout;

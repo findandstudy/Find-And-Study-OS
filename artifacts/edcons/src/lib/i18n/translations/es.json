@@ -14,7 +14,13 @@
     "answer": "Respuesta",
     "previewHint": "Las vistas previas son aproximadas. Las palabras clave orientan la redacción. Los datos estructurados describen el contenido visible sin garantizar resultados enriquecidos.",
     "invalid": "Revisa los campos, las URL HTTPS y las preguntas y respuestas completas.",
-    "parentCategory": "Categoría superior"
+    "parentCategory": "Categoría superior",
+    "authorType": "Tipo de autor",
+    "authorName": "Nombre del autor",
+    "authorUrl": "URL del perfil del autor",
+    "organization": "Equipo editorial",
+    "person": "Autor individual",
+    "automaticLinks": "Añadir enlaces relevantes automáticamente"
   },
   "universityStatus": {
     "activateConfirm": "¿Activar {count} universidades seleccionadas? Solo volverán a ser visibles los programas cuyo estado sea activo. Las solicitudes existentes no cambiarán.",

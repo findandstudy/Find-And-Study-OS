@@ -14,7 +14,13 @@
     "answer": "Answer",
     "previewHint": "Search previews are estimates. Keywords guide editorial planning. Structured data describes visible content and does not guarantee a rich result.",
     "invalid": "Check the editorial fields, HTTPS source URLs and complete question-answer pairs.",
-    "parentCategory": "Parent category"
+    "parentCategory": "Parent category",
+    "authorType": "Author type",
+    "authorName": "Author name",
+    "authorUrl": "Author profile URL",
+    "organization": "Editorial team",
+    "person": "Individual author",
+    "automaticLinks": "Add relevant links automatically"
   },
   "universityStatus": {
     "activateConfirm": "Activate {count} selected universities? Only programs whose own status is active become visible again. Existing applications are unchanged.",

@@ -1,4 +1,5 @@
 import { z } from "zod/v4";
+import { contentReferenceSchema } from "./contentNetwork";
 
 export type BlogCategoryNode = { id: number; parentId?: number | null; name: string; slug: string };
 
@@ -21,6 +22,13 @@ export function blogCategoryPath(categories: readonly BlogCategoryNode[], id: nu
 }
 
 export const blogEditorialSchema = z.object({
+  relatedEntities: z.array(contentReferenceSchema).max(8).optional(),
+  excludedEntities: z.array(contentReferenceSchema).max(30).optional(),
+  automaticLinks: z.boolean().optional(),
+  authorType: z.enum(["Organization", "Person"]).optional(),
+  authorName: z.string().trim().max(150).optional(),
+  authorUrl: z.url({protocol:/^https$/}).max(2048).optional(),
+  sourceLabels: z.record(z.string(), z.string().trim().max(300)).refine(value=>Object.keys(value).length<=20).optional(),
   focusKeyword: z.string().trim().max(150).optional(),
   relatedKeywords: z.string().trim().max(1000).optional(),
   shortAnswer: z.string().trim().max(2000).optional(),
@@ -63,7 +71,7 @@ export function blogArticleStructuredData(input: {
       mainEntityOfPage: { "@id": url + "#webpage" },
       datePublished: input.publishedAt, dateModified: input.updatedAt, inLanguage: input.locale,
       ...(input.imageUrl ? { image: [input.imageUrl.startsWith("/") ? input.siteUrl + input.imageUrl : input.imageUrl] } : {}),
-      ...(input.authorName ? { author: { "@type": "Person", name: input.authorName } } : {}),
+      author: { "@type": editorial.authorType ?? "Organization", name: editorial.authorName || (editorial.authorType === "Person" ? input.authorName : "Find And Study") || "Find And Study", ...(editorial.authorUrl || editorial.authorType !== 'Person' ? {url:editorial.authorUrl||input.siteUrl}: {}) },
       ...(editorial.focusKeyword || editorial.relatedKeywords
         ? { keywords: [editorial.focusKeyword, editorial.relatedKeywords].filter(Boolean).join(", ") } : {}),
       ...(input.categories?.length ? { articleSection: input.categories.map(category => category.name) } : {}),

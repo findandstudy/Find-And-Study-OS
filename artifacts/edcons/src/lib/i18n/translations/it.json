@@ -14,7 +14,13 @@
     "answer": "Risposta",
     "previewHint": "Le anteprime sono indicative. Le parole chiave guidano la redazione. I dati strutturati descrivono il contenuto visibile senza garantire risultati avanzati.",
     "invalid": "Verifica campi, URL HTTPS e domande e risposte complete.",
-    "parentCategory": "Categoria superiore"
+    "parentCategory": "Categoria superiore",
+    "authorType": "Tipo di autore",
+    "authorName": "Nome dell’autore",
+    "authorUrl": "URL del profilo dell’autore",
+    "organization": "Redazione",
+    "person": "Autore individuale",
+    "automaticLinks": "Aggiungi automaticamente collegamenti pertinenti"
   },
   "universityStatus": {
     "activateConfirm": "Attivare le {count} università selezionate? Solo i corsi il cui stato è attivo tornano visibili. Le candidature esistenti rimangono invariate.",

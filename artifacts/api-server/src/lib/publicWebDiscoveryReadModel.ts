@@ -285,6 +285,27 @@ export async function readPublicEntityPublicationSummaries(input: {
   return { evaluated: true, entries };
 }
 
+/** Optional registry boundary for legacy CMS navigation. null means this
+ * deployment uses legacy public CMS delivery; a configured registry fails closed. */
+export async function readRegisteredContentLinkPaths(locale:string,paths:string[]):Promise<Set<string>|null>{
+  const config=publicWebDiscoveryConfigFromEnvironment();
+  if(config.reason==='invalid_scope'||config.reason==='invalid_site_url')return new Set();
+  if(config.mode!=='published')return null;
+  if(!config.scope)return new Set();
+  const safePaths=paths.filter(path=>safeLocalPublicPath(path));
+  if(!safePaths.length)return new Set();
+  const result=await withPublicScope(config.scope,client=>client.query<{canonical_path:string}>(`
+    SELECT content.canonical_path FROM public_web_content_records content
+    JOIN public_web_publication_states state ON state.tenant_id=content.tenant_id AND state.organization_id=content.organization_id AND state.content_record_id=content.id
+    JOIN public_web_content_revisions revision ON revision.tenant_id=state.tenant_id AND revision.organization_id=state.organization_id AND revision.content_record_id=state.content_record_id AND revision.id=state.revision_id
+    WHERE content.tenant_id=$1 AND content.organization_id=$2 AND content.locale=$3
+      AND content.canonical_path=ANY($4::text[]) AND state.status='PUBLISHED' AND state.index_state='INDEX'
+      AND revision.quality_status='PASS' AND revision.source_coverage='COMPLETE'
+      AND revision.translation_status=CASE WHEN content.locale='en' THEN 'SOURCE' ELSE 'PUBLISHED' END
+    LIMIT 4000`,[config.scope!.tenantId,config.scope!.organizationId,locale,safePaths.slice(0,4000)]));
+  return new Set(result.rows.map(row=>row.canonical_path));
+}
+
 export async function readPublishedSitemapCounts(
   scope: PublicWebDiscoveryScope,
 ): Promise<PublicWebSitemapCount[]> {

@@ -14,7 +14,13 @@
     "answer": "Câu trả lời",
     "previewHint": "Bản xem trước chỉ là ước tính. Từ khóa định hướng nội dung. Dữ liệu có cấu trúc mô tả nội dung hiển thị và không đảm bảo kết quả nhiều định dạng.",
     "invalid": "Kiểm tra các trường, URL HTTPS và các cặp câu hỏi, câu trả lời đầy đủ.",
-    "parentCategory": "Danh mục cha"
+    "parentCategory": "Danh mục cha",
+    "authorType": "Loại tác giả",
+    "authorName": "Tên tác giả",
+    "authorUrl": "URL hồ sơ tác giả",
+    "organization": "Nhóm biên tập",
+    "person": "Tác giả cá nhân",
+    "automaticLinks": "Tự động thêm liên kết phù hợp"
   },
   "universityStatus": {
     "activateConfirm": "Kích hoạt {count} trường đại học đã chọn? Chỉ những chương trình có trạng thái đang hoạt động mới hiển thị trở lại. Các hồ sơ đăng ký hiện có không thay đổi.",

@@ -1,6 +1,7 @@
 import { blogPresentation } from "@workspace/api-zod";
 import { blogArticleStructuredData, type BlogEditorial } from "@workspace/api-zod";
 import { PublicPageHeader } from "./PublicPageHeader";
+import { ContentLinks } from "@/components/public/ContentLinks";
 import { useEffect, useState } from "react";
 import { customFetch } from "@workspace/api-client-react";
 import { ArrowLeft, BookOpen, Calendar, Clock } from "lucide-react";
@@ -120,7 +121,7 @@ export default function GuideDetail({ routeKey }: { routeKey: string }) {
             <span className="inline-flex items-center gap-2"><Calendar className="h-4 w-4" />{new Date(guide.data.publishedAt).toLocaleDateString(lang)}</span>
             {guide.data.readTime ? <span className="inline-flex items-center gap-2"><Clock className="h-4 w-4" />{guide.data.readTime} {t("blog.minRead")}</span> : null}
           </div>
-          {guide.data.excerpt ? <p className="mt-7 text-xl leading-8 text-muted-foreground">{guide.data.excerpt}</p> : null}
+          {!guide.data.editorial?.shortAnswer && guide.data.excerpt ? <p className="mt-7 text-xl leading-8 text-muted-foreground">{guide.data.excerpt}</p> : null}
         </header>
         {guide.data.editorial?.shortAnswer ? <p className="mt-7 text-lg leading-8">{guide.data.editorial.shortAnswer}</p> : null}
         <div
@@ -128,28 +129,10 @@ export default function GuideDetail({ routeKey }: { routeKey: string }) {
           dangerouslySetInnerHTML={{ __html: sanitizePublicHtmlContent(blogPresentation(guide.data.body, guide.data.editorial).body) }}
         />
         {blogPresentation(guide.data.body, guide.data.editorial).faq.length ? <section className="mt-10 space-y-3">{blogPresentation(guide.data.body, guide.data.editorial).faq.map(item => <details key={item.question} className="rounded-xl border p-4"><summary className="cursor-pointer font-semibold">{item.question}</summary><p className="mt-3 whitespace-pre-line leading-7">{item.answer}</p></details>)}</section> : null}
-        {blogPresentation(guide.data.body, guide.data.editorial).sourceUrls.length ? <ul className="mt-8 space-y-2">{blogPresentation(guide.data.body, guide.data.editorial).sourceUrls.map(url => <li key={url}><a href={url} rel="noopener noreferrer" className="break-all text-primary underline">{url}</a></li>)}</ul> : null}
+        {blogPresentation(guide.data.body, guide.data.editorial).sourceUrls.length ? <ul className="mt-8 space-y-2">{blogPresentation(guide.data.body, guide.data.editorial).sourceUrls.map(url => <li key={url}><a href={url} rel="noopener noreferrer" className="break-all text-primary underline">{guide.data.editorial?.sourceLabels?.[url]||url}</a></li>)}</ul> : null}
         {guide.data.editorial?.reviewerName ? <p className="mt-6 text-sm text-muted-foreground">{guide.data.editorial.reviewerName}{guide.data.editorial.reviewedOn ? " · " + guide.data.editorial.reviewedOn : ""}</p> : null}
       </article>
-      {guide.related.length > 0 ? (
-        <section className="mt-16 border-t border-border pt-10" aria-label={t("blog.badge")}>
-          <h2 className="font-display text-2xl font-bold">{t("blog.badge")}</h2>
-          <div className="mt-6 grid gap-5 sm:grid-cols-2">
-            {guide.related.map((item) => (
-              <Link
-                key={item.id}
-                href={item.canonicalPath}
-                className="rounded-2xl border border-border/60 bg-card p-5 transition-all hover:-translate-y-1 hover:border-primary/30 hover:shadow-md"
-              >
-                <p className="text-xs text-muted-foreground">{new Date(item.publishedAt).toLocaleDateString(lang)}</p>
-                <h3 className="mt-2 line-clamp-2 font-bold text-foreground">{item.title}</h3>
-                {item.excerpt ? <p className="mt-3 line-clamp-3 text-sm text-muted-foreground">{item.excerpt}</p> : null}
-                <span className="mt-4 inline-flex items-center text-sm font-semibold text-primary">{t("blog.readMore")}</span>
-              </Link>
-            ))}
-          </div>
-        </section>
-      ) : null}
+      <ContentLinks />
     </main></>
   );
 }
