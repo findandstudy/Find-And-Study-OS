@@ -1,5 +1,5 @@
 import { ContentLinks } from "@/components/public/ContentLinks";
-import { blogPresentation } from "@workspace/api-zod";
+import { blogPresentation, blogReadingTools, blogReadingLabels } from "@workspace/api-zod";
 import { blogArticleStructuredData, type BlogEditorial } from "@workspace/api-zod";
 import { PublicPageHeader } from "./PublicPageHeader";
 import { useEffect, useState } from "react";
@@ -65,15 +65,18 @@ export default function GuideDetail({ routeKey }: { routeKey: string }) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    const controller=new AbortController();
+    setGuide(null);
     setLoading(true);
     setFailed(false);
     customFetch<GuideResponse>(
       `/api/public/web/guides/${encodeURIComponent(routeKey)}?locale=${encodeURIComponent(lang)}`,
-      { method: "GET", cache: "no-store" },
+      { method: "GET", cache: "no-store", signal:controller.signal },
     )
-      .then(setGuide)
-      .catch(() => setFailed(true))
-      .finally(() => setLoading(false));
+      .then(value=>{if(!controller.signal.aborted)setGuide(value);})
+      .catch(()=>{if(!controller.signal.aborted)setFailed(true);})
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    return()=>controller.abort();
   }, [lang, routeKey]);
 
   useSeo({
@@ -114,6 +117,9 @@ export default function GuideDetail({ routeKey }: { routeKey: string }) {
   }
 
 
+  const reading=blogReadingTools(sanitizePublicHtmlContent(blogPresentation(guide.data.body,guide.data.editorial).body));
+  const labels=blogReadingLabels[lang]!;
+  const worksheet="/api/public/web/guides/"+encodeURIComponent(routeKey)+"/worksheet.csv?locale="+encodeURIComponent(lang);
   return (
     <main className="inner-guide-page">
       <PublicPageHeader title={guide.data.title} parents={[{title:copy("blog.badge","Blog"),url:localePath("/blog")}, ...(guide.data.categories ?? []).map(item => ({title:item.name,url:item.canonicalPath}))]}/>
@@ -127,7 +133,9 @@ export default function GuideDetail({ routeKey }: { routeKey: string }) {
           </div>
           {guide.data.editorial?.shortAnswer ? <p className="mb-6 text-lg leading-8">{guide.data.editorial.shortAnswer}</p> : null}
           {!guide.data.editorial?.shortAnswer && guide.data.excerpt ? <p className="inner-guide-lead">{guide.data.excerpt}</p> : null}
-          <div className="guide-html prose prose-slate max-w-none dark:prose-invert" dangerouslySetInnerHTML={{ __html: sanitizePublicHtmlContent(blogPresentation(guide.data.body, guide.data.editorial).body) }} />
+          {reading.outline.length>=3 ? <nav aria-label={labels.contents} className="guide-contents mb-6 rounded-2xl border bg-secondary/30 p-5"><strong>{labels.contents}</strong><ul className="mt-3 grid gap-2 sm:grid-cols-2">{reading.outline.map(item=><li key={item.id}><a className="text-sm underline-offset-4 hover:text-primary hover:underline" href={'#'+item.id}>{item.title}</a></li>)}</ul></nav> : null}
+          {reading.csv ? <a className="mb-6 inline-flex rounded-full border px-5 py-2.5 text-sm font-semibold transition-colors hover:bg-secondary focus-visible:outline focus-visible:outline-2" href={worksheet} download>{labels.download}</a> : null}
+          <div className="guide-html prose prose-slate max-w-none dark:prose-invert" dangerouslySetInnerHTML={{ __html: reading.body }} />
           {blogPresentation(guide.data.body, guide.data.editorial).faq.length ? <section className="mt-8 space-y-3">{blogPresentation(guide.data.body, guide.data.editorial).faq.map(item => <details key={item.question} className="rounded-xl border p-4"><summary className="cursor-pointer font-semibold">{item.question}</summary><p className="mt-3 whitespace-pre-line leading-7">{item.answer}</p></details>)}</section> : null}
           {blogPresentation(guide.data.body, guide.data.editorial).sourceUrls.length ? <ul className="mt-8 space-y-2">{blogPresentation(guide.data.body, guide.data.editorial).sourceUrls.map(url => <li key={url}><a href={url} rel="noopener noreferrer" className="break-all text-primary underline">{guide.data.editorial?.sourceLabels?.[url]||url}</a></li>)}</ul> : null}
           {guide.data.editorial?.reviewerName ? <p className="mt-6 text-sm text-muted-foreground">{guide.data.editorial.reviewerName}{guide.data.editorial.reviewedOn ? " · " + guide.data.editorial.reviewedOn : ""}</p> : null}
