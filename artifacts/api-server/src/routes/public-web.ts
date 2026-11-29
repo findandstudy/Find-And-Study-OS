@@ -1,3 +1,4 @@
+import { blogPresentation, readBlogEditorial } from "@workspace/api-zod";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db, websiteBlogCategoriesTable, websiteBlogPostsTable, websiteThemeTokensTable } from "@workspace/db";
 import { and, desc, eq, inArray, isNotNull, lt, lte, or, sql } from "drizzle-orm";
@@ -148,6 +149,7 @@ router.get("/public/web/guides", async (req: Request, res: Response): Promise<vo
       title,
       excerpt,
       category: row.category,
+      readTime: blogPresentation(body, readBlogEditorial(source && isRecord(row.content) ? row.content.seo : translated?.editorial)).readTime,
       featuredImageUrl: row.featuredImageUrl,
       publishedAt: row.publishedAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),

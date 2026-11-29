@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { blogCategoryTrail, blogCategoryPath, blogEditorialSchema, readBlogEditorial, blogArticleStructuredData } from "@workspace/api-zod";
+import { blogPresentation, blogCategoryTrail, blogCategoryPath, blogEditorialSchema, readBlogEditorial, blogArticleStructuredData } from "@workspace/api-zod";
 import { renderPublicCatalogHtml } from "../src/lib/publicCatalogRenderContract";
 
 const categories = [
@@ -62,4 +62,18 @@ test("server HTML includes the same summary, questions, sources and hierarchy as
   assert.match(html, /TEST question/);
   assert.match(html, /https:\/\/example.test\/evidence/);
   assert.match(html, /BreadcrumbList/);
+});
+
+
+test("legacy FAQ and references appear once without discarding distinct questions or citations", () => {
+  const editorial = {faq:[{question:"How?",answer:"Use records."},{question:"When?",answer:"Check dates."}],sourceUrls:["https://example.test/evidence"]};
+  const p=blogPresentation('<section><h2>FAQ</h2><h3>How?</h3><p>Use records.</p></section><section><h2>References</h2><ul><li><a href="https://example.test/evidence">Evidence</a></li></ul></section>',editorial);
+  assert.equal(p.faq.length,1);assert.equal(p.faq[0]?.question,"When?");assert.deepEqual(p.sourceUrls,[]);
+  assert.equal(editorial.sourceUrls.length,1);
+  assert.deepEqual(blogPresentation('<p>Read <a href="https://example.test/evidence">this source</a>.</p>',editorial).sourceUrls,editorial.sourceUrls);
+});
+test("workflow label cleanup preserves ordinary text and a shared deterministic read time", () => {
+  assert.equal(blogPresentation('<article><p><strong>Draft planning guide</strong></p><p>Keep this article.</p></article>').body,'<article><p>Keep this article.</p></article>');
+  assert.match(blogPresentation('<p>Review your draft application carefully.</p>').body,/draft application/);
+  assert.equal(blogPresentation('<p>'+Array(401).fill('word').join(' ')+'</p>').readTime,3);
 });

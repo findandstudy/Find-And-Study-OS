@@ -1,3 +1,4 @@
+import { blogPresentation } from "@workspace/api-zod";
 import {
   db,
   citiesTable,
@@ -1812,9 +1813,7 @@ async function readArticleDetail(
       authorName: author ? [author.firstName, author.lastName].filter(Boolean).join(" ") : null,
       publishedAt: post.publishedAt.toISOString(),
       updatedAt: post.updatedAt.toISOString(),
-      readTime: Number.isSafeInteger(readTimeValue) && readTimeValue > 0 && readTimeValue <= 240
-        ? readTimeValue
-        : null,
+      readTime: blogPresentation(body, editorial).readTime,
     },
   };
 }
