@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import { VisaField, VisaInstructionsEditor, VisaRouteEditor, VisaSelect, VisaSourceEditor } from "@/components/visa-preparation/VisaEditors";
+import {VisaWorkflowPanel} from '@/components/visa-preparation/VisaWorkflowPanel';
 
 const API = "/api/visa-preparation";
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -208,6 +209,7 @@ export default function VisaPreparation() {
         <TabsTrigger value="sources">{t("visaPreparation.sources")}</TabsTrigger>
         <TabsTrigger value="ai">{t("visaPreparation.aiTest")}</TabsTrigger>
         <TabsTrigger value="excel">{t("visaPreparation.excel")}</TabsTrigger>
+        <TabsTrigger value="workflow">{t('visaWorkflow.title')}</TabsTrigger>
       </AdminTabsList>
       <TabsContent value="routes" className="space-y-3">
         <Card>
@@ -354,6 +356,7 @@ export default function VisaPreparation() {
           </CardContent>
         </Card>
       </TabsContent>
+      <TabsContent value="workflow"><VisaWorkflowPanel/></TabsContent>
     </Tabs>
     <Dialog open={Boolean(editor)} onOpenChange={(next) => { if (!next && !busy) setEditor(null); }}>
       {editor && <DialogContent className="sm:max-w-3xl">

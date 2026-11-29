@@ -15,6 +15,7 @@ import { StageAutomaticEmailFields, PipelineNoticeRecipient } from "@/components
 import { emailStageValid, emailAutomationCopy } from "@/components/notifications/emailAutomationModel";
 import { PipelineDeliveryHistory } from "@/components/notifications/PipelineDeliveryHistory";
 import { useAuth } from "@/hooks/use-auth";
+import {VisaStageRuleFields} from '@/components/visa-preparation/VisaStageRuleFields';
 
 type ActionTypeOrNone = StageActionType | "none";
 const ACTION_TYPE_OPTIONS: { value: ActionTypeOrNone; labelKey: string; defaultLabelKey: string; defaultColor: string }[] = [
@@ -585,6 +586,7 @@ function StageEditForm({
       </FormSection>
 
       <StageAutomaticEmailFields kind={stage.entityType as "lead"|"student"|"application"} value={stage.automaticEmail} onChange={automaticEmail=>onChange({...stage,automaticEmail})}/>
+      {isApplicationStage&&stage.id&&<VisaStageRuleFields stageKey={stage.key}/>}
       {isApplicationStage && (
         <>
           <FormSection title={t("editStages.sectionApplicationSettings")}>

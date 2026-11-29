@@ -11679,5 +11679,28 @@
     "location": "E-posta şablonları: Mesajlar. Gönderici hesapları: Entegrasyonlar.",
     "enableEmail": "Kayıt bu aşamaya geldiğinde e-posta gönder",
     "inactive": "Bu ortamda otomatik gönderim kapalıdır."
+  },
+  "visaWorkflow": {
+    "title": "Hazırlık iş akışı",
+    "notice": "Yalnız TEST simülasyonu. Gerçek öğrenci onayı, belge veya mesaj yoktur. Kural metni onaylı kaynak dilinde kalır.",
+    "stageRule": "Bu aşamada vize hazırlığı",
+    "activate": "TEST dosyasını aç",
+    "consent": "TEST öğrenci onayını kaydet",
+    "submit": "TEST hazırlığını gönder",
+    "reuse": "Mevcut TEST belgesini kullan",
+    "document": "TEST belge sürümü ekle",
+    "preliminary": "Ön değerlendirme raporu",
+    "completed": "Tamamlanmış hazırlık raporu",
+    "score": "TEST hazırlık skoru",
+    "current": "Güncel sürüm",
+    "outdated": "Güncelliğini yitirmiş sürüm",
+    "notifications": "Test bildirimleri",
+    "policy": "Geçici TEST puanlama politikasıdır; vize sonucu tahmini değildir.",
+    "unreadable": "Okunamıyor",
+    "notApplicable": "Uygulanamaz",
+    "completeness": "Belge tamamlığı",
+    "currency": "Belge güncelliği",
+    "consistency": "Bilgi tutarlılığı",
+    "requirements": "Gerekliliklerin karşılanması"
   }
 }

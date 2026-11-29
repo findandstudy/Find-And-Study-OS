@@ -11679,5 +11679,28 @@
     "location": "Plantillas: Mensajes. Cuentas remitentes: Integraciones.",
     "enableEmail": "Enviar correo cuando un registro entre en esta etapa",
     "inactive": "El envío automático está desactivado en este entorno."
+  },
+  "visaWorkflow": {
+    "title": "Flujo de preparación",
+    "notice": "Solo simulación TEST. Sin consentimiento estudiantil, documentos ni mensajes reales. Las reglas mantienen el idioma de la fuente aprobada.",
+    "stageRule": "Preparación de visa en esta etapa",
+    "activate": "Activar expediente TEST",
+    "consent": "Registrar consentimiento TEST",
+    "submit": "Enviar preparación TEST",
+    "reuse": "Reutilizar documento TEST",
+    "document": "Añadir versión de documento TEST",
+    "preliminary": "Informe preliminar",
+    "completed": "Informe de preparación completada",
+    "score": "Puntuación de preparación TEST",
+    "current": "Versión actual",
+    "outdated": "Versión desactualizada",
+    "notifications": "Notificaciones de prueba",
+    "policy": "Política TEST provisional; no predice el resultado de una visa.",
+    "unreadable": "Ilegible",
+    "notApplicable": "No aplicable",
+    "completeness": "Integridad documental",
+    "currency": "Vigencia documental",
+    "consistency": "Coherencia de información",
+    "requirements": "Requisitos cumplidos"
   }
 }
