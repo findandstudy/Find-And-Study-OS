@@ -141,6 +141,12 @@ export function bindBlogInternalLinks(body:string,allowedPaths:readonly string[]
   return document.body.innerHTML;
 }
 
+export function blogLinkedReferences(body:string,candidates:readonly import('@workspace/api-zod').ContentLink[]):import('@workspace/api-zod').ContentReference[]{
+  const document=new JSDOM(body).window.document;
+  const paths=new Set([...document.querySelectorAll('a[href]')].map(anchor=>anchor.getAttribute('href')));
+  return candidates.filter(candidate=>paths.has(candidate.canonicalPath)).map(({kind,id})=>({kind,id})).slice(0,8);
+}
+
 export function parseBlogAiDraft(raw: string, allowedCategories: string[], allowedTags: string[]): BlogAiDraft {
   const withoutFence = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
   let value: Record<string, unknown>;

@@ -74,7 +74,7 @@ import { readWebsiteCatalogInventory } from "../lib/websiteCatalogInventory";
 import detailContentRouter from "./website-detail-content";
 import translationJobsRouter from "./website-translation-jobs";
 import { inspectWebsitePageBlockLinks, inspectWebsitePageTranslations, type PublicationPreflightIssue } from "../lib/websitePagePublicationPreflight";
-import { BLOG_AI_LIMITS, parseBlogAiDraft, readBlogAiSources, bindBlogInternalLinks } from "../lib/blogAiDraft";
+import { BLOG_AI_LIMITS, parseBlogAiDraft, readBlogAiSources, bindBlogInternalLinks, blogLinkedReferences } from "../lib/blogAiDraft";
 import { regenerateDetailContentDraft } from "../lib/websiteDetailRegeneration";
 import { decryptConfig, isEncrypted } from "../lib/encryption";
 import { DEFAULT_WEBSITE_AI_SETTINGS, mergeWebsiteAiSettings, parseWebsiteAiSettings, readWebsiteAiSettings } from "../lib/websiteAiContentPolicy";
@@ -2158,7 +2158,7 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
     const linkCandidates=(await readContentNetworkNodes(locale)).map(node=>({node,score:contentTerms(node.title+' '+(node.keywords??'')).filter(term=>topicTerms.has(term)).length}))
       .filter(item=>item.score>0).sort((a,b)=>b.score-a.score).slice(0,32).map(item=>item.node);
     const context = [
-      `EDITORIAL_BRIEF=${JSON.stringify({ topic, locale, audience, tone, desiredWords, instructions, selectedCategory: selectedCategory ? { name: selectedCategory.name, slug: selectedCategory.slug } : null })}`,
+      `EDITORIAL_BRIEF=${JSON.stringify({ topic, locale, audience, tone, desiredWords, instructions, today:new Date().toISOString().slice(0,10), selectedCategory: selectedCategory ? { name: selectedCategory.name, slug: selectedCategory.slug } : null })}`,
       `ALLOWED_CATEGORIES=${JSON.stringify(categories.map(category => ({ name: category.name, slug: category.slug, parentId: category.parentId })))}`,
       `ALLOWED_TAGS=${JSON.stringify(tags.map(tag => ({ name: tag.name, slug: tag.slug })))}`,
       `SOURCE_NOTES=${JSON.stringify(sourceNotes)}`,
@@ -2173,7 +2173,7 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
     draft.bodyHtml=bindBlogInternalLinks(draft.bodyHtml,linkCandidates.map(item=>item.canonicalPath));
     const category = selectedCategory ?? categories.find(item => item.slug === draft.categorySlug);
     const editorial = { ...draft.editorial, authorType:'Organization' as const, authorName:'Find And Study',
-      relatedEntities:approvedContentReferences(draft.editorial.relatedEntities,linkCandidates),
+      relatedEntities:approvedContentReferences([...(draft.editorial.relatedEntities??[]),...blogLinkedReferences(draft.bodyHtml,linkCandidates)],linkCandidates),
       sourceLabels:Object.fromEntries(availableSources.map(source=>[source.url,source.title||new URL(source.url).hostname])),
       sourceUrls: [...new Set(availableSources.map(source => source.url))] };
     const tagIds = tags.filter(item => draft.tagSlugs.includes(item.slug)).map(item => item.id);
