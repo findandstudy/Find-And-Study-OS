@@ -626,4 +626,79 @@ test("separate disposable PostgreSQL and HTTP workflow with synthetic principals
       });
     },
   );
+  await t.test(
+    "stage grants access before a matching route is approved; evaluation waits and binds automatically after approval",
+    async () => {
+      const scope = randomUUID();
+      process.env.WORK_PIPELINES_TENANT_ID = scope;
+      try {
+        const pending = structuredClone(fixture.catalog),
+          route = pending.routes["TEST-EDUCATION"]!.versions[0]!.data;
+        pending.routes["TEST-EDUCATION"] = {
+          activeVersion: null,
+          versions: [],
+          draft: {
+            data: route,
+            editors: [980001],
+            savedAt: new Date().toISOString(),
+          },
+        };
+        await visaTransaction((client, t) =>
+          writeVisaCatalog(client, t, 0, pending),
+        );
+        await req(200, "/rules", owner, "PUT", {
+          revision: 0,
+          rules: [
+            {
+              stageKey: "final_acceptance",
+              enabled: true,
+              audience: "both",
+              channels: [],
+            },
+          ],
+        });
+        await req(200, "/activate-test", owner, "POST", {
+          revision: 1,
+          index: 3,
+          stageKey: "final_acceptance",
+        });
+        let current = await read(),
+          item = current.state.cases["TEST-APP-3"]!;
+        const id = item.id;
+        assert.equal(item.active, true);
+        assert.equal(item.routeCode, "");
+        assert.equal(item.sourceBlocked, true);
+        assert.equal(item.reports.length, 0);
+        await req(422, "/simulate-student", owner, "POST", {
+          revision: current.revision,
+          caseCode: "TEST-APP-3",
+          action: "consent",
+          notice: VISA_TEST_NOTICE,
+        });
+        await visaTransaction((client, t) =>
+          writeVisaCatalog(client, t, 1, fixture.catalog),
+        );
+        current = await read();
+        assert.equal(
+          current.state.cases["TEST-APP-3"]?.routeCode,
+          "TEST-EDUCATION",
+        );
+        assert.equal(current.state.cases["TEST-APP-3"]?.sourceBlocked, false);
+        await req(200, "/simulate-student", owner, "POST", {
+          revision: current.revision,
+          caseCode: "TEST-APP-3",
+          action: "consent",
+          notice: VISA_TEST_NOTICE,
+        });
+        current = await read();
+        item = current.state.cases["TEST-APP-3"]!;
+        assert.equal(item.id, id);
+        assert.ok(item.consent);
+        assert.ok(item.receipts.some((r) => r.event === "route_resolved"));
+        assert.equal(item.reports.length, 0);
+      } finally {
+        process.env.WORK_PIPELINES_TENANT_ID = tenant;
+      }
+    },
+  );
 });

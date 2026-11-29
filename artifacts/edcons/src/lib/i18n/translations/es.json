@@ -11703,7 +11703,8 @@
     "consistency": "Coherencia de información",
     "requirements": "Requisitos cumplidos",
     "stageRuleHint": "Guarde este ajuste de visado por separado. Se mantienen los requisitos de la solicitud y el consentimiento del estudiante.",
-    "saveStageFirst": "Guarde primero el proceso y la etapa, y después configure la preparación del visado."
+    "saveStageFirst": "Guarde primero el proceso y la etapa, y después configure la preparación del visado.",
+    "routeAutomatic": "Las reglas se asignan automáticamente según nacionalidad, residencia, país de solicitud y destino del estudiante. Esta etapa incluye todos los destinos."
   },
   "visaAdmin": {
     "overview": "Resumen",

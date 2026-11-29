@@ -27,6 +27,8 @@ import {
 import { VisaPreparationError } from "../lib/visaPreparation/catalog";
 import {
   activateVisaCase,
+  resolveVisaPreparationRoute,
+  bindVisaPreparationRoute,
   assessVisaCase,
   attachVisaTestDocument,
   consentVisaCase,
@@ -128,7 +130,16 @@ router.get(
               return false;
             }
           })
-          .map(([key, item]) => {
+          .map(([key, stored]) => {
+            const item = stored.routeCode
+              ? stored
+              : {
+                  ...stored,
+                  routeCode: resolveVisaPreparationRoute(
+                    catalog,
+                    stored.application,
+                  ),
+                };
             const today = new Date().toISOString().slice(0, 10);
             let checklist: unknown[] = [],
               sourceBlocked = false;
@@ -315,17 +326,6 @@ router.post(
           entityType: input.entityType,
           ...(input.boardId ? { boardId: input.boardId } : {}),
         };
-      const rule = current.document.rules.find(
-        (row) =>
-          row.enabled &&
-          visaStageBindingKey(row) === visaStageBindingKey(input),
-      );
-      const approved =
-        rule && publishedVisaVersion(catalog.routes[rule.routeCode]);
-      if (approved) {
-        application.visaType = approved.data.visaType;
-        application.consularRegion = approved.data.consularRegion;
-      }
       const item = activateVisaCase(
         current.document,
         catalog,
@@ -391,6 +391,20 @@ async function applyCommand(req: Request, res: Response, simulation: boolean) {
     // student's consent. The transaction receipt retains the actual operator.
     const before = visaHash(current.document);
     let report;
+    if (input.action !== "revoke") {
+      visaCaseAccess(
+        item,
+        who,
+        input.action === "consent"
+          ? "consent"
+          : input.action === "submit"
+            ? "submit"
+            : input.action === "document"
+              ? "document"
+              : "report",
+      );
+      bindVisaPreparationRoute(catalog, item, who, now);
+    }
     if (input.action === "consent")
       consentVisaCase(catalog, item, who, input.notice, now);
     else if (input.action === "submit") {

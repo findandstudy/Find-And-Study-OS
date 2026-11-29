@@ -1,5 +1,4 @@
 import { z } from "zod/v4";
-import { visaCode } from "./visaPreparation";
 
 export const VISA_TEST_NOTICE = "TEST-NOTICE-1";
 export const VISA_TEST_SCORE_POLICY = "TEST-SCORE-2-CAP95";
@@ -38,7 +37,6 @@ export const visaStageRule = z
   .object({
     ...visaStageScope.shape,
     stageKey: z.string().min(1).max(100),
-    routeCode: visaCode,
     enabled: z.boolean(),
     audience: z.enum(["individual", "agent", "both"]),
     channels: z

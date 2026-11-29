@@ -1,3 +1,18 @@
+# Güncel — Aşama erişimi / otomatik rota ayrımı
+
+29 Kasım 2026 · **Staging / yalnız TEST**
+
+- Pipeline stage editöründeki Route code seçimi kaldırıldı. Aşama, hedef ülke seçmeden mevcut uygun başvurular için erişim kuralıdır; Recipient ve merkezi e-posta/WhatsApp seçimleri korunur. Eski aşama routeCode verisi yeni kayıtta elenir ve rota seçiminde kullanılmaz.
+- Kurallar vatandaşlık + ikamet + başvuru ülkesi + hedef ülke + vize türü + konsolosluk bölgesi ile tek yayımlanmış rotadan otomatik çözülür. Kaynak yok/çakışmalı ise dosya erişimi açık olabilir; değerlendirme/AI/rapor üretimi bloke kalır. Sonradan kaynak onayında aynı dosya devam eder, izinli ilk komutta binding receipt kaydedilir. Önceden bağlanmış dosya rotası ve raporları sessizce değiştirilmez. Access-link bildirimi değerlendirme hazır olduğu anlamına gelmez.
+- [Taslak PR #46](https://github.com/findandstudy/Find-And-Study-OS/pull/46), runtime kaynaklar `6ad73794` + `694726fd`. Staging integration `b8997cdd7d27594013a771f4a65bc45723337b47`; release `staging-20261129T121232Z-b8997cdd7d27`; imaj `findandstudy-staging-app:editorial-b8997cdd`. Deploy exit=0, source clean, public HTTP health/dbConnected=true. DB konteyneri korunmuştur; migration/backfill yok. PR’lar merge edilmedi.
+- **Test:** 46/46 yerel odaklı katalog/Excel/HTTP/PostgreSQL/workflow/PDF/admin, API/UI TypeScript ve 23 dil parity PASS. Son birleşik staging build’inde 190/190 ön yüz, 3/3 admin ve 46/46 blog+vize domain/PDF testi PASS. Türkiye/Kanada aynı stage, eksik/çelişkili rota, altı kriterde tam eşleşme, eski stage routeCode’un etkisizliği ve kaynak onayından sonra aynı dosyada consent testleri vardır. Disposable DB iş sonunda kapatıldı.
+- **UI:** Yeni ayrı Settings sekmesinde Application / Visa OK açıldı. Etkin durumda Route code alanı sayısı 0; Recipient, Email ve WhatsApp görünür. Rota seçmeden Save başarılı oldu; reload sonrası etkinlik korundu. Test öncesi kaydedilmiş durum false idi; yeniden false yapılıp Save ve reload ile geri döndüğü doğrulandı. Orijinal kullanıcı sekmesinin düzenleme durumuna müdahale edilmedi. Kaynak/rota yayınlama, gerçek öğrenci dosyası veya mesaj oluşturulmadı.
+- Gerçek application/lead/student/work-card writer, öğrenci pilotu, model sağlayıcısı ve gerçek gönderimler hâlâ kapalıdır. Başvuru-kabul/depozito uygunluğu, öğrenci consent/submission, rol ve tenant sınırları korunur. Kaynak eksikliği değerlendirmeyi durdurur; bu yeni davranış eski “kaynak yoksa access dosyası da açılmaz” TEST davranışını supersede eder.
+
+Ayrıntı: [Aşama erişimi ve otomatik rota notu](VISA_STAGE_ACCESS_AUTO_ROUTE_2026-11-29.md).
+
+---
+
 # Güncel — Tüm pipeline aşamalarında Vize Hazırlığı
 
 29 Kasım 2026 · **Staging / yalnız TEST**

@@ -1,3 +1,7 @@
+import {
+  saveVisaDraft,
+  publishVisaRecord,
+} from "../src/lib/visaPreparation/catalog";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { VISA_TEST_NOTICE, type VisaWorkflowActor } from "@workspace/api-zod";
@@ -78,15 +82,9 @@ test("activation is stage AND accepted evidence; final acceptance does not ask f
   );
   assert.equal(Object.values(state.cases).length, 1);
 });
-test("only synthetic exact supported routes enter and one student has one active selected application", () => {
+test("only synthetic identities enter and one student has one active selected application", () => {
   const { state, catalog, application } = workflowFixture();
-  for (const patch of [
-    { code: "REAL-1" },
-    { name: "Person name" },
-    { nationality: "GB" },
-    { applicationCountry: "GB" },
-    { consularRegion: "different" },
-  ])
+  for (const patch of [{ code: "REAL-1" }, { name: "Person name" }])
     assert.throws(() =>
       activateVisaCase(
         state,
@@ -351,7 +349,7 @@ test("the synthetic cohort counts unique students, has no silent replacement and
   );
 });
 
-test("mock carrier rechecks source, quiet hours, recipient permission and revocation without sending", () => {
+test("access invitation rechecks quiet hours, recipient permission and revocation independently of assessment sources", () => {
   const { state, catalog, application } = workflowFixture();
   const item = activateVisaCase(state, catalog, application, admin, now),
     invitation = Object.values(state.invitations)[0]!;
@@ -367,7 +365,7 @@ test("mock carrier rechecks source, quiet hours, recipient permission and revoca
       invitation,
       "2026-11-30T12:00:00.000Z",
     ),
-    "source_changed",
+    "ready",
   );
   item.application.contacts.student.email.suppressed = true;
   assert.equal(
@@ -557,5 +555,141 @@ test("same stage keys across Lead Student Application and separate work pipeline
         now,
       ),
     /duplicate_stage/,
+  );
+});
+
+test("stage access has no country filter; missing or conflicting routes never produce an assessment", () => {
+  const f = workflowFixture();
+  setVisaStageRules(
+    f.state,
+    [
+      {
+        stageKey: f.application.stageKey,
+        enabled: true,
+        audience: "both",
+        channels: [{ channel: "email", senderId: 11, templateId: 21 }],
+      },
+    ],
+    admin,
+    now,
+  );
+  const app = { ...f.application, nationality: "GB", destination: "CA" };
+  const item = activateVisaCase(f.state, f.catalog, app, admin, now);
+  assert.equal(item.active, true);
+  assert.equal(item.routeCode, "");
+  assert.throws(
+    () => currentVisaRules(f.catalog, item, "2026-11-29"),
+    /unapproved/,
+  );
+  assert.throws(
+    () => consentVisaCase(f.catalog, item, student, VISA_TEST_NOTICE, now),
+    /unapproved/,
+  );
+  assert.equal(
+    visaInvitationDecision(
+      f.state,
+      f.catalog,
+      Object.values(f.state.invitations)[0]!,
+      now,
+    ),
+    "ready",
+  );
+  assert.equal(item.reports.length, 0);
+});
+
+test("one stage automatically selects different exact routes and ignores legacy stage route codes", () => {
+  const f = workflowFixture();
+  const route = f.catalog.routes["TEST-EDUCATION"]!.versions[0]!.data;
+  const ca = {
+    ...route,
+    code: "TEST-CA",
+    destination: "CA",
+    requirements: route.requirements.map((r) => ({
+      ...r,
+      sourceCode: "TEST-CA-SOURCE",
+    })),
+    steps: route.steps.map((r) => ({ ...r, sourceCode: "TEST-CA-SOURCE" })),
+  };
+  saveVisaDraft(f.catalog.routes, ca, 1, now);
+  saveVisaDraft(
+    f.catalog.sources,
+    {
+      ...f.catalog.sources["TEST-SOURCE"]!.versions[0]!.data,
+      code: "TEST-CA-SOURCE",
+      routeCode: "TEST-CA",
+    },
+    1,
+    now,
+  );
+  publishVisaRecord(f.catalog, "sources", "TEST-CA-SOURCE", 2, now);
+  publishVisaRecord(f.catalog, "routes", "TEST-CA", 2, now);
+  setVisaStageRules(
+    f.state,
+    [
+      {
+        stageKey: f.application.stageKey,
+        routeCode: "TEST-CA",
+        enabled: true,
+        audience: "both",
+        channels: [],
+      },
+    ],
+    admin,
+    now,
+  );
+  assert.equal("routeCode" in f.state.rules[0]!, false);
+  const tr = activateVisaCase(f.state, f.catalog, f.application, admin, now),
+    canada = activateVisaCase(
+      f.state,
+      f.catalog,
+      {
+        ...f.application,
+        code: "TEST-APP-2",
+        studentCode: "TEST-STUDENT-2",
+        studentActorId: 980102,
+        destination: "CA",
+      },
+      admin,
+      now,
+    );
+  assert.equal(tr.routeCode, "TEST-EDUCATION");
+  assert.equal(canada.routeCode, "TEST-CA");
+  currentVisaRules(f.catalog, tr, "2026-11-29");
+  currentVisaRules(f.catalog, canada, "2026-11-29");
+  for (const patch of [
+    { residence: "GB" },
+    { applicationCountry: "GB" },
+    { visaType: "TEST-other" },
+    { consularRegion: "TEST-other" },
+  ]) {
+    const copy = workflowFixture();
+    const pending = activateVisaCase(
+      copy.state,
+      copy.catalog,
+      { ...copy.application, ...patch },
+      admin,
+      now,
+    );
+    assert.equal(pending.routeCode, "");
+    assert.throws(
+      () => currentVisaRules(copy.catalog, pending, "2026-11-29"),
+      /unapproved/,
+    );
+  }
+  const copy = workflowFixture();
+  const duplicate = structuredClone(copy.catalog.routes["TEST-EDUCATION"]!);
+  duplicate.versions[0]!.data.code = "TEST-DUPLICATE";
+  copy.catalog.routes["TEST-DUPLICATE"] = duplicate;
+  const pending = activateVisaCase(
+    copy.state,
+    copy.catalog,
+    copy.application,
+    admin,
+    now,
+  );
+  assert.equal(pending.routeCode, "");
+  assert.throws(
+    () => currentVisaRules(copy.catalog, pending, "2026-11-29"),
+    /unapproved/,
   );
 });

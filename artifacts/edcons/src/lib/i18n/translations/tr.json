@@ -11703,7 +11703,8 @@
     "consistency": "Bilgi tutarlılığı",
     "requirements": "Gerekliliklerin karşılanması",
     "stageRuleHint": "Bu vize ayarını ayrıca kaydedin. Başvuru uygunluğu ve öğrenci onayı koşulları korunur.",
-    "saveStageFirst": "Önce pipeline ve aşamayı kaydedin, ardından vize hazırlığını düzenleyin."
+    "saveStageFirst": "Önce pipeline ve aşamayı kaydedin, ardından vize hazırlığını düzenleyin.",
+    "routeAutomatic": "Vize kuralları öğrencinin vatandaşlığı, ikameti, başvuru ülkesi ve hedef ülkesinden otomatik eşleştirilir. Bu aşama tüm destinasyonları kapsar."
   },
   "visaAdmin": {
     "overview": "Genel bakış",

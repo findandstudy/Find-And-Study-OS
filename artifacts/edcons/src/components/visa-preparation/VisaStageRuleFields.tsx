@@ -2,13 +2,12 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import {
-  visaEditableData,
   visaStageBindingKey,
   type VisaPipelineType,
-  type VisaCatalogResponse,
   type VisaWorkflowResponse,
   type VisaStageRule,
 } from "@workspace/api-zod";
+import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
@@ -29,6 +28,10 @@ export function VisaStageRuleFields({
   available?: boolean;
 }) {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const canConfigure = ["super_admin", "admin", "manager"].includes(
+    user?.role ?? "",
+  );
   const binding = {
     stageKey,
     ...(entityType !== "application" ? { entityType } : {}),
@@ -40,11 +43,7 @@ export function VisaStageRuleFields({
     queryKey: ["visa-workflow"],
     queryFn: () => customFetch<VisaWorkflowResponse>(VISA_WORKFLOW_API),
     retry: false,
-  });
-  const catalog = useQuery({
-    queryKey: ["visa-preparation-catalog"],
-    queryFn: () => customFetch<VisaCatalogResponse>("/api/visa-preparation"),
-    retry: false,
+    enabled: canConfigure,
   });
   const templates = useQuery({
     queryKey: ["visa-workflow", "wa-templates"],
@@ -77,7 +76,6 @@ export function VisaStageRuleFields({
   });
   const [rule, setRule] = useState<VisaStageRule>({
     ...binding,
-    routeCode: "TEST-EDUCATION",
     enabled: false,
     audience: "both",
     channels: [],
@@ -91,7 +89,6 @@ export function VisaStageRuleFields({
     setRule(
       existing ?? {
         ...binding,
-        routeCode: "TEST-EDUCATION",
         enabled: false,
         audience: "both",
         channels: [],
@@ -99,12 +96,8 @@ export function VisaStageRuleFields({
     );
   }, [bindingKey, workflow.data]);
   // This module is absent outside the exact staging/local capability boundary.
-  if (workflow.isError || catalog.isError) return null;
-  if (!workflow.data || !catalog.data)
-    return <p role="status">{t("common.loading")}</p>;
-  const routes = Object.values(catalog.data.catalog.routes).map(
-    visaEditableData,
-  );
+  if (!canConfigure || workflow.isError) return null;
+  if (!workflow.data) return <p role="status">{t("common.loading")}</p>;
   const email = rule.channels.find((row) => row.channel === "email"),
     wa = rule.channels.find((row) => row.channel === "whatsapp");
   const emailOn = !!email,
@@ -185,15 +178,9 @@ export function VisaStageRuleFields({
         </p>
         {rule.enabled && (
           <>
-            <VisaSelect
-              label={t("visaPreparation.routeCode")}
-              value={rule.routeCode}
-              onChange={(routeCode) => setRule({ ...rule, routeCode })}
-              options={[
-                { value: "", label: t("common.select") },
-                ...routes.map((row) => ({ value: row.code, label: row.name })),
-              ]}
-            />
+            <p className="text-sm text-muted-foreground">
+              {t("visaWorkflow.routeAutomatic")}
+            </p>
             <VisaSelect
               label={t("pipelineNotice.recipient")}
               value={rule.audience}
@@ -313,7 +300,6 @@ export function VisaStageRuleFields({
             busy ||
             !available ||
             !stageKey ||
-            !rule.routeCode ||
             (rule.enabled &&
               rule.channels.some(
                 (row) => row.senderId < 1 || row.templateId < 1,

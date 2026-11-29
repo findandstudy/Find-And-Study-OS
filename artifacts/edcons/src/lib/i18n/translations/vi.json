@@ -11703,7 +11703,8 @@
     "consistency": "Tính nhất quán thông tin",
     "requirements": "Đáp ứng yêu cầu",
     "stageRuleHint": "Lưu riêng cài đặt thị thực này. Vẫn phải đáp ứng điều kiện hồ sơ và có sự đồng ý của sinh viên.",
-    "saveStageFirst": "Lưu quy trình và giai đoạn trước, rồi cấu hình chuẩn bị thị thực."
+    "saveStageFirst": "Lưu quy trình và giai đoạn trước, rồi cấu hình chuẩn bị thị thực.",
+    "routeAutomatic": "Quy định thị thực được tự động khớp theo quốc tịch, nơi cư trú, nước nộp đơn và điểm đến của sinh viên. Giai đoạn này áp dụng cho mọi điểm đến."
   },
   "visaAdmin": {
     "overview": "Tổng quan",
