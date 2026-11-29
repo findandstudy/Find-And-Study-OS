@@ -25,6 +25,16 @@ export function selectContentLinks(source: ContentNode, candidates: readonly Con
     let score = refs.has(key) ? 120 : 0;
     if (!score && source.automatic !== false) {
       if (target.references?.some(r => contentKey(r) === contentKey(source))) score = 110;
+      const parentOf=(parent:ContentNode,child:ContentNode)=>{
+        if(parent.kind==='university')return child.kind==='program'&&child.universityId===parent.id;
+        const country=!!parent.country&&!!child.country&&normalize(parent.country)===normalize(child.country);
+        if(parent.kind==='city')return country&&!!parent.city&&!!child.city&&normalize(parent.city)===normalize(child.city)&&['program','university'].includes(child.kind);
+        return parent.kind==='destination'&&country&&['city','university','program'].includes(child.kind);
+      };
+      // A guide about a real programme also belongs to its actual institution,
+      // city and country. This never expands an institution into all its programmes.
+      if(!score&&source.kind==='article'&&source.references?.some(ref=>{const child=candidates.find(item=>contentKey(item)===contentKey(ref));return child&&parentOf(target,child);}))score=85;
+      if(!score&&target.kind==='article'&&target.references?.some(ref=>{const child=candidates.find(item=>contentKey(item)===contentKey(ref));return child&&parentOf(source,child);}))score=85;
       // Catalogue relationships, not generic keyword matches, connect catalogue pages.
       const sameCountry = !!source.country && !!target.country && normalize(source.country) === normalize(target.country);
       const sameCity = sameCountry && !!source.city && !!target.city && normalize(source.city) === normalize(target.city);
