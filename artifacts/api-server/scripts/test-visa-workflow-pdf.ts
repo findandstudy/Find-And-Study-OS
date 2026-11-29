@@ -23,6 +23,10 @@ import {
   resolveVisaReportBranding,
 } from "../src/lib/visaPreparation/reportBranding";
 import type { PoolClient } from "pg";
+import {
+  guidanceCopy,
+  guidanceKeys,
+} from "../src/lib/visaPreparation/reportGuidanceCopy";
 
 const admin = { id: 980001, role: "admin", synthetic: false },
   student = { id: 980101, role: "student", synthetic: true },
@@ -127,6 +131,105 @@ test("nested rings preserve distinct area values, zero stays empty and overall f
   assert.ok(
     html.indexOf('class="nested-breakdown"') <
       html.indexOf('class="overall-result"'),
+  );
+});
+
+test("warm guidance has all locales, gives source-bound actions and never completes an unknown condition", () => {
+  assert.deepEqual(
+    Object.keys(guidanceCopy).sort(),
+    Object.keys(visaWorkflowLabels).sort(),
+  );
+  for (const copy of Object.values(guidanceCopy)) {
+    assert.equal(copy.length, guidanceKeys.length);
+    copy.forEach((text, index) =>
+      assert.deepEqual(
+        [...text.matchAll(/\{[a-z]+\}/g)].map((row) => row[0]).sort(),
+        [...guidanceCopy.en[index].matchAll(/\{[a-z]+\}/g)]
+          .map((row) => row[0])
+          .sort(),
+      ),
+    );
+  }
+  const report = reportFixture();
+  report.name = "TEST <script>$& student";
+  report.assessment.checks.push({
+    code: "TEST-CONDITION",
+    name: "TEST parental permission",
+    requirement: "conditional",
+    sourceCode: "TEST-SOURCE",
+    state: "unresolved",
+    critical: true,
+  });
+  report.guidance!.requirements.push({
+    code: "TEST-CONDITION",
+    condition: "TEST applicant is under 18",
+    conditionDecision: "unknown",
+  });
+  const { snapshotHash, ...snapshot } = report;
+  report.snapshotHash = visaHash(snapshot);
+  const html = visaReportHtml(report, "en");
+  assert.match(html, /Hello TEST &lt;script&gt;\$&amp; student/);
+  assert.match(
+    html,
+    /First confirm whether this condition applies: TEST applicant is under 18/,
+  );
+  assert.match(html, /do not need to upload it again/);
+  assert.match(html, /1 verified, with 1 still needing attention/);
+  assert.equal((html.match(/class="identity"/g) || []).length, 1);
+  assert.doesNotMatch(
+    html,
+    /<script>|visa success|guaranteed approval|\{(?:name|ready|open|document|condition)\}/i,
+  );
+});
+
+test("new reports freeze only current source-bound provider explanations, not stale or simulated help", () => {
+  const { catalog, state, application } = workflowFixture();
+  const item = activateVisaCase(state, catalog, application, admin, now);
+  attachVisaTestDocument(
+    catalog,
+    item,
+    student,
+    "TEST-IDENTITY",
+    "verified",
+    "existing",
+    now,
+  );
+  consentVisaCase(catalog, item, student, VISA_TEST_NOTICE, now);
+  submitVisaCase(catalog, item, student, now);
+  item.helpAttempts = [
+    {
+      id: "TEST-HELP",
+      requirementCode: "TEST-IDENTITY",
+      locale: "en",
+      inputHash: item.submission!.inputHash,
+      createdAt: now,
+      status: "completed",
+      mode: "simulation",
+      text: "TEST simulated raw source",
+      quote: "TEST source fixture.",
+      sourceCode: "TEST-SOURCE",
+    },
+  ];
+  const first = createVisaReport(catalog, item, student, "completed", now);
+  assert.equal(first.guidance!.requirements[0].explanation, undefined);
+  item.helpAttempts[0].mode = "synthetic_provider";
+  item.helpAttempts[0].text =
+    "TEST keep the verified identity document in your file.";
+  const next = createVisaReport(catalog, item, student, "completed", now);
+  assert.equal(item.reports.length, 2);
+  assert.match(
+    visaReportHtml(next, "en"),
+    /TEST keep the verified identity document/,
+  );
+  assert.equal(first.guidance!.requirements[0].explanation, undefined);
+  assert.equal(
+    createVisaReport(catalog, item, student, "completed", now).id,
+    next.id,
+  );
+  item.helpAttempts[0].inputHash = "stale";
+  assert.equal(
+    createVisaReport(catalog, item, student, "completed", now).id,
+    first.id,
   );
 });
 
