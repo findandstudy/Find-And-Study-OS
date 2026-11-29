@@ -11703,5 +11703,28 @@
     "location": "Templat email: Pesan. Akun pengirim: Integrasi.",
     "enableEmail": "Kirim email saat catatan memasuki tahap ini",
     "inactive": "Pengiriman otomatis dinonaktifkan di lingkungan ini."
+  },
+  "visaWorkflow": {
+    "title": "Alur persiapan",
+    "notice": "Hanya simulasi TEST. Tidak ada persetujuan mahasiswa, dokumen, atau pesan nyata. Aturan tetap dalam bahasa sumber yang disetujui.",
+    "stageRule": "Persiapan visa pada tahap ini",
+    "activate": "Aktifkan berkas TEST",
+    "consent": "Catat persetujuan mahasiswa TEST",
+    "submit": "Kirim persiapan TEST",
+    "reuse": "Gunakan kembali dokumen TEST",
+    "document": "Tambah versi dokumen TEST",
+    "preliminary": "Laporan awal",
+    "completed": "Laporan persiapan selesai",
+    "score": "Skor persiapan TEST",
+    "current": "Versi terkini",
+    "outdated": "Versi kedaluwarsa",
+    "notifications": "Notifikasi uji",
+    "policy": "Kebijakan skor TEST sementara; bukan prediksi hasil visa.",
+    "unreadable": "Tidak terbaca",
+    "notApplicable": "Tidak berlaku",
+    "completeness": "Kelengkapan dokumen",
+    "currency": "Kemutakhiran dokumen",
+    "consistency": "Konsistensi informasi",
+    "requirements": "Pemenuhan persyaratan"
   }
 }

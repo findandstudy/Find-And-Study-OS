@@ -164,6 +164,7 @@ const WebsitePageEditor = lazyRetry(() => import("@/pages/admin/website/PageEdit
 
 const StudentDashboard = lazyRetry(() => import("@/pages/student/Dashboard"));
 const StudentApplications = lazyRetry(() => import("@/pages/student/Applications"));
+const StudentVisaPreparation = lazyRetry(() => import('@/pages/student/VisaPreparation'));
 const StudentWishlist = lazyRetry(() => import("@/pages/student/Wishlist"));
 const StudentMessages = lazyRetry(() => import("@/pages/student/Messages"));
 const StudentAccount = lazyRetry(() => import("@/pages/student/Account"));
@@ -570,6 +571,7 @@ function StudentShell() {
             <Route path="/student/wishlist" component={StudentWishlist} />
             <Route path="/student/messages" component={StudentMessages} />
             <Route path="/student/applications" component={StudentApplications} />
+            <Route path="/student/visa-preparation" component={StudentVisaPreparation}/>
             <Route path="/student/course-finder" component={StaffCourseFinder} />
             <Route path="/student/account" component={StudentAccount} />
             <Route component={NotFound} />
@@ -622,6 +624,7 @@ function AgentShell() {
             <ProtectedRoute allowedRoles={AGENT_ROLES} requiredPermission="course_finder"><StaffCourseFinder /></ProtectedRoute>
           </Route>
           <Route path="/agent/account" component={AgentAccount} />
+          <Route path="/agent/visa-preparation"><ProtectedRoute allowedRoles={AGENT_ROLES} requiredPermission="applications"><StudentVisaPreparation/></ProtectedRoute></Route>
           <Route path="/agent/sub-agents">
             <ProtectedRoute allowedRoles={["agent"]}><AgentSubAgents /></ProtectedRoute>
           </Route>

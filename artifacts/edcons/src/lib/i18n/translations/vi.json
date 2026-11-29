@@ -11702,5 +11702,28 @@
     "location": "Mẫu email: Tin nhắn. Tài khoản gửi: Tích hợp.",
     "enableEmail": "Gửi email khi bản ghi vào giai đoạn này",
     "inactive": "Gửi tự động đang tắt trong môi trường này."
+  },
+  "visaWorkflow": {
+    "title": "Quy trình chuẩn bị",
+    "notice": "Chỉ mô phỏng TEST. Không có sự đồng ý, hồ sơ hay tin nhắn thực của sinh viên. Quy tắc giữ ngôn ngữ nguồn đã duyệt.",
+    "stageRule": "Chuẩn bị thị thực ở giai đoạn này",
+    "activate": "Kích hoạt hồ sơ TEST",
+    "consent": "Ghi nhận đồng ý của sinh viên TEST",
+    "submit": "Nộp chuẩn bị TEST",
+    "reuse": "Dùng lại tài liệu TEST có sẵn",
+    "document": "Thêm phiên bản tài liệu TEST",
+    "preliminary": "Báo cáo sơ bộ",
+    "completed": "Báo cáo hoàn tất chuẩn bị",
+    "score": "Điểm chuẩn bị TEST",
+    "current": "Phiên bản hiện tại",
+    "outdated": "Phiên bản lỗi thời",
+    "notifications": "Thông báo thử nghiệm",
+    "policy": "Chính sách điểm TEST tạm thời; không dự đoán kết quả thị thực.",
+    "unreadable": "Không đọc được",
+    "notApplicable": "Không áp dụng",
+    "completeness": "Độ đầy đủ tài liệu",
+    "currency": "Tính cập nhật tài liệu",
+    "consistency": "Tính nhất quán thông tin",
+    "requirements": "Đáp ứng yêu cầu"
   }
 }

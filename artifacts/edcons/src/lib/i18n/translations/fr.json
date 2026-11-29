@@ -11702,5 +11702,28 @@
     "location": "Modèles : Messages. Comptes expéditeurs : Intégrations.",
     "enableEmail": "Envoyer un e-mail lorsqu’une fiche atteint cette étape",
     "inactive": "L’envoi automatique est désactivé dans cet environnement."
+  },
+  "visaWorkflow": {
+    "title": "Parcours de préparation",
+    "notice": "Simulation TEST uniquement. Aucun consentement étudiant, document ou message réel. Les règles restent dans la langue source approuvée.",
+    "stageRule": "Préparation du visa à cette étape",
+    "activate": "Activer le dossier TEST",
+    "consent": "Enregistrer le consentement TEST",
+    "submit": "Soumettre la préparation TEST",
+    "reuse": "Réutiliser le document TEST",
+    "document": "Ajouter une version du document TEST",
+    "preliminary": "Rapport préliminaire",
+    "completed": "Rapport de préparation achevée",
+    "score": "Score de préparation TEST",
+    "current": "Version actuelle",
+    "outdated": "Version obsolète",
+    "notifications": "Notifications de test",
+    "policy": "Barème TEST provisoire ; aucune prédiction de résultat de visa.",
+    "unreadable": "Illisible",
+    "notApplicable": "Sans objet",
+    "completeness": "Complétude des documents",
+    "currency": "Actualité des documents",
+    "consistency": "Cohérence des informations",
+    "requirements": "Exigences satisfaites"
   }
 }

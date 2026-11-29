@@ -18,6 +18,7 @@ import statsRouter from "./stats";
 import catalogRouter from "./catalog";
 import visaPreparationRouter from "./visaPreparation";
 import blogCategoriesRouter from "./blogCategories";
+import visaWorkflowRouter from './visaWorkflow';
 import aiExtractRouter from "./ai-extract";
 import pipelineRouter from "./pipeline";
 import workPipelinesRouter from "./workPipelines";
@@ -239,6 +240,7 @@ router.use(documentsRouter);
 // Mount it before universitiesRouter so the generic /programs/:id handler
 // cannot interpret "import-template" as an id.
 router.use(catalogRouter);
+router.use(visaWorkflowRouter);
 router.use(visaPreparationRouter);
 router.use(blogCategoriesRouter);
 router.use(universitiesRouter);

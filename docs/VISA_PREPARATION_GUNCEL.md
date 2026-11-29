@@ -1,0 +1,65 @@
+# Güncel — Vize Hazırlığı
+
+28 Kasım 2026 · İlk teslim · Staging
+
+- [Vize Hazırlığı yönetimi](https://staging.findandstudy.com/admin/visa-preparation), Katalog ve Akademi menüsü altında. Mevcut yönetici oturumu gerekir.
+- [Dört sayfalı TEST Excel şablonu](https://staging.findandstudy.com/api/visa-preparation/workbook/template) ve [Excel dışa aktarımı](https://staging.findandstudy.com/api/visa-preparation/workbook/export) aynı yetkiyle açılır.
+- [Staging sağlık yanıtı](https://staging.findandstudy.com/api/health) dağıtım sırasında `staging-20261128T205252Z-c858009a4860` ve `dbConnected=true` döndürdü.
+- [Taslak PR #41](https://github.com/findandstudy/Find-And-Study-OS/pull/41) · [Kaynak commit’i](https://github.com/findandstudy/Find-And-Study-OS/commit/ee3db295f91c74fb0b85c4834914d008c0c00da6) · Staging entegrasyon commit’i `c858009a4860cbecea841f31681d215a2db07d79`.
+
+## Teslim edilenler
+
+- **Rotalar ve Kurallar.** Vatandaşlık, ikamet ülkesi, başvuru ülkesi, hedef ülke, vize türü ve konsolosluk bölgesi. Belge zorunluluğu, koşulu ve kaynağı ile sıralı süreç adımları ayrı düzenlenir. Aramada ve filtrelerde gerçek taslak, onaylı ve pasif durumları kullanılır. Kaynak engelleri ve gözden geçirme tarihi listede görünür.
+- **Kaynak Kütüphanesi.** Kurum, HTTPS kaynak bağlantısı, metin veya panelden yüklenen PDF, kontrol ve geçerlilik tarihleri. PDF ayrı saklanır ve yetkili indirmede özeti doğrulanır. Testte örnek bağlantılar ve sentetik PDF kullanıldı.
+- **Onay ve geçmiş.** Mevcut katalog yönetimindeki roller taslak hazırlayabilir. Taslağı düzenlemeyen bir yönetici yayımlar. Yeni taslak aktif sürümün yanında saklanır. Rota, onaylandığı kaynak sürümlerine bağlıdır. Kaynak süresi geçtiğinde, çelişki işaretlendiğinde veya kaynak sürümü değiştiğinde önizleme durur.
+- **Excel.** Rotalar, Kaynaklar, Belgeler ve Süreç Adımları. Satır numarasıyla yeni, güncellenen, değişmeyen, çakışan ve hatalı kayıtlar gösterilir. Uyuşmazlık varken aktarım kaydedilmez. Aktarım yalnız taslak ekler veya değiştirir. PDF dosyaları panel üzerinden eklenir.
+- **AI Talimatları ve Test.** Dil, üslup, biçim ve yazım talimatı sürümlenir. Önizleme, onaylı rota, talimat ve ilgili kaynakları gerektiren sentetik bir simülasyondur. Gerçek model kullanımı ve dosya değerlendirmesi sonraki dilimdedir.
+
+## Doğrulama
+
+| Ortam | Kanıt |
+| --- | --- |
+| Staging tarayıcısı | Dört sekme, Katalog ve Akademi menüsü, taslak filtresi, kaynak düzenleyici ve AI talimatı düzenleyicisi. TEST Excel’i indirildi ve dört yeni satır önizlendi. Rota ile kaynak taslak kaydedildi. Dışa aktarılan dosya yeniden önizlendiğinde dört satır değişmemiş göründü. Onaysız rota için önizleme “Approval required” gösterdi. |
+| Staging’de geçici PostgreSQL 16 | HTTP oturumu ve roller, oturum taklidi, CSRF, bağımsız onay, sentetik PDF yükleme ve indirme, Excel çakışması ve idempotency, eşzamanlı kaydetme, onaylı sürümün korunması, tenant izolasyonu ve kritik eksikte tamamlanma engeli. Beş test geçti. Ağ erişimi kapalı geçici veritabanı kullanıldı. |
+| Derleme | Altı odaklı birim testi, API ve arayüz TypeScript ve build kontrolleri, 23 dilde anahtar ve yer tutucu eşliği geçti. |
+| Staging şema | `0149_visa_preparation_catalog.sql` mevcut staging yedeğinin checksum doğrulamasından sonra, yetkili migration çalıştırıcısıyla eklendi. Ledger 149/149’dan 150/150’ye çıktı ve üç yeni tabloda zorunlu RLS doğrulandı. |
+
+Staging yönetim ekranındaki `TEST-EDUCATION`, `TEST-SOURCE` ve `TEST-INSTRUCTIONS` taslakları örnek olarak duruyor. Yayımlama ve arşivleme doğrulaması staging sunucusundaki izole test veritabanında ayrı sentetik hesaplarla yapıldı.
+
+## İkinci dilimde açık kalanlar
+
+- Application Pipeline’da birden çok aşama, hedef ve kanal ayarı, doğrulanmış alıcı/gönderici ve şablon seçimi. Final Kabul aşaması seçilebilmeli ve mevcut depozito teyidi yeniden istenmemeli.
+- Başvuruya bağlı tek dosya, yetkili manuel erişim, mevcut belgeyi kullanma, acente kapsamı, öğrencinin bilgilendirilmiş onay ve gönderim kanıtı.
+- İzinli kanıt ve kaynaklardan değerlendirme, kritik eksik engeli, tarih/sürüm/referans içeren ön ve tamamlanmış PDF, aynı aşama ile kanalda davet tekrarını önleme ve izole test taşıyıcısı.
+
+Mevcut Application Pipeline otomasyonu kendi alıcılarını ve teslim kuyruğunu kullanıyor. Vize için sentetik alıcıya ve başvuruya bağlı ayrı teslim ve onay kanıtı henüz kurulmadığından bu otomasyona vize tetikleyicisi bağlanmadı. Gerçek öğrenci, e-posta, WhatsApp ve canlı pilot kapsam dışındaydı. Dağıtım hedefi staging ile sınırlıydı.
+
+## 29 Kasım ikinci dilim — yerel uygulama, dağıtım öncesi
+
+Önceki SEO/içerik işi staging’de `d96fe6ad3ad4f147d271f58b72c7089cd077aece` / `staging-20261129T081013Z-d96fe6ad3ad4` ile bitirildi. Vize işi ayrı `codex/staging-visa-workflow-20261129` branch’indedir; önceki işin dosyaları üzerine yazılmaz.
+
+### Uygulanan ikinci dilim
+
+- Application aşama editörüne rota, bireysel/acente/ikisi kapsamı ve ayrı e-posta/WhatsApp seçimleri eklendi. Şablon ve gönderenler mevcut merkezi yönetimden gelir; yeni şablon editörü yok. İstemci seçimi sunucuda tekrar doğrulanır.
+- Yalnız TEST kimlikleri ve sabit sentetik fixture’lar ile aşama + Final Kabul kanıtı (veya ayrı doğrulanmış ödeme) kapısı; Final Kabul varken yeniden depozito istenmez. Bir başvuruya bir dosya, bir öğrenciye bir aktif seçim, on sentetik öğrenci sınırı vardır.
+- Öğrencinin onayı ve gönderimi değerlendirmeden önce gereklidir. Acente onay/gönderim yapamaz; yalnız kendi TEST öğrencisinin belge receipt’ini ekler. Adminin simülasyon düğmesi gerçek öğrenci onayı değildir ve gerçek operatör audit kaydında kalır.
+- Belge tekrar kullanımı aynı receipt’i korur; değişiklik sürüm ekler ve önceki gönderimi geçersiz kılar. Eksik, okunamayan, eski, çelişkili ve koşulu bilinmeyen zorunlu belgeler tamamlanmayı engeller.
+- İngilizce asıl ve 23 dilde sunum PDF’si aynı dondurulmuş değerlendirmeden çıkar. Tarih, sürüm, referans, TEST kimliği, dört değerlendirme alanı, eksikler, kaynaklar ve kaynaklı süreç adımları içerir. Banka/pasaport numarası, ham belge, iletişim bilgisi veya imza içermez. Resmî kural metni onaylı kaynak dilinde korunur; çeviri ile yeni kural üretilmez.
+- PDF ağ erişimsiz Chromium/shared renderer ile üretilir. İlk indirmede eksik artefakt oluşturulur; byte/hash değiştirilemez. Her indirmede yetki ve SHA-256 doğrulanır. Eski rapor ve dosyası korunur; güncelliği ayrı sorgulanır. HTTP listener yeniden başlatıldığında aynı PDF hash’i kontrol edilir.
+- Test taşıyıcısı aşama/kanal tekrarını engeller; güncel kaynak, ayar, izin, suppression, sessiz saat ve gönderen/şablonu tekrar kontrol eder. Yalnız `delivered_mock` receipt ve özel portal yolu kaydeder; gerçek kuyruğa veya sağlayıcıya mesaj yazmaz.
+- Kaynak açıklaması varsayılan `simulation` modundadır. İsteğe bağlı `synthetic_provider` yolu mevcut AI entegrasyonunu kullanır; etkinleştirilmedi. Onaysız/gönderilmemiş dosyada çalışmaz. Yalnız ilgili onaylı kaynak ve gereklilik verilir; araç/web, kişi bilgisi ve ham belge yoktur. Çıktı kaynak kodu ve gerçek alıntıya bağlıdır; skor veya vize sonucu üretemez. Idempotency, süre ve günlük deneme sınırları vardır.
+- Yeni üç tablo ve FORCE RLS içeren `0151_visa_preparation_synthetic_workflow.sql` yalnız ayrı disposable PostgreSQL’de uygulandı. Zaten staging’de olan blog `0150` migration’ı yalnız migration prefix’i korumak için kaynak branch’e eklendi.
+
+### Üçüncü gözde kapatılan bulgular
+
+1. Kaynak yayını ile son değerlendirme arasında yarış: katalog ve dosya kararları kısa transaction-local tenant advisory lock paylaşır. PDF/model bu kilit dışında çalışır; sonuç kaydında yetki ve bağlam yeniden doğrulanır.
+2. Yeni öğrenci onayından sonra eski raporun yanlış güncel görünmesi: güncellik artık geçerli onay ve güncel gönderim hash’ini de gerektirir.
+3. Aşama değişiminin dosya geçmişine yansımaması: ayrı stage_changed receipt ve dosya revision’ı eklendi.
+4. Kaynak engeli varken arayüzde etkin işlem düğmeleri: değerlendirme ve belge düğmeleri engellendi; API kapıları ayrıca korunur.
+5. PDF hata yanıtında sayfadan çıkma: indirme aynı sayfada bounded Blob + hata/yeniden deneme akışına alındı.
+6. Test fixture import’unun testleri iki kez çalıştırması: fixture ayrı dosyaya alındı; test sayıları tekrarları içermez.
+7. Uzun PDF’nin taşması ve gereksiz ikinci sayfa: EN/TR/AR/ZH bir sayfa, uzun sentetik örnek 11 sayfa olarak render/görsel kontrol edildi.
+
+### Açık canlı olmayan sınırlar
+
+Bu kod gerçek application writer’ına, gerçek belge/OCR ingest’ine veya gerçek bildirim worker’ına bağlanmaz. Gerçek kişilerle aktivasyon, öğrenci onayı, gönderim, model sağlayıcısı ve canlı pilot açılmadı. Gerçek eşleşme ve belge doğruluk testi bu sentetik kabulün yerine geçmez. `TEST-SCORE-1` geçici eşit ağırlıklı demonstrasyondur; onaylanmış ürün skoru değildir. Aynı gün kaynak gözlemi zorunlu; otomatik resmî site değişiklik monitörü yoktur. Staging dağıtımının tamamlandığı ancak aşağıdaki sonraki kayıtla doğrulanabilir.

@@ -1,0 +1,542 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  publishedVisaVersion,
+  VISA_TEST_NOTICE,
+  VISA_TEST_SCORE_POLICY,
+  visaStageRule,
+  visaTestIdentity,
+  type VisaCatalog,
+  type VisaWorkflowState,
+  type VisaWorkflowActor,
+  type VisaTestApplication,
+  type VisaCase,
+  type VisaCaseAssessment,
+  type VisaCaseReport,
+  type VisaTestDocument,
+} from "@workspace/api-zod";
+import { VisaPreparationError, visaRouteIssues, routeScope } from "./catalog";
+
+function fail(code: string, status = 422): never {
+  throw new VisaPreparationError(status, code);
+}
+const stable = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(stable)
+    : value && typeof value === "object"
+      ? Object.fromEntries(
+          Object.entries(value)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([key, item]) => [key, stable(item)]),
+        )
+      : value;
+export const visaHash = (value: unknown) =>
+  createHash("sha256")
+    .update(JSON.stringify(stable(value)))
+    .digest("hex");
+const admin = (actor: VisaWorkflowActor) =>
+  ["super_admin", "admin", "manager"].includes(actor.role);
+export function requireVisaTestApplication(app: VisaTestApplication) {
+  for (const value of [app.code, app.studentCode])
+    if (!visaTestIdentity.safeParse(value).success) fail("synthetic_only");
+  if (
+    !/^TEST\b/.test(app.name) ||
+    !/^TEST\b/.test(app.institution) ||
+    !/^TEST\b/.test(app.program)
+  )
+    fail("synthetic_only");
+  if (
+    !Number.isSafeInteger(app.studentActorId) ||
+    app.studentActorId < 980000 ||
+    (app.agentActorId !== null &&
+      (!Number.isSafeInteger(app.agentActorId) || app.agentActorId < 980000))
+  )
+    fail("synthetic_only");
+}
+export function visaCaseAccess(
+  item: VisaCase,
+  actor: VisaWorkflowActor,
+  operation: "read" | "document" | "consent" | "submit" | "report",
+) {
+  const student =
+    actor.synthetic &&
+    actor.role === "student" &&
+    actor.id === item.application.studentActorId;
+  const agent =
+    actor.synthetic &&
+    ["agent", "sub_agent", "agent_staff"].includes(actor.role) &&
+    actor.id === item.application.agentActorId;
+  if (
+    !item.active ||
+    (operation === "consent" || operation === "submit"
+      ? !student
+      : operation === "document"
+        ? !(student || agent)
+        : !(student || agent || admin(actor)))
+  )
+    fail("forbidden", 403);
+}
+export function currentVisaRules(
+  catalog: VisaCatalog,
+  item: Pick<VisaCase, "routeCode" | "application">,
+  today: string,
+) {
+  const route = publishedVisaVersion(catalog.routes[item.routeCode]);
+  if (!route) fail("unapproved");
+  const issue = visaRouteIssues(
+    catalog,
+    route.data,
+    today,
+    route.sourceVersions,
+  )[0];
+  if (issue) fail(issue);
+  // No inference from nationality alone; application country and consular scope
+  // must be the exact approved route, including an explicitly empty region.
+  const app = item.application;
+  if (
+    routeScope(route.data) !==
+    routeScope({
+      ...route.data,
+      nationality: app.nationality,
+      residence: app.residence,
+      applicationCountry: app.applicationCountry,
+      destination: app.destination,
+      visaType: app.visaType,
+      consularRegion: app.consularRegion,
+    })
+  )
+    fail("route_mismatch");
+  const instruction = publishedVisaVersion(
+    catalog.instructions["TEST-INSTRUCTIONS"],
+  );
+  if (!instruction) fail("instructions_unapproved");
+  // In this synthetic slice checkedOn is an explicit source observation. It is
+  // not a background website monitor or legal verification claim.
+  for (const code of Object.keys(route.sourceVersions ?? {}))
+    if (publishedVisaVersion(catalog.sources[code])?.data.checkedOn !== today)
+      fail("source_observation_due");
+  return { route, instruction };
+}
+export function setVisaStageRules(
+  state: VisaWorkflowState,
+  rules: unknown,
+  actor: VisaWorkflowActor,
+  now: string,
+) {
+  if (!admin(actor)) fail("forbidden", 403);
+  if (!Array.isArray(rules) || rules.length > 100) fail("invalid_input", 400);
+  const parsed = rules.map((row) => visaStageRule.parse(row));
+  if (new Set(parsed.map((row) => row.stageKey)).size !== parsed.length)
+    fail("duplicate_stage", 400);
+  if (visaHash(parsed) === visaHash(state.rules)) return false;
+  state.rules = parsed;
+  state.configRevision++;
+  for (const invitation of Object.values(state.invitations))
+    if (invitation.status === "recorded") {
+      invitation.status = "cancelled";
+      invitation.reason = "config_changed";
+    }
+  return true;
+}
+export function activateVisaCase(
+  state: VisaWorkflowState,
+  catalog: VisaCatalog,
+  application: VisaTestApplication,
+  actor: VisaWorkflowActor,
+  now: string,
+  manual = false,
+): VisaCase {
+  if (!admin(actor)) fail("forbidden", 403);
+  requireVisaTestApplication(application);
+  const rule = state.rules.find(
+    (row) => row.enabled && row.stageKey === application.stageKey,
+  );
+  if (!rule) fail("stage_not_enabled");
+  if (
+    application.nationality !== "PK" ||
+    application.residence !== "PK" ||
+    application.destination !== "TR"
+  )
+    fail("outside_pilot");
+  // Final acceptance is already accepted entitlement evidence. Never request a
+  // duplicate deposit receipt when that evidence is present.
+  if (
+    !application.finalAcceptanceVerified &&
+    !application.separatePaymentVerified
+  )
+    fail("entitlement_missing");
+  currentVisaRules(
+    catalog,
+    { routeCode: rule.routeCode, application },
+    now.slice(0, 10),
+  );
+  let item = state.cases[application.code];
+  if (item) {
+    if (
+      !item.active ||
+      item.application.studentCode !== application.studentCode ||
+      item.application.studentActorId !== application.studentActorId ||
+      item.application.agentActorId !== application.agentActorId
+    )
+      fail("selection_changed", 409);
+    if (
+      visaHash({ ...item.application, stageKey: "" }) !==
+        visaHash({ ...application, stageKey: "" }) ||
+      item.routeCode !== rule.routeCode
+    )
+      fail("selection_changed", 409);
+    if (item.application.stageKey !== application.stageKey) {
+      item.application.stageKey = application.stageKey;
+      touch(item, actor, "stage_changed", now);
+    }
+  } else {
+    const active = Object.values(state.cases).filter((row) => row.active);
+    if (
+      active.some(
+        (row) => row.application.studentCode === application.studentCode,
+      )
+    )
+      fail("one_active_application", 409);
+    if (
+      new Set(
+        Object.values(state.cases).map((row) => row.application.studentCode),
+      ).size >= 10 &&
+      !Object.values(state.cases).some(
+        (row) => row.application.studentCode === application.studentCode,
+      )
+    )
+      fail("cohort_limit");
+    item = {
+      id: randomUUID(),
+      application: structuredClone(application),
+      routeCode: rule.routeCode,
+      revision: 1,
+      createdAt: now,
+      updatedAt: now,
+      active: true,
+      documents: [],
+      conditions: {},
+      reports: [],
+      receipts: [
+        {
+          event: manual ? "manual_activation" : "stage_activation",
+          actorId: actor.id,
+          at: now,
+        },
+      ],
+    };
+    state.cases[application.code] = item;
+  }
+  for (const channel of rule.channels)
+    for (const recipient of ["student", "agent"] as const) {
+      const agentOwned = application.agentActorId !== null;
+      if (
+        (rule.audience === "individual" && agentOwned) ||
+        (rule.audience === "agent" && !agentOwned)
+      )
+        continue;
+      // Source-based routing: an agency student's invitation goes to the agent;
+      // individual students receive their own. "both" covers both origins.
+      if (recipient !== (agentOwned ? "agent" : "student")) continue;
+      const contact = application.contacts[recipient][channel.channel];
+      if (!contact.verified || !contact.permission || contact.suppressed)
+        continue;
+      const key = visaHash([
+        application.code,
+        rule.stageKey,
+        channel.channel,
+        recipient,
+      ]);
+      if (state.invitations[key]) continue;
+      if (Object.keys(state.invitations).length >= 2000) fail("workflow_limit");
+      state.invitations[key] = {
+        key,
+        applicationCode: application.code,
+        stageKey: rule.stageKey,
+        channel: channel.channel,
+        recipient,
+        senderId: channel.senderId,
+        templateId: channel.templateId,
+        configRevision: state.configRevision,
+        status: "recorded",
+        recordedAt: now,
+      };
+    }
+  return item;
+}
+export function visaInputSnapshot(
+  catalog: VisaCatalog,
+  item: VisaCase,
+  today: string,
+) {
+  const { route, instruction } = currentVisaRules(catalog, item, today);
+  return {
+    routeVersion: route.version,
+    instructionVersion: instruction.version,
+    sourceVersions: route.sourceVersions ?? {},
+    application: {
+      ...item.application,
+      contacts: undefined,
+      stageKey: undefined,
+    },
+    documents: item.documents.filter((row) => !row.deleted),
+    conditions: item.conditions,
+    policy: VISA_TEST_SCORE_POLICY,
+  };
+}
+function touch(
+  item: VisaCase,
+  actor: VisaWorkflowActor,
+  event: string,
+  now: string,
+) {
+  if (item.receipts.length >= 500 || item.reports.length >= 50)
+    fail("workflow_limit");
+  item.revision++;
+  item.updatedAt = now;
+  item.receipts.push({ event, actorId: actor.id, at: now });
+}
+export function consentVisaCase(
+  catalog: VisaCatalog,
+  item: VisaCase,
+  actor: VisaWorkflowActor,
+  notice: unknown,
+  now: string,
+) {
+  visaCaseAccess(item, actor, "consent");
+  if (notice !== VISA_TEST_NOTICE) fail("notice_changed", 409);
+  const { route } = currentVisaRules(catalog, item, now.slice(0, 10));
+  item.consent = {
+    actorId: actor.id,
+    noticeVersion: VISA_TEST_NOTICE,
+    recordedAt: now,
+    routeVersion: route.version,
+  };
+  delete item.submission;
+  touch(item, actor, "student_consent", now);
+}
+export function submitVisaCase(
+  catalog: VisaCatalog,
+  item: VisaCase,
+  actor: VisaWorkflowActor,
+  now: string,
+) {
+  visaCaseAccess(item, actor, "submit");
+  const snapshot = visaInputSnapshot(catalog, item, now.slice(0, 10));
+  if (
+    !item.consent ||
+    item.consent.actorId !== actor.id ||
+    item.consent.routeVersion !== snapshot.routeVersion
+  )
+    fail("consent_required");
+  item.submission = {
+    actorId: actor.id,
+    recordedAt: now,
+    inputHash: visaHash(snapshot),
+  };
+  touch(item, actor, "student_submission", now);
+}
+/** A deterministic TEST evidence factory, never an arbitrary upload/extraction API. */
+export function attachVisaTestDocument(
+  catalog: VisaCatalog,
+  item: VisaCase,
+  actor: VisaWorkflowActor,
+  requirementCode: string,
+  status: VisaTestDocument["status"],
+  origin: "existing" | "new",
+  now: string,
+) {
+  visaCaseAccess(item, actor, "document");
+  const { route } = currentVisaRules(catalog, item, now.slice(0, 10));
+  if (!route.data.requirements.some((row) => row.code === requirementCode))
+    fail("unknown_requirement");
+  if (item.documents.length >= 200) fail("workflow_limit");
+  const previous = item.documents
+    .filter((row) => row.requirementCode === requirementCode)
+    .at(-1);
+  if (
+    previous &&
+    !previous.deleted &&
+    previous.status === status &&
+    previous.origin === origin
+  )
+    return previous;
+  const version = (previous?.version ?? 0) + 1;
+  const document: VisaTestDocument = {
+    code: `TEST-DOC-${requirementCode.replace(/^TEST-/, "")}`,
+    requirementCode,
+    version,
+    hash: visaHash(["TEST document fixture", requirementCode, status, version]),
+    status,
+    origin,
+    receivedAt: now,
+    deleted: false,
+  };
+  item.documents.push(document);
+  delete item.submission;
+  touch(item, actor, "document_receipt", now);
+  return document;
+}
+export function assessVisaCase(
+  catalog: VisaCatalog,
+  item: VisaCase,
+  now: string,
+): VisaCaseAssessment {
+  const today = now.slice(0, 10),
+    snapshot = visaInputSnapshot(catalog, item, today),
+    inputHash = visaHash(snapshot);
+  if (
+    !item.active ||
+    !item.consent ||
+    item.consent.routeVersion !== snapshot.routeVersion ||
+    !item.submission ||
+    item.submission.inputHash !== inputHash
+  )
+    fail("student_submission_required");
+  const { route } = currentVisaRules(catalog, item, today);
+  const checks = route.data.requirements.map((requirement) => {
+    const evidence = item.documents
+      .filter((row) => row.requirementCode === requirement.code)
+      .at(-1);
+    const condition = item.conditions[requirement.code];
+    const state =
+      requirement.requirement === "optional"
+        ? "optional"
+        : requirement.requirement === "conditional" && condition === false
+          ? "not_applicable"
+          : requirement.requirement === "conditional" && condition !== true
+            ? "unresolved"
+            : !evidence || evidence.deleted
+              ? "missing"
+              : evidence.status === "unverified"
+                ? "unresolved"
+                : evidence.status;
+    return {
+      code: requirement.code,
+      name: requirement.name,
+      requirement: requirement.requirement,
+      sourceCode: requirement.sourceCode,
+      state,
+      critical:
+        requirement.requirement !== "optional" && state !== "not_applicable",
+    } as const;
+  });
+  const applicable = checks.filter(
+    (row) => !["optional", "not_applicable"].includes(row.state),
+  );
+  const score = (test: (state: string) => boolean) =>
+    applicable.length
+      ? Math.round(
+          (applicable.filter((row) => test(row.state)).length * 100) /
+            applicable.length,
+        )
+      : 0;
+  // Explicitly provisional synthetic policy, not approved product weights.
+  const areas = {
+    completeness: score((state) => !["missing", "unresolved"].includes(state)),
+    currency: score((state) => state === "verified"),
+    consistency: score((state) => state === "verified"),
+    requirements: score((state) => state === "verified"),
+  };
+  return {
+    policy: VISA_TEST_SCORE_POLICY,
+    total: Math.round(
+      Object.values(areas).reduce((sum, value) => sum + value, 0) / 4,
+    ),
+    areas,
+    complete:
+      applicable.length > 0 &&
+      checks.every((row) => !row.critical || row.state === "verified"),
+    checks,
+    inputHash,
+    routeVersion: snapshot.routeVersion,
+    instructionVersion: snapshot.instructionVersion,
+    sourceVersions: snapshot.sourceVersions,
+  };
+}
+export function createVisaReport(
+  catalog: VisaCatalog,
+  item: VisaCase,
+  actor: VisaWorkflowActor,
+  kind: "preliminary" | "completed",
+  now: string,
+): VisaCaseReport {
+  visaCaseAccess(item, actor, "report");
+  const assessment = assessVisaCase(catalog, item, now);
+  if (kind === "completed" && !assessment.complete) fail("critical_incomplete");
+  const existing = item.reports.find(
+    (row) =>
+      row.assessment.inputHash === assessment.inputHash && row.kind === kind,
+  );
+  if (existing) return existing;
+  if (item.reports.length >= 50) fail("workflow_limit");
+  const version = item.reports.length + 1;
+  const { instruction, route } = currentVisaRules(
+    catalog,
+    item,
+    now.slice(0, 10),
+  );
+  const sources = Object.entries(assessment.sourceVersions).map(
+    ([code, version]) => {
+      const data = catalog.sources[code]!.versions.find(
+        (row) => row.version === version,
+      )!.data;
+      return {
+        code,
+        version,
+        institution: data.institution,
+        url: data.url,
+        checkedOn: data.checkedOn,
+      };
+    },
+  );
+  const snapshot = {
+    id: randomUUID(),
+    version,
+    createdAt: now,
+    kind,
+    assessment: structuredClone(assessment),
+    reference: `TEST-VISA-${item.application.code}-${version}`,
+    applicationCode: item.application.code,
+    name: item.application.name,
+    institution: item.application.institution,
+    program: item.application.program,
+    brand: "Find And Study" as const,
+    sourceLanguage: instruction.data.language,
+    sources,
+    steps: structuredClone(route.data.steps),
+  };
+  const report = { ...snapshot, snapshotHash: visaHash(snapshot) };
+  item.reports.push(report);
+  touch(item, actor, "report_created", now);
+  return report;
+}
+export function visaReportCurrent(
+  catalog: VisaCatalog,
+  item: VisaCase,
+  report: VisaCaseReport,
+  today: string,
+): boolean {
+  try {
+    return (
+      item.active &&
+      !!item.consent &&
+      !!item.submission &&
+      item.consent.routeVersion === report.assessment.routeVersion &&
+      item.submission.inputHash === report.assessment.inputHash &&
+      visaHash(visaInputSnapshot(catalog, item, today)) ===
+        report.assessment.inputHash
+    );
+  } catch {
+    return false;
+  }
+}
+export function revokeVisaCase(
+  item: VisaCase,
+  actor: VisaWorkflowActor,
+  now: string,
+) {
+  if (!admin(actor)) fail("forbidden", 403);
+  item.active = false;
+  delete item.submission;
+  touch(item, actor, "access_revoked", now);
+}

@@ -6,9 +6,42 @@ import { workPipelineEnvironmentAllowed } from "../workPipelineEnvironment";
 import { emptyVisaCatalog, VisaPreparationError } from "./catalog";
 
 export function visaPreparationScope(env: NodeJS.ProcessEnv): string | null {
-  if (env.EMAIL_DELIVERY_DISABLED !== "true" || !workPipelineEnvironmentAllowed(env)) return null;
+  if (
+    env.EMAIL_DELIVERY_DISABLED !== "true" ||
+    !(
+      workPipelineEnvironmentAllowed(env) ||
+      visaDisposableWorkflowEnvironment(env)
+    )
+  )
+    return null;
   const tenant = z.uuid().safeParse(env.WORK_PIPELINES_TENANT_ID);
   return tenant.success ? tenant.data : null;
+}
+
+/** Exact separate disposable DB/port; never accepts arbitrary local targets or
+ * changes the existing 5433 runtime and never enables production. */
+export function visaDisposableWorkflowEnvironment(
+  env: NodeJS.ProcessEnv,
+): boolean {
+  try {
+    const url = new URL(env.DATABASE_URL ?? "invalid:");
+    return (
+      env.NODE_ENV === "test" &&
+      !env.WORK_PIPELINES_ENV &&
+      env.VISA_TEST_FIXTURE === "disposable_workflow" &&
+      env.ALLOW_LIVE_INTEGRATIONS === "false" &&
+      env.EMAIL_DELIVERY_DISABLED === "true" &&
+      env.BACKGROUND_JOBS_ENABLED === "false" &&
+      ["postgres:", "postgresql:"].includes(url.protocol) &&
+      url.hostname === "127.0.0.1" &&
+      url.port === "5437" &&
+      url.pathname === "/fasos_visa_workflow_test" &&
+      url.username === "fas_app" &&
+      !url.search
+    );
+  } catch {
+    return false;
+  }
 }
 
 export async function visaTransaction<T>(
@@ -19,15 +52,45 @@ export async function visaTransaction<T>(
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const identity = (await client.query<{ name: string; role: string; port: number }>(
-      "SELECT current_database() AS name, current_user AS role, inet_server_port() AS port",
-    )).rows[0];
-    const expected = process.env.WORK_PIPELINES_ENV === "staging" ? "fasos_staging" : "fasos_apply_local";
-    if (identity?.name !== expected || identity.role !== "fas_app" || identity.port !== (expected === "fasos_staging" ? 5432 : 5433)) {
+    const identity = (
+      await client.query<{ name: string; role: string; port: number }>(
+        "SELECT current_database() AS name, current_user AS role, inet_server_port() AS port",
+      )
+    ).rows[0];
+    const disposable = visaDisposableWorkflowEnvironment(process.env);
+    const expected = disposable
+      ? "fasos_visa_workflow_test"
+      : process.env.WORK_PIPELINES_ENV === "staging"
+        ? "fasos_staging"
+        : "fasos_apply_local";
+    if (
+      identity?.name !== expected ||
+      identity.role !== "fas_app" ||
+      identity.port !==
+        (disposable ? 5437 : expected === "fasos_staging" ? 5432 : 5433)
+    ) {
       throw new VisaPreparationError(503, "not_available");
     }
-    await client.query("SELECT set_config('app.visa_preparation_tenant', $1, true)", [tenant]);
+    if (
+      disposable &&
+      !(
+        await client.query(
+          "SELECT to_regclass('public.visa_test_marker') IS NOT NULL AS valid",
+        )
+      ).rows[0]?.valid
+    )
+      throw new VisaPreparationError(503, "not_available");
+    await client.query(
+      "SELECT set_config('app.visa_preparation_tenant', $1, true)",
+      [tenant],
+    );
     await client.query("SET LOCAL statement_timeout = '5s'");
+    // Source publication and workflow decisions share the same short tenant
+    // corridor. A source cannot change between final checks and commit.
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('visa-preparation:' || $1, 0))",
+      [tenant],
+    );
     const result = await run(client, tenant);
     await client.query("COMMIT");
     return result;
@@ -40,23 +103,38 @@ export async function visaTransaction<T>(
 }
 
 export async function readVisaCatalog(client: PoolClient, tenant: string) {
-  const result = await client.query<{ revision: number; document: VisaCatalog }>(
-    "SELECT revision, document FROM visa_preparation.catalogs WHERE tenant_id = $1", [tenant],
+  const result = await client.query<{
+    revision: number;
+    document: VisaCatalog;
+  }>(
+    "SELECT revision, document FROM visa_preparation.catalogs WHERE tenant_id = $1",
+    [tenant],
   );
   return result.rows[0] ?? { revision: 0, document: emptyVisaCatalog() };
 }
 
 export async function writeVisaCatalog(
-  client: PoolClient, tenant: string, expected: number, document: VisaCatalog,
+  client: PoolClient,
+  tenant: string,
+  expected: number,
+  document: VisaCatalog,
 ): Promise<number> {
   const json = JSON.stringify(document);
-  if (Buffer.byteLength(json) > 4 * 1024 * 1024) throw new VisaPreparationError(422, "catalog_limit");
+  if (Buffer.byteLength(json) > 4 * 1024 * 1024)
+    throw new VisaPreparationError(422, "catalog_limit");
   const values = [tenant, json, expected];
-  const result = expected === 0
-    ? await client.query(`INSERT INTO visa_preparation.catalogs (tenant_id, document, revision)
-        SELECT $1, $2::jsonb, 1 WHERE $3::integer = 0 ON CONFLICT DO NOTHING RETURNING revision`, values)
-    : await client.query(`UPDATE visa_preparation.catalogs SET document = $2::jsonb, revision = revision + 1
-        WHERE tenant_id = $1 AND revision = $3 RETURNING revision`, values);
+  const result =
+    expected === 0
+      ? await client.query(
+          `INSERT INTO visa_preparation.catalogs (tenant_id, document, revision)
+        SELECT $1, $2::jsonb, 1 WHERE $3::integer = 0 ON CONFLICT DO NOTHING RETURNING revision`,
+          values,
+        )
+      : await client.query(
+          `UPDATE visa_preparation.catalogs SET document = $2::jsonb, revision = revision + 1
+        WHERE tenant_id = $1 AND revision = $3 RETURNING revision`,
+          values,
+        );
   if (!result.rowCount) throw new VisaPreparationError(409, "stale_revision");
   return Number(result.rows[0].revision);
 }

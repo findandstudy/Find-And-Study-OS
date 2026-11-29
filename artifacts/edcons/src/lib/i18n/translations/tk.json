@@ -11702,5 +11702,28 @@
     "location": "E-poçta şablonlary: Habarlar. Iberiji hasaplary: Integrasiýalar.",
     "enableEmail": "Ýazgy şu tapgyra gelende e-poçta ibermek",
     "inactive": "Bu gurşawda awtomatik ibermek öçürilen."
+  },
+  "visaWorkflow": {
+    "title": "Taýýarlyk iş akymy",
+    "notice": "Diňe TEST simulýasiýasy. Hakyky talyp razyçylygy, resminama ýa-da habar ýok. Düzgünler tassyklanan çeşmäniň dilinde galýar.",
+    "stageRule": "Bu tapgyrda wiza taýýarlygy",
+    "activate": "TEST işini işjeňleşdir",
+    "consent": "TEST talyp razyçylygyny ýazga al",
+    "submit": "TEST taýýarlygyny iber",
+    "reuse": "Bar bolan TEST resminamasyny ulan",
+    "document": "TEST resminama wersiýasyny goş",
+    "preliminary": "Deslapky hasabat",
+    "completed": "Tamamlanan taýýarlyk hasabaty",
+    "score": "TEST taýýarlyk baly",
+    "current": "Häzirki wersiýa",
+    "outdated": "Könelen wersiýa",
+    "notifications": "Synag habarnamalary",
+    "policy": "Wagtlaýyn TEST bal syýasaty; wiza netijesiniň çaklamasy däl.",
+    "unreadable": "Okap bolmaýar",
+    "notApplicable": "Degişli däl",
+    "completeness": "Resminamalaryň dolulygy",
+    "currency": "Resminamalaryň täzeligi",
+    "consistency": "Maglumatlaryň ylalaşyklylygy",
+    "requirements": "Talaplaryň ýerine ýetirilmegi"
   }
 }

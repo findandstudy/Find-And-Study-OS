@@ -11702,5 +11702,28 @@
     "location": "Modelos: Mensagens. Contas remetentes: Integrações.",
     "enableEmail": "Enviar email quando um registro entrar nesta etapa",
     "inactive": "O envio automático está desativado neste ambiente."
+  },
+  "visaWorkflow": {
+    "title": "Fluxo de preparação",
+    "notice": "Apenas simulação TEST. Sem consentimento estudantil, documentos ou mensagens reais. As regras mantêm o idioma da fonte aprovada.",
+    "stageRule": "Preparação de visto nesta etapa",
+    "activate": "Ativar processo TEST",
+    "consent": "Registrar consentimento TEST",
+    "submit": "Enviar preparação TEST",
+    "reuse": "Reutilizar documento TEST",
+    "document": "Adicionar versão do documento TEST",
+    "preliminary": "Relatório preliminar",
+    "completed": "Relatório de preparação concluída",
+    "score": "Pontuação de preparação TEST",
+    "current": "Versão atual",
+    "outdated": "Versão desatualizada",
+    "notifications": "Notificações de teste",
+    "policy": "Política TEST provisória; não prevê o resultado do visto.",
+    "unreadable": "Ilegível",
+    "notApplicable": "Não aplicável",
+    "completeness": "Completude documental",
+    "currency": "Atualidade documental",
+    "consistency": "Consistência das informações",
+    "requirements": "Requisitos atendidos"
   }
 }
