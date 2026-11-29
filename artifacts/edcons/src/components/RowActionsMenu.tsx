@@ -1,3 +1,4 @@
+import { clearAuthCache } from "@/lib/auth-cache";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
 import { useState } from "react";
 import {
@@ -91,6 +92,7 @@ export function RowActionsMenu({
         throw new Error(err.error || "Failed to impersonate");
       }
       const data = await res.json();
+      clearAuthCache();
       window.location.href = data.redirectTo || "/student";
     } catch (err: any) {
       toast({ title: translateUi(uiLanguage, "Error"), description: err.message, variant: "destructive" });

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { validatePasswordPolicy } from '../src/components/password-policy';
 import { validatePassword } from '../../api-server/src/lib/passwordPolicy';
 import { AGENT_ROLES, STAFF_ROLES } from '../../../lib/roles/src';
+import { clearAuthCache, getAuthCache, getStickyUser, setAuthCache, setStickyUser } from '../src/lib/auth-cache';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 test('self-service policy matches the API for short, incomplete and valid passwords', () => {
@@ -41,4 +42,29 @@ test('self change-password API keeps current password, policy, session revocatio
   assert.match(change, /deleteSessionsForUser\(req.user!\.id, getSessionId\(req\)\)/);
   assert.match(change, /auth.change_password/);
   assert.doesNotMatch(change, /requireRole|req.body.userId/);
+});
+test('identity switch removes both role caches, including when storage is blocked', () => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const values = new Map<string, string>();
+  try {
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: {
+      setItem: (key: string, value: string) => values.set(key, value),
+      getItem: (key: string) => values.get(key) ?? null,
+      removeItem: (key: string) => values.delete(key),
+    } } });
+    setAuthCache({ id: 1, role: 'admin' }); setStickyUser({ id: 1, role: 'admin' });
+    clearAuthCache();
+    assert.equal(getAuthCache(), undefined); assert.equal(getStickyUser(), undefined);
+    setStickyUser({ id: 2, role: 'student' });
+    Object.defineProperty(globalThis, 'window', { configurable: true, get() { throw new Error('TEST storage unavailable'); } });
+    clearAuthCache(); assert.equal(getStickyUser(), undefined);
+  } finally {
+    if (prior) Object.defineProperty(globalThis, 'window', prior); else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
+test('successful role transitions clear the previous identity before navigation', () => {
+  for (const path of ['components/RowActionsMenu.tsx', 'pages/admin/Users.tsx', 'pages/agent/SubAgents.tsx', 'components/layout/DashboardLayout.tsx']) {
+    const source = read(`../src/${path}`);
+    assert.match(source, /clearAuthCache\(\);\s*(?:if \(\(res as any\)\.redirectTo\) \{|window.location.href)/);
+  }
 });
