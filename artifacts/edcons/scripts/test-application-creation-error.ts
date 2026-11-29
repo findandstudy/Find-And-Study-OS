@@ -77,7 +77,7 @@ test("application warning contract keeps a visible close button and 30 second du
     new URL("../src/hooks/use-toast.ts", import.meta.url),
     "utf8",
   );
-  assert.match(toastSource, /aria-label="Close notification"/);
+  assert.match(toastSource, /aria-label=\{t\('common\.close'\)\}/);
   assert.match(toastSource, /opacity-100/);
   assert.doesNotMatch(toastSource, /group-hover:opacity-100/);
   assert.match(applicationToastSource, /APPLICATION_CREATION_ERROR_TOAST_DURATION_MS = 30_000/);

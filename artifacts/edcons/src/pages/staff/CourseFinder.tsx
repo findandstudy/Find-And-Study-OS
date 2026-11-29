@@ -63,6 +63,8 @@ const LazyDocumentScanner = lazy(() =>
   })),
 );
 
+const LazyStudentApplicationDialog = lazy(() => import('@/pages/public/PublicProgramApplicationDialog'));
+
 function getCsrfToken(): string {
   const m = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]*)/);
   return m ? decodeURIComponent(m[1]) : "";
@@ -931,7 +933,9 @@ export default function CourseFinder() {
               </Select>
             </div>
 
-            <div className="flex items-end sm:col-span-1">
+          </div>
+
+          <div className="flex min-w-0 flex-wrap items-center gap-2" data-testid="course-finder-results-toolbar">
               <div
                 className="inline-flex h-9 items-center overflow-hidden rounded-xl border border-border/70 bg-muted/50 p-0.5 shadow-sm"
                 role="group"
@@ -980,17 +984,11 @@ export default function CourseFinder() {
                   <ArrowDown className="h-4 w-4" />
                 </button>
               </div>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-            <div className="flex items-center gap-2">
               {hasActiveFilters && (
                 <Button variant="ghost" size="sm" onClick={clearFilters} className="h-8 text-xs text-muted-foreground">
                   <X className="w-3 h-3 mr-1" /> {translateUi(uiLanguage, "Clear Filters")} </Button>
               )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               {programs.length > 0 && (
                 <div className={cn(
                   "flex flex-wrap items-center gap-2",
@@ -1215,14 +1213,23 @@ export default function CourseFinder() {
         onClose={() => setSelectedUniversity(null)}
       />
 
-      <ApplyDialog
+      {isStudent ? (
+        <Suspense fallback={null}>
+          {applyProgram && <LazyStudentApplicationDialog
+            open
+            studentPortal
+            program={applyProgram}
+            onClose={() => setApplyProgram(null)}
+          />}
+        </Suspense>
+      ) : <ApplyDialog
         program={applyProgram}
         onClose={() => setApplyProgram(null)}
         currentUser={user}
         agentShareRate={agentShareRate}
         hideServiceFee={effectiveForceHideServiceFee}
         showCommission={!!showCommission}
-      />
+      />}
 
       {canUsePdfMarkup && !effectiveForceHideServiceFee && markupModalOpen && (
         <Suspense fallback={null}>

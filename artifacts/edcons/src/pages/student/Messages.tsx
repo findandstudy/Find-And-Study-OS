@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { customFetch } from "@workspace/api-client-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -29,6 +29,30 @@ export default function StudentMessages() {
   const [uploading, setUploading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [panelHeight, setPanelHeight] = useState<number>();
+
+  // Measure below the actual portal header/banner, including impersonation.
+  // A fixed vh offset either leaves a large gap or pushes the composer offscreen.
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    const resize = () => setPanelHeight(Math.max(280, Math.floor(
+      (window.visualViewport?.height ?? window.innerHeight) - panel.getBoundingClientRect().top - 24,
+    )));
+    resize();
+    const observer = new ResizeObserver(resize);
+    const main = panel.closest('main');
+    if (main) observer.observe(main);
+    if (main?.parentElement) observer.observe(main.parentElement);
+    window.addEventListener('resize', resize);
+    window.visualViewport?.addEventListener('resize', resize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', resize);
+      window.visualViewport?.removeEventListener('resize', resize);
+    };
+  }, []);
 
   const { data: advisor } = useQuery<any>({
     queryKey: ["my-advisor"],
@@ -191,7 +215,7 @@ export default function StudentMessages() {
   );
 
   return (
-      <div className="max-w-4xl mx-auto space-y-4">
+      <div className="w-full min-w-0 space-y-4">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" className="rounded-xl" onClick={() => setLocation("/student")}>
             <ArrowLeft className="w-5 h-5" />
@@ -201,12 +225,12 @@ export default function StudentMessages() {
           </div>
         </div>
 
-        <Card className="border-none shadow-lg shadow-black/5 flex flex-row overflow-hidden" style={{ height: "calc(100vh - 220px)" }}>
-          <div className="w-72 border-r flex flex-col shrink-0">
+        <Card ref={panelRef} className="min-h-0 border-none shadow-lg shadow-black/5 flex flex-col sm:flex-row overflow-hidden" style={{ height: panelHeight ?? "calc(100dvh - 12rem)" }}>
+          <div className="h-36 w-full border-b sm:h-auto sm:w-64 lg:w-72 sm:border-b-0 sm:border-e flex flex-col shrink-0 min-h-0">
             <div className="p-3 border-b">
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("studentMessages.conversations")}</p>
             </div>
-            <div className="flex-1 overflow-y-auto">
+            <div className="min-h-0 flex-1 overflow-y-auto">
               {convsLoading ? (
                 <div className="flex items-center justify-center py-8">
                   <Loader2 className="w-5 h-5 animate-spin text-primary" />
@@ -272,7 +296,7 @@ export default function StudentMessages() {
             )}
           </div>
 
-          <div className="flex-1 flex flex-col min-w-0">
+          <div className="flex-1 flex flex-col min-w-0 min-h-0">
             {!conversationId ? (
               <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground p-8">
                 <MessageSquare className="w-16 h-16 mb-4 opacity-20" />
@@ -321,7 +345,7 @@ export default function StudentMessages() {
                   </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                <div className="min-h-0 flex-1 overflow-y-auto p-4 space-y-3">
                   {msgsLoading ? (
                     <div className="flex items-center justify-center py-8">
                       <Loader2 className="w-6 h-6 animate-spin text-primary" />

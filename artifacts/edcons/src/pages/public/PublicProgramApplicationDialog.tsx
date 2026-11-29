@@ -27,6 +27,10 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { MAX_DOCUMENT_PARTS, isSingleImageDocumentType, mergeDocumentParts } from "@/lib/documentPartMerge";
+import { useQueryClient } from "@tanstack/react-query";
+import { createDocumentRecord, uploadDocumentFile } from "@/lib/uploadDocumentFile";
+import { submitOwnProgramApplication, type SavedStudentUploads } from "@/lib/studentProgramApplication";
+import { applicationCreationErrorToast } from "@/components/ApplicationCreationErrorToast";
 
 export type PublicApplicationProgram = {
   id: number;
@@ -354,14 +358,16 @@ interface ExistingDocInfo {
   type: string;
 }
 
-export default function PublicProgramApplicationDialog({ open, onClose, program }: { open: boolean; onClose: () => void; program: PublicApplicationProgram | null }) {
+export default function PublicProgramApplicationDialog({ open, onClose, program, studentPortal = false }: { open: boolean; onClose: () => void; program: PublicApplicationProgram | null; studentPortal?: boolean }) {
   const { lang: uiLanguage } = useUiLanguage();
   const { t, localePath } = useI18n();
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const { user } = useAuth(false);
+  const queryClient = useQueryClient();
+  const savedStudentUploads = useRef<SavedStudentUploads>(new Map());
   const isLoggedInStudent = !!user && user.role === "student";
-  const [step, setStep] = useState<ApplyStep>("personal");
+  const [step, setStep] = useState<ApplyStep>(studentPortal ? "documents" : "personal");
   const [docs, setDocs] = useState<Record<string, UploadedDoc>>({});
   const [form, setForm] = useState({ ...EMPTY_FORM });
   // SIT student-information questions (Review & Submit step only).
@@ -381,6 +387,10 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
   );
 
   useEffect(() => {
+    if (open && studentPortal) setStep('documents');
+  }, [open, studentPortal, program?.id]);
+
+  useEffect(() => {
     if (open && allCountries.length === 0) {
       fetch(`${import.meta.env.BASE_URL}api/countries?limit=500`).then(r => r.json()).then(d => {
         if (d?.data) setAllCountries(d.data);
@@ -393,11 +403,12 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
     let cancelled = false;
     (async () => {
       try {
-        const [profile, docsResp] = await Promise.all([
+        const [profileResponse, docsResp] = await Promise.all([
           customFetch<any>("/api/students/me", { method: "GET" }).catch(() => null),
           customFetch<any[]>("/api/documents", { method: "GET" }).catch(() => []),
         ]);
         if (cancelled) return;
+        const profile = profileResponse && typeof profileResponse === 'object' ? profileResponse : {};
         if (profile && typeof profile === "object") {
           const phoneStr = (profile as any).phone || user?.phone || "";
           const { code, number } = splitPhoneNumber(phoneStr, "");
@@ -500,6 +511,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
   const stepIndex = step === "personal" ? 0 : step === "documents" || step === "analyzing" ? 1 : step === "review" ? 2 : 2;
 
   function reset() {
+    savedStudentUploads.current.clear();
     applicationSessionRef.current = globalThis.crypto?.randomUUID?.() || `app-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     setStep("personal");
     setDocs({});
@@ -685,12 +697,14 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
       newExtracted.add("lastName");
     }
 
-    if (data.email && data.email !== "") {
+    if (!studentPortal && data.email && data.email !== "") {
       newForm.email = String(data.email);
       newExtracted.add("email");
     }
     if (data.phone && data.phone !== "") {
-      newForm.phone = String(data.phone);
+      const phone = splitPhoneNumber(String(data.phone), newForm.phoneCode);
+      newForm.phone = phone.number;
+      newForm.phoneCode = phone.code;
       newExtracted.add("phone");
     }
 
@@ -748,6 +762,30 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
 
     setSubmitting(true);
     try {
+      if (studentPortal) {
+        // The public intake deliberately rejects existing accounts. Portal
+        // applications must keep the authenticated self-only API and upload guards.
+        if (!isLoggedInStudent) throw new Error('Authentication required');
+        if (missingRequired.length) {
+          toast({ title: t('apply.missingRequired', { docs: missingRequired.map(d => d.label || t(d.labelKey)).join(', ') }), variant: 'destructive' });
+          return;
+        }
+        await submitOwnProgramApplication({
+          programId: program!.id, form, documents: Object.values(docs),
+        }, { request: customFetch, upload: uploadDocumentFile, register: createDocumentRecord }, savedStudentUploads.current);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['student-apps-list'] }),
+          queryClient.invalidateQueries({ queryKey: ['student-me'] }),
+          queryClient.invalidateQueries({ queryKey: ['course-finder-self-student'] }),
+          queryClient.invalidateQueries({ queryKey: ['/api/documents'] }),
+          queryClient.invalidateQueries({ queryKey: ['apply-existing-docs'] }),
+          queryClient.invalidateQueries({ queryKey: ['student-documents'] }),
+          queryClient.invalidateQueries({ queryKey: ['student-missing-docs'] }),
+          queryClient.invalidateQueries({ queryKey: ['student-applications-for-checklist'] }),
+        ]);
+        setStep('success');
+        return;
+      }
       const docPayload = Object.values(docs).map(d => ({
         key: d.key,
         label: d.label,
@@ -804,8 +842,8 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
       }
 
       setStep("success");
-    } catch {
-      toast({ title: t("apply.failedToSubmit"), variant: "destructive" });
+    } catch (error) {
+      toast(studentPortal ? applicationCreationErrorToast(error, t('apply.failedToSubmit')) : { title: t("apply.failedToSubmit"), variant: "destructive" });
     } finally {
       setSubmitting(false);
     }
@@ -1061,23 +1099,23 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
             <div>
               <h3 className="font-display font-bold text-xl text-foreground mb-2">{t("apply.appSubmitted")}</h3>
               <p className="text-muted-foreground text-sm leading-relaxed max-w-sm mx-auto">
-                {t("apply.appSubmittedDesc")}
+                {studentPortal ? translateUi(uiLanguage, 'Your application has been submitted for review.') : t("apply.appSubmittedDesc")}
               </p>
             </div>
-            <div className="bg-primary/5 border border-primary/20 rounded-xl p-4 w-full text-left">
+            {!studentPortal && <div className="bg-primary/5 border border-primary/20 rounded-xl p-4 w-full text-left">
               <p className="text-sm font-semibold text-foreground mb-2">{t("apply.whatHappensNext")}</p>
               <ul className="text-xs text-muted-foreground space-y-1.5">
                 <li className="flex items-start gap-2"><span className="text-primary font-bold mt-0.5">1.</span> {t("apply.step1")}</li>
                 <li className="flex items-start gap-2"><span className="text-primary font-bold mt-0.5">2.</span> {t("apply.step2")}</li>
                 <li className="flex items-start gap-2"><span className="text-primary font-bold mt-0.5">3.</span> {t("apply.step3")}</li>
               </ul>
-            </div>
+            </div>}
             <div className="flex gap-3 w-full">
               <Button variant="outline" onClick={reset} className="flex-1 rounded-xl">
                 {t("common.close")}
               </Button>
-              <Button onClick={() => { reset(); setLocation(localePath("/login")); }} className="flex-1 rounded-xl gap-2">
-                {t("apply.goToLogin")}
+              <Button onClick={() => { reset(); setLocation(studentPortal ? '/student/applications' : localePath("/login")); }} className="flex-1 rounded-xl gap-2">
+                {studentPortal ? t('dashboard.myApplications') : t("apply.goToLogin")}
               </Button>
             </div>
           </div>
@@ -1321,7 +1359,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
                 placeholder={t("apply.notesPlaceholder")} className="rounded-xl resize-none" rows={3} />
             </div>
 
-            <div className="space-y-3 border rounded-xl p-4">
+            {!studentPortal && <div className="space-y-3 border rounded-xl p-4">
               <p className="text-sm font-semibold">{t("studentAcademic.studentInformation")}</p>
               {([
                 ["transferStudent", t("studentAcademic.transferStudent")],
@@ -1346,7 +1384,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
                   </RadioGroup>
                 </div>
               ))}
-            </div>
+            </div>}
 
             <div className="bg-secondary/50 rounded-xl p-3 text-sm">
               <p className="font-medium text-foreground mb-1">{t("apply.applyingFor")}</p>
