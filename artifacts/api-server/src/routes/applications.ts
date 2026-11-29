@@ -1,4 +1,5 @@
 import { Router, type IRouter, type Request, type Response } from "express";
+import { exactApplicationVersion } from "../lib/applicationVersion";
 import { db, applicationsTable, notesTable, usersTable, studentsTable, leadsTable, agentsTable, commissionsTable, serviceFeesTable, programsTable, universitiesTable, pipelineStagesTable, applicationStageDocumentsTable, documentsTable, settingsTable, lifecycleCascadeStateTable, auditLogsTable, softDelete } from "@workspace/db";
 import { eq, sql, and, inArray, asc, desc, ilike, isNull, isNotNull, ne, lt, gte, getTableColumns } from "drizzle-orm";
 import { normalizeGpaTo100 } from "../lib/gpaNormalize";
@@ -1852,6 +1853,7 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
     branchId: applicationsTable.branchId,
     universityApplicationId: applicationsTable.universityApplicationId,
     updatedAt: applicationsTable.updatedAt,
+    exactUpdatedAt: sql<string>`${applicationsTable.updatedAt}::text`,
   }).from(applicationsTable).where(and(eq(applicationsTable.id, id), isNull(applicationsTable.deletedAt)));
 
   // KURAL 1: non-admin staff cannot update agent-sourced applications
@@ -1869,7 +1871,14 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
     if (visibleIds.length === 0) { res.status(403).json({ error: "No agent record found" }); return; }
     conditions.push(inArray(applicationsTable.agentId, visibleIds));
   }
-  if (expectedUpdatedAt) conditions.push(eq(applicationsTable.updatedAt, expectedUpdatedAt));
+  if (expectedUpdatedAt) {
+    // JSON dates carry milliseconds; PostgreSQL defaults may carry microseconds.
+    // Resolve the displayed version to the exact server-read timestamp, then
+    // retain an exact atomic CAS. Never truncate the UPDATE predicate or retry
+    // a stale client command with a newer version.
+    const exactVersion = exactApplicationVersion(expectedUpdatedAt,preUpdateApp?.updatedAt,preUpdateApp?.exactUpdatedAt);
+    conditions.push(sql`${applicationsTable.updatedAt} = ${exactVersion}::timestamptz`);
+  }
 
   const lostCascadeTargets = updates.stage !== undefined
     ? await resolveLostCascadeTargets(String(updates.stage))

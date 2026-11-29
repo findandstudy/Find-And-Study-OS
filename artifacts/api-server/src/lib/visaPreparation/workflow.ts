@@ -15,6 +15,7 @@ import {
   type VisaCase,
   type VisaCaseAssessment,
   type VisaCaseReport,
+  type VisaReportBranding,
   type VisaTestDocument,
 } from "@workspace/api-zod";
 import { VisaPreparationError, visaRouteIssues, routeScope } from "./catalog";
@@ -510,16 +511,11 @@ export function createVisaReport(
   actor: VisaWorkflowActor,
   kind: "preliminary" | "completed",
   now: string,
+  branding?: VisaReportBranding,
 ): VisaCaseReport {
   visaCaseAccess(item, actor, "report");
   const assessment = assessVisaCase(catalog, item, now);
   if (kind === "completed" && !assessment.complete) fail("critical_incomplete");
-  const existing = item.reports.find(
-    (row) =>
-      row.assessment.inputHash === assessment.inputHash && row.kind === kind,
-  );
-  if (existing) return existing;
-  if (item.reports.length >= 50) fail("workflow_limit");
   const version = item.reports.length + 1;
   const { instruction, route } = currentVisaRules(
     catalog,
@@ -540,6 +536,53 @@ export function createVisaReport(
       };
     },
   );
+  const guidance = {
+    requirements: route.data.requirements.map((requirement) => {
+      const source = catalog.sources[requirement.sourceCode]!.versions.find(
+        (row) =>
+          row.version === assessment.sourceVersions[requirement.sourceCode],
+      )!.data;
+      const explanation = item.helpAttempts
+        ?.filter(
+          (row) =>
+            row.status === "completed" &&
+            row.mode === "synthetic_provider" &&
+            row.requirementCode === requirement.code &&
+            row.inputHash === assessment.inputHash &&
+            row.sourceCode === requirement.sourceCode &&
+            row.text &&
+            row.quote &&
+            source.text.includes(row.quote),
+        )
+        .at(-1);
+      return {
+        code: requirement.code,
+        condition: requirement.condition,
+        conditionDecision:
+          item.conditions[requirement.code] ?? ("unknown" as const),
+        ...(explanation
+          ? {
+              explanation: {
+                locale: explanation.locale,
+                text: explanation.text!,
+                quote: explanation.quote!,
+                sourceCode: explanation.sourceCode!,
+              },
+            }
+          : {}),
+      };
+    }),
+  };
+  const existing = item.reports.find(
+    (row) =>
+      row.assessment.inputHash === assessment.inputHash &&
+      row.kind === kind &&
+      row.presentationVersion === 6 &&
+      visaHash(row.branding ?? null) === visaHash(branding ?? null) &&
+      visaHash(row.guidance ?? null) === visaHash(guidance),
+  );
+  if (existing) return existing;
+  if (item.reports.length >= 50) fail("workflow_limit");
   const snapshot = {
     id: randomUUID(),
     version,
@@ -552,6 +595,9 @@ export function createVisaReport(
     institution: item.application.institution,
     program: item.application.program,
     brand: "Find And Study" as const,
+    presentationVersion: 6 as const,
+    guidance: structuredClone(guidance),
+    ...(branding ? { branding: structuredClone(branding) } : {}),
     sourceLanguage: instruction.data.language,
     sources,
     steps: structuredClone(route.data.steps),

@@ -66,6 +66,15 @@ export type VisaWorkflowActor = {
   synthetic: boolean;
 };
 export type VisaTestApplication = {
+  /** Server-resolved staging record, never a production enrollment decision. */
+  recordBinding?: {
+    applicationId: number;
+    studentId: number;
+    finalDocumentId: number;
+    finalDocumentHash: string;
+    confirmedBy: number;
+    confirmedAt: string;
+  };
   code: string;
   studentCode: string;
   studentActorId: number;
@@ -97,6 +106,7 @@ export type VisaTestApplication = {
   >;
 };
 export type VisaTestDocument = {
+  sourceDocumentId?: number;
   code: string;
   requirementCode: string;
   version: number;
@@ -138,6 +148,14 @@ export type VisaCaseAssessment = {
   instructionVersion: number;
   sourceVersions: Record<string, number>;
 };
+export type VisaReportBranding = {
+  owner: "platform" | "agency";
+  ownerId: number | null;
+  name: string;
+  primaryColor: string;
+  accentColor: string;
+  logo?: { sourceUrl: string; dataUrl: string; sha256: string };
+};
 export type VisaCaseReport = {
   id: string;
   version: number;
@@ -150,6 +168,22 @@ export type VisaCaseReport = {
   institution: string;
   program: string;
   brand: "Find And Study";
+  /** Frozen presentation; absent on historical reports. Never resolved at download. */
+  presentationVersion?: 2 | 3 | 4 | 5 | 6;
+  guidance?: {
+    requirements: Array<{
+      code: string;
+      condition: string;
+      conditionDecision: boolean | "unknown";
+      explanation?: {
+        locale: string;
+        text: string;
+        quote: string;
+        sourceCode: string;
+      };
+    }>;
+  };
+  branding?: VisaReportBranding;
   sourceLanguage: string;
   sources: Array<{
     code: string;

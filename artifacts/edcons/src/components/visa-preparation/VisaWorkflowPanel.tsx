@@ -12,8 +12,17 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { VisaSelect } from "./VisaEditors";
 import { VISA_WORKFLOW_API, VisaStageRuleFields } from "./VisaStageRuleFields";
 import { useAuth } from "@/hooks/use-auth";
+import type { VisaBridgeResponse } from "./VisaApplicationBridge";
 
-export function VisaWorkflowPanel({ portal = false }: { portal?: boolean }) {
+export function VisaWorkflowPanel({
+  portal = false,
+  applicationCaseCode,
+  bridge,
+}: {
+  portal?: boolean;
+  applicationCaseCode?: string;
+  bridge?: VisaBridgeResponse;
+}) {
   const { t, lang } = useI18n(),
     { user } = useAuth();
   const query = useQuery({
@@ -38,6 +47,7 @@ export function VisaWorkflowPanel({ portal = false }: { portal?: boolean }) {
     [error, setError] = useState<string | null>(null),
     [accepted, setAccepted] = useState(false),
     [docState, setDocState] = useState("unreadable");
+  const [existingDocument, setExistingDocument] = useState("");
   const helpKeys = useRef<Record<string, string>>({});
   useEffect(() => {
     if (stages.data?.length && !stages.data.some((row) => row.key === stage))
@@ -48,8 +58,10 @@ export function VisaWorkflowPanel({ portal = false }: { portal?: boolean }) {
       );
   }, [stages.data, stage]);
   const data = query.data,
-    item =
-      data?.state.cases[caseCode] ?? Object.values(data?.state.cases ?? {})[0];
+    item = applicationCaseCode
+      ? data?.state.cases[applicationCaseCode]
+      : (data?.state.cases[caseCode] ??
+        Object.values(data?.state.cases ?? {})[0]);
   const run = async (path: string, body: object) => {
     setBusy(true);
     setError(null);
@@ -183,7 +195,7 @@ export function VisaWorkflowPanel({ portal = false }: { portal?: boolean }) {
           {error}
         </p>
       )}
-      {!portal && (
+      {!portal && !applicationCaseCode && (
         <Card>
           <CardHeader>
             <CardTitle>{t("visaWorkflow.stageRule")}</CardTitle>
@@ -235,18 +247,20 @@ export function VisaWorkflowPanel({ portal = false }: { portal?: boolean }) {
           </CardContent>
         </Card>
       )}
-      <VisaSelect
-        label={t("visaWorkflow.title")}
-        value={item?.application.code ?? ""}
-        onChange={(value) => {
-          setCaseCode(value);
-          setAccepted(false);
-        }}
-        options={Object.values(data.state.cases).map((row) => ({
-          value: row.application.code,
-          label: row.application.code + " · " + row.application.name,
-        }))}
-      />
+      {!applicationCaseCode && (
+        <VisaSelect
+          label={t("visaWorkflow.title")}
+          value={item?.application.code ?? ""}
+          onChange={(value) => {
+            setCaseCode(value);
+            setAccepted(false);
+          }}
+          options={Object.values(data.state.cases).map((row) => ({
+            value: row.application.code,
+            label: row.application.code + " · " + row.application.name,
+          }))}
+        />
+      )}
       {!item ? (
         <p className="py-6 text-sm text-muted-foreground">
           {t("common.noResults")}
@@ -265,7 +279,7 @@ export function VisaWorkflowPanel({ portal = false }: { portal?: boolean }) {
             </p>
             <p className="text-sm">
               {t("visaPreparation.routeCode")}:{" "}
-              <code dir="ltr">{item.routeCode}</code>
+              <code dir="ltr">{item.routeCode || t("visaPreparation.sourceIssue")}</code>
             </p>
             {(!portal || student) && (
               <div className="space-y-3 rounded-xl border p-4">
@@ -301,18 +315,33 @@ export function VisaWorkflowPanel({ portal = false }: { portal?: boolean }) {
                 {t("visaPreparation.sourceIssue")}
               </p>
             )}
-            <VisaSelect
-              label={t("common.status")}
-              value={docState}
-              onChange={setDocState}
-              options={[
-                "verified",
-                "unreadable",
-                "expired",
-                "conflicting",
-                "unverified",
-              ].map((value) => ({ value, label: stateLabel(value) }))}
-            />
+            {item.application.recordBinding ? (
+              <VisaSelect
+                label={t("visaWorkflow.reuse")}
+                value={existingDocument}
+                onChange={setExistingDocument}
+                options={[
+                  { value: "", label: t("common.select") },
+                  ...(bridge?.existingDocuments ?? []).map((d) => ({
+                    value: String(d.id),
+                    label: d.name,
+                  })),
+                ]}
+              />
+            ) : (
+              <VisaSelect
+                label={t("common.status")}
+                value={docState}
+                onChange={setDocState}
+                options={[
+                  "verified",
+                  "unreadable",
+                  "expired",
+                  "conflicting",
+                  "unverified",
+                ].map((value) => ({ value, label: stateLabel(value) }))}
+              />
+            )}
             <div className="overflow-x-auto rounded-xl border">
               <table className="w-full text-sm">
                 <thead>
@@ -375,13 +404,30 @@ export function VisaWorkflowPanel({ portal = false }: { portal?: boolean }) {
                             <Button
                               size="sm"
                               variant="outline"
-                              disabled={busy || item.sourceBlocked}
+                              disabled={
+                                busy ||
+                                item.sourceBlocked ||
+                                (!!item.application.recordBinding &&
+                                  !existingDocument)
+                              }
                               onClick={() =>
-                                action("document", {
-                                  requirementCode: check.code,
-                                  status: "verified",
-                                  origin: "existing",
-                                })
+                                item.application.recordBinding
+                                  ? void run(
+                                      "/applications/" +
+                                        item.application.recordBinding
+                                          .applicationId +
+                                        "/reuse-document",
+                                      {
+                                        requirementCode: check.code,
+                                        documentId: Number(existingDocument),
+                                        verified: true,
+                                      },
+                                    )
+                                  : action("document", {
+                                      requirementCode: check.code,
+                                      status: "verified",
+                                      origin: "existing",
+                                    })
                               }
                             >
                               {t("visaWorkflow.reuse")}
@@ -389,7 +435,11 @@ export function VisaWorkflowPanel({ portal = false }: { portal?: boolean }) {
                             <Button
                               size="sm"
                               variant="outline"
-                              disabled={busy || item.sourceBlocked}
+                              disabled={
+                                busy ||
+                                item.sourceBlocked ||
+                                !!item.application.recordBinding
+                              }
                               onClick={() =>
                                 action("document", {
                                   requirementCode: check.code,

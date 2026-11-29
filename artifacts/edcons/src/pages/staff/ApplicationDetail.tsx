@@ -33,6 +33,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { QuickContactButtons } from "@/components/QuickContact";
 import { StageDocumentsPanel } from "@/components/StageDocumentsPanel";
+import { VisaApplicationBridge } from "@/components/visa-preparation/VisaApplicationBridge";
 import { ApplicationDocumentsPanel, APPLICATION_DOC_STAGES } from "@/components/ApplicationDocumentsPanel";
 import { AuditLogSection } from "@/components/AuditLogSection";
 import { OriginBadge, OriginSection } from "@/components/OriginBadge";
@@ -134,6 +135,8 @@ export default function ApplicationDetail({ id, basePath = "/staff" }: Props) {
     switch (result.kind) {
       case "ok":
         queryClient.invalidateQueries({ queryKey: [`/api/applications/${id}`] });
+        queryClient.invalidateQueries({ queryKey: ["visa-application", Number(id)] });
+        queryClient.invalidateQueries({ queryKey: ["visa-workflow"] });
         toast({ title: t("applicationDetailPage.stageUpdated") });
         return true;
       case "conflict":
@@ -415,6 +418,7 @@ export default function ApplicationDetail({ id, basePath = "/staff" }: Props) {
               </div>
             )}
 
+            {app && authUser && ["super_admin","admin","manager"].includes(authUser.role) && <VisaApplicationBridge applicationId={id}/>}
             {app && authUser && hasAgentStaffPermission("documents") && (
               <>
                 <ApplicationDocumentsPanel

@@ -1,3 +1,25 @@
+# Güncel — 29 Kasım 2026, logolu grafik rapor
+
+**Öğrenciye yönelik açıklamalar:** son release `staging-20261129T205006Z-e523f94242d2`. Kişiye hitap eden özet ve her belge için sonraki adım; 23 dil, kaynak/koşul/durum bağlı içerik, sıcak kart tasarımı. Aynı TEST dosyada v6 PDF UI'den indirildi; dört sayfası kontrol edildi. Puan ve değerlendirme kapıları değişmedi. Eski v4 PDF hash'i aynı. 61 API PASS +1 opt-in DB SKIP, 4 admin PASS; migration/production/gerçek gönderim yok. [Açıklamalı rapor ve kabul kanıtı](VISA_REPORT_STUDENT_GUIDANCE_2026-11-29.md).
+
+**Son tasarım revizyonu:** referanstaki aktivite halkalarından uyarlanan dört iç içe halka, yanında bölüm başlığı/puanı, altında ayrı genel skor. Release `staging-20261129T202841Z-1460ebde894f`; aynı TEST öğrenci için v4 PDF UI'den indirildi ve üç sayfası kontrol edildi. Skor hâlâ 6/100. 59 API PASS +1 opt-in DB SKIP, 4 admin PASS. Önceki PDF'ler korunur. [Halka tasarımı ve kabul kanıtı](VISA_REPORT_BRANDING_2026-11-29.md).
+
+Yeni rapor tasarımı staging'de: mevcut logo, sahibin marka renkleri, toplam puan halkası, dört alan kartı/çubuğu ve kaynak kartları. Aynı TEST öğrenci #11 / başvuru #6 için v3 ön rapor UI'den indirildi; üç sayfa görsel doğrulandı. Skor 6/100 ve eksikler değişmedi; eski v1 PDF hash'i aynı kaldı. Son release `staging-20261129T200626Z-6db5b63d56cc`; migration/production/gerçek gönderim yok. 58 API PASS +1 opt-in SKIP, 4 admin PASS. [Rapor tasarımı ve test kanıtı](VISA_REPORT_BRANDING_2026-11-29.md).
+
+---
+
+# Önceki teslim — başvuru bağlantısı
+
+Normal CRUD ile oluşturulmuş aynı TEST öğrenci #11 / başvuru #6 için ayrı Final Acceptance aşaması ve belge grubu hazır; TEST-APPLICATION-6 vize dosyası staging UI'de açıldı. Aşama geçişindeki mikro/milisaniye CAS hatası düzeltildi. Son release: staging-20261129T190506Z-8d1ec2f84926. Migration ve production değişikliği yok.
+
+**29 Kasım devam testi: değerlendirme ve ön PDF doğrulandı.** Kullanıcının açık test onayıyla, taslak editörü #1 dışında mevcut sentetik admin #3 normal giriş yaptı; dört TEST kaynak, tam kapsamlı Karachi rotası ve TEST-INSTRUCTIONS mevcut yayın API'siyle onaylandı (katalog revizyonları 17–22). Yetki, aktör veya editör kaydı değiştirilmedi; bu otomasyon testi bağımsız insan/hukuk incelemesi iddiası değildir.
+
+Aynı öğrenci #11 / başvuru #6 üzerinde UI ile TEST rıza simülasyonu, kendi final kabul belgesinin yalnız kabul gerekliliğine eşlenmesi ve gönderim yapıldı. `TEST-VISA-TEST-APPLICATION-6-1`, v1, 2026-11-29 tarihli **6/100 ön değerlendirme** oluştu; üç sayfalı PDF UI'den indirildi ve tüm sayfaları görsel incelendi. Tekrarlanan ön rapor talebinde rapor sayısı 1 kaldı. Tamamlanmış rapor isteği HTTP 422 `critical_incomplete` verdi: 13 belge eksik, iki koşullu kontrol belirsiz. Admin Students görünümünde Submitted / 15 açık kontrol / 1 rapor doğrulandı. Eksikler tamamlanmış veya AI ile doğrulanmış sayılmadı.
+
+Bu turda uygulama kodu/migration/deploy yapılmadı; mevcut staging release korundu. Gerçek öğrenci, gerçek mesaj ve production etkisi yok. [Ayrıntılı sonuç ve kalanlar](VISA_APPLICATION_BRIDGE_2026-11-29.md).
+
+---
+
 # Güncel — Ortak kaynaklar ve ölçeklenebilir Excel
 
 29 Kasım 2026 · Staging · [Vize Hazırlığı](https://staging.findandstudy.com/admin/visa-preparation) · [Taslak PR #49](https://github.com/findandstudy/Find-And-Study-OS/pull/49)
