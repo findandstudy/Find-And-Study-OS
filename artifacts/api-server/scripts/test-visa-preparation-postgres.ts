@@ -426,6 +426,11 @@ test("visa configuration with real HTTP sessions, scoped PostgreSQL and syntheti
         body: JSON.stringify({ revision: data.revision, data: entry }),
       });
       assert.equal(denied.status, 403);
+      await request(422, "/destinations", owner, "PUT", {
+        revision: data.revision,
+        data: { ...entry, country: "FR" },
+      });
+      assert.equal((await read()).revision, data.revision);
       const revision = data.revision;
       await request(200, "/destinations", owner, "PUT", {
         revision,
