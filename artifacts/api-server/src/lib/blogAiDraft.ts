@@ -4,7 +4,7 @@ import { blogPresentation, readBlogEditorial, type BlogEditorial } from "@worksp
 
 export const BLOG_AI_LIMITS = {
   maxSources: 4,
-  maxSourceBytes: 384 * 1024,
+  maxSourceBytes: 1024 * 1024,
   maxSourceText: 32_000,
   maxNotes: 20_000,
   maxInstructions: 4_000,
@@ -62,7 +62,11 @@ function htmlTitle(html: string): string {
   return decodeHtml(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
 }
 
-function htmlText(html: string): string {
+export function blogSourceText(html: string): string {
+  const document=new JSDOM(html).window.document;
+  const main=document.querySelector('main')??document.querySelector('article')??document.body;
+  main.querySelectorAll('nav,header,footer,aside,script,style,noscript,svg,template').forEach(node=>node.remove());
+  html=main.innerHTML;
   return decodeHtml(html
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<(script|style|noscript|svg|template)[^>]*>[\s\S]*?<\/\1>/gi, " ")
@@ -105,7 +109,7 @@ export async function readBlogAiSource(rawUrl: string): Promise<BlogAiSource> {
     title,
     description,
     imageUrl: isHtml ? safePublicImage(meta(raw, "og:image"), response.url) : null,
-    text: isHtml ? htmlText(raw) : raw.trim().slice(0, BLOG_AI_LIMITS.maxSourceText),
+    text: isHtml ? blogSourceText(raw) : raw.trim().slice(0, BLOG_AI_LIMITS.maxSourceText),
   };
 }
 export async function readBlogAiSources(urls: string[]): Promise<BlogAiSource[]> {
