@@ -11702,5 +11702,27 @@
     "currency": "문서 최신성",
     "consistency": "정보 일관성",
     "requirements": "요건 충족"
+  },
+  "visaAdmin": {
+    "overview": "개요",
+    "destinations": "목적지",
+    "requirements": "서류 요건",
+    "approvedRoutes": "승인된 유효 경로",
+    "addDestination": "목적지 추가",
+    "coverage": "경로 범위",
+    "coverageHint": "목적지는 모든 국적과 거주지를 포함하지 않습니다. 정확히 일치하는 승인된 유효 경로만 사용할 수 있습니다.",
+    "support": "기존 지원자를 위한 준비 지원",
+    "activation": "최종 입학 승인 후 이용하며 확인된 예치금을 다시 요청하지 않습니다.",
+    "evidence": "기존 서류를 재사용하고 부족한 서류를 요청하며 평가 전 충분한 설명에 따른 동의를 받습니다.",
+    "assessment": "승인된 최신 경로 자료만 사용하며 웹 검색이나 비자 결과 예측을 하지 않습니다.",
+    "reporting": "날짜와 버전이 있는 준비 보고서는 부족한 점과 권고를 제시하며 비자를 보장하지 않습니다.",
+    "scoreRule": "준비 점수는 최대 95/100이며 비자 발급 확률이 아닙니다.",
+    "branding": "보고서 브랜드는 승인된 학생·대행사 관계를 따릅니다. 파트너 로고 지원은 대기 중입니다.",
+    "authorityType": "자료 기관 유형",
+    "government": "정부 기관",
+    "consulate": "영사관",
+    "authorized_provider": "공인 제공업체",
+    "authorization": "공식 위임 근거 URL",
+    "pause": "이 목적지 준비 일시 중지"
   }
 }

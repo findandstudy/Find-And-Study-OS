@@ -11702,5 +11702,27 @@
     "currency": "Document currency",
     "consistency": "Information consistency",
     "requirements": "Requirements met"
+  },
+  "visaAdmin": {
+    "overview": "Overview",
+    "destinations": "Destinations",
+    "requirements": "Document requirements",
+    "approvedRoutes": "Approved current routes",
+    "addDestination": "Add destination",
+    "coverage": "Route coverage",
+    "coverageHint": "A destination does not cover every nationality or residence. Only approved, current, exact routes are eligible.",
+    "support": "Preparation support for existing applicants",
+    "activation": "Access after final acceptance; the confirmed deposit is not requested again.",
+    "evidence": "Reuse existing documents, request missing items, obtain informed consent before assessment.",
+    "assessment": "Assessment uses only approved, current route sources; no web search or visa predictions.",
+    "reporting": "Dated, versioned preparation reports show missing items and recommended actions, without a visa guarantee.",
+    "scoreRule": "Preparation score: maximum 95/100. It is not the probability of obtaining a visa.",
+    "branding": "Report branding must follow the authorized student–agency relationship. Partner logo support is pending.",
+    "authorityType": "Source authority",
+    "government": "Government",
+    "consulate": "Consulate",
+    "authorized_provider": "Authorized provider",
+    "authorization": "Official authorization reference URL",
+    "pause": "Pause preparation for this destination"
   }
 }

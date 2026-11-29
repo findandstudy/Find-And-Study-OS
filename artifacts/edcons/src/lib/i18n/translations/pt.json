@@ -11702,5 +11702,27 @@
     "currency": "Atualidade documental",
     "consistency": "Consistência das informações",
     "requirements": "Requisitos atendidos"
+  },
+  "visaAdmin": {
+    "overview": "Visão geral",
+    "destinations": "Destinos",
+    "requirements": "Documentos necessários",
+    "approvedRoutes": "Rotas aprovadas e atuais",
+    "addDestination": "Adicionar destino",
+    "coverage": "Cobertura de rotas",
+    "coverageHint": "Um destino não cobre todas as nacionalidades ou residências. Apenas rotas exatas, aprovadas e atuais são elegíveis.",
+    "support": "Apoio à preparação de candidatos existentes",
+    "activation": "Acesso após admissão final; o depósito confirmado não será solicitado novamente.",
+    "evidence": "Reutilizar documentos, solicitar os que faltam e obter consentimento informado antes da avaliação.",
+    "assessment": "Somente fontes aprovadas e atuais da rota; sem pesquisa web nem previsão de visto.",
+    "reporting": "Relatórios datados e versionados mostram faltas e recomendações, sem garantia de visto.",
+    "scoreRule": "Pontuação de preparação máxima de 95/100; não representa probabilidade de visto.",
+    "branding": "A marca do relatório segue a relação autorizada aluno–agência. O logotipo do parceiro está pendente.",
+    "authorityType": "Autoridade da fonte",
+    "government": "Órgão público",
+    "consulate": "Consulado",
+    "authorized_provider": "Prestador autorizado",
+    "authorization": "URL da autorização oficial",
+    "pause": "Pausar a preparação deste destino"
   }
 }

@@ -1,5 +1,27 @@
 # Güncel — Vize Hazırlığı
 
+29 Kasım 2026 · Destinasyon ve rota odaklı yönetim · **Staging / yalnız TEST**
+
+- [Yönetim ekranı](https://staging.findandstudy.com/admin/visa-preparation): Genel bakış, Destinasyonlar, Rotalar ve Kurallar, Belge gereklilikleri, Süreç adımları, Kaynak Kütüphanesi, AI Talimatları ve Test, Excel, Hazırlık akışı. Mevcut ortak admin bileşenleri ve 23 dil kullanıldı.
+- [Taslak PR #44](https://github.com/findandstudy/Find-And-Study-OS/pull/44), kod kaynağı `20c3c5e47073ef20ecc79475cf16c9e215a4f181`; PR #43 üzerine ayrı branch. Hiçbir PR merge edilmedi.
+- Staging entegrasyon commit’i `8cbc6b1631396cbaaf31662fced7c0aca3e4e3b0`; release `staging-20261129T112501Z-8cbc6b163139`; imaj `findandstudy-staging-app:editorial-8cbc6b16`. Sağlık yanıtı HTTP 200, `dbConnected=true`; kaynak ağacı temiz. Dağıtım exit=0. Yalnız app konteyneri güncellendi, DB konteyneri aynı kaldı. Migration/backfill yok; önceki 152/152 schema korundu.
+- **Windows 41/41 odaklı test**, API/UI TypeScript, 23 dil key/placeholder, olağan frontend build ve **189/189** ön yüz regresyonu geçti. Birleşik staging build’inde **190/190** ön yüz, **3/3** admin ve **43/43** blog+vize domain/PDF testleri geçti. İzole yerel test PostgreSQL’i iş sonunda durduruldu; mevcut başka DB’ye dokunulmadı.
+- **Staging UI:** Genel bakış gerçek katalogda 1 destinasyon, 0 onaylı/güncel rota, 1 gereklilik ve 1 kaynak inceleme ihtiyacı gösterdi. Türkiye metadata kaydına yalnız TEST notu UI üzerinden kaydedildi ve reload sonrası korundu. Kural/kaynak onayı veya canlı öğrenci kaydı yaratılmadı. Belge ve adım editörleri diğer rota alanlarını göstermeden odaklı açıldı. Yetkili sağlayıcı seçilince resmî yetkilendirme URL alanı göründü; bu deneme kaydedilmeden kapatıldı.
+- **Görsel:** Masaüstü genel bakış, sekmeler ve pencereler incelendi. 390 px mobilde belge genişliği 375 px; yatay taşma/ham `visaAdmin.*` anahtarı yok. Görünüm override’ı sıfırlandı. Tüm 23 dilde otomatik metin/placeholder kontrolü vardır; 23 dilin her biri için ayrı manuel UI turu yapıldığı iddia edilmez.
+- **Yeni TEST skor politikası:** toplam puan tavanı 95/100. Bu bir vize alma olasılığı değildir. Kritik eksik tamamlanmayı engeller; eski rapor bytes/snapshot’ları değiştirilmez.
+- **Devam eden sınırlar:** gerçek final-kabul/application writer bağlantısı, gerçek öğrenci portalı/consent/OCR ingest’i, partner logolu rapor çözümleyicisi ve gerçek model/gönderim pilotu açık değildir. Partner logosu desteği UI’de bekliyor olarak görünür. Gerçek e-posta/WhatsApp ve arka plan işleri kapalıdır; Apply production’a dokunulmadı.
+- **Küresel kapsam:** kaynaklar henüz 30–40 destinasyon için toplanmadı. Bir ülke kaydı tüm vatandaşlık/ikamet/başvuru rotalarını onaylamaz. Temel kural paketi + rota istisnası kalıtım motoru sonraki veri modelidir; mevcut 200 rota / 4 MiB pilot sınırı kaldırılmadı.
+
+Ürün kurgusu, Excel uyumluluğu ve kalan ölçekleme işleri: [Yönetim uygulama notu](VISA_ADMIN_WORKSPACE_2026-11-29.md).
+
+Önceki içerik/SEO işi tamamlanmış durumda korunur; dönüş noktası `Find-And-Study-OS-Staging-Blog-Seo/STAGING_EDITORIAL_IMPROVEMENTS_2026-11-29.md`, kaynak `236065ff`. Bu yönetim işi içerik üretimi veya blog yayın durumu değiştirmedi.
+
+---
+
+# Önceki ikinci dilim teslimi
+
+# Güncel — Vize Hazırlığı
+
 29 Kasım 2026 · İkinci dilim · **Staging / yalnız TEST**
 
 - [Yönetim ekranı](https://staging.findandstudy.com/admin/visa-preparation): beşinci **Preparation workflow / Hazırlık akışı** sekmesi eklendi. Application aşama editörü aynı kural bileşenini kullanır.

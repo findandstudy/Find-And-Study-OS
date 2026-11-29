@@ -11702,5 +11702,27 @@
     "currency": "Hujjatlar dolzarbligi",
     "consistency": "Maʼlumotlar izchilligi",
     "requirements": "Talablar bajarilishi"
+  },
+  "visaAdmin": {
+    "overview": "Umumiy ko‘rinish",
+    "destinations": "Yo‘nalish mamlakatlari",
+    "requirements": "Hujjat talablari",
+    "approvedRoutes": "Tasdiqlangan amaldagi yo‘llar",
+    "addDestination": "Mamlakat qo‘shish",
+    "coverage": "Yo‘llar qamrovi",
+    "coverageHint": "Bitta mamlakat barcha fuqarolik va yashash joylarini qamramaydi. Faqat aniq mos, tasdiqlangan va amaldagi yo‘llar yaroqli.",
+    "support": "Mavjud arizachilarga tayyorgarlik yordami",
+    "activation": "Yakuniy qabuldan keyin ochiladi; tasdiqlangan depozit qayta so‘ralmaydi.",
+    "evidence": "Mavjud hujjatlarni ishlating, yetishmaganini so‘rang va baholashdan oldin xabardor rozilik oling.",
+    "assessment": "Faqat tasdiqlangan amaldagi manbalar; internet qidiruvi yoki viza natijasi bashorati yo‘q.",
+    "reporting": "Sana va versiyali hisobot kamchilik va tavsiyalarni ko‘rsatadi, viza kafolatlanmaydi.",
+    "scoreRule": "Tayyorgarlik bali ko‘pi bilan 95/100; bu viza olish ehtimoli emas.",
+    "branding": "Hisobot brendi vakolatli talaba–agentlik munosabatiga mos bo‘ladi. Hamkor logotipi yordami kutilmoqda.",
+    "authorityType": "Manba vakolati",
+    "government": "Davlat idorasi",
+    "consulate": "Konsullik",
+    "authorized_provider": "Vakolatli xizmat ko‘rsatuvchi",
+    "authorization": "Rasmiy vakolat manzili",
+    "pause": "Ushbu mamlakat tayyorgarligini to‘xtatish"
   }
 }

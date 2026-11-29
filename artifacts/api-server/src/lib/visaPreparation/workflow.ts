@@ -3,6 +3,7 @@ import {
   publishedVisaVersion,
   VISA_TEST_NOTICE,
   VISA_TEST_SCORE_POLICY,
+  VISA_PREPARATION_SCORE_CEILING,
   visaStageRule,
   visaTestIdentity,
   type VisaCatalog,
@@ -439,9 +440,9 @@ export function assessVisaCase(
   };
   return {
     policy: VISA_TEST_SCORE_POLICY,
-    total: Math.round(
+    total: Math.min(VISA_PREPARATION_SCORE_CEILING, Math.round(
       Object.values(areas).reduce((sum, value) => sum + value, 0) / 4,
-    ),
+    )),
     areas,
     complete:
       applicable.length > 0 &&
