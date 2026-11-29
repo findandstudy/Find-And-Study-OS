@@ -1008,3 +1008,27 @@ inlinekaynak1;draft body/metayok;liste/detay7min. Breadcrumb,1H1,citation,
 overflowyok PASS;görsel screenshot kontrol edildi. Manuelbody düzeltmesi yok.
 URL /en/guides/how-to-compare-university-entry-requirements-4. Bu tur koddeploy,
 production,diğerdil veya gerçekmesaj yok. Ayrıntılar blograporunda.
+
+### 29 Kasım — Kalıcı içerik kalitesi ve beş tür çapraz bağlantı ağı
+Feature zinciri77747c5a/faa843bc/ef8f31d1/d9717a9a/c7a42f3d; staging integration
+673adf88e278fb21f8578f845a87ffd0998275ca, release staging-20261129T071944Z-673adf88e278.
+Health/dbConnected true,guarded deploy0; production/migration/gerçekmesaj yok.
+Blog/destination/city/university/program ortak same-locale published network,
+typedID+URLbinding,reverse/verified-parent ilişkisi,SSR/React ve editörde seçme/
+dışlama/auto kontrolü eklendi. Hedef yetkisi cache dışında taze okunur; slug,
+withdrawal ve çeviri kimlik kuralları15testte PASS. UI23dil+190frontend+API/UI
+typecheck/build/bundle PASS. Legacy CMS tek-site scope kullanır; public registry
+açılırsa tenant/organization guard uygulanır. Private CRM kaynak değildir.
+Blog üretimi tablo/karar desteği,konuya yakınFAQ,kısa giriş,gerçekatıf,yazar kuruluşu,
+özgünPNG,uygun nextstep kuralları aldı. School HTML643847byte sebebiyle eski384KB
+cap'e takılmıştı;1MiBhard/4URL/32ktext ve main/nav ayıklama ile1513karakter resmî
+başvuru içeriği okundu. Kaynak başarısız5/6 örnekleri taslak kaldı.
+UI AI ID7 üretildi,yayınlandı;source1,ref4,binding2,tablo11satır,FAQ5,8min.
+Türkiye/İstanbul/Acıbadem/program→blog ve blog→detaylar/rehber gerçek UI'da PASS.
+Unpublish→linkkaybolur/routeunavailable;republish→geri gelir;finalPublished.
+TRhedefler yalnız/tr,çevrilmeyenENbloggösterilmez. Kategoriler UI'den
+Application Guides / Planning and Documents oldu. Yeniörnek
+/en/guides/acibadem-application-documents-associate-anesthesia-turkish-7.
+Eski bütün gövdeler yeniden yazılmadı; yeniAIkuralları kalıcı,ortaknetwork mevcut
+yayınlara uygulanır. Reader hardcap2000detail+2000blog; daha büyük hacim için
+indeks/pagination kapısı açık. Tamkanıt STAGING_CONTENT_NETWORK_2026-11-29.md.
