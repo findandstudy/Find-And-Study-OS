@@ -1,3 +1,19 @@
+# Güncel — Katalog bağlantılı Vize Hazırlığı admini
+
+29 Kasım 2026 · **Staging / yalnız TEST**
+
+- [Vize Hazırlığı](https://staging.findandstudy.com/admin/visa-preparation) üst menüsü **Overview · Destinations · Students** oldu. Destinasyon seçilince ülkeye ait iç kenar menüsü açılır. Rota, belge ve süreç tek tam düzenleme formundan da yönetilebilir; öğrenci/acente portalı bu teslimin kapsamı değildir.
+- Destinasyonlar ayrı ülke kaydından değil **aktif katalog ülkesi + aktif/açık okul + en az bir aktif ve kontenjanı dolmamış program** üzerinden okunur. Bilinmeyen kontenjan sıfır kabul edilmez. Mevcut kanonik ülke eşleştiricisi kullanılır; katalog kopyalanmaz/değiştirilmez. UI kontrolünde **19 uygun ülke** vardı. Bu sayı sabit değildir. Katalog kullanılabilirliği ile onaylı/güncel vize rota kapsamı ayrı gösterilir.
+- **Students** yetkili TEST dosyaları için salt okunur arama, rıza/gönderim, kaynak engeli, belge eksikleri ve sürümlü/tarihli rapor görünümüdür. Şu anda mevcut TEST dosya sayısı **0**; gerçek öğrenci listesi veya portalı açılmadı. Gerçek öğrenci/acente erişimi, otomatik araştırma ve sağlayıcı çağrısı bu çalışmada eklenmedi.
+- AI talimatları ve Excel aktarımı ortak kapsamlarını korur ve arayüzde açıkça belirtilir. Ortak TEST simülatörü Overview altında kapalı bir açıklama alanındadır. Ülke içindeki Preparation workflow işleyiş açıklamasıdır. Kaynak/onay, tenant/CSRF, sürümleme, 95 tavanlı TEST skoru ve önceki pipeline kontrolleri korunur.
+- [Taslak PR #47](https://github.com/findandstudy/Find-And-Study-OS/pull/47), runtime kaynak commitleri: **034d5438 + c4d61816 + 99766496**. Staging integration: **43027bb6bc4d31bea06520f2dd200887ae29dba0**; release **staging-20261129T132528Z-43027bb6bc4d**; image **findandstudy-staging-app:editorial-43027bb6**. Deploy exit=0, source clean, public health/dbConnected=true, runtime 10042:10042 ve read-only rootfs doğrulandı. DB konteyneri korunur; migration/backfill yok. Apply production ve eski çalışmalar değiştirilmedi; PR merge edilmedi.
+- **Testler:** 48/48 yerel odaklı test, son ek unavailable-country HTTP/PostgreSQL kontrolünde 7/7, API/UI TypeScript ve 23 dil parity PASS. Son birleşik staging build: **190/190 frontend + 4/4 admin + 46/46 blog/vize domain/PDF**, sıfır test hatası. Disposable PostgreSQL durduruldu.
+- **UI kanıtı:** İngilizce/Türkçe üç sekme ve ülke içindeki yedi bölüm ziyaret edildi. Destinasyon kilitli TR idi; mevcut ayar değişmeden kaydedildi. Onaysız rota önizlemesi Approval required ile bloke oldu. Mobil 390×844'te sayfa genişliği 375–390 px, taşma yok; menü/tablo kendi alanında kayıyor. Excel export indirildi ve aynı dosya UI üzerinden önizlendi: beş satırın hepsi Değişmedi, import commit edilmedi. Arapça testte tespit edilen Radix varsayılan LTR kusuru i18n dir aktarımıyla düzeltildi; son sürümde iki sekme kökü rtl, iç menü sağda ve mobil görünüm doğrulandı. Dil tercihi başlangıçtaki İngilizceye döndürüldü; viewport resetlendi.
+
+Ayrıntı: [Admin navigasyon teslim notu](VISA_ADMIN_NAVIGATION_2026-11-29.md).
+
+---
+
 # Güncel — Aşama erişimi / otomatik rota ayrımı
 
 29 Kasım 2026 · **Staging / yalnız TEST**
