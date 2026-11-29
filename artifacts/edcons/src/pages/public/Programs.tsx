@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PublicProgramFilters } from "./PublicProgramFilters";
 import { PublicProgramCard } from "./PublicProgramCard";
+import { PublicProgramProposalActions } from "./PublicProgramProposalActions";
 import { ManagedPublicPage } from "./ManagedPublicPage";
 import { useTemplatePage, useTemplatePageSeo } from "./useTemplatePage";
 import { customFetch } from "@workspace/api-client-react";
@@ -123,6 +124,7 @@ export default function Programs() {
   const [feeMin, setFeeMin] = useState("");
   const [feeMax, setFeeMax] = useState("");
   const [programs, setPrograms] = useState<Program[]>([]);
+  const [proposalPrograms, setProposalPrograms] = useState<Map<number, Program>>(() => new Map());
   const [hasLoadedInitialPrograms, setHasLoadedInitialPrograms] = useState(false);
 
   useJsonLd([
@@ -356,6 +358,12 @@ export default function Programs() {
             </div>
           </div>
 
+          {(!isLoading && programs.length > 0) || proposalPrograms.size > 0 ? (
+            <div className="mb-5 flex flex-wrap justify-end">
+              <PublicProgramProposalActions results={isLoading ? [] : programs} selected={proposalPrograms} />
+            </div>
+          ) : null}
+
           {isLoading ? (
             <div className="programs-results-grid">
               {[...Array(6)].map((_, i) => (
@@ -390,7 +398,15 @@ export default function Programs() {
           ) : (
             <>
               <div className="programs-results-grid">
-                {programs.map((prog, i) => <PublicProgramCard key={prog.id} program={prog} index={i} onDetails={() => setDetailProgram(prog)} onApply={() => setApplyProgram(prog)} />)}
+                {programs.map((prog, i) => <PublicProgramCard key={prog.id} program={prog} index={i}
+                  selectedForProposal={proposalPrograms.has(prog.id)}
+                  onToggleProposalSelection={() => setProposalPrograms(current => {
+                    const next = new Map(current);
+                    if (next.has(prog.id)) next.delete(prog.id);
+                    else next.set(prog.id, prog);
+                    return next;
+                  })}
+                  onDetails={() => setDetailProgram(prog)} onApply={() => setApplyProgram(prog)} />)}
               </div>
 
               {totalPages > 1 && (
