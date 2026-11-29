@@ -11701,7 +11701,9 @@
     "completeness": "Hujjatlar toʻliqligi",
     "currency": "Hujjatlar dolzarbligi",
     "consistency": "Maʼlumotlar izchilligi",
-    "requirements": "Talablar bajarilishi"
+    "requirements": "Talablar bajarilishi",
+    "stageRuleHint": "Bu viza sozlamasini alohida saqlang. Ariza muvofiqligi va talaba roziligi talablari saqlanadi.",
+    "saveStageFirst": "Avval jarayon va bosqichni saqlang, keyin viza tayyorgarligini sozlang."
   },
   "visaAdmin": {
     "overview": "Umumiy ko‘rinish",

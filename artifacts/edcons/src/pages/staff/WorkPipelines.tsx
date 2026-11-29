@@ -1,4 +1,5 @@
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
+import {VisaStageRuleFields} from "@/components/visa-preparation/VisaStageRuleFields";
 import {WorkStageNotifications} from "@/components/notifications/WorkStageNotifications";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { WorkPipelineActivity } from "./WorkPipelineActivity";
@@ -1046,7 +1047,7 @@ export default function WorkPipelines() {
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
-                      </div><WorkStageNotifications value={s} onChange={patch=>m.boardEdit({stages:m.boardDraft!.document.stages.map(x=>x.id===s.id?{...x,...patch}:x)})}/></div>
+                      </div><VisaStageRuleFields entityType="work" boardId={m.boardDraft!.document.id} stageKey={s.id} available={m.allBoards.some(row=>row.document.id===m.boardDraft!.document.id&&row.document.stages.some(stage=>stage.id===s.id))}/><WorkStageNotifications value={s} onChange={patch=>m.boardEdit({stages:m.boardDraft!.document.stages.map(x=>x.id===s.id?{...x,...patch}:x)})}/></div>
                     ))}
                   </div>
                   <Button

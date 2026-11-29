@@ -5,6 +5,8 @@ import {
   VISA_TEST_SCORE_POLICY,
   VISA_PREPARATION_SCORE_CEILING,
   visaStageRule,
+  visaStageScope,
+  visaStageBindingKey,
   visaTestIdentity,
   type VisaCatalog,
   type VisaWorkflowState,
@@ -37,6 +39,7 @@ export const visaHash = (value: unknown) =>
 const admin = (actor: VisaWorkflowActor) =>
   ["super_admin", "admin", "manager"].includes(actor.role);
 export function requireVisaTestApplication(app: VisaTestApplication) {
+  visaStageScope.parse(app.trigger ?? {});
   for (const value of [app.code, app.studentCode])
     if (!visaTestIdentity.safeParse(value).success) fail("synthetic_only");
   if (
@@ -126,7 +129,7 @@ export function setVisaStageRules(
   if (!admin(actor)) fail("forbidden", 403);
   if (!Array.isArray(rules) || rules.length > 100) fail("invalid_input", 400);
   const parsed = rules.map((row) => visaStageRule.parse(row));
-  if (new Set(parsed.map((row) => row.stageKey)).size !== parsed.length)
+  if (new Set(parsed.map(visaStageBindingKey)).size !== parsed.length)
     fail("duplicate_stage", 400);
   if (visaHash(parsed) === visaHash(state.rules)) return false;
   state.rules = parsed;
@@ -149,7 +152,13 @@ export function activateVisaCase(
   if (!admin(actor)) fail("forbidden", 403);
   requireVisaTestApplication(application);
   const rule = state.rules.find(
-    (row) => row.enabled && row.stageKey === application.stageKey,
+    (row) =>
+      row.enabled &&
+      visaStageBindingKey(row) ===
+        visaStageBindingKey({
+          ...application.trigger,
+          stageKey: application.stageKey,
+        }),
   );
   if (!rule) fail("stage_not_enabled");
   if (
@@ -180,12 +189,22 @@ export function activateVisaCase(
     )
       fail("selection_changed", 409);
     if (
-      visaHash({ ...item.application, stageKey: "" }) !==
-        visaHash({ ...application, stageKey: "" }) ||
+      visaHash({ ...item.application, stageKey: "", trigger: undefined }) !==
+        visaHash({ ...application, stageKey: "", trigger: undefined }) ||
       item.routeCode !== rule.routeCode
     )
       fail("selection_changed", 409);
-    if (item.application.stageKey !== application.stageKey) {
+    if (
+      visaStageBindingKey({
+        ...item.application.trigger,
+        stageKey: item.application.stageKey,
+      }) !==
+      visaStageBindingKey({
+        ...application.trigger,
+        stageKey: application.stageKey,
+      })
+    ) {
+      item.application.trigger = application.trigger;
       item.application.stageKey = application.stageKey;
       touch(item, actor, "stage_changed", now);
     }
@@ -243,7 +262,9 @@ export function activateVisaCase(
         continue;
       const key = visaHash([
         application.code,
-        rule.stageKey,
+        (rule.entityType ?? "application") === "application"
+          ? rule.stageKey
+          : visaStageBindingKey(rule),
         channel.channel,
         recipient,
       ]);
@@ -253,6 +274,8 @@ export function activateVisaCase(
         key,
         applicationCode: application.code,
         stageKey: rule.stageKey,
+        ...(rule.entityType ? { entityType: rule.entityType } : {}),
+        ...(rule.boardId ? { boardId: rule.boardId } : {}),
         channel: channel.channel,
         recipient,
         senderId: channel.senderId,
@@ -278,6 +301,7 @@ export function visaInputSnapshot(
       ...item.application,
       contacts: undefined,
       stageKey: undefined,
+      trigger: undefined,
     },
     documents: item.documents.filter((row) => !row.deleted),
     conditions: item.conditions,
@@ -440,9 +464,12 @@ export function assessVisaCase(
   };
   return {
     policy: VISA_TEST_SCORE_POLICY,
-    total: Math.min(VISA_PREPARATION_SCORE_CEILING, Math.round(
-      Object.values(areas).reduce((sum, value) => sum + value, 0) / 4,
-    )),
+    total: Math.min(
+      VISA_PREPARATION_SCORE_CEILING,
+      Math.round(
+        Object.values(areas).reduce((sum, value) => sum + value, 0) / 4,
+      ),
+    ),
     areas,
     complete:
       applicable.length > 0 &&

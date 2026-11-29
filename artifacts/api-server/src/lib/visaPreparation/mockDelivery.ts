@@ -1,3 +1,4 @@
+import { visaStageBindingKey } from "@workspace/api-zod";
 import type {
   VisaCatalog,
   VisaMockInvitation,
@@ -17,7 +18,9 @@ export function visaInvitationDecision(
   const item = state.cases[invitation.applicationCode];
   if (!item?.active) return "access_revoked";
   const rule = state.rules.find(
-    (row) => row.enabled && row.stageKey === invitation.stageKey,
+    (row) =>
+      row.enabled &&
+      visaStageBindingKey(row) === visaStageBindingKey(invitation),
   );
   if (
     !rule ||
@@ -30,7 +33,13 @@ export function visaInvitationDecision(
     )
   )
     return "config_changed";
-  if (item.application.stageKey !== invitation.stageKey) return "stage_changed";
+  if (
+    visaStageBindingKey({
+      ...item.application.trigger,
+      stageKey: item.application.stageKey,
+    }) !== visaStageBindingKey(invitation)
+  )
+    return "stage_changed";
   if (
     invitation.recipient !==
     (item.application.agentActorId === null ? "student" : "agent")

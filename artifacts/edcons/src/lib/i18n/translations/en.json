@@ -11701,7 +11701,9 @@
     "completeness": "Document completeness",
     "currency": "Document currency",
     "consistency": "Information consistency",
-    "requirements": "Requirements met"
+    "requirements": "Requirements met",
+    "stageRuleHint": "Save this visa setting separately. Application eligibility and student consent remain required.",
+    "saveStageFirst": "Save the pipeline and stage first, then configure visa preparation."
   },
   "visaAdmin": {
     "overview": "Overview",

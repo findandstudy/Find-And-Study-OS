@@ -400,6 +400,7 @@ function StageEditForm({
         </div>
       </FormSection>
 
+      {["lead","student","application"].includes(stage.entityType)&&<VisaStageRuleFields stageKey={stage.key} entityType={stage.entityType as "lead"|"student"|"application"} available={Boolean(stage.id)}/>}
       <FormSection title={t("editStages.sectionBehaviorRules")}>
         <RadioGroup
           label={t("editStages.notesMandatory")}
@@ -586,7 +587,6 @@ function StageEditForm({
       </FormSection>
 
       <StageAutomaticEmailFields kind={stage.entityType as "lead"|"student"|"application"} value={stage.automaticEmail} onChange={automaticEmail=>onChange({...stage,automaticEmail})}/>
-      {isApplicationStage&&stage.id&&<VisaStageRuleFields stageKey={stage.key}/>}
       {isApplicationStage && (
         <>
           <FormSection title={t("editStages.sectionApplicationSettings")}>
