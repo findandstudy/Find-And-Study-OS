@@ -1,3 +1,65 @@
+# Güncel — Moğolistan ikameti için Türkiye kaynak taslakları
+
+29 Kasım 2026 · Staging admin UI · Yayın ve gerçek gönderim yok
+
+- Türkiye'ye yönelik sekiz yeni vatandaşlık/ikamet/başvuru kapsamı kaydedildi: MN, PK, IN, BD, NP, BT, CN, KZ vatandaşları; ikamet ve başvuru ülkesi MN. Ulanbator Büyükelçiliğinin resmî öğrenim vizesi PDF'sinden 8 kaynak, 111 belge maddesi ve 40 süreç adımı hazırlandı. Yabancı vatandaşların Moğolistan ikamet kartı şartı ayrı korundu.
+- Seed hariç toplam **36 rota, 138 kaynak kaydı, 609 belge maddesi, 202 süreç adımı**; seed dahil UI 37 rota / 139 kaynak / 610 belge gösterir. Bağımsız onaylı güncel rota **0**. Dünya çapındaki kombinasyonlar tamamlanmış değildir.
+- Kaynak PDF erişilebilir ve SHA-256 ile kaydedildi. Onu listeleyen HTML sayfası tarayıcıda 404 verdi; PDF revizyon/güncel uygulanabilirlik teyidi açık. Sekiz kaynak **Conflict=true**, hepsi taslak. İndeks tarihi belge revizyon tarihi sayılmadı; ücret ve fotoğraf ölçü birimi teyitsiz güncel kural yapılmadı. Valid through idari yeniden kontrol tarihidir, resmî hukukî bitiş tarihi değildir.
+- UI önizleme: **167 Create, 0 hata/çakışma**. Kaydetme sonrası aynı dosya **167/167 Unchanged**. Tam sistem export'u tekrar UI önizlemesine alındı: **990/990 Unchanged**. Sekiz rota ve sekiz kaynak editörü ayrı ayrı açılarak alanlar kontrol edildi. Kanonik importer testi de geçti.
+- **Ölçek sınırı:** tam export 1000 satır tavanına yaklaştı (990). Sonraki kapsam eklemesinden önce ortak kaynak/kural paketleri ve Excel sınırının sürdürülebilir çözümü gerekir; koruma kaldırılmadı, ALL eşleşmesi uydurulmadı.
+- Bu teslim yalnız staging kaynak verisidir; kod/deploy/migration yok. Önceki öğrenci portalı işi korundu. Mevcut staging release `staging-20261129T172015Z-63fe2c4d8c69` (kaynak head `63fe2c4d8c69810b9ec8748063aae6d792f3352a`) değişmedi. Production, gerçek öğrenci, AI sağlayıcısı ve e-posta/WhatsApp gönderimi kullanılmadı.
+
+[Kontrol kanıtı](evidence/VISA_TURKEY_MONGOLIA_VERIFICATION_2026-11-29.json) · [Resmî PDF](https://ulanbator-be.mfa.gov.tr/Content/assets/consulate/images/localCache/1/478fffc4-ad10-4eaa-994e-0c33748e9d4e.pdf)
+
+---
+
+# Önceki teslim — Türkiye vatandaşlık / ikamet kapsam genişletmesi
+
+29 Kasım 2026 · **Staging admin UI / yalnız yayımlanmamış taslaklar**
+
+- [Vize Hazırlığı → Destinations → Türkiye](https://staging.findandstudy.com/admin/visa-preparation): **24 yeni tam kapsam**, toplam **28 rota, 130 rotaya bağlı kaynak / 14 farklı resmî veya yetkilendirilmiş URL, 498 belge maddesi, 162 süreç adımı**. Önceden var olan TEST seed bu sayılara dahil değildir ve korunmuştur.
+- On vatandaşlık (PK, IN, US, BD, NG, NP, BT, CN, KZ, MN), altı ikamet/başvuru ülkesi (PK, IN, US, BD, NP, NG). Herkesin kendi ülkesinden başvuru yaptığı varsayılmadı: ABD, Hindistan ve Nijerya'daki yabancı ikamet şartları ayrı kayıtlıdır. Kathmandu/Nepal, New Delhi/India ile karıştırılmaz. Bütün dünya veya bu on ülkenin bütün yerel konsoloslukları kapsandı denmez.
+- **Yeni Delhi:** canlı resmî Contact, 20 Nisan 2022 VAC/yetki bölgesi ve 3 Mayıs 2024 genel sticker sayfası okundu. Sonuncu öğrenim başvurularını açıkça 22 Ocak 2020 eğitim listesine yönlendirir, Gateway kanalını doğrular. Eski “erişilemedi/kanal/yetki bölgesi bilinmiyor” metni kaldırıldı; kaynak Conflict=false. Bu bir 2026 belge-listesi güncellemesi veya elçilikten şahsi yazılı teyit iddiası değildir; yayın tarihleri kaynak metninde kalır. 2022 ücretleri güncel sayılmadı.
+- **Dakka:** resmî eğitim notu, İngilizce belgeler, bir yıllık banka/solvency ve kurumsal kabul iletimi; Şubat 2026 Mosaic tek yetkili merkez duyurusu. **Nijerya:** elçiliğin Haziran 2026 duyurusuyla yetkilendirilmiş Sefa Student Visa listesi, altı aylık banka/son on günde düzenlenme, merkez sigortası ve yabancılarda Nijerya ikameti. Ocak Lagos kapanışı, Haziran açılış duyurusu karşısında güncel kural yapılmadı. TRNC transit hükümleri alınmadı.
+- **UI testi:** 28 rota ve 130 gerçek kaynak editörü tek tek açıldı. Vatandaşlık/ikamet/başvuru/hedef, belge koşulları, kaynak rota bağları ve sağlayıcının resmî yetkilendirme bağlantıları kontrol edildi. İlk Excel önizlemesi 722 Create + 7 Update + 16 Unchanged, sıfır hata/çakışma; Save draft sonrası yeniden önizleme **745/745 Unchanged**. Export dosyası kanonik parser ile tekrar karşılaştırıldı. Öğrenci sayısı hâlâ **0**; hepsi taslak/Approval required.
+- **Açık sınır:** mevcut model her eşleşmeyi ayrı tutar; her kayıt türünde 200 kayıt, dosyada 1000 satır sınırı vardır. Şu an toplam seed dahil 29 rota/131 kaynak vardır. Tüm dünya çarpımı tamamlanmadı. Bunun için ortak ülke/ikamet/mission kural paketleri ve açık istisnalarla kalıtım gerekir; sahte ALL vatandaşlığı, varsayılan eşleşme veya farklı ülke listesinin kopyası eklenmedi. Zorunlu Valid through alanına girilen gün, yalnız idari tekrar-kontrol günüdür; resmî geçerlilik süresi iddiası değildir.
+- Veri UI ile staging'e kaydedildi; uygulama kodu, migration, deploy, production, gerçek öğrenci, model çağrısı veya mesaj gönderimi yok. Bağımsız kaynak/rota onayı verilmedi. Runtime **43027bb6** korunur. Önceki işler ve untracked PDF çıktıları korunur.
+
+[Kapsam ve kanıt](VISA_TURKEY_COVERAGE_EXPANSION_2026-11-29.md) · [Export/tekrar test verisi](evidence/VISA_TURKEY_EXPANSION_VERIFICATION_2026-11-29.json).
+
+---
+
+# Önceki teslim — Türkiye resmî kaynak taslakları
+
+29 Kasım 2026 · **Staging admini / yayımlanmamış kaynaklar**
+
+- [Vize Hazırlığı → Destinations → Türkiye](https://staging.findandstudy.com/admin/visa-preparation): 4 yeni kesin kapsam; PK/PK/Karaçi, IN/IN/Yeni Delhi, US/US/New York ve PK/US/New York. **7 resmî URL, 15 rotaya bağlı kaynak, 56 belge, 21 süreç adımı.** Bütün dünya vatandaşlık/ikamet kapsamı tamamlandı denmez.
+- Kayıtlar mevcut Excel UI'sinden taslağa alındı. Dört rota ve 15 kaynak editörü tek tek kontrol edildi. Gereklilik, koşul ve kaynak bağları; pasaport, ebeveyn/sponsor, ikamet statüsü, ABD vatandaşlığına göre harç farkları korundu. Önceden var olan TEST seed kayıtları değişmedi.
+- Resmî menüdeki güncel iki sayfalı New York 2026 PDF'si kullanıldı; eski indeks dosyası değiştirildi. **Üç aylık banka dökümü/sponsor alternatifi**, altı aylık sigorta ve ülke vatandaşlığına göre harç ayrımı düzeltildi. İki PDF eki UI'den kaydedildi ve indirme hash'i özgün resmî dosyayla aynı çıktı.
+- Tek açık kaynak engeli Yeni Delhi'nin **22 Ocak 2020** listesinin güncel kapsam/kanal teyididir. Diğer kaynakların canlı resmî metinleri tarayıcı/web ile okundu. 14 kaynakta ek Conflict engeli yoktur ama hepsi hâlâ **taslak**; bağımsız onay verilmedi. Dört önizleme Approval required ile bloke oldu.
+- Son UI tekrar önizlemesi **96/96 Değişmedi**; sistemden export edilen alanlar hazırlanan paketle birebir aynı. Eski kayıtlar korundu; gerçek dosya sayısı 0. Kod değişikliği/deploy/migration/production, gerçek öğrenci veya gerçek gönderim yok. Runtime son sürümü hâlâ 43027bb6 / staging-20261129T132528Z-43027bb6bc4d.
+- Tarihler idari yeniden kontrol tarihi olarak bugün girildi; resmî son geçerlilik tarihi uydurulmadı. Diğer vatandaşlık/ikamet kombinasyonları otomatik kapsama eklenmedi.
+
+[Kaynaklar, kapsam, UI kontrolü ve teyit bekleyenler](VISA_TURKEY_OFFICIAL_SOURCES_2026-11-29.md).
+
+---
+
+# Güncel — Katalog bağlantılı Vize Hazırlığı admini
+
+29 Kasım 2026 · **Staging / yalnız TEST**
+
+- [Vize Hazırlığı](https://staging.findandstudy.com/admin/visa-preparation) üst menüsü **Overview · Destinations · Students** oldu. Destinasyon seçilince ülkeye ait iç kenar menüsü açılır. Rota, belge ve süreç tek tam düzenleme formundan da yönetilebilir; öğrenci/acente portalı bu teslimin kapsamı değildir.
+- Destinasyonlar ayrı ülke kaydından değil **aktif katalog ülkesi + aktif/açık okul + en az bir aktif ve kontenjanı dolmamış program** üzerinden okunur. Bilinmeyen kontenjan sıfır kabul edilmez. Mevcut kanonik ülke eşleştiricisi kullanılır; katalog kopyalanmaz/değiştirilmez. UI kontrolünde **19 uygun ülke** vardı. Bu sayı sabit değildir. Katalog kullanılabilirliği ile onaylı/güncel vize rota kapsamı ayrı gösterilir.
+- **Students** yetkili TEST dosyaları için salt okunur arama, rıza/gönderim, kaynak engeli, belge eksikleri ve sürümlü/tarihli rapor görünümüdür. Şu anda mevcut TEST dosya sayısı **0**; gerçek öğrenci listesi veya portalı açılmadı. Gerçek öğrenci/acente erişimi, otomatik araştırma ve sağlayıcı çağrısı bu çalışmada eklenmedi.
+- AI talimatları ve Excel aktarımı ortak kapsamlarını korur ve arayüzde açıkça belirtilir. Ortak TEST simülatörü Overview altında kapalı bir açıklama alanındadır. Ülke içindeki Preparation workflow işleyiş açıklamasıdır. Kaynak/onay, tenant/CSRF, sürümleme, 95 tavanlı TEST skoru ve önceki pipeline kontrolleri korunur.
+- [Taslak PR #47](https://github.com/findandstudy/Find-And-Study-OS/pull/47), runtime kaynak commitleri: **034d5438 + c4d61816 + 99766496**. Staging integration: **43027bb6bc4d31bea06520f2dd200887ae29dba0**; release **staging-20261129T132528Z-43027bb6bc4d**; image **findandstudy-staging-app:editorial-43027bb6**. Deploy exit=0, source clean, public health/dbConnected=true, runtime 10042:10042 ve read-only rootfs doğrulandı. DB konteyneri korunur; migration/backfill yok. Apply production ve eski çalışmalar değiştirilmedi; PR merge edilmedi.
+- **Testler:** 48/48 yerel odaklı test, son ek unavailable-country HTTP/PostgreSQL kontrolünde 7/7, API/UI TypeScript ve 23 dil parity PASS. Son birleşik staging build: **190/190 frontend + 4/4 admin + 46/46 blog/vize domain/PDF**, sıfır test hatası. Disposable PostgreSQL durduruldu.
+- **UI kanıtı:** İngilizce/Türkçe üç sekme ve ülke içindeki yedi bölüm ziyaret edildi. Destinasyon kilitli TR idi; mevcut ayar değişmeden kaydedildi. Onaysız rota önizlemesi Approval required ile bloke oldu. Mobil 390×844'te sayfa genişliği 375–390 px, taşma yok; menü/tablo kendi alanında kayıyor. Excel export indirildi ve aynı dosya UI üzerinden önizlendi: beş satırın hepsi Değişmedi, import commit edilmedi. Arapça testte tespit edilen Radix varsayılan LTR kusuru i18n dir aktarımıyla düzeltildi; son sürümde iki sekme kökü rtl, iç menü sağda ve mobil görünüm doğrulandı. Dil tercihi başlangıçtaki İngilizceye döndürüldü; viewport resetlendi.
+
+Ayrıntı: [Admin navigasyon teslim notu](VISA_ADMIN_NAVIGATION_2026-11-29.md).
+
+---
+
 # Güncel — Aşama erişimi / otomatik rota ayrımı
 
 29 Kasım 2026 · **Staging / yalnız TEST**

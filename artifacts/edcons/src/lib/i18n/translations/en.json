@@ -11726,6 +11726,9 @@
     "consulate": "Consulate",
     "authorized_provider": "Authorized provider",
     "authorization": "Official authorization reference URL",
-    "pause": "Pause preparation for this destination"
+    "pause": "Pause preparation for this destination",
+    "catalogAvailability": "Destinations come from active catalog countries with an open, active institution and at least one active program with available or unspecified quota. This does not mean visa sources are ready.",
+    "sharedTools": "AI instructions and Excel import/export are shared across destinations. Check destination and route codes in every workbook before importing.",
+    "caseScope": "Only authorized TEST cases are shown. This is a read-only overview of consent, document checks and dated reports; real student access remains closed."
   }
 }

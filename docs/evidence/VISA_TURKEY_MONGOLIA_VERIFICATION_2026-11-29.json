@@ -1,0 +1,82 @@
+{
+  "before": {
+    "routes": 29,
+    "sources": 131,
+    "requirements": 499,
+    "steps": 163,
+    "rows": 823
+  },
+  "importRows": 167,
+  "actions": {
+    "new": 167
+  },
+  "routes": [
+    {
+      "code": "TEST-TR-MN-MN-ULA",
+      "nationality": "MN",
+      "requirements": 13,
+      "steps": 5
+    },
+    {
+      "code": "TEST-TR-PK-MN-ULA",
+      "nationality": "PK",
+      "requirements": 14,
+      "steps": 5
+    },
+    {
+      "code": "TEST-TR-IN-MN-ULA",
+      "nationality": "IN",
+      "requirements": 14,
+      "steps": 5
+    },
+    {
+      "code": "TEST-TR-BD-MN-ULA",
+      "nationality": "BD",
+      "requirements": 14,
+      "steps": 5
+    },
+    {
+      "code": "TEST-TR-NP-MN-ULA",
+      "nationality": "NP",
+      "requirements": 14,
+      "steps": 5
+    },
+    {
+      "code": "TEST-TR-BT-MN-ULA",
+      "nationality": "BT",
+      "requirements": 14,
+      "steps": 5
+    },
+    {
+      "code": "TEST-TR-CN-MN-ULA",
+      "nationality": "CN",
+      "requirements": 14,
+      "steps": 5
+    },
+    {
+      "code": "TEST-TR-KZ-MN-ULA",
+      "nationality": "KZ",
+      "requirements": 14,
+      "steps": 5
+    }
+  ],
+  "replay": 167,
+  "finalRoutes": 37,
+  "finalSources": 139,
+  "totalRows": 990,
+  "uiChecks": {
+    "routeEditors": 8,
+    "sourceEditors": 8,
+    "firstPreviewCreate": 167,
+    "firstPreviewErrors": 0,
+    "repeatUnchanged": 167,
+    "fullExportRoundtripUnchanged": 990,
+    "approvedCurrentRoutes": 0
+  },
+  "source": {
+    "url": "https://ulanbator-be.mfa.gov.tr/Content/assets/consulate/images/localCache/1/478fffc4-ad10-4eaa-994e-0c33748e9d4e.pdf",
+    "sha256": "CDE90EC3F9C286A90BA1F2D9AEF4993AA62D5BC44854E49FB2E12A134ABAEFB7",
+    "conflict": true,
+    "reason": "PDF revision/current applicability unconfirmed; HTML index returned 404. Dates are administrative review dates."
+  }
+}

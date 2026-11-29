@@ -10,6 +10,7 @@ export function visaDestinationSummary(
   today: string,
 ) {
   const countries = new Set([
+    ...(current.availableDestinations ?? []).map((row) => row.country),
     ...Object.keys(current.catalog.destinations ?? {}),
     ...Object.values(current.catalog.routes).flatMap((row) => [
       visaEditableData(row).destination,
@@ -55,6 +56,9 @@ export function visaDestinationSummary(
     }).length;
     return {
       country,
+      availability: current.availableDestinations?.find(
+        (row) => row.country === country,
+      ),
       entry,
       routes: routes.length,
       approved: entry?.data.paused ? 0 : approved,

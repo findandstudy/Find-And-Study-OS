@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Download, Plus } from "lucide-react";
+import { ArrowLeft, Download, Plus } from "lucide-react";
 import { customFetch } from "@workspace/api-client-react";
 import {
   publishedVisaVersion,
@@ -58,6 +58,7 @@ import {
   VisaPreparationPolicies,
 } from "@/components/visa-preparation/VisaWorkspaceOverview";
 import { VisaWorkflowPanel } from "@/components/visa-preparation/VisaWorkflowPanel";
+import { VisaAdminStudents } from "@/components/visa-preparation/VisaAdminStudents";
 
 const API = "/api/visa-preparation";
 const XLSX =
@@ -219,8 +220,9 @@ function VisaReleaseActions<T>({
 
 export default function VisaPreparation() {
   const countryName = useVisaCountryNames();
-  const [tab, setTab] = useState("overview");
-  const { t } = useI18n();
+  const [mainTab, setMainTab] = useState("overview");
+  const [tab, setTab] = useState("routes");
+  const { t, dir } = useI18n();
   const { toast } = useToast();
   const query = useQuery({
     queryKey: ["visa-preparation-catalog"],
@@ -241,6 +243,7 @@ export default function VisaPreparation() {
   const [preview, setPreview] = useState<VisaPreviewResult | null>(null);
   const errorLabel = (key: string) =>
     ({
+      destination_unavailable: t("visaAdmin.catalogAvailability"),
       destination_paused: t("common.inactive"),
       unapproved: t("visaPreparation.unapproved"),
       instructions_unapproved: t("visaPreparation.unapproved"),
@@ -360,9 +363,20 @@ export default function VisaPreparation() {
     setDestination(country);
     setSearch("");
     setRouteStatus("all");
-    setTab(next);
+    setMainTab(
+      next === "overview" || next === "students" ? next : "destinations",
+    );
+    setTab(
+      ["overview", "destinations", "students"].includes(next) ? "routes" : next,
+    );
+    setTestRoute("");
+    setPreview(null);
   };
-  const editDestination = (country?: string) =>
+  const editDestination = (country?: string) => {
+    if (!country) {
+      navigate("destinations");
+      return;
+    }
     open({
       kind: "destinations",
       record: country
@@ -374,6 +388,7 @@ export default function VisaPreparation() {
           })
         : undefined,
     });
+  };
   const saveDestination = (data: VisaDestination) =>
     void run(async () => {
       await fetchJson("/destinations", "PUT", {
@@ -455,32 +470,19 @@ export default function VisaPreparation() {
         {t("visaPreparation.synthetic")}
       </p>
       <Tabs
-        value={tab}
+        dir={dir}
+        value={mainTab}
         onValueChange={(next) => {
-          setTab(next);
+          setMainTab(next);
           setError(null);
-          setSearch("");
-          setRouteStatus("all");
         }}
       >
-        <AdminTabsList>
+        <AdminTabsList aria-label={t("visaPreparation.title")}>
           <TabsTrigger value="overview">{t("visaAdmin.overview")}</TabsTrigger>
           <TabsTrigger value="destinations">
             {t("visaAdmin.destinations")}
           </TabsTrigger>
-          <TabsTrigger value="routes">
-            {t("visaPreparation.routes")}
-          </TabsTrigger>
-          <TabsTrigger value="requirements">
-            {t("visaAdmin.requirements")}
-          </TabsTrigger>
-          <TabsTrigger value="steps">{t("visaPreparation.steps")}</TabsTrigger>
-          <TabsTrigger value="sources">
-            {t("visaPreparation.sources")}
-          </TabsTrigger>
-          <TabsTrigger value="ai">{t("visaPreparation.aiTest")}</TabsTrigger>
-          <TabsTrigger value="excel">{t("visaPreparation.excel")}</TabsTrigger>
-          <TabsTrigger value="workflow">{t("visaWorkflow.title")}</TabsTrigger>
+          <TabsTrigger value="students">{t("common.students")}</TabsTrigger>
         </AdminTabsList>
         <TabsContent value="overview">
           <VisaWorkspaceOverview
@@ -488,548 +490,683 @@ export default function VisaPreparation() {
             onNavigate={navigate}
             onDestination={editDestination}
           />
+          <details className="mt-4 rounded-xl border bg-card p-4">
+            <summary className="cursor-pointer text-sm font-medium">
+              {t("visaPreparation.simulation")}
+            </summary>
+            <div className="mt-4">
+              <VisaWorkflowPanel />
+            </div>
+          </details>
         </TabsContent>
-        <TabsContent value="destinations">
-          <Card>
-            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-              <CardTitle>{t("visaAdmin.destinations")}</CardTitle>
-              <Button onClick={() => editDestination()}>
-                <Plus className="size-4" />
-                {t("visaAdmin.addDestination")}
-              </Button>
-            </CardHeader>
-            <CardContent>
-              <VisaDestinationTable
-                current={current}
-                onNavigate={navigate}
-                onDestination={editDestination}
-              />
-            </CardContent>
-          </Card>
+        <TabsContent value="students">
+          <VisaAdminStudents />
         </TabsContent>
-        {["routes", "requirements", "steps", "sources"].includes(tab) && (
-          <div className="my-3 max-w-sm">
-            <VisaSelect
-              label={t("visaPreparation.destination")}
-              value={destination}
-              onChange={setDestination}
-              options={[
-                { value: "all", label: t("common.all") },
-                ...Array.from(
-                  new Set([
-                    ...Object.keys(current.catalog.destinations ?? {}),
-                    ...routes.map((row) => row.destination),
-                  ]),
-                  (value) => ({ value, label: countryName(value) }),
-                ),
-              ]}
-            />
-          </div>
-        )}
-        <TabsContent value="requirements">
-          <VisaRuleInventory
-            current={current}
-            routes={routes.filter(
-              (row) => destination === "all" || row.destination === destination,
-            )}
-            kind="requirements"
-            onEdit={(record) =>
-              open({ kind: "routes", record, section: "requirements" })
-            }
-          />
-        </TabsContent>
-        <TabsContent value="steps">
-          <VisaRuleInventory
-            current={current}
-            routes={routes.filter(
-              (row) => destination === "all" || row.destination === destination,
-            )}
-            kind="steps"
-            onEdit={(record) =>
-              open({ kind: "routes", record, section: "steps" })
-            }
-          />
-        </TabsContent>
-        <TabsContent value="routes" className="space-y-3">
-          <Card>
-            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-              <CardTitle>{t("visaPreparation.routes")}</CardTitle>
-              <Button
-                onClick={() =>
-                  open({
-                    kind: "routes",
-                    record:
-                      destination === "all"
-                        ? undefined
-                        : { ...initialRoute(), destination },
-                  })
-                }
-              >
-                <Plus className="size-4" />
-                {t("common.add")}
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <VisaField label={t("common.search")}>
-                  {(id) => (
-                    <Input
-                      id={id}
-                      value={search}
-                      onChange={(event) => setSearch(event.target.value)}
-                    />
-                  )}
-                </VisaField>
-                <VisaSelect
-                  label={t("common.status")}
-                  value={routeStatus}
-                  onChange={setRouteStatus}
-                  options={[
-                    { value: "all", label: t("common.all") },
-                    { value: "draft", label: t("visaPreparation.draft") },
-                    { value: "approved", label: t("common.approved") },
-                    { value: "inactive", label: t("common.inactive") },
-                  ]}
+        <TabsContent value="destinations" className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            {t("visaAdmin.catalogAvailability")}
+          </p>
+          {destination === "all" ||
+          !current.availableDestinations?.some(
+            (row) => row.country === destination,
+          ) ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>{t("visaAdmin.destinations")}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <VisaDestinationTable
+                  current={current}
+                  onNavigate={navigate}
+                  onDestination={editDestination}
                 />
+              </CardContent>
+            </Card>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => navigate("destinations")}
+                  >
+                    <ArrowLeft className="size-4 rtl:rotate-180" />
+                    {t("visaAdmin.destinations")}
+                  </Button>
+                  <h2 className="text-xl font-semibold">
+                    {countryName(destination)}
+                  </h2>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => editDestination(destination)}
+                >
+                  {t("common.edit")}
+                </Button>
               </div>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t("visaPreparation.routeCode")}</TableHead>
-                    <TableHead>{t("visaPreparation.visaType")}</TableHead>
-                    <TableHead>{t("common.status")}</TableHead>
-                    <TableHead>{t("visaPreparation.reviewOn")}</TableHead>
-                    <TableHead>{t("common.source")}</TableHead>
-                    <TableHead>{t("workPipelines.historyText")}</TableHead>
-                    <TableHead>{t("common.actions")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {matching.map((record) => {
-                    const route = visaEditableData(record);
-                    const checks = current.sourceChecks[route.code] ?? [];
-                    return (
-                      <TableRow key={route.code}>
-                        <TableCell>
-                          <div className="font-medium">{route.name}</div>
-                          <div
-                            className="text-xs text-muted-foreground"
-                            dir="ltr"
-                          >
-                            {route.code}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          {route.visaType}
-                          <div
-                            dir="ltr"
-                            className="text-xs text-muted-foreground"
-                          >
-                            {route.nationality} · {route.residence} ·{" "}
-                            {route.applicationCountry} → {route.destination}
-                            {route.consularRegion
-                              ? " · " + route.consularRegion
-                              : ""}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <VisaStatus record={record} />
-                        </TableCell>
-                        <TableCell>{route.reviewOn}</TableCell>
-                        <TableCell>
-                          {checks.length
-                            ? checks.map((issue) => (
-                                <div
-                                  key={issue}
-                                  className="text-xs text-muted-foreground"
-                                >
-                                  {errorLabel(issue)}
-                                </div>
-                              ))
-                            : t("sign.verified")}
-                        </TableCell>
-                        <TableCell>
-                          <VisaHistory record={record} />
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-1.5">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              onClick={() =>
-                                open({ kind: "routes", record: route })
-                              }
-                            >
-                              {t("common.edit")}
-                            </Button>
-                            <VisaReleaseActions
-                              kind="routes"
-                              code={route.code}
-                              record={record}
-                              current={current}
-                              busy={busy}
-                              release={release}
-                            />
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-              {!matching.length && (
-                <p className="py-4 text-sm text-muted-foreground">
-                  {t("common.noResults")}
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-        <TabsContent value="sources">
-          <Card>
-            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-              <CardTitle>{t("visaPreparation.sources")}</CardTitle>
-              <Button
-                disabled={!routes.length}
-                onClick={() => open({ kind: "sources" })}
+              <Tabs
+                dir={dir}
+                value={tab}
+                onValueChange={(next) => {
+                  setTab(next);
+                  setError(null);
+                }}
+                orientation="vertical"
+                className="grid min-w-0 gap-4 lg:grid-cols-[210px_minmax(0,1fr)]"
               >
-                <Plus className="size-4" />
-                {t("common.add")}
-              </Button>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t("common.source")}</TableHead>
-                    <TableHead>{t("visaPreparation.routeCode")}</TableHead>
-                    <TableHead>{t("visaPreparation.checkedOn")}</TableHead>
-                    <TableHead>{t("visaPreparation.validThrough")}</TableHead>
-                    <TableHead>{t("common.status")}</TableHead>
-                    <TableHead>{t("workPipelines.historyText")}</TableHead>
-                    <TableHead>{t("common.actions")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {Object.values(current.catalog.sources)
-                    .filter(
-                      (record) =>
-                        destination === "all" ||
-                        routes.some(
-                          (route) =>
-                            route.code === visaEditableData(record).routeCode &&
-                            route.destination === destination,
-                        ),
-                    )
-                    .map((record) => {
-                      const source = visaEditableData(record);
-                      return (
-                        <TableRow key={source.code}>
-                          <TableCell>
-                            <div className="font-medium">
-                              {source.institution}
-                            </div>
-                            <div className="text-xs text-muted-foreground">
-                              {source.code}
-                            </div>
-                            <a
-                              className="text-xs text-primary underline"
-                              href={source.url}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              {t("visaPreparation.officialUrl")}
-                            </a>
-                            {source.pdf && (
-                              <a
-                                className="ms-2 text-xs text-primary underline"
-                                href={download("/pdf/" + source.pdf.id)}
-                              >
-                                PDF
-                              </a>
+                <aside className="min-w-0">
+                  <AdminTabsList
+                    aria-label={countryName(destination)}
+                    className="h-auto w-full flex-nowrap justify-start overflow-x-auto lg:sticky lg:top-4 lg:flex-col lg:items-stretch lg:overflow-visible"
+                  >
+                    {[
+                      ["routes", "visaPreparation.routes"],
+                      ["requirements", "visaAdmin.requirements"],
+                      ["steps", "visaPreparation.steps"],
+                      ["sources", "visaPreparation.sources"],
+                      ["ai", "visaPreparation.aiTest"],
+                      ["excel", "visaPreparation.excel"],
+                      ["workflow", "visaWorkflow.title"],
+                    ].map(([value, key]) => (
+                      <TabsTrigger
+                        className="shrink-0 justify-start whitespace-normal text-start lg:w-full"
+                        key={value}
+                        value={value}
+                      >
+                        {t(key)}
+                      </TabsTrigger>
+                    ))}
+                  </AdminTabsList>
+                </aside>
+                <div className="min-w-0 [&>div]:mt-0">
+                  <TabsContent value="requirements">
+                    <VisaRuleInventory
+                      current={current}
+                      routes={routes.filter(
+                        (row) =>
+                          destination === "all" ||
+                          row.destination === destination,
+                      )}
+                      kind="requirements"
+                      onEdit={(record) =>
+                        open({
+                          kind: "routes",
+                          record,
+                          section: "requirements",
+                        })
+                      }
+                    />
+                  </TabsContent>
+                  <TabsContent value="steps">
+                    <VisaRuleInventory
+                      current={current}
+                      routes={routes.filter(
+                        (row) =>
+                          destination === "all" ||
+                          row.destination === destination,
+                      )}
+                      kind="steps"
+                      onEdit={(record) =>
+                        open({ kind: "routes", record, section: "steps" })
+                      }
+                    />
+                  </TabsContent>
+                  <TabsContent value="routes" className="space-y-3">
+                    <Card>
+                      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+                        <CardTitle>{t("visaPreparation.routes")}</CardTitle>
+                        <Button
+                          onClick={() =>
+                            open({
+                              kind: "routes",
+                              record:
+                                destination === "all"
+                                  ? undefined
+                                  : { ...initialRoute(), destination },
+                            })
+                          }
+                        >
+                          <Plus className="size-4" />
+                          {t("common.add")}
+                        </Button>
+                      </CardHeader>
+                      <CardContent className="space-y-3">
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <VisaField label={t("common.search")}>
+                            {(id) => (
+                              <Input
+                                id={id}
+                                value={search}
+                                onChange={(event) =>
+                                  setSearch(event.target.value)
+                                }
+                              />
                             )}
-                          </TableCell>
-                          <TableCell>{source.routeCode}</TableCell>
-                          <TableCell>{source.checkedOn}</TableCell>
-                          <TableCell>{source.validThrough}</TableCell>
-                          <TableCell>
-                            <VisaStatus record={record} />
-                            {(source.conflict ||
-                              source.validThrough < date() ||
-                              (!source.text && !source.pdf)) && (
-                              <span className="text-xs text-destructive">
-                                {t("visaPreparation.sourceIssue")}
-                              </span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <VisaHistory record={record} />
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex flex-wrap gap-1.5">
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() =>
-                                  open({ kind: "sources", record: source })
+                          </VisaField>
+                          <VisaSelect
+                            label={t("common.status")}
+                            value={routeStatus}
+                            onChange={setRouteStatus}
+                            options={[
+                              { value: "all", label: t("common.all") },
+                              {
+                                value: "draft",
+                                label: t("visaPreparation.draft"),
+                              },
+                              {
+                                value: "approved",
+                                label: t("common.approved"),
+                              },
+                              {
+                                value: "inactive",
+                                label: t("common.inactive"),
+                              },
+                            ]}
+                          />
+                        </div>
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>
+                                {t("visaPreparation.routeCode")}
+                              </TableHead>
+                              <TableHead>
+                                {t("visaPreparation.visaType")}
+                              </TableHead>
+                              <TableHead>{t("common.status")}</TableHead>
+                              <TableHead>
+                                {t("visaPreparation.reviewOn")}
+                              </TableHead>
+                              <TableHead>{t("common.source")}</TableHead>
+                              <TableHead>
+                                {t("workPipelines.historyText")}
+                              </TableHead>
+                              <TableHead>{t("common.actions")}</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {matching.map((record) => {
+                              const route = visaEditableData(record);
+                              const checks =
+                                current.sourceChecks[route.code] ?? [];
+                              return (
+                                <TableRow key={route.code}>
+                                  <TableCell>
+                                    <div className="font-medium">
+                                      {route.name}
+                                    </div>
+                                    <div
+                                      className="text-xs text-muted-foreground"
+                                      dir="ltr"
+                                    >
+                                      {route.code}
+                                    </div>
+                                  </TableCell>
+                                  <TableCell>
+                                    {route.visaType}
+                                    <div
+                                      dir="ltr"
+                                      className="text-xs text-muted-foreground"
+                                    >
+                                      {route.nationality} · {route.residence} ·{" "}
+                                      {route.applicationCountry} →{" "}
+                                      {route.destination}
+                                      {route.consularRegion
+                                        ? " · " + route.consularRegion
+                                        : ""}
+                                    </div>
+                                  </TableCell>
+                                  <TableCell>
+                                    <VisaStatus record={record} />
+                                  </TableCell>
+                                  <TableCell>{route.reviewOn}</TableCell>
+                                  <TableCell>
+                                    {checks.length
+                                      ? checks.map((issue) => (
+                                          <div
+                                            key={issue}
+                                            className="text-xs text-muted-foreground"
+                                          >
+                                            {errorLabel(issue)}
+                                          </div>
+                                        ))
+                                      : t("sign.verified")}
+                                  </TableCell>
+                                  <TableCell>
+                                    <VisaHistory record={record} />
+                                  </TableCell>
+                                  <TableCell>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        onClick={() =>
+                                          open({
+                                            kind: "routes",
+                                            record: route,
+                                          })
+                                        }
+                                      >
+                                        {t("common.edit")}
+                                      </Button>
+                                      <VisaReleaseActions
+                                        kind="routes"
+                                        code={route.code}
+                                        record={record}
+                                        current={current}
+                                        busy={busy}
+                                        release={release}
+                                      />
+                                    </div>
+                                  </TableCell>
+                                </TableRow>
+                              );
+                            })}
+                          </TableBody>
+                        </Table>
+                        {!matching.length && (
+                          <p className="py-4 text-sm text-muted-foreground">
+                            {t("common.noResults")}
+                          </p>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </TabsContent>
+                  <TabsContent value="sources">
+                    <Card>
+                      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+                        <CardTitle>{t("visaPreparation.sources")}</CardTitle>
+                        <Button
+                          disabled={
+                            !routes.some(
+                              (row) => row.destination === destination,
+                            )
+                          }
+                          onClick={() => open({ kind: "sources" })}
+                        >
+                          <Plus className="size-4" />
+                          {t("common.add")}
+                        </Button>
+                      </CardHeader>
+                      <CardContent>
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>{t("common.source")}</TableHead>
+                              <TableHead>
+                                {t("visaPreparation.routeCode")}
+                              </TableHead>
+                              <TableHead>
+                                {t("visaPreparation.checkedOn")}
+                              </TableHead>
+                              <TableHead>
+                                {t("visaPreparation.validThrough")}
+                              </TableHead>
+                              <TableHead>{t("common.status")}</TableHead>
+                              <TableHead>
+                                {t("workPipelines.historyText")}
+                              </TableHead>
+                              <TableHead>{t("common.actions")}</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {Object.values(current.catalog.sources)
+                              .filter(
+                                (record) =>
+                                  destination === "all" ||
+                                  routes.some(
+                                    (route) =>
+                                      route.code ===
+                                        visaEditableData(record).routeCode &&
+                                      route.destination === destination,
+                                  ),
+                              )
+                              .map((record) => {
+                                const source = visaEditableData(record);
+                                return (
+                                  <TableRow key={source.code}>
+                                    <TableCell>
+                                      <div className="font-medium">
+                                        {source.institution}
+                                      </div>
+                                      <div className="text-xs text-muted-foreground">
+                                        {source.code}
+                                      </div>
+                                      <a
+                                        className="text-xs text-primary underline"
+                                        href={source.url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                      >
+                                        {t("visaPreparation.officialUrl")}
+                                      </a>
+                                      {source.pdf && (
+                                        <a
+                                          className="ms-2 text-xs text-primary underline"
+                                          href={download(
+                                            "/pdf/" + source.pdf.id,
+                                          )}
+                                        >
+                                          PDF
+                                        </a>
+                                      )}
+                                    </TableCell>
+                                    <TableCell>{source.routeCode}</TableCell>
+                                    <TableCell>{source.checkedOn}</TableCell>
+                                    <TableCell>{source.validThrough}</TableCell>
+                                    <TableCell>
+                                      <VisaStatus record={record} />
+                                      {(source.conflict ||
+                                        source.validThrough < date() ||
+                                        (!source.text && !source.pdf)) && (
+                                        <span className="text-xs text-destructive">
+                                          {t("visaPreparation.sourceIssue")}
+                                        </span>
+                                      )}
+                                    </TableCell>
+                                    <TableCell>
+                                      <VisaHistory record={record} />
+                                    </TableCell>
+                                    <TableCell>
+                                      <div className="flex flex-wrap gap-1.5">
+                                        <Button
+                                          size="sm"
+                                          variant="ghost"
+                                          onClick={() =>
+                                            open({
+                                              kind: "sources",
+                                              record: source,
+                                            })
+                                          }
+                                        >
+                                          {t("common.edit")}
+                                        </Button>
+                                        <VisaReleaseActions
+                                          kind="sources"
+                                          code={source.code}
+                                          record={record}
+                                          current={current}
+                                          busy={busy}
+                                          release={release}
+                                        />
+                                      </div>
+                                    </TableCell>
+                                  </TableRow>
+                                );
+                              })}
+                          </TableBody>
+                        </Table>
+                        {!sources.length && (
+                          <p className="py-4 text-sm text-muted-foreground">
+                            {t("common.noResults")}
+                          </p>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </TabsContent>
+                  <TabsContent value="ai" className="space-y-4">
+                    <p className="text-sm text-muted-foreground">
+                      {t("visaAdmin.sharedTools")}
+                    </p>
+                    <VisaPreparationPolicies />
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      <Card>
+                        <CardHeader>
+                          <CardTitle>{t("visaPreparation.aiTest")}</CardTitle>
+                        </CardHeader>
+                        <CardContent className="space-y-3">
+                          {instructions && (
+                            <>
+                              <VisaStatus record={instructions} />
+                              <VisaHistory record={instructions} />
+                              <div className="flex flex-wrap gap-2">
+                                <VisaReleaseActions
+                                  kind="instructions"
+                                  code="TEST-INSTRUCTIONS"
+                                  record={instructions}
+                                  current={current}
+                                  busy={busy}
+                                  release={release}
+                                />
+                              </div>
+                            </>
+                          )}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() =>
+                              open({
+                                kind: "instructions",
+                                record: instructions
+                                  ? visaEditableData(instructions)
+                                  : undefined,
+                              })
+                            }
+                          >
+                            {t(instructions ? "common.edit" : "common.add")}
+                          </Button>
+                        </CardContent>
+                      </Card>
+                      <Card>
+                        <CardHeader>
+                          <CardTitle>{t("common.preview")}</CardTitle>
+                        </CardHeader>
+                        <CardContent className="space-y-3">
+                          <p className="text-sm text-muted-foreground">
+                            {t("visaPreparation.simulation")}
+                          </p>
+                          <VisaSelect
+                            label={t("visaPreparation.routeCode")}
+                            value={testRoute}
+                            onChange={(value) => {
+                              setTestRoute(value);
+                              setPreview(null);
+                            }}
+                            options={[
+                              { value: "", label: t("common.select") },
+                              ...routes
+                                .filter(
+                                  (row) => row.destination === destination,
+                                )
+                                .map((route) => ({
+                                  value: route.code,
+                                  label: route.code,
+                                })),
+                            ]}
+                          />
+                          <VisaSelect
+                            label="TEST"
+                            value={testScenario}
+                            onChange={(value) => {
+                              setTestScenario(value);
+                              setPreview(null);
+                            }}
+                            options={[
+                              { value: "complete", label: t("sign.verified") },
+                              {
+                                value: "missing",
+                                label: t("visaPreparation.missing"),
+                              },
+                              {
+                                value: "unresolved",
+                                label: t("common.unknown"),
+                              },
+                            ]}
+                          />
+                          <Button
+                            type="button"
+                            disabled={busy || !testRoute}
+                            onClick={previewRun}
+                          >
+                            {t("common.preview")}
+                          </Button>
+                          {preview && (
+                            <div className="space-y-2 rounded-lg border p-3">
+                              <Badge
+                                variant={
+                                  preview.complete ? "default" : "secondary"
                                 }
                               >
-                                {t("common.edit")}
-                              </Button>
-                              <VisaReleaseActions
-                                kind="sources"
-                                code={source.code}
-                                record={record}
-                                current={current}
-                                busy={busy}
-                                release={release}
-                              />
+                                {preview.complete
+                                  ? t("common.done")
+                                  : t("common.pending")}
+                              </Badge>
+                              <p className="text-xs text-muted-foreground">
+                                {t("visaPreparation.routes")} v
+                                {preview.routeVersion} ·{" "}
+                                {t("visaPreparation.aiTest")} v
+                                {preview.instructionVersion} ·{" "}
+                                {preview.language} · {preview.tone} ·{" "}
+                                {t(
+                                  preview.format === "checklist"
+                                    ? "visaPreparation.checklist"
+                                    : "visaPreparation.report",
+                                )}
+                              </p>
+                              <ul className="space-y-1 text-sm">
+                                {preview.requirements.map((item) => (
+                                  <li key={item.code}>
+                                    {item.name} · {item.sourceCode} ·{" "}
+                                    {t(
+                                      {
+                                        verified: "sign.verified",
+                                        missing: "visaPreparation.missing",
+                                        unresolved: "common.unknown",
+                                        optional: "common.optional",
+                                      }[item.state],
+                                    )}
+                                  </li>
+                                ))}
+                              </ul>
+                              <ol className="list-inside list-decimal space-y-1 text-sm">
+                                {preview.steps.map((step) => (
+                                  <li key={step.position}>
+                                    {step.name} · {step.description} ·{" "}
+                                    {step.sourceCode}
+                                  </li>
+                                ))}
+                              </ol>
                             </div>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                </TableBody>
-              </Table>
-              {!sources.length && (
-                <p className="py-4 text-sm text-muted-foreground">
-                  {t("common.noResults")}
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-        <TabsContent value="ai" className="space-y-4">
-          <VisaPreparationPolicies />
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>{t("visaPreparation.aiTest")}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {instructions && (
-                  <>
-                    <VisaStatus record={instructions} />
-                    <VisaHistory record={instructions} />
-                    <div className="flex flex-wrap gap-2">
-                      <VisaReleaseActions
-                        kind="instructions"
-                        code="TEST-INSTRUCTIONS"
-                        record={instructions}
-                        current={current}
-                        busy={busy}
-                        release={release}
-                      />
+                          )}
+                        </CardContent>
+                      </Card>
                     </div>
-                  </>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() =>
-                    open({
-                      kind: "instructions",
-                      record: instructions
-                        ? visaEditableData(instructions)
-                        : undefined,
-                    })
-                  }
-                >
-                  {t(instructions ? "common.edit" : "common.add")}
-                </Button>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>{t("common.preview")}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <p className="text-sm text-muted-foreground">
-                  {t("visaPreparation.simulation")}
-                </p>
-                <VisaSelect
-                  label={t("visaPreparation.routeCode")}
-                  value={testRoute}
-                  onChange={(value) => {
-                    setTestRoute(value);
-                    setPreview(null);
-                  }}
-                  options={[
-                    { value: "", label: t("common.select") },
-                    ...routes.map((route) => ({
-                      value: route.code,
-                      label: route.code,
-                    })),
-                  ]}
-                />
-                <VisaSelect
-                  label="TEST"
-                  value={testScenario}
-                  onChange={(value) => {
-                    setTestScenario(value);
-                    setPreview(null);
-                  }}
-                  options={[
-                    { value: "complete", label: t("sign.verified") },
-                    { value: "missing", label: t("visaPreparation.missing") },
-                    { value: "unresolved", label: t("common.unknown") },
-                  ]}
-                />
-                <Button
-                  type="button"
-                  disabled={busy || !testRoute}
-                  onClick={previewRun}
-                >
-                  {t("common.preview")}
-                </Button>
-                {preview && (
-                  <div className="space-y-2 rounded-lg border p-3">
-                    <Badge variant={preview.complete ? "default" : "secondary"}>
-                      {preview.complete
-                        ? t("common.done")
-                        : t("common.pending")}
-                    </Badge>
-                    <p className="text-xs text-muted-foreground">
-                      {t("visaPreparation.routes")} v{preview.routeVersion} ·{" "}
-                      {t("visaPreparation.aiTest")} v
-                      {preview.instructionVersion} · {preview.language} ·{" "}
-                      {preview.tone} ·{" "}
-                      {t(
-                        preview.format === "checklist"
-                          ? "visaPreparation.checklist"
-                          : "visaPreparation.report",
-                      )}
+                  </TabsContent>
+                  <TabsContent value="excel">
+                    <p className="mb-3 text-sm text-muted-foreground">
+                      {t("visaAdmin.sharedTools")}
                     </p>
-                    <ul className="space-y-1 text-sm">
-                      {preview.requirements.map((item) => (
-                        <li key={item.code}>
-                          {item.name} · {item.sourceCode} ·{" "}
-                          {t(
-                            {
-                              verified: "sign.verified",
-                              missing: "visaPreparation.missing",
-                              unresolved: "common.unknown",
-                              optional: "common.optional",
-                            }[item.state],
+                    <Card>
+                      <CardHeader>
+                        <CardTitle>{t("visaPreparation.excel")}</CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-4">
+                        <div className="flex flex-wrap gap-2">
+                          <Button variant="outline" asChild>
+                            <a href={download("/workbook/template")}>
+                              <Download className="size-4" />
+                              {t("exportImport.downloadTemplate")}
+                            </a>
+                          </Button>
+                          <Button variant="outline" asChild>
+                            <a href={download("/workbook/export")}>
+                              <Download className="size-4" />
+                              {t("workPipelines.exportExcel")}
+                            </a>
+                          </Button>
+                        </div>
+                        <VisaField label={t("workPipelines.importExcel")}>
+                          {(id) => (
+                            <Input
+                              id={id}
+                              type="file"
+                              accept=".xlsx"
+                              onChange={(event) => {
+                                setUpload(event.target.files?.[0] ?? null);
+                                setExcel(null);
+                              }}
+                            />
                           )}
-                        </li>
-                      ))}
-                    </ul>
-                    <ol className="list-inside list-decimal space-y-1 text-sm">
-                      {preview.steps.map((step) => (
-                        <li key={step.position}>
-                          {step.name} · {step.description} · {step.sourceCode}
-                        </li>
-                      ))}
-                    </ol>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-        </TabsContent>
-        <TabsContent value="excel">
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("visaPreparation.excel")}</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" asChild>
-                  <a href={download("/workbook/template")}>
-                    <Download className="size-4" />
-                    {t("exportImport.downloadTemplate")}
-                  </a>
-                </Button>
-                <Button variant="outline" asChild>
-                  <a href={download("/workbook/export")}>
-                    <Download className="size-4" />
-                    {t("workPipelines.exportExcel")}
-                  </a>
-                </Button>
-              </div>
-              <VisaField label={t("workPipelines.importExcel")}>
-                {(id) => (
-                  <Input
-                    id={id}
-                    type="file"
-                    accept=".xlsx"
-                    onChange={(event) => {
-                      setUpload(event.target.files?.[0] ?? null);
-                      setExcel(null);
-                    }}
-                  />
-                )}
-              </VisaField>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  disabled={!upload || busy}
-                  onClick={workbookPreview}
-                >
-                  {t("common.preview")}
-                </Button>
-                {excel && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={!excel.canImport || busy}
-                    onClick={workbookCommit}
-                  >
-                    {t("visaPreparation.saveDraft")}
-                  </Button>
-                )}
-              </div>
-              {excel && (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("workPipelines.row")}</TableHead>
-                      <TableHead>{t("visaPreparation.routeCode")}</TableHead>
-                      <TableHead>{t("common.status")}</TableHead>
-                      <TableHead>{t("common.description")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {excel.rows.map((row) => (
-                      <TableRow key={row.sheet + ":" + row.row}>
-                        <TableCell>
-                          {row.sheet} · {row.row}
-                        </TableCell>
-                        <TableCell>{row.code}</TableCell>
-                        <TableCell>
-                          {t(
-                            {
-                              new: "common.create",
-                              updated: "common.update",
-                              unchanged: "workPipelines.unchanged",
-                              error: "common.error",
-                              conflict: "visaPreparation.sourceConflict",
-                            }[row.action],
+                        </VisaField>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            disabled={!upload || busy}
+                            onClick={workbookPreview}
+                          >
+                            {t("common.preview")}
+                          </Button>
+                          {excel && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={!excel.canImport || busy}
+                              onClick={workbookCommit}
+                            >
+                              {t("visaPreparation.saveDraft")}
+                            </Button>
                           )}
-                        </TableCell>
-                        <TableCell>
-                          {row.issue ? (
-                            <span className="text-destructive">
-                              {row.action === "conflict"
-                                ? t("visaPreparation.sourceConflict")
-                                : errorLabel(row.issue)}
-                            </span>
-                          ) : (
-                            "—"
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-        <TabsContent value="workflow">
-          <VisaWorkflowPanel />
+                        </div>
+                        {excel && (
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>{t("workPipelines.row")}</TableHead>
+                                <TableHead>
+                                  {t("visaPreparation.routeCode")}
+                                </TableHead>
+                                <TableHead>{t("common.status")}</TableHead>
+                                <TableHead>{t("common.description")}</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {excel.rows.map((row) => (
+                                <TableRow key={row.sheet + ":" + row.row}>
+                                  <TableCell>
+                                    {row.sheet} · {row.row}
+                                  </TableCell>
+                                  <TableCell>{row.code}</TableCell>
+                                  <TableCell>
+                                    {t(
+                                      {
+                                        new: "common.create",
+                                        updated: "common.update",
+                                        unchanged: "workPipelines.unchanged",
+                                        error: "common.error",
+                                        conflict:
+                                          "visaPreparation.sourceConflict",
+                                      }[row.action],
+                                    )}
+                                  </TableCell>
+                                  <TableCell>
+                                    {row.issue ? (
+                                      <span className="text-destructive">
+                                        {row.action === "conflict"
+                                          ? t("visaPreparation.sourceConflict")
+                                          : errorLabel(row.issue)}
+                                      </span>
+                                    ) : (
+                                      "—"
+                                    )}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </TabsContent>
+                  <TabsContent value="workflow">
+                    <VisaPreparationPolicies />
+                  </TabsContent>
+                </div>
+              </Tabs>
+            </>
+          )}
         </TabsContent>
       </Tabs>
       <Dialog
@@ -1066,6 +1203,7 @@ export default function VisaPreparation() {
                 existing={Boolean(
                   editor.record && current.catalog.routes[editor.record.code],
                 )}
+                destinationLocked
                 section={editor.section}
                 sources={sources}
                 busy={busy}
@@ -1076,7 +1214,7 @@ export default function VisaPreparation() {
               <VisaSourceEditor
                 initial={editor.record ?? initialSource()}
                 existing={Boolean(editor.record)}
-                routes={routes}
+                routes={routes.filter((row) => row.destination === destination)}
                 busy={busy}
                 onSave={(data, pdf) => save("sources", data, pdf)}
               />

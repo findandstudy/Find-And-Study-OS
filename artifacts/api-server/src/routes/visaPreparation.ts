@@ -42,6 +42,8 @@ import {
   visaTestWorkbook,
 } from "../lib/visaPreparation/workbook";
 
+import { readVisaCatalogDestinations } from "../lib/visaPreparation/destinations";
+
 const router: IRouter = Router();
 const base = "/visa-preparation";
 const xlsx =
@@ -84,12 +86,10 @@ function handle(fn: (req: Request, res: Response) => Promise<void>) {
       if (error instanceof VisaPreparationError) {
         res.status(error.status).json({ error: error.code });
       } else if (error instanceof z.ZodError) {
-        res
-          .status(400)
-          .json({
-            error: "invalid_input",
-            field: error.issues[0]?.path.join("."),
-          });
+        res.status(400).json({
+          error: "invalid_input",
+          field: error.issues[0]?.path.join("."),
+        });
       } else {
         console.error(
           "[VISA_PREPARATION] request failed",
@@ -109,8 +109,14 @@ function expectRevision(current: number, requested: number) {
 router.get(
   base,
   handle(async (req, res) => {
-    const { revision, document: catalog } =
-      await visaTransaction(readVisaCatalog);
+    const {
+      revision,
+      document: catalog,
+      availableDestinations,
+    } = await visaTransaction(async (client, tenant) => ({
+      ...(await readVisaCatalog(client, tenant)),
+      availableDestinations: await readVisaCatalogDestinations(client),
+    }));
     const today = visaToday();
     const sourceChecks = Object.fromEntries(
       Object.entries(catalog.routes).map(([code, record]) => {
@@ -127,6 +133,7 @@ router.get(
     res.json({
       revision,
       catalog,
+      availableDestinations,
       sourceChecks,
       activeSourceChecks: Object.fromEntries(
         Object.entries(catalog.routes).map(([code, record]) => {
@@ -158,6 +165,12 @@ router.put(
     const revision = await visaTransaction(async (client, tenant) => {
       const current = await readVisaCatalog(client, tenant);
       expectRevision(current.revision, expected);
+      if (
+        !(await readVisaCatalogDestinations(client)).some(
+          (row) => row.country === data.country,
+        )
+      )
+        throw new VisaPreparationError(422, "destination_unavailable");
       const changed = saveVisaDestination(
         current.document,
         data,

@@ -1,0 +1,305 @@
+{
+  "before": "C:/Users/Find And Study/Downloads/visa-preparation-export (6).xlsx",
+  "counts": {
+    "Rotalar": 25,
+    "Kaynaklar": 118,
+    "Belgeler": 456,
+    "Süreç Adımları": 146
+  },
+  "actions": {
+    "unchanged": 745
+  },
+  "idempotent": 745,
+  "finalRoutes": 29,
+  "finalSources": 131,
+  "turkey": {
+    "routes": 28,
+    "sources": 130,
+    "distinctUrls": 14,
+    "requirements": 498,
+    "steps": 162,
+    "nationalities": [
+      "BD",
+      "BT",
+      "CN",
+      "IN",
+      "KZ",
+      "MN",
+      "NG",
+      "NP",
+      "PK",
+      "US"
+    ],
+    "residences": [
+      "BD",
+      "IN",
+      "NG",
+      "NP",
+      "PK",
+      "US"
+    ],
+    "sourceConflicts": [],
+    "scopes": [
+      {
+        "code": "TEST-TR-BD-BD-DAC",
+        "nationality": "BD",
+        "residence": "BD",
+        "application": "BD",
+        "region": "Dhaka — Bangladesh",
+        "documents": 9,
+        "steps": 5
+      },
+      {
+        "code": "TEST-TR-BD-IN-DEL",
+        "nationality": "BD",
+        "residence": "IN",
+        "application": "IN",
+        "region": "New Delhi — Delhi and northern/eastern states listed by the mission",
+        "documents": 21,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-BD-NG-ABV",
+        "nationality": "BD",
+        "residence": "NG",
+        "application": "NG",
+        "region": "Nigeria — Abuja or Lagos authorized centre",
+        "documents": 23,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-BD-US-NYC",
+        "nationality": "BD",
+        "residence": "US",
+        "application": "US",
+        "region": "New York — NY/NJ/DE/PA",
+        "documents": 14,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-BT-IN-DEL",
+        "nationality": "BT",
+        "residence": "IN",
+        "application": "IN",
+        "region": "New Delhi — Delhi and northern/eastern states listed by the mission",
+        "documents": 21,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-BT-US-NYC",
+        "nationality": "BT",
+        "residence": "US",
+        "application": "US",
+        "region": "New York — NY/NJ/DE/PA",
+        "documents": 14,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-CN-IN-DEL",
+        "nationality": "CN",
+        "residence": "IN",
+        "application": "IN",
+        "region": "New Delhi — Delhi and northern/eastern states listed by the mission",
+        "documents": 21,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-CN-NG-ABV",
+        "nationality": "CN",
+        "residence": "NG",
+        "application": "NG",
+        "region": "Nigeria — Abuja or Lagos authorized centre",
+        "documents": 23,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-CN-US-NYC",
+        "nationality": "CN",
+        "residence": "US",
+        "application": "US",
+        "region": "New York — NY/NJ/DE/PA",
+        "documents": 14,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-IN-IN-DEL",
+        "nationality": "IN",
+        "residence": "IN",
+        "application": "IN",
+        "region": "New Delhi — Delhi and northern/eastern states listed by the mission",
+        "documents": 14,
+        "steps": 5
+      },
+      {
+        "code": "TEST-TR-IN-NG-ABV",
+        "nationality": "IN",
+        "residence": "NG",
+        "application": "NG",
+        "region": "Nigeria — Abuja or Lagos authorized centre",
+        "documents": 23,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-IN-US-NYC",
+        "nationality": "IN",
+        "residence": "US",
+        "application": "US",
+        "region": "New York — NY/NJ/DE/PA",
+        "documents": 14,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-KZ-IN-DEL",
+        "nationality": "KZ",
+        "residence": "IN",
+        "application": "IN",
+        "region": "New Delhi — Delhi and northern/eastern states listed by the mission",
+        "documents": 21,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-KZ-NG-ABV",
+        "nationality": "KZ",
+        "residence": "NG",
+        "application": "NG",
+        "region": "Nigeria — Abuja or Lagos authorized centre",
+        "documents": 23,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-KZ-US-NYC",
+        "nationality": "KZ",
+        "residence": "US",
+        "application": "US",
+        "region": "New York — NY/NJ/DE/PA",
+        "documents": 14,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-MN-IN-DEL",
+        "nationality": "MN",
+        "residence": "IN",
+        "application": "IN",
+        "region": "New Delhi — Delhi and northern/eastern states listed by the mission",
+        "documents": 21,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-MN-NG-ABV",
+        "nationality": "MN",
+        "residence": "NG",
+        "application": "NG",
+        "region": "Nigeria — Abuja or Lagos authorized centre",
+        "documents": 23,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-MN-US-NYC",
+        "nationality": "MN",
+        "residence": "US",
+        "application": "US",
+        "region": "New York — NY/NJ/DE/PA",
+        "documents": 14,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-NG-IN-DEL",
+        "nationality": "NG",
+        "residence": "IN",
+        "application": "IN",
+        "region": "New Delhi — Delhi and northern/eastern states listed by the mission",
+        "documents": 21,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-NG-NG-ABV",
+        "nationality": "NG",
+        "residence": "NG",
+        "application": "NG",
+        "region": "Nigeria — Abuja or Lagos authorized centre",
+        "documents": 22,
+        "steps": 5
+      },
+      {
+        "code": "TEST-TR-NG-US-NYC",
+        "nationality": "NG",
+        "residence": "US",
+        "application": "US",
+        "region": "New York — NY/NJ/DE/PA",
+        "documents": 14,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-NP-NP-KTM",
+        "nationality": "NP",
+        "residence": "NP",
+        "application": "NP",
+        "region": "New Delhi accredited Nepal — Kathmandu VAC",
+        "documents": 14,
+        "steps": 5
+      },
+      {
+        "code": "TEST-TR-NP-US-NYC",
+        "nationality": "NP",
+        "residence": "US",
+        "application": "US",
+        "region": "New York — NY/NJ/DE/PA",
+        "documents": 14,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-PK-IN-DEL",
+        "nationality": "PK",
+        "residence": "IN",
+        "application": "IN",
+        "region": "New Delhi — Delhi and northern/eastern states listed by the mission",
+        "documents": 21,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-PK-NG-ABV",
+        "nationality": "PK",
+        "residence": "NG",
+        "application": "NG",
+        "region": "Nigeria — Abuja or Lagos authorized centre",
+        "documents": 23,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-PK-PK-KHI",
+        "nationality": "PK",
+        "residence": "PK",
+        "application": "PK",
+        "region": "Karachi — Sindh and Balochistan",
+        "documents": 16,
+        "steps": 5
+      },
+      {
+        "code": "TEST-TR-PK-US-NYC",
+        "nationality": "PK",
+        "residence": "US",
+        "application": "US",
+        "region": "New York — NY/NJ/DE/PA",
+        "documents": 14,
+        "steps": 6
+      },
+      {
+        "code": "TEST-TR-US-US-NYC",
+        "nationality": "US",
+        "residence": "US",
+        "application": "US",
+        "region": "New York — NY/NJ/DE/PA",
+        "documents": 12,
+        "steps": 5
+      }
+    ]
+  },
+  "uiEvidence": {
+    "routeEditorsOpened": 28,
+    "sourceEditorsOpened": 130,
+    "sourceEditorIssues": 0,
+    "repeatPreviewUnchanged": 745,
+    "students": 0,
+    "allDraft": true
+  }
+}
