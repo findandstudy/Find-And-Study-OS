@@ -8,8 +8,35 @@ export const visaTestIdentity = z
   .string()
   .regex(/^TEST-[A-Z0-9][A-Z0-9_-]{0,60}$/);
 export const visaWorkflowChannel = z.enum(["email", "whatsapp"]);
+export const visaPipelineType = z.enum([
+  "lead",
+  "student",
+  "application",
+  "work",
+]);
+export type VisaPipelineType = z.infer<typeof visaPipelineType>;
+export const visaStageScope = z
+  .object({
+    entityType: visaPipelineType.optional(),
+    boardId: z.uuid().optional(),
+  })
+  .refine(
+    (value) => (value.entityType === "work") === Boolean(value.boardId),
+    "Work pipeline identity required only for work stages",
+  );
+export const visaStageBindingKey = (value: {
+  stageKey: string;
+  entityType?: VisaPipelineType;
+  boardId?: string;
+}) =>
+  JSON.stringify([
+    value.entityType ?? "application",
+    value.boardId ?? "",
+    value.stageKey,
+  ]);
 export const visaStageRule = z
   .object({
+    ...visaStageScope.shape,
     stageKey: z.string().min(1).max(100),
     routeCode: visaCode,
     enabled: z.boolean(),
@@ -29,6 +56,10 @@ export const visaStageRule = z
       new Set(rule.channels.map((row) => row.channel)).size ===
       rule.channels.length,
     "Duplicate channel",
+  )
+  .refine(
+    (value) => visaStageScope.safeParse(value).success,
+    "Invalid pipeline scope",
   );
 export type VisaStageRule = z.infer<typeof visaStageRule>;
 export type VisaWorkflowActor = {
@@ -51,6 +82,7 @@ export type VisaTestApplication = {
   visaType: string;
   consularRegion: string;
   stageKey: string;
+  trigger?: { entityType: VisaPipelineType; boardId?: string };
   finalAcceptanceVerified: boolean;
   separatePaymentVerified: boolean;
   contacts: Record<
@@ -175,6 +207,8 @@ export type VisaCase = {
   }>;
 };
 export type VisaMockInvitation = {
+  entityType?: VisaPipelineType;
+  boardId?: string;
   key: string;
   applicationCode: string;
   stageKey: string;

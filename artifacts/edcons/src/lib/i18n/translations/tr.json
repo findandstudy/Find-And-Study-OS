@@ -11701,7 +11701,9 @@
     "completeness": "Belge tamamlığı",
     "currency": "Belge güncelliği",
     "consistency": "Bilgi tutarlılığı",
-    "requirements": "Gerekliliklerin karşılanması"
+    "requirements": "Gerekliliklerin karşılanması",
+    "stageRuleHint": "Bu vize ayarını ayrıca kaydedin. Başvuru uygunluğu ve öğrenci onayı koşulları korunur.",
+    "saveStageFirst": "Önce pipeline ve aşamayı kaydedin, ardından vize hazırlığını düzenleyin."
   },
   "visaAdmin": {
     "overview": "Genel bakış",

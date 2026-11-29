@@ -11702,7 +11702,9 @@
     "completeness": "Kelengkapan dokumen",
     "currency": "Kemutakhiran dokumen",
     "consistency": "Konsistensi informasi",
-    "requirements": "Pemenuhan persyaratan"
+    "requirements": "Pemenuhan persyaratan",
+    "stageRuleHint": "Simpan pengaturan visa ini secara terpisah. Persyaratan kelayakan permohonan dan persetujuan siswa tetap berlaku.",
+    "saveStageFirst": "Simpan alur dan tahap terlebih dahulu, lalu atur persiapan visa."
   },
   "visaAdmin": {
     "overview": "Ringkasan",

@@ -462,3 +462,100 @@ test("AI help requires submitted consent, sends only scoped minimal evidence, ha
   }
   assert.equal(visaHash(assessVisaCase(catalog, item, now)), before);
 });
+
+test("same stage keys across Lead Student Application and separate work pipelines stay isolated", () => {
+  const f = workflowFixture();
+  const now = "2026-11-29T12:00:00.000Z",
+    admin = { id: 980001, role: "admin", synthetic: false };
+  const base = {
+    stageKey: "shared",
+    routeCode: "TEST-EDUCATION",
+    enabled: true,
+    audience: "both" as const,
+    channels: [],
+  };
+  const rules = [
+    { ...base, entityType: "lead" as const },
+    { ...base, entityType: "student" as const },
+    { ...base },
+    ...[
+      "11111111-1111-4111-8111-111111111111",
+      "22222222-2222-4222-8222-222222222222",
+    ].map((boardId) => ({ ...base, entityType: "work" as const, boardId })),
+  ];
+  setVisaStageRules(f.state, rules, admin, now);
+  assert.equal(f.state.rules.length, 5);
+  const app = {
+    ...f.application,
+    stageKey: "shared",
+    trigger: { entityType: "lead" as const },
+  };
+  const item = activateVisaCase(f.state, f.catalog, app, admin, now);
+  setVisaStageRules(
+    f.state,
+    rules.map((r) => (r.entityType === "lead" ? { ...r, enabled: false } : r)),
+    admin,
+    now,
+  );
+  assert.throws(
+    () => activateVisaCase(f.state, f.catalog, app, admin, now),
+    /stage_not_enabled/,
+  );
+  assert.equal(
+    activateVisaCase(
+      f.state,
+      f.catalog,
+      { ...app, trigger: { entityType: "student" } },
+      admin,
+      now,
+    ).application.code,
+    item.application.code,
+  );
+  assert.equal(
+    activateVisaCase(
+      f.state,
+      f.catalog,
+      {
+        ...app,
+        trigger: {
+          entityType: "work",
+          boardId: "11111111-1111-4111-8111-111111111111",
+        },
+      },
+      admin,
+      now,
+    ).application.code,
+    item.application.code,
+  );
+  assert.throws(
+    () =>
+      activateVisaCase(
+        f.state,
+        f.catalog,
+        {
+          ...app,
+          trigger: {
+            entityType: "work",
+            boardId: "33333333-3333-4333-8333-333333333333",
+          },
+        },
+        admin,
+        now,
+      ),
+    /stage_not_enabled/,
+  );
+  assert.equal(Object.keys(f.state.cases).length, 1);
+  assert.throws(() =>
+    setVisaStageRules(f.state, [{ ...base, entityType: "work" }], admin, now),
+  );
+  assert.throws(
+    () =>
+      setVisaStageRules(
+        f.state,
+        [base, { ...base, entityType: "application" }],
+        admin,
+        now,
+      ),
+    /duplicate_stage/,
+  );
+});
