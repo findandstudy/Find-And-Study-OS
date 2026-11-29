@@ -148,6 +148,14 @@ export type VisaCaseAssessment = {
   instructionVersion: number;
   sourceVersions: Record<string, number>;
 };
+export type VisaReportBranding = {
+  owner: "platform" | "agency";
+  ownerId: number | null;
+  name: string;
+  primaryColor: string;
+  accentColor: string;
+  logo?: { sourceUrl: string; dataUrl: string; sha256: string };
+};
 export type VisaCaseReport = {
   id: string;
   version: number;
@@ -160,6 +168,9 @@ export type VisaCaseReport = {
   institution: string;
   program: string;
   brand: "Find And Study";
+  /** Frozen presentation; absent on historical reports. Never resolved at download. */
+  presentationVersion?: 2;
+  branding?: VisaReportBranding;
   sourceLanguage: string;
   sources: Array<{
     code: string;

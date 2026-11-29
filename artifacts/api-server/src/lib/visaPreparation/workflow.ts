@@ -15,6 +15,7 @@ import {
   type VisaCase,
   type VisaCaseAssessment,
   type VisaCaseReport,
+  type VisaReportBranding,
   type VisaTestDocument,
 } from "@workspace/api-zod";
 import { VisaPreparationError, visaRouteIssues, routeScope } from "./catalog";
@@ -510,13 +511,17 @@ export function createVisaReport(
   actor: VisaWorkflowActor,
   kind: "preliminary" | "completed",
   now: string,
+  branding?: VisaReportBranding,
 ): VisaCaseReport {
   visaCaseAccess(item, actor, "report");
   const assessment = assessVisaCase(catalog, item, now);
   if (kind === "completed" && !assessment.complete) fail("critical_incomplete");
   const existing = item.reports.find(
     (row) =>
-      row.assessment.inputHash === assessment.inputHash && row.kind === kind,
+      row.assessment.inputHash === assessment.inputHash &&
+      row.kind === kind &&
+      row.presentationVersion === 2 &&
+      visaHash(row.branding ?? null) === visaHash(branding ?? null),
   );
   if (existing) return existing;
   if (item.reports.length >= 50) fail("workflow_limit");
@@ -552,6 +557,8 @@ export function createVisaReport(
     institution: item.application.institution,
     program: item.application.program,
     brand: "Find And Study" as const,
+    presentationVersion: 2 as const,
+    ...(branding ? { branding: structuredClone(branding) } : {}),
     sourceLanguage: instruction.data.language,
     sources,
     steps: structuredClone(route.data.steps),
