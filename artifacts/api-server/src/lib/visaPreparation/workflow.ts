@@ -141,6 +141,39 @@ export function setVisaStageRules(
     }
   return true;
 }
+/** Stage access never selects a country. Only one exact, published scope can supply rules. */
+export function resolveVisaPreparationRoute(
+  catalog: VisaCatalog,
+  application: VisaTestApplication,
+): string {
+  const matches = Object.values(catalog.routes)
+    .map(publishedVisaVersion)
+    .filter(
+      (row) =>
+        row &&
+        row.data.nationality === application.nationality &&
+        row.data.residence === application.residence &&
+        row.data.applicationCountry === application.applicationCountry &&
+        row.data.destination === application.destination &&
+        row.data.visaType === application.visaType &&
+        row.data.consularRegion === application.consularRegion,
+    );
+  return matches.length === 1 ? matches[0]!.data.code : "";
+}
+export function bindVisaPreparationRoute(
+  catalog: VisaCatalog,
+  item: VisaCase,
+  actor: VisaWorkflowActor,
+  now: string,
+) {
+  if (item.routeCode) return false;
+  const routeCode = resolveVisaPreparationRoute(catalog, item.application);
+  if (!routeCode) return false;
+  item.routeCode = routeCode;
+  touch(item, actor, "route_resolved", now);
+  return true;
+}
+
 export function activateVisaCase(
   state: VisaWorkflowState,
   catalog: VisaCatalog,
@@ -161,12 +194,6 @@ export function activateVisaCase(
         }),
   );
   if (!rule) fail("stage_not_enabled");
-  if (
-    application.nationality !== "PK" ||
-    application.residence !== "PK" ||
-    application.destination !== "TR"
-  )
-    fail("outside_pilot");
   // Final acceptance is already accepted entitlement evidence. Never request a
   // duplicate deposit receipt when that evidence is present.
   if (
@@ -174,11 +201,7 @@ export function activateVisaCase(
     !application.separatePaymentVerified
   )
     fail("entitlement_missing");
-  currentVisaRules(
-    catalog,
-    { routeCode: rule.routeCode, application },
-    now.slice(0, 10),
-  );
+  const resolvedRouteCode = resolveVisaPreparationRoute(catalog, application);
   let item = state.cases[application.code];
   if (item) {
     if (
@@ -190,10 +213,10 @@ export function activateVisaCase(
       fail("selection_changed", 409);
     if (
       visaHash({ ...item.application, stageKey: "", trigger: undefined }) !==
-        visaHash({ ...application, stageKey: "", trigger: undefined }) ||
-      item.routeCode !== rule.routeCode
+      visaHash({ ...application, stageKey: "", trigger: undefined })
     )
       fail("selection_changed", 409);
+    bindVisaPreparationRoute(catalog, item, actor, now);
     if (
       visaStageBindingKey({
         ...item.application.trigger,
@@ -228,7 +251,7 @@ export function activateVisaCase(
     item = {
       id: randomUUID(),
       application: structuredClone(application),
-      routeCode: rule.routeCode,
+      routeCode: resolvedRouteCode,
       revision: 1,
       createdAt: now,
       updatedAt: now,
