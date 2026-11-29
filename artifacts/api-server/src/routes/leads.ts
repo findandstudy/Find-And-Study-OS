@@ -1,3 +1,4 @@
+import { maybeReconcileVisaSubject } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db, leadsTable, studentsTable, notesTable, usersTable, followUpsTable, agentsTable, documentsTable, embedSubmissionsTable, embedWidgetsTable, applicationsTable, programsTable, universitiesTable, pipelineStagesTable, settingsTable, softDelete, externalContactsTable, channelAccountsTable, lifecycleCascadeStateTable, auditLogsTable } from "@workspace/db";
 import { eq, ilike, or, sql, and, lt, lte, gte, asc, desc, inArray, isNull, isNotNull, ne } from "drizzle-orm";
@@ -1309,6 +1310,7 @@ router.patch("/leads/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROL
   // With `records.cascade_assignment` permission: OVERWRITES all downstream records.
   // Without it: null-fill only — fills unassigned downstream records automatically.
   if (updates.status && updates.status !== existing.status) {
+    await maybeReconcileVisaSubject("lead", String(lead.id), req.user!.id);
     enqueueFtcLeadStageAnalytics(lead, existing.status, String(updates.status));
     // Event-driven portal enqueue: if this lead is already converted to a
     // student, propagate the stage change to their applications immediately.
@@ -1568,6 +1570,7 @@ router.post("/leads/bulk-action", requireAuth, requireRole(...STAFF_ROLES), asyn
     });
     updated = affectedLeads.length;
     for (const affectedLead of affectedLeads) {
+      await maybeReconcileVisaSubject("lead",String(affectedLead.id),user.id);
       enqueueFtcLeadStageAnalytics(affectedLead, affectedLead.status, String(status));
     }
   } else {

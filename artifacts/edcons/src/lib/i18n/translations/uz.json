@@ -11727,7 +11727,13 @@
     "requirements": "Talablar bajarilishi",
     "stageRuleHint": "Bu viza sozlamasini alohida saqlang. Ariza muvofiqligi va talaba roziligi talablari saqlanadi.",
     "saveStageFirst": "Avval jarayon va bosqichni saqlang, keyin viza tayyorgarligini sozlang.",
-    "routeAutomatic": "Viza qoidalari talabaning fuqaroligi, yashash joyi, ariza mamlakati va manziliga qarab avtomatik moslanadi. Bosqich barcha yo‘nalishlarni qamraydi."
+    "routeAutomatic": "Viza qoidalari talabaning fuqaroligi, yashash joyi, ariza mamlakati va manziliga qarab avtomatik moslanadi. Bosqich barcha yo‘nalishlarni qamraydi.",
+    "awaitingAssessment": "Yuklandi — baholash kutilmoqda",
+    "explainRequirement": "Talabni tushuntirish",
+    "criticalIncomplete": "Majburiy tekshiruvlar tugallanmagan. Yetishmayotgan yoki aniqlanmagan bandlarni ko‘rib chiqing.",
+    "evidenceChanged": "Hujjat o‘zgardi. Qayta yuborishdan oldin eng so‘nggi nusxasini yuklang yoki bog‘lang.",
+    "uploadTestHint": "Faqat sun’iy TEST fayllaridan foydalaning: PDF, JPG yoki PNG, ko‘pi bilan 2 MB.",
+    "withdrawConsent": "Rozilikni qaytarib olish"
   },
   "visaAdmin": {
     "overview": "Umumiy ko‘rinish",

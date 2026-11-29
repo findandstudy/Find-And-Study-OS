@@ -10,6 +10,7 @@ import {
   assessVisaCase,
   attachVisaTestDocument,
   consentVisaCase,
+  withdrawVisaConsent,
   createVisaReport,
   currentVisaRules,
   revokeVisaCase,
@@ -290,7 +291,10 @@ test("preliminary/final reports are idempotent immutable snapshots and revoked a
   assert.ok(!JSON.stringify(final).includes("passportNumber"));
   assert.ok(!JSON.stringify(final).includes("bankAccount"));
   consentVisaCase(catalog, item, student, VISA_TEST_NOTICE, now);
+  assert.equal(visaReportCurrent(catalog, item, final, "2026-11-29"), true);
+  withdrawVisaConsent(item, student, now);
   assert.equal(visaReportCurrent(catalog, item, final, "2026-11-29"), false);
+  consentVisaCase(catalog, item, student, VISA_TEST_NOTICE, now);
   submitVisaCase(catalog, item, student, now);
   assert.equal(visaReportCurrent(catalog, item, final, "2026-11-29"), true);
   revokeVisaCase(item, admin, now);

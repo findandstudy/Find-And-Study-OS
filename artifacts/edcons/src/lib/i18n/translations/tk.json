@@ -11727,7 +11727,13 @@
     "requirements": "Talaplaryň ýerine ýetirilmegi",
     "stageRuleHint": "Bu wiza sazlamasyny aýratyn ýatda saklaň. Arzanyň laýyklygy we talybyň razylygy talaplary saklanýar.",
     "saveStageFirst": "Ilki prosesi we tapgyry ýatda saklap, soň wiza taýýarlygyny sazlaň.",
-    "routeAutomatic": "Wiza düzgünleri talybyň raýatlygy, ýaşaýan ýeri, ýüz tutýan we barjak ýurdy boýunça awtomatik gabat getirilýär. Bu tapgyr ähli ýurtlary gurşaýar."
+    "routeAutomatic": "Wiza düzgünleri talybyň raýatlygy, ýaşaýan ýeri, ýüz tutýan we barjak ýurdy boýunça awtomatik gabat getirilýär. Bu tapgyr ähli ýurtlary gurşaýar.",
+    "awaitingAssessment": "Ýüklendi — baha berilmegine garaşýar",
+    "explainRequirement": "Talaby düşündir",
+    "criticalIncomplete": "Hökmany barlaglar tamamlanmady. Ýetmeýän ýa-da näbelli bentleri gözden geçiriň.",
+    "evidenceChanged": "Resminama üýtgedi. Gaýtadan ibermezden öň iň soňky nusgasyny ýükläň ýa-da baglanyşdyryň.",
+    "uploadTestHint": "Diňe emeli TEST faýllaryny ulanyň: PDF, JPG ýa-da PNG, iň köp 2 MB.",
+    "withdrawConsent": "Razylygy yzyna al"
   },
   "visaAdmin": {
     "overview": "Umumy syn",

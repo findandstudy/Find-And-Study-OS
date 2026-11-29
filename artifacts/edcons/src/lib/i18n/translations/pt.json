@@ -11727,7 +11727,13 @@
     "requirements": "Requisitos atendidos",
     "stageRuleHint": "Guarde esta configuração de visto separadamente. Os requisitos da candidatura e o consentimento do aluno continuam obrigatórios.",
     "saveStageFirst": "Guarde primeiro o processo e a etapa, depois configure a preparação do visto.",
-    "routeAutomatic": "As regras são associadas automaticamente pela nacionalidade, residência, país do pedido e destino do estudante. Esta etapa abrange todos os destinos."
+    "routeAutomatic": "As regras são associadas automaticamente pela nacionalidade, residência, país do pedido e destino do estudante. Esta etapa abrange todos os destinos.",
+    "awaitingAssessment": "Carregado — a aguardar avaliação",
+    "explainRequirement": "Explicar o requisito",
+    "criticalIncomplete": "As verificações obrigatórias estão incompletas. Reveja os itens em falta ou por resolver.",
+    "evidenceChanged": "Um documento foi alterado. Carregue ou associe a versão mais recente antes de enviar novamente.",
+    "uploadTestHint": "Utilize apenas ficheiros TEST sintéticos: PDF, JPG ou PNG, até 2 MB.",
+    "withdrawConsent": "Retirar o consentimento"
   },
   "visaAdmin": {
     "overview": "Visão geral",

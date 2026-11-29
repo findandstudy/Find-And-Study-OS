@@ -35,6 +35,7 @@ import {
   assessVisaCase,
   attachVisaTestDocument,
   consentVisaCase,
+  withdrawVisaConsent,
   createVisaReport,
   currentVisaRules,
   revokeVisaCase,
@@ -46,6 +47,10 @@ import {
 } from "../lib/visaPreparation/workflow";
 import { resolveVisaPortalActor } from "../lib/visaPreparation/portalIdentity";
 import { reconcileVisaApplication } from "../lib/visaPreparation/lifecycle";
+import {
+  availableVisaStageContexts,
+  readVisaStageContext,
+} from "../lib/visaPreparation/stageContext";
 import { visaDocumentBytes } from "../lib/visaPreparation/documentEvidence";
 import {
   beginVisaEvaluation,
@@ -219,7 +224,8 @@ router.get(
                 };
             const today = new Date().toISOString().slice(0, 10);
             let checklist: unknown[] = [],
-              sourceBlocked = false;
+              sourceBlocked = false,
+              evaluationComplete = false;
             try {
               if (invalidIdentities.has(item.id))
                 throw new VisaPreparationError(
@@ -243,6 +249,27 @@ router.get(
                       : "missing"),
                 critical: row.requirement !== "optional",
               }));
+              if (!invalidBindings.has(item.id)) {
+                try {
+                  const assessment = assessVisaCase(
+                    catalog,
+                    item,
+                    new Date().toISOString(),
+                  );
+                  evaluationComplete = Boolean(assessment.evaluationHash);
+                  checklist = (checklist as Array<{ code: string }>).map(
+                    (row) => ({
+                      ...row,
+                      state:
+                        assessment.checks.find(
+                          (check) => check.code === row.code,
+                        )?.state ?? "unresolved",
+                    }),
+                  );
+                } catch (error) {
+                  if (!(error instanceof VisaPreparationError)) throw error;
+                }
+              }
             } catch {
               sourceBlocked = true;
             }
@@ -253,6 +280,7 @@ router.get(
                 checklist,
                 sourceBlocked,
                 assessmentBlocked: invalidBindings.has(item.id),
+                evaluationComplete,
                 reports: item.reports.map((report) => ({
                   ...report,
                   current:
@@ -436,10 +464,29 @@ router.get(
         documents: isManager ? documents : [],
         existingDocuments,
         routes: isManager ? routes : [],
+        activationContexts: isManager
+          ? await availableVisaStageContexts(client, application, actor(req))
+          : [],
         binding:
           workflow.document.cases[`TEST-APPLICATION-${id}`]?.application
             .recordBinding ?? null,
       };
+    });
+    res.json(result);
+  }),
+);
+router.post(
+  base + "/applications/:id/reconcile",
+  handler(async (req, res) => {
+    manager(req);
+    const id = z.coerce.number().int().positive().max(999999).parse(req.params.id);
+    const input = z.object({ revision: expected }).strict().parse(req.body);
+    const result = await visaTransaction(async (client, tenant) => {
+      const current = await readVisaWorkflow(client, tenant);
+      if (current.revision !== input.revision)
+        throw new VisaPreparationError(409, "stale_revision");
+      // One server-bound registration per retry; no caller-provided stage or scope.
+      return reconcileVisaApplication(client, tenant, id, actor(req), new Date().toISOString());
     });
     res.json(result);
   }),
@@ -461,6 +508,21 @@ router.post(
         finalDocumentId: z.number().int().positive(),
         confirmed: z.literal(true),
         waitForStage: z.boolean().optional(),
+        activationBinding: z
+          .object({
+            entityType: z.enum(["application", "student", "lead", "work"]),
+            recordId: z.string().max(40).transform(value => value.toLowerCase()),
+            boardId: z.uuid().transform(value => value.toLowerCase()).optional(),
+          })
+          .refine(
+            (value) => (value.entityType === "work") === Boolean(value.boardId),
+          )
+          .refine((value) =>
+            value.entityType === "work"
+              ? z.uuid().safeParse(value.recordId).success
+              : /^[1-9][0-9]{0,5}$/.test(value.recordId),
+          )
+          .optional(),
       })
       .parse(req.body);
     const result = await visaTransaction(async (client, tenant) => {
@@ -516,6 +578,20 @@ router.post(
         },
         proof,
       );
+      const activation = await readVisaStageContext(
+        client,
+        input.activationBinding,
+        row,
+        actor(req),
+      );
+      app.stageKey = activation.stageKey;
+      if (
+        input.activationBinding?.entityType &&
+        input.activationBinding.entityType !== "application"
+      ) {
+        app.activationBinding = input.activationBinding;
+        app.trigger = activation.trigger;
+      }
       const before = visaHash(current.document);
       if (input.waitForStage) {
         registerVisaApplication(current.document, app, actor(req));
@@ -720,6 +796,7 @@ const command = z.object({
   caseCode: code,
   action: z.enum([
     "consent",
+    "withdraw",
     "submit",
     "document",
     "preliminary",
@@ -742,11 +819,12 @@ async function applyCommand(req: Request, res: Response, simulation: boolean) {
       throw new VisaPreparationError(409, "stale_revision");
     const item = current.document.cases[input.caseCode];
     if (!item) throw new VisaPreparationError(404, "not_found");
-    await validateApplicationBinding(
-      client,
-      item,
-      new Date().toISOString().slice(0, 10),
-    );
+    if (input.action !== "withdraw")
+      await validateApplicationBinding(
+        client,
+        item,
+        new Date().toISOString().slice(0, 10),
+      );
     if (item.application.recordBinding && input.action === "document")
       throw new VisaPreparationError(403, "synthetic_simulation_only");
     const { document: catalog } = await readVisaCatalog(client, tenant);
@@ -756,6 +834,7 @@ async function applyCommand(req: Request, res: Response, simulation: boolean) {
           id: item.application.studentActorId,
           role: "student",
           synthetic: true,
+          simulation: true as const,
           ...(item.application.recordBinding
             ? {
                 recordAccess: {
@@ -778,13 +857,16 @@ async function applyCommand(req: Request, res: Response, simulation: boolean) {
         who,
         input.action === "consent"
           ? "consent"
-          : input.action === "submit"
-            ? "submit"
-            : input.action === "document"
-              ? "document"
-              : "report",
+          : input.action === "withdraw"
+            ? "consent"
+            : input.action === "submit"
+              ? "submit"
+              : input.action === "document"
+                ? "document"
+                : "report",
       );
-      bindVisaPreparationRoute(catalog, item, who, now);
+      if (input.action !== "withdraw")
+        bindVisaPreparationRoute(catalog, item, who, now);
     }
     // Resolve private owner assets only after case-level authorization.
     const branding = ["submit", "preliminary", "completed"].includes(
@@ -794,6 +876,7 @@ async function applyCommand(req: Request, res: Response, simulation: boolean) {
       : undefined;
     if (input.action === "consent")
       consentVisaCase(catalog, item, who, input.notice, now);
+    else if (input.action === "withdraw") withdrawVisaConsent(item, who, now);
     else if (input.action === "submit") {
       submitVisaCase(catalog, item, who, now);
       const assessment = assessVisaCase(catalog, item, now);
@@ -831,6 +914,7 @@ async function applyCommand(req: Request, res: Response, simulation: boolean) {
       );
     const operation = {
       consent: "consent",
+      withdraw: "consent",
       submit: "submission",
       document: "document",
       preliminary: "report",

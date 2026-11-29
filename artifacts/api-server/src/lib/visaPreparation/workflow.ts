@@ -266,6 +266,55 @@ export function registerVisaApplication(
   (state.registrations ??= {})[application.code] = structuredClone(application);
 }
 
+/** Reaching an enabled stage grants preparation access. Leaving that stage does
+ * not silently revoke the dossier; explicit revocation and invalid entitlement
+ * still deny access. Pending invitations from the old stage are cancelled. */
+export function observeRegisteredVisaStage(
+  state: VisaWorkflowState,
+  application: VisaTestApplication,
+  actor: VisaWorkflowActor,
+  now: string,
+) {
+  const registered = state.registrations?.[application.code],
+    item = state.cases[application.code];
+  const identity = (app: VisaTestApplication) => ({
+    ...app,
+    stageKey: undefined,
+    trigger: undefined,
+  });
+  if (
+    !registered?.recordBinding ||
+    visaHash(identity(registered)) !== visaHash(identity(application))
+  )
+    fail("application_binding_changed", 409);
+  if (!item?.active) return false;
+  if (visaHash(identity(item.application)) !== visaHash(identity(application)))
+    fail("application_binding_changed", 409);
+  if (
+    visaStageBindingKey({
+      ...item.application.trigger,
+      stageKey: item.application.stageKey,
+    }) ===
+    visaStageBindingKey({
+      ...application.trigger,
+      stageKey: application.stageKey,
+    })
+  )
+    return false;
+  item.application.stageKey = application.stageKey;
+  item.application.trigger = application.trigger;
+  for (const invitation of Object.values(state.invitations))
+    if (
+      invitation.applicationCode === application.code &&
+      invitation.status === "recorded"
+    ) {
+      invitation.status = "cancelled";
+      invitation.reason = "stage_changed";
+    }
+  touch(item, actor, "stage_changed", now);
+  return true;
+}
+
 function activateVisaCaseCore(
   state: VisaWorkflowState,
   catalog: VisaCatalog,
@@ -442,8 +491,16 @@ export function consentVisaCase(
   now: string,
 ) {
   visaCaseAccess(item, actor, "consent");
+  if (actor.simulation && item.consent && item.consent.actorId !== actor.id)
+    fail("forbidden", 403);
   if (notice !== VISA_TEST_NOTICE) fail("notice_changed", 409);
   const { route } = currentVisaRules(catalog, item, now.slice(0, 10));
+  if (
+    item.consent?.actorId === actor.id &&
+    item.consent.noticeVersion === VISA_TEST_NOTICE &&
+    item.consent.routeVersion === route.version
+  )
+    return;
   item.consent = {
     actorId: actor.id,
     noticeVersion: VISA_TEST_NOTICE,
@@ -452,6 +509,20 @@ export function consentVisaCase(
   };
   delete item.submission;
   touch(item, actor, "student_consent", now);
+}
+export function withdrawVisaConsent(
+  item: VisaCase,
+  actor: VisaWorkflowActor,
+  now: string,
+) {
+  visaCaseAccess(item, actor, "consent");
+  if (!item.consent && !item.submission) return;
+  if (item.consent?.actorId !== actor.id) fail("forbidden", 403);
+  delete item.consent;
+  delete item.submission;
+  for (const job of item.evaluations ?? [])
+    if (job.status === "pending") job.status = "cancelled";
+  touch(item, actor, "student_consent_withdrawn", now);
 }
 export function submitVisaCase(
   catalog: VisaCatalog,
@@ -467,6 +538,11 @@ export function submitVisaCase(
     item.consent.routeVersion !== snapshot.routeVersion
   )
     fail("consent_required");
+  if (
+    item.submission?.actorId === actor.id &&
+    item.submission.inputHash === visaHash(snapshot)
+  )
+    return;
   item.submission = {
     actorId: actor.id,
     recordedAt: now,
@@ -734,6 +810,7 @@ export function visaReportCurrent(
 ): boolean {
   try {
     return (
+      item.reports.at(-1)?.id === report.id &&
       item.active &&
       !!item.consent &&
       !!item.submission &&

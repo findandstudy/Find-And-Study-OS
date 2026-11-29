@@ -11727,7 +11727,13 @@
     "requirements": "요건 충족",
     "stageRuleHint": "이 비자 설정은 별도로 저장하세요. 신청 자격과 학생 동의 요건은 유지됩니다.",
     "saveStageFirst": "파이프라인과 단계를 먼저 저장한 뒤 비자 준비를 설정하세요.",
-    "routeAutomatic": "학생의 국적, 거주지, 신청 국가 및 목적지에 따라 비자 규정이 자동으로 연결됩니다. 이 단계는 모든 목적지에 적용됩니다."
+    "routeAutomatic": "학생의 국적, 거주지, 신청 국가 및 목적지에 따라 비자 규정이 자동으로 연결됩니다. 이 단계는 모든 목적지에 적용됩니다.",
+    "awaitingAssessment": "업로드됨 — 평가 대기 중",
+    "explainRequirement": "요구 사항 설명",
+    "criticalIncomplete": "필수 확인이 완료되지 않았습니다. 누락되거나 확인되지 않은 항목을 검토하세요.",
+    "evidenceChanged": "문서가 변경되었습니다. 다시 제출하기 전에 최신 버전을 업로드하거나 연결하세요.",
+    "uploadTestHint": "합성 TEST 파일만 사용하세요. PDF, JPG 또는 PNG, 최대 2MB입니다.",
+    "withdrawConsent": "동의 철회"
   },
   "visaAdmin": {
     "overview": "개요",

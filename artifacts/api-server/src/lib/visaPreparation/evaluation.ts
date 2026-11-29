@@ -51,7 +51,12 @@ export function visaEvaluationContext(
 ) {
   const { route, instruction } = currentVisaRules(catalog, item, today);
   return visaHash({
-    application: item.application,
+    application: {
+      ...item.application,
+      contacts: undefined,
+      stageKey: undefined,
+      trigger: undefined,
+    },
     route: route.data,
     version: route.version,
     sources: route.sourceVersions,
@@ -151,6 +156,7 @@ export function completeVisaEvaluation(
   const job = item.evaluations?.find((row) => row.id === id);
   if (!job || job.policy !== VISA_SYNTHETIC_EVALUATOR)
     throw new VisaPreparationError(409, "stale_revision");
+  if (job.status === "cancelled") return false;
   const input = visaHash(visaInputSnapshot(catalog, item, now.slice(0, 10)));
   if (
     !item.active ||

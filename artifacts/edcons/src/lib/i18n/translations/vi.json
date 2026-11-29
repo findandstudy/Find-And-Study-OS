@@ -11727,7 +11727,13 @@
     "requirements": "Đáp ứng yêu cầu",
     "stageRuleHint": "Lưu riêng cài đặt thị thực này. Vẫn phải đáp ứng điều kiện hồ sơ và có sự đồng ý của sinh viên.",
     "saveStageFirst": "Lưu quy trình và giai đoạn trước, rồi cấu hình chuẩn bị thị thực.",
-    "routeAutomatic": "Quy định thị thực được tự động khớp theo quốc tịch, nơi cư trú, nước nộp đơn và điểm đến của sinh viên. Giai đoạn này áp dụng cho mọi điểm đến."
+    "routeAutomatic": "Quy định thị thực được tự động khớp theo quốc tịch, nơi cư trú, nước nộp đơn và điểm đến của sinh viên. Giai đoạn này áp dụng cho mọi điểm đến.",
+    "awaitingAssessment": "Đã tải lên — đang chờ đánh giá",
+    "explainRequirement": "Giải thích yêu cầu",
+    "criticalIncomplete": "Các bước kiểm tra bắt buộc chưa hoàn tất. Hãy xem lại các mục còn thiếu hoặc chưa được xác định.",
+    "evidenceChanged": "Một tài liệu đã thay đổi. Hãy tải lên hoặc liên kết phiên bản mới nhất trước khi gửi lại.",
+    "uploadTestHint": "Chỉ sử dụng tệp TEST tổng hợp: PDF, JPG hoặc PNG, tối đa 2 MB.",
+    "withdrawConsent": "Rút lại sự đồng ý"
   },
   "visaAdmin": {
     "overview": "Tổng quan",

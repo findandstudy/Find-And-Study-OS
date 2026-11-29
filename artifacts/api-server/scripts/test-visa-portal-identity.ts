@@ -64,6 +64,28 @@ test("normal synthetic student account owns its bound case without changing froz
   assert.equal(item.consent?.actorId, 42);
   assert.equal(item.submission?.actorId, 42);
   assert.equal(item.application.studentActorId, original);
+  assert.throws(
+    () =>
+      consentVisaCase(
+        catalog,
+        item,
+        {
+          id: original,
+          role: "student",
+          synthetic: true,
+          simulation: true,
+          recordAccess: {
+            applicationId: 6,
+            studentId: 11,
+            student: true,
+            agency: false,
+          },
+        },
+        VISA_TEST_NOTICE,
+        now,
+      ),
+    /forbidden/,
+  );
   assert.equal(
     db.calls.every((sql: string) => sql.includes("FOR SHARE")),
     true,

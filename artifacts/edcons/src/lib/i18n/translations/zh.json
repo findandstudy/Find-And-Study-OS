@@ -11727,7 +11727,13 @@
     "requirements": "要求满足情况",
     "stageRuleHint": "请单独保存此签证设置。仍须满足申请资格并获得学生同意。",
     "saveStageFirst": "请先保存流程和阶段，再配置签证准备。",
-    "routeAutomatic": "系统根据学生的国籍、居住地、申请国家和目的地自动匹配签证规则。此阶段适用于所有目的地。"
+    "routeAutomatic": "系统根据学生的国籍、居住地、申请国家和目的地自动匹配签证规则。此阶段适用于所有目的地。",
+    "awaitingAssessment": "已上传 — 等待评估",
+    "explainRequirement": "解释要求",
+    "criticalIncomplete": "必需检查尚未完成。请检查缺失或尚未确定的项目。",
+    "evidenceChanged": "某份文件已更改。再次提交前，请上传或关联最新版本。",
+    "uploadTestHint": "仅使用合成 TEST 文件：PDF、JPG 或 PNG，最大 2 MB。",
+    "withdrawConsent": "撤回同意"
   },
   "visaAdmin": {
     "overview": "概览",
