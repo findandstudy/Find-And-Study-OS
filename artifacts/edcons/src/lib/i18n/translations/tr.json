@@ -11704,7 +11704,13 @@
     "requirements": "Gerekliliklerin karşılanması",
     "stageRuleHint": "Bu vize ayarını ayrıca kaydedin. Başvuru uygunluğu ve öğrenci onayı koşulları korunur.",
     "saveStageFirst": "Önce pipeline ve aşamayı kaydedin, ardından vize hazırlığını düzenleyin.",
-    "routeAutomatic": "Vize kuralları öğrencinin vatandaşlığı, ikameti, başvuru ülkesi ve hedef ülkesinden otomatik eşleştirilir. Bu aşama tüm destinasyonları kapsar."
+    "routeAutomatic": "Vize kuralları öğrencinin vatandaşlığı, ikameti, başvuru ülkesi ve hedef ülkesinden otomatik eşleştirilir. Bu aşama tüm destinasyonları kapsar.",
+    "awaitingAssessment": "Yüklendi — değerlendirme bekliyor",
+    "explainRequirement": "Gerekliliği açıkla",
+    "criticalIncomplete": "Zorunlu kontroller tamamlanmadı. Eksik veya çözümlenmemiş maddeleri inceleyin.",
+    "evidenceChanged": "Bir belge değişti. Tekrar göndermeden önce güncel sürümünü yükleyin veya bağlayın.",
+    "uploadTestHint": "Yalnız sentetik TEST dosyaları kullanın: PDF, JPG veya PNG, en fazla 2 MB.",
+    "withdrawConsent": "Onayı geri çek"
   },
   "visaAdmin": {
     "overview": "Genel bakış",

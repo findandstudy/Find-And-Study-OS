@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { maybeReconcileVisaSubject } from "./visaPreparation/lifecycle";
 import {
   workTx,
   workPipelineTenant,
@@ -122,10 +123,13 @@ async function syncConversation(
   ]);
 }
 
-const workCardPatch = z.object({
-  stageId: WP_UUID.optional(),
-  assigneeId: positiveId.nullable().optional(),
-}).strict().refine((value) => Object.keys(value).length > 0);
+const workCardPatch = z
+  .object({
+    stageId: WP_UUID.optional(),
+    assigneeId: positiveId.nullable().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0);
 
 type StoredWorkCard = { document: WorkCard; revision: number };
 
@@ -217,7 +221,7 @@ export async function updateWorkCard(
   note = "",
   partial = false,
 ) {
-  return workTx(async (c, t) => {
+  const result = await workTx(async (c, t) => {
     const { document: board } = await readWorkBoard(c, t, boardId, actor, true);
     if (board.archived) throw new WorkError(409, "Pipeline is archived");
     const { rows } = await c.query<StoredWorkCard>(
@@ -229,29 +233,45 @@ export async function updateWorkCard(
     assertWorkRevision(row.revision, revision);
     return writeWorkCard(c, t, board, actor, row, raw, note, partial);
   });
+  await maybeReconcileVisaSubject("work", cardId, actor.id, boardId);
+  return result;
 }
 
-const bulkWorkCardInput = z.object({
-  cards: z.array(z.object({
-    id: WP_UUID.transform((id) => id.toLowerCase()),
-    revision: z.number().int().positive(),
-  }).strict()).min(1).max(200).refine(
-    (cards) => new Set(cards.map(({ id }) => id)).size === cards.length,
-    "Duplicate cards",
-  ),
-  action: z.discriminatedUnion("type", [
-    z.object({ type: z.literal("assign"), assigneeId: positiveId }).strict(),
-    z.object({ type: z.literal("move"), stageId: WP_UUID }).strict(),
-    z.object({ type: z.literal("delete") }).strict(),
-  ]),
-}).strict();
+const bulkWorkCardInput = z
+  .object({
+    cards: z
+      .array(
+        z
+          .object({
+            id: WP_UUID.transform((id) => id.toLowerCase()),
+            revision: z.number().int().positive(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(200)
+      .refine(
+        (cards) => new Set(cards.map(({ id }) => id)).size === cards.length,
+        "Duplicate cards",
+      ),
+    action: z.discriminatedUnion("type", [
+      z.object({ type: z.literal("assign"), assigneeId: positiveId }).strict(),
+      z.object({ type: z.literal("move"), stageId: WP_UUID }).strict(),
+      z.object({ type: z.literal("delete") }).strict(),
+    ]),
+  })
+  .strict();
 
-export async function bulkUpdateWorkCards(actor: WorkActor, boardId: string, raw: unknown) {
+export async function bulkUpdateWorkCards(
+  actor: WorkActor,
+  boardId: string,
+  raw: unknown,
+) {
   const { cards, action } = bulkWorkCardInput.parse(raw);
   if (action.type === "delete" && !isWorkAdmin(actor)) {
     throw new WorkError(403, "Only admins remove pipeline records");
   }
-  return workTx(async (c, t) => {
+  const result = await workTx(async (c, t) => {
     const { document: board } = await readWorkBoard(c, t, boardId, actor, true);
     if (board.archived) throw new WorkError(409, "Pipeline is archived");
 
@@ -259,9 +279,11 @@ export async function bulkUpdateWorkCards(actor: WorkActor, boardId: string, raw
       "SELECT document,revision FROM local_work_pipelines.cards WHERE tenant_id=$1 AND board_id=$2 AND id=ANY($3::uuid[]) AND document->>'removedAt' IS NULL ORDER BY id FOR UPDATE",
       [t, board.id, cards.map(({ id }) => id)],
     );
-    if (rows.length !== cards.length) throw new WorkError(404, "Card not found");
+    if (rows.length !== cards.length)
+      throw new WorkError(404, "Card not found");
     const revisions = new Map(cards.map(({ id, revision }) => [id, revision]));
-    for (const row of rows) assertWorkRevision(row.revision, revisions.get(row.document.id));
+    for (const row of rows)
+      assertWorkRevision(row.revision, revisions.get(row.document.id));
 
     if (action.type === "delete") {
       // Retain the source key so an inbound retry cannot recreate a removed card.
@@ -269,26 +291,36 @@ export async function bulkUpdateWorkCards(actor: WorkActor, boardId: string, raw
       for (const { document } of rows) {
         await c.query(
           "UPDATE local_work_pipelines.cards SET document=$4,revision=revision+1 WHERE tenant_id=$1 AND board_id=$2 AND id=$3",
-          [t, board.id, document.id, {
-            ...document,
-            removedAt,
-            removedBy: actor.id,
-            updatedAt: removedAt,
-            history: [...document.history, event(actor.id, "removed", "")],
-          }],
+          [
+            t,
+            board.id,
+            document.id,
+            {
+              ...document,
+              removedAt,
+              removedBy: actor.id,
+              updatedAt: removedAt,
+              history: [...document.history, event(actor.id, "removed", "")],
+            },
+          ],
         );
         await syncConversation(c, t, document, false);
       }
     } else {
-      const patch = action.type === "assign" ? { assigneeId: action.assigneeId } : { stageId: action.stageId };
+      const patch =
+        action.type === "assign"
+          ? { assigneeId: action.assigneeId }
+          : { stageId: action.stageId };
       for (const row of rows) {
         await writeWorkCard(c, t, board, actor, row, patch, "", true);
       }
     }
     return { count: rows.length };
   });
+  for (const card of cards)
+    await maybeReconcileVisaSubject("work", card.id, actor.id, boardId);
+  return result;
 }
-
 
 export async function assignWorkConversation(
   actor: WorkActor,

@@ -1,3 +1,4 @@
+import { maybeReconcileVisaSubject } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { db, auditLogsTable, studentsTable, documentsTable, usersTable, agentsTable, applicationsTable, applicationStageDocumentsTable, pipelineStagesTable, notesTable, followUpsTable, leadsTable, invoicesTable, commissionsTable, serviceFeesTable, settingsTable, softDelete, studentEducationRecordsTable, educationRecordsTable, lifecycleCascadeStateTable } from "@workspace/db";
 import { eq, ilike, or, sql, and, lt, lte, gte, desc, asc, inArray, isNotNull, isNull, ne } from "drizzle-orm";
@@ -1521,6 +1522,7 @@ router.patch("/students/:id", requireAuth, requireAgentStaffPermission("students
   // Applications. With `records.cascade_assignment` permission: OVERWRITES all.
   // Without it: null-fill only — fills unassigned sibling records automatically.
   if (updates.status && updates.status !== existing.status) {
+    await maybeReconcileVisaSubject("student", String(id), req.user!.id);
     // Event-driven portal enqueue: student stage changed — check all their
     // applications immediately instead of waiting for the batch scan.
     void enqueueOnStageChange({
@@ -1754,6 +1756,7 @@ router.post("/students/bulk-action", requireAuth, requireRole(...STAFF_ROLES), a
       });
       return;
     }
+    const visaMovedStudentIds:number[]=[];
     updated = await db.transaction(async (tx) => {
       const moved = await tx.update(studentsTable).set({ status, updatedAt: new Date() })
         .where(and(scope, ne(studentsTable.status, status))).returning({ id: studentsTable.id });
@@ -1766,8 +1769,10 @@ router.post("/students/bulk-action", requireAuth, requireRole(...STAFF_ROLES), a
         userId: user.id, action: "bulk_move_students", resource: "student",
         changes: JSON.stringify({ ids: moved.map(row => row.id), status }), ipAddress: req.ip ?? null,
       });
+      visaMovedStudentIds.push(...moved.map(row=>row.id));
       return moved.length;
     });
+    for(const studentId of visaMovedStudentIds)await maybeReconcileVisaSubject("student",String(studentId),user.id);
   } else {
     res.status(400).json({ error: "Missing required fields for action" }); return;
   }

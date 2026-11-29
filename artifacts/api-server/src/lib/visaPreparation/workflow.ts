@@ -62,20 +62,36 @@ export function visaCaseAccess(
   actor: VisaWorkflowActor,
   operation: "read" | "document" | "consent" | "submit" | "report",
 ) {
+  const binding = item.application.recordBinding;
+  const membership = actor.recordAccess;
+  const bound = Boolean(
+    binding &&
+    membership &&
+    membership.applicationId === binding.applicationId &&
+    membership.studentId === binding.studentId,
+  );
   const student =
     actor.synthetic &&
     actor.role === "student" &&
-    actor.id === item.application.studentActorId;
+    (binding
+      ? bound && membership!.student
+      : actor.id === item.application.studentActorId);
   const agent =
     actor.synthetic &&
     ["agent", "sub_agent", "agent_staff"].includes(actor.role) &&
-    actor.id === item.application.agentActorId;
+    (binding
+      ? bound && membership!.agency
+      : actor.id === item.application.agentActorId);
   if (
     !item.active ||
     (operation === "consent" || operation === "submit"
       ? !student
       : operation === "document"
-        ? !(student || agent)
+        ? !(
+            student ||
+            (agent && membership?.agencyDocuments !== false) ||
+            admin(actor)
+          )
         : !(student || agent || admin(actor)))
   )
     fail("forbidden", 403);
@@ -184,6 +200,129 @@ export function activateVisaCase(
   manual = false,
 ): VisaCase {
   if (!admin(actor)) fail("forbidden", 403);
+  return activateVisaCaseCore(state, catalog, application, actor, now, manual);
+}
+
+/** Stage hooks may only activate a previously administrator-confirmed record.
+ * They cannot introduce or alter identity, entitlement, route or contacts. */
+export function activateRegisteredVisaCase(
+  state: VisaWorkflowState,
+  catalog: VisaCatalog,
+  application: VisaTestApplication,
+  actor: VisaWorkflowActor,
+  now: string,
+): VisaCase {
+  const registered = state.registrations?.[application.code];
+  const identity = (app: VisaTestApplication) => ({
+    ...app,
+    stageKey: undefined,
+    trigger: undefined,
+  });
+  if (
+    !registered?.recordBinding ||
+    visaHash(identity(registered)) !== visaHash(identity(application))
+  )
+    fail("application_binding_changed", 409);
+  return activateVisaCaseCore(state, catalog, application, actor, now, false);
+}
+
+export function registerVisaApplication(
+  state: VisaWorkflowState,
+  application: VisaTestApplication,
+  actor: VisaWorkflowActor,
+) {
+  if (!admin(actor)) fail("forbidden", 403);
+  requireVisaTestApplication(application);
+  if (!application.recordBinding || !application.finalAcceptanceVerified)
+    fail("entitlement_missing");
+  const all = [
+    ...Object.values(state.cases).map((item) => item.application),
+    ...Object.values(state.registrations ?? {}),
+  ];
+  if (
+    all.some(
+      (app) =>
+        app.studentCode === application.studentCode &&
+        app.code !== application.code,
+    )
+  )
+    fail("one_active_application", 409);
+  if (
+    new Set([...all.map((app) => app.studentCode), application.studentCode])
+      .size > 10
+  )
+    fail("cohort_limit");
+  const existing = state.registrations?.[application.code];
+  const identity = (app: VisaTestApplication) => ({
+    ...app,
+    stageKey: undefined,
+    trigger: undefined,
+  });
+  if (
+    existing &&
+    visaHash(identity(existing)) !== visaHash(identity(application))
+  )
+    fail("application_binding_changed", 409);
+  (state.registrations ??= {})[application.code] = structuredClone(application);
+}
+
+/** Reaching an enabled stage grants preparation access. Leaving that stage does
+ * not silently revoke the dossier; explicit revocation and invalid entitlement
+ * still deny access. Pending invitations from the old stage are cancelled. */
+export function observeRegisteredVisaStage(
+  state: VisaWorkflowState,
+  application: VisaTestApplication,
+  actor: VisaWorkflowActor,
+  now: string,
+) {
+  const registered = state.registrations?.[application.code],
+    item = state.cases[application.code];
+  const identity = (app: VisaTestApplication) => ({
+    ...app,
+    stageKey: undefined,
+    trigger: undefined,
+  });
+  if (
+    !registered?.recordBinding ||
+    visaHash(identity(registered)) !== visaHash(identity(application))
+  )
+    fail("application_binding_changed", 409);
+  if (!item?.active) return false;
+  if (visaHash(identity(item.application)) !== visaHash(identity(application)))
+    fail("application_binding_changed", 409);
+  if (
+    visaStageBindingKey({
+      ...item.application.trigger,
+      stageKey: item.application.stageKey,
+    }) ===
+    visaStageBindingKey({
+      ...application.trigger,
+      stageKey: application.stageKey,
+    })
+  )
+    return false;
+  item.application.stageKey = application.stageKey;
+  item.application.trigger = application.trigger;
+  for (const invitation of Object.values(state.invitations))
+    if (
+      invitation.applicationCode === application.code &&
+      invitation.status === "recorded"
+    ) {
+      invitation.status = "cancelled";
+      invitation.reason = "stage_changed";
+    }
+  touch(item, actor, "stage_changed", now);
+  return true;
+}
+
+function activateVisaCaseCore(
+  state: VisaWorkflowState,
+  catalog: VisaCatalog,
+  application: VisaTestApplication,
+  actor: VisaWorkflowActor,
+  now: string,
+  manual: boolean,
+): VisaCase {
   requireVisaTestApplication(application);
   const rule = state.rules.find(
     (row) =>
@@ -352,8 +491,16 @@ export function consentVisaCase(
   now: string,
 ) {
   visaCaseAccess(item, actor, "consent");
+  if (actor.simulation && item.consent && item.consent.actorId !== actor.id)
+    fail("forbidden", 403);
   if (notice !== VISA_TEST_NOTICE) fail("notice_changed", 409);
   const { route } = currentVisaRules(catalog, item, now.slice(0, 10));
+  if (
+    item.consent?.actorId === actor.id &&
+    item.consent.noticeVersion === VISA_TEST_NOTICE &&
+    item.consent.routeVersion === route.version
+  )
+    return;
   item.consent = {
     actorId: actor.id,
     noticeVersion: VISA_TEST_NOTICE,
@@ -362,6 +509,20 @@ export function consentVisaCase(
   };
   delete item.submission;
   touch(item, actor, "student_consent", now);
+}
+export function withdrawVisaConsent(
+  item: VisaCase,
+  actor: VisaWorkflowActor,
+  now: string,
+) {
+  visaCaseAccess(item, actor, "consent");
+  if (!item.consent && !item.submission) return;
+  if (item.consent?.actorId !== actor.id) fail("forbidden", 403);
+  delete item.consent;
+  delete item.submission;
+  for (const job of item.evaluations ?? [])
+    if (job.status === "pending") job.status = "cancelled";
+  touch(item, actor, "student_consent_withdrawn", now);
 }
 export function submitVisaCase(
   catalog: VisaCatalog,
@@ -377,6 +538,11 @@ export function submitVisaCase(
     item.consent.routeVersion !== snapshot.routeVersion
   )
     fail("consent_required");
+  if (
+    item.submission?.actorId === actor.id &&
+    item.submission.inputHash === visaHash(snapshot)
+  )
+    return;
   item.submission = {
     actorId: actor.id,
     recordedAt: now,
@@ -442,11 +608,19 @@ export function assessVisaCase(
   )
     fail("student_submission_required");
   const { route } = currentVisaRules(catalog, item, today);
+  const evaluation = currentVisaEvaluation(item, inputHash);
   const checks = route.data.requirements.map((requirement) => {
     const evidence = item.documents
       .filter((row) => row.requirementCode === requirement.code)
       .at(-1);
-    const condition = item.conditions[requirement.code];
+    const result = evaluation?.results?.find(
+      (row) =>
+        row.requirementCode === requirement.code &&
+        row.documentHash === evidence?.hash &&
+        !evidence?.deleted,
+    );
+    const condition = result?.condition ?? item.conditions[requirement.code];
+    const status = result?.status ?? evidence?.status;
     const state =
       requirement.requirement === "optional"
         ? "optional"
@@ -456,9 +630,9 @@ export function assessVisaCase(
             ? "unresolved"
             : !evidence || evidence.deleted
               ? "missing"
-              : evidence.status === "unverified"
+              : status === "unverified"
                 ? "unresolved"
-                : evidence.status;
+                : status!;
     return {
       code: requirement.code,
       name: requirement.name,
@@ -487,6 +661,9 @@ export function assessVisaCase(
     requirements: score((state) => state === "verified"),
   };
   return {
+    ...(evaluation?.outputHash
+      ? { evaluationHash: evaluation.outputHash }
+      : {}),
     policy: VISA_TEST_SCORE_POLICY,
     total: Math.min(
       VISA_PREPARATION_SCORE_CEILING,
@@ -504,6 +681,19 @@ export function assessVisaCase(
     instructionVersion: snapshot.instructionVersion,
     sourceVersions: snapshot.sourceVersions,
   };
+}
+
+export function currentVisaEvaluation(item: VisaCase, inputHash: string) {
+  return item.evaluations
+    ?.filter(
+      (job) =>
+        job.status === "completed" &&
+        job.policy === "TEST-KNOWN-ANSWER-1" &&
+        job.inputHash === inputHash &&
+        job.results &&
+        job.outputHash === visaHash(job.results),
+    )
+    .at(-1);
 }
 export function createVisaReport(
   catalog: VisaCatalog,
@@ -559,7 +749,11 @@ export function createVisaReport(
         code: requirement.code,
         condition: requirement.condition,
         conditionDecision:
-          item.conditions[requirement.code] ?? ("unknown" as const),
+          currentVisaEvaluation(item, assessment.inputHash)?.results?.find(
+            (row) => row.requirementCode === requirement.code,
+          )?.condition ??
+          item.conditions[requirement.code] ??
+          ("unknown" as const),
         ...(explanation
           ? {
               explanation: {
@@ -576,6 +770,7 @@ export function createVisaReport(
   const existing = item.reports.find(
     (row) =>
       row.assessment.inputHash === assessment.inputHash &&
+      visaHash(row.assessment) === visaHash(assessment) &&
       row.kind === kind &&
       row.presentationVersion === 6 &&
       visaHash(row.branding ?? null) === visaHash(branding ?? null) &&
@@ -615,13 +810,16 @@ export function visaReportCurrent(
 ): boolean {
   try {
     return (
+      item.reports.at(-1)?.id === report.id &&
       item.active &&
       !!item.consent &&
       !!item.submission &&
       item.consent.routeVersion === report.assessment.routeVersion &&
       item.submission.inputHash === report.assessment.inputHash &&
       visaHash(visaInputSnapshot(catalog, item, today)) ===
-        report.assessment.inputHash
+        report.assessment.inputHash &&
+      visaHash(assessVisaCase(catalog, item, today + "T12:00:00.000Z")) ===
+        visaHash(report.assessment)
     );
   } catch {
     return false;

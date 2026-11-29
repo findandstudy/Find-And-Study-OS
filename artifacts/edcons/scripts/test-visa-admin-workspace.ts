@@ -110,3 +110,35 @@ test("catalog availability is independent of visa readiness and preserves inacti
   assert.equal(active[0]?.availability?.programs, 8);
   assert.equal(active[0]?.approved, 0);
 });
+
+test("portal lifecycle copy has complete translated keys in all supported locales", () => {
+  const dir = new URL("../src/lib/i18n/translations/", import.meta.url);
+  const english = JSON.parse(
+    readFileSync(new URL("en.json", dir), "utf8"),
+  ).visaWorkflow;
+  const required = [
+    "awaitingAssessment",
+    "explainRequirement",
+    "criticalIncomplete",
+    "evidenceChanged",
+    "uploadTestHint",
+    "withdrawConsent",
+  ];
+  for (const file of readdirSync(dir).filter((file) =>
+    file.endsWith(".json"),
+  )) {
+    const pack = JSON.parse(
+      readFileSync(new URL(file, dir), "utf8"),
+    ).visaWorkflow;
+    assert.deepEqual(
+      Object.keys(pack).sort(),
+      Object.keys(english).sort(),
+      file,
+    );
+    for (const key of required) {
+      assert.ok(pack[key]?.trim(), file + key);
+      if (file !== "en.json")
+        assert.notEqual(pack[key], english[key], file + key);
+    }
+  }
+});

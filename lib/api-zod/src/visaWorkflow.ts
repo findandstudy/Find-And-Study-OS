@@ -64,12 +64,27 @@ export type VisaWorkflowActor = {
   id: number;
   role: string;
   synthetic: boolean;
+  simulation?: true;
+  /** Per-request, server-resolved membership. Never accepted from a command. */
+  recordAccess?: {
+    applicationId: number;
+    studentId: number;
+    student: boolean;
+    agency: boolean;
+    agencyDocuments?: boolean;
+  };
 };
 export type VisaTestApplication = {
+  activationBinding?: {
+    entityType: VisaPipelineType;
+    recordId: string;
+    boardId?: string;
+  };
   /** Server-resolved staging record, never a production enrollment decision. */
   recordBinding?: {
     applicationId: number;
     studentId: number;
+    agentId?: number;
     finalDocumentId: number;
     finalDocumentHash: string;
     confirmedBy: number;
@@ -117,6 +132,7 @@ export type VisaTestDocument = {
   deleted: boolean;
 };
 export type VisaCaseCheck = {
+  condition?: string;
   code: string;
   name: string;
   requirement: "required" | "conditional" | "optional";
@@ -133,6 +149,7 @@ export type VisaCaseCheck = {
   critical: boolean;
 };
 export type VisaCaseAssessment = {
+  evaluationHash?: string;
   policy: string; // Historical reports retain their original scoring policy.
   total: number;
   areas: {
@@ -210,6 +227,21 @@ export type VisaCase = {
   active: boolean;
   documents: VisaTestDocument[];
   conditions: Record<string, boolean | "unknown">;
+  evaluations?: Array<{
+    id: string;
+    inputHash: string;
+    policy: "TEST-KNOWN-ANSWER-1";
+    status: "pending" | "completed" | "cancelled";
+    startedAt: string;
+    completedAt?: string;
+    outputHash?: string;
+    results?: Array<{
+      requirementCode: string;
+      documentHash: string;
+      status: VisaTestDocument["status"];
+      condition?: boolean | "unknown";
+    }>;
+  }>;
   consent?: {
     actorId: number;
     noticeVersion: typeof VISA_TEST_NOTICE;
@@ -257,6 +289,8 @@ export type VisaMockInvitation = {
 };
 export type VisaWorkflowState = {
   schemaVersion: 1;
+  /** Durable, explicitly confirmed synthetic application context, awaiting stage. */
+  registrations?: Record<string, VisaTestApplication>;
   rules: VisaStageRule[];
   configRevision: number;
   cases: Record<string, VisaCase>;
@@ -267,7 +301,12 @@ export type VisaWorkflowResponse = {
   state: Omit<VisaWorkflowState, "cases"> & {
     cases: Record<
       string,
-      VisaCase & { checklist?: VisaCaseCheck[]; sourceBlocked?: boolean }
+      VisaCase & {
+        checklist?: VisaCaseCheck[];
+        sourceBlocked?: boolean;
+        assessmentBlocked?: boolean;
+        evaluationComplete?: boolean;
+      }
     >;
   };
   deliveryMode: "test_only";

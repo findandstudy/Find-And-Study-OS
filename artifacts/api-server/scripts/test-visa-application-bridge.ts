@@ -99,7 +99,17 @@ test("normal application identity survives case, consent, report and repeated ac
   );
   assert.equal(Object.keys(state.cases).length, 1);
   assert.equal(Object.keys(state.invitations).length, 0);
-  const student = { id: app.studentActorId, role: "student", synthetic: true };
+  const student = {
+    id: app.studentActorId,
+    role: "student",
+    synthetic: true,
+    recordAccess: {
+      applicationId: 6,
+      studentId: 11,
+      student: true,
+      agency: false,
+    },
+  };
   assert.throws(
     () => createVisaReport(catalog, item, admin, "preliminary", now),
     /student_submission_required/,
@@ -142,14 +152,24 @@ test("unapproved route never yields an assessment for a linked application", () 
       consentVisaCase(
         catalog,
         item,
-        { id: app.studentActorId, role: "student", synthetic: true },
+        {
+          id: app.studentActorId,
+          role: "student",
+          synthetic: true,
+          recordAccess: {
+            applicationId: 6,
+            studentId: 11,
+            student: true,
+            agency: false,
+          },
+        },
         VISA_TEST_NOTICE,
         now,
       ),
     /unapproved/,
   );
 });
-test("deleted or changed final acceptance, student binding, stage and source document fail revalidation", async () => {
+test("deleted or changed final acceptance and identity fail revalidation; later stages retain access", async () => {
   const { catalog, state, app } = application();
   const item = activateVisaCase(state, catalog, app, admin, now, true);
   const client = (r: any, d: any) =>
@@ -159,9 +179,13 @@ test("deleted or changed final acceptance, student binding, stage and source doc
       }),
     }) as any;
   await validateApplicationBinding(client(row, document), item, "2026-11-29");
+  await validateApplicationBinding(
+    client({ ...row, stage: "enrolled" }, document),
+    item,
+    "2026-11-29",
+  );
   for (const changed of [
     { ...row, studentId: 12 },
-    { ...row, stage: "inquiry" },
     { ...row, institution: "Changed" },
   ])
     await assert.rejects(

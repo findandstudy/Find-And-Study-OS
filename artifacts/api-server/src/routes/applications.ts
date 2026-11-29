@@ -1,3 +1,4 @@
+import { maybeReconcileVisaApplication } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { exactApplicationVersion } from "../lib/applicationVersion";
 import { db, applicationsTable, notesTable, usersTable, studentsTable, leadsTable, agentsTable, commissionsTable, serviceFeesTable, programsTable, universitiesTable, pipelineStagesTable, applicationStageDocumentsTable, documentsTable, settingsTable, lifecycleCascadeStateTable, auditLogsTable, softDelete } from "@workspace/db";
@@ -1401,6 +1402,8 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
     createdSource: app.createdSource,
   }).catch(() => {});
 
+  await maybeReconcileVisaApplication(app.id, req.user!.id);
+
   // Portal automation auto-trigger (fire-and-forget — never blocks response).
   // Fires when a brand-new application is created at a trigger stage (e.g.
   // "inquiry"); the gate inside enforces enabled/triggerStages/scope/dedup.
@@ -2174,6 +2177,8 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
     }
   }
 
+  if (updates.stage !== undefined) await maybeReconcileVisaApplication(app.id, req.user!.id);
+
   // Portal automation auto-trigger (fire-and-forget — never blocks response)
   if (updates.stage !== undefined) {
     maybeEnqueuePortalSubmission({
@@ -2469,6 +2474,7 @@ router.post("/applications/bulk-action", requireAuth, requireRole(...STAFF_ROLES
         await autoCancelSiblingApplications(app.id, app.studentId);
       }
 
+      await maybeReconcileVisaApplication(app.id,user.id);
       updated++;
     }
     if (bulkSkipped.length > 0) {

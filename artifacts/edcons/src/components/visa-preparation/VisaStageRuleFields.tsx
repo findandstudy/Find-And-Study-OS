@@ -40,7 +40,7 @@ export function VisaStageRuleFields({
   const bindingKey = visaStageBindingKey(binding);
   const { t } = useI18n();
   const workflow = useQuery({
-    queryKey: ["visa-workflow"],
+    queryKey: ["visa-workflow", user?.id, user?.role],
     queryFn: () => customFetch<VisaWorkflowResponse>(VISA_WORKFLOW_API),
     retry: false,
     enabled: canConfigure,

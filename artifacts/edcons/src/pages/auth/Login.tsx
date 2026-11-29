@@ -451,7 +451,7 @@ export default function Login() {
         <div className="relative z-10 space-y-4">
           {[
             { icon: Globe2, text: t("login.partnerUniversities") },
-            { icon: Star, text: t("login.visaApproval") },
+            { icon: Star, text: t("visaPreparation.title") },
             { icon: GraduationCap, text: t("login.studentsPlaced") },
           ].map((item, i) => (
             <div key={i} className="flex items-center gap-3 text-white/90">

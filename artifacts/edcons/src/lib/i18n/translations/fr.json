@@ -11704,7 +11704,13 @@
     "requirements": "Exigences satisfaites",
     "stageRuleHint": "Enregistrez ce réglage visa séparément. Les conditions du dossier et le consentement étudiant restent requis.",
     "saveStageFirst": "Enregistrez d’abord le pipeline et l’étape, puis configurez la préparation du visa.",
-    "routeAutomatic": "Les règles sont associées automatiquement selon la nationalité, la résidence, le pays de dépôt et la destination de l’étudiant. Cette étape concerne toutes les destinations."
+    "routeAutomatic": "Les règles sont associées automatiquement selon la nationalité, la résidence, le pays de dépôt et la destination de l’étudiant. Cette étape concerne toutes les destinations.",
+    "awaitingAssessment": "Téléversé — en attente d’évaluation",
+    "explainRequirement": "Expliquer l’exigence",
+    "criticalIncomplete": "Les vérifications obligatoires sont incomplètes. Examinez les éléments manquants ou non résolus.",
+    "evidenceChanged": "Un document a changé. Téléversez ou associez sa dernière version avant de soumettre à nouveau.",
+    "uploadTestHint": "Utilisez uniquement des fichiers TEST synthétiques : PDF, JPG ou PNG, jusqu’à 2 Mo.",
+    "withdrawConsent": "Retirer le consentement"
   },
   "visaAdmin": {
     "overview": "Vue d’ensemble",
