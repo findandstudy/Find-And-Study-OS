@@ -8,6 +8,8 @@ import {
   visaRequirement,
   visaRoute,
   visaSource,
+  visaSourceRoutes,
+  visaSourceCoversRoute,
   visaStep,
   type VisaDestination,
   type VisaCatalog,
@@ -24,8 +26,14 @@ import {
   VisaPreparationError,
 } from "./catalog";
 
-export const MAX_VISA_WORKBOOK = 2 * 1024 * 1024;
-const MAX_VISA_ROWS = 1000;
+import {
+  VISA_MAX_ROWS as MAX_VISA_ROWS,
+  VISA_MAX_WORKBOOK_BYTES,
+  VISA_MAX_EXPANDED_BYTES,
+  VISA_MAX_RECORDS,
+  visaCatalogRows,
+} from "./limits";
+export const MAX_VISA_WORKBOOK = VISA_MAX_WORKBOOK_BYTES;
 const sheetHeaders = {
   Destinasyonlar: ["Country", "Name", "Notes", "Paused"],
   Rotalar: [
@@ -50,6 +58,7 @@ const sheetHeaders = {
     "Conflict",
     "AuthorityType",
     "AuthorizationURL",
+    "AdditionalRouteCodes",
   ],
   Belgeler: [
     "RouteCode",
@@ -98,7 +107,7 @@ function checkWorkbookSize(file: Buffer) {
     offset + size !== end
   )
     throw invalid();
-  const limit = 12 * 1024 * 1024;
+  const limit = VISA_MAX_EXPANDED_BYTES;
   let expanded = 0;
   const names = new Set<string>();
   for (let index = 0; index < entries; index++) {
@@ -180,9 +189,12 @@ function getLines(workbook: XLSX.WorkBook, sheet: SheetName): WorkbookLine[] {
   if (
     sheet === "Kaynaklar" &&
     table?.["!ref"] &&
-    XLSX.utils.decode_range(table["!ref"]).e.c === 7
+    [7, 9].includes(XLSX.utils.decode_range(table["!ref"]).e.c)
   )
-    expected = expected.slice(0, 8);
+    expected = expected.slice(
+      0,
+      XLSX.utils.decode_range(table["!ref"]).e.c + 1,
+    );
   if (!table || !table["!ref"])
     throw new VisaPreparationError(422, "missing_sheet");
   const used = XLSX.utils.decode_range(table["!fullref"] ?? table["!ref"]);
@@ -391,6 +403,13 @@ export function prepareVisaWorkbook(
     const parsed = visaSource.safeParse({
       code: c.SourceCode,
       routeCode: c.RouteCode,
+      ...(c.AdditionalRouteCodes
+        ? {
+            additionalRouteCodes: c.AdditionalRouteCodes.split(",")
+              .map((code) => code.trim())
+              .filter(Boolean),
+          }
+        : {}),
       institution: c.Institution,
       url: c.OfficialURL,
       text: c.Text,
@@ -405,7 +424,11 @@ export function prepareVisaWorkbook(
       continue;
     }
     const { code, routeCode } = parsed.data;
-    if (!proposedRoutes.has(routeCode) && !current.routes[routeCode]) {
+    if (
+      visaSourceRoutes(parsed.data).some(
+        (code) => !proposedRoutes.has(code) && !current.routes[code],
+      )
+    ) {
       mark(line, "unknown_route");
       continue;
     }
@@ -417,6 +440,9 @@ export function prepareVisaWorkbook(
     }
     const data = {
       ...parsed.data,
+      ...(!("AdditionalRouteCodes" in c) && existing?.additionalRouteCodes
+        ? { additionalRouteCodes: existing.additionalRouteCodes }
+        : {}),
       ...(!("AuthorityType" in c) && existing?.authorityType
         ? { authorityType: existing.authorityType }
         : {}),
@@ -434,7 +460,7 @@ export function prepareVisaWorkbook(
       proposedSources.get(sourceCode)?.data ??
       (current.sources[sourceCode] &&
         visaEditableData(current.sources[sourceCode]));
-    return source?.routeCode === routeCode;
+    return source ? visaSourceCoversRoute(source, routeCode) : false;
   }
   for (const line of documents) {
     if (line.result.issue) continue;
@@ -541,6 +567,38 @@ export function prepareVisaWorkbook(
     }
     setChange(line, initial, data);
   }
+  const merged = {
+    ...current,
+    routes: { ...current.routes },
+    sources: { ...current.sources },
+    destinations: { ...current.destinations },
+  };
+  for (const { data } of proposedRoutes.values())
+    merged.routes[data.code] = {
+      activeVersion: null,
+      versions: [],
+      draft: { data, editors: [], savedAt: "" },
+    };
+  for (const { data } of proposedSources.values())
+    merged.sources[data.code] = {
+      activeVersion: null,
+      versions: [],
+      draft: { data, editors: [], savedAt: "" },
+    };
+  for (const { data } of proposedDestinations.values())
+    merged.destinations[data.country] = {
+      data,
+      updatedAt: "",
+      updatedBy: 0,
+      history: [],
+    };
+  if (
+    (visaCatalogRows(merged) > MAX_VISA_ROWS ||
+      Object.keys(merged.routes).length > VISA_MAX_RECORDS ||
+      Object.keys(merged.sources).length > VISA_MAX_RECORDS) &&
+    lines[0]
+  )
+    mark(lines[0], "catalog_limit");
   const rows = lines.map((line) => line.result);
   const canImport = rows.every(
     (row) => row.action !== "error" && row.action !== "conflict",
@@ -587,6 +645,7 @@ export function createVisaWorkbook(catalog: VisaCatalog): Buffer {
       String(x.conflict),
       x.authorityType ?? "",
       x.authorizationUrl ?? "",
+      (x.additionalRouteCodes ?? []).join(","),
     ]),
     Belgeler: routes.flatMap((x) =>
       x.requirements.map((d) => [
@@ -615,11 +674,16 @@ export function createVisaWorkbook(catalog: VisaCatalog): Buffer {
       name,
     );
   }
-  return XLSX.write(workbook, {
+  if (visaCatalogRows(catalog) > MAX_VISA_ROWS)
+    throw new VisaPreparationError(422, "catalog_limit");
+  const file = XLSX.write(workbook, {
     type: "buffer",
     bookType: "xlsx",
     compression: true,
   });
+  // A file emitted by this endpoint must pass the same bounded parser envelope.
+  checkWorkbookSize(file);
+  return file;
 }
 
 export function visaTestWorkbook(now: Date): Buffer {

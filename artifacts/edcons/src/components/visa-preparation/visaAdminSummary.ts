@@ -1,5 +1,6 @@
 import {
   publishedVisaVersion,
+  visaSourceRoutes,
   visaEditableData,
   type VisaCatalogResponse,
 } from "@workspace/api-zod";
@@ -28,7 +29,9 @@ export function visaDestinationSummary(
     );
     const routeCodes = new Set(routes.map((row) => visaEditableData(row).code));
     const sources = Object.values(current.catalog.sources).filter((row) =>
-      routeCodes.has(visaEditableData(row).routeCode),
+      visaSourceRoutes(visaEditableData(row)).some((code) =>
+        routeCodes.has(code),
+      ),
     );
     const approved = routes.filter((row) => {
       const active = publishedVisaVersion(row);
