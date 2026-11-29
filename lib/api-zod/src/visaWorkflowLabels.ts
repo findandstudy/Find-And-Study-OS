@@ -35,7 +35,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "خطوات الإجراء",
     "documentName": "اسم المستند",
     "routeLabel": "رمز المسار",
-    "instructionsLabel": "تعليمات الكتابة"
+    "instructionsLabel": "تعليمات الكتابة",
+    "checklist": "قائمة التحقق من المستندات"
   },
   "bn": {
     "title": "প্রস্তুতির কার্যপ্রবাহ",
@@ -72,7 +73,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "প্রক্রিয়ার ধাপ",
     "documentName": "নথির নাম",
     "routeLabel": "পথের কোড",
-    "instructionsLabel": "লেখার নির্দেশনা"
+    "instructionsLabel": "লেখার নির্দেশনা",
+    "checklist": "নথির যাচাইতালিকা"
   },
   "en": {
     "title": "Preparation workflow",
@@ -109,7 +111,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "Process steps",
     "documentName": "Document name",
     "routeLabel": "Route code",
-    "instructionsLabel": "Writing instructions"
+    "instructionsLabel": "Writing instructions",
+    "checklist": "Document checklist"
   },
   "es": {
     "title": "Flujo de preparación",
@@ -146,7 +149,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "Pasos del proceso",
     "documentName": "Nombre del documento",
     "routeLabel": "Código de ruta",
-    "instructionsLabel": "Instrucciones de redacción"
+    "instructionsLabel": "Instrucciones de redacción",
+    "checklist": "Lista de documentos"
   },
   "fa": {
     "title": "روند آماده‌سازی",
@@ -183,7 +187,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "مراحل فرایند",
     "documentName": "نام مدرک",
     "routeLabel": "کد مسیر",
-    "instructionsLabel": "دستورهای نگارش"
+    "instructionsLabel": "دستورهای نگارش",
+    "checklist": "فهرست بررسی مدارک"
   },
   "fr": {
     "title": "Parcours de préparation",
@@ -220,7 +225,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "Étapes de la procédure",
     "documentName": "Nom du document",
     "routeLabel": "Code du parcours",
-    "instructionsLabel": "Consignes rédactionnelles"
+    "instructionsLabel": "Consignes rédactionnelles",
+    "checklist": "Liste de contrôle des documents"
   },
   "hi": {
     "title": "तैयारी कार्यप्रवाह",
@@ -257,7 +263,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "प्रक्रिया के चरण",
     "documentName": "दस्तावेज़ का नाम",
     "routeLabel": "मार्ग कोड",
-    "instructionsLabel": "लेखन निर्देश"
+    "instructionsLabel": "लेखन निर्देश",
+    "checklist": "दस्तावेज़ जाँच सूची"
   },
   "id": {
     "title": "Alur persiapan",
@@ -294,7 +301,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "Tahapan proses",
     "documentName": "Nama dokumen",
     "routeLabel": "Kode rute",
-    "instructionsLabel": "Petunjuk penulisan"
+    "instructionsLabel": "Petunjuk penulisan",
+    "checklist": "Daftar periksa dokumen"
   },
   "it": {
     "title": "Flusso di preparazione",
@@ -331,7 +339,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "Fasi del processo",
     "documentName": "Nome documento",
     "routeLabel": "Codice del percorso",
-    "instructionsLabel": "Istruzioni di scrittura"
+    "instructionsLabel": "Istruzioni di scrittura",
+    "checklist": "Lista di controllo dei documenti"
   },
   "kk": {
     "title": "Дайындық жұмыс барысы",
@@ -368,7 +377,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "Процесс қадамдары",
     "documentName": "Құжат атауы",
     "routeLabel": "Бағыт коды",
-    "instructionsLabel": "Мәтін жазу нұсқаулары"
+    "instructionsLabel": "Мәтін жазу нұсқаулары",
+    "checklist": "Құжаттарды тексеру тізімі"
   },
   "ko": {
     "title": "준비 절차",
@@ -405,7 +415,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "절차 단계",
     "documentName": "문서 이름",
     "routeLabel": "경로 코드",
-    "instructionsLabel": "작성 지침"
+    "instructionsLabel": "작성 지침",
+    "checklist": "서류 확인 목록"
   },
   "ky": {
     "title": "Даярдык иш агымы",
@@ -442,7 +453,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "Иштин кадамдары",
     "documentName": "Документтин аталышы",
     "routeLabel": "Маршруттун коду",
-    "instructionsLabel": "Жазуу нускамалары"
+    "instructionsLabel": "Жазуу нускамалары",
+    "checklist": "Документтерди текшерүү тизмеси"
   },
   "ne": {
     "title": "तयारी कार्यप्रवाह",
@@ -479,7 +491,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "प्रक्रियाका चरणहरू",
     "documentName": "कागजातको नाम",
     "routeLabel": "मार्ग कोड",
-    "instructionsLabel": "लेखन निर्देशन"
+    "instructionsLabel": "लेखन निर्देशन",
+    "checklist": "कागजात जाँचसूची"
   },
   "pt": {
     "title": "Fluxo de preparação",
@@ -516,7 +529,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "Etapas do processo",
     "documentName": "Nome do documento",
     "routeLabel": "Código da rota",
-    "instructionsLabel": "Instruções de redação"
+    "instructionsLabel": "Instruções de redação",
+    "checklist": "Lista de verificação de documentos"
   },
   "ru": {
     "title": "Процесс подготовки",
@@ -553,7 +567,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "Этапы процедуры",
     "documentName": "Название документа",
     "routeLabel": "Код маршрута",
-    "instructionsLabel": "Указания к тексту"
+    "instructionsLabel": "Указания к тексту",
+    "checklist": "Контрольный список документов"
   },
   "tg": {
     "title": "Раванди омодагӣ",
@@ -590,7 +605,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "Қадамҳои раванд",
     "documentName": "Номи ҳуҷҷат",
     "routeLabel": "Рамзи масир",
-    "instructionsLabel": "Дастурҳои навиштан"
+    "instructionsLabel": "Дастурҳои навиштан",
+    "checklist": "Рӯйхати санҷиши ҳуҷҷатҳо"
   },
   "tk": {
     "title": "Taýýarlyk iş akymy",
@@ -627,7 +643,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "Tapgyrlar",
     "documentName": "Resminamanyň ady",
     "routeLabel": "Ugur kody",
-    "instructionsLabel": "Ýazuw görkezmeleri"
+    "instructionsLabel": "Ýazuw görkezmeleri",
+    "checklist": "Resminamalary barlamak sanawy"
   },
   "tr": {
     "title": "Hazırlık iş akışı",
@@ -664,7 +681,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "Süreç adımları",
     "documentName": "Belge adı",
     "routeLabel": "Rota kodu",
-    "instructionsLabel": "Yazım talimatları"
+    "instructionsLabel": "Yazım talimatları",
+    "checklist": "Belge kontrol listesi"
   },
   "uk": {
     "title": "Процес підготовки",
@@ -701,7 +719,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "Етапи процесу",
     "documentName": "Назва документа",
     "routeLabel": "Код маршруту",
-    "instructionsLabel": "Інструкції з написання"
+    "instructionsLabel": "Інструкції з написання",
+    "checklist": "Контрольний список документів"
   },
   "ur": {
     "title": "تیاری کا طریقۂ کار",
@@ -738,7 +757,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "عمل کے مراحل",
     "documentName": "دستاویز کا نام",
     "routeLabel": "راستے کا کوڈ",
-    "instructionsLabel": "تحریری ہدایات"
+    "instructionsLabel": "تحریری ہدایات",
+    "checklist": "دستاویزات کی جانچ کی فہرست"
   },
   "uz": {
     "title": "Tayyorgarlik jarayoni",
@@ -775,7 +795,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "Jarayon qadamlari",
     "documentName": "Hujjat nomi",
     "routeLabel": "Yo‘nalish kodi",
-    "instructionsLabel": "Yozish ko‘rsatmalari"
+    "instructionsLabel": "Yozish ko‘rsatmalari",
+    "checklist": "Hujjatlarni tekshirish roʻyxati"
   },
   "vi": {
     "title": "Quy trình chuẩn bị",
@@ -812,7 +833,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "Các bước quy trình",
     "documentName": "Tên tài liệu",
     "routeLabel": "Mã tuyến",
-    "instructionsLabel": "Hướng dẫn soạn thảo"
+    "instructionsLabel": "Hướng dẫn soạn thảo",
+    "checklist": "Danh sách kiểm tra hồ sơ"
   },
   "zh": {
     "title": "准备流程",
@@ -849,6 +871,7 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "steps": "流程步骤",
     "documentName": "文件名称",
     "routeLabel": "路线代码",
-    "instructionsLabel": "写作指令"
+    "instructionsLabel": "写作指令",
+    "checklist": "材料核对清单"
   }
 };

@@ -1,5 +1,5 @@
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { usePipelineStages } from "@/hooks/use-pipeline-stages";
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useI18n } from "@/hooks/use-i18n";
+import { downloadApplicationStageDocument } from "@/lib/downloadApplicationStageDocument";
 import { validateApplicationDocumentFileObj as validateFile, sanitizeFileName, APPLICATION_DOCUMENT_ACCEPT_ATTRIBUTE, APPLICATION_DOCUMENT_HELP_TEXT } from "@/lib/fileUploadValidation";
 
 const BASE_URL = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
@@ -64,9 +65,10 @@ interface ApplicationDocumentsPanelProps {
   /** Current pipeline stage key for this application — used to hide
    *  future-stage upload zones from students/agents. */
   currentStage?: string;
+  compact?: boolean;
 }
 
-export function ApplicationDocumentsPanel({ applicationId, userRole, userId, currentStage }: ApplicationDocumentsPanelProps) {
+export function ApplicationDocumentsPanel({ applicationId, userRole, userId, currentStage, compact }: ApplicationDocumentsPanelProps) {
   const { t } = useI18n();
 
   const { data: allDocs = [] } = useQuery({
@@ -95,9 +97,12 @@ export function ApplicationDocumentsPanel({ applicationId, userRole, userId, cur
 
   // Categories shown are pipeline stages where uploadPermissionLevel != 'none'
   // (excluding the missing_docs note-only stage), preserving pipeline order.
-  const docCategories = pipelineStages
+  const configuredCategories = pipelineStages
     .filter(s => (s.uploadPermissionLevel ?? "none") !== "none" && s.key !== "missing_docs" && s.key !== "upload_payment")
     .map(s => s.key);
+  const docCategories = Array.from(new Set([...configuredCategories,
+    ...(allDocs as any[]).filter(doc=>!doc.isMissingDocNote).map(doc=>String(doc.stage))]))
+    .sort((a,b)=>userRole==='student' ? Number(b===currentStage)-Number(a===currentStage) : 0);
 
   function getCategoryLabel(category: string): string {
     const translated = t(`apply.appDocLabel_${category}`);
@@ -106,7 +111,7 @@ export function ApplicationDocumentsPanel({ applicationId, userRole, userId, cur
   }
 
   return (
-    <div className="bg-card rounded-2xl border shadow-sm p-6 space-y-4">
+    <div className={compact ? "space-y-3" : "bg-card rounded-2xl border shadow-sm p-6 space-y-4"}>
       <h2 className="font-semibold text-foreground flex items-center gap-2">
         <FileText className="w-4 h-4 text-muted-foreground" />
         {t("apply.applicationDocuments")}
@@ -122,7 +127,7 @@ export function ApplicationDocumentsPanel({ applicationId, userRole, userId, cur
           const isFuture = restrictFuture && isFutureCategory(category);
           if (isFuture && docs.length === 0) return null;
           const stageMeta = stageByKey.get(category);
-          const uploadLevel = (stageMeta?.uploadPermissionLevel ?? "everyone") as string;
+          const uploadLevel = (stageMeta?.uploadPermissionLevel ?? "none") as string;
           return (
             <CategorySection
               isAgent={isAgent}
@@ -167,6 +172,7 @@ function CategorySection({
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(docs.length > 0);
+  useEffect(() => { if (docs.length > 0) setExpanded(true); }, [docs.length]);
   const { toast } = useToast();
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -270,13 +276,9 @@ function CategorySection({
     if (fileRef.current) fileRef.current.value = "";
   }
 
-  function handleDownload(doc: any) {
-    const downloadUrl = `${BASE_URL}/api/applications/${applicationId}/stage-documents/${doc.id}/download`;
-    const a = document.createElement("a");
-    a.href = downloadUrl;
-    a.download = doc.fileName;
-    a.target = "_blank";
-    a.click();
+  async function handleDownload(doc: any) {
+    try { await downloadApplicationStageDocument(applicationId, doc.id, doc.fileName); }
+    catch { toast({title:t("common.error"),variant:"destructive"}); }
   }
 
   return (
@@ -319,13 +321,14 @@ function CategorySection({
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex shrink-0 items-center gap-1">
                     <Button
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7"
                       onClick={() => handleDownload(doc)}
                       title={t("appDocsPanel.download")}
+                      aria-label={t("appDocsPanel.download") + " · " + doc.fileName}
                     >
                       <Download className="w-3.5 h-3.5" />
                     </Button>

@@ -11710,7 +11710,8 @@
     "criticalIncomplete": "Les vérifications obligatoires sont incomplètes. Examinez les éléments manquants ou non résolus.",
     "evidenceChanged": "Un document a changé. Téléversez ou associez sa dernière version avant de soumettre à nouveau.",
     "uploadTestHint": "Utilisez uniquement des fichiers TEST synthétiques : PDF, JPG ou PNG, jusqu’à 2 Mo.",
-    "withdrawConsent": "Retirer le consentement"
+    "withdrawConsent": "Retirer le consentement",
+    "checklist": "Liste de contrôle des documents"
   },
   "visaAdmin": {
     "overview": "Vue d’ensemble",

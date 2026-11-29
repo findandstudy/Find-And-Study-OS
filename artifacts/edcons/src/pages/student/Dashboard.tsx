@@ -1,3 +1,4 @@
+import { StudentApplicationStage } from "@/components/StudentApplicationStage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
@@ -286,43 +287,9 @@ export default function StudentDashboard() {
 
         {latestApp ? (
           <Card className="p-6 border-none shadow-lg shadow-black/5">
-            <div className="flex items-start justify-between mb-8">
-              <div>
-                <h2 className="font-display font-bold text-xl text-foreground">{t("studentDash.applicationProgress")}</h2>
-                <p className="text-muted-foreground text-sm mt-1 flex items-center gap-1">
-                  <MapPin className="w-4 h-4" /> {t("studentDash.applicationNumber", { id: latestApp.id })}
-                </p>
-              </div>
-              {stageInfo && (
-                <Badge className={`${stageInfo.color} text-white text-sm px-4 py-1.5`}>
-                  {t(stageInfo.labelKey)}
-                </Badge>
-              )}
-            </div>
-            <div className="relative">
-              <div className="absolute top-5 left-5 right-5 h-0.5 bg-border" />
-              <div className="relative flex justify-between">
-                {STEPS.map((step, i) => {
-                  const info = STAGE_META[step];
-                  const isDone = currentStep > i + 1;
-                  const isCurrent = currentStep === i + 1;
-                  return (
-                    <div key={step} className="flex flex-col items-center gap-3 relative z-10">
-                      <div className={`w-10 h-10 rounded-full border-2 flex items-center justify-center text-xs font-bold transition-all
-                        ${isDone ? 'bg-primary border-primary text-white shadow-md shadow-primary/25' :
-                          isCurrent ? 'bg-white border-primary text-primary shadow-md shadow-primary/25' :
-                          'bg-background border-border text-muted-foreground'}`}>
-                        {isDone ? <CheckCircle className="w-5 h-5" /> : i + 1}
-                      </div>
-                      <p className={`text-xs font-medium text-center max-w-[70px] leading-tight hidden sm:block
-                        ${isCurrent ? 'text-primary font-bold' : isDone ? 'text-foreground' : 'text-muted-foreground'}`}>
-                        {t(info.labelKey)}
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <h2 className="mb-4 font-display font-bold text-xl">{t("studentDash.applicationProgress")}</h2>
+            <StudentApplicationStage stage={latestApp.stage} applicationId={latestApp.id}/>
+
           </Card>
         ) : (
           <Card className="p-12 border-none shadow-lg shadow-black/5 text-center border-2 border-dashed border-primary/20">

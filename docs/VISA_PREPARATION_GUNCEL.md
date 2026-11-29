@@ -1,4 +1,22 @@
-# Güncel — 30 Kasım 2026, staging süreç zinciri
+# Güncel — 30 Kasım 2026, öğrenci ekranları ve kontrol listesi
+
+[Öğrenci dashboard](https://staging.findandstudy.com/student) · [My Applications](https://staging.findandstudy.com/student/applications) · [Vize portalı](https://staging.findandstudy.com/student/visa-preparation) · [Taslak PR #52](https://github.com/findandstudy/Find-And-Study-OS/pull/52)
+
+Kaynak `329d3623ffa9ecd65c72c6c2b75da520e21d81be`; staging entegrasyon `3329bd78631cb1b482ff6eab01823eb5c49715dc`; release `staging-20261129T225230Z-3329bd78631c`. Build/deploy exit0, full API/UI TypeScript/build, frontend206/admin5/API79 PASS, 23 dil parity. Ayrı feature branch/PR; production/migration/gerçek gönderim yok.
+
+- Öğrenci aşama ekranları yetkisi olmayan yönetim pipeline API'sini kullanıyordu. Yeni salt-okunur `/students/me/application-stages`, yalnız sunucunun kendi application ve issued-document kayıtlarından çözdüğü anahtarların görünüm metadata'sını döndürür. Gönderen/şablon, geçiş yetkisi, başka öğrenci veya gelecek aşamalar açılmaz. Staging normal student15 üzerinde yalnız `offer_received` ve `final_acceptance` doğrulandı.
+- Dashboard ve My Applications aynı mevcut aşama bileşenini kullanır; `final_acceptance` ham anahtarı yerine **Final Acceptance Letter** gösterilir. Aşama sırasından tamamlanmış milestone veya yüzde uydurulmaz. Öğrenciye tüm gelecekteki yönetim aşamalarını açma kararı alınmadı.
+- Belgesi olan kategori, upload ayarı bulunmasa da okunabilir; bilinmeyen kategoride upload yetkisi varsayılmaz. Mevcut aşama ilk sıradadır, async gelen belgelerin grubu açılır. Download düğmeleri hover'a bağlı değildir; authenticated Blob download ve hata toast'u eklendi. Mevcut belge yükleme/silme izinleri API'de korunur. My Applications çerçeve/boşlukları sadeleştirildi.
+- Öğrenci düzenlemedeki `educationRecords=[]` yeni referansı, yükleme sırasında formu tekrar tekrar set eden effect bağımlılığıydı. Default boş dizi kaldırıldı; kayıt henüz gelmediyse optional lookup kullanılır. Minified React185 için update-depth döngüsü giderildi. Yönetici API'sinden TEST student11 detail GET başarılıdır; **yönetici düzenleme popup'ının yeni sürümde browser kabulü henüz yapılmadı**, açık normal öğrenci oturumu staff düzenlemesini yetkilendirmez.
+- Yeni immutable rapor presentation7: kontrol listesi dondurulmuş assessment findings'den, durum ve kaynak koduyla gelir; web/AI/katalogdan indirme anında yeni bilgi alınmaz. 23 dilde başlık; eski presentation6/v9 bytes değişmez. Uzun örnek önce21 sayfa ile reddedildi; satır özeti kompaktlaştırıldı, tüm ayrıntılar guidance bölümünde korundu; mevcut20 sayfa tavanı değiştirilmeden19 sayfa PASS.
+
+**Staging UI kabulü:** normal TEST user15/student11/application6 ile dashboardda Final Acceptance Letter; My Applications'ta final kabul ve offer grupları, görünür download; final kabul PDF'si UI'den indirildi (1 sayfa). Vize menüsü ve iç sayfası normal hesapta açıldı. Completed report v10 oluşturuldu, PDF UI'den indirildi (4 sayfa), dört sayfa görsel kontrol edildi; 16 gereklilik checkbox/durum/kaynakları ve ayrıntılar var. Skor95 değişmedi; önceki v9 tekrar indirilip SHA256 `39779b1a494457e0ab75a3a9ac724a56a33ca5537bdfa3855b59d03a8adf9230` aynı kaldı. Normal TEST veri ve izin sınırları korundu.
+
+**Karar bekleyen:** kullanıcının screenshot'ındaki turuncu “viewing as” oturumunda vize menüsü yok; `originalSid` vize guard'ında bilinçli deny edilir. Normal öğrenci girişinin menüsü çalışıyor. Salt-okunur yönetici önizleme önerisi kullanıcıya sorulacak; rıza/yükleme/gönderim/evaluation yetkisi açılmadı. Bu politika değiştirilmedi.
+
+---
+
+# Önceki güncel — 30 Kasım 2026, staging süreç zinciri
 
 [Yönetim](https://staging.findandstudy.com/admin/visa-preparation) · [Öğrenci TEST portalı](https://staging.findandstudy.com/student/visa-preparation) · [Taslak PR #51](https://github.com/findandstudy/Find-And-Study-OS/pull/51)
 
