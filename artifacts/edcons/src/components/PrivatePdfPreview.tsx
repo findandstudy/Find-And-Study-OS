@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as pdfjs from "pdfjs-dist";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { fetchBoundedPdf, runBoundedPdfPreview } from "@/lib/pdfPreviewRuntime";
+import { runBoundedPdfPreview } from "@/lib/pdfPreviewRuntime";
 import { useI18n } from "@/hooks/use-i18n";
 import { Button } from "@/components/ui/button";
 
@@ -12,10 +12,10 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
 
 /** Only locally fetched, authorized blobs enter this viewer. No embedded PDF scripts. */
 export default function PrivatePdfPreview({
-  src,
+  data,
   name,
 }: {
-  src: string;
+  data?: ArrayBuffer;
   name: string;
 }) {
   const { t } = useI18n();
@@ -32,24 +32,27 @@ export default function PrivatePdfPreview({
     setPage(1);
     setFailed(false);
     setBusy(true);
-    void runBoundedPdfPreview(null, controller.signal, async (signal) => {
-      if (!src.startsWith("blob:")) throw Error("Private PDF blob required");
-      const data = await fetchBoundedPdf(src, signal);
-      if (signal.aborted) return;
-      loading = pdfjs.getDocument({ data });
-      const destroy = () => {
-        void loading?.destroy().catch(() => undefined);
-      };
-      signal.addEventListener("abort", destroy, { once: true });
-      try {
-        const pdf = await loading.promise;
+    void runBoundedPdfPreview(
+      data?.byteLength,
+      controller.signal,
+      async (signal) => {
+        if (!data?.byteLength) throw Error("Private PDF data required");
         if (signal.aborted) return;
-        doc.current = pdf;
-        setPages(pdf.numPages);
-      } finally {
-        signal.removeEventListener("abort", destroy);
-      }
-    }).catch(() => {
+        loading = pdfjs.getDocument({ data: data.slice(0) });
+        const destroy = () => {
+          void loading?.destroy().catch(() => undefined);
+        };
+        signal.addEventListener("abort", destroy, { once: true });
+        try {
+          const pdf = await loading.promise;
+          if (signal.aborted) return;
+          doc.current = pdf;
+          setPages(pdf.numPages);
+        } finally {
+          signal.removeEventListener("abort", destroy);
+        }
+      },
+    ).catch(() => {
       if (!controller.signal.aborted) {
         setFailed(true);
         setBusy(false);
@@ -60,7 +63,7 @@ export default function PrivatePdfPreview({
       doc.current = null;
       void loading?.destroy().catch(() => undefined);
     };
-  }, [src]);
+  }, [data]);
   useEffect(() => {
     const pdf = doc.current,
       el = canvas.current;

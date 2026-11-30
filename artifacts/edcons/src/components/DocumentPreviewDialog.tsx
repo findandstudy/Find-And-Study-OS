@@ -71,7 +71,7 @@ function DocumentPreviewDialog({ state, onClose }: { state: PreviewState | null;
         </div>
       );
     } else if (state.kind === "pdf" && state.canvasPdf) {
-      body = <Suspense fallback={<div role="status" className="p-4">{t("common.loading")}</div>}><PrivatePdfPreview src={state.href} name={state.name || t("common.preview")} /></Suspense>;
+      body = <Suspense fallback={<div role="status" className="p-4">{t("common.loading")}</div>}><PrivatePdfPreview data={state.pdfData} name={state.name || t("common.preview")} /></Suspense>;
     } else {
       // pdf (and any other inline-renderable type) -> iframe
       body = (

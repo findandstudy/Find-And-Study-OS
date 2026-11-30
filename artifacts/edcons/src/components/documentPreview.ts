@@ -18,4 +18,5 @@ export interface PreviewTarget {
   revokeOnClose?: boolean;
   /** Render a fetched private PDF without relying on a browser PDF plugin. */
   canvasPdf?: boolean;
+  pdfData?: ArrayBuffer;
 }
