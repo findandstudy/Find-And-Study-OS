@@ -155,7 +155,7 @@ export function completeVisaEvaluation(
   now: string,
 ) {
   const job = item.evaluations?.find((row) => row.id === id);
-  if (!job || ![VISA_SYNTHETIC_EVALUATOR, "TEST-DOCUMENT-REVIEW-1"].includes(job.policy))
+  if (!job || ![VISA_SYNTHETIC_EVALUATOR, "TEST-DOCUMENT-REVIEW-1", "TEST-DOCUMENT-REVIEW-2"].includes(job.policy))
     throw new VisaPreparationError(409, "stale_revision");
   if (job.status === "cancelled") return false;
   const input = visaHash(visaInputSnapshot(catalog, item, now.slice(0, 10)));
@@ -187,6 +187,7 @@ export function completeVisaEvaluation(
     new Set(results.map((row) => row.requirementCode)).size !== results.length
   )
     throw new VisaPreparationError(409, "stale_revision");
+  const { route } = currentVisaRules(catalog, item, now.slice(0, 10));
   for (const result of results) {
     const doc = item.documents
       .filter(
@@ -195,6 +196,20 @@ export function completeVisaEvaluation(
       .at(-1);
     if (!doc || doc.hash !== result.documentHash)
       throw new VisaPreparationError(409, "application_binding_changed");
+    if (result.conditionEffects?.length) {
+      if (job.policy !== "TEST-DOCUMENT-REVIEW-2" || result.conditionEffects.length > 100 ||
+          new Set(result.conditionEffects.map(effect => effect.requirementCode)).size !== result.conditionEffects.length)
+        throw new VisaPreparationError(409, "report_integrity");
+      for (const effect of result.conditionEffects) {
+        const target = route.data.requirements.find(row => row.code === effect.requirementCode);
+        if (!target || target.requirement !== "conditional" || target.sourceCode !== effect.sourceCode ||
+            !/^[a-f0-9]{64}$/.test(effect.evidenceHash) ||
+            (effect.value !== "unknown" && (typeof effect.value !== "boolean" || result.areas?.consistency !== true)))
+          throw new VisaPreparationError(409, "report_integrity");
+        const sourceVersion = visaInputSnapshot(catalog, item, now.slice(0, 10)).sourceVersions[effect.sourceCode];
+        if (effect.sourceVersion !== sourceVersion) throw new VisaPreparationError(409, "report_integrity");
+      }
+    }
   }
   job.results = structuredClone(results);
   job.outputHash = visaHash(results);
