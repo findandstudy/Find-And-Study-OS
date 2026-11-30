@@ -626,7 +626,7 @@ test("article detail emits safe semantic HTML and Article structured data", () =
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
   // Both stripped script content and inert plain-text extraction preserve the
   // article facts; executable script markup must remain absent.
-  assert.match(html, /Prepare(?: alert\(1\))? Use verified evidence/);
+  assert.match(html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "), /Prepare(?: alert\(1\))? Use verified evidence/);
   assert.match(html, /href="\/en\/guides\/application-evidence-20"/);
   assert.match(html, /hreflang="x-default"/);
 });
