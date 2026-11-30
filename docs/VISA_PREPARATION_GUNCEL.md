@@ -1,3 +1,14 @@
+# Güncel — 30 Kasım 2026, 27 writer sınıflandırması
+
+[Taslak PR61](https://github.com/findandstudy/Find-And-Study-OS/pull/61) · [CI run46411363311](https://github.com/findandstudy/Find-And-Study-OS/actions/runs/46411363311) · [Ayrıntılı doğrulama](TENANT_WRITER_CLASSIFICATION_2026-11-30.md)
+
+27 eksik kayıt sahiplik/risk/sorumlu/işlem açıklamasıyla eklendi. **239/239 dosya, 3.076 işlem noktası, 0 sınıflandırma hatası; 0 pilot izni, 239 karantina.** Eski212 kayıt/politika/precedence, tarayıcı ve workflow aynıdır. Strict denetim185 yüksek/kritik karantinayı reddetmeye devam eder. Yeni7 negatif/pozitif scanner testi ve11 Linux gate testi: **18/18 PASS**.
+
+Exact kod3de3f421 CI: Windows ve2 PostgreSQL SUCCESS; Linux typecheck/build/i18n ve **writer inventory PASS**, ardından ayrı **legacy role-gate drift FAIL**. Yerelde bu ayrı envanter77 sapma verir; otomatik kabul edilmedi. Genel CI yeşil değildir, PR taslaktır. Eylül frozen review manifesti ve bağımsız review sınırı da değiştirilmedi.
+
+Vize runtime/UI/PDF kodu, DB, kaynaklar, belgeler, raporlar, rıza ve skorlar değiştirilmedi. Deploy/migration/model/send çalıştırılmadı. Staging5fef702083729b67b780a9bfd1b94c1e95e99e6f/release staging-20261130T112937Z-5fef70208372 korunur; önceki PDF/output klasörleri aynıdır. Bu görev yeni UI testi iddiası taşımaz.
+
+---
 # Güncel — 30 Kasım 2026, Urduca CI eşliği düzeltmesi
 
 [Urduca programlar](https://staging.findandstudy.com/ur/programs) · [Taslak PR60](https://github.com/findandstudy/Find-And-Study-OS/pull/60) · [Ayrıntılı kabul notu](PUBLIC_LIST_COPY_PARITY_2026-11-30.md)
