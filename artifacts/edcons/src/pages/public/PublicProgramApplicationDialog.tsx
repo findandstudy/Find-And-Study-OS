@@ -1,4 +1,5 @@
 import { GpaInput } from "@/components/GpaInput";
+import { splitGpa } from "@workspace/api-zod/grades";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { StudentDocumentIntake } from "@/components/StudentDocumentIntake";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -674,14 +675,13 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
           else if (gl === "m" || gl === "male") val = "male";
           else continue;
         }
+        if (fk === "gpa") {
+          const raw = data.gpaRaw ?? val;
+          const grade = splitGpa(raw, data.gpaRaw != null ? undefined : data.gpaScale);
+          val = grade ? `${grade.score} / ${grade.scale}` : raw;
+        }
         (newForm as any)[fk] = String(val);
         newExtracted.add(fk);
-        // The server normalizes any source GPA scale (4.0/5/10/20/raw)
-        // into a 0-100 percent string and adds gpaScale=100. Lock the
-        // grading system to /100 so the value displayed matches.
-        if (fk === "gpa" && (data.gpaScale === 100 || data.gpaScale === "100")) {
-          (newForm as any).gradingSystem = "100";
-        }
       }
     }
 
