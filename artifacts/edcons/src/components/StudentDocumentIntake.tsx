@@ -92,6 +92,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
           </>}
           {proposal&&<div className="space-y-4">
             <h3 className="font-semibold">{t("studentIntake.review")}</h3>
+            {proposal.mode==="manual"&&<p className="text-xs text-muted-foreground">{t("studentIntake.manual")}</p>}
             <ul className="text-xs text-muted-foreground">{items.map((x,i)=><li key={i}>{x.file.name}</li>)}</ul>
             {!!Object.keys(proposal.types||{}).length&&<div className="rounded-xl border p-3 space-y-2"><h4 className="font-medium text-sm">{t("account.documentType")}</h4>{saved.map((id,i)=>proposal.types?.[id]&&<label key={id} className="flex flex-wrap gap-2 text-sm"><input type="checkbox" checked={!!approvedTypes[id]} onChange={e=>setApprovedTypes(old=>{const next={...old};if(e.target.checked)next[id]=proposal.types![id];else delete next[id];return next;})}/><span className="break-words">{items[i]?.file.name}: {t(`docTypes.${proposal.types![id]}`)}</span></label>)}</div>}
             {!Object.keys(values).length&&<p>{t("studentIntake.noFields")}</p>}

@@ -2841,7 +2841,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
                   )}>
                     {currentDocs.map((dt) => isStudentUser ? (
                       <Button key={dt.key} variant="outline" disabled={!selfStudentProfile?.id||submitting} className="h-auto min-h-24 whitespace-normal flex flex-col gap-2 p-3" onClick={()=>setIntakeType(dt.key)}>
-                        <span>{dt.icon}</span><span>{dt.label}</span><span className="text-xs">{onFileSatisfiedKeys.has(dt.key)?"✓ "+t("studentIntake.filesSaved"):t("studentIntake.title")}</span>
+                        <span>{dt.icon}</span><span>{dt.label}</span><span className="text-xs">{onFileSatisfiedKeys.has(dt.key)?"✓ "+translateUi(uiLanguage,"On file"):t("studentIntake.title")}</span>
                       </Button>
                     ) : (
                       <ApplyDropZone

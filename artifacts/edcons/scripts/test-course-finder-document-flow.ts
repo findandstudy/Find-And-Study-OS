@@ -53,3 +53,13 @@ test("course finder safely formats missing or invalid catalog currency", async (
   assert.match(source, /return formatMoney\(amount, currency, \{ maximumFractionDigits: 0 \}\)/);
   assert.doesNotMatch(source, /new Intl\.NumberFormat\("en-US", \{ style: "currency", currency,/);
 });
+
+test("all authenticated student document entry points share consent review without the public AI endpoint", async () => {
+  const application = await readFile(new URL("../src/pages/public/PublicProgramApplicationDialog.tsx", import.meta.url), "utf8");
+  const account = await readFile(new URL("../src/pages/student/Account.tsx", import.meta.url), "utf8");
+  const finder = await readFile(courseFinderPath,"utf8");
+  for(const source of [application,account,finder]) assert.match(source, /<StudentDocumentIntake/);
+  assert.match(application,/async function analyzeDocuments\(\) \{\s*if\(isLoggedInStudent\)return;/);
+  assert.match(application,/!isLoggedInStudent && newUploadsCount > 0/);
+  assert.match(application,/studentIntakeRevision/);
+});
