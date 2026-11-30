@@ -1,3 +1,8 @@
+# Güncel — 30 Kasım 2026, doğrudan öğrenci başvurusu
+
+[Taslak PR67](https://github.com/findandstudy/Find-And-Study-OS/pull/67) / [Kabul notu](STUDENT_DIRECT_APPLICATION_2026-11-30.md). Staging0166fa9e/release staging-20261130T171624Z-0166fa9eaf6a dağıtıldı. Wishlist ve Course Finder öğrenci Başvur doğrudan mevcut self-profile belge yüklemeyi açar; öğrenci seçme/yeni öğrenci kayıt ara ekranı yok. Kart/liste/Cancel/yeniden açma/eksik belge submit block UI PASS. Mevcut otomatik AI okuma hattı korunur; etkileşimli AI önizleme bu değişikliğin parçası değildir, gerçek model çağrısı yapılmadı. 17yerelPASS/23dil/hostbuild-deployPASS; API/katalog/workflow/38rota140kaynak/12+2rapor ve ikiPDFhashaynı. Kod5e3 için üç CI SUCCESS (46470815206/46470815071/46470815096). Production/Next/migration/grant değişmedi.
+
+---
 # Güncel — 30 Kasım 2026, Wishlist Course Finder görünümü ve PDF
 
 [Taslak PR66](https://github.com/findandstudy/Find-And-Study-OS/pull/66) / [Kabul notu](WISHLIST_COURSE_FINDER_PDF_2026-11-30.md). Staging source850fdf46dc97b550c53f32650f250c451cd5ecc2 / release staging-20261130T154159Z-850fdf46dc97 dağıtıldı. Course Finder ortak kart/detay/başvuru diyalogları ve liste sütun düzeni; Wishlist CSV kaldırıldı, aynı logo/markalı program karşılaştırma PDF'si kullanılır.6favoriyle gerçeknormalöğrenciUI/PDF/mobil375 ve öğrenciadı-belgeuploadstepPASS;başvurugönderilmedi.38yerelPDF/Wishlist+369sunucutestPASS,1DBSKIP,APIhashaynı,aynıDB/nonroot/read-only/healthy. Katalog/workflow/38rota140kaynak/app6-12app8-2rapor/ikiPDFhashaynı. Gerçekentegrasyon/email/jobsOFF/JourneyOFF;production/Next/migrationyok. Kod93ce977c Institution/PortalSUCCESS,Convergence4/4jobsSUCCESS. Ayrıntılı kanıt kabul notundadır.
