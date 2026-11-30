@@ -278,7 +278,12 @@ export function VisaPortalCase({
         {!notApplicable && item.application.recordBinding && (
           <div className="ms-9 mt-2">
             {needsFile ? (
-              reuse(check.code, check.name)
+              <details>
+                <summary className="cursor-pointer text-xs font-medium text-primary">
+                  {t("visaWorkflow.reuse")}
+                </summary>
+                <div className="mt-2">{reuse(check.code, check.name)}</div>
+              </details>
             ) : (
               <details>
                 <summary className="cursor-pointer text-xs font-medium text-primary">

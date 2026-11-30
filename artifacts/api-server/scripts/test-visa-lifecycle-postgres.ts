@@ -191,6 +191,10 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
       const own = await request(200, "/applications/6", student);
       assert.deepEqual(own.routes, []);
       assert.equal(own.existingDocuments.length, 2);
+      await visaTransaction(c=>c.query(`INSERT INTO documents SELECT 99,student_id,null,name,type,file_data,file_key,file_url,mime_type,null FROM documents WHERE id=7`));
+      const mirrored=await request(200,"/applications/6",student);
+      assert.deepEqual(mirrored.existingDocuments.map((row:any)=>row.id).sort((a:number,b:number)=>a-b),[7,8]);
+      assert.equal((await visaTransaction(c=>c.query("SELECT count(*)::int AS n FROM documents WHERE id IN (7,99)"))).rows[0].n,2);
     },
   );
   await t.test(

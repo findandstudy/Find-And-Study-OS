@@ -451,7 +451,18 @@ router.get(
       ).rows.filter((d) => /^TEST\b/i.test(d.name));
       const existingDocuments = (
         await client.query(
-          `SELECT id,name,type FROM documents WHERE student_id=$1 AND deleted_at IS NULL AND (application_id IS NULL OR application_id=$2) AND (file_data IS NOT NULL OR file_key IS NOT NULL) ORDER BY id DESC LIMIT 100`,
+          // Normal uploads retain a profile mirror. Offer the same bytes/type
+          // once, preferring this application's record; never delete either row.
+          // md5 is only an option-list dedup key, never an evidence/auth hash.
+          `WITH candidates AS (
+            SELECT id,name,type,application_id,md5(COALESCE(file_key,file_data)) AS option_key
+            FROM documents WHERE student_id=$1 AND deleted_at IS NULL
+              AND (application_id IS NULL OR application_id=$2)
+              AND (file_data IS NOT NULL OR file_key IS NOT NULL)
+            ORDER BY id DESC LIMIT 100
+          ), ranked AS (
+            SELECT *,row_number() OVER (PARTITION BY type,option_key ORDER BY (application_id IS NULL),id DESC) AS position FROM candidates
+          ) SELECT id,name,type FROM ranked WHERE position=1 ORDER BY id DESC`,
           [application.studentId, id],
         )
       ).rows.filter((d) => /^TEST\b/i.test(d.name));
