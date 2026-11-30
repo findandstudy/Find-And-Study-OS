@@ -1,6 +1,16 @@
 # Öğrenci Wishlist yönetimi — 30 Kasım 2026
 
-Durum: kaynak uygulaması ve yerel sentetik UI doğrulaması tamamlandı; staging dağıtımı yapılmadı. Sunucunun mevcut staging commit zincirini GitHub'a gönderebilmesi için Git kimlik doğrulaması bekleniyor. Açık GitHub web oturumu sunucunun Git istemcisini yetkilendirmez.
+Güncel durum: staging dağıtımı ve aynı normal test öğrencisiyle UI kabulü tamamlandı. Source `5a137a93110d2007a05f9193b6ad45a201fbb6cc`, release `staging-20261130T151418Z-5a137a93110d`. Aşağıdaki hazırlık aşamasındaki beklemeler bu son kabul kaydıyla supersede edilir.
+
+## Son staging kabulü
+
+- Kullanıcının eylem anındaki açık onayıyla yalnız Find-And-Study-OS repo Contents read/write + zorunlu Metadata read-only tokenı oluşturuldu; 1 Aralık 2026 bitişi. Değer sohbete/loga yazılmadı, sunucuda credential helper ile saklanmadı. Tokenla mevcut staging183 commit zinciri ve iki feature exact aday dalına push edildi; remote exact-head kapısı geçildi.
+- Dağıtım exit0, yalnız app container güncellendi; DB container kimliği/start zamanı aynı. UID/GID10042, read-only rootfs ve healthy; clean source exact5a137a93. Gerçek entegrasyon/email/jobs kapalı, Journeyoff kaldı. Production/Next/migration değişikliği yok.
+- Normal user18/student12: başlangıçtaki6 favori görüldü. Grade10+Grade9 isimli onayla kaldırıldı (4 kaldı); Undo2 sonrası6 favori ve aynı altı program geri geldi. Liste/kart geçişi ve reload sonrası tercih, doğruCAD ücretleri, görünür işlem menüleri doğrulandı.
+- Mobil talep390 override'ında gerçek DOM375px olarak ölçüldü: kartlar tek sütun, pageWidth=375; liste780px kendi alanında yatay kayar, pageWidth375 kalır. Geçici viewport resetlendi. Masaüstü kart ekranı görsel kontrol edildi.
+- Öğrenci vize ekranı2 mevcut belge/16eksik, kayıtlı rıza, v2 ön rapor1,5 ve iki rapor geçmişi aynı. PDF normal UI'dan indirildi; SHA-256 `51ea1978c9249878d6d82245b707d120a22c88a3b8a4b80ab62b2a1d154daaf2` birebir aynı.
+- Dağıtım sonrası catalogue/workflow/two-PDF snapshot hazırlık öncesiyle aynı:38rota/140kaynak ve app6 12rapor/app8 2rapor. Vize kaynak taslakları yayınlanmadı; bağımsız onay gerekliliği sürer.
+- Frontend feature docs head `cc1a2d421f4379e75597efbb6ee4133e8cb3b3cf`: Convergence46446057649, Institution46446057643, Portal46446057693 üç workflow SUCCESS. Sunucu integration exact head'i ayrı olup bu CI kanıtıyla karıştırılmaz;366PASS sunucu build kanıtı vardır. PR65 draft kalır.
 
 ## Davranış
 

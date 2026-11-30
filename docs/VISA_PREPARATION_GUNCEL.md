@@ -1,3 +1,8 @@
+# Güncel — 30 Kasım 2026, vize bulk ve Wishlist staging teslimi
+
+PR64+PR65 source5a137a93110d2007a05f9193b6ad45a201fbb6cc / release staging-20261130T151418Z-5a137a93110d dağıtıldı. Mevcut183stagingcommit korunarak exactremotehead doğrulandı;366PASS+1DBSKIP/0FAIL, APIhashaynı, app-only/sameDB/nonroot/read-only/healthy,gerçekentegrasyon-email-jobs kapalı/Journeyoff. Vize admin seçim/onayönizlemesi/bağımsızreviewblock/CSV ve normalstudent18 Wishlist6→4→Undo6/liste-kart/mobil375PASS. Öğrenci vize2belge/16eksik/2rapor/rıza aynı;PDFnormalUIhashaynı. Katalog38rota/140kaynak veapp6 12/app8 2rapor/workflow/twoPDFhashaynı. Kaynakyayını/production/migrationyok. PR65 cc1a2d42 üçCISUCCESS(46446057649/46446057643/46446057693);integrationbuildkanıtıayrı. Ayrıntı: [Wishlist kabulü](STUDENT_WISHLIST_MANAGEMENT_2026-11-30.md), [Vize bulk](VISA_BULK_ACTIONS_2026-11-30.md). Aşağıdaki dağıtılmadı/authbekliyor ifadeleri tarihsel olup bu kayıt supersede eder.
+
+---
 # Güncel — 30 Kasım 2026, vize seçimi ve toplu işlemler
 
 [Taslak PR64](https://github.com/findandstudy/Find-And-Study-OS/pull/64) · [Ayrıntılı kabul ve dağıtım notu](VISA_BULK_ACTIONS_2026-11-30.md)
