@@ -4365,7 +4365,7 @@
     "documentsCount_one": "{count} document uploaded",
     "documentsCount_other": "{count} documents uploaded",
     "uploadDocument": "Upload Document",
-    "completeStudentInfoFirst": "Please complete your Student Info in the Student Info tab before uploading documents.",
+    "completeStudentInfoFirst": "Complete My Profile before uploading documents.",
     "noDocumentsYet": "No documents yet",
     "noDocumentsHint": "Upload your passport, diploma, transcript and other documents here",
     "tableName": "Name",

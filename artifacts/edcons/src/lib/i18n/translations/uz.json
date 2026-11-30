@@ -4365,7 +4365,7 @@
     "documentsCount_one": "{count} ta hujjat yuklandi",
     "documentsCount_other": "{count} ta hujjat yuklandi",
     "uploadDocument": "Hujjat yuklash",
-    "completeStudentInfoFirst": "Hujjatlarni yuklashdan oldin «Talaba ma’lumotlari» bo‘limida talaba ma’lumotlaringizni to‘ldiring.",
+    "completeStudentInfoFirst": "Hujjatlarni yuklashdan oldin Mening profilim sahifasini to‘ldiring.",
     "noDocumentsYet": "Hali hujjatlar yo‘q",
     "noDocumentsHint": "Pasport, diplom, baholar ko‘chirmasi va boshqa hujjatlaringizni shu yerga yuklang",
     "tableName": "Nomi",

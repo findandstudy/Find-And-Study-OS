@@ -4365,7 +4365,7 @@
     "documentsCount_one": "{count} دستاویز اپ لوڈ ہو گئی",
     "documentsCount_other": "{count} دستاویزات اپ لوڈ ہو گئیں",
     "uploadDocument": "دستاویز اپ لوڈ کریں",
-    "completeStudentInfoFirst": "براہ کرم دستاویزات اپ لوڈ کرنے سے پہلے طالب علم کی معلومات کے ٹیب میں اپنی معلومات مکمل کریں۔",
+    "completeStudentInfoFirst": "دستاویزات اپ لوڈ کرنے سے پہلے میرا پروفائل مکمل کریں۔",
     "noDocumentsYet": "ابھی کوئی دستاویز موجود نہیں",
     "noDocumentsHint": "اپنا پاسپورٹ، ڈپلومہ، تعلیمی نتائج کی تفصیل اور دیگر دستاویزات یہاں اپ لوڈ کریں",
     "tableName": "نام",

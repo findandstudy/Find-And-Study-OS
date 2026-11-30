@@ -4365,7 +4365,7 @@
     "documentsCount_one": "{count} tài liệu được tải lên",
     "documentsCount_other": "{count} tài liệu được tải lên",
     "uploadDocument": "Tải tài liệu lên",
-    "completeStudentInfoFirst": "Vui lòng điền Thông tin sinh viên của bạn trong tab Thông tin sinh viên trước khi tải tài liệu lên.",
+    "completeStudentInfoFirst": "Hoàn thành Hồ sơ của tôi trước khi tải tài liệu lên.",
     "noDocumentsYet": "Chưa có tài liệu nào",
     "noDocumentsHint": "Tải hộ chiếu, bằng tốt nghiệp, bảng điểm và các tài liệu khác của bạn lên đây",
     "tableName": "Tên",

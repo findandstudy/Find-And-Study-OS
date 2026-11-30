@@ -3854,7 +3854,7 @@
     "documentsCount_one": "已上传 {count} 个文档",
     "documentsCount_other": "已上传 {count} 个文档",
     "uploadDocument": "上传文档",
-    "completeStudentInfoFirst": "上传文档前,请在学生信息标签中完成您的学生信息。",
+    "completeStudentInfoFirst": "上传文件前，请先完善我的资料。",
     "noDocumentsYet": "暂无文档",
     "noDocumentsHint": "在此上传您的护照、文凭、成绩单及其他文档",
     "tableName": "名称",
