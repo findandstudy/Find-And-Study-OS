@@ -1,3 +1,16 @@
+# Güncel — 30 Kasım 2026, vize süreçleri ve içerik değerlendirmesi
+
+[Yönetim](https://staging.findandstudy.com/admin/visa-preparation) · [Öğrenci](https://staging.findandstudy.com/student/visa-preparation) · [Acente](https://staging.findandstudy.com/agent/visa-preparation) · [Taslak PR58](https://github.com/findandstudy/Find-And-Study-OS/pull/58) · [Ayrıntılı teslim ve açık kalanlar](VISA_PROCESS_COMPLETION_2026-11-30.md)
+
+Kaynakla sınırlı sentetik belge okuma, kaynak bakım kuyruğu, eksik belge/rapor hazır test bildirimleri ve güncel sahiplik/kanıt kontrolleri staging’de. Model web kullanmaz; puanları açık kurallar hesaplar. PDF/PNG/JPEG gerçek sağlayıcı benchmark’ı 7/7 geçti. Ayrı TEST alt acente/personel/öğrenci ile normal başvuru → final aşaması → otomatik vize dosyası → UI upload/reuse → öğrenci rızası/gönderimi → sağlayıcı değerlendirmesi → ön rapor/PDF doğrulandı. Belge adları çelişkili yeni dosyada final engellendi; tekrar aynı değerlendirme/raporu kullandı. Acente markası, yetki iptali ve başka öğrencinin erişememesi kontrol edildi.
+
+Kaynak bakımında 10 satırlık sayfalama/etkilenen rotalar/editör; boş rota seçenekleri, yinelenen profil ayna seçenekleri ve yönetici conditional/conflict etiketleri düzeltildi. Eski application6’nın 16 güncel belgesi, 12 raporu ve v12 PDF hash’i korundu. Yeni sentetik application8 / student12 / user18; rapor v2 `46fc15da-e9c4-4cdd-acbc-6b7e7eaba8db`.
+
+Runtime kodu `098b7f5c`, staging kaynak `454cd866e743545c5a855cdcbfaa93daef7dc0a3`, release `staging-20261130T094424Z-454cd866e743`. 338 otomatik test PASS +1 disposable DB SKIP; ayrı PostgreSQL HTTP 11/11 PASS, 23 dil/typecheck/build PASS. Health/dbConnected/nonroot/read-only/sourceclean/aynı DB doğrulandı. Disposable test cluster’ı durduruldu. Sağlayıcı test modu kapatıldı, manifest boş; gerçek gönderim, production/Apply ve migration yok.
+
+**Kaynak kapsamı açık:** 19 aktif destinasyonun tamamı ve tüm vatandaşlık/ikamet kombinasyonları hazır değildir. Türkiye’nin mevcut 38 rota/140 kaynağı korundu; 136 kaynak inceleme ister. Nepido/Londra/Ulanbator doğrudan erişim teyidi ve Voya HTML/PDF farkları çözülmeden bu kapsamlar onaylı gösterilmez. New Delhi ve diğer bağımsız teyit bekleyen kayıtlar da kaynak çalışması olarak açık kalır. Teknik süreç teslimi, bütün resmî içeriğin tamamlandığı anlamına gelmez.
+
+---
 # Güncel — 30 Kasım 2026, vize eksik belge alanı
 
 [Vize öğrenci ekranı](https://staging.findandstudy.com/student/visa-preparation) · [Taslak PR57](https://github.com/findandstudy/Find-And-Study-OS/pull/57) · [Ayrıntılı kabul notu](VISA_PORTAL_FOCUSED_CHECKLIST_2026-11-30.md)
