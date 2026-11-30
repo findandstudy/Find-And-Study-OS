@@ -11747,6 +11747,7 @@
     "provided": "Documenti forniti",
     "missing": "Documenti da aggiungere",
     "historicalChecklist": "È mostrata la lista dell’ultimo rapporto. Le fonti vanno riviste prima di una nuova valutazione.",
-    "consentRecorded": "Consenso registrato"
+    "consentRecorded": "Consenso registrato",
+    "noMissing": "Non ci sono documenti obbligatori da aggiungere. Consulta i documenti esistenti qui sotto."
   }
 }

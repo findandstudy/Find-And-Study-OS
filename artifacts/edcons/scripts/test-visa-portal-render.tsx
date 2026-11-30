@@ -154,6 +154,18 @@ for (const lang of SUPPORTED_LANGUAGES) {
     renewal.includes('type="file"') && !renewal.includes("<details"),
     lang + " required replacement must have a direct upload",
   );
+  const complete = render({...item,documents:[{requirementCode:check.code,version:1,sourceDocumentId:7,deleted:false,receivedAt:'2026-11-30'}],checklist:[{...check,state:'verified'}],evaluationComplete:true} as unknown as PortalVisaCase);
+  assert.ok(complete.includes(t('visaPortal.noMissing')),lang+' clear zero missing state');
+  assert.match(complete,/<details[^>]*data-visa-documents="existing"/);
+  assert.ok(!/<details[^>]*open[^>]*data-visa-documents="existing"/.test(complete));
+  const attentionStart=html.indexOf('data-visa-documents="attention"');
+  assert.ok(attentionStart>=0,lang+' visible missing section');
+  assert.ok(reportHtml.indexOf('data-visa-documents="attention"') < reportHtml.indexOf(t('visaPortal.latest')),lang+' missing section before report');
+  const mixed=render({...item,checklist:[check,{...check,code:'TEST-PROVIDED',name:'TEST provided compact',state:'verified'},{...check,code:'TEST-OPTIONAL',name:'TEST optional compact',requirement:'optional'}],documents:[{requirementCode:'TEST-PROVIDED',version:1,sourceDocumentId:7,receivedAt:'2026-11-30'}]} as unknown as PortalVisaCase);
+  assert.ok(mixed.indexOf('TEST provided compact')>mixed.indexOf('data-visa-documents="existing"'),lang+' provided documents stay in compact disclosure');
+  assert.ok(mixed.indexOf('TEST optional compact')>mixed.indexOf('data-visa-documents="existing"'),lang+' optional upload is not required attention');
+  const stale=render({...item,sourceBlocked:true,documents:[{requirementCode:check.code,version:1,sourceDocumentId:7,receivedAt:'2026-11-30'}]} as unknown as PortalVisaCase);
+  assert.ok(!stale.includes(t('visaPortal.noMissing')),lang+' stale checklist cannot claim no missing documents');
   client.clear();
 }
 console.log(

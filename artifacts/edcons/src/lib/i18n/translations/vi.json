@@ -11747,6 +11747,7 @@
     "provided": "Tài liệu đã cung cấp",
     "missing": "Tài liệu cần bổ sung",
     "historicalChecklist": "Đang hiển thị danh sách của báo cáo mới nhất. Cần rà soát nguồn trước khi đánh giá mới.",
-    "consentRecorded": "Đã ghi nhận đồng ý"
+    "consentRecorded": "Đã ghi nhận đồng ý",
+    "noMissing": "Không có tài liệu bắt buộc cần bổ sung. Xem lại các tài liệu hiện có bên dưới."
   }
 }
