@@ -15,6 +15,9 @@ import { usePipelineStages } from "@/hooks/use-pipeline-stages";
 // from the API and a neutral color/icon — so the progress bar stays in sync
 // with whatever the admin has configured.
 const STAGE_OVERRIDES: Record<string, { tKey: string; color: string; icon: typeof CheckCircle }> = {
+  final_acceptance: { tKey: "apply.appDocLabel_final_acceptance", color: "bg-emerald-100 text-emerald-800 border-emerald-200", icon: CheckCircle },
+  final_acceptance_letter: { tKey: "apply.appDocLabel_final_acceptance", color: "bg-emerald-100 text-emerald-800 border-emerald-200", icon: CheckCircle },
+  final_acceptance:     { tKey: "apply.appDocLabel_final_acceptance", color: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800", icon: CheckCircle },
   inquiry:              { tKey: "studentDash.stageInquiry",            color: "bg-slate-100 text-slate-700 border-slate-200",         icon: AlertCircle },
   documents_collected:  { tKey: "studentDash.stageDocumentsCollected", color: "bg-blue-100 text-blue-700 border-blue-200",            icon: FileText    },
   submitted:            { tKey: "studentDash.stageSubmitted",          color: "bg-violet-100 text-violet-700 border-violet-200",      icon: FileText    },
@@ -156,23 +159,23 @@ export default function StudentApplications() {
               return (
                 <Card key={app.id} className="overflow-hidden rounded-2xl border border-border/70 shadow-sm">
                   {/* Header */}
-                  <div className="p-5">
+                  <div className="px-4 pb-3 pt-4 sm:px-5">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div>
-                        <div className="flex items-center gap-2 mb-1">
+                        <div className="flex items-center gap-2 mb-1 flex-wrap">
                           <span className="text-xs font-mono text-muted-foreground">{t("studentApps.appNumber", { id: app.id })}</span>
                           <Badge className={`text-xs border ${stageCfg.color}`}>
                             <StageIcon className="w-3 h-3 mr-1" />
                             {stageCfg.label}
                           </Badge>
                         </div>
-                        <h2 className="font-display font-bold text-lg text-foreground">
+                        <h2 className="font-display font-bold text-base sm:text-lg text-foreground">
                           {app.universityName || (app.universityId ? `${t("common.university")} #${app.universityId}` : t("studentApps.universityApp"))}
                         </h2>
                         {app.programName && (
                           <p className="text-sm text-muted-foreground">{app.programName}</p>
                         )}
-                        <div className="flex flex-wrap items-center gap-4 mt-1 text-sm text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-4 mt-1 text-xs text-muted-foreground">
                           {app.intakeDate && (
                             <span className="flex items-center gap-1">
                               <Calendar className="w-3.5 h-3.5" />
@@ -188,19 +191,19 @@ export default function StudentApplications() {
                     </div>
                   </div>
 
-                  <div className="px-5 pb-4"><StudentApplicationStage stage={app.stage} applicationId={app.id}/></div>
+                  <div className="px-5 pb-4"><StudentApplicationStage stage={app.stage} applicationId={app.id} showLabel={false}/></div>
 
                   {stageCfg.isLost && <p className="mx-5 mb-4 rounded-xl bg-destructive/5 p-3 text-sm text-destructive">{t("studentApps.notSuccessful")}</p>}
 
                   {/* Notes */}
                   {app.notes && (
-                    <div className="mx-5 mb-4 rounded-xl bg-secondary/40 p-3">
-                      <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">{t("studentApps.advisorNotes")}</p>
+                    <div className="mx-4 mb-3 rounded-lg border border-border/50 bg-secondary/30 px-3 py-2 sm:mx-5">
+                      <p className="text-xs font-semibold text-muted-foreground mb-0.5">{t("studentApps.advisorNotes")}</p>
                       <p className="text-sm text-foreground">{app.notes}</p>
                     </div>
                   )}
 
-                  <div className="space-y-3 border-t border-border/60 bg-secondary/10 p-4 sm:p-5">
+                  <div className="space-y-3 border-t border-border/60 px-4 py-4 sm:px-5">
                     <ApplicationDocumentsPanel
                       compact
                       applicationId={app.id}
