@@ -59,6 +59,7 @@ export function StudentIssuedDocuments({
           kind: blob.type === "application/pdf" ? "pdf" : "image",
           href: URL.createObjectURL(blob),
           revokeOnClose: true,
+          canvasPdf: blob.type === "application/pdf",
         });
       } else
         await downloadApplicationStageDocument(
