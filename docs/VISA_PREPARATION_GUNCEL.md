@@ -1,3 +1,14 @@
+# Güncel — 30 Kasım 2026, Türkiye kaynak taslakları
+
+[Taslak PR63](https://github.com/findandstudy/Find-And-Study-OS/pull/63) · [Kaynak teslim commit’i eb95bf34](https://github.com/findandstudy/Find-And-Study-OS/commit/eb95bf341e40c7276505b73c50db5a2d17ad2910) · [Staging yönetimi](https://staging.findandstudy.com/admin/visa-preparation) · [Ayrıntılı kontrol](VISA_TURKEY_SOURCE_REVIEW_2026-11-30.md) · [İçe aktarılan TEST dosyası](evidence/TEST_TURKEY_REVIEWED_DRAFTS_2026-11-30.xlsx)
+
+135 kaynak ve36 rota taslağı resmî içerikle gözden geçirilerek normal admin Excel akışından kaydedildi. Dokuz NewDelhi/Nepal yetki alanı URL düzeltildi; Myanmar resmî1Ocak2026 listesiyle erişim/tarih belirsizliği kapandı ve beş süreç adımı tamamlandı. 38rota/140kaynak/626gereklilik, vatandaşlık/ikamet kimlikleri ve yayımlı TEST kayıtları korundu. Ulanbator fotoğraf5×6 birimi hâlâ belirsiz;8conflict korunur. Tarihler idari yeniden kontrol tarihidir, hukukî geçerlilik değildir.
+
+UI:140kaynak editörü tek tek/0kod sapması; ilk önizleme1020=836unchanged+182update+2new/0hata; tekrar1020/1020unchanged. Kaydetme sonrası export tam eşleşti. Onaysız Myanmar Preview Approval required; sonuç yok. Students app6:12rapor/v12/95 ve app8:2rapor/v2/1,5/16eksik aynı; iki son PDFhash birebir korundu. Hazırlık14+workflow15=29/29PASS.
+
+**Bağımsız yayın onayı açık:**36rota/135kaynak taslağı yayımlanmadı; düzenlememiş yetkili reviewer gerekir. SekizMoğolistan kaynak birim teyidi bekler. Dünya çapında kapsam tamamlandı iddiası yok;UKVoyaHTML/PDF ayrı açık. Runtime5fef7020/release staging-20261130T112937Z-5fef70208372 aynı;production/migration/model/gerçek mesaj/canlıpilot yok. PR62 son docshead5c9a17fe için Convergence46415817199/Institution46415817273/Portal46415817174 SUCCESS doğrulandı; yeni kaynak branch CI kanıtı değildir.
+
+---
 # Güncel — 30 Kasım 2026, eski rol envanteri ve CI
 
 [Taslak PR62](https://github.com/findandstudy/Find-And-Study-OS/pull/62) · [Convergence CI](https://github.com/findandstudy/Find-And-Study-OS/actions/runs/46414884888) · [Ayrıntılı kabul notu](LEGACY_ROLE_INVENTORY_RECONCILIATION_2026-11-30.md)
