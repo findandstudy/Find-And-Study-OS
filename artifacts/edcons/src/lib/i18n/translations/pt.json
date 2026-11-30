@@ -11770,6 +11770,7 @@
     "provided": "Documentos fornecidos",
     "missing": "Documentos a adicionar",
     "historicalChecklist": "É apresentada a lista do último relatório. As fontes devem ser revistas antes de uma nova avaliação.",
-    "consentRecorded": "Consentimento registado"
+    "consentRecorded": "Consentimento registado",
+    "noMissing": "Não há documentos obrigatórios a adicionar. Consulte os seus documentos existentes abaixo."
   }
 }

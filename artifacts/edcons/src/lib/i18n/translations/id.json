@@ -11771,6 +11771,7 @@
     "provided": "Dokumen tersedia",
     "missing": "Dokumen untuk ditambahkan",
     "historicalChecklist": "Daftar laporan terbaru ditampilkan. Sumber harus ditinjau sebelum penilaian baru.",
-    "consentRecorded": "Persetujuan dicatat"
+    "consentRecorded": "Persetujuan dicatat",
+    "noMissing": "Tidak ada dokumen wajib untuk ditambahkan. Tinjau dokumen yang ada di bawah."
   }
 }

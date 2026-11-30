@@ -11770,6 +11770,7 @@
     "provided": "Documents provided",
     "missing": "Documents to add",
     "historicalChecklist": "Showing the latest report’s checklist. Sources must be reviewed before a new assessment.",
-    "consentRecorded": "Consent recorded"
+    "consentRecorded": "Consent recorded",
+    "noMissing": "No required documents to add. Review your existing documents below."
   }
 }
