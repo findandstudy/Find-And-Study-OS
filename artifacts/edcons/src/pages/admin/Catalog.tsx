@@ -3787,8 +3787,16 @@ function OptionsTab() {
 
   return (
     <>
-    <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-4">
-      <div className="space-y-1">
+    <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-[200px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)]">
+      {isWeather && <select
+        aria-label={t("adminCatalog.optionsTitle")}
+        value={activeCategory}
+        onChange={event => { setActiveCategory(event.target.value); setAddMode(false); setEditItem(null); }}
+        className="h-10 min-w-0 w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+      >
+        {OPTIONS_PANEL_CATEGORIES.map(cat => <option key={cat.key} value={cat.key}>{t(cat.labelKey)}</option>)}
+      </select>}
+      <div className={cn("space-y-1", isWeather && "hidden md:block")}>
         {OPTIONS_PANEL_CATEGORIES.map(cat => (
           <button
             key={cat.key}
@@ -3804,7 +3812,7 @@ function OptionsTab() {
       </div>
 
       {activeCategory === "grading_systems" ? <GradeCatalogPanel /> : activeCategory === "exams" ? <ExamCatalogPanel /> : isPublicCatalog || isWeather ? (
-        <div className="rounded-lg border p-4">
+        <div className="min-w-0 rounded-lg border p-3 sm:p-4">
           <div className="mb-4 border-b pb-3">
             <h3 className="flex items-center gap-2 text-sm font-semibold">
               {isWeather ? <RefreshCw className="h-4 w-4 text-primary" /> : <Eye className="h-4 w-4 text-primary" />}
@@ -4808,7 +4816,7 @@ function WeatherOptionsPanel() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-4 [&_button]:max-w-full [&_button]:whitespace-normal [&_button]:h-auto [&_button]:min-h-9">
       {!status?.integration.liveIntegrationsAllowed && (
         <div className="flex gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -4816,7 +4824,7 @@ function WeatherOptionsPanel() {
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
         {[
           [t("adminCatalog.weatherEligibleCities"), status?.inventory.eligible ?? 0],
           [t("adminCatalog.weatherMissingCoordinates"), status?.inventory.missingCoordinates ?? 0],
@@ -4824,14 +4832,14 @@ function WeatherOptionsPanel() {
           [t("adminCatalog.weatherDueCities"), status?.inventory.due ?? 0],
           [t("adminCatalog.weatherFailedCities"), status?.inventory.failed ?? 0],
         ].map(([label, value]) => (
-          <div key={String(label)} className="rounded-lg border bg-muted/20 p-3">
-            <div className="text-2xl font-semibold tabular-nums">{value}</div>
+          <div key={String(label)} className="min-w-0 rounded-lg border bg-muted/20 px-3 py-2.5">
+            <div className="text-xl font-semibold tabular-nums">{value}</div>
             <div className="mt-1 text-xs text-muted-foreground">{label}</div>
           </div>
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 p-4">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 p-3">
         <div>
           <div className="text-sm font-semibold">{t("adminCatalog.weatherHourlyQuota")}</div>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -4855,16 +4863,23 @@ function WeatherOptionsPanel() {
         )}
       </div>
 
-      <section className="space-y-4 rounded-lg border p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+      <details className="group min-w-0 rounded-lg border">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-lg bg-muted/20 px-3 py-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+          <Settings2 className="h-4 w-4 shrink-0 text-primary" />
+          <span className="font-semibold">{t("dashboard.settings")}</span>
+          <Badge variant={configured ? "secondary" : "outline"} className="text-xs">{configured ? t("adminCatalog.weatherConfiguredState") : t("adminCatalog.weatherNotConfiguredState")}</Badge>
+          <ChevronDown className="ms-auto h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="space-y-4 border-t p-3 sm:p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
             <Label className="text-sm font-semibold">{t("adminCatalog.weatherProviderEnabled")}</Label>
             <p className="mt-1 text-xs text-muted-foreground">{t("adminCatalog.weatherProviderEnabledHelp")}</p>
           </div>
           <Switch checked={enabled} onCheckedChange={setEnabled} aria-label={t("adminCatalog.weatherProviderEnabled")} />
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_12rem]">
+        <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(12rem,1fr)]">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Label htmlFor="openweather-api-key">{t("adminCatalog.weatherApiKey")}</Label>
@@ -4881,7 +4896,7 @@ function WeatherOptionsPanel() {
               onChange={(event) => setApiKey(event.target.value)}
               placeholder={configured ? t("adminCatalog.weatherKeyConfigured") : t("adminCatalog.weatherKeyPlaceholder")}
             />
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Lock className="h-3.5 w-3.5" />{t("adminCatalog.weatherKeySecurity")}</p>
+            <p className="flex items-start gap-1.5 text-xs text-muted-foreground"><Lock className="h-3.5 w-3.5 shrink-0" />{t("adminCatalog.weatherKeySecurity")}</p>
             {integrationQuery.data?.updatedAt && (
               <p className="text-xs text-muted-foreground">{t("adminCatalog.weatherSavedAt", { date: new Date(integrationQuery.data.updatedAt).toLocaleString() })}</p>
             )}
@@ -4900,7 +4915,7 @@ function WeatherOptionsPanel() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-start justify-between gap-3 rounded-md bg-muted/40 p-3">
+        <div className="flex items-start justify-between gap-3 rounded-md bg-muted/40 p-3">
           <div>
             <Label className="text-sm font-semibold">{t("adminCatalog.weatherAutomaticRefresh")}</Label>
             <p className="mt-1 text-xs text-muted-foreground">{t("adminCatalog.weatherAutomaticRefreshHelp")}</p>
@@ -4909,9 +4924,7 @@ function WeatherOptionsPanel() {
           </div>
           <Switch checked={automaticSyncEnabled} onCheckedChange={setAutomaticSyncEnabled} disabled={!enabled} aria-label={t("adminCatalog.weatherAutomaticRefresh")} />
         </div>
-      </section>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
         <div className="text-xs text-muted-foreground">
           {status?.latestRun
             ? t("adminCatalog.weatherLastRun", { date: new Date(status.latestRun.startedAt).toLocaleString(), refreshed: status.latestRun.refreshed, failed: status.latestRun.failed })
@@ -4929,8 +4942,10 @@ function WeatherOptionsPanel() {
           </Button>
         </div>
       </div>
+        </div>
+      </details>
 
-      <section className="space-y-4 rounded-lg border p-4">
+      <section className="min-w-0 space-y-3 rounded-lg border p-3 sm:p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold">{t("adminCatalog.weatherCityListTitle")}</h3>
@@ -4941,10 +4956,10 @@ function WeatherOptionsPanel() {
             {t("adminCatalog.weatherCityListReload")}
           </Button>
         </div>
-        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_13rem]">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={citySearch} onChange={event => { setCitySearch(event.target.value); setCityPage(1); }} placeholder={t("adminCatalog.weatherCitySearch")} className="pl-9" />
+        <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
+          <div className="relative min-w-0">
+            <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={citySearch} onChange={event => { setCitySearch(event.target.value); setCityPage(1); }} placeholder={t("adminCatalog.weatherCitySearch")} className="ps-9" />
           </div>
           <Select value={cityStatus} onValueChange={value => { setCityStatus(value); setCityPage(1); }}>
             <SelectTrigger aria-label={t("adminCatalog.weatherCityStatusFilter")}><SelectValue /></SelectTrigger>
@@ -4964,9 +4979,9 @@ function WeatherOptionsPanel() {
         ) : visibleWeatherCities.length === 0 ? (
           <div className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">{t("adminCatalog.weatherCityListEmpty")}</div>
         ) : (
-          <div className="overflow-x-auto rounded-lg border">
+          <TableScrollArea label={t("adminCatalog.weatherCityListTitle")} className="max-h-[32rem] overflow-y-auto rounded-lg border">
             <table className="w-full min-w-[820px] text-sm">
-              <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+              <thead className="sticky top-0 z-10 bg-muted text-start text-xs text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2.5 font-medium">{t("adminCatalog.weatherCityColumnCity")}</th>
                   <th className="px-3 py-2.5 font-medium">{t("adminCatalog.weatherCityColumnStatus")}</th>
@@ -4979,17 +4994,17 @@ function WeatherOptionsPanel() {
               <tbody className="divide-y">
                 {visibleWeatherCities.map(row => (
                   <tr key={row.cityId} className="align-top hover:bg-muted/30">
-                    <td className="px-3 py-3"><div className="font-medium">{row.cityName}</div><div className="text-xs text-muted-foreground">{row.countryName} · {row.countryCode}</div></td>
-                    <td className="px-3 py-3"><Badge variant={weatherStatusVariant(row.status)}>{weatherStatusLabel(row.status)}</Badge></td>
-                    <td className="px-3 py-3"><div className="font-medium tabular-nums">{row.temperatureC == null ? "—" : `${Math.round(row.temperatureC)}°C`}</div><div className="max-w-40 truncate text-xs capitalize text-muted-foreground">{row.description || row.conditionGroup || "—"}</div></td>
-                    <td className="px-3 py-3 text-xs tabular-nums">{row.fetchedAt ? new Date(row.fetchedAt).toLocaleString() : "—"}</td>
-                    <td className="px-3 py-3 text-xs tabular-nums">{row.staleAfter ? new Date(row.staleAfter).toLocaleString() : "—"}</td>
-                    <td className="px-3 py-3"><div className={cn("max-w-48 break-words text-xs", row.lastErrorCode ? "text-destructive" : "text-muted-foreground")}>{row.lastErrorCode || "—"}</div>{(row.consecutiveFailures || 0) > 0 && <div className="mt-1 text-[11px] text-muted-foreground">{t("adminCatalog.weatherCityFailureCount", { count: row.consecutiveFailures || 0 })}</div>}</td>
+                    <td className="px-3 py-2.5"><div className="font-medium">{row.cityName}</div><div className="text-xs text-muted-foreground">{row.countryName} · {row.countryCode}</div></td>
+                    <td className="px-3 py-2.5"><Badge variant={weatherStatusVariant(row.status)}>{weatherStatusLabel(row.status)}</Badge></td>
+                    <td className="px-3 py-2.5"><div className="font-medium tabular-nums">{row.temperatureC == null ? "—" : `${Math.round(row.temperatureC)}°C`}</div><div className="max-w-40 truncate text-xs capitalize text-muted-foreground">{row.description || row.conditionGroup || "—"}</div></td>
+                    <td className="px-3 py-2.5 text-xs tabular-nums">{row.fetchedAt ? new Date(row.fetchedAt).toLocaleString() : "—"}</td>
+                    <td className="px-3 py-2.5 text-xs tabular-nums">{row.staleAfter ? new Date(row.staleAfter).toLocaleString() : "—"}</td>
+                    <td className="px-3 py-2.5"><div className={cn("max-w-48 break-words text-xs", row.lastErrorCode ? "text-destructive" : "text-muted-foreground")}>{row.lastErrorCode || "—"}</div>{(row.consecutiveFailures || 0) > 0 && <div className="mt-1 text-[11px] text-muted-foreground">{t("adminCatalog.weatherCityFailureCount", { count: row.consecutiveFailures || 0 })}</div>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScrollArea>
         )}
         {filteredWeatherCities.length > cityPageSize && (
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
