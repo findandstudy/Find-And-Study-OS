@@ -96,3 +96,16 @@ test('AI international phone is never prefixed a second time; notes are retained
   assert.equal(f.calls[0].body.phone, '+905550000010');
   assert.equal(f.calls.at(-1)!.body.notes, 'TEST note only');
 });
+
+test('shared intake receipts bind to the application without another upload', async()=>{
+  const f=fixture();f.input.documents=[];
+  await submitOwnProgramApplication({...f.input,uploadedDocumentIds:[31,32,31]},f.deps,f.saved);
+  assert.deepEqual(f.calls.map(x=>x.action),['/api/students/me','/api/course-finder/apply']);
+  assert.deepEqual(f.calls.at(-1)!.body.uploadedDocumentIds,[31,32]);
+});
+
+test('invalid shared receipt ids fail before profile writes',async()=>{
+  const f=fixture();
+  for(const ids of [[0],[-1],[1.5],Array(51).fill(1)])await assert.rejects(submitOwnProgramApplication({...f.input,uploadedDocumentIds:ids},f.deps,f.saved),/Invalid document receipts/);
+  assert.equal(f.calls.length,0);
+});
