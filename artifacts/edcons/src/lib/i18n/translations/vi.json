@@ -11743,7 +11743,13 @@
     "travelStayInsurance": "Đi lại, chỗ ở và bảo hiểm",
     "reportTopic": "Chủ đề báo cáo",
     "noApplicableRequirements": "Không có yêu cầu áp dụng trong chủ đề này; không trừ điểm.",
-    "topicMethod": "Mỗi chủ đề được chấm từ 0 đến 95 theo tính đầy đủ, cập nhật, nhất quán và đáp ứng yêu cầu. Tổng điểm bằng tổng bốn điểm chủ đề hiển thị chia cho 4. Mục không áp dụng không làm giảm điểm."
+    "topicMethod": "Mỗi chủ đề được chấm từ 0 đến 95 theo tính đầy đủ, cập nhật, nhất quán và đáp ứng yêu cầu. Tổng điểm bằng tổng bốn điểm chủ đề hiển thị chia cho 4. Mục không áp dụng không làm giảm điểm.",
+    "readyTitle": "Đã kiểm tra mọi giấy tờ.\nHồ sơ của bạn đã sẵn sàng.",
+    "openTitle": "Cùng chuẩn bị\nhồ sơ của bạn.",
+    "reportIntro": "Hồ sơ chuẩn bị thị thực du học của bạn cho {destination}: các mục đã xác minh, việc cần xử lý và bước tiếp theo.",
+    "nextReady": "Không cần bổ sung giấy tờ. Giữ nguyên hồ sơ và thực hiện các bước nộp đơn.",
+    "nextOpen": "Bắt đầu với các mục cần xử lý. Sửa hoặc hoàn thiện trước khi yêu cầu đánh giá mới.",
+    "howToSubmit": "Cách nộp hồ sơ"
   },
   "visaAdmin": {
     "overview": "Tổng quan",

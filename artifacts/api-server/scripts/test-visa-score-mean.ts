@@ -118,7 +118,7 @@ test("new reports do not rescale historical reports and remain idempotent", () =
   const oldHash = visaHash(old);
   const current = createVisaReport(catalog, item, student, "completed", now);
   assert.equal(current.version, 2);
-  assert.equal(current.presentationVersion, 9);
+  assert.equal(current.presentationVersion, 10);
   assert.equal(current.assessment.total, 95);
   assert.equal(
     createVisaReport(catalog, item, student, "completed", now).id,
@@ -129,7 +129,7 @@ test("new reports do not rescale historical reports and remain idempotent", () =
   assert.match(legacy, /<strong>100<small>\/100/);
   assert.doesNotMatch(legacy, /Each section is scored/);
   const html = visaReportHtml(current, "en");
-  assert.match(html, /<strong>95<small>\/100/);
+  assert.match(html, /class="metric-score">95<small>\/100/);
   assert.match(html, /divided by 4/);
 });
 

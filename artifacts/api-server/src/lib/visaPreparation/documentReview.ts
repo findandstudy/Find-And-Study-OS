@@ -1,5 +1,5 @@
 import { z } from "zod/v4";
-import { publishedVisaVersion, type VisaCase, type VisaCatalog } from "@workspace/api-zod";
+import { publishedVisaVersion, visaRequirementTopic, type VisaCase, type VisaCatalog } from "@workspace/api-zod";
 import { VisaPreparationError } from "./catalog";
 import { currentVisaRules, visaHash } from "./workflow";
 
@@ -56,7 +56,7 @@ export function visaReviewPayload(catalog: VisaCatalog, item: VisaCase, document
     const source = row && publishedVisaVersion(catalog.sources[row.sourceCode]);
     if (!row || !source?.data.text) throw new VisaPreparationError(422, "source_text_required");
     // No silent truncation: a partial source must not approve a requirement.
-    return { ...row, sourceVersion: source.version, sourceText: source.data.text };
+    return { ...row, topic: visaRequirementTopic(row), sourceVersion: source.version, sourceText: source.data.text };
   };
   const requirements = documents.map(doc => withSource(route.data.requirements.find(r => r.code === doc.requirementCode)));
   const conditionalRules = route.data.requirements.filter(row => row.requirement === "conditional").map(withSource);

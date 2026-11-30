@@ -11744,7 +11744,13 @@
     "travelStayInsurance": "Perjalanan, Akomodasi dan Asuransi",
     "reportTopic": "Topik laporan",
     "noApplicableRequirements": "Tidak ada persyaratan yang berlaku pada topik ini; tidak ada pengurangan.",
-    "topicMethod": "Setiap topik dinilai 0 hingga 95 berdasarkan kelengkapan, kemutakhiran, konsistensi dan pemenuhan persyaratan. Nilai keseluruhan adalah jumlah empat nilai topik yang ditampilkan dibagi 4. Butir yang tidak berlaku tidak mengurangi nilai."
+    "topicMethod": "Setiap topik dinilai 0 hingga 95 berdasarkan kelengkapan, kemutakhiran, konsistensi dan pemenuhan persyaratan. Nilai keseluruhan adalah jumlah empat nilai topik yang ditampilkan dibagi 4. Butir yang tidak berlaku tidak mengurangi nilai.",
+    "readyTitle": "Semua dokumen diperiksa.\nBerkas Anda siap.",
+    "openTitle": "Mari siapkan\nberkas Anda.",
+    "reportIntro": "Berkas persiapan visa pelajar Anda untuk {destination}: yang sudah diverifikasi, yang perlu diperhatikan, dan langkah berikutnya.",
+    "nextReady": "Tidak perlu menambah dokumen. Simpan berkas Anda dan ikuti langkah pengajuan.",
+    "nextOpen": "Mulai dari butir yang perlu diperhatikan. Perbaiki atau lengkapi sebelum meminta penilaian baru.",
+    "howToSubmit": "Cara mengajukan"
   },
   "visaAdmin": {
     "overview": "Ringkasan",

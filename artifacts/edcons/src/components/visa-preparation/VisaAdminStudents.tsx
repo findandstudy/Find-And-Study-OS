@@ -9,6 +9,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import type { VisaWorkflowResponse } from "@workspace/api-zod";
+import { VISA_REPORT_TOPICS, VISA_TOPIC_COLORS, visaRequirementTopic } from "@workspace/api-zod";
 import { useI18n } from "@/hooks/use-i18n";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -323,8 +324,11 @@ export function VisaAdminStudents() {
                 {t("visaPreparation.sourceIssue")}
               </p>
             ) : (
-              <ul className="divide-y rounded-xl border">
-                {item.checklist?.map((check) => (
+              <div className="grid gap-3 md:grid-cols-2">
+                {VISA_REPORT_TOPICS.map(topic => <details key={topic} open className="min-w-0 rounded-xl border border-t-[3px]" style={{ borderTopColor: VISA_TOPIC_COLORS[topic] }}>
+                  <summary className="cursor-pointer p-3 text-sm font-semibold">{t("visaWorkflow." + topic)} <span className="font-normal text-muted-foreground">· {(item.checklist ?? []).filter(check => visaRequirementTopic(check) === topic).length}</span></summary>
+                  <ul className="divide-y border-t">
+                {item.checklist?.filter(check => visaRequirementTopic(check) === topic).map((check) => (
                   <li
                     key={check.code}
                     className="flex flex-wrap justify-between gap-2 p-3 text-sm"
@@ -346,7 +350,9 @@ export function VisaAdminStudents() {
                     <span>{label(check.state)}</span>
                   </li>
                 ))}
-              </ul>
+                  </ul>
+                </details>)}
+              </div>
             )}
             <h3 className="font-semibold">{t("visaPreparation.report")}</h3>
             {!item.reports.length && (

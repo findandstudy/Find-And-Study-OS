@@ -11743,7 +11743,13 @@
     "travelStayInsurance": "Travel, Accommodation and Insurance",
     "reportTopic": "Report topic",
     "noApplicableRequirements": "No applicable requirements in this topic; no deduction.",
-    "topicMethod": "Each topic is scored from 0 to 95 using completeness, currency, consistency and requirements checks. The overall score is the sum of the four displayed topic scores divided by 4. Non-applicable items do not reduce the score."
+    "topicMethod": "Each topic is scored from 0 to 95 using completeness, currency, consistency and requirements checks. The overall score is the sum of the four displayed topic scores divided by 4. Non-applicable items do not reduce the score.",
+    "readyTitle": "All documents\nchecked. You're set.",
+    "openTitle": "Let's get your\nfile ready.",
+    "reportIntro": "Your student visa preparation file for {destination}: what is verified, what needs attention, and the next steps.",
+    "nextReady": "Nothing to add. Keep your file as it is and follow the submission steps.",
+    "nextOpen": "Start with the items that need attention. Correct or complete them before requesting a new assessment.",
+    "howToSubmit": "How to submit"
   },
   "visaAdmin": {
     "overview": "Overview",

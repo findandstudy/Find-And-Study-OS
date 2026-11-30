@@ -11743,7 +11743,13 @@
     "travelStayInsurance": "Safar, turar joy va sugʻurta",
     "reportTopic": "Hisobot mavzusi",
     "noApplicableRequirements": "Bu mavzuda tatbiq etiladigan talab yoʻq; ball kamaytirilmaydi.",
-    "topicMethod": "Har bir mavzu toʻliqlik, dolzarblik, muvofiqlik va talablarning bajarilishi boʻyicha 0–95 ball bilan baholanadi. Umumiy ball koʻrsatilgan toʻrtta mavzu ballari yigʻindisini 4 ga boʻlish orqali hisoblanadi. Tatbiq etilmaydigan bandlar ballni kamaytirmaydi."
+    "topicMethod": "Har bir mavzu toʻliqlik, dolzarblik, muvofiqlik va talablarning bajarilishi boʻyicha 0–95 ball bilan baholanadi. Umumiy ball koʻrsatilgan toʻrtta mavzu ballari yigʻindisini 4 ga boʻlish orqali hisoblanadi. Tatbiq etilmaydigan bandlar ballni kamaytirmaydi.",
+    "readyTitle": "Barcha hujjatlar tekshirildi.\nTayyorgarligingiz yakunlandi.",
+    "openTitle": "Hujjatlaringizni\nbirga tayyorlaymiz.",
+    "reportIntro": "{destination} uchun talaba vizasiga tayyorgarlik hujjatlaringiz: tasdiqlanganlar, eʼtibor talab qiladigan masalalar va keyingi qadamlar.",
+    "nextReady": "Qoʻshiladigan hujjat yoʻq. Hujjatlarni saqlang va ariza bosqichlariga amal qiling.",
+    "nextOpen": "Eʼtibor talab qiladigan bandlardan boshlang. Yangi baholashdan oldin ularni tuzating yoki toʻldiring.",
+    "howToSubmit": "Ariza topshirish tartibi"
   },
   "visaAdmin": {
     "overview": "Umumiy ko‘rinish",

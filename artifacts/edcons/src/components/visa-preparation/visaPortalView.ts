@@ -1,4 +1,5 @@
 import type { VisaWorkflowResponse, VisaCaseReport } from "@workspace/api-zod";
+import { visaRequirementTopic } from "@workspace/api-zod";
 import type { VisaBridgeResponse } from "./VisaApplicationBridge";
 
 export type PortalVisaCase = VisaWorkflowResponse["state"]["cases"][string];
@@ -53,7 +54,7 @@ export function visaPortalView(
       (!provided ||
         ["expired", "conflicting", "unreadable"].includes(check.state));
     const conditionUnresolved = check.requirement === "conditional" && ["unresolved", "unknown"].includes(check.state);
-    return { check, document, provided, verified, notApplicable, needsFile, conditionUnresolved };
+    return { check, topic: visaRequirementTopic(check), document, provided, verified, notApplicable, needsFile, conditionUnresolved };
   });
   return {
     reports,

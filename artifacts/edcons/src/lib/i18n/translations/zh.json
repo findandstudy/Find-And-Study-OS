@@ -11743,7 +11743,13 @@
     "travelStayInsurance": "旅行、住宿与保险",
     "reportTopic": "报告主题",
     "noApplicableRequirements": "此主题没有适用要求；不扣分。",
-    "topicMethod": "每个主题根据完整性、时效性、一致性和要求满足情况评为0至95分。总分为所显示四个主题分数相加后除以4。不适用的项目不扣分。"
+    "topicMethod": "每个主题根据完整性、时效性、一致性和要求满足情况评为0至95分。总分为所显示四个主题分数相加后除以4。不适用的项目不扣分。",
+    "readyTitle": "所有材料已检查。\n您的准备已完成。",
+    "openTitle": "一起准备\n您的材料。",
+    "reportIntro": "您前往{destination}的学生签证准备材料：已核实的项目、需要处理的事项和后续步骤。",
+    "nextReady": "无需补充材料。请保留现有材料并按照申请步骤操作。",
+    "nextOpen": "请先处理需要关注的项目。修正或补齐后再申请新的评估。",
+    "howToSubmit": "如何提交申请"
   },
   "visaAdmin": {
     "overview": "概览",

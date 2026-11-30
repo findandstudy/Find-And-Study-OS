@@ -11743,7 +11743,13 @@
     "travelStayInsurance": "Voyage, hébergement et assurance",
     "reportTopic": "Thème du rapport",
     "noApplicableRequirements": "Aucune exigence applicable dans ce thème ; aucune déduction.",
-    "topicMethod": "Chaque thème est noté de 0 à 95 selon la complétude, l’actualité, la cohérence et le respect des exigences. La note globale est la somme des quatre notes affichées divisée par 4. Les éléments non applicables ne diminuent pas la note."
+    "topicMethod": "Chaque thème est noté de 0 à 95 selon la complétude, l’actualité, la cohérence et le respect des exigences. La note globale est la somme des quatre notes affichées divisée par 4. Les éléments non applicables ne diminuent pas la note.",
+    "readyTitle": "Documents vérifiés.\nVotre dossier est prêt.",
+    "openTitle": "Préparons\nvotre dossier.",
+    "reportIntro": "Votre dossier de préparation au visa étudiant pour {destination} : éléments vérifiés, points à traiter et prochaines étapes.",
+    "nextReady": "Aucun document à ajouter. Conservez votre dossier et suivez les étapes de dépôt.",
+    "nextOpen": "Commencez par les points à traiter. Corrigez-les ou complétez-les avant de demander une nouvelle évaluation.",
+    "howToSubmit": "Comment déposer la demande"
   },
   "visaAdmin": {
     "overview": "Vue d’ensemble",
