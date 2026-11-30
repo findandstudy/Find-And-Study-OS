@@ -13,7 +13,15 @@ assert.ok(bulkStart >= 0 && bulkEnd > bulkStart, "application bulk corridor foun
 const bulk = source.slice(bulkStart, bulkEnd);
 
 assert.match(patch, /APPLICATION_VERSION_REQUIRED/, "stage and assignment writes require a version");
-assert.match(patch, /eq\(applicationsTable\.updatedAt, expectedUpdatedAt\)/, "write predicate binds the expected version");
+assert.match(
+  patch,
+  /const exactVersion = exactApplicationVersion\(expectedUpdatedAt,\s*preUpdateApp\?\.updatedAt,\s*preUpdateApp\?\.exactUpdatedAt\);\s*conditions\.push\(sql`\$\{applicationsTable\.updatedAt\} = \$\{exactVersion\}::timestamptz`\)/,
+  "write predicate binds the client version to the exact server timestamp without losing microseconds",
+);
+assert.match(patch, /\.update\(applicationsTable\)[\s\S]{0,300}\.where\(and\(\.\.\.conditions\)\)/,
+  "atomic application update includes the exact version predicate");
+assert.doesNotMatch(patch, /date_trunc\s*\(|setMilliseconds\s*\(/,
+  "CAS never truncates timestamp precision to accept a stale command");
 assert.match(patch, /APPLICATION_VERSION_CONFLICT/, "lost update returns an explicit conflict");
 assert.ok(
   patch.indexOf('if (!app)') < patch.indexOf('dispatchNotification({'),
@@ -70,4 +78,4 @@ assert.match(
   "lost-cascade status and audit remain inside the application transaction",
 );
 
-console.log("[application-optimistic-concurrency] 14/14 PASS");
+console.log("[application-optimistic-concurrency] 16/16 PASS");
