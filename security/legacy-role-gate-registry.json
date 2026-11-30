@@ -8,14 +8,14 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 930,
-    "requireAuth": 774,
-    "requireRole": 498,
-    "requirePermission": 80,
+    "routeRegistrations": 1016,
+    "requireAuth": 808,
+    "requireRole": 522,
+    "requirePermission": 85,
     "requireScope": 0,
-    "directRoleChecks": 32,
-    "authOnlyRouteCandidates": 129,
-    "publicRouteCandidates": 236
+    "directRoleChecks": 37,
+    "authOnlyRouteCandidates": 132,
+    "publicRouteCandidates": 297
   },
   "files": [
     {
@@ -65,7 +65,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/agentApplications.ts",
-      "sha256": "3f8e0b6a4810ffe17c6272ec833edfcf1be8f272bdec9b6abc6ebc6617efd8ea",
+      "sha256": "b7bbcf6d2d3a65f9e73df1b135c4d0d17c7fa36e53f2abf69fd5f54e8365b3b5",
       "routeRegistrations": 19,
       "requireAuth": 11,
       "requireRole": 9,
@@ -76,7 +76,7 @@
       "publicRouteCandidates": 9,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Manager gates cover review/approval; authenticated agency self-document reads require agent role/ownership. Public application/signing flows retain their separate token checks. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/agentEmbed.ts",
@@ -110,7 +110,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/agents.ts",
-      "sha256": "de8d3b211e989649bc0b600c858ec5382ed748c5c41c4e99f0917eefd3cfa6b1",
+      "sha256": "0ef53b2e53f8a233e33c847c291a4888c9249cf9d39c5adf0a2e8d97e8f4e523",
       "routeRegistrations": 38,
       "requireAuth": 39,
       "requireRole": 33,
@@ -121,7 +121,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Manager export/import and staff management coexist with authenticated agency self-service and agent-staff permission checks; membership and parent-agency scope remain route-local. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/ai-defaults.ts",
@@ -170,10 +170,10 @@
     },
     {
       "path": "artifacts/api-server/src/routes/ai-personas.ts",
-      "sha256": "8af3a904c5c02e1aebc12960498351cfccddcb2defea66c154cd7a571b2cabf6",
-      "routeRegistrations": 12,
-      "requireAuth": 14,
-      "requireRole": 13,
+      "sha256": "f7eefe90784fe2df13cae118ffa51a59c0ac8bc128b64673013af707c92283d7",
+      "routeRegistrations": 13,
+      "requireAuth": 15,
+      "requireRole": 14,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 1,
@@ -181,7 +181,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Admin-authenticated routes include a router-wide legacy-scope quarantine; the additional route remains admin-gated. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/aiBots.ts",
@@ -215,7 +215,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/applications.ts",
-      "sha256": "65477ff5ed1a503cc7345c72f30c672104779433a4ee3cf758762b59dc79235b",
+      "sha256": "2943e010458adaa41e5d4bd209d11b7aeb0d6f03edcb3f37226696724574a9e3",
       "routeRegistrations": 13,
       "requireAuth": 14,
       "requireRole": 9,
@@ -226,11 +226,11 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Legacy authenticated staff/agency application handlers use agent-staff permission and ownership checks; document requests and final-acceptance evidence remain scoped in handlers. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/applicationStageDocuments.ts",
-      "sha256": "4e826415bd59405d3564c32e5860cd0d22d544a2aebf2410602caa4d5f21d914",
+      "sha256": "ebd75773645823d6e162b7a5fba0cea7dd07846bef5d7ab988b7365d49c73def",
       "routeRegistrations": 11,
       "requireAuth": 11,
       "requireRole": 0,
@@ -241,7 +241,7 @@
       "publicRouteCandidates": 1,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Authenticated document-permission handlers retain application access checks and admin-only stage-document mutation distinctions. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/audit.ts",
@@ -260,7 +260,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/auth.ts",
-      "sha256": "944ca36ebfa2d299bab816e1287b66211decf59dcc9b9b700a68300097ae91f5",
+      "sha256": "677c6c1d5d1ad15401cdb1ff39465da6f65e5a4ba5832464b06a59fc63cd0df4",
       "routeRegistrations": 10,
       "requireAuth": 0,
       "requireRole": 0,
@@ -271,7 +271,7 @@
       "publicRouteCandidates": 10,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Login/registration/verification/reset/self-password surfaces use session, verification and rate-limit helpers rather than requireRole prefixes. These public candidates remain quarantined. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/branches.ts",
@@ -305,18 +305,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/catalog.ts",
-      "sha256": "4f1b71258d52330c4250952876d3e958f22500fb0e8f63dbd632a825941c639e",
-      "routeRegistrations": 21,
-      "requireAuth": 19,
-      "requireRole": 17,
+      "sha256": "1d21cb48bae8ddca1b5d48b6e952bb9bf895d8e1ca25843f75dba194b41b3f12",
+      "routeRegistrations": 34,
+      "requireAuth": 32,
+      "requireRole": 30,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 0,
+      "directRoleChecks": 2,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 4,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Public catalog reads coexist with authenticated manager/admin country, city, weather and source controls; new admin handlers and direct role checks are included. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/channelAccounts.ts",
@@ -365,18 +365,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/content.ts",
-      "sha256": "c05341bbb467d78163d505483f0965f391aa7a0e132673cb09c0173eddd6d446",
+      "sha256": "245a19ed819833273553da11a8797bdd0b7cde354f1ecc3e5ae00e9f6bab7dce",
       "routeRegistrations": 9,
       "requireAuth": 7,
       "requireRole": 6,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 0,
+      "directRoleChecks": 1,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 3,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Public blog/announcement projections coexist with authenticated CONTENT_ROLES/MANAGER_ROLES writes and audience filtering. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/contractBrands.ts",
@@ -395,18 +395,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/contracts.ts",
-      "sha256": "5ee523c9f32e5c2cfbdf509fbf37ca414f4f3cd9ecf684710df7b0186a947ea5",
-      "routeRegistrations": 12,
-      "requireAuth": 13,
+      "sha256": "80797d5a7c95590942c1a7490fccde6ae20114b781c7fe9bc1847e9f795f9413",
+      "routeRegistrations": 13,
+      "requireAuth": 14,
       "requireRole": 0,
-      "requirePermission": 8,
+      "requirePermission": 9,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 6,
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Authenticated contract routes retain named permission checks, dynamic session gates and signed-object scope; the additional repair route requires contracts.manage. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/contractTemplates.ts",
@@ -425,18 +425,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/course-finder.ts",
-      "sha256": "2f172f3bc469667b14df67bd852b04c0515d0e2fa2ac8125263a6d3752fa5b1d",
+      "sha256": "c460a67e55068ecc88ca0e1099fbe5fc8a8cb97be8a61f393ea17c9424cf0a35",
       "routeRegistrations": 10,
       "requireAuth": 9,
       "requireRole": 3,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 1,
+      "directRoleChecks": 2,
       "authOnlyRouteCandidates": 5,
       "publicRouteCandidates": 2,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Public catalog/detail reads coexist with admin helpers, actor-scoped wishlists and authenticated staff/agency/student apply; student identity and document ownership are resolved in handlers. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/dataQuality.ts",
@@ -452,6 +452,21 @@
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
       "note": "Route-local review required before corridor migration."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/deadlineReminders.ts",
+      "sha256": "872a0d43160962424fddc99c6dc928a6c7989e49704a263305a84e4e5c16eef1",
+      "routeRegistrations": 2,
+      "requireAuth": 3,
+      "requireRole": 2,
+      "requirePermission": 0,
+      "requireScope": 0,
+      "directRoleChecks": 0,
+      "authOnlyRouteCandidates": 0,
+      "publicRouteCandidates": 0,
+      "enforcement": "legacy_quarantine",
+      "owner": "Admissions Platform",
+      "note": "2026-11-30 inventory review: Authenticated MANAGER_ROLES GET/PUT handlers cover system and university reminder settings. Two source registrations expand over two path strings; scanner counts remain source-level, not runtime endpoint counts. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/degreeDocumentRequirements.ts",
@@ -470,7 +485,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/destinations.ts",
-      "sha256": "b6647eba639d2766f59e799d8f95962524c6746c8b5497e21a1934bb0fcb845a",
+      "sha256": "109e5f5a2527154ca0e16aebe94cb8e3020210d397fad9b0fa5f3c061c9c1d53",
       "routeRegistrations": 2,
       "requireAuth": 0,
       "requireRole": 0,
@@ -481,11 +496,11 @@
       "publicRouteCandidates": 2,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Public destination read models remain quarantined; a public prefix is not evidence of safe publication or corridor authorization. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/documents.ts",
-      "sha256": "5f3409038727bdc57c2b291e5281baa83e39ac843e37f385b50078c241fc599a",
+      "sha256": "609d2403750d40dfef9434f66f85f4c2add6945e250bc7e325fae6903623c620",
       "routeRegistrations": 14,
       "requireAuth": 14,
       "requireRole": 6,
@@ -496,7 +511,7 @@
       "publicRouteCandidates": 1,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Authenticated document and agent-staff permission gates combine with student/application/agency ownership checks; download and request-response paths remain private. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/education-records.ts",
@@ -530,52 +545,52 @@
     },
     {
       "path": "artifacts/api-server/src/routes/emailAutomation.ts",
-      "sha256": "91ba1467098b7e0f20fb3585768772912cb58604cda9cb2b281039855bd8a544",
-      "routeRegistrations": 14,
+      "sha256": "564a9451866aaad4eb4b50d52b353715a2aca917a59cc566c0715c7e1b61b1e8",
+      "routeRegistrations": 17,
       "requireAuth": 0,
       "requireRole": 0,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
-      "publicRouteCandidates": 14,
+      "publicRouteCandidates": 17,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Router-wide requireEmailAutomationHuman protects notification-email configuration/history; lexical public candidates do not bypass this middleware. Sender/template validation remains separate. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/embed.ts",
-      "sha256": "ac998d83fdd8d7180aafb951464887fb9e7c599707f325f915dff01b73bb37ff",
-      "routeRegistrations": 29,
+      "sha256": "cd329e2fa99e48837af4415375917c5ef76c34ca7296f6b74154dde8d5d2007f",
+      "routeRegistrations": 30,
       "requireAuth": 14,
       "requireRole": 13,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
-      "publicRouteCandidates": 16,
+      "publicRouteCandidates": 17,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Staff/admin widget management coexists with public embed/token/session surfaces and bounded ingestion; widget and session checks remain necessary on public paths. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/export.ts",
-      "sha256": "8bafcfd01459356b7d41de52ef3f9b22a851ccc70c418bc4600184f55be81a3a",
+      "sha256": "769a057c6d2d74ece4defcdd142f0b7a08f1ae2528ea5265150d9b5e3e4cb7e4",
       "routeRegistrations": 3,
       "requireAuth": 4,
       "requireRole": 3,
-      "requirePermission": 0,
+      "requirePermission": 3,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: All three exports require authentication, ADMIN_ROLES and the matching view permission; export selection passes to the existing scoped CRM list handlers. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/finance.ts",
-      "sha256": "f7e4906401a2b529e863a364dc825c8d129569ffe0af1eb6e717f73bb1062cdd",
+      "sha256": "34bda812c03e3ba02ab5bf0aef4c58e256be88fe108ea219859eb4dbbf0ce1ea",
       "routeRegistrations": 36,
       "requireAuth": 37,
       "requireRole": 36,
@@ -586,7 +601,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Finance-role management and agency-specific views retain permission, ownership, mutation-request and reconciliation boundaries; classification is not payment authority. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/followUps.ts",
@@ -605,7 +620,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/health.ts",
-      "sha256": "d7f4ae669a36d8332c8b686f2c3e9e387bfd8f686f66e42d4fa2b17aa9a1b645",
+      "sha256": "132eab4461e9a04698bf920e248ae8a74e39fefca63df1af8db43489ae5b1d61",
       "routeRegistrations": 4,
       "requireAuth": 2,
       "requireRole": 1,
@@ -616,11 +631,11 @@
       "publicRouteCandidates": 3,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Public health/readiness projections coexist with authenticated admin diagnostics; the changed file hash does not authorize diagnostic exposure. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/inbox.ts",
-      "sha256": "454ba2d55d93cd095d185e039f564054a875c9c8bceeaffa8e58c8cec8d9bbf8",
+      "sha256": "6117b2184741a12b0a549374384606ad59a656850b68ed3329beb852e0b8371d",
       "routeRegistrations": 57,
       "requireAuth": 58,
       "requireRole": 56,
@@ -631,11 +646,11 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Staff/admin channel handling and agent-staff conversation paths retain scoped visibility checks; live-mode and provider/send gates remain independent. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/index.ts",
-      "sha256": "7a392b4cf994ecacc1764099ed190cb87c328419cfe0c707736480ae2c70e780",
+      "sha256": "a81aefe83ec3764774a8c2d79d05bbd10b4634bc5e95a274ddeff4578cd5b9ae",
       "routeRegistrations": 0,
       "requireAuth": 0,
       "requireRole": 0,
@@ -646,7 +661,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Router composition retains student email-verification and tokenScopeGuard before child mounts. Newly mounted visa, deadline and work-pipeline routers keep their own guards. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/institutionAdmissions.ts",
@@ -665,7 +680,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/integrations.ts",
-      "sha256": "2b43d049350fad23344fdbb74069a873a6ad23a02b5c3dca08eab56a0f331d9e",
+      "sha256": "5460836a0f03f289c73fae22d905fc54cdaef03197ff9db73b3affd217f75783",
       "routeRegistrations": 6,
       "requireAuth": 7,
       "requireRole": 6,
@@ -676,7 +691,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Integration settings/test/toggle endpoints retain authenticated ADMIN_ROLES checks; live-provider gates and secret handling remain separate requirements. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/leadAssignmentRules.ts",
@@ -695,7 +710,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/leads.ts",
-      "sha256": "7adaf5d49640d1c58ede88932454c6b5597ba1ad767e882e0e8250c85b2160b5",
+      "sha256": "765b4dad49ee993c6f89cd0277df197f84c9074fe07cabafff5d7e696baa67db",
       "routeRegistrations": 24,
       "requireAuth": 23,
       "requireRole": 22,
@@ -706,7 +721,7 @@
       "publicRouteCandidates": 2,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Staff/agency lead routes retain authentication, role and agent-staff lead permissions plus scoped list/mutation handling. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/messageCampaigns.ts",
@@ -725,7 +740,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/messages.ts",
-      "sha256": "3499d1b36adb6905c22eaded8cf7b8ac9b8a33faa8d667f159abd0f0b24af8de",
+      "sha256": "ad3bba8b4c885295a7b4b3f6280aa6975e9a4df86d753e94676fc09099a330f9",
       "routeRegistrations": 24,
       "requireAuth": 25,
       "requireRole": 15,
@@ -736,22 +751,22 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Staff/admin conversation routes and portal participant views retain authentication and conversation/actor checks; delivery remains separately gated. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/notifications.ts",
-      "sha256": "5f2e424591833eeb40e795d83c98f8744b870137a903722f1eca3691395a2fb8",
-      "routeRegistrations": 11,
-      "requireAuth": 12,
+      "sha256": "4658c8e24dda9d96785d7536c5764a154ef820ebf1876f27dd3184222cc24cf6",
+      "routeRegistrations": 13,
+      "requireAuth": 14,
       "requireRole": 4,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
-      "authOnlyRouteCandidates": 7,
+      "authOnlyRouteCandidates": 9,
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: New preference GET/PATCH resolves req.user.id server-side with a fixed boolean key set; authenticated notification/event reads retain recipient scope. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/operations.ts",
@@ -830,10 +845,10 @@
     },
     {
       "path": "artifacts/api-server/src/routes/pipeline.ts",
-      "sha256": "1f733779b45ea30db1d13617804bc1172f80988d7b6220325d3472790584358d",
-      "routeRegistrations": 3,
-      "requireAuth": 4,
-      "requireRole": 3,
+      "sha256": "6c1b91a21d4a50764e0b0314fce632c8284d76308631cf6ee2131a1ec74c63d3",
+      "routeRegistrations": 5,
+      "requireAuth": 6,
+      "requireRole": 5,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
@@ -841,7 +856,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Student self stage projection requires student role; configuration/history uses staff/agency, admin or manager gates as appropriate. Notification configuration does not grant send authority. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/popups.ts",
@@ -860,7 +875,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalAutomation.ts",
-      "sha256": "f5afb0637786bf76abd53b0a2b6908828f845f4cf858d54ffe147872fd6e5c0f",
+      "sha256": "6b53f958472874b164c10b61adaed9569982ccdb616ef98313b99cfc54ef58e4",
       "routeRegistrations": 44,
       "requireAuth": 45,
       "requireRole": 40,
@@ -871,11 +886,11 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Authenticated staff/admin reads and admin mutations retain portal policy/approval boundaries; runtime automation and external execution remain independently gated. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/portalMgmt.ts",
-      "sha256": "cc3b3f84a5df1f812dfc8d7174cd7500b3912bf6899037e7f3b3713adfd4fdad",
+      "sha256": "d43aaa619acd93a90ede20cdfe759fa1258298e0601168a5e5b4c04e5376fcb2",
       "routeRegistrations": 25,
       "requireAuth": 26,
       "requireRole": 26,
@@ -886,7 +901,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Staff/admin portal management remains legacy-gated; local comments and lexical counts are review surfaces, not tenant enforcement evidence. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/portalProgramFallbacks.ts",
@@ -935,7 +950,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/public-apply.ts",
-      "sha256": "fc897ab3b42befd080a88fe6976091b7281334d3b0d97f69ca7ee0e17c22397c",
+      "sha256": "d960345b5e5c5f46fe39a01a06c5dbd23395342c5ddc48c21f1fbff42ddf3a56",
       "routeRegistrations": 3,
       "requireAuth": 0,
       "requireRole": 0,
@@ -946,11 +961,11 @@
       "publicRouteCandidates": 3,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Public application and AI extraction entry points retain IP/session limiting and input/document controls; no public_reviewed promotion or institutional-submit authority. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/public-catalog.ts",
-      "sha256": "9e0a98408fd15f41d35a98d56e411c3a1851cab80715d9ccf06e1be498f19dcb",
+      "sha256": "aa41708ed97019a1285625cdbfd7cf756df4f9a4d0200aa2e04c35182dfdcc9d",
       "routeRegistrations": 2,
       "requireAuth": 0,
       "requireRole": 0,
@@ -961,26 +976,26 @@
       "publicRouteCandidates": 2,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Public catalog rendering endpoints have no role prefix by design; publication/visibility filtering and runtime review remain required. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/public-web.ts",
-      "sha256": "f4abe4875081864285ec32bb1b1b7fc341352108c4fef638e5a1087175137dd3",
-      "routeRegistrations": 5,
+      "sha256": "a051c1a2d89a9da9c5526d07d394e9698aa324be5a3e19f2e0fb33f81ab61e93",
+      "routeRegistrations": 6,
       "requireAuth": 0,
       "requireRole": 0,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
-      "publicRouteCandidates": 5,
+      "publicRouteCandidates": 6,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Public content/discovery endpoints include the additional route; lexical public counts do not establish safe publication or a migrated corridor. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/publicSigning.ts",
-      "sha256": "475dc9f8c9ff5c159641a0b4c6f0fa3c41a72900ac4a765ea2311b0bc991ebe1",
+      "sha256": "511768ee61b495872a90f8d34dbb7fa2db53c0c0dd00e95f205ff6c703af9b84",
       "routeRegistrations": 8,
       "requireAuth": 0,
       "requireRole": 0,
@@ -991,7 +1006,7 @@
       "publicRouteCandidates": 8,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Public signing entry points rely on signing-session token/evidence and bounded request controls rather than role middleware; no signing authority is granted by classification. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/quality.ts",
@@ -1055,7 +1070,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/settings.ts",
-      "sha256": "99fbce3f7303354afa2a1bca803d3c58ff5ee0f5b5f0f661894118b993259e75",
+      "sha256": "5a255eab19895142cca62fa418165334d4f9864240687779e25dc9140a0b4002",
       "routeRegistrations": 8,
       "requireAuth": 7,
       "requireRole": 4,
@@ -1066,7 +1081,7 @@
       "publicRouteCandidates": 2,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Client settings/year projections require authentication, manager reads and super-admin writes/destructive maintenance remain distinct. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/socialAdvertising.ts",
@@ -1130,18 +1145,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/storage.ts",
-      "sha256": "cd200a2f9f7be46622cd6895e08255436706cb85ebdc631667dfaf5658d983d7",
-      "routeRegistrations": 6,
+      "sha256": "ef8e0d91ae07c1be37a87a7e3cc3d456ccf9c4ad9cb47668b9382d9e31e2c725",
+      "routeRegistrations": 7,
       "requireAuth": 6,
       "requireRole": 0,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 5,
-      "publicRouteCandidates": 1,
+      "publicRouteCandidates": 2,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Private upload/finalize/object routes require authentication and existing upload grants/object checks; public branding/website asset routes remain separately constrained. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/studentRegistrationMatching.ts",
@@ -1160,7 +1175,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/students.ts",
-      "sha256": "19b518c9683c4e8f4291e683caff7a6f513d2c31e466233177325c80d790fb54",
+      "sha256": "1a2c585f67fb71da5dda2a1aca5fefbf516ee350ff1864acb0d503c196f5ea5f",
       "routeRegistrations": 27,
       "requireAuth": 27,
       "requireRole": 16,
@@ -1171,7 +1186,7 @@
       "publicRouteCandidates": 2,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Self/student and staff/agency routes retain authentication, role, agent-staff permission and ownership checks; self journey and document requests remain actor-scoped. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/tasks.ts",
@@ -1190,18 +1205,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/universities.ts",
-      "sha256": "4eb39e371cf4b16f790a24501a6b91ed2c6dcdb592d1c95b1f7828c4ed13b6e6",
-      "routeRegistrations": 24,
-      "requireAuth": 18,
-      "requireRole": 16,
+      "sha256": "08373075752f0af2c5b8c81e08f79d145227f8fc9b0f327ddd27abb7ab0dd27b",
+      "routeRegistrations": 27,
+      "requireAuth": 21,
+      "requireRole": 18,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 3,
-      "authOnlyRouteCandidates": 1,
+      "directRoleChecks": 2,
+      "authOnlyRouteCandidates": 2,
       "publicRouteCandidates": 7,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Public active-catalog projection and authenticated options coexist with manager/admin maintenance; the lower direct-role count and added auth-only candidate are recorded without relaxing controls. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/universityContracts.ts",
@@ -1220,7 +1235,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/users.ts",
-      "sha256": "518e048725cb76d2052e0d01d58c6be5ad7827a21ba9c32e2fd72d3226b18790",
+      "sha256": "92024a55e4a8be3945571e7f1f38f42ef442236d0dd6f62830d4815f6a2b816e",
       "routeRegistrations": 10,
       "requireAuth": 11,
       "requireRole": 3,
@@ -1231,7 +1246,37 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: User management retains staff/manager and named permission checks, self-update restrictions and impersonation/session boundaries; role grants remain privileged operations. Remains legacy_quarantine; no pilot, grant or authorization promotion."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/visaPreparation.ts",
+      "sha256": "dee2c29f593d6817cd2b0f4096b6e12ff4fb7a3fd9193ba47342c53002cf228d",
+      "routeRegistrations": 9,
+      "requireAuth": 2,
+      "requireRole": 1,
+      "requirePermission": 0,
+      "requireScope": 0,
+      "directRoleChecks": 0,
+      "authOnlyRouteCandidates": 0,
+      "publicRouteCandidates": 9,
+      "enforcement": "legacy_quarantine",
+      "owner": "Visa Preparation",
+      "note": "2026-11-30 inventory review: Mounted /visa-preparation middleware requires staging scope, authentication, ADMIN_ROLES and a direct non-API-token/non-impersonated human session; private no-store responses. Publication retains independent-review controls. Remains legacy_quarantine; no pilot, grant or authorization promotion."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/visaWorkflow.ts",
+      "sha256": "aeb4bd43112364ac19ff190177aafb5948c004e09d5d177084a019b1d5693812",
+      "routeRegistrations": 15,
+      "requireAuth": 2,
+      "requireRole": 0,
+      "requirePermission": 0,
+      "requireScope": 0,
+      "directRoleChecks": 0,
+      "authOnlyRouteCandidates": 0,
+      "publicRouteCandidates": 15,
+      "enforcement": "legacy_quarantine",
+      "owner": "Visa Preparation",
+      "note": "2026-11-30 inventory review: Mounted visa workflow middleware requires staging scope and a direct active verified human session. Per-case actor/agency ownership, source binding, consent/submission and evidence checks remain mandatory. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/webhooks.ts",
@@ -1250,33 +1295,63 @@
     },
     {
       "path": "artifacts/api-server/src/routes/website-detail-content.ts",
-      "sha256": "d7ee06be09f9b6ab020bb2a893ffe9aa93e0db03c9d164312507acb8f5e1b940",
+      "sha256": "d5f457a91535662ec67c4190a972ff61e58722c1cd6a0e5f8e6f53ce9fc9007c",
       "routeRegistrations": 3,
       "requireAuth": 2,
       "requireRole": 1,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 0,
+      "directRoleChecks": 1,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 3,
       "enforcement": "legacy_quarantine",
       "owner": "Catalog & Content",
-      "note": "Mounted at /website/detail-content with router-wide requireAuth and administrator roles; three conservative scanner public candidates are not public APIs. Direct non-impersonated human sessions and distinct-author snapshot approval guard legacy CMS writes. No Control Plane corridor, Cutover grant, or external-pilot authorization."
+      "note": "Mounted at /website/detail-content with router-wide requireAuth and administrator roles; three conservative scanner public candidates are not public APIs. Direct non-impersonated human sessions and distinct-author snapshot approval guard legacy CMS writes. No Control Plane corridor, Cutover grant, or external-pilot authorization. 2026-11-30 inventory review: Router-wide authenticated admin middleware and direct-session/distinct-author snapshot checks protect CMS writes; super-admin publication distinction is counted, not promoted to corridor authority. Remains legacy_quarantine; no pilot, grant or authorization promotion."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/website-translation-jobs.ts",
+      "sha256": "6a083004e138d197ec5ca03be61ae8c794a405463f6ec005dd6c590fe184fc60",
+      "routeRegistrations": 3,
+      "requireAuth": 2,
+      "requireRole": 1,
+      "requirePermission": 0,
+      "requireScope": 0,
+      "directRoleChecks": 1,
+      "authOnlyRouteCandidates": 0,
+      "publicRouteCandidates": 3,
+      "enforcement": "legacy_quarantine",
+      "owner": "Content Platform",
+      "note": "2026-11-30 inventory review: Mounted website translation router requires authenticated admin/super-admin roles and private no-store; retry/accept actions retain review-state and distinct-reviewer checks. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     },
     {
       "path": "artifacts/api-server/src/routes/website.ts",
-      "sha256": "916acbb1a750421154d3596d04d52c9b3f6bf82b988d2549a59e2b368e709df2",
-      "routeRegistrations": 41,
+      "sha256": "ce01fc057db410fa6f39983df68a6a5859e3410b5bab0ee3aea44dfe75a6c0b3",
+      "routeRegistrations": 51,
       "requireAuth": 2,
       "requireRole": 1,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
-      "publicRouteCandidates": 40,
+      "publicRouteCandidates": 50,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Public website reads coexist with adminOnly middleware; detail-content and translation-jobs child routers apply their own guards. Lexical public candidates include shared middleware arrays. Remains legacy_quarantine; no pilot, grant or authorization promotion."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/workPipelines.ts",
+      "sha256": "bc3f1a7e7484bd93087d801a6db70b0d4a297e673d3a6969130e2ea473bdd235",
+      "routeRegistrations": 18,
+      "requireAuth": 2,
+      "requireRole": 1,
+      "requirePermission": 0,
+      "requireScope": 0,
+      "directRoleChecks": 0,
+      "authOnlyRouteCandidates": 0,
+      "publicRouteCandidates": 18,
+      "enforcement": "legacy_quarantine",
+      "owner": "Admissions Platform",
+      "note": "2026-11-30 inventory review: Mounted /work-pipelines middleware requires authenticated STAFF_ROLES and rejects API tokens. Board/card tenant transactions and per-actor access checks remain required. Remains legacy_quarantine; no pilot, grant or authorization promotion."
     }
   ]
 }
