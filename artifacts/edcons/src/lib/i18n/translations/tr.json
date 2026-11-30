@@ -11840,5 +11840,21 @@
     "empty": "Sınav ekleyin veya resmî başlangıç listesini yükleyin.",
     "languageScore": "Dil Puanı",
     "legacyRequirement": "Türü belirtilmemiş eski eşik korundu. Yeni sınırları aşağıdaki sınav bazlı alanda düzenleyin."
+  },
+  "grades": {
+    "title": "Not Sistemleri",
+    "description": "Not ölçeklerini ve geçerli puan adımlarını yönetin. Notlar kendi ölçeğinde korunur.",
+    "system": "Not sistemi",
+    "select": "Not sistemi seçin",
+    "score": "GPA puanı",
+    "legacy": "Mevcut değer korundu. Puanı değiştirmek için not sistemini seçin",
+    "invalid": "Seçilen not sisteminin aralığına ve adımına uygun bir puan girin.",
+    "unavailable": "Not sistemleri yüklenemedi. Tekrar deneyin.",
+    "defaults": "4’lük, 5’lik ve 100’lük sistemleri ekle",
+    "name": "Sistem adı",
+    "saveFailed": "Not sistemi kaydedilemedi. Aralık ve adımı kontrol edin.",
+    "empty": "Bir not sistemi ekleyin veya başlangıç ölçeklerini yükleyin.",
+    "legacySystem": "Eski ölçek",
+    "legacyThreshold": "Eski yüzdelik eşik korundu. Yeni sınırları not sistemiyle birlikte aşağıda düzenleyin."
   }
 }

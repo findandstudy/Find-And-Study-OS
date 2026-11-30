@@ -1,4 +1,4 @@
-import { rejectInvalidExamScores, normalizeExtractedExamScore } from "../lib/examCatalog";
+import { rejectInvalidExamScores, normalizeExtractedExamScore, normalizeExtractedGpa } from "../lib/examCatalog";
 import { maybeReconcileVisaSubject } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db, leadsTable, studentsTable, notesTable, usersTable, followUpsTable, agentsTable, documentsTable, embedSubmissionsTable, embedWidgetsTable, applicationsTable, programsTable, universitiesTable, pipelineStagesTable, settingsTable, softDelete, externalContactsTable, channelAccountsTable, lifecycleCascadeStateTable, auditLogsTable } from "@workspace/db";
@@ -1710,7 +1710,7 @@ router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AG
     postalCode: residence.postalCode,
     highSchool: s(aiData.highSchool) || null,
     graduationYear: aiData.graduationYear ? parseInt(String(aiData.graduationYear), 10) || null : null,
-    gpa: s(aiData.gpa) || null,
+    gpa: await normalizeExtractedGpa(aiData.gpa,aiData.gpaScale),
     languageScore: await normalizeExtractedExamScore(aiData.languageScore),
     originType: lead.originType || "direct",
     originEntityType: lead.originEntityType || null,

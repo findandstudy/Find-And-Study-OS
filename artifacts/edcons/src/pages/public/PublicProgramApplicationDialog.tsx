@@ -1,3 +1,4 @@
+import { GpaInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { StudentDocumentIntake } from "@/components/StudentDocumentIntake";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -1311,8 +1312,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
                           {t("apply.gpa")}
                           {labelExtras("gpa")}
                         </Label>
-                        <Input value={form.gpa} onChange={(e) => setField("gpa", e.target.value)}
-                          placeholder={t("apply.gpaPlaceholder")} className={fieldClass("gpa")} />
+                        <GpaInput value={form.gpa} onChange={value=>setForm(f=>({...f,gpa:value}))}/>
                       </div>
                   </div>
                 </>

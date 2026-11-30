@@ -1,3 +1,6 @@
+import {GpaInput,GpaPairInput} from "../src/components/GpaInput";
+import {GradeCatalogPanel} from "../src/components/GradeCatalogPanel";
+import {GRADE_DEFAULTS} from "../../../lib/api-zod/src/grades";
 import React from "react";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -9,7 +12,7 @@ import { ExamCatalogPanel } from "../src/components/ExamCatalogPanel";
 import { EXAM_DEFAULTS } from "../../../lib/api-zod/src/exams";
 await loadLanguage("en");
 const client=new QueryClient({defaultOptions:{queries:{staleTime:Infinity,retry:false}}});
-client.setQueryData(["catalog-options"],{grouped:{exams:EXAM_DEFAULTS.map((e,i)=>({...e,id:i+1,isActive:true}))}});
+client.setQueryData(["catalog-options"],{grouped:{grading_systems:GRADE_DEFAULTS.map((e,i)=>({...e,id:100+i,isActive:true})),exams:EXAM_DEFAULTS.map((e,i)=>({...e,id:i+1,isActive:true}))}});
 const t=(key:string)=>getTranslation("en",key);
 const render=(node:React.ReactNode)=>renderToStaticMarkup(<QueryClientProvider client={client}><I18nContext.Provider value={{lang:"en",t,isRTL:false,dir:"ltr",setLang:async()=>true,localePath:p=>p}}>{node}</I18nContext.Provider></QueryClientProvider>);
 let changed=0;
@@ -27,5 +30,10 @@ const updated=render(<ExamPairInput test="toefl_ibt_2026" overall={5.5} onChange
 assert.match(updated,/<option value="5.5" selected="">5.5<\/option>/);
 const panel=render(<ExamCatalogPanel/>);assert.match(panel,/Add official defaults/);assert.match(panel,/Cambridge B2 First/);assert.match(panel,/https:\/\/ielts.org/);
 assert.equal(changed,0,"Rendering existing/AI values cannot approve or rewrite a profile");
+const grade=render(<GpaInput value="3.75 / 4" onChange={()=>changed++}/>);assert.match(grade,/aria-label="Grading system"/);assert.match(grade,/min="0" max="4" step="0.01"/);assert.match(grade,/value="3.75"/);
+const outOfRange=render(<GpaInput value="4.5 / 4" onChange={()=>changed++}/>);assert.match(outOfRange,/aria-invalid="true"/);assert.match(outOfRange,/role="alert"/);
+const legacyGrade=render(<GpaInput value="3.5" onChange={()=>changed++}/>);assert.match(legacyGrade,/Existing value preserved/);assert.match(legacyGrade,/disabled=""/);
+const five=render(<GpaPairInput score="4.25" scale="5" onChange={()=>changed++}/>);assert.match(five,/min="0" max="5"/);
+assert.match(render(<GradeCatalogPanel/>),/4-point/);assert.equal(changed,0);
 client.clear();
 console.log("Exam score SSR PASS: bounded selects/numbers, invalid and legacy states, structured pairs, source-backed admin catalog");

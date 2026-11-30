@@ -34,6 +34,7 @@ export const aiEducationRecordSchema = z.object({
   country: z.string().nullish(),
   graduationYear: z.union([z.number(), z.string()]).nullish(),
   gpa: z.union([z.number(), z.string()]).nullish(),
+  gpaScale: z.union([z.number(), z.string()]).nullish(),
   languageScore: z.string().nullish(),
 });
 export type AiEducationRecord = z.infer<typeof aiEducationRecordSchema>;

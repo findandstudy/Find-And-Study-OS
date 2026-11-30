@@ -1,3 +1,4 @@
+import { GpaInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { StudentListPhotoAvatar } from "@/components/StudentListPhotoAvatar";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
@@ -921,7 +922,7 @@ function EditLeadDialogBody({ open, onClose, lead, canSeeRevenue, columns, t }: 
                   <div className="space-y-1"><Label className="text-xs">{t("studentDetailPage.eduFieldOfStudy")}</Label><Input className="h-8 text-sm" value={form.eduFieldOfStudy} onChange={e => setForm({ ...form, eduFieldOfStudy: e.target.value })} /></div>
                   <div className="space-y-1"><Label className="text-xs">{t("studentDetailPage.eduStartYear")}</Label><Input type="number" className="h-8 text-sm" value={form.eduStartYear} onChange={e => setForm({ ...form, eduStartYear: e.target.value })} placeholder="2018" /></div>
                   <div className="space-y-1"><Label className="text-xs">{t("studentDetailPage.eduEndYear")}</Label><Input type="number" className="h-8 text-sm" value={form.eduEndYear} onChange={e => setForm({ ...form, eduEndYear: e.target.value })} placeholder="2022" /></div>
-                  <div className="space-y-1"><Label className="text-xs">{t("studentDetailPage.eduGpa")}</Label><Input className="h-8 text-sm" value={form.eduGpa} onChange={e => setForm({ ...form, eduGpa: e.target.value })} placeholder="3.50 / 85" /></div>
+                  <div className="space-y-1"><Label className="text-xs">{t("studentDetailPage.eduGpa")}</Label><GpaInput value={form.eduGpa} onChange={value=>setForm(f=>({...f,eduGpa:value}))}/></div>
                   <div className="space-y-1"><Label className="text-xs">{t("studentDetailPage.eduLanguageScore")}</Label><ExamScoreInput value={form.eduLanguageScore} onChange={value=>setForm(f=>({...f,eduLanguageScore:value}))}/></div>
                 </div>
               </div>
@@ -2197,7 +2198,7 @@ export default function LeadsPage() {
                     <div className="space-y-1"><Label className="text-xs">{t("studentDetailPage.eduFieldOfStudy")}</Label><Input className="h-8 text-sm" value={form.eduFieldOfStudy} onChange={e => setForm({ ...form, eduFieldOfStudy: e.target.value })} /></div>
                     <div className="space-y-1"><Label className="text-xs">{t("studentDetailPage.eduStartYear")}</Label><Input type="number" className="h-8 text-sm" value={form.eduStartYear} onChange={e => setForm({ ...form, eduStartYear: e.target.value })} placeholder="2018" /></div>
                     <div className="space-y-1"><Label className="text-xs">{t("studentDetailPage.eduEndYear")}</Label><Input type="number" className="h-8 text-sm" value={form.eduEndYear} onChange={e => setForm({ ...form, eduEndYear: e.target.value })} placeholder="2022" /></div>
-                    <div className="space-y-1"><Label className="text-xs">{t("studentDetailPage.eduGpa")}</Label><Input className="h-8 text-sm" value={form.eduGpa} onChange={e => setForm({ ...form, eduGpa: e.target.value })} placeholder="3.50 / 85" /></div>
+                    <div className="space-y-1"><Label className="text-xs">{t("studentDetailPage.eduGpa")}</Label><GpaInput value={form.eduGpa} onChange={value=>setForm(f=>({...f,eduGpa:value}))}/></div>
                     <div className="space-y-1"><Label className="text-xs">{t("studentDetailPage.eduLanguageScore")}</Label><ExamScoreInput value={form.eduLanguageScore} onChange={value=>setForm(f=>({...f,eduLanguageScore:value}))}/></div>
                   </div>
                 </div>

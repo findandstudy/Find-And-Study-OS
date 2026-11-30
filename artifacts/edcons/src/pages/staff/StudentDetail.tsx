@@ -1,3 +1,6 @@
+import { splitGpa } from "@workspace/api-zod/grades";
+import { GpaInput } from "@/components/GpaInput";
+import { GpaPairInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { StudentPhotoAvatar } from "@/components/StudentPhotoAvatar";
 import { Table } from "@/components/ui/table";
@@ -168,7 +171,7 @@ function AcademicInfoCard({
       program: rec.program ?? "",
       country: rec.country ?? "",
       graduationYear: rec.graduationYear != null ? String(rec.graduationYear) : "",
-      gpa: rec.gpa ?? "",
+      gpa: rec.gpa ? (splitGpa(rec.gpa) ? rec.gpa : rec.gpaScale ? `${rec.gpa} / ${rec.gpaScale}` : rec.gpa) : "",
       languageScore: rec.languageScore ?? "",
     });
     setEditLevel(level);
@@ -187,7 +190,9 @@ function AcademicInfoCard({
         program: editLevel === "high_school" ? null : (form.program || null),
         country: form.country || null,
         graduationYear: form.graduationYear ? Number(form.graduationYear) : null,
-        gpa: form.gpa || null,
+        gpa: splitGpa(form.gpa)?.score || form.gpa || null,
+        gpaScale: splitGpa(form.gpa)?.scale ?? (byLevel.get(editLevel)?.gpaScale ?? null),
+        gpaRaw: splitGpa(form.gpa) ? form.gpa : (byLevel.get(editLevel)?.gpaRaw ?? null),
         languageScore: form.languageScore || null,
       });
       const payload = {
@@ -299,7 +304,7 @@ function AcademicInfoCard({
               </div>
               <div className="flex-1">
                 <Label className="text-xs font-medium">{t("studentAcademic.gpa")}</Label>
-                <Input value={form.gpa} onChange={(e) => setForm((f) => ({ ...f, gpa: e.target.value }))} />
+                <GpaInput value={form.gpa} onChange={value=>setForm(f=>({...f,gpa:value}))}/>
               </div>
             </div>
             <div>
@@ -1726,12 +1731,6 @@ export default function StudentDetail({ id, basePath = "/staff" }: Props) {
 }
 
 
-const GRADING_SYSTEMS = [
-  { value: "4", label: "/ 4", max: 4, placeholder: "e.g. 3.8" },
-  { value: "5", label: "/ 5", max: 5, placeholder: "e.g. 4.5" },
-  { value: "10", label: "/ 10", max: 10, placeholder: "e.g. 8.5" },
-  { value: "100", label: "/ 100", max: 100, placeholder: "e.g. 85" },
-];
 
 
 function NationalityCombobox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
@@ -1819,12 +1818,11 @@ function EditStudentDetailDialog({ open, onClose, student, studentId }: {
     if (open && student) {
       const gpaRaw = student.gpa || "";
       let gpaVal = gpaRaw;
-      let gradingSys = "4";
+      let gradingSys = "";
       const gpaMatch = gpaRaw.match(/^([\d.]+)\s*\/\s*(\d+)$/);
       if (gpaMatch) {
         gpaVal = gpaMatch[1];
-        const ms = GRADING_SYSTEMS.find(g => g.value === gpaMatch[2]);
-        if (ms) gradingSys = ms.value;
+        gradingSys = gpaMatch[2];
       }
       setForm({
         firstName: student.firstName || "", lastName: student.lastName || "",
@@ -1867,7 +1865,7 @@ function EditStudentDetailDialog({ open, onClose, student, studentId }: {
     setSaving(true);
     try {
       const phone = form.phone || "";
-      const gpa = form.gpa ? (form.gradingSystem !== "4" ? `${form.gpa}/${form.gradingSystem}` : form.gpa) : "";
+      const gpa = form.gpa ? (!!form.gradingSystem ? `${form.gpa}/${form.gradingSystem}` : form.gpa) : "";
       const res = await fetch(`${BASE_URL}/api/students/${studentId}`, {
         method: "PATCH", credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -2000,26 +1998,7 @@ function EditStudentDetailDialog({ open, onClose, student, studentId }: {
               <F label={translateUi(uiLanguage, "Graduation Year")} value={form.graduationYear} onChange={field("graduationYear")} placeholder="e.g. 2022" />
               <div className="space-y-1.5">
                 <Label className="font-semibold text-sm">{translateUi(uiLanguage, "GPA")}</Label>
-                <div className="flex gap-1.5">
-                  <Input
-                    type="number" step="0.01" min="0"
-                    max={GRADING_SYSTEMS.find(g => g.value === form.gradingSystem)?.max ?? 4}
-                    value={form.gpa}
-                    onChange={e => setForm(f => ({ ...f, gpa: e.target.value }))}
-                    placeholder={GRADING_SYSTEMS.find(g => g.value === form.gradingSystem)?.placeholder ?? "e.g. 3.8"}
-                    className="rounded-xl flex-1 h-9"
-                  />
-                  <Select value={form.gradingSystem} onValueChange={v => setForm(f => ({ ...f, gradingSystem: v, gpa: "" }))}>
-                    <SelectTrigger className="w-[110px] h-9 text-sm rounded-xl shrink-0">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {GRADING_SYSTEMS.map(gs => (
-                        <SelectItem key={gs.value} value={gs.value}>/ {gs.value}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                <GpaPairInput score={form.gpa} scale={form.gradingSystem} onChange={(gpa,gradingSystem)=>setForm(f=>({...f,gpa,gradingSystem}))}/>
               </div>
               <div className="space-y-1 col-span-2"><Label>{t("exams.languageScore")}</Label><ExamScoreInput value={form.languageScore} onChange={value=>setForm(f=>({...f,languageScore:value}))}/></div>
             </div>

@@ -5474,7 +5474,7 @@ function renderFormContent(prog){
     // Education.
     aiField('highSchool','High School','text',false,true);
     aiField('graduationYear','Graduation Year','number',false,true);
-    aiField('gpa','GPA','text',false,true);
+    h+='<div class="ew-form-group" id="ew-grade-field"><label>GPA</label><div style="display:flex"><select aria-label="Grading system" id="ew-grade-system" style="width:42%"><option value="">Select scale</option></select><input aria-label="GPA score" id="ew-grade-score" type="number" disabled style="width:58%"></div><input type="hidden" name="gpa" value="'+esc(savedFormData.gpa||'')+'"><small id="ew-grade-hint"></small></div>';
     h+='<div class="ew-form-group full" id="ew-exam-field"><label>Language Score</label><div style="display:flex;gap:0"><select aria-label="Exam" id="ew-exam-name" style="width:48%;border-radius:10px 0 0 10px"><option value="">Select exam</option></select><span id="ew-exam-score" style="flex:1;min-width:0"></span></div><input type="hidden" name="languageScore" value="'+esc(savedFormData.languageScore||'')+'"><small id="ew-exam-hint"></small></div>';
     h+='<div class="ew-form-group full"><label>Message</label><textarea name="message" rows="3">'+esc(fv2.message||'')+'</textarea></div>';
     h+='</div>';
@@ -5769,6 +5769,22 @@ function wireNameAndPhoneNormalizers(scope){
   })(phones[k]);}
 }
 // The embed consumes the same catalog rules; the server remains authoritative.
+function bindGradeField(modal){
+  var root=$('#ew-grade-field',modal);if(!root)return;
+  var system=$('#ew-grade-system',root),score=$('#ew-grade-score',root),hidden=$('input[name="gpa"]',root),hint=$('#ew-grade-hint',root);
+  system.disabled=true;
+  fetch(API.replace('/public/embed/'+SLUG,'')+'/catalog-options').then(function(r){if(!r.ok)throw new Error('catalog');return r.json();}).then(function(data){
+    if(!root.isConnected)return;
+    var options=((data.grouped||{}).grading_systems||[]).filter(function(o){return o.isActive&&o.metadata&&o.metadata.schemaVersion===1;});
+    options.forEach(function(o){var opt=document.createElement('option');opt.value=String(o.metadata.scale);opt.textContent=o.value;system.appendChild(opt);});
+    system.disabled=false;
+    var parts=hidden.value.split('/').map(function(x){return x.trim();});
+    function update(keep){var o=options.find(function(o){return String(o.metadata.scale)===system.value;});score.disabled=!o;score.value=keep||'';score.required=!!o;hint.textContent=o?o.metadata.min+'–'+o.metadata.max+' · Step '+o.metadata.step:'';if(o){score.min=o.metadata.min;score.max=o.metadata.max;score.step=o.metadata.step;}hidden.value=o?score.value+' / '+system.value:'';savedFormData.gpa=hidden.value;}
+    if(parts.length===2&&options.some(function(o){return String(o.metadata.scale)===parts[1];})){system.value=parts[1];update(parts[0]);}else if(hidden.value){hint.textContent='Existing value: '+hidden.value+'. Select its grading system before changing the score.';system.required=true;}
+    system.addEventListener('change',function(){system.required=false;update('');});score.addEventListener('input',function(){hidden.value=score.value+' / '+system.value;savedFormData.gpa=hidden.value;});
+  }).catch(function(){if(root.isConnected)hint.textContent='Grading systems unavailable. Please retry.';});
+}
+
 function bindExamField(modal){
   var root=$('#ew-exam-field',modal);if(!root)return;
   var exam=$('#ew-exam-name',root), holder=$('#ew-exam-score',root), hidden=$('input[name="languageScore"]',root), hint=$('#ew-exam-hint',root);
@@ -5803,6 +5819,7 @@ function bindExamField(modal){
 
 function bindModalEvents(modal,overlay){
   bindExamField(modal);
+  bindGradeField(modal);
   wireNameAndPhoneNormalizers(modal);
   var closeBtn=$('#ew-modal-close',modal);
   if(closeBtn)closeBtn.addEventListener('click',function(){closeModal();});
