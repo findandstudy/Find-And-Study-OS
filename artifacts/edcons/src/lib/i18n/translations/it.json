@@ -11751,5 +11751,25 @@
     "consentRecorded": "Consenso registrato",
     "noMissing": "Non ci sono documenti obbligatori da aggiungere. Consulta i documenti esistenti qui sotto.",
     "reviewDocuments": "Valuta documenti"
+  },
+  "visaBulk": {
+    "selectVisible": "Seleziona tutti i visibili",
+    "selectRecord": "Seleziona record",
+    "actions": "Azioni collettive",
+    "export": "Esporta selezione CSV",
+    "clear": "Cancella selezione",
+    "confirmHint": "Controlla i record. Il server verifica ciascuno. Al primo errore si ferma; le modifiche completate sono conservate.",
+    "eligible": "Idonei",
+    "skipped": "Ignorati",
+    "failed": "Non riusciti",
+    "notProcessed": "Non elaborati",
+    "pause": "Sospendi preparazione visto",
+    "resume": "Riprendi preparazione visto",
+    "alreadySet": "Già in questo stato",
+    "noPublished": "Nessuna versione pubblicata",
+    "noDraft": "Nessuna bozza da pubblicare",
+    "searchSources": "Cerca fonti",
+    "latestReports": "Ultimi rapporti selezionati",
+    "reportHint": "Apri l’ultimo rapporto per ogni pratica selezionata. I rapporti esistenti non vengono rigenerati."
   }
 }

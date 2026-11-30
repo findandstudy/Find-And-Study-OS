@@ -11751,5 +11751,25 @@
     "consentRecorded": "同意已记录",
     "noMissing": "没有需要补充的必需文件。请在下方查看现有文件。",
     "reviewDocuments": "评估文件"
+  },
+  "visaBulk": {
+    "selectVisible": "选择所有可见记录",
+    "selectRecord": "选择记录",
+    "actions": "批量操作",
+    "export": "导出所选CSV",
+    "clear": "清除选择",
+    "confirmHint": "请检查记录。服务器逐条验证。遇到首个错误即停止，已完成的更改会保留。",
+    "eligible": "符合条件",
+    "skipped": "已跳过",
+    "failed": "失败",
+    "notProcessed": "未处理",
+    "pause": "暂停签证准备",
+    "resume": "恢复签证准备",
+    "alreadySet": "已处于此状态",
+    "noPublished": "无已发布版本",
+    "noDraft": "无可发布草稿",
+    "searchSources": "搜索来源",
+    "latestReports": "所选最新报告",
+    "reportHint": "打开每个所选个案的最新报告。不会重新生成现有报告。"
   }
 }

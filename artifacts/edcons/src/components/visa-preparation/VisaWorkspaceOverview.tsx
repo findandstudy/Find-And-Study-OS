@@ -1,3 +1,13 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import {
+  VisaBulkToolbar,
+  VisaSelectAll,
+  VisaSelectRow,
+  useVisaSelection,
+  downloadVisaCsv,
+  visaBulkWrite,
+} from "./VisaBulkControls";
 import {
   Globe2,
   GitBranch,
@@ -152,6 +162,32 @@ export function VisaDestinationTable({
       current,
       new Date().toISOString().slice(0, 10),
     ).filter((row) => Boolean(row.availability));
+  const selection = useVisaSelection(
+    rows.map((row) => row.country),
+    String(current.revision),
+  );
+  const [busy, setBusy] = useState(false);
+  const client = useQueryClient();
+  const actions = [true, false].map((paused) => ({
+    key: paused ? "pause" : "resume",
+    label: t(paused ? "visaBulk.pause" : "visaBulk.resume"),
+    blocked: (id: string) =>
+      Boolean(current.catalog.destinations?.[id]?.data.paused) === paused
+        ? t("visaBulk.alreadySet")
+        : undefined,
+    execute: (id: string, revision: number) =>
+      visaBulkWrite("/destinations", "PUT", {
+        revision,
+        data: {
+          ...(current.catalog.destinations?.[id]?.data ?? {
+            country: id,
+            name: name(id),
+            notes: "",
+          }),
+          paused,
+        },
+      }),
+  }));
   if (!rows.length)
     return (
       <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
@@ -159,73 +195,123 @@ export function VisaDestinationTable({
       </div>
     );
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>{t("visaPreparation.destination")}</TableHead>
-          <TableHead>
-            {t("common.universities")} / {t("nav.programs")}
-          </TableHead>
-          <TableHead>{t("visaPreparation.routes")}</TableHead>
-          <TableHead>{t("visaAdmin.approvedRoutes")}</TableHead>
-          <TableHead>{t("visaPreparation.sources")}</TableHead>
-          <TableHead>{t("common.actions")}</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((row) => (
-          <TableRow key={row.country}>
-            <TableCell>
-              <div className="font-medium">{name(row.country)}</div>
-              <span className="text-xs text-muted-foreground">
-                {row.country}
-              </span>
-              {row.entry?.data.paused && (
-                <Badge className="ms-2" variant="secondary">
-                  {t("common.inactive")}
-                </Badge>
-              )}
-            </TableCell>
-            <TableCell>
-              {row.availability?.institutions ?? 0} /{" "}
-              {row.availability?.programs ?? 0}
-            </TableCell>
-            <TableCell>{row.routes}</TableCell>
-            <TableCell>
-              <Badge variant={row.approved ? "default" : "outline"}>
-                {row.approved}
-              </Badge>
-            </TableCell>
-            <TableCell>
-              {row.sources}
-              {row.attention > 0 && (
-                <span className="ms-2 text-xs text-amber-700 dark:text-amber-400">
-                  {row.attention} · {t("visaPreparation.sourceIssue")}
-                </span>
-              )}
-            </TableCell>
-            <TableCell>
-              <div className="flex flex-wrap gap-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => onNavigate("routes", row.country)}
-                >
-                  {t("common.view")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => onDestination(row.country)}
-                >
-                  {t("common.edit")}
-                </Button>
-              </div>
-            </TableCell>
+    <>
+      <VisaBulkToolbar
+        selection={selection}
+        revision={current.revision}
+        actions={actions}
+        label={name}
+        onBusyChange={setBusy}
+        onRefresh={() =>
+          client.invalidateQueries({ queryKey: ["visa-preparation-catalog"] })
+        }
+        onExport={() =>
+          downloadVisaCsv("destinations", [
+            [
+              t("visaPreparation.destination"),
+              t("common.status"),
+              t("common.universities"),
+              t("nav.programs"),
+              t("visaPreparation.routes"),
+              t("visaAdmin.approvedRoutes"),
+            ],
+            ...rows
+              .filter((row) => selection.ids.includes(row.country))
+              .map((row) => [
+                name(row.country),
+                t(row.entry?.data.paused ? "common.inactive" : "common.active"),
+                row.availability?.institutions,
+                row.availability?.programs,
+                row.routes,
+                row.approved,
+              ]),
+          ])
+        }
+      />
+      <Table className="min-w-[720px]">
+        <TableHeader>
+          <TableRow>
+            <TableHead className="w-10">
+              <VisaSelectAll selection={selection} disabled={busy} />
+            </TableHead>
+            <TableHead>{t("visaPreparation.destination")}</TableHead>
+            <TableHead>
+              {t("common.universities")} / {t("nav.programs")}
+            </TableHead>
+            <TableHead>{t("visaPreparation.routes")}</TableHead>
+            <TableHead>{t("visaAdmin.approvedRoutes")}</TableHead>
+            <TableHead>{t("visaPreparation.sources")}</TableHead>
+            <TableHead>{t("common.actions")}</TableHead>
           </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => (
+            <TableRow
+              key={row.country}
+              data-state={
+                selection.ids.includes(row.country) ? "selected" : undefined
+              }
+            >
+              <TableCell>
+                <VisaSelectRow
+                  selection={selection}
+                  id={row.country}
+                  label={name(row.country)}
+                  disabled={busy}
+                />
+              </TableCell>
+              <TableCell>
+                <div className="font-medium">{name(row.country)}</div>
+                <span className="text-xs text-muted-foreground">
+                  {row.country}
+                </span>
+                {row.entry?.data.paused && (
+                  <Badge className="ms-2" variant="secondary">
+                    {t("common.inactive")}
+                  </Badge>
+                )}
+              </TableCell>
+              <TableCell>
+                {row.availability?.institutions ?? 0} /{" "}
+                {row.availability?.programs ?? 0}
+              </TableCell>
+              <TableCell>{row.routes}</TableCell>
+              <TableCell>
+                <Badge variant={row.approved ? "default" : "outline"}>
+                  {row.approved}
+                </Badge>
+              </TableCell>
+              <TableCell>
+                {row.sources}
+                {row.attention > 0 && (
+                  <span className="ms-2 text-xs text-amber-700 dark:text-amber-400">
+                    {row.attention} · {t("visaPreparation.sourceIssue")}
+                  </span>
+                )}
+              </TableCell>
+              <TableCell>
+                <div className="flex flex-wrap gap-1">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => onNavigate("routes", row.country)}
+                  >
+                    {t("common.view")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => onDestination(row.country)}
+                  >
+                    {t("common.edit")}
+                  </Button>
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </>
   );
 }
 export function VisaRuleInventory({
