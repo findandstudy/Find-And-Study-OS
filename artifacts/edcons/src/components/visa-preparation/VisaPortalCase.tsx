@@ -491,7 +491,7 @@ export function VisaPortalCase({
                     </span>
                   </p>
                   {latest.assessment.topics?.find(topic => topic.key === key && topic.applicableCount > 0) && <details className="mt-2 text-[11px]">
-                    <summary className="cursor-pointer text-muted-foreground">{t("visaWorkflow.status")}</summary>
+                    <summary className="cursor-pointer text-muted-foreground">{t("common.status")}</summary>
                     <dl className="mt-2 space-y-1">{VISA_CONTROL_KEYS.map(control => <div key={control} className="flex flex-wrap justify-between gap-1"><dt>{t("visaWorkflow." + control)}</dt><dd className="tabular-nums">{formatScore(latest.assessment.topics!.find(topic => topic.key === key)!.controls[control])}/100</dd></div>)}</dl>
                   </details>}
                 </div>
