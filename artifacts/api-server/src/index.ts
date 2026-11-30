@@ -3373,7 +3373,7 @@ async function seedClaudeIntegration() {
   }
   }
 
-  const { BackgroundJobCoordinator, backgroundJobsEnabled } = await import("./lib/backgroundJobs");
+  const { BackgroundJobCoordinator, backgroundJobsEnabled, cityWeatherWorkerEnabled } = await import("./lib/backgroundJobs");
   const backgroundJobs = new BackgroundJobCoordinator(pool, [
     { name: "emailWorker", offsetMs: 1_000, start: async () => {
       const { startEmailWorker } = await import("./lib/email");
@@ -3447,10 +3447,6 @@ async function seedClaudeIntegration() {
       const { startProgramTranslationWorker } = await import("./lib/programTranslationWorker");
       return startProgramTranslationWorker();
     } },
-    { name: "cityWeatherSyncWorker", offsetMs: 49_500, start: async () => {
-      const { startCityWeatherSyncWorker } = await import("./lib/cityWeather");
-      return startCityWeatherSyncWorker();
-    } },
     { name: "websiteAiTranslationWorker", offsetMs: 51_000, start: async () => {
       const { startWebsiteAiTranslationWorker } = await import("./lib/websiteAiTranslationWorker");
       return startWebsiteAiTranslationWorker();
@@ -3466,6 +3462,17 @@ async function seedClaudeIntegration() {
   ]);
   const backgroundJobsRequested = backgroundJobsEnabled();
   await backgroundJobs.start(backgroundJobsRequested);
+  // Weather has a separate lock and lifecycle; enabling it never starts the
+  // unrelated email, portal, translation or messaging scheduler groups.
+  const weatherBackgroundJobs = new BackgroundJobCoordinator(pool, [
+    { name: "cityWeatherSyncWorker", offsetMs: 0, start: async () => {
+      const { startCityWeatherSyncWorker } = await import("./lib/cityWeather");
+      return startCityWeatherSyncWorker();
+    } },
+  ], undefined, undefined, "weather");
+  if (await weatherBackgroundJobs.start(cityWeatherWorkerEnabled())) {
+    console.log("[city-weather] Dedicated scheduler enabled independently of unrelated schedulers");
+  }
   let stopLocalSignedContractPdfWorker: (() => Promise<void>) | null = null;
   let stopLocalWebsiteTranslationQueueWorker: (() => void) | null = null;
   if (!backgroundJobsRequested) {
@@ -3534,6 +3541,10 @@ async function seedClaudeIntegration() {
       }
     }
     if (stopWorkPipelineReminders) await stopWorkPipelineReminders();
+    try { await weatherBackgroundJobs.shutdown(); } catch {
+      console.error("[shutdown] Weather scheduler shutdown failed");
+      exitCode = 1;
+    }
     try { await backgroundJobs.shutdown(); } catch (error) {
       console.error("[shutdown] Background-job shutdown failed:", error);
       exitCode = 1;

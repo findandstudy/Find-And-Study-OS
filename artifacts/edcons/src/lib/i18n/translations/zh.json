@@ -2261,6 +2261,7 @@
     "weatherQuotaResetsAt": "下一个调用名额约在 {date} 可用；每小时配额约在 {fullDate} 完全恢复。",
     "weatherAutomaticRefresh": "每天 00:00 后自动刷新",
     "weatherAutomaticRefreshHelp": "于伊斯坦布尔时间 00:05 开始，每小时分批刷新，每批最多 45 个城市，直至完成当晚的刷新周期。刷新失败时保留上次成功获取的数据快照。",
+    "weatherSchedulerPaused": "自动更新已暂停，调度程序未运行。",
     "weatherNextAutomaticRun": "下次自动启动时间：{date}",
     "weatherNextContinuationRun": "下一批续刷时间：{date}",
     "weatherLastRun": "上次运行：{date} · 已刷新 {refreshed} 个 · 失败 {failed} 个",

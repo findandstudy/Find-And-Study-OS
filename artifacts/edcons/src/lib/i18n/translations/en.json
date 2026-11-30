@@ -2261,6 +2261,7 @@
     "weatherQuotaResetsAt": "The next slot becomes available around {date}; full hourly capacity returns around {fullDate}.",
     "weatherAutomaticRefresh": "Automatic daily refresh after 00:00",
     "weatherAutomaticRefreshHelp": "Starts at 00:05 Istanbul time and continues in hourly groups of up to 45 until the nightly cycle is complete. A failed refresh keeps the last successful snapshot.",
+    "weatherSchedulerPaused": "Automatic updates are paused. The scheduler is not running.",
     "weatherNextAutomaticRun": "Next automatic start: {date}",
     "weatherNextContinuationRun": "Next continuation batch: {date}",
     "weatherLastRun": "Last run: {date} · {refreshed} refreshed · {failed} failed",

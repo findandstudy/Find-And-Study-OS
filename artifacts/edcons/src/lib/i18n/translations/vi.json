@@ -2261,6 +2261,7 @@
     "weatherQuotaResetsAt": "Lượt gọi tiếp theo sẽ khả dụng vào khoảng {date}; hạn mức đầy đủ mỗi giờ sẽ được khôi phục vào khoảng {fullDate}.",
     "weatherAutomaticRefresh": "Tự động làm mới hằng ngày sau 00:00",
     "weatherAutomaticRefreshHelp": "Bắt đầu lúc 00:05 theo giờ Istanbul và tiếp tục theo từng đợt mỗi giờ, tối đa 45 thành phố mỗi đợt cho đến khi hoàn tất chu kỳ ban đêm. Nếu làm mới thất bại, dữ liệu từ lần thành công gần nhất sẽ được giữ lại.",
+    "weatherSchedulerPaused": "Cập nhật tự động đang tạm dừng. Bộ lập lịch chưa chạy.",
     "weatherNextAutomaticRun": "Lần bắt đầu tự động tiếp theo: {date}",
     "weatherNextContinuationRun": "Đợt chạy tiếp theo: {date}",
     "weatherLastRun": "Lần chạy gần nhất: {date} · {refreshed} đã làm mới · {failed} thất bại",

@@ -2261,6 +2261,7 @@
     "weatherQuotaResetsAt": "अगली कॉल लगभग {date} पर उपलब्ध होगी; प्रति घंटे की पूरी क्षमता लगभग {fullDate} पर बहाल होगी।",
     "weatherAutomaticRefresh": "00:00 के बाद स्वचालित दैनिक रीफ़्रेश",
     "weatherAutomaticRefreshHelp": "इस्तांबुल के समयानुसार 00:05 पर शुरू होता है और रात का चक्र पूरा होने तक हर घंटे अधिकतम 45 शहरों के समूहों में जारी रहता है। रीफ़्रेश विफल होने पर पिछली बार सफलतापूर्वक सहेजी गई स्थिति बनी रहती है।",
+    "weatherSchedulerPaused": "स्वचालित अपडेट रुके हुए हैं। शेड्यूलर नहीं चल रहा है।",
     "weatherNextAutomaticRun": "अगली स्वचालित शुरुआत: {date}",
     "weatherNextContinuationRun": "अगला जारी रखने वाला बैच: {date}",
     "weatherLastRun": "पिछली बार चला: {date} · {refreshed} रीफ़्रेश हुए · {failed} विफल हुए",

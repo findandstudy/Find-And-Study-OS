@@ -2262,6 +2262,7 @@
     "weatherQuotaResetsAt": "Slot berikutnya tersedia sekitar {date}; kapasitas penuh per jam kembali tersedia sekitar {fullDate}.",
     "weatherAutomaticRefresh": "Pembaruan harian otomatis setelah 00:00",
     "weatherAutomaticRefreshHelp": "Dimulai pukul 00:05 waktu Istanbul dan berlanjut setiap jam dalam kelompok hingga 45 kota sampai siklus malam selesai. Jika pembaruan gagal, data terakhir yang berhasil diambil tetap disimpan.",
+    "weatherSchedulerPaused": "Pembaruan otomatis dijeda. Penjadwal tidak berjalan.",
     "weatherNextAutomaticRun": "Mulai otomatis berikutnya: {date}",
     "weatherNextContinuationRun": "Kelompok lanjutan berikutnya: {date}",
     "weatherLastRun": "Proses terakhir: {date} · {refreshed} diperbarui · {failed} gagal",
