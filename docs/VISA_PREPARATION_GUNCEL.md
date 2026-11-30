@@ -1,3 +1,17 @@
+# Güncel — 30 Kasım 2026, tutarlı puanlama ve beş renk
+
+[Vize öğrenci ekranı](https://staging.findandstudy.com/student/visa-preparation) · [Taslak PR55](https://github.com/findandstudy/Find-And-Study-OS/pull/55) · [Ayrıntılı teslim/test notu](VISA_SCORE_MEAN95_2026-11-30.md)
+
+**A kararı tamamlandı:** dört bölüm en fazla95; genel puan gösterilen dört bölümün toplamı/4, ikinci kesinti veya yuvarlama yok. Yeni TEST-SCORE-3-AREAS95-MEAN/presentation8; bölüm renkleri sarı, logo kırmızısı, yeşil ve sistem mavisi, overall mor. UI/PDF aynı renk eşlemesini ve 23 dilde yöntem açıklamasını kullanır. Eski raporlar değişmez.
+
+Aynı student11/user15/application6 ile UI'de rıza yenileme, gönderim, bilinen-cevap TEST değerlendirmesi tamamlandı. Yeni **tamamlanmış raporv12**, UUID e76b1a02-6f66-4eac-bb8b-d3c4dc06a367: **95/95/95/95 →95**. UI masaüstü/390px mobil, PDF önizleme/indirme, dört PDF sayfası ve metin assertion'ları PASS. Tekrarlı istek yeni kopya oluşturmadı; tarihçev12→v1. Öncekiv10 yeniden indirildi; hash birebir aynı.
+
+Kaynak tarihi kapısı gevşetilmedi: dört resmî bağlantı gerçekten yeniden okundu; yalnız bu TEST rota/kaynaklarının yeni sürüm2'si mevcut sentetik editör2/yayıncı3 ile normal API'den kaydedildi. Yeni bağlama uygun16 TEST fixture yeni sürüm olarak eklendi; eski dosya, rapor, belge ve hesaplar korundu. Bu sentetik known-answer testi gerçek OCR/AI veya bağımsız insan içerik onayı değildir.
+
+Kaynak6316082f; staging integration f40f0b341ee83aa103b7a06af553b3b3b869dee3; release staging-20261130T065435Z-f40f0b341ee8. Build/deploy exit0; **307 test**, API/UI typecheck/build,23 dil parity/render PASS. Health ok/dbConnected=true, app10042/read-only/healthy, DB aynı, kaynak clean. Production/Apply, migration, gerçek belge/öğrenci/model/mesaj yok; realDelivery=false/test_only. Bu puanlama diliminde kalan kabul adımı yok; gerçek AI/OCR ve canlı pilot ayrı kapalı işlerdir.
+
+---
+
 # Güncel — 30 Kasım 2026, öğrenci vize çalışma alanı
 
 [Vize öğrenci ekranı](https://staging.findandstudy.com/student/visa-preparation) · [Taslak PR #54](https://github.com/findandstudy/Find-And-Study-OS/pull/54) · [Başvuru ekranı PR #53](https://github.com/findandstudy/Find-And-Study-OS/pull/53)
