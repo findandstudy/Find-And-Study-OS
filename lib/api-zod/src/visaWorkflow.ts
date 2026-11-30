@@ -231,7 +231,7 @@ export type VisaCase = {
   evaluations?: Array<{
     id: string;
     inputHash: string;
-    policy: "TEST-KNOWN-ANSWER-1";
+    policy: "TEST-KNOWN-ANSWER-1" | "TEST-DOCUMENT-REVIEW-1" | "TEST-DOCUMENT-REVIEW-2";
     status: "pending" | "completed" | "cancelled";
     startedAt: string;
     completedAt?: string;
@@ -240,7 +240,18 @@ export type VisaCase = {
       requirementCode: string;
       documentHash: string;
       status: VisaTestDocument["status"];
+      areas?: { completeness: boolean; currency: boolean; consistency: boolean; requirements: boolean };
+      sourceCode?: string;
+      sourceVersion?: number;
+      evidenceHash?: string;
       condition?: boolean | "unknown";
+      conditionEffects?: Array<{
+        requirementCode: string;
+        value: boolean | "unknown";
+        sourceCode: string;
+        sourceVersion: number;
+        evidenceHash: string;
+      }>;
     }>;
   }>;
   consent?: {
@@ -272,6 +283,10 @@ export type VisaCase = {
   }>;
 };
 export type VisaMockInvitation = {
+  kind?: "access" | "documents_missing" | "report_ready";
+  fingerprint?: string;
+  reportId?: string;
+  documentCount?: number;
   entityType?: VisaPipelineType;
   boardId?: string;
   key: string;
@@ -298,6 +313,7 @@ export type VisaWorkflowState = {
   invitations: Record<string, VisaMockInvitation>;
 };
 export type VisaWorkflowResponse = {
+  documentReviewEnabled?: boolean;
   revision: number;
   state: Omit<VisaWorkflowState, "cases"> & {
     cases: Record<

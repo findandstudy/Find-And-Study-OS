@@ -1,6 +1,8 @@
 import type { PoolClient } from "pg";
 import { emptyVisaWorkflow, type VisaWorkflowState } from "@workspace/api-zod";
 import { VisaPreparationError } from "./catalog";
+import { readVisaCatalog } from "./store";
+import { reconcileVisaProgressNotices } from "./progressNotices";
 
 export async function readVisaWorkflow(client: PoolClient, tenant: string) {
   const { rows } = await client.query<{
@@ -20,6 +22,10 @@ export async function writeVisaWorkflow(
   actorId: number,
   operation: string,
 ) {
+  if(Object.values(document.cases).some(item=>item.application.recordBinding)){
+    const {document:catalog}=await readVisaCatalog(client,tenant);
+    reconcileVisaProgressNotices(document,catalog,new Date().toISOString());
+  }
   const json = JSON.stringify(document);
   if (Buffer.byteLength(json) > 4 * 1024 * 1024)
     throw new VisaPreparationError(422, "workflow_limit");

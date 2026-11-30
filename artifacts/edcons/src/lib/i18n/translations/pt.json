@@ -11739,7 +11739,8 @@
     "sharedTools": "As instruções de IA e a importação/exportação Excel são partilhadas entre destinos. Verifique os códigos de destino e rota antes de importar.",
     "caseScope": "Apenas processos TEST autorizados são mostrados. Vista só de leitura do consentimento, documentos e relatórios datados; o acesso de estudantes reais permanece fechado.",
     "sharedRoutes": "Rotas adicionais que utilizam esta fonte",
-    "workbookCapacity": "Até 20.000 linhas de dados e 8 MB por arquivo. Prévia: 100 linhas por página."
+    "workbookCapacity": "Até 20.000 linhas de dados e 8 MB por arquivo. Prévia: 100 linhas por página.",
+    "maintenance": "Fila de revisão de fontes"
   },
   "visaPortal": {
     "reports": "Histórico de relatórios",
@@ -11748,6 +11749,7 @@
     "missing": "Documentos a adicionar",
     "historicalChecklist": "É apresentada a lista do último relatório. As fontes devem ser revistas antes de uma nova avaliação.",
     "consentRecorded": "Consentimento registado",
-    "noMissing": "Não há documentos obrigatórios a adicionar. Consulte os seus documentos existentes abaixo."
+    "noMissing": "Não há documentos obrigatórios a adicionar. Consulte os seus documentos existentes abaixo.",
+    "reviewDocuments": "Avaliar documentos"
   }
 }

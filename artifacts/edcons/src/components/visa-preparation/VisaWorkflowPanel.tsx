@@ -342,6 +342,7 @@ export function VisaWorkflowPanel({
           retryDocuments={() => void portalDocuments.refetch()}
           accepted={accepted} setAccepted={setAccepted} ownConsent={ownConsent}
           canConsent={testStudentControls} canEvaluate={Boolean(item.application.recordBinding && student)}
+          documentReviewEnabled={data?.documentReviewEnabled}
           stateLabel={stateLabel} action={action} run={run} upload={upload} help={help} download={downloadReport}
         />
       ) : (
@@ -740,9 +741,10 @@ export function VisaWorkflowPanel({
               {t("visaWorkflow.notifications")}
             </Button>
             <ul className="space-y-2 text-sm">
-              {Object.values(data.state.invitations).map((row) => (
+              {Object.values(data.state.invitations).sort((a,b)=>b.recordedAt.localeCompare(a.recordedAt)||a.key.localeCompare(b.key)).map((row) => (
                 <li key={row.key} className="rounded-lg border p-3">
                   <code>{row.applicationCode}</code> ·{" "}
+                  {t(row.kind === "documents_missing" ? "visaPortal.missing" : row.kind === "report_ready" ? "visaPortal.reports" : "visaWorkflow.title")} ·{" "}
                   {row.channel === "email" ? t("common.email") : "WhatsApp"} ·{" "}
                   {row.recipient === "agent"
                     ? t("pipelineNotice.agent")

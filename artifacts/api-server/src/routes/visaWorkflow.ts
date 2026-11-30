@@ -52,6 +52,7 @@ import {
   readVisaStageContext,
 } from "../lib/visaPreparation/stageContext";
 import { visaDocumentBytes } from "../lib/visaPreparation/documentEvidence";
+import { VISA_DOCUMENT_REVIEW_POLICY, runVisaDocumentReview, validateReviewDocuments, visaReviewEnabled } from "../lib/visaPreparation/documentReview";
 import {
   beginVisaEvaluation,
   completeVisaEvaluation,
@@ -302,6 +303,7 @@ router.get(
         },
         deliveryMode: "test_only",
         realDelivery: false,
+        documentReviewEnabled: visaReviewEnabled(process.env),
       };
     });
     res.json(result);
@@ -449,7 +451,18 @@ router.get(
       ).rows.filter((d) => /^TEST\b/i.test(d.name));
       const existingDocuments = (
         await client.query(
-          `SELECT id,name,type FROM documents WHERE student_id=$1 AND deleted_at IS NULL AND (application_id IS NULL OR application_id=$2) AND (file_data IS NOT NULL OR file_key IS NOT NULL) ORDER BY id DESC LIMIT 100`,
+          // Normal uploads retain a profile mirror. Offer the same bytes/type
+          // once, preferring this application's record; never delete either row.
+          // md5 is only an option-list dedup key, never an evidence/auth hash.
+          `WITH candidates AS (
+            SELECT id,name,type,application_id,md5(COALESCE(file_key,file_data)) AS option_key
+            FROM documents WHERE student_id=$1 AND deleted_at IS NULL
+              AND (application_id IS NULL OR application_id=$2)
+              AND (file_data IS NOT NULL OR file_key IS NOT NULL)
+            ORDER BY id DESC LIMIT 100
+          ), ranked AS (
+            SELECT *,row_number() OVER (PARTITION BY type,option_key ORDER BY (application_id IS NULL),id DESC) AS position FROM candidates
+          ) SELECT id,name,type FROM ranked WHERE position=1 ORDER BY id DESC`,
           [application.studentId, id],
         )
       ).rows.filter((d) => /^TEST\b/i.test(d.name));
@@ -949,8 +962,10 @@ router.post(
   base + "/evaluate-test",
   handler(async (req, res) => {
     const input = z
-      .object({ revision: expected, caseCode: code })
+      .object({ revision: expected, caseCode: code, engine: z.enum(["known_answer", "document_provider"]).default("known_answer") })
       .parse(req.body);
+    const provider = input.engine === "document_provider";
+    if (provider && !visaReviewEnabled(process.env)) throw new VisaPreparationError(503,"document_review_disabled");
     const claim = await visaTransaction(async (client, tenant) => {
       const current = await readVisaWorkflow(client, tenant);
       if (current.revision !== input.revision)
@@ -971,8 +986,23 @@ router.post(
       );
       const { document: catalog } = await readVisaCatalog(client, tenant),
         now = new Date().toISOString();
-      const before = visaHash(current.document),
-        job = beginVisaEvaluation(catalog, item, who, now);
+      const before = visaHash(current.document);
+      if (provider && (item.evaluations ?? []).filter(job=>job.policy === VISA_DOCUMENT_REVIEW_POLICY && job.startedAt.slice(0,10) === now.slice(0,10)).length >= 3 &&
+          !(item.evaluations ?? []).some(job=>job.policy === VISA_DOCUMENT_REVIEW_POLICY && job.status === "completed" && job.inputHash === assessVisaCase(catalog,item,now).inputHash))
+        throw new VisaPreparationError(429,"ai_help_limit");
+      if (provider && Object.values(current.document.cases).flatMap(row=>row.evaluations ?? []).filter(job=>job.policy === VISA_DOCUMENT_REVIEW_POLICY && job.startedAt.slice(0,10) === now.slice(0,10)).length >= 20 &&
+        !(item.evaluations ?? []).some(job=>job.policy === VISA_DOCUMENT_REVIEW_POLICY && job.status === "completed" && job.inputHash === assessVisaCase(catalog,item,now).inputHash))
+        throw new VisaPreparationError(429,"ai_help_limit");
+      if (provider) for (const old of item.evaluations ?? []) {
+        if (old.policy === VISA_DOCUMENT_REVIEW_POLICY && old.status === "pending" && Date.parse(now)-Date.parse(old.startedAt)>90000)
+          old.status = "cancelled";
+      }
+      const prior = new Set((item.evaluations ?? []).map(job=>job.id));
+      const job = beginVisaEvaluation(catalog, item, who, now, provider ? VISA_DOCUMENT_REVIEW_POLICY : undefined);
+      if (provider && prior.has(job.id)) {
+        if (job.status === "pending") return { catalog, item: structuredClone(item), documents: [], jobId: job.id, pending: true };
+        return { catalog, item: structuredClone(item), documents: [], jobId: job.id, cachedResults: job.results };
+      }
       const latest = new Map(
         item.documents
           .filter((doc) => !doc.deleted)
@@ -1012,6 +1042,7 @@ router.post(
           bytes: loaded.bytes,
         });
       }
+      if (provider) validateReviewDocuments(documents, process.env);
       if (before !== visaHash(current.document))
         await writeVisaWorkflow(
           client,
@@ -1023,14 +1054,21 @@ router.post(
         );
       return { catalog, item: structuredClone(item), documents, jobId: job.id };
     });
-    // Local known-answer adapter only: no network, provider SDK, web tool or raw
-    // document transfer. It cannot be selected by a production environment.
-    const results = await runVisaKnownAnswers(
-      claim.catalog,
-      claim.item,
-      claim.documents,
-      new Date().toISOString().slice(0, 10),
-    );
+    if (claim.pending) { res.status(202).json({status:"pending",mode:input.engine,realProcessing:false});return; }
+    let results: NonNullable<NonNullable<VisaCase["evaluations"]>[number]["results"]>;
+    try {
+      results = claim.cachedResults ?? await (provider ? runVisaDocumentReview : runVisaKnownAnswers)(
+        claim.catalog, claim.item, claim.documents, new Date().toISOString().slice(0,10));
+    } catch {
+      // Failed/truncated/provider-unavailable output never becomes verified evidence.
+      // No raw provider error, bytes, identity or credential is logged or returned.
+      if (provider) await visaTransaction(async(client,tenant)=>{
+        const current=await readVisaWorkflow(client,tenant),item=current.document.cases[input.caseCode];
+        const job=item?.evaluations?.find(row=>row.id===claim.jobId);
+        if(job?.status === "pending") { job.status="cancelled";item.revision++;await writeVisaWorkflow(client,tenant,current.revision,current.document,req.user!.id,"ai_help"); }
+      });
+      throw new VisaPreparationError(503,"document_review_unavailable");
+    }
     const result = await visaTransaction(async (client, tenant) => {
       const current = await readVisaWorkflow(client, tenant),
         item = current.document.cases[input.caseCode];
@@ -1070,7 +1108,7 @@ router.post(
           );
         return {
           status: "cancelled",
-          mode: "known_answer",
+          mode: input.engine,
           realProcessing: false,
         };
       }
@@ -1097,8 +1135,9 @@ router.post(
             );
       return {
         status: "completed",
-        mode: "known_answer",
-        realProcessing: false,
+        mode: input.engine,
+        realProcessing: provider,
+        realStudentProcessing: false,
         revision,
         reportId: report.id,
         replayed: !completed,
@@ -1135,6 +1174,18 @@ router.post(
           !(await visaStageAvailable(client, tenant, invitation))
         )
           decision = "stage_unavailable";
+        if (decision === "ready") {
+          const item = current.document.cases[invitation.applicationCode];
+          try {
+            // Reassignment or a withdrawn/replaced final letter must stop even
+            // a link-only test notice. Hold the canonical row locks until receipt.
+            if (item?.application.recordBinding)
+              await validateApplicationBinding(client, item, now.slice(0, 10), { documents: false });
+          } catch (error) {
+            if (!(error instanceof VisaPreparationError)) throw error;
+            decision = "application_binding_changed";
+          }
+        }
         if (decision === "ready") {
           try {
             await configurePipelineNotice(

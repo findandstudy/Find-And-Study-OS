@@ -37,6 +37,7 @@ type Props = {
   ownConsent: boolean;
   canConsent: boolean;
   canEvaluate: boolean;
+  documentReviewEnabled?: boolean;
   stateLabel: (state: string) => string;
   action: (action: string, extra?: object) => void;
   run: (path: string, body: object) => Promise<void>;
@@ -57,6 +58,7 @@ export function VisaPortalCase({
   ownConsent,
   canConsent,
   canEvaluate,
+  documentReviewEnabled = false,
   stateLabel,
   action,
   run,
@@ -276,7 +278,12 @@ export function VisaPortalCase({
         {!notApplicable && item.application.recordBinding && (
           <div className="ms-9 mt-2">
             {needsFile ? (
-              reuse(check.code, check.name)
+              <details>
+                <summary className="cursor-pointer text-xs font-medium text-primary">
+                  {t("visaWorkflow.reuse")}
+                </summary>
+                <div className="mt-2">{reuse(check.code, check.name)}</div>
+              </details>
             ) : (
               <details>
                 <summary className="cursor-pointer text-xs font-medium text-primary">
@@ -722,10 +729,11 @@ export function VisaPortalCase({
                 onClick={() =>
                   void run("/evaluate-test", {
                     caseCode: item.application.code,
+                    engine: documentReviewEnabled ? "document_provider" : "known_answer",
                   })
                 }
               >
-                {t("visaPreparation.simulation")} · {t("visaWorkflow.score")}
+                {documentReviewEnabled ? t("visaPortal.reviewDocuments") : t("visaPreparation.simulation") + " · " + t("visaWorkflow.score")}
               </Button>
             )}
             <Button

@@ -69,12 +69,13 @@ export function beginVisaEvaluation(
   item: VisaCase,
   actor: VisaWorkflowActor,
   now: string,
+  policy: Job["policy"] = VISA_SYNTHETIC_EVALUATOR,
 ) {
   const assessment = assessVisaCase(catalog, item, now); // consent, submission and exact current sources
   const existing = item.evaluations?.find(
     (job) =>
       job.inputHash === assessment.inputHash &&
-      job.policy === VISA_SYNTHETIC_EVALUATOR &&
+      job.policy === policy &&
       job.status !== "cancelled",
   );
   if (existing) return existing;
@@ -83,7 +84,7 @@ export function beginVisaEvaluation(
   const job: Job = {
     id: randomUUID(),
     inputHash: assessment.inputHash,
-    policy: VISA_SYNTHETIC_EVALUATOR,
+    policy,
     status: "pending",
     startedAt: now,
   };
@@ -154,7 +155,7 @@ export function completeVisaEvaluation(
   now: string,
 ) {
   const job = item.evaluations?.find((row) => row.id === id);
-  if (!job || job.policy !== VISA_SYNTHETIC_EVALUATOR)
+  if (!job || ![VISA_SYNTHETIC_EVALUATOR, "TEST-DOCUMENT-REVIEW-1", "TEST-DOCUMENT-REVIEW-2"].includes(job.policy))
     throw new VisaPreparationError(409, "stale_revision");
   if (job.status === "cancelled") return false;
   const input = visaHash(visaInputSnapshot(catalog, item, now.slice(0, 10)));
@@ -186,6 +187,7 @@ export function completeVisaEvaluation(
     new Set(results.map((row) => row.requirementCode)).size !== results.length
   )
     throw new VisaPreparationError(409, "stale_revision");
+  const { route } = currentVisaRules(catalog, item, now.slice(0, 10));
   for (const result of results) {
     const doc = item.documents
       .filter(
@@ -194,6 +196,20 @@ export function completeVisaEvaluation(
       .at(-1);
     if (!doc || doc.hash !== result.documentHash)
       throw new VisaPreparationError(409, "application_binding_changed");
+    if (result.conditionEffects?.length) {
+      if (job.policy !== "TEST-DOCUMENT-REVIEW-2" || result.conditionEffects.length > 100 ||
+          new Set(result.conditionEffects.map(effect => effect.requirementCode)).size !== result.conditionEffects.length)
+        throw new VisaPreparationError(409, "report_integrity");
+      for (const effect of result.conditionEffects) {
+        const target = route.data.requirements.find(row => row.code === effect.requirementCode);
+        if (!target || target.requirement !== "conditional" || target.sourceCode !== effect.sourceCode ||
+            !/^[a-f0-9]{64}$/.test(effect.evidenceHash) ||
+            (effect.value !== "unknown" && (typeof effect.value !== "boolean" || result.areas?.consistency !== true)))
+          throw new VisaPreparationError(409, "report_integrity");
+        const sourceVersion = visaInputSnapshot(catalog, item, now.slice(0, 10)).sourceVersions[effect.sourceCode];
+        if (effect.sourceVersion !== sourceVersion) throw new VisaPreparationError(409, "report_integrity");
+      }
+    }
   }
   job.results = structuredClone(results);
   job.outputHash = visaHash(results);

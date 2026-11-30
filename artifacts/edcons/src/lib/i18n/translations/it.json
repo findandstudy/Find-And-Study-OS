@@ -11739,7 +11739,8 @@
     "sharedTools": "Le istruzioni IA e l’importazione/esportazione Excel sono condivise tra destinazioni. Controllare i codici di destinazione e percorso prima di importare.",
     "caseScope": "Sono visibili solo pratiche TEST autorizzate. Consensi, documenti e rapporti datati sono in sola lettura; l’accesso degli studenti reali resta chiuso.",
     "sharedRoutes": "Altri percorsi che utilizzano questa fonte",
-    "workbookCapacity": "Fino a 20.000 righe di dati e 8 MB per file. Anteprima: 100 righe per pagina."
+    "workbookCapacity": "Fino a 20.000 righe di dati e 8 MB per file. Anteprima: 100 righe per pagina.",
+    "maintenance": "Coda di revisione delle fonti"
   },
   "visaPortal": {
     "reports": "Cronologia dei rapporti",
@@ -11748,6 +11749,7 @@
     "missing": "Documenti da aggiungere",
     "historicalChecklist": "È mostrata la lista dell’ultimo rapporto. Le fonti vanno riviste prima di una nuova valutazione.",
     "consentRecorded": "Consenso registrato",
-    "noMissing": "Non ci sono documenti obbligatori da aggiungere. Consulta i documenti esistenti qui sotto."
+    "noMissing": "Non ci sono documenti obbligatori da aggiungere. Consulta i documenti esistenti qui sotto.",
+    "reviewDocuments": "Valuta documenti"
   }
 }

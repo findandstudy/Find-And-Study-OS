@@ -191,6 +191,10 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
       const own = await request(200, "/applications/6", student);
       assert.deepEqual(own.routes, []);
       assert.equal(own.existingDocuments.length, 2);
+      await visaTransaction(c=>c.query(`INSERT INTO documents SELECT 99,student_id,null,name,type,file_data,file_key,file_url,mime_type,null FROM documents WHERE id=7`));
+      const mirrored=await request(200,"/applications/6",student);
+      assert.deepEqual(mirrored.existingDocuments.map((row:any)=>row.id).sort((a:number,b:number)=>a-b),[7,8]);
+      assert.equal((await visaTransaction(c=>c.query("SELECT count(*)::int AS n FROM documents WHERE id IN (7,99)"))).rows[0].n,2);
     },
   );
   await t.test(
@@ -361,6 +365,28 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
       await request(403, "/applications/6", student);
     },
   );
+  await t.test("test notices recheck canonical final evidence before recording a delivery receipt", async () => {
+    const key = randomUUID();
+    const { visaProgressSnapshot } = await import("../src/lib/visaPreparation/progressNotices");
+    await visaTransaction(async (c, scope) => {
+      const current = await readVisaWorkflow(c, scope), item = current.document.cases["TEST-APPLICATION-6"]!;
+      item.application.contacts.student.email = { verified: true, permission: true, suppressed: false };
+      const { document: catalog } = await (await import("../src/lib/visaPreparation/store")).readVisaCatalog(c, scope);
+      const snapshot = visaProgressSnapshot(catalog, item, "report_ready", today);
+      assert.ok(snapshot);
+      current.document.invitations[key] = { key, applicationCode: item.application.code, stageKey: "final_acceptance", channel: "email", senderId: 1, templateId: 2, recipient: "student", configRevision: current.document.configRevision, status: "recorded", recordedAt: new Date().toISOString(), kind: "report_ready", ...snapshot };
+      await writeVisaWorkflow(c, scope, current.revision, current.document, 1, "rules");
+    });
+    const previous = await visaTransaction(c => c.query("SELECT file_data FROM application_stage_documents WHERE id=3"));
+    try {
+      await visaTransaction(c => c.query("UPDATE application_stage_documents SET file_data=$1 WHERE id=3", [Buffer.from("%PDF-1.7 TEST replacement final evidence").toString("base64")]));
+      await request(200, "/mock-delivery", admin, { revision: (await read()).revision });
+      const notice = (await read()).state.invitations[key];
+      assert.equal(notice.status, "cancelled");assert.equal(notice.reason, "application_binding_changed");assert.equal(notice.deliveredAt, undefined);assert.equal(notice.portalPath, undefined);
+    } finally {
+      await visaTransaction(c => c.query("UPDATE application_stage_documents SET file_data=$1 WHERE id=3", [previous.rows[0].file_data]));
+    }
+  });
   await t.test(
     "Lead Student and explicitly linked work-card stages read committed state and stay isolated",
     async () => {
@@ -603,7 +629,11 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
         (await read()).state.cases["TEST-APPLICATION-9"].active,
         true,
       );
-      assert.equal(Object.keys((await read()).state.invitations).length, 0); // no channel enrollment by inference
+      // Existing application 6 can now have progress notices. The three new
+      // channel-less stage bindings must never inherit its channel enrollment.
+      const notices = Object.values((await read()).state.invitations);
+      assert.equal(notices.filter(row => ["TEST-APPLICATION-7", "TEST-APPLICATION-8", "TEST-APPLICATION-9"].includes(row.applicationCode)).length, 0);
+      assert.ok(notices.every(row => row.applicationCode === "TEST-APPLICATION-6" && ["documents_missing", "report_ready"].includes(row.kind)));
     },
   );
   await t.test(

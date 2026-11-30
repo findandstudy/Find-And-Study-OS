@@ -11739,7 +11739,8 @@
     "sharedTools": "AI ko‘rsatmalari va Excel import/eksporti barcha yo‘nalishlar uchun umumiy. Importdan oldin mamlakat va marshrut kodlarini tekshiring.",
     "caseScope": "Faqat ruxsat berilgan TEST ishlari ko‘rsatiladi. Rozilik, hujjat tekshiruvlari va sanali hisobotlar faqat o‘qish uchun; haqiqiy talabalar kirishi yopiq.",
     "sharedRoutes": "Ushbu manbadan foydalanadigan qo‘shimcha yo‘nalishlar",
-    "workbookCapacity": "Har bir faylda ko‘pi bilan 20 000 ta ma’lumot qatori va 8 MB. Ko‘rib chiqish: har sahifada 100 qator."
+    "workbookCapacity": "Har bir faylda ko‘pi bilan 20 000 ta ma’lumot qatori va 8 MB. Ko‘rib chiqish: har sahifada 100 qator.",
+    "maintenance": "Manbalarni tekshirish navbati"
   },
   "visaPortal": {
     "reports": "Hisobotlar tarixi",
@@ -11748,6 +11749,7 @@
     "missing": "Qoʻshiladigan hujjatlar",
     "historicalChecklist": "Oxirgi hisobot roʻyxati koʻrsatilmoqda. Yangi baholashdan oldin manbalar tekshirilishi kerak.",
     "consentRecorded": "Rozilik qayd etildi",
-    "noMissing": "Qo‘shiladigan majburiy hujjat yo‘q. Mavjud hujjatlaringizni quyida ko‘ring."
+    "noMissing": "Qo‘shiladigan majburiy hujjat yo‘q. Mavjud hujjatlaringizni quyida ko‘ring.",
+    "reviewDocuments": "Hujjatlarni baholash"
   }
 }

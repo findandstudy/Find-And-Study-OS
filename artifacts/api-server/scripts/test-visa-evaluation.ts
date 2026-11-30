@@ -22,6 +22,18 @@ import {
 import { VISA_TEST_NOTICE } from "@workspace/api-zod";
 const now = "2026-11-29T12:00:00.000Z",
   admin = { id: 1, role: "admin", synthetic: false };
+test("document-reading policy retains independent section evidence and exact four-section mean", async()=>{
+  const {catalog,item,student,documents}=await fixture(false);
+  const job=beginVisaEvaluation(catalog,item,student,now,"TEST-DOCUMENT-REVIEW-1");
+  const results=documents.map((doc,index)=>({requirementCode:doc.requirementCode,documentHash:doc.hash,status:index===0 ? "expired" as const : "verified" as const,
+    areas:{completeness:true,currency:index!==0,consistency:true,requirements:index!==0},condition:doc.requirementCode === "TEST-CONDITIONAL" ? false : "unknown" as const}));
+  completeVisaEvaluation(catalog,item,job.id,results,student,now);
+  const assessment=assessVisaCase(catalog,item,now);
+  assert.equal(assessment.areas.completeness,95);assert.equal(assessment.areas.consistency,95);
+  assert.ok(assessment.areas.currency<95);assert.equal(assessment.complete,false);
+  assert.equal(assessment.total,Object.values(assessment.areas).reduce((sum,n)=>sum+n,0)/4);
+  assert.throws(()=>createVisaReport(catalog,item,student,"completed",now));
+});
 async function fixture(condition: boolean | "unknown" = false) {
   const f = workflowFixture(),
     requirements =
@@ -227,4 +239,29 @@ test("withdrawal is independent of source freshness, cancels pending work and is
   const hash = visaHash(item);
   withdrawVisaConsent(item, student, now);
   assert.equal(visaHash(item), hash);
+});
+
+
+test("v2 applicability proof excludes an unnecessary upload, conflicts block final, and changed evidence invalidates",async()=>{
+  const {catalog,item,student}=await fixture("unknown");
+  item.documents=item.documents.filter(row=>row.requirementCode!=="TEST-CONDITIONAL");
+  submitVisaCase(catalog,item,student,now);
+  const job=beginVisaEvaluation(catalog,item,student,now,"TEST-DOCUMENT-REVIEW-2");
+  const sourceVersion=catalog.sources["TEST-SOURCE"]!.versions[0]!.version;
+  const effect={requirementCode:"TEST-CONDITIONAL",sourceCode:"TEST-SOURCE",sourceVersion,evidenceHash:"a".repeat(64),value:false};
+  const results=item.documents.map(doc=>({requirementCode:doc.requirementCode,documentHash:doc.hash,status:"verified" as const,areas:{completeness:true,currency:true,consistency:true,requirements:true},conditionEffects:[effect]}));
+  for(const patch of [{sourceCode:"OTHER"},{sourceVersion:999},{evidenceHash:"bad"},{requirementCode:"TEST-IDENTITY"}])assert.throws(()=>completeVisaEvaluation(catalog,item,job.id,results.map(row=>({...row,conditionEffects:[{...effect,...patch}]})),student,now));
+  completeVisaEvaluation(catalog,item,job.id,results,student,now);
+  assert.equal(assessVisaCase(catalog,item,now).complete,true);
+  assert.equal(assessVisaCase(catalog,item,now).total,95);
+  const report=createVisaReport(catalog,item,student,"completed",now);
+  assert.equal(report.guidance?.requirements.find(row=>row.code==="TEST-CONDITIONAL")?.conditionDecision,false);
+  // Opposing evidence cannot silently choose the exemption.
+  const copy=structuredClone(item),other=structuredClone(results[0]!);
+  other.conditionEffects[0]!.value=true;
+  copy.evaluations![0]!.results!.push(other);
+  copy.evaluations![0]!.outputHash=visaHash(copy.evaluations![0]!.results);
+  assert.equal(assessVisaCase(catalog,copy,now).complete,false);
+  item.documents[0]!.hash="b".repeat(64);
+  assert.throws(()=>assessVisaCase(catalog,item,now));
 });

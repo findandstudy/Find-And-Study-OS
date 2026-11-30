@@ -619,7 +619,7 @@ export function assessVisaCase(
         row.documentHash === evidence?.hash &&
         !evidence?.deleted,
     );
-    const condition = result?.condition ?? item.conditions[requirement.code];
+    const condition = visaConditionDecision(item, evaluation, requirement.code);
     const status = result?.status ?? evidence?.status;
     const state =
       requirement.requirement === "optional"
@@ -646,19 +646,23 @@ export function assessVisaCase(
   const applicable = checks.filter(
     (row) => !["optional", "not_applicable"].includes(row.state),
   );
-  const score = (test: (state: string) => boolean) =>
+  const score = (test: (state: string) => boolean, area: "completeness" | "currency" | "consistency" | "requirements") =>
     applicable.length
       ? Math.round(
-          (applicable.filter((row) => test(row.state)).length * VISA_PREPARATION_SCORE_CEILING) /
+          (applicable.filter((row) => {
+            const evidence = item.documents.filter(doc=>doc.requirementCode === row.code).at(-1);
+            const result = evaluation?.results?.find(result=>result.requirementCode === row.code && result.documentHash === evidence?.hash && !evidence?.deleted);
+            return result?.areas ? result.areas[area] : test(row.state);
+          }).length * VISA_PREPARATION_SCORE_CEILING) /
             applicable.length,
         )
       : 0;
   // Explicitly provisional synthetic policy, not approved product weights.
   const areas = {
-    completeness: score((state) => !["missing", "unresolved"].includes(state)),
-    currency: score((state) => state === "verified"),
-    consistency: score((state) => state === "verified"),
-    requirements: score((state) => state === "verified"),
+    completeness: score((state) => !["missing", "unresolved"].includes(state), "completeness"),
+    currency: score((state) => state === "verified", "currency"),
+    consistency: score((state) => state === "verified", "consistency"),
+    requirements: score((state) => state === "verified", "requirements"),
   };
   return {
     ...(evaluation?.outputHash
@@ -684,12 +688,30 @@ export function currentVisaEvaluation(item: VisaCase, inputHash: string) {
     ?.filter(
       (job) =>
         job.status === "completed" &&
-        job.policy === "TEST-KNOWN-ANSWER-1" &&
+        ["TEST-KNOWN-ANSWER-1", "TEST-DOCUMENT-REVIEW-1", "TEST-DOCUMENT-REVIEW-2"].includes(job.policy) &&
         job.inputHash === inputHash &&
         job.results &&
         job.outputHash === visaHash(job.results),
     )
     .at(-1);
+}
+export function visaConditionDecision(
+  item: VisaCase,
+  evaluation: NonNullable<VisaCase["evaluations"]>[number] | undefined,
+  code: string,
+): boolean | "unknown" {
+  const values: Array<boolean | "unknown"> = [];
+  for (const result of evaluation?.results ?? []) {
+    const document = item.documents.filter(row => row.requirementCode === result.requirementCode).at(-1);
+    if (!document || document.deleted || document.hash !== result.documentHash) continue;
+    if (result.requirementCode === code && result.condition !== undefined) values.push(result.condition);
+    if (evaluation?.policy === "TEST-DOCUMENT-REVIEW-2" && result.areas?.consistency === true)
+      values.push(...(result.conditionEffects ?? []).filter(effect => effect.requirementCode === code).map(effect => effect.value));
+  }
+  const known = new Set(values.filter(value => value !== "unknown"));
+  if (known.size > 1) return "unknown";
+  if (known.size === 1) return [...known][0]!;
+  return item.conditions[code] ?? "unknown";
 }
 export function createVisaReport(
   catalog: VisaCatalog,
@@ -744,12 +766,7 @@ export function createVisaReport(
       return {
         code: requirement.code,
         condition: requirement.condition,
-        conditionDecision:
-          currentVisaEvaluation(item, assessment.inputHash)?.results?.find(
-            (row) => row.requirementCode === requirement.code,
-          )?.condition ??
-          item.conditions[requirement.code] ??
-          ("unknown" as const),
+        conditionDecision: visaConditionDecision(item, currentVisaEvaluation(item, assessment.inputHash), requirement.code),
         ...(explanation
           ? {
               explanation: {
