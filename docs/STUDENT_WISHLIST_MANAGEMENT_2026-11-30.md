@@ -21,6 +21,10 @@ Durum: kaynak uygulaması ve yerel sentetik UI doğrulaması tamamlandı; stagin
 - Yerel loopback sentetik UI: 26 program, sayfa başına 10 kayıt, karışık checkbox, 3 seçili programın onayı; ilk başarılı silme + ikinci kayıtta enjekte hata + üçüncü kayda dokunmama, Undo ile 26 kayda dönüş PASS.
 - Hesap18 kart tercihi, hesap99 ayrı tek program ve varsayılan liste görünümü PASS. Türkçe ve Arapça masaüstü görsel kontrol PASS.
 - Staging UI ve mobil kabul henüz tamamlanmadı; bu belge bunları geçmiş saymaz. Sentetik fixture ürün paketine alınmaz.
+- Son TypeScript kontrolü PASS. Yerel UI tercih sırası yenileme sonrası korunur, filtre seçimi temizler ve program26 detay bağlantısı `?programId=26` açar.
+- PR65 kodu `aade67fd6d0ca24a08cb719b6940586bc85c32dd`. Sunucu birleşik adayı `5a137a93110d2007a05f9193b6ad45a201fbb6cc`: eski staging183 commit zinciri + vize bulk + Wishlist. Tek package.json çatışması mevcut staging build/test listesi korunup yalnız Wishlist testi eklenerek çözüldü.
+- Sunucu tam build başarılı, image `findandstudy-staging-app:editorial-5a137a93`; test grupları 229+22+115 = **366 PASS**, 1 DB SKIP, 0 FAIL. Typecheck/i18n/23 dil SSR/build başarılı.
+- API dist SHA-256 eski sürümle aynı: `de80b926534930d15c40a1998bfe83e598733feffb5e9845a1554d5b465f107f`. Hazırlık sonrası katalog/workflow ve iki mevcut PDF hash'i önceki vize bulk snapshot'ıyla birebir aynı; 38 rota/140 kaynak ve iki casenin12+2 raporu korunur. Bu dağıtım sonrası kabul değildir; deploy çalıştırılmadı.
 
 ## Dağıtım sınırı
 
