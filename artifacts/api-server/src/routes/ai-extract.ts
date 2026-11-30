@@ -1,3 +1,4 @@
+import { normalizeExtractedExamScore } from "../lib/examCatalog";
 import { Router, type IRouter, type Request, type Response, json } from "express";
 import rateLimit from "express-rate-limit";
 import * as XLSX from "xlsx";
@@ -410,7 +411,7 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
             endYear:       Number.isFinite(endYear) ? endYear : null,
             gpa:           extracted.gpa ? String(extracted.gpa) : null,
             gpaType,
-            languageScore: extracted.eduLanguageScore ?? null,
+            languageScore: await normalizeExtractedExamScore(extracted.eduLanguageScore),
             source:        "ai_extracted" as const,
           };
 

@@ -1,3 +1,4 @@
+import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { Router, type IRouter } from "express";
 import { createHash } from "node:crypto";
 import rateLimit from "express-rate-limit";
@@ -79,6 +80,7 @@ router.post("/students/me/document-intake/approve", requireAuth, requireRole("st
   res.set("Cache-Control", "private, no-store");
   const input = approveInput.safeParse(req.body);
   if (!input.success) { res.status(400).json({ error: "INTAKE_INVALID_APPROVAL" }); return; }
+  if (await rejectInvalidExamScores(res, input.data.changes)) return;
   let proposal;
   try {
     const normalized = normalizeAndValidateNames(input.data.changes, EXTENDED_NAME_FIELDS);

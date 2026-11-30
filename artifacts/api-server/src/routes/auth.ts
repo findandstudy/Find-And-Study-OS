@@ -1,3 +1,4 @@
+import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { getRateLimitIp } from "../lib/clientIp";
 import bcrypt from "bcryptjs";
@@ -347,6 +348,7 @@ router.post("/auth/register", async (req: Request, res: Response) => {
     res.status(400).json({ error: pwdResult.error.errors[0]?.message || "Invalid password" });
     return;
   }
+  if(matchingProfile?.success&&await rejectInvalidExamScores(res,matchingProfile.data))return;
   if (matchingProfile?.success && !await selectedProgramMatchesDeclaration(matchingProfile.data)) {
     res.status(400).json({ error: "SELECTED_PROGRAM_NO_LONGER_MATCHES" });
     return;

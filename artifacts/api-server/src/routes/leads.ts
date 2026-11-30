@@ -1,3 +1,4 @@
+import { rejectInvalidExamScores, normalizeExtractedExamScore } from "../lib/examCatalog";
 import { maybeReconcileVisaSubject } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db, leadsTable, studentsTable, notesTable, usersTable, followUpsTable, agentsTable, documentsTable, embedSubmissionsTable, embedWidgetsTable, applicationsTable, programsTable, universitiesTable, pipelineStagesTable, settingsTable, softDelete, externalContactsTable, channelAccountsTable, lifecycleCascadeStateTable, auditLogsTable } from "@workspace/db";
@@ -657,6 +658,7 @@ export async function listLeads(req: Request, res: Response, exportIds?: number[
 }
 
 router.post("/leads", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
+  if (await rejectInvalidExamScores(res, req.body)) return;
   const user = req.user!;
   const { firstName, lastName, status = "new", email, phone, nationality, interestedProgram, interestedUniversity, interestedCountry, source, notes, assignedTo, season, agentId, interestedLevel, educationData } = req.body;
   if (!firstName || !lastName || !email || !phone) {
@@ -1123,6 +1125,7 @@ router.patch("/leads/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROL
     }
   }
 
+  if(await rejectInvalidExamScores(res,req.body,existing))return;
   let allowedFields = isAgent ? [...AGENT_LEAD_PATCH_FIELDS] : LEAD_PATCH_FIELDS;
   // Lead stage change is governed by the leads.change_stage permission for all
   // non-admin roles (Task #564 — replaces the old agentCanChangeLeadStage
@@ -1708,7 +1711,7 @@ router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AG
     highSchool: s(aiData.highSchool) || null,
     graduationYear: aiData.graduationYear ? parseInt(String(aiData.graduationYear), 10) || null : null,
     gpa: s(aiData.gpa) || null,
-    languageScore: s(aiData.languageScore) || null,
+    languageScore: await normalizeExtractedExamScore(aiData.languageScore),
     originType: lead.originType || "direct",
     originEntityType: lead.originEntityType || null,
     originEntityId: lead.originEntityId || null,

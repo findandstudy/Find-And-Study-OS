@@ -1,3 +1,4 @@
+import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { Router, type IRouter } from "express";
 import { and, eq, sql, or, ilike, inArray } from "drizzle-orm";
 import { z } from "zod/v4";
@@ -29,6 +30,7 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
     res.status(400).json({ error: "INVALID_MATCHING_PROFILE", fields: parsed.error.issues.map(issue => issue.path.join(".")) });
     return;
   }
+  if(await rejectInvalidExamScores(res,parsed.data))return;
   const answers = parsed.data;
   const conditions = [
     eq(programsTable.isActive, true),

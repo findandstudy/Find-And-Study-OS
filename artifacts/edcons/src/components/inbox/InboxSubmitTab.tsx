@@ -1,3 +1,4 @@
+import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState } from "react";
 import { useCreateStudent, customFetch } from "@workspace/api-client-react";
@@ -555,12 +556,7 @@ export function InboxSubmitTab({
               {t("apply.languageScore")}
               <AiTag field="languageScore" aiFields={data.aiFields} />
             </Label>
-            <Input
-              className="h-7 text-sm"
-              placeholder={t("apply.languageScorePlaceholder")}
-              value={form.languageScore}
-              onChange={(e) => field("languageScore")(e.target.value)}
-            />
+            <ExamScoreInput value={form.languageScore} onChange={value=>field("languageScore")(value)}/>
           </div>
         </div>
 

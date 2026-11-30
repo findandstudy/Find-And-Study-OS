@@ -1,3 +1,4 @@
+import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { StudentListPhotoAvatar } from "@/components/StudentListPhotoAvatar";
 import { translateUi, UiText, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
@@ -1041,7 +1042,7 @@ function _AddStudentModalInline_REMOVED({
                     </div>
                   </div>
                   <div className="col-span-2">
-                    <FormField label="Language Score" value={form.languageScore} onChange={field("languageScore")} placeholder="e.g. IELTS 7.0, TOEFL 100" aiExtracted={ef.has("languageScore")} />
+                    <div className="space-y-1 col-span-2"><Label>Language Score</Label><ExamScoreInput value={form.languageScore} onChange={value=>field("languageScore")(value)}/></div>
                   </div>
                 </div>
               </section>
@@ -1467,7 +1468,7 @@ function EditStudentDialog({ open, onClose, student, stages }: { open: boolean; 
                   </Select>
                 </div>
               </div>
-              <F label={translateUi(uiLanguage, "Language Score")} value={form.languageScore} onChange={field("languageScore")} placeholder={translateUi(uiLanguage, "e.g. IELTS 7.0, TOEFL 100")} className="col-span-2" />
+              <div className="space-y-1 col-span-2"><Label>{translateUi(uiLanguage, "Language Score")}</Label><ExamScoreInput value={form.languageScore} onChange={value=>field("languageScore")(value)}/></div>
             </div>
           </section>
 

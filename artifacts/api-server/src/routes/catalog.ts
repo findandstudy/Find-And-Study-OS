@@ -1,3 +1,4 @@
+import { examRule, EXAM_DEFAULTS } from "@workspace/api-zod/exams";
 import { Router, type IRouter, json } from "express";
 import { createHash } from "node:crypto";
 import { db, countriesTable, citiesTable, cityExternalFactsTable, cityWeatherSnapshotsTable, universitiesTable, programsTable, universityApplicationPeriodsTable, catalogOptionsTable, programDocumentRequirementsTable, degreeDocumentRequirementsTable, integrationsTable, auditLogsTable, settingsTable } from "@workspace/db";
@@ -1526,7 +1527,7 @@ router.post("/programs/bulk", requireAuth, requireRole(...MANAGER_ROLES), bulkJs
 
 /* ─── CATALOG OPTIONS ──────────────────────────────────────── */
 
-const VALID_CATEGORIES = ["degree", "language", "duration", "fee_type", "intake", "field", "university_type", "documents", "currency"];
+const VALID_CATEGORIES = ["exams", "degree", "language", "duration", "fee_type", "intake", "field", "university_type", "documents", "currency"];
 
 router.get("/catalog-options", async (_req, res): Promise<void> => {
   const data = await db.select().from(catalogOptionsTable).orderBy(asc(catalogOptionsTable.category), asc(catalogOptionsTable.sortOrder));
@@ -1538,10 +1539,43 @@ router.get("/catalog-options", async (_req, res): Promise<void> => {
   res.json({ data, grouped });
 });
 
+// Add missing official defaults only; never rewrite an administrator's rule or existing score.
+router.post("/catalog-options/exams/defaults", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+  const count = await db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(61742, 930)`);
+    const current = await tx.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"exams"));
+    const codes = new Set(current.map(o => examRule(o.metadata)?.code));
+    let added=0;
+    for (const [i,entry] of EXAM_DEFAULTS.entries()) {
+      if(codes.has(entry.metadata.code)) continue;
+      await tx.insert(catalogOptionsTable).values({category:"exams",value:entry.value,metadata:entry.metadata,sortOrder:i+1});
+      added++;
+    }
+    return added;
+  });
+  await logAudit(req.user!.id,"seed_exam_catalog","catalog_option",undefined,{added:count},req.ip);
+  res.json({added:count});
+});
+
 router.post("/catalog-options", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const { category, value, sortOrder = 0, metadata } = req.body;
   if (!category || !value) { res.status(400).json({ error: "category and value are required" }); return; }
   if (!VALID_CATEGORIES.includes(category)) { res.status(400).json({ error: "Invalid category" }); return; }
+  if (category === "exams") {
+    const rule=examRule(metadata);
+    if(!rule||typeof value!=="string"||!value.trim()||value.length>100) {res.status(400).json({error:"Invalid exam definition"});return;}
+    if(!Number.isSafeInteger(sortOrder)||sortOrder<0||sortOrder>10000){res.status(400).json({error:"Invalid sort order"});return;}
+    const opt=await db.transaction(async tx=>{
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(61742, 930)`);
+      const current=await tx.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"exams"));
+      if(current.some(o=>examRule(o.metadata)?.code===rule.code))return null;
+      const [created]=await tx.insert(catalogOptionsTable).values({category:"exams",value:value.trim(),sortOrder,metadata:rule}).returning();
+      return created;
+    });
+    if(!opt){res.status(409).json({error:"Exam code already exists"});return;}
+    await logAudit(req.user!.id,"create_catalog_option","catalog_option",opt.id,{category,value},req.ip);
+    res.status(201).json(opt);return;
+  }
   const insertValues: Record<string, unknown> = { category, value, sortOrder };
   if (metadata !== undefined) insertValues.metadata = metadata;
   const [opt] = await db.insert(catalogOptionsTable).values(insertValues as never).returning();
@@ -1554,6 +1588,11 @@ router.post("/catalog-options", requireAuth, requireRole(...MANAGER_ROLES), asyn
 router.patch("/catalog-options/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const { value, sortOrder, isActive, metadata } = req.body;
+  const [current]=await db.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.id,id));
+  if(current?.category==="exams") {
+    const prior=examRule(current.metadata), next=examRule(metadata===undefined?current.metadata:metadata);
+    if(!next||next.code!==prior?.code||value!==undefined&&(typeof value!=="string"||!value.trim()||value.length>100)||isActive!==undefined&&typeof isActive!=="boolean"){res.status(400).json({error:"Invalid exam definition; code is immutable"});return;}
+  }
   const updates: Record<string, unknown> = {};
   if (value !== undefined) updates.value = value;
   if (sortOrder !== undefined) updates.sortOrder = sortOrder;
@@ -1811,6 +1850,9 @@ router.post("/catalog-options/orphans/cleanup", requireAuth, requireRole(...MANA
 router.delete("/catalog-options/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (Number.isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+
+  const [exam] = await db.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.id,id));
+  if(exam?.category==="exams"){res.status(409).json({error:"Deactivate an exam instead of deleting its historical scale"});return;}
 
   // Atomic check + delete: a previous version did `select → check → delete`
   // as separate statements, which left a TOCTOU window where a concurrent

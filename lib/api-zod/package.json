@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./student-services": "./src/studentServices.ts"
+    "./student-services": "./src/studentServices.ts",
+    "./exams": "./src/exams.ts"
   },
   "dependencies": {
     "zod": "catalog:"
