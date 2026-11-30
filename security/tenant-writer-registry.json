@@ -1760,6 +1760,249 @@
       "owner": "Agent Workspace",
       "externalPilot": "quarantine",
       "note": "Staging mock-only workspace. Explicit project membership, current human administrator session, FORCE RLS and two-person content-bound approval are tested. This inventory entry enables neither external effects nor production authority; the legacy runner remains quarantined."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/agentAcademyAccess.ts",
+      "ownership": "privileged_config",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Partner Platform",
+      "externalPilot": "quarantine",
+      "note": "Updates legacy Academy permission overrides for agency-linked users. Role/grant mutation remains quarantined; classification is not permission to execute it."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/cityWeather.ts",
+      "ownership": "external_integration",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Catalog Platform",
+      "externalPilot": "quarantine",
+      "note": "Reserves provider quota, calls the weather provider and persists city snapshots. Existing outbound gates do not establish tenant pilot authority."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/contractDeliveryStatus.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "medium",
+      "owner": "Contracts Platform",
+      "externalPilot": "quarantine",
+      "note": "Read-only SQL and bounded signed-PDF reads; conservative query detection. Caller signing-token or agency ownership resolution is required; no authorization is granted here."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/crmExcelExport.ts",
+      "ownership": "mixed_legacy",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Admissions Platform",
+      "externalPilot": "quarantine",
+      "note": "Exports lead/student/application data with caller-provided scope and writes export audit records. PII export and legacy scoping remain quarantined."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/deadlineReminderPolicyStore.ts",
+      "ownership": "privileged_config",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Admissions Platform",
+      "externalPilot": "quarantine",
+      "note": "Reads and changes system/university reminder policy with revision and transaction locking; policy mutation remains quarantined."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/notifications/pipelineNoticeConfiguration.ts",
+      "ownership": "privileged_config",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Admissions Platform",
+      "externalPilot": "quarantine",
+      "note": "Changes pipeline notification rules and versions through a caller transaction. Sender and recipient configuration is not pilot authority."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/notifications/pipelineNotices.ts",
+      "ownership": "external_integration",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Admissions Platform",
+      "externalPilot": "quarantine",
+      "note": "Processes notification intents with email/WhatsApp execution and a worker timer. Existing execution checks and test carriers remain required; real delivery stays quarantined."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/visaPreparation/applicationBridge.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Visa Preparation",
+      "externalPilot": "quarantine",
+      "note": "Reads synthetic applications and final-document evidence and validates application bindings. Conservative query surfaces; synthetic binding does not authorize a live cohort."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/visaPreparation/catalog.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Visa Preparation",
+      "externalPilot": "quarantine",
+      "note": "In-memory draft/publication transitions and source/version pinning; conservative publish-name detection. Persisted publication requires the existing route/store controls; live use remains quarantined."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/visaPreparation/documentReview.ts",
+      "ownership": "external_integration",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Visa Preparation",
+      "externalPilot": "quarantine",
+      "note": "Synthetic-document model review requires explicit mode, exact byte manifest, approved scoped sources and consent/submission checks. Conservative published-version call detection; provider use remains quarantined."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/visaPreparation/explainer.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "medium",
+      "owner": "Visa Preparation",
+      "externalPilot": "quarantine",
+      "note": "Builds approved-source explanation payloads and validates simulated explanations; published-version helper triggers conservative discovery. No independent web or live evaluation authority."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/visaPreparation/portalIdentity.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Visa Preparation",
+      "externalPilot": "quarantine",
+      "note": "Resolves portal actors and agency/student relationships using SQL. Existing actor/ownership checks remain mandatory; classification does not grant access."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/visaPreparation/reportBranding.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Visa Preparation",
+      "externalPilot": "quarantine",
+      "note": "Resolves account/agency branding through SQL and snapshots bounded logo bytes. Branding and private account reads remain quarantined."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/visaPreparation/stageContext.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Visa Preparation",
+      "externalPilot": "quarantine",
+      "note": "Reads application and work-pipeline stage context using the scoped transaction and tenant setting. No independent pipeline activation authority."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/visaPreparation/store.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Visa Preparation",
+      "externalPilot": "quarantine",
+      "note": "Opens staging-scoped transactions and persists revision-checked catalog state. Existing environment, tenant and DB controls remain mandatory; no production or pilot authorization."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/visaPreparation/workflow.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Visa Preparation",
+      "externalPilot": "quarantine",
+      "note": "Case activation, consent, submission, evidence and report state transitions operate on workflow documents. Existing synthetic, source and critical-missing guards remain mandatory."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/visaPreparation/workflowStore.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Visa Preparation",
+      "externalPilot": "quarantine",
+      "note": "Persists tenant workflow state and append-only workflow receipts with optimistic revision checks; external pilot remains denied."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/websiteAiTranslationWorker.ts",
+      "ownership": "external_integration",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Content Platform",
+      "externalPilot": "quarantine",
+      "note": "Schedules translation batches and updates global scheduler settings/audit state. Draft-only output and existing worker gates do not authorize external pilot execution."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/websiteDetailContent.ts",
+      "ownership": "mixed_legacy",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Content Platform",
+      "externalPilot": "quarantine",
+      "note": "Writes shared website detail drafts/publication state, audits and cache invalidation under locks. Legacy content publication remains quarantined."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/websiteDetailSourceDocuments.ts",
+      "ownership": "external_integration",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Content Platform",
+      "externalPilot": "quarantine",
+      "note": "Loads external/private sheet source material and populates a bounded process cache. Conservative cache-write detection; external credentials and source reads remain quarantined."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/websiteSeoTechnicalPolicyStore.ts",
+      "ownership": "platform_global",
+      "enforcement": "quarantine_required",
+      "risk": "medium",
+      "owner": "Content Platform",
+      "externalPilot": "quarantine",
+      "note": "Reads website SEO policy and invalidates its process-local cache; conservative invalidate-name detection. No policy write or pilot authorization is granted."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/websiteTranslationQueue.ts",
+      "ownership": "external_integration",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Content Platform",
+      "externalPilot": "quarantine",
+      "note": "Enqueues, claims and retries translation jobs with provider calls and draft/publication follow-up. Budget/idempotency checks remain required; pilot execution stays denied."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/workPipelineReminderWorker.ts",
+      "ownership": "external_integration",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Admissions Platform",
+      "externalPilot": "quarantine",
+      "note": "Starts a gated timer for pipeline reminder processing. Scheduler bootstrap is a side-effect surface and remains quarantined."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/visaPreparation.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Visa Preparation",
+      "externalPilot": "quarantine",
+      "note": "Authenticated admin catalog/source/PDF/import/publication routes use scoped transactions and revisions. Existing role, independent approval and environment guards remain mandatory."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/visaWorkflow.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Visa Preparation",
+      "externalPilot": "quarantine",
+      "note": "Authenticated case/evidence/consent/evaluation/report artifact routes span student and agency access. Existing ownership, consent and synthetic execution checks remain mandatory."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/website-translation-jobs.ts",
+      "ownership": "privileged_config",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Content Platform",
+      "externalPilot": "quarantine",
+      "note": "Admin translation enqueue/retry/cancel and audit endpoints use legacy role checks; no external pilot or publication authority follows from registration."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/workPipelines.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Admissions Platform",
+      "externalPilot": "quarantine",
+      "note": "Staff work-board/card/stage and notice-history mutations use tenant transactions and legacy authorization. Existing tenant/actor checks remain required; live pilot stays denied."
     }
   ]
 }
