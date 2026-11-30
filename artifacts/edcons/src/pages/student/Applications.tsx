@@ -15,7 +15,6 @@ import { usePipelineStages } from "@/hooks/use-pipeline-stages";
 // from the API and a neutral color/icon — so the progress bar stays in sync
 // with whatever the admin has configured.
 const STAGE_OVERRIDES: Record<string, { tKey: string; color: string; icon: typeof CheckCircle }> = {
-  final_acceptance: { tKey: "apply.appDocLabel_final_acceptance", color: "bg-emerald-100 text-emerald-800 border-emerald-200", icon: CheckCircle },
   final_acceptance_letter: { tKey: "apply.appDocLabel_final_acceptance", color: "bg-emerald-100 text-emerald-800 border-emerald-200", icon: CheckCircle },
   final_acceptance:     { tKey: "apply.appDocLabel_final_acceptance", color: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800", icon: CheckCircle },
   inquiry:              { tKey: "studentDash.stageInquiry",            color: "bg-slate-100 text-slate-700 border-slate-200",         icon: AlertCircle },
