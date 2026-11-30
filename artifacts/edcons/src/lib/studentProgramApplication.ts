@@ -15,10 +15,12 @@ type Dependencies = {
  * Keep registered uploads on retry; a failed application must not upload them twice.
  */
 export async function submitOwnProgramApplication(
-  input: { programId: number; form: Record<string, string>; documents: Upload[] },
+  input: { programId: number; form: Record<string, string>; documents: Upload[]; uploadedDocumentIds?: number[] },
   deps: Dependencies,
   saved: SavedStudentUploads,
 ) {
+  const selectedIds = input.uploadedDocumentIds || [];
+  if(selectedIds.length>50||selectedIds.some(id=>!Number.isSafeInteger(id)||id<=0))throw new Error("Invalid document receipts");
   const fields = [
     'firstName', 'lastName', 'nationality', 'dateOfBirth', 'gender',
     'passportNumber', 'passportIssueDate', 'passportExpiry', 'motherName', 'fatherName',
@@ -41,7 +43,7 @@ export async function submitOwnProgramApplication(
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(profileData),
   });
   if (!Number.isSafeInteger(profile.id) || profile.id <= 0) throw new Error('Invalid student profile');
-  const uploadedDocumentIds: number[] = [];
+  const uploadedDocumentIds: number[] = [...new Set(selectedIds)];
   for (const doc of input.documents) {
     const prior = saved.get(doc.key);
     if (prior?.file === doc.file) { uploadedDocumentIds.push(prior.id); continue; }
@@ -56,6 +58,6 @@ export async function submitOwnProgramApplication(
   }
   return deps.request('/api/course-finder/apply', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ studentId: profile.id, programId: input.programId, uploadedDocumentIds, notes: input.form.notes?.trim() || null }),
+    body: JSON.stringify({ studentId: profile.id, programId: input.programId, uploadedDocumentIds: [...new Set(uploadedDocumentIds)], notes: input.form.notes?.trim() || null }),
   });
 }

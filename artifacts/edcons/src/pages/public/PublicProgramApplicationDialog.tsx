@@ -385,6 +385,8 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [studentIntakeType,setStudentIntakeType]=useState<string|null>(null);
   const [studentIntakeRevision,setStudentIntakeRevision]=useState(0);
+  const [studentIntakeDocumentIds,setStudentIntakeDocumentIds]=useState<number[]>([]);
+  useEffect(()=>{setStudentIntakeDocumentIds([]);setStudentIntakeType(null);},[open,program?.id]);
   const applicationSessionRef = useRef(
     globalThis.crypto?.randomUUID?.() || `app-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
@@ -781,7 +783,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
           return;
         }
         await submitOwnProgramApplication({
-          programId: program!.id, form, documents: Object.values(docs),
+          programId: program!.id, form, documents: Object.values(docs), uploadedDocumentIds: studentIntakeDocumentIds,
         }, { request: customFetch, upload: uploadDocumentFile, register: createDocumentRecord }, savedStudentUploads.current);
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ['student-apps-list'] }),
@@ -804,7 +806,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
         mediaType: d.mediaType,
         sizeBytes: d.file.size,
       }));
-      const reuseDocumentIds = Object.values(reusableForProgram).map(r => r.id);
+      const reuseDocumentIds = [...new Set([...Object.values(reusableForProgram).map(r => r.id),...studentIntakeDocumentIds])];
       const resp = await fetch(`${BASE_URL}/api/public/apply`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1023,7 +1025,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
             )}
 
             {isLoggedInStudent&&<>
-              <StudentDocumentIntake open={studentIntakeType!==null} initialType={studentIntakeType||"other"} onClose={()=>setStudentIntakeType(null)} onSaved={()=>setStudentIntakeRevision(v=>v+1)}/>
+              <StudentDocumentIntake open={studentIntakeType!==null} initialType={studentIntakeType||"other"} onClose={()=>setStudentIntakeType(null)} onSaved={ids=>{setStudentIntakeDocumentIds(old=>[...new Set([...old,...ids])]);setStudentIntakeRevision(v=>v+1);}}/>
               {uploadDocTypes.length===0&&<Button variant="outline" onClick={()=>setStudentIntakeType("other")}>{t("studentIntake.title")}</Button>}
             </>}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
