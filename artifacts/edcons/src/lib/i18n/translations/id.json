@@ -11752,5 +11752,25 @@
     "consentRecorded": "Persetujuan dicatat",
     "noMissing": "Tidak ada dokumen wajib untuk ditambahkan. Tinjau dokumen yang ada di bawah.",
     "reviewDocuments": "Evaluasi dokumen"
+  },
+  "visaBulk": {
+    "selectVisible": "Pilih semua catatan yang terlihat",
+    "selectRecord": "Pilih catatan",
+    "actions": "Tindakan massal",
+    "export": "Ekspor pilihan CSV",
+    "clear": "Hapus pilihan",
+    "confirmHint": "Tinjau catatan. Server memeriksa satu per satu. Berhenti pada kesalahan pertama; perubahan selesai tetap tersimpan.",
+    "eligible": "Memenuhi syarat",
+    "skipped": "Dilewati",
+    "failed": "Gagal",
+    "notProcessed": "Belum diproses",
+    "pause": "Jeda persiapan visa",
+    "resume": "Lanjutkan persiapan visa",
+    "alreadySet": "Sudah dalam status ini",
+    "noPublished": "Tidak ada versi terbit",
+    "noDraft": "Tidak ada draf untuk diterbitkan",
+    "searchSources": "Cari sumber",
+    "latestReports": "Laporan terbaru yang dipilih",
+    "reportHint": "Buka laporan terbaru tiap kasus terpilih. Laporan yang ada tidak dibuat ulang."
   }
 }

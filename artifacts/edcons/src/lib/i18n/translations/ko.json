@@ -11751,5 +11751,25 @@
     "consentRecorded": "동의 기록됨",
     "noMissing": "추가할 필수 서류가 없습니다. 아래에서 기존 서류를 확인하세요.",
     "reviewDocuments": "서류 평가"
+  },
+  "visaBulk": {
+    "selectVisible": "표시된 모든 항목 선택",
+    "selectRecord": "항목 선택",
+    "actions": "일괄 작업",
+    "export": "선택 항목 CSV 내보내기",
+    "clear": "선택 해제",
+    "confirmHint": "항목을 검토하세요. 서버가 각 항목을 확인합니다. 첫 오류에서 중단하며 완료된 변경은 유지됩니다.",
+    "eligible": "처리 가능",
+    "skipped": "건너뜀",
+    "failed": "실패",
+    "notProcessed": "미처리",
+    "pause": "비자 준비 일시 중지",
+    "resume": "비자 준비 재개",
+    "alreadySet": "이미 이 상태입니다",
+    "noPublished": "게시된 버전 없음",
+    "noDraft": "게시할 초안 없음",
+    "searchSources": "출처 검색",
+    "latestReports": "선택한 최신 보고서",
+    "reportHint": "선택한 각 사례의 최신 보고서를 여세요. 기존 보고서는 다시 생성되지 않습니다."
   }
 }

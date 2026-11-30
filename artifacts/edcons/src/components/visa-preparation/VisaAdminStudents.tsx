@@ -1,3 +1,10 @@
+import {
+  VisaBulkToolbar,
+  VisaSelectAll,
+  VisaSelectRow,
+  useVisaSelection,
+  downloadVisaCsv,
+} from "./VisaBulkControls";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
@@ -31,11 +38,31 @@ export function VisaAdminStudents() {
     countryName = useVisaCountryNames();
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState("");
+  const [reportsOpen, setReportsOpen] = useState(false);
   const query = useQuery({
     queryKey: ["visa-workflow"],
     queryFn: () => customFetch<VisaWorkflowResponse>(VISA_WORKFLOW_API),
     retry: false,
   });
+  const cases = Object.values(query.data?.state.cases ?? {}).sort((a, b) =>
+    b.updatedAt.localeCompare(a.updatedAt),
+  );
+  const visibleCases = cases.filter((row) =>
+    [
+      row.application.name,
+      row.application.code,
+      row.application.institution,
+      row.application.program,
+      countryName(row.application.destination),
+    ]
+      .join(" ")
+      .toLocaleLowerCase(lang)
+      .includes(search.trim().toLocaleLowerCase(lang)),
+  );
+  const selection = useVisaSelection(
+    visibleCases.map((row) => row.id),
+    JSON.stringify([search, query.data?.revision]),
+  );
   if (query.isPending) return <p role="status">{t("common.loading")}</p>;
   if (!query.data)
     return (
@@ -46,9 +73,6 @@ export function VisaAdminStudents() {
         </Button>
       </div>
     );
-  const cases = Object.values(query.data.state.cases).sort((a, b) =>
-    b.updatedAt.localeCompare(a.updatedAt),
-  );
   const item = cases.find((row) => row.id === selected);
   const label = (state: string) =>
     t(
@@ -80,6 +104,15 @@ export function VisaAdminStudents() {
               ? "common.pending"
               : "studentDash.stageSubmitted",
     );
+  const latest = (row: (typeof cases)[number]) =>
+    [...row.reports].sort((a, b) => b.version - a.version)[0];
+  const missing = (row: (typeof cases)[number]) =>
+    row.sourceBlocked
+      ? "—"
+      : (row.checklist?.filter(
+          (check) =>
+            !["verified", "optional", "not_applicable"].includes(check.state),
+        ).length ?? "—");
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
@@ -100,9 +133,49 @@ export function VisaAdminStudents() {
           />
         </CardHeader>
         <CardContent>
-          <Table>
+          <VisaBulkToolbar
+            selection={selection}
+            revision={query.data.revision}
+            label={(id) =>
+              cases.find((row) => row.id === id)?.application.name ?? id
+            }
+            onExport={() =>
+              downloadVisaCsv("students", [
+                [
+                  t("common.name"),
+                  t("portalAutomation.operations.applicationLabel"),
+                  t("visaPreparation.destination"),
+                  t("common.status"),
+                  t("visaPreparation.missing"),
+                  t("visaPreparation.report"),
+                ],
+                ...visibleCases
+                  .filter((row) => selection.ids.includes(row.id))
+                  .map((row) => [
+                    row.application.name,
+                    row.application.code,
+                    countryName(row.application.destination),
+                    status(row),
+                    missing(row),
+                    latest(row)?.reference ?? "",
+                  ]),
+              ])
+            }
+          >
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setReportsOpen(true)}
+            >
+              {t("visaBulk.latestReports")}
+            </Button>
+          </VisaBulkToolbar>
+          <Table className="min-w-[720px]">
             <TableHeader>
               <TableRow>
+                <TableHead className="w-10">
+                  <VisaSelectAll selection={selection} />
+                </TableHead>
                 <TableHead>{t("common.name")}</TableHead>
                 <TableHead>{t("visaPreparation.destination")}</TableHead>
                 <TableHead>{t("common.status")}</TableHead>
@@ -112,65 +185,108 @@ export function VisaAdminStudents() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {cases
-                .filter((row) =>
-                  [
-                    row.application.name,
-                    row.application.code,
-                    row.application.institution,
-                    row.application.program,
-                    countryName(row.application.destination),
-                  ]
-                    .join(" ")
-                    .toLocaleLowerCase(lang)
-                    .includes(search.trim().toLocaleLowerCase(lang)),
-                )
-                .map((row) => (
-                  <TableRow key={row.id}>
-                    <TableCell>
-                      <strong>{row.application.name}</strong>
-                      <p className="text-xs text-muted-foreground">
-                        {row.application.code}
-                      </p>
-                      <p className="text-xs">{row.application.institution}</p>
-                    </TableCell>
-                    <TableCell>
-                      {countryName(row.application.destination)}
-                    </TableCell>
-                    <TableCell>{status(row)}</TableCell>
-                    <TableCell>
-                      {row.sourceBlocked
-                        ? "—"
-                        : (row.checklist?.filter(
-                            (check) =>
-                              ![
-                                "verified",
-                                "optional",
-                                "not_applicable",
-                              ].includes(check.state),
-                          ).length ?? "—")}
-                    </TableCell>
-                    <TableCell>{row.reports.length}</TableCell>
-                    <TableCell>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setSelected(row.id)}
-                      >
-                        {t("common.view")}
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
+              {visibleCases.map((row) => (
+                <TableRow
+                  key={row.id}
+                  data-state={
+                    selection.ids.includes(row.id) ? "selected" : undefined
+                  }
+                >
+                  <TableCell>
+                    <VisaSelectRow
+                      selection={selection}
+                      id={row.id}
+                      label={row.application.name}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <strong>{row.application.name}</strong>
+                    <p className="text-xs text-muted-foreground">
+                      {row.application.code}
+                    </p>
+                    <p className="text-xs">{row.application.institution}</p>
+                  </TableCell>
+                  <TableCell>
+                    {countryName(row.application.destination)}
+                  </TableCell>
+                  <TableCell>{status(row)}</TableCell>
+                  <TableCell>
+                    {row.sourceBlocked
+                      ? "—"
+                      : (row.checklist?.filter(
+                          (check) =>
+                            ![
+                              "verified",
+                              "optional",
+                              "not_applicable",
+                            ].includes(check.state),
+                        ).length ?? "—")}
+                  </TableCell>
+                  <TableCell>{row.reports.length}</TableCell>
+                  <TableCell>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setSelected(row.id)}
+                    >
+                      {t("common.view")}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
             </TableBody>
           </Table>
-          {!cases.length && (
+          {!visibleCases.length && (
             <p className="p-6 text-center text-sm text-muted-foreground">
               {t("common.noResults")}
             </p>
           )}
         </CardContent>
       </Card>
+      <Dialog open={reportsOpen} onOpenChange={setReportsOpen}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{t("visaBulk.latestReports")}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {t("visaBulk.reportHint")}
+          </p>
+          <ul className="max-h-96 divide-y overflow-auto rounded-lg border">
+            {visibleCases
+              .filter((row) => selection.ids.includes(row.id))
+              .map((row) => {
+                const report = latest(row);
+                return (
+                  <li
+                    key={row.id}
+                    className="flex flex-wrap items-center justify-between gap-3 p-3"
+                  >
+                    <div>
+                      <strong className="text-sm">
+                        {row.application.name}
+                      </strong>
+                      <p className="text-xs text-muted-foreground">
+                        {row.application.code} ·{" "}
+                        {report
+                          ? `${report.reference} · v${report.version}`
+                          : t("common.noResults")}
+                      </p>
+                    </div>
+                    {report && (
+                      <Button size="sm" variant="outline" asChild>
+                        <a
+                          href={`${VISA_WORKFLOW_API}/reports/${encodeURIComponent(row.application.code)}/${encodeURIComponent(report.id)}.pdf?locale=${encodeURIComponent(lang)}`}
+                        >
+                          {t("adminActivity.downloadPdf")}
+                        </a>
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+          </ul>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={Boolean(item)}
         onOpenChange={(open) => !open && setSelected("")}
@@ -217,7 +333,13 @@ export function VisaAdminStudents() {
                       {check.name}
                       {check.requirement && (
                         <Badge variant="outline" className="ms-2">
-                          {t(check.requirement === "conditional" ? "visaPreparation.conditional" : check.requirement === "optional" ? "common.optional" : "common.required")}
+                          {t(
+                            check.requirement === "conditional"
+                              ? "visaPreparation.conditional"
+                              : check.requirement === "optional"
+                                ? "common.optional"
+                                : "common.required",
+                          )}
                         </Badge>
                       )}
                     </span>
