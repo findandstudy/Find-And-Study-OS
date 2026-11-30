@@ -371,4 +371,3 @@ Mevcut Application Pipeline otomasyonu kendi alıcılarını ve teslim kuyruğun
 ### Açık canlı olmayan sınırlar
 
 Bu kod gerçek application writer’ına, gerçek belge/OCR ingest’ine veya gerçek bildirim worker’ına bağlanmaz. Gerçek kişilerle aktivasyon, öğrenci onayı, gönderim, model sağlayıcısı ve canlı pilot açılmadı. Gerçek eşleşme ve belge doğruluk testi bu sentetik kabulün yerine geçmez. `TEST-SCORE-1` geçici eşit ağırlıklı demonstrasyondur; onaylanmış ürün skoru değildir. Aynı gün kaynak gözlemi zorunlu; otomatik resmî site değişiklik monitörü yoktur. Staging dağıtımının tamamlandığı ancak aşağıdaki sonraki kayıtla doğrulanabilir.
-
