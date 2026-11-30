@@ -2,7 +2,7 @@
 
 [Taslak PR64](https://github.com/findandstudy/Find-And-Study-OS/pull/64) · [Ayrıntılı kabul ve dağıtım notu](VISA_BULK_ACTIONS_2026-11-30.md)
 
-Kod2d5ab984: destinasyon/rota/kaynak/öğrenci seçimi, tüm görünenleri seçme, kısmi seçim, CSV özeti; destinasyon duraklat/aç, bağımsız onay ve kaynak denetimli rota/kaynak yayın/arşiv, seçili öğrencilerin son raporları. Filtre/revision değişimi seçimi temizler; ilk hatada durur, tamamlanan/atlanan/hatalı/işlenmeyenler ayrıdır.23dil. Öğrenci tarafına mutation veya mesaj eklenmedi. Yerel51/51PASS,TypeScript/build/i18nPASS; güvenlik envanterleri0hata.
+Kod2d5ab984: destinasyon/rota/kaynak/öğrenci seçimi, tüm görünenleri seçme, kısmi seçim, CSV özeti; destinasyon duraklat/aç, bağımsız onay ve kaynak denetimli rota/kaynak yayın/arşiv, seçili öğrencilerin son raporları. Filtre/revision değişimi seçimi temizler; ilk hatada durur, tamamlanan/atlanan/hatalı/işlenmeyenler ayrıdır.23dil. Öğrenci tarafına mutation veya mesaj eklenmedi. Yerel51/51PASS,TypeScript/build/i18nPASS; güvenlik envanterleri0hata. Exactkod2d5ab984 için Convergence46434665995/Institution46434665938/Portal46434665876 üçüSUCCESS.
 
 **Staging henüz uygulanmadı.** Yalnız29frontend/test dosyalı ac125165 adayı ayrı worktree’de derlendi:357PASS+1DBSKIP/0FAIL,build exit0. API dist hash eski image ile aynıdır. Eski staging5fef7020 korunur. Sunucunun eski staging zinciri GitHub’da yok ve push GitHub girişi istiyor; exact remote kapısı nedeniyle deploy yapılmadı. Feature branch’i doğrudan geçirip138ilgisiz dosyayı değiştirme. Katalog/iş akışı hashleri,38rota/140kaynak ve12/2rapor+ikiPDFhash aynı. Kullanıcı GitHub push girişini tamamladıktan sonra aday dağıtımı ve gerçek staging UI kabulü yapılacak.
 
