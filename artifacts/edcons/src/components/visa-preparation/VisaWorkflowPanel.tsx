@@ -4,6 +4,8 @@ import { customFetch } from "@workspace/api-client-react";
 import {
   VISA_TEST_NOTICE,
   visaAssessmentSections,
+  visaRequirementTopic,
+  type VisaReportTopic,
   type VisaWorkflowResponse,
   type VisaCaseReport,
 } from "@workspace/api-zod";
@@ -13,6 +15,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { VisaSelect } from "./VisaEditors";
 import { VisaPortalCase } from "./VisaPortalCase";
+import { VisaTopicFilters } from "./VisaTopicFilters";
 import { VISA_WORKFLOW_API, VisaStageRuleFields } from "./VisaStageRuleFields";
 import { useAuth } from "@/hooks/use-auth";
 import type { VisaBridgeResponse } from "./VisaApplicationBridge";
@@ -56,6 +59,7 @@ export function VisaWorkflowPanel({
     [accepted, setAccepted] = useState(false),
     [docState, setDocState] = useState("unreadable");
   const [existingDocument, setExistingDocument] = useState("");
+  const [selectedTopic, setSelectedTopic] = useState<VisaReportTopic>("identityApplication");
   const helpKeys = useRef<Record<string, string>>({});
   useEffect(() => {
     if (stages.data?.length && !stages.data.some((row) => row.key === stage))
@@ -457,6 +461,7 @@ export function VisaWorkflowPanel({
                 ].map((value) => ({ value, label: stateLabel(value) }))}
               />
             )}
+            <VisaTopicFilters value={selectedTopic} onChange={setSelectedTopic} rows={(item.checklist ?? []).map(check => ({ topic: visaRequirementTopic(check), check, needsFile: !["verified", "optional", "not_applicable"].includes(check.state) }))} />
             <div className="overflow-x-auto rounded-xl border">
               <table className="w-full text-sm">
                 <thead>
@@ -469,7 +474,7 @@ export function VisaWorkflowPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {(item.checklist ?? []).map((check) => {
+                  {(item.checklist ?? []).filter(check => visaRequirementTopic(check) === selectedTopic).map((check) => {
                     const doc = item.documents
                       .filter((row) => row.requirementCode === check.code)
                       .at(-1);

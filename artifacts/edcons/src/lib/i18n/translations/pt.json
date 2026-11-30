@@ -11720,7 +11720,13 @@
     "travelStayInsurance": "Viagem, alojamento e seguro",
     "reportTopic": "Tema do relatório",
     "noApplicableRequirements": "Sem requisitos aplicáveis neste tema; não há dedução.",
-    "topicMethod": "Cada tema recebe de 0 a 95 pontos por completude, atualidade, consistência e cumprimento dos requisitos. A pontuação global é a soma das quatro pontuações apresentadas dividida por 4. Os itens não aplicáveis não reduzem a pontuação."
+    "topicMethod": "Cada tema recebe de 0 a 95 pontos por completude, atualidade, consistência e cumprimento dos requisitos. A pontuação global é a soma das quatro pontuações apresentadas dividida por 4. Os itens não aplicáveis não reduzem a pontuação.",
+    "readyTitle": "Documentos verificados.\nO seu processo está pronto.",
+    "openTitle": "Vamos preparar\no seu processo.",
+    "reportIntro": "O seu processo de preparação do visto de estudante para {destination}: elementos verificados, pontos a tratar e próximos passos.",
+    "nextReady": "Não há documentos a acrescentar. Guarde o processo e siga os passos de apresentação.",
+    "nextOpen": "Comece pelos pontos a tratar. Corrija-os ou complete-os antes de pedir uma nova avaliação.",
+    "howToSubmit": "Como apresentar o pedido"
   },
   "visaAdmin": {
     "overview": "Visão geral",

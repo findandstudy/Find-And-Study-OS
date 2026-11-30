@@ -11720,7 +11720,13 @@
     "travelStayInsurance": "Viaggio, alloggio e assicurazione",
     "reportTopic": "Tema del rapporto",
     "noApplicableRequirements": "Nessun requisito applicabile a questo tema; nessuna detrazione.",
-    "topicMethod": "Ogni tema riceve da 0 a 95 punti per completezza, validità, coerenza e rispetto dei requisiti. Il punteggio totale è la somma dei quattro punteggi mostrati divisa per 4. Le voci non applicabili non riducono il punteggio."
+    "topicMethod": "Ogni tema riceve da 0 a 95 punti per completezza, validità, coerenza e rispetto dei requisiti. Il punteggio totale è la somma dei quattro punteggi mostrati divisa per 4. Le voci non applicabili non riducono il punteggio.",
+    "readyTitle": "Documenti controllati.\nIl dossier è pronto.",
+    "openTitle": "Prepariamo\nil tuo dossier.",
+    "reportIntro": "Il tuo dossier di preparazione al visto studente per {destination}: elementi verificati, punti da correggere e prossimi passi.",
+    "nextReady": "Non occorre aggiungere documenti. Conserva il dossier e segui le fasi di presentazione.",
+    "nextOpen": "Inizia dai punti da correggere. Sistemali o completali prima di richiedere una nuova valutazione.",
+    "howToSubmit": "Come presentare la domanda"
   },
   "visaAdmin": {
     "overview": "Panoramica",

@@ -1,4 +1,5 @@
-import { VISA_SCORE_COLORS, VISA_TOPIC_COLORS, VISA_CONTROL_KEYS, visaAssessmentSections } from "@workspace/api-zod";
+import { VISA_SCORE_COLORS, VISA_TOPIC_COLORS, VISA_CONTROL_KEYS, visaAssessmentSections, type VisaReportTopic } from "@workspace/api-zod";
+import { VisaTopicFilters } from "./VisaTopicFilters";
 import { useEffect, useState } from "react";
 import {
   Check,
@@ -81,7 +82,8 @@ export function VisaPortalCase({
     [submitAccepted, setSubmitAccepted] = useState(false),
     [previewBusy, setPreviewBusy] = useState(false),
     [previewFailed, setPreviewFailed] = useState(false),
-    [attentionPage, setAttentionPage] = useState(0);
+    [attentionPage, setAttentionPage] = useState(0),
+    [selectedTopic, setSelectedTopic] = useState<VisaReportTopic>("identityApplication");
   const { openPreview, dialog, previewState } = useDocumentPreview();
   useEffect(() => {
     setSelections({});
@@ -194,10 +196,11 @@ export function VisaPortalCase({
     </div>
   );
   const latest = view.latest;
-  const attention = view.rows.filter(
+  const topicRows = view.rows.filter(row => row.topic === selectedTopic);
+  const attention = topicRows.filter(
     (row) => row.needsFile && row.check.requirement !== "optional",
   );
-  const otherDocuments = view.rows.filter((row) => !attention.includes(row));
+  const otherDocuments = topicRows.filter((row) => !attention.includes(row));
   const attentionPages = Math.max(1, Math.ceil(attention.length / 6));
   const currentAttentionPage = Math.min(attentionPage, attentionPages - 1);
   const visibleAttention = attention.slice(currentAttentionPage * 6, (currentAttentionPage + 1) * 6);
@@ -430,7 +433,7 @@ export function VisaPortalCase({
             <div className="flex flex-wrap items-center gap-4">
               <div
                 style={
-                  [8, 9].includes(latest.presentationVersion ?? 0)
+                  [8, 9, 10].includes(latest.presentationVersion ?? 0)
                     ? {
                         borderColor: VISA_SCORE_COLORS.overall + "33",
                         color: VISA_SCORE_COLORS.overall,
@@ -467,7 +470,7 @@ export function VisaPortalCase({
                 <div
                   key={key}
                   style={
-                    [8, 9].includes(latest.presentationVersion ?? 0)
+                    [8, 9, 10].includes(latest.presentationVersion ?? 0)
                       ? {
                           borderTop:
                             "3px solid " +
@@ -591,6 +594,7 @@ export function VisaPortalCase({
             </p>
           ) : (
             <>
+              <VisaTopicFilters value={selectedTopic} rows={view.rows} onChange={topic => { setSelectedTopic(topic); setAttentionPage(0); }} />
               {attention.length ? (
                 <div className="grid gap-2 lg:grid-cols-2">
                   {visibleAttention.map(renderDocumentRow)}
