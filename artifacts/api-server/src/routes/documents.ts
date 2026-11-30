@@ -1,6 +1,7 @@
+import { areEquivalentDocTypes } from "@workspace/doc-equivalence";
 import { Router, type IRouter } from "express";
-import { db, documentsTable, studentsTable, applicationsTable } from "@workspace/db";
-import { eq, and, inArray, desc, isNull, isNotNull, or } from "drizzle-orm";
+import { db, documentsTable, studentsTable, applicationsTable, applicationStageDocumentsTable } from "@workspace/db";
+import { eq, and, inArray, desc, isNull, isNotNull, or, sql } from "drizzle-orm";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { STAFF_ROLES, AGENT_ROLES, ADMIN_ROLES, isAgentRole } from "../lib/roles";
 import { assertCanAccessStudent } from "../lib/studentAccess";
@@ -205,6 +206,15 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
     }
   }
 
+  // An authorized student and an authorized application must still be the same pair.
+  if (applicationId && studentId) {
+    const [boundApp] = await db.select({studentId: applicationsTable.studentId}).from(applicationsTable).where(and(eq(applicationsTable.id,Number(applicationId)),isNull(applicationsTable.deletedAt)));
+    if (!boundApp || boundApp.studentId !== Number(studentId)) {res.status(409).json({error:"Student and application do not match",code:"DOCUMENT_APPLICATION_MISMATCH"});return;}
+  }
+  const responseNoteId = respondingToNoteId == null ? null : Number(respondingToNoteId);
+  if (responseNoteId !== null && (!Number.isSafeInteger(responseNoteId) || responseNoteId <= 0 || !Number.isSafeInteger(applicationId) || applicationId <= 0)) {
+    res.status(400).json({error:"A document response requires a valid request and application"});return;
+  }
   if (!name || !type) {
     res.status(400).json({ error: "name and type are required" });
     return;
@@ -338,9 +348,9 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
 
   const effectiveStatus = isStaff ? status : "pending";
 
-  // Application-scoped uploads are only honoured for staff; everyone else
-  // uploads at the student profile level (applicationId null).
-  const targetApplicationId = isStaff && applicationId ? Number(applicationId) : null;
+  // Preserve the authorized explicit application scope for every uploader.
+  // Uploads without an application remain profile-level.
+  const targetApplicationId = applicationId ? Number(applicationId) : null;
 
   // Replace the prior version of this document type within the SAME scope only.
   // A profile-level upload (no application) replaces earlier profile-level docs;
@@ -354,7 +364,15 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
   // (e.g. a metadata-only POST or an abandoned GCS upload) would soft-delete
   // the existing content-bearing record and leave an empty stub in its place —
   // the exact pattern that produced the 2026-06-02 data corruption.
+  let requestClosed = false;
   const doc = await db.transaction(async (tx) => {
+    let responseIsCustom = false;
+    if (responseNoteId !== null) {
+      await tx.execute(sql`SELECT id FROM application_stage_documents WHERE id=${responseNoteId} AND application_id=${applicationId} FOR UPDATE`);
+      const [request] = await tx.select().from(applicationStageDocumentsTable).where(and(eq(applicationStageDocumentsTable.id,responseNoteId),eq(applicationStageDocumentsTable.applicationId,applicationId),eq(applicationStageDocumentsTable.isMissingDocNote,true)));
+      if (!request || request.fulfilledAt || request.respondedAt || (request.isCustom ? type !== "other" : !areEquivalentDocTypes(request.fileName,type))) throw new Error("DOCUMENT_REQUEST_NOT_OPEN");
+      responseIsCustom = request.isCustom;
+    }
     if (fileKey) {
       if (!verifiedUploadBytes || !verifiedUploadMimeType || !await consumeFinalizedUploadGrantInDrizzle(tx, {
         objectPath: fileKey,
@@ -363,7 +381,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
         contentType: verifiedUploadMimeType,
       })) throw new Error("DOCUMENT_UPLOAD_GRANT_NOT_FINALIZED");
     }
-    if (resolvedStudentId && type && (fileKey || fileUrl)) {
+    if (resolvedStudentId && type && (fileKey || fileUrl) && !responseIsCustom) {
       const scopeCondition = targetApplicationId
         ? eq(documentsTable.applicationId, targetApplicationId)
         : isNull(documentsTable.applicationId);
@@ -380,6 +398,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
       notes: notes || null,
     }).returning();
 
+    if (responseNoteId !== null) await tx.update(applicationStageDocumentsTable).set({respondedAt:new Date(),respondedDocumentId:inserted.id}).where(eq(applicationStageDocumentsTable.id,responseNoteId));
     if (targetApplicationId && inserted.studentId && type) {
       const existingProfile = await tx.select({ id: documentsTable.id }).from(documentsTable).where(and(
         eq(documentsTable.studentId, inserted.studentId), eq(documentsTable.type, type),
@@ -394,11 +413,12 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
     }
     return inserted;
   }).catch((error) => {
+    if (error instanceof Error && error.message === "DOCUMENT_REQUEST_NOT_OPEN") {requestClosed=true;return null;}
     if (error instanceof Error && error.message === "DOCUMENT_UPLOAD_GRANT_NOT_FINALIZED") return null;
     throw error;
   });
   if (!doc) {
-    res.status(409).json({ error: "Upload must be finalized and unused before registration", code: "UPLOAD_GRANT_NOT_FINALIZED" });
+    res.status(409).json({ error: "Upload must be finalized and the document request must still be open", code: requestClosed ? "DOCUMENT_REQUEST_NOT_OPEN" : "UPLOAD_GRANT_NOT_FINALIZED" });
     return;
   }
   await logAudit(user.id, "create_document", "document", doc.id, { name, type }, req.ip);

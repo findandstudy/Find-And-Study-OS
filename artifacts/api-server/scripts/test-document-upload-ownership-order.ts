@@ -23,7 +23,7 @@ mock.method(globalThis, "fetch", async () => { throw new Error("REAL_FETCH_FORBI
 // Expected denials contain only synthetic fixture IDs; keep test output compact.
 mock.method(console, "warn", () => {});
 
-const { db, pool, studentsTable, leadsTable, agentsTable, objectOwnersTable, documentsTable, auditLogsTable } = await import("@workspace/db");
+const { db, pool, studentsTable, leadsTable, agentsTable, objectOwnersTable, documentsTable, auditLogsTable, applicationsTable, applicationStageDocumentsTable, notificationRulesTable } = await import("@workspace/db");
 mock.method(pool, "connect", () => { throw new Error("REAL_DATABASE_FORBIDDEN"); });
 mock.method(pool, "query", () => { throw new Error("REAL_DATABASE_FORBIDDEN"); });
 
@@ -42,6 +42,7 @@ let storedBody = Buffer.from("not-a-valid-pdf");
 let events: string[] = [];
 let inserted: Record<string, unknown> | undefined;
 let finalizedGrant = true;
+let requestRow:any = undefined;
 
 function queryRows(table: unknown, where: unknown): unknown[] {
   if (table === objectOwnersTable) {
@@ -52,6 +53,9 @@ function queryRows(table: unknown, where: unknown): unknown[] {
   if (table === studentsTable) return [student];
   if (table === leadsTable) return [lead];
   if (table === agentsTable) return [agent];
+  if (table === notificationRulesTable) return [];
+  if (table === applicationsTable) return dialect.sqlToQuery(where as any).params.includes(4001) ? [{id:4001,studentId:student.id}] : [];
+  if (table === applicationStageDocumentsTable) return requestRow && dialect.sqlToQuery(where as any).params.includes(requestRow.id) ? [requestRow] : [];
   if (table === documentsTable) return [];
   throw new Error("UNEXPECTED_DATABASE_READ");
 }
@@ -77,6 +81,7 @@ mock.method(db, "insert", (table: unknown) => ({
   },
 }));
 mock.method(db, "update", (table: unknown) => {
+  if(table===applicationStageDocumentsTable){events.push("request-response");return {set:(v:any)=>({where:async()=>{Object.assign(requestRow,v);return [];}})};}
   assert.equal(table, documentsTable);
   events.push("retire-reference");
   return { set: () => ({ where: async () => [] }) };
@@ -110,7 +115,7 @@ const { default: leadRouter } = await import("../src/routes/leads");
 
 type Handler = (req: Request, res: Response, next: NextFunction) => unknown;
 type RouterStack = { stack: Array<{ route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: Handler }> } }> };
-async function invoke(target: "document" | "lead", role: string, userPresent = true) {
+async function invoke(target: "document" | "lead", role: string, userPresent = true, extra:Record<string,unknown> = {}) {
   const router = (target === "document" ? documentRouter : leadRouter) as unknown as RouterStack;
   const path = target === "document" ? "/documents" : "/leads/:id/documents";
   const route = router.stack.find(layer => layer.route?.path === path && layer.route.methods.post)?.route;
@@ -122,7 +127,7 @@ async function invoke(target: "document" | "lead", role: string, userPresent = t
     ip: "127.0.0.1",
     // No application/student target is needed for this object-boundary fixture;
     // student identity is still resolved by the real student ownership branch.
-    body: { name: "Synthetic passport", type: "passport", fileKey: key, mimeType: "application/pdf", sizeBytes: storedBody.length, originalFileName: "fixture.pdf" },
+    body: { name: "Synthetic passport", type: "passport", fileKey: key, mimeType: "application/pdf", sizeBytes: storedBody.length, originalFileName: "fixture.pdf",...extra },
   } as unknown as Request;
   const res = {
     status(value: number) { status = value; return this; },
@@ -144,6 +149,7 @@ beforeEach(() => {
   events = [];
   inserted = undefined;
   finalizedGrant = true;
+  requestRow = undefined;
 });
 after(async () => {
   await pool.end();
@@ -223,3 +229,19 @@ for (const target of ["document", "lead"] as const) {
     assert.equal(events.includes("insert-reference"), false);
   });
 }
+
+ test('student application response preserves scope, appends custom evidence and records pending review',async()=>{
+  owner=userId;storedBody=validBody;requestRow={id:4201,applicationId:4001,isMissingDocNote:true,isCustom:true,fileName:'TEST custom request',fulfilledAt:null,respondedAt:null};
+  const response=await invoke('document','student',true,{applicationId:4001,respondingToNoteId:4201,type:'other'});
+  assert.equal(response.status,201);assert.equal(response.body.applicationId,4001);assert.equal(events.includes('retire-reference'),false);assert.ok(requestRow.respondedAt);assert.equal(requestRow.respondedDocumentId,5001);assert.equal(inserted?.status,'pending');
+ });
+ test('request response rejects wrong scope, closed requests and mismatched types before registration',async()=>{
+  owner=userId;storedBody=validBody;
+  for(const variant of ['missing','fulfilled','responded','wrongType']){
+   requestRow=variant==='missing'?undefined:{id:4201,applicationId:4001,isMissingDocNote:true,isCustom:false,fileName:'transcript',fulfilledAt:variant==='fulfilled'?new Date():null,respondedAt:variant==='responded'?new Date():null};
+   const response=await invoke('document','student',true,{applicationId:4001,respondingToNoteId:4201,type:'passport'});assert.equal(response.status,409);assert.equal(response.body.code,'DOCUMENT_REQUEST_NOT_OPEN');assert.equal(inserted,undefined);
+  }
+  assert.equal((await invoke('document','student',true,{applicationId:4999,respondingToNoteId:4201})).status,403);
+ });
+
+test('explicit student/application mismatches stop before object access for staff too',async()=>{owner=userId;storedBody=validBody;const response=await invoke('document','admin',true,{applicationId:4001,studentId:8002});assert.equal(response.status,409);assert.equal(response.body.code,'DOCUMENT_APPLICATION_MISMATCH');assert.equal(inserted,undefined);assert.equal(events.includes('read-bytes'),false);});

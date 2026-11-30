@@ -1,5 +1,5 @@
 import { db, applicationStageDocumentsTable, applicationsTable, pipelineStagesTable, auditLogsTable } from "@workspace/db";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql, inArray } from "drizzle-orm";
 import { areEquivalentDocTypes } from "@workspace/doc-equivalence";
 
 /**
@@ -97,15 +97,15 @@ export async function handleMissingDocFulfillment(
             eq(applicationStageDocumentsTable.isCustom, true),
             isNull(applicationStageDocumentsTable.fulfilledAt),
             isNull(applicationStageDocumentsTable.respondedAt),
-            sql`${applicationStageDocumentsTable.stage} = ANY(${affectedStagesArr})`,
+            inArray(applicationStageDocumentsTable.stage, affectedStagesArr),
           ));
       }
 
       if (matchedIds.length === 0) return;
 
       await tx.update(applicationStageDocumentsTable)
-        .set({ fulfilledAt: new Date() })
-        .where(sql`${applicationStageDocumentsTable.id} = ANY(${matchedIds})`);
+        .set({ fulfilledAt: new Date(), ...(uploadedDocumentId ? {respondedAt:new Date(),respondedDocumentId:uploadedDocumentId} : {}) })
+        .where(inArray(applicationStageDocumentsTable.id, matchedIds));
 
       // Each request row is tied to the SOURCE stage where staff
       // originated the missing-doc action. Auto-advance only fires when
