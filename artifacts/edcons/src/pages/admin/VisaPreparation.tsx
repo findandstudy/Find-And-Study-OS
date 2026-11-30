@@ -1269,7 +1269,7 @@ export default function VisaPreparation() {
               <VisaSourceEditor
                 initial={editor.record ?? initialSource()}
                 existing={Boolean(editor.record)}
-                routes={routes.filter((row) => row.destination === destination)}
+                routes={editor.record || !destination ? routes : routes.filter((row) => row.destination === destination)}
                 busy={busy}
                 onSave={(data, pdf) => save("sources", data, pdf)}
               />
