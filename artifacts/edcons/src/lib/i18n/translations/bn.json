@@ -11840,5 +11840,21 @@
     "empty": "Add an exam or load the official defaults.",
     "languageScore": "Language Score",
     "legacyRequirement": "Untyped legacy threshold preserved. Configure new exam-specific requirements below."
+  },
+  "grades": {
+    "title": "Grading Systems",
+    "description": "Manage grading scales and allowed score increments. Scores are kept on their original scale.",
+    "system": "Grading system",
+    "select": "Select scale",
+    "score": "GPA score",
+    "legacy": "Existing value preserved. Select its grading system before changing the score",
+    "invalid": "Enter a score within this grading system’s range and step.",
+    "unavailable": "Grading systems are unavailable. Please retry.",
+    "defaults": "Add 4, 5 and 100-point scales",
+    "name": "System name",
+    "saveFailed": "Could not save the grading system. Check its range and step.",
+    "empty": "Add a grading system or load the default scales.",
+    "legacySystem": "Existing scale",
+    "legacyThreshold": "Legacy percentage preserved. Configure the typed minimum grade below."
   }
 }

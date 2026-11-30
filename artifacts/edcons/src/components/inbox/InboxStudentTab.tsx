@@ -1,3 +1,4 @@
+import { splitGpa } from "@workspace/api-zod/grades";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { toLatinUpper, transliterateToLatin } from "@/lib/latin-utils";
@@ -726,10 +727,8 @@ export function InboxStudentTab({
     const displayName = (ext?.displayName || conv?.title || "").trim();
     const parts = displayName.split(/\s+/).filter(Boolean);
 
-    const normalizedGpa = normalizeInboxGpaForForm(
-      extracted.gpa,
-      extracted.gpaScale,
-    );
+    const parsedGpa=splitGpa(extracted.gpa,extracted.gpaScale);
+    const normalizedGpa={gpa:parsedGpa?.score||String(extracted.gpa??""),gradingSystem:parsedGpa?String(parsedGpa.scale):""};
     const contactPrefill = resolveInboxStudentContactPrefill(detail, extracted);
     if (extracted.institutionName || extracted.schoolName || extracted.highSchool) {
       extractedFieldsSet.add("school1");

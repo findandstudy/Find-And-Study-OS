@@ -1,3 +1,4 @@
+import { GpaPairInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { StudentListPhotoAvatar } from "@/components/StudentListPhotoAvatar";
 import { translateUi, UiText, useUiLanguage } from "@/lib/ui-localization";
@@ -99,14 +100,6 @@ const EMPTY_FORM = {
   notes: "",
 };
 
-const GRADING_SYSTEMS = [
-  { value: "4", label: "Out of 4", placeholder: "e.g. 3.8", max: 4 },
-  { value: "5", label: "Out of 5", placeholder: "e.g. 4.5", max: 5 },
-  { value: "10", label: "Out of 10", placeholder: "e.g. 8.5", max: 10 },
-  { value: "12", label: "Out of 12", placeholder: "e.g. 10", max: 12 },
-  { value: "20", label: "Out of 20", placeholder: "e.g. 16.5", max: 20 },
-  { value: "100", label: "Out of 100", placeholder: "e.g. 85", max: 100 },
-];
 
 type LevelDoc = { key: string; label: string; icon: string; accept: string; required: boolean; note?: string };
 type AppLevel = "pathway" | "undergraduate" | "graduate" | "doctorate";
@@ -644,19 +637,19 @@ function _AddStudentModalInline_REMOVED({
             // Server-side AI extract already normalizes any source scale
             // (4.0/5/10/20/raw %) into a 0-100 percent string, so we just
             // lock the grading system to /100 and use the value as-is.
-            const gpaStr = String(val).trim();
-            const isPct = (extracted as any).gpaScale === 100 || (extracted as any).gpaScale === "100";
-            if (isPct || /^\d+(\.\d+)?$/.test(gpaStr)) {
+            const gpaStr = String((extracted as any).gpaRaw??val).trim();
+            const explicitScale=(extracted as any).gpaRaw!=null?undefined:(extracted as any).gpaScale;
+            const isPct = explicitScale != null && Number(explicitScale)>0;
+            if (isPct) {
               newForm.gpa = gpaStr;
-              newForm.gradingSystem = "100";
+              newForm.gradingSystem = String(explicitScale);
             } else {
               const gpaMatch = gpaStr.match(/^([\d.]+)\s*\/\s*(\d+)$/);
               if (gpaMatch) {
                 newForm.gpa = gpaMatch[1];
-                const matchedSystem = GRADING_SYSTEMS.find(g => g.value === gpaMatch[2]);
-                if (matchedSystem) newForm.gradingSystem = matchedSystem.value;
+                newForm.gradingSystem = gpaMatch[2];
               } else {
-                newForm.gpa = gpaStr;
+                newForm.gpa = gpaStr; newForm.gradingSystem = "";
               }
             }
             newExtracted.add("gpa");
@@ -761,7 +754,7 @@ function _AddStudentModalInline_REMOVED({
           address: form.address || null,
           highSchool: form.highSchool || null,
           graduationYear: form.graduationYear ? parseInt(form.graduationYear, 10) : null,
-          gpa: form.gpa ? `${form.gpa} / ${form.gradingSystem}` : null,
+          gpa: form.gpa ? (form.gradingSystem ? `${form.gpa} / ${form.gradingSystem}` : form.gpa) : null,
           languageScore: form.languageScore || null,
           notes: form.notes || null,
           status: defaultStatus || "active",
@@ -1013,33 +1006,7 @@ function _AddStudentModalInline_REMOVED({
                   <div className="space-y-1.5">
                     <Label className="font-semibold text-sm flex items-center"> <UiText text={"GPA"} />{ef.has("gpa") && <AiBadge />}
                     </Label>
-                    <div className="flex gap-1.5">
-                      <Input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        max={GRADING_SYSTEMS.find(g => g.value === form.gradingSystem)?.max ?? 4}
-                        value={form.gpa}
-                        onChange={(e) => setForm(f => ({ ...f, gpa: e.target.value }))}
-                        placeholder={GRADING_SYSTEMS.find(g => g.value === form.gradingSystem)?.placeholder ?? "e.g. 3.8"}
-                        className={cn(
-                          "rounded-xl flex-1",
-                          ef.has("gpa") && "border-emerald-300 bg-emerald-50/40 focus-visible:ring-emerald-400"
-                        )}
-                      />
-                      <Select value={form.gradingSystem} onValueChange={(v) => setForm(f => ({ ...f, gradingSystem: v, gpa: "" }))}>
-                        <SelectTrigger className="w-[110px] h-9 text-sm rounded-xl shrink-0">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {GRADING_SYSTEMS.map(gs => (
-                            <SelectItem key={gs.value} value={gs.value}>
-                              / {gs.value}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
+                    <GpaPairInput score={form.gpa} scale={form.gradingSystem} onChange={(gpa,gradingSystem)=>setForm(f=>({...f,gpa,gradingSystem}))}/>
                   </div>
                   <div className="col-span-2">
                     <div className="space-y-1 col-span-2"><Label>Language Score</Label><ExamScoreInput value={form.languageScore} onChange={value=>field("languageScore")(value)}/></div>
@@ -1293,12 +1260,11 @@ function EditStudentDialog({ open, onClose, student, stages }: { open: boolean; 
       }
       const gpaRaw = student.gpa || "";
       let gpaVal = gpaRaw;
-      let gradingSys = "4";
+      let gradingSys = "";
       const gpaMatch = gpaRaw.match(/^([\d.]+)\s*\/\s*(\d+)$/);
       if (gpaMatch) {
         gpaVal = gpaMatch[1];
-        const ms = GRADING_SYSTEMS.find(g => g.value === gpaMatch[2]);
-        if (ms) gradingSys = ms.value;
+        gradingSys = gpaMatch[2];
       }
       setForm({
         firstName: student.firstName || "", lastName: student.lastName || "",
@@ -1331,7 +1297,7 @@ function EditStudentDialog({ open, onClose, student, stages }: { open: boolean; 
     setSaving(true);
     try {
       const phone = form.phone ? `${form.phoneCode}${form.phone.replace(/^\s+/, "")}` : "";
-      const gpa = form.gpa ? (form.gradingSystem !== "4" ? `${form.gpa}/${form.gradingSystem}` : form.gpa) : "";
+      const gpa = form.gpa ? (!!form.gradingSystem ? `${form.gpa}/${form.gradingSystem}` : form.gpa) : "";
       const res = await fetch(`${BASE_URL}/api/students/${student.id}`, {
         method: "PATCH", credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -1447,26 +1413,7 @@ function EditStudentDialog({ open, onClose, student, stages }: { open: boolean; 
               <F label={translateUi(uiLanguage, "Graduation Year")} value={form.graduationYear} onChange={field("graduationYear")} placeholder="e.g. 2022" />
               <div className="space-y-1.5">
                 <Label className="font-semibold text-sm">{translateUi(uiLanguage, "GPA")}</Label>
-                <div className="flex gap-1.5">
-                  <Input
-                    type="number" step="0.01" min="0"
-                    max={GRADING_SYSTEMS.find(g => g.value === form.gradingSystem)?.max ?? 4}
-                    value={form.gpa}
-                    onChange={e => setForm(f => ({ ...f, gpa: e.target.value }))}
-                    placeholder={GRADING_SYSTEMS.find(g => g.value === form.gradingSystem)?.placeholder ?? "e.g. 3.8"}
-                    className="rounded-xl flex-1 h-9"
-                  />
-                  <Select value={form.gradingSystem} onValueChange={v => setForm(f => ({ ...f, gradingSystem: v, gpa: "" }))}>
-                    <SelectTrigger className="w-[110px] h-9 text-sm rounded-xl shrink-0">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {GRADING_SYSTEMS.map(gs => (
-                        <SelectItem key={gs.value} value={gs.value}>/ {gs.value}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                <GpaPairInput score={form.gpa} scale={form.gradingSystem} onChange={(gpa,gradingSystem)=>setForm(f=>({...f,gpa,gradingSystem}))}/>
               </div>
               <div className="space-y-1 col-span-2"><Label>{translateUi(uiLanguage, "Language Score")}</Label><ExamScoreInput value={form.languageScore} onChange={value=>field("languageScore")(value)}/></div>
             </div>

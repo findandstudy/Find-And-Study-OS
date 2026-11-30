@@ -1,4 +1,5 @@
-import { loadExams, normalizeExtractedExamScore } from "./examCatalog";
+import { splitGpa } from "@workspace/api-zod/grades";
+import { loadExams, normalizeExtractedExamScore, loadGradingSystems, normalizeExtractedGpa } from "./examCatalog";
 /**
  * educationAutoExtract — shared core of the FAZ 1 extract-education flow.
  *
@@ -304,7 +305,13 @@ export async function runEducationExtraction(
   });
 
   const examOptions=await loadExams();
-  for(const record of records) record.languageScore=await normalizeExtractedExamScore(record.languageScore,examOptions);
+  const gradeOptions=await loadGradingSystems();
+  for(const record of records){
+    record.languageScore=await normalizeExtractedExamScore(record.languageScore,examOptions);
+    const original=Array.isArray(extracted.educationRecords)?extracted.educationRecords.find((r:any)=>r.level===record.level):undefined;
+    const canonical=await normalizeExtractedGpa(original?.gpa??record.gpaRaw,(original as any)?.gpaScale,gradeOptions),parsed=splitGpa(canonical);
+    record.gpa=parsed?.score??null;record.gpaScale=parsed?.scale??null;
+  }
 
   // Idempotent, race-safe level-based upsert: ON CONFLICT against the
   // partial unique index on (student_id, level) WHERE deleted_at IS NULL.
@@ -344,9 +351,9 @@ export async function runEducationExtraction(
               program: values.program,
               country: values.country,
               graduationYear: values.graduationYear,
-              gpa: values.gpa,
+              gpa: values.gpa ?? sql`${studentEducationRecordsTable.gpa}`,
               gpaRaw: values.gpaRaw,
-              gpaScale: values.gpaScale,
+              gpaScale: values.gpaScale ?? sql`${studentEducationRecordsTable.gpaScale}`,
               languageScore: values.languageScore,
               sortOrder: values.sortOrder,
               updatedAt: new Date(),
@@ -369,7 +376,7 @@ export async function runEducationExtraction(
           country: rec.country,
           fieldOfStudy: rec.program,
           endYear: rec.graduationYear,
-          gpa: rec.gpa ?? rec.gpaRaw,
+          gpa: rec.gpa,
           gpaType: rec.gpaScale != null ? String(rec.gpaScale) : null,
           languageScore: rec.languageScore,
           // The live education_records table deliberately restricts source to
@@ -395,8 +402,8 @@ export async function runEducationExtraction(
               country: detailedValues.country,
               fieldOfStudy: detailedValues.fieldOfStudy,
               endYear: detailedValues.endYear,
-              gpa: detailedValues.gpa,
-              gpaType: detailedValues.gpaType,
+              gpa: detailedValues.gpa ?? sql`${educationRecordsTable.gpa}`,
+              gpaType: detailedValues.gpaType ?? sql`${educationRecordsTable.gpaType}`,
               languageScore: detailedValues.languageScore,
               source: detailedValues.source,
               updatedAt: new Date(),
