@@ -60,7 +60,8 @@ export function visaPortalView(
     latest,
     historical,
     canComplete: rows.length > 0 && !historical && !item.sourceBlocked && !item.assessmentBlocked &&
-      Boolean(item.evaluationComplete) && rows.every(row => row.check.requirement === "optional" || row.notApplicable || row.verified),
+      Boolean(item.evaluationComplete) && rows.some(row => row.check.requirement !== "optional" && !row.notApplicable) &&
+      rows.every(row => row.check.requirement === "optional" || row.notApplicable || row.verified),
     rows,
     provided: rows.filter((r) => r.provided).length,
     missing: rows.filter(
