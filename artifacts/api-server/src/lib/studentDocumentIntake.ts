@@ -44,6 +44,7 @@ export class IntakeProposalStore {
   }
   create(input: Omit<IntakeProposal, "id" | "expires" | "state">): IntakeProposal {
     this.clearExpired();
+    if (JSON.stringify(input).length > 65536) throw new Error("INTAKE_SNAPSHOT_LIMIT");
     if (this.entries.size >= 200 || [...this.entries.values()].filter(p => p.owner === input.owner).length >= 4) throw new Error("INTAKE_LIMIT");
     const p = { ...input, id: randomUUID(), expires: this.now() + 10 * 60_000, state: "ready" as const };
     this.entries.set(p.id, p);
