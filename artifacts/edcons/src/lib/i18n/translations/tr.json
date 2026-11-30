@@ -11713,7 +11713,14 @@
     "uploadTestHint": "Yalnız sentetik TEST dosyaları kullanın: PDF, JPG veya PNG, en fazla 2 MB.",
     "withdrawConsent": "Onayı geri çek",
     "checklist": "Belge kontrol listesi",
-    "scoreMethod": "Her bölüm 0-95 aralığında puanlanır. Genel puan, gösterilen dört bölüm puanının aritmetik ortalamasıdır."
+    "scoreMethod": "Her bölüm 0-95 aralığında puanlanır. Genel puan, gösterilen dört bölüm puanının aritmetik ortalamasıdır.",
+    "identityApplication": "Kimlik ve Başvuru",
+    "educationPurpose": "Eğitim ve Başvuru Amacı",
+    "financeSponsorship": "Finans ve Sponsorluk",
+    "travelStayInsurance": "Seyahat, Konaklama ve Sigorta",
+    "reportTopic": "Rapor konusu",
+    "noApplicableRequirements": "Bu konuda uygulanabilir şart yok; puan düşülmez.",
+    "topicMethod": "Her konu tamlık, güncellik, tutarlılık ve şartlara uygunluk kontrolleriyle 0-95 arasında puanlanır. Genel puan, gösterilen dört konu puanının toplamının 4’e bölünmesidir. Uygulanmayan maddeler puanı düşürmez."
   },
   "visaAdmin": {
     "overview": "Genel bakış",

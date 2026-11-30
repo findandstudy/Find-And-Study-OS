@@ -11713,7 +11713,14 @@
     "uploadTestHint": "합성 TEST 파일만 사용하세요. PDF, JPG 또는 PNG, 최대 2MB입니다.",
     "withdrawConsent": "동의 철회",
     "checklist": "서류 확인 목록",
-    "scoreMethod": "각 항목은 0~95점으로 평가됩니다. 전체 점수는 표시된 네 항목 점수의 산술평균입니다."
+    "scoreMethod": "각 항목은 0~95점으로 평가됩니다. 전체 점수는 표시된 네 항목 점수의 산술평균입니다.",
+    "identityApplication": "신원 및 신청",
+    "educationPurpose": "교육 및 신청 목적",
+    "financeSponsorship": "재정 및 후원",
+    "travelStayInsurance": "여행, 숙소 및 보험",
+    "reportTopic": "보고서 주제",
+    "noApplicableRequirements": "이 주제에 적용되는 요건이 없어 감점하지 않습니다.",
+    "topicMethod": "각 주제는 완전성, 최신성, 일관성 및 요건 충족 여부에 따라 0~95점으로 평가됩니다. 총점은 표시된 네 주제 점수를 합한 뒤 4로 나눈 값입니다. 적용되지 않는 항목은 감점하지 않습니다."
   },
   "visaAdmin": {
     "overview": "개요",

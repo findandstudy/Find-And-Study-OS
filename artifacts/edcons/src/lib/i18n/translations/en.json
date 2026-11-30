@@ -11713,7 +11713,14 @@
     "uploadTestHint": "Use synthetic TEST files only: PDF, JPG or PNG, up to 2 MB.",
     "withdrawConsent": "Withdraw consent",
     "checklist": "Document checklist",
-    "scoreMethod": "Each section is scored from 0 to 95. The overall score is the arithmetic mean of the four displayed section scores."
+    "scoreMethod": "Each section is scored from 0 to 95. The overall score is the arithmetic mean of the four displayed section scores.",
+    "identityApplication": "Identity and Application",
+    "educationPurpose": "Education and Purpose",
+    "financeSponsorship": "Finance and Sponsorship",
+    "travelStayInsurance": "Travel, Accommodation and Insurance",
+    "reportTopic": "Report topic",
+    "noApplicableRequirements": "No applicable requirements in this topic; no deduction.",
+    "topicMethod": "Each topic is scored from 0 to 95 using completeness, currency, consistency and requirements checks. The overall score is the sum of the four displayed topic scores divided by 4. Non-applicable items do not reduce the score."
   },
   "visaAdmin": {
     "overview": "Overview",

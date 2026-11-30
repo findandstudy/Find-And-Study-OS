@@ -1,4 +1,4 @@
-import { VISA_SCORE_COLORS } from "@workspace/api-zod";
+import { VISA_SCORE_COLORS, VISA_TOPIC_COLORS, VISA_CONTROL_KEYS, visaAssessmentSections } from "@workspace/api-zod";
 import { useEffect, useState } from "react";
 import {
   Check,
@@ -452,9 +452,9 @@ export function VisaPortalCase({
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
                   {t("visaWorkflow.policy")}
                 </p>
-                {latest.assessment.policy === "TEST-SCORE-3-AREAS95-MEAN" && (
+                {["TEST-SCORE-3-AREAS95-MEAN", "TEST-SCORE-4-TOPICS95-MEAN"].includes(latest.assessment.policy) && (
                   <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                    {t("visaWorkflow.scoreMethod")}
+                    {t("visaWorkflow." + (latest.assessment.topics ? "topicMethod" : "scoreMethod"))}
                   </p>
                 )}
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -463,17 +463,17 @@ export function VisaPortalCase({
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-              {Object.entries(latest.assessment.areas).map(([key, score]) => (
+              {visaAssessmentSections(latest.assessment).map(([key, score]) => (
                 <div
                   key={key}
                   style={
-                    latest.presentationVersion === 8
+                    [8, 9].includes(latest.presentationVersion ?? 0)
                       ? {
                           borderTop:
                             "3px solid " +
-                            VISA_SCORE_COLORS[
+                            (latest.assessment.topics ? VISA_TOPIC_COLORS[key as keyof typeof VISA_TOPIC_COLORS] : VISA_SCORE_COLORS[
                               key as keyof typeof VISA_SCORE_COLORS
-                            ],
+                            ]),
                         }
                       : undefined
                   }
@@ -482,6 +482,7 @@ export function VisaPortalCase({
                   <p className="text-[11px] text-muted-foreground">
                     {t("visaWorkflow." + key)}
                   </p>
+                  {latest.assessment.topics?.find(topic => topic.key === key)?.applicableCount === 0 && <p className="mt-1 text-[11px] text-muted-foreground">{t("visaWorkflow.noApplicableRequirements")}</p>}
                   <p className="mt-1 text-lg font-semibold tabular-nums">
                     {formatScore(score)}
                     <span className="text-xs font-normal text-muted-foreground">
@@ -489,6 +490,10 @@ export function VisaPortalCase({
                       /100
                     </span>
                   </p>
+                  {latest.assessment.topics?.find(topic => topic.key === key && topic.applicableCount > 0) && <details className="mt-2 text-[11px]">
+                    <summary className="cursor-pointer text-muted-foreground">{t("visaWorkflow.status")}</summary>
+                    <dl className="mt-2 space-y-1">{VISA_CONTROL_KEYS.map(control => <div key={control} className="flex flex-wrap justify-between gap-1"><dt>{t("visaWorkflow." + control)}</dt><dd className="tabular-nums">{formatScore(latest.assessment.topics!.find(topic => topic.key === key)!.controls[control])}/100</dd></div>)}</dl>
+                  </details>}
                 </div>
               ))}
             </div>
@@ -504,6 +509,7 @@ export function VisaPortalCase({
                     .filter((c) => c.critical && c.state !== "verified")
                     .map((c) => (
                       <li key={c.code}>
+                        {c.topic && <strong>{t("visaWorkflow." + c.topic)}: </strong>}
                         {c.name} · {stateLabel(c.state)}
                       </li>
                     ))}

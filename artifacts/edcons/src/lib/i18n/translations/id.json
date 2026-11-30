@@ -11714,7 +11714,14 @@
     "uploadTestHint": "Gunakan hanya berkas TEST sintetis: PDF, JPG, atau PNG, maksimal 2 MB.",
     "withdrawConsent": "Tarik persetujuan",
     "checklist": "Daftar periksa dokumen",
-    "scoreMethod": "Setiap bagian diberi nilai 0 hingga 95. Nilai keseluruhan adalah rata-rata aritmetika dari empat nilai bagian yang ditampilkan."
+    "scoreMethod": "Setiap bagian diberi nilai 0 hingga 95. Nilai keseluruhan adalah rata-rata aritmetika dari empat nilai bagian yang ditampilkan.",
+    "identityApplication": "Identitas dan Permohonan",
+    "educationPurpose": "Pendidikan dan Tujuan",
+    "financeSponsorship": "Keuangan dan Sponsor",
+    "travelStayInsurance": "Perjalanan, Akomodasi dan Asuransi",
+    "reportTopic": "Topik laporan",
+    "noApplicableRequirements": "Tidak ada persyaratan yang berlaku pada topik ini; tidak ada pengurangan.",
+    "topicMethod": "Setiap topik dinilai 0 hingga 95 berdasarkan kelengkapan, kemutakhiran, konsistensi dan pemenuhan persyaratan. Nilai keseluruhan adalah jumlah empat nilai topik yang ditampilkan dibagi 4. Butir yang tidak berlaku tidak mengurangi nilai."
   },
   "visaAdmin": {
     "overview": "Ringkasan",

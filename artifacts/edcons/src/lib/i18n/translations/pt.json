@@ -11713,7 +11713,14 @@
     "uploadTestHint": "Utilize apenas ficheiros TEST sintéticos: PDF, JPG ou PNG, até 2 MB.",
     "withdrawConsent": "Retirar o consentimento",
     "checklist": "Lista de verificação de documentos",
-    "scoreMethod": "Cada secção recebe uma pontuação de 0 a 95. A pontuação global é a média aritmética das quatro pontuações apresentadas."
+    "scoreMethod": "Cada secção recebe uma pontuação de 0 a 95. A pontuação global é a média aritmética das quatro pontuações apresentadas.",
+    "identityApplication": "Identidade e candidatura",
+    "educationPurpose": "Estudos e objetivo",
+    "financeSponsorship": "Finanças e patrocínio",
+    "travelStayInsurance": "Viagem, alojamento e seguro",
+    "reportTopic": "Tema do relatório",
+    "noApplicableRequirements": "Sem requisitos aplicáveis neste tema; não há dedução.",
+    "topicMethod": "Cada tema recebe de 0 a 95 pontos por completude, atualidade, consistência e cumprimento dos requisitos. A pontuação global é a soma das quatro pontuações apresentadas dividida por 4. Os itens não aplicáveis não reduzem a pontuação."
   },
   "visaAdmin": {
     "overview": "Visão geral",

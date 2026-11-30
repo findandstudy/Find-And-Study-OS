@@ -4,6 +4,9 @@ import {
   VISA_TEST_NOTICE,
   VISA_TEST_SCORE_POLICY,
   VISA_PREPARATION_SCORE_CEILING,
+  visaRequirementTopic,
+  buildVisaTopicScores,
+  VISA_CONTROL_KEYS,
   visaStageRule,
   visaStageScope,
   visaStageBindingKey,
@@ -468,7 +471,8 @@ export function visaInputSnapshot(
     },
     documents: item.documents.filter((row) => !row.deleted),
     conditions: item.conditions,
-    policy: VISA_TEST_SCORE_POLICY,
+    // Evidence/submission identity is unchanged by report-only regrouping.
+    policy: "TEST-SCORE-3-AREAS95-MEAN",
   };
 }
 function touch(
@@ -634,6 +638,13 @@ export function assessVisaCase(
                 ? "unresolved"
                 : status!;
     return {
+      topic: visaRequirementTopic(requirement),
+      controls: Object.fromEntries(VISA_CONTROL_KEYS.map(area => [area,
+        state === "optional" || state === "not_applicable" ? false :
+        !evidence || evidence.deleted || state === "missing" || (requirement.requirement === "conditional" && condition !== true) ? false :
+        result?.areas ? result.areas[area] :
+        area === "completeness" ? !["unreadable"].includes(state) : state === "verified",
+      ])) as Record<typeof VISA_CONTROL_KEYS[number], boolean>,
       code: requirement.code,
       name: requirement.name,
       requirement: requirement.requirement,
@@ -664,13 +675,15 @@ export function assessVisaCase(
     consistency: score((state) => state === "verified", "consistency"),
     requirements: score((state) => state === "verified", "requirements"),
   };
+  const topics = buildVisaTopicScores(checks);
   return {
     ...(evaluation?.outputHash
       ? { evaluationHash: evaluation.outputHash }
       : {}),
     policy: VISA_TEST_SCORE_POLICY,
     // Exact mean of the displayed integer section scores; no second cap or rounding.
-    total: Object.values(areas).reduce((sum, value) => sum + value, 0) / 4,
+    total: topics.reduce((sum, topic) => sum + topic.score, 0) / 4,
+    topics,
     areas,
     complete:
       applicable.length > 0 &&
@@ -785,7 +798,7 @@ export function createVisaReport(
       row.assessment.inputHash === assessment.inputHash &&
       visaHash(row.assessment) === visaHash(assessment) &&
       row.kind === kind &&
-      row.presentationVersion === 8 &&
+      row.presentationVersion === 9 &&
       visaHash(row.branding ?? null) === visaHash(branding ?? null) &&
       visaHash(row.guidance ?? null) === visaHash(guidance),
   );
@@ -803,7 +816,7 @@ export function createVisaReport(
     institution: item.application.institution,
     program: item.application.program,
     brand: "Find And Study" as const,
-    presentationVersion: 8 as const,
+    presentationVersion: 9 as const,
     guidance: structuredClone(guidance),
     ...(branding ? { branding: structuredClone(branding) } : {}),
     sourceLanguage: instruction.data.language,

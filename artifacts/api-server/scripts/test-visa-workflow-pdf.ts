@@ -60,13 +60,22 @@ function reportFixture(long = false) {
   );
   consentVisaCase(catalog, item, student, VISA_TEST_NOTICE, now);
   submitVisaCase(catalog, item, student, now);
-  return createVisaReport(
+  const report = createVisaReport(
     catalog,
     item,
     student,
     long ? "preliminary" : "completed",
     now,
   );
+  // Keep coverage for immutable v8 rendering; v9 is exercised separately.
+  report.presentationVersion = 8;
+  report.assessment.policy = "TEST-SCORE-3-AREAS95-MEAN";
+  delete report.assessment.topics;
+  report.assessment.checks.forEach(check => { delete check.topic; delete check.controls; });
+  report.assessment.total = Object.values(report.assessment.areas).reduce((sum, score) => sum + score, 0) / 4;
+  const { snapshotHash, ...snapshot } = report;
+  report.snapshotHash = visaHash(snapshot);
+  return report;
 }
 test("all supported report locales share the same frozen assessment and expose no sensitive or executable fields", () => {
   const report = reportFixture(),

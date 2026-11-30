@@ -11713,7 +11713,14 @@
     "uploadTestHint": "Faqat sun’iy TEST fayllaridan foydalaning: PDF, JPG yoki PNG, ko‘pi bilan 2 MB.",
     "withdrawConsent": "Rozilikni qaytarib olish",
     "checklist": "Hujjatlarni tekshirish roʻyxati",
-    "scoreMethod": "Har bir boʻlim 0-95 oraligʻida baholanadi. Umumiy ball koʻrsatilgan toʻrtta boʻlim ballarining arifmetik oʻrtachasidir."
+    "scoreMethod": "Har bir boʻlim 0-95 oraligʻida baholanadi. Umumiy ball koʻrsatilgan toʻrtta boʻlim ballarining arifmetik oʻrtachasidir.",
+    "identityApplication": "Shaxs va ariza",
+    "educationPurpose": "Taʼlim va ariza maqsadi",
+    "financeSponsorship": "Moliya va homiylik",
+    "travelStayInsurance": "Safar, turar joy va sugʻurta",
+    "reportTopic": "Hisobot mavzusi",
+    "noApplicableRequirements": "Bu mavzuda tatbiq etiladigan talab yoʻq; ball kamaytirilmaydi.",
+    "topicMethod": "Har bir mavzu toʻliqlik, dolzarblik, muvofiqlik va talablarning bajarilishi boʻyicha 0–95 ball bilan baholanadi. Umumiy ball koʻrsatilgan toʻrtta mavzu ballari yigʻindisini 4 ga boʻlish orqali hisoblanadi. Tatbiq etilmaydigan bandlar ballni kamaytirmaydi."
   },
   "visaAdmin": {
     "overview": "Umumiy ko‘rinish",

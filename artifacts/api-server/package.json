@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test:visa-topic-report": "tsx --test ./scripts/test-visa-topic-report.ts ./scripts/test-visa-score-mean.ts ./scripts/test-visa-workflow-pdf.ts ./scripts/test-visa-evaluation.ts",
     "test:email-automation": "tsx --test ./scripts/test-email-delivery-policy.ts ./scripts/test-email-queue-delivery.ts ./scripts/test-email-template-library.ts ./scripts/test-stage-email-policy.ts",
     "test:postgres-email-automation": "tsx --test --test-concurrency=1 ./scripts/test-postgres-stage-email.ts ./scripts/test-postgres-email-library.ts",
     "test:system-health": "tsx --test ./scripts/test-system-health.ts ./scripts/test-system-health-performance.ts",
