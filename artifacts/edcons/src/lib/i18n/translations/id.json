@@ -11763,5 +11763,13 @@
     "caseScope": "Hanya kasus TEST yang diizinkan ditampilkan. Persetujuan, pemeriksaan dokumen dan laporan bertanggal hanya dapat dibaca; akses mahasiswa nyata tetap ditutup.",
     "sharedRoutes": "Rute tambahan yang menggunakan sumber ini",
     "workbookCapacity": "Maksimal 20.000 baris data dan 8 MB per berkas. Pratinjau: 100 baris per halaman."
+  },
+  "visaPortal": {
+    "reports": "Riwayat laporan",
+    "latest": "Laporan terbaru",
+    "provided": "Dokumen tersedia",
+    "missing": "Dokumen untuk ditambahkan",
+    "historicalChecklist": "Daftar laporan terbaru ditampilkan. Sumber harus ditinjau sebelum penilaian baru.",
+    "consentRecorded": "Persetujuan dicatat"
   }
 }

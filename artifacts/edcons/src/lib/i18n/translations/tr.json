@@ -11762,5 +11762,13 @@
     "caseScope": "Yalnız yetkili TEST dosyaları gösterilir. Onay, belge kontrolleri ve tarihli raporlar salt okunur izlenir; gerçek öğrenci erişimi kapalıdır.",
     "sharedRoutes": "Bu kaynağı kullanan ek rotalar",
     "workbookCapacity": "Dosya başına en fazla 20.000 veri satırı ve 8 MB. Önizleme: sayfa başına 100 satır."
+  },
+  "visaPortal": {
+    "reports": "Rapor geçmişi",
+    "latest": "En son rapor",
+    "provided": "Yüklenmiş belgeler",
+    "missing": "Eklenecek belgeler",
+    "historicalChecklist": "Son raporun kontrol listesi gösteriliyor. Yeni değerlendirme öncesi kaynaklar gözden geçirilmelidir.",
+    "consentRecorded": "Rıza kaydedildi"
   }
 }

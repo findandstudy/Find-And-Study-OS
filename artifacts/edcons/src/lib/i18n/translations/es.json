@@ -11762,5 +11762,13 @@
     "caseScope": "Solo se muestran expedientes TEST autorizados. Vista de solo lectura de consentimientos, documentos e informes fechados; el acceso de estudiantes reales sigue cerrado.",
     "sharedRoutes": "Rutas adicionales que utilizan esta fuente",
     "workbookCapacity": "Hasta 20.000 filas de datos y 8 MB por archivo. Vista previa: 100 filas por página."
+  },
+  "visaPortal": {
+    "reports": "Historial de informes",
+    "latest": "Informe más reciente",
+    "provided": "Documentos aportados",
+    "missing": "Documentos por añadir",
+    "historicalChecklist": "Se muestra la lista del último informe. Revise las fuentes antes de una nueva evaluación.",
+    "consentRecorded": "Consentimiento registrado"
   }
 }

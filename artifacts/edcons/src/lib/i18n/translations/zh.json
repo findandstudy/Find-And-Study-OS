@@ -11762,5 +11762,13 @@
     "caseScope": "仅显示获授权的 TEST 案例。此处只读查看同意记录、文件检查及带日期的报告；真实学生访问仍关闭。",
     "sharedRoutes": "使用此来源的其他路线",
     "workbookCapacity": "每个文件最多20,000行数据、8 MB。预览：每页100行。"
+  },
+  "visaPortal": {
+    "reports": "报告历史",
+    "latest": "最新报告",
+    "provided": "已提供材料",
+    "missing": "待补充材料",
+    "historicalChecklist": "当前显示最新报告的清单。重新评估前必须审核来源。",
+    "consentRecorded": "同意已记录"
   }
 }

@@ -11762,5 +11762,13 @@
     "caseScope": "Seuls les dossiers TEST autorisés sont affichés. Vue en lecture seule des consentements, contrôles et rapports datés ; l’accès des vrais étudiants reste fermé.",
     "sharedRoutes": "Autres parcours utilisant cette source",
     "workbookCapacity": "Jusqu’à 20 000 lignes de données et 8 Mo par fichier. Aperçu : 100 lignes par page."
+  },
+  "visaPortal": {
+    "reports": "Historique des rapports",
+    "latest": "Dernier rapport",
+    "provided": "Documents fournis",
+    "missing": "Documents à ajouter",
+    "historicalChecklist": "La liste du dernier rapport est affichée. Les sources doivent être revues avant une nouvelle évaluation.",
+    "consentRecorded": "Consentement enregistré"
   }
 }

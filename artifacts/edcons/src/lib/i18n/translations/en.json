@@ -11762,5 +11762,13 @@
     "caseScope": "Only authorized TEST cases are shown. This is a read-only overview of consent, document checks and dated reports; real student access remains closed.",
     "sharedRoutes": "Additional routes using this source",
     "workbookCapacity": "Up to 20,000 data rows and 8 MB per workbook. Preview: 100 rows per page."
+  },
+  "visaPortal": {
+    "reports": "Report history",
+    "latest": "Latest report",
+    "provided": "Documents provided",
+    "missing": "Documents to add",
+    "historicalChecklist": "Showing the latest report’s checklist. Sources must be reviewed before a new assessment.",
+    "consentRecorded": "Consent recorded"
   }
 }
