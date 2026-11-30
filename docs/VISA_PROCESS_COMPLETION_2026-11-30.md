@@ -7,15 +7,15 @@ Teknik süreç dilimleri staging’e uygulandı. Resmî kaynakların bütün vat
 ## Release ve kaynak
 
 - Branch: `codex/staging-visa-process-completion-20261130`.
-- Son runtime kaynak commit’i: `098b7f5c`; staging entegrasyon commit’i: `454cd866e743545c5a855cdcbfaa93daef7dc0a3`.
-- Release: `staging-20261130T094424Z-454cd866e743`; image: `findandstudy-staging-app:editorial-454cd866`.
+- Son runtime kaynak commit’i: `ef8a78cc`; staging entegrasyon commit’i: `3a467ba95df7f8524a0406bc33d3a3584fc68666`.
+- Release: `staging-20261130T100841Z-3a467ba95df7`; image: `findandstudy-staging-app:editorial-3a467ba9`.
 - Sonraki `dc1a683d` JPEG benchmark, `6a694259` mevcut migration envanteri test pinidir; runtime değişikliği değildir.
 - Build/deploy exit0; HTTP health başarılı, `dbConnected=true`, kaynak clean, uygulama `10042:10042`, read-only/healthy. Deploy kapısı aynı staging DB container’ının korunmasını doğruladı. Migration yok.
 - Son durum: `ALLOW_LIVE_INTEGRATIONS=false`, `EMAIL_DELIVERY_DISABLED=true`, `BACKGROUND_JOBS_ENABLED=false`, `STUDENT_JOURNEY_V1_MODE=off`, belge sağlayıcı modu `off`, manifest 0 kayıt. Sadece iki bilinen sentetik belgeyle açılan geçici sağlayıcı modu test sonunda kapatıldı.
 
 ## Belge içeriğini kaynakla karşılaştırma
 
-`TEST-DOCUMENT-REVIEW-1` yalnız açık staging kapısı ve sunucu tarafından belirlenmiş sentetik byte-hash manifestiyle çalışır. Dosya adı TEST olduğu için gönderim izni oluşmaz. Güncel/onaylı doğru rota, kaynak pinleri, öğrenci rızası ve gönderimi zorunludur. Kaynaklar ve belge içeriği veri kabul edilir; modelde web/tools yoktur. Kaynak kodu ve birebir kaynak alıntısı, tam/tekil bulgu kümesi ve yapısal yanıt doğrulanır. Model serbest puan, vize olasılığı veya garanti üretemez.
+`TEST-DOCUMENT-REVIEW-2` yalnız açık staging kapısı ve sunucu tarafından belirlenmiş sentetik byte-hash manifestiyle çalışır. Dosya adı TEST olduğu için gönderim izni oluşmaz. Güncel/onaylı doğru rota, kaynak pinleri, öğrenci rızası ve gönderimi zorunludur. Kaynaklar ve belge içeriği veri kabul edilir; modelde web/tools yoktur. Kaynak kodu ve birebir kaynak alıntısı, tam/tekil bulgu kümesi ve yapısal yanıt doğrulanır. Model serbest puan, vize olasılığı veya garanti üretemez.
 
 Dört alan ayrı pass/fail/unknown bulgularından hesaplanır; bölüm0–95, genel puan gösterilen dört bölümün toplamı/4’tür. Kritik eksik/unknown final raporu engeller. Ham OCR, belge alıntısı veya serbest model cevabı kaydedilmez; sınırlı bulgu, kaynak sürümü ve kanıt hash’i tutulur. Aynı tamamlanmış input tekrar modeli çağırmaz. Pending kopya202;90 saniye kesinti sonrası kontrollü tekrar; dosya başına3 ve tenant başına20 günlük iş sınırı vardır. Sonuç yazılırken sahiplik, belge, kaynak ve rıza tekrar doğrulanır.
 
@@ -33,7 +33,7 @@ Mevcut staging OpenAI entegrasyonu kullanıldı; yeni anahtar, provider hesabı 
 | JPEG: geçerli tarih | verified |
 | JPEG: eski tarih + yanıltıcı talimat | expired |
 
-Son7/7 örnek PASS. Benchmark dosyaları bellekte üretilir ve kayıt yazmaz. İlk tarama fixture’ı sunucu fontlarına bağımlıydı; okunamayan sonuç reddedildi. DejaVu fontu fixture PDF’sine gömülünce PNG/JPEG kabulü geçti. Olumlu sonuç almak için verdict/parser kontrolleri gevşetilmedi. Strict JSON Schema, yanıt/belge/payload boyutları ve süre sınırları korunur.
+V2 protokolünde yeniden PDF3/3, PNG2/2, JPEG2/2 ve ayrıca koşullu belge1/1: toplam8/8 örnek PASS. Benchmark dosyaları bellekte üretilir ve kayıt yazmaz. İlk tarama fixture’ı sunucu fontlarına bağımlıydı; okunamayan sonuç reddedildi. DejaVu fontu fixture PDF’sine gömülünce PNG/JPEG kabulü geçti. Olumlu sonuç almak için verdict/parser kontrolleri gevşetilmedi. Strict JSON Schema, yanıt/belge/payload boyutları ve süre sınırları korunur.
 
 ## Normal başvuru → acente dosyası → öğrenci onayı → değerlendirme → PDF
 
@@ -69,14 +69,14 @@ Belge yüklemesinin mevcut profil aynası silinmez; aynı byte/tür için başvu
 
 ## Test kanıtı
 
-- Son tam staging build:218 frontend +7 admin +113 API =338 PASS;1 disposable PostgreSQL SKIP.
+- Son tam staging build:218 frontend +7 admin +115 API =340 PASS;1 disposable PostgreSQL SKIP.
 - Ayrı disposable PostgreSQL5437 normal-session lifecycle HTTP:11/11 PASS. Kanal seçilmemiş aşamaya bildirim miras kalmaması, profil ayna dedup, final kanıtı değişmiş test bildiriminin teslim edilmemesi, sahiplik, rıza, restart, eski belge, stage concurrency ve acente/personel iptalleri dahil.
 -23 dil parity/SSR render, API/UI/shared typecheck ve production build PASS.
-- Gerçek sağlayıcı sentetik dosya benchmark’ı7/7; normal staging öğrenci sağlayıcı çağrısı + cached replay PASS.
+- Gerçek sağlayıcı sentetik dosya benchmark’ı8/8; normal staging öğrenci sağlayıcı çağrısı + cached replay PASS.
 - Normal alt acente/personel upload/reuse, öğrenci rıza/gönderim, kritik final engeli, yönetici kaynak bakım/rapor UI ve beş sayfa PDF kabulü PASS.
 - Disposable PostgreSQL test cluster’ı durduruldu. Eski output/PDF dosyaları korunur; git’e alınmadı.
 
-Host kanıt dizini: `/tmp/staging-visa-process-completion-20261130`. Başlıca loglar: `build-final.log`, `deploy-final.log`, `provider-smoke-pdf-final.log`, `provider-smoke-embedded-scans.log`, `provider-smoke-jpeg.log`, `agency-provider.log`, `agency-boundaries-final.log`, `source-live-probe.json`. Bunlar PII/credential dump’ı değildir. TEST kullanıcı şifreleri bu belgeye/repo’ya yazılmaz.
+Host kanıt dizini: `/tmp/staging-visa-process-completion-20261130`. Başlıca loglar: `build-conditional.log`, `deploy-conditional.log`, `provider-conditional.log`, `provider-v2-formats.log`, `agency-boundaries-conditional.log`, önceki `build-final.log`, `deploy-final.log`, `provider-smoke-pdf-final.log`, `provider-smoke-embedded-scans.log`, `provider-smoke-jpeg.log`, `agency-provider.log`, `agency-boundaries-final.log`, `source-live-probe.json`. Bunlar PII/credential dump’ı değildir. TEST kullanıcı şifreleri bu belgeye/repo’ya yazılmaz.
 
 ## Açık kalan içerik kapıları
 
@@ -92,3 +92,10 @@ Gerçek öğrenci işleme, canlı iletişim, pilot/production geçişi bu teslim
 ## CI envanter düzeltmesi
 
 İlk GitHub statik kapıları, migration yetki testinin0143’te biten eski beklenen listesi nedeniyle durdu. PR57 tabanında zaten bulunan0144–0151 SQL dosyaları ve journal bu görevde değişmemiştir (`git diff base..HEAD -- lib/db/drizzle` boş). Beklenen listeye bu sekiz mevcut kimlik açıkça eklendi; üretim prefix/hash/target/approval kontrolleri gevşetilmedi. `6a694259`: validator152/152, yerel migration authority31 PASS +1 Bash-unavailable SKIP. Veritabanına migration uygulanmadı. Son GitHub sonuçları PR58 Checks üzerinde ayrıca izlenir; staging kabul testleriyle aynı şey değildir.
+## Son koşullu belge düzeltmesi ve yeniden kabul
+
+Mevcut pasaport gibi bir belgenin kanıtı, ayrıca yüklenmemiş koşullu belgenin uygulanmadığını belirleyebilir. Sağlayıcıya tüm koşullu gerekliliklerin yalnız onaylı kaynak metni/sürümü gönderilir. Hedef gereklilik, kaynak kodu, birebir kaynak alıntısı, belge hash’i ve kanıt hash’i bağlanır; ham belge alıntısı tutulmaz. Kimlik tutarlılığı başarısızsa muafiyet unknown kalır. Birbirine zıt true/false kanıtları unknown olur ve finali engeller. Kanıt yokken öğrencinin beyanı belgeyi tamamlamaz. Değişen belge/kaynak/rıza önceki değerlendirmeyi geçersiz kılar; geçmiş v1 raporlar yeniden yazılmaz.
+
+Gerçek sağlayıcı, bellekte üretilen yetişkin TEST pasaportu ve açık TEST-only koşullu kural ile ek dosya istemeden false bulgusu üretti. Bu test gerçek bir konsolosluk kuralı olarak kaydedilmedi. Saf akışta koşullu dosya olmadan dört95→overall95 tamamlanmış rapor, çelişki/yanlış kaynak/sürüm/hash redleri ve belge değişiminde invalidation test edildi. Son build340 PASS +1 DB SKIP; ayrı disposable PostgreSQL5437 oturum/lifecycle11/11 tekrar PASS ve cluster kapalıdır. Staging UI reload sonrası Overview/Students, conditional/conflict ayrımı, v2 raporun en üstte olması ve application6’daki12 rapor kontrol edildi. Normal acente sınır testi tekrar PASS; v12 PDF hash’i korundu. Sağlayıcı modu off/manifest0 ve tüm gerçek gönderim kapıları kapalıdır.
+
+CI2da5c704: Institution Admissions ve Portal Automation kapıları başarılı; Convergence’ın iki disposable PostgreSQL işi başarılıdır. Linux kapısı, görev tabanından gelen public list Urduca SSR metninin React çevirisiyle uyumsuzluğunda durur (run46396775208/job141772686397). Vize dışı public metin değiştirilmedi, test gevşetilmedi ve PR merge-ready sayılmaz. Önceki list-scaling testleri mevcut export facet guard ve application-period revision sözleşmesine açık beklentilerle eşlendi (17/17 yerel PASS); migration yetki testinin envanter pini dışında migration dosyası veya DB şeması değişmedi.
