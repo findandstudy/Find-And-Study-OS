@@ -11774,5 +11774,25 @@
     "consentRecorded": "Consent recorded",
     "noMissing": "No required documents to add. Review your existing documents below.",
     "reviewDocuments": "Evaluate documents"
+  },
+  "visaBulk": {
+    "selectVisible": "Select all visible records",
+    "selectRecord": "Select record",
+    "actions": "Bulk actions",
+    "export": "Export selected CSV",
+    "clear": "Clear selection",
+    "confirmHint": "Review the records below. Each record is checked by the server. Processing stops at the first error; completed changes are retained.",
+    "eligible": "Eligible",
+    "skipped": "Skipped",
+    "failed": "Failed",
+    "notProcessed": "Not processed",
+    "pause": "Pause visa preparation",
+    "resume": "Resume visa preparation",
+    "alreadySet": "Already in this state",
+    "noPublished": "No published version",
+    "noDraft": "No draft to publish",
+    "searchSources": "Search sources",
+    "latestReports": "Latest selected reports",
+    "reportHint": "Open the latest report for each selected case. Existing reports are not regenerated."
   }
 }

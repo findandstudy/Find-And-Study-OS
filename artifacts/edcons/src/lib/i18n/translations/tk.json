@@ -11774,5 +11774,25 @@
     "consentRecorded": "Razylyk hasaba alyndy",
     "noMissing": "Goşulmaly hökmany resminama ýok. Bar resminamalaryňyzy aşakda gözden geçiriň.",
     "reviewDocuments": "Resminamalara baha ber"
+  },
+  "visaBulk": {
+    "selectVisible": "Görünýän ähli ýazgylary saýla",
+    "selectRecord": "Ýazgyny saýla",
+    "actions": "Toparlaýyn amallar",
+    "export": "Saýlananlary CSV çykarmak",
+    "clear": "Saýlawy arassala",
+    "confirmHint": "Ýazgylary barlaň. Serwer her ýazgyny barlaýar. Ilkinji ýalňyşlykda iş togtadylýar; tamamlanan üýtgeşmeler saklanýar.",
+    "eligible": "Laýyk",
+    "skipped": "Geçirildi",
+    "failed": "Şowsuz",
+    "notProcessed": "Işlenmedi",
+    "pause": "Wiza taýýarlygyny sägindir",
+    "resume": "Wiza taýýarlygyny dowam etdir",
+    "alreadySet": "Eýýäm şu ýagdaýda",
+    "noPublished": "Çap edilen wersiýa ýok",
+    "noDraft": "Çap etmek üçin garalama ýok",
+    "searchSources": "Çeşmeleri gözle",
+    "latestReports": "Saýlanan soňky hasabatlar",
+    "reportHint": "Her saýlanan işiň soňky hasabatyny açyň. Bar hasabatlar täzeden döredilmeýär."
   }
 }

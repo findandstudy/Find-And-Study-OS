@@ -11774,5 +11774,25 @@
     "consentRecorded": "Consentimiento registrado",
     "noMissing": "No hay documentos obligatorios que añadir. Revisa tus documentos existentes a continuación.",
     "reviewDocuments": "Evaluar documentos"
+  },
+  "visaBulk": {
+    "selectVisible": "Seleccionar todos los visibles",
+    "selectRecord": "Seleccionar registro",
+    "actions": "Acciones masivas",
+    "export": "Exportar selección CSV",
+    "clear": "Borrar selección",
+    "confirmHint": "Revise los registros. El servidor comprueba cada uno. Se detiene al primer error; se conservan los cambios completados.",
+    "eligible": "Aptos",
+    "skipped": "Omitidos",
+    "failed": "Fallidos",
+    "notProcessed": "Sin procesar",
+    "pause": "Pausar preparación del visado",
+    "resume": "Reanudar preparación del visado",
+    "alreadySet": "Ya está en este estado",
+    "noPublished": "Sin versión publicada",
+    "noDraft": "Sin borrador para publicar",
+    "searchSources": "Buscar fuentes",
+    "latestReports": "Últimos informes seleccionados",
+    "reportHint": "Abra el último informe de cada caso seleccionado. Los informes existentes no se regeneran."
   }
 }

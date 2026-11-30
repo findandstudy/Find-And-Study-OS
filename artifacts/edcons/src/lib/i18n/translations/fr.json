@@ -11774,5 +11774,25 @@
     "consentRecorded": "Consentement enregistré",
     "noMissing": "Aucun document obligatoire à ajouter. Consultez vos documents existants ci-dessous.",
     "reviewDocuments": "Évaluer les documents"
+  },
+  "visaBulk": {
+    "selectVisible": "Tout sélectionner (visible)",
+    "selectRecord": "Sélectionner",
+    "actions": "Actions groupées",
+    "export": "Exporter la sélection CSV",
+    "clear": "Effacer la sélection",
+    "confirmHint": "Vérifiez les éléments. Le serveur contrôle chacun. Arrêt au premier échec ; les modifications terminées sont conservées.",
+    "eligible": "Admissibles",
+    "skipped": "Ignorés",
+    "failed": "Échecs",
+    "notProcessed": "Non traités",
+    "pause": "Suspendre la préparation au visa",
+    "resume": "Reprendre la préparation au visa",
+    "alreadySet": "Déjà dans cet état",
+    "noPublished": "Aucune version publiée",
+    "noDraft": "Aucun brouillon à publier",
+    "searchSources": "Rechercher des sources",
+    "latestReports": "Derniers rapports sélectionnés",
+    "reportHint": "Ouvrez le dernier rapport de chaque dossier sélectionné. Les rapports existants ne sont pas régénérés."
   }
 }

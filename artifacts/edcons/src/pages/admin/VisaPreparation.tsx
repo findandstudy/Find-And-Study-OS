@@ -1,3 +1,11 @@
+import {
+  VisaBulkToolbar,
+  VisaSelectAll,
+  VisaSelectRow,
+  useVisaSelection,
+  downloadVisaCsv,
+  visaBulkWrite,
+} from "@/components/visa-preparation/VisaBulkControls";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Download, Plus } from "lucide-react";
@@ -236,6 +244,7 @@ export default function VisaPreparation() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [sourceSearch, setSourceSearch] = useState("");
   const [routeStatus, setRouteStatus] = useState("all");
   const [destination, setDestination] = useState("all");
   const [upload, setUpload] = useState<File | null>(null);
@@ -287,6 +296,82 @@ export default function VisaPreparation() {
     setError(null);
     setEditor(item);
   };
+  const routes = Object.values(current?.catalog.routes ?? {}).map(
+    visaEditableData,
+  );
+  const sources = Object.values(current?.catalog.sources ?? {}).map(
+    visaEditableData,
+  );
+  const instructions = current?.catalog.instructions["TEST-INSTRUCTIONS"];
+  const matching = Object.values(current?.catalog.routes ?? {}).filter(
+    (record) => {
+      const route = visaEditableData(record);
+      const text = [
+        route.name,
+        route.code,
+        route.visaType,
+        route.nationality,
+        route.residence,
+        route.applicationCountry,
+        route.destination,
+        route.consularRegion,
+      ].join(" ");
+      const includesStatus = {
+        all: true,
+        draft: Boolean(record.draft),
+        approved: Boolean(record.activeVersion),
+        inactive: !record.activeVersion && record.versions.length > 0,
+      }[routeStatus];
+      return (
+        includesStatus &&
+        (destination === "all" || route.destination === destination) &&
+        text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+      );
+    },
+  );
+  const matchingSources = Object.values(current?.catalog.sources ?? {}).filter(
+    (record) => {
+      const source = visaEditableData(record);
+      return (
+        (destination === "all" ||
+          routes.some(
+            (route) =>
+              visaSourceRoutes(source).includes(route.code) &&
+              route.destination === destination,
+          )) &&
+        [
+          source.code,
+          source.institution,
+          source.url,
+          ...visaSourceRoutes(source),
+        ]
+          .join(" ")
+          .toLocaleLowerCase()
+          .includes(sourceSearch.trim().toLocaleLowerCase())
+      );
+    },
+  );
+  const routeSelection = useVisaSelection(
+    matching.map((record) => visaEditableData(record).code),
+    JSON.stringify([
+      mainTab,
+      tab,
+      destination,
+      search,
+      routeStatus,
+      current?.revision,
+    ]),
+  );
+  const sourceSelection = useVisaSelection(
+    matchingSources.map((record) => visaEditableData(record).code),
+    JSON.stringify([
+      mainTab,
+      tab,
+      destination,
+      sourceSearch,
+      current?.revision,
+    ]),
+  );
   if (query.isPending) return <p role="status">{t("common.loading")}</p>;
   if (!current)
     return (
@@ -298,33 +383,6 @@ export default function VisaPreparation() {
       </div>
     );
 
-  const routes = Object.values(current.catalog.routes).map(visaEditableData);
-  const sources = Object.values(current.catalog.sources).map(visaEditableData);
-  const instructions = current.catalog.instructions["TEST-INSTRUCTIONS"];
-  const matching = Object.values(current.catalog.routes).filter((record) => {
-    const route = visaEditableData(record);
-    const text = [
-      route.name,
-      route.code,
-      route.visaType,
-      route.nationality,
-      route.residence,
-      route.applicationCountry,
-      route.destination,
-      route.consularRegion,
-    ].join(" ");
-    const includesStatus = {
-      all: true,
-      draft: Boolean(record.draft),
-      approved: Boolean(record.activeVersion),
-      inactive: !record.activeVersion && record.versions.length > 0,
-    }[routeStatus];
-    return (
-      includesStatus &&
-      (destination === "all" || route.destination === destination) &&
-      text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
-    );
-  });
   const saved = async () => {
     await query.refetch();
     toast({ title: t("common.saved") });
@@ -417,6 +475,109 @@ export default function VisaPreparation() {
       setPreview(null);
       await saved();
     });
+  const bulkControls = (
+    kind: "routes" | "sources",
+    selection: ReturnType<typeof useVisaSelection>,
+  ) => {
+    const records = current.catalog[kind];
+    const actions = current.canPublish
+      ? (["publish", "archive"] as const).map((action) => ({
+          key: action,
+          label: t(
+            action === "publish" ? "visaPreparation.publish" : "tasks.archive",
+          ),
+          blocked: (id: string) => {
+            const record = records[id];
+            if (!record) return t("common.notFound");
+            if (action === "archive")
+              return record.activeVersion
+                ? undefined
+                : t("visaBulk.noPublished");
+            if (!record.draft) return t("visaBulk.noDraft");
+            if (record.draft.editors.includes(current.actorId))
+              return t("visaPreparation.independentReviewer");
+            if (
+              kind === "routes" &&
+              (current.sourceChecks[id] ?? []).some(
+                (issue) => issue !== "unapproved",
+              )
+            )
+              return t("visaPreparation.sourceIssue");
+            if (kind === "sources") {
+              const source = visaEditableData(current.catalog.sources[id]!);
+              if (
+                (source.authorityType === "authorized_provider" &&
+                  !source.authorizationUrl) ||
+                visaSourceRoutes(source).some(
+                  (code) => !current.catalog.routes[code],
+                ) ||
+                source.conflict ||
+                source.validThrough < date() ||
+                source.checkedOn > date() ||
+                (!source.text && !source.pdf)
+              )
+                return t("visaPreparation.sourceIssue");
+            }
+            return undefined;
+          },
+          execute: (id: string, revision: number) =>
+            visaBulkWrite("/release", "POST", {
+              kind,
+              code: id,
+              action,
+              revision,
+            }),
+        }))
+      : [];
+    return (
+      <VisaBulkToolbar
+        selection={selection}
+        revision={current.revision}
+        actions={actions}
+        label={(id) => id}
+        onBusyChange={setBusy}
+        onRefresh={() => query.refetch()}
+        onExport={() =>
+          downloadVisaCsv(kind, [
+            [
+              t(
+                kind === "routes"
+                  ? "visaPreparation.routeCode"
+                  : "common.source",
+              ),
+              t("common.name"),
+              t("common.status"),
+              t(
+                kind === "routes"
+                  ? "visaPreparation.reviewOn"
+                  : "visaPreparation.validThrough",
+              ),
+              t("visaPreparation.officialUrl"),
+            ],
+            ...selection.ids.map((id) => {
+              const record = records[id]!,
+                data = visaEditableData(
+                  record as VisaRecord<VisaRoute | VisaSourceContent>,
+                );
+              return [
+                id,
+                "name" in data ? data.name : data.institution,
+                t(
+                  record.draft
+                    ? "visaPreparation.draft"
+                    : record.activeVersion
+                      ? "common.approved"
+                      : "common.inactive",
+                ),
+                "reviewOn" in data ? data.reviewOn : data.validThrough,
+                "url" in data ? data.url : "",
+              ];
+            }),
+          ])
+        }
+      />
+    );
+  };
   const download = (path: string) => API + path;
   const workbookPreview = () =>
     void run(async () => {
@@ -489,7 +650,17 @@ export default function VisaPreparation() {
           <TabsTrigger value="students">{t("common.students")}</TabsTrigger>
         </AdminTabsList>
         <TabsContent value="overview">
-          <div className="mb-4"><VisaSourceMaintenance current={current} onSource={code=>open({kind:"sources",record:visaEditableData(current.catalog.sources[code]!)})} /></div>
+          <div className="mb-4">
+            <VisaSourceMaintenance
+              current={current}
+              onSource={(code) =>
+                open({
+                  kind: "sources",
+                  record: visaEditableData(current.catalog.sources[code]!),
+                })
+              }
+            />
+          </div>
           <VisaWorkspaceOverview
             current={current}
             onNavigate={navigate}
@@ -671,9 +842,16 @@ export default function VisaPreparation() {
                             ]}
                           />
                         </div>
-                        <Table>
+                        {bulkControls("routes", routeSelection)}
+                        <Table className="min-w-[900px]">
                           <TableHeader>
                             <TableRow>
+                              <TableHead className="w-10">
+                                <VisaSelectAll
+                                  selection={routeSelection}
+                                  disabled={busy}
+                                />
+                              </TableHead>
                               <TableHead>
                                 {t("visaPreparation.routeCode")}
                               </TableHead>
@@ -697,7 +875,22 @@ export default function VisaPreparation() {
                               const checks =
                                 current.sourceChecks[route.code] ?? [];
                               return (
-                                <TableRow key={route.code}>
+                                <TableRow
+                                  key={route.code}
+                                  data-state={
+                                    routeSelection.ids.includes(route.code)
+                                      ? "selected"
+                                      : undefined
+                                  }
+                                >
+                                  <TableCell>
+                                    <VisaSelectRow
+                                      selection={routeSelection}
+                                      id={route.code}
+                                      label={route.code}
+                                      disabled={busy}
+                                    />
+                                  </TableCell>
                                   <TableCell>
                                     <div className="font-medium">
                                       {route.name}
@@ -797,9 +990,25 @@ export default function VisaPreparation() {
                         </Button>
                       </CardHeader>
                       <CardContent>
-                        <Table>
+                        <Input
+                          className="mb-3 sm:max-w-sm"
+                          aria-label={t("visaBulk.searchSources")}
+                          placeholder={t("visaBulk.searchSources")}
+                          value={sourceSearch}
+                          onChange={(event) =>
+                            setSourceSearch(event.target.value)
+                          }
+                        />
+                        {bulkControls("sources", sourceSelection)}
+                        <Table className="min-w-[900px]">
                           <TableHeader>
                             <TableRow>
+                              <TableHead className="w-10">
+                                <VisaSelectAll
+                                  selection={sourceSelection}
+                                  disabled={busy}
+                                />
+                              </TableHead>
                               <TableHead>{t("common.source")}</TableHead>
                               <TableHead>
                                 {t("visaPreparation.routeCode")}
@@ -818,96 +1027,97 @@ export default function VisaPreparation() {
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {Object.values(current.catalog.sources)
-                              .filter(
-                                (record) =>
-                                  destination === "all" ||
-                                  routes.some(
-                                    (route) =>
-                                      visaSourceRoutes(
-                                        visaEditableData(record),
-                                      ).includes(route.code) &&
-                                      route.destination === destination,
-                                  ),
-                              )
-                              .map((record) => {
-                                const source = visaEditableData(record);
-                                return (
-                                  <TableRow key={source.code}>
-                                    <TableCell>
-                                      <div className="font-medium">
-                                        {source.institution}
-                                      </div>
-                                      <div className="text-xs text-muted-foreground">
-                                        {source.code}
-                                      </div>
+                            {matchingSources.map((record) => {
+                              const source = visaEditableData(record);
+                              return (
+                                <TableRow
+                                  key={source.code}
+                                  data-state={
+                                    sourceSelection.ids.includes(source.code)
+                                      ? "selected"
+                                      : undefined
+                                  }
+                                >
+                                  <TableCell>
+                                    <VisaSelectRow
+                                      selection={sourceSelection}
+                                      id={source.code}
+                                      label={source.code}
+                                      disabled={busy}
+                                    />
+                                  </TableCell>
+                                  <TableCell>
+                                    <div className="font-medium">
+                                      {source.institution}
+                                    </div>
+                                    <div className="text-xs text-muted-foreground">
+                                      {source.code}
+                                    </div>
+                                    <a
+                                      className="text-xs text-primary underline"
+                                      href={source.url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                    >
+                                      {t("visaPreparation.officialUrl")}
+                                    </a>
+                                    {source.pdf && (
                                       <a
-                                        className="text-xs text-primary underline"
-                                        href={source.url}
-                                        target="_blank"
-                                        rel="noreferrer"
+                                        className="ms-2 text-xs text-primary underline"
+                                        href={download("/pdf/" + source.pdf.id)}
                                       >
-                                        {t("visaPreparation.officialUrl")}
+                                        PDF
                                       </a>
-                                      {source.pdf && (
-                                        <a
-                                          className="ms-2 text-xs text-primary underline"
-                                          href={download(
-                                            "/pdf/" + source.pdf.id,
-                                          )}
-                                        >
-                                          PDF
-                                        </a>
-                                      )}
-                                    </TableCell>
-                                    <TableCell className="max-w-72 break-words">
-                                      {visaSourceRoutes(source).join(", ")}
-                                    </TableCell>
-                                    <TableCell>{source.checkedOn}</TableCell>
-                                    <TableCell>{source.validThrough}</TableCell>
-                                    <TableCell>
-                                      <VisaStatus record={record} />
-                                      {(source.conflict ||
-                                        source.validThrough < date() ||
-                                        (!source.text && !source.pdf)) && (
-                                        <span className="text-xs text-destructive">
-                                          {t("visaPreparation.sourceIssue")}
-                                        </span>
-                                      )}
-                                    </TableCell>
-                                    <TableCell>
-                                      <VisaHistory record={record} />
-                                    </TableCell>
-                                    <TableCell>
-                                      <div className="flex flex-wrap gap-1.5">
-                                        <Button
-                                          size="sm"
-                                          variant="ghost"
-                                          onClick={() =>
-                                            open({
-                                              kind: "sources",
-                                              record: source,
-                                            })
-                                          }
-                                        >
-                                          {t("common.edit")}
-                                        </Button>
-                                        <VisaReleaseActions
-                                          kind="sources"
-                                          code={source.code}
-                                          record={record}
-                                          current={current}
-                                          busy={busy}
-                                          release={release}
-                                        />
-                                      </div>
-                                    </TableCell>
-                                  </TableRow>
-                                );
-                              })}
+                                    )}
+                                  </TableCell>
+                                  <TableCell className="max-w-72 break-words">
+                                    {visaSourceRoutes(source).join(", ")}
+                                  </TableCell>
+                                  <TableCell>{source.checkedOn}</TableCell>
+                                  <TableCell>{source.validThrough}</TableCell>
+                                  <TableCell>
+                                    <VisaStatus record={record} />
+                                    {(source.conflict ||
+                                      source.validThrough < date() ||
+                                      (!source.text && !source.pdf)) && (
+                                      <span className="text-xs text-destructive">
+                                        {t("visaPreparation.sourceIssue")}
+                                      </span>
+                                    )}
+                                  </TableCell>
+                                  <TableCell>
+                                    <VisaHistory record={record} />
+                                  </TableCell>
+                                  <TableCell>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        onClick={() =>
+                                          open({
+                                            kind: "sources",
+                                            record: source,
+                                          })
+                                        }
+                                      >
+                                        {t("common.edit")}
+                                      </Button>
+                                      <VisaReleaseActions
+                                        kind="sources"
+                                        code={source.code}
+                                        record={record}
+                                        current={current}
+                                        busy={busy}
+                                        release={release}
+                                      />
+                                    </div>
+                                  </TableCell>
+                                </TableRow>
+                              );
+                            })}
                           </TableBody>
                         </Table>
-                        {!sources.length && (
+                        {!matchingSources.length && (
                           <p className="py-4 text-sm text-muted-foreground">
                             {t("common.noResults")}
                           </p>
@@ -1156,7 +1366,7 @@ export default function VisaPreparation() {
                                 {t("common.next")}
                               </Button>
                             </div>
-                            <Table>
+                            <Table className="min-w-[900px]">
                               <TableHeader>
                                 <TableRow>
                                   <TableHead>
@@ -1269,7 +1479,11 @@ export default function VisaPreparation() {
               <VisaSourceEditor
                 initial={editor.record ?? initialSource()}
                 existing={Boolean(editor.record)}
-                routes={editor.record || !destination ? routes : routes.filter((row) => row.destination === destination)}
+                routes={
+                  editor.record || !destination
+                    ? routes
+                    : routes.filter((row) => row.destination === destination)
+                }
                 busy={busy}
                 onSave={(data, pdf) => save("sources", data, pdf)}
               />

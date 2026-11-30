@@ -11774,5 +11774,25 @@
     "consentRecorded": "Rozilik qayd etildi",
     "noMissing": "Qo‘shiladigan majburiy hujjat yo‘q. Mavjud hujjatlaringizni quyida ko‘ring.",
     "reviewDocuments": "Hujjatlarni baholash"
+  },
+  "visaBulk": {
+    "selectVisible": "Ko‘rinadigan barcha yozuvlarni tanlash",
+    "selectRecord": "Yozuvni tanlash",
+    "actions": "Ommaviy amallar",
+    "export": "Tanlanganlarni CSV eksport",
+    "clear": "Tanlovni tozalash",
+    "confirmHint": "Yozuvlarni tekshiring. Server har birini tekshiradi. Birinchi xatoda jarayon to‘xtaydi; tugallangan o‘zgarishlar saqlanadi.",
+    "eligible": "Mos",
+    "skipped": "O‘tkazildi",
+    "failed": "Xato",
+    "notProcessed": "Ishlanmadi",
+    "pause": "Viza tayyorgarligini to‘xtatish",
+    "resume": "Viza tayyorgarligini davom ettirish",
+    "alreadySet": "Allaqachon shu holatda",
+    "noPublished": "Nashr qilingan versiya yo‘q",
+    "noDraft": "Nashr uchun qoralama yo‘q",
+    "searchSources": "Manbalarni qidirish",
+    "latestReports": "Tanlangan so‘nggi hisobotlar",
+    "reportHint": "Har bir tanlangan ishning so‘nggi hisobotini oching. Mavjud hisobotlar qayta yaratilmaydi."
   }
 }

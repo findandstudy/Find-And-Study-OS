@@ -11774,5 +11774,25 @@
     "consentRecorded": "Đã ghi nhận đồng ý",
     "noMissing": "Không có tài liệu bắt buộc cần bổ sung. Xem lại các tài liệu hiện có bên dưới.",
     "reviewDocuments": "Đánh giá hồ sơ"
+  },
+  "visaBulk": {
+    "selectVisible": "Chọn tất cả bản ghi hiển thị",
+    "selectRecord": "Chọn bản ghi",
+    "actions": "Thao tác hàng loạt",
+    "export": "Xuất lựa chọn CSV",
+    "clear": "Bỏ chọn",
+    "confirmHint": "Kiểm tra các bản ghi. Máy chủ kiểm tra từng bản ghi. Dừng ở lỗi đầu tiên; giữ các thay đổi đã hoàn tất.",
+    "eligible": "Hợp lệ",
+    "skipped": "Bỏ qua",
+    "failed": "Thất bại",
+    "notProcessed": "Chưa xử lý",
+    "pause": "Tạm dừng chuẩn bị thị thực",
+    "resume": "Tiếp tục chuẩn bị thị thực",
+    "alreadySet": "Đã ở trạng thái này",
+    "noPublished": "Chưa có phiên bản xuất bản",
+    "noDraft": "Không có bản nháp để xuất bản",
+    "searchSources": "Tìm nguồn",
+    "latestReports": "Báo cáo mới nhất đã chọn",
+    "reportHint": "Mở báo cáo mới nhất cho từng hồ sơ đã chọn. Không tạo lại báo cáo hiện có."
   }
 }

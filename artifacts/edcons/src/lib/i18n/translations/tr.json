@@ -11774,5 +11774,25 @@
     "consentRecorded": "Rıza kaydedildi",
     "noMissing": "Eklenecek zorunlu belge yok. Mevcut belgelerinizi aşağıdan inceleyebilirsiniz.",
     "reviewDocuments": "Belgeleri değerlendir"
+  },
+  "visaBulk": {
+    "selectVisible": "Görünen tüm kayıtları seç",
+    "selectRecord": "Kayıt seç",
+    "actions": "Toplu işlemler",
+    "export": "Seçilenleri CSV aktar",
+    "clear": "Seçimi temizle",
+    "confirmHint": "Aşağıdaki kayıtları inceleyin. Sunucu her kaydı kontrol eder. İlk hatada işlem durur; tamamlanan değişiklikler korunur.",
+    "eligible": "Uygun",
+    "skipped": "Atlanan",
+    "failed": "Hatalı",
+    "notProcessed": "İşlenmedi",
+    "pause": "Vize hazırlığını duraklat",
+    "resume": "Vize hazırlığını yeniden aç",
+    "alreadySet": "Zaten bu durumda",
+    "noPublished": "Yayımlanmış sürüm yok",
+    "noDraft": "Yayımlanacak taslak yok",
+    "searchSources": "Kaynaklarda ara",
+    "latestReports": "Seçilenlerin son raporları",
+    "reportHint": "Her seçili dosyanın son raporunu açın. Mevcut raporlar yeniden üretilmez."
   }
 }
