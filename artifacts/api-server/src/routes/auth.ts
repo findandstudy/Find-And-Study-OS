@@ -1,4 +1,4 @@
-import { rejectInvalidExamScores } from "../lib/examCatalog";
+import { rejectInvalidExamScores, loadExams, loadGradingSystems } from "../lib/examCatalog";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { getRateLimitIp } from "../lib/clientIp";
 import bcrypt from "bcryptjs";
@@ -27,7 +27,7 @@ import { PasswordSchema } from "../lib/passwordPolicy";
 import { logAudit } from "../lib/auth";
 import { validate, getValidated } from "../middlewares/validate";
 import { consumeEmailVerificationToken, findEmailVerificationRecipient, issueEmailVerificationToken } from "../lib/emailVerificationToken";
-import { evaluateRegistrationCandidate } from "../lib/studentRegistrationMatching";
+import { evaluateRegistrationCandidate, registrationScoreSnapshot } from "../lib/studentRegistrationMatching";
 import { registrationIdentitySchema } from "../lib/registrationIdentitySchema";
 import {
   LOGIN_RATE_LIMIT_POINTS,
@@ -546,8 +546,7 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
             phoneE164: toE164(user.phone ? normalizePhoneField(user.phone) : null),
             nationality: country?.name ?? profile.nationalityCode,
             interestedLevel: profile.targetEducationLevel,
-            gpa: profile.gradeValue == null ? null : String(profile.gradeValue),
-            languageScore: profile.languageOverall == null ? null : `${profile.languageTest || "declared"}:${profile.languageOverall}`,
+            ...registrationScoreSnapshot(profile, await loadGradingSystems(), await loadExams()),
             ...directOrigin(),
           });
         }

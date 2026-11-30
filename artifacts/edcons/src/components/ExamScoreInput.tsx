@@ -6,7 +6,7 @@ import { useI18n } from "@/hooks/use-i18n";
 
 export function ExamScoreInput({value,onChange,disabled=false,className=""}:{value:string;onChange:(value:string)=>void;disabled?:boolean;className?:string}) {
   const {t}=useI18n(); const id=useId();
-  const {data,isError,isLoading}=useQuery({queryKey:["catalog-options"],queryFn:()=>customFetch<{grouped:Record<string,ExamOption[]>}>("/api/catalog-options")});
+  const {data,isError,isLoading}=useQuery({queryKey:["catalog-options"],staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,queryFn:()=>customFetch<{grouped:Record<string,ExamOption[]>}>("/api/catalog-options")});
   const exams=data?.grouped?.exams||[], parsed=splitExamScore(value,exams), rule=parsed?.rule;
   const available=exams.filter(o=>o.isActive&&examRule(o.metadata));
   const legacy=!!value&&!parsed, invalid=!!parsed&&(!parsed.option.isActive||!!parsed.score&&!scoreValid(parsed.rule,parsed.score));

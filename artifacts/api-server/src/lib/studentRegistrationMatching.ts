@@ -1,3 +1,16 @@
+import { splitGpa, validGpa, type GradeOption } from "@workspace/api-zod/grades";
+import { validExamScore, type ExamOption } from "@workspace/api-zod/exams";
+
+/** Revalidate delayed registration activation against current catalog rules. */
+export function registrationScoreSnapshot(profile: { gradeValue?: unknown; gradeScale?: unknown; languageTest?: unknown; languageOverall?: unknown }, grades: GradeOption[], exams: ExamOption[]) {
+  const grade = splitGpa(profile.gradeValue, profile.gradeScale);
+  const language = `${String(profile.languageTest ?? "").toUpperCase()} ${profile.languageOverall ?? ""}`;
+  return {
+    gpa: grade && validGpa(profile.gradeValue, grades, profile.gradeScale) ? `${grade.score} / ${grade.scale}` : null,
+    languageScore: profile.languageOverall != null && validExamScore(language, exams) ? language : null,
+  };
+}
+
 export type MatchStatus = "compatible" | "review_required" | "not_met";
 
 export type RegistrationAnswers = {

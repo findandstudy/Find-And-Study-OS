@@ -5,7 +5,7 @@ import { useI18n } from "@/hooks/use-i18n";
 
 export function GpaInput({value,onChange,disabled=false}:{value:string;onChange:(value:string)=>void;disabled?:boolean}) {
   const {t}=useI18n();
-  const {data,isLoading,isError}=useQuery({queryKey:["catalog-options"],queryFn:()=>customFetch<{grouped:Record<string,GradeOption[]>}>("/api/catalog-options")});
+  const {data,isLoading,isError}=useQuery({queryKey:["catalog-options"],staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,queryFn:()=>customFetch<{grouped:Record<string,GradeOption[]>}>("/api/catalog-options")});
   const options=data?.grouped?.grading_systems||[], parsed=splitGpa(value), current=options.find(o=>gradeRule(o.metadata)?.scale===parsed?.scale),r=gradeRule(current?.metadata),legacy=!!value&&!parsed;
   const invalid=!!parsed&&!!parsed.score&&!validGpa(value,options);
   // A selected scale without a score is a draft; never synthesize a zero.

@@ -1,7 +1,24 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { evaluateRegistrationCandidate, type MatchCandidate, type RegistrationAnswers } from "../src/lib/studentRegistrationMatching";
+import { evaluateRegistrationCandidate, registrationScoreSnapshot, type MatchCandidate, type RegistrationAnswers } from "../src/lib/studentRegistrationMatching";
+import { GRADE_DEFAULTS } from "@workspace/api-zod/grades";
+import { EXAM_DEFAULTS } from "@workspace/api-zod/exams";
+
+test("registration activation keeps the source scale and uses the current exam code", () => {
+  const grades = GRADE_DEFAULTS.map((row,id)=>({...row,id,isActive:true}));
+  const exams = EXAM_DEFAULTS.map((row,id)=>({...row,id,isActive:true}));
+  assert.deepEqual(registrationScoreSnapshot({gradeValue:3.75,gradeScale:"gpa_4",languageTest:"ielts_academic",languageOverall:6.5},grades,exams),{gpa:"3.75 / 4",languageScore:"IELTS_ACADEMIC 6.5"});
+  for (const [scale,value] of [[4,4.01],[5,5.01],[100,100.01]]) {
+    assert.equal(registrationScoreSnapshot({gradeScale:`gpa_${scale}`,gradeValue:value},grades,exams).gpa,null);
+  }
+  assert.deepEqual(registrationScoreSnapshot({gradeValue:3.75,languageTest:"ielts",languageOverall:19},grades,exams),{gpa:null,languageScore:null});
+  assert.equal(registrationScoreSnapshot({languageTest:"toefl_ibt_120",languageOverall:121},grades,exams).languageScore,null);
+  const inactive=grades.map(row=>({...row,isActive:false}));
+  assert.equal(registrationScoreSnapshot({gradeValue:3.75,gradeScale:"gpa_4"},inactive,exams).gpa,null);
+  const changed=exams.map(row=>({...row,metadata:{...row.metadata,max:6}}));
+  assert.equal(registrationScoreSnapshot({languageTest:"ielts_academic",languageOverall:6.5},grades,changed).languageScore,null);
+});
 
 const answers: RegistrationAnswers = {
   nationalityCode: "TR",
