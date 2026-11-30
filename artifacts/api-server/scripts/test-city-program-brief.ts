@@ -42,7 +42,7 @@ test("time-bound city card facts bypass stale reads without changing other page 
   const entryPoint = source.search(/(?:export )?(?:async )?function get(?:Base)?PublicCatalogRenderModel\b/);
   assert.ok(entryPoint >= 0, "render entrypoint must exist");
   if (source.includes("async function getBasePublicCatalogRenderModel")) {
-    const wrapper = source.slice(source.indexOf("export function getPublicCatalogRenderModel"));
+    const wrapper = source.slice(source.search(/export (?:async )?function getPublicCatalogRenderModel\b/));
     assert.match(wrapper, /getBasePublicCatalogRenderModel\(route\)/);
   }
   const read = source.slice(entryPoint);
