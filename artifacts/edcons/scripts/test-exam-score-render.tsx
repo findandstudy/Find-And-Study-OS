@@ -28,7 +28,7 @@ const numeric=render(<ExamScoreInput value="TOEFL_IBT_120 100" onChange={()=>cha
 assert.match(numeric,/min="0" max="120" step="1"/);
 const updated=render(<ExamPairInput test="toefl_ibt_2026" overall={5.5} onChange={()=>changed++}/>);
 assert.match(updated,/<option value="5.5" selected="">5.5<\/option>/);
-const panel=render(<ExamCatalogPanel/>);assert.match(panel,/Add official defaults/);assert.match(panel,/Cambridge B2 First/);assert.match(panel,/https:\/\/ielts.org/);
+const panel=render(<ExamCatalogPanel/>);assert.match(panel,/aria-label="Actions"/);assert.match(panel,/Cambridge B2 First/);assert.match(panel,/https:\/\/ielts.org/);
 assert.equal(changed,0,"Rendering existing/AI values cannot approve or rewrite a profile");
 const grade=render(<GpaInput value="3.75 / 4" onChange={()=>changed++}/>);assert.match(grade,/aria-label="Grading system"/);assert.match(grade,/min="0" max="4" step="0.01"/);assert.match(grade,/value="3.75"/);
 const outOfRange=render(<GpaInput value="4.5 / 4" onChange={()=>changed++}/>);assert.match(outOfRange,/aria-invalid="true"/);assert.match(outOfRange,/role="alert"/);
