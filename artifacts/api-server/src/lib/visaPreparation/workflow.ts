@@ -646,19 +646,23 @@ export function assessVisaCase(
   const applicable = checks.filter(
     (row) => !["optional", "not_applicable"].includes(row.state),
   );
-  const score = (test: (state: string) => boolean) =>
+  const score = (test: (state: string) => boolean, area: "completeness" | "currency" | "consistency" | "requirements") =>
     applicable.length
       ? Math.round(
-          (applicable.filter((row) => test(row.state)).length * VISA_PREPARATION_SCORE_CEILING) /
+          (applicable.filter((row) => {
+            const evidence = item.documents.filter(doc=>doc.requirementCode === row.code).at(-1);
+            const result = evaluation?.results?.find(result=>result.requirementCode === row.code && result.documentHash === evidence?.hash && !evidence?.deleted);
+            return result?.areas ? result.areas[area] : test(row.state);
+          }).length * VISA_PREPARATION_SCORE_CEILING) /
             applicable.length,
         )
       : 0;
   // Explicitly provisional synthetic policy, not approved product weights.
   const areas = {
-    completeness: score((state) => !["missing", "unresolved"].includes(state)),
-    currency: score((state) => state === "verified"),
-    consistency: score((state) => state === "verified"),
-    requirements: score((state) => state === "verified"),
+    completeness: score((state) => !["missing", "unresolved"].includes(state), "completeness"),
+    currency: score((state) => state === "verified", "currency"),
+    consistency: score((state) => state === "verified", "consistency"),
+    requirements: score((state) => state === "verified", "requirements"),
   };
   return {
     ...(evaluation?.outputHash
@@ -684,7 +688,7 @@ export function currentVisaEvaluation(item: VisaCase, inputHash: string) {
     ?.filter(
       (job) =>
         job.status === "completed" &&
-        job.policy === "TEST-KNOWN-ANSWER-1" &&
+        ["TEST-KNOWN-ANSWER-1", "TEST-DOCUMENT-REVIEW-1"].includes(job.policy) &&
         job.inputHash === inputHash &&
         job.results &&
         job.outputHash === visaHash(job.results),

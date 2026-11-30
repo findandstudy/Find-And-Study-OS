@@ -37,6 +37,7 @@ type Props = {
   ownConsent: boolean;
   canConsent: boolean;
   canEvaluate: boolean;
+  documentReviewEnabled?: boolean;
   stateLabel: (state: string) => string;
   action: (action: string, extra?: object) => void;
   run: (path: string, body: object) => Promise<void>;
@@ -57,6 +58,7 @@ export function VisaPortalCase({
   ownConsent,
   canConsent,
   canEvaluate,
+  documentReviewEnabled = false,
   stateLabel,
   action,
   run,
@@ -722,10 +724,11 @@ export function VisaPortalCase({
                 onClick={() =>
                   void run("/evaluate-test", {
                     caseCode: item.application.code,
+                    engine: documentReviewEnabled ? "document_provider" : "known_answer",
                   })
                 }
               >
-                {t("visaPreparation.simulation")} · {t("visaWorkflow.score")}
+                {documentReviewEnabled ? t("visaPortal.reviewDocuments") : t("visaPreparation.simulation") + " · " + t("visaWorkflow.score")}
               </Button>
             )}
             <Button

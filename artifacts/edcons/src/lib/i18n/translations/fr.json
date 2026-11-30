@@ -11748,6 +11748,7 @@
     "missing": "Documents à ajouter",
     "historicalChecklist": "La liste du dernier rapport est affichée. Les sources doivent être revues avant une nouvelle évaluation.",
     "consentRecorded": "Consentement enregistré",
-    "noMissing": "Aucun document obligatoire à ajouter. Consultez vos documents existants ci-dessous."
+    "noMissing": "Aucun document obligatoire à ajouter. Consultez vos documents existants ci-dessous.",
+    "reviewDocuments": "Évaluer les documents"
   }
 }

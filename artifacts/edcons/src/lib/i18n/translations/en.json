@@ -11748,6 +11748,7 @@
     "missing": "Documents to add",
     "historicalChecklist": "Showing the latest report’s checklist. Sources must be reviewed before a new assessment.",
     "consentRecorded": "Consent recorded",
-    "noMissing": "No required documents to add. Review your existing documents below."
+    "noMissing": "No required documents to add. Review your existing documents below.",
+    "reviewDocuments": "Evaluate documents"
   }
 }

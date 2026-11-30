@@ -11748,6 +11748,7 @@
     "missing": "Eklenecek belgeler",
     "historicalChecklist": "Son raporun kontrol listesi gösteriliyor. Yeni değerlendirme öncesi kaynaklar gözden geçirilmelidir.",
     "consentRecorded": "Rıza kaydedildi",
-    "noMissing": "Eklenecek zorunlu belge yok. Mevcut belgelerinizi aşağıdan inceleyebilirsiniz."
+    "noMissing": "Eklenecek zorunlu belge yok. Mevcut belgelerinizi aşağıdan inceleyebilirsiniz.",
+    "reviewDocuments": "Belgeleri değerlendir"
   }
 }

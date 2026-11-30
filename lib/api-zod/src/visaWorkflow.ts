@@ -231,7 +231,7 @@ export type VisaCase = {
   evaluations?: Array<{
     id: string;
     inputHash: string;
-    policy: "TEST-KNOWN-ANSWER-1";
+    policy: "TEST-KNOWN-ANSWER-1" | "TEST-DOCUMENT-REVIEW-1";
     status: "pending" | "completed" | "cancelled";
     startedAt: string;
     completedAt?: string;
@@ -240,6 +240,10 @@ export type VisaCase = {
       requirementCode: string;
       documentHash: string;
       status: VisaTestDocument["status"];
+      areas?: { completeness: boolean; currency: boolean; consistency: boolean; requirements: boolean };
+      sourceCode?: string;
+      sourceVersion?: number;
+      evidenceHash?: string;
       condition?: boolean | "unknown";
     }>;
   }>;
@@ -298,6 +302,7 @@ export type VisaWorkflowState = {
   invitations: Record<string, VisaMockInvitation>;
 };
 export type VisaWorkflowResponse = {
+  documentReviewEnabled?: boolean;
   revision: number;
   state: Omit<VisaWorkflowState, "cases"> & {
     cases: Record<
