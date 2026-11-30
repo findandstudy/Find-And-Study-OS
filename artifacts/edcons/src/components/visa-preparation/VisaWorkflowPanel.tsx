@@ -6,6 +6,7 @@ import {
   type VisaWorkflowResponse,
   type VisaCaseReport,
 } from "@workspace/api-zod";
+import { getLocale } from "@/lib/i18n";
 import { useI18n } from "@/hooks/use-i18n";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -30,6 +31,7 @@ export function VisaWorkflowPanel({
 }) {
   const { t, lang } = useI18n(),
     { user } = useAuth();
+  const formatScore = (n: number) => new Intl.NumberFormat(getLocale(lang), { maximumFractionDigits: 2 }).format(n);
   const query = useQuery({
     queryKey: ["visa-workflow", user?.id, user?.role],
     queryFn: () => customFetch<VisaWorkflowResponse>(VISA_WORKFLOW_API),
@@ -675,7 +677,7 @@ export function VisaWorkflowPanel({
                           key={key}
                           className="rounded-lg bg-muted/40 p-2 text-xs"
                         >
-                          {t("visaWorkflow." + key)}: {score}/100
+                          {t("visaWorkflow." + key)}: {formatScore(score)}/100
                         </div>
                       ),
                     )}
@@ -693,8 +695,9 @@ export function VisaWorkflowPanel({
                       <p className="text-xs text-muted-foreground">
                         {report.reference} · {report.createdAt.slice(0, 10)}
                       </p>
+                      {report.assessment.policy === "TEST-SCORE-3-AREAS95-MEAN" && <p className="text-xs text-muted-foreground">{t("visaWorkflow.scoreMethod")}</p>}
                       <p>
-                        {t("visaWorkflow.score")}: {report.assessment.total}/100
+                        {t("visaWorkflow.score")}: {formatScore(report.assessment.total)}/100
                         ·{" "}
                         {t(
                           (report as VisaCaseReport & { current?: boolean })

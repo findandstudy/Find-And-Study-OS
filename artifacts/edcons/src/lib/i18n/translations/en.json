@@ -11711,7 +11711,8 @@
     "evidenceChanged": "A document changed. Upload or link its latest version before submitting again.",
     "uploadTestHint": "Use synthetic TEST files only: PDF, JPG or PNG, up to 2 MB.",
     "withdrawConsent": "Withdraw consent",
-    "checklist": "Document checklist"
+    "checklist": "Document checklist",
+    "scoreMethod": "Each section is scored from 0 to 95. The overall score is the arithmetic mean of the four displayed section scores."
   },
   "visaAdmin": {
     "overview": "Overview",

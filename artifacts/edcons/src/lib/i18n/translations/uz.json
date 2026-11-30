@@ -11711,7 +11711,8 @@
     "evidenceChanged": "Hujjat o‘zgardi. Qayta yuborishdan oldin eng so‘nggi nusxasini yuklang yoki bog‘lang.",
     "uploadTestHint": "Faqat sun’iy TEST fayllaridan foydalaning: PDF, JPG yoki PNG, ko‘pi bilan 2 MB.",
     "withdrawConsent": "Rozilikni qaytarib olish",
-    "checklist": "Hujjatlarni tekshirish roʻyxati"
+    "checklist": "Hujjatlarni tekshirish roʻyxati",
+    "scoreMethod": "Har bir boʻlim 0-95 oraligʻida baholanadi. Umumiy ball koʻrsatilgan toʻrtta boʻlim ballarining arifmetik oʻrtachasidir."
   },
   "visaAdmin": {
     "overview": "Umumiy ko‘rinish",

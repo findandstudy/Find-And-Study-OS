@@ -1,3 +1,4 @@
+import { VISA_SCORE_COLORS } from "@workspace/api-zod";
 import { useEffect, useState } from "react";
 import {
   Check,
@@ -16,7 +17,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useDocumentPreview } from "@/components/DocumentPreviewDialog";
-import { formatDate } from "@/lib/i18n";
+import { formatDate, getLocale } from "@/lib/i18n";
 import { useDateFormatPublic } from "@/hooks/use-date-format";
 import { VisaSelect } from "./VisaEditors";
 import { VISA_WORKFLOW_API } from "./VisaStageRuleFields";
@@ -65,6 +66,7 @@ export function VisaPortalCase({
   const { t, lang } = useI18n(),
     dateFormat = useDateFormatPublic();
   const view = visaPortalView(item, bridge);
+  const formatScore=(n:number)=>new Intl.NumberFormat(getLocale(lang),{maximumFractionDigits:2}).format(n);
   const blocked = Boolean(item.sourceBlocked || item.assessmentBlocked);
   const submissionReady = Boolean(
     item.submission && item.consent && (!canConsent || ownConsent),
@@ -268,9 +270,9 @@ export function VisaPortalCase({
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex flex-wrap items-center gap-4">
-              <div className="flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-full border-[6px] border-primary/20 bg-primary/5 text-primary">
+              <div style={latest.presentationVersion === 8 ? { borderColor: VISA_SCORE_COLORS.overall + "33", color: VISA_SCORE_COLORS.overall, backgroundColor: VISA_SCORE_COLORS.overall + "0d" } : undefined} className="flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-full border-[6px] border-primary/20 bg-primary/5 text-primary">
                 <span className="text-3xl font-bold tabular-nums">
-                  {latest.assessment.total}
+                  {formatScore(latest.assessment.total)}
                 </span>
                 <span className="text-xs">/100</span>
               </div>
@@ -281,6 +283,7 @@ export function VisaPortalCase({
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
                   {t("visaWorkflow.policy")}
                 </p>
+                {latest.assessment.policy === "TEST-SCORE-3-AREAS95-MEAN" && <p className="mt-1 text-xs leading-5 text-muted-foreground">{t("visaWorkflow.scoreMethod")}</p>}
                 <p className="mt-1 text-xs text-muted-foreground">
                   {latest.reference}
                 </p>
@@ -288,12 +291,12 @@ export function VisaPortalCase({
             </div>
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               {Object.entries(latest.assessment.areas).map(([key, score]) => (
-                <div key={key} className="rounded-lg bg-muted/40 p-3">
+                <div key={key} style={latest.presentationVersion === 8 ? { borderTop: "3px solid " + VISA_SCORE_COLORS[key as keyof typeof VISA_SCORE_COLORS] } : undefined} className="rounded-lg bg-muted/40 p-3">
                   <p className="text-[11px] text-muted-foreground">
                     {t("visaWorkflow." + key)}
                   </p>
                   <p className="mt-1 text-lg font-semibold tabular-nums">
-                    {score}
+                    {formatScore(score)}
                     <span className="text-xs font-normal text-muted-foreground">
                       {" "}
                       /100
@@ -689,7 +692,7 @@ export function VisaPortalCase({
                     )}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {date(report.createdAt)} · {report.assessment.total}/100 ·{" "}
+                    {date(report.createdAt)} · {formatScore(report.assessment.total)}/100 ·{" "}
                     {t(
                       report.current
                         ? "visaWorkflow.current"

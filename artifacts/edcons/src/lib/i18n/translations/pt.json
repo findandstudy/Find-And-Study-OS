@@ -11711,7 +11711,8 @@
     "evidenceChanged": "Um documento foi alterado. Carregue ou associe a versão mais recente antes de enviar novamente.",
     "uploadTestHint": "Utilize apenas ficheiros TEST sintéticos: PDF, JPG ou PNG, até 2 MB.",
     "withdrawConsent": "Retirar o consentimento",
-    "checklist": "Lista de verificação de documentos"
+    "checklist": "Lista de verificação de documentos",
+    "scoreMethod": "Cada secção recebe uma pontuação de 0 a 95. A pontuação global é a média aritmética das quatro pontuações apresentadas."
   },
   "visaAdmin": {
     "overview": "Visão geral",
