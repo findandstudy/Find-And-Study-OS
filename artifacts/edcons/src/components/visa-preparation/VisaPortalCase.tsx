@@ -80,10 +80,12 @@ export function VisaPortalCase({
   const [selections, setSelections] = useState<Record<string, string>>({}),
     [submitAccepted, setSubmitAccepted] = useState(false),
     [previewBusy, setPreviewBusy] = useState(false),
-    [previewFailed, setPreviewFailed] = useState(false);
+    [previewFailed, setPreviewFailed] = useState(false),
+    [attentionPage, setAttentionPage] = useState(0);
   const { openPreview, dialog, previewState } = useDocumentPreview();
   useEffect(() => {
     setSelections({});
+    setAttentionPage(0);
     setSubmitAccepted(false);
     setPreviewFailed(false);
   }, [item.id]);
@@ -196,8 +198,11 @@ export function VisaPortalCase({
     (row) => row.needsFile && row.check.requirement !== "optional",
   );
   const otherDocuments = view.rows.filter((row) => !attention.includes(row));
+  const attentionPages = Math.max(1, Math.ceil(attention.length / 6));
+  const currentAttentionPage = Math.min(attentionPage, attentionPages - 1);
+  const visibleAttention = attention.slice(currentAttentionPage * 6, (currentAttentionPage + 1) * 6);
   const renderDocumentRow = (row: (typeof view.rows)[number]) => {
-    const { check, document, provided, verified, notApplicable, needsFile } =
+    const { check, document, provided, verified, notApplicable, needsFile, conditionUnresolved } =
       row;
 
     const issue = ["expired", "conflicting", "unreadable"].includes(
@@ -251,7 +256,9 @@ export function VisaPortalCase({
                     ? stateLabel("not_applicable")
                     : issue
                       ? stateLabel(check.state)
-                      : provided
+                      : conditionUnresolved
+                        ? stateLabel("unresolved")
+                        : provided
                         ? t(
                             view.historical
                               ? "visaPortal.provided"
@@ -400,99 +407,6 @@ export function VisaPortalCase({
           {t("visaWorkflow.evidenceChanged")}
         </p>
       )}
-      <Card className="shadow-sm" data-visa-documents="attention">
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Upload className="h-4 w-4 text-primary" />
-            {t("visaPortal.missing")} ·{" "}
-            {documentsError || documentsPending || !view.rows.length
-              ? "—"
-              : attention.length}
-          </CardTitle>
-          <p className="text-xs text-muted-foreground">
-            {t("visaWorkflow.uploadTestHint")}
-          </p>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {documentsError ? (
-            <div
-              role="alert"
-              className="flex items-center gap-2 text-sm text-destructive"
-            >
-              {t("common.error")}
-              <Button size="sm" variant="outline" onClick={retryDocuments}>
-                {t("common.retry")}
-              </Button>
-            </div>
-          ) : documentsPending ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              {t("common.loading")}
-            </p>
-          ) : !view.rows.length ? (
-            <p className="text-sm text-muted-foreground">
-              {t(
-                item.sourceBlocked
-                  ? "visaPreparation.sourceIssue"
-                  : "common.noResults",
-              )}
-            </p>
-          ) : (
-            <>
-              {attention.length ? (
-                <div className="grid gap-2 lg:grid-cols-2">
-                  {attention.map(renderDocumentRow)}
-                </div>
-              ) : blocked || view.historical ? (
-                <p className="text-sm text-muted-foreground">{t("visaPreparation.sourceIssue")}</p>
-              ) : (
-                <p className="flex items-start gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                  {t("visaPortal.noMissing")}
-                </p>
-              )}
-              {otherDocuments.length > 0 && (
-                <details
-                  className="rounded-lg border"
-                  data-visa-documents="existing"
-                >
-                  <summary className="cursor-pointer px-3 py-3 text-sm font-medium">
-                    {t("visaWorkflow.checklist")} · {otherDocuments.length}
-                  </summary>
-                  <div className="divide-y border-t">
-                    {otherDocuments.map((row) => (
-                      <details key={row.check.code} className="group/document px-3">
-                        <summary className="flex cursor-pointer list-none items-start gap-2 py-2.5 text-sm [&::-webkit-details-marker]:hidden">
-                          <ChevronDown aria-hidden="true" className="mt-1 h-3 w-3 shrink-0 transition-transform group-open/document:rotate-180" />
-                          <span className="flex min-w-0 items-start gap-2">
-                            {row.provided ? (
-                              <Check className="h-4 w-4 shrink-0 text-primary" />
-                            ) : (
-                              <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-                            )}
-                            <span className="min-w-0 break-words">
-                              {row.check.name}
-                              <span className="ms-2 text-[11px] font-normal text-muted-foreground">
-                                {row.notApplicable
-                                  ? stateLabel("not_applicable")
-                                  : row.verified
-                                    ? stateLabel("verified")
-                                    : row.provided
-                                      ? t("visaWorkflow.awaitingAssessment")
-                                      : t("common.optional")}
-                              </span>
-                            </span>
-                          </span>
-                        </summary>
-                        <div className="pb-2">{renderDocumentRow(row)}</div>
-                      </details>
-                    ))}
-                  </div>
-                </details>
-              )}
-            </>
-          )}
-        </CardContent>
-      </Card>
       {latest && (
         <Card className="border-primary/20 shadow-sm">
           <CardHeader className="pb-3">
@@ -581,10 +495,10 @@ export function VisaPortalCase({
             {latest.assessment.checks.some(
               (c) => c.critical && c.state !== "verified",
             ) ? (
-              <div className="rounded-lg border p-3 text-sm">
-                <p className="font-medium">
+              <details className="rounded-lg border p-3 text-sm">
+                <summary className="cursor-pointer font-medium">
                   {t("visaWorkflow.criticalIncomplete")}
-                </p>
+                </summary>
                 <ul className="mt-2 list-disc space-y-1 ps-4 text-xs text-muted-foreground">
                   {latest.assessment.checks
                     .filter((c) => c.critical && c.state !== "verified")
@@ -594,7 +508,7 @@ export function VisaPortalCase({
                       </li>
                     ))}
                 </ul>
-              </div>
+              </details>
             ) : (
               <p className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-400">
                 <CheckCircle2 className="h-4 w-4" />
@@ -633,6 +547,107 @@ export function VisaPortalCase({
           </CardContent>
         </Card>
       )}
+      <Card className="shadow-sm" data-visa-documents="attention">
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Upload className="h-4 w-4 text-primary" />
+            {t("visaPortal.missing")} ·{" "}
+            {documentsError || documentsPending || !view.rows.length
+              ? "—"
+              : attention.length}
+          </CardTitle>
+          <p className="text-xs text-muted-foreground">
+            {t("visaWorkflow.uploadTestHint")}
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {documentsError ? (
+            <div
+              role="alert"
+              className="flex items-center gap-2 text-sm text-destructive"
+            >
+              {t("common.error")}
+              <Button size="sm" variant="outline" onClick={retryDocuments}>
+                {t("common.retry")}
+              </Button>
+            </div>
+          ) : documentsPending ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t("common.loading")}
+            </p>
+          ) : !view.rows.length ? (
+            <p className="text-sm text-muted-foreground">
+              {t(
+                item.sourceBlocked
+                  ? "visaPreparation.sourceIssue"
+                  : "common.noResults",
+              )}
+            </p>
+          ) : (
+            <>
+              {attention.length ? (
+                <div className="grid gap-2 lg:grid-cols-2">
+                  {visibleAttention.map(renderDocumentRow)}
+                </div>
+              ) : blocked || view.historical ? (
+                <p className="text-sm text-muted-foreground">{t("visaPreparation.sourceIssue")}</p>
+              ) : (
+                <p className="flex items-start gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                  {t("visaPortal.noMissing")}
+                </p>
+              )}
+
+              {attentionPages > 1 && (
+                <nav aria-label={t("visaPortal.missing")} className="flex items-center justify-between gap-3 border-t pt-3">
+                  <Button size="sm" variant="outline" disabled={currentAttentionPage === 0} onClick={() => setAttentionPage(currentAttentionPage - 1)}>{t("common.previous")}</Button>
+                  <span role="status" aria-live="polite" className="text-xs tabular-nums text-muted-foreground">{currentAttentionPage + 1} / {attentionPages} · {currentAttentionPage * 6 + 1}–{Math.min((currentAttentionPage + 1) * 6, attention.length)} / {attention.length}</span>
+                  <Button size="sm" variant="outline" disabled={currentAttentionPage === attentionPages - 1} onClick={() => setAttentionPage(currentAttentionPage + 1)}>{t("common.next")}</Button>
+                </nav>
+              )}
+              {otherDocuments.length > 0 && (
+                <details
+                  className="rounded-lg border"
+                  data-visa-documents="existing"
+                >
+                  <summary className="cursor-pointer px-3 py-3 text-sm font-medium">
+                    {t("visaWorkflow.checklist")} · {otherDocuments.length}
+                  </summary>
+                  <div className="divide-y border-t">
+                    {otherDocuments.map((row) => (
+                      <details key={row.check.code} className="group/document px-3">
+                        <summary className="flex cursor-pointer list-none items-start gap-2 py-2.5 text-sm [&::-webkit-details-marker]:hidden">
+                          <ChevronDown aria-hidden="true" className="mt-1 h-3 w-3 shrink-0 transition-transform group-open/document:rotate-180" />
+                          <span className="flex min-w-0 items-start gap-2">
+                            {row.provided ? (
+                              <Check className="h-4 w-4 shrink-0 text-primary" />
+                            ) : (
+                              <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                            )}
+                            <span className="min-w-0 break-words">
+                              {row.check.name}
+                              <span className="ms-2 text-[11px] font-normal text-muted-foreground">
+                                {row.notApplicable
+                                  ? stateLabel("not_applicable")
+                                  : row.verified
+                                    ? stateLabel("verified")
+                                    : row.provided
+                                      ? t("visaWorkflow.awaitingAssessment")
+                                      : t("common.optional")}
+                              </span>
+                            </span>
+                          </span>
+                        </summary>
+                        <div className="pb-2">{renderDocumentRow(row)}</div>
+                      </details>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
       <Card className="shadow-sm">
         <CardHeader className="pb-3">
           <CardTitle className="text-base">
@@ -744,12 +759,16 @@ export function VisaPortalCase({
               {t("visaWorkflow.preliminary")}
             </Button>
             <Button
-              disabled={busy || blocked || !submissionReady}
+              disabled={busy || blocked || !submissionReady || documentsPending || documentsError || !view.canComplete}
+              aria-describedby={!view.canComplete ? `visa-completion-${item.id}` : undefined}
               onClick={() => action("completed")}
             >
               {t("visaWorkflow.completed")}
             </Button>
           </div>
+          {!view.canComplete && (
+            <p id={`visa-completion-${item.id}`} className="text-xs text-muted-foreground">{t("visaWorkflow.criticalIncomplete")}</p>
+          )}
         </CardContent>
       </Card>
       {view.reports.length > 0 && (
