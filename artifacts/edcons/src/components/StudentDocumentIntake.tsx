@@ -61,7 +61,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
       await invalidate(ids);assertOwner();
       if(mode==="save"){setDone(true);return;}
       const next=await customFetch<Proposal>("/api/students/me/document-intake/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({documentIds:ids,mode,consent:true})});assertOwner();
-      setProposal(next);setValues(Object.fromEntries(Object.keys(next.mode==="manual"?FIELDS:next.fields).map(k=>[k,String(next.fields[k]??next.current[k]??"")])));setSelected({});setApproveConsent(false);
+      setProposal(next);setValues(Object.fromEntries(Object.keys(next.mode==="manual"?FIELDS:next.fields).map(k=>[k,String(next.fields[k]??next.current[k]??"")])));setSelected({});setApprovedTypes({});setApproveConsent(false);
     }catch{if(alive.current&&owner.current===actor)setError(ids.length===items.length?t("studentIntake.unavailable"):t("account.toastUploadFailed"));}
     finally{if(alive.current&&owner.current===actor)setBusy(false);}
   }
@@ -96,6 +96,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
             <ul className="text-xs text-muted-foreground">{items.map((x,i)=><li key={i}>{x.file.name}</li>)}</ul>
             {!!Object.keys(proposal.types||{}).length&&<div className="rounded-xl border p-3 space-y-2"><h4 className="font-medium text-sm">{t("account.documentType")}</h4>{saved.map((id,i)=>proposal.types?.[id]&&<label key={id} className="flex flex-wrap gap-2 text-sm"><input type="checkbox" checked={!!approvedTypes[id]} onChange={e=>setApprovedTypes(old=>{const next={...old};if(e.target.checked)next[id]=proposal.types![id];else delete next[id];return next;})}/><span className="break-words">{items[i]?.file.name}: {t(`docTypes.${proposal.types![id]}`)}</span></label>)}</div>}
             {!Object.keys(values).length&&<p>{t("studentIntake.noFields")}</p>}
+            {proposal.mode==="ai"&&<Button variant="outline" disabled={busy} onClick={()=>void prepare("manual")}>{t("studentIntake.manual")}</Button>}
             {Object.entries(values).map(([key,value])=><div key={key} className="rounded-xl border p-3 space-y-2">
               <label className="flex items-center gap-2 font-medium text-sm"><input type="checkbox" checked={!!selected[key]} disabled={busy} onChange={e=>setSelected(s=>({...s,[key]:e.target.checked}))}/>{t(`account.${FIELDS[key]}`)}</label>
               <p className="text-xs text-muted-foreground break-words">{t("studentIntake.current")}: {String(proposal.current[key]??"—")}</p>
