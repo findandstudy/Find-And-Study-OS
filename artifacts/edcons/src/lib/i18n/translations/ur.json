@@ -2261,6 +2261,7 @@
     "weatherQuotaResetsAt": "اگلی درخواست کی گنجائش تقریباً {date} پر دستیاب ہوگی؛ فی گھنٹہ مکمل گنجائش تقریباً {fullDate} پر بحال ہوگی۔",
     "weatherAutomaticRefresh": "روزانہ 00:00 کے بعد خودکار تازہ کاری",
     "weatherAutomaticRefreshHelp": "استنبول کے وقت کے مطابق 00:05 پر شروع ہوتا ہے اور رات کا چکر مکمل ہونے تک ہر گھنٹے زیادہ سے زیادہ 45 شہروں کے گروپوں میں جاری رہتا ہے۔ تازہ کاری ناکام ہونے پر آخری کامیابی سے محفوظ کردہ معلومات برقرار رہتی ہیں۔",
+    "weatherSchedulerPaused": "خودکار اپ ڈیٹس موقوف ہیں۔ شیڈیولر نہیں چل رہا۔",
     "weatherNextAutomaticRun": "اگلا خودکار آغاز: {date}",
     "weatherNextContinuationRun": "اگلی تسلسلی کھیپ: {date}",
     "weatherLastRun": "آخری اجرا: {date} · {refreshed} تازہ کیے گئے · {failed} ناکام رہے",

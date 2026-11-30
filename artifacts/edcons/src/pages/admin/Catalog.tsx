@@ -4587,6 +4587,7 @@ type WeatherIntegration = {
 };
 
 type WeatherStatus = {
+  scheduler?: { requested: boolean; running: boolean; startedAt: string | null; nextRunAt: string | null };
   integration: {
     source: "database" | "environment" | "none";
     keyConfigured: boolean;
@@ -4917,7 +4918,11 @@ function WeatherOptionsPanel() {
 
         <div className="flex items-start justify-between gap-3 rounded-md bg-muted/40 p-3">
           <div>
-            <Label className="text-sm font-semibold">{t("adminCatalog.weatherAutomaticRefresh")}</Label>
+            <div className="flex flex-wrap items-center gap-2">
+              <Label className="text-sm font-semibold">{t("adminCatalog.weatherAutomaticRefresh")}</Label>
+              {status?.scheduler && <Badge variant="outline">{status.scheduler.running && status.integration.automaticSyncEnabled ? t("common.active") : t("common.inactive")}</Badge>}
+            </div>
+            {automaticSyncEnabled && status?.scheduler?.running === false && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{t("adminCatalog.weatherSchedulerPaused")}</p>}
             <p className="mt-1 text-xs text-muted-foreground">{t("adminCatalog.weatherAutomaticRefreshHelp")}</p>
             {status?.continuationNextRunAt && <p className="mt-1 text-xs font-semibold text-primary">{t("adminCatalog.weatherNextContinuationRun", { date: new Date(status.continuationNextRunAt).toLocaleString() })}</p>}
             {status?.nextAutomaticRunAt && <p className="mt-1 text-xs font-medium text-foreground">{t("adminCatalog.weatherNextAutomaticRun", { date: new Date(status.nextAutomaticRunAt).toLocaleString() })}</p>}

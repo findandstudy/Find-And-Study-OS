@@ -12,6 +12,7 @@ import { safeOutboundRequest } from "./safeOutboundRequest";
 import { publicCatalogInvalidationBus } from "./publicCatalogInvalidationBus";
 import { countryMatches } from "./websiteCatalogFilters";
 import { decryptConfig } from "./encryption";
+import { cityWeatherWorkerEnabled } from "./backgroundJobs";
 
 const OPENWEATHER_HOST = "api.openweathermap.org";
 const DEFAULT_STALE_MS = 24 * 60 * 60 * 1_000;
@@ -624,7 +625,8 @@ export async function readCityWeatherAdminStatus(env: WeatherEnvironment = proce
   const fresh = Number(counts?.fresh || 0);
   return {
     integration: publicCityWeatherRuntime(runtime),
-    nextAutomaticRunAt: runtime.automaticSyncEnabled ? nextCityWeatherAutomaticRun(now).toISOString() : null,
+    scheduler: { requested: cityWeatherWorkerEnabled(env), running: weatherWorkerStartedAt !== null, startedAt: weatherWorkerStartedAt, nextRunAt: weatherNextRunAt },
+    nextAutomaticRunAt: runtime.automaticSyncEnabled && weatherWorkerStartedAt !== null ? weatherNextRunAt : null,
     continuationNextRunAt: manualContinuationNextRunAt,
     quota,
     inventory: {
@@ -649,6 +651,12 @@ let manualContinuationNextRunAt: string | null = null;
 let weatherInFlight: Promise<unknown> | null = null;
 let automaticBatchNumber = 0;
 let weatherWorkerStopping = false;
+let weatherWorkerStartedAt: string | null = null;
+let weatherNextRunAt: string | null = null;
+
+export function shouldContinueCityWeatherCycle(status: string, due: number, batch: number): boolean {
+  return status !== "disabled" && due > 0 && batch < AUTOMATIC_SYNC_MAX_BATCHES;
+}
 
 function clearManualContinuation(): void {
   if (manualContinuationTimer) clearTimeout(manualContinuationTimer);
@@ -726,11 +734,13 @@ export function nextCityWeatherAutomaticRun(now = new Date()): Date {
 export function startCityWeatherSyncWorker(): () => Promise<void> {
   if (weatherTimer || weatherInFlight) return stopCityWeatherSyncWorker;
   weatherWorkerStopping = false;
+  weatherWorkerStartedAt = new Date().toISOString();
 
   const scheduleDailyStart = () => {
     if (weatherWorkerStopping) return;
     automaticBatchNumber = 0;
     const delay = Math.max(1_000, nextCityWeatherAutomaticRun().getTime() - Date.now());
+    weatherNextRunAt = new Date(Date.now() + delay).toISOString();
     weatherTimer = setTimeout(runAutomaticBatch, delay);
     weatherTimer.unref?.();
   };
@@ -738,21 +748,21 @@ export function startCityWeatherSyncWorker(): () => Promise<void> {
   const scheduleFollowUp = () => {
     if (weatherWorkerStopping) return;
     weatherTimer = setTimeout(runAutomaticBatch, AUTOMATIC_SYNC_FOLLOW_UP_MS);
+    weatherNextRunAt = new Date(Date.now() + AUTOMATIC_SYNC_FOLLOW_UP_MS).toISOString();
     weatherTimer.unref?.();
   };
 
   const runAutomaticBatch = () => {
     weatherTimer = null;
+    weatherNextRunAt = null;
     if (weatherInFlight) {
       scheduleFollowUp();
       return;
     }
     automaticBatchNumber += 1;
-    weatherInFlight = syncDueCityWeather().then((result) => {
-      const mayHaveMoreDue = result.status === "quota_exhausted"
-        || result.skipped > 0
-        || result.requested >= DEFAULT_BATCH_SIZE;
-      if (mayHaveMoreDue && automaticBatchNumber < AUTOMATIC_SYNC_MAX_BATCHES) scheduleFollowUp();
+    weatherInFlight = syncDueCityWeather().then(async (result) => {
+      const latest = await readCityWeatherAdminStatus();
+      if (shouldContinueCityWeatherCycle(result.status, latest.inventory.due, automaticBatchNumber)) scheduleFollowUp();
       else scheduleDailyStart();
     }).catch((error) => {
       console.error("[city-weather] automatic batch failed", safeErrorCode(error));
@@ -779,6 +789,8 @@ export function startCityWeatherSyncWorker(): () => Promise<void> {
 
 export async function stopCityWeatherSyncWorker(): Promise<void> {
   weatherWorkerStopping = true;
+  weatherWorkerStartedAt = null;
+  weatherNextRunAt = null;
   if (weatherTimer) clearTimeout(weatherTimer);
   clearManualContinuation();
   weatherTimer = null;

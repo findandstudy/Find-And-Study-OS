@@ -4,25 +4,27 @@ import test from "node:test";
 import {
   BackgroundJobCoordinator,
   backgroundJobsEnabled,
+  cityWeatherWorkerEnabled,
   type BackgroundJobDefinition,
 } from "../src/lib/backgroundJobs.js";
 
 class FakeAdvisoryDatabase {
-  owner: symbol | null = null;
+  owners = new Map<unknown, symbol>();
   pool() {
     const id = Symbol("client");
     const thisDb = this;
     return {
       async connect() {
         return {
-          async query<T>(sql: string) {
+          async query<T>(sql: string, values: unknown[] = []) {
+            const key = values[0];
             if (sql.includes("pg_try_advisory_lock")) {
-              const locked = thisDb.owner === null;
-              if (locked) thisDb.owner = id;
+              const locked = !thisDb.owners.has(key);
+              if (locked) thisDb.owners.set(key, id);
               return { rows: [{ locked }] as T[] };
             }
-            if (sql.includes("pg_advisory_unlock") && thisDb.owner === id)
-              thisDb.owner = null;
+            if (sql.includes("pg_advisory_unlock") && thisDb.owners.get(key) === id)
+              thisDb.owners.delete(key);
             return { rows: [] as T[] };
           },
           release() {},
@@ -216,4 +218,28 @@ test("dedicated social workers heartbeat, contain transient ticks and close thei
       assert.match(worker, /resolveSocialCreativeGate/);
     }
   }
+});
+
+
+test("weather opt-in is strict and never enables unrelated schedulers", async () => {
+  assert.equal(cityWeatherWorkerEnabled({NODE_ENV:"production"}), false);
+  assert.equal(cityWeatherWorkerEnabled({BACKGROUND_JOBS_ENABLED:"false",CITY_WEATHER_WORKER_ENABLED:"true"}), true);
+  for (const value of ["false","TRUE","invalid",""]) assert.equal(cityWeatherWorkerEnabled({BACKGROUND_JOBS_ENABLED:"true",CITY_WEATHER_WORKER_ENABLED:value}),false);
+  assert.equal(cityWeatherWorkerEnabled({BACKGROUND_JOBS_ENABLED:"true"}),true);
+  const db = new FakeAdvisoryDatabase(), timers = fakeTimers();
+  let generalStarts=0, weatherStarts=0;
+  const general = new BackgroundJobCoordinator(db.pool(),[{name:"unrelated",offsetMs:0,start:()=>{generalStarts++}}],timers.schedule,timers.cancel);
+  const weather = new BackgroundJobCoordinator(db.pool(),[{name:"weather",offsetMs:0,start:()=>{weatherStarts++}}],timers.schedule,timers.cancel,"weather");
+  const duplicate = new BackgroundJobCoordinator(db.pool(),[],timers.schedule,timers.cancel,"weather");
+  assert.equal(await general.start(false),false);
+  assert.equal(await weather.start(true),true);
+  assert.equal(await duplicate.start(true),false);
+  for(const t of timers.pending)t.callback();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(generalStarts,0);assert.equal(weatherStarts,1);
+  // A general leader cannot steal the weather lock, and both namespaces coexist.
+  assert.equal(await general.start(true),true);assert.equal(db.owners.size,2);
+  await weather.shutdown();assert.equal(db.owners.size,1);
+  assert.equal(await duplicate.start(true),true);
+  await duplicate.shutdown();await general.shutdown();assert.equal(db.owners.size,0);
 });

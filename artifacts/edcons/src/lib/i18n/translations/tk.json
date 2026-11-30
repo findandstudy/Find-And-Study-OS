@@ -2261,6 +2261,7 @@
     "weatherQuotaResetsAt": "Indiki sorag mümkinçiligi takmynan {date} wagtynda elýeterli bolar; doly sagatlyk mümkinçilik takmynan {fullDate} wagtynda dikeldiler.",
     "weatherAutomaticRefresh": "Her gün 00:00-dan soň awtomatik täzeleme",
     "weatherAutomaticRefreshHelp": "Stambul wagty bilen 00:05-de başlanýar we gijeki döwür tamamlanýança her sagatda 45-e çenli şäherden ybarat toparlar bilen dowam edýär. Täzelenme şowsuz bolsa, soňky üstünlikli alnan maglumatlar saklanýar.",
+    "weatherSchedulerPaused": "Awtomatiki täzelenmeler duruzyldy. Meýilleşdiriji işlemeýär.",
     "weatherNextAutomaticRun": "Indiki awtomatik başlangyç: {date}",
     "weatherNextContinuationRun": "Indiki dowam ediş topary: {date}",
     "weatherLastRun": "Soňky işlediliş: {date} · {refreshed} täzelendi · {failed} şowsuz boldy",
