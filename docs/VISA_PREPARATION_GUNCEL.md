@@ -1,3 +1,8 @@
+# Güncel — 30 Kasım 2026, gerçek AI GPA ve sınav puanı kabulü
+
+[PR74](https://github.com/findandstudy/Find-And-Study-OS/pull/74) / [Kabul kanıtı](STUDENT_AI_SCORE_INTAKE_ACCEPTANCE_2026-11-30.md). Staging763afd5b/release201547. Gerçek OpenAI sentetik PDF'den3.75/4+IELTS Academic6.5 doğru okudu. Seçim+açıkonay/kayıt/yenileme PASS; başlangıç profil20alan geri yüklendi. Öğrenci upload eski belgeyi otomatik arşivlemesin düzeltmesi dağıtıldı. Eski5belge korunur; ilk testte arşivlenen49 auditlegeri getirildi, yalnız recoveryupdatedAt değişti. İki yeni sentetikPDF51/52;14rapor/ikiPDFhash/katalog/workflow aynı. Dar AItestizni kaldırıldı, globalsOFF korunur; gerçek öğrenci AI rollout'u değildir.206PASS1DBSKIP/build/typecheck/üçexactcodeCISUCCESS. Production/Next/migration/grant/gerçekmesaj yok.
+
+---
 # Güncel — 30 Kasım 2026, Exams ve sınav bazlı puan kontrolü
 
 [Taslak PR70](https://github.com/findandstudy/Find-And-Study-OS/pull/70) / [Kabul notu](EXAM_SCORE_CATALOG_2026-11-30.md). Staging9db45cad/release staging-20261130T185048Z-9db45cad5c61 dağıtıldı. Catalog → Options → Exams ayrı panel;9 resmî ölçek adminUI'dan eklendi. Öğrenci/staff/agent/public/Inbox/AI review/matching/program şartlarında ortak sınav+puan kontrolü, server-side range/step doğrulama. Legacy skor ve türsüz program eşikleri korunur; belirsiz dil kanıtı otomatik ret üretemez. UI IELTS6.5 save/reload,TOEFL121→422/önceki değer aynı,adminstep0disabled/seedidempotent PASS; test puanı geri alındı. Eski5belge birebir aynı;vize38/140/workflow/12+2rapor/ikiPDFhash aynı. Kod2b8f üçCI SUCCESS46488037775/46488037855/46488037918. Build/deploy PASS; production/Next/migration/grant/model/send yok.
