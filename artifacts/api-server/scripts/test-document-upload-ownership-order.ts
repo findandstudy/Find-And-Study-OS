@@ -243,3 +243,5 @@ for (const target of ["document", "lead"] as const) {
   }
   assert.equal((await invoke('document','student',true,{applicationId:4999,respondingToNoteId:4201})).status,403);
  });
+
+test('explicit student/application mismatches stop before object access for staff too',async()=>{owner=userId;storedBody=validBody;const response=await invoke('document','admin',true,{applicationId:4001,studentId:8002});assert.equal(response.status,409);assert.equal(response.body.code,'DOCUMENT_APPLICATION_MISMATCH');assert.equal(inserted,undefined);assert.equal(events.includes('read-bytes'),false);});

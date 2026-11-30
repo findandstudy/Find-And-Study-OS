@@ -206,6 +206,11 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
     }
   }
 
+  // An authorized student and an authorized application must still be the same pair.
+  if (applicationId && studentId) {
+    const [boundApp] = await db.select({studentId: applicationsTable.studentId}).from(applicationsTable).where(and(eq(applicationsTable.id,Number(applicationId)),isNull(applicationsTable.deletedAt)));
+    if (!boundApp || boundApp.studentId !== Number(studentId)) {res.status(409).json({error:"Student and application do not match",code:"DOCUMENT_APPLICATION_MISMATCH"});return;}
+  }
   const responseNoteId = respondingToNoteId == null ? null : Number(respondingToNoteId);
   if (responseNoteId !== null && (!Number.isSafeInteger(responseNoteId) || responseNoteId <= 0 || !Number.isSafeInteger(applicationId) || applicationId <= 0)) {
     res.status(400).json({error:"A document response requires a valid request and application"});return;
