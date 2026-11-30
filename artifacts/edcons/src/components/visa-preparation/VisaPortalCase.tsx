@@ -394,7 +394,14 @@ export function VisaPortalCase({
             </p>
           ) : (
             view.rows.map(
-              ({ check, document, provided, verified, notApplicable }) => {
+              ({
+                check,
+                document,
+                provided,
+                verified,
+                notApplicable,
+                needsFile,
+              }) => {
                 const issue = ["expired", "conflicting", "unreadable"].includes(
                   check.state,
                 );
@@ -449,13 +456,15 @@ export function VisaPortalCase({
                               ? stateLabel("verified")
                               : notApplicable
                                 ? stateLabel("not_applicable")
-                                : provided
-                                  ? t(
-                                      view.historical
-                                        ? "visaPortal.provided"
-                                        : "visaWorkflow.awaitingAssessment",
-                                    )
-                                  : stateLabel(issue ? check.state : "missing")}
+                                : issue
+                                  ? stateLabel(check.state)
+                                  : provided
+                                    ? t(
+                                        view.historical
+                                          ? "visaPortal.provided"
+                                          : "visaWorkflow.awaitingAssessment",
+                                      )
+                                    : stateLabel("missing")}
                           </span>
                         </div>
                         {check.condition && (
@@ -469,14 +478,13 @@ export function VisaPortalCase({
                           </p>
                         )}
                       </div>
-                      {!provided &&
-                        !notApplicable &&
+                      {needsFile &&
                         item.application.recordBinding &&
                         fileInput(check.code, check.name)}
                     </div>
                     {!notApplicable && item.application.recordBinding && (
                       <div className="ms-9 mt-2">
-                        {!provided ? (
+                        {needsFile ? (
                           reuse(check.code, check.name)
                         ) : (
                           <details>

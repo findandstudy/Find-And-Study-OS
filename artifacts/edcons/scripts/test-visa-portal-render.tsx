@@ -39,7 +39,7 @@ const item = {
 } as unknown as PortalVisaCase;
 const bridge = {
   applicationId: 6,
-  existingDocuments: [],
+  existingDocuments: [{ id: 7, name: "TEST existing document", type: "TEST" }],
 } as unknown as VisaBridgeResponse;
 const noop = () => {};
 const asyncNoop = async () => {};
@@ -101,6 +101,27 @@ for (const lang of SUPPORTED_LANGUAGES) {
   assert.ok(
     /type="file"[^>]*disabled=""/.test(blocked),
     lang + " blocked source must retain disabled uploads",
+  );
+  const renewal = render({
+    ...item,
+    documents: [
+      {
+        requirementCode: check.code,
+        version: 1,
+        sourceDocumentId: 7,
+        deleted: false,
+        receivedAt: "2026-11-29",
+      },
+    ] as PortalVisaCase["documents"],
+    checklist: [{ ...check, state: "expired" }] as PortalVisaCase["checklist"],
+  });
+  assert.ok(
+    renewal.includes("expired"),
+    lang + " replacement reason must remain visible",
+  );
+  assert.ok(
+    renewal.includes('type="file"') && !renewal.includes("<details"),
+    lang + " required replacement must have a direct upload",
   );
   client.clear();
 }

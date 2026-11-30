@@ -48,7 +48,11 @@ export function visaPortalView(
       check.requirement === "conditional" &&
       check.state === "not_applicable" &&
       !item.assessmentBlocked;
-    return { check, document, provided, verified, notApplicable };
+    const needsFile =
+      !notApplicable &&
+      (!provided ||
+        ["expired", "conflicting", "unreadable"].includes(check.state));
+    return { check, document, provided, verified, notApplicable, needsFile };
   });
   return {
     reports,
@@ -57,8 +61,7 @@ export function visaPortalView(
     rows,
     provided: rows.filter((r) => r.provided && !r.notApplicable).length,
     missing: rows.filter(
-      (r) =>
-        !r.provided && !r.notApplicable && r.check.requirement !== "optional",
+      (r) => r.needsFile && r.check.requirement !== "optional",
     ).length,
   };
 }
