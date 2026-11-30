@@ -16,4 +16,7 @@ export interface PreviewTarget {
   downloadHref?: string;
   /** Revoke the href (a blob: URL) when the modal closes. */
   revokeOnClose?: boolean;
+  /** Render a fetched private PDF without relying on a browser PDF plugin. */
+  canvasPdf?: boolean;
+  pdfData?: ArrayBuffer;
 }

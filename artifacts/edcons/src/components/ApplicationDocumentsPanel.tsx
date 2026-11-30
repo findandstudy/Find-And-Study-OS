@@ -13,6 +13,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useI18n } from "@/hooks/use-i18n";
 import { downloadApplicationStageDocument } from "@/lib/downloadApplicationStageDocument";
+import { StudentIssuedDocuments } from "@/components/StudentIssuedDocuments";
 import { validateApplicationDocumentFileObj as validateFile, sanitizeFileName, APPLICATION_DOCUMENT_ACCEPT_ATTRIBUTE, APPLICATION_DOCUMENT_HELP_TEXT } from "@/lib/fileUploadValidation";
 
 const BASE_URL = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
@@ -109,6 +110,10 @@ export function ApplicationDocumentsPanel({ applicationId, userRole, userId, cur
     if (translated !== `apply.appDocLabel_${category}`) return translated;
     return FALLBACK_LABELS[category] || category;
   }
+  const readonlyStudentDocuments = (allDocs as any[]).filter(doc => {
+    const category = doc.stage === "upload_payment" ? "deposit_paid" : doc.stage;
+    return !doc.isMissingDocNote && ((stageByKey.get(category)?.uploadPermissionLevel ?? "none") !== "everyone" || isFutureCategory(category));
+  });
 
   return (
     <div className={compact ? "space-y-3" : "bg-card rounded-2xl border shadow-sm p-6 space-y-4"}>
@@ -118,6 +123,11 @@ export function ApplicationDocumentsPanel({ applicationId, userRole, userId, cur
       </h2>
 
       <div className="space-y-3">
+        {compact && userRole === "student" && <StudentIssuedDocuments
+          applicationId={applicationId}
+          label={getCategoryLabel}
+          documents={readonlyStudentDocuments}
+        />}
         {docCategories.map(category => {
           const docs = (allDocs as any[]).filter(
             (d: any) => (d.stage === category || (category === "deposit_paid" && d.stage === "upload_payment")) && !d.isMissingDocNote
@@ -128,6 +138,7 @@ export function ApplicationDocumentsPanel({ applicationId, userRole, userId, cur
           if (isFuture && docs.length === 0) return null;
           const stageMeta = stageByKey.get(category);
           const uploadLevel = (stageMeta?.uploadPermissionLevel ?? "none") as string;
+          if (compact && userRole === "student" && (uploadLevel !== "everyone" || isFuture)) return null;
           return (
             <CategorySection
               isAgent={isAgent}
