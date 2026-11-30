@@ -1,3 +1,16 @@
+# Güncel — 30 Kasım 2026, eski rol envanteri ve CI
+
+[Taslak PR62](https://github.com/findandstudy/Find-And-Study-OS/pull/62) · [Convergence CI](https://github.com/findandstudy/Find-And-Study-OS/actions/runs/46414884888) · [Ayrıntılı kabul notu](LEGACY_ROLE_INVENTORY_RECONCILIATION_2026-11-30.md)
+
+77 eski rol envanteri sapması,37 mevcut+5 yeni dosyanın guard/snapshot incelemesiyle giderildi: **89 dosya /1.016 kaynak rota bildirimi /0 hata**. Eski enforcement/owner/politika ve47 etkilenmeyen kayıt korundu;42 dosya legacy_quarantine durumunda kaldı.88 toplam karantina/1 mevcut corridor/0 public_reviewed; strict87 rota bildiren dosyayı reddetmeye devam eder. Writer239/239,3.076surface,0pilotallow/239quarantine; iki tarayıcı/workflow aynıdır.
+
+CI'nın sonraki aşaması OpenAI/Anthropic read-only credential-check kapatma açığını gösterdi; mevcut deployment gate'e bağlandı, testler gevşetilmedi.10/10 güvenlik testi PASS. Eski başvuru CAS statik beklentisi mevcut exact-microsecond sürüm koşuluna uyarlandı; atomikUPDATE ve precision-truncation reddi ek kontrolleriyle16/16PASS, başvuru runtime değişmedi.11rol+7writer+11Linux gate=29/29PASS; ek23 güvenlik grubu yerelde hatasız tamamlandı.
+
+**Exact kod eccd95b4 CI: Convergence4/4, Institution3/3, Portal3/3 — toplam10/10SUCCESS.** Envanter ve live security regressions dahil geçti. Sonuç merge/rollout/production yetkisi değildir;PRdraft,strictNO-GO/frozenreview sınırları korunur.
+
+Vize kodu/UI/PDF, kaynaklar, belgeler, raporlar, rıza/skor ve DB değiştirilmedi. Tek uygulama kodu farkı entegrasyon credential-check kapatma koşulunu sıkılaştırır ve branch'tedir. Deploy/migration/model/send yok;staging5fef702083729b67b780a9bfd1b94c1e95e99e6f/release staging-20261130T112937Z-5fef70208372 aynıdır. Mevcut untrackedPDF/output korunur;bu görev yeni UI testi iddiası taşımaz.
+
+---
 # Güncel — 30 Kasım 2026, 27 writer sınıflandırması
 
 [Taslak PR61](https://github.com/findandstudy/Find-And-Study-OS/pull/61) · [CI run46411363311](https://github.com/findandstudy/Find-And-Study-OS/actions/runs/46411363311) · [Ayrıntılı doğrulama](TENANT_WRITER_CLASSIFICATION_2026-11-30.md)
