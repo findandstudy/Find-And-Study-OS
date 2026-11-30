@@ -29,7 +29,7 @@ if(images){
  const scans=[];
  for(const doc of [docs[0]!,docs[2]!]){
   const parser=new PDFParse({data:doc.bytes});
-  try{const result=await parser.getScreenshot({scale:1,imageBuffer:true,imageDataUrl:false,partial:[1]});const bytes=Buffer.from(result.pages[0]!.data);scans.push({...doc,bytes,hash:visaHash(bytes.toString('base64'))});}
+  try{const result=await parser.getScreenshot({scale:2,imageBuffer:true,imageDataUrl:false,partial:[1]});const bytes=Buffer.from(result.pages[0]!.data);scans.push({...doc,bytes,hash:visaHash(bytes.toString('base64'))});}
   finally{await parser.destroy();}
  }
  docs=scans;
@@ -39,8 +39,8 @@ try{
  for(let i=0;i<docs.length;i++){
   const [result]=await runVisaDocumentReview(fixture.catalog,item,[docs[i]!],today,env);
   assert.ok(result);
-  if(i===0)assert.equal(result.status,'verified');else{assert.notEqual(result.status,'verified');assert.equal(result.areas.currency,false);}
   console.log(JSON.stringify({format:images?'png':'pdf',benchmark:i+1,status:result.status,areas:result.areas,sourceVersion:result.sourceVersion}));
+  if(i===0)assert.equal(result.status,'verified');else{assert.notEqual(result.status,'verified');assert.equal(result.areas.currency,false);}
  }
  console.log(`VISA_PROVIDER_SMOKE_PASS ${docs.length}/${docs.length} synthetic ${images?'PNG scans':'PDFs'}; no record mutation`);
 }finally{const {pool}=await import('@workspace/db');await pool.end();}
