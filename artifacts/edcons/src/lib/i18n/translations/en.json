@@ -11739,7 +11739,8 @@
     "sharedTools": "AI instructions and Excel import/export are shared across destinations. Check destination and route codes in every workbook before importing.",
     "caseScope": "Only authorized TEST cases are shown. This is a read-only overview of consent, document checks and dated reports; real student access remains closed.",
     "sharedRoutes": "Additional routes using this source",
-    "workbookCapacity": "Up to 20,000 data rows and 8 MB per workbook. Preview: 100 rows per page."
+    "workbookCapacity": "Up to 20,000 data rows and 8 MB per workbook. Preview: 100 rows per page.",
+    "maintenance": "Source review queue"
   },
   "visaPortal": {
     "reports": "Report history",

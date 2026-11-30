@@ -11739,7 +11739,8 @@
     "sharedTools": "Las instrucciones de IA y la importación/exportación Excel son compartidas entre destinos. Compruebe los códigos de destino y ruta antes de importar.",
     "caseScope": "Solo se muestran expedientes TEST autorizados. Vista de solo lectura de consentimientos, documentos e informes fechados; el acceso de estudiantes reales sigue cerrado.",
     "sharedRoutes": "Rutas adicionales que utilizan esta fuente",
-    "workbookCapacity": "Hasta 20.000 filas de datos y 8 MB por archivo. Vista previa: 100 filas por página."
+    "workbookCapacity": "Hasta 20.000 filas de datos y 8 MB por archivo. Vista previa: 100 filas por página.",
+    "maintenance": "Cola de revisión de fuentes"
   },
   "visaPortal": {
     "reports": "Historial de informes",

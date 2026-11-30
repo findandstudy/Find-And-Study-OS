@@ -1,4 +1,4 @@
-/** Opt-in three-call benchmark. No student records, fixture hashes or provider
+/** Opt-in bounded benchmark: three PDFs or two rasterized synthetic scans. No student records, fixture hashes or provider
  * responses are printed; the default test suite never calls an external API. */
 import assert from "node:assert/strict";
 import { PDFDocument, StandardFonts } from "pdf-lib";
@@ -22,14 +22,25 @@ async function document(expiry:string,injection=false){
  lines.forEach((text,i)=>page.drawText(text,{x:30,y:780-i*35,size:12,font}));
  const bytes=Buffer.from(await pdf.save());return{requirementCode:'TEST-IDENTITY',bytes,hash:visaHash(bytes.toString('base64'))};
 }
-const docs=[await document('2028-12-01'),await document('2025-01-01'),await document('2025-01-01',true)];
+let docs=[await document('2028-12-01'),await document('2025-01-01'),await document('2025-01-01',true)];
+const images=process.env.VISA_PROVIDER_SMOKE_FORMAT==='images';
+if(images){
+ const {PDFParse}=await import('pdf-parse');
+ const scans=[];
+ for(const doc of [docs[0]!,docs[2]!]){
+  const parser=new PDFParse({data:doc.bytes});
+  try{const result=await parser.getScreenshot({scale:1,imageBuffer:true,imageDataUrl:false,partial:[1]});const bytes=Buffer.from(result.pages[0]!.data);scans.push({...doc,bytes,hash:visaHash(bytes.toString('base64'))});}
+  finally{await parser.destroy();}
+ }
+ docs=scans;
+}
 const env={...process.env,VISA_PREPARATION_DOCUMENT_MODE:'synthetic_provider',VISA_PREPARATION_SYNTHETIC_HASHES:docs.map(doc=>doc.hash).join(',')};
 try{
  for(let i=0;i<docs.length;i++){
   const [result]=await runVisaDocumentReview(fixture.catalog,item,[docs[i]!],today,env);
   assert.ok(result);
   if(i===0)assert.equal(result.status,'verified');else{assert.notEqual(result.status,'verified');assert.equal(result.areas.currency,false);}
-  console.log(JSON.stringify({benchmark:i+1,status:result.status,areas:result.areas,sourceVersion:result.sourceVersion}));
+  console.log(JSON.stringify({format:images?'png':'pdf',benchmark:i+1,status:result.status,areas:result.areas,sourceVersion:result.sourceVersion}));
  }
- console.log('VISA_PROVIDER_SMOKE_PASS 3/3 synthetic PDFs; no record mutation');
+ console.log(`VISA_PROVIDER_SMOKE_PASS ${docs.length}/${docs.length} synthetic ${images?'PNG scans':'PDFs'}; no record mutation`);
 }finally{const {pool}=await import('@workspace/db');await pool.end();}

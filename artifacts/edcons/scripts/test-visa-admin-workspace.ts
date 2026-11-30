@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { visaSourceMaintenance } from "../src/components/visa-preparation/visaAdminSummary";
 import test from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
 import type { VisaCatalogResponse, VisaRoute } from "@workspace/api-zod";
@@ -42,6 +43,25 @@ function fixture(): VisaCatalogResponse {
     activeSourceChecks: {},
   };
 }
+
+test("source maintenance preserves active and draft impacts without changing approval or dates",()=>{
+  const current=fixture(),today='2026-11-30';
+  const data={code:'TEST-SOURCE',routeCode:'TEST-ROUTE',institution:'TEST authority',url:'https://authority.example.invalid',text:'TEST source evidence',checkedOn:today,validThrough:'2026-12-20',conflict:false};
+  current.catalog.sources[data.code]={activeVersion:2,versions:[{version:2,data,publishedBy:2,publishedAt:today}],draft:{data:{...data,routeCode:'TEST-SECOND'},editors:[1],savedAt:today}};
+  current.catalog.routes[route.code]={activeVersion:1,versions:[{version:1,data:route,sourceVersions:{'TEST-SOURCE':1},publishedBy:2,publishedAt:today}]};
+  current.catalog.routes['TEST-SECOND']={versions:[],draft:{data:{...route,code:'TEST-SECOND'},editors:[1],savedAt:today}};
+  const before=JSON.stringify(current),rows=visaSourceMaintenance(current,today);
+  assert.equal(rows.length,1);assert.deepEqual(rows[0]?.routes,['TEST-ROUTE','TEST-SECOND']);
+  assert.deepEqual(rows[0]?.changedPins,['TEST-ROUTE']);assert.equal(rows[0]?.urgent,true);
+  assert.equal(JSON.stringify(current),before);
+});
+test("current sources outside review horizon stay out; same-day and upcoming checks remain visible",()=>{
+  const current=fixture(),data={code:'TEST-SOURCE',routeCode:'TEST-ROUTE',institution:'TEST authority',url:'https://authority.example.invalid',text:'TEST source evidence',checkedOn:'2026-11-30',validThrough:'2026-12-20',conflict:false};
+  current.catalog.sources[data.code]={activeVersion:1,versions:[{version:1,data,publishedBy:2,publishedAt:'2026-11-30'}]};
+  assert.equal(visaSourceMaintenance(current,'2026-11-30').length,0);
+  data.validThrough='2026-12-06';assert.equal(visaSourceMaintenance(current,'2026-11-30')[0]?.urgent,false);
+  assert.equal(visaSourceMaintenance(current,'2026-12-01')[0]?.urgent,true);
+});
 test("registry country with no approved routes is never presented as ready", () => {
   const current = fixture();
   assert.equal(visaDestinationSummary(current, "2026-11-29")[0]?.approved, 0);
