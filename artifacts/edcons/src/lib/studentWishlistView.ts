@@ -163,38 +163,3 @@ export async function runWishlistBatch(
   }
   return { done, failed: undefined, pending: [] as number[] };
 }
-export function wishlistCsv(programs: WishlistProgram[], today: string) {
-  const cell = (value: unknown) => {
-    let text = String(value ?? "");
-    if (/^[\s\uFEFF]*[=+@-]/u.test(text) || /^[\t\r\n]/.test(text))
-      text = "'" + text;
-    return '"' + text.replaceAll('"', '""') + '"';
-  };
-  return (
-    "\uFEFF" +
-    [
-      [
-        "Program",
-        "University",
-        "Country",
-        "City",
-        "Study level",
-        "Language",
-        "Tuition",
-        "Currency",
-      ],
-      ...programs.map((p) => [
-        p.name,
-        p.universityName,
-        p.universityCountry,
-        p.universityCity,
-        p.degree,
-        p.language,
-        wishlistFee(p, today),
-        p.currency ?? "USD",
-      ]),
-    ]
-      .map((row) => row.map(cell).join(","))
-      .join("\r\n")
-  );
-}
