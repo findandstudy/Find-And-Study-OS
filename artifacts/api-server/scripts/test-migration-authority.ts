@@ -269,6 +269,14 @@ test("production prefix and canonical additive migration tail are pinned", () =>
       "0141_website_seo_technical_policy",
       "0142_program_enrolment_fee_refund_process",
       "0143_university_application_calendar_price_lists",
+      "0144_independent_work_pipelines",
+      "0145_configurable_deadline_reminders",
+      "0146_all_pipeline_notifications",
+      "0147_student_activation_authority",
+      "0148_pipeline_notice_transition_binding",
+      "0149_visa_preparation_catalog",
+      "0150_blog_category_hierarchy",
+      "0151_visa_preparation_synthetic_workflow",
     ],
   );
 
