@@ -56,9 +56,17 @@ export function VisaAdminStudents() {
         ? "sign.verified"
         : state === "missing"
           ? "visaPreparation.missing"
-          : state === "optional" || state === "not_applicable"
+          : state === "optional"
             ? "common.optional"
-            : "common.pending",
+            : state === "not_applicable"
+              ? "visaWorkflow.notApplicable"
+              : state === "conflicting"
+                ? "visaPreparation.sourceConflict"
+                : state === "expired"
+                  ? "stageDocs.validUntilExpired"
+                  : state === "unreadable"
+                    ? "visaWorkflow.unreadable"
+                    : "common.pending",
     );
   const status = (row: (typeof cases)[number]) =>
     t(
@@ -207,9 +215,9 @@ export function VisaAdminStudents() {
                   >
                     <span>
                       {check.name}
-                      {check.critical && (
+                      {check.requirement && (
                         <Badge variant="outline" className="ms-2">
-                          {t("common.required")}
+                          {t(check.requirement === "conditional" ? "visaPreparation.conditional" : check.requirement === "optional" ? "common.optional" : "common.required")}
                         </Badge>
                       )}
                     </span>
