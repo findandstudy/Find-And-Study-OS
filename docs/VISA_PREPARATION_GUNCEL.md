@@ -1,3 +1,12 @@
+# Güncel — 30 Kasım 2026, vize seçimi ve toplu işlemler
+
+[Taslak PR64](https://github.com/findandstudy/Find-And-Study-OS/pull/64) · [Ayrıntılı kabul ve dağıtım notu](VISA_BULK_ACTIONS_2026-11-30.md)
+
+Kod2d5ab984: destinasyon/rota/kaynak/öğrenci seçimi, tüm görünenleri seçme, kısmi seçim, CSV özeti; destinasyon duraklat/aç, bağımsız onay ve kaynak denetimli rota/kaynak yayın/arşiv, seçili öğrencilerin son raporları. Filtre/revision değişimi seçimi temizler; ilk hatada durur, tamamlanan/atlanan/hatalı/işlenmeyenler ayrıdır.23dil. Öğrenci tarafına mutation veya mesaj eklenmedi. Yerel51/51PASS,TypeScript/build/i18nPASS; güvenlik envanterleri0hata.
+
+**Staging henüz uygulanmadı.** Yalnız29frontend/test dosyalı ac125165 adayı ayrı worktree’de derlendi:357PASS+1DBSKIP/0FAIL,build exit0. API dist hash eski image ile aynıdır. Eski staging5fef7020 korunur. Sunucunun eski staging zinciri GitHub’da yok ve push GitHub girişi istiyor; exact remote kapısı nedeniyle deploy yapılmadı. Feature branch’i doğrudan geçirip138ilgisiz dosyayı değiştirme. Katalog/iş akışı hashleri,38rota/140kaynak ve12/2rapor+ikiPDFhash aynı. Kullanıcı GitHub push girişini tamamladıktan sonra aday dağıtımı ve gerçek staging UI kabulü yapılacak.
+
+---
 # Güncel — 30 Kasım 2026, Türkiye kaynak taslakları
 
 [Taslak PR63](https://github.com/findandstudy/Find-And-Study-OS/pull/63) · [Kaynak teslim commit’i eb95bf34](https://github.com/findandstudy/Find-And-Study-OS/commit/eb95bf341e40c7276505b73c50db5a2d17ad2910) · [Staging yönetimi](https://staging.findandstudy.com/admin/visa-preparation) · [Ayrıntılı kontrol](VISA_TURKEY_SOURCE_REVIEW_2026-11-30.md) · [İçe aktarılan TEST dosyası](evidence/TEST_TURKEY_REVIEWED_DRAFTS_2026-11-30.xlsx)
