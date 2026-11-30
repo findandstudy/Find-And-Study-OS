@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import {
   Check,
   CheckCircle2,
+  ChevronDown,
   CircleAlert,
   Download,
   Eye,
@@ -452,9 +453,10 @@ export function VisaPortalCase({
                   </summary>
                   <div className="divide-y border-t">
                     {otherDocuments.map((row) => (
-                      <details key={row.check.code} className="px-3">
-                        <summary className="cursor-pointer py-2.5 text-sm">
-                          <span className="inline-flex max-w-full items-center gap-2 align-middle">
+                      <details key={row.check.code} className="group/document px-3">
+                        <summary className="flex cursor-pointer list-none items-start gap-2 py-2.5 text-sm [&::-webkit-details-marker]:hidden">
+                          <ChevronDown aria-hidden="true" className="mt-1 h-3 w-3 shrink-0 transition-transform group-open/document:rotate-180" />
+                          <span className="flex min-w-0 items-start gap-2">
                             {row.provided ? (
                               <Check className="h-4 w-4 shrink-0 text-primary" />
                             ) : (
