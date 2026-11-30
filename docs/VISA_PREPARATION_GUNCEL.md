@@ -1,6 +1,6 @@
 # Güncel — 30 Kasım 2026, Türkiye kaynak taslakları
 
-[Staging yönetimi](https://staging.findandstudy.com/admin/visa-preparation) · [Ayrıntılı kontrol](VISA_TURKEY_SOURCE_REVIEW_2026-11-30.md) · [İçe aktarılan TEST dosyası](evidence/TEST_TURKEY_REVIEWED_DRAFTS_2026-11-30.xlsx)
+[Taslak PR63](https://github.com/findandstudy/Find-And-Study-OS/pull/63) · [Kaynak teslim commit’i eb95bf34](https://github.com/findandstudy/Find-And-Study-OS/commit/eb95bf341e40c7276505b73c50db5a2d17ad2910) · [Staging yönetimi](https://staging.findandstudy.com/admin/visa-preparation) · [Ayrıntılı kontrol](VISA_TURKEY_SOURCE_REVIEW_2026-11-30.md) · [İçe aktarılan TEST dosyası](evidence/TEST_TURKEY_REVIEWED_DRAFTS_2026-11-30.xlsx)
 
 135 kaynak ve36 rota taslağı resmî içerikle gözden geçirilerek normal admin Excel akışından kaydedildi. Dokuz NewDelhi/Nepal yetki alanı URL düzeltildi; Myanmar resmî1Ocak2026 listesiyle erişim/tarih belirsizliği kapandı ve beş süreç adımı tamamlandı. 38rota/140kaynak/626gereklilik, vatandaşlık/ikamet kimlikleri ve yayımlı TEST kayıtları korundu. Ulanbator fotoğraf5×6 birimi hâlâ belirsiz;8conflict korunur. Tarihler idari yeniden kontrol tarihidir, hukukî geçerlilik değildir.
 
