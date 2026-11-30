@@ -142,3 +142,15 @@ test("a provided conditional file stays in the file count even when no longer re
   assert.equal(view.missing, 0);
   assert.equal(view.rows[0].notApplicable, true);
 });
+
+
+test("completion uses current verified evidence, never an older completed report",()=>{
+ const item=fixture(); item.evaluationComplete=true;
+ assert.equal(visaPortalView(item,bridge).canComplete,true);
+ for(const patch of [{evaluationComplete:false},{sourceBlocked:true},{assessmentBlocked:true},{checklist:[]}])assert.equal(visaPortalView({...item,...patch},bridge).canComplete,false);
+ item.checklist=[{...check,requirement:"conditional",state:"unresolved"}] as PortalVisaCase["checklist"];
+ assert.equal(visaPortalView(item,bridge).rows[0]!.conditionUnresolved,true);
+ assert.equal(visaPortalView(item,bridge).canComplete,false);
+  item.checklist=[{...check,requirement:"conditional",state:"not_applicable"}] as PortalVisaCase["checklist"];
+  assert.equal(visaPortalView(item,bridge).canComplete,false);
+});

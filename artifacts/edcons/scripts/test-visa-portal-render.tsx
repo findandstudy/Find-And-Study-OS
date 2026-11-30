@@ -160,12 +160,21 @@ for (const lang of SUPPORTED_LANGUAGES) {
   assert.ok(!/<details[^>]*open[^>]*data-visa-documents="existing"/.test(complete));
   const attentionStart=html.indexOf('data-visa-documents="attention"');
   assert.ok(attentionStart>=0,lang+' visible missing section');
-  assert.ok(reportHtml.indexOf('data-visa-documents="attention"') < reportHtml.indexOf(t('visaPortal.latest')),lang+' missing section before report');
+  assert.ok(reportHtml.indexOf(t('visaPortal.latest')) < reportHtml.indexOf('data-visa-documents="attention"'),lang+' latest report remains above paginated missing documents');
   const mixed=render({...item,checklist:[check,{...check,code:'TEST-PROVIDED',name:'TEST provided compact',state:'verified'},{...check,code:'TEST-OPTIONAL',name:'TEST optional compact',requirement:'optional'}],documents:[{requirementCode:'TEST-PROVIDED',version:1,sourceDocumentId:7,receivedAt:'2026-11-30'}]} as unknown as PortalVisaCase);
   assert.ok(mixed.indexOf('TEST provided compact')>mixed.indexOf('data-visa-documents="existing"'),lang+' provided documents stay in compact disclosure');
   assert.ok(mixed.indexOf('TEST optional compact')>mixed.indexOf('data-visa-documents="existing"'),lang+' optional upload is not required attention');
   const stale=render({...item,sourceBlocked:true,documents:[{requirementCode:check.code,version:1,sourceDocumentId:7,receivedAt:'2026-11-30'}]} as unknown as PortalVisaCase);
   assert.ok(!stale.includes(t('visaPortal.noMissing')),lang+' stale checklist cannot claim no missing documents');
+  const large=render({...item,checklist:Array.from({length:16},(_,i)=>({...check,code:'TEST-'+i,name:'TEST missing '+i}))} as unknown as PortalVisaCase);
+  assert.equal((large.match(/type="file"/g)??[]).length,6,lang+' first page has six direct uploads');
+  assert.ok(large.includes('1 / 3'),lang+' all missing documents stay reachable via pagination');
+  const conditional=render({...item,checklist:[{...check,requirement:'conditional',state:'unresolved'}]} as unknown as PortalVisaCase);
+  assert.ok(conditional.includes('unresolved'),lang+' conditional uncertainty is not relabeled missing');
+  const completedButton=(markup:string)=>(markup.match(/<button[\s\S]*?<\/button>/g)??[]).find(button=>button.includes(t('visaWorkflow.completed')))!;
+  assert.ok(/ disabled(?:=|[ >])/.test(completedButton(html)),lang+' critical missing blocks completed report before click');
+  assert.ok(completedButton(html).includes('aria-describedby'),lang+' completion blocker has visible accessible explanation');
+  assert.ok(!/ disabled(?:=|[ >])/.test(completedButton(complete)),lang+' current verified complete case may produce final report');
   client.clear();
 }
 console.log(
