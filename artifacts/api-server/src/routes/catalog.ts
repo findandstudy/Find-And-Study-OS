@@ -1,3 +1,4 @@
+import { gradeRule, GRADE_DEFAULTS } from "@workspace/api-zod/grades";
 import { examRule, EXAM_DEFAULTS } from "@workspace/api-zod/exams";
 import { Router, type IRouter, json } from "express";
 import { createHash } from "node:crypto";
@@ -1527,7 +1528,7 @@ router.post("/programs/bulk", requireAuth, requireRole(...MANAGER_ROLES), bulkJs
 
 /* ─── CATALOG OPTIONS ──────────────────────────────────────── */
 
-const VALID_CATEGORIES = ["exams", "degree", "language", "duration", "fee_type", "intake", "field", "university_type", "documents", "currency"];
+const VALID_CATEGORIES = ["grading_systems", "exams", "degree", "language", "duration", "fee_type", "intake", "field", "university_type", "documents", "currency"];
 
 router.get("/catalog-options", async (_req, res): Promise<void> => {
   const data = await db.select().from(catalogOptionsTable).orderBy(asc(catalogOptionsTable.category), asc(catalogOptionsTable.sortOrder));
@@ -1537,6 +1538,21 @@ router.get("/catalog-options", async (_req, res): Promise<void> => {
     grouped[row.category].push(row);
   }
   res.json({ data, grouped });
+});
+
+router.post("/catalog-options/grading-systems/defaults", requireAuth, requireRole(...MANAGER_ROLES), async(req,res):Promise<void>=>{
+  const added=await db.transaction(async tx=>{
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(61742,931)`);
+    const current=await tx.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"grading_systems"));
+    let count=0;
+    for(const [i,entry] of GRADE_DEFAULTS.entries()){
+      if(current.some(o=>gradeRule(o.metadata)?.scale===entry.metadata.scale))continue;
+      await tx.insert(catalogOptionsTable).values({category:"grading_systems",value:entry.value,metadata:entry.metadata,sortOrder:i+1});count++;
+    }
+    return count;
+  });
+  await logAudit(req.user!.id,"seed_grading_systems","catalog_option",undefined,{added},req.ip);
+  res.json({added});
 });
 
 // Add missing official defaults only; never rewrite an administrator's rule or existing score.
@@ -1561,6 +1577,19 @@ router.post("/catalog-options", requireAuth, requireRole(...MANAGER_ROLES), asyn
   const { category, value, sortOrder = 0, metadata } = req.body;
   if (!category || !value) { res.status(400).json({ error: "category and value are required" }); return; }
   if (!VALID_CATEGORIES.includes(category)) { res.status(400).json({ error: "Invalid category" }); return; }
+  if(category==="grading_systems"){
+    const rule=gradeRule(metadata);
+    if(!rule||typeof value!=="string"||!value.trim()||value.length>80||!Number.isSafeInteger(sortOrder)||sortOrder<0||sortOrder>10000){res.status(400).json({error:"Invalid grading system"});return;}
+    const opt=await db.transaction(async tx=>{
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(61742,931)`);
+      const current=await tx.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"grading_systems"));
+      if(current.some(o=>gradeRule(o.metadata)?.scale===rule.scale))return null;
+      const [created]=await tx.insert(catalogOptionsTable).values({category:"grading_systems",value:value.trim(),metadata:rule,sortOrder}).returning();return created;
+    });
+    if(!opt){res.status(409).json({error:"Grading scale already exists"});return;}
+    await logAudit(req.user!.id,"create_catalog_option","catalog_option",opt.id,{category,value},req.ip);
+    res.status(201).json(opt);return;
+  }
   if (category === "exams") {
     const rule=examRule(metadata);
     if(!rule||typeof value!=="string"||!value.trim()||value.length>100) {res.status(400).json({error:"Invalid exam definition"});return;}
@@ -1589,6 +1618,10 @@ router.patch("/catalog-options/:id", requireAuth, requireRole(...MANAGER_ROLES),
   const id = parseInt(String(req.params.id), 10);
   const { value, sortOrder, isActive, metadata } = req.body;
   const [current]=await db.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.id,id));
+  if(current?.category==="grading_systems"){
+    const old=gradeRule(current.metadata),next=gradeRule(metadata===undefined?current.metadata:metadata);
+    if(!next||next.scale!==old?.scale||value!==undefined&&(typeof value!=="string"||!value.trim()||value.length>80)||isActive!==undefined&&typeof isActive!=="boolean"){res.status(400).json({error:"Invalid grading system; denominator is immutable"});return;}
+  }
   if(current?.category==="exams") {
     const prior=examRule(current.metadata), next=examRule(metadata===undefined?current.metadata:metadata);
     if(!next||next.code!==prior?.code||value!==undefined&&(typeof value!=="string"||!value.trim()||value.length>100)||isActive!==undefined&&typeof isActive!=="boolean"){res.status(400).json({error:"Invalid exam definition; code is immutable"});return;}
@@ -1852,7 +1885,7 @@ router.delete("/catalog-options/:id", requireAuth, requireRole(...MANAGER_ROLES)
   if (Number.isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
 
   const [exam] = await db.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.id,id));
-  if(exam?.category==="exams"){res.status(409).json({error:"Deactivate an exam instead of deleting its historical scale"});return;}
+  if(exam?.category==="exams"||exam?.category==="grading_systems"){res.status(409).json({error:"Deactivate an exam instead of deleting its historical scale"});return;}
 
   // Atomic check + delete: a previous version did `select → check → delete`
   // as separate statements, which left a TOCTOU window where a concurrent

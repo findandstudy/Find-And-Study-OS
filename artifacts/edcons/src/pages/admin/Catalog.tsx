@@ -1,3 +1,5 @@
+import { GradeValueInput } from "@/components/GpaInput";
+import { GradeCatalogPanel } from "@/components/GradeCatalogPanel";
 import { ExamPairInput } from "@/components/ExamScoreInput";
 import { ExamCatalogPanel } from "@/components/ExamCatalogPanel";
 import { AdminPageDescription, AdminPageTitle } from "@/components/layout/AdminPage";
@@ -2202,8 +2204,7 @@ function UniversitiesTab() {
               </div>}
               <div className="grid grid-cols-2 gap-3">
                 <div><Label>{translateUi(uiLanguage, "Required previous education")}</Label><Select value={form?.defaultRequiredEducationLevel ?? "none"} onValueChange={v => setF({ defaultRequiredEducationLevel: v === "none" ? null : v })}><SelectTrigger className="mt-1"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">{translateUi(uiLanguage, "Not verified")}</SelectItem><SelectItem value="high_school">{translateUi(uiLanguage, "High school")}</SelectItem><SelectItem value="bachelor">{translateUi(uiLanguage, "Bachelor")}</SelectItem><SelectItem value="master">{translateUi(uiLanguage, "Master")}</SelectItem></SelectContent></Select></div>
-                <div><Label>{translateUi(uiLanguage, "Grade scale")}</Label><Select value={form?.defaultGradeScale ?? "none"} onValueChange={v => setF({ defaultGradeScale: v === "none" ? null : v })}><SelectTrigger className="mt-1"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">{translateUi(uiLanguage, "Not verified")}</SelectItem><SelectItem value="percent_100">{translateUi(uiLanguage, "100 point")}</SelectItem><SelectItem value="gpa_4">{translateUi(uiLanguage, "GPA 4.0")}</SelectItem><SelectItem value="gpa_5">{translateUi(uiLanguage, "GPA 5.0")}</SelectItem><SelectItem value="gpa_10">{translateUi(uiLanguage, "GPA 10.0")}</SelectItem><SelectItem value="gpa_20">{translateUi(uiLanguage, "GPA 20.0")}</SelectItem></SelectContent></Select></div>
-                <div><Label>{translateUi(uiLanguage, "Minimum grade")}</Label><Input className="mt-1" type="number" step="0.01" value={form?.defaultMinGradeValue ?? ""} onChange={e => setF({ defaultMinGradeValue: e.target.value ? Number(e.target.value) : null })} /></div>
+                <div className="sm:col-span-2"><Label>{translateUi(uiLanguage, "Minimum grade")}</Label><GradeValueInput value={form?.defaultMinGradeValue} scale={form?.defaultGradeScale} onChange={(defaultMinGradeValue,defaultGradeScale)=>setF({defaultMinGradeValue,defaultGradeScale})}/></div>
                 <div className="flex items-center justify-between rounded border px-3 mt-5"><Label>{translateUi(uiLanguage, "Conditional language admission")}</Label><Switch checked={form?.defaultConditionalAdmission ?? false} onCheckedChange={v => setF({ defaultConditionalAdmission: v })} /></div>
               </div>
               <div className="space-y-2">
@@ -3156,7 +3157,7 @@ function ProgramsTab() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <Label className="text-xs">{t("catalogPage.minDiplomaGpa")}</Label>
-                  <Input className="mt-1" type="number" step="0.01" placeholder={t("catalogPage.egGpa")} value={form?.minGpa ?? ""} onChange={e => setForm(f => ({ ...f, minGpa: e.target.value ? Number(e.target.value) : null }))} />
+                  <p className="mt-1 border rounded-lg p-2 text-sm">{form?.minGpa ?? "—"}</p><p className="text-xs text-muted-foreground">{t("grades.legacyThreshold")}</p>
                 </div>
                 <div>
                   <Label className="text-xs">{t("catalogPage.minLanguageScore")}</Label>
@@ -3180,21 +3181,8 @@ function ProgramsTab() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div>
-                  <Label className="text-xs">{translateUi(uiLanguage, "Grade scale")}</Label>
-                  <Select value={form?.gradeScale ?? "none"} onValueChange={v => setForm(f => ({ ...f, gradeScale: v === "none" ? null : v }))}>
-                    <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">{translateUi(uiLanguage, "Not verified")}</SelectItem>
-                      <SelectItem value="percent_100">{translateUi(uiLanguage, "100 point")}</SelectItem>
-                      <SelectItem value="gpa_4">{translateUi(uiLanguage, "GPA 4.0")}</SelectItem>
-                      <SelectItem value="gpa_5">{translateUi(uiLanguage, "GPA 5.0")}</SelectItem>
-                      <SelectItem value="gpa_10">{translateUi(uiLanguage, "GPA 10.0")}</SelectItem>
-                      <SelectItem value="gpa_20">{translateUi(uiLanguage, "GPA 20.0")}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div><Label className="text-xs">{translateUi(uiLanguage, "Minimum grade")}</Label><Input className="mt-1" type="number" step="0.01" value={form?.minGradeValue ?? ""} onChange={e => setForm(f => ({ ...f, minGradeValue: e.target.value ? Number(e.target.value) : null }))} /></div>
+
+                <div><Label className="text-xs">{translateUi(uiLanguage, "Minimum grade")}</Label><GradeValueInput value={form?.minGradeValue} scale={form?.gradeScale} onChange={(minGradeValue,gradeScale)=>setForm(f=>({...f,minGradeValue,gradeScale}))}/></div>
                 <div className="flex items-center justify-between rounded border px-3 mt-5"><Label className="text-xs">{translateUi(uiLanguage, "Conditional language admission")}</Label><Switch checked={form?.conditionalAdmission ?? false} onCheckedChange={v => setForm(f => ({ ...f, conditionalAdmission: v }))} /></div>
               </div>
               <div className="border-t border-amber-200 pt-3 space-y-2">
@@ -3482,6 +3470,7 @@ type CatalogOptionMetadata = { label?: string; icon?: string; accept?: string } 
 type CatalogOption = { id: number; category: string; value: string; sortOrder: number; isActive: boolean; metadata?: CatalogOptionMetadata };
 
 const OPTION_CATEGORIES = [
+  { key: "grading_systems", labelKey: "grades.title", descKey: "grades.description" },
   { key: "exams", labelKey: "exams.title", descKey: "exams.description" },
   { key: "degree", labelKey: "catalogPage.optDegree", descKey: "catalogPage.optDegreeDesc" },
   { key: "language", labelKey: "catalogPage.optLanguage", descKey: "catalogPage.optLanguageDesc" },
@@ -3814,7 +3803,7 @@ function OptionsTab() {
         ))}
       </div>
 
-      {activeCategory === "exams" ? <ExamCatalogPanel /> : isPublicCatalog || isWeather ? (
+      {activeCategory === "grading_systems" ? <GradeCatalogPanel /> : activeCategory === "exams" ? <ExamCatalogPanel /> : isPublicCatalog || isWeather ? (
         <div className="rounded-lg border p-4">
           <div className="mb-4 border-b pb-3">
             <h3 className="flex items-center gap-2 text-sm font-semibold">

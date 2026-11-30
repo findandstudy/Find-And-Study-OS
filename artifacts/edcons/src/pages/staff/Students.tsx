@@ -1,3 +1,4 @@
+import { GpaPairInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -197,14 +198,6 @@ const EMPTY_FORM = {
   interestedLevel: "",
 };
 
-const GRADING_SYSTEMS = [
-  { value: "4", label: "Out of 4", placeholder: "e.g. 3.8", max: 4 },
-  { value: "5", label: "Out of 5", placeholder: "e.g. 4.5", max: 5 },
-  { value: "10", label: "Out of 10", placeholder: "e.g. 8.5", max: 10 },
-  { value: "12", label: "Out of 12", placeholder: "e.g. 10", max: 12 },
-  { value: "20", label: "Out of 20", placeholder: "e.g. 16.5", max: 20 },
-  { value: "100", label: "Out of 100", placeholder: "e.g. 85", max: 100 },
-];
 
 const PHONE_CODES = [
   { code: "+90", country: "TR" },
@@ -819,8 +812,7 @@ function EditStudentDialog({ open, onClose, student, stages }: { open: boolean; 
       const gpaMatch = gpaRaw.match(/^([\d.]+)\s*\/\s*(\d+)$/);
       if (gpaMatch) {
         gpaVal = gpaMatch[1];
-        const ms = GRADING_SYSTEMS.find(g => g.value === gpaMatch[2]);
-        if (ms) gradingSys = ms.value;
+        gradingSys = gpaMatch[2];
       }
       setForm({
         firstName: student.firstName || "", lastName: student.lastName || "",
@@ -865,7 +857,7 @@ function EditStudentDialog({ open, onClose, student, stages }: { open: boolean; 
       const phone = form.phone ? `${form.phoneCode}${form.phone.replace(/^\s+/, "")}` : "";
       const gpa =
         form.gpa && form.gradingSystem
-          ? form.gradingSystem !== "4"
+          ? !!form.gradingSystem
             ? `${form.gpa}/${form.gradingSystem}`
             : form.gpa
           : form.gpa;
@@ -1061,26 +1053,7 @@ function EditStudentDialog({ open, onClose, student, stages }: { open: boolean; 
               <F label={translateUi(uiLanguage, "Graduation Year")} value={form.graduationYear} onChange={field("graduationYear")} placeholder="e.g. 2022" />
               <div className="space-y-1.5">
                 <Label className="font-semibold text-sm">{translateUi(uiLanguage, "GPA")}</Label>
-                <div className="flex gap-1.5">
-                  <Input
-                    type="number" step="0.01" min="0"
-                    max={GRADING_SYSTEMS.find(g => g.value === form.gradingSystem)?.max ?? 4}
-                    value={form.gpa}
-                    onChange={e => setForm(f => ({ ...f, gpa: e.target.value }))}
-                    placeholder={GRADING_SYSTEMS.find(g => g.value === form.gradingSystem)?.placeholder ?? "e.g. 3.8"}
-                    className="rounded-xl flex-1 h-9"
-                  />
-                  <Select value={form.gradingSystem} onValueChange={v => setForm(f => ({ ...f, gradingSystem: v, gpa: "" }))}>
-                    <SelectTrigger className="w-[110px] h-9 text-sm rounded-xl shrink-0">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {GRADING_SYSTEMS.map(gs => (
-                        <SelectItem key={gs.value} value={gs.value}>/ {gs.value}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                <GpaPairInput score={form.gpa} scale={form.gradingSystem} onChange={(gpa,gradingSystem)=>setForm(f=>({...f,gpa,gradingSystem}))}/>
               </div>
               <div className="space-y-1 col-span-2"><Label>{t("exams.languageScore")}</Label><ExamScoreInput value={form.languageScore} onChange={value=>field("languageScore")(value)}/></div>
             </div>

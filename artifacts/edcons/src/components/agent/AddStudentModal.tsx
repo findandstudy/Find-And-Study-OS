@@ -1,3 +1,4 @@
+import { GpaPairInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
@@ -28,14 +29,6 @@ import { resolveCountryInput, validateStudentIntakeForm } from "@/lib/studentInt
 
 const BASE_URL = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
 
-const GRADING_SYSTEMS = [
-  { value: "4", label: "Out of 4", placeholder: "e.g. 3.8", max: 4 },
-  { value: "5", label: "Out of 5", placeholder: "e.g. 4.5", max: 5 },
-  { value: "10", label: "Out of 10", placeholder: "e.g. 8.5", max: 10 },
-  { value: "12", label: "Out of 12", placeholder: "e.g. 10", max: 12 },
-  { value: "20", label: "Out of 20", placeholder: "e.g. 16.5", max: 20 },
-  { value: "100", label: "Out of 100", placeholder: "e.g. 85", max: 100 },
-];
 
 type LevelDoc = { key: string; label: string; icon: string; accept: string; required: boolean; note?: string };
 type AppLevel = string;
@@ -511,13 +504,14 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus }: {
             }
             newExtracted.add("nationality");
           } else if (fk === "gpa") {
-            const gpaStr = String(val).trim();
-            const isPct = (extracted as any).gpaScale === 100 || (extracted as any).gpaScale === "100";
-            if (isPct || /^\d+(\.\d+)?$/.test(gpaStr)) { newForm.gpa = gpaStr; newForm.gradingSystem = "100"; }
+            const gpaStr = String((extracted as any).gpaRaw??val).trim();
+            const explicitScale=(extracted as any).gpaRaw!=null?undefined:(extracted as any).gpaScale;
+            const isPct = explicitScale != null && Number(explicitScale)>0;
+            if (isPct) { newForm.gpa = gpaStr; newForm.gradingSystem = String(explicitScale); }
             else {
               const gpaMatch = gpaStr.match(/^([\d.]+)\s*\/\s*(\d+)$/);
-              if (gpaMatch) { newForm.gpa = gpaMatch[1]; const ms = GRADING_SYSTEMS.find(g => g.value === gpaMatch[2]); if (ms) newForm.gradingSystem = ms.value; }
-              else { newForm.gpa = gpaStr; }
+              if (gpaMatch) { newForm.gpa = gpaMatch[1]; newForm.gradingSystem = gpaMatch[2]; }
+              else { newForm.gpa = gpaStr; newForm.gradingSystem = ""; }
             }
             newExtracted.add("gpa");
           } else { (newForm as any)[fk] = String(val); newExtracted.add(fk); }
@@ -573,7 +567,7 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus }: {
     if (missingDocs.length > 0) { toast({ title: translateUi(uiLanguage, "Required documents missing"), description: missingDocs.join(", "), variant: "destructive" }); return; }
     const fullPhone = form.phone || null;
     createStudent.mutate(
-      { data: { firstName: form.firstName, lastName: form.lastName, email: form.email || null, phone: fullPhone, nationality: form.nationality || null, dateOfBirth: form.dateOfBirth || null, gender: form.gender || null, passportNumber: form.passportNumber || null, passportIssueDate: form.passportIssueDate || null, passportExpiry: form.passportExpiry || null, motherName: form.motherName || null, fatherName: form.fatherName || null, address: form.address || null, highSchool: form.highSchool || null, graduationYear: form.graduationYear ? parseInt(form.graduationYear, 10) : null, gpa: form.gpa ? `${form.gpa} / ${form.gradingSystem}` : null, languageScore: form.languageScore || null, notes: form.notes || null, interestedLevel: form.interestedLevel || null, status: defaultStatus || "active" } },
+      { data: { firstName: form.firstName, lastName: form.lastName, email: form.email || null, phone: fullPhone, nationality: form.nationality || null, dateOfBirth: form.dateOfBirth || null, gender: form.gender || null, passportNumber: form.passportNumber || null, passportIssueDate: form.passportIssueDate || null, passportExpiry: form.passportExpiry || null, motherName: form.motherName || null, fatherName: form.fatherName || null, address: form.address || null, highSchool: form.highSchool || null, graduationYear: form.graduationYear ? parseInt(form.graduationYear, 10) : null, gpa: form.gpa ? (form.gradingSystem ? `${form.gpa} / ${form.gradingSystem}` : form.gpa) : null, languageScore: form.languageScore || null, notes: form.notes || null, interestedLevel: form.interestedLevel || null, status: defaultStatus || "active" } },
       {
         onSuccess: async (createdStudent: any) => {
           const docCount = Object.keys(docs).length;
@@ -787,16 +781,7 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus }: {
                   <FormField label={translateUi(uiLanguage, "Graduation Year")} value={form.graduationYear} onChange={field("graduationYear")} placeholder="e.g. 2022" aiExtracted={ef.has("graduationYear")} />
                   <div className="space-y-1.5">
                     <Label className="font-semibold text-sm flex items-center">{translateUi(uiLanguage, "GPA")}{ef.has("gpa") && <AiBadge />}</Label>
-                    <div className="flex gap-1.5">
-                      <Input type="number" step="0.01" min="0" max={GRADING_SYSTEMS.find(g => g.value === form.gradingSystem)?.max ?? 4}
-                        value={form.gpa} onChange={(e) => setForm(f => ({ ...f, gpa: e.target.value }))}
-                        placeholder={GRADING_SYSTEMS.find(g => g.value === form.gradingSystem)?.placeholder ?? "e.g. 3.8"}
-                        className={cn("rounded-xl flex-1", ef.has("gpa") && "border-emerald-300 bg-emerald-50/40 focus-visible:ring-emerald-400")} />
-                      <Select value={form.gradingSystem} onValueChange={(v) => setForm(f => ({ ...f, gradingSystem: v, gpa: "" }))}>
-                        <SelectTrigger className="w-[110px] h-9 text-sm rounded-xl shrink-0"><SelectValue /></SelectTrigger>
-                        <SelectContent>{GRADING_SYSTEMS.map(gs => (<SelectItem key={gs.value} value={gs.value}>/ {gs.value}</SelectItem>))}</SelectContent>
-                      </Select>
-                    </div>
+                    <GpaPairInput score={form.gpa} scale={form.gradingSystem} onChange={(gpa,gradingSystem)=>setForm(f=>({...f,gpa,gradingSystem}))}/>
                   </div>
                   <div className="col-span-2"><div className="space-y-1 col-span-2"><Label>{translateUi(uiLanguage, "Language Score")}</Label><ExamScoreInput value={form.languageScore} onChange={value=>field("languageScore")(value)}/></div></div>
                 </div>

@@ -1,3 +1,5 @@
+import {splitGpa} from "@workspace/api-zod/grades";
+import { GpaInput } from "@/components/GpaInput";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useCallback } from "react";
 import { useCreateStudent, customFetch } from "@workspace/api-client-react";
@@ -136,7 +138,8 @@ export function CreateStudentAndAddDocumentModal({
         if (data.gpa !== null && data.gpa !== undefined && data.gpa !== "") {
           const gpaStr = String(data.gpa).trim();
           const match = gpaStr.match(/^([\d.]+)\s*\/\s*(\d+)$/);
-          initial.gpa = match ? match[1] : gpaStr;
+          const typed=splitGpa(gpaStr,data.gpaScale);
+          initial.gpa = typed ? `${typed.score} / ${typed.scale}` : gpaStr;
           extracted.add("gpa");
         }
         if (data.graduationYear != null) {
@@ -491,11 +494,7 @@ export function CreateStudentAndAddDocumentModal({
                       {t("apply.gpa")}
                       <AiTag field="gpa" />
                     </Label>
-                    <Input
-                      value={form.gpa}
-                      onChange={fieldChange("gpa")}
-                      placeholder={t("apply.gpaPlaceholder")}
-                    />
+                    <GpaInput value={form.gpa} onChange={value=>setForm(f=>({...f,gpa:value}))}/>
                   </div>
                 </div>
               )}

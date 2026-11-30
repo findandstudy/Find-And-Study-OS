@@ -1,4 +1,5 @@
-import { normalizeExtractedExamScore } from "../lib/examCatalog";
+import {splitGpa} from "@workspace/api-zod/grades";
+import { normalizeExtractedExamScore, normalizeExtractedGpa as normalizeCatalogGpa } from "../lib/examCatalog";
 import { Router, type IRouter, type Request, type Response, json } from "express";
 import rateLimit from "express-rate-limit";
 import * as XLSX from "xlsx";
@@ -22,7 +23,7 @@ import {
   applicationsTable,
   programsTable,
 } from "@workspace/db";
-import { eq, desc, and, isNull } from "drizzle-orm";
+import { eq, desc, and, isNull, sql } from "drizzle-orm";
 import { isPassportExpired } from "../lib/passportValidity";
 import {
   buildEducationPromptSection,
@@ -398,6 +399,7 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
             : null;
           const startYear = Number.isFinite(startYearRaw) && startYearRaw! > 1900 ? startYearRaw : null;
 
+          const parsedGpa=splitGpa(await normalizeCatalogGpa(extracted.gpaRaw??extracted.gpa,extracted.gpaRaw!=null?undefined:extracted.gpaScale));
           const upsertRow = {
             studentId,
             level,
@@ -409,8 +411,8 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
             startYear,
             endMonth:      extracted.eduEndMonth ?? null,
             endYear:       Number.isFinite(endYear) ? endYear : null,
-            gpa:           extracted.gpa ? String(extracted.gpa) : null,
-            gpaType,
+            gpa:           parsedGpa?.score ?? null,
+            gpaType: parsedGpa ? String(parsedGpa.scale) : null,
             languageScore: await normalizeExtractedExamScore(extracted.eduLanguageScore),
             source:        "ai_extracted" as const,
           };
@@ -440,6 +442,8 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
                 target: [educationRecordsTable.studentId, educationRecordsTable.level],
                 set: {
                   ...upsertRow,
+                  gpa:upsertRow.gpa??sql`${educationRecordsTable.gpa}`,
+                  gpaType:upsertRow.gpaType??sql`${educationRecordsTable.gpaType}`,
                   updatedAt: new Date(),
                 },
               });

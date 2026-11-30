@@ -1,4 +1,4 @@
-import { loadExams } from "../lib/examCatalog";
+import { loadExams, rejectInvalidExamScores } from "../lib/examCatalog";
 import { validExamScore } from "@workspace/api-zod/exams";
 import { Router, type IRouter, type Response } from "express";
 import { db, pool, auditLogsTable, universitiesTable, programsTable, programTranslationsTable, applicationsTable, pipelineStagesTable, programDocumentRequirementsTable, universityApplicationPeriodsTable } from "@workspace/db";
@@ -488,6 +488,7 @@ router.get("/universities/:id/logo", async (req, res): Promise<void> => {
 });
 
 router.post("/universities", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+  if(await rejectInvalidExamScores(res,req.body))return;
   const {
     name, country, city, website, logoUrl, description, ranking, isActive = true,
     universityType, taxType, taxPercent, qsRanking, timesRanking, shanghaiRanking,
@@ -735,6 +736,8 @@ router.get("/universities/:id/assigned-staff", requireAuth, requireRole(...MANAG
 router.patch("/universities/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const gradePrevious=(await db.select().from(universitiesTable).where(eq(universitiesTable.id,id)))[0];
+  if(await rejectInvalidExamScores(res,{...gradePrevious,...req.body},gradePrevious))return;
   const updates: Record<string, unknown> = {};
   let existingUniversity: typeof universitiesTable.$inferSelect | undefined;
   for (const key of UNI_PATCH_FIELDS) {
@@ -965,6 +968,7 @@ router.get("/programs", async (req, res): Promise<void> => {
 });
 
 router.post("/programs", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+  if(await rejectInvalidExamScores(res,req.body))return;
   const {
     universityId, name, description, degree, field, language, duration,
     tuitionFee, currency, scholarship, intakes, requirements, commissionRate,
@@ -1280,6 +1284,8 @@ router.put("/programs/:id/translations/:locale", requireAuth, requireRole(...MAN
 router.patch("/programs/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const gradePrevious=(await db.select().from(programsTable).where(eq(programsTable.id,id)))[0];
+  if(await rejectInvalidExamScores(res,{...gradePrevious,...req.body},gradePrevious))return;
   const updates: Record<string, unknown> = {};
   for (const key of PROG_PATCH_FIELDS) {
     if (req.body[key] !== undefined) updates[key] = req.body[key];

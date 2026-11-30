@@ -1,3 +1,4 @@
+import { GpaPairInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState } from "react";
@@ -531,23 +532,7 @@ export function InboxSubmitTab({
                 {t("apply.gpa")}
                 <AiTag field="gpa" aiFields={data.aiFields} />
               </Label>
-              <div className="flex gap-1">
-                <Input
-                  className="h-7 text-sm flex-1 min-w-0"
-                  placeholder={t("apply.gpaPlaceholder")}
-                  value={form.gpa}
-                  onChange={(e) => field("gpa")(e.target.value)}
-                />
-                <select
-                  className="h-7 text-xs rounded-md border border-input bg-background px-1 shrink-0 focus:outline-none focus:ring-1 focus:ring-ring"
-                  value={form.gradingSystem}
-                  onChange={(e) => field("gradingSystem")(e.target.value)}
-                >
-                  {GRADING_SYSTEMS.map((g) => (
-                    <option key={g.value} value={g.value}>{g.label}</option>
-                  ))}
-                </select>
-              </div>
+              <GpaPairInput score={form.gpa} scale={form.gradingSystem} onChange={(gpa,gradingSystem)=>setForm(f=>({...f,gpa,gradingSystem}))}/>
             </div>
           </div>
 

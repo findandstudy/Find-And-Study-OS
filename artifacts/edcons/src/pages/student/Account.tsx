@@ -1,4 +1,5 @@
 import { AccountPasswordForm } from "@/components/AccountPasswordForm";
+import { GpaInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { StudentDocumentIntake } from "@/components/StudentDocumentIntake";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -393,7 +394,7 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
                       </div>
                       <div className="space-y-1.5">
                         <Label className="flex items-center gap-1.5"><Award className="w-3.5 h-3.5" /> {t("account.gpa")}</Label>
-                        <Input value={studentForm.gpa} onChange={e => setStudentForm(f => ({ ...f, gpa: e.target.value }))} placeholder={t("account.gpaPlaceholder")} className="rounded-xl" />
+                        <GpaInput value={studentForm.gpa} onChange={value=>setStudentForm(f=>({...f,gpa:value}))}/>
                       </div>
                       <div className="space-y-1.5">
                         <Label className="flex items-center gap-1.5"><Languages className="w-3.5 h-3.5" /> {t("account.languageScore")}</Label>

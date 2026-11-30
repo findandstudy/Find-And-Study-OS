@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./student-services": "./src/studentServices.ts",
-    "./exams": "./src/exams.ts"
+    "./exams": "./src/exams.ts",
+    "./grades": "./src/grades.ts"
   },
   "dependencies": {
     "zod": "catalog:"
