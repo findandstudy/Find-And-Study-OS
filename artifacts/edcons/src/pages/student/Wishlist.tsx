@@ -70,10 +70,10 @@ export default function StudentWishlist() {
   const { user, isLoading } = useAuth();
   const { t } = useI18n();
   if (isLoading || !user) return <p role="status">{t("common.loading")}</p>;
-  return <StudentWishlistContent key={user.id} userId={user.id} />;
+  return <StudentWishlistContent key={user.id} userId={user.id} currentUser={user} />;
 }
 
-export function StudentWishlistContent({ userId }: { userId: number }) {
+export function StudentWishlistContent({ userId, currentUser }: { userId: number; currentUser?: ReturnType<typeof useAuth>["user"] }) {
   const { t, lang } = useI18n(),
     user = { id: userId },
     client = useQueryClient();
@@ -719,7 +719,7 @@ export function StudentWishlistContent({ userId }: { userId: number }) {
       )}
       {infoProgram && <ProgramInfoDialog program={infoProgram} onClose={() => setInfoProgram(null)} showCommission={false} showServiceFee={false} showApplicationFee={false} />}
       {universityProgram && <UniversityInfoDialog program={universityProgram} onClose={() => setUniversityProgram(null)} />}
-      {applyProgram && <ApplyDialog program={applyProgram} onClose={() => setApplyProgram(null)} currentUser={{id: userId, role: "student"}} hideServiceFee={true} showCommission={false} />}
+      {applyProgram && <ApplyDialog program={applyProgram} onClose={() => setApplyProgram(null)} currentUser={currentUser ?? {id: userId, role: "student"}} hideServiceFee={true} showCommission={false} />}
       <Dialog
         open={Boolean(removePlan)}
         onOpenChange={(open) => {
