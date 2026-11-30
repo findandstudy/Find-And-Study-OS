@@ -1,3 +1,14 @@
+# Güncel — 30 Kasım 2026, öğrenci hesabında dört UI düzeltmesi
+
+[Öğrenci Vize Hazırlığı](https://staging.findandstudy.com/student/visa-preparation) · [Taslak PR59](https://github.com/findandstudy/Find-And-Study-OS/pull/59) · [Ayrıntılı kabul notu](STUDENT_VISA_UX_FIXES_2026-11-30.md)
+
+Dashboard’da aynı profil aynası bir kez gösterilir; kaynak belgeler korunur. Son rapor eksik belgelerin üstündedir, uzun sorun ayrıntısı kapalıdır.16 belge altışarlı3 sayfada, doğrudan upload ile erişilir. Koşullu belirsizlik Unknown gösterir; final rapor butonu güncel kanıtlar tamamlanana kadar görünür açıklamasıyla pasiftir. Skor/PDF/backend/rıza değişmedi.
+
+Kaynak94b01a7d/3736abc9; staging b2293d4f5f9b16bee684a1cf2b273940e8355bd0 / staging-20261130T110331Z-b2293d4f5f9b.342 PASS+1 DB SKIP,23 dil SSR/typecheck/build PASS. Kullanıcının açık normal öğrenci18/application8 hesabında masaüstü/mobil390px, tüm belge sayfaları/Enter, Unknown, final disabled/açıklama, rapor önizleme/indirme PASS. API’de3 belge, vize dosyasında2 belge/2 rapor ve rıza/gönderim/evaluation hash’leri aynı; PDF SHA-256 aynı. Dashboard2 kart/1 bekleyen gösterir. Viewport resetlendi; vize ekranı açık bırakıldı.
+
+Deploy/health/dbConnected/sourceclean/nonroot/read-only/aynı DB PASS. Provider off, manifest0; üretim, gerçek gönderim, migration veya yeni belge/rapor/rıza yok. Genel CI’daki miras Urduca public SSR/React uyumsuzluğu bu görev kapsamı dışındadır; PR taslaktır.
+
+---
 # Güncel — 30 Kasım 2026, vize süreçleri ve içerik değerlendirmesi
 
 [Yönetim](https://staging.findandstudy.com/admin/visa-preparation) · [Öğrenci](https://staging.findandstudy.com/student/visa-preparation) · [Acente](https://staging.findandstudy.com/agent/visa-preparation) · [Taslak PR58](https://github.com/findandstudy/Find-And-Study-OS/pull/58) · [Ayrıntılı teslim ve açık kalanlar](VISA_PROCESS_COMPLETION_2026-11-30.md)
