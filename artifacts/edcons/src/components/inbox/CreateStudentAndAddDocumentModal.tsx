@@ -136,9 +136,9 @@ export function CreateStudentAndAddDocumentModal({
           }
         }
         if (data.gpa !== null && data.gpa !== undefined && data.gpa !== "") {
-          const gpaStr = String(data.gpa).trim();
+          const gpaStr = String(data.gpaRaw??data.gpa).trim();
           const match = gpaStr.match(/^([\d.]+)\s*\/\s*(\d+)$/);
-          const typed=splitGpa(gpaStr,data.gpaScale);
+          const typed=splitGpa(gpaStr,data.gpaRaw!=null?undefined:data.gpaScale);
           initial.gpa = typed ? `${typed.score} / ${typed.scale}` : gpaStr;
           extracted.add("gpa");
         }
