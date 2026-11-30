@@ -11771,5 +11771,19 @@
     "searchSources": "Search sources",
     "latestReports": "Latest selected reports",
     "reportHint": "Open the latest report for each selected case. Existing reports are not regenerated."
+  },
+  "wishlistManage": {
+    "myOrder": "My order",
+    "feeAsc": "Currency, fee: low to high",
+    "feeDesc": "Currency, fee: high to low",
+    "view": "View",
+    "list": "List",
+    "kanban": "Kanban cards",
+    "orderHint": "Your order and view are saved for your account in this browser.",
+    "selectPage": "Select this page",
+    "selectProgram": "Select program",
+    "export": "Export selected CSV",
+    "undo": "Undo",
+    "removeConfirm": "Remove {n} saved programs from your wishlist? You can undo this action."
   }
 }
