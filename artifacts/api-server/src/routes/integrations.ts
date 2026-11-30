@@ -282,14 +282,14 @@ router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES),
     return;
   }
 
-  // Side-effecting provider checks remain behind the live-integration gate.
-  // OpenAI and Anthropic use their read-only Models APIs below: an explicit
-  // admin click verifies key + model access without generating content.
+  // Every outbound credential check respects the deployment gate, including
+  // read-only Models API requests: explicit disable must precede secret reads.
   const outboundCheckAllowed = integrationKey === "openweather"
     ? cityWeatherOutboundEnabled()
     : isLiveIntegrationsEnabled();
   if (
-    (LIVE_GATED_KEYS.has(integrationKey) || integrationKey === "smtp" || integrationKey === "openweather")
+    (LIVE_GATED_KEYS.has(integrationKey) || integrationKey === "smtp" || integrationKey === "openweather"
+      || integrationKey === "openai" || isAnthropicConnectionKey(integrationKey))
     && !outboundCheckAllowed
   ) {
     res.json(simulatedIntegrationTestResult("Live credential check was skipped; simulated mode is not health evidence."));

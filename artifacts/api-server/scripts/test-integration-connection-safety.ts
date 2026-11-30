@@ -95,7 +95,7 @@ after(async () => {
 for (const flag of ["false", "FALSE", "", "unknown", "TRUE", " true "]) {
   test(`explicit ${JSON.stringify(flag)} blocks every live credential-check branch before secrets, DNS or provider creation`, async () => {
     process.env.ALLOW_LIVE_INTEGRATIONS = flag;
-    for (const key of ["claude", "claude:fixture", "anthropic:fixture", "smtp", "whatsapp", "facebook_messenger", "instagram", "zernio", "web_form"]) {
+    for (const key of ["openai", "claude", "claude:fixture", "anthropic:fixture", "smtp", "whatsapp", "facebook_messenger", "instagram", "zernio", "web_form"]) {
       const result = await invoke(key);
       assert.equal(result.status, 200, key);
       assert.equal(result.body.success, false, key);
