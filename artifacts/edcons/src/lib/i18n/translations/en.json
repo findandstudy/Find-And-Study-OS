@@ -11808,5 +11808,9 @@
     "export": "Export selected CSV",
     "undo": "Undo",
     "removeConfirm": "Remove {n} saved programs from your wishlist? You can undo this action."
+  },
+  "studentNavigation": {
+    "myProfile": "My Profile",
+    "visaProcess": "Visa Process"
   }
 }

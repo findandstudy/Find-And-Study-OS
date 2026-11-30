@@ -11808,5 +11808,9 @@
     "export": "Xuất lựa chọn CSV",
     "undo": "Hoàn tác",
     "removeConfirm": "Xóa {n} chương trình đã lưu khỏi danh sách? Bạn có thể hoàn tác."
+  },
+  "studentNavigation": {
+    "myProfile": "Hồ sơ của tôi",
+    "visaProcess": "Quy trình thị thực"
   }
 }

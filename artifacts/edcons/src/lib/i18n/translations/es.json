@@ -11808,5 +11808,9 @@
     "export": "Exportar selección CSV",
     "undo": "Deshacer",
     "removeConfirm": "¿Quitar {n} programas guardados de tu lista? Puedes deshacer esta acción."
+  },
+  "studentNavigation": {
+    "myProfile": "Mi perfil",
+    "visaProcess": "Proceso de visado"
   }
 }

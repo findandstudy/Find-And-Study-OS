@@ -11808,5 +11808,9 @@
     "export": "Saýlananlary CSV çykar",
     "undo": "Yza gaýtar",
     "removeConfirm": "Sanawdan {n} saklanan maksatnamany aýyrmalymy? Bu amaly yzyna gaýtaryp bilersiňiz."
+  },
+  "studentNavigation": {
+    "myProfile": "Meniň profilim",
+    "visaProcess": "Wiza prosesi"
   }
 }

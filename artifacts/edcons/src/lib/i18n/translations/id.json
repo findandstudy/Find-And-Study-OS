@@ -11809,5 +11809,9 @@
     "export": "Ekspor pilihan CSV",
     "undo": "Urungkan",
     "removeConfirm": "Hapus {n} program tersimpan dari daftar? Tindakan ini dapat diurungkan."
+  },
+  "studentNavigation": {
+    "myProfile": "Profil Saya",
+    "visaProcess": "Proses Visa"
   }
 }
