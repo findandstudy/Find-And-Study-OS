@@ -123,6 +123,8 @@ for (const lang of SUPPORTED_LANGUAGES) {
   }] } as unknown as PortalVisaCase);
   for(const key of topicKeys) assert.ok(topicReport.includes(t("visaWorkflow."+key)),lang+" topic "+key);
   assert.ok(topicReport.includes(t("visaWorkflow.topicMethod")),lang+" topic mean");
+  for (const color of ["#eab308", "#ed1c24", "#16a34a", "#2563eb", "#7c3aed"])
+    assert.ok(topicReport.includes(color),lang+" topic palette");
   const html = render(item);
   assert.ok(html.includes('type="file"'), lang + " missing upload");
   assert.ok(
