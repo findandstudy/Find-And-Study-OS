@@ -3,10 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import {
   Heart,
-  GraduationCap,
-  MapPin,
   Clock,
-  Globe,
   Trash2,
   ExternalLink,
   LayoutGrid,
@@ -17,6 +14,9 @@ import {
   Download,
   Undo2,
   X,
+  Info,
+  Send,
+  Building2,
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -49,12 +49,17 @@ import { useI18n } from "@/hooks/use-i18n";
 import { useAuth } from "@/hooks/use-auth";
 import { usePersistedFilterValue } from "@/hooks/use-table-prefs";
 import { formatMoney } from "@/lib/currency";
+import { ProgramCard, ProgramInfoDialog, UniversityInfoDialog, ApplyDialog, type Program, type PdfSettings } from "@/pages/staff/CourseFinder";
+import { loadWishlistCatalog, wishlistCatalogRow } from "@/lib/wishlistCatalog";
+import { resolveProposalBranding } from "@/lib/proposalBranding";
+import { collectProposalStudyLevels, loadProposalDocumentRequirements } from "@/lib/proposalDocumentRequirements";
+import { useResolveDocMeta } from "@/lib/programDocTypes";
+import { translateUi } from "@/lib/ui-localization";
+import { useToast } from "@/hooks/use-toast";
 import {
   filterWishlist,
   moveWishlist,
   runWishlistBatch,
-  wishlistCsv,
-  wishlistFee,
   wishlistOrder,
   type WishlistProgram,
   type WishlistSort,
@@ -65,14 +70,21 @@ export default function StudentWishlist() {
   const { user, isLoading } = useAuth();
   const { t } = useI18n();
   if (isLoading || !user) return <p role="status">{t("common.loading")}</p>;
-  return <StudentWishlistContent key={user.id} userId={user.id} />;
+  return <StudentWishlistContent key={user.id} userId={user.id} currentUser={user} />;
 }
 
-export function StudentWishlistContent({ userId }: { userId: number }) {
+export function StudentWishlistContent({ userId, currentUser }: { userId: number; currentUser?: ReturnType<typeof useAuth>["user"] }) {
   const { t, lang } = useI18n(),
     user = { id: userId },
     client = useQueryClient();
   const [, navigate] = useLocation();
+  const { toast } = useToast();
+  const resolveDocMeta = useResolveDocMeta();
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const pdfLock = useRef(false);
+  const [infoProgram, setInfoProgram] = useState<Program | null>(null);
+  const [universityProgram, setUniversityProgram] = useState<Program | null>(null);
+  const [applyProgram, setApplyProgram] = useState<Program | null>(null);
   const [storedView, setView] = usePersistedFilterValue(
     "student-wishlist",
     "view",
@@ -157,6 +169,20 @@ export function StudentWishlistContent({ userId }: { userId: number }) {
   const rows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
   const visibleIds = rows.map((row) => row.id),
     selected = visibleIds.filter((id) => selection.has(id));
+  const loadCatalog = (ids: number[]) => loadWishlistCatalog(ids, id =>
+    client.fetchQuery({
+      queryKey: ["wishlist-catalog-program", userId, lang, id],
+      queryFn: async () => (await customFetch<{ data: Program[] }>(`${BASE_URL}/api/course-finder?programId=${id}&limit=1&locale=${encodeURIComponent(lang)}`)).data[0] ?? null,
+      staleTime: 60_000, retry: false,
+    }).then(row => row ?? undefined),
+  );
+  const catalog = useQuery({
+    queryKey: ["wishlist-catalog-page", userId, lang, visibleIds.join(",")],
+    queryFn: () => loadCatalog(visibleIds),
+    enabled: visibleIds.length > 0,
+    retry: false,
+  });
+  const richRows = rows.map(p => wishlistCatalogRow(p, catalog.data?.find(row => row.id === p.id), today));
   const fingerprint = JSON.stringify([
     user?.id,
     search,
@@ -188,8 +214,10 @@ export function StudentWishlistContent({ userId }: { userId: number }) {
       : selected.length
         ? "indeterminate"
         : false;
-  const details = (p: WishlistProgram) =>
-    navigate(`/student/course-finder?programId=${encodeURIComponent(p.id)}`);
+  const details = (p: WishlistProgram) => {
+    const full = richRows.find(row => row.id === p.id);
+    if (full) setInfoProgram(full);
+  };
   const move = (p: WishlistProgram, direction: -1 | 1) => {
     const displayed = filterWishlist(
       programs,
@@ -285,23 +313,51 @@ export function StudentWishlistContent({ userId }: { userId: number }) {
       setBusy(false);
     }
   };
-  const exportSelected = () => {
-    const url = URL.createObjectURL(
-      new Blob(
-        [
-          wishlistCsv(
-            rows.filter((p) => selected.includes(p.id)),
-            today,
-          ),
-        ],
-        { type: "text/csv;charset=utf-8" },
-      ),
-    );
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `wishlist-${today}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const exportSelected = async () => {
+    if (pdfLock.current || !selected.length) return;
+    const owner = userId;
+    const snapshot = rows.filter(p => selected.includes(p.id));
+    pdfLock.current = true;
+    setPdfBusy(true);
+    try {
+      const full = await loadCatalog(snapshot.map(p => p.id));
+      if (full.length !== snapshot.length) throw Error(t("common.error"));
+      const selectedPrograms = snapshot.map(p => wishlistCatalogRow(p, full.find(row => row.id === p.id), today));
+      const settings = await client.fetchQuery<PdfSettings>({
+        queryKey: ["wishlist-pdf-branding", owner], retry: false,
+        queryFn: () => customFetch(`${BASE_URL}/api/settings/client`),
+        staleTime: 60_000,
+      });
+      const branding = resolveProposalBranding("student", settings, undefined);
+      const levels = collectProposalStudyLevels(selectedPrograms);
+      if (!levels.length) throw Error(t("common.error"));
+      const { documentRequirements } = await loadProposalDocumentRequirements({
+        studyLevels: levels,
+        fetchRequirements: level => customFetch(`${BASE_URL}/api/degrees/by-value/${encodeURIComponent(level)}/document-requirements`),
+        resolveLabel: code => resolveDocMeta(code).label,
+      });
+      if (actor.current !== owner) return;
+      const { generateProposalPdf } = await import("@/lib/generateProposalPdf");
+      if (actor.current !== owner) return;
+      await generateProposalPdf({
+        programs: selectedPrograms, documentRequirements,
+        logoDataUrl: `${BASE_URL}/api/settings/branding/logo?variant=pdf`,
+        companyName: branding.companyName, companyEmail: branding.companyEmail,
+        companyPhone: branding.companyPhone,
+        companyWebsite: branding.companyWebsite || window.location.origin,
+        showCommission: false, hideServiceFee: true,
+        primaryColor: settings.pdfPrimaryColor || settings.themePrimary,
+        secondaryColor: settings.themeSecondary || settings.themePrimary,
+        accentColor: settings.pdfAccentColor || settings.themeAccent,
+        successColor: settings.themeSuccess,
+      });
+      if (actor.current === owner) toast({ title: t("courseFinderPage.pdfGenerated"), description: t("courseFinderPage.proposalDownloaded", { n: snapshot.length }) });
+    } catch {
+      if (actor.current === owner) toast({ title: t("courseFinderPage.pdfGenerationFailed"), description: t("common.error"), variant: "destructive" });
+    } finally {
+      pdfLock.current = false;
+      if (actor.current === owner) setPdfBusy(false);
+    }
   };
   const actions = (p: WishlistProgram) => {
     const ids = filterWishlist(
@@ -352,18 +408,6 @@ export function StudentWishlistContent({ userId }: { userId: number }) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-    );
-  };
-  const fee = (p: WishlistProgram) => {
-    const amount = wishlistFee(p, today);
-    return amount === null ? (
-      <span className="text-xs text-muted-foreground">
-        {t("studentWishlist.feeNotSpecified")}
-      </span>
-    ) : (
-      <span className="font-semibold tabular-nums text-primary">
-        {formatMoney(amount, p.currency ?? "USD")}
-      </span>
     );
   };
   const picker = (p: WishlistProgram) => (
@@ -530,11 +574,11 @@ export function StudentWishlistContent({ userId }: { userId: number }) {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={busy}
-                    onClick={exportSelected}
+                    disabled={busy || pdfBusy}
+                    onClick={() => void exportSelected()}
                   >
                     <Download className="size-3.5" />
-                    {t("wishlistManage.export")}
+                    {pdfBusy ? t("common.loading") : `${translateUi(lang, "Download Proposal (")}${selected.length})`}
                   </Button>
                   <Button
                     size="sm"
@@ -561,126 +605,73 @@ export function StudentWishlistContent({ userId }: { userId: number }) {
               )}
             </div>
           </div>
+          {catalog.isError && <div role="alert" className="flex items-center gap-2 rounded-xl border p-3 text-sm">{t("common.error")} <Button variant="outline" size="sm" onClick={() => void catalog.refetch()}>{t("common.retry")}</Button></div>}
+          {catalog.isFetching && <p role="status" className="text-xs text-muted-foreground">{t("common.loading")}</p>}
           {!rows.length ? (
             <p className="rounded-xl border p-6 text-center text-muted-foreground">
               {t("common.noResults")}
             </p>
           ) : view !== "kanban" ? (
-            <div className="overflow-hidden rounded-xl border bg-card">
-              <Table className="min-w-[780px]">
-                <TableHeader>
+            <div className="overflow-hidden rounded-2xl border bg-card">
+              <Table className="min-w-[1100px] text-sm">
+                <TableHeader className="bg-muted/30">
                   <TableRow>
                     <TableHead className="w-10" />
-                    <TableHead>{t("nav.programs")}</TableHead>
-                    <TableHead>{t("common.university")}</TableHead>
+                    <TableHead className="min-w-[250px]">{t("nav.programs")}</TableHead>
+                    <TableHead className="min-w-[160px]">{t("common.university")}</TableHead>
+                    <TableHead>{t("courseFinderPage.degree")}</TableHead>
                     <TableHead>{t("common.country")}</TableHead>
                     <TableHead>{t("courseFinderPage.language")}</TableHead>
-                    <TableHead>{t("courseFinderPage.tuitionFee")}</TableHead>
-                    <TableHead>{t("common.actions")}</TableHead>
+                    <TableHead className="text-end">{t("courseFinderPage.tuitionFee")}</TableHead>
+                    <TableHead>{t("courseFinderPage.intakes")}</TableHead>
+                    <TableHead>{t("common.status")}</TableHead>
+                    <TableHead className="text-center">{t("common.actions")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {rows.map((p) => (
-                    <TableRow
-                      key={p.id}
-                      data-state={
-                        selected.includes(p.id) ? "selected" : undefined
-                      }
-                    >
-                      <TableCell>{picker(p)}</TableCell>
-                      <TableCell>
-                        <button
-                          className="text-start text-sm font-semibold hover:text-primary hover:underline"
-                          onClick={() => details(p)}
-                        >
-                          {p.name}
-                        </button>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {p.degree} {p.duration ? `· ${p.duration}` : ""}
-                        </p>
-                      </TableCell>
-                      <TableCell className="max-w-60 text-sm">
-                        {p.universityName}
-                      </TableCell>
-                      <TableCell>
-                        {p.universityCountry}
-                        <p className="text-xs text-muted-foreground">
-                          {p.universityCity}
-                        </p>
-                      </TableCell>
-                      <TableCell>{p.language}</TableCell>
-                      <TableCell>{fee(p)}</TableCell>
-                      <TableCell>{actions(p)}</TableCell>
-                    </TableRow>
-                  ))}
+                  {richRows.map(p => <TableRow key={p.id} data-state={selected.includes(p.id) ? "selected" : undefined}>
+                    <TableCell className="p-3">{picker(p)}</TableCell>
+                    <TableCell className="p-3">
+                      <button className="flex items-center gap-3 text-start" onClick={() => setInfoProgram(p)}>
+                        <span className="size-9 shrink-0 rounded-xl border border-border/60 bg-background flex items-center justify-center overflow-hidden">
+                          {p.universityLogoUrl ? <img src={p.universityLogoUrl} alt="" loading="lazy" className="size-full object-contain p-0.5" /> : <Building2 className="size-4 text-muted-foreground" />}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block max-w-[220px] truncate font-semibold text-foreground hover:text-primary">{p.name}</span>
+                          {p.duration && <span className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground"><Clock className="size-3" />{p.duration}</span>}
+                        </span>
+                      </button>
+                    </TableCell>
+                    <TableCell className="p-3"><button onClick={() => setUniversityProgram(p)} className="block max-w-[150px] truncate text-start hover:text-primary hover:underline">{p.universityName}</button></TableCell>
+                    <TableCell className="p-3">{p.degree && <Badge className="rounded-full border-0 bg-primary/10 text-primary text-[10px]">{p.degree}</Badge>}</TableCell>
+                    <TableCell className="p-3">{p.universityCountry || "—"}<span className="block text-xs text-muted-foreground">{p.universityCity}</span></TableCell>
+                    <TableCell className="p-3">{p.language || "—"}</TableCell>
+                    <TableCell className="p-3 text-end">
+                      {p.discountedFee != null && p.tuitionFee != null && p.discountedFee < p.tuitionFee && <span className="block text-xs text-muted-foreground line-through">{formatMoney(p.tuitionFee,p.currency ?? "USD")}</span>}
+                      <span className="font-semibold tabular-nums">{p.discountedFee != null || p.tuitionFee != null ? formatMoney(p.discountedFee ?? p.tuitionFee!,p.currency ?? "USD") : "—"}</span>
+                      {p.enrollmentFee != null && p.enrollmentFee > 0 && <span className="mt-1 block text-[10px] text-muted-foreground">{t("catalogPage.enrollmentFee")}: {formatMoney(p.enrollmentFee,p.currency ?? "USD")}</span>}
+                    </TableCell>
+                    <TableCell className="p-3"><div className="flex flex-wrap gap-1">{p.intakes ? p.intakes.split(",").map(value => <Badge key={value} variant="outline" className="rounded-full text-[10px]">{value.trim()}</Badge>) : "—"}</div></TableCell>
+                    <TableCell className="p-3">{p.universityStatus ? <span className="flex items-center gap-1.5 text-[11px]"><span className={`size-2 rounded-full ${p.universityStatus === "open" ? "bg-emerald-500" : "bg-amber-500"}`} />{p.universityStatus === "open" ? translateUi(lang, "Open") : translateUi(lang, "Closed")}</span> : "—"}</TableCell>
+                    <TableCell className="p-3"><div className="flex items-center justify-center gap-1">
+                      <Button variant="ghost" size="icon" aria-label={`${t("studentWishlist.viewDetails")}: ${p.name}`} onClick={() => setInfoProgram(p)}><Info className="size-3.5" /></Button>
+                      <Button variant="ghost" size="icon" aria-label={`${t("courseFinderPage.apply")}: ${p.name}`} onClick={() => setApplyProgram(p)}><Send className="size-3.5 text-primary" /></Button>
+                      {actions(p)}
+                    </div></TableCell>
+                  </TableRow>)}
                 </TableBody>
               </Table>
             </div>
           ) : (
-            <div
-              className="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-3"
-              role="list"
-              aria-label={t("wishlistManage.kanban")}
-            >
-              {rows.map((p) => (
-                <article
-                  role="listitem"
-                  key={p.id}
-                  className={`min-w-0 rounded-xl border bg-card p-4 shadow-sm ${selected.includes(p.id) ? "border-primary bg-primary/5" : ""}`}
-                >
-                  <div className="mb-3 flex items-start gap-3">
-                    {picker(p)}
-                    {p.universityLogo ? (
-                      <img
-                        src={p.universityLogo}
-                        alt=""
-                        className="size-9 shrink-0 rounded-lg border bg-white object-contain"
-                      />
-                    ) : (
-                      <GraduationCap className="size-8 shrink-0 text-primary" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs text-muted-foreground">
-                        {p.universityName}
-                      </p>
-                      <h2 className="mt-1 text-sm font-semibold">{p.name}</h2>
-                    </div>
-                    {actions(p)}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {p.degree && <Badge variant="secondary">{p.degree}</Badge>}
-                    {p.language && (
-                      <Badge variant="outline">
-                        <Globe className="me-1 size-3" />
-                        {p.language}
-                      </Badge>
-                    )}
-                    {p.duration && (
-                      <Badge variant="outline">
-                        <Clock className="me-1 size-3" />
-                        {p.duration}
-                      </Badge>
-                    )}
-                    {p.universityCountry && (
-                      <Badge variant="outline">
-                        <MapPin className="me-1 size-3" />
-                        {p.universityCountry}
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-                    {fee(p)}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => details(p)}
-                    >
-                      <ExternalLink className="size-3.5" />
-                      {t("studentWishlist.viewDetails")}
-                    </Button>
-                  </div>
-                </article>
-              ))}
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5" role="list" aria-label={t("wishlistManage.kanban")}>
+              {richRows.map(p => <div key={p.id} role="listitem" className="min-w-0">
+                <ProgramCard program={p} showCommission={false} showServiceFee={false} showWishlist={false}
+                  isWishlisted={true} onToggleWishlist={() => setRemovePlan(rows.filter(row => row.id === p.id))}
+                  isSelected={selected.includes(p.id)} onToggleSelect={() => !busy && toggle(p.id, !selected.includes(p.id))}
+                  selectionLabel={`${t("wishlistManage.selectProgram")}: ${p.name}`}
+                  onInfo={() => setInfoProgram(p)} onUniversityClick={() => setUniversityProgram(p)}
+                  onApply={() => setApplyProgram(p)} extraActions={actions(rows.find(row => row.id === p.id)!)} />
+              </div>)}
             </div>
           )}
           <TablePagination
@@ -726,6 +717,9 @@ export function StudentWishlistContent({ userId }: { userId: number }) {
           )}
         </div>
       )}
+      {infoProgram && <ProgramInfoDialog program={infoProgram} onClose={() => setInfoProgram(null)} showCommission={false} showServiceFee={false} showApplicationFee={false} />}
+      {universityProgram && <UniversityInfoDialog program={universityProgram} onClose={() => setUniversityProgram(null)} />}
+      {applyProgram && <ApplyDialog program={applyProgram} onClose={() => setApplyProgram(null)} currentUser={currentUser ?? {id: userId, role: "student"}} hideServiceFee={true} showCommission={false} />}
       <Dialog
         open={Boolean(removePlan)}
         onOpenChange={(open) => {
