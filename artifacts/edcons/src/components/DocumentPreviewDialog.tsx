@@ -1,4 +1,5 @@
-import { useState, useCallback, type MouseEvent, type ReactNode } from "react";
+import { useState, useCallback, lazy, Suspense, type MouseEvent, type ReactNode } from "react";
+const PrivatePdfPreview = lazy(() => import("./PrivatePdfPreview"));
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/hooks/use-i18n";
 import { Download } from "lucide-react";
@@ -69,6 +70,8 @@ function DocumentPreviewDialog({ state, onClose }: { state: PreviewState | null;
           <img src={state.href} alt={state.name || "preview"} className="max-w-full max-h-full object-contain" />
         </div>
       );
+    } else if (state.kind === "pdf" && state.canvasPdf) {
+      body = <Suspense fallback={<div role="status" className="p-4">{t("common.loading")}</div>}><PrivatePdfPreview src={state.href} name={state.name || t("common.preview")} /></Suspense>;
     } else {
       // pdf (and any other inline-renderable type) -> iframe
       body = (
