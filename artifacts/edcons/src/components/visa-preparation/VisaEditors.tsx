@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { DialogFooter } from "@/components/ui/dialog";
-import { visaSourceCoversRoute } from "@workspace/api-zod";
+import { visaSourceCoversRoute, VISA_REPORT_TOPICS, visaRequirementTopic } from "@workspace/api-zod";
 import type {
   VisaInstructions,
   VisaRequirement,
@@ -257,6 +257,12 @@ export function VisaRouteEditor({
                 label={t("common.name")}
                 value={item.name}
                 update={(name) => changeRequirement(index, { name })}
+              />
+              <VisaSelect
+                label={t("visaWorkflow.reportTopic")}
+                value={visaRequirementTopic(item)}
+                onChange={(topic) => changeRequirement(index, { topic: topic as VisaRequirement["topic"] })}
+                options={VISA_REPORT_TOPICS.map(value => ({ value, label: t("visaWorkflow." + value) }))}
               />
               <VisaSelect
                 label={t("common.type")}

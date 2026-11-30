@@ -31,7 +31,7 @@ test("document-reading policy retains independent section evidence and exact fou
   const assessment=assessVisaCase(catalog,item,now);
   assert.equal(assessment.areas.completeness,95);assert.equal(assessment.areas.consistency,95);
   assert.ok(assessment.areas.currency<95);assert.equal(assessment.complete,false);
-  assert.equal(assessment.total,Object.values(assessment.areas).reduce((sum,n)=>sum+n,0)/4);
+  assert.equal(assessment.total,assessment.topics!.reduce((sum,topic)=>sum+topic.score,0)/4);
   assert.throws(()=>createVisaReport(catalog,item,student,"completed",now));
 });
 async function fixture(condition: boolean | "unknown" = false) {
@@ -91,7 +91,8 @@ async function fixture(condition: boolean | "unknown" = false) {
 test("version-bound known-answer evaluation resolves a conditional rule and produces capped completed report", async () => {
   const { catalog, item, student, documents } = await fixture(false);
   const old = createVisaReport(catalog, item, student, "preliminary", now);
-  assert.equal(old.assessment.total, 0);
+  assert.equal(old.assessment.total, old.assessment.topics!.reduce((sum,topic)=>sum+topic.score,0)/4);
+  assert.equal(old.assessment.complete, false);
   const job = beginVisaEvaluation(catalog, item, student, now);
   assert.equal(beginVisaEvaluation(catalog, item, student, now).id, job.id);
   const results = await runVisaKnownAnswers(

@@ -1,7 +1,8 @@
 import { z } from "zod/v4";
+import type { VisaReportTopic, VisaControl, VisaTopicAssessment } from "./visaReportTopics";
 
 export const VISA_TEST_NOTICE = "TEST-NOTICE-1";
-export const VISA_TEST_SCORE_POLICY = "TEST-SCORE-3-AREAS95-MEAN";
+export const VISA_TEST_SCORE_POLICY = "TEST-SCORE-4-TOPICS95-MEAN";
 export const VISA_PREPARATION_SCORE_CEILING = 95;
 export const VISA_SCORE_COLORS = { completeness: "#eab308", currency: "#ed1c24", consistency: "#16a34a", requirements: "#2563eb", overall: "#7c3aed" } as const;
 export const visaTestIdentity = z
@@ -133,6 +134,8 @@ export type VisaTestDocument = {
   deleted: boolean;
 };
 export type VisaCaseCheck = {
+  topic?: VisaReportTopic;
+  controls?: Record<VisaControl, boolean>;
   condition?: string;
   code: string;
   name: string;
@@ -150,6 +153,7 @@ export type VisaCaseCheck = {
   critical: boolean;
 };
 export type VisaCaseAssessment = {
+  topics?: VisaTopicAssessment[];
   evaluationHash?: string;
   policy: string; // Historical reports retain their original scoring policy.
   total: number;
@@ -187,7 +191,7 @@ export type VisaCaseReport = {
   program: string;
   brand: "Find And Study";
   /** Frozen presentation; absent on historical reports. Never resolved at download. */
-  presentationVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  presentationVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
   guidance?: {
     requirements: Array<{
       code: string;

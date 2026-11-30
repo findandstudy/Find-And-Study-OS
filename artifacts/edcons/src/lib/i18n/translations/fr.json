@@ -11736,7 +11736,14 @@
     "uploadTestHint": "Utilisez uniquement des fichiers TEST synthétiques : PDF, JPG ou PNG, jusqu’à 2 Mo.",
     "withdrawConsent": "Retirer le consentement",
     "checklist": "Liste de contrôle des documents",
-    "scoreMethod": "Chaque rubrique est notée de 0 à 95. La note globale est la moyenne arithmétique des quatre notes affichées."
+    "scoreMethod": "Chaque rubrique est notée de 0 à 95. La note globale est la moyenne arithmétique des quatre notes affichées.",
+    "identityApplication": "Identité et demande",
+    "educationPurpose": "Études et objet de la demande",
+    "financeSponsorship": "Finances et prise en charge",
+    "travelStayInsurance": "Voyage, hébergement et assurance",
+    "reportTopic": "Thème du rapport",
+    "noApplicableRequirements": "Aucune exigence applicable dans ce thème ; aucune déduction.",
+    "topicMethod": "Chaque thème est noté de 0 à 95 selon la complétude, l’actualité, la cohérence et le respect des exigences. La note globale est la somme des quatre notes affichées divisée par 4. Les éléments non applicables ne diminuent pas la note."
   },
   "visaAdmin": {
     "overview": "Vue d’ensemble",

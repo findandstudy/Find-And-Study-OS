@@ -11736,7 +11736,14 @@
     "uploadTestHint": "Chỉ sử dụng tệp TEST tổng hợp: PDF, JPG hoặc PNG, tối đa 2 MB.",
     "withdrawConsent": "Rút lại sự đồng ý",
     "checklist": "Danh sách kiểm tra hồ sơ",
-    "scoreMethod": "Mỗi mục được chấm từ 0 đến 95. Điểm tổng thể là trung bình cộng của bốn điểm mục được hiển thị."
+    "scoreMethod": "Mỗi mục được chấm từ 0 đến 95. Điểm tổng thể là trung bình cộng của bốn điểm mục được hiển thị.",
+    "identityApplication": "Danh tính và hồ sơ",
+    "educationPurpose": "Học tập và mục đích",
+    "financeSponsorship": "Tài chính và bảo trợ",
+    "travelStayInsurance": "Đi lại, chỗ ở và bảo hiểm",
+    "reportTopic": "Chủ đề báo cáo",
+    "noApplicableRequirements": "Không có yêu cầu áp dụng trong chủ đề này; không trừ điểm.",
+    "topicMethod": "Mỗi chủ đề được chấm từ 0 đến 95 theo tính đầy đủ, cập nhật, nhất quán và đáp ứng yêu cầu. Tổng điểm bằng tổng bốn điểm chủ đề hiển thị chia cho 4. Mục không áp dụng không làm giảm điểm."
   },
   "visaAdmin": {
     "overview": "Tổng quan",

@@ -1,4 +1,4 @@
-import { visaWorkflowLabels, type VisaCaseReport } from "@workspace/api-zod";
+import { visaWorkflowLabels, VISA_REPORT_TOPICS, VISA_CONTROL_KEYS, VISA_TOPIC_COLORS, type VisaCaseReport, type VisaCaseCheck } from "@workspace/api-zod";
 import { guidanceCopy, guidanceKeys } from "./reportGuidanceCopy";
 import { VisaPreparationError } from "./catalog";
 
@@ -36,13 +36,12 @@ export function visaReportGuidance(report: VisaCaseReport, locale: string) {
       Number(b.critical && b.state !== "verified") -
       Number(a.critical && a.state !== "verified"),
   );
-  const actions = `<section class="student-actions"><h2>${text("next")}</h2>${ordered
-    .map((check) => {
+  const renderAction = (check: VisaCaseCheck) => {
       const guidance = report.guidance?.requirements.find(
         (row) => row.code === check.code,
       );
       const document =
-        [6, 7, 8].includes(report.presentationVersion ?? 0) ? `“${check.name}”` : check.name;
+        [6, 7, 8, 9].includes(report.presentationVersion ?? 0) ? `“${check.name}”` : check.name;
       let advice: string;
       if (check.state === "verified") advice = text("ready");
       else if (check.state === "optional" || check.state === "not_applicable")
@@ -57,7 +56,7 @@ export function visaReportGuidance(report: VisaCaseReport, locale: string) {
         advice = text("condition", {
           document,
           condition:
-            [6, 7, 8].includes(report.presentationVersion ?? 0)
+            [6, 7, 8, 9].includes(report.presentationVersion ?? 0)
               ? guidance.condition.trim().replace(/[.!?。！？।]+$/u, "")
               : guidance.condition,
         });
@@ -78,8 +77,15 @@ export function visaReportGuidance(report: VisaCaseReport, locale: string) {
         explanation.sourceCode === check.sourceCode
           ? `<p class="source-explanation">${escape(explanation.text)}</p><blockquote>${escape(explanation.quote)}</blockquote>`
           : "";
-      return `<article class="student-action ${check.state === "verified" ? "action-ready" : ""}"><div class="action-title"><h3>${escape(check.name)}</h3><span class="action-status">${escape(labels[check.state === "unresolved" ? "unknown" : check.state === "not_applicable" ? "notApplicable" : check.state])}</span></div><p>${advice}</p>${extra}<small>${escape(labels.source)}: ${escape(check.sourceCode)} · ${escape(check.code)}</small></article>`;
-    })
-    .join("")}</section>`;
+      const controls = report.presentationVersion === 9 && check.critical
+        ? `<div class="control-checks">${VISA_CONTROL_KEYS.map(key => `<span>${check.controls?.[key] ? "✓" : "!"} ${escape(labels[key])}</span>`).join("")}</div>` : "";
+      return `<article class="student-action ${check.state === "verified" ? "action-ready" : ""}"><div class="action-title"><h3>${escape(check.name)}</h3><span class="action-status">${escape(labels[check.state === "unresolved" ? "unknown" : check.state === "not_applicable" ? "notApplicable" : check.state])}</span></div><p>${advice}</p>${controls}${extra}<small>${escape(labels.source)}: ${escape(check.sourceCode)} · ${escape(check.code)}</small></article>`;
+    };
+  const body = report.presentationVersion === 9 ? VISA_REPORT_TOPICS.map(key => {
+    const topic = report.assessment.topics!.find(topic => topic.key === key)!;
+    const rows = ordered.filter(check => check.topic === key);
+    return `<section class="topic-actions" data-topic="${key}"><h2 style="border-inline-start:4px solid ${VISA_TOPIC_COLORS[key]};padding-inline-start:10px">${escape(labels[key])} <small>${topic.score}/100</small></h2>${topic.applicableCount === 0 ? `<p class="meta">${escape(labels.noApplicableRequirements)}</p>` : `<div class="topic-controls">${VISA_CONTROL_KEYS.map(control => `<span>${escape(labels[control])}: <strong>${topic.controls[control]}/100</strong></span>`).join("")}</div>`}${rows.map(renderAction).join("")}</section>`;
+  }).join("") : ordered.map(renderAction).join("");
+  const actions = `<section class="student-actions">${report.presentationVersion === 9 ? "" : `<h2>${text("next")}</h2>`}${body}</section>`;
   return { introduction, actions };
 }

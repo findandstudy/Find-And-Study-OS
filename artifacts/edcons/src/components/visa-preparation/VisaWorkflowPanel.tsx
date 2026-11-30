@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import {
   VISA_TEST_NOTICE,
+  visaAssessmentSections,
   type VisaWorkflowResponse,
   type VisaCaseReport,
 } from "@workspace/api-zod";
@@ -672,7 +673,7 @@ export function VisaWorkflowPanel({
               {item.reports.map((report) => (
                 <li key={report.id} className="rounded-xl border p-4">
                   <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                    {Object.entries(report.assessment.areas).map(
+                    {visaAssessmentSections(report.assessment).map(
                       ([key, score]) => (
                         <div
                           key={key}
@@ -696,7 +697,7 @@ export function VisaWorkflowPanel({
                       <p className="text-xs text-muted-foreground">
                         {report.reference} · {report.createdAt.slice(0, 10)}
                       </p>
-                      {report.assessment.policy === "TEST-SCORE-3-AREAS95-MEAN" && <p className="text-xs text-muted-foreground">{t("visaWorkflow.scoreMethod")}</p>}
+                      {["TEST-SCORE-3-AREAS95-MEAN", "TEST-SCORE-4-TOPICS95-MEAN"].includes(report.assessment.policy) && <p className="text-xs text-muted-foreground">{t("visaWorkflow." + (report.assessment.topics ? "topicMethod" : "scoreMethod"))}</p>}
                       <p>
                         {t("visaWorkflow.score")}: {formatScore(report.assessment.total)}/100
                         ·{" "}

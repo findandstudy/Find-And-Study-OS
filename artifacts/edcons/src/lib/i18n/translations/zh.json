@@ -11736,7 +11736,14 @@
     "uploadTestHint": "仅使用合成 TEST 文件：PDF、JPG 或 PNG，最大 2 MB。",
     "withdrawConsent": "撤回同意",
     "checklist": "材料核对清单",
-    "scoreMethod": "每项评分范围为0至95分。总分为所显示四项评分的算术平均值。"
+    "scoreMethod": "每项评分范围为0至95分。总分为所显示四项评分的算术平均值。",
+    "identityApplication": "身份与申请",
+    "educationPurpose": "教育与申请目的",
+    "financeSponsorship": "财务与资助",
+    "travelStayInsurance": "旅行、住宿与保险",
+    "reportTopic": "报告主题",
+    "noApplicableRequirements": "此主题没有适用要求；不扣分。",
+    "topicMethod": "每个主题根据完整性、时效性、一致性和要求满足情况评为0至95分。总分为所显示四个主题分数相加后除以4。不适用的项目不扣分。"
   },
   "visaAdmin": {
     "overview": "概览",
