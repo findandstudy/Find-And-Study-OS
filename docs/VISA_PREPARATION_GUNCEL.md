@@ -1,3 +1,19 @@
+# Güncel — 30 Kasım 2026, başvuru tasarımı kabulü
+
+[Dashboard](https://staging.findandstudy.com/student) · [My Applications](https://staging.findandstudy.com/student/applications) · [Taslak PR #53](https://github.com/findandstudy/Find-And-Study-OS/pull/53)
+
+Öğrenci için yedi kamuya açık yolculuk adımı geri getirildi: önceki adımlar mavi, mevcut aşama yeşil, sonraki adımlar nötr. Final kabul beşinci adımdır; bilinmeyen özel aşamaya tahmini sıra atanmaz. Bu görünüm belge/finans doğrulaması veya vize sonucu değildir; CRM state değişmez. My Applications kompakt başlık/not ve düz belge satırları kullanır; güçlü View/Download düğmeleri vardır. Yükleme ve eksik belge izinleri korunur.
+
+TEST student15/application6 ile masaüstü ve gerçek 390px viewport kontrolü yapıldı; sayfa taşması yok, süreç yatay kayar. Final kabul ve offer PDF'leri UI'den indirildi. Final kabul SHA256 önceki dosyayla aynı: FB3685D98D27D47C55CCBA1333F81F3CC967F7E85E15A5A0EBCABB7D9B0F4600. Önizlemede native iframe ve blob-fetch CSP engelleri görüldü; yetkili indirmeden alınan bytes doğrudan lazy PDF.js canvas viewer'a aktarılır. CSP gevşetilmedi. Final kabulün masaüstü/mobil ve offer'ın yeniden açılışı görsel olarak PASS.
+
+Kaynak commitleri e2aa3558, 5545224e, 479c9ee8, 1400d8d9; staging integration 8b379689dc86390bcb5657804fa79d0d91d9c91d; release staging-20261130T054036Z-8b379689dc86, image editorial-8b379689. Build/deploy exit0; API/UI typecheck ve build, frontend210/adminUI5/API79 = 294 test ve 23 dil kontrolü PASS. Health status=ok, dbConnected=true. Yalnız app değişti; DB container korunur. Live integrations kapalı, email disabled, background jobs kapalı, Journey off. Production, migration, gerçek belge/iletişim yok.
+
+**Açık karar:** bölüm100/genel95 mevcut TEST-SCORE-2-CAP95 politikasının toplam tavanından kaynaklanır; aritmetik ortalama değildir. Kullanıcıya tüm alanları aynı 95 ölçeğine alma ile tamamlanma yüzdelerini ayrı gösterme seçenekleri soruldu, yanıt bekleniyor. Puanlama veya tarihsel rapor değiştirilmedi. Sentetik doğrulanmış fixture, gerçek belge incelemesi kanıtı değildir.
+
+**Sıradaki istek:** öğrenci vize ekranında mevcut/eksik belge satırları, izinli upload, açık rıza/gönderim durumu, son rapor özeti ve yeniden eskiye rapor listesi. Önceki admin impersonation preview kararı hâlâ verilmedi; guard'lar değişmez.
+
+---
+
 # Güncel — 30 Kasım 2026, öğrenci ekranları ve kontrol listesi
 
 [Öğrenci dashboard](https://staging.findandstudy.com/student) · [My Applications](https://staging.findandstudy.com/student/applications) · [Vize portalı](https://staging.findandstudy.com/student/visa-preparation) · [Taslak PR #52](https://github.com/findandstudy/Find-And-Study-OS/pull/52)
