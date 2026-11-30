@@ -35,6 +35,14 @@ if(images){
  docs=scans;
 }
 const env={...process.env,VISA_PREPARATION_DOCUMENT_MODE:'synthetic_provider',VISA_PREPARATION_SYNTHETIC_HASHES:docs.map(doc=>doc.hash).join(',')};
+if(process.env.VISA_PROVIDER_OCR_PROBE==='true' && images){
+ const {resolveWebsiteAiIntegration}=await import('../src/lib/websiteAiIntegration');const config=await resolveWebsiteAiIntegration();
+ assert.equal(config?.provider,'openai');
+ const result=await fetch('https://api.openai.com/v1/responses',{method:'POST',signal:AbortSignal.timeout(60000),headers:{'Content-Type':'application/json',Authorization:`Bearer ${config!.apiKey}`},body:JSON.stringify({model:config!.model||'gpt-4.1',store:false,max_output_tokens:1000,input:[{role:'user',content:[{type:'input_text',text:'Read the expiry date and planned arrival date printed in this synthetic TEST image. Return only the two printed dates. No legal interpretation or document authenticity decision.'},{type:'input_image',image_url:'data:image/png;base64,'+docs[0]!.bytes.toString('base64'),detail:'high'}]}]})});
+ assert.equal(result.ok,true);const body=await result.json() as {output?:Array<{content?:Array<{text?:string}>}>};const text=body.output?.flatMap(row=>row.content??[]).map(row=>row.text??'').join('')??'';
+ console.log('OCR_LITERAL_DATES',JSON.stringify({expiry:text.includes('2028-12-01'),arrival:text.includes('2026-12-01')}));assert.ok(text.includes('2028-12-01')&&text.includes('2026-12-01'));
+ const {pool}=await import('@workspace/db');await pool.end();process.exit(0);
+}
 try{
  for(let i=0;i<docs.length;i++){
   const [result]=await runVisaDocumentReview(fixture.catalog,item,[docs[i]!],today,env);
