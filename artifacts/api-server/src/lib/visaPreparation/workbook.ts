@@ -68,6 +68,7 @@ const sheetHeaders = {
     "Requirement",
     "Condition",
     "SourceCode",
+    "ReportTopic",
   ],
   "Süreç Adımları": [
     "RouteCode",
@@ -187,6 +188,8 @@ function checkWorkbookSize(file: Buffer) {
 function getLines(workbook: XLSX.WorkBook, sheet: SheetName): WorkbookLine[] {
   const table = workbook.Sheets[sheet];
   let expected: readonly string[] = sheetHeaders[sheet];
+  if (sheet === "Belgeler" && table?.["!ref"] && XLSX.utils.decode_range(table["!ref"]).e.c === 5)
+    expected = expected.slice(0, 6);
   if (
     sheet === "Kaynaklar" &&
     table?.["!ref"] &&
@@ -519,6 +522,7 @@ export function prepareVisaWorkbook(
       continue;
     }
     const parsed = visaRequirement.safeParse({
+      ...(c.ReportTopic ? { topic: c.ReportTopic } : {}),
       code: c.DocumentCode,
       name: c.Name,
       requirement: c.Requirement.toLowerCase(),
@@ -536,6 +540,7 @@ export function prepareVisaWorkbook(
     const existing = route.requirements.find(
       (item) => item.code === parsed.data.code,
     );
+    if (!("ReportTopic" in c) && existing?.topic) parsed.data.topic = existing.topic;
     setChange(line, existing, parsed.data);
     addUnique(
       proposedDocs,
@@ -706,6 +711,7 @@ export function createVisaWorkbook(catalog: VisaCatalog): Buffer {
         d.requirement,
         d.condition,
         d.sourceCode,
+        d.topic ?? "",
       ]),
     ),
     "Süreç Adımları": routes.flatMap((x) =>

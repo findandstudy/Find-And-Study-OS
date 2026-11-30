@@ -11713,7 +11713,14 @@
     "uploadTestHint": "Usa solo file TEST sintetici: PDF, JPG o PNG, fino a 2 MB.",
     "withdrawConsent": "Revoca il consenso",
     "checklist": "Lista di controllo dei documenti",
-    "scoreMethod": "Ogni sezione riceve un punteggio da 0 a 95. Il punteggio complessivo è la media aritmetica dei quattro punteggi mostrati."
+    "scoreMethod": "Ogni sezione riceve un punteggio da 0 a 95. Il punteggio complessivo è la media aritmetica dei quattro punteggi mostrati.",
+    "identityApplication": "Identità e domanda",
+    "educationPurpose": "Studi e finalità della domanda",
+    "financeSponsorship": "Finanze e sponsorizzazione",
+    "travelStayInsurance": "Viaggio, alloggio e assicurazione",
+    "reportTopic": "Tema del rapporto",
+    "noApplicableRequirements": "Nessun requisito applicabile a questo tema; nessuna detrazione.",
+    "topicMethod": "Ogni tema riceve da 0 a 95 punti per completezza, validità, coerenza e rispetto dei requisiti. Il punteggio totale è la somma dei quattro punteggi mostrati divisa per 4. Le voci non applicabili non riducono il punteggio."
   },
   "visaAdmin": {
     "overview": "Panoramica",

@@ -1,4 +1,5 @@
 import { z } from "zod/v4";
+import { VISA_REPORT_TOPICS } from "./visaReportTopics";
 
 const shortText = z.string().trim().min(1).max(200);
 export const visaCode = z
@@ -27,6 +28,7 @@ const officialUrl = z
 
 export const visaRequirement = z
   .object({
+    topic: z.enum(VISA_REPORT_TOPICS).optional(),
     code: visaCode,
     name: shortText,
     requirement: z.enum(["required", "conditional", "optional"]),

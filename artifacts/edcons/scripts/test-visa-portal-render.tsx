@@ -117,6 +117,14 @@ for (const lang of SUPPORTED_LANGUAGES) {
   );
   for (const color of ["#eab308", "#ed1c24", "#16a34a", "#2563eb", "#7c3aed"])
     assert.ok(reportHtml.includes(color), lang + " score palette");
+  const topicKeys = ["identityApplication", "educationPurpose", "financeSponsorship", "travelStayInsurance"] as const;
+  const topicReport = render({ ...item, reports: [{ id:"TEST-TOPIC-REPORT",version:13,presentationVersion:9,kind:"completed",createdAt:"2026-12-01",reference:"TEST-TOPICS",current:true,
+    assessment:{policy:"TEST-SCORE-4-TOPICS95-MEAN",total:95,areas:{completeness:95,currency:95,consistency:95,requirements:95},checks:[],topics:topicKeys.map(key=>({key,score:95,applicableCount:1,controls:{completeness:95,currency:95,consistency:95,requirements:95}}))},
+  }] } as unknown as PortalVisaCase);
+  for(const key of topicKeys) assert.ok(topicReport.includes(t("visaWorkflow."+key)),lang+" topic "+key);
+  assert.ok(topicReport.includes(t("visaWorkflow.topicMethod")),lang+" topic mean");
+  for (const color of ["#eab308", "#ed1c24", "#16a34a", "#2563eb", "#7c3aed"])
+    assert.ok(topicReport.includes(color),lang+" topic palette");
   const html = render(item);
   assert.ok(html.includes('type="file"'), lang + " missing upload");
   assert.ok(

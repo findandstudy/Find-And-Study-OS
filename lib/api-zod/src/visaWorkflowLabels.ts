@@ -37,7 +37,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "رمز المسار",
     "instructionsLabel": "تعليمات الكتابة",
     "checklist": "قائمة التحقق من المستندات",
-    "scoreMethod": "تُقيّم كل فئة من 0 إلى 95. الدرجة الإجمالية هي المتوسط الحسابي لدرجات الفئات الأربع المعروضة."
+    "scoreMethod": "تُقيّم كل فئة من 0 إلى 95. الدرجة الإجمالية هي المتوسط الحسابي لدرجات الفئات الأربع المعروضة.",
+    "identityApplication": "الهوية والطلب",
+    "educationPurpose": "التعليم والغرض من الطلب",
+    "financeSponsorship": "التمويل والكفالة",
+    "travelStayInsurance": "السفر والإقامة والتأمين",
+    "reportTopic": "موضوع التقرير",
+    "noApplicableRequirements": "لا توجد متطلبات منطبقة في هذا الموضوع؛ لا يُخصم أي رصيد.",
+    "topicMethod": "يُقيّم كل موضوع من 0 إلى 95 وفق الاكتمال والحداثة والاتساق واستيفاء المتطلبات. الدرجة الإجمالية هي مجموع درجات المواضيع الأربعة المعروضة مقسومًا على 4. لا تُنقص البنود غير المنطبقة الدرجة."
   },
   "bn": {
     "title": "প্রস্তুতির কার্যপ্রবাহ",
@@ -76,7 +83,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "পথের কোড",
     "instructionsLabel": "লেখার নির্দেশনা",
     "checklist": "নথির যাচাইতালিকা",
-    "scoreMethod": "প্রতিটি বিভাগের স্কোর 0 থেকে 95। সামগ্রিক স্কোর হলো প্রদর্শিত চারটি বিভাগের স্কোরের গাণিতিক গড়।"
+    "scoreMethod": "প্রতিটি বিভাগের স্কোর 0 থেকে 95। সামগ্রিক স্কোর হলো প্রদর্শিত চারটি বিভাগের স্কোরের গাণিতিক গড়।",
+    "identityApplication": "পরিচয় ও আবেদন",
+    "educationPurpose": "শিক্ষা ও আবেদনের উদ্দেশ্য",
+    "financeSponsorship": "অর্থায়ন ও পৃষ্ঠপোষকতা",
+    "travelStayInsurance": "ভ্রমণ, আবাসন ও বিমা",
+    "reportTopic": "প্রতিবেদনের বিষয়",
+    "noApplicableRequirements": "এই বিষয়ে প্রযোজ্য শর্ত নেই; নম্বর কাটা হয় না।",
+    "topicMethod": "পূর্ণতা, হালনাগাদ অবস্থা, সামঞ্জস্য ও শর্তপূরণের ভিত্তিতে প্রতিটি বিষয়কে 0–95 নম্বর দেওয়া হয়। দেখানো চার বিষয়ের নম্বর যোগ করে 4 দিয়ে ভাগ করলে মোট নম্বর হয়। অপ্রযোজ্য বিষয়ে নম্বর কাটা হয় না।"
   },
   "en": {
     "title": "Preparation workflow",
@@ -115,7 +129,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "Route code",
     "instructionsLabel": "Writing instructions",
     "checklist": "Document checklist",
-    "scoreMethod": "Each section is scored from 0 to 95. The overall score is the arithmetic mean of the four displayed section scores."
+    "scoreMethod": "Each section is scored from 0 to 95. The overall score is the arithmetic mean of the four displayed section scores.",
+    "identityApplication": "Identity and Application",
+    "educationPurpose": "Education and Purpose",
+    "financeSponsorship": "Finance and Sponsorship",
+    "travelStayInsurance": "Travel, Accommodation and Insurance",
+    "reportTopic": "Report topic",
+    "noApplicableRequirements": "No applicable requirements in this topic; no deduction.",
+    "topicMethod": "Each topic is scored from 0 to 95 using completeness, currency, consistency and requirements checks. The overall score is the sum of the four displayed topic scores divided by 4. Non-applicable items do not reduce the score."
   },
   "es": {
     "title": "Flujo de preparación",
@@ -154,7 +175,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "Código de ruta",
     "instructionsLabel": "Instrucciones de redacción",
     "checklist": "Lista de documentos",
-    "scoreMethod": "Cada sección se puntúa de 0 a 95. La puntuación global es la media aritmética de las cuatro puntuaciones mostradas."
+    "scoreMethod": "Cada sección se puntúa de 0 a 95. La puntuación global es la media aritmética de las cuatro puntuaciones mostradas.",
+    "identityApplication": "Identidad y solicitud",
+    "educationPurpose": "Estudios y propósito",
+    "financeSponsorship": "Finanzas y patrocinio",
+    "travelStayInsurance": "Viaje, alojamiento y seguro",
+    "reportTopic": "Tema del informe",
+    "noApplicableRequirements": "No hay requisitos aplicables en este tema; no se restan puntos.",
+    "topicMethod": "Cada tema recibe de 0 a 95 puntos por integridad, vigencia, coherencia y cumplimiento. La puntuación global es la suma de las cuatro puntuaciones mostradas dividida entre 4. Los elementos no aplicables no restan puntos."
   },
   "fa": {
     "title": "روند آماده‌سازی",
@@ -193,7 +221,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "کد مسیر",
     "instructionsLabel": "دستورهای نگارش",
     "checklist": "فهرست بررسی مدارک",
-    "scoreMethod": "امتیاز هر بخش از 0 تا 95 است. امتیاز کل، میانگین حسابی امتیازهای چهار بخش نمایش‌داده‌شده است."
+    "scoreMethod": "امتیاز هر بخش از 0 تا 95 است. امتیاز کل، میانگین حسابی امتیازهای چهار بخش نمایش‌داده‌شده است.",
+    "identityApplication": "هویت و درخواست",
+    "educationPurpose": "تحصیل و هدف درخواست",
+    "financeSponsorship": "امور مالی و حمایت مالی",
+    "travelStayInsurance": "سفر، اقامت و بیمه",
+    "reportTopic": "موضوع گزارش",
+    "noApplicableRequirements": "در این موضوع شرط قابل‌اعمالی وجود ندارد؛ امتیازی کسر نمی‌شود.",
+    "topicMethod": "هر موضوع بر اساس کامل‌بودن، به‌روز بودن، سازگاری و رعایت شرایط از 0 تا 95 امتیاز می‌گیرد. امتیاز کل برابر مجموع چهار امتیاز نمایش‌داده‌شده تقسیم بر 4 است. موارد غیرقابل‌اعمال امتیاز را کاهش نمی‌دهند."
   },
   "fr": {
     "title": "Parcours de préparation",
@@ -232,7 +267,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "Code du parcours",
     "instructionsLabel": "Consignes rédactionnelles",
     "checklist": "Liste de contrôle des documents",
-    "scoreMethod": "Chaque rubrique est notée de 0 à 95. La note globale est la moyenne arithmétique des quatre notes affichées."
+    "scoreMethod": "Chaque rubrique est notée de 0 à 95. La note globale est la moyenne arithmétique des quatre notes affichées.",
+    "identityApplication": "Identité et demande",
+    "educationPurpose": "Études et objet de la demande",
+    "financeSponsorship": "Finances et prise en charge",
+    "travelStayInsurance": "Voyage, hébergement et assurance",
+    "reportTopic": "Thème du rapport",
+    "noApplicableRequirements": "Aucune exigence applicable dans ce thème ; aucune déduction.",
+    "topicMethod": "Chaque thème est noté de 0 à 95 selon la complétude, l’actualité, la cohérence et le respect des exigences. La note globale est la somme des quatre notes affichées divisée par 4. Les éléments non applicables ne diminuent pas la note."
   },
   "hi": {
     "title": "तैयारी कार्यप्रवाह",
@@ -271,7 +313,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "मार्ग कोड",
     "instructionsLabel": "लेखन निर्देश",
     "checklist": "दस्तावेज़ जाँच सूची",
-    "scoreMethod": "हर खंड को 0 से 95 अंक दिए जाते हैं। कुल अंक दिखाए गए चार खंडों के अंकों का अंकगणितीय औसत है।"
+    "scoreMethod": "हर खंड को 0 से 95 अंक दिए जाते हैं। कुल अंक दिखाए गए चार खंडों के अंकों का अंकगणितीय औसत है।",
+    "identityApplication": "पहचान और आवेदन",
+    "educationPurpose": "शिक्षा और आवेदन का उद्देश्य",
+    "financeSponsorship": "वित्त और प्रायोजन",
+    "travelStayInsurance": "यात्रा, आवास और बीमा",
+    "reportTopic": "रिपोर्ट का विषय",
+    "noApplicableRequirements": "इस विषय में कोई लागू शर्त नहीं है; अंक नहीं कटते।",
+    "topicMethod": "हर विषय को पूर्णता, वैधता, संगति और शर्तों की पूर्ति के आधार पर 0 से 95 अंक मिलते हैं। कुल अंक दिखाए गए चार विषयों के अंकों का योग 4 से भाग देकर निकाले जाते हैं। गैर-लागू मदों से अंक नहीं कटते।"
   },
   "id": {
     "title": "Alur persiapan",
@@ -310,7 +359,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "Kode rute",
     "instructionsLabel": "Petunjuk penulisan",
     "checklist": "Daftar periksa dokumen",
-    "scoreMethod": "Setiap bagian diberi nilai 0 hingga 95. Nilai keseluruhan adalah rata-rata aritmetika dari empat nilai bagian yang ditampilkan."
+    "scoreMethod": "Setiap bagian diberi nilai 0 hingga 95. Nilai keseluruhan adalah rata-rata aritmetika dari empat nilai bagian yang ditampilkan.",
+    "identityApplication": "Identitas dan Permohonan",
+    "educationPurpose": "Pendidikan dan Tujuan",
+    "financeSponsorship": "Keuangan dan Sponsor",
+    "travelStayInsurance": "Perjalanan, Akomodasi dan Asuransi",
+    "reportTopic": "Topik laporan",
+    "noApplicableRequirements": "Tidak ada persyaratan yang berlaku pada topik ini; tidak ada pengurangan.",
+    "topicMethod": "Setiap topik dinilai 0 hingga 95 berdasarkan kelengkapan, kemutakhiran, konsistensi dan pemenuhan persyaratan. Nilai keseluruhan adalah jumlah empat nilai topik yang ditampilkan dibagi 4. Butir yang tidak berlaku tidak mengurangi nilai."
   },
   "it": {
     "title": "Flusso di preparazione",
@@ -349,7 +405,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "Codice del percorso",
     "instructionsLabel": "Istruzioni di scrittura",
     "checklist": "Lista di controllo dei documenti",
-    "scoreMethod": "Ogni sezione riceve un punteggio da 0 a 95. Il punteggio complessivo è la media aritmetica dei quattro punteggi mostrati."
+    "scoreMethod": "Ogni sezione riceve un punteggio da 0 a 95. Il punteggio complessivo è la media aritmetica dei quattro punteggi mostrati.",
+    "identityApplication": "Identità e domanda",
+    "educationPurpose": "Studi e finalità della domanda",
+    "financeSponsorship": "Finanze e sponsorizzazione",
+    "travelStayInsurance": "Viaggio, alloggio e assicurazione",
+    "reportTopic": "Tema del rapporto",
+    "noApplicableRequirements": "Nessun requisito applicabile a questo tema; nessuna detrazione.",
+    "topicMethod": "Ogni tema riceve da 0 a 95 punti per completezza, validità, coerenza e rispetto dei requisiti. Il punteggio totale è la somma dei quattro punteggi mostrati divisa per 4. Le voci non applicabili non riducono il punteggio."
   },
   "kk": {
     "title": "Дайындық жұмыс барысы",
@@ -388,7 +451,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "Бағыт коды",
     "instructionsLabel": "Мәтін жазу нұсқаулары",
     "checklist": "Құжаттарды тексеру тізімі",
-    "scoreMethod": "Әр бөлім 0-95 аралығында бағаланады. Жалпы балл көрсетілген төрт бөлім балының арифметикалық ортасы болып табылады."
+    "scoreMethod": "Әр бөлім 0-95 аралығында бағаланады. Жалпы балл көрсетілген төрт бөлім балының арифметикалық ортасы болып табылады.",
+    "identityApplication": "Жеке бас және өтініш",
+    "educationPurpose": "Оқу және өтініш мақсаты",
+    "financeSponsorship": "Қаржы және демеушілік",
+    "travelStayInsurance": "Сапар, тұру және сақтандыру",
+    "reportTopic": "Есеп тақырыбы",
+    "noApplicableRequirements": "Бұл тақырыпта қолданылатын талап жоқ; балл шегерілмейді.",
+    "topicMethod": "Әр тақырып толықтық, өзектілік, сәйкестік және талаптарды орындау бойынша 0–95 балмен бағаланады. Жалпы балл көрсетілген төрт тақырып балының қосындысын 4-ке бөлу арқылы есептеледі. Қолданылмайтын тармақтар балды төмендетпейді."
   },
   "ko": {
     "title": "준비 절차",
@@ -427,7 +497,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "경로 코드",
     "instructionsLabel": "작성 지침",
     "checklist": "서류 확인 목록",
-    "scoreMethod": "각 항목은 0~95점으로 평가됩니다. 전체 점수는 표시된 네 항목 점수의 산술평균입니다."
+    "scoreMethod": "각 항목은 0~95점으로 평가됩니다. 전체 점수는 표시된 네 항목 점수의 산술평균입니다.",
+    "identityApplication": "신원 및 신청",
+    "educationPurpose": "교육 및 신청 목적",
+    "financeSponsorship": "재정 및 후원",
+    "travelStayInsurance": "여행, 숙소 및 보험",
+    "reportTopic": "보고서 주제",
+    "noApplicableRequirements": "이 주제에 적용되는 요건이 없어 감점하지 않습니다.",
+    "topicMethod": "각 주제는 완전성, 최신성, 일관성 및 요건 충족 여부에 따라 0~95점으로 평가됩니다. 총점은 표시된 네 주제 점수를 합한 뒤 4로 나눈 값입니다. 적용되지 않는 항목은 감점하지 않습니다."
   },
   "ky": {
     "title": "Даярдык иш агымы",
@@ -466,7 +543,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "Маршруттун коду",
     "instructionsLabel": "Жазуу нускамалары",
     "checklist": "Документтерди текшерүү тизмеси",
-    "scoreMethod": "Ар бир бөлүк 0-95 аралыгында бааланат. Жалпы упай көрсөтүлгөн төрт бөлүктүн упайларынын арифметикалык орточосу."
+    "scoreMethod": "Ар бир бөлүк 0-95 аралыгында бааланат. Жалпы упай көрсөтүлгөн төрт бөлүктүн упайларынын арифметикалык орточосу.",
+    "identityApplication": "Өздүк маалымат жана арыз",
+    "educationPurpose": "Билим жана арыздын максаты",
+    "financeSponsorship": "Каржы жана демөөрчүлүк",
+    "travelStayInsurance": "Сапар, турак жай жана камсыздандыруу",
+    "reportTopic": "Отчеттун темасы",
+    "noApplicableRequirements": "Бул темада колдонулуучу талап жок; упай кемитилбейт.",
+    "topicMethod": "Ар бир тема толуктук, актуалдуулук, шайкештик жана талаптардын аткарылышы боюнча 0–95 упай менен бааланат. Жалпы упай көрсөтүлгөн төрт теманын упайларынын суммасын 4кө бөлүү менен эсептелет. Колдонулбаган пункттар упайды азайтпайт."
   },
   "ne": {
     "title": "तयारी कार्यप्रवाह",
@@ -505,7 +589,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "मार्ग कोड",
     "instructionsLabel": "लेखन निर्देशन",
     "checklist": "कागजात जाँचसूची",
-    "scoreMethod": "हरेक खण्डको अङ्क 0 देखि 95 हुन्छ। समग्र अङ्क देखाइएका चार खण्डका अङ्कहरूको अङ्कगणितीय औसत हो।"
+    "scoreMethod": "हरेक खण्डको अङ्क 0 देखि 95 हुन्छ। समग्र अङ्क देखाइएका चार खण्डका अङ्कहरूको अङ्कगणितीय औसत हो।",
+    "identityApplication": "पहिचान र आवेदन",
+    "educationPurpose": "शिक्षा र आवेदनको उद्देश्य",
+    "financeSponsorship": "वित्त र प्रायोजन",
+    "travelStayInsurance": "यात्रा, आवास र बीमा",
+    "reportTopic": "प्रतिवेदनको विषय",
+    "noApplicableRequirements": "यस विषयमा लागू हुने सर्त छैन; अङ्क घटाइँदैन।",
+    "topicMethod": "प्रत्येक विषयलाई पूर्णता, अद्यावधिक अवस्था, एकरूपता र सर्तपूर्तिका आधारमा 0–95 अङ्क दिइन्छ। देखाइएका चार विषयका अङ्क जोडेर 4 ले भाग गर्दा समग्र अङ्क निस्कन्छ। लागू नहुने बुँदाले अङ्क घटाउँदैनन्।"
   },
   "pt": {
     "title": "Fluxo de preparação",
@@ -544,7 +635,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "Código da rota",
     "instructionsLabel": "Instruções de redação",
     "checklist": "Lista de verificação de documentos",
-    "scoreMethod": "Cada secção recebe uma pontuação de 0 a 95. A pontuação global é a média aritmética das quatro pontuações apresentadas."
+    "scoreMethod": "Cada secção recebe uma pontuação de 0 a 95. A pontuação global é a média aritmética das quatro pontuações apresentadas.",
+    "identityApplication": "Identidade e candidatura",
+    "educationPurpose": "Estudos e objetivo",
+    "financeSponsorship": "Finanças e patrocínio",
+    "travelStayInsurance": "Viagem, alojamento e seguro",
+    "reportTopic": "Tema do relatório",
+    "noApplicableRequirements": "Sem requisitos aplicáveis neste tema; não há dedução.",
+    "topicMethod": "Cada tema recebe de 0 a 95 pontos por completude, atualidade, consistência e cumprimento dos requisitos. A pontuação global é a soma das quatro pontuações apresentadas dividida por 4. Os itens não aplicáveis não reduzem a pontuação."
   },
   "ru": {
     "title": "Процесс подготовки",
@@ -583,7 +681,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "Код маршрута",
     "instructionsLabel": "Указания к тексту",
     "checklist": "Контрольный список документов",
-    "scoreMethod": "Каждый раздел оценивается от 0 до 95. Общая оценка — среднее арифметическое четырёх показанных оценок разделов."
+    "scoreMethod": "Каждый раздел оценивается от 0 до 95. Общая оценка — среднее арифметическое четырёх показанных оценок разделов.",
+    "identityApplication": "Личность и заявление",
+    "educationPurpose": "Образование и цель обращения",
+    "financeSponsorship": "Финансы и спонсорство",
+    "travelStayInsurance": "Поездка, проживание и страховка",
+    "reportTopic": "Тема отчёта",
+    "noApplicableRequirements": "В этой теме нет применимых требований; баллы не снимаются.",
+    "topicMethod": "Каждая тема оценивается от 0 до 95 по полноте, актуальности, согласованности и выполнению требований. Общий балл равен сумме четырёх показанных баллов тем, делённой на 4. Неприменимые пункты не снижают балл."
   },
   "tg": {
     "title": "Раванди омодагӣ",
@@ -622,7 +727,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "Рамзи масир",
     "instructionsLabel": "Дастурҳои навиштан",
     "checklist": "Рӯйхати санҷиши ҳуҷҷатҳо",
-    "scoreMethod": "Ҳар бахш аз 0 то 95 хол мегирад. Холи умумӣ миёнаи арифметикии холҳои чор бахши нишон додашуда аст."
+    "scoreMethod": "Ҳар бахш аз 0 то 95 хол мегирад. Холи умумӣ миёнаи арифметикии холҳои чор бахши нишон додашуда аст.",
+    "identityApplication": "Ҳувият ва дархост",
+    "educationPurpose": "Таҳсил ва мақсади дархост",
+    "financeSponsorship": "Молия ва сарпарастӣ",
+    "travelStayInsurance": "Сафар, ҷойи зист ва суғурта",
+    "reportTopic": "Мавзуи ҳисобот",
+    "noApplicableRequirements": "Дар ин мавзуъ талаботи татбиқшаванда нест; хол кам намешавад.",
+    "topicMethod": "Ҳар мавзуъ аз рӯи пуррагӣ, нав будан, мувофиқат ва иҷрои шартҳо аз 0 то 95 хол мегирад. Холи умумӣ ҷамъи чор холи нишон додашуда тақсим бар 4 аст. Бандҳои татбиқнашаванда холро кам намекунанд."
   },
   "tk": {
     "title": "Taýýarlyk iş akymy",
@@ -661,7 +773,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "Ugur kody",
     "instructionsLabel": "Ýazuw görkezmeleri",
     "checklist": "Resminamalary barlamak sanawy",
-    "scoreMethod": "Her bölüm 0-95 aralygynda bahalandyrylýar. Umumy bal görkezilen dört bölümiň ballarynyň arifmetik ortaçasydyr."
+    "scoreMethod": "Her bölüm 0-95 aralygynda bahalandyrylýar. Umumy bal görkezilen dört bölümiň ballarynyň arifmetik ortaçasydyr.",
+    "identityApplication": "Şahsyýet we arza",
+    "educationPurpose": "Bilim we arzanyň maksady",
+    "financeSponsorship": "Maliýe we hemaýatkärlik",
+    "travelStayInsurance": "Syýahat, ýaşaýyş ýeri we ätiýaçlandyryş",
+    "reportTopic": "Hasabatyň mowzugy",
+    "noApplicableRequirements": "Bu mowzukda ulanylýan talap ýok; bal aýrylmaýar.",
+    "topicMethod": "Her mowzuk dolulyk, täzelik, sazlaşyk we talaplaryň ýerine ýetirilmegi boýunça 0–95 bal bilen bahalandyrylýar. Umumy bal görkezilen dört mowzuk balynyň jemini 4-e bölmek arkaly hasaplanýar. Ulanylmaýan maddalar baly peseltmeýär."
   },
   "tr": {
     "title": "Hazırlık iş akışı",
@@ -700,7 +819,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "Rota kodu",
     "instructionsLabel": "Yazım talimatları",
     "checklist": "Belge kontrol listesi",
-    "scoreMethod": "Her bölüm 0-95 aralığında puanlanır. Genel puan, gösterilen dört bölüm puanının aritmetik ortalamasıdır."
+    "scoreMethod": "Her bölüm 0-95 aralığında puanlanır. Genel puan, gösterilen dört bölüm puanının aritmetik ortalamasıdır.",
+    "identityApplication": "Kimlik ve Başvuru",
+    "educationPurpose": "Eğitim ve Başvuru Amacı",
+    "financeSponsorship": "Finans ve Sponsorluk",
+    "travelStayInsurance": "Seyahat, Konaklama ve Sigorta",
+    "reportTopic": "Rapor konusu",
+    "noApplicableRequirements": "Bu konuda uygulanabilir şart yok; puan düşülmez.",
+    "topicMethod": "Her konu tamlık, güncellik, tutarlılık ve şartlara uygunluk kontrolleriyle 0-95 arasında puanlanır. Genel puan, gösterilen dört konu puanının toplamının 4’e bölünmesidir. Uygulanmayan maddeler puanı düşürmez."
   },
   "uk": {
     "title": "Процес підготовки",
@@ -739,7 +865,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "Код маршруту",
     "instructionsLabel": "Інструкції з написання",
     "checklist": "Контрольний список документів",
-    "scoreMethod": "Кожен розділ оцінюється від 0 до 95. Загальна оцінка є середнім арифметичним чотирьох показаних оцінок розділів."
+    "scoreMethod": "Кожен розділ оцінюється від 0 до 95. Загальна оцінка є середнім арифметичним чотирьох показаних оцінок розділів.",
+    "identityApplication": "Особа та заява",
+    "educationPurpose": "Освіта та мета звернення",
+    "financeSponsorship": "Фінанси та спонсорство",
+    "travelStayInsurance": "Подорож, проживання та страхування",
+    "reportTopic": "Тема звіту",
+    "noApplicableRequirements": "У цій темі немає застосовних вимог; бали не знімаються.",
+    "topicMethod": "Кожна тема оцінюється від 0 до 95 за повнотою, актуальністю, узгодженістю та виконанням вимог. Загальний бал дорівнює сумі чотирьох показаних балів тем, поділеній на 4. Незастосовні пункти не знижують бал."
   },
   "ur": {
     "title": "تیاری کا طریقۂ کار",
@@ -778,7 +911,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "راستے کا کوڈ",
     "instructionsLabel": "تحریری ہدایات",
     "checklist": "دستاویزات کی جانچ کی فہرست",
-    "scoreMethod": "ہر حصے کو 0 سے 95 تک نمبر دیے جاتے ہیں۔ مجموعی اسکور دکھائے گئے چار حصوں کے نمبروں کا حسابی اوسط ہے۔"
+    "scoreMethod": "ہر حصے کو 0 سے 95 تک نمبر دیے جاتے ہیں۔ مجموعی اسکور دکھائے گئے چار حصوں کے نمبروں کا حسابی اوسط ہے۔",
+    "identityApplication": "شناخت اور درخواست",
+    "educationPurpose": "تعلیم اور درخواست کا مقصد",
+    "financeSponsorship": "مالیات اور کفالت",
+    "travelStayInsurance": "سفر، رہائش اور بیمہ",
+    "reportTopic": "رپورٹ کا موضوع",
+    "noApplicableRequirements": "اس موضوع میں کوئی قابلِ اطلاق شرط نہیں؛ نمبر نہیں کاٹے جائیں گے۔",
+    "topicMethod": "ہر موضوع کو تکمیل، تازگی، مطابقت اور شرائط کی تکمیل کے مطابق 0 سے 95 نمبر ملتے ہیں۔ مجموعی اسکور چار دکھائے گئے موضوعات کے نمبروں کا مجموعہ 4 سے تقسیم کرکے نکالا جاتا ہے۔ غیر قابلِ اطلاق چیزوں سے نمبر نہیں کٹتے۔"
   },
   "uz": {
     "title": "Tayyorgarlik jarayoni",
@@ -817,7 +957,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "Yo‘nalish kodi",
     "instructionsLabel": "Yozish ko‘rsatmalari",
     "checklist": "Hujjatlarni tekshirish roʻyxati",
-    "scoreMethod": "Har bir boʻlim 0-95 oraligʻida baholanadi. Umumiy ball koʻrsatilgan toʻrtta boʻlim ballarining arifmetik oʻrtachasidir."
+    "scoreMethod": "Har bir boʻlim 0-95 oraligʻida baholanadi. Umumiy ball koʻrsatilgan toʻrtta boʻlim ballarining arifmetik oʻrtachasidir.",
+    "identityApplication": "Shaxs va ariza",
+    "educationPurpose": "Taʼlim va ariza maqsadi",
+    "financeSponsorship": "Moliya va homiylik",
+    "travelStayInsurance": "Safar, turar joy va sugʻurta",
+    "reportTopic": "Hisobot mavzusi",
+    "noApplicableRequirements": "Bu mavzuda tatbiq etiladigan talab yoʻq; ball kamaytirilmaydi.",
+    "topicMethod": "Har bir mavzu toʻliqlik, dolzarblik, muvofiqlik va talablarning bajarilishi boʻyicha 0–95 ball bilan baholanadi. Umumiy ball koʻrsatilgan toʻrtta mavzu ballari yigʻindisini 4 ga boʻlish orqali hisoblanadi. Tatbiq etilmaydigan bandlar ballni kamaytirmaydi."
   },
   "vi": {
     "title": "Quy trình chuẩn bị",
@@ -856,7 +1003,14 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "Mã tuyến",
     "instructionsLabel": "Hướng dẫn soạn thảo",
     "checklist": "Danh sách kiểm tra hồ sơ",
-    "scoreMethod": "Mỗi mục được chấm từ 0 đến 95. Điểm tổng thể là trung bình cộng của bốn điểm mục được hiển thị."
+    "scoreMethod": "Mỗi mục được chấm từ 0 đến 95. Điểm tổng thể là trung bình cộng của bốn điểm mục được hiển thị.",
+    "identityApplication": "Danh tính và hồ sơ",
+    "educationPurpose": "Học tập và mục đích",
+    "financeSponsorship": "Tài chính và bảo trợ",
+    "travelStayInsurance": "Đi lại, chỗ ở và bảo hiểm",
+    "reportTopic": "Chủ đề báo cáo",
+    "noApplicableRequirements": "Không có yêu cầu áp dụng trong chủ đề này; không trừ điểm.",
+    "topicMethod": "Mỗi chủ đề được chấm từ 0 đến 95 theo tính đầy đủ, cập nhật, nhất quán và đáp ứng yêu cầu. Tổng điểm bằng tổng bốn điểm chủ đề hiển thị chia cho 4. Mục không áp dụng không làm giảm điểm."
   },
   "zh": {
     "title": "准备流程",
@@ -895,6 +1049,13 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "routeLabel": "路线代码",
     "instructionsLabel": "写作指令",
     "checklist": "材料核对清单",
-    "scoreMethod": "每项评分范围为0至95分。总分为所显示四项评分的算术平均值。"
+    "scoreMethod": "每项评分范围为0至95分。总分为所显示四项评分的算术平均值。",
+    "identityApplication": "身份与申请",
+    "educationPurpose": "教育与申请目的",
+    "financeSponsorship": "财务与资助",
+    "travelStayInsurance": "旅行、住宿与保险",
+    "reportTopic": "报告主题",
+    "noApplicableRequirements": "此主题没有适用要求；不扣分。",
+    "topicMethod": "每个主题根据完整性、时效性、一致性和要求满足情况评为0至95分。总分为所显示四个主题分数相加后除以4。不适用的项目不扣分。"
   }
 };

@@ -71,6 +71,12 @@ test("XLSX template has real data sheets and row numbers; export and reimport ar
   const repeat = prepareVisaWorkbook(exported, state, 1);
   assert.equal(repeat.preview.canImport, true);
   assert.ok(repeat.preview.rows.every((row) => row.action === "unchanged"));
+  const grouped = structuredClone(state);
+  const groupedRoute = Object.values(grouped.routes)[0]!;
+  const content = groupedRoute.draft?.data ?? groupedRoute.versions.at(-1)!.data;
+  content.requirements[0]!.topic = "financeSponsorship";
+  const groupedRoundTrip = prepareVisaWorkbook(createVisaWorkbook(grouped), grouped, 1);
+  assert.ok(groupedRoundTrip.preview.rows.every(row => row.action === "unchanged"));
   assert.notEqual(
     prepareVisaWorkbook(exported, state, 2).preview.hash,
     repeat.preview.hash,
