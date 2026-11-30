@@ -1,3 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
+import { customFetch } from "@workspace/api-client-react";
+import { useAuth } from "@/hooks/use-auth";
+import { StudentApplicationCard } from "@/components/StudentApplicationCard";
+import { StudentApplicationRequests, applicationRequests, type StudentMissingRequest } from "@/components/StudentApplicationRequests";
 import { StudentApplicationStage, studentApplicationStageLabel } from "@/components/StudentApplicationStage";
 import { useListApplications } from "@workspace/api-client-react";
 import { Card } from "@/components/ui/card";
@@ -69,6 +74,8 @@ function resolveStageIcon(name: string | null | undefined): typeof CheckCircle |
 
 export default function StudentApplications() {
   const { t, lang } = useI18n();
+  const {user}=useAuth();
+  const requests=useQuery({queryKey:["student-missing-docs",user?.id],queryFn:()=>customFetch<StudentMissingRequest[]>("/api/students/me/missing-docs"),enabled:!!user,staleTime:15000,refetchOnWindowFocus:true});
   const dateFormat = useDateFormatPublic();
   const { data: resp, isLoading } = useListApplications(undefined, { query: { queryKey: ["student-apps-list"] } as any });
   const applications: any[] = (resp as any)?.data || resp || [];
@@ -149,16 +156,14 @@ export default function StudentApplications() {
           </Card>
         ) : (
           <div className="space-y-5">
-            {applications.map((app: any) => {
+            {applications.map((app: any, index: number) => {
               const stageCfg = getStageDisplay(app.stage);
               const stepIdx = STEPS.indexOf(app.stage);
               const currentStep = stepIdx >= 0 ? stepIdx + 1 : 0;
               const StageIcon = stageCfg.icon;
 
               return (
-                <Card key={app.id} className="overflow-hidden rounded-2xl border border-border/70 shadow-sm">
-                  {/* Header */}
-                  <div className="px-4 pb-3 pt-4 sm:px-5">
+                <StudentApplicationCard key={`${user?.id}-${app.id}`} applicationId={app.id} defaultOpen={index===0} requestCount={applicationRequests(requests.data??[],app.id).length} header={<>
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div>
                         <div className="flex items-center gap-2 mb-1 flex-wrap">
@@ -188,8 +193,8 @@ export default function StudentApplications() {
                         </div>
                       </div>
                     </div>
-                  </div>
-
+                  </>}>
+                  <StudentApplicationRequests applicationId={app.id} rows={applicationRequests(requests.data??[],app.id)} loading={requests.isLoading} error={requests.isError} retry={()=>{void requests.refetch();}}/>
                   <div className="px-5 pb-4"><StudentApplicationStage stage={app.stage} applicationId={app.id} showLabel={false}/></div>
 
                   {stageCfg.isLost && <p className="mx-5 mb-4 rounded-xl bg-destructive/5 p-3 text-sm text-destructive">{t("studentApps.notSuccessful")}</p>}
@@ -210,13 +215,14 @@ export default function StudentApplications() {
                       currentStage={app.stage}
                     />
                     <StageDocumentsPanel
+                      hideMissingRequests
                       applicationId={app.id}
                       currentStage={app.stage}
                       userRole="student"
                       excludeStages={docStageExcludeSet}
                     />
                   </div>
-                </Card>
+                </StudentApplicationCard>
               );
             })}
           </div>
