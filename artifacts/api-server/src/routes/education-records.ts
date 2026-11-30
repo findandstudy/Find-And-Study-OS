@@ -1,3 +1,4 @@
+import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { Router } from "express";
 import { eq, and } from "drizzle-orm";
 import { db, educationRecordsTable, studentsTable } from "@workspace/db";
@@ -80,7 +81,7 @@ router.put(
     } = req.body as Record<string, unknown>;
 
     const [existing] = await db
-      .select({ id: educationRecordsTable.id })
+      .select()
       .from(educationRecordsTable)
       .where(
         and(
@@ -89,6 +90,7 @@ router.put(
         ),
       );
 
+    if (await rejectInvalidExamScores(res, req.body, existing)) return;
     const payload = {
       studentId,
       level,

@@ -1,3 +1,5 @@
+import { loadExams } from "../lib/examCatalog";
+import { examRequirementResult } from "@workspace/api-zod/exams";
 import { maybeReconcileVisaApplication } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { exactApplicationVersion } from "../lib/applicationVersion";
@@ -1160,14 +1162,10 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
           eligibilityErrors.push(`Student GPA (${studentGpaNum.toFixed(2)}/100) is below the minimum required (${prog.minGpa}/100)`);
         }
       }
-      if (prog.minLanguageScore != null && prog.minLanguageScore > 0) {
-        const studentLangNum = parseFloat(studentFull.languageScore || "");
-        if (isNaN(studentLangNum)) {
-          eligibilityErrors.push(`Program requires minimum language score of ${prog.minLanguageScore}, but student has no language score recorded`);
-        } else if (studentLangNum < prog.minLanguageScore) {
-          eligibilityErrors.push(`Student language score (${studentLangNum}) is below the minimum required (${prog.minLanguageScore})`);
-        }
-      }
+      const languageResult=examRequirementResult(studentFull.languageScore,prog.languageRequirements,prog.minLanguageScore,await loadExams());
+      if(languageResult==="fail")eligibilityErrors.push("The exam result does not meet this program's exam-specific requirement");
+      if(languageResult==="review")eligibilityErrors.push("This language requirement needs an exam-specific review; scores from different tests cannot be compared");
+
       if (eligibilityErrors.length > 0) {
         res.status(422).json({
           error: "Student does not meet program eligibility requirements",
@@ -2721,8 +2719,9 @@ router.post("/applications/reject-unqualified", requireAuth, requireRole("super_
     id: programsTable.id,
     minGpa: programsTable.minGpa,
     minLanguageScore: programsTable.minLanguageScore,
+    languageRequirements: programsTable.languageRequirements,
   }).from(programsTable).where(inArray(programsTable.id, programIds));
-  const progMap = new Map(programs.filter(p => (p.minGpa != null && p.minGpa > 0) || (p.minLanguageScore != null && p.minLanguageScore > 0)).map(p => [p.id, p]));
+  const progMap = new Map(programs.filter(p => (p.minGpa != null && p.minGpa > 0) || (p.minLanguageScore != null && p.minLanguageScore > 0) || !!p.languageRequirements?.length).map(p => [p.id, p]));
 
   if (progMap.size === 0) { res.json({ rejected: 0 }); return; }
 
@@ -2734,6 +2733,7 @@ router.post("/applications/reject-unqualified", requireAuth, requireRole("super_
   }).from(studentsTable).where(inArray(studentsTable.id, studentIds));
   const stuMap = new Map(students.map(s => [s.id, s]));
 
+  const examOptions=await loadExams();
   let rejectedCount = 0;
   for (const app of allApps) {
     if (!app.programId) continue;
@@ -2747,10 +2747,8 @@ router.post("/applications/reject-unqualified", requireAuth, requireRole("super_
       const gpaNum = normalizeGpaTo100(stu.gpa);
       if (isNaN(gpaNum) || gpaNum < prog.minGpa) fail = true;
     }
-    if (prog.minLanguageScore != null && prog.minLanguageScore > 0) {
-      const langNum = parseFloat(stu.languageScore || "");
-      if (isNaN(langNum) || langNum < prog.minLanguageScore) fail = true;
-    }
+    // Ambiguous or missing language evidence is a manual review, never an automatic rejection.
+    if(examRequirementResult(stu.languageScore,prog.languageRequirements,prog.minLanguageScore,examOptions)==="fail")fail=true;
 
     if (fail) {
       await db.update(applicationsTable).set({ stage: "rejected" }).where(eq(applicationsTable.id, app.id));

@@ -1,3 +1,4 @@
+import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { StudentDocumentIntake } from "@/components/StudentDocumentIntake";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { lazy, Suspense, useState, useEffect, useRef, useMemo } from "react";
@@ -1323,8 +1324,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
                 {t("apply.languageScore")}
                 {labelExtras("languageScore")}
               </Label>
-              <Input value={form.languageScore} onChange={(e) => setForm(f => ({ ...f, languageScore: e.target.value }))}
-                placeholder={t("apply.languageScorePlaceholder")} className={fieldClass("languageScore")} />
+              <ExamScoreInput value={form.languageScore} onChange={value=>setForm(f=>({...f,languageScore:value}))}/>
             </div>
 
             <div className="space-y-1.5">

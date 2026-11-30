@@ -1,3 +1,4 @@
+import { loadExams, normalizeExtractedExamScore } from "./examCatalog";
 /**
  * educationAutoExtract — shared core of the FAZ 1 extract-education flow.
  *
@@ -301,6 +302,9 @@ export async function runEducationExtraction(
     educationRecords: extracted.educationRecords,
     confidence: extracted.confidence,
   });
+
+  const examOptions=await loadExams();
+  for(const record of records) record.languageScore=await normalizeExtractedExamScore(record.languageScore,examOptions);
 
   // Idempotent, race-safe level-based upsert: ON CONFLICT against the
   // partial unique index on (student_id, level) WHERE deleted_at IS NULL.

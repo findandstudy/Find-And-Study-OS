@@ -1,3 +1,4 @@
+import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
@@ -100,7 +101,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
             {Object.entries(values).map(([key,value])=><div key={key} className="rounded-xl border p-3 space-y-2">
               <label className="flex items-center gap-2 font-medium text-sm"><input type="checkbox" checked={!!selected[key]} disabled={busy} onChange={e=>setSelected(s=>({...s,[key]:e.target.checked}))}/>{t(`account.${FIELDS[key]}`)}</label>
               <p className="text-xs text-muted-foreground break-words">{t("studentIntake.current")}: {String(proposal.current[key]??"—")}</p>
-              <Input aria-label={t(`account.${FIELDS[key]}`)} value={value} disabled={busy} onChange={e=>setValues(v=>({...v,[key]:e.target.value}))}/>
+              {key==="languageScore"?<ExamScoreInput value={value} disabled={busy} onChange={value=>setValues(v=>({...v,[key]:value}))}/>: <Input aria-label={t(`account.${FIELDS[key]}`)} value={value} disabled={busy} onChange={e=>setValues(v=>({...v,[key]:e.target.value}))}/>}
               {proposal.current[key]!=null&&String(proposal.current[key])!==value&&<p className="text-xs text-amber-700">{t("studentIntake.changed")}</p>}
             </div>)}
             <label className="flex gap-2 text-sm"><input type="checkbox" checked={approveConsent} disabled={busy} onChange={e=>setApproveConsent(e.target.checked)}/><span>{t("studentIntake.approveConsent")}</span></label>
