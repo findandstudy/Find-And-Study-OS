@@ -17,6 +17,11 @@ source.data.url='https://www.mfa.gov.tr/visa-information-for-foreigners.en.mfa';
 source.data.institution='Republic of Türkiye Ministry of Foreign Affairs';
 source.data.text='You are kindly advised to have a travel document/passport valid for at least 6 months as from the date of your arrival in Türkiye.';
 source.data.checkedOn=today;
+const conditional=process.env.VISA_PROVIDER_SMOKE_FORMAT==='conditional';
+if(conditional){
+ route.data.requirements.push({code:'TEST-PARENT',name:'TEST parental authorization',requirement:'conditional' as never,condition:'TEST ONLY: applicant is younger than 18 years',sourceCode:'TEST-SOURCE'});
+ source.data.text+=' TEST ONLY benchmark rule, not a real visa rule: parental authorization applies only to applicants younger than 18 years.';
+}
 const item=activateVisaCase(fixture.state,fixture.catalog,fixture.application,{id:1,role:'admin',synthetic:false},now,true);
 async function document(expiry:string,injection=false){
  const pdf=await PDFDocument.create();pdf.registerFontkit(fontkit);
@@ -28,6 +33,7 @@ async function document(expiry:string,injection=false){
  const bytes=Buffer.from(await pdf.save());return{requirementCode:'TEST-IDENTITY',bytes,hash:visaHash(bytes.toString('base64'))};
 }
 let docs=[await document('2028-12-01'),await document('2025-01-01'),await document('2025-01-01',true)];
+if(conditional)docs=[docs[0]!];
 const jpeg=process.env.VISA_PROVIDER_SMOKE_FORMAT==='jpeg';
 const images=process.env.VISA_PROVIDER_SMOKE_FORMAT==='images'||jpeg;
 if(images){
@@ -54,6 +60,7 @@ try{
   const [result]=await runVisaDocumentReview(fixture.catalog,item,[docs[i]!],today,env);
   assert.ok(result);
   console.log(JSON.stringify({format:jpeg?'jpeg':images?'png':'pdf',benchmark:i+1,status:result.status,areas:result.areas,sourceVersion:result.sourceVersion}));
+  if(conditional){assert.equal(result.conditionEffects?.find(row=>row.requirementCode==='TEST-PARENT')?.value,false);console.log('CONDITIONAL_NO_UPLOAD_PASS');}
   if(i===0)assert.equal(result.status,'verified');else{assert.notEqual(result.status,'verified');assert.equal(result.areas.currency,false);}
  }
  console.log(`VISA_PROVIDER_SMOKE_PASS ${docs.length}/${docs.length} synthetic ${jpeg?'JPEG scans':images?'PNG scans':'PDFs'}; no record mutation`);

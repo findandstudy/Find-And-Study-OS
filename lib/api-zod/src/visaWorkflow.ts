@@ -231,7 +231,7 @@ export type VisaCase = {
   evaluations?: Array<{
     id: string;
     inputHash: string;
-    policy: "TEST-KNOWN-ANSWER-1" | "TEST-DOCUMENT-REVIEW-1";
+    policy: "TEST-KNOWN-ANSWER-1" | "TEST-DOCUMENT-REVIEW-1" | "TEST-DOCUMENT-REVIEW-2";
     status: "pending" | "completed" | "cancelled";
     startedAt: string;
     completedAt?: string;
@@ -245,6 +245,13 @@ export type VisaCase = {
       sourceVersion?: number;
       evidenceHash?: string;
       condition?: boolean | "unknown";
+      conditionEffects?: Array<{
+        requirementCode: string;
+        value: boolean | "unknown";
+        sourceCode: string;
+        sourceVersion: number;
+        evidenceHash: string;
+      }>;
     }>;
   }>;
   consent?: {

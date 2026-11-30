@@ -619,7 +619,7 @@ export function assessVisaCase(
         row.documentHash === evidence?.hash &&
         !evidence?.deleted,
     );
-    const condition = result?.condition ?? item.conditions[requirement.code];
+    const condition = visaConditionDecision(item, evaluation, requirement.code);
     const status = result?.status ?? evidence?.status;
     const state =
       requirement.requirement === "optional"
@@ -688,12 +688,30 @@ export function currentVisaEvaluation(item: VisaCase, inputHash: string) {
     ?.filter(
       (job) =>
         job.status === "completed" &&
-        ["TEST-KNOWN-ANSWER-1", "TEST-DOCUMENT-REVIEW-1"].includes(job.policy) &&
+        ["TEST-KNOWN-ANSWER-1", "TEST-DOCUMENT-REVIEW-1", "TEST-DOCUMENT-REVIEW-2"].includes(job.policy) &&
         job.inputHash === inputHash &&
         job.results &&
         job.outputHash === visaHash(job.results),
     )
     .at(-1);
+}
+export function visaConditionDecision(
+  item: VisaCase,
+  evaluation: NonNullable<VisaCase["evaluations"]>[number] | undefined,
+  code: string,
+): boolean | "unknown" {
+  const values: Array<boolean | "unknown"> = [];
+  for (const result of evaluation?.results ?? []) {
+    const document = item.documents.filter(row => row.requirementCode === result.requirementCode).at(-1);
+    if (!document || document.deleted || document.hash !== result.documentHash) continue;
+    if (result.requirementCode === code && result.condition !== undefined) values.push(result.condition);
+    if (evaluation?.policy === "TEST-DOCUMENT-REVIEW-2" && result.areas?.consistency === true)
+      values.push(...(result.conditionEffects ?? []).filter(effect => effect.requirementCode === code).map(effect => effect.value));
+  }
+  const known = new Set(values.filter(value => value !== "unknown"));
+  if (known.size > 1) return "unknown";
+  if (known.size === 1) return [...known][0]!;
+  return item.conditions[code] ?? "unknown";
 }
 export function createVisaReport(
   catalog: VisaCatalog,
@@ -748,12 +766,7 @@ export function createVisaReport(
       return {
         code: requirement.code,
         condition: requirement.condition,
-        conditionDecision:
-          currentVisaEvaluation(item, assessment.inputHash)?.results?.find(
-            (row) => row.requirementCode === requirement.code,
-          )?.condition ??
-          item.conditions[requirement.code] ??
-          ("unknown" as const),
+        conditionDecision: visaConditionDecision(item, currentVisaEvaluation(item, assessment.inputHash), requirement.code),
         ...(explanation
           ? {
               explanation: {

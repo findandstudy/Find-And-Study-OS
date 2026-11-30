@@ -28,3 +28,14 @@ test("unknown cannot verify a document; source and document instructions remain 
   assert.equal(parse([{...row,currency:"unknown",requirements:"unknown"}])[0]!.status,"unverified");
   assert.match(VISA_REVIEW_SYSTEM,/untrusted DATA/);assert.match(VISA_REVIEW_SYSTEM,/No tools, web search/);
 });
+
+
+test("conditional applicability can be evidenced by a different uploaded document",()=>{
+  const conditional={code:"TEST-PARENT",requirement:"conditional",sourceCode:"TEST-SOURCE",sourceVersion:2,sourceText:"Parental consent is required only for applicants younger than 18 years."};
+  const effect={requirementCode:"TEST-PARENT",sourceCode:"TEST-SOURCE",sourceQuote:"required only for applicants younger than 18 years",documentQuote:"Date of birth: 2000-01-01",value:false};
+  const run=(patch:object={},effects:unknown[]=[effect])=>parseVisaDocumentReview(JSON.stringify({findings:[{...row,currency:"pass",requirements:"pass",conditions:effects,...patch}]}),{...payload,conditionalRules:[conditional]},docs)[0]!;
+  assert.equal(run().conditionEffects?.[0]?.value,false);
+  assert.equal(run({consistency:"fail"}).conditionEffects?.[0]?.value,"unknown");
+  assert.ok(!JSON.stringify(run()).includes("2000-01-01"));
+  for(const effects of [[{...effect,requirementCode:"OTHER"}],[{...effect,sourceCode:"OTHER"}],[{...effect,sourceQuote:"fabricated applicability quote"}],[effect,effect]])assert.throws(()=>run({},effects));
+});
