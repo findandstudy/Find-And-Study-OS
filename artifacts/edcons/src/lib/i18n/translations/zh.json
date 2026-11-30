@@ -11785,5 +11785,9 @@
     "export": "导出所选CSV",
     "undo": "撤销",
     "removeConfirm": "从心愿单移除 {n} 个已保存课程？您可以撤销此操作。"
+  },
+  "studentNavigation": {
+    "myProfile": "我的资料",
+    "visaProcess": "签证流程"
   }
 }

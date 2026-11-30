@@ -11785,5 +11785,9 @@
     "export": "Seçilenleri CSV aktar",
     "undo": "Geri al",
     "removeConfirm": "Kaydettiğiniz {n} programı istek listenizden kaldırmak istiyor musunuz? Bu işlemi geri alabilirsiniz."
+  },
+  "studentNavigation": {
+    "myProfile": "Profilim",
+    "visaProcess": "Vize Süreci"
   }
 }

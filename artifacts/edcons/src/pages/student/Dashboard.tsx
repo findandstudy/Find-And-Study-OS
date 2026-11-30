@@ -366,7 +366,7 @@ export default function StudentDashboard() {
               ))}
             </div>
             <div className="p-4">
-              <Button variant="outline" className="w-full rounded-xl gap-2" onClick={() => setLocation("/student/account")}>
+              <Button variant="outline" className="w-full rounded-xl gap-2" onClick={() => setLocation("/student/documents")}>
                 <Upload className="w-4 h-4" /> {t("studentDash.uploadDocument")}
               </Button>
             </div>

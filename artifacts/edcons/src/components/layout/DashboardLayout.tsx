@@ -334,9 +334,11 @@ function getMenuForRole(
           items: [
             { title: t("dashboard.dashboard"),       icon: LayoutDashboard, url: '/student' },
             { title: t("dashboard.wishlist"),        icon: Heart,           url: '/student/wishlist' },
+            { title: t("studentNavigation.myProfile"), icon: UserCircle, url: '/student/profile' },
+            { title: t("account.myDocuments"), icon: FileText, url: '/student/documents' },
             { title: t("dashboard.myApplications"), icon: FileText,        url: '/student/applications' },
-            { title: t("dashboard.messages"),        icon: MessageSquare,   url: '/student/messages' },
             { title: t("dashboard.courseFinder"),   icon: Search,          url: '/student/course-finder' },
+            { title: t("dashboard.messages"),        icon: MessageSquare,   url: '/student/messages' },
           ]
         },
         {
@@ -692,9 +694,13 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
     groups[0].items.push({title:t("workPipelines.title"),icon:ListChecks,url:"/staff/pipelines"});
   }
   if(visaPortalAccess?.enabled && groups[0] && (isStudent||isAgentRole)) {
-    groups[0].items.push({title:t("visaPreparation.title"),icon:ClipboardCheck,
+    const visaItem = {title:isStudent?t("studentNavigation.visaProcess"):t("visaPreparation.title"),icon:ClipboardCheck,
       url:isStudent?"/student/visa-preparation":"/agent/visa-preparation",
-      ...(isAgentRole?{permKey:"applications"}:{})});
+      ...(isAgentRole?{permKey:"applications"}:{})};
+    if (isStudent) {
+      const messagesIndex = groups[0].items.findIndex(item => item.url === "/student/messages");
+      groups[0].items.splice(messagesIndex < 0 ? groups[0].items.length : messagesIndex, 0, visaItem);
+    } else groups[0].items.push(visaItem);
   }
   const allItems = groups.flatMap(g => g.items);
 
@@ -987,7 +993,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                     }}
                   >
                     <User className="w-4 h-4 mr-2" />
-                    {t("dashboard.profileSettings")}
+                    {t(user.role === "student" ? "dashboard.settings" : "dashboard.profileSettings")}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem

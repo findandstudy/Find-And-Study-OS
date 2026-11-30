@@ -11785,5 +11785,9 @@
     "export": "Tanlanganlarni CSV eksport",
     "undo": "Bekor qilish",
     "removeConfirm": "Ro‘yxatdan {n} saqlangan dasturni olib tashlaysizmi? Bu amalni ortga qaytarish mumkin."
+  },
+  "studentNavigation": {
+    "myProfile": "Mening profilim",
+    "visaProcess": "Viza jarayoni"
   }
 }

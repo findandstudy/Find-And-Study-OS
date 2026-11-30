@@ -11785,5 +11785,9 @@
     "export": "Exporter la sélection CSV",
     "undo": "Annuler l’action",
     "removeConfirm": "Retirer {n} programmes enregistrés de votre liste ? Vous pourrez annuler cette action."
+  },
+  "studentNavigation": {
+    "myProfile": "Mon profil",
+    "visaProcess": "Procédure de visa"
   }
 }
