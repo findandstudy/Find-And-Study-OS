@@ -2284,6 +2284,7 @@
     "weatherQuotaResetsAt": "Keyingi so‘rov imkoniyati taxminan {date} da ochiladi; to‘liq soatlik kvota taxminan {fullDate} da tiklanadi.",
     "weatherAutomaticRefresh": "Har kuni 00:00 dan keyin avtomatik yangilash",
     "weatherAutomaticRefreshHelp": "Istanbul vaqti bilan 00:05 da boshlanadi va tungi sikl tugaguncha har soatda 45 tagacha shahardan iborat guruhlar bilan davom etadi. Yangilash muvaffaqiyatsiz tugasa, oxirgi muvaffaqiyatli olingan ma’lumotlar saqlanadi.",
+    "weatherSchedulerPaused": "Avtomatik yangilanishlar to‘xtatilgan. Rejalashtiruvchi ishlamayapti.",
     "weatherNextAutomaticRun": "Keyingi avtomatik boshlanish: {date}",
     "weatherNextContinuationRun": "Keyingi davom ettirish guruhi: {date}",
     "weatherLastRun": "Oxirgi ishga tushirish: {date} · {refreshed} ta yangilandi · {failed} tasi muvaffaqiyatsiz",

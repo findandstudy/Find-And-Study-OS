@@ -1,4 +1,5 @@
 const BACKGROUND_JOBS_LOCK_ID = 1_579_243_811;
+const WEATHER_JOBS_LOCK_ID = 1_579_243_812;
 
 type AdvisoryClient = {
   query<T = Record<string, unknown>>(text: string, values?: unknown[]): Promise<{ rows: T[] }>;
@@ -28,6 +29,11 @@ export function backgroundJobsEnabled(
   return nodeEnv === "development" || nodeEnv === "test";
 }
 
+export function cityWeatherWorkerEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.CITY_WEATHER_WORKER_ENABLED !== undefined) return env.CITY_WEATHER_WORKER_ENABLED === "true";
+  return backgroundJobsEnabled(env.BACKGROUND_JOBS_ENABLED, env.NODE_ENV);
+}
+
 export class BackgroundJobCoordinator {
   private client: AdvisoryClient | null = null;
   private timers = new Set<ReturnType<typeof setTimeout>>();
@@ -39,6 +45,7 @@ export class BackgroundJobCoordinator {
     private readonly jobs: BackgroundJobDefinition[],
     private readonly schedule: typeof setTimeout = setTimeout,
     private readonly cancel: typeof clearTimeout = clearTimeout,
+    private readonly namespace: "general" | "weather" = "general",
   ) {}
 
   async start(enabled = backgroundJobsEnabled()): Promise<boolean> {
@@ -49,7 +56,7 @@ export class BackgroundJobCoordinator {
     const client = await this.pool.connect();
     const result = await client.query<{ locked: boolean }>(
       "SELECT pg_try_advisory_lock($1) AS locked",
-      [BACKGROUND_JOBS_LOCK_ID],
+      [this.namespace === "weather" ? WEATHER_JOBS_LOCK_ID : BACKGROUND_JOBS_LOCK_ID],
     );
     if (result.rows[0]?.locked !== true) {
       client.release();
@@ -80,7 +87,7 @@ export class BackgroundJobCoordinator {
     await Promise.allSettled(stops.map((stop) => Promise.resolve().then(stop)));
     if (this.client) {
       try {
-        await this.client.query("SELECT pg_advisory_unlock($1)", [BACKGROUND_JOBS_LOCK_ID]);
+        await this.client.query("SELECT pg_advisory_unlock($1)", [this.namespace === "weather" ? WEATHER_JOBS_LOCK_ID : BACKGROUND_JOBS_LOCK_ID]);
       } finally {
         this.client.release();
         this.client = null;

@@ -2225,6 +2225,7 @@
     "weatherQuotaResetsAt": "Bir sonraki kota hakkı yaklaşık {date} zamanında, saatlik kapasitenin tamamı yaklaşık {fullDate} zamanında açılır.",
     "weatherAutomaticRefresh": "00:00 sonrası otomatik günlük yenileme",
     "weatherAutomaticRefreshHelp": "İstanbul saatine göre 00:05'te başlar ve gece döngüsü tamamlanana kadar saatlik en fazla 45 şehirlik gruplarla devam eder. Başarısız yenilemede son başarılı kayıt korunur.",
+    "weatherSchedulerPaused": "Otomatik güncellemeler duraklatıldı. Zamanlayıcı çalışmıyor.",
     "weatherNextAutomaticRun": "Bir sonraki otomatik başlangıç: {date}",
     "weatherNextContinuationRun": "Bir sonraki devam partisi: {date}",
     "weatherLastRun": "Son çalışma: {date} · {refreshed} yenilendi · {failed} hata",

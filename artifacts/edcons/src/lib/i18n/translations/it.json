@@ -2284,6 +2284,7 @@
     "weatherQuotaResetsAt": "La prossima chiamata sarà disponibile intorno a {date}; la piena capacità oraria sarà ripristinata intorno a {fullDate}.",
     "weatherAutomaticRefresh": "Aggiornamento giornaliero automatico dopo le 00:00",
     "weatherAutomaticRefreshHelp": "Inizia alle 00:05, ora di Istanbul, e prosegue ogni ora in gruppi di massimo 45 città fino al completamento del ciclo notturno. Se un aggiornamento non riesce, vengono conservati gli ultimi dati aggiornati correttamente.",
+    "weatherSchedulerPaused": "Gli aggiornamenti automatici sono in pausa. Lo scheduler non è in esecuzione.",
     "weatherNextAutomaticRun": "Prossimo avvio automatico: {date}",
     "weatherNextContinuationRun": "Prossimo gruppo di aggiornamento: {date}",
     "weatherLastRun": "Ultima esecuzione: {date} · {refreshed} aggiornate · {failed} non riuscite",

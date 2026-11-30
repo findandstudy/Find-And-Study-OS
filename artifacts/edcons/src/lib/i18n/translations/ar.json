@@ -2284,6 +2284,7 @@
     "weatherQuotaResetsAt": "يتاح الطلب التالي قرابة {date}؛ وتُستعاد الحصة الكاملة للساعة قرابة {fullDate}.",
     "weatherAutomaticRefresh": "تحديث يومي تلقائي بعد 00:00",
     "weatherAutomaticRefreshHelp": "يبدأ عند 00:05 بتوقيت إسطنبول ويستمر على دفعات كل ساعة، تضم كل منها ما يصل إلى 45 مدينة، حتى تكتمل الدورة الليلية. عند فشل التحديث، تُحفَظ بيانات آخر تحديث ناجح.",
+    "weatherSchedulerPaused": "التحديثات التلقائية متوقفة مؤقتًا. المجدول لا يعمل.",
     "weatherNextAutomaticRun": "بدء التشغيل التلقائي التالي: {date}",
     "weatherNextContinuationRun": "دفعة الاستكمال التالية: {date}",
     "weatherLastRun": "آخر تشغيل: {date} · تم تحديث {refreshed} · فشل {failed}",

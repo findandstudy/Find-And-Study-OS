@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { __setSafeOutboundRequestOverrideForTests } from "../src/lib/safeOutboundRequest";
-import { cityWeatherOutboundEnabled, cityWeatherSyncEnabled, fetchOpenWeatherCurrent, nextCityWeatherAutomaticRun, parseOpenWeatherCurrent, publicCityWeatherRuntime } from "../src/lib/cityWeather";
+import { shouldContinueCityWeatherCycle, cityWeatherOutboundEnabled, cityWeatherSyncEnabled, fetchOpenWeatherCurrent, nextCityWeatherAutomaticRun, parseOpenWeatherCurrent, publicCityWeatherRuntime } from "../src/lib/cityWeather";
 
 const response = {
   coord: { lat: 41.0082, lon: 28.9784 },
@@ -116,4 +116,13 @@ test("manual provider request accepts the provider-specific outbound gate", asyn
   } finally {
     __setSafeOutboundRequestOverrideForTests(null);
   }
+});
+
+
+test("small quota-limited batches continue while due work remains, at most four batches", () => {
+  assert.equal(shouldContinueCityWeatherCycle("completed",59,1),true);
+  assert.equal(shouldContinueCityWeatherCycle("quota_exhausted",59,2),true);
+  assert.equal(shouldContinueCityWeatherCycle("completed",0,1),false);
+  assert.equal(shouldContinueCityWeatherCycle("disabled",59,1),false);
+  assert.equal(shouldContinueCityWeatherCycle("completed",59,4),false);
 });

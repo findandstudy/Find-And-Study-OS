@@ -2284,6 +2284,7 @@
     "weatherQuotaResetsAt": "다음 호출은 {date}경에 가능하며, 시간당 전체 호출 한도는 {fullDate}경에 복구됩니다.",
     "weatherAutomaticRefresh": "매일 00:00 이후 자동 새로고침",
     "weatherAutomaticRefreshHelp": "이스탄불 시간으로 00:05에 시작하여 야간 갱신 주기가 완료될 때까지 매시간 최대 45개씩 갱신합니다. 갱신에 실패하면 마지막으로 성공한 데이터를 유지합니다.",
+    "weatherSchedulerPaused": "자동 업데이트가 일시 중지되었습니다. 스케줄러가 실행되고 있지 않습니다.",
     "weatherNextAutomaticRun": "다음 자동 시작: {date}",
     "weatherNextContinuationRun": "다음 후속 일괄 처리: {date}",
     "weatherLastRun": "마지막 실행: {date} · 갱신 {refreshed}개 · 실패 {failed}개",

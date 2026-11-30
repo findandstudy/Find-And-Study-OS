@@ -2284,6 +2284,7 @@
     "weatherQuotaResetsAt": "La próxima llamada estará disponible alrededor de {date}; la capacidad horaria completa se restablecerá alrededor de {fullDate}.",
     "weatherAutomaticRefresh": "Actualización automática diaria después de las 00:00",
     "weatherAutomaticRefreshHelp": "Comienza a las 00:05, hora de Estambul, y continúa cada hora en grupos de hasta 45 hasta completar el ciclo nocturno. Si una actualización falla, se conservan los últimos datos obtenidos correctamente.",
+    "weatherSchedulerPaused": "Las actualizaciones automáticas están en pausa. El programador no está en ejecución.",
     "weatherNextAutomaticRun": "Próximo inicio automático: {date}",
     "weatherNextContinuationRun": "Próximo lote de continuación: {date}",
     "weatherLastRun": "Última ejecución: {date} · {refreshed} actualizadas · {failed} fallidas",
