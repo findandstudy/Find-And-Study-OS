@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { IntakeProposalStore, intakeFields, sanitizeIntakeExtraction } from "../src/lib/studentDocumentIntake";
+import { IntakeProposalStore, intakeFields, sanitizeIntakeExtraction, studentIntakeSyntheticPolicy } from "../src/lib/studentDocumentIntake";
 
 const input = { owner: 18, studentId: 12, current: { nationality: "Pakistan" }, userNames: { firstName:"TEST",lastName:"STUDENT" }, fields: { nationality:"Pakistan" }, evidence:"hash-a",documentIds:[10],mode:"ai" as const };
 test("model authority fields, nulls, invalid calendar dates and oversized values never enter profile proposals",()=>{
@@ -49,7 +49,8 @@ test("expiration, bounded retention and foreign document classification fail clo
 test("routes bind actor, evidence and explicit approval; provider policy is checked before reading bytes",()=>{
   const source=readFileSync(new URL("../src/routes/student-document-intake.ts",import.meta.url),"utf8");
   assert.equal((source.match(/requireAuth, requireRole\("student"\)/g)||[]).length,2);
-  assert.ok(source.indexOf("!isLiveIntegrationsEnabled()")<source.indexOf('await getDocumentAiConnection("claude"'));
+  assert.match(source,/!isLiveIntegrationsEnabled\(\)&&!synthetic/);
+  assert.ok(source.indexOf("!isLiveIntegrationsEnabled()")<source.indexOf('await resolveWebsiteAiIntegration()'));
   assert.ok(source.indexOf("!isLiveIntegrationsEnabled()")<source.indexOf("await loadDocumentBytes"));
   assert.match(source,/eq\(studentsTable.userId, req.user!\.id\)/);
   assert.match(source,/maxBytes: 5 \* 1024 \* 1024, readTimeoutMs: 10_000/);
@@ -61,4 +62,21 @@ test("routes bind actor, evidence and explicit approval; provider policy is chec
   assert.doesNotMatch(source,/console\.(?:log|error)/);
   const docs=readFileSync(new URL("../src/routes/documents.ts",import.meta.url),"utf8");
   assert.match(docs,/if \(user.role !== "student"\) maybeTriggerAutoEducationExtract/);
+});
+
+test("synthetic AI permission is staging-only, expiring, actor/student/byte-bound and default-off",()=>{
+  const now=Date.parse("2026-11-30T20:00:00Z"),actor={id:18,role:"student",email:"test@example.invalid"};
+  const policy={owner:18,studentId:12,hashes:["a".repeat(64)],expires:new Date(now+30*60_000).toISOString()};
+  const env={WORK_PIPELINES_ENV:"staging",BASE_URL:"https://staging.findandstudy.com",ALLOW_LIVE_INTEGRATIONS:"false",EMAIL_DELIVERY_DISABLED:"true",BACKGROUND_JOBS_ENABLED:"false",STUDENT_INTAKE_SYNTHETIC_POLICY:JSON.stringify(policy)};
+  assert.ok(studentIntakeSyntheticPolicy(env,actor,12,now));
+  for(const patch of [{WORK_PIPELINES_ENV:"production"},{BASE_URL:"https://apply.findandstudy.com"},{ALLOW_LIVE_INTEGRATIONS:"true"},{EMAIL_DELIVERY_DISABLED:"false"},{BACKGROUND_JOBS_ENABLED:"true"},{STUDENT_INTAKE_SYNTHETIC_POLICY:""},{STUDENT_INTAKE_SYNTHETIC_POLICY:"{}"}])assert.equal(studentIntakeSyntheticPolicy({...env,...patch},actor,12,now),null);
+  for(const patch of [{owner:19},{studentId:13},{hashes:[]},{hashes:["a".repeat(64),"a".repeat(64)]},{expires:new Date(now-1).toISOString()},{expires:new Date(now+61*60_000).toISOString()}])assert.equal(studentIntakeSyntheticPolicy({...env,STUDENT_INTAKE_SYNTHETIC_POLICY:JSON.stringify({...policy,...patch})},actor,12,now),null);
+  assert.equal(studentIntakeSyntheticPolicy(env,{...actor,id:19},12,now),null);
+  assert.equal(studentIntakeSyntheticPolicy(env,{...actor,role:"admin"},12,now),null);
+  assert.equal(studentIntakeSyntheticPolicy(env,{...actor,email:"real@example.com"},12,now),null);
+  const source=readFileSync(new URL("../src/routes/student-document-intake.ts",import.meta.url),"utf8");
+  assert.ok(source.indexOf("synthetic.hashes.includes(hash)")<source.indexOf('await resolveWebsiteAiIntegration()'));
+  assert.match(source,/syntheticAiPreviews>=2/);
+  assert.match(source,/normalizeExtractedGpa\(raw.gpaRaw/);
+  assert.match(source,/normalizeExtractedExamScore\(raw.languageScore/);
 });

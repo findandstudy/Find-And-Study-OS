@@ -1175,7 +1175,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/student-document-intake.ts",
-      "sha256": "7d9dcd805da36d32dfbbd4f5f3cc147063bfb4791bff744031a4bf50502c9444",
+      "sha256": "6855e3327f0a975752ab762293c52d472bb043cdf1c8e9351a2d3d7c8496f9a4",
       "routeRegistrations": 2,
       "requireAuth": 3,
       "requireRole": 2,
