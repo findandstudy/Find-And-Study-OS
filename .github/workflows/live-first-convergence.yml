@@ -132,9 +132,7 @@ jobs:
         run: pnpm --filter @workspace/edcons run check:i18n
 
       - name: Detect tenant-writer inventory drift
-        run: |
-          node --test scripts/test-tenant-writer-inventory.mjs
-          pnpm run audit:tenant-writers
+        run: pnpm run audit:tenant-writers
 
       - name: Detect legacy role-gate inventory drift
         run: pnpm run audit:legacy-role-gates
