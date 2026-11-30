@@ -60,6 +60,7 @@ import {
 } from "@/components/visa-preparation/VisaWorkspaceOverview";
 import { VisaWorkflowPanel } from "@/components/visa-preparation/VisaWorkflowPanel";
 import { VisaAdminStudents } from "@/components/visa-preparation/VisaAdminStudents";
+import { VisaSourceMaintenance } from "@/components/visa-preparation/VisaSourceMaintenance";
 
 const API = "/api/visa-preparation";
 const XLSX =
@@ -488,6 +489,7 @@ export default function VisaPreparation() {
           <TabsTrigger value="students">{t("common.students")}</TabsTrigger>
         </AdminTabsList>
         <TabsContent value="overview">
+          <div className="mb-4"><VisaSourceMaintenance current={current} onSource={code=>open({kind:"sources",record:visaEditableData(current.catalog.sources[code]!)})} /></div>
           <VisaWorkspaceOverview
             current={current}
             onNavigate={navigate}

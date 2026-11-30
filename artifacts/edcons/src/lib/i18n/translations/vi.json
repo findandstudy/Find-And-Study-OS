@@ -11762,7 +11762,8 @@
     "sharedTools": "Hướng dẫn AI và nhập/xuất Excel dùng chung cho các điểm đến. Kiểm tra mã điểm đến và tuyến trước khi nhập.",
     "caseScope": "Chỉ hiển thị hồ sơ TEST được phép. Xem chỉ đọc về đồng ý, kiểm tra giấy tờ và báo cáo có ngày; truy cập của sinh viên thật vẫn đóng.",
     "sharedRoutes": "Các lộ trình khác sử dụng nguồn này",
-    "workbookCapacity": "Tối đa 20.000 hàng dữ liệu và 8 MB mỗi tệp. Xem trước: 100 hàng mỗi trang."
+    "workbookCapacity": "Tối đa 20.000 hàng dữ liệu và 8 MB mỗi tệp. Xem trước: 100 hàng mỗi trang.",
+    "maintenance": "Hàng đợi rà soát nguồn"
   },
   "visaPortal": {
     "reports": "Lịch sử báo cáo",

@@ -11762,7 +11762,8 @@
     "sharedTools": "AI görkezmeleri we Excel import/eksporty ähli ugurlar üçin umumydyr. Importdan öň ýurt we ugur kodlaryny barlaň.",
     "caseScope": "Diňe rugsat berlen TEST işleri görkezilýär. Razylyk, resminama barlaglary we seneli hasabatlar diňe okamak üçin; hakyky talyplaryň girişi ýapyk.",
     "sharedRoutes": "Bu çeşmäni ulanýan goşmaça ugurlar",
-    "workbookCapacity": "Her faýlda iň köp 20 000 maglumat setiri we 8 MB. Öňünden syn: her sahypada 100 setir."
+    "workbookCapacity": "Her faýlda iň köp 20 000 maglumat setiri we 8 MB. Öňünden syn: her sahypada 100 setir.",
+    "maintenance": "Çeşmeleri gözden geçiriş nobaty"
   },
   "visaPortal": {
     "reports": "Hasabatlaryň taryhy",
