@@ -119,3 +119,15 @@ test("provided evidence is separate from completed current assessment", () => {
   item.assessmentBlocked = true;
   assert.equal(visaPortalView(item, bridge).rows[0].verified, false);
 });
+
+test("expired, conflicting and unreadable provided files still require replacement", () => {
+  for (const state of ["expired", "conflicting", "unreadable"] as const) {
+    const item = fixture();
+    item.checklist = [{ ...check, state }];
+    const view = visaPortalView(item, bridge);
+    assert.equal(view.provided, 1);
+    assert.equal(view.missing, 1);
+    assert.equal(view.rows[0].needsFile, true);
+    assert.equal(view.rows[0].verified, false);
+  }
+});
