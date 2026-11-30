@@ -9,7 +9,7 @@ Teknik süreç dilimleri staging’e uygulandı. Resmî kaynakların bütün vat
 - Branch: `codex/staging-visa-process-completion-20261130`.
 - Son runtime kaynak commit’i: `098b7f5c`; staging entegrasyon commit’i: `454cd866e743545c5a855cdcbfaa93daef7dc0a3`.
 - Release: `staging-20261130T094424Z-454cd866e743`; image: `findandstudy-staging-app:editorial-454cd866`.
-- Sonraki `dc1a683d` yalnız JPEG benchmark aracıdır; runtime değişikliği değildir.
+- Sonraki `dc1a683d` JPEG benchmark, `6a694259` mevcut migration envanteri test pinidir; runtime değişikliği değildir.
 - Build/deploy exit0; HTTP health başarılı, `dbConnected=true`, kaynak clean, uygulama `10042:10042`, read-only/healthy. Deploy kapısı aynı staging DB container’ının korunmasını doğruladı. Migration yok.
 - Son durum: `ALLOW_LIVE_INTEGRATIONS=false`, `EMAIL_DELIVERY_DISABLED=true`, `BACKGROUND_JOBS_ENABLED=false`, `STUDENT_JOURNEY_V1_MODE=off`, belge sağlayıcı modu `off`, manifest 0 kayıt. Sadece iki bilinen sentetik belgeyle açılan geçici sağlayıcı modu test sonunda kapatıldı.
 
@@ -88,3 +88,7 @@ Aktif katalog19 destinasyon gösterir: AU,CA,FR,DE,HU,IT,LV,LT,MY,MT,NL,PL,RU,SG
 - New Delhi dahil bağımsız onay/teyit bekleyen kapsamlar ve eksik destinasyonlar kaynak çalışması olarak açık kalır. Bu engeller öğrenci modeline web araması yaptırılarak veya genel bilgiyi resmî kurala dönüştürerek kapatılamaz.
 
 Gerçek öğrenci işleme, canlı iletişim, pilot/production geçişi bu teslimin yetkisi kapsamında değildir ve yapılmadı. Bu belge teknik süreç teslimidir; bütün kaynak kapsamının tamamlandığı iddiası değildir.
+
+## CI envanter düzeltmesi
+
+İlk GitHub statik kapıları, migration yetki testinin0143’te biten eski beklenen listesi nedeniyle durdu. PR57 tabanında zaten bulunan0144–0151 SQL dosyaları ve journal bu görevde değişmemiştir (`git diff base..HEAD -- lib/db/drizzle` boş). Beklenen listeye bu sekiz mevcut kimlik açıkça eklendi; üretim prefix/hash/target/approval kontrolleri gevşetilmedi. `6a694259`: validator152/152, yerel migration authority31 PASS +1 Bash-unavailable SKIP. Veritabanına migration uygulanmadı. Son GitHub sonuçları PR58 Checks üzerinde ayrıca izlenir; staging kabul testleriyle aynı şey değildir.
