@@ -110,7 +110,8 @@ export async function runVisaDocumentReview(catalog: VisaCatalog, item: VisaCase
       method:"POST",signal:AbortSignal.timeout(60000),redirect:"error",
       headers:{"Content-Type":"application/json",Authorization:`Bearer ${config.apiKey}`},
       body:JSON.stringify({model:config.model || "gpt-4.1",instructions:VISA_REVIEW_SYSTEM,
-        input:[{role:"user",content:blocks}],max_output_tokens:12000,store:false}),
+        input:[{role:"user",content:blocks}],max_output_tokens:12000,store:false,
+        text:{format:{type:"json_schema",name:"visa_document_findings",strict:true,schema:z.toJSONSchema(response)}}}),
     });
     // Provider errors may echo content: never log or propagate their body.
     if (!result.ok) { await result.body?.cancel(); throw new VisaPreparationError(503,"ai_unavailable"); }
