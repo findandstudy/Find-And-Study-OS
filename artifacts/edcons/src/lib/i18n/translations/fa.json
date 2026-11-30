@@ -3831,7 +3831,7 @@
     "documentsCount_one": "{count} سند بارگذاری شد",
     "documentsCount_other": "{count} سند بارگذاری شد",
     "uploadDocument": "بارگذاری سند",
-    "completeStudentInfoFirst": "لطفاً قبل از بارگذاری اسناد، اطلاعات دانشجو را در تب اطلاعات دانشجو تکمیل کنید.",
+    "completeStudentInfoFirst": "پیش از بارگذاری مدارک، پروفایل من را تکمیل کنید.",
     "noDocumentsYet": "هنوز سندی وجود ندارد",
     "noDocumentsHint": "گذرنامه، دیپلم، ریزنمرات و سایر اسناد را اینجا بارگذاری کنید",
     "tableName": "نام",
@@ -11785,5 +11785,9 @@
     "export": "صدور انتخاب به CSV",
     "undo": "واگرد",
     "removeConfirm": "آیا {n} برنامه ذخیره‌شده از فهرست شما حذف شود؟ می‌توانید این عمل را برگردانید."
+  },
+  "studentNavigation": {
+    "myProfile": "پروفایل من",
+    "visaProcess": "فرایند ویزا"
   }
 }

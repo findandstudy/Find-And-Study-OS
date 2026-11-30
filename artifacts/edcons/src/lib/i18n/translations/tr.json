@@ -4283,7 +4283,7 @@
     "documentsCount_one": "{count} belge yüklendi",
     "documentsCount_other": "{count} belge yüklendi",
     "uploadDocument": "Belge Yükle",
-    "completeStudentInfoFirst": "Belge yüklemeden önce lütfen Öğrenci Bilgileri sekmesindeki öğrenci bilgilerinizi tamamlayın.",
+    "completeStudentInfoFirst": "Belge yüklemeden önce Profilim sayfasını tamamlayın.",
     "noDocumentsYet": "Henüz belge yok",
     "noDocumentsHint": "Pasaport, diploma, transkript ve diğer belgelerinizi buradan yükleyin",
     "tableName": "Ad",
@@ -11785,5 +11785,9 @@
     "export": "Seçilenleri CSV aktar",
     "undo": "Geri al",
     "removeConfirm": "Kaydettiğiniz {n} programı istek listenizden kaldırmak istiyor musunuz? Bu işlemi geri alabilirsiniz."
+  },
+  "studentNavigation": {
+    "myProfile": "Profilim",
+    "visaProcess": "Vize Süreci"
   }
 }

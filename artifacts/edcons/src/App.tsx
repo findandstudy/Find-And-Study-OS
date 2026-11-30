@@ -167,6 +167,8 @@ const StudentApplications = lazyRetry(() => import("@/pages/student/Applications
 const StudentVisaPreparation = lazyRetry(() => import('@/pages/student/VisaPreparation'));
 const StudentWishlist = lazyRetry(() => import("@/pages/student/Wishlist"));
 const StudentMessages = lazyRetry(() => import("@/pages/student/Messages"));
+const StudentProfile = lazyRetry(() => import("@/pages/student/Account").then(m => ({ default: m.StudentProfile })));
+const StudentDocuments = lazyRetry(() => import("@/pages/student/Account").then(m => ({ default: m.StudentDocuments })));
 const StudentAccount = lazyRetry(() => import("@/pages/student/Account"));
 
 const AgentDashboard = lazyRetry(() => import("@/pages/agent/Dashboard"));
@@ -573,6 +575,8 @@ function StudentShell() {
             <Route path="/student/applications" component={StudentApplications} />
             <Route path="/student/visa-preparation" component={StudentVisaPreparation}/>
             <Route path="/student/course-finder" component={StaffCourseFinder} />
+            <Route path="/student/profile" component={StudentProfile} />
+            <Route path="/student/documents" component={StudentDocuments} />
             <Route path="/student/account" component={StudentAccount} />
             <Route component={NotFound} />
           </Switch>

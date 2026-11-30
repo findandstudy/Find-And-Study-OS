@@ -3831,7 +3831,7 @@
     "documentsCount_one": "{count} documento subido",
     "documentsCount_other": "{count} documentos subidos",
     "uploadDocument": "Subir documento",
-    "completeStudentInfoFirst": "Por favor completa tus datos de estudiante en la pestaña Datos del estudiante antes de subir documentos.",
+    "completeStudentInfoFirst": "Completa Mi perfil antes de subir documentos.",
     "noDocumentsYet": "Aún no hay documentos",
     "noDocumentsHint": "Sube aquí tu pasaporte, diploma, expediente y otros documentos",
     "tableName": "Nombre",
@@ -11785,5 +11785,9 @@
     "export": "Exportar selección CSV",
     "undo": "Deshacer",
     "removeConfirm": "¿Quitar {n} programas guardados de tu lista? Puedes deshacer esta acción."
+  },
+  "studentNavigation": {
+    "myProfile": "Mi perfil",
+    "visaProcess": "Proceso de visado"
   }
 }

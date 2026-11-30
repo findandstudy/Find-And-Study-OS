@@ -3832,7 +3832,7 @@
     "documentsCount_one": "{count} dokumen diunggah",
     "documentsCount_other": "{count} dokumen diunggah",
     "uploadDocument": "Unggah dokumen",
-    "completeStudentInfoFirst": "Silakan lengkapi info siswa di tab Info Siswa sebelum mengunggah dokumen.",
+    "completeStudentInfoFirst": "Lengkapi Profil Saya sebelum mengunggah dokumen.",
     "noDocumentsYet": "Belum ada dokumen",
     "noDocumentsHint": "Unggah paspor, ijazah, transkrip, dan dokumen lainnya di sini",
     "tableName": "Nama",
@@ -11786,5 +11786,9 @@
     "export": "Ekspor pilihan CSV",
     "undo": "Urungkan",
     "removeConfirm": "Hapus {n} program tersimpan dari daftar? Tindakan ini dapat diurungkan."
+  },
+  "studentNavigation": {
+    "myProfile": "Profil Saya",
+    "visaProcess": "Proses Visa"
   }
 }

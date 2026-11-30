@@ -1,3 +1,8 @@
+# Güncel — 30 Kasım 2026, öğrenci profil ve belge navigasyonu
+
+[PR68](https://github.com/findandstudy/Find-And-Study-OS/pull/68) / [Kabul notu](STUDENT_PROFILE_NAVIGATION_2026-11-30.md). Staging68571f10/release staging-20261130T173042Z-68571f10b4e9 dağıtıldı. My Profile kişisel+StudentInfo, My Documents mevcut belgeler/talepler/yükleme/indirme, My Account yalnız Language/Security; footer Settings. Sidebar istenen sırada; Visa Process mevcut access gate'i korunur. 370PASS1DBSKIP/typecheck/build23dil,normalöğrenci18desktop390px/uploadmodal/indirme/settingsPASS. API/katalog/workflow/38rota140kaynak/12+2rapor/ikiPDFhashaynı. Kod b82f8552 üçCI SUCCESS(46473463055/46473462986/46473463117). Production/Next/migration/rolgrant/model/mesaj yok. Aşağıdaki eski menü anlatımları bu kayıtla supersede edilir.
+
+---
 # Güncel — 30 Kasım 2026, doğrudan öğrenci başvurusu
 
 [Taslak PR67](https://github.com/findandstudy/Find-And-Study-OS/pull/67) / [Kabul notu](STUDENT_DIRECT_APPLICATION_2026-11-30.md). Staging0166fa9e/release staging-20261130T171624Z-0166fa9eaf6a dağıtıldı. Wishlist ve Course Finder öğrenci Başvur doğrudan mevcut self-profile belge yüklemeyi açar; öğrenci seçme/yeni öğrenci kayıt ara ekranı yok. Kart/liste/Cancel/yeniden açma/eksik belge submit block UI PASS. Mevcut otomatik AI okuma hattı korunur; etkileşimli AI önizleme bu değişikliğin parçası değildir, gerçek model çağrısı yapılmadı. 17yerelPASS/23dil/hostbuild-deployPASS; API/katalog/workflow/38rota140kaynak/12+2rapor ve ikiPDFhashaynı. Kod5e3 için üç CI SUCCESS (46470815206/46470815071/46470815096). Production/Next/migration/grant değişmedi.

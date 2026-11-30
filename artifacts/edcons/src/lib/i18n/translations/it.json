@@ -4342,7 +4342,7 @@
     "documentsCount_one": "{count} documento caricato",
     "documentsCount_other": "{count} documenti caricati",
     "uploadDocument": "Carica documento",
-    "completeStudentInfoFirst": "Completa le informazioni sullo studente nella scheda Informazioni sullo studente prima di caricare i documenti.",
+    "completeStudentInfoFirst": "Completa Il mio profilo prima di caricare documenti.",
     "noDocumentsYet": "Nessun documento ancora",
     "noDocumentsHint": "Carica qui il tuo passaporto, diploma, trascrizione e altri documenti",
     "tableName": "Nome",
@@ -11785,5 +11785,9 @@
     "export": "Esporta selezione CSV",
     "undo": "Annulla azione",
     "removeConfirm": "Rimuovere {n} programmi salvati dalla lista? Puoi annullare questa azione."
+  },
+  "studentNavigation": {
+    "myProfile": "Il mio profilo",
+    "visaProcess": "Procedura di visto"
   }
 }

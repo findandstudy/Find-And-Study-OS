@@ -4342,7 +4342,7 @@
     "documentsCount_one": "{count} resminama ýüklendi",
     "documentsCount_other": "{count} resminama ýüklendi",
     "uploadDocument": "Resminama ýükle",
-    "completeStudentInfoFirst": "Resminamalary ýüklemezden ozal, Talyp maglumatlary bölümindäki maglumatlaryňyzy dolduryň.",
+    "completeStudentInfoFirst": "Resminamalary ýüklemezden öň Meniň profilim sahypasyny dolduryň.",
     "noDocumentsYet": "Entek resminama ýok",
     "noDocumentsHint": "Pasportyňyzy, diplomyňyzy, bahalar sanawyňyzy we beýleki resminamalaryňyzy şu ýere ýükläň",
     "tableName": "Ady",
@@ -11785,5 +11785,9 @@
     "export": "Saýlananlary CSV çykar",
     "undo": "Yza gaýtar",
     "removeConfirm": "Sanawdan {n} saklanan maksatnamany aýyrmalymy? Bu amaly yzyna gaýtaryp bilersiňiz."
+  },
+  "studentNavigation": {
+    "myProfile": "Meniň profilim",
+    "visaProcess": "Wiza prosesi"
   }
 }

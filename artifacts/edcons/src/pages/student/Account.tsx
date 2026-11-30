@@ -48,9 +48,21 @@ const DOC_TYPES = [
 
 const LANGUAGES = SYSTEM_LANGUAGE_OPTIONS;
 
+export function StudentProfile() {
+  return <StudentAccountPage section="profile" />;
+}
+
+export function StudentDocuments() {
+  return <StudentAccountPage section="documents" />;
+}
+
 export default function StudentAccount() {
+  return <StudentAccountPage section="settings" />;
+}
+
+function StudentAccountPage({ section }: { section: "profile" | "documents" | "settings" }) {
   const { user } = useAuth(true);
-  const { t, lang, setLang } = useI18n();
+  const { t, lang, dir, setLang } = useI18n();
   const { toast } = useToast();
   const qc = useQueryClient();
 
@@ -217,23 +229,15 @@ export default function StudentAccount() {
   const initials = `${user?.firstName?.[0] || ""}${user?.lastName?.[0] || user?.email?.[0] || "?"}`.toUpperCase();
 
   return (
-      <div className="space-y-6 max-w-3xl">
+      <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
         <div>
-          <h1 className="text-2xl font-display font-bold text-foreground">{t("studentAccount.title")}</h1>
-          <p className="text-muted-foreground text-sm mt-1">{t("studentAccount.subtitle")}</p>
+          <h1 className="text-2xl font-display font-bold text-foreground">{section === "profile" ? t("studentNavigation.myProfile") : section === "documents" ? t("account.myDocuments") : t("dashboard.settings")}</h1>
+          {section === "profile" && <p className="text-muted-foreground text-sm mt-1">{t("account.personalDetails")} · {t("account.education")}</p>}
         </div>
 
-        <Tabs defaultValue="profile">
-          <TabsList className="rounded-xl bg-secondary/50 p-1">
-            <TabsTrigger value="profile"     className="rounded-lg gap-2"><User className="w-4 h-4" /> {t("account.profileTab")}</TabsTrigger>
-            <TabsTrigger value="student"     className="rounded-lg gap-2"><GraduationCap className="w-4 h-4" /> {t("account.studentInfoTab")}</TabsTrigger>
-            <TabsTrigger value="documents"   className="rounded-lg gap-2"><FolderOpen className="w-4 h-4" /> {t("account.documentsTab")}</TabsTrigger>
-            <TabsTrigger value="language"    className="rounded-lg gap-2"><Globe className="w-4 h-4" /> {t("account.languageTab")}</TabsTrigger>
-            <TabsTrigger value="security"    className="rounded-lg gap-2"><Shield className="w-4 h-4" /> {t("account.securityTab")}</TabsTrigger>
-          </TabsList>
-
+        {section === "profile" && <div className="space-y-6">
           {/* ── Profile ── */}
-          <TabsContent value="profile" className="mt-6">
+          <section>
             <Card className="border-none shadow-lg shadow-black/5 p-6">
               <h2 className="font-display font-bold text-lg mb-6">{t("account.personalInformation")}</h2>
               <input
@@ -295,10 +299,10 @@ export default function StudentAccount() {
                 {t("account.saveChanges")}
               </Button>
             </Card>
-          </TabsContent>
+          </section>
 
           {/* ── Student Info ── */}
-          <TabsContent value="student" className="mt-6">
+          <section>
             <Card className="border-none shadow-lg shadow-black/5 p-6">
               <h2 className="font-display font-bold text-lg mb-6">{t("account.studentRecord")}</h2>
               {profileLoading ? (
@@ -404,12 +408,15 @@ export default function StudentAccount() {
                 </div>
               )}
             </Card>
-          </TabsContent>
+          </section>
 
-          {/* ── Documents ── */}
-          <TabsContent value="documents" className="mt-6">
-            <StudentDocumentsTab user={user} studentProfile={studentProfile} />
-          </TabsContent>
+        </div>}
+        {section === "documents" && <StudentDocumentsTab user={user} studentProfile={studentProfile} />}
+        {section === "settings" && <Tabs defaultValue="language" dir={dir} className="min-w-0">
+          <TabsList className="rounded-xl bg-secondary/50 p-1">
+            <TabsTrigger value="language" className="rounded-lg gap-2"><Globe className="w-4 h-4" /> {t("account.languageTab")}</TabsTrigger>
+            <TabsTrigger value="security" className="rounded-lg gap-2"><Shield className="w-4 h-4" /> {t("account.securityTab")}</TabsTrigger>
+          </TabsList>
 
           {/* ── Language ── */}
           <TabsContent value="language" className="mt-6">
@@ -462,7 +469,7 @@ export default function StudentAccount() {
               </div>
             </Card>
           </TabsContent>
-        </Tabs>
+        </Tabs>}
       </div>
   );
 }
