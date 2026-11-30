@@ -276,6 +276,10 @@ export type VisaCase = {
   }>;
 };
 export type VisaMockInvitation = {
+  kind?: "access" | "documents_missing" | "report_ready";
+  fingerprint?: string;
+  reportId?: string;
+  documentCount?: number;
   entityType?: VisaPipelineType;
   boardId?: string;
   key: string;
