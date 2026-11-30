@@ -1,3 +1,12 @@
+# Güncel — 30 Kasım 2026, vize eksik belge alanı
+
+[Vize öğrenci ekranı](https://staging.findandstudy.com/student/visa-preparation) · [Taslak PR57](https://github.com/findandstudy/Find-And-Study-OS/pull/57) · [Ayrıntılı kabul notu](VISA_PORTAL_FOCUSED_CHECKLIST_2026-11-30.md)
+
+Zorunlu eksik/yenilenecek belgeler raporun üstünde doğrudan yükleme alanıyla görünür. Mevcut/opsiyonel/N/A belgeler varsayılan kapalı checklist içinde kompakt, ayrı açılabilen satırlardır. Sağlıklı sıfır-eksik durumu açıkça yazılır; kaynak eski veya metadata başarısızsa yanlış tamamlık gösterilmez. Normal TEST student11/application6:16 belge/0 eksik, kapalı liste, ayrıntı erişimi, Enter aç/kapat,390px mobil ve v12 PDF önizleme UI kontrolü geçti. Eksik/yenileme upload senaryoları23 dil sentetik render fixture'larıyla doğrulandı; tamam dosyası eksik üretmek için değiştirilmedi.
+
+Kod9b2fa80a/3d06bb6e; staging bc358ea8bfffb08b5fc6e28c11ceb4a0f1db5a90 / staging-20261130T075246Z-bc358ea8bfff.327 test PASS,1 disposable DB SKIP; typecheck/build,23 dil parity/render PASS. Deploy exit0; health/dbConnected, nonroot/read-only ve aynı DB korundu. Puanlama, PDF üretimi, rıza, backend, yetki ve önceki başvuru ekranları korunur. Yeni rapor, belge veya değerlendirme oluşturulmadı; üretim ve gerçek gönderim yok.
+
+---
 # Güncel — 30 Kasım 2026, başvuru kartları ve eksik belge yanıtı
 
 [My Applications](https://staging.findandstudy.com/student/applications) · [Taslak PR56](https://github.com/findandstudy/Find-And-Study-OS/pull/56) · [Dosyalar ve ayrıntılı test notu](STUDENT_APPLICATION_REQUESTS_2026-11-30.md)

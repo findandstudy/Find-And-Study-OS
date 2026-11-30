@@ -11747,6 +11747,7 @@
     "provided": "Berlen resminamalar",
     "missing": "Goşulmaly resminamalar",
     "historicalChecklist": "Soňky hasabatyň sanawy görkezilýär. Täze baha bermezden öň çeşmeler barlanmalydyr.",
-    "consentRecorded": "Razylyk hasaba alyndy"
+    "consentRecorded": "Razylyk hasaba alyndy",
+    "noMissing": "Goşulmaly hökmany resminama ýok. Bar resminamalaryňyzy aşakda gözden geçiriň."
   }
 }

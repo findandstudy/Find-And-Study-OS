@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import {
   Check,
   CheckCircle2,
+  ChevronDown,
   CircleAlert,
   Download,
   Eye,
@@ -66,7 +67,10 @@ export function VisaPortalCase({
   const { t, lang } = useI18n(),
     dateFormat = useDateFormatPublic();
   const view = visaPortalView(item, bridge);
-  const formatScore=(n:number)=>new Intl.NumberFormat(getLocale(lang),{maximumFractionDigits:2}).format(n);
+  const formatScore = (n: number) =>
+    new Intl.NumberFormat(getLocale(lang), { maximumFractionDigits: 2 }).format(
+      n,
+    );
   const blocked = Boolean(item.sourceBlocked || item.assessmentBlocked);
   const submissionReady = Boolean(
     item.submission && item.consent && (!canConsent || ownConsent),
@@ -186,6 +190,146 @@ export function VisaPortalCase({
     </div>
   );
   const latest = view.latest;
+  const attention = view.rows.filter(
+    (row) => row.needsFile && row.check.requirement !== "optional",
+  );
+  const otherDocuments = view.rows.filter((row) => !attention.includes(row));
+  const renderDocumentRow = (row: (typeof view.rows)[number]) => {
+    const { check, document, provided, verified, notApplicable, needsFile } =
+      row;
+
+    const issue = ["expired", "conflicting", "unreadable"].includes(
+      check.state,
+    );
+    const explanation = item.helpAttempts
+      ?.filter(
+        (row) =>
+          row.requirementCode === check.code &&
+          row.locale === lang &&
+          row.inputHash === item.submission?.inputHash &&
+          row.status === "completed",
+      )
+      .at(-1);
+    return (
+      <div key={check.code} className="rounded-xl border border-border/70 p-3">
+        <div className="flex items-start gap-3">
+          <span
+            className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${provided ? "bg-primary/10 text-primary" : notApplicable ? "bg-muted text-muted-foreground" : "border-2 border-dashed border-muted-foreground/40"}`}
+            aria-label={t(
+              provided
+                ? "visaPortal.provided"
+                : notApplicable
+                  ? "visaWorkflow.notApplicable"
+                  : "visaPortal.missing",
+            )}
+          >
+            {provided ? (
+              <Check className="h-4 w-4" />
+            ) : notApplicable ? (
+              "–"
+            ) : null}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium leading-5">{check.name}</p>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+              <span>
+                {t(
+                  check.requirement === "required"
+                    ? "common.required"
+                    : check.requirement === "conditional"
+                      ? "visaPreparation.conditional"
+                      : "common.optional",
+                )}
+              </span>
+              <span>·</span>
+              <span>
+                {verified
+                  ? stateLabel("verified")
+                  : notApplicable
+                    ? stateLabel("not_applicable")
+                    : issue
+                      ? stateLabel(check.state)
+                      : provided
+                        ? t(
+                            view.historical
+                              ? "visaPortal.provided"
+                              : "visaWorkflow.awaitingAssessment",
+                          )
+                        : stateLabel("missing")}
+              </span>
+            </div>
+            {check.condition && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {check.condition}
+              </p>
+            )}
+            {provided && document && (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {date(document.receivedAt)}
+              </p>
+            )}
+          </div>
+          {needsFile &&
+            item.application.recordBinding &&
+            fileInput(check.code, check.name)}
+        </div>
+        {!notApplicable && item.application.recordBinding && (
+          <div className="ms-9 mt-2">
+            {needsFile ? (
+              reuse(check.code, check.name)
+            ) : (
+              <details>
+                <summary className="cursor-pointer text-xs font-medium text-primary">
+                  {t("common.upload")}
+                </summary>
+                <div className="mt-2 space-y-2">
+                  {fileInput(check.code, check.name)}
+                  {reuse(check.code, check.name)}
+                </div>
+              </details>
+            )}
+          </div>
+        )}
+        {item.submission && !blocked && (
+          <div className="ms-9 mt-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 px-0 text-xs"
+              disabled={busy}
+              onClick={() => help(check.code)}
+            >
+              {t("visaWorkflow.explainRequirement")}
+            </Button>
+          </div>
+        )}
+        {explanation && (
+          <details className="ms-9 mt-2 rounded-lg border p-2 text-xs">
+            <summary className="cursor-pointer font-medium">
+              {t("visaWorkflow.explainRequirement")}
+            </summary>
+            {explanation.mode === "simulation" && (
+              <p className="mt-2 text-muted-foreground">
+                {t("visaPreparation.simulation")}
+              </p>
+            )}
+            <p className="my-2 whitespace-pre-line">{explanation.text}</p>
+            <blockquote className="border-s-2 ps-2 text-muted-foreground">
+              {explanation.quote}
+            </blockquote>
+            <a
+              href={explanation.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-2 block break-all text-primary underline"
+            >
+              {explanation.sourceCode}
+            </a>
+          </details>
+        )}
+      </div>
+    );
+  };
   return (
     <div className="space-y-4">
       <Card className="overflow-hidden border-border/70 shadow-sm">
@@ -249,6 +393,99 @@ export function VisaPortalCase({
           {t("visaWorkflow.evidenceChanged")}
         </p>
       )}
+      <Card className="shadow-sm" data-visa-documents="attention">
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Upload className="h-4 w-4 text-primary" />
+            {t("visaPortal.missing")} ·{" "}
+            {documentsError || documentsPending || !view.rows.length
+              ? "—"
+              : attention.length}
+          </CardTitle>
+          <p className="text-xs text-muted-foreground">
+            {t("visaWorkflow.uploadTestHint")}
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {documentsError ? (
+            <div
+              role="alert"
+              className="flex items-center gap-2 text-sm text-destructive"
+            >
+              {t("common.error")}
+              <Button size="sm" variant="outline" onClick={retryDocuments}>
+                {t("common.retry")}
+              </Button>
+            </div>
+          ) : documentsPending ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t("common.loading")}
+            </p>
+          ) : !view.rows.length ? (
+            <p className="text-sm text-muted-foreground">
+              {t(
+                item.sourceBlocked
+                  ? "visaPreparation.sourceIssue"
+                  : "common.noResults",
+              )}
+            </p>
+          ) : (
+            <>
+              {attention.length ? (
+                <div className="grid gap-2 lg:grid-cols-2">
+                  {attention.map(renderDocumentRow)}
+                </div>
+              ) : blocked || view.historical ? (
+                <p className="text-sm text-muted-foreground">{t("visaPreparation.sourceIssue")}</p>
+              ) : (
+                <p className="flex items-start gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                  {t("visaPortal.noMissing")}
+                </p>
+              )}
+              {otherDocuments.length > 0 && (
+                <details
+                  className="rounded-lg border"
+                  data-visa-documents="existing"
+                >
+                  <summary className="cursor-pointer px-3 py-3 text-sm font-medium">
+                    {t("visaWorkflow.checklist")} · {otherDocuments.length}
+                  </summary>
+                  <div className="divide-y border-t">
+                    {otherDocuments.map((row) => (
+                      <details key={row.check.code} className="group/document px-3">
+                        <summary className="flex cursor-pointer list-none items-start gap-2 py-2.5 text-sm [&::-webkit-details-marker]:hidden">
+                          <ChevronDown aria-hidden="true" className="mt-1 h-3 w-3 shrink-0 transition-transform group-open/document:rotate-180" />
+                          <span className="flex min-w-0 items-start gap-2">
+                            {row.provided ? (
+                              <Check className="h-4 w-4 shrink-0 text-primary" />
+                            ) : (
+                              <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                            )}
+                            <span className="min-w-0 break-words">
+                              {row.check.name}
+                              <span className="ms-2 text-[11px] font-normal text-muted-foreground">
+                                {row.notApplicable
+                                  ? stateLabel("not_applicable")
+                                  : row.verified
+                                    ? stateLabel("verified")
+                                    : row.provided
+                                      ? t("visaWorkflow.awaitingAssessment")
+                                      : t("common.optional")}
+                              </span>
+                            </span>
+                          </span>
+                        </summary>
+                        <div className="pb-2">{renderDocumentRow(row)}</div>
+                      </details>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
       {latest && (
         <Card className="border-primary/20 shadow-sm">
           <CardHeader className="pb-3">
@@ -270,7 +507,18 @@ export function VisaPortalCase({
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex flex-wrap items-center gap-4">
-              <div style={latest.presentationVersion === 8 ? { borderColor: VISA_SCORE_COLORS.overall + "33", color: VISA_SCORE_COLORS.overall, backgroundColor: VISA_SCORE_COLORS.overall + "0d" } : undefined} className="flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-full border-[6px] border-primary/20 bg-primary/5 text-primary">
+              <div
+                style={
+                  latest.presentationVersion === 8
+                    ? {
+                        borderColor: VISA_SCORE_COLORS.overall + "33",
+                        color: VISA_SCORE_COLORS.overall,
+                        backgroundColor: VISA_SCORE_COLORS.overall + "0d",
+                      }
+                    : undefined
+                }
+                className="flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-full border-[6px] border-primary/20 bg-primary/5 text-primary"
+              >
                 <span className="text-3xl font-bold tabular-nums">
                   {formatScore(latest.assessment.total)}
                 </span>
@@ -283,7 +531,11 @@ export function VisaPortalCase({
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
                   {t("visaWorkflow.policy")}
                 </p>
-                {latest.assessment.policy === "TEST-SCORE-3-AREAS95-MEAN" && <p className="mt-1 text-xs leading-5 text-muted-foreground">{t("visaWorkflow.scoreMethod")}</p>}
+                {latest.assessment.policy === "TEST-SCORE-3-AREAS95-MEAN" && (
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    {t("visaWorkflow.scoreMethod")}
+                  </p>
+                )}
                 <p className="mt-1 text-xs text-muted-foreground">
                   {latest.reference}
                 </p>
@@ -291,7 +543,21 @@ export function VisaPortalCase({
             </div>
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               {Object.entries(latest.assessment.areas).map(([key, score]) => (
-                <div key={key} style={latest.presentationVersion === 8 ? { borderTop: "3px solid " + VISA_SCORE_COLORS[key as keyof typeof VISA_SCORE_COLORS] } : undefined} className="rounded-lg bg-muted/40 p-3">
+                <div
+                  key={key}
+                  style={
+                    latest.presentationVersion === 8
+                      ? {
+                          borderTop:
+                            "3px solid " +
+                            VISA_SCORE_COLORS[
+                              key as keyof typeof VISA_SCORE_COLORS
+                            ],
+                        }
+                      : undefined
+                  }
+                  className="rounded-lg bg-muted/40 p-3"
+                >
                   <p className="text-[11px] text-muted-foreground">
                     {t("visaWorkflow." + key)}
                   </p>
@@ -360,194 +626,6 @@ export function VisaPortalCase({
           </CardContent>
         </Card>
       )}
-      <Card className="shadow-sm">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">
-            {t("visaWorkflow.checklist")}
-          </CardTitle>
-          <p className="text-xs text-muted-foreground">
-            {t("visaWorkflow.uploadTestHint")}
-          </p>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {documentsError ? (
-            <div
-              role="alert"
-              className="flex items-center gap-2 text-sm text-destructive"
-            >
-              {t("common.error")}
-              <Button size="sm" variant="outline" onClick={retryDocuments}>
-                {t("common.retry")}
-              </Button>
-            </div>
-          ) : documentsPending ? (
-            <p
-              role="status"
-              className="py-6 text-center text-sm text-muted-foreground"
-            >
-              {t("common.loading")}
-            </p>
-          ) : view.rows.length === 0 ? (
-            <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-              {t(
-                item.sourceBlocked
-                  ? "visaPreparation.sourceIssue"
-                  : "common.noResults",
-              )}
-            </p>
-          ) : (
-            view.rows.map(
-              ({
-                check,
-                document,
-                provided,
-                verified,
-                notApplicable,
-                needsFile,
-              }) => {
-                const issue = ["expired", "conflicting", "unreadable"].includes(
-                  check.state,
-                );
-                const explanation = item.helpAttempts
-                  ?.filter(
-                    (row) =>
-                      row.requirementCode === check.code &&
-                      row.locale === lang &&
-                      row.inputHash === item.submission?.inputHash &&
-                      row.status === "completed",
-                  )
-                  .at(-1);
-                return (
-                  <div
-                    key={check.code}
-                    className="rounded-xl border border-border/70 p-3"
-                  >
-                    <div className="flex items-start gap-3">
-                      <span
-                        className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${provided ? "bg-primary/10 text-primary" : notApplicable ? "bg-muted text-muted-foreground" : "border-2 border-dashed border-muted-foreground/40"}`}
-                        aria-label={t(
-                          provided
-                            ? "visaPortal.provided"
-                            : notApplicable
-                              ? "visaWorkflow.notApplicable"
-                              : "visaPortal.missing",
-                        )}
-                      >
-                        {provided ? (
-                          <Check className="h-4 w-4" />
-                        ) : notApplicable ? (
-                          "–"
-                        ) : null}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium leading-5">
-                          {check.name}
-                        </p>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                          <span>
-                            {t(
-                              check.requirement === "required"
-                                ? "common.required"
-                                : check.requirement === "conditional"
-                                  ? "visaPreparation.conditional"
-                                  : "common.optional",
-                            )}
-                          </span>
-                          <span>·</span>
-                          <span>
-                            {verified
-                              ? stateLabel("verified")
-                              : notApplicable
-                                ? stateLabel("not_applicable")
-                                : issue
-                                  ? stateLabel(check.state)
-                                  : provided
-                                    ? t(
-                                        view.historical
-                                          ? "visaPortal.provided"
-                                          : "visaWorkflow.awaitingAssessment",
-                                      )
-                                    : stateLabel("missing")}
-                          </span>
-                        </div>
-                        {check.condition && (
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            {check.condition}
-                          </p>
-                        )}
-                        {provided && document && (
-                          <p className="mt-1 text-[11px] text-muted-foreground">
-                            {date(document.receivedAt)}
-                          </p>
-                        )}
-                      </div>
-                      {needsFile &&
-                        item.application.recordBinding &&
-                        fileInput(check.code, check.name)}
-                    </div>
-                    {!notApplicable && item.application.recordBinding && (
-                      <div className="ms-9 mt-2">
-                        {needsFile ? (
-                          reuse(check.code, check.name)
-                        ) : (
-                          <details>
-                            <summary className="cursor-pointer text-xs font-medium text-primary">
-                              {t("common.upload")}
-                            </summary>
-                            <div className="mt-2 space-y-2">
-                              {fileInput(check.code, check.name)}
-                              {reuse(check.code, check.name)}
-                            </div>
-                          </details>
-                        )}
-                      </div>
-                    )}
-                    {item.submission && !blocked && (
-                      <div className="ms-9 mt-2">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 px-0 text-xs"
-                          disabled={busy}
-                          onClick={() => help(check.code)}
-                        >
-                          {t("visaWorkflow.explainRequirement")}
-                        </Button>
-                      </div>
-                    )}
-                    {explanation && (
-                      <details className="ms-9 mt-2 rounded-lg border p-2 text-xs">
-                        <summary className="cursor-pointer font-medium">
-                          {t("visaWorkflow.explainRequirement")}
-                        </summary>
-                        {explanation.mode === "simulation" && (
-                          <p className="mt-2 text-muted-foreground">
-                            {t("visaPreparation.simulation")}
-                          </p>
-                        )}
-                        <p className="my-2 whitespace-pre-line">
-                          {explanation.text}
-                        </p>
-                        <blockquote className="border-s-2 ps-2 text-muted-foreground">
-                          {explanation.quote}
-                        </blockquote>
-                        <a
-                          href={explanation.sourceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-2 block break-all text-primary underline"
-                        >
-                          {explanation.sourceCode}
-                        </a>
-                      </details>
-                    )}
-                  </div>
-                );
-              },
-            )
-          )}
-        </CardContent>
-      </Card>
       <Card className="shadow-sm">
         <CardHeader className="pb-3">
           <CardTitle className="text-base">
@@ -692,7 +770,8 @@ export function VisaPortalCase({
                     )}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {date(report.createdAt)} · {formatScore(report.assessment.total)}/100 ·{" "}
+                    {date(report.createdAt)} ·{" "}
+                    {formatScore(report.assessment.total)}/100 ·{" "}
                     {t(
                       report.current
                         ? "visaWorkflow.current"
