@@ -75,8 +75,8 @@ test("all supported report locales share the same frozen assessment and expose n
   for (const locale of Object.keys(visaWorkflowLabels)) {
     const html = visaReportHtml(report, locale);
     assert.ok(html.includes(visaWorkflowLabels[locale]!.policy!));
-    assert.match(html, /<strong>100<small>\/100<\/small>/);
-    assert.match(html, /class="overall-number">95<small>/);
+    assert.ok(html.includes(`<strong>${new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(95)}<small>/100</small>`));
+    assert.ok(html.includes(`class="overall-number">${new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(95)}<small>`));
     assert.equal((html.match(/class="legend-row"/g) || []).length, 4);
     assert.equal((html.match(/class="area-ring"/g) || []).length, 4);
     assert.match(html, /TEST-VISA-/);
@@ -99,7 +99,7 @@ test("all supported report locales share the same frozen assessment and expose n
 });
 test("new checklist uses frozen findings, escapes document content and leaves historic presentation unchanged", () => {
   const report=reportFixture();
-  assert.equal(report.presentationVersion,7);
+  assert.equal(report.presentationVersion,8);
   report.assessment.checks[0]!.name='TEST <script>alert(1)</script>';
   const {snapshotHash,...snapshot}=report;report.snapshotHash=visaHash(snapshot);
   for(const locale of Object.keys(visaWorkflowLabels)){
@@ -122,7 +122,7 @@ test("nested rings preserve distinct area values, zero stays empty and overall f
     consistency: 30,
     requirements: 0,
   };
-  report.assessment.total = 41;
+  report.assessment.total = 41.25;
   const { snapshotHash, ...snapshot } = report;
   report.snapshotHash = visaHash(snapshot);
   const html = visaReportHtml(report, "en");
@@ -144,7 +144,7 @@ test("nested rings preserve distinct area values, zero stays empty and overall f
     ),
   );
   assert.match(html, /<strong>0<small>\/100/);
-  assert.match(html, /class="overall-number">41<small>/);
+  assert.match(html, /class="overall-number">41\.25<small>/);
   assert.ok(
     html.indexOf('class="nested-breakdown"') <
       html.indexOf('class="overall-result"'),

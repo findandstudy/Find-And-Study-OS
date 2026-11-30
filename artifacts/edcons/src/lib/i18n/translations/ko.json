@@ -11734,7 +11734,8 @@
     "evidenceChanged": "문서가 변경되었습니다. 다시 제출하기 전에 최신 버전을 업로드하거나 연결하세요.",
     "uploadTestHint": "합성 TEST 파일만 사용하세요. PDF, JPG 또는 PNG, 최대 2MB입니다.",
     "withdrawConsent": "동의 철회",
-    "checklist": "서류 확인 목록"
+    "checklist": "서류 확인 목록",
+    "scoreMethod": "각 항목은 0~95점으로 평가됩니다. 전체 점수는 표시된 네 항목 점수의 산술평균입니다."
   },
   "visaAdmin": {
     "overview": "개요",

@@ -11735,7 +11735,8 @@
     "evidenceChanged": "Dokumen berubah. Unggah atau tautkan versi terbaru sebelum mengirim ulang.",
     "uploadTestHint": "Gunakan hanya berkas TEST sintetis: PDF, JPG, atau PNG, maksimal 2 MB.",
     "withdrawConsent": "Tarik persetujuan",
-    "checklist": "Daftar periksa dokumen"
+    "checklist": "Daftar periksa dokumen",
+    "scoreMethod": "Setiap bagian diberi nilai 0 hingga 95. Nilai keseluruhan adalah rata-rata aritmetika dari empat nilai bagian yang ditampilkan."
   },
   "visaAdmin": {
     "overview": "Ringkasan",

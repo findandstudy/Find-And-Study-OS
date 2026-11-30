@@ -11734,7 +11734,8 @@
     "evidenceChanged": "Un documento è cambiato. Carica o collega la versione più recente prima di inviare di nuovo.",
     "uploadTestHint": "Usa solo file TEST sintetici: PDF, JPG o PNG, fino a 2 MB.",
     "withdrawConsent": "Revoca il consenso",
-    "checklist": "Lista di controllo dei documenti"
+    "checklist": "Lista di controllo dei documenti",
+    "scoreMethod": "Ogni sezione riceve un punteggio da 0 a 95. Il punteggio complessivo è la media aritmetica dei quattro punteggi mostrati."
   },
   "visaAdmin": {
     "overview": "Panoramica",

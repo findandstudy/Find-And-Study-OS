@@ -36,7 +36,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "اسم المستند",
     "routeLabel": "رمز المسار",
     "instructionsLabel": "تعليمات الكتابة",
-    "checklist": "قائمة التحقق من المستندات"
+    "checklist": "قائمة التحقق من المستندات",
+    "scoreMethod": "تُقيّم كل فئة من 0 إلى 95. الدرجة الإجمالية هي المتوسط الحسابي لدرجات الفئات الأربع المعروضة."
   },
   "bn": {
     "title": "প্রস্তুতির কার্যপ্রবাহ",
@@ -74,7 +75,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "নথির নাম",
     "routeLabel": "পথের কোড",
     "instructionsLabel": "লেখার নির্দেশনা",
-    "checklist": "নথির যাচাইতালিকা"
+    "checklist": "নথির যাচাইতালিকা",
+    "scoreMethod": "প্রতিটি বিভাগের স্কোর 0 থেকে 95। সামগ্রিক স্কোর হলো প্রদর্শিত চারটি বিভাগের স্কোরের গাণিতিক গড়।"
   },
   "en": {
     "title": "Preparation workflow",
@@ -112,7 +114,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "Document name",
     "routeLabel": "Route code",
     "instructionsLabel": "Writing instructions",
-    "checklist": "Document checklist"
+    "checklist": "Document checklist",
+    "scoreMethod": "Each section is scored from 0 to 95. The overall score is the arithmetic mean of the four displayed section scores."
   },
   "es": {
     "title": "Flujo de preparación",
@@ -150,7 +153,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "Nombre del documento",
     "routeLabel": "Código de ruta",
     "instructionsLabel": "Instrucciones de redacción",
-    "checklist": "Lista de documentos"
+    "checklist": "Lista de documentos",
+    "scoreMethod": "Cada sección se puntúa de 0 a 95. La puntuación global es la media aritmética de las cuatro puntuaciones mostradas."
   },
   "fa": {
     "title": "روند آماده‌سازی",
@@ -188,7 +192,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "نام مدرک",
     "routeLabel": "کد مسیر",
     "instructionsLabel": "دستورهای نگارش",
-    "checklist": "فهرست بررسی مدارک"
+    "checklist": "فهرست بررسی مدارک",
+    "scoreMethod": "امتیاز هر بخش از 0 تا 95 است. امتیاز کل، میانگین حسابی امتیازهای چهار بخش نمایش‌داده‌شده است."
   },
   "fr": {
     "title": "Parcours de préparation",
@@ -226,7 +231,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "Nom du document",
     "routeLabel": "Code du parcours",
     "instructionsLabel": "Consignes rédactionnelles",
-    "checklist": "Liste de contrôle des documents"
+    "checklist": "Liste de contrôle des documents",
+    "scoreMethod": "Chaque rubrique est notée de 0 à 95. La note globale est la moyenne arithmétique des quatre notes affichées."
   },
   "hi": {
     "title": "तैयारी कार्यप्रवाह",
@@ -264,7 +270,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "दस्तावेज़ का नाम",
     "routeLabel": "मार्ग कोड",
     "instructionsLabel": "लेखन निर्देश",
-    "checklist": "दस्तावेज़ जाँच सूची"
+    "checklist": "दस्तावेज़ जाँच सूची",
+    "scoreMethod": "हर खंड को 0 से 95 अंक दिए जाते हैं। कुल अंक दिखाए गए चार खंडों के अंकों का अंकगणितीय औसत है।"
   },
   "id": {
     "title": "Alur persiapan",
@@ -302,7 +309,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "Nama dokumen",
     "routeLabel": "Kode rute",
     "instructionsLabel": "Petunjuk penulisan",
-    "checklist": "Daftar periksa dokumen"
+    "checklist": "Daftar periksa dokumen",
+    "scoreMethod": "Setiap bagian diberi nilai 0 hingga 95. Nilai keseluruhan adalah rata-rata aritmetika dari empat nilai bagian yang ditampilkan."
   },
   "it": {
     "title": "Flusso di preparazione",
@@ -340,7 +348,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "Nome documento",
     "routeLabel": "Codice del percorso",
     "instructionsLabel": "Istruzioni di scrittura",
-    "checklist": "Lista di controllo dei documenti"
+    "checklist": "Lista di controllo dei documenti",
+    "scoreMethod": "Ogni sezione riceve un punteggio da 0 a 95. Il punteggio complessivo è la media aritmetica dei quattro punteggi mostrati."
   },
   "kk": {
     "title": "Дайындық жұмыс барысы",
@@ -378,7 +387,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "Құжат атауы",
     "routeLabel": "Бағыт коды",
     "instructionsLabel": "Мәтін жазу нұсқаулары",
-    "checklist": "Құжаттарды тексеру тізімі"
+    "checklist": "Құжаттарды тексеру тізімі",
+    "scoreMethod": "Әр бөлім 0-95 аралығында бағаланады. Жалпы балл көрсетілген төрт бөлім балының арифметикалық ортасы болып табылады."
   },
   "ko": {
     "title": "준비 절차",
@@ -416,7 +426,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "문서 이름",
     "routeLabel": "경로 코드",
     "instructionsLabel": "작성 지침",
-    "checklist": "서류 확인 목록"
+    "checklist": "서류 확인 목록",
+    "scoreMethod": "각 항목은 0~95점으로 평가됩니다. 전체 점수는 표시된 네 항목 점수의 산술평균입니다."
   },
   "ky": {
     "title": "Даярдык иш агымы",
@@ -454,7 +465,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "Документтин аталышы",
     "routeLabel": "Маршруттун коду",
     "instructionsLabel": "Жазуу нускамалары",
-    "checklist": "Документтерди текшерүү тизмеси"
+    "checklist": "Документтерди текшерүү тизмеси",
+    "scoreMethod": "Ар бир бөлүк 0-95 аралыгында бааланат. Жалпы упай көрсөтүлгөн төрт бөлүктүн упайларынын арифметикалык орточосу."
   },
   "ne": {
     "title": "तयारी कार्यप्रवाह",
@@ -492,7 +504,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "कागजातको नाम",
     "routeLabel": "मार्ग कोड",
     "instructionsLabel": "लेखन निर्देशन",
-    "checklist": "कागजात जाँचसूची"
+    "checklist": "कागजात जाँचसूची",
+    "scoreMethod": "हरेक खण्डको अङ्क 0 देखि 95 हुन्छ। समग्र अङ्क देखाइएका चार खण्डका अङ्कहरूको अङ्कगणितीय औसत हो।"
   },
   "pt": {
     "title": "Fluxo de preparação",
@@ -530,7 +543,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "Nome do documento",
     "routeLabel": "Código da rota",
     "instructionsLabel": "Instruções de redação",
-    "checklist": "Lista de verificação de documentos"
+    "checklist": "Lista de verificação de documentos",
+    "scoreMethod": "Cada secção recebe uma pontuação de 0 a 95. A pontuação global é a média aritmética das quatro pontuações apresentadas."
   },
   "ru": {
     "title": "Процесс подготовки",
@@ -568,7 +582,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "Название документа",
     "routeLabel": "Код маршрута",
     "instructionsLabel": "Указания к тексту",
-    "checklist": "Контрольный список документов"
+    "checklist": "Контрольный список документов",
+    "scoreMethod": "Каждый раздел оценивается от 0 до 95. Общая оценка — среднее арифметическое четырёх показанных оценок разделов."
   },
   "tg": {
     "title": "Раванди омодагӣ",
@@ -606,7 +621,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "Номи ҳуҷҷат",
     "routeLabel": "Рамзи масир",
     "instructionsLabel": "Дастурҳои навиштан",
-    "checklist": "Рӯйхати санҷиши ҳуҷҷатҳо"
+    "checklist": "Рӯйхати санҷиши ҳуҷҷатҳо",
+    "scoreMethod": "Ҳар бахш аз 0 то 95 хол мегирад. Холи умумӣ миёнаи арифметикии холҳои чор бахши нишон додашуда аст."
   },
   "tk": {
     "title": "Taýýarlyk iş akymy",
@@ -644,7 +660,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "Resminamanyň ady",
     "routeLabel": "Ugur kody",
     "instructionsLabel": "Ýazuw görkezmeleri",
-    "checklist": "Resminamalary barlamak sanawy"
+    "checklist": "Resminamalary barlamak sanawy",
+    "scoreMethod": "Her bölüm 0-95 aralygynda bahalandyrylýar. Umumy bal görkezilen dört bölümiň ballarynyň arifmetik ortaçasydyr."
   },
   "tr": {
     "title": "Hazırlık iş akışı",
@@ -682,7 +699,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "Belge adı",
     "routeLabel": "Rota kodu",
     "instructionsLabel": "Yazım talimatları",
-    "checklist": "Belge kontrol listesi"
+    "checklist": "Belge kontrol listesi",
+    "scoreMethod": "Her bölüm 0-95 aralığında puanlanır. Genel puan, gösterilen dört bölüm puanının aritmetik ortalamasıdır."
   },
   "uk": {
     "title": "Процес підготовки",
@@ -720,7 +738,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "Назва документа",
     "routeLabel": "Код маршруту",
     "instructionsLabel": "Інструкції з написання",
-    "checklist": "Контрольний список документів"
+    "checklist": "Контрольний список документів",
+    "scoreMethod": "Кожен розділ оцінюється від 0 до 95. Загальна оцінка є середнім арифметичним чотирьох показаних оцінок розділів."
   },
   "ur": {
     "title": "تیاری کا طریقۂ کار",
@@ -758,7 +777,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "دستاویز کا نام",
     "routeLabel": "راستے کا کوڈ",
     "instructionsLabel": "تحریری ہدایات",
-    "checklist": "دستاویزات کی جانچ کی فہرست"
+    "checklist": "دستاویزات کی جانچ کی فہرست",
+    "scoreMethod": "ہر حصے کو 0 سے 95 تک نمبر دیے جاتے ہیں۔ مجموعی اسکور دکھائے گئے چار حصوں کے نمبروں کا حسابی اوسط ہے۔"
   },
   "uz": {
     "title": "Tayyorgarlik jarayoni",
@@ -796,7 +816,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "Hujjat nomi",
     "routeLabel": "Yo‘nalish kodi",
     "instructionsLabel": "Yozish ko‘rsatmalari",
-    "checklist": "Hujjatlarni tekshirish roʻyxati"
+    "checklist": "Hujjatlarni tekshirish roʻyxati",
+    "scoreMethod": "Har bir boʻlim 0-95 oraligʻida baholanadi. Umumiy ball koʻrsatilgan toʻrtta boʻlim ballarining arifmetik oʻrtachasidir."
   },
   "vi": {
     "title": "Quy trình chuẩn bị",
@@ -834,7 +855,8 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "Tên tài liệu",
     "routeLabel": "Mã tuyến",
     "instructionsLabel": "Hướng dẫn soạn thảo",
-    "checklist": "Danh sách kiểm tra hồ sơ"
+    "checklist": "Danh sách kiểm tra hồ sơ",
+    "scoreMethod": "Mỗi mục được chấm từ 0 đến 95. Điểm tổng thể là trung bình cộng của bốn điểm mục được hiển thị."
   },
   "zh": {
     "title": "准备流程",
@@ -872,6 +894,7 @@ export const visaWorkflowLabels:Record<string,Record<string,string>>={
     "documentName": "文件名称",
     "routeLabel": "路线代码",
     "instructionsLabel": "写作指令",
-    "checklist": "材料核对清单"
+    "checklist": "材料核对清单",
+    "scoreMethod": "每项评分范围为0至95分。总分为所显示四项评分的算术平均值。"
   }
 };

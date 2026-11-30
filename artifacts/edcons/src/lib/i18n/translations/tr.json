@@ -11734,7 +11734,8 @@
     "evidenceChanged": "Bir belge değişti. Tekrar göndermeden önce güncel sürümünü yükleyin veya bağlayın.",
     "uploadTestHint": "Yalnız sentetik TEST dosyaları kullanın: PDF, JPG veya PNG, en fazla 2 MB.",
     "withdrawConsent": "Onayı geri çek",
-    "checklist": "Belge kontrol listesi"
+    "checklist": "Belge kontrol listesi",
+    "scoreMethod": "Her bölüm 0-95 aralığında puanlanır. Genel puan, gösterilen dört bölüm puanının aritmetik ortalamasıdır."
   },
   "visaAdmin": {
     "overview": "Genel bakış",

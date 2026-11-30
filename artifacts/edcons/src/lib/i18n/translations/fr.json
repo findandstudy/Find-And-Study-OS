@@ -11734,7 +11734,8 @@
     "evidenceChanged": "Un document a changé. Téléversez ou associez sa dernière version avant de soumettre à nouveau.",
     "uploadTestHint": "Utilisez uniquement des fichiers TEST synthétiques : PDF, JPG ou PNG, jusqu’à 2 Mo.",
     "withdrawConsent": "Retirer le consentement",
-    "checklist": "Liste de contrôle des documents"
+    "checklist": "Liste de contrôle des documents",
+    "scoreMethod": "Chaque rubrique est notée de 0 à 95. La note globale est la moyenne arithmétique des quatre notes affichées."
   },
   "visaAdmin": {
     "overview": "Vue d’ensemble",
