@@ -430,7 +430,7 @@ export function VisaPortalCase({
             <div className="flex flex-wrap items-center gap-4">
               <div
                 style={
-                  latest.presentationVersion === 8
+                  [8, 9].includes(latest.presentationVersion ?? 0)
                     ? {
                         borderColor: VISA_SCORE_COLORS.overall + "33",
                         color: VISA_SCORE_COLORS.overall,
