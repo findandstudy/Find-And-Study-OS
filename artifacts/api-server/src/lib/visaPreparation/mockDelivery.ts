@@ -4,12 +4,13 @@ import type {
   VisaMockInvitation,
   VisaWorkflowState,
 } from "@workspace/api-zod";
+import { visaProgressSnapshot } from "./progressNotices";
 
 /** Test transport only. No address, phone number, raw document, provider SDK or
  * real queue is accepted. A receipt is never authority to access the portal. */
 export function visaInvitationDecision(
   state: VisaWorkflowState,
-  _catalog: VisaCatalog,
+  catalog: VisaCatalog,
   invitation: VisaMockInvitation,
   now: string,
 ): "ready" | "wait" | string {
@@ -32,13 +33,17 @@ export function visaInvitationDecision(
     )
   )
     return "config_changed";
-  if (
+  if ((!invitation.kind || invitation.kind === "access") &&
     visaStageBindingKey({
       ...item.application.trigger,
       stageKey: item.application.stageKey,
     }) !== visaStageBindingKey(invitation)
   )
     return "stage_changed";
+  if(invitation.kind && invitation.kind !== 'access'){
+    const snapshot=visaProgressSnapshot(catalog,item,invitation.kind,now.slice(0,10));
+    if(!snapshot || snapshot.fingerprint!==invitation.fingerprint)return 'progress_changed';
+  }
   if (
     invitation.recipient !==
     (item.application.agentActorId === null ? "student" : "agent")
