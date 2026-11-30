@@ -131,3 +131,14 @@ test("expired, conflicting and unreadable provided files still require replaceme
     assert.equal(view.rows[0].verified, false);
   }
 });
+
+test("a provided conditional file stays in the file count even when no longer required", () => {
+  const item = fixture();
+  item.checklist = [
+    { ...check, requirement: "conditional", state: "not_applicable" },
+  ];
+  const view = visaPortalView(item, bridge);
+  assert.equal(view.provided, 1);
+  assert.equal(view.missing, 0);
+  assert.equal(view.rows[0].notApplicable, true);
+});
