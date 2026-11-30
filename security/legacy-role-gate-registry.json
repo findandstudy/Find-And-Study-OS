@@ -680,7 +680,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/integrations.ts",
-      "sha256": "5460836a0f03f289c73fae22d905fc54cdaef03197ff9db73b3affd217f75783",
+      "sha256": "ce320e9c6441a5c85d6ba51014c4e0c55de5b5cf30795ff70e9fb7bc42376fa1",
       "routeRegistrations": 6,
       "requireAuth": 7,
       "requireRole": 6,
@@ -691,7 +691,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Integration settings/test/toggle endpoints retain authenticated ADMIN_ROLES checks; live-provider gates and secret handling remain separate requirements. Remains legacy_quarantine; no pilot, grant or authorization promotion."
+      "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Integration settings/test/toggle endpoints retain authenticated ADMIN_ROLES checks; live-provider gates and secret handling remain separate requirements. Remains legacy_quarantine; no pilot, grant or authorization promotion. CI follow-up: OpenAI and Anthropic read-only credential checks now also honor the existing deployment gate before decrypted credential reads; no enablement or default-policy change."
     },
     {
       "path": "artifacts/api-server/src/routes/leadAssignmentRules.ts",
