@@ -1,3 +1,21 @@
+# Güncel — 30 Kasım 2026, öğrenci vize çalışma alanı
+
+[Vize öğrenci ekranı](https://staging.findandstudy.com/student/visa-preparation) · [Taslak PR #54](https://github.com/findandstudy/Find-And-Study-OS/pull/54) · [Başvuru ekranı PR #53](https://github.com/findandstudy/Find-And-Study-OS/pull/53)
+
+Önce başvuru tasarımı/önizleme kabulü tamamlandı; ardından portal için ortak tasarımlı vize ekranı eklendi. Yüklü belgeler kaynak kayıtlarıyla eşleşen tiklerle, eksik veya süresi geçmiş/okunamayan/çelişkili belgeler doğrudan yükleme ve mevcut dosyayı bağlama alanlarıyla görünür. Geçerli yüklü dosyanın değiştirme alanı kapalı ayrıntıda kalır. Dosyanın mevcut olması, doğrulanmış değerlendirme olarak sunulmaz. Silinmiş/erişilemeyen veya farklı application'a ait kaynak belge tik üretmez; eski sürüm silinmiş en yeni sürümün yerine diriltilmez. Koşullu/isteğe bağlı gereklilikler zorunlu eksik sayımını şişirmez. Yüklenmiş ama artık gerekmeyen koşullu dosya, gerçek dosya sayısında korunur.
+
+Mevcut rıza kaydı checkbox ve tarih ile gösterilir; öğrenci yeniden gönderim için ayrı onay verir. Acente öğrenci rızası kaydedemez. Mevcut notice sürümü ve backend komut/actor sınırları değişmez. Tek dosyada teknik case seçici gizlidir; çoklu dosya seçimi korunur. Son rapor özeti, dört bölüm ve genel skor, eksiklerin özeti, yetkili PDF önizleme/indirme ve v10→v1 kompakt geçmiş bulunur; eski raporlar değişmez.
+
+Kaynak süresi dolduğunda yeni değerlendirme/upload kapıları açılmaz. Son raporun dondurulmuş kontrol listesi yalnız **tarihsel** olarak gösterilir; güncel doğrulama sayılmaz. Kaynak yenilemesi gerektiği açıkça bildirilir. Metadata sorgusu başarısızsa dosyalar yanlışlıkla eksik sayılmaz; retry alanı gösterilir. Kural/rapor bulunmuyorsa uydurma checklist veya sıfır-eksik sonucu üretilmez.
+
+**Staging UI kabulü:** normal TEST student15/application6 ile 16 bağlı belge, 0 eklenecek belge, koşullu not-applicable satırı, mevcut rıza checkbox'ının checked/disabled durumu ve v10→v1 rapor sırası gözlendi. 390px gerçek viewport'ta yatay sayfa taşması yok; özet, belge satırları, rıza ve geçmiş görsel kontrol edildi ve viewport sıfırlandı. Son rapor önizlemesi 1/4→2/4 sayfa geçişiyle açıldı; PDF indirildi. v10 SHA256 **7E299A6E52E589754D196B370D9364002151BBE81CB554D13E676C366D0F51E8**, önceki indirmeyle aynı. Kaynak incelemesi gerektiği için bugün bu ekranda yeni rıza, gönderim, upload veya değerlendirme yapılmadı; bu kapılar UI'de kapalı olarak doğrulandı. Eksik/yenilenecek belge alanı, agent rıza sınırı ve kaynak engeli 23 dilde render testleriyle; belge sayımı/sürüm/silinme/eşleşme durumları 8 model testiyle doğrulandı.
+
+Kaynak commitleri **7d57e98e**, **eb8dae54**, **2afb56f8**; staging integration **e336666969ff598a5b6bbbc3123eea6bcd564e51**; release **staging-20261130T060819Z-e336666969ff**, image **editorial-e3366669**. API/UI typecheck ve build, frontend218/adminUI5/API79 = **302 test**, 23 dil UI render ve key/placeholder parity PASS. Build/deploy exit0; health status=ok/dbConnected=true; app10042:10042/read-only-rootfs/healthy. DB container kimliği/başlama zamanı ve canlı gönderim kapalı bayrakları korundu. Production/Apply, migration, gerçek öğrenci/belge/iletişim yok.
+
+**Açık kalan karar:** TEST-SCORE-2-CAP95 puanlaması değiştirilmedi. Tüm bölüm puanlarını aynı95 ölçeğinde ortalama ile tutarlı sunmak veya bölüm tamamlanma yüzdeleri ile genel hazırlık skorunu ayrı açıklamak seçenekleri kullanıcı yanıtını bekliyor. Tarihsel PDF/hash ve scoring policy aynen korunur. Resmî kaynaklar bugün gözden geçirilmiş gibi işaretlenmedi; kaynak inceleme kapısı gerçek olarak açıktır. Gerçek AI değerlendirmesi/production/pilot açılmadı.
+
+---
+
 # Güncel — 30 Kasım 2026, başvuru tasarımı kabulü
 
 [Dashboard](https://staging.findandstudy.com/student) · [My Applications](https://staging.findandstudy.com/student/applications) · [Taslak PR #53](https://github.com/findandstudy/Find-And-Study-OS/pull/53)
