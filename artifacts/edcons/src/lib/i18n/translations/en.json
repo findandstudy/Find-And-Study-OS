@@ -11812,5 +11812,24 @@
   "studentNavigation": {
     "myProfile": "My Profile",
     "visaProcess": "Visa Process"
+  },
+  "studentIntake": {
+    "hint": "Files are saved to your document library. Review and select information before changing your profile. AI reading is not document verification.",
+    "readConsent": "I allow these files to be read by the configured AI service.",
+    "approveConsent": "I checked the selected information and approve updating my profile.",
+    "read": "Read with AI",
+    "saveOnly": "Save documents only",
+    "manual": "Complete manually",
+    "unavailable": "Files saved. AI is unavailable; retry or enter information manually.",
+    "filesSaved": "Documents saved. Your profile has not changed.",
+    "profileSaved": "Your approved information has been saved to your profile.",
+    "changed": "This differs from your current profile.",
+    "fileLimit": "Up to 5 files, 5 MB per file, 10 MB total. AI supports PDF, JPG and PNG.",
+    "refresh": "Refresh the review and check the selected values, dates and names before retrying.",
+    "noFields": "No readable profile information was found. Your documents remain saved.",
+    "title": "Upload Document · AI",
+    "review": "My Profile",
+    "current": "Profile",
+    "approve": "Save Changes"
   }
 }

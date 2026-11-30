@@ -8,10 +8,10 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 930,
-    "requireAuth": 774,
-    "requireRole": 498,
-    "requirePermission": 80,
+    "routeRegistrations": 933,
+    "requireAuth": 778,
+    "requireRole": 501,
+    "requirePermission": 81,
     "requireScope": 0,
     "directRoleChecks": 32,
     "authOnlyRouteCandidates": 129,
@@ -485,7 +485,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/documents.ts",
-      "sha256": "5f3409038727bdc57c2b291e5281baa83e39ac843e37f385b50078c241fc599a",
+      "sha256": "6e656d89c61ee241abe9c8a5505e121bad479da4e90f97de6f0e21142797ef04",
       "routeRegistrations": 14,
       "requireAuth": 14,
       "requireRole": 6,
@@ -635,7 +635,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/index.ts",
-      "sha256": "7a392b4cf994ecacc1764099ed190cb87c328419cfe0c707736480ae2c70e780",
+      "sha256": "3ff69a5881b0dff974d5fd478c4bc90cf41d72097fcb378c6574061b6323f17d",
       "routeRegistrations": 0,
       "requireAuth": 0,
       "requireRole": 0,
@@ -1142,6 +1142,21 @@
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
       "note": "Route-local review required before corridor migration."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/student-document-intake.ts",
+      "sha256": "85946022ba82008ec7b778d3b501409fd0fa265c4e9adee58385def505f5d4f6",
+      "routeRegistrations": 2,
+      "requireAuth": 3,
+      "requireRole": 2,
+      "requirePermission": 0,
+      "requireScope": 0,
+      "directRoleChecks": 0,
+      "authOnlyRouteCandidates": 0,
+      "publicRouteCandidates": 0,
+      "enforcement": "legacy_quarantine",
+      "owner": "Student Experience",
+      "note": "Two student-only self-owned intake routes; explicit consent and proposal ownership/expiry, row-locked profile/evidence revalidation, transactional audit. Legacy quarantine retained; no role expansion or external rollout."
     },
     {
       "path": "artifacts/api-server/src/routes/studentRegistrationMatching.ts",

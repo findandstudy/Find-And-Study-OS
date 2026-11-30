@@ -11812,5 +11812,24 @@
   "studentNavigation": {
     "myProfile": "Mening profilim",
     "visaProcess": "Viza jarayoni"
+  },
+  "studentIntake": {
+    "hint": "Fayllar hujjatlaringizda saqlanadi. Profilni o‘zgartirishdan oldin ma’lumotlarni tekshirib tanlang. AI o‘qishi hujjat tasdig‘i emas.",
+    "readConsent": "Sozlangan AI xizmatiga ushbu fayllarni o‘qishga ruxsat beraman.",
+    "approveConsent": "Tanlangan ma’lumotlarni tekshirdim va profilni yangilashni tasdiqlayman.",
+    "read": "AI bilan o‘qish",
+    "saveOnly": "Faqat hujjatlarni saqlash",
+    "manual": "Qo‘lda to‘ldirish",
+    "unavailable": "Fayllar saqlandi. AI mavjud emas; qayta urinib ko‘ring yoki qo‘lda kiriting.",
+    "filesSaved": "Hujjatlar saqlandi. Profil o‘zgarmadi.",
+    "profileSaved": "Tasdiqlangan ma’lumotlar profilingizga saqlandi.",
+    "changed": "Bu ma’lumot joriy profilingizdan farq qiladi.",
+    "fileLimit": "Ko‘pi bilan 5 fayl, har biri 5 MB, jami 10 MB. AI: PDF, JPG va PNG.",
+    "refresh": "Tekshiruvni yangilang, qayta urinishdan oldin qiymatlar, sana va ismlarni tekshiring.",
+    "noFields": "O‘qiladigan profil ma’lumotlari topilmadi. Hujjatlar saqlanadi.",
+    "title": "Hujjat yuklash · AI",
+    "review": "Mening profilim",
+    "current": "Profil",
+    "approve": "O‘zgarishlarni saqlash"
   }
 }

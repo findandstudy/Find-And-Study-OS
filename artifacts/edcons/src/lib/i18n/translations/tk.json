@@ -11812,5 +11812,24 @@
   "studentNavigation": {
     "myProfile": "Meniň profilim",
     "visaProcess": "Wiza prosesi"
+  },
+  "studentIntake": {
+    "hint": "Faýllar resminamalaryňyzda saklanýar. Profili üýtgetmezden öň maglumatlary barlap saýlaň. AI okamagy resminamanyň tassyklanmagy däldir.",
+    "readConsent": "Sazlanan AI hyzmatyna bu faýllary okamaga rugsat berýärin.",
+    "approveConsent": "Saýlanan maglumatlary barladym we profilimi täzelemegi tassyklaýaryn.",
+    "read": "AI bilen oka",
+    "saveOnly": "Diňe resminamalary sakla",
+    "manual": "El bilen doldur",
+    "unavailable": "Faýllar saklandy. AI elýeterli däl; gaýtadan synanyşyň ýa-da el bilen giriziň.",
+    "filesSaved": "Resminamalar saklandy. Profil üýtgemedi.",
+    "profileSaved": "Tassyklanan maglumatlar profiliňize saklandy.",
+    "changed": "Bu maglumat häzirki profiliňizden tapawutlanýar.",
+    "fileLimit": "Iň köp 5 faýl, hersi 5 MB, jemi 10 MB. AI: PDF, JPG we PNG.",
+    "refresh": "Barlagy täzeläň, gaýtalamazdan öň bahalary, seneleri we atlary barlaň.",
+    "noFields": "Okalýan profil maglumaty tapylmady. Resminamalar saklanýar.",
+    "title": "Resminama ýükle · AI",
+    "review": "Meniň profilim",
+    "current": "Profil",
+    "approve": "Üýtgeşmeleri ýatda sakla"
   }
 }

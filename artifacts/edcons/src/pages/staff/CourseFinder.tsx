@@ -39,6 +39,7 @@ import {
   type ProposalFeeAdjustmentContext,
 } from "@/lib/proposalFeeAdjustment";
 import { generateProposalPdf } from "@/lib/generateProposalPdf";
+import { StudentDocumentIntake } from "@/components/StudentDocumentIntake";
 import { createDocumentRecord, uploadDocumentFile } from "@/lib/uploadDocumentFile";
 import { applicationCreationErrorToast } from "@/components/ApplicationCreationErrorToast";
 import { useI18n } from "@/hooks/use-i18n";
@@ -2345,6 +2346,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
   const step = isStudentUser ? "documents" : requestedStep;
   const [docs, setDocs] = useState<Record<string, UploadedDoc>>({});
   const [submittedDocumentCount, setSubmittedDocumentCount] = useState(0);
+  const [intakeType, setIntakeType] = useState<string|null>(null);
   const [newStudentForm, setNewStudentForm] = useState({ firstName: "", lastName: "", email: "", phone: "", nationality: "" });
   const [creatingStudent, setCreatingStudent] = useState(false);
 
@@ -2461,6 +2463,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
   const isSearching = debouncedSearch.length >= 2 ? loadingSearch : loadingRecent;
 
   function handleClose() {
+    setIntakeType(null);
     setSearchTerm("");
     setSelectedStudent(null);
     setNotes("");
@@ -2837,11 +2840,16 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
                     <p className="text-[11px] text-amber-900 dark:text-amber-200">{APPLICATION_DOCUMENT_HELP_TEXT}</p>
                     <Badge variant="outline" className="border-amber-500 bg-background text-[10px] font-bold text-amber-800 dark:text-amber-200">{translateUi(uiLanguage, "MAX 5 MB / FILE")}</Badge>
                   </div>
+                  {isStudentUser && <StudentDocumentIntake open={intakeType!==null} onClose={()=>setIntakeType(null)} initialType={intakeType||"other"} />}
                   <div className={cn(
                     "grid gap-2",
                     currentDocs.length <= 5 ? "grid-cols-5" : currentDocs.length <= 7 ? "grid-cols-4" : "grid-cols-3"
                   )}>
-                    {currentDocs.map((dt) => (
+                    {currentDocs.map((dt) => isStudentUser ? (
+                      <Button key={dt.key} variant="outline" disabled={!selfStudentProfile?.id||submitting} className="h-auto min-h-24 whitespace-normal flex flex-col gap-2 p-3" onClick={()=>setIntakeType(dt.key)}>
+                        <span>{dt.icon}</span><span>{dt.label}</span><span className="text-xs">{onFileSatisfiedKeys.has(dt.key)?"✓ "+t("studentIntake.filesSaved"):t("studentIntake.title")}</span>
+                      </Button>
+                    ) : (
                       <ApplyDropZone
                         key={dt.key}
                         docType={dt}

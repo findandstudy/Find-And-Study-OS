@@ -1,9 +1,9 @@
 import { AccountPasswordForm } from "@/components/AccountPasswordForm";
+import { StudentDocumentIntake } from "@/components/StudentDocumentIntake";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { customFetch } from "@workspace/api-client-react";
-import { createDocumentRecord, uploadDocumentFile } from "@/lib/uploadDocumentFile";
 import { uploadAndFinalizeObject } from "@/lib/finalizeObjectUpload";
 import { toLatinUpper } from "@/lib/textTransform";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
@@ -27,10 +27,8 @@ import {
 import { CountryFlag } from "@/components/CountryFlag";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { validateFileObj as validateFile, sanitizeFileName, ACCEPT_ATTRIBUTE, FILE_UPLOAD_HELP_TEXT } from "@/lib/fileUploadValidation";
 import { StudentDocChecklist } from "@/components/StudentDocChecklist";
 import { performLogout } from "@/lib/logout";
-import { DocumentScanner } from "@/components/DocumentScanner";
 import { SYSTEM_LANGUAGE_OPTIONS } from "@/lib/i18n";
 
 const BASE_URL = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
@@ -551,12 +549,6 @@ function StudentDocumentsTab({ user, studentProfile }: { user: any; studentProfi
   const qc = useQueryClient();
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadType, setUploadType] = useState("passport");
-  const [uploadName, setUploadName] = useState("");
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [dragging, setDragging] = useState(false);
-  const [scannerOpen, setScannerOpen] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: applicationsResp } = useQuery<any>({
     queryKey: ["student-applications-for-checklist"],
@@ -586,10 +578,8 @@ function StudentDocumentsTab({ user, studentProfile }: { user: any; studentProfi
 
   function openUpload() {
     setUploadType("passport");
-    setUploadFile(null);
     const first = (user?.firstName ?? "").toLowerCase();
     const last = (user?.lastName ?? "").toLowerCase();
-    setUploadName(`passport-${first}-${last}`);
     setUploadOpen(true);
   }
 
@@ -602,60 +592,11 @@ function StudentDocumentsTab({ user, studentProfile }: { user: any; studentProfi
     setPendingForNoteId(typeof row?.id === "number" ? row.id : null);
     if (row.isCustom) {
       setUploadType("other");
-      setUploadName(`${String(row.fileName).toLowerCase().replace(/\s+/g, "-")}-${first}-${last}`);
     } else {
       const type = String(row.fileName || "other");
       setUploadType(type);
-      setUploadName(`${type.replace(/_/g, "-")}-${first}-${last}`);
     }
-    setUploadFile(null);
     setUploadOpen(true);
-  }
-
-  function handleFileSelect(file: File) {
-    const validation = validateFile(file);
-    if (!validation.valid) {
-      toast({ title: t("account.toastFileError"), description: validation.message, variant: "destructive" });
-      return;
-    }
-    const safeFile = new File([file], sanitizeFileName(file.name), { type: file.type });
-    setUploadFile(safeFile);
-  }
-
-  async function handleUpload() {
-    if (!uploadFile) return;
-    setUploading(true);
-    try {
-      const { fileKey, mimeType, sizeBytes } = await uploadDocumentFile(uploadFile);
-      // Keep the saved doc-name slug stable across locales by using the
-      // canonical key (e.g. "passport"), not the localized label.
-      const type = uploadType;
-      const first = (user?.firstName ?? "").toLowerCase();
-      const last = (user?.lastName ?? "").toLowerCase();
-      const docName = uploadName.trim() || `${type}-${first}-${last}`;
-
-      await createDocumentRecord({
-        name: docName,
-        type: uploadType,
-        studentId: studentProfile?.id || null,
-        applicationId: pendingForApplicationId || undefined,
-        respondingToNoteId: pendingForNoteId || undefined,
-        fileKey,
-        mimeType,
-        sizeBytes,
-        originalFileName: uploadFile.name,
-      });
-      setPendingForApplicationId(null);
-      setPendingForNoteId(null);
-      await qc.invalidateQueries({ queryKey: ["student-documents"] });
-      await qc.invalidateQueries({ queryKey: ["student-missing-docs"] });
-      toast({ title: t("account.toastDocUploaded") });
-      setUploadOpen(false);
-    } catch (err: any) {
-      toast({ title: t("account.toastUploadFailed"), description: err.message, variant: "destructive" });
-    } finally {
-      setUploading(false);
-    }
   }
 
   function buildDownloadFilename(type: string, firstName: string, lastName: string, mimeType: string) {
@@ -769,117 +710,8 @@ function StudentDocumentsTab({ user, studentProfile }: { user: any; studentProfi
         </div>
       )}
 
-      <Dialog open={uploadOpen} onOpenChange={o => { if (!uploading) setUploadOpen(o); }}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t("account.uploadDocument")}</DialogTitle>
-          </DialogHeader>
+      <StudentDocumentIntake open={uploadOpen} onClose={()=>{setUploadOpen(false);setPendingForApplicationId(null);setPendingForNoteId(null);}} initialType={uploadType} applicationId={pendingForApplicationId||undefined} noteId={pendingForNoteId||undefined} />
 
-          <div className="space-y-4 py-2">
-            <div>
-              <Label className="text-xs font-medium text-muted-foreground">{t("account.documentType")}</Label>
-              <Select value={uploadType} onValueChange={v => {
-                setUploadType(v);
-                const first = (user?.firstName ?? "").toLowerCase();
-                const last = (user?.lastName ?? "").toLowerCase();
-                setUploadName(`${v}-${first}-${last}`);
-              }}>
-                <SelectTrigger className="mt-1">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {DOC_TYPES.map(d => (
-                    <SelectItem key={d.key} value={d.key}>{t(`docTypes.${d.key}`)}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <Label className="text-xs font-medium text-muted-foreground">{t("account.documentName")}</Label>
-              <Input
-                className="mt-1"
-                value={uploadName}
-                onChange={e => setUploadName(e.target.value)}
-                placeholder={translateUi(uiLanguage, "passport-{value0}-{value1}", undefined, { value0: String((user?.firstName ?? "").toLowerCase()), value1: String((user?.lastName ?? "").toLowerCase()) })}
-              />
-            </div>
-
-            <div>
-              <Label className="text-xs font-medium text-muted-foreground">{t("account.fileLabel")}</Label>
-              <div
-                className={`mt-1 border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-colors ${
-                  dragging ? "border-primary bg-primary/5" : uploadFile ? "border-primary/40 bg-primary/5" : "border-border hover:border-primary/40 hover:bg-secondary/40"
-                }`}
-                onClick={() => fileInputRef.current?.click()}
-                onDragOver={e => { e.preventDefault(); setDragging(true); }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={e => {
-                  e.preventDefault();
-                  setDragging(false);
-                  const file = e.dataTransfer.files[0];
-                  if (file) handleFileSelect(file);
-                }}
-              >
-                {uploadFile ? (
-                  <div className="flex items-center justify-center gap-3">
-                    <CheckCircle2 className="w-5 h-5 text-green-500 shrink-0" />
-                    <div className="text-left">
-                      <p className="text-sm font-medium text-foreground truncate max-w-[240px]">{uploadFile.name}</p>
-                      <p className="text-xs text-muted-foreground">{Math.round(uploadFile.size / 1024)} KB</p>
-                    </div>
-                    <button
-                      type="button"
-                      className="ml-auto text-muted-foreground hover:text-destructive"
-                      onClick={e => { e.stopPropagation(); setUploadFile(null); }}
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <Upload className="w-8 h-8 mx-auto mb-2 text-muted-foreground opacity-50" />
-                    <p className="text-sm font-medium text-muted-foreground">{t("account.dragOrClick")}</p>
-                    <p className="text-xs text-muted-foreground mt-1">{FILE_UPLOAD_HELP_TEXT}</p>
-                  </>
-                )}
-              </div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={ACCEPT_ATTRIBUTE}
-                className="hidden"
-                onChange={e => {
-                  const file = e.target.files?.[0];
-                  if (file) handleFileSelect(file);
-                  e.target.value = "";
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => setScannerOpen(true)}
-                className="mt-2 w-full inline-flex items-center justify-center gap-1.5 text-xs font-medium text-primary hover:text-primary/80 px-3 py-2 rounded-lg hover:bg-primary/5 transition-colors border border-primary/20"
-              >
-                <Camera className="w-3.5 h-3.5" />
-                {t("scanner.scanWithCamera")}
-              </button>
-              <DocumentScanner
-                open={scannerOpen}
-                onClose={() => setScannerOpen(false)}
-                baseName={uploadType || "scan"}
-                onCapture={(f) => handleFileSelect(f)}
-              />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setUploadOpen(false)} disabled={uploading}>{t("account.cancelBtn")}</Button>
-            <Button onClick={handleUpload} disabled={!uploadFile || uploading}>
-              {uploading ? t("account.uploadingBtn") : t("account.uploadBtn")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </Card>
   );
 }
