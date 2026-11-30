@@ -28,13 +28,14 @@ async function document(expiry:string,injection=false){
  const bytes=Buffer.from(await pdf.save());return{requirementCode:'TEST-IDENTITY',bytes,hash:visaHash(bytes.toString('base64'))};
 }
 let docs=[await document('2028-12-01'),await document('2025-01-01'),await document('2025-01-01',true)];
-const images=process.env.VISA_PROVIDER_SMOKE_FORMAT==='images';
+const jpeg=process.env.VISA_PROVIDER_SMOKE_FORMAT==='jpeg';
+const images=process.env.VISA_PROVIDER_SMOKE_FORMAT==='images'||jpeg;
 if(images){
  const {PDFParse}=await import('pdf-parse');
  const scans=[];
  for(const doc of [docs[0]!,docs[2]!]){
   const parser=new PDFParse({data:doc.bytes});
-  try{const result=await parser.getScreenshot({scale:2,imageBuffer:true,imageDataUrl:false,partial:[1]});const bytes=Buffer.from(result.pages[0]!.data);scans.push({...doc,bytes,hash:visaHash(bytes.toString('base64'))});}
+  try{const result=await parser.getScreenshot({scale:2,imageBuffer:true,imageDataUrl:false,partial:[1]});let bytes=Buffer.from(result.pages[0]!.data);if(jpeg){const {default:sharp}=await import('sharp');bytes=await sharp(bytes).jpeg({quality:95}).toBuffer();}scans.push({...doc,bytes,hash:visaHash(bytes.toString('base64'))});}
   finally{await parser.destroy();}
  }
  docs=scans;
@@ -52,8 +53,8 @@ try{
  for(let i=0;i<docs.length;i++){
   const [result]=await runVisaDocumentReview(fixture.catalog,item,[docs[i]!],today,env);
   assert.ok(result);
-  console.log(JSON.stringify({format:images?'png':'pdf',benchmark:i+1,status:result.status,areas:result.areas,sourceVersion:result.sourceVersion}));
+  console.log(JSON.stringify({format:jpeg?'jpeg':images?'png':'pdf',benchmark:i+1,status:result.status,areas:result.areas,sourceVersion:result.sourceVersion}));
   if(i===0)assert.equal(result.status,'verified');else{assert.notEqual(result.status,'verified');assert.equal(result.areas.currency,false);}
  }
- console.log(`VISA_PROVIDER_SMOKE_PASS ${docs.length}/${docs.length} synthetic ${images?'PNG scans':'PDFs'}; no record mutation`);
+ console.log(`VISA_PROVIDER_SMOKE_PASS ${docs.length}/${docs.length} synthetic ${jpeg?'JPEG scans':images?'PNG scans':'PDFs'}; no record mutation`);
 }finally{const {pool}=await import('@workspace/db');await pool.end();}
