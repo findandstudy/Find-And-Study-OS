@@ -19,7 +19,7 @@ import { reEvaluateMandatoryDocs, reEvaluateMandatoryDocsForStudent } from "../l
 import { recomputeStudentPhoto } from "../lib/studentPhoto";
 import { maybeTriggerAutoEducationExtract } from "../lib/educationAutoExtract";
 import { callerOwnsObject } from "../lib/objectAuthz";
-import { hasStoredDocumentContent } from "../lib/documentContentPolicy";
+import { hasStoredDocumentContent, shouldRetirePriorDocument } from "../lib/documentContentPolicy";
 import { consumeFinalizedUploadGrantInDrizzle } from "../lib/uploadGrant";
 import archiver from "archiver";
 import { PDFDocument } from "pdf-lib";
@@ -352,7 +352,8 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
   // Uploads without an application remain profile-level.
   const targetApplicationId = applicationId ? Number(applicationId) : null;
 
-  // Replace the prior version of this document type within the SAME scope only.
+  // Student uploads append evidence and preserve prior documents. Staff/agent
+  // version replacement remains limited to the SAME scope only.
   // A profile-level upload (no application) replaces earlier profile-level docs;
   // an application-scoped upload replaces only the prior doc for that same
   // application. This keeps the student's own documents and each application's
@@ -381,7 +382,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
         contentType: verifiedUploadMimeType,
       })) throw new Error("DOCUMENT_UPLOAD_GRANT_NOT_FINALIZED");
     }
-    if (resolvedStudentId && type && (fileKey || fileUrl) && !responseIsCustom) {
+    if (resolvedStudentId && type && (fileKey || fileUrl) && shouldRetirePriorDocument(user.role, responseIsCustom)) {
       const scopeCondition = targetApplicationId
         ? eq(documentsTable.applicationId, targetApplicationId)
         : isNull(documentsTable.applicationId);

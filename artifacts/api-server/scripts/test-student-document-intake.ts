@@ -1,9 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { shouldRetirePriorDocument } from "../src/lib/documentContentPolicy";
 import { IntakeProposalStore, intakeFields, sanitizeIntakeExtraction, studentIntakeSyntheticPolicy } from "../src/lib/studentDocumentIntake";
 
 const input = { owner: 18, studentId: 12, current: { nationality: "Pakistan" }, userNames: { firstName:"TEST",lastName:"STUDENT" }, fields: { nationality:"Pakistan" }, evidence:"hash-a",documentIds:[10],mode:"ai" as const };
+test("student intake uploads preserve earlier documents and same-type batch evidence",()=>{
+  assert.equal(shouldRetirePriorDocument("student", false),false);
+  assert.equal(shouldRetirePriorDocument("student", true),false);
+  for(const role of ["admin","super_admin","agent","agent_staff"]){
+    assert.equal(shouldRetirePriorDocument(role,false),true);
+    assert.equal(shouldRetirePriorDocument(role,true),false);
+  }
+  const source=readFileSync(new URL("../src/routes/documents.ts",import.meta.url),"utf8");
+  assert.match(source,/shouldRetirePriorDocument\(user.role, responseIsCustom\)/);
+});
 test("model authority fields, nulls, invalid calendar dates and oversized values never enter profile proposals",()=>{
   assert.deepEqual(sanitizeIntakeExtraction({nationality:"Pakistan",firstName:"x".repeat(201),dateOfBirth:"2026-02-30",role:"admin",userId:999,gpa:null}),{nationality:"Pakistan"});
   assert.equal(intakeFields.safeParse({agentId:1}).success,false);
