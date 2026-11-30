@@ -1175,6 +1175,18 @@ router.post(
         )
           decision = "stage_unavailable";
         if (decision === "ready") {
+          const item = current.document.cases[invitation.applicationCode];
+          try {
+            // Reassignment or a withdrawn/replaced final letter must stop even
+            // a link-only test notice. Hold the canonical row locks until receipt.
+            if (item?.application.recordBinding)
+              await validateApplicationBinding(client, item, now.slice(0, 10), { documents: false });
+          } catch (error) {
+            if (!(error instanceof VisaPreparationError)) throw error;
+            decision = "application_binding_changed";
+          }
+        }
+        if (decision === "ready") {
           try {
             await configurePipelineNotice(
               req,
