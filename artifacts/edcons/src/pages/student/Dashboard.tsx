@@ -2,6 +2,7 @@ import { StudentApplicationStage } from "@/components/StudentApplicationStage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
+import { studentDocumentCards } from "@/lib/studentDocumentCards";
 import { useListApplications, useListDocuments, customFetch } from "@workspace/api-client-react";
 import { useQuery } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
@@ -87,7 +88,7 @@ export default function StudentDashboard() {
   const { data: applicationsResp, isLoading: appsLoading } = useListApplications(undefined, { query: { queryKey: ['student-applications'] } as any });
   const { data: documentsResp } = useListDocuments(undefined, { query: { queryKey: ['student-docs'] } as any });
   const applications: any[] = (applicationsResp as any)?.data || applicationsResp || [];
-  const documents: any[] = (documentsResp as any)?.data || documentsResp || [];
+  const documents: any[] = studentDocumentCards((documentsResp as any)?.data || documentsResp || []);
 
   const { data: advisor, isLoading: advisorLoading } = useQuery<any>({
     queryKey: ["my-advisor"],

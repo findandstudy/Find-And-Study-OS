@@ -52,12 +52,15 @@ export function visaPortalView(
       !notApplicable &&
       (!provided ||
         ["expired", "conflicting", "unreadable"].includes(check.state));
-    return { check, document, provided, verified, notApplicable, needsFile };
+    const conditionUnresolved = check.requirement === "conditional" && ["unresolved", "unknown"].includes(check.state);
+    return { check, document, provided, verified, notApplicable, needsFile, conditionUnresolved };
   });
   return {
     reports,
     latest,
     historical,
+    canComplete: rows.length > 0 && !historical && !item.sourceBlocked && !item.assessmentBlocked &&
+      Boolean(item.evaluationComplete) && rows.every(row => row.check.requirement === "optional" || row.notApplicable || row.verified),
     rows,
     provided: rows.filter((r) => r.provided).length,
     missing: rows.filter(
