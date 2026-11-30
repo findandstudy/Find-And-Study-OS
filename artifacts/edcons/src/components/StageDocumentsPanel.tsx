@@ -42,9 +42,10 @@ interface StageDocumentsPanelProps {
   userRole: string;
   userId?: number;
   excludeStages?: string[];
+  hideMissingRequests?: boolean;
 }
 
-export function StageDocumentsPanel({ applicationId, currentStage, userRole, userId, excludeStages }: StageDocumentsPanelProps) {
+export function StageDocumentsPanel({ applicationId, currentStage, userRole, userId, excludeStages, hideMissingRequests = false }: StageDocumentsPanelProps) {
   const { t } = useI18n();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -57,6 +58,7 @@ export function StageDocumentsPanel({ applicationId, currentStage, userRole, use
 
   const { data: missingNotes = [] } = useQuery({
     queryKey: [`app-missing-notes-${applicationId}`],
+    enabled: !hideMissingRequests,
     queryFn: () => customFetch(`${BASE_URL}/api/applications/${applicationId}/missing-doc-notes`),
     staleTime: 15_000,
   });
@@ -83,7 +85,7 @@ export function StageDocumentsPanel({ applicationId, currentStage, userRole, use
     .map(s => s.key);
 
   const notesByStage = new Map<string, any[]>();
-  for (const n of (missingNotes as any[])) {
+  for (const n of (hideMissingRequests ? [] : missingNotes as any[])) {
     const s = (n.stage as string) || "missing_docs";
     if (!notesByStage.has(s)) notesByStage.set(s, []);
     notesByStage.get(s)!.push(n);
