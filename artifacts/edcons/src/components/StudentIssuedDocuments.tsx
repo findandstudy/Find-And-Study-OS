@@ -54,12 +54,25 @@ export function StudentIssuedDocuments({
           ].includes(blob.type)
         )
           throw Error("Unsupported preview");
+        const isPdf = blob.type === "application/pdf";
+        const href = isPdf
+          ? URL.createObjectURL(blob)
+          : await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result));
+              reader.onerror = () => reject(Error("Image unavailable"));
+              reader.readAsDataURL(blob);
+            });
         openPreview({
           name: doc.fileName,
           kind: blob.type === "application/pdf" ? "pdf" : "image",
-          href: URL.createObjectURL(blob),
-          revokeOnClose: true,
+          href,
+          revokeOnClose: isPdf,
           canvasPdf: blob.type === "application/pdf",
+          pdfData:
+            blob.type === "application/pdf"
+              ? await blob.arrayBuffer()
+              : undefined,
         });
       } else
         await downloadApplicationStageDocument(
