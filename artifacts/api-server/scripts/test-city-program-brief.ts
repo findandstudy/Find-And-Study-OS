@@ -39,8 +39,16 @@ test("program and university targeted invalidation include city cards", () => {
 });
 
 test("time-bound city card facts bypass stale reads without changing other page caches", () => {
-  const read = source.slice(source.indexOf("export async function getPublicCatalogRenderModel"));
-  assert.ok(read.indexOf('if (route.kind === "city_detail" || route.kind === "program_detail")') < read.indexOf("const entry = cache.get(key)"));
+  const entryPoint = source.search(/(?:export )?(?:async )?function get(?:Base)?PublicCatalogRenderModel\b/);
+  assert.ok(entryPoint >= 0, "render entrypoint must exist");
+  if (source.includes("async function getBasePublicCatalogRenderModel")) {
+    const wrapper = source.slice(source.search(/export (?:async )?function getPublicCatalogRenderModel\b/));
+    assert.match(wrapper, /getBasePublicCatalogRenderModel\(route\)/);
+  }
+  const read = source.slice(entryPoint);
+  const bypass = read.indexOf('if (route.kind === "city_detail" || route.kind === "program_detail")');
+  const cachedRead = read.indexOf("const entry = cache.get(key)");
+  assert.ok(bypass >= 0 && cachedRead >= 0 && bypass < cachedRead);
   assert.match(read, /value: await refresh\(key, route\), cacheStatus: coalesced \? "COALESCED" : "MISS"/);
   assert.match(source, /generation === cacheGeneration && route.kind !== "city_detail"/);
   assert.match(source, /route.kind !== "city_detail" && route.kind !== "program_detail"/);
