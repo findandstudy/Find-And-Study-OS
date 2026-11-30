@@ -10,6 +10,7 @@ import { useI18n } from "@/hooks/use-i18n";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { VisaSelect } from "./VisaEditors";
+import { VisaPortalCase } from "./VisaPortalCase";
 import { VISA_WORKFLOW_API, VisaStageRuleFields } from "./VisaStageRuleFields";
 import { useAuth } from "@/hooks/use-auth";
 import type { VisaBridgeResponse } from "./VisaApplicationBridge";
@@ -314,7 +315,7 @@ export function VisaWorkflowPanel({
           </CardContent>
         </Card>
       )}
-      {!applicationCaseCode && (
+      {!applicationCaseCode && (!portal || Object.keys(data.state.cases).length > 1) && (
         <VisaSelect
           label={t("visaWorkflow.title")}
           value={item?.application.code ?? ""}
@@ -332,6 +333,15 @@ export function VisaWorkflowPanel({
         <p className="py-6 text-sm text-muted-foreground">
           {t("common.noResults")}
         </p>
+      ) : portal ? (
+        <VisaPortalCase item={item} bridge={availableDocuments} busy={busy}
+          documentsPending={Boolean(item.application.recordBinding && !bridge && portalDocuments.isPending)}
+          documentsError={Boolean(item.application.recordBinding && !bridge && portalDocuments.isError)}
+          retryDocuments={() => void portalDocuments.refetch()}
+          accepted={accepted} setAccepted={setAccepted} ownConsent={ownConsent}
+          canConsent={testStudentControls} canEvaluate={Boolean(item.application.recordBinding && student)}
+          stateLabel={stateLabel} action={action} run={run} upload={upload} help={help} download={downloadReport}
+        />
       ) : (
         <Card>
           <CardHeader>

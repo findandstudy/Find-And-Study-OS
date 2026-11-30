@@ -11739,5 +11739,13 @@
     "caseScope": "Apenas processos TEST autorizados são mostrados. Vista só de leitura do consentimento, documentos e relatórios datados; o acesso de estudantes reais permanece fechado.",
     "sharedRoutes": "Rotas adicionais que utilizam esta fonte",
     "workbookCapacity": "Até 20.000 linhas de dados e 8 MB por arquivo. Prévia: 100 linhas por página."
+  },
+  "visaPortal": {
+    "reports": "Histórico de relatórios",
+    "latest": "Relatório mais recente",
+    "provided": "Documentos fornecidos",
+    "missing": "Documentos a adicionar",
+    "historicalChecklist": "É apresentada a lista do último relatório. As fontes devem ser revistas antes de uma nova avaliação.",
+    "consentRecorded": "Consentimento registado"
   }
 }

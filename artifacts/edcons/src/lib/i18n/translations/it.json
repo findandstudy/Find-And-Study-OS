@@ -11739,5 +11739,13 @@
     "caseScope": "Sono visibili solo pratiche TEST autorizzate. Consensi, documenti e rapporti datati sono in sola lettura; l’accesso degli studenti reali resta chiuso.",
     "sharedRoutes": "Altri percorsi che utilizzano questa fonte",
     "workbookCapacity": "Fino a 20.000 righe di dati e 8 MB per file. Anteprima: 100 righe per pagina."
+  },
+  "visaPortal": {
+    "reports": "Cronologia dei rapporti",
+    "latest": "Ultimo rapporto",
+    "provided": "Documenti forniti",
+    "missing": "Documenti da aggiungere",
+    "historicalChecklist": "È mostrata la lista dell’ultimo rapporto. Le fonti vanno riviste prima di una nuova valutazione.",
+    "consentRecorded": "Consenso registrato"
   }
 }

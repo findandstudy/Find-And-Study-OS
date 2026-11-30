@@ -11739,5 +11739,13 @@
     "caseScope": "Faqat ruxsat berilgan TEST ishlari ko‘rsatiladi. Rozilik, hujjat tekshiruvlari va sanali hisobotlar faqat o‘qish uchun; haqiqiy talabalar kirishi yopiq.",
     "sharedRoutes": "Ushbu manbadan foydalanadigan qo‘shimcha yo‘nalishlar",
     "workbookCapacity": "Har bir faylda ko‘pi bilan 20 000 ta ma’lumot qatori va 8 MB. Ko‘rib chiqish: har sahifada 100 qator."
+  },
+  "visaPortal": {
+    "reports": "Hisobotlar tarixi",
+    "latest": "Eng soʻnggi hisobot",
+    "provided": "Taqdim etilgan hujjatlar",
+    "missing": "Qoʻshiladigan hujjatlar",
+    "historicalChecklist": "Oxirgi hisobot roʻyxati koʻrsatilmoqda. Yangi baholashdan oldin manbalar tekshirilishi kerak.",
+    "consentRecorded": "Rozilik qayd etildi"
   }
 }
