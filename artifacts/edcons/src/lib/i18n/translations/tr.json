@@ -11789,5 +11789,24 @@
   "studentNavigation": {
     "myProfile": "Profilim",
     "visaProcess": "Vize Süreci"
+  },
+  "studentIntake": {
+    "hint": "Dosyalar belge arşivinize kaydedilir. Profilinizi değiştirmeden önce bilgileri inceleyip seçin. AI okuması belge doğrulaması değildir.",
+    "readConsent": "Bu dosyaların yapılandırılmış AI hizmeti tarafından okunmasına izin veriyorum.",
+    "approveConsent": "Seçtiğim bilgileri kontrol ettim ve profilime işlenmesini onaylıyorum.",
+    "read": "AI ile oku",
+    "saveOnly": "Yalnız belgeleri kaydet",
+    "manual": "Manuel tamamla",
+    "unavailable": "Dosyalar kaydedildi. AI kullanılamıyor; tekrar deneyin veya bilgileri manuel girin.",
+    "filesSaved": "Belgeler kaydedildi. Profiliniz değiştirilmedi.",
+    "profileSaved": "Onayladığınız bilgiler profilinize kaydedildi.",
+    "changed": "Bu bilgi mevcut profilinizden farklı.",
+    "fileLimit": "En fazla 5 dosya, dosya başına 5 MB, toplam 10 MB. AI: PDF, JPG ve PNG.",
+    "refresh": "İncelemeyi yenileyin; tekrar denemeden önce seçilen bilgileri, tarihleri ve adları kontrol edin.",
+    "noFields": "Okunabilir profil bilgisi bulunamadı. Belgeleriniz kayıtlı kalır.",
+    "title": "Belge Yükle · AI",
+    "review": "Profilim",
+    "current": "Profil",
+    "approve": "Değişiklikleri Kaydet"
   }
 }

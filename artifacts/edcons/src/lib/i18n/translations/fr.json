@@ -11789,5 +11789,24 @@
   "studentNavigation": {
     "myProfile": "Mon profil",
     "visaProcess": "Procédure de visa"
+  },
+  "studentIntake": {
+    "hint": "Les fichiers sont conservés dans vos documents. Vérifiez et sélectionnez les informations avant de modifier votre profil. La lecture IA ne valide pas le document.",
+    "readConsent": "J’autorise le service IA configuré à lire ces fichiers.",
+    "approveConsent": "J’ai vérifié les informations sélectionnées et j’approuve la mise à jour de mon profil.",
+    "read": "Lire avec l’IA",
+    "saveOnly": "Enregistrer les documents seuls",
+    "manual": "Compléter manuellement",
+    "unavailable": "Fichiers enregistrés. IA indisponible ; réessayez ou saisissez les informations manuellement.",
+    "filesSaved": "Documents enregistrés. Votre profil reste inchangé.",
+    "profileSaved": "Les informations approuvées ont été enregistrées dans votre profil.",
+    "changed": "Cette information diffère de votre profil actuel.",
+    "fileLimit": "5 fichiers maximum, 5 MB par fichier, 10 MB au total. IA : PDF, JPG et PNG.",
+    "refresh": "Actualisez la vérification et contrôlez valeurs, dates et noms avant de réessayer.",
+    "noFields": "Aucune information de profil lisible. Vos documents restent enregistrés.",
+    "title": "Télécharger un document · AI",
+    "review": "Mon profil",
+    "current": "Profil",
+    "approve": "Enregistrer"
   }
 }

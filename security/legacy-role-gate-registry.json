@@ -8,9 +8,9 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1016,
-    "requireAuth": 808,
-    "requireRole": 522,
+    "routeRegistrations": 1018,
+    "requireAuth": 811,
+    "requireRole": 524,
     "requirePermission": 85,
     "requireScope": 0,
     "directRoleChecks": 37,
@@ -500,7 +500,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/documents.ts",
-      "sha256": "609d2403750d40dfef9434f66f85f4c2add6945e250bc7e325fae6903623c620",
+      "sha256": "6e656d89c61ee241abe9c8a5505e121bad479da4e90f97de6f0e21142797ef04",
       "routeRegistrations": 14,
       "requireAuth": 14,
       "requireRole": 6,
@@ -650,7 +650,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/index.ts",
-      "sha256": "a81aefe83ec3764774a8c2d79d05bbd10b4634bc5e95a274ddeff4578cd5b9ae",
+      "sha256": "75a006589e218349d14c825ee4c3b2f20cc04b0364de044bc3114c1edb3c0a02",
       "routeRegistrations": 0,
       "requireAuth": 0,
       "requireRole": 0,
@@ -1157,6 +1157,21 @@
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
       "note": "Route-local review required before corridor migration. 2026-11-30 inventory review: Private upload/finalize/object routes require authentication and existing upload grants/object checks; public branding/website asset routes remain separately constrained. Remains legacy_quarantine; no pilot, grant or authorization promotion."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/student-document-intake.ts",
+      "sha256": "85946022ba82008ec7b778d3b501409fd0fa265c4e9adee58385def505f5d4f6",
+      "routeRegistrations": 2,
+      "requireAuth": 3,
+      "requireRole": 2,
+      "requirePermission": 0,
+      "requireScope": 0,
+      "directRoleChecks": 0,
+      "authOnlyRouteCandidates": 0,
+      "publicRouteCandidates": 0,
+      "enforcement": "legacy_quarantine",
+      "owner": "Student Experience",
+      "note": "Two student-only self-owned intake routes; explicit consent and proposal ownership/expiry, row-locked profile/evidence revalidation, transactional audit. Legacy quarantine retained; no role expansion or external rollout."
     },
     {
       "path": "artifacts/api-server/src/routes/studentRegistrationMatching.ts",
