@@ -15,6 +15,21 @@ export const intakeFields = z.object({
 export type IntakeFields = z.infer<typeof intakeFields>;
 export const INTAKE_KEYS = Object.keys(intakeFields.shape) as (keyof IntakeFields)[];
 
+const syntheticPolicy = z.object({ owner: z.number().int().positive(), studentId: z.number().int().positive(), hashes: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).max(2), expires: z.string().datetime() }).strict();
+/** Default-off, expiring staging-only permission for explicitly pinned synthetic bytes. */
+export function studentIntakeSyntheticPolicy(env: Record<string,string|undefined>, actor: {id:number;role:string;email?:string|null}, studentId:number, now=Date.now()) {
+  if(env.WORK_PIPELINES_ENV!=="staging"||env.BASE_URL!=="https://staging.findandstudy.com"||env.ALLOW_LIVE_INTEGRATIONS!=="false"||env.EMAIL_DELIVERY_DISABLED!=="true"||env.BACKGROUND_JOBS_ENABLED!=="false"||actor.role!=="student"||!actor.email?.endsWith("@example.invalid"))return null;
+  const text=env.STUDENT_INTAKE_SYNTHETIC_POLICY;
+  if(!text||text.length>1024)return null;
+  try {
+    const result=syntheticPolicy.safeParse(JSON.parse(text));
+    if(!result.success)return null;
+    const p=result.data,expires=Date.parse(p.expires);
+    if(p.owner!==actor.id||p.studentId!==studentId||expires<=now||expires>now+60*60_000||new Set(p.hashes).size!==p.hashes.length)return null;
+    return p;
+  }catch{return null;}
+}
+
 // Reject unknown/model-supplied authority fields and discard unreadable values.
 export function sanitizeIntakeExtraction(raw: unknown): IntakeFields {
   const result: Record<string, unknown> = {};
