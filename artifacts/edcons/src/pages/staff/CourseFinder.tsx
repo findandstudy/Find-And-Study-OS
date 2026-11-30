@@ -2341,6 +2341,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
   const [docs, setDocs] = useState<Record<string, UploadedDoc>>({});
   const [submittedDocumentCount, setSubmittedDocumentCount] = useState(0);
   const [intakeType, setIntakeType] = useState<string|null>(null);
+  const [intakeDocumentIds,setIntakeDocumentIds]=useState<number[]>([]);
   const [newStudentForm, setNewStudentForm] = useState({ firstName: "", lastName: "", email: "", phone: "", nationality: "" });
   const [creatingStudent, setCreatingStudent] = useState(false);
 
@@ -2458,6 +2459,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
 
   function handleClose() {
     setIntakeType(null);
+    setIntakeDocumentIds([]);
     setSearchTerm("");
     setSelectedStudent(null);
     setNotes("");
@@ -2552,11 +2554,12 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
       // Mandatory-document and portal-readiness gates inspect the student's
       // persisted library. Save selected files first, then tell the API which
       // new records should also be bound to the created application.
-      const uploadedDocumentIds = await saveDocumentsForStudent(
+      const legacyDocumentIds = await saveDocumentsForStudent(
         selectedStudent.id,
         selectedStudent.firstName,
         selectedStudent.lastName,
       );
+      const uploadedDocumentIds = [...new Set([...intakeDocumentIds,...legacyDocumentIds])];
       setSubmittedDocumentCount(uploadedDocumentIds.length);
       await apiFetch(`${BASE_URL}/api/course-finder/apply`, {
         method: "POST",
@@ -2834,7 +2837,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
                     <p className="text-[11px] text-amber-900 dark:text-amber-200">{APPLICATION_DOCUMENT_HELP_TEXT}</p>
                     <Badge variant="outline" className="border-amber-500 bg-background text-[10px] font-bold text-amber-800 dark:text-amber-200">{translateUi(uiLanguage, "MAX 5 MB / FILE")}</Badge>
                   </div>
-                  {isStudentUser && <StudentDocumentIntake open={intakeType!==null} onClose={()=>setIntakeType(null)} initialType={intakeType||"other"} />}
+                  {isStudentUser && <StudentDocumentIntake open={intakeType!==null} onClose={()=>setIntakeType(null)} initialType={intakeType||"other"} onSaved={ids=>setIntakeDocumentIds(old=>[...new Set([...old,...ids])])} />}
                   <div className={cn(
                     "grid gap-2",
                     currentDocs.length <= 5 ? "grid-cols-5" : currentDocs.length <= 7 ? "grid-cols-4" : "grid-cols-3"

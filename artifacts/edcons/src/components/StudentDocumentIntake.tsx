@@ -18,7 +18,7 @@ type Item = { file: File; type: string };
 type Proposal = { proposalId: string; fields: Record<string,string|number>; current: Record<string,unknown>; mode: "ai"|"manual"; types?:Record<string,string> };
 
 export function StudentDocumentIntake({open,onClose,initialType="other",applicationId,noteId,onSaved}: {
-  open:boolean;onClose:()=>void;initialType?:string;applicationId?:number;noteId?:number;onSaved?:()=>void;
+  open:boolean;onClose:()=>void;initialType?:string;applicationId?:number;noteId?:number;onSaved?:(documentIds:number[])=>void;
 }) {
   const {user}=useAuth(true); const {t}=useI18n(); const qc=useQueryClient();
   const owner=useRef(user?.id); owner.current=user?.id;
@@ -40,7 +40,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
     if(next.length>5||next.reduce((n,x)=>n+x.file.size,0)>10*1024*1024||files.some(f=>!validateApplicationDocumentFileObj(f).valid)){setError(t("studentIntake.fileLimit"));return;}
     setItems(next);setError("");
   }
-  async function invalidate(){for(const key of ["student-documents","apply-existing-docs","student-me","student-intake-profile","course-finder-self-student","student-missing-docs","/api/auth/me"])await qc.invalidateQueries({queryKey:[key]});onSaved?.();}
+  async function invalidate(documentIds:number[]=saved){for(const key of ["student-documents","apply-existing-docs","student-me","student-intake-profile","course-finder-self-student","student-missing-docs","/api/auth/me"])await qc.invalidateQueries({queryKey:[key]});onSaved?.(documentIds);}
   async function prepare(mode:"ai"|"manual"|"save") {
     if(!profile?.id||!user||busy||!items.length||(mode==="ai"&&!readConsent))return;
     const actor=user.id; const assertOwner=()=>{if(!alive.current||owner.current!==actor)throw new Error("account changed");};
@@ -58,7 +58,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
         const doc=await createDocumentRecord({name:`${profile.firstName} ${profile.lastName} - ${item.file.name}`,type:item.type,studentId:profile.id,applicationId,respondingToNoteId:i===0?noteId:undefined,...uploaded,originalFileName:item.file.name});assertOwner();
         ids=[...ids,doc.id];setSaved(ids);
       }
-      await invalidate();assertOwner();
+      await invalidate(ids);assertOwner();
       if(mode==="save"){setDone(true);return;}
       const next=await customFetch<Proposal>("/api/students/me/document-intake/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({documentIds:ids,mode,consent:true})});assertOwner();
       setProposal(next);setValues(Object.fromEntries(Object.keys(next.mode==="manual"?FIELDS:next.fields).map(k=>[k,String(next.fields[k]??next.current[k]??"")])));setSelected({});setApproveConsent(false);

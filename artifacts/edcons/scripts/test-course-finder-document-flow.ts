@@ -63,3 +63,11 @@ test("all authenticated student document entry points share consent review witho
   assert.match(application,/!isLoggedInStudent && newUploadsCount > 0/);
   assert.match(application,/studentIntakeRevision/);
 });
+
+test("registered shared-intake receipts stay bound to the selected application without re-upload", async()=>{
+  const source=await readFile(courseFinderPath,"utf8");
+  assert.match(source,/new Set\(\[\.\.\.intakeDocumentIds,\.\.\.legacyDocumentIds\]\)/);
+  const application=await readFile(new URL("../src/pages/public/PublicProgramApplicationDialog.tsx",import.meta.url),"utf8");
+  assert.match(application,/\.\.\.studentIntakeDocumentIds/);
+  assert.match(application,/onSaved=\{ids=>/);
+});
