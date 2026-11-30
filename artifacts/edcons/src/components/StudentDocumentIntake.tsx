@@ -22,6 +22,8 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
 }) {
   const {user}=useAuth(true); const {t}=useI18n(); const qc=useQueryClient();
   const owner=useRef(user?.id); owner.current=user?.id;
+  const [boundOwner,setBoundOwner]=useState(user?.id);
+  const pendingObjects=useRef<Record<number,Awaited<ReturnType<typeof uploadDocumentFile>>>>({});
   const [items,setItems]=useState<Item[]>([]); const [saved,setSaved]=useState<number[]>([]);
   const [readConsent,setReadConsent]=useState(false); const [approveConsent,setApproveConsent]=useState(false);
   const [busy,setBusy]=useState(false); const [error,setError]=useState(""); const [done,setDone]=useState(false);
@@ -29,10 +31,10 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
   const [approvedTypes,setApprovedTypes]=useState<Record<string,string>>({});
   const [selected,setSelected]=useState<Record<string,boolean>>({}); const [scanner,setScanner]=useState(false);
   const {data:profile}=useQuery<any>({queryKey:["student-intake-profile",user?.id],queryFn:()=>customFetch("/api/students/me"),enabled:open&&user?.role==="student",retry:false});
-  useEffect(()=>{if(open){setItems([]);setSaved([]);setReadConsent(false);setApproveConsent(false);setProposal(null);setValues({});setSelected({});setApprovedTypes({});setError("");setDone(false);}},[open]);
+  useEffect(()=>{if(open){setBoundOwner(user?.id);pendingObjects.current={};setItems([]);setSaved([]);setReadConsent(false);setApproveConsent(false);setProposal(null);setValues({});setSelected({});setApprovedTypes({});setError("");setDone(false);}},[open,user?.id]);
   function addFiles(files:File[]) {
-    if(busy||saved.length)return;
-    const next=[...items,...files.map(file=>({file,type:initialType}))];
+    if(busy||saved.length||Object.keys(pendingObjects.current).length)return;
+    const next=[...new Map([...items,...files.map(file=>({file,type:initialType}))].map(x=>[`${x.file.name}|${x.file.size}|${x.file.lastModified}`,x])).values()];
     if(next.length>5||next.reduce((n,x)=>n+x.file.size,0)>10*1024*1024||files.some(f=>!validateApplicationDocumentFileObj(f).valid)){setError(t("studentIntake.fileLimit"));return;}
     setItems(next);setError("");
   }
@@ -44,7 +46,13 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
     try{
       // Resume partial batches using registered IDs. Never overwrite an existing file.
       for(let i=ids.length;i<items.length;i++){
-        assertOwner();const item=items[i];const uploaded=await uploadDocumentFile(item.file);assertOwner();
+        assertOwner();const item=items[i];
+        let uploaded=pendingObjects.current[i];
+        if(uploaded){
+          const known=await customFetch<any[]>("/api/documents");assertOwner();
+          const found=known.find(d=>d.fileKey===uploaded.fileKey&&d.studentId===profile.id&&(d.applicationId??null)===(applicationId??null));
+          if(found){ids=[...ids,found.id];setSaved(ids);continue;}
+        }else{uploaded=await uploadDocumentFile(item.file);assertOwner();pendingObjects.current[i]=uploaded;}
         const doc=await createDocumentRecord({name:`${profile.firstName} ${profile.lastName} - ${item.file.name}`,type:item.type,studentId:profile.id,applicationId,respondingToNoteId:i===0?noteId:undefined,...uploaded,originalFileName:item.file.name});assertOwner();
         ids=[...ids,doc.id];setSaved(ids);
       }
@@ -64,7 +72,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
     catch{if(owner.current===actor)setError(t("studentIntake.refresh"));}finally{if(owner.current===actor)setBusy(false);}
   }
   return <>
-    <Dialog open={open&&user?.role==="student"} onOpenChange={v=>{if(!v&&!busy)onClose();}}>
+    <Dialog open={open&&user?.role==="student"&&boundOwner===user.id} onOpenChange={v=>{if(!v&&!busy)onClose();}}>
       <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto" onEscapeKeyDown={e=>{if(busy)e.preventDefault();}} onInteractOutside={e=>{if(busy)e.preventDefault();}}>
         <DialogHeader><DialogTitle>{t("studentIntake.title")}</DialogTitle></DialogHeader>
         <p className="text-sm text-muted-foreground">{t("studentIntake.hint")}</p>
@@ -72,11 +80,11 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
           {!proposal&&<>
             <Label className="block rounded-xl border-2 border-dashed p-6 text-center cursor-pointer" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();addFiles(Array.from(e.dataTransfer.files));}}>
               {t("account.dragOrClick")}
-              <Input type="file" multiple accept="application/pdf,image/jpeg,image/png" className="mt-3" disabled={busy||!!saved.length} onChange={e=>addFiles(Array.from(e.target.files||[]))}/>
+              <Input type="file" multiple accept="application/pdf,image/jpeg,image/png" className="mt-3" disabled={busy||!!saved.length||!!Object.keys(pendingObjects.current).length} onChange={e=>addFiles(Array.from(e.target.files||[]))}/>
             </Label>
             <p className="text-xs text-muted-foreground">{t("studentIntake.fileLimit")}</p>
-            <Button variant="outline" disabled={busy||!!saved.length} onClick={()=>setScanner(true)}><Camera className="h-4 w-4 mr-2"/>{t("scanner.scanWithCamera")}</Button>
-            <ul className="space-y-2">{items.map((item,i)=><li key={i} className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm"><span className="min-w-0 flex-1 break-words">{item.file.name}</span>{saved[i]?<CheckCircle2 className="w-4 h-4 text-green-600"/>:<><select aria-label={`${t("account.documentType")}: ${item.file.name}`} value={item.type} disabled={busy} className="max-w-full rounded-lg border p-2" onChange={e=>setItems(xs=>xs.map((x,n)=>n===i?{...x,type:e.target.value}:x))}>{[...new Set([initialType,...TYPES])].map(type=><option key={type} value={type}>{t(`docTypes.${type}`)===`docTypes.${type}`?type:t(`docTypes.${type}`)}</option>)}</select><Button variant="ghost" disabled={busy} onClick={()=>setItems(xs=>xs.filter((_,n)=>n!==i))}>{t("common.remove")}</Button></>}</li>)}</ul>
+            <Button variant="outline" disabled={busy||!!saved.length||!!Object.keys(pendingObjects.current).length} onClick={()=>setScanner(true)}><Camera className="h-4 w-4 mr-2"/>{t("scanner.scanWithCamera")}</Button>
+            <ul className="space-y-2">{items.map((item,i)=><li key={i} className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm"><span className="min-w-0 flex-1 break-words">{item.file.name}</span>{saved[i]?<CheckCircle2 className="w-4 h-4 text-green-600"/>:<><select aria-label={`${t("account.documentType")}: ${item.file.name}`} value={item.type} disabled={busy||!!Object.keys(pendingObjects.current).length} className="max-w-full rounded-lg border p-2" onChange={e=>setItems(xs=>xs.map((x,n)=>n===i?{...x,type:e.target.value}:x))}>{[...new Set([initialType,...TYPES])].map(type=><option key={type} value={type}>{t(`docTypes.${type}`)===`docTypes.${type}`?type:t(`docTypes.${type}`)}</option>)}</select><Button variant="ghost" disabled={busy||!!Object.keys(pendingObjects.current).length} onClick={()=>setItems(xs=>xs.filter((_,n)=>n!==i))}>{t("common.remove")}</Button></>}</li>)}</ul>
             <label className="flex gap-2 text-sm"><input type="checkbox" checked={readConsent} disabled={busy} onChange={e=>setReadConsent(e.target.checked)}/><span>{t("studentIntake.readConsent")}</span></label>
             <div className="flex flex-wrap gap-2"><Button disabled={!items.length||!profile?.id||!readConsent||busy} onClick={()=>void prepare("ai")}>{busy&&<Loader2 className="w-4 h-4 mr-2 animate-spin"/>}{t("studentIntake.read")}</Button><Button variant="outline" disabled={!items.length||!profile?.id||busy} onClick={()=>void prepare("save")}>{t("studentIntake.saveOnly")}</Button>{saved.length===items.length&&saved.length>0&&<Button variant="outline" disabled={busy} onClick={()=>void prepare("manual")}>{t("studentIntake.manual")}</Button>}</div>
           </>}
