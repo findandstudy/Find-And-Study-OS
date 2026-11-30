@@ -1,3 +1,15 @@
+# Güncel — 30 Kasım 2026, başvuru kartları ve eksik belge yanıtı
+
+[My Applications](https://staging.findandstudy.com/student/applications) · [Taslak PR56](https://github.com/findandstudy/Find-And-Study-OS/pull/56) · [Dosyalar ve ayrıntılı test notu](STUDENT_APPLICATION_REQUESTS_2026-11-30.md)
+
+Başvuru kartları bağımsız açılıp kapanır; ilk kart açık, diğerleri kapalı başlar. Kapalı kartta üniversite/program/aşama ve talep sayısı korunur. Eksik belge talepleri ilgili başvuruda, aşama filtresine takılmadan açıklama ve yükleme alanıyla görünür. Öğrenci yüklemesi doğru applicationId'ye ve talebe bağlanır; pending kalır. Özel talepler inceleme bekler. İki farklı özel talep birbirinin other dosyasını silmez; kapalı/yanıtlanmış/yanlış kapsamlı talep ve öğrenci/application çifti reddedilir. Mevcut katalog talebi kapanışındaki SQL ANY parametre hatası inArray ile giderildi; talep kapanması dosya onayı değildir.
+
+Normal TEST student15/student11 ile application6 ve yeni TEST-only application7: masaüstü/mobil390px/Enter aç-kapat, kapalı kart talep sayısı ve üç UI yükleme geçti. Application6 talepleri6/7→belgeler40/42, aynı app/öğrenci ve ayrı aktif/pending kayıtlar olarak admin GET'te doğrulandı. Katalog talep8'in SQL düzeltmesi sonrası yeni TEST belge45 ile kapanması ve application6'nın değişmemesi normal API'den doğrulandı; öğrenci reload'da katalog talebi kalktı, özel talepler awaiting-review kaldı. Yönetici tarayıcı kontrolü yapılmış sayılmaz; yöneticiye ulaşma kanıtı yetkili API okumalarıdır.
+
+Kaynaklar05e36b57/ad9e1bf1/e730734f; staging789f5fa3944e7f0c287fbd47db6efc342beb15c5 / staging-20261130T073009Z-789f5fa3944e. Tam build326 ve yalnız API son guard güncellemesinde104 API PASS; UI/shared değişmezliği doğrulanarak218 frontend+5admin kanıtı korundu, birleşik327 PASS. Typecheck/build ve23 dil parity/SSR PASS. Deploy exit0, healthok/dbConnectedtrue, sourceclean, nonroot/read-only/healthy, DBaynı. Production/Apply/migration/gerçek öğrenci/belge/mesaj/kurum başvurusu yok. Vize PDF ve skor çalışması korundu. Görev tamamlandı; önceki vize kalanları için bu dilim gerçek AI/OCR veya pilot açılışı değildir.
+
+---
+
 # Güncel — 30 Kasım 2026, tutarlı puanlama ve beş renk
 
 [Vize öğrenci ekranı](https://staging.findandstudy.com/student/visa-preparation) · [Taslak PR55](https://github.com/findandstudy/Find-And-Study-OS/pull/55) · [Ayrıntılı teslim/test notu](VISA_SCORE_MEAN95_2026-11-30.md)
