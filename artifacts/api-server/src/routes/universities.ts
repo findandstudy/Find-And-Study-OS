@@ -1,3 +1,5 @@
+import { loadExams } from "../lib/examCatalog";
+import { validExamScore } from "@workspace/api-zod/exams";
 import { Router, type IRouter, type Response } from "express";
 import { db, pool, auditLogsTable, universitiesTable, programsTable, programTranslationsTable, applicationsTable, pipelineStagesTable, programDocumentRequirementsTable, universityApplicationPeriodsTable } from "@workspace/db";
 import { eq, ilike, sql, and, or, inArray, isNull, getTableColumns, asc, type SQL } from "drizzle-orm";
@@ -269,9 +271,10 @@ function normalizeNationalityPolicy(policy: unknown, values: unknown) {
   return policy === "restricted" ? accepted : [];
 }
 
-function normalizeLanguageRequirements(value: unknown) {
+async function normalizeLanguageRequirements(value: unknown, previous?: unknown) {
   if (value == null) return [];
   if (!Array.isArray(value) || value.length > 20) throw new Error("languageRequirements must be an array");
+  const exams=await loadExams();
   return value.map((row) => {
     if (!row || typeof row !== "object") throw new Error("Invalid language requirement");
     const item = row as Record<string, unknown>;
@@ -280,6 +283,8 @@ function normalizeLanguageRequirements(value: unknown) {
     if (!/^[a-z0-9_-]{2,40}$/.test(test) || !Number.isFinite(overall) || overall < 0 || overall > 1000) {
       throw new Error("Invalid language requirement");
     }
+    const unchanged=Array.isArray(previous)&&previous.some(old=>JSON.stringify(old)===JSON.stringify(row));
+    if(!unchanged&&!validExamScore(test.toUpperCase()+" "+overall,exams))throw new Error("Select an exam and a valid score from Exams catalog");
     return { test, overall };
   });
 }
@@ -506,7 +511,7 @@ router.post("/universities", requireAuth, requireRole(...MANAGER_ROLES), async (
     normalizedUniversitySource = normalizeAdmissionUrl(admissionSourceUrl);
     normalizedUniversityVerifiedAt = normalizeAdmissionDate(admissionVerifiedAt);
     normalizedUniversityValidUntil = normalizeAdmissionDate(admissionValidUntil, "admissionValidUntil");
-    normalizedDefaultLanguages = normalizeLanguageRequirements(defaultLanguageRequirements);
+    normalizedDefaultLanguages = await normalizeLanguageRequirements(defaultLanguageRequirements);
     normalizedSourceMetadata = normalizeCatalogSourceMetadata("university", sourceMetadata);
     requireCurrentAdmissionEvidence({
       source: normalizedUniversitySource,
@@ -751,7 +756,7 @@ router.patch("/universities/:id", requireAuth, requireRole(...MANAGER_ROLES), as
       try { updates[key] = normalizeAdmissionDate(req.body[key], key); }
       catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
     } else if (key === "defaultLanguageRequirements") {
-      try { updates[key] = normalizeLanguageRequirements(req.body[key]); }
+      try { updates[key] = await normalizeLanguageRequirements(req.body[key], (await db.select().from(universitiesTable).where(eq(universitiesTable.id,id)))[0]?.defaultLanguageRequirements); }
       catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
     } else if (key === "sourceMetadata") {
       try { updates[key] = normalizeCatalogSourceMetadata("university", req.body[key]); }
@@ -986,7 +991,7 @@ router.post("/programs", requireAuth, requireRole(...MANAGER_ROLES), async (req,
   let normalizedCurrency: string | null;
   let normalizedPeriodId: number | null;
   try {
-    normalizedProgramLanguages = normalizeLanguageRequirements(languageRequirements);
+    normalizedProgramLanguages = await normalizeLanguageRequirements(languageRequirements);
     normalizedProgramSource = normalizeAdmissionUrl(admissionSourceUrl);
     normalizedProgramVerifiedAt = normalizeAdmissionDate(admissionVerifiedAt);
     normalizedProgramValidUntil = normalizeAdmissionDate(admissionValidUntil, "admissionValidUntil");
@@ -1280,7 +1285,7 @@ router.patch("/programs/:id", requireAuth, requireRole(...MANAGER_ROLES), async 
     if (req.body[key] !== undefined) updates[key] = req.body[key];
   }
   try {
-    if (updates.languageRequirements !== undefined) updates.languageRequirements = normalizeLanguageRequirements(updates.languageRequirements);
+    if (updates.languageRequirements !== undefined) updates.languageRequirements = await normalizeLanguageRequirements(updates.languageRequirements, (await db.select().from(programsTable).where(eq(programsTable.id,id)))[0]?.languageRequirements);
     if (updates.admissionSourceUrl !== undefined) updates.admissionSourceUrl = normalizeAdmissionUrl(updates.admissionSourceUrl);
     if (updates.admissionVerifiedAt !== undefined) updates.admissionVerifiedAt = normalizeAdmissionDate(updates.admissionVerifiedAt);
     if (updates.admissionValidUntil !== undefined) updates.admissionValidUntil = normalizeAdmissionDate(updates.admissionValidUntil, "admissionValidUntil");

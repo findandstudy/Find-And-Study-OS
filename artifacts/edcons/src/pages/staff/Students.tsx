@@ -1,3 +1,4 @@
+import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { downloadCrmExcel } from "@/lib/crmExcel";
@@ -1081,7 +1082,7 @@ function EditStudentDialog({ open, onClose, student, stages }: { open: boolean; 
                   </Select>
                 </div>
               </div>
-              <F label={translateUi(uiLanguage, "Language Score")} value={form.languageScore} onChange={field("languageScore")} placeholder={translateUi(uiLanguage, "e.g. IELTS 7.0, TOEFL 100")} className="sm:col-span-2" />
+              <div className="space-y-1 col-span-2"><Label>{t("exams.languageScore")}</Label><ExamScoreInput value={form.languageScore} onChange={value=>field("languageScore")(value)}/></div>
             </div>
           </section>
 

@@ -1,3 +1,4 @@
+import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { StudentPhotoAvatar } from "@/components/StudentPhotoAvatar";
 import { Table } from "@/components/ui/table";
 import { AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
@@ -303,7 +304,7 @@ function AcademicInfoCard({
             </div>
             <div>
               <Label className="text-xs font-medium">{t("studentAcademic.languageScore")}</Label>
-              <Input value={form.languageScore} onChange={(e) => setForm((f) => ({ ...f, languageScore: e.target.value }))} placeholder={translateUi(uiLanguage, "IELTS 6.5")} />
+              <ExamScoreInput value={form.languageScore} onChange={value=>setForm(f=>({...f,languageScore:value}))}/>
             </div>
           </div>
           <DialogFooter>
@@ -2020,7 +2021,7 @@ function EditStudentDetailDialog({ open, onClose, student, studentId }: {
                   </Select>
                 </div>
               </div>
-              <F label={translateUi(uiLanguage, "Language Score")} value={form.languageScore} onChange={field("languageScore")} placeholder={translateUi(uiLanguage, "e.g. IELTS 7.0, TOEFL 100")} className="col-span-2" />
+              <div className="space-y-1 col-span-2"><Label>{t("exams.languageScore")}</Label><ExamScoreInput value={form.languageScore} onChange={value=>setForm(f=>({...f,languageScore:value}))}/></div>
             </div>
           </section>
 

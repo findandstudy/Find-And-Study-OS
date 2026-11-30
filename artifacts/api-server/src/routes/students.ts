@@ -1,3 +1,4 @@
+import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { maybeReconcileVisaSubject } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { db, auditLogsTable, studentsTable, documentsTable, usersTable, agentsTable, applicationsTable, applicationStageDocumentsTable, pipelineStagesTable, notesTable, followUpsTable, leadsTable, invoicesTable, commissionsTable, serviceFeesTable, settingsTable, softDelete, studentEducationRecordsTable, educationRecordsTable, lifecycleCascadeStateTable } from "@workspace/db";
@@ -302,6 +303,7 @@ router.put("/students/me", requireAuth, async (req, res): Promise<void> => {
   Object.assign(data, normData);
 
   const [existing] = await db.select().from(studentsTable).where(eq(studentsTable.userId, userId));
+  if (await rejectInvalidExamScores(res, data, existing)) return;
   if (existing) {
     const residence = resolveResidenceAddress({
       address: data.address ?? existing.address,
@@ -707,6 +709,7 @@ export async function listStudents(req: Request, res: Response, exportIds?: numb
 }
 
 router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+  if (await rejectInvalidExamScores(res, req.body)) return;
   const {
     firstName, lastName, status = "active",
     email, phone, nationality,
@@ -1009,6 +1012,7 @@ router.post("/students/bulk", requireAuth, requireRole(...STAFF_ROLES, "agent" a
     return;
   }
 
+  if (await rejectInvalidExamScores(res, req.body)) return;
   const bulkUser = req.user!;
   const bulkOrigin = await inferOriginFromUser({ role: bulkUser.role, id: bulkUser.id, managingAgentId: (bulkUser as any).managingAgentId });
   const inserted: any[] = [];
@@ -1178,6 +1182,8 @@ router.put("/students/:id/education", requireAuth, requireAgentStaffPermission("
   const access = await assertCanAccessStudent(req, id);
   if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
 
+  const priorRecords=await db.select().from(studentEducationRecordsTable).where(and(eq(studentEducationRecordsTable.studentId,id),isNull(studentEducationRecordsTable.deletedAt)));
+  if(await rejectInvalidExamScores(res,req.body,{records:priorRecords}))return;
   const rawRecords = (req.body as any)?.records;
   if (!Array.isArray(rawRecords)) {
     res.status(400).json({ error: "records must be an array" });
@@ -1335,6 +1341,7 @@ router.patch("/students/:id", requireAuth, requireAgentStaffPermission("students
       }
     }
   }
+  if (await rejectInvalidExamScores(res, req.body, existing)) return;
   const updates: Record<string, unknown> = {};
   for (const key of allowedFields) {
     if (req.body[key] !== undefined) updates[key] = req.body[key];

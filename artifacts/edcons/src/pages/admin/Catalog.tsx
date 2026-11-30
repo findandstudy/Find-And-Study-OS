@@ -1,3 +1,5 @@
+import { ExamPairInput } from "@/components/ExamScoreInput";
+import { ExamCatalogPanel } from "@/components/ExamCatalogPanel";
 import { AdminPageDescription, AdminPageTitle } from "@/components/layout/AdminPage";
 import { DeadlineReminderSettings, DeadlineReminderPreview } from "@/components/DeadlineReminderSettings";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -2205,8 +2207,8 @@ function UniversitiesTab() {
                 <div className="flex items-center justify-between rounded border px-3 mt-5"><Label>{translateUi(uiLanguage, "Conditional language admission")}</Label><Switch checked={form?.defaultConditionalAdmission ?? false} onCheckedChange={v => setF({ defaultConditionalAdmission: v })} /></div>
               </div>
               <div className="space-y-2">
-                <div className="flex items-center justify-between"><Label>{translateUi(uiLanguage, "Default accepted language tests")}</Label><Button type="button" size="sm" variant="outline" onClick={() => setF({ defaultLanguageRequirements: [...(form?.defaultLanguageRequirements ?? []), { test: "ielts", overall: 6 }] })}><Plus className="h-3 w-3 mr-1" /> {translateUi(uiLanguage, "Add")}</Button></div>
-                {(form?.defaultLanguageRequirements ?? []).map((rule, index) => <div key={index} className="grid grid-cols-[1fr_110px_36px] gap-2"><Select value={rule.test} onValueChange={test => setF({ defaultLanguageRequirements: (form?.defaultLanguageRequirements ?? []).map((item, itemIndex) => itemIndex === index ? { ...item, test } : item) })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{["ielts", "toefl", "pte", "duolingo"].map(test => <SelectItem key={test} value={test}>{test.toUpperCase()}</SelectItem>)}</SelectContent></Select><Input type="number" step="0.5" value={rule.overall} onChange={e => setF({ defaultLanguageRequirements: (form?.defaultLanguageRequirements ?? []).map((item, itemIndex) => itemIndex === index ? { ...item, overall: Number(e.target.value) } : item) })} /><Button type="button" size="icon" variant="ghost" onClick={() => setF({ defaultLanguageRequirements: (form?.defaultLanguageRequirements ?? []).filter((_, itemIndex) => itemIndex !== index) })}><Trash2 className="h-4 w-4" /></Button></div>)}
+                <div className="flex items-center justify-between"><Label>{translateUi(uiLanguage, "Default accepted language tests")}</Label><Button type="button" size="sm" variant="outline" onClick={() => setF({ defaultLanguageRequirements: [...(form?.defaultLanguageRequirements ?? []), { test: "", overall: NaN }] })}><Plus className="h-3 w-3 mr-1" /> {translateUi(uiLanguage, "Add")}</Button></div>
+                {(form?.defaultLanguageRequirements ?? []).map((rule,index)=><div key={index} className="flex items-start gap-2"><div className="min-w-0 flex-1"><ExamPairInput test={rule.test} overall={rule.overall} onChange={next=>setF({defaultLanguageRequirements:(form?.defaultLanguageRequirements??[]).map((item,i)=>i===index?{...item,...next}:item)})}/></div><Button type="button" size="icon" variant="ghost" onClick={()=>setF({defaultLanguageRequirements:(form?.defaultLanguageRequirements??[]).filter((_,i)=>i!==index)})}><Trash2 className="h-4 w-4"/></Button></div>)}
               </div>
               <div className="grid grid-cols-3 gap-3">
                 <div><Label>{translateUi(uiLanguage, "Official source URL")}</Label><Input className="mt-1" type="url" placeholder="https://…" value={form?.admissionSourceUrl ?? ""} onChange={e => setF({ admissionSourceUrl: e.target.value || null })} /></div>
@@ -3158,7 +3160,7 @@ function ProgramsTab() {
                 </div>
                 <div>
                   <Label className="text-xs">{t("catalogPage.minLanguageScore")}</Label>
-                  <Input className="mt-1" type="number" step="0.5" placeholder={t("catalogPage.egLanguageScore")} value={form?.minLanguageScore ?? ""} onChange={e => setForm(f => ({ ...f, minLanguageScore: e.target.value ? Number(e.target.value) : null }))} />
+                  <p className="mt-1 rounded-lg border p-2 text-sm">{form?.minLanguageScore ?? "—"}</p><p className="text-xs text-muted-foreground">{t("exams.legacyRequirement")}</p>
                 </div>
                 <div>
                   <Label className="text-xs">{t("catalogPage.quota")}</Label>
@@ -3196,14 +3198,8 @@ function ProgramsTab() {
                 <div className="flex items-center justify-between rounded border px-3 mt-5"><Label className="text-xs">{translateUi(uiLanguage, "Conditional language admission")}</Label><Switch checked={form?.conditionalAdmission ?? false} onCheckedChange={v => setForm(f => ({ ...f, conditionalAdmission: v }))} /></div>
               </div>
               <div className="border-t border-amber-200 pt-3 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2"><Label className="text-xs">{translateUi(uiLanguage, "Accepted language tests")}</Label><Button type="button" size="sm" variant="outline" onClick={() => setForm(f => ({ ...f, languageRequirements: [...(f?.languageRequirements ?? []), { test: "ielts", overall: 6 }] }))}><Plus className="h-3 w-3 mr-1" /> {translateUi(uiLanguage, "Add")}</Button></div>
-                {(form?.languageRequirements ?? []).map((rule, index) => <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_110px_36px]">
-                  <Select value={rule.test} onValueChange={test => setForm(f => ({ ...f, languageRequirements: (f?.languageRequirements ?? []).map((item, itemIndex) => itemIndex === index ? { ...item, test } : item) }))}>
-                    <SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{["ielts", "toefl", "pte", "duolingo"].map(test => <SelectItem key={test} value={test}>{test.toUpperCase()}</SelectItem>)}</SelectContent>
-                  </Select>
-                  <Input type="number" step="0.5" value={rule.overall} onChange={e => setForm(f => ({ ...f, languageRequirements: (f?.languageRequirements ?? []).map((item, itemIndex) => itemIndex === index ? { ...item, overall: Number(e.target.value) } : item) }))} />
-                  <Button type="button" size="icon" variant="ghost" onClick={() => setForm(f => ({ ...f, languageRequirements: (f?.languageRequirements ?? []).filter((_, itemIndex) => itemIndex !== index) }))}><Trash2 className="h-4 w-4" /></Button>
-                </div>)}
+                <div className="flex flex-wrap items-center justify-between gap-2"><Label className="text-xs">{translateUi(uiLanguage, "Accepted language tests")}</Label><Button type="button" size="sm" variant="outline" onClick={() => setForm(f => ({ ...f, languageRequirements: [...(f?.languageRequirements ?? []), { test: "", overall: NaN }] }))}><Plus className="h-3 w-3 mr-1" /> {translateUi(uiLanguage, "Add")}</Button></div>
+                {(form?.languageRequirements??[]).map((rule,index)=><div key={index} className="flex items-start gap-2"><div className="min-w-0 flex-1"><ExamPairInput test={rule.test} overall={rule.overall} onChange={next=>setForm(f=>({...f,languageRequirements:(f?.languageRequirements??[]).map((item,i)=>i===index?{...item,...next}:item)}))}/></div><Button type="button" size="icon" variant="ghost" onClick={()=>setForm(f=>({...f,languageRequirements:(f?.languageRequirements??[]).filter((_,i)=>i!==index)}))}><Trash2 className="h-4 w-4"/></Button></div>)}
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 border-t border-amber-200 pt-3">
                 <div><Label className="text-xs">{translateUi(uiLanguage, "Official source URL")}</Label><Input className="mt-1" type="url" value={form?.admissionSourceUrl ?? ""} onChange={e => setForm(f => ({ ...f, admissionSourceUrl: e.target.value || null }))} /></div>
@@ -3486,6 +3482,7 @@ type CatalogOptionMetadata = { label?: string; icon?: string; accept?: string } 
 type CatalogOption = { id: number; category: string; value: string; sortOrder: number; isActive: boolean; metadata?: CatalogOptionMetadata };
 
 const OPTION_CATEGORIES = [
+  { key: "exams", labelKey: "exams.title", descKey: "exams.description" },
   { key: "degree", labelKey: "catalogPage.optDegree", descKey: "catalogPage.optDegreeDesc" },
   { key: "language", labelKey: "catalogPage.optLanguage", descKey: "catalogPage.optLanguageDesc" },
   { key: "duration", labelKey: "catalogPage.optDuration", descKey: "catalogPage.optDurationDesc" },
@@ -3817,7 +3814,7 @@ function OptionsTab() {
         ))}
       </div>
 
-      {isPublicCatalog || isWeather ? (
+      {activeCategory === "exams" ? <ExamCatalogPanel /> : isPublicCatalog || isWeather ? (
         <div className="rounded-lg border p-4">
           <div className="mb-4 border-b pb-3">
             <h3 className="flex items-center gap-2 text-sm font-semibold">

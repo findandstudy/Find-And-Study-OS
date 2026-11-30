@@ -1,3 +1,4 @@
+import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { normalizeEmbedEnquiryMessage } from "../lib/embedEnquiryMessage";
 import { canIssueFirstPartyEmbedToken } from "../lib/firstPartyEmbedPolicy";
 import express, { Router, type IRouter, json } from "express";
@@ -1930,6 +1931,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
   }
   setEmbedCors(res, widget, origin);
 
+  if (await rejectInvalidExamScores(res, req.body)) return;
   const { firstName, lastName, email, phone, countryCode, nationality, desiredLevel, desiredProgram, preferredUniversity, message, programId, programName, universityName, sourcePageUrl, utmSource, utmMedium, utmCampaign, utmTerm, utmContent, _hp, documents, documentSessionToken, documentLabels, aiExtractedData, motherName, fatherName, gender, dateOfBirth, passportNumber, passportIssueDate, passportExpiry, address, addressCity, postalCode, highSchool, graduationYear, gpa, languageScore } = req.body;
 
   if (_hp) { res.json({ success: true }); return; }
@@ -2265,7 +2267,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
           interestedLevel: resolvedInterestedLevel,
           graduationYear: graduationYear ? parseInt(String(graduationYear), 10) || null : null,
           gpa: s(gpa, 20),
-          languageScore: s(languageScore, 20),
+          languageScore: s(languageScore, 100),
           agentId: enrichedLead?.agentId ?? null,
           assignedToId: enrichedLead?.assignedToId ?? null,
           agencyAssignedToId: enrichedLead?.agencyAssignedToId ?? null,
@@ -2283,7 +2285,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
         s(programName, 255),
         s(universityName, 255),
         s(gpa, 20),
-        s(languageScore, 20),
+        s(languageScore, 100),
         result.leadId,
       );
       resultAppId = newAppResult.appId;
@@ -5473,7 +5475,7 @@ function renderFormContent(prog){
     aiField('highSchool','High School','text',false,true);
     aiField('graduationYear','Graduation Year','number',false,true);
     aiField('gpa','GPA','text',false,true);
-    aiField('languageScore','Language Score','text',false,true);
+    h+='<div class="ew-form-group full" id="ew-exam-field"><label>Language Score</label><div style="display:flex;gap:0"><select aria-label="Exam" id="ew-exam-name" style="width:48%;border-radius:10px 0 0 10px"><option value="">Select exam</option></select><span id="ew-exam-score" style="flex:1;min-width:0"></span></div><input type="hidden" name="languageScore" value="'+esc(savedFormData.languageScore||'')+'"><small id="ew-exam-hint"></small></div>';
     h+='<div class="ew-form-group full"><label>Message</label><textarea name="message" rows="3">'+esc(fv2.message||'')+'</textarea></div>';
     h+='</div>';
     var docCount=Object.keys(uploadedDocs).length;
@@ -5766,7 +5768,41 @@ function wireNameAndPhoneNormalizers(scope){
     });
   })(phones[k]);}
 }
+// The embed consumes the same catalog rules; the server remains authoritative.
+function bindExamField(modal){
+  var root=$('#ew-exam-field',modal);if(!root)return;
+  var exam=$('#ew-exam-name',root), holder=$('#ew-exam-score',root), hidden=$('input[name="languageScore"]',root), hint=$('#ew-exam-hint',root);
+  exam.disabled=true;
+  fetch(API.replace('/public/embed/'+SLUG,'')+'/catalog-options').then(function(r){if(!r.ok)throw new Error('catalog');return r.json();}).then(function(data){
+    if(!root.isConnected)return;
+    var exams=((data.grouped||{}).exams||[]).filter(function(o){var m=o.metadata;return o.isActive&&m&&m.schemaVersion===1&&(m.kind==='numeric'||m.kind==='levels');});
+    var found=exams.find(function(o){return hidden.value.indexOf(o.metadata.code+' ')===0;});
+    exams.forEach(function(o){var opt=document.createElement('option');opt.value=o.metadata.code;opt.textContent=o.value;exam.appendChild(opt);});
+    exam.disabled=false;exam.value=found?found.metadata.code:'';
+    function scoreField(keep){
+      var entry=exams.find(function(o){return o.metadata.code===exam.value;});holder.textContent='';
+      if(!entry){hidden.value='';savedFormData.languageScore='';hint.textContent='';return;}
+      var m=entry.metadata,control=document.createElement(m.inputMode==='select'?'select':'input');control.setAttribute('aria-label','Score');control.style.width='100%';control.style.borderRadius='0 10px 10px 0';
+      if(m.inputMode==='select'){
+        var values=m.kind==='levels'?m.levels:Array.from({length:Math.round((m.max-m.min)/m.step)+1},function(_,i){return String(Number((m.min+i*m.step).toFixed(2)));});
+        if(values.length>501)return;
+        var empty=document.createElement('option');empty.value='';empty.textContent='Score';control.appendChild(empty);
+        values.forEach(function(v){var opt=document.createElement('option');opt.value=v;opt.textContent=v;control.appendChild(opt);});
+      }else{control.type='number';control.min=m.min;control.max=m.max;control.step=m.step;control.placeholder='Score';}
+      control.required=true;control.value=keep||'';holder.appendChild(control);
+      hint.textContent=m.kind==='numeric'?m.min+'–'+m.max+' · Step '+m.step:m.levels.join(' · ');
+      function sync(){hidden.value=m.code+' '+control.value;savedFormData.languageScore=hidden.value;}
+      control.addEventListener('input',sync);control.addEventListener('change',sync);sync();
+    }
+    var original=hidden.value;
+    if(found)scoreField(original.slice(found.metadata.code.length+1));
+    else if(original){hint.textContent='Existing value: '+original+'. Select the exam before saving.';exam.required=true;}
+    exam.addEventListener('change',function(){exam.required=false;scoreField('');});
+  }).catch(function(){if(root.isConnected)hint.textContent='Exam catalog unavailable. Please retry.';});
+}
+
 function bindModalEvents(modal,overlay){
+  bindExamField(modal);
   wireNameAndPhoneNormalizers(modal);
   var closeBtn=$('#ew-modal-close',modal);
   if(closeBtn)closeBtn.addEventListener('click',function(){closeModal();});

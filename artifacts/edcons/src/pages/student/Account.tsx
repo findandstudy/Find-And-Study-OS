@@ -1,4 +1,5 @@
 import { AccountPasswordForm } from "@/components/AccountPasswordForm";
+import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { StudentDocumentIntake } from "@/components/StudentDocumentIntake";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
@@ -396,7 +397,7 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
                       </div>
                       <div className="space-y-1.5">
                         <Label className="flex items-center gap-1.5"><Languages className="w-3.5 h-3.5" /> {t("account.languageScore")}</Label>
-                        <Input value={studentForm.languageScore} onChange={e => setStudentForm(f => ({ ...f, languageScore: e.target.value }))} placeholder={t("account.languageScorePlaceholder")} className="rounded-xl" />
+                        <ExamScoreInput value={studentForm.languageScore} onChange={value=>setStudentForm(f=>({...f,languageScore:value}))}/>
                       </div>
                     </div>
                   </div>

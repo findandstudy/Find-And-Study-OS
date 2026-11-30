@@ -1,3 +1,5 @@
+import { examRequirementResult } from "@workspace/api-zod/exams";
+import { rejectInvalidExamScores, loadExams } from "../lib/examCatalog";
 import { Router, type IRouter, type Request, type Response, json } from "express";
 import crypto from "crypto";
 import { db, usersTable, studentsTable, applicationsTable, programsTable, universitiesTable, commissionsTable, serviceFeesTable, leadsTable, documentsTable, pipelineStagesTable, programDocumentRequirementsTable, settingsTable, educationRecordsTable, embedWidgetsTable } from "@workspace/db";
@@ -214,14 +216,10 @@ async function precheckProgramEligibility(
       eligibilityErrors.push(`GPA (${gpaNum.toFixed(2)}/100) is below the minimum required (${prog.minGpa}/100)`);
     }
   }
-  if (prog.minLanguageScore != null && prog.minLanguageScore > 0) {
-    const langNum = parseFloat(studentLanguageScore || "");
-    if (isNaN(langNum)) {
-      eligibilityErrors.push(`Program requires minimum language score of ${prog.minLanguageScore}, but no language score was provided`);
-    } else if (langNum < prog.minLanguageScore) {
-      eligibilityErrors.push(`Language score (${langNum}) is below the minimum required (${prog.minLanguageScore})`);
-    }
-  }
+  const languageResult=examRequirementResult(studentLanguageScore,prog.languageRequirements,prog.minLanguageScore,await loadExams());
+  if(languageResult==="fail")eligibilityErrors.push("The exam result does not meet this program's exam-specific requirement");
+  if(languageResult==="review")eligibilityErrors.push("This language requirement needs an exam-specific review; scores from different tests cannot be compared");
+
   if (eligibilityErrors.length > 0) return { eligibilityErrors };
 
   if (prog.quota != null) {
@@ -472,6 +470,7 @@ export async function createApplicationForStudent(studentId: number, programId: 
 }
 
 router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: Response): Promise<void> => {
+  if (await rejectInvalidExamScores(res, req.body)) return;
   let { firstName, lastName, motherName, fatherName } = req.body;
   const { email, phone, phoneCode, nationality, programId, programName, programDegree, universityName, notes, passportNumber, passportIssueDate, passportExpiry, dateOfBirth, gender, address, addressCity, postalCode, highSchool, graduationYear, gpa, languageScore, documents, reuseDocumentIds, transferStudent, hasTcId, hasBlueCard, education } = req.body;
   const residence = resolveResidenceAddress({
@@ -820,7 +819,7 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
           interestedLevel: resolvedInterestedLevel,
           graduationYear: graduationYear ? parseInt(String(graduationYear), 10) || null : null,
           gpa: s(gpa, 20),
-          languageScore: s(languageScore, 20),
+          languageScore: s(languageScore, 100),
           assignedToId: websiteLead?.assignedToId ?? null,
           branchId: websiteLead?.branchId ?? null,
         }).returning();
