@@ -151,7 +151,7 @@ for (const lang of SUPPORTED_LANGUAGES) {
     lang + " replacement reason must remain visible",
   );
   assert.ok(
-    renewal.includes('type="file"') && !renewal.includes("<details"),
+    renewal.includes('type="file"') && renewal.indexOf('type="file"') < renewal.indexOf("<details"),
     lang + " required replacement must have a direct upload",
   );
   const complete = render({...item,documents:[{requirementCode:check.code,version:1,sourceDocumentId:7,deleted:false,receivedAt:'2026-11-30'}],checklist:[{...check,state:'verified'}],evaluationComplete:true} as unknown as PortalVisaCase);
