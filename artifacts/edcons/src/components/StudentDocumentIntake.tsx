@@ -22,6 +22,8 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
 }) {
   const {user}=useAuth(true); const {t}=useI18n(); const qc=useQueryClient();
   const owner=useRef(user?.id); owner.current=user?.id;
+  const alive=useRef(true);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   const [boundOwner,setBoundOwner]=useState(user?.id);
   const pendingObjects=useRef<Record<number,Awaited<ReturnType<typeof uploadDocumentFile>>>>({});
   const [items,setItems]=useState<Item[]>([]); const [saved,setSaved]=useState<number[]>([]);
@@ -31,7 +33,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
   const [approvedTypes,setApprovedTypes]=useState<Record<string,string>>({});
   const [selected,setSelected]=useState<Record<string,boolean>>({}); const [scanner,setScanner]=useState(false);
   const {data:profile}=useQuery<any>({queryKey:["student-intake-profile",user?.id],queryFn:()=>customFetch("/api/students/me"),enabled:open&&user?.role==="student",retry:false});
-  useEffect(()=>{if(open){setBoundOwner(user?.id);pendingObjects.current={};setItems([]);setSaved([]);setReadConsent(false);setApproveConsent(false);setProposal(null);setValues({});setSelected({});setApprovedTypes({});setError("");setDone(false);}},[open,user?.id]);
+  useEffect(()=>{if(open){setBoundOwner(user?.id);pendingObjects.current={};setItems([]);setSaved([]);setReadConsent(false);setApproveConsent(false);setProposal(null);setValues({});setSelected({});setApprovedTypes({});setError("");setDone(false);setScanner(false);}},[open,user?.id]);
   function addFiles(files:File[]) {
     if(busy||saved.length||Object.keys(pendingObjects.current).length)return;
     const next=[...new Map([...items,...files.map(file=>({file,type:initialType}))].map(x=>[`${x.file.name}|${x.file.size}|${x.file.lastModified}`,x])).values()];
@@ -41,7 +43,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
   async function invalidate(){for(const key of ["student-documents","apply-existing-docs","student-me","student-intake-profile","course-finder-self-student","student-missing-docs","/api/auth/me"])await qc.invalidateQueries({queryKey:[key]});onSaved?.();}
   async function prepare(mode:"ai"|"manual"|"save") {
     if(!profile?.id||!user||busy||!items.length||(mode==="ai"&&!readConsent))return;
-    const actor=user.id; const assertOwner=()=>{if(owner.current!==actor)throw new Error("account changed");};
+    const actor=user.id; const assertOwner=()=>{if(!alive.current||owner.current!==actor)throw new Error("account changed");};
     setBusy(true);setError(""); let ids=[...saved];
     try{
       // Resume partial batches using registered IDs. Never overwrite an existing file.
@@ -60,16 +62,16 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
       if(mode==="save"){setDone(true);return;}
       const next=await customFetch<Proposal>("/api/students/me/document-intake/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({documentIds:ids,mode,consent:true})});assertOwner();
       setProposal(next);setValues(Object.fromEntries(Object.keys(next.mode==="manual"?FIELDS:next.fields).map(k=>[k,String(next.fields[k]??next.current[k]??"")])));setSelected({});setApproveConsent(false);
-    }catch{if(owner.current===actor)setError(ids.length===items.length?t("studentIntake.unavailable"):t("account.toastUploadFailed"));}
-    finally{if(owner.current===actor)setBusy(false);}
+    }catch{if(alive.current&&owner.current===actor)setError(ids.length===items.length?t("studentIntake.unavailable"):t("account.toastUploadFailed"));}
+    finally{if(alive.current&&owner.current===actor)setBusy(false);}
   }
   async function approve(){
     if(!proposal||!approveConsent||busy)return;
     const changes=Object.fromEntries(Object.entries(values).filter(([k,v])=>selected[k]&&v.trim()).map(([k,v])=>[k,k==="graduationYear"?Number(v):v]));
     if(!Object.keys(changes).length&&!Object.keys(approvedTypes).length)return;
     setBusy(true);setError("");const actor=user?.id;
-    try{await customFetch("/api/students/me/document-intake/approve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({proposalId:proposal.proposalId,changes,documentTypes:approvedTypes,consent:true})});if(owner.current!==actor)return;await invalidate();setDone(true);}
-    catch{if(owner.current===actor)setError(t("studentIntake.refresh"));}finally{if(owner.current===actor)setBusy(false);}
+    try{await customFetch("/api/students/me/document-intake/approve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({proposalId:proposal.proposalId,changes,documentTypes:approvedTypes,consent:true})});if(!alive.current||owner.current!==actor)return;await invalidate();setDone(true);}
+    catch{if(alive.current&&owner.current===actor)setError(t("studentIntake.refresh"));}finally{if(alive.current&&owner.current===actor)setBusy(false);}
   }
   return <>
     <Dialog open={open&&user?.role==="student"&&boundOwner===user.id} onOpenChange={v=>{if(!v&&!busy)onClose();}}>
@@ -107,6 +109,6 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
         </>}
       </DialogContent>
     </Dialog>
-    <DocumentScanner open={scanner} onClose={()=>setScanner(false)} onCapture={file=>{addFiles([file]);setScanner(false);}}/>
+    <DocumentScanner open={scanner&&boundOwner===user?.id} onClose={()=>setScanner(false)} onCapture={file=>{addFiles([file]);setScanner(false);}}/>
   </>;
 }
