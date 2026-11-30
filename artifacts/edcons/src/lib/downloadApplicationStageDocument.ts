@@ -1,10 +1,9 @@
 import { apiFetch } from "./apiFetch";
 import { sanitizeFileName } from "./fileUploadValidation";
 
-export async function downloadApplicationStageDocument(
+export async function loadApplicationStageDocument(
   applicationId: number,
   documentId: number,
-  fileName: string,
 ) {
   if (
     ![applicationId, documentId].every(
@@ -26,6 +25,15 @@ export async function downloadApplicationStageDocument(
   const blob = await response.blob();
   if (!blob.size || blob.size > 25 * 1024 * 1024)
     throw Error("Invalid document size");
+  return blob;
+}
+
+export async function downloadApplicationStageDocument(
+  applicationId: number,
+  documentId: number,
+  fileName: string,
+) {
+  const blob = await loadApplicationStageDocument(applicationId, documentId);
   const url = URL.createObjectURL(blob),
     anchor = document.createElement("a");
   anchor.href = url;
