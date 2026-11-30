@@ -2339,7 +2339,10 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
-  const [step, setStep] = useState<"select" | "new_student" | "documents">("select");
+  const [requestedStep, setStep] = useState<"select" | "new_student" | "documents">("select");
+  // Students apply as themselves. Never expose registration or another-person
+  // selection, including during profile loading and after returning from upload.
+  const step = isStudentUser ? "documents" : requestedStep;
   const [docs, setDocs] = useState<Record<string, UploadedDoc>>({});
   const [submittedDocumentCount, setSubmittedDocumentCount] = useState(0);
   const [newStudentForm, setNewStudentForm] = useState({ firstName: "", lastName: "", email: "", phone: "", nationality: "" });
@@ -2349,7 +2352,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
   // Resolve (or lazily create) the actual student profile before loading or
   // registering documents; using currentUser.id here made existing files look
   // missing and caused uploads to be rejected as belonging to another student.
-  const { data: selfStudentProfile } = useQuery<any>({
+  const { data: selfStudentProfile, isError: selfProfileError, refetch: retrySelfProfile } = useQuery<any>({
     queryKey: ["course-finder-self-student", currentUser?.id],
     retry: false, // Never replay the lazy profile PUT through query retries.
     queryFn: async () => {
@@ -2477,6 +2480,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
   }
 
   async function handleCreateAndContinue() {
+    if (isStudentUser) return;
     if (!newStudentForm.firstName.trim() || !newStudentForm.lastName.trim()) return;
     setCreatingStudent(true);
     try {
@@ -2544,6 +2548,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
 
   async function handleSubmit() {
     if (!selectedStudent || !p) return;
+    if (isStudentUser && (selfProfileError || selectedStudent.id !== selfStudentProfile?.id)) return;
     if (!allRequiredUploaded) return;
     setSubmitting(true);
     try {
@@ -2809,6 +2814,10 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
 
             {step === "documents" && (
               <>
+                {isStudentUser && !selectedStudent && <div role={selfProfileError ? "alert" : "status"} className="flex items-center gap-2 rounded-xl border p-3 text-sm">
+                  {t(selfProfileError ? "common.error" : "common.loading")}
+                  {selfProfileError && <Button variant="outline" size="sm" onClick={() => void retrySelfProfile()}>{t("common.retry")}</Button>}
+                </div>}
                 <div className="bg-muted/40 border border-muted rounded-xl p-3 flex items-start gap-3">
                   <FileText className="w-4 h-4 text-muted-foreground mt-0.5 shrink-0" />
                   <div>
@@ -2856,11 +2865,11 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
                 </div>
 
                 <div className="flex gap-3">
-                  <Button variant="outline" onClick={() => setStep("select")} className="rounded-xl h-11">
-                    <ChevronLeft className="w-4 h-4 mr-1" /> {translateUi(uiLanguage, "Back")} </Button>
+                  <Button variant="outline" onClick={() => isStudentUser ? handleClose() : setStep("select")} className="rounded-xl h-11">
+                    <ChevronLeft className="w-4 h-4 mr-1" /> {isStudentUser ? t("common.cancel") : translateUi(uiLanguage, "Back")} </Button>
                   <Button
                     onClick={handleSubmit}
-                    disabled={submitting || !allRequiredUploaded}
+                    disabled={submitting || !allRequiredUploaded || !selectedStudent || (isStudentUser && selfProfileError)}
                     className="flex-1 rounded-xl h-11"
                   >
                     {submitting ? (

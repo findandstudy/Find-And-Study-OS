@@ -4,6 +4,14 @@ import { readFile } from "node:fs/promises";
 
 const courseFinderPath = new URL("../src/pages/staff/CourseFinder.tsx", import.meta.url);
 
+test("signed-in students enter documents directly and cannot enter new-student registration", async () => {
+  const source = await readFile(courseFinderPath, "utf8");
+  assert.match(source, /const step = isStudentUser \? "documents" : requestedStep/);
+  assert.match(source, /async function handleCreateAndContinue\(\) \{\s*if \(isStudentUser\) return;/);
+  assert.match(source, /selectedStudent\.id !== selfStudentProfile\?\.id/);
+  assert.match(source, /isStudentUser \? handleClose\(\) : setStep\("select"\)/);
+});
+
 test("course finder persists selected documents before application validation", async () => {
   const source = await readFile(courseFinderPath, "utf8");
   const submitStart = source.indexOf("async function handleSubmit()");
