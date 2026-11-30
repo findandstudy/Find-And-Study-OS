@@ -1,3 +1,14 @@
+# Güncel — 30 Kasım 2026, Urduca CI eşliği düzeltmesi
+
+[Urduca programlar](https://staging.findandstudy.com/ur/programs) · [Taslak PR60](https://github.com/findandstudy/Find-And-Study-OS/pull/60) · [Ayrıntılı kabul notu](PUBLIC_LIST_COPY_PARITY_2026-11-30.md)
+
+Urduca ve aynı farkı taşıyan tk/ky/kk/uz/tg sunucu liste başlık/açıklamaları mevcut frontend çevirilerine eşitlendi; yeni çeviri veya CMS başlık değişikliği yok.23 dil parity testi korunur. Staging’de mevcut sanitizer/cache sarmalayıcısına uymayan2 eski test beklentisi güvenlik/cache kontrolleri korunarak uyarlanmıştır. Runtime yalnız6 satır public copy; vize ekranları/backend/skor/PDF/kayıtlar değişmedi.
+
+Kaynak928163c4, test head abfc609b; staging5fef702083729b67b780a9bfd1b94c1e95e99e6f / staging-20261130T112937Z-5fef70208372.414 test PASS+1 DB SKIP;23 dil/typecheck/build PASS. Altı dil ×2 liste sayfası ham SSR12/12 eşlik ve Urduca program/ülke UI PASS. Açık normal öğrenci18/app8 dashboard/vize/sayfalama/Unknown/final engeli/PDF kontrol edildi;3 belge/2 vize belge/2 rapor+rıza/submission/evaluation ve PDFhash aynı. Health/sourceclean/nonroot/read-only/aynı DB geçti; provider ve gerçek gönderimler kapalı, migration/production yok.
+
+**CI:** abfc609b Institution Admissions ve Portal Automation yeşil; Convergence Windows+2 PostgreSQL yeşil. Çeviri, derleme ve i18n geçti. Linux genel kapısı artık ayrı27 sınıflandırılmamış writer dosyasında duruyor (run46409428008/job141816286540). Urduca engeli kapandı; writer gate/allowlist gevşetilmedi, PR taslak kaldı.
+
+---
 # Güncel — 30 Kasım 2026, öğrenci hesabında dört UI düzeltmesi
 
 [Öğrenci Vize Hazırlığı](https://staging.findandstudy.com/student/visa-preparation) · [Taslak PR59](https://github.com/findandstudy/Find-And-Study-OS/pull/59) · [Ayrıntılı kabul notu](STUDENT_VISA_UX_FIXES_2026-11-30.md)
