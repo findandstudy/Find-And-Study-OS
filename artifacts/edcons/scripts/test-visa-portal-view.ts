@@ -151,4 +151,6 @@ test("completion uses current verified evidence, never an older completed report
  item.checklist=[{...check,requirement:"conditional",state:"unresolved"}] as PortalVisaCase["checklist"];
  assert.equal(visaPortalView(item,bridge).rows[0]!.conditionUnresolved,true);
  assert.equal(visaPortalView(item,bridge).canComplete,false);
+  item.checklist=[{...check,requirement:"conditional",state:"not_applicable"}] as PortalVisaCase["checklist"];
+  assert.equal(visaPortalView(item,bridge).canComplete,false);
 });
