@@ -11711,7 +11711,8 @@
     "evidenceChanged": "某份文件已更改。再次提交前，请上传或关联最新版本。",
     "uploadTestHint": "仅使用合成 TEST 文件：PDF、JPG 或 PNG，最大 2 MB。",
     "withdrawConsent": "撤回同意",
-    "checklist": "材料核对清单"
+    "checklist": "材料核对清单",
+    "scoreMethod": "每项评分范围为0至95分。总分为所显示四项评分的算术平均值。"
   },
   "visaAdmin": {
     "overview": "概览",

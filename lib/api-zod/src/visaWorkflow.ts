@@ -1,8 +1,9 @@
 import { z } from "zod/v4";
 
 export const VISA_TEST_NOTICE = "TEST-NOTICE-1";
-export const VISA_TEST_SCORE_POLICY = "TEST-SCORE-2-CAP95";
+export const VISA_TEST_SCORE_POLICY = "TEST-SCORE-3-AREAS95-MEAN";
 export const VISA_PREPARATION_SCORE_CEILING = 95;
+export const VISA_SCORE_COLORS = { completeness: "#eab308", currency: "#ed1c24", consistency: "#16a34a", requirements: "#2563eb", overall: "#7c3aed" } as const;
 export const visaTestIdentity = z
   .string()
   .regex(/^TEST-[A-Z0-9][A-Z0-9_-]{0,60}$/);
@@ -186,7 +187,7 @@ export type VisaCaseReport = {
   program: string;
   brand: "Find And Study";
   /** Frozen presentation; absent on historical reports. Never resolved at download. */
-  presentationVersion?: 2 | 3 | 4 | 5 | 6 | 7;
+  presentationVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8;
   guidance?: {
     requirements: Array<{
       code: string;

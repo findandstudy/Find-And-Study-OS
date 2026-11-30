@@ -649,7 +649,7 @@ export function assessVisaCase(
   const score = (test: (state: string) => boolean) =>
     applicable.length
       ? Math.round(
-          (applicable.filter((row) => test(row.state)).length * 100) /
+          (applicable.filter((row) => test(row.state)).length * VISA_PREPARATION_SCORE_CEILING) /
             applicable.length,
         )
       : 0;
@@ -665,12 +665,8 @@ export function assessVisaCase(
       ? { evaluationHash: evaluation.outputHash }
       : {}),
     policy: VISA_TEST_SCORE_POLICY,
-    total: Math.min(
-      VISA_PREPARATION_SCORE_CEILING,
-      Math.round(
-        Object.values(areas).reduce((sum, value) => sum + value, 0) / 4,
-      ),
-    ),
+    // Exact mean of the displayed integer section scores; no second cap or rounding.
+    total: Object.values(areas).reduce((sum, value) => sum + value, 0) / 4,
     areas,
     complete:
       applicable.length > 0 &&
@@ -772,7 +768,7 @@ export function createVisaReport(
       row.assessment.inputHash === assessment.inputHash &&
       visaHash(row.assessment) === visaHash(assessment) &&
       row.kind === kind &&
-      row.presentationVersion === 7 &&
+      row.presentationVersion === 8 &&
       visaHash(row.branding ?? null) === visaHash(branding ?? null) &&
       visaHash(row.guidance ?? null) === visaHash(guidance),
   );
@@ -790,7 +786,7 @@ export function createVisaReport(
     institution: item.application.institution,
     program: item.application.program,
     brand: "Find And Study" as const,
-    presentationVersion: 7 as const,
+    presentationVersion: 8 as const,
     guidance: structuredClone(guidance),
     ...(branding ? { branding: structuredClone(branding) } : {}),
     sourceLanguage: instruction.data.language,

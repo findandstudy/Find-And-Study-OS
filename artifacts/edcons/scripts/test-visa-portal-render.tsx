@@ -86,6 +86,37 @@ for (const lang of SUPPORTED_LANGUAGES) {
         </I18nContext.Provider>
       </QueryClientProvider>,
     );
+  const reportHtml = render({
+    ...item,
+    reports: [
+      {
+        id: "TEST-REPORT",
+        version: 11,
+        presentationVersion: 8,
+        kind: "completed",
+        createdAt: "2026-11-30",
+        reference: "TEST-REF",
+        current: true,
+        assessment: {
+          policy: "TEST-SCORE-3-AREAS95-MEAN",
+          total: 35.75,
+          areas: {
+            completeness: 71,
+            currency: 24,
+            consistency: 24,
+            requirements: 24,
+          },
+          checks: [],
+        },
+      },
+    ],
+  } as unknown as PortalVisaCase);
+  assert.ok(
+    reportHtml.includes(t("visaWorkflow.scoreMethod")),
+    lang + " scoring explanation",
+  );
+  for (const color of ["#eab308", "#ed1c24", "#16a34a", "#2563eb", "#7c3aed"])
+    assert.ok(reportHtml.includes(color), lang + " score palette");
   const html = render(item);
   assert.ok(html.includes('type="file"'), lang + " missing upload");
   assert.ok(

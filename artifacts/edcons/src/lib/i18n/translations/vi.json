@@ -11711,7 +11711,8 @@
     "evidenceChanged": "Một tài liệu đã thay đổi. Hãy tải lên hoặc liên kết phiên bản mới nhất trước khi gửi lại.",
     "uploadTestHint": "Chỉ sử dụng tệp TEST tổng hợp: PDF, JPG hoặc PNG, tối đa 2 MB.",
     "withdrawConsent": "Rút lại sự đồng ý",
-    "checklist": "Danh sách kiểm tra hồ sơ"
+    "checklist": "Danh sách kiểm tra hồ sơ",
+    "scoreMethod": "Mỗi mục được chấm từ 0 đến 95. Điểm tổng thể là trung bình cộng của bốn điểm mục được hiển thị."
   },
   "visaAdmin": {
     "overview": "Tổng quan",
