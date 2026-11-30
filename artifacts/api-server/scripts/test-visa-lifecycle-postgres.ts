@@ -603,7 +603,11 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
         (await read()).state.cases["TEST-APPLICATION-9"].active,
         true,
       );
-      assert.equal(Object.keys((await read()).state.invitations).length, 0); // no channel enrollment by inference
+      // Existing application 6 can now have progress notices. The three new
+      // channel-less stage bindings must never inherit its channel enrollment.
+      const notices = Object.values((await read()).state.invitations);
+      assert.equal(notices.filter(row => ["TEST-APPLICATION-7", "TEST-APPLICATION-8", "TEST-APPLICATION-9"].includes(row.applicationCode)).length, 0);
+      assert.ok(notices.every(row => row.applicationCode === "TEST-APPLICATION-6" && ["documents_missing", "report_ready"].includes(row.kind)));
     },
   );
   await t.test(
