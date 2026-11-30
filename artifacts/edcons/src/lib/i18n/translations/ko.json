@@ -11771,6 +11771,7 @@
     "missing": "추가할 서류",
     "historicalChecklist": "최신 보고서의 목록입니다. 새 평가 전에 출처를 검토해야 합니다.",
     "consentRecorded": "동의 기록됨",
-    "noMissing": "추가할 필수 서류가 없습니다. 아래에서 기존 서류를 확인하세요."
+    "noMissing": "추가할 필수 서류가 없습니다. 아래에서 기존 서류를 확인하세요.",
+    "reviewDocuments": "서류 평가"
   }
 }

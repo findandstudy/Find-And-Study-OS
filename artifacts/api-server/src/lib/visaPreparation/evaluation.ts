@@ -69,12 +69,13 @@ export function beginVisaEvaluation(
   item: VisaCase,
   actor: VisaWorkflowActor,
   now: string,
+  policy: Job["policy"] = VISA_SYNTHETIC_EVALUATOR,
 ) {
   const assessment = assessVisaCase(catalog, item, now); // consent, submission and exact current sources
   const existing = item.evaluations?.find(
     (job) =>
       job.inputHash === assessment.inputHash &&
-      job.policy === VISA_SYNTHETIC_EVALUATOR &&
+      job.policy === policy &&
       job.status !== "cancelled",
   );
   if (existing) return existing;
@@ -83,7 +84,7 @@ export function beginVisaEvaluation(
   const job: Job = {
     id: randomUUID(),
     inputHash: assessment.inputHash,
-    policy: VISA_SYNTHETIC_EVALUATOR,
+    policy,
     status: "pending",
     startedAt: now,
   };
@@ -154,7 +155,7 @@ export function completeVisaEvaluation(
   now: string,
 ) {
   const job = item.evaluations?.find((row) => row.id === id);
-  if (!job || job.policy !== VISA_SYNTHETIC_EVALUATOR)
+  if (!job || ![VISA_SYNTHETIC_EVALUATOR, "TEST-DOCUMENT-REVIEW-1"].includes(job.policy))
     throw new VisaPreparationError(409, "stale_revision");
   if (job.status === "cancelled") return false;
   const input = visaHash(visaInputSnapshot(catalog, item, now.slice(0, 10)));

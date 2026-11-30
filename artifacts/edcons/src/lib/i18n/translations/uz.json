@@ -11771,6 +11771,7 @@
     "missing": "Qoʻshiladigan hujjatlar",
     "historicalChecklist": "Oxirgi hisobot roʻyxati koʻrsatilmoqda. Yangi baholashdan oldin manbalar tekshirilishi kerak.",
     "consentRecorded": "Rozilik qayd etildi",
-    "noMissing": "Qo‘shiladigan majburiy hujjat yo‘q. Mavjud hujjatlaringizni quyida ko‘ring."
+    "noMissing": "Qo‘shiladigan majburiy hujjat yo‘q. Mavjud hujjatlaringizni quyida ko‘ring.",
+    "reviewDocuments": "Hujjatlarni baholash"
   }
 }

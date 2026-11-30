@@ -342,6 +342,7 @@ export function VisaWorkflowPanel({
           retryDocuments={() => void portalDocuments.refetch()}
           accepted={accepted} setAccepted={setAccepted} ownConsent={ownConsent}
           canConsent={testStudentControls} canEvaluate={Boolean(item.application.recordBinding && student)}
+          documentReviewEnabled={data?.documentReviewEnabled}
           stateLabel={stateLabel} action={action} run={run} upload={upload} help={help} download={downloadReport}
         />
       ) : (
