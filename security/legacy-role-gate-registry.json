@@ -500,7 +500,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/documents.ts",
-      "sha256": "6e656d89c61ee241abe9c8a5505e121bad479da4e90f97de6f0e21142797ef04",
+      "sha256": "521ce6b1e2f32ca78a0d5dcc4543959ff994a7ac5b5a566cdb03065c4f20de64",
       "routeRegistrations": 14,
       "requireAuth": 14,
       "requireRole": 6,
