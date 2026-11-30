@@ -11795,5 +11795,19 @@
     "searchSources": "Cari sumber",
     "latestReports": "Laporan terbaru yang dipilih",
     "reportHint": "Buka laporan terbaru tiap kasus terpilih. Laporan yang ada tidak dibuat ulang."
+  },
+  "wishlistManage": {
+    "myOrder": "Urutan saya",
+    "feeAsc": "Mata uang, biaya menaik",
+    "feeDesc": "Mata uang, biaya menurun",
+    "view": "Tampilan",
+    "list": "Daftar",
+    "kanban": "Kartu Kanban",
+    "orderHint": "Urutan dan tampilan disimpan untuk akun Anda di browser ini.",
+    "selectPage": "Pilih halaman ini",
+    "selectProgram": "Pilih program",
+    "export": "Ekspor pilihan CSV",
+    "undo": "Urungkan",
+    "removeConfirm": "Hapus {n} program tersimpan dari daftar? Tindakan ini dapat diurungkan."
   }
 }

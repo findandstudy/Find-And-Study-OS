@@ -11794,5 +11794,19 @@
     "searchSources": "Manbalarni qidirish",
     "latestReports": "Tanlangan so‘nggi hisobotlar",
     "reportHint": "Har bir tanlangan ishning so‘nggi hisobotini oching. Mavjud hisobotlar qayta yaratilmaydi."
+  },
+  "wishlistManage": {
+    "myOrder": "Mening tartibim",
+    "feeAsc": "Valyuta, to‘lov o‘sish tartibida",
+    "feeDesc": "Valyuta, to‘lov kamayish tartibida",
+    "view": "Ko‘rinish",
+    "list": "Ro‘yxat",
+    "kanban": "Kanban kartalari",
+    "orderHint": "Tartib va ko‘rinish ushbu brauzerda hisobingiz uchun saqlanadi.",
+    "selectPage": "Shu sahifani tanlash",
+    "selectProgram": "Dasturni tanlash",
+    "export": "Tanlanganlarni CSV eksport",
+    "undo": "Bekor qilish",
+    "removeConfirm": "Ro‘yxatdan {n} saqlangan dasturni olib tashlaysizmi? Bu amalni ortga qaytarish mumkin."
   }
 }

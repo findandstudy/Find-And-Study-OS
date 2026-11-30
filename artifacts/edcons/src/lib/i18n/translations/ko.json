@@ -11794,5 +11794,19 @@
     "searchSources": "출처 검색",
     "latestReports": "선택한 최신 보고서",
     "reportHint": "선택한 각 사례의 최신 보고서를 여세요. 기존 보고서는 다시 생성되지 않습니다."
+  },
+  "wishlistManage": {
+    "myOrder": "내 순서",
+    "feeAsc": "통화, 비용 오름차순",
+    "feeDesc": "통화, 비용 내림차순",
+    "view": "보기",
+    "list": "목록",
+    "kanban": "칸반 카드",
+    "orderHint": "순서와 보기는 이 브라우저에서 계정별로 저장됩니다.",
+    "selectPage": "이 페이지 선택",
+    "selectProgram": "프로그램 선택",
+    "export": "선택 항목 CSV 내보내기",
+    "undo": "실행 취소",
+    "removeConfirm": "저장한 프로그램 {n}개를 목록에서 제거할까요? 이 작업은 취소할 수 있습니다."
   }
 }

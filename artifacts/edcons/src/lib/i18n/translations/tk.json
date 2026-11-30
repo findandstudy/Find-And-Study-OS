@@ -11794,5 +11794,19 @@
     "searchSources": "Çeşmeleri gözle",
     "latestReports": "Saýlanan soňky hasabatlar",
     "reportHint": "Her saýlanan işiň soňky hasabatyny açyň. Bar hasabatlar täzeden döredilmeýär."
+  },
+  "wishlistManage": {
+    "myOrder": "Meniň tertibim",
+    "feeAsc": "Walýuta, töleg ýokarlanýar",
+    "feeDesc": "Walýuta, töleg peselýär",
+    "view": "Görnüş",
+    "list": "Sanaw",
+    "kanban": "Kanban kartlary",
+    "orderHint": "Tertip we görnüş bu brauzerde hasabyňyz üçin saklanýar.",
+    "selectPage": "Şu sahypany saýla",
+    "selectProgram": "Maksatnamany saýla",
+    "export": "Saýlananlary CSV çykar",
+    "undo": "Yza gaýtar",
+    "removeConfirm": "Sanawdan {n} saklanan maksatnamany aýyrmalymy? Bu amaly yzyna gaýtaryp bilersiňiz."
   }
 }

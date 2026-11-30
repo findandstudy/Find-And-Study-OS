@@ -11794,5 +11794,19 @@
     "searchSources": "Buscar fuentes",
     "latestReports": "Últimos informes seleccionados",
     "reportHint": "Abra el último informe de cada caso seleccionado. Los informes existentes no se regeneran."
+  },
+  "wishlistManage": {
+    "myOrder": "Mi orden",
+    "feeAsc": "Moneda, precio ascendente",
+    "feeDesc": "Moneda, precio descendente",
+    "view": "Vista",
+    "list": "Lista",
+    "kanban": "Tarjetas Kanban",
+    "orderHint": "El orden y la vista se guardan para tu cuenta en este navegador.",
+    "selectPage": "Seleccionar esta página",
+    "selectProgram": "Seleccionar programa",
+    "export": "Exportar selección CSV",
+    "undo": "Deshacer",
+    "removeConfirm": "¿Quitar {n} programas guardados de tu lista? Puedes deshacer esta acción."
   }
 }

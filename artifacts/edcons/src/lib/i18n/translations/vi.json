@@ -11794,5 +11794,19 @@
     "searchSources": "Tìm nguồn",
     "latestReports": "Báo cáo mới nhất đã chọn",
     "reportHint": "Mở báo cáo mới nhất cho từng hồ sơ đã chọn. Không tạo lại báo cáo hiện có."
+  },
+  "wishlistManage": {
+    "myOrder": "Thứ tự của tôi",
+    "feeAsc": "Tiền tệ, học phí tăng dần",
+    "feeDesc": "Tiền tệ, học phí giảm dần",
+    "view": "Chế độ xem",
+    "list": "Danh sách",
+    "kanban": "Thẻ Kanban",
+    "orderHint": "Thứ tự và chế độ xem được lưu cho tài khoản của bạn trên trình duyệt này.",
+    "selectPage": "Chọn trang này",
+    "selectProgram": "Chọn chương trình",
+    "export": "Xuất lựa chọn CSV",
+    "undo": "Hoàn tác",
+    "removeConfirm": "Xóa {n} chương trình đã lưu khỏi danh sách? Bạn có thể hoàn tác."
   }
 }

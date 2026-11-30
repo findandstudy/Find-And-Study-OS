@@ -11794,5 +11794,19 @@
     "searchSources": "Rechercher des sources",
     "latestReports": "Derniers rapports sélectionnés",
     "reportHint": "Ouvrez le dernier rapport de chaque dossier sélectionné. Les rapports existants ne sont pas régénérés."
+  },
+  "wishlistManage": {
+    "myOrder": "Mon ordre",
+    "feeAsc": "Devise, frais croissants",
+    "feeDesc": "Devise, frais décroissants",
+    "view": "Affichage",
+    "list": "Liste",
+    "kanban": "Cartes Kanban",
+    "orderHint": "Votre ordre et affichage sont enregistrés pour votre compte dans ce navigateur.",
+    "selectPage": "Sélectionner cette page",
+    "selectProgram": "Sélectionner un programme",
+    "export": "Exporter la sélection CSV",
+    "undo": "Annuler l’action",
+    "removeConfirm": "Retirer {n} programmes enregistrés de votre liste ? Vous pourrez annuler cette action."
   }
 }
