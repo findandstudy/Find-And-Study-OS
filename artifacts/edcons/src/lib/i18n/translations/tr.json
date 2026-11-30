@@ -11771,5 +11771,19 @@
     "searchSources": "Kaynaklarda ara",
     "latestReports": "Seçilenlerin son raporları",
     "reportHint": "Her seçili dosyanın son raporunu açın. Mevcut raporlar yeniden üretilmez."
+  },
+  "wishlistManage": {
+    "myOrder": "Tercih sıram",
+    "feeAsc": "Para birimi, ücret: artan",
+    "feeDesc": "Para birimi, ücret: azalan",
+    "view": "Görünüm",
+    "list": "Liste",
+    "kanban": "Kanban kartları",
+    "orderHint": "Sıralamanız ve görünümünüz bu tarayıcıda hesabınıza özel saklanır.",
+    "selectPage": "Bu sayfayı seç",
+    "selectProgram": "Program seç",
+    "export": "Seçilenleri CSV aktar",
+    "undo": "Geri al",
+    "removeConfirm": "Kaydettiğiniz {n} programı istek listenizden kaldırmak istiyor musunuz? Bu işlemi geri alabilirsiniz."
   }
 }

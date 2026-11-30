@@ -11771,5 +11771,19 @@
     "searchSources": "搜索来源",
     "latestReports": "所选最新报告",
     "reportHint": "打开每个所选个案的最新报告。不会重新生成现有报告。"
+  },
+  "wishlistManage": {
+    "myOrder": "我的顺序",
+    "feeAsc": "币种、费用从低到高",
+    "feeDesc": "币种、费用从高到低",
+    "view": "视图",
+    "list": "列表",
+    "kanban": "看板卡片",
+    "orderHint": "顺序和视图会在此浏览器中按您的账户保存。",
+    "selectPage": "选择本页",
+    "selectProgram": "选择课程",
+    "export": "导出所选CSV",
+    "undo": "撤销",
+    "removeConfirm": "从心愿单移除 {n} 个已保存课程？您可以撤销此操作。"
   }
 }

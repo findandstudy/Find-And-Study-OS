@@ -11771,5 +11771,19 @@
     "searchSources": "Cerca fonti",
     "latestReports": "Ultimi rapporti selezionati",
     "reportHint": "Apri l’ultimo rapporto per ogni pratica selezionata. I rapporti esistenti non vengono rigenerati."
+  },
+  "wishlistManage": {
+    "myOrder": "Il mio ordine",
+    "feeAsc": "Valuta, costo crescente",
+    "feeDesc": "Valuta, costo decrescente",
+    "view": "Vista",
+    "list": "Elenco",
+    "kanban": "Schede Kanban",
+    "orderHint": "Ordine e vista vengono salvati per il tuo account in questo browser.",
+    "selectPage": "Seleziona questa pagina",
+    "selectProgram": "Seleziona programma",
+    "export": "Esporta selezione CSV",
+    "undo": "Annulla azione",
+    "removeConfirm": "Rimuovere {n} programmi salvati dalla lista? Puoi annullare questa azione."
   }
 }

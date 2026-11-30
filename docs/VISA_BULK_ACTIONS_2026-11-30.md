@@ -2,6 +2,10 @@
 
 [Taslak PR64](https://github.com/findandstudy/Find-And-Study-OS/pull/64) · kaynak commit `2d5ab98475239b6810d7795f991d7adcb3e7e1b8`
 
+**Son kabul — dağıtıldı:** WishlistPR65 ile birleşik staging source `5a137a93110d2007a05f9193b6ad45a201fbb6cc`, release `staging-20261130T151418Z-5a137a93110d`. Aşağıdaki önceki auth/deploy bekleme kaydı tarihsel hazırlık kanıtıdır. Sunucu366PASS+1DBSKIP/buildexit0; app-only, aynıDB, UID10042/read-only/healthy ve kapalı entegrasyonlar doğrulandı. Katalog/workflow/ikiPDFhash birebir aynı,38rota/140kaynak ve12+2rapor korunur.
+
+Staging admin UI: Overview/Destinations/Routes/Source/Students seçimleri ve kısmi checkbox görünür. Türkiye pause önizlemesi eligible1/skipped0 ile açılıp Cancel edildi; gerçek katalog durumu değiştirilmedi. Kendi TEST-EDUCATION taslağı yayın önizlemesi eligible0/skipped1, bağımsız reviewer açıklaması ve disabledConfirm ile doğru engellendi. Sekme/öğrenci arama değişiminde seçim temizlenir; tek TEST-SOURCE seçili CSV normal UI'dan indirildi. Rota/kaynak yayını/arşivi yapılmadı; öğrenci Students readonly kaldı. Wishlist ve öğrenci vize/PDF kabul ayrıntısı `STUDENT_WISHLIST_MANAGEMENT_2026-11-30.md` içinde. Admin dar ekranın son kabulü bu turda ayrıca yapılmadı; önceki yerel minimum tablo genişliği kontrolüyle karıştırılmaz.
+
 ## İşlevler
 
 - Destinasyon, rota, kaynak ve yetkili öğrenci listelerinde satır seçimi, görünenlerin tamamını seçme, kısmi seçim göstergesi, seçili satır vurgusu ve seçimi temizleme.
