@@ -11,7 +11,7 @@ Staging kabul kanıtı dağıtımdan sonra eklenir.
 
 ## Staging kabulü
 
-Runtime `b26761ac12a83fefa193bf7258d6fd517cc3baca`, release `staging-20261130T193505Z-b26761ac12a8`, image `findandstudy-staging-app:editorial-b26761ac`. Exact source/clean worktree, yalnız üç frontend dosyası, sıfır backend/shared diff, network-none/non-root build ve app-only/read-only deploy kapıları korundu. İlk deploy denemesi feature/integration branch kimliği eşleşmediği için mutation öncesi durdu; doğru integration ref exact b26761ac ile pinlenerek tekrar geçti. DB container ve dış entegrasyon bayrakları değişmedi.
+Runtime `b26761ac12a83fefa193bf7258d6fd517cc3baca`, release `staging-20261130T193504Z-b26761ac12a8`, image `findandstudy-staging-app:editorial-b26761ac`. Exact source/clean worktree, yalnız üç frontend dosyası, sıfır backend/shared diff, network-none/non-root build ve app-only/read-only deploy kapıları korundu. İlk deploy denemesi feature/integration branch kimliği eşleşmediği için mutation öncesi durdu; doğru integration ref exact b26761ac ile pinlenerek tekrar geçti. DB container ve dış entegrasyon bayrakları değişmedi.
 
 API/UI typecheck/build, mevcut SSR ve regression grupları PASS; mevcut DB gerektiren1test SKIP. Code7398d5c5 exact-head CI Convergence46496105505, Portal46496105500, Institution46496105737 SUCCESS.
 
