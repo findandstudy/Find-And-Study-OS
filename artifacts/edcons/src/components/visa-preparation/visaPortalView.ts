@@ -59,7 +59,7 @@ export function visaPortalView(
     latest,
     historical,
     rows,
-    provided: rows.filter((r) => r.provided && !r.notApplicable).length,
+    provided: rows.filter((r) => r.provided).length,
     missing: rows.filter(
       (r) => r.needsFile && r.check.requirement !== "optional",
     ).length,
