@@ -3831,7 +3831,7 @@
     "documentsCount_one": "{count} दस्तावेज़ अपलोड किया गया",
     "documentsCount_other": "{count} दस्तावेज़ अपलोड किए गए",
     "uploadDocument": "दस्तावेज़ अपलोड करें",
-    "completeStudentInfoFirst": "दस्तावेज़ अपलोड करने से पहले कृपया छात्र जानकारी टैब में अपनी छात्र जानकारी पूरी करें।",
+    "completeStudentInfoFirst": "दस्तावेज़ अपलोड करने से पहले मेरी प्रोफ़ाइल पूरी करें।",
     "noDocumentsYet": "अभी तक कोई दस्तावेज़ नहीं",
     "noDocumentsHint": "अपना पासपोर्ट, डिप्लोमा, ट्रांसक्रिप्ट और अन्य दस्तावेज़ यहाँ अपलोड करें",
     "tableName": "नाम",

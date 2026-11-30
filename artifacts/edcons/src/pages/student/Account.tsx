@@ -62,7 +62,7 @@ export default function StudentAccount() {
 
 function StudentAccountPage({ section }: { section: "profile" | "documents" | "settings" }) {
   const { user } = useAuth(true);
-  const { t, lang, setLang } = useI18n();
+  const { t, lang, dir, setLang } = useI18n();
   const { toast } = useToast();
   const qc = useQueryClient();
 
@@ -229,7 +229,7 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
   const initials = `${user?.firstName?.[0] || ""}${user?.lastName?.[0] || user?.email?.[0] || "?"}`.toUpperCase();
 
   return (
-      <div className="space-y-6 max-w-3xl">
+      <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
         <div>
           <h1 className="text-2xl font-display font-bold text-foreground">{section === "profile" ? t("studentNavigation.myProfile") : section === "documents" ? t("account.myDocuments") : t("dashboard.settings")}</h1>
           {section === "profile" && <p className="text-muted-foreground text-sm mt-1">{t("account.personalDetails")} · {t("account.education")}</p>}
@@ -412,7 +412,7 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
 
         </div>}
         {section === "documents" && <StudentDocumentsTab user={user} studentProfile={studentProfile} />}
-        {section === "settings" && <Tabs defaultValue="language">
+        {section === "settings" && <Tabs defaultValue="language" dir={dir} className="min-w-0">
           <TabsList className="rounded-xl bg-secondary/50 p-1">
             <TabsTrigger value="language" className="rounded-lg gap-2"><Globe className="w-4 h-4" /> {t("account.languageTab")}</TabsTrigger>
             <TabsTrigger value="security" className="rounded-lg gap-2"><Shield className="w-4 h-4" /> {t("account.securityTab")}</TabsTrigger>

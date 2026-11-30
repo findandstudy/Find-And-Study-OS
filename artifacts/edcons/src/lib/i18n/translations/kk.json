@@ -4342,7 +4342,7 @@
     "documentsCount_one": "{count} құжат жүктелді",
     "documentsCount_other": "{count} құжат жүктелді",
     "uploadDocument": "Құжат жүктеу",
-    "completeStudentInfoFirst": "Құжаттарды жүктемес бұрын «Студент мәліметтері» қойындысында студент мәліметтерін толтырыңыз.",
+    "completeStudentInfoFirst": "Құжаттарды жүктемес бұрын «Менің профилім» бетін толтырыңыз.",
     "noDocumentsYet": "Әзірге құжаттар жоқ",
     "noDocumentsHint": "Паспорт, диплом, транскрипт және басқа құжаттарыңызды осында жүктеңіз",
     "tableName": "Атауы",

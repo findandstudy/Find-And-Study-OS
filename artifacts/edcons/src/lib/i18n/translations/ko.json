@@ -4342,7 +4342,7 @@
     "documentsCount_one": "{count} 업로드된 문서",
     "documentsCount_other": "{count} 업로드된 문서",
     "uploadDocument": "문서 업로드",
-    "completeStudentInfoFirst": "문서를 업로드하기 전에 학생 정보 탭에서 학생 정보를 작성하세요.",
+    "completeStudentInfoFirst": "문서를 업로드하기 전에 내 프로필을 작성하세요.",
     "noDocumentsYet": "아직 문서가 없습니다",
     "noDocumentsHint": "여권, 졸업장, 성적 증명서 및 기타 파일을 업로드하세요. 여기 문서",
     "tableName": "이름",

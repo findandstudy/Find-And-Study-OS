@@ -3882,7 +3882,7 @@
     "documentsCount_one": "Загружен {count} документ",
     "documentsCount_other": "Загружено документов: {count}",
     "uploadDocument": "Загрузить документ",
-    "completeStudentInfoFirst": "Пожалуйста, заполните данные студента во вкладке «Данные студента» перед загрузкой документов.",
+    "completeStudentInfoFirst": "Заполните «Мой профиль» перед загрузкой документов.",
     "noDocumentsYet": "Документов пока нет",
     "noDocumentsHint": "Загрузите сюда паспорт, диплом, транскрипт и другие документы",
     "tableName": "Название",

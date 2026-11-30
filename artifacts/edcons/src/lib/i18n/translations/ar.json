@@ -3882,7 +3882,7 @@
     "documentsCount_one": "تم تحميل {count} مستند",
     "documentsCount_other": "تم تحميل {count} مستندات",
     "uploadDocument": "تحميل مستند",
-    "completeStudentInfoFirst": "يرجى إكمال بيانات الطالب من تبويب بيانات الطالب قبل تحميل المستندات.",
+    "completeStudentInfoFirst": "أكمل ملفك الشخصي قبل تحميل المستندات.",
     "noDocumentsYet": "لا توجد مستندات بعد",
     "noDocumentsHint": "حمّل جواز سفرك ودبلومتك وكشف درجاتك ومستنداتك الأخرى هنا",
     "tableName": "الاسم",

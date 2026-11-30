@@ -4342,7 +4342,7 @@
     "documentsCount_one": "{count} documento enviado",
     "documentsCount_other": "{count} documentos enviados",
     "uploadDocument": "Carregar documento",
-    "completeStudentInfoFirst": "Preencha suas informações do aluno na guia Informações do aluno antes de enviar os documentos.",
+    "completeStudentInfoFirst": "Preencha Meu perfil antes de enviar documentos.",
     "noDocumentsYet": "Nenhum documento ainda",
     "noDocumentsHint": "Faça upload do seu passaporte, diploma, histórico escolar e outros documentos aqui",
     "tableName": "Nome",

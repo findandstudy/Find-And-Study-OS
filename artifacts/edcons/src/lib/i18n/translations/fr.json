@@ -3882,7 +3882,7 @@
     "documentsCount_one": "{count} document téléchargé",
     "documentsCount_other": "{count} documents téléchargés",
     "uploadDocument": "Télécharger un document",
-    "completeStudentInfoFirst": "Veuillez compléter vos infos étudiant dans l'onglet Infos étudiant avant de télécharger des documents.",
+    "completeStudentInfoFirst": "Complétez Mon profil avant de téléverser des documents.",
     "noDocumentsYet": "Aucun document pour l'instant",
     "noDocumentsHint": "Téléchargez ici votre passeport, diplôme, relevé de notes et autres documents",
     "tableName": "Nom",
