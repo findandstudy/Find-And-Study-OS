@@ -17,6 +17,7 @@ test("proposal is self-owned and consent is required on the server before claim"
   assert.throws(()=>store.claim(p.id,18,{},true));
   assert.throws(()=>store.claim(p.id,18,{role:"admin"} as any,true));
   assert.equal(store.get(p.id,18).state,"ready");
+  assert.throws(()=>store.create({...input,current:{address:"x".repeat(65537)}}));
 });
 test("concurrent approvals are excluded and exact successful retries are idempotent",()=>{
   const store=new IntakeProposalStore(); const p=store.create({...input});

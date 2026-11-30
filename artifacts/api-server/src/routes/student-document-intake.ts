@@ -38,6 +38,7 @@ router.post("/students/me/document-intake/preview", requireAuth, requireRole("st
     if (docs.length !== input.data.documentIds.length) { res.status(404).json({ error: "INTAKE_DOCUMENT_NOT_FOUND" }); return; }
     const [user] = await db.select({ firstName: usersTable.firstName, lastName: usersTable.lastName }).from(usersTable).where(eq(usersTable.id, req.user!.id));
     const current = Object.fromEntries(INTAKE_KEYS.map(k => [k, (student as any)[k] ?? null]));
+    if(JSON.stringify({current,user}).length>32768){res.status(422).json({error:"INTAKE_PROFILE_LIMIT"});return;}
     const evidence=evidenceHash(docs);
     const cached=proposals.find(req.user!.id,evidence,input.data.mode,current);
     if(cached&&JSON.stringify(cached.userNames)===JSON.stringify(user)){res.json({proposalId:cached.id,expiresAt:cached.expires,mode:cached.mode,fields:cached.fields,types:cached.types,current,documentIds:cached.documentIds});return;}
