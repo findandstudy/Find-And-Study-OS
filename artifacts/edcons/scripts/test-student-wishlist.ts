@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
+import { loadWishlistCatalog, wishlistCatalogRow } from "../src/lib/wishlistCatalog";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   filterWishlist,
   moveWishlist,
   runWishlistBatch,
-  wishlistCsv,
   wishlistFee,
   wishlistOrder,
   type WishlistProgram,
@@ -159,19 +160,35 @@ test("empty, duplicate, nonpositive, noninteger and over-page-limit mutations ar
       /invalid_selection/,
     );
 });
-test("CSV preserves UTF-8/quoting, neutralizes formulas and keeps currency codes", () => {
-  const csv = wishlistCsv(
-    [
-      {
-        ...programs[0]!,
-        name: '=HYPERLINK("bad")',
-        universityName: "İstanbul, TEST\nUniversity",
-      },
-    ],
-    today,
-  );
-  assert.ok(csv.startsWith("\uFEFF"));
-  assert.ok(csv.includes('"\'=HYPERLINK(""bad"")"'));
-  assert.ok(csv.includes('"CAD"'));
-  assert.ok(csv.includes("İstanbul, TEST\nUniversity"));
+
+test("catalogue hydration is page bounded, preserves selection order and caps concurrency at four", async () => {
+  let active=0,max=0;
+  const rows=await loadWishlistCatalog([8,2,3,4,5,6], async id => {
+    active++; max=Math.max(max,active);
+    await new Promise(resolve => setTimeout(resolve, 2));
+    active--;
+    return {id,name:`Program ${id}`,universityId:1,universityName:"TEST"};
+  });
+  assert.equal(max,4);
+  assert.deepEqual(rows.map(row=>row.id),[8,2,3,4,5,6]);
+});
+test("catalogue rejects forged IDs, mismatched responses and over-page batches before producing output", async () => {
+  for(const ids of [[0],[1,1],Array.from({length:101},(_,i)=>i+1)])
+    await assert.rejects(loadWishlistCatalog(ids,async()=>assert.fail("must not fetch")),/invalid_selection/);
+  await assert.rejects(loadWishlistCatalog([1],async()=>({id:2,name:"wrong",universityId:1,universityName:"TEST"})),/program_mismatch/);
+  assert.deepEqual(await loadWishlistCatalog([1],async()=>undefined),[]);
+});
+test("rich course finder rows retain school/fee details but cannot revive an expired saved fee", () => {
+  const catalog={id:1,name:"Current name",universityId:12,universityName:"TEST",tuitionFee:10000,discountedFee:9000,intakes:"Sep",universityType:"public",enrollmentFee:150};
+  const result=wishlistCatalogRow({...programs[0]!,priceValidUntil:"2026-11-29"},catalog,today);
+  assert.equal(result.tuitionFee,null);assert.equal(result.discountedFee,null);
+  assert.equal(result.enrollmentFee,150);assert.equal(result.intakes,"Sep");assert.equal(result.universityType,"public");
+  assert.equal(wishlistCatalogRow({...programs[0]!,tuitionFee:null,discountedFee:500},undefined,today).tuitionFee,500);
+});
+test("Wishlist shares Course Finder cards, dialogs and PDF generator without student commercial disclosure or spreadsheet export", () => {
+  const source=readFileSync(new URL("../src/pages/student/Wishlist.tsx",import.meta.url),"utf8");
+  assert.match(source,/<ProgramCard /);assert.match(source,/<ProgramInfoDialog /);assert.match(source,/<ApplyDialog /);
+  assert.match(source,/import\("@\/lib\/generateProposalPdf"\)/);
+  assert.match(source,/showCommission: false, hideServiceFee: true/);
+  assert.doesNotMatch(source,/wishlistCsv|text\/csv|XLSX|writeFile\(/);
 });

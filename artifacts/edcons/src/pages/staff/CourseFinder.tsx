@@ -80,7 +80,7 @@ async function apiFetch(url: string, opts?: RequestInit) {
   return courseFinderApiFetch(url, { ...opts, headers });
 }
 
-type Program = {
+export type Program = {
   id: number;
   name: string;
   description?: string | null;
@@ -154,7 +154,7 @@ type CourseFinderPage = {
   meta: { total: number; page: number; limit: number; totalPages: number };
 };
 
-type PdfSettings = {
+export type PdfSettings = {
   companyName?: string;
   publicBrandName?: string;
   companyEmail?: string;
@@ -1591,8 +1591,8 @@ function ProgramListViewBody({ programs, wishlistIds, selectedIds, showCommissio
   );
 }
 
-function ProgramCard(props: any) { const { t } = useI18n(); return <ProgramCardBody {...props} t={t} />; }
-function ProgramCardBody({ program: p, isWishlisted, onToggleWishlist, onInfo, onApply, onUniversityClick, showCommission, showServiceFee, agentShareRate, showWishlist = true, isSelected, onToggleSelect, t }: {
+export function ProgramCard(props: any) { const { t } = useI18n(); return <ProgramCardBody {...props} t={t} />; }
+function ProgramCardBody({ program: p, isWishlisted, onToggleWishlist, onInfo, onApply, onUniversityClick, showCommission, showServiceFee, agentShareRate, showWishlist = true, isSelected, onToggleSelect, extraActions, selectionLabel, t }: {
   program: Program;
   isWishlisted: boolean;
   onToggleWishlist: () => void;
@@ -1605,6 +1605,8 @@ function ProgramCardBody({ program: p, isWishlisted, onToggleWishlist, onInfo, o
   showWishlist?: boolean;
   isSelected: boolean;
   onToggleSelect: () => void;
+  extraActions?: React.ReactNode;
+  selectionLabel?: string;
   t: (k: string, vars?: Record<string, string>) => string;
 }) {
   const { lang: uiLanguage } = useUiLanguage();
@@ -1622,7 +1624,7 @@ function ProgramCardBody({ program: p, isWishlisted, onToggleWishlist, onInfo, o
       {/* ── Banner (white) ── */}
       <div className="flex items-center gap-2.5 px-3 py-3 border-b border-border/50 bg-card">
         {/* Select */}
-        <button onClick={onToggleSelect} className="shrink-0 p-0.5 rounded hover:bg-muted/80 transition-colors" title={isSelected ? "Deselect" : "Select for proposal"}>
+        <button onClick={onToggleSelect} aria-label={selectionLabel} aria-pressed={isSelected} className="shrink-0 p-0.5 rounded hover:bg-muted/80 transition-colors" title={isSelected ? "Deselect" : "Select for proposal"}>
           {isSelected ? <CheckSquare className="w-4 h-4 text-primary" /> : <Square className="w-4 h-4 text-muted-foreground/30 group-hover:text-muted-foreground" />}
         </button>
         {/* Logo */}
@@ -1653,6 +1655,7 @@ function ProgramCardBody({ program: p, isWishlisted, onToggleWishlist, onInfo, o
           {p.universityType && <Badge variant="outline" className="text-[10px] px-2 py-0 h-[18px] font-medium">{p.universityType}</Badge>}
           {p.degree && <Badge className="text-[10px] px-2 py-0 h-[18px] bg-primary text-primary-foreground font-medium">{p.degree}</Badge>}
         </div>
+        {extraActions}
         {/* Wishlist */}
         {showWishlist && (
           <button onClick={onToggleWishlist} className="shrink-0 p-1.5 rounded-full hover:bg-muted/80 transition-colors" title={isWishlisted ? "Remove from wishlist" : "Add to wishlist"}>
@@ -1813,7 +1816,7 @@ function ProgramCardBody({ program: p, isWishlisted, onToggleWishlist, onInfo, o
   );
 }
 
-function UniversityInfoDialog({ program: p, onClose }: {
+export function UniversityInfoDialog({ program: p, onClose }: {
   program: Program | null;
   onClose: () => void;
 }) {
@@ -1950,7 +1953,7 @@ function UniversityInfoDialog({ program: p, onClose }: {
   );
 }
 
-function ProgramInfoDialog({ program: p, onClose, showCommission, agentShareRate, showApplicationFee = false, showServiceFee = false }: {
+export function ProgramInfoDialog({ program: p, onClose, showCommission, agentShareRate, showApplicationFee = false, showServiceFee = false }: {
   program: Program | null;
   onClose: () => void;
   showCommission: boolean;
@@ -2325,7 +2328,7 @@ function ApplyDropZone({ docType, uploaded, onFile, onUpload, onRemove }: {
   );
 }
 
-function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, hideServiceFee = false, showCommission = false }: { program: Program | null; onClose: () => void; currentUser: any; agentShareRate?: number | null | undefined; hideServiceFee?: boolean; showCommission?: boolean }) {
+export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, hideServiceFee = false, showCommission = false }: { program: Program | null; onClose: () => void; currentUser: any; agentShareRate?: number | null | undefined; hideServiceFee?: boolean; showCommission?: boolean }) {
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
   const isStudentUser = currentUser?.role === "student";
