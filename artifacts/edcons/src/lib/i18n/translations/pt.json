@@ -11789,5 +11789,24 @@
   "studentNavigation": {
     "myProfile": "Meu perfil",
     "visaProcess": "Processo de visto"
+  },
+  "studentIntake": {
+    "hint": "Os arquivos são guardados nos seus documentos. Revise e selecione os dados antes de alterar o perfil. A leitura por IA não verifica o documento.",
+    "readConsent": "Autorizo o serviço de IA configurado a ler estes arquivos.",
+    "approveConsent": "Revisei os dados selecionados e aprovo atualizar o meu perfil.",
+    "read": "Ler com IA",
+    "saveOnly": "Salvar apenas documentos",
+    "manual": "Preencher manualmente",
+    "unavailable": "Arquivos salvos. IA indisponível; tente novamente ou preencha manualmente.",
+    "filesSaved": "Documentos salvos. O perfil não foi alterado.",
+    "profileSaved": "Os dados aprovados foram salvos no perfil.",
+    "changed": "Este dado difere do perfil atual.",
+    "fileLimit": "Até 5 arquivos, 5 MB por arquivo, 10 MB no total. IA: PDF, JPG e PNG.",
+    "refresh": "Atualize a revisão e confira valores, datas e nomes antes de tentar novamente.",
+    "noFields": "Não foram encontrados dados legíveis do perfil. Os documentos continuam salvos.",
+    "title": "Carregar documento · AI",
+    "review": "Meu perfil",
+    "current": "Perfil",
+    "approve": "Salvar alterações"
   }
 }

@@ -1,3 +1,4 @@
+import { StudentDocumentIntake } from "@/components/StudentDocumentIntake";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { lazy, Suspense, useState, useEffect, useRef, useMemo } from "react";
 import { useProgramDocRequirements, useResolveDocMeta } from "@/lib/programDocTypes";
@@ -376,6 +377,10 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
   const [existingDocs, setExistingDocs] = useState<ExistingDocInfo[]>([]);
   const [replacedTypes, setReplacedTypes] = useState<Set<string>>(new Set());
   const [profileLoaded, setProfileLoaded] = useState(false);
+  const [studentIntakeType,setStudentIntakeType]=useState<string|null>(null);
+  const [studentIntakeRevision,setStudentIntakeRevision]=useState(0);
+  const [studentIntakeDocumentIds,setStudentIntakeDocumentIds]=useState<number[]>([]);
+  useEffect(()=>{setStudentIntakeDocumentIds([]);setStudentIntakeType(null);},[open,program?.id]);
   const applicationSessionRef = useRef(
     globalThis.crypto?.randomUUID?.() || `app-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
@@ -445,7 +450,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
       }
     })();
     return () => { cancelled = true; };
-  }, [open, isLoggedInStudent, user?.id]);
+  }, [open, isLoggedInStudent, user?.id, studentIntakeRevision]);
 
   // Pull the effective program+degree document policy from the catalog.
   // A configured empty list stays empty; a failed request is fail-closed.
@@ -500,6 +505,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
   const stepIndex = step === "personal" ? 0 : step === "documents" || step === "analyzing" ? 1 : step === "review" ? 2 : 2;
 
   function reset() {
+    setStudentIntakeType(null);
     applicationSessionRef.current = globalThis.crypto?.randomUUID?.() || `app-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     setStep("personal");
     setDocs({});
@@ -578,6 +584,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
   }
 
   async function analyzeDocuments() {
+    if(isLoggedInStudent)return;
     const uploadedDocs = Object.values(docs);
     if (uploadedDocs.length === 0) {
       toast({ title: t("apply.uploadAtLeastOne"), variant: "destructive" });
@@ -756,7 +763,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
         mediaType: d.mediaType,
         sizeBytes: d.file.size,
       }));
-      const reuseDocumentIds = Object.values(reusableForProgram).map(r => r.id);
+      const reuseDocumentIds = [...new Set([...Object.values(reusableForProgram).map(r => r.id),...studentIntakeDocumentIds])];
       const resp = await fetch(`${BASE_URL}/api/public/apply`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -951,7 +958,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
                 <h3 className="font-semibold text-sm">{t("apply.aiDocAnalysis")}</h3>
               </div>
               <p className="text-xs text-muted-foreground">
-                {t("apply.aiDocAnalysisDesc")}
+                {isLoggedInStudent?t("studentIntake.hint"):t("apply.aiDocAnalysisDesc")}
               </p>
             </div>
 
@@ -974,6 +981,10 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
               </div>
             )}
 
+            {isLoggedInStudent&&<>
+              <StudentDocumentIntake open={studentIntakeType!==null} initialType={studentIntakeType||"other"} onClose={()=>setStudentIntakeType(null)} onSaved={ids=>{setStudentIntakeDocumentIds(old=>[...new Set([...old,...ids])]);setStudentIntakeRevision(v=>v+1);}}/>
+              {docTypes.length===0&&<Button variant="outline" onClick={()=>setStudentIntakeType("other")}>{t("studentIntake.title")}</Button>}
+            </>}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {docTypes.map((dt) => {
                 const reused = reusableForProgram[dt.key];
@@ -995,6 +1006,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
                     </div>
                   );
                 }
+                if(isLoggedInStudent)return <Button key={dt.key} variant="outline" className="min-h-24 h-auto whitespace-normal flex flex-col gap-2" onClick={()=>setStudentIntakeType(dt.key)}><span>{dt.icon}</span><span>{t(dt.labelKey)}</span><span className="text-xs">{t("studentIntake.title")}</span></Button>;
                 return (
                   <DropZone
                     key={dt.key}
@@ -1023,7 +1035,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program 
             )}
 
             <div className="flex gap-3">
-              {newUploadsCount > 0 && (
+              {!isLoggedInStudent && newUploadsCount > 0 && (
                 <Button onClick={analyzeDocuments} className="flex-1 rounded-xl gap-2" disabled={missingRequired.length > 0 || programReqsLoading || programReqsError}>
                   <Sparkles className="w-4 h-4" /> {t("apply.analyzeWithAi")}
                 </Button>

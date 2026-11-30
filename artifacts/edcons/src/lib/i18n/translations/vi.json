@@ -11789,5 +11789,24 @@
   "studentNavigation": {
     "myProfile": "Hồ sơ của tôi",
     "visaProcess": "Quy trình thị thực"
+  },
+  "studentIntake": {
+    "hint": "Tệp được lưu trong tài liệu của bạn. Kiểm tra và chọn thông tin trước khi đổi hồ sơ. AI đọc không có nghĩa là tài liệu đã được xác minh.",
+    "readConsent": "Tôi cho phép dịch vụ AI đã cấu hình đọc các tệp này.",
+    "approveConsent": "Tôi đã kiểm tra thông tin đã chọn và đồng ý cập nhật hồ sơ.",
+    "read": "Đọc bằng AI",
+    "saveOnly": "Chỉ lưu tài liệu",
+    "manual": "Nhập thủ công",
+    "unavailable": "Đã lưu tệp. AI chưa khả dụng; thử lại hoặc nhập thủ công.",
+    "filesSaved": "Đã lưu tài liệu. Hồ sơ chưa thay đổi.",
+    "profileSaved": "Thông tin đã duyệt đã được lưu vào hồ sơ.",
+    "changed": "Thông tin này khác với hồ sơ hiện tại.",
+    "fileLimit": "Tối đa 5 tệp, 5 MB mỗi tệp, tổng 10 MB. AI: PDF, JPG và PNG.",
+    "refresh": "Làm mới phần kiểm tra và kiểm tra giá trị, ngày và tên trước khi thử lại.",
+    "noFields": "Không tìm thấy thông tin hồ sơ có thể đọc. Tài liệu vẫn được lưu.",
+    "title": "Tải tài liệu lên · AI",
+    "review": "Hồ sơ của tôi",
+    "current": "Hồ sơ",
+    "approve": "Lưu thay đổi"
   }
 }

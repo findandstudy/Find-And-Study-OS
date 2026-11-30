@@ -11790,5 +11790,24 @@
   "studentNavigation": {
     "myProfile": "Profil Saya",
     "visaProcess": "Proses Visa"
+  },
+  "studentIntake": {
+    "hint": "Berkas disimpan di dokumen Anda. Periksa dan pilih informasi sebelum mengubah profil. Pembacaan AI bukan verifikasi dokumen.",
+    "readConsent": "Saya mengizinkan layanan AI yang dikonfigurasi membaca berkas ini.",
+    "approveConsent": "Saya telah memeriksa informasi terpilih dan menyetujui pembaruan profil.",
+    "read": "Baca dengan AI",
+    "saveOnly": "Simpan dokumen saja",
+    "manual": "Isi manual",
+    "unavailable": "Berkas tersimpan. AI tidak tersedia; coba lagi atau isi manual.",
+    "filesSaved": "Dokumen tersimpan. Profil tidak berubah.",
+    "profileSaved": "Informasi yang disetujui telah disimpan ke profil.",
+    "changed": "Informasi ini berbeda dari profil saat ini.",
+    "fileLimit": "Maksimal 5 berkas, 5 MB per berkas, total 10 MB. AI: PDF, JPG dan PNG.",
+    "refresh": "Segarkan peninjauan dan periksa nilai, tanggal, serta nama sebelum mencoba lagi.",
+    "noFields": "Informasi profil yang terbaca tidak ditemukan. Dokumen tetap tersimpan.",
+    "title": "Unggah dokumen · AI",
+    "review": "Profil Saya",
+    "current": "Profil",
+    "approve": "Simpan perubahan"
   }
 }

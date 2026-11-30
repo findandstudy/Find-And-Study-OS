@@ -1,0 +1,116 @@
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { customFetch } from "@workspace/api-client-react";
+import { useAuth } from "@/hooks/use-auth";
+import { useI18n } from "@/hooks/use-i18n";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { DocumentScanner } from "@/components/DocumentScanner";
+import { createDocumentRecord, uploadDocumentFile } from "@/lib/uploadDocumentFile";
+import { validateApplicationDocumentFileObj } from "@/lib/fileUploadValidation";
+import { Loader2, Camera, CheckCircle2 } from "lucide-react";
+
+const TYPES = ["passport", "diploma", "transcript", "photo", "language_certificate", "cv", "motivation_letter", "recommendation", "other"];
+const FIELDS: Record<string,string> = { firstName:"firstName",lastName:"lastName",nationality:"nationality",dateOfBirth:"dateOfBirth",passportNumber:"passportNumber",passportIssueDate:"issueDate",passportExpiry:"expiryDate",motherName:"motherName",fatherName:"fatherName",address:"address",highSchool:"highSchool",universityBachelor:"universityBachelor",universityMaster:"universityMaster",graduationYear:"graduationYear",gpa:"gpa",languageScore:"languageScore" };
+type Item = { file: File; type: string };
+type Proposal = { proposalId: string; fields: Record<string,string|number>; current: Record<string,unknown>; mode: "ai"|"manual"; types?:Record<string,string> };
+
+export function StudentDocumentIntake({open,onClose,initialType="other",applicationId,noteId,onSaved}: {
+  open:boolean;onClose:()=>void;initialType?:string;applicationId?:number;noteId?:number;onSaved?:(documentIds:number[])=>void;
+}) {
+  const {user}=useAuth(true); const {t}=useI18n(); const qc=useQueryClient();
+  const owner=useRef(user?.id); owner.current=user?.id;
+  const alive=useRef(true);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
+  const [boundOwner,setBoundOwner]=useState(user?.id);
+  const pendingObjects=useRef<Record<number,Awaited<ReturnType<typeof uploadDocumentFile>>>>({});
+  const [items,setItems]=useState<Item[]>([]); const [saved,setSaved]=useState<number[]>([]);
+  const [readConsent,setReadConsent]=useState(false); const [approveConsent,setApproveConsent]=useState(false);
+  const [busy,setBusy]=useState(false); const [error,setError]=useState(""); const [done,setDone]=useState(false);
+  const [proposal,setProposal]=useState<Proposal|null>(null); const [values,setValues]=useState<Record<string,string>>({});
+  const [approvedTypes,setApprovedTypes]=useState<Record<string,string>>({});
+  const [selected,setSelected]=useState<Record<string,boolean>>({}); const [scanner,setScanner]=useState(false);
+  const {data:profile}=useQuery<any>({queryKey:["student-intake-profile",user?.id],queryFn:()=>customFetch("/api/students/me"),enabled:open&&user?.role==="student",retry:false});
+  useEffect(()=>{if(open){setBoundOwner(user?.id);pendingObjects.current={};setItems([]);setSaved([]);setReadConsent(false);setApproveConsent(false);setProposal(null);setValues({});setSelected({});setApprovedTypes({});setError("");setDone(false);setScanner(false);}},[open,user?.id]);
+  function addFiles(files:File[]) {
+    if(busy||saved.length||Object.keys(pendingObjects.current).length)return;
+    const next=[...new Map([...items,...files.map(file=>({file,type:initialType}))].map(x=>[`${x.file.name}|${x.file.size}|${x.file.lastModified}`,x])).values()];
+    if(next.length>5||next.reduce((n,x)=>n+x.file.size,0)>10*1024*1024||files.some(f=>!validateApplicationDocumentFileObj(f).valid)){setError(t("studentIntake.fileLimit"));return;}
+    setItems(next);setError("");
+  }
+  async function invalidate(documentIds:number[]=saved){for(const key of ["student-documents","apply-existing-docs","student-me","student-intake-profile","course-finder-self-student","student-missing-docs","/api/auth/me"])await qc.invalidateQueries({queryKey:[key]});onSaved?.(documentIds);}
+  async function prepare(mode:"ai"|"manual"|"save") {
+    if(!profile?.id||!user||busy||!items.length||(mode==="ai"&&!readConsent))return;
+    const actor=user.id; const assertOwner=()=>{if(!alive.current||owner.current!==actor)throw new Error("account changed");};
+    setBusy(true);setError(""); let ids=[...saved];
+    try{
+      // Resume partial batches using registered IDs. Never overwrite an existing file.
+      for(let i=ids.length;i<items.length;i++){
+        assertOwner();const item=items[i];
+        let uploaded=pendingObjects.current[i];
+        if(uploaded){
+          const known=await customFetch<any[]>("/api/documents");assertOwner();
+          const found=known.find(d=>d.fileKey===uploaded.fileKey&&d.studentId===profile.id&&(d.applicationId??null)===(applicationId??null));
+          if(found){ids=[...ids,found.id];setSaved(ids);continue;}
+        }else{uploaded=await uploadDocumentFile(item.file);assertOwner();pendingObjects.current[i]=uploaded;}
+        const doc=await createDocumentRecord({name:`${profile.firstName} ${profile.lastName} - ${item.file.name}`,type:item.type,studentId:profile.id,applicationId,respondingToNoteId:i===0?noteId:undefined,...uploaded,originalFileName:item.file.name});assertOwner();
+        ids=[...ids,doc.id];setSaved(ids);
+      }
+      await invalidate(ids);assertOwner();
+      if(mode==="save"){setDone(true);return;}
+      const next=await customFetch<Proposal>("/api/students/me/document-intake/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({documentIds:ids,mode,consent:true})});assertOwner();
+      setProposal(next);setValues(Object.fromEntries(Object.keys(next.mode==="manual"?FIELDS:next.fields).map(k=>[k,String(next.fields[k]??next.current[k]??"")])));setSelected({});setApprovedTypes({});setApproveConsent(false);
+    }catch{if(alive.current&&owner.current===actor)setError(ids.length===items.length?t("studentIntake.unavailable"):t("account.toastUploadFailed"));}
+    finally{if(alive.current&&owner.current===actor)setBusy(false);}
+  }
+  async function approve(){
+    if(!proposal||!approveConsent||busy)return;
+    const changes=Object.fromEntries(Object.entries(values).filter(([k,v])=>selected[k]&&v.trim()).map(([k,v])=>[k,k==="graduationYear"?Number(v):v]));
+    if(!Object.keys(changes).length&&!Object.keys(approvedTypes).length)return;
+    setBusy(true);setError("");const actor=user?.id;
+    try{await customFetch("/api/students/me/document-intake/approve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({proposalId:proposal.proposalId,changes,documentTypes:approvedTypes,consent:true})});if(!alive.current||owner.current!==actor)return;await invalidate();setDone(true);}
+    catch{if(alive.current&&owner.current===actor)setError(t("studentIntake.refresh"));}finally{if(alive.current&&owner.current===actor)setBusy(false);}
+  }
+  return <>
+    <Dialog open={open&&user?.role==="student"&&boundOwner===user.id} onOpenChange={v=>{if(!v&&!busy)onClose();}}>
+      <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto" onEscapeKeyDown={e=>{if(busy)e.preventDefault();}} onInteractOutside={e=>{if(busy)e.preventDefault();}}>
+        <DialogHeader><DialogTitle>{t("studentIntake.title")}</DialogTitle></DialogHeader>
+        <p className="text-sm text-muted-foreground">{t("studentIntake.hint")}</p>
+        {done?<div role="status" className="space-y-4"><CheckCircle2 className="text-green-600"/><p>{t(proposal?"studentIntake.profileSaved":"studentIntake.filesSaved")}</p><Button onClick={onClose}>{t("common.close")}</Button></div>:<>
+          {!proposal&&<>
+            <Label className="block rounded-xl border-2 border-dashed p-6 text-center cursor-pointer" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();addFiles(Array.from(e.dataTransfer.files));}}>
+              {t("account.dragOrClick")}
+              <Input type="file" multiple accept="application/pdf,image/jpeg,image/png" className="mt-3" disabled={busy||!!saved.length||!!Object.keys(pendingObjects.current).length} onChange={e=>addFiles(Array.from(e.target.files||[]))}/>
+            </Label>
+            <p className="text-xs text-muted-foreground">{t("studentIntake.fileLimit")}</p>
+            <Button variant="outline" disabled={busy||!!saved.length||!!Object.keys(pendingObjects.current).length} onClick={()=>setScanner(true)}><Camera className="h-4 w-4 mr-2"/>{t("scanner.scanWithCamera")}</Button>
+            <ul className="space-y-2">{items.map((item,i)=><li key={i} className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm"><span className="min-w-0 flex-1 break-words">{item.file.name}</span>{saved[i]?<CheckCircle2 className="w-4 h-4 text-green-600"/>:<><select aria-label={`${t("account.documentType")}: ${item.file.name}`} value={item.type} disabled={busy||!!Object.keys(pendingObjects.current).length} className="max-w-full rounded-lg border p-2" onChange={e=>setItems(xs=>xs.map((x,n)=>n===i?{...x,type:e.target.value}:x))}>{[...new Set([initialType,...TYPES])].map(type=><option key={type} value={type}>{t(`docTypes.${type}`)===`docTypes.${type}`?type:t(`docTypes.${type}`)}</option>)}</select><Button variant="ghost" disabled={busy||!!Object.keys(pendingObjects.current).length} onClick={()=>setItems(xs=>xs.filter((_,n)=>n!==i))}>{t("common.remove")}</Button></>}</li>)}</ul>
+            <label className="flex gap-2 text-sm"><input type="checkbox" checked={readConsent} disabled={busy} onChange={e=>setReadConsent(e.target.checked)}/><span>{t("studentIntake.readConsent")}</span></label>
+            <div className="flex flex-wrap gap-2"><Button disabled={!items.length||!profile?.id||!readConsent||busy} onClick={()=>void prepare("ai")}>{busy&&<Loader2 className="w-4 h-4 mr-2 animate-spin"/>}{t("studentIntake.read")}</Button><Button variant="outline" disabled={!items.length||!profile?.id||busy} onClick={()=>void prepare("save")}>{t("studentIntake.saveOnly")}</Button>{saved.length===items.length&&saved.length>0&&<Button variant="outline" disabled={busy} onClick={()=>void prepare("manual")}>{t("studentIntake.manual")}</Button>}</div>
+          </>}
+          {proposal&&<div className="space-y-4">
+            <h3 className="font-semibold">{t("studentIntake.review")}</h3>
+            {proposal.mode==="manual"&&<p className="text-xs text-muted-foreground">{t("studentIntake.manual")}</p>}
+            <ul className="text-xs text-muted-foreground">{items.map((x,i)=><li key={i}>{x.file.name}</li>)}</ul>
+            {!!Object.keys(proposal.types||{}).length&&<div className="rounded-xl border p-3 space-y-2"><h4 className="font-medium text-sm">{t("account.documentType")}</h4>{saved.map((id,i)=>proposal.types?.[id]&&<label key={id} className="flex flex-wrap gap-2 text-sm"><input type="checkbox" checked={!!approvedTypes[id]} onChange={e=>setApprovedTypes(old=>{const next={...old};if(e.target.checked)next[id]=proposal.types![id];else delete next[id];return next;})}/><span className="break-words">{items[i]?.file.name}: {t(`docTypes.${proposal.types![id]}`)}</span></label>)}</div>}
+            {!Object.keys(values).length&&<p>{t("studentIntake.noFields")}</p>}
+            {proposal.mode==="ai"&&<Button variant="outline" disabled={busy} onClick={()=>void prepare("manual")}>{t("studentIntake.manual")}</Button>}
+            {Object.entries(values).map(([key,value])=><div key={key} className="rounded-xl border p-3 space-y-2">
+              <label className="flex items-center gap-2 font-medium text-sm"><input type="checkbox" checked={!!selected[key]} disabled={busy} onChange={e=>setSelected(s=>({...s,[key]:e.target.checked}))}/>{t(`account.${FIELDS[key]}`)}</label>
+              <p className="text-xs text-muted-foreground break-words">{t("studentIntake.current")}: {String(proposal.current[key]??"—")}</p>
+              <Input aria-label={t(`account.${FIELDS[key]}`)} value={value} disabled={busy} onChange={e=>setValues(v=>({...v,[key]:e.target.value}))}/>
+              {proposal.current[key]!=null&&String(proposal.current[key])!==value&&<p className="text-xs text-amber-700">{t("studentIntake.changed")}</p>}
+            </div>)}
+            <label className="flex gap-2 text-sm"><input type="checkbox" checked={approveConsent} disabled={busy} onChange={e=>setApproveConsent(e.target.checked)}/><span>{t("studentIntake.approveConsent")}</span></label>
+            <Button disabled={busy||!approveConsent||!Object.keys(approvedTypes).length&&!Object.keys(selected).some(k=>selected[k]&&values[k]?.trim())} onClick={()=>void approve()}>{t("studentIntake.approve")}</Button>
+          </div>}
+          {error&&<><p role="alert" className="text-sm text-destructive">{error}</p>{proposal&&<Button variant="outline" disabled={busy} onClick={()=>void prepare(proposal.mode)}>{t("common.retry")}</Button>}</>}
+          <Button variant="ghost" disabled={busy} onClick={onClose}>{t("account.cancelBtn")}</Button>
+        </>}
+      </DialogContent>
+    </Dialog>
+    <DocumentScanner open={scanner&&boundOwner===user?.id} onClose={()=>setScanner(false)} onCapture={file=>{addFiles([file]);setScanner(false);}}/>
+  </>;
+}

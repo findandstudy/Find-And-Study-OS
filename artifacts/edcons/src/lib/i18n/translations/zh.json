@@ -11789,5 +11789,24 @@
   "studentNavigation": {
     "myProfile": "我的资料",
     "visaProcess": "签证流程"
+  },
+  "studentIntake": {
+    "hint": "文件会保存在您的文档中。修改个人资料前请检查并选择信息。AI 读取不代表文件已验证。",
+    "readConsent": "我允许已配置的 AI 服务读取这些文件。",
+    "approveConsent": "我已检查所选信息，并同意更新个人资料。",
+    "read": "使用 AI 读取",
+    "saveOnly": "仅保存文件",
+    "manual": "手动填写",
+    "unavailable": "文件已保存。AI 暂不可用，请重试或手动填写。",
+    "filesSaved": "文件已保存，个人资料未更改。",
+    "profileSaved": "您确认的信息已保存到个人资料。",
+    "changed": "此信息与当前个人资料不同。",
+    "fileLimit": "最多 5 个文件，每个 5 MB，总计 10 MB。AI 支持 PDF、JPG 和 PNG。",
+    "refresh": "请刷新审核，并在重试前检查所选值、日期和姓名。",
+    "noFields": "未找到可读取的个人资料信息。文件仍已保存。",
+    "title": "上传文档 · AI",
+    "review": "我的资料",
+    "current": "个人资料",
+    "approve": "保存更改"
   }
 }

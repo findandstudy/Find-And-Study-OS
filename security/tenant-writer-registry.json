@@ -2003,6 +2003,15 @@
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
       "note": "Staff work-board/card/stage and notice-history mutations use tenant transactions and legacy authorization. Existing tenant/actor checks remain required; live pilot stays denied."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/student-document-intake.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Student Experience",
+      "externalPilot": "quarantine",
+      "note": "Student-only self lookup and owned-document evidence; explicit expiring proposal/field consent, row locks and transactional audit bind profile/classification writes. Live AI gate, read budgets and bounded retention enforced. No grant or corridor migration; negative tests and staging-only acceptance do not authorize external rollout."
     }
   ]
 }

@@ -434,7 +434,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
   // the background. Fire-and-forget by contract — the upload response never
   // waits on it and never fails because of it (idempotent: skipIfFilled +
   // per-student in-flight guard live inside the trigger).
-  maybeTriggerAutoEducationExtract({
+  if (user.role !== "student") maybeTriggerAutoEducationExtract({
     studentId: doc.studentId,
     documentType: type,
     actorUserId: user.id,
