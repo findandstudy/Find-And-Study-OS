@@ -21,7 +21,9 @@
  */
 
 const VERSION_KEY = "edcons_client_state_version";
-const CURRENT_VERSION = "2026-06-06";
+// Bump after the Course Finder resilience changes so browsers carrying the
+// older navigation/filter/theme cache start from a known-good state once.
+const CURRENT_VERSION = "2026-12-01";
 
 export function ensureClientStateVersion(): void {
   try {

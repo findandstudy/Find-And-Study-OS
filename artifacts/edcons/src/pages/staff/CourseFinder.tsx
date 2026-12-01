@@ -223,9 +223,24 @@ type PdfSettings = {
 
 const SHOW_COMMISSION_ROLES = ["super_admin", "agent", "sub_agent"];
 
+function normalizeCurrencyCode(value: unknown): string {
+  const candidate = typeof value === "string" ? value.trim().toUpperCase() : "";
+  if (!candidate) return "USD";
+  try {
+    new Intl.NumberFormat("en-US", { style: "currency", currency: candidate }).format(0);
+    return candidate;
+  } catch {
+    return "USD";
+  }
+}
+
 function formatCurrency(amount: number | null | undefined, currency = "USD") {
   if (amount == null) return "—";
-  return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(amount);
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: normalizeCurrencyCode(currency),
+    maximumFractionDigits: 0,
+  }).format(amount);
 }
 
 function calcCommissionAmount(program: Program, agentShareRate?: number | null | undefined): number | null {
@@ -1194,7 +1209,7 @@ export default function CourseFinder() {
             onOpenChange={setMarkupModalOpen}
             currentMarkup={pdfMarkup}
             onApply={setPdfMarkup}
-            currency={programs[0]?.currency || "USD"}
+            currency={normalizeCurrencyCode(programs[0]?.currency)}
             sampleFee={programs[0]?.serviceFeeAmount}
             allowNegative={!!canUseNegativeMarkup}
           />
@@ -1555,7 +1570,7 @@ function ProgramCardBody({ program: p, isWishlisted, onToggleWishlist, onInfo, o
 }) {
   const hasDiscount = p.discountedFee != null && p.tuitionFee != null && p.discountedFee < p.tuitionFee;
   const commissionAmount = calcCommissionAmount(p, agentShareRate);
-  const cur = p.currency ?? "USD";
+  const cur = normalizeCurrencyCode(p.currency);
   const websiteUrl = ensureUrl(p.universityWebsite);
 
   const pct = hasDiscount ? Math.round(((p.tuitionFee ?? 0) - (p.discountedFee ?? 0)) / (p.tuitionFee ?? 1) * 100) : 0;
@@ -1899,7 +1914,7 @@ function ProgramInfoDialog({ program: p, onClose, showCommission, agentShareRate
 }) {
   if (!p) return null;
   const hasDiscount = p.discountedFee != null && p.tuitionFee != null && p.discountedFee < p.tuitionFee;
-  const cur = p.currency ?? "USD";
+  const cur = normalizeCurrencyCode(p.currency);
   const commissionAmount = calcCommissionAmount(p, agentShareRate);
 
   const sections: { title: string; icon: typeof GraduationCap; items: { label: string; value: string | null | undefined; highlight?: string }[] }[] = [
@@ -2501,7 +2516,7 @@ function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, hideSer
   if (!p) return null;
 
   const effectiveFee = p.discountedFee ?? p.tuitionFee;
-  const cur = p.currency ?? "USD";
+  const cur = normalizeCurrencyCode(p.currency);
   const commissionAmount = calcCommissionAmount(p, agentShareRate);
 
   const levelLabel = level === "pathway" ? "Language / Prep" : level === "undergraduate" ? "Bachelor / Associate" : level === "graduate" ? "Master's Degree" : "Doctorate (PhD)";

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   courseFinderUniversityLogoUrl,
+  normalizeCourseFinderCurrency,
   sanitizeCourseFinderProgram,
 } from "../src/lib/courseFinderVisibility";
 
@@ -62,4 +63,18 @@ test("course finder rows reference the cached logo endpoint instead of inline da
     "/api/universities/2218/logo",
   );
   assert.equal(courseFinderUniversityLogoUrl(2218, false), null);
+});
+
+test("invalid catalog currencies fall back without crashing the card renderer", () => {
+  assert.equal(normalizeCourseFinderCurrency("usd"), "USD");
+  assert.equal(normalizeCourseFinderCurrency(""), "USD");
+  assert.equal(normalizeCourseFinderCurrency("not-a-currency"), "USD");
+  assert.equal(
+    sanitizeCourseFinderProgram({ ...program, currency: "not-a-currency" }, {
+      contacts: true,
+      internalFees: true,
+      serviceFee: true,
+    }).currency,
+    "USD",
+  );
 });
