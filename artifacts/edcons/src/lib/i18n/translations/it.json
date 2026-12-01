@@ -11893,5 +11893,17 @@
     "empty": "Add a grading system or load the default scales.",
     "legacySystem": "Existing scale",
     "legacyThreshold": "Legacy percentage preserved. Configure the typed minimum grade below."
+  },
+  "notificationDelivery": {
+    "history": "Cronologia delle consegne",
+    "popup": "Avvisi a comparsa",
+    "recorded": "Registrato",
+    "attempting": "Invio in corso",
+    "sent": "Inviato",
+    "queued": "In coda",
+    "blocked": "Bloccato",
+    "failed": "Non riuscito",
+    "unknown": "Esito sconosciuto",
+    "simulated": "Simulazione"
   }
 }

@@ -11893,5 +11893,17 @@
     "empty": "Add a grading system or load the default scales.",
     "legacySystem": "Existing scale",
     "legacyThreshold": "Legacy percentage preserved. Configure the typed minimum grade below."
+  },
+  "notificationDelivery": {
+    "history": "वितरण इतिहास",
+    "popup": "पॉपअप सूचनाएँ",
+    "recorded": "दर्ज किया गया",
+    "attempting": "भेजा जा रहा है",
+    "sent": "भेज दिया गया",
+    "queued": "कतार में",
+    "blocked": "अवरुद्ध",
+    "failed": "विफल",
+    "unknown": "परिणाम अज्ञात",
+    "simulated": "अनुकरण"
   }
 }

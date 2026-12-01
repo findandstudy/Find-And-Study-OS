@@ -1,7 +1,7 @@
-import { db, notificationsTable, usersTable } from "@workspace/db";
+import { db, usersTable } from "@workspace/db";
 import { and, inArray, eq } from "drizzle-orm";
-import { notificationBus } from "./notificationBus";
-import { invalidateNotificationCounts } from "./notificationCountCache";
+import { dispatchNotification } from "./notificationDispatcher";
+
 
 const AGENT_PROFILE_NOTIF: Record<string, { title: string; body: string }> = {
   en: { title: "Agent profile updated", body: "{{agentName}} updated their profile: {{fields}}" },
@@ -42,31 +42,14 @@ export async function dispatchAgentProfileChangedNotif(opts: {
   if (adminUsers.length === 0) return;
 
   const fieldsFormatted = formatFieldChanges(opts.changedFields);
-  const notifValues = adminUsers.map(u => {
+  for (const u of adminUsers) {
     const lang = (u.language ?? "en") as string;
     const tmpl = AGENT_PROFILE_NOTIF[lang] ?? AGENT_PROFILE_NOTIF.en;
     const title = tmpl.title;
     const body = tmpl.body
       .replace("{{agentName}}", opts.agentName)
       .replace("{{fields}}", fieldsFormatted);
-    return {
-      userId: u.id,
-      type: "agent.profile_changed",
-      title,
-      body,
-      icon: "Users",
-      actionUrl: opts.actionUrl,
-      data: { agentId: opts.agentId, fields: Object.keys(opts.changedFields), actorUserId: opts.actorUserId } as Record<string, unknown>,
-      channel: "in_app",
-    };
-  });
-
-  const inserted = await db
-    .insert(notificationsTable)
-    .values(notifValues)
-    .returning({ id: notificationsTable.id, userId: notificationsTable.userId, title: notificationsTable.title });
-  invalidateNotificationCounts(inserted.map(row => row.userId));
-  for (const row of inserted) {
-    notificationBus.publish({ userId: row.userId, notificationId: row.id, type: "agent.profile_changed", title: row.title });
+    await dispatchNotification({event:"agent.profile_changed",title,body,icon:"Users",actionUrl:opts.actionUrl,
+      actorUserId:opts.actorUserId,recipientUserIds:[u.id],data:{agentId:opts.agentId,fields:Object.keys(opts.changedFields)}});
   }
 }

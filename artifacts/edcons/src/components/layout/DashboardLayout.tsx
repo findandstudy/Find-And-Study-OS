@@ -606,7 +606,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
   const totalUnreadMessages = staffUnreadTotal + (isStudent ? studentUnreadData || 0 : 0);
 
   const { data: sectionCounts } = useQuery<Record<string, number>>({
-    queryKey: ["notification-section-counts"],
+    queryKey: ["notification-section-counts", user?.id, user?.role],
     enabled: isStaff || isAgentRole,
     queryFn: async () => {
       const res = await customFetch<Record<string, number>>("/api/notifications/section-counts");
@@ -617,31 +617,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
     refetchOnWindowFocus: true,
   });
 
-  // Clear a section's sidebar badge when the user visits that section (its list
-  // page or any detail page under it). The badges are driven by unread
-  // notifications, so marking them read on visit is what removes the red count
-  // next to Leads/Students/Applications/Tasks. A ref guards against duplicate
-  // POSTs while the section count is still showing a stale positive value.
-  const clearedSectionRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!(isStaff || isAgentRole)) return;
-    const path = location.split(/[?#]/)[0];
-    const match = path.match(/\/(leads|students|applications|tasks)(?:\/|$)/);
-    const section = match ? match[1] : null;
-    if (!section) {
-      clearedSectionRef.current = null;
-      return;
-    }
-    if (!sectionCounts || (sectionCounts[section] || 0) <= 0) return;
-    if (clearedSectionRef.current === section) return;
-    clearedSectionRef.current = section;
-    customFetch(`/api/notifications/section/${section}/read`, { method: "POST" })
-      .then(() => {
-        queryClient.invalidateQueries({ queryKey: ["notification-section-counts"] });
-      })
-      .catch(() => { clearedSectionRef.current = null; /* allow retry */ });
-  }, [location, isStaff, isAgentRole, sectionCounts, queryClient]);
-
+  // Visiting a section is not evidence that its notifications were read.
   // Sidebar favorites — persisted per user so each account keeps its own pins.
   // These hooks MUST run before every early return to comply with Rules of Hooks.
   const pinnedStorageKey = `edcons:sidebarPinned:${user?.id ?? user?.email ?? "anon"}`;

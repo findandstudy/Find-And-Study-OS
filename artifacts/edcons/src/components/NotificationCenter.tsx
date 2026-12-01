@@ -1,302 +1,449 @@
-import { formatTimeAgo } from "@/lib/i18n/index";
-import { translateUi, useUiLanguage } from "@/lib/ui-localization";
-import { whilePageVisible } from "@/lib/visibleSubscription";
-import { useState, useEffect, useCallback, useRef } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { customFetch } from "@workspace/api-client-react";
+import { useEffect, useRef, useState, useCallback } from "react";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useLocation } from "wouter";
+import { customFetch } from "@workspace/api-client-react";
+import { notificationActionUrl } from "@workspace/api-zod";
+import {
+  Bell,
+  CheckCheck,
+  Settings2,
+  History,
+  ArrowLeft,
+  Loader2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { useToast } from "@/hooks/use-toast";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { ToastAction } from "@/components/ui/toast";
+import { PersonalNotificationPreferences } from "./notifications/PersonalNotificationPreferences";
 import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
+import { useToast } from "@/hooks/use-toast";
+import { formatTimeAgo } from "@/lib/i18n";
+import { translateUi } from "@/lib/ui-localization";
 import { localizeNotification } from "@/lib/notificationLocalization";
-import {
-  Bell, Check, CheckCheck, X, MessageCircle, FileText,
-  Users, DollarSign, AlertCircle, Megaphone, Mail, ChevronRight,
-  UserCheck, Building2, FileCheck, Unlink,
-} from "lucide-react";
+import { NotificationToastQueue } from "@/lib/notificationToastQueue";
+import { whilePageVisible } from "@/lib/visibleSubscription";
 
-interface NotificationItem {
+type Item = {
   id: number;
   type: string;
   title: string;
   body: string | null;
-  icon: string | null;
   actionUrl: string | null;
   isRead: boolean;
   createdAt: string;
-  data?: Record<string, unknown> | null;
-  priority?: "critical" | "high" | "normal";
-}
-
-const typeIcons: Record<string, any> = {
-  "lead.assigned": UserCheck,
-  "lead.agent_linked": Building2,
-  "lead.agent_unlinked": Unlink,
-  "lead.": Users,
-  "application.assigned": UserCheck,
-  "application.agent_linked": Building2,
-  "application.agent_unlinked": Unlink,
-  "application.": FileText,
-  "student.assigned": UserCheck,
-  "student.agent_linked": Building2,
-  "student.agent_unlinked": Unlink,
-  "student.document_uploaded": FileCheck,
-  "student.": Users,
-  "document.status_changed": FileCheck,
-  "document.": FileText,
-  "finance.": DollarSign,
-  "agent.": Users,
-  "system.": AlertCircle,
-  "message.": MessageCircle,
+  priority?: "normal" | "high" | "critical";
+  popup?: boolean;
+  data?: Record<string, unknown>;
 };
-
-function getIcon(type: string) {
-  for (const [prefix, Icon] of Object.entries(typeIcons)) {
-    if (type.startsWith(prefix)) return Icon;
-  }
-  return Bell;
-}
-
-function timeAgo(dateStr: string | null, lang: Parameters<typeof formatTimeAgo>[0]): string {
-  if (!dateStr) return "—";
-  
-  return formatTimeAgo(lang, dateStr);
-}
-
-function resolveActionUrl(url: string | null, role: string | undefined): string | null {
-  if (!url) return null;
-  const agentRoles = ["agent", "sub_agent", "agent_staff"];
-  if (agentRoles.includes(role || "")) {
-    return url.replace(/^\/staff\//, "/agent/");
-  }
-  if (role === "student") {
-    return url.replace(/^\/staff\//, "/student/");
-  }
-  return url;
-}
-
+type Page = { data: Item[]; nextCursor: string | null };
+type Delivery = {
+  id: number;
+  type: string;
+  channel: string;
+  status: string;
+  createdAt: string;
+  operationId: string;
+};
 export function NotificationCenter() {
-  const { lang: uiLanguage } = useUiLanguage();
-  const [, setLocation] = useLocation();
-  const [open, setOpen] = useState(false);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [view, setView] = useState<"important" | "all">("important");
-  const [loading, setLoading] = useState(false);
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
-  const { user } = useAuth(true);
-  const { lang } = useI18n();
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  const { data: notificationCounts } = useQuery<Record<string, number>>({
-    queryKey: ["notification-section-counts"],
-    queryFn: async () => {
-      const res = await customFetch<Record<string, number>>("/api/notifications/section-counts");
-      return (res as any) || {};
-    },
+  const { user } = useAuth(true),
+    { lang, t } = useI18n(),
+    { toast } = useToast(),
+    client = useQueryClient(),
+    [, navigate] = useLocation();
+  const [open, setOpen] = useState(false),
+    [view, setView] = useState<"important" | "all">("important"),
+    [panel, setPanel] = useState<"list" | "preferences" | "history">("list");
+  const countsKey = ["notification-section-counts", user?.id, user?.role];
+  const counts = useQuery({
+    queryKey: countsKey,
+    queryFn: () =>
+      customFetch<Record<string, number>>("/api/notifications/section-counts"),
+    enabled: Boolean(user?.id),
     refetchInterval: 60000,
-    staleTime: 45000,
+    staleTime: 10000,
     refetchOnWindowFocus: true,
   });
-  const importantUnreadCount = notificationCounts?.importantTotal || 0;
-  const allUnreadCount = notificationCounts?.total || 0;
-
-  const refreshNotificationCounts = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: ["notification-section-counts"] });
-  }, [queryClient]);
-
-  const fetchNotifications = useCallback(async () => {
-    setLoading(true);
+  const list = useInfiniteQuery({
+    queryKey: ["notifications", user?.id, view],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) =>
+      customFetch<Page>(
+        "/api/notifications?limit=20&view=" +
+          view +
+          (pageParam ? "&cursor=" + encodeURIComponent(pageParam) : ""),
+        { signal },
+      ),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    enabled: open && panel === "list" && Boolean(user?.id),
+  });
+  const history = useQuery({
+    queryKey: ["notification-delivery", user?.id],
+    queryFn: () =>
+      customFetch<{ data: Delivery[] }>("/api/notifications/delivery-history", {
+        cache: "no-store",
+      }),
+    enabled: open && panel === "history" && Boolean(user?.id),
+  });
+  const preferences = useQuery({
+    queryKey: ["notification-preferences", user?.id],
+    queryFn: () =>
+      customFetch<{ preferences: Record<string, boolean> }>(
+        "/api/notification-preferences",
+        { cache: "no-store" },
+      ),
+    enabled: Boolean(user?.id),
+  });
+  const refresh = useCallback(() => {
+    void client.invalidateQueries({
+      queryKey: ["notification-section-counts"],
+    });
+    void client.invalidateQueries({ queryKey: ["notifications"] });
+    void client.invalidateQueries({ queryKey: ["notification-delivery"] });
+  }, [client]);
+  async function read(item: Item) {
     try {
-      const res = await customFetch(`/api/notifications?limit=20&view=${view}`);
-      setNotifications((res as any)?.data || res || []);
-    } catch {} finally {
-      setLoading(false);
+      await customFetch("/api/notifications/" + item.id + "/read", {
+        method: "PATCH",
+      });
+      refresh();
+    } catch {
+      toast({ title: t("common.error"), variant: "destructive" });
+      return;
     }
-  }, [view]);
-
-  // Track `open` via ref so the SSE handler always reads the latest value
-  // without re-subscribing the EventSource every time the panel toggles.
-  const openRef = useRef(open);
-  useEffect(() => { openRef.current = open; }, [open]);
-
-  // Push-based updates via SSE. Initial fetch + window-focus refetch are kept
-  // as belt-and-braces for the case where the EventSource silently drops.
+    const url = notificationActionUrl(
+      item.actionUrl,
+      user?.role ?? "",
+      item.type,
+      item.data,
+    );
+    if (url) {
+      setOpen(false);
+      navigate(url);
+    }
+  }
+  const current = useRef({ lang, t, toast, read, popup: true });
+  current.current = {
+    lang,
+    t,
+    toast,
+    read,
+    popup: preferences.data?.preferences.popup !== false,
+  };
   useEffect(() => {
-    return whilePageVisible(() => {
-      refreshNotificationCounts();
-      if (openRef.current) void fetchNotifications();
-      let es: EventSource | null = null;
-      let reconnectTimer: number | undefined;
-
-      const connect = () => {
-        try {
-          es = new EventSource("/api/notifications/events", { withCredentials: true });
-          es.addEventListener("notification", (ev) => {
-            refreshNotificationCounts();
-            if (openRef.current) fetchNotifications();
-            // Surface a toast so the user sees the new notification even when
-            // the bell panel is closed. Throttled by the toast hook itself.
-            try {
-              const data = JSON.parse((ev as MessageEvent).data || "{}") as NotificationItem;
-              const localized = localizeNotification(data, lang);
-              if (localized.title && data.priority !== "normal") {
-                toast({ title: localized.title });
-              }
-            } catch { /* ignore malformed payload */ }
+    if (!user?.id) return;
+    const queue = new NotificationToastQueue<Item>(
+      (item) => {
+        const c = current.current;
+        if (!c.popup) return;
+        const copy = localizeNotification(item, c.lang);
+        c.toast({
+          title: copy.title,
+          description: copy.body ?? undefined,
+          duration: 6000,
+          action: (
+            <ToastAction
+              altText={c.t("common.viewDetails")}
+              onClick={() => void c.read(item)}
+            >
+              {c.t("common.view")}
+            </ToastAction>
+          ),
+        });
+      },
+      (count) => {
+        const c = current.current;
+        if (c.popup)
+          c.toast({
+            title: translateUi(c.lang, "Notifications") + " · " + count,
+            duration: 6000,
           });
-          es.onerror = () => {
-            try { es?.close(); } catch { /* ignore */ }
-            es = null;
-            reconnectTimer = window.setTimeout(connect, 5000);
-          };
-        } catch {
-          reconnectTimer = window.setTimeout(connect, 5000);
-        }
+      },
+    );
+    const stop = whilePageVisible(() => {
+      refresh();
+      let stream: EventSource | null = null,
+        timer: ReturnType<typeof setTimeout> | undefined;
+      const connect = () => {
+        stream = new EventSource("/api/notifications/events", {
+          withCredentials: true,
+        });
+        stream.addEventListener("notification", (event) => {
+          refresh();
+          try {
+            const item = JSON.parse((event as MessageEvent).data) as Item;
+            if (
+              item.popup !== false &&
+              (item.priority === "high" || item.priority === "critical")
+            )
+              queue.enqueue(item);
+          } catch {}
+        });
+        stream.onerror = () => {
+          stream?.close();
+          timer = setTimeout(connect, 5000);
+        };
       };
       connect();
-
       return () => {
-        if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
-        try { es?.close(); } catch { /* ignore */ }
+        if (timer) clearTimeout(timer);
+        stream?.close();
+        queue.clear();
       };
-      // eslint-disable-next-line react-hooks/exhaustive-deps
     });
-  }, [refreshNotificationCounts, fetchNotifications, lang, toast]);
-
+    return () => {
+      stop();
+      queue.clear();
+    };
+  }, [user?.id, refresh]);
   useEffect(() => {
-    if (open) fetchNotifications();
-  }, [open, fetchNotifications]);
-
-  const markRead = async (id: number) => {
-    try {
-      await customFetch(`/api/notifications/${id}/read`, { method: "PATCH" });
-      setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
-      refreshNotificationCounts();
-    } catch {}
+    setOpen(false);
+    setPanel("list");
+  }, [user?.id]);
+  const important = counts.data?.importantTotal ?? 0,
+    total = counts.data?.total ?? 0;
+  const rows = [
+    ...new Map(
+      (list.data?.pages.flatMap((page) => page.data) ?? []).map((item) => [
+        item.id,
+        item,
+      ]),
+    ).values(),
+  ];
+  const statusKey: Record<string, string> = {
+    recorded: "recorded",
+    attempting: "attempting",
+    sent: "sent",
+    queued: "queued",
+    blocked: "blocked",
+    failed: "failed",
+    unknown: "unknown",
+    simulated: "simulated",
   };
-
-  const markAllRead = async () => {
-    try {
-      await customFetch("/api/notifications/mark-all-read", { method: "POST" });
-      setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
-      queryClient.setQueryData<Record<string, number>>(["notification-section-counts"], current => ({
-        ...(current || {}),
-        total: 0,
-        importantTotal: 0,
-        leads: 0,
-        students: 0,
-        applications: 0,
-        tasks: 0,
-      }));
-      toast({ title: translateUi(uiLanguage, "All notifications marked as read") });
-    } catch {}
-  };
-
   return (
-    <div className="relative">
-      <button
-        onClick={() => setOpen(!open)}
-        className="relative p-2 rounded-xl hover:bg-secondary transition-colors"
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="relative rounded-xl p-2 hover:bg-secondary"
+          aria-label={
+            translateUi(lang, "Notifications") +
+            (important ? " · " + important : "")
+          }
+        >
+          <Bell className="h-5 w-5" />
+          {important > 0 && (
+            <span
+              aria-hidden="true"
+              className="absolute -end-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] text-white"
+            >
+              {important > 99 ? "99+" : important}
+            </span>
+          )}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="w-[min(24rem,calc(100vw-1rem))] overflow-hidden rounded-2xl p-0"
+        aria-label={translateUi(lang, "Notifications")}
       >
-        <Bell className="w-5 h-5 text-foreground/75 dark:text-foreground/80" />
-        {importantUnreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 w-5 h-5 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center animate-in zoom-in">
-            {importantUnreadCount > 99 ? "99+" : importantUnreadCount}
-          </span>
-        )}
-      </button>
-
-      {open && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-full mt-2 w-96 bg-background border border-border rounded-2xl shadow-2xl z-50 overflow-hidden animate-in slide-in-from-top-2 duration-200">
-            <div className="p-4 border-b border-border/50 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Bell className="w-4 h-4 text-primary" />
-                <h3 className="font-semibold text-sm">{translateUi(uiLanguage, "Notifications")}</h3>
-                {importantUnreadCount > 0 && (
-                  <Badge className="bg-red-500 text-white text-[10px] h-5">{importantUnreadCount}</Badge>
-                )}
-              </div>
-              <div className="flex gap-1">
-                {allUnreadCount > 0 && (
-                  <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={markAllRead}>
-                    <CheckCheck className="w-3 h-3" /> {translateUi(uiLanguage, "Mark all read")} </Button>
-                )}
-                <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => setOpen(false)}>
-                  <X className="w-3.5 h-3.5" />
+        <header className="flex items-center justify-between gap-2 border-b p-3">
+          <h2 className="text-sm font-semibold">
+            {translateUi(lang, "Notifications")}
+          </h2>
+          <div className="flex gap-1">
+            {panel !== "list" && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={t("common.back")}
+                onClick={() => setPanel("list")}
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+            )}
+            {panel === "list" && total > 0 && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={translateUi(lang, "Mark all read")}
+                onClick={async () => {
+                  try {
+                    await customFetch("/api/notifications/mark-all-read", {
+                      method: "POST",
+                    });
+                    refresh();
+                  } catch {
+                    toast({ title: t("common.error"), variant: "destructive" });
+                  }
+                }}
+              >
+                <CheckCheck className="h-4 w-4" />
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("notificationRules.personalPreferences")}
+              onClick={() => setPanel("preferences")}
+            >
+              <Settings2 className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("notificationDelivery.history")}
+              onClick={() => setPanel("history")}
+            >
+              <History className="h-4 w-4" />
+            </Button>
+          </div>
+        </header>
+        {panel === "preferences" ? (
+          <div className="p-4">
+            <PersonalNotificationPreferences />
+          </div>
+        ) : panel === "history" ? (
+          <div className="max-h-96 overflow-y-auto p-3">
+            <h3 className="mb-3 text-sm font-semibold">
+              {t("notificationDelivery.history")}
+            </h3>
+            {history.isLoading ? (
+              <p role="status">{t("common.loading")}</p>
+            ) : history.isError ? (
+              <Button onClick={() => void history.refetch()}>
+                {t("common.retry")}
+              </Button>
+            ) : !history.data?.data.length ? (
+              <p>{t("common.noResults")}</p>
+            ) : (
+              history.data.data.map((item) => (
+                <div key={item.id} className="border-b py-2 text-xs">
+                  <p className="font-medium">
+                    {
+                      localizeNotification(
+                        { type: item.type, title: item.type, body: null },
+                        lang,
+                      ).title
+                    }
+                  </p>
+                  <p>
+                    {t(`notificationRules.ch_${item.channel}`)} ·{" "}
+                    {t(
+                      "notificationDelivery." +
+                        (statusKey[item.status] ?? "unknown"),
+                    )}
+                  </p>
+                  <time dateTime={item.createdAt}>
+                    {formatTimeAgo(lang, item.createdAt)}
+                  </time>
+                </div>
+              ))
+            )}
+          </div>
+        ) : (
+          <>
+            <div
+              className="flex gap-1 border-b p-2"
+              role="group"
+              aria-label={translateUi(lang, "Notifications")}
+            >
+              {(["important", "all"] as const).map((value) => (
+                <Button
+                  key={value}
+                  size="sm"
+                  variant={view === value ? "default" : "ghost"}
+                  aria-pressed={view === value}
+                  onClick={() => setView(value)}
+                >
+                  {translateUi(lang, value === "all" ? "All" : "Important")} ·{" "}
+                  {value === "all" ? total : important}
                 </Button>
-              </div>
+              ))}
             </div>
-
-            <div className="px-3 py-2 border-b border-border/50 flex gap-1 bg-secondary/20">
-              <Button
-                size="sm"
-                variant={view === "important" ? "default" : "ghost"}
-                className="h-7 text-xs gap-1.5"
-                onClick={() => setView("important")}
-              > {translateUi(uiLanguage, "Important")} {importantUnreadCount > 0 && <Badge variant="secondary" className="h-4 px-1.5 text-[9px]">{importantUnreadCount}</Badge>}
-              </Button>
-              <Button
-                size="sm"
-                variant={view === "all" ? "default" : "ghost"}
-                className="h-7 text-xs gap-1.5"
-                onClick={() => setView("all")}
-              > {translateUi(uiLanguage, "All")} {allUnreadCount > 0 && <Badge variant="secondary" className="h-4 px-1.5 text-[9px]">{allUnreadCount}</Badge>}
-              </Button>
-            </div>
-
-            <div className="max-h-96 overflow-y-auto">
-              {loading ? (
-                <div className="p-8 text-center">
-                  <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin mx-auto" />
-                </div>
-              ) : notifications.length === 0 ? (
-                <div className="p-8 text-center text-muted-foreground">
-                  <Bell className="w-10 h-10 mx-auto mb-2 opacity-20" />
-                  <p className="text-sm">{view === "important" ? translateUi(uiLanguage, "No important notifications") : translateUi(uiLanguage, "No notifications yet")}</p>
-                </div>
+            <div className="max-h-96 overflow-y-auto" aria-live="polite">
+              {list.isLoading ? (
+                <p role="status" className="p-5">
+                  {t("common.loading")}
+                </p>
+              ) : list.isError ? (
+                <Button onClick={() => void list.refetch()}>
+                  {t("common.retry")}
+                </Button>
               ) : (
-                notifications.map(n => {
-                  const Icon = getIcon(n.type);
-                  const localized = localizeNotification(n, lang);
-                  return (
-                    <div
-                      key={n.id}
-                      onClick={() => {
-                        if (!n.isRead) markRead(n.id);
-                        const resolvedUrl = resolveActionUrl(n.actionUrl, user?.role);
-                        if (resolvedUrl) { setLocation(resolvedUrl); setOpen(false); }
-                      }}
-                      className={`flex items-start gap-3 px-4 py-3 border-b border-border/30 cursor-pointer transition-colors hover:bg-secondary/50 ${!n.isRead ? "bg-primary/5" : ""}`}
+                <>
+                  {!rows.length && (
+                    <p className="p-5 text-center text-sm text-muted-foreground">
+                      {translateUi(
+                        lang,
+                        view === "all"
+                          ? "No notifications yet"
+                          : "No important notifications",
+                      )}
+                    </p>
+                  )}
+                  {rows.map((item) => {
+                    const copy = localizeNotification(item, lang);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => void read(item)}
+                        className={
+                          "block w-full border-b p-3 text-start hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary " +
+                          (!item.isRead ? "bg-primary/5" : "")
+                        }
+                      >
+                        <span
+                          className={
+                            "block text-sm " +
+                            (!item.isRead ? "font-semibold" : "")
+                          }
+                        >
+                          {copy.title}
+                        </span>
+                        {copy.body && (
+                          <span className="mt-1 line-clamp-2 block text-xs text-muted-foreground">
+                            {copy.body}
+                          </span>
+                        )}
+                        <time
+                          className="mt-1 block text-[10px] text-muted-foreground"
+                          dateTime={item.createdAt}
+                        >
+                          {formatTimeAgo(lang, item.createdAt)}
+                        </time>
+                      </button>
+                    );
+                  })}
+                  {list.hasNextPage && (
+                    <Button
+                      className="m-2"
+                      variant="outline"
+                      disabled={list.isFetchingNextPage}
+                      onClick={() => void list.fetchNextPage()}
                     >
-                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${!n.isRead ? "bg-primary/10 text-primary" : "bg-secondary text-muted-foreground"}`}>
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className={`text-sm ${!n.isRead ? "font-semibold text-foreground" : "text-foreground/80"}`}>{localized.title}</p>
-                        {localized.body && <p className="text-xs text-foreground/65 dark:text-foreground/75 mt-0.5 line-clamp-2">{localized.body}</p>}
-                        <p className="text-[10px] text-foreground/60 dark:text-foreground/70 mt-1">{timeAgo(n.createdAt, uiLanguage)}</p>
-                      </div>
-                      <div className="flex flex-col items-center gap-1 shrink-0 mt-1">
-                        {!n.isRead && (
-                          <div className="w-2 h-2 rounded-full bg-primary" />
-                        )}
-                        {n.actionUrl && (
-                          <ChevronRight className="w-3 h-3 text-muted-foreground/50" />
-                        )}
-                      </div>
-                    </div>
-                  );
-                })
+                      {list.isFetchingNextPage ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        t("common.readMore")
+                      )}
+                    </Button>
+                  )}
+                </>
               )}
             </div>
-          </div>
-        </>
-      )}
-    </div>
+          </>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }

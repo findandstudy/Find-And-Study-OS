@@ -9,6 +9,7 @@ export interface NotificationBusEvent {
   body?: string | null;
   data?: Record<string, unknown>;
   priority?: "critical" | "high" | "normal";
+  popup?: boolean;
 }
 
 const CHANNEL = "notification_events";
@@ -99,7 +100,9 @@ export const notificationBus = {
     };
   },
   publish(event: NotificationBusEvent): void {
-    const payload = JSON.stringify(event);
+    // NOTIFY has an 8 KB limit. The SSE reader resolves authorized saved
+    // content by ID, so message bodies and personal data stay out of the bus.
+    const payload = JSON.stringify({userId:event.userId,notificationId:event.notificationId,type:event.type,title:"",priority:event.priority,popup:event.popup});
     pool
       .query("SELECT pg_notify($1, $2)", [CHANNEL, payload])
       .catch((err: unknown) => {

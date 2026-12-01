@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { notificationPreferenceAllows } from "@workspace/api-zod";
+import { notificationPriority } from "./notificationPriority";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import {
@@ -53,6 +55,8 @@ async function notify(
   followUpId?: string,
 ) {
   const data = { resourceType: "work_pipeline", boardId, cardId, followUpId };
+  const { rows: [recipient] } = await c.query("SELECT notification_preferences FROM users WHERE id=$1 AND is_active=true AND deleted_at IS NULL",[userId]);
+  if (!recipient || !notificationPreferenceAllows(type,recipient.notification_preferences,"in_app")) return;
   const url = `/staff/pipelines?pipeline=${boardId}&card=${cardId}`;
   const title =
     type === "pipeline.note_added"
@@ -78,7 +82,8 @@ async function notify(
       type,
       title,
       data,
-      priority: type.endsWith("due") ? "high" : "normal",
+      priority: notificationPriority(type),
+      popup: notificationPreferenceAllows(type,recipient.notification_preferences,"popup"),
     }),
   ]);
   invalidateNotificationCounts(userId);

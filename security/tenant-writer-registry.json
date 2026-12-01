@@ -556,6 +556,30 @@
       "note": "Idempotent built-in notification-rule seed invoked only by explicit worker-zero bootstrap; importing route modules performs no write. No tenant corridor or external-pilot authorization."
     },
     {
+      "path": "artifacts/api-server/src/lib/notifications/applicationNotice.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Platform Engineering",
+      "externalPilot": "quarantine"
+    },
+    {
+      "path": "artifacts/api-server/src/lib/notifications/notificationDelivery.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Platform Engineering",
+      "externalPilot": "quarantine"
+    },
+    {
+      "path": "artifacts/api-server/src/lib/notifications/notificationScope.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Platform Engineering",
+      "externalPilot": "quarantine"
+    },
+    {
       "path": "artifacts/api-server/src/lib/notifications/pipelineNoticeConfiguration.ts",
       "ownership": "privileged_config",
       "enforcement": "quarantine_required",
@@ -1397,19 +1421,19 @@
       "externalPilot": "quarantine"
     },
     {
-      "path": "artifacts/api-server/src/routes/applicationStageDocuments.ts",
-      "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
-      "risk": "critical",
-      "owner": "Evidence & Storage",
-      "externalPilot": "quarantine"
-    },
-    {
       "path": "artifacts/api-server/src/routes/applications.ts",
       "ownership": "tenant_owned",
       "enforcement": "quarantine_required",
       "risk": "high",
       "owner": "Admissions Platform",
+      "externalPilot": "quarantine"
+    },
+    {
+      "path": "artifacts/api-server/src/routes/applicationStageDocuments.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Evidence & Storage",
       "externalPilot": "quarantine"
     },
     {
@@ -1493,16 +1517,16 @@
       "externalPilot": "quarantine"
     },
     {
-      "path": "artifacts/api-server/src/routes/contractTemplates.ts",
-      "ownership": "platform_global",
+      "path": "artifacts/api-server/src/routes/contracts.ts",
+      "ownership": "tenant_owned",
       "enforcement": "quarantine_required",
       "risk": "critical",
       "owner": "Finance & Contracts",
       "externalPilot": "quarantine"
     },
     {
-      "path": "artifacts/api-server/src/routes/contracts.ts",
-      "ownership": "tenant_owned",
+      "path": "artifacts/api-server/src/routes/contractTemplates.ts",
+      "ownership": "platform_global",
       "enforcement": "quarantine_required",
       "risk": "critical",
       "owner": "Finance & Contracts",

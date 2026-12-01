@@ -70,6 +70,14 @@ export const NOTIFICATION_EVENTS = {
     label: "Students",
     events: {
       "student.created": { name: "New Student Registered", description: "When a new student is added to the system" },
+      "document.received": {name:"Application Document Uploaded",description:"A stage document is uploaded to an application"},
+      "document.requested": { name: "Documents Requested", description: "A document request was saved for an application" },
+      "visa.case_started": {name:"Visa Preparation Started",description:"A preparation case is activated"},
+      "visa.submitted": {name:"Visa Preparation Submitted",description:"Preparation submitted for assessment"},
+      "visa.consent_changed": {name:"Visa Consent Changed",description:"Preparation consent recorded or withdrawn"},
+      "visa.report_ready": { name: "Visa Report Ready", description: "A new preparation report was saved" },
+      "visa.review_required": { name: "Visa Review Required", description: "New evidence requires a report review" },
+      "visa.documents_reviewed": { name: "Visa Documents Reviewed", description: "Document evaluation completed" },
       "student.document_uploaded": { name: "Document Uploaded", description: "When a student uploads a new document" },
       "student.status_changed": { name: "Student Status Changed", description: "When student status changes" },
     },
@@ -86,6 +94,7 @@ export const NOTIFICATION_EVENTS = {
   agents: {
     label: "Agents",
     events: {
+      "agent.profile_changed": { name: "Agent Profile Updated", description: "An agent updated their profile" },
       "agent.new_registration": { name: "New Agent Registration", description: "When a new agent registers in the system" },
       "agent.sub_agent_added": { name: "Sub-Agent Added", description: "When a sub-agent is added under an agent" },
       "agent.contract_expiring": { name: "Agent Contract Expiring", description: "When an agent's contract end date is approaching one of the configured thresholds" },
@@ -139,6 +148,8 @@ export const NOTIFICATION_EVENTS = {
 } as const;
 
 export const DEFAULT_NOTIFICATION_RULES = [
+  ...["visa.case_started","visa.submitted","visa.consent_changed","document.received","document.requested","visa.report_ready","visa.review_required","visa.documents_reviewed"].map(event=>({event,name:({"document.received":"Application Document Uploaded","visa.case_started":"Visa Preparation Started","visa.submitted":"Visa Preparation Submitted","visa.consent_changed":"Visa Consent Changed","document.requested":"Documents Requested","visa.report_ready":"Visa Report Ready","visa.review_required":"Visa Review Required","visa.documents_reviewed":"Visa Documents Reviewed"}[event]??event),category:"students",channels:["in_app"],recipientType:"specific",recipientRoles:[]})),
+  {event:"agent.profile_changed",name:"Agent Profile Updated",category:"agents",channels:["in_app"],recipientType:"role",recipientRoles:["super_admin","admin"]},
   { event: "lead.created", name: "New Lead Created", category: "leads", channels: ["in_app", "email"], recipientType: "role", recipientRoles: ["super_admin", "admin", "manager", "staff", "consultant"] },
   { event: "lead.assigned", name: "Lead Assigned", category: "leads", channels: ["in_app"], recipientType: "assigned", recipientRoles: [] },
   { event: "lead.stage_changed", name: "Lead Stage Changed", category: "leads", channels: ["in_app"], recipientType: "assigned", recipientRoles: [] },

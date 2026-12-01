@@ -1,3 +1,4 @@
+import { useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { useAuth } from "@/hooks/use-auth";
@@ -73,6 +74,7 @@ function resolveStageIcon(name: string | null | undefined): typeof CheckCircle |
 }
 
 export default function StudentApplications() {
+  const requestedApplication=Number(new URLSearchParams(useSearch()).get("applicationId"));
   const { t, lang } = useI18n();
   const {user}=useAuth();
   const requests=useQuery({queryKey:["student-missing-docs",user?.id],queryFn:()=>customFetch<StudentMissingRequest[]>("/api/students/me/missing-docs"),enabled:!!user,staleTime:15000,refetchOnWindowFocus:true});
@@ -163,7 +165,7 @@ export default function StudentApplications() {
               const StageIcon = stageCfg.icon;
 
               return (
-                <StudentApplicationCard key={`${user?.id}-${app.id}`} applicationId={app.id} defaultOpen={index===0} requestCount={applicationRequests(requests.data??[],app.id).length} header={<>
+                <StudentApplicationCard key={`${user?.id}-${app.id}-${requestedApplication}`} applicationId={app.id} defaultOpen={requestedApplication?requestedApplication===app.id:index===0} requestCount={applicationRequests(requests.data??[],app.id).length} header={<>
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div>
                         <div className="flex items-center gap-2 mb-1 flex-wrap">

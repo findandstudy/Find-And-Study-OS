@@ -1,4 +1,7 @@
+import { visaNoticeEvent } from "../notifications/visaNoticeEvent";
 import type { PoolClient } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { recordApplicationNotice } from "../notifications/applicationNotice";
 import { emptyVisaWorkflow, type VisaWorkflowState } from "@workspace/api-zod";
 import { VisaPreparationError } from "./catalog";
 import { readVisaCatalog } from "./store";
@@ -22,9 +25,12 @@ export async function writeVisaWorkflow(
   actorId: number,
   operation: string,
 ) {
-  if(Object.values(document.cases).some(item=>item.application.recordBinding)){
-    const {document:catalog}=await readVisaCatalog(client,tenant);
-    reconcileVisaProgressNotices(document,catalog,new Date().toISOString());
+  const previous = await readVisaWorkflow(client, tenant);
+  if (
+    Object.values(document.cases).some((item) => item.application.recordBinding)
+  ) {
+    const { document: catalog } = await readVisaCatalog(client, tenant);
+    reconcileVisaProgressNotices(document, catalog, new Date().toISOString());
   }
   const json = JSON.stringify(document);
   if (Buffer.byteLength(json) > 4 * 1024 * 1024)
@@ -45,5 +51,29 @@ export async function writeVisaWorkflow(
     "INSERT INTO visa_preparation.workflow_receipts(tenant_id,revision,actor_id,operation) VALUES($1,$2,$3,$4)",
     [tenant, revision, actorId, operation],
   );
+  for (const item of Object.values(document.cases)) {
+    const binding = item.application.recordBinding,
+      old = previous.document.cases[item.id];
+    if (!binding) continue;
+    const report = item.reports.find(
+      (report) => !old?.reports.some((prior) => prior.id === report.id),
+    );
+    const event = visaNoticeEvent(old, item);
+    if (event)
+      await recordApplicationNotice(drizzle(client), {
+        applicationId: binding.applicationId,
+        actorId,
+        event,
+        key: "visa:" + item.id + ":" + revision + ":" + event,
+        title:
+          event === "visa.report_ready"
+            ? "Visa report ready"
+            : event === "visa.documents_reviewed"
+              ? "Visa documents reviewed"
+              : "Visa review required",
+        body: "Open your visa preparation case for the latest details.",
+        data: { caseId: item.id, ...(report ? { reportId: report.id } : {}) },
+      });
+  }
   return revision;
 }

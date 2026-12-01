@@ -8,13 +8,13 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1029,
-    "requireAuth": 815,
+    "routeRegistrations": 1030,
+    "requireAuth": 816,
     "requireRole": 527,
     "requirePermission": 85,
     "requireScope": 0,
     "directRoleChecks": 37,
-    "authOnlyRouteCandidates": 132,
+    "authOnlyRouteCandidates": 133,
     "publicRouteCandidates": 306
   },
   "files": [
@@ -230,7 +230,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/applicationStageDocuments.ts",
-      "sha256": "ebd75773645823d6e162b7a5fba0cea7dd07846bef5d7ab988b7365d49c73def",
+      "sha256": "fd4dd49c8efced4e51a923e8267b21b43ae224546d89abd1b449b52c6b5ae37a",
       "routeRegistrations": 11,
       "requireAuth": 11,
       "requireRole": 0,
@@ -515,7 +515,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/documents.ts",
-      "sha256": "521ce6b1e2f32ca78a0d5dcc4543959ff994a7ac5b5a566cdb03065c4f20de64",
+      "sha256": "b9ed1907ca799a222e52414d8a47e6e189c1d9894a39fedd70d90fcca58a9379",
       "routeRegistrations": 14,
       "requireAuth": 14,
       "requireRole": 6,
@@ -755,7 +755,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/messages.ts",
-      "sha256": "ad3bba8b4c885295a7b4b3f6280aa6975e9a4df86d753e94676fc09099a330f9",
+      "sha256": "825f0a43fff7217598b26d08862cb7a53c045ad3e4998c2e7a7d353ee33e9f3c",
       "routeRegistrations": 24,
       "requireAuth": 25,
       "requireRole": 15,
@@ -770,14 +770,14 @@
     },
     {
       "path": "artifacts/api-server/src/routes/notifications.ts",
-      "sha256": "4658c8e24dda9d96785d7536c5764a154ef820ebf1876f27dd3184222cc24cf6",
-      "routeRegistrations": 13,
-      "requireAuth": 14,
+      "sha256": "48f03ab5a64763699915669d138d8211a7d721da5dbcd8b50a0bf603c9cf880c",
+      "routeRegistrations": 14,
+      "requireAuth": 15,
       "requireRole": 4,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
-      "authOnlyRouteCandidates": 9,
+      "authOnlyRouteCandidates": 10,
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",

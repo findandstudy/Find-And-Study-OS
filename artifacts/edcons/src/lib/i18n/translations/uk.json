@@ -11893,5 +11893,17 @@
     "empty": "Add a grading system or load the default scales.",
     "legacySystem": "Existing scale",
     "legacyThreshold": "Legacy percentage preserved. Configure the typed minimum grade below."
+  },
+  "notificationDelivery": {
+    "history": "Історія доставки",
+    "popup": "Спливні сповіщення",
+    "recorded": "Записано",
+    "attempting": "Надсилається",
+    "sent": "Надіслано",
+    "queued": "У черзі",
+    "blocked": "Заблоковано",
+    "failed": "Помилка",
+    "unknown": "Результат невідомий",
+    "simulated": "Симуляція"
   }
 }

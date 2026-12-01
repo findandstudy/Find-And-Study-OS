@@ -11893,5 +11893,17 @@
     "empty": "Add a grading system or load the default scales.",
     "legacySystem": "Existing scale",
     "legacyThreshold": "Legacy percentage preserved. Configure the typed minimum grade below."
+  },
+  "notificationDelivery": {
+    "history": "Yetkazish tarixi",
+    "popup": "Qalqib chiquvchi bildirishnomalar",
+    "recorded": "Qayd etildi",
+    "attempting": "Yuborilmoqda",
+    "sent": "Yuborildi",
+    "queued": "Navbatda",
+    "blocked": "Bloklandi",
+    "failed": "Muvaffaqiyatsiz",
+    "unknown": "Natija noma’lum",
+    "simulated": "Simulyatsiya"
   }
 }

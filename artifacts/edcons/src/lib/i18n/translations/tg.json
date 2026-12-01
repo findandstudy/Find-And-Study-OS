@@ -11893,5 +11893,17 @@
     "empty": "Add a grading system or load the default scales.",
     "legacySystem": "Existing scale",
     "legacyThreshold": "Legacy percentage preserved. Configure the typed minimum grade below."
+  },
+  "notificationDelivery": {
+    "history": "Таърихи ирсол",
+    "popup": "Огоҳиҳои пайдошаванда",
+    "recorded": "Сабт шуд",
+    "attempting": "Ирсол мешавад",
+    "sent": "Ирсол шуд",
+    "queued": "Дар навбат",
+    "blocked": "Масдуд шуд",
+    "failed": "Ноком",
+    "unknown": "Натиҷа номаълум",
+    "simulated": "Симулятсия"
   }
 }
