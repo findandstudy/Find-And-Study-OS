@@ -1793,3 +1793,23 @@ body:has(.home-future-page) .public-site-header--home a[href*="/login"]:hover::a
 .public-cms-page .has-destination-map .home-world-map-labels a.home-world-map-destination { background: transparent; }
 
 .home-future-page .home-future-hero:has(.has-destination-map) .home-hero-service-strip { position: relative; inset: auto; margin: 0 auto; transform: none; }
+
+/* Country flags are compact map links at every breakpoint. */
+.home-world-map-stage.is-flag-map { aspect-ratio: auto; min-height: 0 !important; padding: 0; }
+.home-world-map-stage.is-flag-map .home-world-map-land,
+.home-world-map-stage.is-flag-map .home-world-map-points { position: absolute; inset: 0; height: 100%; min-height: 0; aspect-ratio: auto; }
+.home-world-map-stage.is-flag-map .home-world-map-routes { display: block; }
+.home-world-map-stage.is-flag-map .home-world-map-labels { position: absolute; inset: 0; display: block; padding: 0; }
+.home-world-map-stage.is-flag-map .home-world-map-destination { position: absolute; left: var(--label-x); top: var(--label-y); transform: translate(-50%, -50%); width: 44px; height: 40px; display: flex; max-width: none !important; }
+.home-future-page .home-world-map-stage.is-flag-map .home-world-map-label,
+.home-future-page .is-flag-fallback .home-world-map-label { width: 44px; height: 40px; min-height: 40px; box-sizing: border-box; justify-content: center; padding: 3px 5px; border-radius: 10px; gap: 0; }
+.home-world-map-label img { width: 32px; height: 24px; flex-shrink: 0; object-fit: contain; }
+.home-world-map-country-name { position: absolute; z-index: 5; bottom: calc(100% + 7px); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(180px, 45vw); padding: 6px 9px; border-radius: 8px; background: #153858; color: white; font-size: 12px; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; text-align: center; pointer-events: none; opacity: 0; visibility: hidden; }
+.home-world-map-destination:hover, .home-world-map-destination:focus-visible { z-index: 6; }
+.home-world-map-destination:hover .home-world-map-country-name,
+.home-world-map-destination:focus-visible .home-world-map-country-name,
+.is-flag-fallback a:is(:hover,:focus-visible) .home-world-map-country-name { opacity: 1; visibility: visible; }
+.home-world-map-destination[data-label-edge="start"] .home-world-map-country-name { left: 0; transform: none; }
+.home-world-map-destination[data-label-edge="end"] .home-world-map-country-name { left: auto; right: 0; transform: none; }
+.home-world-map-destination[data-label-top] .home-world-map-country-name { top: calc(100% + 7px); bottom: auto; }
+.is-flag-fallback a { position: relative; padding: 0; background: transparent; }

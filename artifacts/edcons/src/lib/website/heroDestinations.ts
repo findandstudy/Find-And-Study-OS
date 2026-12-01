@@ -61,3 +61,38 @@ export function layoutHeroDestinations<T extends HeroDestination>(destinations: 
   }
   return { destinations: selected, crowded, minHeight: crowded ? Math.max(280, Math.ceil(selected.length / 2) * Math.max(46, Math.ceil(Math.max(0, ...selected.map(d => d.title?.length || 0)) * 7 / 120) * 15 + 14) + 24) : undefined };
 }
+
+/** Stable ISO identity for flag assets, independent of translated titles/paths. */
+export function heroDestinationCountryCode(path: string, countryCode?: string): string | undefined {
+  const code = countryCode?.trim().toUpperCase() || aliases[heroDestinationKey(path)];
+  return positions[code] ? code : undefined;
+}
+
+/** Fixed-size flag targets use distinct slots; names never change map geometry. */
+export function layoutHeroFlags<T extends HeroDestination>(destinations: T[], availableWidth = 640) {
+  const width = Number.isFinite(availableWidth) ? Math.max(160, availableWidth) : 640;
+  const columns = Math.max(2, Math.min(8, Math.floor(width / 56)));
+  const selected = selectHeroDestinations(destinations);
+  const rows = Math.max(4, Math.ceil(selected.length / columns));
+  const height = Math.max(280, rows * 56 + 24);
+  const slots = Array.from({ length: columns * rows }, (_, index) => ({
+    x: ((index % columns) + .5) * 100 / columns,
+    y: (Math.floor(index / columns) + .5) * 100 / rows,
+  }));
+  const placed = new Map<string, { labelX: number; labelY: number }>();
+  // Identity sorting keeps positions stable if the API changes result order.
+  for (const destination of [...selected].sort((a, b) => (heroDestinationCountryCode(a.canonicalPath, a.countryCode) || '').localeCompare(heroDestinationCountryCode(b.canonicalPath, b.countryCode) || ''))) {
+    const p = heroDestinationPosition(destination.canonicalPath, destination.countryCode)!;
+    let best = 0, distance = Infinity;
+    slots.forEach((slot, index) => {
+      const score = ((slot.x - p.labelX) * width / 100) ** 2 + ((slot.y - p.labelY) * height / 100) ** 2;
+      if (score < distance) { best = index; distance = score; }
+    });
+    const slot = slots.splice(best, 1)[0];
+    placed.set(heroDestinationCountryCode(destination.canonicalPath, destination.countryCode)!, { labelX: slot.x, labelY: slot.y });
+  }
+  return { height, destinations: selected.map(destination => {
+    const code = heroDestinationCountryCode(destination.canonicalPath, destination.countryCode)!;
+    return { ...destination, countryCode: code, mapPosition: { ...heroDestinationPosition(destination.canonicalPath, code)!, ...placed.get(code)! } };
+  }) };
+}
