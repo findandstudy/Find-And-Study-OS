@@ -20,6 +20,7 @@ import { ContactWorkspaceSection } from "./Contact";
 import { ServiceEditorialSection, ContactMapSection } from "./ServiceEditorialSection";
 import { SERVICE_PRESET_VARIANTS } from "@/lib/website/studentServices";
 import { hydrateManagedHomeDestinations, hydrateManagedHomeUniversities, type HomeDestination, type HomeUniversity } from "@/lib/website/homeDestinationCards";
+import { heroDestinationPosition, selectHeroDestinations } from "@/lib/website/heroDestinations";
 import "./cmsEditorial.css";
 import "./homeVistaraParity.css";
 
@@ -360,12 +361,12 @@ export function Block({ block, index }: { block: PageBlock; index: number }) {
       const titleWords = heroTitle.split(/\s+/).filter(Boolean);
       const titleAccent = text(content.titleAccent, 240) || titleWords.slice(0, Math.min(3, titleWords.length)).join(" ");
       const titleRemainder = text(content.titleRemainder, 320) || titleWords.slice(Math.min(3, titleWords.length)).join(" ");
-      const heroVisuals = items(content.heroVisuals, 3).map(visual => ({
+      const destinations = items(content.heroDestinations ?? content.heroVisuals, 128).map(visual => ({
         title: text(visual.title, 120),
-        imageUrl: safeImageUrl(visual.imageUrl),
-        canonicalPath: safeUrl(visual.canonicalPath),
+        canonicalPath: safeUrl(visual.canonicalPath) || "",
         flagEmoji: text(visual.flagEmoji, 16),
-      })).filter(visual => visual.imageUrl);
+      })).filter(visual => visual.title && visual.canonicalPath);
+      const mapDestinations = selectHeroDestinations(destinations);
       return (
         <section className="home-future-hero relative overflow-hidden">
           <div className="home-future-aurora" aria-hidden="true" />
@@ -381,21 +382,24 @@ export function Block({ block, index }: { block: PageBlock; index: number }) {
               {secondaryHref && content.secondaryLabel ? <Button size="lg" variant="outline" className="rounded-full border-white/25 bg-white/5 px-8 h-14 text-base text-white backdrop-blur hover:bg-white/10 hover:text-white transition-all duration-300" asChild><Link href={secondaryHref}>{text(content.secondaryLabel, 200)}</Link></Button> : null}
               </div>
             </div>
-            <aside className={`home-hero-visual${heroVisuals.length ? " has-live-images" : ""}`} aria-label={text(content.signalTitle, 300) || "Student journey"}>
-              {heroVisuals.length ? <div className="home-hero-photo-stage">
-                {heroVisuals.map((visual, visualIndex) => {
-                  const image = <><img src={visual.imageUrl!} alt="" loading={visualIndex === 0 ? "eager" : "lazy"} /><span>{visual.flagEmoji ? <i>{visual.flagEmoji}</i> : null}{visual.title}</span></>;
-                  return visual.canonicalPath
-                    ? <a href={visual.canonicalPath} className={`home-hero-photo home-hero-photo-${visualIndex + 1}`} key={`${visual.title}-${visualIndex}`}>{image}</a>
-                    : <div className={`home-hero-photo home-hero-photo-${visualIndex + 1}`} key={`${visual.title}-${visualIndex}`}>{image}</div>;
+            <aside className="home-hero-visual has-destination-map" aria-label={translateUi(uiLanguage, "Study destinations")}>
+              <div className="home-world-map-stage">
+                <div className="home-world-map-land" aria-hidden="true" />
+                <svg className="home-world-map-routes" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  {mapDestinations.map(destination => {
+                    const p = heroDestinationPosition(destination.canonicalPath)!;
+                    return <line key={destination.canonicalPath} x1={p.x} y1={p.y} x2={p.labelX} y2={p.labelY} />;
+                  })}
+                </svg>
+                {mapDestinations.map((destination, destinationIndex) => {
+                  const p = heroDestinationPosition(destination.canonicalPath)!;
+                  return <a key={destination.canonicalPath} href={destination.canonicalPath} title={destination.title} className="home-world-map-destination" style={{ "--pin-x": `${p.x}%`, "--pin-y": `${p.y}%`, "--label-x": `${p.labelX}%`, "--label-y": `${p.labelY}%`, "--pin-delay": `${destinationIndex * -.55}s` } as CSSProperties}>
+                    <i className="home-world-map-pin" aria-hidden="true" />
+                    <span className="home-world-map-label">{destination.flagEmoji ? <i aria-hidden="true">{destination.flagEmoji}</i> : null}{destination.title}<ArrowRight aria-hidden="true" /></span>
+                  </a>;
                 })}
-                <div className="home-hero-map-dots" aria-hidden="true"><i /><i /><i /><i /></div>
-                <div className="home-hero-review-card">
-                  <strong>{text(content.reviewScore, 24) || "4.9/5"}</strong>
-                  <span>{text(content.reviewLabel, 120) || translateUi(uiLanguage, "Excellent student reviews")}</span>
-                  <small>{text(content.reviewProof, 160) || translateUi(uiLanguage, "Trusted guidance across the student journey")}</small>
-                </div>
-              </div> : null}
+              </div>
+              {!mapDestinations.length && destinations.length ? <div className="home-world-map-other-destinations">{destinations.slice(0, 6).map(destination => <a href={destination.canonicalPath} key={destination.canonicalPath}>{destination.title}</a>)}</div> : null}
               <div className="home-journey-console">
               <div className="home-console-orbit" aria-hidden="true"><span /><span /><span /></div>
               <div className="home-console-map" aria-hidden="true"><i /><i /><i /><i /><i /></div>
