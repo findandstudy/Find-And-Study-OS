@@ -43,3 +43,17 @@ test('program directory follows its header in every locale without dropping edit
  }
  assert.deepEqual(source,before);assert.deepEqual(sharedPageHeaderBlocks(source,'Countries','en','countries').map(b=>b.blockType),source.map(b=>b.blockType));
 });
+
+test('hero map only links existing destinations, deduplicates aliases and keeps source content intact', async () => {
+ const { selectHeroDestinations, heroDestinationPosition } = await import('../src/lib/website/heroDestinations');
+ const source = [{ canonicalPath: '/tr/countries/turkey', title: 'Türkiye', universityCount: 10 }, { canonicalPath: '/en/countries/turkiye', title: 'Türkiye', universityCount: 10 }, { canonicalPath: '/en/countries/canada', title: 'Canada', universityCount: 9 }, { canonicalPath: '/en/countries/unknown', title: 'Unknown' }];
+ const before = structuredClone(source);
+ assert.deepEqual(selectHeroDestinations(source).map(item => item.title), ['Türkiye', 'Canada']);
+ assert.deepEqual(source, before);
+ assert.equal(heroDestinationPosition('/en/countries/unknown'), null);
+ assert.deepEqual(selectHeroDestinations([]), []);
+ assert.deepEqual(selectHeroDestinations([{ canonicalPath: '/en/countries/germany', universityCount: 0 }, { canonicalPath: '/en/countries/australia' }, { canonicalPath: '/en/countries/uk', universityCount: -1 }]), []);
+ for (const item of selectHeroDestinations(source)) {
+  for (const value of Object.values(heroDestinationPosition(item.canonicalPath)!)) assert.ok(value > 0 && value < 100);
+ }
+});

@@ -108,13 +108,14 @@ test("the explicit system Home fallback is completed without reviving custom one
   assert.deepEqual(enrichManagedHomePageBlocks(singleton, "/en/programs"), singleton);
 });
 
-test("Home destination cards use the public catalogue and its approved hero media", () => {
+test("Home destination cards preserve approved media and supply the destination map", () => {
   const blocks = enrichManagedHomePageBlocks([
     { blockType: "home_fallback_hero", content: { title: "Fallback hero" }, settings: {}, sortOrder: 0, isVisible: true },
   ], "/en/programs", { completeSystemFallback: true });
   const hydrated = hydrateManagedHomeDestinations(blocks, [{
     id: 1,
     name: "Türkiye",
+    universityCount: 10,
     country: "Türkiye",
     shortDescription: "A live destination summary",
     canonicalPath: "/en/countries/turkey",
@@ -137,8 +138,9 @@ test("Home destination cards use the public catalogue and its approved hero medi
     canonicalPath: "/en/countries/turkey",
     flagEmoji: "🇹🇷",
   }]);
-  assert.match(source("pages/public/PublicPage.tsx"), /home-hero-photo-stage/);
-  assert.match(source("pages/public/cmsEditorial.css"), /\.home-hero-visual\.has-live-images/);
+  assert.deepEqual(hero?.content.heroDestinations, [{ title: "Türkiye", canonicalPath: "/en/countries/turkey", flagEmoji: "🇹🇷", universityCount: 10 }]);
+  assert.match(source("pages/public/PublicPage.tsx"), /home-world-map-stage/);
+  assert.match(source("pages/public/homeVistaraParity.css"), /prefers-reduced-motion/);
 });
 
 test("Home uses live university logos without fabricating institution cards", () => {
