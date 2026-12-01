@@ -11720,7 +11720,13 @@
     "travelStayInsurance": "Seyahat, Konaklama ve Sigorta",
     "reportTopic": "Rapor konusu",
     "noApplicableRequirements": "Bu konuda uygulanabilir şart yok; puan düşülmez.",
-    "topicMethod": "Her konu tamlık, güncellik, tutarlılık ve şartlara uygunluk kontrolleriyle 0-95 arasında puanlanır. Genel puan, gösterilen dört konu puanının toplamının 4’e bölünmesidir. Uygulanmayan maddeler puanı düşürmez."
+    "topicMethod": "Her konu tamlık, güncellik, tutarlılık ve şartlara uygunluk kontrolleriyle 0-95 arasında puanlanır. Genel puan, gösterilen dört konu puanının toplamının 4’e bölünmesidir. Uygulanmayan maddeler puanı düşürmez.",
+    "readyTitle": "Belgeleriniz kontrol edildi.\nHazırlığınız tamam.",
+    "openTitle": "Dosyanızı birlikte\nhazırlayalım.",
+    "reportIntro": "{destination} için öğrenci vizesi hazırlık dosyanız: doğrulanan belgeler, ilgilenmeniz gereken konular ve sonraki adımlar.",
+    "nextReady": "Eklemeniz gereken belge yok. Dosyanızı koruyup başvuru adımlarını izleyin.",
+    "nextOpen": "İlgi bekleyen maddelerden başlayın. Yeni değerlendirme istemeden önce bunları düzeltin veya tamamlayın.",
+    "howToSubmit": "Nasıl başvurmalısınız?"
   },
   "visaAdmin": {
     "overview": "Genel bakış",

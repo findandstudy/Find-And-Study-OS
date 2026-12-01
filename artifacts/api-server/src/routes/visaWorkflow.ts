@@ -12,6 +12,7 @@ import {
   publishedVisaVersion,
   visaEditableData,
   visaWorkflowLabels,
+  visaRequirementTopic,
   type VisaWorkflowActor,
   type VisaCase,
 } from "@workspace/api-zod";
@@ -239,6 +240,7 @@ router.get(
                 today,
               ).route.data.requirements.map((row) => ({
                 ...row,
+                topic: visaRequirementTopic(row),
                 state:
                   item.documents
                     .filter((doc) => doc.requirementCode === row.code)

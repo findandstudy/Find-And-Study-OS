@@ -11720,7 +11720,13 @@
     "travelStayInsurance": "Syýahat, ýaşaýyş ýeri we ätiýaçlandyryş",
     "reportTopic": "Hasabatyň mowzugy",
     "noApplicableRequirements": "Bu mowzukda ulanylýan talap ýok; bal aýrylmaýar.",
-    "topicMethod": "Her mowzuk dolulyk, täzelik, sazlaşyk we talaplaryň ýerine ýetirilmegi boýunça 0–95 bal bilen bahalandyrylýar. Umumy bal görkezilen dört mowzuk balynyň jemini 4-e bölmek arkaly hasaplanýar. Ulanylmaýan maddalar baly peseltmeýär."
+    "topicMethod": "Her mowzuk dolulyk, täzelik, sazlaşyk we talaplaryň ýerine ýetirilmegi boýunça 0–95 bal bilen bahalandyrylýar. Umumy bal görkezilen dört mowzuk balynyň jemini 4-e bölmek arkaly hasaplanýar. Ulanylmaýan maddalar baly peseltmeýär.",
+    "readyTitle": "Ähli resminamalar barlandy.\nTaýýarlygyňyz tamam.",
+    "openTitle": "Resminamalaryňyzy\nbile taýýarlalyň.",
+    "reportIntro": "{destination} üçin talyp wizasy taýýarlyk bukjasy: barlanan zatlar, üns gerek bolan meseleler we indiki ädimler.",
+    "nextReady": "Goşmaly resminama ýok. Bukjany saklap, arza bermek ädimlerini ýerine ýetiriň.",
+    "nextOpen": "Üns gerek bolan maddalardan başlaň. Täze baha soramazdan öň olary düzediň ýa-da dolduryň.",
+    "howToSubmit": "Arza bermegiň tertibi"
   },
   "visaAdmin": {
     "overview": "Umumy syn",

@@ -5,6 +5,7 @@ import { VISA_REPORT_TOPICS, VISA_CONTROL_KEYS, VISA_TEST_NOTICE, visaWorkflowLa
 import { workflowFixture } from "./visa-workflow-fixture";
 import { activateVisaCase, attachVisaTestDocument, consentVisaCase, submitVisaCase, createVisaReport, visaHash } from "../src/lib/visaPreparation/workflow";
 import { visaReportHtml, renderVisaReportPdf } from "../src/lib/visaPreparation/reportPdf";
+import { visaReviewPayload } from "../src/lib/visaPreparation/documentReview";
 
 const now="2026-11-29T12:00:00.000Z",admin={id:980001,role:"admin",synthetic:false};
 function fixture(mixed=false) {
@@ -23,7 +24,7 @@ function fixture(mixed=false) {
 }
 test("four student topics own their checks, controls and exact displayed mean",()=>{
   const {report}=fixture(true),a=report.assessment;
-  assert.equal(report.presentationVersion,9);
+  assert.equal(report.presentationVersion,10);
   assert.deepEqual(a.topics!.map(t=>t.key),VISA_REPORT_TOPICS);
   assert.deepEqual(a.topics!.map(t=>t.score),[95,95,60,95]);
   assert.equal(a.total,86.25);
@@ -31,7 +32,7 @@ test("four student topics own their checks, controls and exact displayed mean",(
   assert.equal(a.complete,false);
   assert.deepEqual(a.checks.find(c=>c.code==="TEST-SPONSOR")!.controls,{completeness:true,currency:false,consistency:false,requirements:false});
   const html=visaReportHtml(report,"en");
-  assert.equal((html.match(/class="topic-actions"/g)||[]).length,4);
+  assert.equal((html.match(/class="topic-group"/g)||[]).length,4);
   assert.ok(html.indexOf('data-topic="financeSponsorship"') < html.indexOf('Review “Sponsor letter'));
   assert.doesNotMatch(html,/name.*does not match the bank|visa approval probability/i);
 });
@@ -56,10 +57,36 @@ test("explicit catalog grouping overrides legacy code mapping; no applicability 
   for(const [code,topic] of [["PASSPORT","identityApplication"],["ADMISSION","educationPurpose"],["BANK-6M","financeSponsorship"],["HOUSING","travelStayInsurance"],["PARENT-CONSENT","identityApplication"]] as const)
     assert.equal(visaRequirementTopic({code:"TEST-TR-"+code,name:"TEST"}),topic);
 });
+
+test("source-bound document review carries the same four catalog topics",()=>{
+  const {catalog,item}=fixture();
+  catalog.sources["TEST-SOURCE"]!.versions[0]!.data.text="TEST ONLY official source text for the specified document requirements.";
+  const documents=item.documents.map(d=>({requirementCode:d.requirementCode,hash:"a".repeat(64),bytes:Buffer.from("%PDF-TEST ONLY")}));
+  const payload=visaReviewPayload(catalog,item,documents,now.slice(0,10));
+  assert.equal(payload.requirements.length,documents.length);
+  assert.deepEqual(new Set(payload.requirements.map(r=>r.topic)),new Set(VISA_REPORT_TOPICS));
+  for(const row of payload.requirements){assert.ok(row.sourceText.length);assert.equal(row.topic,visaRequirementTopic(row));}
+});
 test("new snapshots are idempotent and never mutate previous reports or documents",()=>{
   const {catalog,item,student,report}=fixture(),before=visaHash({documents:item.documents,reports:item.reports});
   assert.equal(createVisaReport(catalog,item,student,"completed",now).id,report.id);
   assert.equal(visaHash({documents:item.documents,reports:item.reports}),before);
+});
+
+test("boarding design uses frozen countries, topic metrics and preserves older presentation",()=>{
+  const {report}=fixture(),html=visaReportHtml(report,"en");
+  assert.ok(html.includes('class="boarding-pass"'));
+  assert.ok(html.includes('class="plane-path"'));
+  assert.equal((html.match(/class="topic-metric"/g)||[]).length,4);
+  assert.ok(html.includes("(95 + 95 + 95 + 95) ÷ 4 = 95"));
+  assert.ok(html.includes(">PK</strong>"));assert.ok(html.includes(">TR</strong>"));
+  assert.doesNotMatch(html,/nested-chart|>KHI<|>IST</);
+  const historical=structuredClone(report);historical.presentationVersion=9;delete historical.routeContext;
+  const {snapshotHash,...snapshot}=historical;historical.snapshotHash=visaHash(snapshot);
+  assert.doesNotMatch(visaReportHtml(historical,"en"),/class="boarding-pass"/);
+  const missing=structuredClone(report);delete missing.routeContext;
+  const {snapshotHash:hash,...rest}=missing;missing.snapshotHash=visaHash(rest);
+  assert.throws(()=>visaReportHtml(missing,"en"),/report_integrity/);
 });
 test("PDF rejects changed topic scores, control matrices, missing groups and averages",()=>{
   const {report}=fixture();
