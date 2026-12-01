@@ -1,3 +1,5 @@
+import { normalizeCourseFinderCurrency } from "./courseFinderCurrency";
+
 export type ProposalFeeAdjustmentProgram = {
   currency?: string | null;
   serviceFeeAmount?: number | null;
@@ -10,11 +12,6 @@ export type ProposalFeeAdjustmentContext = {
   sampleFee: number;
 };
 
-function normalizeCurrency(currency: string | null | undefined): string {
-  const normalized = currency?.trim().toUpperCase();
-  return normalized || "USD";
-}
-
 /**
  * A flat monetary adjustment is only meaningful when every selected program
  * uses the same currency. Keep this decision outside the modal so both the
@@ -23,7 +20,7 @@ function normalizeCurrency(currency: string | null | undefined): string {
 export function getProposalFeeAdjustmentContext(
   programs: ProposalFeeAdjustmentProgram[],
 ): ProposalFeeAdjustmentContext {
-  const currencies = [...new Set(programs.map((program) => normalizeCurrency(program.currency)))];
+  const currencies = [...new Set(programs.map((program) => normalizeCourseFinderCurrency(program.currency)))];
   const sampleFee = programs
     .map((program) => program.serviceFeeAmount)
     .find((amount): amount is number => amount != null && Number.isFinite(amount) && amount > 0) ?? 0;

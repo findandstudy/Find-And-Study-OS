@@ -21,7 +21,8 @@
  */
 
 const VERSION_KEY = "edcons_client_state_version";
-const CURRENT_VERSION = "2026-06-06";
+// Reset incompatible transient Course Finder UI state once; cookie sessions remain intact.
+const CURRENT_VERSION = "2026-12-01";
 
 export function ensureClientStateVersion(): void {
   try {

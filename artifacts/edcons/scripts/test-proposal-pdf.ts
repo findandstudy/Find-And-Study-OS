@@ -392,3 +392,14 @@ test("long document checklists paginate without changing program-page capacity",
 
   assert.equal(document.getNumberOfPages(), 3);
 });
+
+test("rendered proposal PDF survives blank and malformed legacy currencies", async () => {
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  for (const currency of ["", "not-a-currency", "usd"]) {
+    const document = await buildProposalPdf({ programs: [{ ...sampleProgram, currency }], generatedAt: new Date("2026-12-01T08:00:00.000Z") });
+    const pdf = await getDocument({ data: new Uint8Array(document.output("arraybuffer")), disableWorker: true }).promise;
+    const page = await pdf.getPage(1), content = await page.getTextContent();
+    const text = content.items.map(item => "str" in item ? item.str : "").join(" ");
+    assert.match(text, /\$5,100/);assert.doesNotMatch(text, /not-a-currency|NaN|undefined/);
+  }
+});
