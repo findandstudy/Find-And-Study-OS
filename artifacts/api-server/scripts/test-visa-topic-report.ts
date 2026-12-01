@@ -24,7 +24,7 @@ function fixture(mixed=false) {
 }
 test("four student topics own their checks, controls and exact displayed mean",()=>{
   const {report}=fixture(true),a=report.assessment;
-  assert.equal(report.presentationVersion,10);
+  assert.equal(report.presentationVersion,11);
   assert.deepEqual(a.topics!.map(t=>t.key),VISA_REPORT_TOPICS);
   assert.deepEqual(a.topics!.map(t=>t.score),[95,95,60,95]);
   assert.equal(a.total,86.25);
@@ -87,6 +87,25 @@ test("boarding design uses frozen countries, topic metrics and preserves older p
   const missing=structuredClone(report);delete missing.routeContext;
   const {snapshotHash:hash,...rest}=missing;missing.snapshotHash=visaHash(rest);
   assert.throws(()=>visaReportHtml(missing,"en"),/report_integrity/);
+});
+
+test("long refreshed checklists repeat page context and preserve all four topics and legacy layout",()=>{
+  const {report}=fixture(true),long=structuredClone(report);
+  for(let i=0;i<8;i++)long.assessment.checks.push({...structuredClone(long.assessment.checks[i]!),code:`TEST-EXTRA-${i}`});
+  long.assessment.topics=buildVisaTopicScores(long.assessment.checks);
+  long.assessment.total=long.assessment.topics.reduce((sum,topic)=>sum+topic.score,0)/4;
+  const {snapshotHash,...snapshot}=long;long.snapshotHash=visaHash(snapshot);
+  const html=visaReportHtml(long,"en");
+  assert.match(html,/29\.11\.2026/);
+  assert.equal((html.match(/class="checklist-page/g)||[]).length,2);
+  assert.equal((html.match(/class="document-card /g)||[]).length,long.assessment.checks.length);
+  for(const topic of VISA_REPORT_TOPICS)assert.equal((html.match(new RegExp(`data-topic="${topic}"`,"g"))||[]).length,1);
+  const old=structuredClone(long);old.presentationVersion=10;
+  const {snapshotHash:oldHash,...oldSnapshot}=old;old.snapshotHash=visaHash(oldSnapshot);
+  const legacy=visaReportHtml(old,"en");
+  assert.equal((legacy.match(/class="checklist-page/g)||[]).length,1);
+  assert.doesNotMatch(legacy,/checklist-continuation/);
+  assert.deepEqual(old.assessment,long.assessment);
 });
 test("PDF rejects changed topic scores, control matrices, missing groups and averages",()=>{
   const {report}=fixture();

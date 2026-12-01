@@ -23,7 +23,7 @@ export function visaReportHtml(report: VisaCaseReport, locale: string): string {
   const { snapshotHash, ...snapshot } = report;
   if (visaHash(snapshot) !== snapshotHash)
     throw new VisaPreparationError(409, "report_integrity");
-  const topical = report.presentationVersion === 9 || report.presentationVersion === 10;
+  const topical = [9, 10, 11].includes(report.presentationVersion ?? 0);
   const scaled = report.presentationVersion === 8 || topical;
   if (topical) {
     const expected = buildVisaTopicScores(report.assessment.checks);
@@ -37,7 +37,7 @@ export function visaReportHtml(report: VisaCaseReport, locale: string): string {
     if(values.length!==4||values.some(n=>!Number.isInteger(n)||n<0||n>95)||report.assessment.total!==values.reduce((a,b)=>a+b,0)/4)
       throw new VisaPreparationError(409,"report_integrity");
   }
-  if (report.presentationVersion === 10) return visaBoardingReportHtml(report, locale);
+  if ([10, 11].includes(report.presentationVersion ?? 0)) return visaBoardingReportHtml(report, locale);
   const scoreText=(value:number)=>scaled?new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(value):String(value);
   const rtl = ["ar", "fa", "ur"].includes(locale),
     label = (key: string) => escape(labels[key] ?? labels.unknown);
@@ -268,7 +268,7 @@ export function renderVisaReportPdf(
       }
       const font = await pdf.embedFont(StandardFonts.Helvetica);
       pdf.getPages().forEach((page, index) => {
-        page.drawText(report.presentationVersion === 10 ? `${String(index + 1).padStart(2,"0")} / ${String(pdf.getPageCount()).padStart(2,"0")}` : `${index + 1} / ${pdf.getPageCount()}`, {
+        page.drawText([10, 11].includes(report.presentationVersion ?? 0) ? `${String(index + 1).padStart(2,"0")} / ${String(pdf.getPageCount()).padStart(2,"0")}` : `${index + 1} / ${pdf.getPageCount()}`, {
           x: page.getWidth() - 65,
           y: 12,
           size: 8,

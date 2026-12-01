@@ -798,7 +798,7 @@ export function createVisaReport(
       row.assessment.inputHash === assessment.inputHash &&
       visaHash(row.assessment) === visaHash(assessment) &&
       row.kind === kind &&
-      row.presentationVersion === 10 &&
+      row.presentationVersion === 11 &&
       visaHash(row.branding ?? null) === visaHash(branding ?? null) &&
       visaHash(row.guidance ?? null) === visaHash(guidance),
   );
@@ -816,7 +816,7 @@ export function createVisaReport(
     institution: item.application.institution,
     program: item.application.program,
     brand: "Find And Study" as const,
-    presentationVersion: 10 as const,
+    presentationVersion: 11 as const,
     routeContext: { applicationCountry: item.application.applicationCountry, destination: item.application.destination, consularRegion: item.application.consularRegion },
     guidance: structuredClone(guidance),
     ...(branding ? { branding: structuredClone(branding) } : {}),
