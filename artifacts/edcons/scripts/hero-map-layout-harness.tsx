@@ -18,6 +18,8 @@ function App(){
   for(const indices of sets){
    flushSync(()=>setData(indices.map(i=>fixtures[i])));
    const labels=[...document.querySelectorAll('.home-world-map-label')].map(e=>e.getBoundingClientRect());
+   const strip=document.querySelector('.home-hero-service-strip')!.getBoundingClientRect();
+   if(labels.some(r=>r.bottom>strip.top))failures.push('service-strip overlap '+indices);
    const box=document.querySelector('.has-destination-map')!.getBoundingClientRect();
    if(labels.length!==indices.length)failures.push('missing '+indices);
    for(let i=0;i<labels.length;i++){const a=labels[i];if(a.left<box.left-1||a.right>box.right+1)failures.push('overflow '+indices);for(let j=i+1;j<labels.length;j++){const b=labels[j];if(a.left<b.right-.5&&a.right>b.left+.5&&a.top<b.bottom-.5&&a.bottom>b.top+.5)failures.push('overlap '+indices);}}
@@ -27,6 +29,6 @@ function App(){
   const els=[...document.querySelectorAll('.home-world-map-label')];for(let i=0;i<els.length;i++){const e=els[i],a=e.getBoundingClientRect();if(e.scrollWidth>e.clientWidth+1)failures.push('long-name overflow');for(let j=i+1;j<els.length;j++){const b=els[j].getBoundingClientRect();if(a.left<b.right-.5&&a.right>b.left+.5&&a.top<b.bottom-.5&&a.bottom>b.top+.5)failures.push('long-name overlap');}}
   setResult(JSON.stringify({width:innerWidth,scenes:scenes+1,failures:failures.slice(0,10),failureCount:failures.length,pageOverflow:document.documentElement.scrollWidth>innerWidth}));
  }
- return <><button onClick={run}>Run layout checks</button><button onClick={()=>setData(fixtures)}>Show all countries</button><pre role="status" style={{whiteSpace:'pre-wrap'}}>{result}</pre><main className="home-future-page"><section className="home-future-hero"><div className="home-future-hero-grid"><div className="home-future-hero-copy"><h1>Find your study destination</h1><p>Local synthetic layout fixtures; no student or catalog records changed.</p></div><aside className="home-hero-visual has-destination-map"><HeroDestinationMap destinations={data}/></aside></div></section></main></>;
+ return <><button onClick={run}>Run layout checks</button><button onClick={()=>setData(fixtures)}>Show all countries</button><pre role="status" style={{whiteSpace:'pre-wrap'}}>{result}</pre><main className="public-cms-page home-future-page"><section data-cms-block="hero" className="home-future-hero"><div className="home-future-hero-grid"><div className="home-future-hero-copy"><h1>Find your study destination</h1><p>Local synthetic layout fixtures; no student or catalog records changed.</p></div><aside className="home-hero-visual has-destination-map"><HeroDestinationMap destinations={data}/></aside></div><div className="home-hero-service-strip">{[1,2,3,4].map(n=><article key={n}><strong>Service {n}</strong></article>)}</div></section></main></>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

@@ -1791,3 +1791,5 @@ body:has(.home-future-page) .public-site-header--home a[href*="/login"]:hover::a
 @keyframes home-map-mobile-pulse { 0% { opacity: .8; } 85%, 100% { opacity: 0; } }
 
 .public-cms-page .has-destination-map .home-world-map-labels a.home-world-map-destination { background: transparent; }
+
+.home-future-page .home-future-hero:has(.has-destination-map) .home-hero-service-strip { position: relative; inset: auto; margin: 0 auto; transform: none; }
