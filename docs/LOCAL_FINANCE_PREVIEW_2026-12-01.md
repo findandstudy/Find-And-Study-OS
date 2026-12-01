@@ -54,3 +54,15 @@ production deployment is authorized by this preview task.
 
 Next step: user design acceptance, then a separate staging release/test pass.
 Preserve production/staging records; never synchronize this local DB outward.
+
+## Local layout revision requested by the user
+
+The same nine card components now form one fixed three-column grid:
+1. Confirmed university commission | Collected university income | Receivable.
+2. Potential university commission | Total service fees | Collected service fees.
+3. Agent payouts | Staff payouts | Net cash position.
+
+Staff payouts remain visible at zero to preserve this order. An existing optional
+staff bonus card remains below the nine-card grid. Small screens keep the same
+reading order in one column. UI order and appearance were visually verified;
+values, calculations and data were unchanged. Staging was not updated.

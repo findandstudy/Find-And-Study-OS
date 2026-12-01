@@ -2281,60 +2281,43 @@ export default function FinancePage() {
             <span className="text-xs text-muted-foreground">{translateUi(uiLanguage, "Season:")} {season} · {t("financePage.includesServiceFee")}</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <FinanceStatCard emphasis icon={Landmark} label={t("financePage.inflowCollected")} color="text-blue-600" borderColor="border-t-blue-500" rows={cashFlowRows.map(row => ({ label: row.code, value: summaryLoading || summaryError ? "—" : fmt(row.universityCollected, row.code) }))} />
-            <FinanceStatCard emphasis icon={CreditCard} label={translateUi(uiLanguage, "Service Fee Income")} color="text-emerald-600" borderColor="border-t-emerald-500" rows={cashFlowRows.map(row => ({ label: row.code, value: summaryLoading || summaryError ? "—" : fmt(row.serviceFeeCollected, row.code) }))} />
-            <FinanceStatCard emphasis icon={PiggyBank} label={t("financePage.netCashPosition")} color="text-violet-600" borderColor="border-t-violet-500" rows={cashFlowRows.map(row => ({ label: row.code, value: summaryLoading || summaryError || bonusLoading || bonusError ? "—" : fmt(row.net, row.code) }))} />
-          </div>
-        </section>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <FinanceStatCard
-            icon={Clock}
-            label={t("financePage.statusPotential") + " · " + t("financePage.univCommission")}
-            borderColor="border-t-amber-400"
-            color="text-amber-600"
-            rows={commRowsFor("potentialUniversityCommission")}
-          />
-          <FinanceStatCard
+            <FinanceStatCard
             icon={CheckCircle}
             label={t("financePage.statusConfirmed") + " · " + t("financePage.univCommission")}
             borderColor="border-t-blue-500"
             color="text-blue-600"
             rows={commRowsFor("confirmedUniversityCommission")}
           />
-          <FinanceStatCard
-            icon={CreditCard}
-            label={t("financePage.agentPayouts")}
-            borderColor="border-t-emerald-500"
-            color="text-emerald-600"
-            rows={commRowsFor("paidToAgents")}
-          />
-          <FinanceStatCard
+            <FinanceStatCard emphasis icon={Landmark} label={t("financePage.inflowCollected")} color="text-blue-600" borderColor="border-t-blue-500" rows={cashFlowRows.map(row => ({ label: row.code, value: summaryLoading || summaryError ? "—" : fmt(row.universityCollected, row.code) }))} />
+            <FinanceStatCard
             icon={AlertCircle}
             label={t("financePage.totalReceivable")}
             borderColor="border-t-rose-400"
             color="text-rose-600"
             rows={commRowsFor("pendingToCollect")}
           />
-          <FinanceStatCard
+            <FinanceStatCard
+            icon={Clock}
+            label={t("financePage.statusPotential") + " · " + t("financePage.univCommission")}
+            borderColor="border-t-amber-400"
+            color="text-amber-600"
+            rows={commRowsFor("potentialUniversityCommission")}
+          />
+            <FinanceStatCard
             icon={DollarSign}
             label={translateUi(uiLanguage, "Service Fees") + " · " + t("financePage.totalAmount")}
             borderColor="border-t-indigo-500"
             color="text-indigo-600"
             rows={feeRowsFor("totalServiceFees")}
           />
-          {(toNum(staffBonusGlobal?.totalPaid) > 0 || toNum(staffBonusGlobal?.totalPending) > 0) && (
+            <FinanceStatCard emphasis icon={CreditCard} label={translateUi(uiLanguage, "Service Fee Income")} color="text-emerald-600" borderColor="border-t-emerald-500" rows={cashFlowRows.map(row => ({ label: row.code, value: summaryLoading || summaryError ? "—" : fmt(row.serviceFeeCollected, row.code) }))} />
             <FinanceStatCard
-              icon={DollarSign}
-              label={t("financePage.staff")}
-              borderColor="border-t-violet-400"
-              color="text-violet-600"
-              rows={[
-                { label: t("financePage.statusPaid"), value: fmt(toNum(staffBonusGlobal?.totalPaid)) },
-                { label: t("financePage.statusPending"), value: fmt(toNum(staffBonusGlobal?.totalPending)) },
-              ]}
-            />
-          )}
-          {Object.values(summaryCommissionByCurrency).some(b => toNum((b as any).totalStaffCommission) > 0) && (
+            icon={CreditCard}
+            label={t("financePage.agentPayouts")}
+            borderColor="border-t-emerald-500"
+            color="text-emerald-600"
+            rows={commRowsFor("paidToAgents")}
+          />
             <FinanceStatCard
               icon={Users}
               label={t("financePage.staffPayoutsCard")}
@@ -2350,8 +2333,23 @@ export default function FinancePage() {
                   })),
               ]}
             />
+            <FinanceStatCard emphasis icon={PiggyBank} label={t("financePage.netCashPosition")} color="text-violet-600" borderColor="border-t-violet-500" rows={cashFlowRows.map(row => ({ label: row.code, value: summaryLoading || summaryError || bonusLoading || bonusError ? "—" : fmt(row.net, row.code) }))} />
+          </div>
+          {(toNum(staffBonusGlobal?.totalPaid) > 0 || toNum(staffBonusGlobal?.totalPending) > 0) && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <FinanceStatCard
+              icon={DollarSign}
+              label={t("financePage.staff")}
+              borderColor="border-t-violet-400"
+              color="text-violet-600"
+              rows={[
+                { label: t("financePage.statusPaid"), value: fmt(toNum(staffBonusGlobal?.totalPaid)) },
+                { label: t("financePage.statusPending"), value: fmt(toNum(staffBonusGlobal?.totalPending)) },
+              ]}
+            />
+            </div>
           )}
-        </div>
+        </section>
 
         {offSummary.availableForOffset > 0 && (
           <div className="rounded-xl border border-violet-200 bg-violet-50 p-4 flex items-start gap-3 dark:bg-violet-900/20 dark:border-violet-700/40">
