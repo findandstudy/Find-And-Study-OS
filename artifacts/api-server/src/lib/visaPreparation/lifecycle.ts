@@ -42,9 +42,11 @@ export async function reconcileVisaApplication(
   if (!registered?.recordBinding) return { status: "unregistered" as const };
   (current.document.registrations ??= {})[registered.code] ??=
     structuredClone(registered);
-  const row = await readSyntheticApplication(client, applicationId);
   const proof = registered.recordBinding;
   const existing = current.document.cases[registered.code];
+  const row = await readSyntheticApplication(client, applicationId, {
+    existingCase: Boolean(existing?.application.recordBinding),
+  });
   if (
     (await readFinalDocument(
       client,
@@ -54,7 +56,19 @@ export async function reconcileVisaApplication(
     )) !== proof.finalDocumentHash
   )
     throw new VisaPreparationError(409, "application_binding_changed");
-  const application = bridgeApplication(row, registered, proof);
+  // Agency provenance is part of the original submitted snapshot. It must not
+  // be rewritten (which would silently invalidate consent/evaluation hashes).
+  // Live portal authorization is independent of this historical relationship.
+  // Only an already-bound dossier may survive an agency transition; stable
+  // student/application/final-evidence/program identity remains mandatory.
+  if (existing && (
+    row.id !== proof.applicationId || row.studentId !== proof.studentId ||
+    `TEST ${row.institution}` !== registered.institution ||
+    `TEST ${row.program}` !== registered.program
+  )) throw new VisaPreparationError(409, "application_binding_changed");
+  const application = existing
+    ? { ...structuredClone(registered), stageKey: row.stage }
+    : bridgeApplication(row, registered, proof);
   let context: Awaited<ReturnType<typeof readVisaStageContext>>;
   try {
     context = await readVisaStageContext(

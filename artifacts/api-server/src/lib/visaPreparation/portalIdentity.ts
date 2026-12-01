@@ -45,7 +45,10 @@ export async function resolveVisaPortalActor(
       [binding.applicationId, binding.studentId],
     )
   ).rows[0];
-  if (!record || record.agentId !== (binding.agentId ?? null)) return clean;
+  // The frozen agency ID is provenance, not current authorization. Self
+  // ownership survives unlink/transfer; agency access requires the fresh
+  // application AND student relationship below on every request.
+  if (!record) return clean;
   const student = user.role === "student" && record.userId === user.id;
   let agency = false;
   // Reuse portal semantics: parent can see its own immediate sub-agencies;

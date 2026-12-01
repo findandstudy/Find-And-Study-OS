@@ -24,7 +24,11 @@ export function assertSyntheticApplication(
   )
     deny();
 }
-export async function readSyntheticApplication(client: PoolClient, id: number) {
+export async function readSyntheticApplication(
+  client: PoolClient,
+  id: number,
+  options: { existingCase?: boolean } = {},
+) {
   const row = (
     await client.query(
       `SELECT a.id, a.student_id AS "studentId", a.stage,
@@ -37,7 +41,7 @@ export async function readSyntheticApplication(client: PoolClient, id: number) {
   ).rows[0];
   if (!row) deny();
   let verifiedSyntheticAgency = false;
-  if (row.agentId !== null) {
+  if (row.agentId !== null && !options.existingCase) {
     verifiedSyntheticAgency = Boolean(
       (
         await client.query(
@@ -54,7 +58,11 @@ export async function readSyntheticApplication(client: PoolClient, id: number) {
       ).rowCount,
     );
   }
-  assertSyntheticApplication(row, verifiedSyntheticAgency);
+  // Existing, server-bound TEST dossiers retain self access even when an agency
+  // is detached, transferred, disabled or deleted. This does not authorize ANY
+  // agency: portalIdentity resolves both live relationships afresh. New case
+  // registration/activation retains the stricter current-chain qualification.
+  assertSyntheticApplication(row, options.existingCase || verifiedSyntheticAgency);
   return row as {
     id: number;
     studentId: number;
@@ -161,7 +169,9 @@ export async function validateApplicationBinding(
 ) {
   const binding = item.application.recordBinding;
   if (!binding) return;
-  const row = await readSyntheticApplication(client, binding.applicationId);
+  const row = await readSyntheticApplication(client, binding.applicationId, {
+    existingCase: true,
+  });
   const hash = await readFinalDocument(
     client,
     row.id,
@@ -170,7 +180,6 @@ export async function validateApplicationBinding(
   );
   if (
     row.studentId !== binding.studentId ||
-    row.agentId !== (binding.agentId ?? null) ||
     hash !== binding.finalDocumentHash ||
     `TEST ${row.institution}` !== item.application.institution ||
     `TEST ${row.program}` !== item.application.program

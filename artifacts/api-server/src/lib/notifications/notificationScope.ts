@@ -56,7 +56,7 @@ export async function notificationScope(
   if (resource) {
     const query =
       resource.kind === "application"
-        ? `SELECT a.branch_id,a.assigned_to_id,COALESCE(a.agent_id,s.agent_id) AS agent_id,s.user_id FROM applications a JOIN students s ON s.id=a.student_id AND s.deleted_at IS NULL WHERE a.id=$1 AND a.deleted_at IS NULL`
+        ? `SELECT a.branch_id,a.assigned_to_id,COALESCE(a.agent_id,s.agent_id) AS agent_id,CASE WHEN s.agent_id IS NOT NULL AND (a.agent_id IS NULL OR a.agent_id=s.agent_id) THEN s.agent_id ELSE NULL END AS current_agent_id,s.user_id FROM applications a JOIN students s ON s.id=a.student_id AND s.deleted_at IS NULL WHERE a.id=$1 AND a.deleted_at IS NULL`
         : resource.kind === "student"
           ? `SELECT branch_id,assigned_to_id,agent_id,user_id FROM students WHERE id=$1 AND deleted_at IS NULL`
           : `SELECT branch_id,assigned_to_id,agent_id,NULL::integer AS user_id FROM leads WHERE id=$1 AND deleted_at IS NULL`;
@@ -68,7 +68,9 @@ export async function notificationScope(
       if (user.role === "student")
         return resource.kind !== "lead" && record.user_id === user.id;
       if (["agent", "sub_agent", "agent_staff"].includes(user.role)) {
-        if (!record.agent_id) return false;
+        const currentAgentId = resource.kind === "application"
+          ? record.current_agent_id : record.agent_id;
+        if (!currentAgentId) return false;
         // Recheck ancestry without the portal's visibility cache: revoked agency
         // relationships must not leave old notification text visible.
         const { rows } = await pool.query(
@@ -78,7 +80,7 @@ export async function notificationScope(
           WHERE a.status='active' AND a.deleted_at IS NULL AND o.depth<32 AND NOT a.id=ANY(o.path)
         ) SELECT 1 FROM owners WHERE user_id=$2 OR ($3::integer IS NOT NULL AND id=$3) LIMIT 1`,
           [
-            record.agent_id,
+            currentAgentId,
             user.id,
             user.role === "agent_staff" ? user.managingAgentId : null,
           ],

@@ -1,7 +1,7 @@
 name: Notification consistency
 on:
   pull_request:
-    paths: ['artifacts/api-server/src/**', 'artifacts/edcons/src/**', 'lib/**', 'artifacts/**/scripts/test-notification*', '.github/workflows/notification-consistency.yml']
+    paths: ['artifacts/api-server/src/**', 'artifacts/edcons/src/**', 'lib/**', 'artifacts/**/scripts/test-notification*', 'artifacts/**/scripts/test-student-agency*', '.github/workflows/notification-consistency.yml']
   push:
     branches: ['codex/staging-notification-*']
 permissions:
@@ -41,6 +41,7 @@ jobs:
       - run: pnpm --filter @workspace/api-server run typecheck
       - run: pnpm --filter @workspace/edcons run typecheck
       - run: pnpm --filter @workspace/api-server exec tsx --test scripts/test-notification-consistency.ts scripts/test-notification-attention.ts scripts/test-notification-rule-mutation-atomicity.ts scripts/test-visa-notice-event.ts
+      - run: pnpm --filter @workspace/api-server exec tsx --test scripts/test-student-agency-unlink-postgres.ts
       - run: pnpm --filter @workspace/edcons exec tsx --tsconfig tsconfig.json --test scripts/test-notification-localization.ts scripts/test-notification-queue.ts
       - run: node artifacts/edcons/scripts/check-i18n.mjs
       - run: node scripts/audit-tenant-writers.mjs

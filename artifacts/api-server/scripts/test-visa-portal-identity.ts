@@ -183,3 +183,35 @@ test("staff requires applications permission; conflicting agency owners and unre
     assert.throws(() => visaCaseAccess(item, who, "read"), /forbidden/);
   }
 });
+
+test("student self ownership survives agency unlink and transfer; historical grants do not", async () => {
+  const { item } = fixture();
+  item.application.recordBinding!.agentId = 9;
+  const original = JSON.stringify(item);
+  for (const [agentId, studentAgentId] of [[9, null], [null, null], [10, 10], [10, 9]]) {
+    const record = { userId: 42, agentId, studentAgentId };
+    const owner = await resolveVisaPortalActor(database({ id: 42, role: "student" }, record), item,
+      { id: 42, role: "student", synthetic: true });
+    for (const operation of ["read", "document", "report", "consent", "submit"] as const)
+      assert.doesNotThrow(() => visaCaseAccess(item, owner, operation));
+    const oldAgent = await resolveVisaPortalActor(
+      database({ id: 44, role: "agent" }, record, { id: 9, parentAgentId: null }, false), item,
+      { id: 44, role: "agent", synthetic: true });
+    assert.throws(() => visaCaseAccess(item, oldAgent, "report"), /forbidden/);
+    const stranger = await resolveVisaPortalActor(database({ id: 43, role: "student" }, record), item,
+      { id: 43, role: "student", synthetic: true });
+    assert.throws(() => visaCaseAccess(item, stranger, "read"), /forbidden/);
+  }
+  assert.equal(JSON.stringify(item), original, "authorization cannot rewrite frozen evidence/consent");
+});
+
+test("current consistent agency relationship replaces historical agency authority", async () => {
+  const { item } = fixture();
+  item.application.recordBinding!.agentId = 9;
+  const who = await resolveVisaPortalActor(
+    database({ id: 55, role: "agent" }, { userId: 42, agentId: 10, studentAgentId: 10 }, { id: 10, parentAgentId: null }),
+    item, { id: 55, role: "agent", synthetic: true });
+  assert.doesNotThrow(() => visaCaseAccess(item, who, "document"));
+  assert.throws(() => visaCaseAccess(item, who, "consent"), /forbidden/);
+  assert.throws(() => visaCaseAccess(item, who, "submit"), /forbidden/);
+});

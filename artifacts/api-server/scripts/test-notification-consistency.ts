@@ -16,6 +16,7 @@ import router from "../src/routes/notifications";
 import express from "express";
 import type { Server } from "node:http";
 import { notificationBus } from "../src/lib/notificationBus";
+import { sql } from "drizzle-orm";
 
 // Disposable synthetic database only. This test creates its fixture, never
 // connects to staging and never obtains real credentials or student data.
@@ -122,6 +123,26 @@ test("current record ownership, branches, agency and inactive recipients", async
   await pool.query("UPDATE agents SET status='inactive' WHERE id=100");
   assert.equal((await visibleNotifications(6, [row])).length, 0);
   await pool.query("UPDATE agents SET status='active' WHERE id=100");
+});
+
+test("detached agency loses existing notice visibility and new workflow notices without removing student receipts", async () => {
+  const row={event:"visa.report_ready",data:{applicationId:10}};
+  const initial=await scopedNotificationRecipients(row,[4,6]);
+  assert.deepEqual(initial.map(x=>x.id),[4,6]);
+  await pool.query("UPDATE students SET agent_id=NULL WHERE id=10");
+  try {
+    assert.deepEqual((await scopedNotificationRecipients(row,[4,6])).map(x=>x.id),[4]);
+    const rollback = new Error("TEST isolated notice rollback");
+    await assert.rejects(db.transaction(async tx=>{
+      await recordApplicationNotice(tx,{
+        applicationId:10,actorId:1,event:"visa.report_ready",key:"TEST-detached-agency",title:"TEST",body:"TEST",
+      });
+      const {rows}=await tx.execute(sql`SELECT user_id FROM notifications WHERE data->>'eventKey'='TEST-detached-agency' ORDER BY user_id`);
+      assert.ok(rows.some(x=>x.user_id===4));
+      assert.ok(rows.every(x=>x.user_id!==6));
+      throw rollback;
+    }), error=>error===rollback);
+  } finally { await pool.query("UPDATE students SET agent_id=100 WHERE id=10"); }
 });
 test("empty explicit recipients never expand into all users", async () => {
   await dispatchNotification({

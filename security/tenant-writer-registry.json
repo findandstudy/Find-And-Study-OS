@@ -1121,6 +1121,15 @@
       "externalPilot": "quarantine"
     },
     {
+      "path": "artifacts/api-server/src/lib/studentAgencyUnlink.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Admissions Platform",
+      "externalPilot": "quarantine",
+      "note": "Authorized student PATCH transaction only; removes current agency pointers on known open applications and writes an atomic audit receipt. Historical origin, finance and reports are preserved. No independent route or role grant."
+    },
+    {
       "path": "artifacts/api-server/src/lib/studentPhoto.ts",
       "ownership": "tenant_owned",
       "enforcement": "quarantine_required",

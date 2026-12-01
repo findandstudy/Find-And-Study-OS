@@ -94,12 +94,26 @@ export async function resolveVisaReportBranding(
   client: PoolClient,
   item: VisaCase,
 ): Promise<VisaReportBranding> {
-  // Ownership comes from the frozen case, never the downloading/admin actor.
-  // A bound agency is an exact institution record, not the downloading parent.
+  // NEW reports use current, mutually consistent ownership, never the viewing
+  // actor or a revoked frozen agency. Existing report snapshots/PDFs are intact.
   const agentActorId = item.application.agentActorId;
-  const agentRecordId = item.application.recordBinding?.agentId;
+  const binding = item.application.recordBinding;
+  let agentRecordId = binding?.agentId;
+  if (binding) {
+    const { rows } = await client.query<{ agentId: number | null }>(
+      `SELECT CASE WHEN a.agent_id=s.agent_id THEN g.id ELSE NULL END AS "agentId"
+       FROM applications a JOIN students s ON s.id=a.student_id
+       LEFT JOIN agents g ON g.id=a.agent_id AND g.status='active' AND g.deleted_at IS NULL
+       WHERE a.id=$1 AND s.id=$2 AND a.deleted_at IS NULL AND s.deleted_at IS NULL
+       FOR SHARE OF a,s`,
+      [binding.applicationId, binding.studentId],
+    );
+    if (rows.length !== 1)
+      throw new VisaPreparationError(409, "branding_owner_unavailable");
+    agentRecordId = rows[0].agentId ?? undefined;
+  }
   const agency =
-    agentActorId === null
+    (binding ? !agentRecordId : agentActorId === null)
       ? null
       : (
           await client.query(

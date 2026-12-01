@@ -8,6 +8,7 @@ import { STAFF_ROLES, ADMIN_ROLES, AGENT_ROLES, isAgentRole } from "../lib/roles
 import { getAgentVisibleIds, getAgentRecord } from "../lib/agentVisibility";
 import { getAssignmentVisibility, getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission } from "../lib/permissions";
 import { cascadeStudentAssignment } from "../lib/leadAssignment";
+import { detachOpenStudentApplications } from "../lib/studentAgencyUnlink";
 import { resolveAgentCommission } from "../lib/agentCommission";
 import { getAgencyMemberAgentIds, resolveAgencyPlatformAssignee } from "../lib/agencyStaff";
 import { getVisibleBranchIds, isInBranchScope, resolveCreateBranchId, visibleRecordBranches } from "../lib/branchScope";
@@ -1452,10 +1453,17 @@ router.patch("/students/:id", requireAuth, requireAgentStaffPermission("students
     ? await userHasPermission({ id: req.user!.id, role }, "records.cascade_assignment")
     : false;
   const studentStatusChanged = Object.prototype.hasOwnProperty.call(normUpdates, "status") && existing.status !== normUpdates.status;
-  const student = studentAssignmentChanged || agencyStudentAssignmentChanged || studentStatusChanged
+  // An explicit null also repairs an earlier partial unlink. Student/agent
+  // callers cannot put agentId in normUpdates (the field allowlist above).
+  const unlinkStudentAgency = Object.prototype.hasOwnProperty.call(normUpdates, "agentId") && normUpdates.agentId === null;
+  const student = studentAssignmentChanged || agencyStudentAssignmentChanged || studentStatusChanged || unlinkStudentAgency
     ? await db.transaction(async (tx) => {
-        const [updatedStudent] = await tx.update(studentsTable).set(normUpdates).where(eq(studentsTable.id, id)).returning();
+        const [updatedStudent] = await tx.update(studentsTable).set(normUpdates).where(and(
+          eq(studentsTable.id, id), isNull(studentsTable.deletedAt),
+          unlinkStudentAgency ? (existing.agentId === null ? isNull(studentsTable.agentId) : eq(studentsTable.agentId, existing.agentId)) : undefined,
+        )).returning();
         if (!updatedStudent) return null;
+        if (unlinkStudentAgency) await detachOpenStudentApplications(tx, id, req.user!.id, req.ip);
         if (studentStatusChanged) {
           await tx.delete(lifecycleCascadeStateTable).where(and(
             eq(lifecycleCascadeStateTable.entityType, "student"),
