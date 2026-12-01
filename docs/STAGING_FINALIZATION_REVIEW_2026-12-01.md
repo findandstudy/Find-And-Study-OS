@@ -109,7 +109,7 @@ Proposed bounded change package:
 
 Read-only server validation on 1 December: all three boundary tests passed and
 
-ft --check accepted the exact generated batch (exit 0) for the pinned proxy
+`nft --check` accepted the exact generated batch (exit 0) for the pinned proxy
 and network. No table was applied; no timer was installed or enabled.
 
 The network rule package does **not** remove that certificate entry or enable
