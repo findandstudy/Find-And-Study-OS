@@ -366,7 +366,7 @@ export function Block({ block, index }: { block: PageBlock; index: number }) {
         universityCount: typeof visual.universityCount === "number" ? visual.universityCount : 0,
         canonicalPath: safeUrl(visual.canonicalPath) || "",
         flagEmoji: text(visual.flagEmoji, 16),
-      })).filter(visual => visual.title && visual.canonicalPath);
+      })).filter(visual => visual.title && visual.canonicalPath && visual.universityCount > 0);
       const mapDestinations = selectHeroDestinations(destinations);
       return (
         <section className="home-future-hero relative overflow-hidden">
