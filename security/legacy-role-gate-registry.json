@@ -770,7 +770,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/notifications.ts",
-      "sha256": "48f03ab5a64763699915669d138d8211a7d721da5dbcd8b50a0bf603c9cf880c",
+      "sha256": "2da4ec6319835c2ea73ba6c3d799554758b1cb3d1aa176cf189ea301b810c0b3",
       "routeRegistrations": 14,
       "requireAuth": 15,
       "requireRole": 4,

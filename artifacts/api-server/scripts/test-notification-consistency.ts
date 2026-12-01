@@ -273,6 +273,11 @@ test("removed conversation participants cannot read prior message notices", asyn
   await pool.query("DELETE FROM conversation_participants WHERE user_id=4");
   assert.equal((await visibleNotifications(4, [row])).length, 0);
 });
+test("delivery history resolves readable titles only from the recipient's own records",async()=>{
+ const history=await (await fetch(origin+"/api/notifications/delivery-history")).json() as any;
+ assert.ok(history.data.length);assert.ok(history.data.every((row:any)=>row.title==="TEST"));
+ assert.ok(history.data.every((row:any)=>row.channel==="in_app"&&row.status==="recorded"));
+});
 test("unsafe links and unsupported rule channels fail closed", () => {
   for (const url of ["https://evil.test", "//evil.test", "/\\evil.test"])
     assert.equal(notificationActionUrl(url, "student"), null);

@@ -550,7 +550,7 @@ export function NotificationRulesManager({ isAdmin, notifications, setNotificati
                         <ChevronRight className="w-4 h-4 text-muted-foreground" />
                       )}
                       <span className="font-display font-bold text-sm uppercase tracking-wider text-foreground">
-                        {CATEGORY_LABELS[cat] ? t(`notificationRules.cat_${cat}`) : cat}
+                        {cat==="contracts"?t("contracts.title"):cat==="inbox"?t("inbox.title"):cat==="tasks"?t("tasks.title"):cat==="notes"||cat==="general"?t("notificationRules.cat_system"):CATEGORY_LABELS[cat]?t(`notificationRules.cat_${cat}`):t("notificationRules.cat_system")}
                       </span>
                     </div>
                     <Badge variant="secondary" className="text-xs">

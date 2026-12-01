@@ -46,6 +46,8 @@ type Item = {
 };
 type Page = { data: Item[]; nextCursor: string | null };
 type Delivery = {
+  title?: string | null;
+  data?: Record<string, unknown>;
   id: number;
   type: string;
   channel: string;
@@ -330,7 +332,13 @@ export function NotificationCenter() {
                   <p className="font-medium">
                     {
                       localizeNotification(
-                        { type: item.type, title: item.type, body: null },
+                        {
+                          type: item.type,
+                          title:
+                            item.title ?? t("notificationRules.notification"),
+                          body: null,
+                          data: item.data,
+                        },
                         lang,
                       ).title
                     }

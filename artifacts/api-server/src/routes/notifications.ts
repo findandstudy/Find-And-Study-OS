@@ -528,8 +528,37 @@ router.get(
           .reverse(),
       ).values(),
     ].sort((a, b) => b.id - a.id);
+    const ids = latest
+      .map((row) => row.notificationId)
+      .filter((id): id is number => Number.isSafeInteger(id) && id > 0);
+    const originals = ids.length
+      ? await db
+          .select({
+            id: notificationsTable.id,
+            title: notificationsTable.title,
+            data: notificationsTable.data,
+            actionUrl: notificationsTable.actionUrl,
+          })
+          .from(notificationsTable)
+          .where(
+            and(
+              eq(notificationsTable.userId, req.user!.id),
+              inArray(notificationsTable.id, ids),
+            ),
+          )
+      : [];
+    const byId = new Map(originals.map((row) => [row.id, row]));
+    const display = latest.map((row) => {
+      const original = byId.get(row.notificationId);
+      return {
+        ...row,
+        title: original?.title ?? null,
+        actionUrl: original?.actionUrl ?? null,
+        data: original?.data ?? row.data,
+      };
+    });
     res.setHeader("Cache-Control", "private, no-store");
-    res.json({ data: await visibleNotifications(req.user!.id, latest) });
+    res.json({ data: await visibleNotifications(req.user!.id, display) });
   },
 );
 
