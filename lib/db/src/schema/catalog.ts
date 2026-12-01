@@ -18,6 +18,7 @@ export const countriesTable = pgTable("countries", {
   code: text("code").notNull().unique(),
   flagEmoji: text("flag_emoji"),
   dialCode: text("dial_code"),
+  showInHomeHero: boolean("show_in_home_hero").notNull().default(true),
   sourceMetadata: jsonb("source_metadata").notNull().default({}).$type<CatalogSourceMetadata>(),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

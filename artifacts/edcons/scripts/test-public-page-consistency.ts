@@ -46,7 +46,7 @@ test('program directory follows its header in every locale without dropping edit
 
 test('hero map only links existing destinations, deduplicates aliases and keeps source content intact', async () => {
  const { selectHeroDestinations, heroDestinationPosition } = await import('../src/lib/website/heroDestinations');
- const source = [{ canonicalPath: '/tr/countries/turkey', title: 'Türkiye', universityCount: 10 }, { canonicalPath: '/en/countries/turkiye', title: 'Türkiye', universityCount: 10 }, { canonicalPath: '/en/countries/canada', title: 'Canada', universityCount: 9 }, { canonicalPath: '/en/countries/unknown', title: 'Unknown' }];
+ const source = [{ canonicalPath: '/tr/countries/turkey', title: 'Türkiye', universityCount: 10, showInHomeHero: true }, { canonicalPath: '/en/countries/turkiye', title: 'Türkiye', universityCount: 10, showInHomeHero: true }, { canonicalPath: '/en/countries/canada', title: 'Canada', universityCount: 9, showInHomeHero: true }, { canonicalPath: '/en/countries/unknown', title: 'Unknown' }];
  const before = structuredClone(source);
  assert.deepEqual(selectHeroDestinations(source).map(item => item.title), ['Türkiye', 'Canada']);
  assert.deepEqual(source, before);
@@ -56,4 +56,25 @@ test('hero map only links existing destinations, deduplicates aliases and keeps 
  for (const item of selectHeroDestinations(source)) {
   for (const value of Object.values(heroDestinationPosition(item.canonicalPath)!)) assert.ok(value > 0 && value < 100);
  }
+});
+
+
+test('all requested hero countries are prepositioned, use ISO identities and have no six-country cutoff', async () => {
+ const { selectHeroDestinations, heroDestinationPosition, layoutHeroDestinations } = await import('../src/lib/website/heroDestinations');
+ const codes = ['AZ','BY','CA','CN','CZ','EE','DE','HU','IT','LV','LT','MT','PL','ES','TR','US','GB'];
+ const countries = codes.map(code => ({ countryCode: code, canonicalPath: '/tr/countries/localized-' + code.toLowerCase(), title: code, showInHomeHero: true, universityCount: 1 }));
+ const before = structuredClone(countries);
+ assert.equal(selectHeroDestinations(countries).length, 17);
+ assert.ok(codes.every(code => heroDestinationPosition('/tr/countries/localized', code)));
+ assert.equal(selectHeroDestinations(countries.map(item => ({ ...item, showInHomeHero: false }))).length, 0);
+ assert.equal(selectHeroDestinations(countries.map(item => ({ ...item, universityCount: 0 }))).length, 0);
+ assert.equal(selectHeroDestinations(countries.map(item => ({ ...item, showInHomeHero: undefined }))).length, 0);
+ const layout = layoutHeroDestinations(countries);
+ assert.equal(layout.crowded, true); assert.equal(layout.destinations.length, 17);
+ assert.ok(layout.minHeight! >= 9 * 46);
+ for (const side of [23,77]) {
+  const labels = layout.destinations.filter(item => item.mapPosition.labelX === side).sort((a,b)=>a.mapPosition.labelY-b.mapPosition.labelY);
+  for (let i=1;i<labels.length;i++) assert.ok((labels[i].mapPosition.labelY-labels[i-1].mapPosition.labelY)*layout.minHeight!/100 > 40);
+ }
+ assert.deepEqual(countries, before);
 });

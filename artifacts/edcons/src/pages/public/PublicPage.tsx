@@ -20,7 +20,7 @@ import { ContactWorkspaceSection } from "./Contact";
 import { ServiceEditorialSection, ContactMapSection } from "./ServiceEditorialSection";
 import { SERVICE_PRESET_VARIANTS } from "@/lib/website/studentServices";
 import { hydrateManagedHomeDestinations, hydrateManagedHomeUniversities, type HomeDestination, type HomeUniversity } from "@/lib/website/homeDestinationCards";
-import { heroDestinationPosition, selectHeroDestinations } from "@/lib/website/heroDestinations";
+import { layoutHeroDestinations } from "@/lib/website/heroDestinations";
 import "./cmsEditorial.css";
 import "./homeVistaraParity.css";
 
@@ -168,7 +168,7 @@ export function CmsBlock({ block, index, variables, preview = false }: { block: 
 }
 function HomePresetBody({block,index}:{block:PageBlock;index:number}) {
   const {lang}=useI18n();const live=block.content.dataMode==="live";
-  const destinations=useQuery<HomeDestination[]>({queryKey:["home-featured-destinations",lang],queryFn:()=>customFetch(`/api/public/destinations?locale=${encodeURIComponent(lang)}`),enabled:live,staleTime:300000,retry:false});
+  const destinations=useQuery<HomeDestination[]>({queryKey:["home-featured-destinations",lang],queryFn:()=>customFetch(`/api/public/destinations?locale=${encodeURIComponent(lang)}`,{cache:"no-store"}),enabled:live,staleTime:30000,refetchOnWindowFocus:"always",retry:false});
   const universities=useQuery<{data:HomeUniversity[]}>({queryKey:["home-featured-universities"],queryFn:()=>customFetch("/api/public/home-universities"),enabled:live&&block.blockType==="logo_grid",staleTime:300000,retry:false});
   const enriched=live?hydrateManagedHomeUniversities(hydrateManagedHomeDestinations([{...block,isVisible:true}],destinations.data||[]),universities.data?.data||[],destinations.data||[],lang)[0]:block;
   return <Block block={enriched} index={index}/>;
@@ -363,11 +363,14 @@ export function Block({ block, index }: { block: PageBlock; index: number }) {
       const titleRemainder = text(content.titleRemainder, 320) || titleWords.slice(Math.min(3, titleWords.length)).join(" ");
       const destinations = items(content.heroDestinations, 128).map(visual => ({
         title: text(visual.title, 120),
+        countryCode: text(visual.countryCode, 2),
+        showInHomeHero: visual.showInHomeHero === true,
         universityCount: typeof visual.universityCount === "number" ? visual.universityCount : 0,
         canonicalPath: safeUrl(visual.canonicalPath) || "",
         flagEmoji: text(visual.flagEmoji, 16),
-      })).filter(visual => visual.title && visual.canonicalPath && visual.universityCount > 0);
-      const mapDestinations = selectHeroDestinations(destinations);
+      })).filter(visual => visual.title && visual.canonicalPath && visual.universityCount > 0 && visual.showInHomeHero);
+      const mapLayout = layoutHeroDestinations(destinations);
+      const mapDestinations = mapLayout.destinations;
       return (
         <section className="home-future-hero relative overflow-hidden">
           <div className="home-future-aurora" aria-hidden="true" />
@@ -384,16 +387,16 @@ export function Block({ block, index }: { block: PageBlock; index: number }) {
               </div>
             </div>
             <aside className="home-hero-visual has-destination-map" aria-label={translateUi(uiLanguage, "Study destinations")}>
-              <div className="home-world-map-stage">
+              <div className={`home-world-map-stage${mapLayout.crowded ? " is-crowded" : ""}`} style={{ minHeight: mapLayout.minHeight }}>
                 <div className="home-world-map-land" aria-hidden="true" />
                 <svg className="home-world-map-routes" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                   {mapDestinations.map(destination => {
-                    const p = heroDestinationPosition(destination.canonicalPath)!;
+                    const p = destination.mapPosition;
                     return <line key={destination.canonicalPath} x1={p.x} y1={p.y} x2={p.labelX} y2={p.labelY} />;
                   })}
                 </svg>
                 {mapDestinations.map((destination, destinationIndex) => {
-                  const p = heroDestinationPosition(destination.canonicalPath)!;
+                  const p = destination.mapPosition;
                   return <a key={destination.canonicalPath} href={destination.canonicalPath} title={destination.title} className="home-world-map-destination" style={{ "--pin-x": `${p.x}%`, "--pin-y": `${p.y}%`, "--label-x": `${p.labelX}%`, "--label-y": `${p.labelY}%`, "--pin-delay": `${destinationIndex * -.55}s` } as CSSProperties}>
                     <i className="home-world-map-pin" aria-hidden="true" />
                     <span className="home-world-map-label">{destination.flagEmoji ? <i aria-hidden="true">{destination.flagEmoji}</i> : null}{destination.title}<ArrowRight aria-hidden="true" /></span>
