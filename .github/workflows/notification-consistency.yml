@@ -1,0 +1,47 @@
+name: Notification consistency
+on:
+  pull_request:
+    paths: ['artifacts/api-server/src/**', 'artifacts/edcons/src/**', 'lib/**', 'artifacts/**/scripts/test-notification*', '.github/workflows/notification-consistency.yml']
+  push:
+    branches: ['codex/staging-notification-*']
+permissions:
+  contents: read
+jobs:
+  notifications:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: notification_test_owner
+          POSTGRES_PASSWORD: disposable-notification-test
+          POSTGRES_DB: fasos_notification_test
+        ports: ['5441:5432']
+        options: >-
+          --health-cmd "pg_isready -U notification_test_owner -d fasos_notification_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://notification_test_owner:disposable-notification-test@127.0.0.1:5441/fasos_notification_test
+      NOTIFICATION_TEST_CONTAINER: '1'
+      EMAIL_DELIVERY_DISABLED: 'true'
+      ALLOW_LIVE_INTEGRATIONS: 'false'
+      BACKGROUND_JOBS_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: corepack enable && corepack prepare pnpm@10.33.2 --activate
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc --build
+      - run: pnpm --filter @workspace/api-server run typecheck
+      - run: pnpm --filter @workspace/edcons run typecheck
+      - run: pnpm --filter @workspace/api-server exec tsx --test scripts/test-notification-consistency.ts scripts/test-notification-attention.ts scripts/test-notification-rule-mutation-atomicity.ts scripts/test-visa-notice-event.ts
+      - run: pnpm --filter @workspace/edcons exec tsx --tsconfig tsconfig.json --test scripts/test-notification-localization.ts scripts/test-notification-queue.ts
+      - run: node artifacts/edcons/scripts/check-i18n.mjs
+      - run: node scripts/audit-tenant-writers.mjs
+      - run: node scripts/audit-legacy-role-gates.mjs

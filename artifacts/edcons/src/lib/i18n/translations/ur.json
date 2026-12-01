@@ -11893,5 +11893,17 @@
     "empty": "Add a grading system or load the default scales.",
     "legacySystem": "Existing scale",
     "legacyThreshold": "Legacy percentage preserved. Configure the typed minimum grade below."
+  },
+  "notificationDelivery": {
+    "history": "ترسیل کی تاریخ",
+    "popup": "پاپ اپ اطلاعات",
+    "recorded": "محفوظ ہوگیا",
+    "attempting": "بھیجا جا رہا ہے",
+    "sent": "بھیج دیا گیا",
+    "queued": "قطار میں",
+    "blocked": "روک دیا گیا",
+    "failed": "ناکام",
+    "unknown": "نتیجہ نامعلوم",
+    "simulated": "نقلی آزمائش"
   }
 }

@@ -11893,5 +11893,17 @@
     "empty": "Add a grading system or load the default scales.",
     "legacySystem": "Existing scale",
     "legacyThreshold": "Legacy percentage preserved. Configure the typed minimum grade below."
+  },
+  "notificationDelivery": {
+    "history": "سجل التسليم",
+    "popup": "تنبيهات منبثقة",
+    "recorded": "تم التسجيل",
+    "attempting": "جارٍ الإرسال",
+    "sent": "تم الإرسال",
+    "queued": "في قائمة الانتظار",
+    "blocked": "محظور",
+    "failed": "فشل",
+    "unknown": "النتيجة غير معروفة",
+    "simulated": "محاكاة"
   }
 }

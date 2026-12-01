@@ -1,3 +1,4 @@
+import { recordApplicationNotice } from "../lib/notifications/applicationNotice";
 import { maybeReconcileVisaApplication } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request } from "express";
 import express from "express";
@@ -308,6 +309,8 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
       changes: JSON.stringify({ stage, docId: inserted.id }),
       ipAddress: req.ip || null,
     });
+    await recordApplicationNotice(tx,{applicationId,actorId:user.id,event:"document.received",key:"stage-document:"+inserted.id,title:"Document uploaded",body:"A document is available for this application.",data:{documentId:inserted.id,stage}});
+    await recordApplicationNotice(tx,{applicationId,actorId:user.id,event:"document.received",key:"stage-document:"+inserted.id,title:"Application document uploaded",body:"A new document is available for review.",data:{documentId:inserted.id,stage}});
     return inserted;
   }).catch((error) => {
     if (error instanceof Error && error.message === "STAGE_DOCUMENT_APPLICATION_NOT_FOUND") return null;
@@ -667,7 +670,8 @@ router.post("/applications/:id/missing-doc-notes", requireAuth, (req, res, next)
     return;
   }
 
-  await db.delete(applicationStageDocumentsTable).where(and(
+  const result = await db.transaction(async tx=>{
+  await tx.delete(applicationStageDocumentsTable).where(and(
     eq(applicationStageDocumentsTable.applicationId, applicationId),
     eq(applicationStageDocumentsTable.stage, stageKey),
     eq(applicationStageDocumentsTable.isMissingDocNote, true),
@@ -689,14 +693,18 @@ router.post("/applications/:id/missing-doc-notes", requireAuth, (req, res, next)
   }));
 
   if (insertValues.length > 0) {
-    await db.insert(applicationStageDocumentsTable).values(insertValues);
+    await tx.insert(applicationStageDocumentsTable).values(insertValues);
   }
 
-  const result = await db.select().from(applicationStageDocumentsTable).where(and(
+  const saved = await tx.select().from(applicationStageDocumentsTable).where(and(
     eq(applicationStageDocumentsTable.applicationId, applicationId),
     eq(applicationStageDocumentsTable.stage, stageKey),
     eq(applicationStageDocumentsTable.isMissingDocNote, true),
   )).orderBy(desc(applicationStageDocumentsTable.createdAt));
+
+  if(saved.length) await recordApplicationNotice(tx,{applicationId,actorId:user.id,event:"document.requested",key:"requests:"+saved.map(row=>row.id).sort((a,b)=>a-b).join(":"),title:"Documents requested",body:"Review and upload the requested application documents.",data:{requestCount:saved.length,stage:stageKey}});
+  return saved;
+  });
 
   await logAudit(user.id, "update_missing_doc_notes", "application", applicationId, { count: result.length, stage: stageKey }, req.ip);
   res.json(result);

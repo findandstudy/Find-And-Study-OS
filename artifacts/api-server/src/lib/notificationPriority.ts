@@ -7,6 +7,11 @@ export type NotificationPriority = "critical" | "high" | "normal";
  * to feed the existing section badges.
  */
 export const IMPORTANT_NOTIFICATION_TYPES = [
+  "document.requested",
+  "mandatory_docs_missing_student",
+  "visa.review_required",
+  "visa.submitted",
+  "visa.report_ready",
   "application.assigned",
   "application.offer_letter_expiring",
   "application.visa_update",

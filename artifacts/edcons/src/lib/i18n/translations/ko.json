@@ -11893,5 +11893,17 @@
     "empty": "Add a grading system or load the default scales.",
     "legacySystem": "Existing scale",
     "legacyThreshold": "Legacy percentage preserved. Configure the typed minimum grade below."
+  },
+  "notificationDelivery": {
+    "history": "전송 기록",
+    "popup": "팝업 알림",
+    "recorded": "기록됨",
+    "attempting": "전송 중",
+    "sent": "전송됨",
+    "queued": "대기 중",
+    "blocked": "차단됨",
+    "failed": "실패",
+    "unknown": "결과 알 수 없음",
+    "simulated": "시뮬레이션"
   }
 }

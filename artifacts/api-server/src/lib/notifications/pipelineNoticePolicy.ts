@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { notificationPreferenceAllows } from "@workspace/api-zod";
 export const PIPELINE_RECIPIENTS = [
   "auto",
   "contact",
@@ -76,24 +77,7 @@ export function pipelineNoticePolicy(
   };
 }
 export function preferenceAllows(event: string, preferences: unknown): boolean {
-  const p =
-    preferences &&
-    typeof preferences === "object" &&
-    !Array.isArray(preferences)
-      ? (preferences as Record<string, unknown>)
-      : {};
-  const key = event.startsWith("lead.")
-    ? "newLeads"
-    : event.startsWith("application.") ||
-        event.startsWith("student.") ||
-        event.startsWith("work.")
-      ? "applicationUpdates"
-      : event.startsWith("document.")
-        ? "documentAlerts"
-        : event.startsWith("finance.")
-          ? "financeAlerts"
-          : null;
-  return !key || p[key] !== false;
+  return notificationPreferenceAllows(event, preferences);
 }
 export function stageEvent(
   event: string,

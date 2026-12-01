@@ -1,3 +1,5 @@
+import { requireEmailAutomationHuman } from "../lib/notifications/emailAutomationPolicy";
+import { getVisibleBranchIds } from "../lib/branchScope";
 import { Router, type IRouter } from "express";
 import {
   db,
@@ -815,16 +817,18 @@ router.get("/users-search", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_RO
   res.json({ data: users });
 });
 
-router.post("/broadcasts", requireAuth, requireRole(...ADMIN_ROLES, ...STAFF_ROLES), async (req, res): Promise<void> => {
+router.post("/broadcasts", requireAuth, requireRole("super_admin", "admin"), requireEmailAutomationHuman, async (req, res): Promise<void> => {
   const { title, content, channel = "internal", targetAudience = "all", targetRoles } = req.body;
   const userId = req.user!.id;
 
-  if (!title || !content) {
+  if(typeof title!=="string"||!title.trim()||title.length>200||typeof content!=="string"||!content.trim()||content.length>10000||channel!=="internal"||!["all","role"].includes(targetAudience)||(targetAudience==="role"&&(!Array.isArray(targetRoles)||!targetRoles.length||targetRoles.length>11||targetRoles.some((role:unknown)=>typeof role!=="string"||!["super_admin","admin","manager","staff","consultant","editor","accountant","agent","sub_agent","agent_staff","student"].includes(role))))){
     res.status(400).json({ error: "Title and content are required" });
     return;
   }
 
-  let conditions: any[] = [eq(usersTable.isActive, true)];
+  let conditions: any[] = [eq(usersTable.isActive, true), isNull(usersTable.deletedAt)];
+  const visibleBranches = await getVisibleBranchIds(userId,req.user!.role,req.user);
+  if(visibleBranches !== null){if(!visibleBranches.length){res.status(403).json({error:"Broadcast branch scope required"});return;}conditions.push(inArray(usersTable.branchId,visibleBranches));}
   if (targetAudience === "role" && targetRoles?.length > 0) {
     conditions.push(inArray(usersTable.role, targetRoles));
   }
@@ -849,18 +853,8 @@ router.post("/broadcasts", requireAuth, requireRole(...ADMIN_ROLES, ...STAFF_ROL
     })
     .returning();
 
-  for (const r of recipients) {
-    await db.insert(notificationsTable).values({
-      userId: r.id,
-      type: "system.broadcast",
-      title,
-      body: content,
-      icon: "megaphone",
-      channel: "in_app",
-      data: { broadcastId: broadcast.id, channel },
-    });
-  }
-  invalidateNotificationCounts(recipients.map(r => r.id));
+  await dispatchNotification({event:"system.broadcast",title,body:content,actorUserId:userId,
+    recipientUserIds:recipients.map(r=>r.id),data:{broadcastId:broadcast.id,channel,targetRoles:targetAudience==="role"?targetRoles:[],recipientBranchIds:visibleBranches}});
 
   await logAudit(userId, "send_broadcast", "broadcast", broadcast.id, { recipientCount: recipients.length, channel }, req.ip);
   res.status(201).json({ ...broadcast, recipientCount: recipients.length });

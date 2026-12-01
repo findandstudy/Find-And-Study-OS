@@ -11893,5 +11893,17 @@
     "empty": "Bir not sistemi ekleyin veya başlangıç ölçeklerini yükleyin.",
     "legacySystem": "Eski ölçek",
     "legacyThreshold": "Eski yüzdelik eşik korundu. Yeni sınırları not sistemiyle birlikte aşağıda düzenleyin."
+  },
+  "notificationDelivery": {
+    "history": "Teslimat geçmişi",
+    "popup": "Anlık uyarılar",
+    "recorded": "Kaydedildi",
+    "attempting": "Gönderiliyor",
+    "sent": "Gönderildi",
+    "queued": "Kuyrukta",
+    "blocked": "Engellendi",
+    "failed": "Başarısız",
+    "unknown": "Sonuç belirsiz",
+    "simulated": "Simülasyon"
   }
 }

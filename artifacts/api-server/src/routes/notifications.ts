@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import {
-  db, usersTable,
+  db,
+  usersTable,
   notificationsTable,
   notificationRulesTable,
   applicationsTable,
@@ -8,16 +9,41 @@ import {
   pipelineStagesTable,
   auditLogsTable,
 } from "@workspace/db";
-import { eq, and, desc, sql, isNull, inArray, like, or } from "drizzle-orm";
+import {
+  eq,
+  and,
+  desc,
+  sql,
+  isNull,
+  inArray,
+  like,
+  or,
+  getTableColumns,
+} from "drizzle-orm";
 import { requireAuth, requireRole } from "../lib/auth";
 import { ADMIN_ROLES } from "../lib/roles";
+import { NOTIFICATION_EVENTS, NOTIFICATION_CHANNELS } from "@workspace/db";
 import {
-  NOTIFICATION_EVENTS,
-  NOTIFICATION_CHANNELS,
-} from "@workspace/db";
-import { notificationBus, type NotificationBusEvent } from "../lib/notificationBus";
-import { emailAutomationHumanAllowed, requireEmailAutomationHuman } from "../lib/notifications/emailAutomationPolicy";
-import { bindNotificationEmailTemplate, REGISTERED_NOTIFICATION_EVENTS, emailPolicyErrorCode } from "../lib/notifications/emailRuleBinding";
+  notificationBus,
+  type NotificationBusEvent,
+} from "../lib/notificationBus";
+import {
+  NOTIFICATION_PREFERENCE_KEYS,
+  notificationActionUrl,
+  notificationPreferenceAllows,
+  validNotificationRuleFields,
+} from "@workspace/api-zod";
+import { visibleNotifications } from "../lib/notifications/notificationScope";
+import { getSession, getSessionId } from "../lib/replitAuth";
+import {
+  emailAutomationHumanAllowed,
+  requireEmailAutomationHuman,
+} from "../lib/notifications/emailAutomationPolicy";
+import {
+  bindNotificationEmailTemplate,
+  REGISTERED_NOTIFICATION_EVENTS,
+  emailPolicyErrorCode,
+} from "../lib/notifications/emailRuleBinding";
 import { coalesceRead } from "../lib/readPathCoalescing";
 import {
   cacheNotificationCounts,
@@ -32,10 +58,49 @@ import {
 } from "../lib/notificationPriority";
 
 const router: IRouter = Router();
-const preferenceKeys=['newLeads','applicationUpdates','documentAlerts','financeAlerts'];
-router.get('/notification-preferences',requireAuth,async(req,res)=>{const [row]=await db.select({preferences:usersTable.notificationPreferences}).from(usersTable).where(eq(usersTable.id,req.user!.id));res.setHeader('Cache-Control','private, no-store');res.json({preferences:Object.fromEntries(preferenceKeys.map(k=>[k,row?.preferences?.[k]!==false]))});});
-router.patch('/notification-preferences',requireAuth,async(req,res)=>{const v=req.body?.preferences;if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length!==4||preferenceKeys.some(k=>typeof v[k]!=='boolean')||Object.keys(v).some(k=>!preferenceKeys.includes(k))){res.status(400).json({error:'Invalid preferences'});return;}await db.update(usersTable).set({notificationPreferences:v}).where(eq(usersTable.id,req.user!.id));res.json({preferences:v});});
-
+const preferenceKeys = [...NOTIFICATION_PREFERENCE_KEYS];
+router.get("/notification-preferences", requireAuth, async (req, res) => {
+  const [row] = await db
+    .select({ preferences: usersTable.notificationPreferences })
+    .from(usersTable)
+    .where(eq(usersTable.id, req.user!.id));
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json({
+    preferences: Object.fromEntries(
+      preferenceKeys.map((k) => [k, row?.preferences?.[k] !== false]),
+    ),
+  });
+});
+router.patch("/notification-preferences", requireAuth, async (req, res) => {
+  const v = req.body?.preferences;
+  if (
+    !v ||
+    typeof v !== "object" ||
+    Array.isArray(v) ||
+    !Object.keys(v).length ||
+    Object.keys(v).some(
+      (k) => !preferenceKeys.includes(k as any) || typeof v[k] !== "boolean",
+    )
+  ) {
+    res.status(400).json({ error: "Invalid preferences" });
+    return;
+  }
+  // Partial merge preserves absent category consent; changing a popup preference
+  // must never implicitly opt a student into external stage email.
+  const [row] = await db
+    .update(usersTable)
+    .set({
+      notificationPreferences: sql`COALESCE(${usersTable.notificationPreferences},'{}'::jsonb) || ${JSON.stringify(v)}::jsonb`,
+    })
+    .where(eq(usersTable.id, req.user!.id))
+    .returning({ preferences: usersTable.notificationPreferences });
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json({
+    preferences: Object.fromEntries(
+      preferenceKeys.map((k) => [k, row.preferences?.[k] !== false]),
+    ),
+  });
+});
 
 /**
  * SQL fragment that excludes notifications whose target resource has been
@@ -82,11 +147,36 @@ const liveResourceFilter = sql`(
  * (or null if it belongs to none). Shared by the section-count badge query
  * and the "mark section read on visit" endpoint so they never drift apart.
  */
-function bucketSection(type: string, url: string, resourceType: string): "leads" | "students" | "applications" | "tasks" | null {
-  if (type.startsWith("lead.") || resourceType === "lead" || url.includes("/leads/")) return "leads";
-  if (type.startsWith("student.") || type.startsWith("document.") || resourceType === "student" || url.includes("/students/")) return "students";
-  if (type.startsWith("application.") || resourceType === "application" || url.includes("/applications/")) return "applications";
-  if (type.startsWith("task.") || resourceType === "task" || url.includes("/tasks")) return "tasks";
+function bucketSection(
+  type: string,
+  url: string,
+  resourceType: string,
+): "leads" | "students" | "applications" | "tasks" | null {
+  if (
+    type.startsWith("lead.") ||
+    resourceType === "lead" ||
+    url.includes("/leads/")
+  )
+    return "leads";
+  if (
+    type.startsWith("student.") ||
+    type.startsWith("document.") ||
+    resourceType === "student" ||
+    url.includes("/students/")
+  )
+    return "students";
+  if (
+    type.startsWith("application.") ||
+    resourceType === "application" ||
+    url.includes("/applications/")
+  )
+    return "applications";
+  if (
+    type.startsWith("task.") ||
+    resourceType === "task" ||
+    url.includes("/tasks")
+  )
+    return "tasks";
   return null;
 }
 
@@ -94,7 +184,7 @@ type NotificationRow = typeof notificationsTable.$inferSelect;
 
 function dataRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
+    ? (value as Record<string, unknown>)
     : {};
 }
 
@@ -104,49 +194,78 @@ function dataRecord(value: unknown): Record<string, unknown> {
  * the language currently selected by the user. This stays batched (at most two
  * extra queries for the notification page), avoiding an N+1 query path.
  */
-async function enrichOfferExpiryNotifications(rows: NotificationRow[]): Promise<NotificationRow[]> {
-  const offerRows = rows.filter(row => row.type === "application.offer_letter_expiring");
+async function enrichOfferExpiryNotifications(
+  rows: NotificationRow[],
+): Promise<NotificationRow[]> {
+  const offerRows = rows.filter(
+    (row) => row.type === "application.offer_letter_expiring",
+  );
   if (offerRows.length === 0) return rows;
 
-  const applicationIds = Array.from(new Set(offerRows
-    .map(row => Number(dataRecord(row.data).applicationId))
-    .filter(id => Number.isInteger(id) && id > 0)));
-  const stageKeys = Array.from(new Set(offerRows
-    .map(row => String(dataRecord(row.data).stage || "").trim())
-    .filter(Boolean)));
+  const applicationIds = Array.from(
+    new Set(
+      offerRows
+        .map((row) => Number(dataRecord(row.data).applicationId))
+        .filter((id) => Number.isInteger(id) && id > 0),
+    ),
+  );
+  const stageKeys = Array.from(
+    new Set(
+      offerRows
+        .map((row) => String(dataRecord(row.data).stage || "").trim())
+        .filter(Boolean),
+    ),
+  );
 
-  const applicationRows = applicationIds.length > 0
-    ? await db.select({
-        id: applicationsTable.id,
-        universityName: applicationsTable.universityName,
-        programName: applicationsTable.programName,
-        studentFirstName: studentsTable.firstName,
-        studentLastName: studentsTable.lastName,
-      })
-      .from(applicationsTable)
-      .leftJoin(studentsTable, eq(applicationsTable.studentId, studentsTable.id))
-      .where(inArray(applicationsTable.id, applicationIds))
-    : [];
-  const stageRows = stageKeys.length > 0
-    ? await db.select({ key: pipelineStagesTable.key, label: pipelineStagesTable.label })
-      .from(pipelineStagesTable)
-      .where(and(
-        eq(pipelineStagesTable.entityType, "application"),
-        inArray(pipelineStagesTable.key, stageKeys),
-      ))
-    : [];
+  const applicationRows =
+    applicationIds.length > 0
+      ? await db
+          .select({
+            id: applicationsTable.id,
+            universityName: applicationsTable.universityName,
+            programName: applicationsTable.programName,
+            studentFirstName: studentsTable.firstName,
+            studentLastName: studentsTable.lastName,
+          })
+          .from(applicationsTable)
+          .leftJoin(
+            studentsTable,
+            eq(applicationsTable.studentId, studentsTable.id),
+          )
+          .where(inArray(applicationsTable.id, applicationIds))
+      : [];
+  const stageRows =
+    stageKeys.length > 0
+      ? await db
+          .select({
+            key: pipelineStagesTable.key,
+            label: pipelineStagesTable.label,
+          })
+          .from(pipelineStagesTable)
+          .where(
+            and(
+              eq(pipelineStagesTable.entityType, "application"),
+              inArray(pipelineStagesTable.key, stageKeys),
+            ),
+          )
+      : [];
 
-  const applicationsById = new Map(applicationRows.map(app => [app.id, app]));
-  const stageLabels = new Map(stageRows.map(stage => [stage.key, stage.label]));
+  const applicationsById = new Map(applicationRows.map((app) => [app.id, app]));
+  const stageLabels = new Map(
+    stageRows.map((stage) => [stage.key, stage.label]),
+  );
 
-  return rows.map(row => {
+  return rows.map((row) => {
     if (row.type !== "application.offer_letter_expiring") return row;
     const currentData = dataRecord(row.data);
     const applicationId = Number(currentData.applicationId);
     const app = applicationsById.get(applicationId);
     const stage = String(currentData.stage || "");
     const studentName = app
-      ? [app.studentFirstName, app.studentLastName].filter(Boolean).join(" ").trim()
+      ? [app.studentFirstName, app.studentLastName]
+          .filter(Boolean)
+          .join(" ")
+          .trim()
       : "";
     return {
       ...row,
@@ -155,7 +274,11 @@ async function enrichOfferExpiryNotifications(rows: NotificationRow[]): Promise<
         studentName: currentData.studentName || studentName,
         universityName: currentData.universityName || app?.universityName || "",
         programName: currentData.programName || app?.programName || "",
-        stageLabel: currentData.stageLabel || stageLabels.get(stage) || stage || "Offer Letter",
+        stageLabel:
+          currentData.stageLabel ||
+          stageLabels.get(stage) ||
+          stage ||
+          "Offer Letter",
       },
     };
   });
@@ -168,34 +291,99 @@ async function enrichOfferExpiryNotifications(rows: NotificationRow[]): Promise<
  * proxies from closing the connection.
  */
 router.get("/notifications/events", requireAuth, (req, res): void => {
+  if (req.apiTokenAuth || !getSessionId(req)) {
+    res.status(403).json({ error: "Browser session required" });
+    return;
+  }
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache, no-transform");
   res.setHeader("Connection", "keep-alive");
   res.setHeader("X-Accel-Buffering", "no");
-  if (typeof (res as { flushHeaders?: () => void }).flushHeaders === "function") {
+  if (
+    typeof (res as { flushHeaders?: () => void }).flushHeaders === "function"
+  ) {
     (res as { flushHeaders: () => void }).flushHeaders();
   }
   res.write(`retry: 5000\n\n`);
 
   const userId = req.user!.id;
 
-  const ping = setInterval(() => {
-    try { res.write(`event: heartbeat\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`); } catch { /* ignore */ }
+  const sid = getSessionId(req);
+  const sessionAlive = async () => {
+    const session = sid ? await getSession(sid) : null;
+    if (
+      !session ||
+      Number(session.user.id) !== userId ||
+      (session.originalSid && !(await getSession(session.originalSid)))
+    )
+      return false;
+    const [account] = await db
+      .select({ active: usersTable.isActive, deletedAt: usersTable.deletedAt })
+      .from(usersTable)
+      .where(eq(usersTable.id, userId));
+    return Boolean(account?.active && !account.deletedAt);
+  };
+  const ping = setInterval(async () => {
+    try {
+      if (!(await sessionAlive())) {
+        cleanup();
+        return;
+      }
+      res.write(
+        `event: heartbeat\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`,
+      );
+    } catch {
+      cleanup();
+    }
   }, 25000);
 
-  const handler = (event: NotificationBusEvent) => {
+  const handler = async (event: NotificationBusEvent) => {
     if (event.userId !== userId) return;
     try {
+      if (!(await sessionAlive())) {
+        cleanup();
+        return;
+      }
+      if (!event.notificationId) return;
+      const [row] = await db
+        .select()
+        .from(notificationsTable)
+        .where(
+          and(
+            eq(notificationsTable.id, event.notificationId),
+            eq(notificationsTable.userId, userId),
+          ),
+        );
+      if (
+        !row ||
+        row.channel !== "in_app" ||
+        !(await visibleNotifications(userId, [row])).length
+      )
+        return;
+      const [preferences] = await db
+        .select({ p: usersTable.notificationPreferences })
+        .from(usersTable)
+        .where(eq(usersTable.id, userId));
+      if (!notificationPreferenceAllows(row.type, preferences?.p, "in_app"))
+        return;
       res.write(`event: notification\n`);
-      res.write(`data: ${JSON.stringify(event)}\n\n`);
-    } catch { /* socket may be closed */ }
+      res.write(
+        `data: ${JSON.stringify({ ...event, ...row, popup: notificationPreferenceAllows(row.type, preferences?.p, "popup"), priority: notificationPriority(row.type) })}\n\n`,
+      );
+    } catch {
+      /* socket may be closed */
+    }
   };
   const unsubscribe = notificationBus.subscribe(handler);
 
   const cleanup = () => {
     clearInterval(ping);
     unsubscribe();
-    try { res.end(); } catch { /* ignore */ }
+    try {
+      res.end();
+    } catch {
+      /* ignore */
+    }
   };
   req.on("close", cleanup);
   req.on("error", cleanup);
@@ -203,10 +391,18 @@ router.get("/notifications/events", requireAuth, (req, res): void => {
 
 router.get("/notifications", requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
-  const { limit = "20", unreadOnly, view = "all" } = req.query as Record<string, string>;
+  const {
+    limit = "20",
+    unreadOnly,
+    view = "all",
+  } = req.query as Record<string, string>;
   const parsedLimit = Math.max(1, Math.min(parseInt(limit, 10) || 20, 100));
 
-  const conditions = [eq(notificationsTable.userId, userId), liveResourceFilter];
+  const conditions = [
+    eq(notificationsTable.userId, userId),
+    eq(notificationsTable.channel, "in_app"),
+    liveResourceFilter,
+  ];
   if (unreadOnly === "true") {
     conditions.push(eq(notificationsTable.isRead, false));
   }
@@ -222,293 +418,577 @@ router.get("/notifications", requireAuth, async (req, res): Promise<void> => {
     );
   }
 
+  const cursor = typeof req.query.cursor === "string" ? req.query.cursor : null;
+  if (cursor) {
+    if (cursor.length > 512) {
+      res.status(400).json({ error: "Invalid notification cursor" });
+      return;
+    }
+    try {
+      const value = JSON.parse(Buffer.from(cursor, "base64url").toString());
+      if (
+        cursor.length > 256 ||
+        !Number.isSafeInteger(value.id) ||
+        value.id < 1 ||
+        typeof value.at !== "string" ||
+        !Number.isFinite(new Date(value.at).getTime())
+      )
+        throw Error();
+      conditions.push(
+        sql`(${notificationsTable.createdAt},${notificationsTable.id}) < (${value.at}::timestamptz,${value.id})`,
+      );
+    } catch {
+      res.status(400).json({ error: "Invalid notification cursor" });
+      return;
+    }
+  }
   const notifications = await db
-    .select()
+    .select({
+      ...getTableColumns(notificationsTable),
+      cursorAt: sql<string>`${notificationsTable.createdAt}::text`,
+    })
     .from(notificationsTable)
     .where(and(...conditions))
-    .orderBy(desc(notificationsTable.createdAt))
-    .limit(parsedLimit);
+    .orderBy(desc(notificationsTable.createdAt), desc(notificationsTable.id))
+    .limit(parsedLimit + 1);
 
-  const enriched = await enrichOfferExpiryNotifications(notifications);
+  const page = notifications.slice(0, parsedLimit),
+    last = page.at(-1);
+  const enriched = await enrichOfferExpiryNotifications(
+    await visibleNotifications(userId, page),
+  );
+  res.setHeader("Cache-Control", "private, no-store");
   res.json({
-    data: enriched.map(row => ({ ...row, priority: notificationPriority(row.type) })),
+    data: enriched.map((row) => ({
+      ...row,
+      actionUrl: notificationActionUrl(
+        row.actionUrl,
+        req.user!.role,
+        row.type,
+        row.data as Record<string, unknown>,
+      ),
+      priority: notificationPriority(row.type),
+    })),
+    nextCursor:
+      notifications.length > parsedLimit && last
+        ? Buffer.from(
+            JSON.stringify({ at: last.cursorAt, id: last.id }),
+          ).toString("base64url")
+        : null,
   });
 });
 
-router.get("/notifications/unread-count", requireAuth, async (req, res): Promise<void> => {
-  const userId = req.user!.id;
-  const cached = getCachedNotificationCounts(userId);
-  if (cached) {
-    res.setHeader("X-Notification-Count-Cache", "hit");
-    res.json({ count: cached.total });
-    return;
-  }
-  const { value: count } = await coalesceRead({
-    namespace: "notification-unread-count",
-    key: String(userId),
-    execute: async () => {
-      const [row] = await db
-        .select({ count: sql<number>`count(*)` })
-        .from(notificationsTable)
-        .where(and(
-          eq(notificationsTable.userId, userId),
-          eq(notificationsTable.isRead, false),
-          liveResourceFilter,
-        ));
-      return Number(row.count);
-    },
-  });
-
-  res.json({ count });
-});
-
-router.get("/notifications/section-counts", requireAuth, async (req, res): Promise<void> => {
-  const userId = req.user!.id;
-  const cached = getCachedNotificationCounts(userId);
-  if (cached) {
-    res.setHeader("X-Notification-Count-Cache", "hit");
-    res.json(cached);
-    return;
-  }
-  const { value: sections } = await coalesceRead({
-    namespace: "notification-section-counts",
-    key: String(userId),
-    execute: async () => {
-      const rows = await db
-        .select({
-          type: notificationsTable.type,
-          actionUrl: notificationsTable.actionUrl,
-          data: notificationsTable.data,
-        })
-        .from(notificationsTable)
-        .where(and(
-          eq(notificationsTable.userId, userId),
-          eq(notificationsTable.isRead, false),
-          liveResourceFilter,
-        ));
-
-      const result: NotificationSectionCounts = {
-        total: rows.length,
-        importantTotal: rows.filter(row => isImportantNotification(row.type || "")).length,
-        leads: 0,
-        students: 0,
-        applications: 0,
-        tasks: 0,
-      };
-      for (const row of rows) {
-        const section = bucketSection(
-          row.type || "",
-          row.actionUrl || "",
-          (row.data as any)?.resourceType || "",
-        );
-        if (section) result[section]++;
+router.get(
+  "/notifications/delivery-history",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const rows = await db
+      .select({
+        id: auditLogsTable.id,
+        createdAt: auditLogsTable.createdAt,
+        changes: auditLogsTable.changes,
+      })
+      .from(auditLogsTable)
+      .where(
+        and(
+          eq(auditLogsTable.resource, "notification_delivery"),
+          eq(auditLogsTable.resourceId, req.user!.id),
+        ),
+      )
+      .orderBy(desc(auditLogsTable.id))
+      .limit(100);
+    const records = rows.flatMap((row) => {
+      try {
+        const m = JSON.parse(row.changes ?? "{}");
+        if (m.version !== 1) return [];
+        return [
+          {
+            id: row.id,
+            createdAt: row.createdAt,
+            operationId: m.operationId,
+            type: m.event,
+            channel: m.channel,
+            status: m.status,
+            notificationId: m.notificationId,
+            code: m.code,
+            actionUrl: null,
+            data: m.binding
+              ? { resourceType: m.binding.kind, resourceId: m.binding.id }
+              : {},
+          },
+        ];
+      } catch {
+        return [];
       }
-      return result;
-    },
-  });
-  cacheNotificationCounts(userId, sections);
-  res.setHeader("X-Notification-Count-Cache", "miss");
-  res.json(sections);
-});
+    });
+    const latest = [
+      ...new Map(
+        records
+          .map((row) => [`${row.operationId}:${row.channel}`, row] as const)
+          .reverse(),
+      ).values(),
+    ].sort((a, b) => b.id - a.id);
+    const ids = latest
+      .map((row) => row.notificationId)
+      .filter((id): id is number => Number.isSafeInteger(id) && id > 0);
+    const originals = ids.length
+      ? await db
+          .select({
+            id: notificationsTable.id,
+            title: notificationsTable.title,
+            data: notificationsTable.data,
+            actionUrl: notificationsTable.actionUrl,
+          })
+          .from(notificationsTable)
+          .where(
+            and(
+              eq(notificationsTable.userId, req.user!.id),
+              inArray(notificationsTable.id, ids),
+            ),
+          )
+      : [];
+    const byId = new Map(originals.map((row) => [row.id, row]));
+    const display = latest.map((row) => {
+      const original = byId.get(row.notificationId);
+      return {
+        ...row,
+        title: original?.title ?? null,
+        actionUrl: original?.actionUrl ?? null,
+        data: original?.data ?? row.data,
+      };
+    });
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json({ data: await visibleNotifications(req.user!.id, display) });
+  },
+);
+
+router.get(
+  "/notifications/unread-count",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const userId = req.user!.id;
+
+    const { value: count } = await coalesceRead({
+      namespace: "notification-unread-count",
+      key: String(userId),
+      execute: async () => {
+        const rows = await db
+          .select({
+            type: notificationsTable.type,
+            actionUrl: notificationsTable.actionUrl,
+            data: notificationsTable.data,
+          })
+          .from(notificationsTable)
+          .where(
+            and(
+              eq(notificationsTable.userId, userId),
+              eq(notificationsTable.channel, "in_app"),
+              eq(notificationsTable.isRead, false),
+              liveResourceFilter,
+            ),
+          );
+        return (await visibleNotifications(userId, rows)).length;
+      },
+    });
+
+    res.json({ count });
+  },
+);
+
+router.get(
+  "/notifications/section-counts",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const userId = req.user!.id;
+    const { value: sections } = await coalesceRead({
+      namespace: "notification-section-counts",
+      key: String(userId),
+      execute: async () => {
+        const rows = await db
+          .select({
+            type: notificationsTable.type,
+            actionUrl: notificationsTable.actionUrl,
+            data: notificationsTable.data,
+          })
+          .from(notificationsTable)
+          .where(
+            and(
+              eq(notificationsTable.userId, userId),
+              eq(notificationsTable.channel, "in_app"),
+              eq(notificationsTable.isRead, false),
+              liveResourceFilter,
+            ),
+          );
+
+        const visible = await visibleNotifications(userId, rows);
+        const result: NotificationSectionCounts = {
+          total: visible.length,
+          importantTotal: visible.filter((row) =>
+            isImportantNotification(row.type || ""),
+          ).length,
+          leads: 0,
+          students: 0,
+          applications: 0,
+          tasks: 0,
+        };
+        for (const row of visible) {
+          const section = bucketSection(
+            row.type || "",
+            row.actionUrl || "",
+            (row.data as any)?.resourceType || "",
+          );
+          if (section) result[section]++;
+        }
+        return result;
+      },
+    });
+    cacheNotificationCounts(userId, sections);
+    res.setHeader("X-Notification-Count-Cache", "miss");
+    res.json(sections);
+  },
+);
 
 /**
  * Mark every unread notification belonging to a sidebar section as read.
  * Driven by the same bucketing rules used for the section badge counts, so
  * visiting a section page (Leads/Students/Applications/Tasks) clears its badge.
  */
-router.post("/notifications/section/:section/read", requireAuth, async (req, res): Promise<void> => {
-  const userId = req.user!.id;
-  const section = String(req.params.section);
-  if (!["leads", "students", "applications", "tasks"].includes(section)) {
-    res.status(400).json({ error: "Unknown section" });
-    return;
-  }
+router.post(
+  "/notifications/section/:section/read",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const userId = req.user!.id;
+    const section = String(req.params.section);
+    if (!["leads", "students", "applications", "tasks"].includes(section)) {
+      res.status(400).json({ error: "Unknown section" });
+      return;
+    }
 
-  const rows = await db
-    .select({
-      id: notificationsTable.id,
-      type: notificationsTable.type,
-      actionUrl: notificationsTable.actionUrl,
-      data: notificationsTable.data,
-    })
-    .from(notificationsTable)
-    .where(and(
-      eq(notificationsTable.userId, userId),
-      eq(notificationsTable.isRead, false),
-      liveResourceFilter,
-    ));
+    const rows = await db
+      .select({
+        id: notificationsTable.id,
+        type: notificationsTable.type,
+        actionUrl: notificationsTable.actionUrl,
+        data: notificationsTable.data,
+      })
+      .from(notificationsTable)
+      .where(
+        and(
+          eq(notificationsTable.userId, userId),
+          eq(notificationsTable.channel, "in_app"),
+          eq(notificationsTable.isRead, false),
+          liveResourceFilter,
+        ),
+      );
 
-  const ids = rows
-    .filter(r => bucketSection(r.type || "", r.actionUrl || "", (r.data as any)?.resourceType || "") === section)
-    .map(r => r.id);
+    const ids = rows
+      .filter(
+        (r) =>
+          bucketSection(
+            r.type || "",
+            r.actionUrl || "",
+            (r.data as any)?.resourceType || "",
+          ) === section,
+      )
+      .map((r) => r.id);
 
-  if (ids.length > 0) {
+    if (ids.length > 0) {
+      await db
+        .update(notificationsTable)
+        .set({ isRead: true, readAt: new Date() })
+        .where(
+          and(
+            eq(notificationsTable.userId, userId),
+            eq(notificationsTable.channel, "in_app"),
+            inArray(notificationsTable.id, ids),
+          ),
+        );
+      invalidateNotificationCounts(userId);
+    }
+
+    res.json({ success: true, marked: ids.length });
+  },
+);
+
+router.patch(
+  "/notifications/:id/read",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const id = parseInt(String(req.params.id), 10);
+    const userId = req.user!.id;
+
+    const [candidate] = await db
+      .select()
+      .from(notificationsTable)
+      .where(
+        and(
+          eq(notificationsTable.id, id),
+          eq(notificationsTable.userId, userId),
+          eq(notificationsTable.channel, "in_app"),
+        ),
+      );
+    if (
+      !candidate ||
+      !(await visibleNotifications(userId, [candidate])).length
+    ) {
+      res.status(404).json({ error: "Notification not found" });
+      return;
+    }
+
+    const [notification] = await db
+      .update(notificationsTable)
+      .set({ isRead: true, readAt: new Date() })
+      .where(
+        and(
+          eq(notificationsTable.id, id),
+          eq(notificationsTable.userId, userId),
+        ),
+      )
+      .returning();
+
+    if (!notification) {
+      res.status(404).json({ error: "Notification not found" });
+      return;
+    }
+    invalidateNotificationCounts(userId);
+    res.json({ success: true });
+  },
+);
+
+router.post(
+  "/notifications/mark-all-read",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const userId = req.user!.id;
     await db
       .update(notificationsTable)
       .set({ isRead: true, readAt: new Date() })
-      .where(and(eq(notificationsTable.userId, userId), inArray(notificationsTable.id, ids)));
+      .where(
+        and(
+          eq(notificationsTable.userId, userId),
+          eq(notificationsTable.channel, "in_app"),
+          eq(notificationsTable.isRead, false),
+        ),
+      );
+
     invalidateNotificationCounts(userId);
-  }
+    res.json({ success: true });
+  },
+);
 
-  res.json({ success: true, marked: ids.length });
-});
+router.get(
+  "/notification-rules",
+  requireAuth,
+  requireRole(...ADMIN_ROLES),
+  async (_req, res): Promise<void> => {
+    const rules = await db
+      .select()
+      .from(notificationRulesTable)
+      .orderBy(notificationRulesTable.category, notificationRulesTable.event);
 
-router.patch("/notifications/:id/read", requireAuth, async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  const userId = req.user!.id;
+    res.json({ data: rules });
+  },
+);
 
-  const [notification] = await db
-    .update(notificationsTable)
-    .set({ isRead: true, readAt: new Date() })
-    .where(and(eq(notificationsTable.id, id), eq(notificationsTable.userId, userId)))
-    .returning();
-
-  if (!notification) {
-    res.status(404).json({ error: "Notification not found" });
-    return;
-  }
-  invalidateNotificationCounts(userId);
-  res.json(notification);
-});
-
-router.post("/notifications/mark-all-read", requireAuth, async (req, res): Promise<void> => {
-  const userId = req.user!.id;
-  await db
-    .update(notificationsTable)
-    .set({ isRead: true, readAt: new Date() })
-    .where(and(eq(notificationsTable.userId, userId), eq(notificationsTable.isRead, false)));
-
-  invalidateNotificationCounts(userId);
-  res.json({ success: true });
-});
-
-router.get("/notification-rules", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
-  const rules = await db
-    .select()
-    .from(notificationRulesTable)
-    .orderBy(notificationRulesTable.category, notificationRulesTable.event);
-
-  res.json({ data: rules });
-});
-
-router.get("/notification-rules/schema", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
-  res.json({
-    events: NOTIFICATION_EVENTS,
-    channels: NOTIFICATION_CHANNELS,
-  });
-});
-
-router.patch("/notification-rules/:id", requireAuth, requireRole(...ADMIN_ROLES), requireEmailAutomationHuman, async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  const expectedUpdatedAt = new Date(String(req.body.expectedUpdatedAt ?? ""));
-  if (!Number.isInteger(id) || id <= 0 || Number.isNaN(expectedUpdatedAt.getTime())) {
-    res.status(400).json({ error: "A valid rule id and expectedUpdatedAt are required" });
-    return;
-  }
-  const updates: Record<string, unknown> = {};
-  const [existing] = await db.select({ template: notificationRulesTable.template, event: notificationRulesTable.event })
-    .from(notificationRulesTable).where(eq(notificationRulesTable.id, id));
-  if (!existing) { res.status(404).json({ error: "Rule not found" }); return; }
-  const oldBinding = existing.template as { emailTemplateVersionId?: number; emailSenderAccountId?: number } | null;
-  if ((oldBinding?.emailTemplateVersionId || oldBinding?.emailSenderAccountId || req.body.template?.emailTemplateVersionId ||
-    req.body.template?.emailSenderAccountId) && !await emailAutomationHumanAllowed(req)) {
-    res.status(403).json({ error: "EMAIL_CONFIGURATION_HUMAN_ADMIN_REQUIRED" }); return;
-  }
-
-  if (req.body.channels !== undefined) updates.channels = req.body.channels;
-  if (req.body.recipientType !== undefined) updates.recipientType = req.body.recipientType;
-  if (req.body.recipientRoles !== undefined) updates.recipientRoles = req.body.recipientRoles;
-  if (req.body.isActive !== undefined) updates.isActive = req.body.isActive;
-  if (req.body.template !== undefined) {
-    try { updates.template = await bindNotificationEmailTemplate(req.body.template, existing.event); }
-    catch (error) { res.status(400).json({ error: emailPolicyErrorCode(error) }); return; }
-  }
-
-  if (Object.keys(updates).length === 0) {
-    res.status(400).json({ error: "No valid fields to update" });
-    return;
-  }
-
-  const rule = await db.transaction(async (tx) => {
-    const [updatedRule] = await tx
-      .update(notificationRulesTable)
-      .set(updates)
-      .where(and(
-        eq(notificationRulesTable.id, id),
-        eq(notificationRulesTable.updatedAt, expectedUpdatedAt),
-      ))
-      .returning();
-
-    if (!updatedRule) return null;
-    await tx.insert(auditLogsTable).values({
-      userId: req.user!.id,
-      action: "update_notification_rule",
-      resource: "notification_rule",
-      resourceId: id,
-      changes: JSON.stringify({
-        event: existing.event,
-        changedFields: Object.keys(updates).sort(),
-      }),
-      ipAddress: req.ip ?? null,
+router.get(
+  "/notification-rules/schema",
+  requireAuth,
+  requireRole(...ADMIN_ROLES),
+  async (_req, res): Promise<void> => {
+    res.json({
+      events: NOTIFICATION_EVENTS,
+      channels: NOTIFICATION_CHANNELS,
     });
-    return updatedRule;
-  });
+  },
+);
 
-  if (!rule) {
-    res.status(409).json({
-      error: "Notification rule changed since it was loaded",
-      code: "NOTIFICATION_RULE_VERSION_CONFLICT",
-    });
-    return;
-  }
-
-  res.json(rule);
-});
-
-router.post("/notification-rules", requireAuth, requireRole(...ADMIN_ROLES), requireEmailAutomationHuman, async (req, res): Promise<void> => {
-  const { event, name, category, channels, recipientType, recipientRoles, template } = req.body;
-
-  if (!event || !name) {
-    res.status(400).json({ error: "Event and name are required" });
-    return;
-  }
-
-  if (!REGISTERED_NOTIFICATION_EVENTS.has(event)) {
-    res.status(400).json({ error: "NOTIFICATION_EVENT_NOT_REGISTERED" }); return;
-  }
-  let boundTemplate = template || {};
-  if (template?.emailTemplateVersionId || template?.emailSenderAccountId) {
-    if (!await emailAutomationHumanAllowed(req)) { res.status(403).json({ error: "EMAIL_CONFIGURATION_HUMAN_ADMIN_REQUIRED" }); return; }
-    try { boundTemplate = await bindNotificationEmailTemplate(template, event); }
-    catch (error) { res.status(400).json({ error: emailPolicyErrorCode(error) }); return; }
-  }
-
-  const rule = await db.transaction(async (tx) => {
-    const [createdRule] = await tx
-      .insert(notificationRulesTable)
-      .values({
-        event,
-        name,
-        category: category || "general",
-        channels: channels || ["in_app"],
-        recipientType: recipientType || "specific",
-        recipientRoles: recipientRoles || [],
-        isActive: true,
-        template: boundTemplate,
+router.patch(
+  "/notification-rules/:id",
+  requireAuth,
+  requireRole(...ADMIN_ROLES),
+  requireEmailAutomationHuman,
+  async (req, res): Promise<void> => {
+    const id = parseInt(String(req.params.id), 10);
+    const expectedUpdatedAt = new Date(
+      String(req.body.expectedUpdatedAt ?? ""),
+    );
+    if (
+      !Number.isInteger(id) ||
+      id <= 0 ||
+      Number.isNaN(expectedUpdatedAt.getTime())
+    ) {
+      res
+        .status(400)
+        .json({ error: "A valid rule id and expectedUpdatedAt are required" });
+      return;
+    }
+    const updates: Record<string, unknown> = {};
+    const [existing] = await db
+      .select({
+        template: notificationRulesTable.template,
+        event: notificationRulesTable.event,
       })
-      .returning();
-    await tx.insert(auditLogsTable).values({
-      userId: req.user!.id,
-      action: "create_notification_rule",
-      resource: "notification_rule",
-      resourceId: createdRule.id,
-      changes: JSON.stringify({ event }),
-      ipAddress: req.ip ?? null,
-    });
-    return createdRule;
-  });
+      .from(notificationRulesTable)
+      .where(eq(notificationRulesTable.id, id));
+    if (!existing) {
+      res.status(404).json({ error: "Rule not found" });
+      return;
+    }
+    if (!validNotificationRuleFields(req.body, existing.event)) {
+      res.status(400).json({ error: "INVALID_NOTIFICATION_RULE_FIELDS" });
+      return;
+    }
+    const oldBinding = existing.template as {
+      emailTemplateVersionId?: number;
+      emailSenderAccountId?: number;
+    } | null;
+    if (
+      (oldBinding?.emailTemplateVersionId ||
+        oldBinding?.emailSenderAccountId ||
+        req.body.template?.emailTemplateVersionId ||
+        req.body.template?.emailSenderAccountId) &&
+      !(await emailAutomationHumanAllowed(req))
+    ) {
+      res
+        .status(403)
+        .json({ error: "EMAIL_CONFIGURATION_HUMAN_ADMIN_REQUIRED" });
+      return;
+    }
 
-  res.status(201).json(rule);
-});
+    if (req.body.channels !== undefined) updates.channels = req.body.channels;
+    if (req.body.recipientType !== undefined)
+      updates.recipientType = req.body.recipientType;
+    if (req.body.recipientRoles !== undefined)
+      updates.recipientRoles = req.body.recipientRoles;
+    if (req.body.isActive !== undefined) updates.isActive = req.body.isActive;
+    if (req.body.template !== undefined) {
+      try {
+        updates.template = await bindNotificationEmailTemplate(
+          req.body.template,
+          existing.event,
+        );
+      } catch (error) {
+        res.status(400).json({ error: emailPolicyErrorCode(error) });
+        return;
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      res.status(400).json({ error: "No valid fields to update" });
+      return;
+    }
+
+    const rule = await db.transaction(async (tx) => {
+      const [updatedRule] = await tx
+        .update(notificationRulesTable)
+        .set(updates)
+        .where(
+          and(
+            eq(notificationRulesTable.id, id),
+            eq(notificationRulesTable.updatedAt, expectedUpdatedAt),
+          ),
+        )
+        .returning();
+
+      if (!updatedRule) return null;
+      await tx.insert(auditLogsTable).values({
+        userId: req.user!.id,
+        action: "update_notification_rule",
+        resource: "notification_rule",
+        resourceId: id,
+        changes: JSON.stringify({
+          event: existing.event,
+          changedFields: Object.keys(updates).sort(),
+        }),
+        ipAddress: req.ip ?? null,
+      });
+      return updatedRule;
+    });
+
+    if (!rule) {
+      res.status(409).json({
+        error: "Notification rule changed since it was loaded",
+        code: "NOTIFICATION_RULE_VERSION_CONFLICT",
+      });
+      return;
+    }
+
+    res.json(rule);
+  },
+);
+
+router.post(
+  "/notification-rules",
+  requireAuth,
+  requireRole(...ADMIN_ROLES),
+  requireEmailAutomationHuman,
+  async (req, res): Promise<void> => {
+    const {
+      event,
+      name,
+      category,
+      channels,
+      recipientType,
+      recipientRoles,
+      template,
+    } = req.body;
+
+    if (!event || !name) {
+      res.status(400).json({ error: "Event and name are required" });
+      return;
+    }
+
+    if (!REGISTERED_NOTIFICATION_EVENTS.has(event)) {
+      res.status(400).json({ error: "NOTIFICATION_EVENT_NOT_REGISTERED" });
+      return;
+    }
+    if (!validNotificationRuleFields(req.body, event)) {
+      res.status(400).json({ error: "INVALID_NOTIFICATION_RULE_FIELDS" });
+      return;
+    }
+    let boundTemplate = template || {};
+    if (template?.emailTemplateVersionId || template?.emailSenderAccountId) {
+      if (!(await emailAutomationHumanAllowed(req))) {
+        res
+          .status(403)
+          .json({ error: "EMAIL_CONFIGURATION_HUMAN_ADMIN_REQUIRED" });
+        return;
+      }
+      try {
+        boundTemplate = await bindNotificationEmailTemplate(template, event);
+      } catch (error) {
+        res.status(400).json({ error: emailPolicyErrorCode(error) });
+        return;
+      }
+    }
+
+    const rule = await db.transaction(async (tx) => {
+      const [createdRule] = await tx
+        .insert(notificationRulesTable)
+        .values({
+          event,
+          name,
+          category: category || "general",
+          channels: channels || ["in_app"],
+          recipientType: recipientType || "specific",
+          recipientRoles: recipientRoles || [],
+          isActive: true,
+          template: boundTemplate,
+        })
+        .returning();
+      await tx.insert(auditLogsTable).values({
+        userId: req.user!.id,
+        action: "create_notification_rule",
+        resource: "notification_rule",
+        resourceId: createdRule.id,
+        changes: JSON.stringify({ event }),
+        ipAddress: req.ip ?? null,
+      });
+      return createdRule;
+    });
+
+    res.status(201).json(rule);
+  },
+);
 
 export default router;

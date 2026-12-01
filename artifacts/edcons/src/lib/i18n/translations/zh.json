@@ -11893,5 +11893,17 @@
     "empty": "Add a grading system or load the default scales.",
     "legacySystem": "Existing scale",
     "legacyThreshold": "Legacy percentage preserved. Configure the typed minimum grade below."
+  },
+  "notificationDelivery": {
+    "history": "发送记录",
+    "popup": "弹出提醒",
+    "recorded": "已记录",
+    "attempting": "正在发送",
+    "sent": "已发送",
+    "queued": "排队中",
+    "blocked": "已阻止",
+    "failed": "失败",
+    "unknown": "结果未知",
+    "simulated": "模拟"
   }
 }

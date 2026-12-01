@@ -11893,5 +11893,17 @@
     "empty": "Add a grading system or load the default scales.",
     "legacySystem": "Existing scale",
     "legacyThreshold": "Legacy percentage preserved. Configure the typed minimum grade below."
+  },
+  "notificationDelivery": {
+    "history": "Lịch sử gửi",
+    "popup": "Thông báo bật lên",
+    "recorded": "Đã ghi nhận",
+    "attempting": "Đang gửi",
+    "sent": "Đã gửi",
+    "queued": "Đang xếp hàng",
+    "blocked": "Bị chặn",
+    "failed": "Thất bại",
+    "unknown": "Chưa rõ kết quả",
+    "simulated": "Mô phỏng"
   }
 }

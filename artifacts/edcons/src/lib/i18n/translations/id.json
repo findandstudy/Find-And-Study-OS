@@ -11894,5 +11894,17 @@
     "empty": "Add a grading system or load the default scales.",
     "legacySystem": "Existing scale",
     "legacyThreshold": "Legacy percentage preserved. Configure the typed minimum grade below."
+  },
+  "notificationDelivery": {
+    "history": "Riwayat pengiriman",
+    "popup": "Peringatan pop-up",
+    "recorded": "Tercatat",
+    "attempting": "Sedang dikirim",
+    "sent": "Terkirim",
+    "queued": "Dalam antrean",
+    "blocked": "Diblokir",
+    "failed": "Gagal",
+    "unknown": "Hasil tidak diketahui",
+    "simulated": "Simulasi"
   }
 }

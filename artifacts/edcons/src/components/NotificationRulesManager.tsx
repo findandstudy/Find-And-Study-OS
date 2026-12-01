@@ -1,3 +1,4 @@
+import { PersonalNotificationPreferences } from "./notifications/PersonalNotificationPreferences";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -56,6 +57,15 @@ const PASSIVE_CHANNELS = new Set(["telegram", "sms"]);
 // here so the Settings card follows the user's language.
 const EVENT_LABEL_KEYS: Record<string, string> = {
   "inbox.message_unmatched": "notificationRules.event_inbox_message_unmatched",
+  "document.received":"account.toastDocUploaded",
+  "document.requested":"stageDocs.missingTitle",
+  "visa.case_started":"visaWorkflow.title",
+  "visa.submitted":"account.pendingRequests",
+  "visa.consent_changed":"visaWorkflow.consent",
+  "visa.report_ready":"visaPortal.latest",
+  "visa.review_required":"visaWorkflow.evidenceChanged",
+  "visa.documents_reviewed":"visaWorkflow.checklist",
+  "agent.profile_changed":"agentAccount.profileChangedNotifTitle",
 };
 
 function hasTemplateContent(tpl?: NotifTemplate): boolean {
@@ -334,20 +344,10 @@ export function NotificationRulesManager({ isAdmin, notifications, setNotificati
     return { previewSubject, previewBody };
   }
 
-  const [prefsReady,setPrefsReady]=useState(false);
-  useEffect(()=>{let cancelled=false;void customFetch('/api/notification-preferences',{cache:'no-store'}).then((r:any)=>{if(!cancelled){setNotifications(r.preferences);setPrefsReady(true);}}).catch(()=>{});return()=>{cancelled=true;};},[setNotifications]);
-  async function savePreference(key:string){if(!prefsReady)return;setPrefsReady(false);const previous=notifications;const next={...notifications,[key]:!notifications[key]};setNotifications(next);try{await customFetch('/api/notification-preferences',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({preferences:next})});}catch{setNotifications(previous);toast({title:t('common.error'),variant:'destructive'});}finally{setPrefsReady(true);}}
   const grouped = rules.reduce<Record<string, NotificationRule[]>>((acc, r) => {
     (acc[r.category] = acc[r.category] || []).push(r);
     return acc;
   }, {});
-
-  const personalPrefs = [
-    { key: "newLeads", label: t("notificationRules.prefNewLeads"), desc: t("notificationRules.prefNewLeadsDesc") },
-    { key: "applicationUpdates", label: t("notificationRules.prefApplicationUpdates"), desc: t("notificationRules.prefApplicationUpdatesDesc") },
-    { key: "documentAlerts", label: t("notificationRules.prefDocumentAlerts"), desc: t("notificationRules.prefDocumentAlertsDesc") },
-    { key: "financeAlerts", label: t("notificationRules.prefFinanceAlerts"), desc: t("notificationRules.prefFinanceAlertsDesc") },
-  ];
 
   const templateDialog = canManageRules && editingTemplate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
@@ -507,24 +507,7 @@ export function NotificationRulesManager({ isAdmin, notifications, setNotificati
   </details>;
   return (
     <div className="space-y-6">
-      <Card className="border-none shadow-lg shadow-black/5 p-6">
-        <h2 className="font-display font-bold text-lg mb-6">{t("notificationRules.personalPreferences")}</h2>
-        <div className="space-y-3">
-          {personalPrefs.map(n => (
-            <div key={n.key} className="flex items-center justify-between p-4 rounded-xl border border-border/50 hover:border-primary/30 transition-colors">
-              <div>
-                <p className="font-semibold text-foreground">{n.label}</p>
-                <p className="text-sm text-muted-foreground mt-0.5">{n.desc}</p>
-              </div>
-              <button
-                disabled={!prefsReady} onClick={() => void savePreference(n.key)}
-                className={`relative w-12 h-6 rounded-full transition-all ${notifications[n.key as keyof typeof notifications] ? "bg-primary" : "bg-secondary border-2 border-border"}`}>
-                <div className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${notifications[n.key as keyof typeof notifications] ? "translate-x-6" : ""}`} />
-              </button>
-            </div>
-          ))}
-        </div>
-      </Card>
+      <Card className="border-none shadow-lg shadow-black/5 p-6"><PersonalNotificationPreferences/></Card>
 
       {isAdmin && (
         <Card className="border-none shadow-lg shadow-black/5 p-6">
@@ -567,7 +550,7 @@ export function NotificationRulesManager({ isAdmin, notifications, setNotificati
                         <ChevronRight className="w-4 h-4 text-muted-foreground" />
                       )}
                       <span className="font-display font-bold text-sm uppercase tracking-wider text-foreground">
-                        {CATEGORY_LABELS[cat] ? t(`notificationRules.cat_${cat}`) : cat}
+                        {cat==="contracts"?t("contracts.title"):cat==="inbox"?t("inbox.title"):cat==="tasks"?t("tasks.title"):cat==="notes"||cat==="general"?t("notificationRules.cat_system"):CATEGORY_LABELS[cat]?t(`notificationRules.cat_${cat}`):t("notificationRules.cat_system")}
                       </span>
                     </div>
                     <Badge variant="secondary" className="text-xs">
@@ -625,7 +608,7 @@ export function NotificationRulesManager({ isAdmin, notifications, setNotificati
                                       key={ch}
                                       onClick={() => toggleChannel(rule, ch)}
                                       data-testid="notification-rule-channel"
-                                      disabled={!canManageRules || saving === rule.id || !rule.isActive}
+                                      disabled={!canManageRules || saving === rule.id || !rule.isActive || ((rule.event.startsWith("visa.")||["document.requested","document.received"].includes(rule.event))&&ch!=="in_app")}
                                       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium border transition-all ${
                                         active
                                           ? meta.color

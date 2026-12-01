@@ -10,6 +10,10 @@ import { notificationPriority } from "./notificationPriority";
 import { resolveAgentFeatures } from "./agentFeatures";
 import { hasStageEmailForRecipient } from "./notifications/stageEmailAutomation";
 import { renderApprovedEmailVersion } from "./notifications/emailTemplateLibrary";
+import { notificationActionUrl, notificationPreferenceAllows, notificationResource } from "@workspace/api-zod";
+import { scopedNotificationRecipients } from "./notifications/notificationScope";
+import { notificationDeliveryReceipt, newNotificationDeliveryId, type DeliveryStatus } from "./notifications/notificationDelivery";
+import { emailDeliveryAllowed } from "./emailDeliveryPolicy";
 
 // ---------------------------------------------------------------------------
 // Cached settings helper — suppress_automation_app_notifications
@@ -29,7 +33,7 @@ export function invalidateSuppressAutomationCache(): void {
   _suppressCache = null;
 }
 
-interface DispatchContext {
+export interface DispatchContext {
   event: string;
   title: string;
   body: string;
@@ -259,7 +263,15 @@ async function getStudentTenantWhatsApp(userId: number): Promise<WhatsAppConfig 
   };
 }
 
+async function emailOutcome(sent:boolean,operationId:string,userId:number):Promise<DeliveryStatus>{
+  if(sent)return "sent";
+  const {rows:[row]}=await pool.query("SELECT status FROM email_queue WHERE idempotency_key=$1",["notification:"+operationId+":"+userId]);
+  return row?.status==="pending"?"queued":row?.status==="failed"?"failed":row?.status==="sent"?"sent":"unknown";
+}
+
 export async function dispatchNotification(ctx: DispatchContext): Promise<void> {
+  const operationId = newNotificationDeliveryId();
+  const receipt = (userId:number,channel:"in_app"|"email"|"whatsapp",status:DeliveryStatus,notificationId?:number,code?:string) => notificationDeliveryReceipt({operationId,userId,event:ctx.event,channel,status,notificationId,actorId:ctx.actorUserId,code,binding:notificationResource(ctx.actionUrl,ctx.data)});
   try {
     if (ctx.event.startsWith("application.") && ctx.createdSource === "automation") {
       if (await getSuppressAutomationAppNotifications()) return;
@@ -281,7 +293,7 @@ export async function dispatchNotification(ctx: DispatchContext): Promise<void> 
     // When the caller provides explicit recipients (e.g., the assigned staff
     // for an assigned conversation), honor them exclusively and do NOT expand
     // with role-based fanout. Otherwise apply the rule's recipientType.
-    if (ctx.recipientUserIds && ctx.recipientUserIds.length > 0) {
+    if (ctx.recipientUserIds !== undefined) {
       userIds = [...ctx.recipientUserIds];
     } else if (recipientType === "role" && recipientRoles.length > 0) {
       const users = await db.select({ id: usersTable.id })
@@ -308,39 +320,46 @@ export async function dispatchNotification(ctx: DispatchContext): Promise<void> 
       }
     }
 
+    if(ctx.event==="student.document_uploaded"&&!userIds.length&&ctx.recipientUserIds===undefined){
+      userIds=(await db.select({id:usersTable.id}).from(usersTable).where(inArray(usersTable.role,["super_admin","admin","manager"]))).map(user=>user.id);
+    }
     if (ctx.actorUserId) {
       userIds = userIds.filter(id => id !== ctx.actorUserId);
     }
 
-    if(userIds.length){const preferenceRows=await db.select({id:usersTable.id,preferences:usersTable.notificationPreferences}).from(usersTable).where(inArray(usersTable.id,userIds));userIds=userIds.filter(id=>preferenceRows.some(u=>u.id===id&&preferenceAllows(ctx.event,u.preferences)));}
+    const scopedUsers = await scopedNotificationRecipients(ctx,userIds);
+    userIds = scopedUsers.filter(user=>preferenceAllows(ctx.event,user.notificationPreferences)).map(user=>user.id);
     if (userIds.length === 0 && !ctx.externalEmail) return;
 
-    if (channels.includes("in_app")) {
+    const inAppUsers = scopedUsers.filter(user=>userIds.includes(user.id) && notificationPreferenceAllows(ctx.event,user.notificationPreferences,"in_app"));
+    if (channels.includes("in_app") && inAppUsers.length) {
       // Batched insert + parallel pg_notify so the notification list and the
       // recipient's badge update without 15 s polling.
       try {
         const inserted = await db.insert(notificationsTable).values(
-          userIds.map(userId => ({
-            userId,
+          inAppUsers.map(user => ({
+            userId: user.id,
             type: ctx.event,
             title: ctx.title,
             body: ctx.body,
             icon: ctx.icon,
-            actionUrl: ctx.actionUrl,
+            actionUrl: notificationActionUrl(ctx.actionUrl,user.role,ctx.event,ctx.data),
             data: ctx.data || {},
             channel: "in_app",
           }))
         ).returning({ id: notificationsTable.id, userId: notificationsTable.userId });
         invalidateNotificationCounts(inserted.map(row => row.userId));
         for (const row of inserted) {
+          await receipt(row.userId,"in_app","recorded",row.id);
+          const user = inAppUsers.find(user=>user.id === row.userId)!;
           notificationBus.publish({
             userId: row.userId,
             notificationId: row.id,
             type: ctx.event,
             title: ctx.title,
-            body: ctx.body || null,
-            data: ctx.data || {},
+            body: null,
             priority: notificationPriority(ctx.event),
+            popup: notificationPreferenceAllows(ctx.event,user.notificationPreferences,"popup"),
           });
         }
       } catch (err) {
@@ -365,15 +384,20 @@ export async function dispatchNotification(ctx: DispatchContext): Promise<void> 
 
           for (const user of users) {
             if (!user.email) continue;
+            if (!notificationPreferenceAllows(ctx.event,user.preferences,"email")) {await receipt(user.id,"email","blocked",undefined,"PREFERENCE_DISABLED");continue;}
             try {
-              if (!await allowGeneralStageDelivery(ctx, user, "email")) continue;
+              if (!await allowGeneralStageDelivery(ctx, user, "email")) {await receipt(user.id,"email","blocked",undefined,"RECIPIENT_POLICY");continue;}
+              if (!emailDeliveryAllowed()) {await receipt(user.id,"email","blocked",undefined,"DELIVERY_DISABLED");continue;}
+              await receipt(user.id,"email","attempting");
               if (ctx.event === "application.stage_changed" && typeof ctx.data?.applicationId === "number" &&
-                typeof ctx.data.stage === "string" && await hasStageEmailForRecipient(ctx.data.applicationId, ctx.data.stage, user.id)) continue;
+                typeof ctx.data.stage === "string" && await hasStageEmailForRecipient(ctx.data.applicationId, ctx.data.stage, user.id)) {await receipt(user.id,"email","blocked",undefined,"STAGE_DELIVERY_OWNED");continue;}
               if (!ctx.emailOverride && template?.emailTemplateVersionId) {
                 const approved = await renderApprovedEmailVersion(template.emailTemplateVersionId, vars);
-                if (!approved || !template.emailSenderAccountId || !template.emailSenderRevision) continue;
-                await sendEmail(user.email, approved, { senderAccountId: template.emailSenderAccountId,
-                  senderRevision: template.emailSenderRevision, templateVersionId: template.emailTemplateVersionId });
+                if (!approved || !template.emailSenderAccountId || !template.emailSenderRevision) {await receipt(user.id,"email","blocked",undefined,"TEMPLATE_UNAVAILABLE");continue;}
+                await receipt(user.id,"email","attempting");
+                const sent = await sendEmail(user.email, approved, { senderAccountId: template.emailSenderAccountId,
+                  senderRevision: template.emailSenderRevision, templateVersionId: template.emailTemplateVersionId, idempotencyKey:`notification:${operationId}:${user.id}` });
+                await receipt(user.id,"email",await emailOutcome(sent,operationId,user.id));
                 continue;
               }
               let emailContent = ctx.emailOverride;
@@ -388,19 +412,19 @@ export async function dispatchNotification(ctx: DispatchContext): Promise<void> 
                 emailContent = await buildNotificationEmail({
                   subject,
                   bodyHtml,
-                  actionUrl: ctx.actionUrl,
+                  actionUrl: notificationActionUrl(ctx.actionUrl,user.role,ctx.event,ctx.data) ?? undefined,
                   actionLabel: "View Details",
                   subtitle: "Notification",
                 });
               }
               const tenantSmtp = user.role === "student" ? await getStudentTenantSmtp(user.id) : null;
-              if (tenantSmtp) {
-                await sendTenantEmail(tenantSmtp, user.email, emailContent);
-              } else {
-                await sendEmail(user.email, emailContent);
-              }
+              await receipt(user.id,"email","attempting");
+              const sent = tenantSmtp ? await sendTenantEmail(tenantSmtp, user.email, emailContent) : await sendEmail(user.email, emailContent, {idempotencyKey:`notification:${operationId}:${user.id}`});
+              // false may mean queued or ambiguous; never report false as sent.
+              await receipt(user.id,"email",await emailOutcome(sent,operationId,user.id));
             } catch (err) {
-              console.error("[NOTIFY] Failed to send user email:", err);
+              await receipt(user.id,"email","unknown",undefined,"DELIVERY_EXCEPTION");
+              console.error("[NOTIFY] User email delivery could not be confirmed");
             }
           }
         } catch (err) {
@@ -429,11 +453,13 @@ export async function dispatchNotification(ctx: DispatchContext): Promise<void> 
           if (recipients.length > 0) {
             for (const user of recipients) {
               try {
-                if (!await allowGeneralStageDelivery(ctx, user, "whatsapp")) continue;
+                if (!notificationPreferenceAllows(ctx.event,user.preferences,"whatsapp")) {await receipt(user.id,"whatsapp","blocked",undefined,"PREFERENCE_DISABLED");continue;}
+                if(process.env.ALLOW_LIVE_INTEGRATIONS!=="true"){await receipt(user.id,"whatsapp","blocked",undefined,"DELIVERY_DISABLED");continue;}
+                if (!await allowGeneralStageDelivery(ctx, user, "whatsapp")) {await receipt(user.id,"whatsapp","blocked",undefined,"RECIPIENT_POLICY");continue;}
                 const tenantConfig = user.role === "student" ? await getStudentTenantWhatsApp(user.id) : null;
                 const config = tenantConfig || await getWhatsAppConfig();
                 if (!config) {
-                  console.error(`[NOTIFY] WhatsApp channel enabled for ${ctx.event} but no integration configured`);
+                  await receipt(user.id,"whatsapp","blocked",undefined,"INTEGRATION_UNAVAILABLE");
                   continue;
                 }
                 const localized = resolveTemplate(template, user.language);
@@ -441,16 +467,18 @@ export async function dispatchNotification(ctx: DispatchContext): Promise<void> 
                   ? replaceVars(localized.body, vars)
                   : ctx.body;
                 const text = stripHtml(rawBody) || ctx.title;
+                await receipt(user.id,"whatsapp","attempting");
                 const result = await sendWhatsAppText({
                   config,
                   toPhoneE164: user.phoneE164!,
                   text,
                 });
+                await receipt(user.id,"whatsapp",result.ok ? (result.simulated ? "simulated" : "sent") : "failed");
                 if (!result.ok) {
                   console.error(`[NOTIFY] WhatsApp send failed to user ${user.id}: ${result.error}`);
                 }
               } catch (err) {
-                console.error(`[NOTIFY] WhatsApp send error to user ${user.id}:`, err);
+                await receipt(user.id,"whatsapp","unknown",undefined,"DELIVERY_EXCEPTION");
               }
             }
           }
