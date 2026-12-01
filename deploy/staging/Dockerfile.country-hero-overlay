@@ -1,0 +1,14 @@
+# Bounded staging API/frontend overlay including its additive country migration.
+ARG FASOS_STAGING_BASE_IMAGE
+FROM ${FASOS_STAGING_BASE_IMAGE}
+ARG FASOS_SOURCE_COMMIT
+RUN test -n "$FASOS_SOURCE_COMMIT"
+USER 0:0
+RUN rm -rf /app/artifacts/edcons/dist/public /app/artifacts/api-server/dist \
+  && install -d -o 10042 -g 10042 -m 0750 /app/artifacts/edcons/dist/public /app/artifacts/api-server/dist
+COPY --chown=10042:10042 public/ /app/artifacts/edcons/dist/public/
+COPY --chown=10042:10042 api-server/ /app/artifacts/api-server/dist/
+COPY --chown=10042:10042 db-drizzle/ /app/lib/db/drizzle/
+COPY --chown=10042:10042 db-schema/ /app/lib/db/src/
+LABEL org.opencontainers.image.revision=$FASOS_SOURCE_COMMIT
+USER 10042:10042
