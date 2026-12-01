@@ -120,7 +120,7 @@ export default function Home() {
   const page = useTemplatePage("home", lang);
   const destinationQuery = useQuery<HomeDestination[]>({
     queryKey: ["home-featured-destinations", lang],
-    queryFn: () => customFetch(`/api/public/destinations?locale=${encodeURIComponent(lang)}`),
+    queryFn: () => customFetch(`/api/public/destinations?locale=${encodeURIComponent(lang)}`, { cache: "no-store" }),
     staleTime: 30_000,
     refetchOnWindowFocus: "always",
     retry: false,
