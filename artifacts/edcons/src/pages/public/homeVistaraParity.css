@@ -1737,7 +1737,7 @@ body:has(.home-future-page) .public-site-header--home a[href*="/login"]:hover::a
 .home-world-map-destination { color: #153858; text-decoration: none; }
 .home-world-map-pin { position: absolute; left: var(--pin-x); top: var(--pin-y); width: 10px; height: 10px; margin: -5px; border: 2px solid white; border-radius: 50%; background: #2563eb; box-shadow: 0 0 0 5px #2563eb18; }
 .home-world-map-pin::after { content: ''; position: absolute; inset: -7px; border: 1px solid #2563eb; border-radius: 50%; animation: home-map-pulse 3s ease-out infinite; animation-delay: var(--pin-delay); }
-.home-world-map-label { position: absolute; left: var(--label-x); top: var(--label-y); transform: translate(-50%, -50%); display: flex; align-items: center; gap: 7px; padding: 9px 11px; border: 1px solid #c8d8ed; border-radius: 999px; background: #fffffff5; box-shadow: 0 7px 20px #1e467514; font-size: 12px; font-weight: 750; white-space: nowrap; transition: border-color .2s, box-shadow .2s; }
+.home-future-page .home-world-map-label { color: #153858 !important; position: absolute; left: var(--label-x); top: var(--label-y); transform: translate(-50%, -50%); display: flex; align-items: center; gap: 7px; padding: 9px 11px; border: 1px solid #c8d8ed; border-radius: 999px; background: #fffffff5; box-shadow: 0 7px 20px #1e467514; font-size: 12px; font-weight: 750; white-space: nowrap; transition: border-color .2s, box-shadow .2s; }
 .home-world-map-label > i { font-style: normal; }
 .home-world-map-label > svg { width: 12px; height: 12px; color: #2563eb; }
 .home-world-map-destination:hover .home-world-map-label { border-color: #2563eb; box-shadow: 0 9px 25px #2563eb22; }
