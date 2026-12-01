@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/lib/currency";
+import { normalizeCourseFinderCurrency } from "@/lib/courseFinderCurrency";
 import { CourseFinderApiError, courseFinderApiFetch, isTransientCourseFinderError } from "@/components/course-finder/api";
 import {
   collectProposalStudyLevels,
@@ -183,7 +184,7 @@ function formatCurrency(amount: number | null | undefined, currency = "USD") {
   // Catalog imports can contain a missing, lower-case, or otherwise invalid
   // currency value. Keep a malformed row from taking down the whole result
   // grid; formatMoney normalizes the code and has a safe display fallback.
-  return formatMoney(amount, currency, { maximumFractionDigits: 0 });
+  return formatMoney(amount, normalizeCourseFinderCurrency(currency), { maximumFractionDigits: 0 });
 }
 
 function calcCommissionAmount(program: Program, agentShareRate?: number | null | undefined): number | null {
@@ -778,7 +779,7 @@ export default function CourseFinder() {
       "Duration": p.duration || "",
       "Tuition Fee": p.tuitionFee ?? "",
       "Discounted Fee": p.discountedFee ?? "",
-      "Currency": p.currency || "USD",
+      "Currency": normalizeCourseFinderCurrency(p.currency),
       "Scholarship": p.scholarship ?? "",
       "Application Fee": p.applicationFee ?? "",
       "Enrolment Fee": p.enrollmentFee ?? "",
@@ -1241,7 +1242,7 @@ export default function CourseFinder() {
               setPdfMarkup(amount);
               if (amount !== 0) setHideServiceFee(false);
             }}
-            currency={pdfFeeContext.currency}
+            currency={normalizeCourseFinderCurrency(pdfFeeContext.currency)}
             sampleFee={pdfFeeContext.sampleFee}
             allowNegative={!!canUseNegativeMarkup}
             hasMultipleCurrencies={pdfFeeContext.hasMultipleCurrencies}
@@ -1423,7 +1424,7 @@ function ProgramListViewBody({ programs, wishlistIds, selectedIds, showCommissio
             {programs.map(p => {
               const hasDiscount = p.discountedFee != null && p.tuitionFee != null && p.discountedFee < p.tuitionFee;
               const commissionAmount = calcCommissionAmount(p, agentShareRate);
-              const cur = p.currency ?? "USD";
+              const cur = normalizeCourseFinderCurrency(p.currency);
               const isSelected = selectedIds.has(p.id);
               const isWishlisted = wishlistIds.includes(p.id);
 
@@ -1613,7 +1614,7 @@ function ProgramCardBody({ program: p, isWishlisted, onToggleWishlist, onInfo, o
   const { lang: uiLanguage } = useUiLanguage();
   const hasDiscount = p.discountedFee != null && p.tuitionFee != null && p.discountedFee < p.tuitionFee;
   const commissionAmount = calcCommissionAmount(p, agentShareRate);
-  const cur = p.currency ?? "USD";
+  const cur = normalizeCourseFinderCurrency(p.currency);
   const websiteUrl = ensureUrl(p.universityWebsite);
 
   const pct = hasDiscount ? Math.round(((p.tuitionFee ?? 0) - (p.discountedFee ?? 0)) / (p.tuitionFee ?? 1) * 100) : 0;
@@ -1966,7 +1967,7 @@ export function ProgramInfoDialog({ program: p, onClose, showCommission, agentSh
   const { t } = useI18n();
   if (!p) return null;
   const hasDiscount = p.discountedFee != null && p.tuitionFee != null && p.discountedFee < p.tuitionFee;
-  const cur = p.currency ?? "USD";
+  const cur = normalizeCourseFinderCurrency(p.currency);
   const commissionAmount = calcCommissionAmount(p, agentShareRate);
 
   const sections: { title: string; icon: typeof GraduationCap; items: { label: string; value: string | null | undefined; highlight?: string }[] }[] = [
@@ -2600,7 +2601,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
   if (!p) return null;
 
   const effectiveFee = p.discountedFee ?? p.tuitionFee;
-  const cur = p.currency ?? "USD";
+  const cur = normalizeCourseFinderCurrency(p.currency);
   const commissionAmount = calcCommissionAmount(p, agentShareRate);
 
   const levelLabel = level === "pathway" ? "Language / Prep" : level === "undergraduate" ? "Bachelor / Associate" : level === "graduate" ? "Master's Degree" : "Doctorate (PhD)";

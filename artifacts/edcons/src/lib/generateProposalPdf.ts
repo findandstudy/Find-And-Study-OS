@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf";
-import { normalizeCurrency } from "./currency";
+import { normalizeCourseFinderCurrency as normalizeCurrency } from "./courseFinderCurrency";
 
 export type ProposalProgramData = {
   id: number;
