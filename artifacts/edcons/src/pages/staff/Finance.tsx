@@ -116,8 +116,8 @@ function StatCard({ icon: Icon, label, value, sub, color = "text-indigo-600" }: 
   );
 }
 
-function FinanceStatCard({ icon: Icon, label, rows, color = "text-indigo-600", borderColor = "border-t-blue-500" }: {
-  icon: any; label: string; rows: { label: string; value: string }[]; color?: string; borderColor?: string;
+function FinanceStatCard({ icon: Icon, label, rows, color = "text-indigo-600", borderColor = "border-t-blue-500", emphasis = false }: {
+  icon: any; label: string; rows: { label: string; value: string }[]; color?: string; borderColor?: string; emphasis?: boolean;
 }) {
   return (
     <>
@@ -133,7 +133,7 @@ function FinanceStatCard({ icon: Icon, label, rows, color = "text-indigo-600", b
           {rows.map((row, i) => (
             <div key={i} className="flex flex-wrap items-baseline justify-between gap-x-2">
               <span className="text-xs text-slate-500 dark:text-slate-400">{row.label}</span>
-              <span className="min-w-0 break-words text-sm font-bold text-slate-800 dark:text-slate-100">{row.value}</span>
+              <span className={`min-w-0 break-words font-bold tabular-nums ${emphasis ? "text-2xl " + color : "text-sm text-slate-800 dark:text-slate-100"}`}>{row.value}</span>
             </div>
           ))}
         </div>
@@ -183,7 +183,7 @@ interface CommissionForm {
 const EMPTY_COMM: CommissionForm = {
   studentName: "", universityName: "", programName: "",
   season: currentYear, currency: "USD", isStateUniversity: false,
-  programFee: "", universityCommissionRate: "20", agentCommissionRate: "70",
+  programFee: "", universityCommissionRate: "20", agentCommissionRate: "",
   agentId: "", subAgentCommissionRate: "", subAgentId: "",
   status: "potential",
   universityCollected: "0", agentPaid: "0", subAgentPaid: "0", offsetAmount: "0",
@@ -228,7 +228,7 @@ function CommissionModal({
 
   const { data: staffUsersResp } = useQuery({
     queryKey: ["staff-users-finance"],
-    queryFn: () => customFetch<any>(`${BASE}/api/users?roles=staff%2Cconsultant%2Ceditor%2Caccountant%2Cmanager%2Cadmin&limit=200`),
+    queryFn: () => customFetch<any>(`${BASE}/api/users?roles=super_admin%2Cadmin%2Cmanager%2Cstaff%2Cconsultant%2Ceditor%2Caccountant&limit=200`),
     enabled: open,
   });
   const staffUsers: any[] = (staffUsersResp as any)?.data || (Array.isArray(staffUsersResp) ? staffUsersResp : []);
@@ -263,8 +263,8 @@ function CommissionModal({
   }, [open]);
 
   const uRate = toNum(form.universityCommissionRate);
-  const aRate = toNum(form.agentCommissionRate);
-  const saRate = toNum(form.subAgentCommissionRate);
+  const aRate = form.agentId ? toNum(form.agentCommissionRate) : 0;
+  const saRate = form.agentId && form.subAgentId ? toNum(form.subAgentCommissionRate) : 0;
   const fee   = toNum(form.programFee);
   const uAmt  = fee > 0 && uRate > 0 ? (fee * uRate) / 100 : 0;
   const aAmt  = uAmt > 0 && aRate > 0 ? (uAmt * aRate) / 100 : 0;
@@ -401,6 +401,10 @@ function CommissionModal({
                                 ...f,
                                 studentId: String(s.id),
                                 studentName: s.name,
+                                staffUserId: s.assignedToId ? String(s.assignedToId) : "",
+                                agentId: s.agentId ? String(s.agentId) : "",
+                                agentCommissionRate: s.agentId ? "70" : "",
+                                subAgentId: "", subAgentCommissionRate: "",
                                 applicationId: "",
                                 universityName: "",
                                 programName: "",
@@ -452,6 +456,10 @@ function CommissionModal({
                     setForm(f => ({
                       ...f,
                       applicationId: val,
+                      staffUserId: (app?.assignedToId ?? stuAppsResp?.studentAssignedToId) ? String(app?.assignedToId ?? stuAppsResp?.studentAssignedToId) : "",
+                      agentId: app?.agentId ? String(app.agentId) : "",
+                      agentCommissionRate: app?.agentId ? "70" : "",
+                      subAgentId: "", subAgentCommissionRate: "",
                       universityName: app?.universityName || f.universityName,
                       programName: app?.programName || f.programName,
                     }));
@@ -525,9 +533,9 @@ function CommissionModal({
             <Label>{t("financePage.agent")}</Label>
             <Select value={form.agentId || "none"} onValueChange={(val) => {
               if (val === "none") {
-                setForm(f => ({ ...f, agentId: "", subAgentId: "", subAgentCommissionRate: "" }));
+                setForm(f => ({ ...f, agentId: "", agentCommissionRate: "", subAgentId: "", subAgentCommissionRate: "" }));
               } else {
-                setForm(f => ({ ...f, agentId: val, subAgentId: "", subAgentCommissionRate: "" }));
+                setForm(f => ({ ...f, agentId: val, agentCommissionRate: f.agentCommissionRate || "70", subAgentId: "", subAgentCommissionRate: "" }));
               }
             }}>
               <SelectTrigger><SelectValue placeholder={t("financePage.selectAgent")} /></SelectTrigger>
@@ -554,7 +562,7 @@ function CommissionModal({
             </div>
             <div>
               <Label>{translateUi(uiLanguage, "Agent Rate (%)")}</Label>
-              <Input type="number" value={form.agentCommissionRate} onChange={set("agentCommissionRate")} placeholder="70" />
+              <Input type="number" min="0" max="100" disabled={!form.agentId} value={form.agentId ? form.agentCommissionRate : "0"} onChange={set("agentCommissionRate")} placeholder="0" />
             </div>
             <div />
             {subAgents.length > 0 && (
@@ -1914,11 +1922,11 @@ export default function FinancePage() {
 
   const { data: filterStaffResp } = useQuery({
     queryKey: ["staff-users-filter"],
-    queryFn: () => customFetch<any>(`${BASE}/api/users?roles=staff%2Cconsultant%2Ceditor%2Caccountant%2Cmanager%2Cadmin&limit=200`),
+    queryFn: () => customFetch<any>(`${BASE}/api/users?roles=super_admin%2Cadmin%2Cmanager%2Cstaff%2Cconsultant%2Ceditor%2Caccountant&limit=200`),
     staleTime: 5 * 60 * 1000,
   });
   const filterStaff: any[] = (filterStaffResp as any)?.data || (Array.isArray(filterStaffResp) ? filterStaffResp : []);
-  const { data: summaryData } = useGetFinanceSummary(
+  const { data: summaryData, isLoading: summaryLoading, isError: summaryError, refetch: refetchSummary } = useGetFinanceSummary(
     { season } as any,
     { query: { queryKey: ["finance-summary", season] } }
   );
@@ -1932,7 +1940,7 @@ export default function FinancePage() {
     },
   });
 
-  const { data: staffBonusGlobal } = useQuery({
+  const { data: staffBonusGlobal, isLoading: bonusLoading, isError: bonusError, refetch: refetchBonuses } = useQuery({
     queryKey: ["staff-bonus-global", season],
     queryFn: () => customFetch<any>(`${BASE}/api/finance/staff-bonuses?season=${encodeURIComponent(season)}`),
   });
@@ -1952,11 +1960,13 @@ export default function FinancePage() {
 
   const commByCur: Record<string, any> = commSummary?.byCurrency || {};
   const feeByCur: Record<string, any> = feeSummary?.byCurrency || {};
+  const summaryCommissionByCurrency: Record<string, any> = summary?.commissions?.byCurrency || {};
+  const summaryFeeByCurrency: Record<string, any> = summary?.serviceFees?.byCurrency || {};
   const activeCurrencies: CurrencyCode[] = currency === "all"
     ? (() => {
         const set = new Set<string>();
-        Object.keys(commByCur).forEach(c => set.add(c));
-        Object.keys(feeByCur).forEach(c => set.add(c));
+        Object.keys(summaryCommissionByCurrency).forEach(c => set.add(c));
+        Object.keys(summaryFeeByCurrency).forEach(c => set.add(c));
         const arr = [...set].filter(c => (SUPPORTED_CURRENCIES as readonly string[]).includes(c)) as CurrencyCode[];
         return arr.length > 0 ? arr : ["USD"];
       })()
@@ -1964,19 +1974,18 @@ export default function FinancePage() {
 
   function commRowsFor(field: string, computeFn?: (b: any) => number): { label: string; value: string }[] {
     return activeCurrencies.map(c => {
-      const b = commByCur[c] || {};
+      const b = summaryCommissionByCurrency[c] || {};
       const v = computeFn ? computeFn(b) : toNum(b[field]);
-      return { label: c, value: fmt(v, c) };
+      return { label: c, value: summaryLoading || summaryError ? "—" : fmt(v, c) };
     });
   }
   function feeRowsFor(field: string): { label: string; value: string }[] {
     return activeCurrencies.map(c => {
-      const b = feeByCur[c] || {};
-      return { label: c, value: fmt(toNum(b[field]), c) };
+      const b = summaryFeeByCurrency[c] || {};
+      return { label: c, value: summaryLoading || summaryError ? "—" : fmt(toNum(b[field]), c) };
     });
   }
-  const summaryCommissionByCurrency: Record<string, any> = summary?.commissions?.byCurrency || {};
-  const summaryFeeByCurrency: Record<string, any> = summary?.serviceFees?.byCurrency || {};
+
   const detectedCashFlowCurrencies = currency === "all"
     ? [...new Set([...Object.keys(summaryCommissionByCurrency), ...Object.keys(summaryFeeByCurrency)])]
     : [currency];
@@ -2259,13 +2268,25 @@ export default function FinancePage() {
             <CurrencySelector value={currency} onChange={setCurrency} />
             <div className="text-sm text-muted-foreground font-medium bg-primary/8 border border-primary/20 px-3 py-1.5 rounded-lg"> {translateUi(uiLanguage, "Season:")} <span className="font-bold text-primary">{season}</span>
             </div>
-            <Button variant="outline" size="icon" onClick={() => { refetchComm(); refetchFees(); }}>
+            <Button variant="outline" size="icon" onClick={() => { refetchComm(); refetchFees(); refetchSummary(); refetchBonuses(); }}>
               <RefreshCw className="w-4 h-4" />
             </Button>
           </AdminPageActions>
         </AdminPageHeader>
 
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+        {(summaryError || bonusError) && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{t("common.error")} <Button variant="outline" size="sm" onClick={() => { refetchSummary(); refetchBonuses(); }}><RefreshCw className="h-4 w-4" /></Button></div>}
+        <section aria-label={t("financePage.cashFlowSummary")} className="space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-semibold text-base">{t("financePage.cashFlowSummary")}</h2>
+            <span className="text-xs text-muted-foreground">{translateUi(uiLanguage, "Season:")} {season} · {t("financePage.includesServiceFee")}</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <FinanceStatCard emphasis icon={Landmark} label={t("financePage.inflowCollected")} color="text-blue-600" borderColor="border-t-blue-500" rows={cashFlowRows.map(row => ({ label: row.code, value: summaryLoading || summaryError ? "—" : fmt(row.universityCollected, row.code) }))} />
+            <FinanceStatCard emphasis icon={CreditCard} label={translateUi(uiLanguage, "Service Fee Income")} color="text-emerald-600" borderColor="border-t-emerald-500" rows={cashFlowRows.map(row => ({ label: row.code, value: summaryLoading || summaryError ? "—" : fmt(row.serviceFeeCollected, row.code) }))} />
+            <FinanceStatCard emphasis icon={PiggyBank} label={t("financePage.netCashPosition")} color="text-violet-600" borderColor="border-t-violet-500" rows={cashFlowRows.map(row => ({ label: row.code, value: summaryLoading || summaryError || bonusLoading || bonusError ? "—" : fmt(row.net, row.code) }))} />
+          </div>
+        </section>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <FinanceStatCard
             icon={Clock}
             label={t("financePage.statusPotential") + " · " + t("financePage.univCommission")}
@@ -2289,14 +2310,14 @@ export default function FinancePage() {
           />
           <FinanceStatCard
             icon={AlertCircle}
-            label={t("financePage.remaining")}
+            label={t("financePage.totalReceivable")}
             borderColor="border-t-rose-400"
             color="text-rose-600"
             rows={commRowsFor("pendingToCollect")}
           />
           <FinanceStatCard
             icon={DollarSign}
-            label={t("financePage.totalAmount")}
+            label={translateUi(uiLanguage, "Service Fees") + " · " + t("financePage.totalAmount")}
             borderColor="border-t-indigo-500"
             color="text-indigo-600"
             rows={feeRowsFor("totalServiceFees")}
@@ -2313,7 +2334,7 @@ export default function FinancePage() {
               ]}
             />
           )}
-          {Object.values(commByCur).some(b => toNum((b as any).totalStaffCommission) > 0) && (
+          {Object.values(summaryCommissionByCurrency).some(b => toNum((b as any).totalStaffCommission) > 0) && (
             <FinanceStatCard
               icon={Users}
               label={t("financePage.staffPayoutsCard")}
@@ -2322,10 +2343,10 @@ export default function FinancePage() {
               rows={[
                 ...commRowsFor("totalStaffPayouts"),
                 ...activeCurrencies
-                  .filter(c => toNum((commByCur[c] || {}).staffPayable) > 0)
+                  .filter(c => toNum((summaryCommissionByCurrency[c] || {}).staffPayable) > 0)
                   .map(c => ({
                     label: `${c} (${t("financePage.remaining")})`,
-                    value: fmt(toNum((commByCur[c] || {}).staffPayable), c),
+                    value: fmt(toNum((summaryCommissionByCurrency[c] || {}).staffPayable), c),
                   })),
               ]}
             />
@@ -2760,7 +2781,7 @@ export default function FinancePage() {
                                     isStateUniversity: !!c.isStateUniversity,
                                     programFee: c.programFee || "",
                                     universityCommissionRate: c.universityCommissionRate || "20",
-                                    agentCommissionRate: c.agentCommissionRate || "70",
+                                    agentCommissionRate: c.agentId ? (c.agentCommissionRate ?? "70") : "",
                                     agentId: c.agentId ? String(c.agentId) : "",
                                     subAgentCommissionRate: c.subAgentCommissionRate || "",
                                     subAgentId: c.subAgentId ? String(c.subAgentId) : "",
@@ -2772,7 +2793,7 @@ export default function FinancePage() {
                                     notes: c.notes || "",
                                     studentId: c.studentId ? String(c.studentId) : "",
                                     applicationId: c.applicationId ? String(c.applicationId) : "",
-                                    staffUserId: c.staffUserId ? String(c.staffUserId) : "",
+                                    staffUserId: (c.staffUserId ?? c.effectiveStaffUserId) ? String(c.staffUserId ?? c.effectiveStaffUserId) : "",
                                     staffCommissionAmount: c.staffCommissionAmount || "",
                                     staffCommissionCurrency: c.staffCommissionCurrency || c.currency || "USD",
                                   },
@@ -3618,7 +3639,7 @@ export default function FinancePage() {
                     <div className="space-y-2">
                       <div className="flex justify-between text-sm">
                         <span className="text-slate-500">{t("financePage.expectedUnconfirmed")}</span>
-                        <span className="text-slate-700">{fmt(summary?.commissions?.totalUniversityCommission ? (toNum(summary.commissions.totalUniversityCommission) - toNum(summary.commissions.totalUniversityCollected)) : 0)}</span>
+                        <span className="text-slate-700">{cashFlowRows.map(row => <span key={row.code} className="block text-end">{fmt(toNum(summaryCommissionByCurrency[row.code]?.potentialUniversityCommission), row.code)}</span>)}</span>
                       </div>
                       <div className="flex justify-between text-sm">
                         <span className="text-slate-500">{t("financePage.agentPayable")}</span>

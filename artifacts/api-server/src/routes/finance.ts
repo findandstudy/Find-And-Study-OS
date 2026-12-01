@@ -16,6 +16,8 @@ import { ObjectStorageService } from "../lib/objectStorage";
 import { validateUploadedFileBuffer } from "../lib/fileUploadValidation";
 import { consumeFinalizedUploadGrantInDrizzle } from "../lib/uploadGrant";
 
+import { effectiveCommissionStaff, withoutUnassignedAgentCommission } from "../lib/commissionFormPolicy";
+
 const router: IRouter = Router();
 const financeAttachmentStorage = new ObjectStorageService();
 
@@ -305,10 +307,10 @@ function buildAgentFeeByCurrency(rows: any[]): Record<string, AgentCommBucket> {
   return buckets;
 }
 
-async function enrichWithNames<T extends { agentId?: number | null; applicationId?: number | null; studentId?: number | null }>(
+async function enrichWithNames<T extends { staffUserId?: number | null; agentId?: number | null; applicationId?: number | null; studentId?: number | null }>(
   rows: T[]
-): Promise<(T & { agentName: string | null; agentCode: string | null; staffName: string | null })[]> {
-  if (rows.length === 0) return rows.map(r => ({ ...r, agentName: null, agentCode: null, staffName: null }));
+): Promise<(T & { agentName: string | null; agentCode: string | null; staffName: string | null; effectiveStaffUserId: number | null })[]> {
+  if (rows.length === 0) return [];
   const agentIds = [...new Set(rows.map(r => r.agentId).filter((x): x is number => x != null))];
   const appIds = [...new Set(rows.map(r => r.applicationId).filter((x): x is number => x != null))];
   const stuIds = [...new Set(rows.map(r => r.studentId).filter((x): x is number => x != null))];
@@ -325,6 +327,7 @@ async function enrichWithNames<T extends { agentId?: number | null; applicationI
     stuIds.length > 0 ? db.select({ id: studentsTable.id, assignedToId: studentsTable.assignedToId }).from(studentsTable).where(inArray(studentsTable.id, stuIds)) : Promise.resolve([]),
   ]);
   const staffUserIds = [...new Set([
+    ...rows.map(r => r.staffUserId),
     ...apps.map(a => a.assignedToId),
     ...stus.map(s => s.assignedToId),
   ].filter((x): x is number => x != null))];
@@ -342,13 +345,9 @@ async function enrichWithNames<T extends { agentId?: number | null; applicationI
     const agent = r.agentId != null ? agentMap.get(r.agentId) : null;
     const agentName = agent?.name ?? null;
     const agentCode = agent?.code ?? null;
-    const suid = r.applicationId != null && appToStaff.has(r.applicationId)
-      ? appToStaff.get(r.applicationId) ?? null
-      : r.studentId != null && stuToStaff.has(r.studentId)
-        ? stuToStaff.get(r.studentId) ?? null
-        : null;
+    const suid = effectiveCommissionStaff(r.staffUserId, r.applicationId != null ? appToStaff.get(r.applicationId) : null, r.studentId != null ? stuToStaff.get(r.studentId) : null);
     const staffName = suid != null ? (staffMap.get(suid) ?? null) : null;
-    return { ...r, agentName, agentCode, staffName };
+    return { ...r, agentName, agentCode, staffName, effectiveStaffUserId: suid };
   });
 }
 
@@ -407,6 +406,8 @@ router.get("/finance/student-search", requireAuth, requireRole(...FINANCE_ROLES)
     firstName: studentsTable.firstName,
     lastName: studentsTable.lastName,
     email: studentsTable.email,
+    assignedToId: studentsTable.assignedToId,
+    agentId: studentsTable.agentId,
   })
   .from(studentsTable)
   .where(and(
@@ -415,12 +416,14 @@ router.get("/finance/student-search", requireAuth, requireRole(...FINANCE_ROLES)
   ))
   .orderBy(desc(studentsTable.id))
   .limit(limit);
-  res.json({ data: rows.map(r => ({ id: r.id, name: `${r.firstName || ""} ${r.lastName || ""}`.trim(), email: r.email })) });
+  res.json({ data: rows.map(r => ({ id: r.id, name: `${r.firstName || ""} ${r.lastName || ""}`.trim(), email: r.email, assignedToId: r.assignedToId, agentId: r.agentId })) });
 });
 
 router.get("/finance/student-applications/:studentId", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
   const studentId = parseInt(String(req.params.studentId), 10);
   if (isNaN(studentId)) { res.json({ data: [] }); return; }
+  const [student] = await db.select({ assignedToId: studentsTable.assignedToId }).from(studentsTable)
+    .where(and(eq(studentsTable.id, studentId), isNull(studentsTable.deletedAt)));
   const rows = await db.select({
     id: applicationsTable.id,
     universityName: applicationsTable.universityName,
@@ -428,6 +431,7 @@ router.get("/finance/student-applications/:studentId", requireAuth, requireRole(
     stage: applicationsTable.stage,
     season: applicationsTable.season,
     agentId: applicationsTable.agentId,
+    assignedToId: applicationsTable.assignedToId,
     universityId: applicationsTable.universityId,
     programId: applicationsTable.programId,
     currency: applicationsTable.currency,
@@ -440,6 +444,7 @@ router.get("/finance/student-applications/:studentId", requireAuth, requireRole(
   .orderBy(desc(applicationsTable.createdAt))
   .limit(30);
   res.json({
+    studentAssignedToId: student?.assignedToId ?? null,
     data: rows.map(row => ({
       ...row,
       isStateUniversity: ["state", "public"].includes(String(row.universityType || "").toLowerCase()),
@@ -888,8 +893,9 @@ router.get("/commissions", requireAuth, requireRole(...FINANCE_ROLES), async (re
     const staffId = parseInt(staffUserId, 10);
     if (!isNaN(staffId)) {
       conditions.push(sql`(
-        ${commissionsTable.applicationId} IN (SELECT id FROM applications WHERE assigned_to_id = ${staffId})
-        OR (${commissionsTable.applicationId} IS NULL AND ${commissionsTable.studentId} IN (SELECT id FROM students WHERE assigned_to_id = ${staffId}))
+        COALESCE(${commissionsTable.staffUserId},
+          (SELECT assigned_to_id FROM applications WHERE id = ${commissionsTable.applicationId}),
+          (SELECT assigned_to_id FROM students WHERE id = ${commissionsTable.studentId})) = ${staffId}
       )`);
     }
   }
@@ -994,7 +1000,9 @@ const postCommissionBodySchema = z.object({
 });
 
 router.post("/commissions", requireAuth, requireRole(...FINANCE_ROLES), validate({ body: postCommissionBodySchema }), async (req, res): Promise<void> => {
-  const body = getValidated<{ body: typeof postCommissionBodySchema }>(req).body;
+  let body = getValidated<{ body: typeof postCommissionBodySchema }>(req).body;
+  try { body = withoutUnassignedAgentCommission(body); }
+  catch (error) { res.status(409).json({ error: (error as Error).message }); return; }
   const {
     applicationId, studentId, agentId, subAgentId, staffUserId,
     studentName, universityName, programName, isStateUniversity,
@@ -1072,29 +1080,54 @@ router.patch("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), asy
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
 
-  const updates: Record<string, unknown> = {};
-  for (const key of COMMISSION_PATCH_FIELDS) {
-    if (req.body[key] !== undefined) updates[key] = req.body[key];
-  }
-
-  if (req.body.universityCommissionRate !== undefined || req.body.programFee !== undefined || req.body.agentCommissionRate !== undefined || req.body.subAgentCommissionRate !== undefined) {
-    const existing = await db.select().from(commissionsTable).where(eq(commissionsTable.id, id));
-    if (existing[0]) {
-      const merged = { ...existing[0], ...req.body };
-      const { uAmount, aAmount, saAmount } = calcCommissionAmounts(merged);
-      if (!req.body.universityCommissionAmount && uAmount > 0) updates.universityCommissionAmount = String(uAmount);
-      if (!req.body.agentCommissionAmount && aAmount > 0) updates.agentCommissionAmount = String(aAmount);
-      if (!req.body.subAgentCommissionAmount && saAmount > 0) updates.subAgentCommissionAmount = String(saAmount);
+  const result = await db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance:commission:${id}`}, 0))`);
+    const [current] = await tx.select().from(commissionsTable).where(eq(commissionsTable.id, id)).for("update");
+    if (!current) { throw new FinanceMutationError(404, "Commission not found"); }
+    let body: Record<string, any> = req.body;
+    // Only a deliberate form calculation/payee edit normalizes old rates. Merely
+    // reading the record or updating a note never rewrites historical money.
+    if (["agentId", "agentCommissionRate", "agentCommissionAmount", "subAgentId", "subAgentCommissionRate", "subAgentCommissionAmount", "agentPaid", "subAgentPaid", "programFee", "universityCommissionRate", "universityCommissionAmount"].some(key => key in body)) {
+      try {
+        const normalized = withoutUnassignedAgentCommission({ ...current, ...body,
+          agentPaid: Math.max(Number(current.agentPaid || 0), Number(body.agentPaid || 0)),
+          subAgentPaid: Math.max(Number(current.subAgentPaid || 0), Number(body.subAgentPaid || 0)),
+        });
+        if (normalized.agentId == null) {
+          const [payment] = await tx.select({ id: financialTransactionsTable.id }).from(financialTransactionsTable)
+            .where(and(eq(financialTransactionsTable.commissionId, id), inArray(financialTransactionsTable.type, ["agent_payment", "sub_agent_payment"]))).limit(1);
+          if (payment) throw new Error("Historical agent payments exist. Reconcile the payment recipient before removing the agent.");
+        }
+        if (normalized.agentId == null) body = { ...body, agentId: null, agentCommissionRate: 0, agentCommissionAmount: 0, subAgentId: null, subAgentCommissionRate: 0, subAgentCommissionAmount: 0 };
+      } catch (error) { throw new FinanceMutationError(409, (error as Error).message); }
     }
-  }
+    const updates: Record<string, unknown> = {};
+    for (const key of COMMISSION_PATCH_FIELDS) {
+      if (body[key] !== undefined) updates[key] = body[key];
+    }
 
-  if (req.body.status === "confirmed" && !req.body.confirmedAt) {
-    updates.confirmedAt = new Date().toISOString();
-  }
+    if (req.body.universityCommissionRate !== undefined || req.body.programFee !== undefined || req.body.agentCommissionRate !== undefined || req.body.subAgentCommissionRate !== undefined) {
+      const existing = await tx.select().from(commissionsTable).where(eq(commissionsTable.id, id)).for("update");
+      if (existing[0]) {
+        const merged = { ...existing[0], ...body };
+        const { uAmount, aAmount, saAmount } = calcCommissionAmounts(merged);
+        if (!req.body.universityCommissionAmount && uAmount > 0) updates.universityCommissionAmount = String(uAmount);
+        if (!req.body.agentCommissionAmount && aAmount > 0) updates.agentCommissionAmount = String(aAmount);
+        if (!req.body.subAgentCommissionAmount && saAmount > 0) updates.subAgentCommissionAmount = String(saAmount);
+      }
+    }
 
-  if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No valid fields" }); return; }
-  const [commission] = await db.update(commissionsTable).set(updates).where(eq(commissionsTable.id, id)).returning();
-  if (!commission) { res.status(404).json({ error: "Commission not found" }); return; }
+    if (req.body.status === "confirmed" && !req.body.confirmedAt) {
+      updates.confirmedAt = new Date().toISOString();
+    }
+
+    if (Object.keys(updates).length === 0) { throw new FinanceMutationError(400, "No valid fields"); }
+    const [commission] = await tx.update(commissionsTable).set(updates).where(eq(commissionsTable.id, id)).returning();
+    if (!commission) { throw new FinanceMutationError(404, "Commission not found"); }
+    return { commission, updates };
+  }).catch(error => { if (sendFinanceMutationError(res, error)) return null; throw error; });
+  if (!result) return;
+  const { commission, updates } = result;
   await logAudit(req.user!.id, "update_commission", "commission", id, updates, req.ip);
   res.json(commission);
 });
@@ -1213,6 +1246,7 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), async (
     id: applicationsTable.id,
     studentId: applicationsTable.studentId,
     agentId: applicationsTable.agentId,
+
     universityId: applicationsTable.universityId,
     universityName: applicationsTable.universityName,
     season: applicationsTable.season,
