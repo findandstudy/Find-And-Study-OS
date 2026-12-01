@@ -1,4 +1,13 @@
-import type { VisaCase } from "@workspace/api-zod";
+import type { VisaCase, VisaWorkflowState } from "@workspace/api-zod";
+export function visaWorkflowNoticeEvents(
+  previous: VisaWorkflowState,
+  current: VisaWorkflowState,
+) {
+  return Object.entries(current.cases).flatMap(([caseCode, item]) => {
+    const event = visaNoticeEvent(previous.cases[caseCode], item);
+    return event ? [{ caseCode, event }] : [];
+  });
+}
 /** One actionable notice per committed case change. Saving an unchanged case,
  * report presentation metadata or a read projection never creates an event. */
 export function visaNoticeEvent(

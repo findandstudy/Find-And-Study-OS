@@ -1,4 +1,4 @@
-import { visaNoticeEvent } from "../notifications/visaNoticeEvent";
+import { visaWorkflowNoticeEvents } from "../notifications/visaNoticeEvent";
 import type { PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { recordApplicationNotice } from "../notifications/applicationNotice";
@@ -51,20 +51,23 @@ export async function writeVisaWorkflow(
     "INSERT INTO visa_preparation.workflow_receipts(tenant_id,revision,actor_id,operation) VALUES($1,$2,$3,$4)",
     [tenant, revision, actorId, operation],
   );
-  for (const item of Object.values(document.cases)) {
+  for (const { caseCode, event } of visaWorkflowNoticeEvents(
+    previous.document,
+    document,
+  )) {
+    const item = document.cases[caseCode];
     const binding = item.application.recordBinding,
-      old = previous.document.cases[item.id];
+      old = previous.document.cases[caseCode];
     if (!binding) continue;
     const report = item.reports.find(
       (report) => !old?.reports.some((prior) => prior.id === report.id),
     );
-    const event = visaNoticeEvent(old, item);
     if (event)
       await recordApplicationNotice(drizzle(client), {
         applicationId: binding.applicationId,
         actorId,
         event,
-        key: "visa:" + item.id + ":" + revision + ":" + event,
+        key: "visa:" + caseCode + ":" + revision + ":" + event,
         title:
           event === "visa.report_ready"
             ? "Visa report ready"
@@ -72,7 +75,7 @@ export async function writeVisaWorkflow(
               ? "Visa documents reviewed"
               : "Visa review required",
         body: "Open your visa preparation case for the latest details.",
-        data: { caseId: item.id, ...(report ? { reportId: report.id } : {}) },
+        data: { caseId: caseCode, ...(report ? { reportId: report.id } : {}) },
       });
   }
   return revision;

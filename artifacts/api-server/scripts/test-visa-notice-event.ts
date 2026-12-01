@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { VisaCase } from "@workspace/api-zod";
-import { visaNoticeEvent } from "../src/lib/notifications/visaNoticeEvent";
+import { emptyVisaWorkflow, type VisaCase } from "@workspace/api-zod";
+import {
+  visaNoticeEvent,
+  visaWorkflowNoticeEvents,
+} from "../src/lib/notifications/visaNoticeEvent";
 const item = {
   id: "test",
   active: true,
@@ -9,6 +12,23 @@ const item = {
   reports: [],
   documents: [],
 } as unknown as VisaCase;
+test("case UUIDs differ from application keys; only the changed case emits", () => {
+  const previous = {
+    ...emptyVisaWorkflow(),
+    cases: {
+      "TEST-APPLICATION-10": { ...structuredClone(item), id: "internal-uuid-10" },
+      "TEST-APPLICATION-20": { ...structuredClone(item), id: "internal-uuid-20" },
+    },
+  };
+  const current = structuredClone(previous);
+  assert.deepEqual(visaWorkflowNoticeEvents(previous, current), []);
+  current.cases["TEST-APPLICATION-10"].reports.push({
+    id: "new-report",
+  } as any);
+  assert.deepEqual(visaWorkflowNoticeEvents(previous, current), [
+    { caseCode: "TEST-APPLICATION-10", event: "visa.report_ready" },
+  ]);
+});
 test("bound case lifecycle emits actionable events without read/save duplicates", () => {
   assert.equal(visaNoticeEvent(undefined, item), "visa.case_started");
   assert.equal(visaNoticeEvent(item, structuredClone(item)), null);
