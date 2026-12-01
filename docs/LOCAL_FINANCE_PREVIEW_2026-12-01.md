@@ -58,8 +58,8 @@ Preserve production/staging records; never synchronize this local DB outward.
 ## Local layout revision requested by the user
 
 The same nine card components now form one fixed three-column grid:
-1. Confirmed university commission | Collected university income | Receivable.
-2. Potential university commission | Total service fees | Collected service fees.
+1. Potential university commission | Confirmed university commission | Collected university income.
+2. Receivable | Total service fees | Collected service fees.
 3. Agent payouts | Staff payouts | Net cash position.
 
 Staff payouts remain visible at zero to preserve this order. An existing optional

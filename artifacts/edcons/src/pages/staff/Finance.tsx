@@ -2282,6 +2282,13 @@ export default function FinancePage() {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <FinanceStatCard
+            icon={Clock}
+            label={t("financePage.statusPotential") + " · " + t("financePage.univCommission")}
+            borderColor="border-t-amber-400"
+            color="text-amber-600"
+            rows={commRowsFor("potentialUniversityCommission")}
+          />
+            <FinanceStatCard
             icon={CheckCircle}
             label={t("financePage.statusConfirmed") + " · " + t("financePage.univCommission")}
             borderColor="border-t-blue-500"
@@ -2295,13 +2302,6 @@ export default function FinancePage() {
             borderColor="border-t-rose-400"
             color="text-rose-600"
             rows={commRowsFor("pendingToCollect")}
-          />
-            <FinanceStatCard
-            icon={Clock}
-            label={t("financePage.statusPotential") + " · " + t("financePage.univCommission")}
-            borderColor="border-t-amber-400"
-            color="text-amber-600"
-            rows={commRowsFor("potentialUniversityCommission")}
           />
             <FinanceStatCard
             icon={DollarSign}
