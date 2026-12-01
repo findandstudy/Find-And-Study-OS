@@ -1756,7 +1756,6 @@ body:has(.home-future-page) .public-site-header--home a[href*="/login"]:hover::a
   .home-world-map-stage { aspect-ratio: 1.3; }
   .home-future-page .home-world-map-label { padding: 5px 7px; gap: 4px; }
   .home-world-map-label > svg { display: none; }
-  .home-world-map-destination:is([href$="/united-kingdom"], [href$="/uk"]) .home-world-map-label { top: 6%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .home-world-map-pin::after { animation: none; opacity: .35; }
@@ -1766,3 +1765,27 @@ body:has(.home-future-page) .public-site-header--home a[href*="/login"]:hover::a
 .home-world-map-stage.is-crowded { aspect-ratio: auto; }
 .home-future-page .home-world-map-stage.is-crowded .home-world-map-label { max-width: 45%; white-space: normal; text-align: center; font-size: 11px; line-height: 1.3; padding: 5px 7px; }
 .home-world-map-stage.is-crowded .home-world-map-routes line { opacity: .3; }
+
+/* Let a dense map increase hero height; touch labels use normal document flow. */
+.home-future-page .home-future-hero-grid:has(.has-destination-map) { display: grid !important; grid-template-columns: .92fr 1.08fr; gap: 36px; padding-bottom: 64px !important; }
+.home-future-page .home-future-hero-grid:has(.has-destination-map) .home-future-hero-copy { width: 100%; min-width: 0; }
+.home-future-page .home-future-hero-grid .home-hero-visual.has-destination-map { position: relative; inset: auto; width: 100%; margin: 0; min-width: 0; }
+.home-world-map-labels { position: absolute; inset: 0; }
+.home-world-map-destination { position: absolute; left: var(--label-x); top: var(--label-y); transform: translate(-50%, -50%); width: max-content; max-width: 45%; }
+.home-future-page .home-world-map-destination .home-world-map-label { position: static; transform: none; max-width: 100% !important; }
+.home-world-map-label > span { min-width: 0; overflow-wrap: anywhere; }
+.home-world-map-label > i, .home-world-map-label > svg { flex-shrink: 0; }
+@media (max-width: 1000px) {
+  .home-future-page .home-future-hero-grid:has(.has-destination-map) { grid-template-columns: minmax(0, 1fr); padding-bottom: 30px !important; }
+}
+@media (max-width: 760px) {
+  .home-world-map-stage, .home-world-map-stage.is-crowded { aspect-ratio: auto; min-height: 0 !important; padding-top: max(160px, 58%); }
+  .home-world-map-land { inset: 0 0 auto; height: auto; aspect-ratio: 1.724; min-height: 160px; }
+  .home-world-map-points { position: absolute; inset: 0 0 auto; height: auto; aspect-ratio: 1.724; min-height: 160px; }
+  .home-world-map-routes { display: none; }
+  .home-world-map-labels { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 8px; padding-block: 12px; }
+  .home-world-map-destination { position: static; transform: none; max-width: 100% !important; min-width: 0; display: flex; }
+  .home-future-page .home-world-map-destination .home-world-map-label { width: 100%; min-height: 36px; box-sizing: border-box; white-space: normal; text-align: start; font-size: 11px; line-height: 1.4; padding: 5px 7px; gap: 4px; }
+  .home-world-map-pin::after { inset: -2px; animation-name: home-map-mobile-pulse; }
+}
+@keyframes home-map-mobile-pulse { 0% { opacity: .8; } 85%, 100% { opacity: 0; } }

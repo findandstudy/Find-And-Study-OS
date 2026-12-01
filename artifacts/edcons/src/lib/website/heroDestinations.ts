@@ -46,7 +46,7 @@ export function layoutHeroDestinations<T extends HeroDestination>(destinations: 
   const selected = selectHeroDestinations(destinations).map(destination => ({ ...destination, mapPosition: heroDestinationPosition(destination.canonicalPath, destination.countryCode)! }));
   // Check small-screen label bounds too. Use two orderly callout columns when
   // neighbouring countries cannot retain readable labels at their map position.
-  const crowded = selected.length > 4 || selected.some((a, i) => selected.slice(i + 1).some(b => {
+  const crowded = selected.some(d => (d.title?.length || 0) > 32) || selected.length > 4 || selected.some((a, i) => selected.slice(i + 1).some(b => {
     const width = ((a.title?.length || 10) + (b.title?.length || 10)) * 7 / 2 + 32;
     return Math.abs(a.mapPosition.labelX - b.mapPosition.labelX) < width / 3.2 && Math.abs(a.mapPosition.labelY - b.mapPosition.labelY) < 14;
   }));
@@ -59,5 +59,5 @@ export function layoutHeroDestinations<T extends HeroDestination>(destinations: 
       });
     });
   }
-  return { destinations: selected, crowded, minHeight: crowded ? Math.max(280, Math.ceil(selected.length / 2) * 46 + 24) : undefined };
+  return { destinations: selected, crowded, minHeight: crowded ? Math.max(280, Math.ceil(selected.length / 2) * Math.max(46, Math.ceil(Math.max(0, ...selected.map(d => d.title?.length || 0)) * 7 / 120) * 15 + 14) + 24) : undefined };
 }
