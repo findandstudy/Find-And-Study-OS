@@ -1756,6 +1756,7 @@ body:has(.home-future-page) .public-site-header--home a[href*="/login"]:hover::a
   .home-world-map-stage { aspect-ratio: 1.3; }
   .home-world-map-label { padding: 7px 8px; gap: 4px; font-size: 10px; }
   .home-world-map-label > svg { display: none; }
+  .home-world-map-destination:is([href$="/united-kingdom"], [href$="/uk"]) .home-world-map-label { top: 6%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .home-world-map-pin::after { animation: none; opacity: .35; }
