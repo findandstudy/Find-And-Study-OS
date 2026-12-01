@@ -116,6 +116,8 @@ test("Home destination cards preserve approved media and supply the destination 
     id: 1,
     name: "Türkiye",
     universityCount: 10,
+    showInHomeHero: true,
+    countryCode: "TR",
     country: "Türkiye",
     shortDescription: "A live destination summary",
     canonicalPath: "/en/countries/turkey",
@@ -138,7 +140,7 @@ test("Home destination cards preserve approved media and supply the destination 
     canonicalPath: "/en/countries/turkey",
     flagEmoji: "🇹🇷",
   }]);
-  assert.deepEqual(hero?.content.heroDestinations, [{ title: "Türkiye", canonicalPath: "/en/countries/turkey", flagEmoji: "🇹🇷", universityCount: 10 }]);
+  assert.deepEqual(hero?.content.heroDestinations, [{ title: "Türkiye", canonicalPath: "/en/countries/turkey", flagEmoji: "🇹🇷", universityCount: 10, showInHomeHero: true, countryCode: "TR" }]);
   assert.match(source("pages/public/PublicPage.tsx"), /home-world-map-stage/);
   assert.match(source("pages/public/homeVistaraParity.css"), /prefers-reduced-motion/);
 });

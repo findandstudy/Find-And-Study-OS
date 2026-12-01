@@ -121,7 +121,8 @@ export default function Home() {
   const destinationQuery = useQuery<HomeDestination[]>({
     queryKey: ["home-featured-destinations", lang],
     queryFn: () => customFetch(`/api/public/destinations?locale=${encodeURIComponent(lang)}`),
-    staleTime: 5 * 60_000,
+    staleTime: 30_000,
+    refetchOnWindowFocus: "always",
     retry: false,
   });
   const universityQuery = useQuery<HomeUniversityResponse>({

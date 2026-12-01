@@ -212,7 +212,7 @@ function useDebounce<T>(value: T, delay = 300): T {
 
 type CatalogFieldSource = { sourceName?: string; sourceUrl?: string; verifiedAt?: string; validUntil?: string; notes?: string };
 type CatalogSourceMetadata = Record<string, CatalogFieldSource>;
-type Country = { id: number; name: string; code: string; flagEmoji?: string | null; dialCode?: string | null; sourceMetadata?: CatalogSourceMetadata; isActive: boolean };
+type Country = { id: number; name: string; code: string; flagEmoji?: string | null; dialCode?: string | null; sourceMetadata?: CatalogSourceMetadata; showInHomeHero?: boolean; isActive: boolean };
 type CountryUniversityTypeRule = {
   countryId: number;
   inherited: boolean;
@@ -743,7 +743,7 @@ function SortTh({ label, col, sort, onSort, className }: { label: string; col: s
    COUNTRIES TAB
 ══════════════════════════════════════════════════════════ */
 function CountriesTab() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { toast } = useToast();
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
@@ -849,6 +849,7 @@ function CountriesTab() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["countries"] });
+      qc.invalidateQueries({ queryKey: ["home-featured-destinations"] });
       qc.invalidateQueries({ queryKey: ["public-catalog-settings"] });
       qc.invalidateQueries({ queryKey: ["country-public-university-types"] });
       setForm(null);
@@ -1062,6 +1063,10 @@ function CountriesTab() {
                   )}
                 </>
               )}
+            </div>
+            <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+              <div><Label htmlFor="country-home-hero">{translateUi(lang, "Show in homepage hero", "Ana sayfa hero’sunda göster")}</Label><p className="mt-1 text-xs text-muted-foreground">{translateUi(lang, "Shown only when this country has publicly visible universities.", "Yalnızca bu ülkede herkese açık üniversiteler varsa gösterilir.")}</p></div>
+              <Switch id="country-home-hero" checked={form?.showInHomeHero ?? true} onCheckedChange={showInHomeHero => setForm(f => ({ ...f, showInHomeHero }))} />
             </div>
             <SourceMetadataEditor value={form?.sourceMetadata} fields={SOURCE_FIELDS.country} onChange={sourceMetadata => setForm(f => ({ ...f, sourceMetadata }))} />
             <div className="flex items-center justify-between">

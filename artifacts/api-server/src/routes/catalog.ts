@@ -1,3 +1,4 @@
+import { readCountryHeroVisibility } from "../lib/countryHeroVisibility";
 import { gradeRule, GRADE_DEFAULTS } from "@workspace/api-zod/grades";
 import { examRule, EXAM_DEFAULTS } from "@workspace/api-zod/exams";
 import { Router, type IRouter, json } from "express";
@@ -239,10 +240,13 @@ router.post("/countries", requireAuth, requireRole(...MANAGER_ROLES), async (req
   let sourceMetadata: ReturnType<typeof normalizeCatalogSourceMetadata>;
   try { sourceMetadata = normalizeCatalogSourceMetadata("country", req.body.sourceMetadata); }
   catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
+  let showInHomeHero: boolean | undefined;
+  try { showInHomeHero = readCountryHeroVisibility(req.body.showInHomeHero); }
+  catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
   const publicUniversityTypes = readCountryUniversityTypeInput(req.body.publicUniversityTypes);
   try {
     const country = await db.transaction(async tx => {
-      const [created] = await tx.insert(countriesTable).values({ name, code: code.toUpperCase(), flagEmoji, dialCode: normalizeDialCode(dialCode), isActive, sourceMetadata }).returning();
+      const [created] = await tx.insert(countriesTable).values({ name, code: code.toUpperCase(), flagEmoji, dialCode: normalizeDialCode(dialCode), isActive, sourceMetadata, showInHomeHero: showInHomeHero ?? true }).returning();
       if (publicUniversityTypes) {
         const sourceCountryNames = await persistCountryUniversityTypeRule(tx, created, publicUniversityTypes);
         await tx.insert(auditLogsTable).values({
@@ -369,11 +373,20 @@ router.patch("/countries/:id", requireAuth, requireRole(...MANAGER_ROLES), async
     try { updates.sourceMetadata = normalizeCatalogSourceMetadata("country", req.body.sourceMetadata); }
     catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
   }
+  let showInHomeHero: boolean | undefined;
+  try { showInHomeHero = readCountryHeroVisibility(req.body.showInHomeHero); }
+  catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
   const publicUniversityTypes = readCountryUniversityTypeInput(req.body.publicUniversityTypes);
+  if (showInHomeHero !== undefined) updates.showInHomeHero = showInHomeHero;
   let country: typeof countriesTable.$inferSelect | undefined;
   try {
     country = await db.transaction(async tx => {
+      const [previous] = await tx.select({ showInHomeHero: countriesTable.showInHomeHero }).from(countriesTable).where(eq(countriesTable.id, id)).for("update");
+      if (!previous) return undefined;
       const [updated] = await tx.update(countriesTable).set(updates).where(eq(countriesTable.id, id)).returning();
+      if (updated && showInHomeHero !== undefined && previous.showInHomeHero !== showInHomeHero) {
+        await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "update_country_home_hero", resource: "country", resourceId: id, changes: JSON.stringify({ before: previous.showInHomeHero, after: showInHomeHero }), ipAddress: req.ip || null });
+      }
       if (!updated || !publicUniversityTypes) return updated;
       const sourceCountryNames = await persistCountryUniversityTypeRule(tx, updated, publicUniversityTypes);
       await tx.insert(auditLogsTable).values({

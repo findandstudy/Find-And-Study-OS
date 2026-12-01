@@ -8,7 +8,7 @@ import { readPublishedLocalizedEntity } from "./publicWebDiscoveryReadModel";
 import { readPublishedDetailContent, readPublishedDetailContentEntityIds } from "./websiteDetailContent";
 import { courseFinderUniversityLogoUrl } from "./courseFinderVisibility";
 
-type Country = { id: number; name: string; code: string; isActive: boolean };
+type Country = { id: number; name: string; code: string; isActive: boolean; showInHomeHero?: boolean };
 type Destination = { id: number; country: string; slug: string; isActive: boolean };
 
 export function catalogCountryRouteAccessible(input: {

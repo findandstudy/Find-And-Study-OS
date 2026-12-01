@@ -154,6 +154,8 @@ router.get("/public/destinations", async (req: Request, res: Response): Promise<
       workPermit: localized.workPermit,
       popularCities: localized.popularCities.join(", ") || null,
       canonicalPath,
+      countryCode: entry?.country.code ?? null,
+      showInHomeHero: entry?.country.showInHomeHero === true,
       contentPolicy: localized.contentPolicy,
       universityCount: live?.uniCount ?? 0,
       programCount: live?.progCount ?? 0,
@@ -161,11 +163,11 @@ router.get("/public/destinations", async (req: Request, res: Response): Promise<
     }];
   });
 
-  res.setHeader("Cache-Control", "public, max-age=60, s-maxage=300, stale-while-revalidate=3600");
+  res.setHeader("Cache-Control", "public, max-age=0, s-maxage=0, must-revalidate");
   const fallbackCountries = directory.entries.filter(entry => (
     !entry.destination || !emittedDestinationIds.has(entry.destination.id)
   )).map(entry => ({
-    id: null, catalogCountryId: entry.country.id, countryCode: entry.country.code, source: "catalog", name: entry.country.name,
+    id: null, catalogCountryId: entry.country.id, countryCode: entry.country.code, showInHomeHero: entry.country.showInHomeHero === true, source: "catalog", name: entry.country.name,
     country: entry.country.name, slug: entry.canonicalPath.split("/").at(-1), canonicalPath: allActive && !catalogCountryRouteAccessible(entry) ? "" : entry.canonicalPath,
     shortDescription: null, description: null, imageUrl: null, isFeatured: false,
     cardHeroImageUrl: heroImageByCountryId.get(entry.country.id) ?? null,
