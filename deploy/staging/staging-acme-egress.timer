@@ -1,0 +1,11 @@
+[Unit]
+Description=Keep the narrow ACME destination allowlist fresh
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+RandomizedDelaySec=20
+Unit=staging-acme-egress.service
+
+[Install]
+WantedBy=timers.target

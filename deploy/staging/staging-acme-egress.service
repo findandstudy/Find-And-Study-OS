@@ -1,0 +1,16 @@
+[Unit]
+Description=Refresh only the pinned shared proxy's Let's Encrypt egress
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/findandstudy-staging-acme-egress
+ExecStart=/usr/bin/python3 /opt/fas-migration/ops/staging-acme-egress.py --mode refresh --expected-proxy-id ${PROXY_ID} --expected-network-id ${NETWORK_ID} --approve-shared-proxy-network-change
+TimeoutStartSec=60
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+CapabilityBoundingSet=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET
