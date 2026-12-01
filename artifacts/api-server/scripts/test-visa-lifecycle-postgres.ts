@@ -229,7 +229,15 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
       assert.equal(item.consent.actorId, 42);
       assert.equal(item.submission.actorId, 42);
       assert.equal(item.reports.at(-1).kind, "preliminary");
-      assert.equal(item.reports.at(-1).assessment.total, 0);
+      const assessment = item.reports.at(-1).assessment;
+      // A provided but unverified document earns completeness only. It cannot
+      // earn currency, consistency, requirements or completed-report status.
+      assert.deepEqual(assessment.checks[0].controls, {
+        completeness: true, currency: false, consistency: false, requirements: false,
+      });
+      assert.deepEqual(assessment.topics.map(topic=>topic.score), [24,24,24,24]);
+      assert.equal(assessment.total, assessment.topics.reduce((sum,topic)=>sum+topic.score,0)/4);
+      assert.equal(assessment.complete, false);
       await request(422, "/command", student, {
         revision: (await read()).revision,
         ...common,
@@ -729,6 +737,54 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
       );
       await request(403, "/applications/10", parent);
       await request(200, "/applications/10", child);
+    },
+  );
+  await t.test(
+    "unlink, full detachment and transfer preserve self access and immutable reports, not former agency grants",
+    async () => {
+      const owner = await login(48, "student"), child = await login(44, "sub_agent"),
+        replacement = await login(47, "agent");
+      const before = (await read()).state.cases["TEST-APPLICATION-10"];
+      const { resolveVisaReportBranding } = await import("../src/lib/visaPreparation/reportBranding");
+      const reconcile = () => visaTransaction((c, scope) => reconcileVisaApplication(
+        c, scope, 10, { id: 1, role: "visa_lifecycle", synthetic: false }, new Date().toISOString(),
+      ));
+      await visaTransaction(c => c.query("UPDATE students SET agent_id=null WHERE id=15"));
+      await reconcile();
+      assert.equal((await request(200,"/access",owner)).enabled,true);
+      await request(200,"/applications/10",owner);
+      await request(403,"/applications/10",child);
+      assert.equal((await read(child)).state.cases["TEST-APPLICATION-10"],undefined);
+      const detachedBrand = await visaTransaction(c=>resolveVisaReportBranding(c,before));
+      assert.equal(detachedBrand.owner,"platform");
+      await visaTransaction(c => c.query("UPDATE applications SET agent_id=null WHERE id=10"));
+      assert.equal((await request(200,"/access",owner)).enabled,true);
+      await request(200,"/applications/10",owner);
+      await request(403,"/applications/10",child);
+      await visaTransaction(async c=>{
+        await c.query("UPDATE students SET agent_id=10 WHERE id=15");
+        await c.query("UPDATE applications SET agent_id=10 WHERE id=10");
+      });
+      await reconcile();
+      await request(200,"/applications/10",replacement);
+      await request(403,"/applications/10",child);
+      assert.equal((await request(200,"/access",owner)).enabled,true);
+      await visaTransaction(c=>c.query("UPDATE agents SET status='inactive' WHERE id=10"));
+      await request(403,"/applications/10",replacement);
+      assert.equal((await request(200,"/access",owner)).enabled,true);
+      await visaTransaction(async c=>{
+        await c.query("UPDATE agents SET status='active' WHERE id=10");
+        await c.query("UPDATE students SET user_id=43 WHERE id=15");
+      });
+      assert.equal((await request(200,"/access",owner)).enabled,false);
+      await request(403,"/applications/10",owner);
+      await visaTransaction(c=>c.query("UPDATE students SET user_id=48 WHERE id=15"));
+      const after = (await read()).state.cases["TEST-APPLICATION-10"];
+      assert.deepEqual(after.reports,before.reports);
+      assert.deepEqual(after.documents,before.documents);
+      assert.deepEqual(after.consent,before.consent);
+      assert.deepEqual(after.submission,before.submission);
+      assert.deepEqual(after.application,before.application);
     },
   );
   await t.test(

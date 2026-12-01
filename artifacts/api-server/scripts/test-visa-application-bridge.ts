@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   assertSyntheticApplication,
+  readSyntheticApplication,
   bridgeApplication,
   finalDocumentDigest,
   validateApplicationBinding,
@@ -12,6 +13,7 @@ import {
   submitVisaCase,
   createVisaReport,
   attachVisaTestDocument,
+  visaHash,
 } from "../src/lib/visaPreparation/workflow";
 import { workflowFixture } from "./visa-workflow-fixture";
 import { VISA_TEST_NOTICE } from "@workspace/api-zod";
@@ -35,6 +37,27 @@ const document = {
   fileData: Buffer.from("%PDF-1.7 TEST fixture").toString("base64"),
   validUntil: new Date("2027-01-01"),
 };
+
+test("bound dossier identity survives mutable agencies without relaxing activation or final evidence", async () => {
+  const { catalog, state, app } = application();
+  const item = activateVisaCase(state, catalog, app, admin, now, true);
+  item.application.recordBinding!.agentId = 9;
+  const before = visaHash(item);
+  const client = (current: any, final = document) => ({ query: async (sql: string) => ({
+    rows: sql.includes("FROM applications") ? [current] : sql.includes("FROM agents") ? [] : [final],
+    rowCount: sql.includes("FROM agents") ? 0 : 1,
+  }) }) as any;
+  for (const agentId of [9, null, 10]) {
+    const changed = { ...row, agentId };
+    await assert.doesNotReject(validateApplicationBinding(client(changed), item, "2026-11-29"));
+    if (agentId !== null)
+      await assert.rejects(readSyntheticApplication(client(changed), row.id), /synthetic_application_required/);
+  }
+  for (const patch of [{ studentId: 99 }, { institution: "Other University" }, { program: "Other Program" }])
+    await assert.rejects(validateApplicationBinding(client({ ...row, ...patch }), item, "2026-11-29"), /application_binding_changed/);
+  await assert.rejects(validateApplicationBinding(client(row, { ...document, fileData: Buffer.from("%PDF-1.7 changed").toString("base64") }), item, "2026-11-29"), /application_binding_changed/);
+  assert.equal(visaHash(item), before);
+});
 function application() {
   const { catalog, state, application } = workflowFixture();
   return {

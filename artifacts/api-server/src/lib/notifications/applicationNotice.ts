@@ -42,7 +42,7 @@ export async function recordApplicationNotice(
   const result = await tx.execute(sql`WITH RECURSIVE owners AS (
     SELECT g.id,g.parent_agent_id,g.user_id,ARRAY[g.id] AS path FROM applications a
     JOIN students s ON s.id=a.student_id AND s.deleted_at IS NULL
-    JOIN agents g ON g.id=COALESCE(a.agent_id,s.agent_id) AND g.status='active' AND g.deleted_at IS NULL
+    JOIN agents g ON g.id=s.agent_id AND (a.agent_id IS NULL OR a.agent_id=s.agent_id) AND g.status='active' AND g.deleted_at IS NULL
     WHERE a.id=${input.applicationId} AND a.deleted_at IS NULL
     UNION ALL SELECT g.id,g.parent_agent_id,g.user_id,o.path||g.id FROM owners o
     JOIN agents g ON g.id=o.parent_agent_id AND g.status='active' AND g.deleted_at IS NULL

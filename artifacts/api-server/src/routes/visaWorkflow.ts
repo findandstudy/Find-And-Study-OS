@@ -422,11 +422,10 @@ router.get(
       .max(999999)
       .parse(req.params.id);
     const result = await visaTransaction(async (client, tenant) => {
-      const application = await readSyntheticApplication(client, id);
       const workflow = await readVisaWorkflow(client, tenant);
       const isManager = managers.includes(req.user!.role);
+      const item = workflow.document.cases[`TEST-APPLICATION-${id}`];
       if (!isManager) {
-        const item = workflow.document.cases[`TEST-APPLICATION-${id}`];
         if (!item) throw new VisaPreparationError(404, "not_found");
         visaCaseAccess(
           item,
@@ -440,6 +439,9 @@ router.get(
           { documents: false },
         );
       }
+      const application = await readSyntheticApplication(client, id, {
+        existingCase: Boolean(item?.application.recordBinding),
+      });
       const { document: catalog } = await readVisaCatalog(client, tenant);
       const destinations = await readVisaCatalogDestinations(client);
       const destination = destinations.find((d) =>
