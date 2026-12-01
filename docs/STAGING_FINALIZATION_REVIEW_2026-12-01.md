@@ -107,6 +107,11 @@ Proposed bounded change package:
    rename reaches the container. Restore the exact backup if strict staging
    HTTPS/health fails or a non-staging health baseline changes.
 
+Read-only server validation on 1 December: all three boundary tests passed and
+
+ft --check accepted the exact generated batch (exit 0) for the pinned proxy
+and network. No table was applied; no timer was installed or enabled.
+
 The network rule package does **not** remove that certificate entry or enable
 the timer automatically. Neither operation has been applied. Before approval,
 record fresh config/ACME hashes, container IDs/start times and production health

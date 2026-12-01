@@ -14,4 +14,3 @@ ProtectHome=true
 PrivateTmp=true
 CapabilityBoundingSet=CAP_NET_ADMIN
 RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET
-
