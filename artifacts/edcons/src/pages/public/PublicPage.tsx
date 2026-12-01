@@ -20,7 +20,7 @@ import { ContactWorkspaceSection } from "./Contact";
 import { ServiceEditorialSection, ContactMapSection } from "./ServiceEditorialSection";
 import { SERVICE_PRESET_VARIANTS } from "@/lib/website/studentServices";
 import { hydrateManagedHomeDestinations, hydrateManagedHomeUniversities, type HomeDestination, type HomeUniversity } from "@/lib/website/homeDestinationCards";
-import { layoutHeroDestinations } from "@/lib/website/heroDestinations";
+import { HeroDestinationMap } from "./HeroDestinationMap";
 import "./cmsEditorial.css";
 import "./homeVistaraParity.css";
 
@@ -369,8 +369,6 @@ export function Block({ block, index }: { block: PageBlock; index: number }) {
         canonicalPath: safeUrl(visual.canonicalPath) || "",
         flagEmoji: text(visual.flagEmoji, 16),
       })).filter(visual => visual.title && visual.canonicalPath && visual.universityCount > 0 && visual.showInHomeHero);
-      const mapLayout = layoutHeroDestinations(destinations);
-      const mapDestinations = mapLayout.destinations;
       return (
         <section className="home-future-hero relative overflow-hidden">
           <div className="home-future-aurora" aria-hidden="true" />
@@ -387,23 +385,7 @@ export function Block({ block, index }: { block: PageBlock; index: number }) {
               </div>
             </div>
             <aside className="home-hero-visual has-destination-map" aria-label={translateUi(uiLanguage, "Study destinations")}>
-              <div className={`home-world-map-stage${mapLayout.crowded ? " is-crowded" : ""}`} style={{ minHeight: mapLayout.minHeight }}>
-                <div className="home-world-map-land" aria-hidden="true" />
-                <svg className="home-world-map-routes" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                  {mapDestinations.map(destination => {
-                    const p = destination.mapPosition;
-                    return <line key={destination.canonicalPath} x1={p.x} y1={p.y} x2={p.labelX} y2={p.labelY} />;
-                  })}
-                </svg>
-                {mapDestinations.map((destination, destinationIndex) => {
-                  const p = destination.mapPosition;
-                  return <a key={destination.canonicalPath} href={destination.canonicalPath} title={destination.title} className="home-world-map-destination" style={{ "--pin-x": `${p.x}%`, "--pin-y": `${p.y}%`, "--label-x": `${p.labelX}%`, "--label-y": `${p.labelY}%`, "--pin-delay": `${destinationIndex * -.55}s` } as CSSProperties}>
-                    <i className="home-world-map-pin" aria-hidden="true" />
-                    <span className="home-world-map-label">{destination.flagEmoji ? <i aria-hidden="true">{destination.flagEmoji}</i> : null}{destination.title}<ArrowRight aria-hidden="true" /></span>
-                  </a>;
-                })}
-              </div>
-              {!mapDestinations.length && destinations.length ? <div className="home-world-map-other-destinations">{destinations.slice(0, 6).map(destination => <a href={destination.canonicalPath} key={destination.canonicalPath}>{destination.title}</a>)}</div> : null}
+              <HeroDestinationMap destinations={destinations} />
               <div className="home-journey-console">
               <div className="home-console-orbit" aria-hidden="true"><span /><span /><span /></div>
               <div className="home-console-map" aria-hidden="true"><i /><i /><i /><i /><i /></div>

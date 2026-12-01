@@ -141,7 +141,8 @@ test("Home destination cards preserve approved media and supply the destination 
     flagEmoji: "🇹🇷",
   }]);
   assert.deepEqual(hero?.content.heroDestinations, [{ title: "Türkiye", canonicalPath: "/en/countries/turkey", flagEmoji: "🇹🇷", universityCount: 10, showInHomeHero: true, countryCode: "TR" }]);
-  assert.match(source("pages/public/PublicPage.tsx"), /home-world-map-stage/);
+  assert.match(source("pages/public/PublicPage.tsx"), /<HeroDestinationMap destinations=\{destinations\}/);
+  assert.match(source("pages/public/HeroDestinationMap.tsx"), /home-world-map-stage/);
   assert.match(source("pages/public/homeVistaraParity.css"), /prefers-reduced-motion/);
 });
 
