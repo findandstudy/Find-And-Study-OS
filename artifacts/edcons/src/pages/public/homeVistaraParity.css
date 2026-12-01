@@ -1813,3 +1813,6 @@ body:has(.home-future-page) .public-site-header--home a[href*="/login"]:hover::a
 .home-world-map-destination[data-label-edge="end"] .home-world-map-country-name { left: auto; right: 0; transform: none; }
 .home-world-map-destination[data-label-top] .home-world-map-country-name { top: calc(100% + 7px); bottom: auto; }
 .is-flag-fallback a { position: relative; padding: 0; background: transparent; }
+
+/* Hero photo dimming must not reduce the legibility of destination flags. */
+.public-cms-page [data-cms-block="hero"] .home-world-map-label img { opacity: 1; }
