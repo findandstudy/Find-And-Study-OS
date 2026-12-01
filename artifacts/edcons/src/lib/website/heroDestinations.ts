@@ -18,9 +18,10 @@ export function heroDestinationPosition(path: string) {
   return p ? { x: p[0], y: p[1], labelX: p[2], labelY: p[3] } : null;
 }
 
-export function selectHeroDestinations<T extends { canonicalPath: string }>(destinations: T[]): T[] {
+export function selectHeroDestinations<T extends { canonicalPath: string; universityCount?: number }>(destinations: T[]): T[] {
   const seen = new Set<string>();
   return destinations.filter(destination => {
+    if (!Number.isFinite(destination.universityCount) || destination.universityCount! <= 0) return false;
     const p = heroDestinationPosition(destination.canonicalPath);
     if (!p) return false;
     const identity = `${p.x}:${p.y}`;

@@ -361,8 +361,9 @@ export function Block({ block, index }: { block: PageBlock; index: number }) {
       const titleWords = heroTitle.split(/\s+/).filter(Boolean);
       const titleAccent = text(content.titleAccent, 240) || titleWords.slice(0, Math.min(3, titleWords.length)).join(" ");
       const titleRemainder = text(content.titleRemainder, 320) || titleWords.slice(Math.min(3, titleWords.length)).join(" ");
-      const destinations = items(content.heroDestinations ?? content.heroVisuals, 128).map(visual => ({
+      const destinations = items(content.heroDestinations, 128).map(visual => ({
         title: text(visual.title, 120),
+        universityCount: typeof visual.universityCount === "number" ? visual.universityCount : 0,
         canonicalPath: safeUrl(visual.canonicalPath) || "",
         flagEmoji: text(visual.flagEmoji, 16),
       })).filter(visual => visual.title && visual.canonicalPath);

@@ -3,6 +3,7 @@ import type { PageBlock } from "./blockTypes";
 export type HomeDestination = {
   id: number | null;
   name: string;
+  universityCount?: number;
   country?: string | null;
   shortDescription?: string | null;
   canonicalPath: string;
@@ -65,7 +66,7 @@ export function hydrateManagedHomeDestinations(blocks: PageBlock[], destinations
       return { ...block, content: { ...block.content, items } };
     }
     if (block.blockType === "home_fallback_hero") {
-      return { ...block, content: { ...block.content, heroVisuals, heroDestinations: items } };
+      return { ...block, content: { ...block.content, heroVisuals, heroDestinations: destinations.filter(destination => Number.isFinite(destination.universityCount) && destination.universityCount! > 0).map(destination => ({ title: destination.name, canonicalPath: destination.canonicalPath, flagEmoji: destination.flagEmoji || null, universityCount: destination.universityCount })) } };
     }
     if (block.blockType === "home_fallback_stats" && heroVisuals.length) {
       return { ...block, content: { ...block.content, imageUrl: heroVisuals[0]?.imageUrl, secondaryImageUrl: heroVisuals[1]?.imageUrl || heroVisuals[0]?.imageUrl } };
