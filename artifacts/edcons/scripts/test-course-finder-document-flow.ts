@@ -50,7 +50,8 @@ test("student course finder resolves the student profile id before document acce
 test("course finder safely formats missing or invalid catalog currency", async () => {
   const source = await readFile(courseFinderPath, "utf8");
   assert.match(source, /import \{ formatMoney \} from "@\/lib\/currency"/);
-  assert.match(source, /return formatMoney\(amount, currency, \{ maximumFractionDigits: 0 \}\)/);
+  assert.match(source, /import \{ normalizeCourseFinderCurrency \} from "@\/lib\/courseFinderCurrency"/);
+  assert.match(source, /return formatMoney\(amount, normalizeCourseFinderCurrency\(currency\), \{ maximumFractionDigits: 0 \}\)/);
   assert.doesNotMatch(source, /new Intl\.NumberFormat\("en-US", \{ style: "currency", currency,/);
 });
 
