@@ -1,5 +1,6 @@
 import { pool } from "@workspace/db";
 import { deserializeEmailAttachments } from "./emailDeliveryPolicy";
+import { readLegacyContractDeliveryStatus } from "./legacyContractDeliveryStatus";
 
 export type ContractDeliverySummary = { state: "pending" | "sent" | "attention" | "unconfirmed"; acceptedAt: Date | string | null };
 
@@ -18,14 +19,19 @@ export async function readContractDeliveryStatus(sessionId: number, agentId?: nu
     || (agentId !== undefined && (!Number.isSafeInteger(agentId) || agentId <= 0))) return unknown;
   try {
     const result = await pool.query(`SELECT q.id,q.status,q.sent_at,q.provider_message_id,q.attachments,
-      sc.pdf_object_key,sc.evidence_hash
+      sc.pdf_object_key,sc.evidence_hash,sc.delivery_intent_version,sc.delivery_requested_at
       FROM signed_contracts sc JOIN signing_sessions ss ON ss.id=sc.signing_session_id
-      JOIN email_queue q ON q.idempotency_key=('signed-contract:'||sc.id::text||':signer:v1')
+      LEFT JOIN email_queue q ON q.idempotency_key=('signed-contract:'||sc.id::text||':signer:v1')
         AND q.to_email=sc.signer_email
       WHERE ss.id=$1 AND ss.status='signed' AND ss.revoked_at IS NULL
         AND ($2::integer IS NULL OR sc.agent_id=$2) LIMIT 1`, [sessionId, agentId ?? null]);
     const row = result.rows[0];
-    if (!row) return unknown;
+    if (!row) return readLegacyContractDeliveryStatus(sessionId, agentId, readPdf);
+    if (row.id == null) {
+      if (row.delivery_intent_version === 1 && row.delivery_requested_at && Number.isFinite(new Date(row.delivery_requested_at).getTime()))
+        return { state: "pending", acceptedAt: null };
+      return readLegacyContractDeliveryStatus(sessionId, agentId, readPdf);
+    }
     // Never infer mail delivery from legacy signed_contracts.emailed_at.
     // The existing queue binds one frozen attachment to this contract/recipient.
     const attachments = deserializeEmailAttachments(row.attachments);

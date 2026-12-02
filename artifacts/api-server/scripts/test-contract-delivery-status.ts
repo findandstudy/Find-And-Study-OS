@@ -39,6 +39,12 @@ test("authorized own and token-resolved status projects only the durable mail re
   assert.equal((await readContractDeliveryStatus(72, 8)).state, "unconfirmed");
   assert.equal((await readContractDeliveryStatus(73, 7)).state, "unconfirmed");
 });
+
+test("atomic intent without a queued message stays pending, never sent", async () => {
+  row={id:null,delivery_intent_version:1,delivery_requested_at:new Date()};
+  assert.equal((await readContractDeliveryStatus(72,7)).state,"pending");
+  row.delivery_requested_at="invalid";assert.equal((await readContractDeliveryStatus(72,7)).state,"unconfirmed");
+});
 test("pending, processing and uncertain outcomes never claim sent", async () => {
   for (const status of ["pending", "processing", "unknown", "blocked", "failed"]) {
     row.status = status;

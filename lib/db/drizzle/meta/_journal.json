@@ -1072,6 +1072,13 @@
       "when": 1796128200000,
       "tag": "0152_country_home_hero_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1796209200000,
+      "tag": "0153_signed_contract_delivery_intent",
+      "breakpoints": true
     }
   ]
 }

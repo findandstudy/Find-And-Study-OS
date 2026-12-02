@@ -1,5 +1,6 @@
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useRef, type ReactNode } from "react";
+import { agencyEmailProofExpired, agencyEmailProofRequired } from "@/lib/agencyEmailVerification";
 import { customFetch } from "@workspace/api-client-react";
 import { useI18n } from "@/hooks/use-i18n";
 import { LANGUAGE_META, type Language } from "@/lib/i18n";
@@ -40,7 +41,7 @@ type Copy = {
   submitting: string; applicationSaved: string; status: string; reference: string; pending: string; changesRequested: string;
   updateApplication: string; rejected: string; approved: string; awaitingSignature: string; signContract: string; signing: string;
   startNew: string; errorRequired: string; errorEmail: string; errorVerify: string; errorPhone: string; errorCompany: string;
-  errorDocuments: string; errorConsent: string; errorVerificationDelivery: string; errorWebsite: string;
+  errorDocuments: string; errorConsent: string; errorVerificationDelivery: string; errorVerificationExpired: string; errorWebsite: string;
   errorInvalidFields: string; security: string; securityText: string;
 };
 
@@ -73,6 +74,7 @@ const EN: Copy = {
   errorPhone: "Enter a valid phone number with country code.", errorCompany: "Company name and registration certificate are required for companies.",
   errorDocuments: "Upload the required documents.", errorConsent: "Accept the declaration before submitting.",
   errorVerificationDelivery: "The verification email could not be delivered. Please try again shortly.",
+  errorVerificationExpired: "Your email verification expired. Verify it again to continue; your form and uploaded documents are preserved.",
   errorWebsite: "Enter a valid website address.", errorInvalidFields: "Please review these fields",
   security: "Review before signing", securityText: "Submitting does not create an agent account. Staff review the application, may change the contract template, and invite you to sign. The system creates a unique agency code only after final approval.",
 };
@@ -105,6 +107,7 @@ const COPY: Partial<Record<Language, Partial<Copy>>> = {
     errorPhone: "Ülke koduyla birlikte geçerli bir telefon numarası girin.", errorCompany: "Şirket başvurularında şirket unvanı ve kayıt belgesi zorunludur.",
     errorDocuments: "Zorunlu belgeleri yükleyin.", errorConsent: "Göndermeden önce beyanı kabul edin.",
     errorVerificationDelivery: "Doğrulama e-postası gönderilemedi. Lütfen kısa süre sonra tekrar deneyin.",
+    errorVerificationExpired: "E-posta doğrulama süresi doldu. Devam etmek için yeniden doğrulayın; formunuz ve yüklenen belgeleriniz korundu.",
     errorWebsite: "Geçerli bir web sitesi adresi girin.", errorInvalidFields: "Lütfen şu alanları kontrol edin", security: "İmzadan önce inceleme",
     securityText: "Başvuruyu göndermek acente hesabı oluşturmaz. Personel başvuruyu inceler, sözleşme şablonunu değiştirebilir ve sizi imzaya davet eder. Benzersiz acente kodu yalnızca son onaydan sonra sistem tarafından oluşturulur.",
   },
@@ -166,6 +169,8 @@ export default function AgencyApplication() {
   const [documents, setDocuments] = useState<Documents>({});
   const [emailCode, setEmailCode] = useState("");
   const [emailToken, setEmailToken] = useState("");
+  const [emailExpiresAt, setEmailExpiresAt] = useState<number | null>(null);
+  const verificationGeneration = useRef(0);
   const [verificationSent, setVerificationSent] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
@@ -174,6 +179,17 @@ export default function AgencyApplication() {
   const [signing, setSigning] = useState(false);
   const [existing, setExisting] = useState<PublicApplication | null>(null);
   const [accessToken, setAccessToken] = useState("");
+
+  function expireEmailVerification() {
+    verificationGeneration.current++;
+    setEmailToken(""); setEmailExpiresAt(null); setEmailCode(""); setVerificationSent(false);
+    setVerifying(false); setStep(2); setError(copy.errorVerificationExpired);
+  }
+  useEffect(() => {
+    if (!emailToken || emailExpiresAt === null || (existing && existing.status !== "changes_requested")) return;
+    const timer = window.setTimeout(expireEmailVerification, Math.max(0, emailExpiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [emailToken, emailExpiresAt, existing?.status, copy.errorVerificationExpired]);
 
   useEffect(() => {
     const queryToken = new URLSearchParams(window.location.search).get("application") || "";
@@ -227,28 +243,36 @@ export default function AgencyApplication() {
     setForm((current) => ({ ...current, entityType: value, preferredLanguage: preferred?.language || "" }));
     if (normalize(value) === "individual") setDocuments((current) => ({ ...current, businessRegistration: null }));
   }
-  function changeEmail(value: string) { setForm((current) => ({ ...current, email: value })); setEmailToken(""); setEmailCode(""); setVerificationSent(false); setError(""); }
+  function changeEmail(value: string) { verificationGeneration.current++; setVerifying(false); setForm((current) => ({ ...current, email: value })); setEmailToken(""); setEmailExpiresAt(null); setEmailCode(""); setVerificationSent(false); setError(""); }
 
   async function requestVerification() {
+    const generation = ++verificationGeneration.current;
     if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) { setError(copy.errorEmail); return; }
     setVerifying(true); setError("");
     try {
       const response = await customFetch<{ data: { dispatched: boolean; developmentCode?: string } }>("/api/public/agent-applications/email-verification/request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: form.email, firstName: form.firstName }) });
       if (!response.data.dispatched && !response.data.developmentCode) throw new Error(copy.errorVerificationDelivery);
+      if (generation !== verificationGeneration.current) return;
       setVerificationSent(true); if (response.data.developmentCode) setEmailCode(response.data.developmentCode);
-    } catch (cause: any) { setError(cause?.data?.error || cause?.message || "Verification code could not be sent"); }
-    finally { setVerifying(false); }
+    } catch (cause: any) { if (generation === verificationGeneration.current) setError(cause?.data?.error || cause?.message || "Verification code could not be sent"); }
+    finally { if (generation === verificationGeneration.current) setVerifying(false); }
   }
   async function confirmVerification() {
+    const generation = verificationGeneration.current;
     setVerifying(true); setError("");
     try {
-      const response = await customFetch<{ data: { verificationToken: string } }>("/api/public/agent-applications/email-verification/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: form.email, code: emailCode }) });
+      const response = await customFetch<{ data: { verificationToken: string; expiresAt: string } }>("/api/public/agent-applications/email-verification/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: form.email, code: emailCode }) });
+      if (generation !== verificationGeneration.current) return;
+      const expires = Date.parse(response.data.expiresAt);
+      if (!Number.isFinite(expires) || agencyEmailProofExpired(expires)) { expireEmailVerification(); return; }
       setEmailToken(response.data.verificationToken);
-    } catch (cause: any) { setError(cause?.data?.error || cause?.message || "Email could not be verified"); }
-    finally { setVerifying(false); }
+      setEmailExpiresAt(expires);
+    } catch (cause: any) { if (generation === verificationGeneration.current) setError(cause?.data?.error || cause?.message || "Email could not be verified"); }
+    finally { if (generation === verificationGeneration.current) setVerifying(false); }
   }
   async function uploadDocument(kind: "logo" | "representativeId" | "businessRegistration", file: File) {
     if (!emailToken) { setError(copy.errorVerify); return; }
+    if (agencyEmailProofExpired(emailExpiresAt)) { expireEmailVerification(); return; }
     if (!ALLOWED_TYPES.includes(file.type) || file.size <= 0 || file.size > MAX_FILE_SIZE) { setError(copy.maxFile); return; }
     setUploading(kind); setError("");
     try {
@@ -258,7 +282,7 @@ export default function AgencyApplication() {
       const uploadResponse = await fetch(response.data.uploadURL, { method: "PUT", body: file, headers: localUpload ? { "Content-Type": file.type, "X-File-Name": file.name, "X-Upload-Ticket": response.data.uploadTicket || "" } : { "Content-Type": file.type } });
       if (!uploadResponse.ok) throw new Error(`Upload failed (${uploadResponse.status})`);
       setDocuments((current) => ({ ...current, [kind]: { fileKey: response.data.objectPath, name: file.name, contentType: file.type as UploadDocument["contentType"], size: file.size } }));
-    } catch (cause: any) { setError(cause?.data?.error || cause?.message || "Document could not be uploaded"); }
+    } catch (cause: any) { if (agencyEmailProofRequired(cause)) expireEmailVerification(); else setError(cause?.data?.error || cause?.message || "Document could not be uploaded"); }
     finally { setUploading(null); }
   }
   function validateStep(current: number) {
@@ -270,6 +294,7 @@ export default function AgencyApplication() {
       if (!form.firstName.trim() || !form.lastName.trim() || !form.email.trim() || !form.phone || !form.address.trim()) { setError(copy.errorRequired); return false; }
       if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) { setError(copy.errorEmail); return false; }
       if (!emailToken) { setError(copy.errorVerify); return false; }
+      if (agencyEmailProofExpired(emailExpiresAt)) { expireEmailVerification(); return false; }
       if (!isPhoneFieldValid(form.phone, true)) { setError(copy.errorPhone); return false; }
       if (!isValidWebsite(form.website)) { setError(copy.errorWebsite); return false; }
     }
@@ -309,6 +334,7 @@ export default function AgencyApplication() {
       setExisting(response.data.application);
       window.history.replaceState(null, "", `/${lang}/agency/apply`);
     } catch (cause: any) {
+      if (agencyEmailProofRequired(cause)) { expireEmailVerification(); return; }
       const fieldErrors = cause?.data?.details?.fieldErrors as Record<string, string[] | undefined> | undefined;
       const invalidKeys = fieldErrors
         ? Object.entries(fieldErrors).filter(([, messages]) => Array.isArray(messages) && messages.length > 0).map(([field]) => field)

@@ -65,7 +65,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/agentApplications.ts",
-      "sha256": "b7bbcf6d2d3a65f9e73df1b135c4d0d17c7fa36e53f2abf69fd5f54e8365b3b5",
+      "sha256": "6a6ec51c5586fb49e05cd2b3530c8cceaa22fc3461e15db48374db834ed20d09",
       "routeRegistrations": 19,
       "requireAuth": 11,
       "requireRole": 9,

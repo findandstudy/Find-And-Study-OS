@@ -5,6 +5,7 @@ import { ensureSignedContractPdf } from "./signContract";
 import { dispatchNotification } from "./notificationDispatcher";
 import { EMAIL_ATTACHMENT_LIMITS, deserializeEmailAttachments, isEmailMailbox } from "./emailDeliveryPolicy";
 import { observeQueueCycle } from "./queueObservations";
+import { signedContractRollout } from "./signedContractRolloutPolicy";
 
 // These effects are injected only by isolated tests. Production keeps the same
 // renderer, storage and durable email queue; no alternate delivery path exists.
@@ -40,10 +41,8 @@ function requirePdfAttachment(buffer: Buffer): void {
 // How often the delivery sweep runs. Delivery is best-effort and not latency
 // sensitive — a sub-minute cadence is plenty for an agent who has just signed.
 const DELIVERY_INTERVAL_MS = 30_000;
-// Only deliver recently-signed contracts. This guards against a first-boot
-// backfill flood: any historical rows whose link email failed long ago
-// (emailed_at IS NULL) stay untouched, while freshly-signed rows are picked up
-// within one sweep.
+// Legacy rows retain their recent-only window. Explicit new signature intents
+// remain eligible at any age; historical rows are never bulk-enrolled.
 const RECENT_WINDOW_DAYS = 3;
 // Bound the primary sweep per tick. Each claimed row now also renders one PDF
 // (serialized via withRenderLock inside ensureSignedContractPdf), so this also
@@ -97,10 +96,28 @@ let oomStreak = 0;
  */
 export async function deliverPendingSignedContracts(effects: SignedContractDeliveryEffects = deliveryEffects): Promise<void> {
   try {
+    const mode = process.env.SIGNED_CONTRACT_DELIVERY_MODE;
+    if (mode !== undefined && !["prepare", "send"].includes(mode)) return;
+    // Scope before LIMIT: unrelated older rows must not starve a selected canary
+    // or future cohort. Policy checks below remain the execution-time authority.
+    let scope;
+    if (mode === "prepare") scope = isNull(signedContractsTable.pdfObjectKey);
+    if (mode === "send") {
+      if (process.env.SIGNED_CONTRACT_SMTP_SCOPE === "canary") {
+        const id = process.env.SIGNED_CONTRACT_SMTP_CANARY_CONTRACT_ID ?? "";
+        if (!/^[1-9]\d{0,9}$/.test(id) || Number(id) > 2147483647) return;
+        scope = eq(signedContractsTable.id, Number(id));
+      } else if (process.env.SIGNED_CONTRACT_SMTP_SCOPE === "future") {
+        const value = process.env.SIGNED_CONTRACT_SMTP_FUTURE_FROM ?? "";
+        const time = Date.parse(value);
+        if (!Number.isFinite(time) || new Date(time).toISOString() !== value) return;
+        scope = and(gt(signedContractsTable.signedAt, new Date(time - 1)), gt(signedContractsTable.deliveryRequestedAt, new Date(time - 1)));
+      } else return;
+    }
     const cutoff = new Date(Date.now() - RECENT_WINDOW_DAYS * 24 * 60 * 60 * 1000);
     const leaseExpiry = new Date(Date.now() - LEASE_TIMEOUT_MS);
     // A row is a delivery candidate when it has never been delivered
-    // (emailed_at IS NULL), was signed recently, and is either unclaimed or its
+    // (emailed_at IS NULL), has a durable intent or was signed recently, and is either unclaimed or its
     // claim lease has expired (the previous attempt crashed mid-flight).
     const reclaimable = or(
       isNull(signedContractsTable.deliveryClaimedAt),
@@ -114,9 +131,14 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
       signerEmail: signedContractsTable.signerEmail,
       signerName: signedContractsTable.signerName,
       signedAt: signedContractsTable.signedAt,
+      deliveryIntentVersion: signedContractsTable.deliveryIntentVersion,
+      deliveryRequestedAt: signedContractsTable.deliveryRequestedAt,
     })
       .from(signedContractsTable)
-      .where(and(isNull(signedContractsTable.emailedAt), gt(signedContractsTable.signedAt, cutoff), reclaimable))
+      .where(and(isNull(signedContractsTable.emailedAt), or(
+        and(eq(signedContractsTable.deliveryIntentVersion, 1), isNotNull(signedContractsTable.deliveryRequestedAt)),
+        gt(signedContractsTable.signedAt, cutoff),
+      ), reclaimable, scope))
       .orderBy(asc(signedContractsTable.signedAt))
       .limit(BATCH_SIZE);
 
@@ -126,6 +148,7 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
     const adminContractUrl = `${getAppBaseUrl()}/admin/contracts`;
 
     for (const row of pending) {
+      if (signedContractRollout(row) === "off") continue;
       // Atomically claim a lease on the row so concurrent workers / instances
       // don't deliver twice. The lease (delivery_claimed_at) is DISTINCT from
       // the delivered marker (emailed_at): we only set the lease here, and set
@@ -173,6 +196,14 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
         } catch (resetErr) {
           console.error(`[SIGNED-DELIVERY] failed to release lease for signed_contract ${row.id}:`, resetErr);
         }
+        continue;
+      }
+
+      // Prepare may render the immutable artifact, but cannot enqueue, notify,
+      // activate an agent or mark delivery. Recheck after rendering as well.
+      if (signedContractRollout(row) !== "send") {
+        await db.update(signedContractsTable).set({ deliveryClaimedAt: null })
+          .where(and(eq(signedContractsTable.id, row.id), eq(signedContractsTable.deliveryClaimedAt, claimedAt)));
         continue;
       }
 
@@ -234,6 +265,7 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
               language: template?.language,
             });
             const safeSlug = templateName.replace(/[^a-z0-9]/gi, "-").replace(/-+/g, "-").slice(0, 60) || "Contract";
+            if (signedContractRollout(row) !== "send") throw new Error("SIGNED_CONTRACT_ROLLOUT_BLOCKED");
             sent = await effects.sendEmail(signerEmail, email, {
               // The existing queue's exact-payload replay remains a final race
               // guard if another owner enqueues between the read and insertion.
@@ -497,6 +529,7 @@ let sweeping = false;
 
 async function runSweep(): Promise<void> {
   if (sweeping) return;
+  if (process.env.SIGNED_CONTRACT_DELIVERY_MODE !== undefined && !["prepare", "send"].includes(process.env.SIGNED_CONTRACT_DELIVERY_MODE)) return;
   sweeping = true;
   try {
     // Primary flow first (freshly-signed deliveries), then drain a small batch

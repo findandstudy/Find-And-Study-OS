@@ -335,7 +335,8 @@
     "test:postgres-catalog-entity-graph": "tsx --test ./scripts/test-postgres-catalog-entity-graph.ts",
     "test:agency-platform-overhaul": "tsx --test ./scripts/test-agency-platform-overhaul.ts",
     "test:deadline-reminders": "tsx --test ./scripts/test-deadline-reminder-policy.ts ./src/lib/deadlineReminderPreview.test.ts",
-    "test:local-deadline-reminders": "tsx ./scripts/test-local-deadline-reminders.ts"
+    "test:local-deadline-reminders": "tsx ./scripts/test-local-deadline-reminders.ts",
+    "test:capability-parity": "tsx --test ./scripts/test-capability-parity-policy.ts ./scripts/test-legacy-contract-receipts.ts ./scripts/test-signed-contract-delivery.ts ./scripts/test-contract-delivery-status.ts ./scripts/test-contract-signing-preflight.ts ./scripts/test-session-lifetime.ts ./scripts/test-agent-applications.ts"
   },
   "dependencies": {
     "@workspace/corporate-facts": "workspace:*",

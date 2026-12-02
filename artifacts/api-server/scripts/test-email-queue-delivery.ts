@@ -60,6 +60,10 @@ mock.method(nodemailer, "createTransport", (options: unknown) => {
 });
 mock.method(pool, "query", async (sql: string, args: any[] = []) => {
   queries.push(sql);
+  if (sql.startsWith("SELECT sc.id,sc.signer_email,sc.signed_at,sc.delivery_requested_at")) {
+    assert.equal(args[0],41);assert.match(sql,/ss.revoked_at IS NULL/);
+    return {rows:[{id:41,signer_email:recipient,signed_at:new Date(),delivery_requested_at:new Date()}]};
+  }
   if (sql.startsWith("INSERT INTO email_queue")) {
     if (insertFailure) throw new Error("synthetic database failure");
     const [to_email, subject, html_body, text_body, sender_account_id, sender_revision, template_version_id, idempotency_key, attachments] = args;
@@ -101,6 +105,7 @@ mock.method(pool, "query", async (sql: string, args: any[] = []) => {
 });
 
 beforeEach(() => {
+  delete process.env.SIGNED_CONTRACT_DELIVERY_MODE;
   email.invalidateSmtpCache(); rows = []; sends = []; queries = []; diagnostics = [];
   smtpFailure = undefined; smtpOptions = undefined; insertFailure = false; receiptFailure = false;
   receiptNoop = false; smtpReceipt = undefined;
@@ -112,6 +117,24 @@ beforeEach(() => {
   process.env.EMAIL_DELIVERY_DISABLED = "false";
 });
 after(async () => { email.invalidateSmtpCache(); await pool.end(); mock.restoreAll(); syncBuiltinESMExports(); });
+
+function contractCanary() {
+  Object.assign(process.env,{SIGNED_CONTRACT_DELIVERY_MODE:"send",SIGNED_CONTRACT_SMTP_ENABLED:"true",SIGNED_CONTRACT_SMTP_SCOPE:"canary",SIGNED_CONTRACT_SMTP_CANARY_CONTRACT_ID:"41",SIGNED_CONTRACT_SMTP_CANARY_RECIPIENT:recipient});
+}
+test("contract canary uses the existing queue and module stop does not stop unrelated mail",async()=>{
+  contractCanary();assert.equal(await email.sendEmail(recipient,fixtureContent,{idempotencyKey:"signed-contract:41:signer:v1"}),true);assert.equal(sends.length,1);
+  process.env.SIGNED_CONTRACT_DELIVERY_MODE="off";
+  assert.equal(await email.sendEmail(recipient,fixtureContent,{idempotencyKey:"unrelated:1"}),true);assert.equal(sends.length,2);
+});
+test("contract scope is checked again after DNS and leaves paused work pending",async()=>{
+  contractCanary();beforeDnsReturn=()=>{process.env.SIGNED_CONTRACT_DELIVERY_MODE="off";};
+  assert.equal(await email.sendEmail(recipient,fixtureContent,{idempotencyKey:"signed-contract:41:signer:v1"}),false);
+  assert.equal(sends.length,0);assert.equal(rows[0].status,"pending");assert.equal(rows[0].delivery_error_code,"SIGNED_CONTRACT_ROLLOUT_BLOCKED");
+});
+test("wrong canary contract or recipient cannot reach SMTP",async()=>{
+  contractCanary();process.env.SIGNED_CONTRACT_SMTP_CANARY_RECIPIENT="different@example.test";
+  assert.equal(await email.sendEmail(recipient,fixtureContent,{idempotencyKey:"signed-contract:41:signer:v1"}),false);assert.equal(sends.length,0);
+});
 
 test("durable insertion precedes SMTP; encrypted legacy secret is decrypted; pinned TLS stays enforced", async () => {
   assert.equal(await email.sendEmail(recipient, fixtureContent), true);
