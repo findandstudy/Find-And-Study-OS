@@ -127,5 +127,5 @@ test("legacy rule writes require confirmed active admin session, never manager o
   assert.match(rules, /async function toggleActive[^]*?if \(!canManageRules\) return/);
   assert.match(rules, /function openTemplateEditor[^]*?if \(!canManageRules\) return/);
   assert.match(rules, /if \(!canManageRules \|\| !editingTemplate\) return/);
-  assert.match(rules, /disabled=\{!canManageRules \|\| saving === rule.id \|\| !rule.isActive\}/);
+  assert.ok(rules.includes('disabled={!canManageRules || saving === rule.id || !rule.isActive || ((rule.event.startsWith("visa.")||["document.requested","document.received"].includes(rule.event))&&ch!=="in_app")}'));
 });

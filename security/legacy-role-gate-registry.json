@@ -8,14 +8,14 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1031,
+    "routeRegistrations": 1033,
     "requireAuth": 816,
     "requireRole": 527,
     "requirePermission": 85,
     "requireScope": 0,
     "directRoleChecks": 37,
     "authOnlyRouteCandidates": 133,
-    "publicRouteCandidates": 307
+    "publicRouteCandidates": 309
   },
   "files": [
     {
@@ -560,15 +560,15 @@
     },
     {
       "path": "artifacts/api-server/src/routes/emailAutomation.ts",
-      "sha256": "4df558970aa84b5b8f05c49d83f567a9507ebacb63f170cc60d2cdededb9287d",
-      "routeRegistrations": 18,
+      "sha256": "53407fc2c532f2b60c32b92cedb78c07aeef16317d8ae399ae02b3845269a64b",
+      "routeRegistrations": 20,
       "requireAuth": 0,
       "requireRole": 0,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
-      "publicRouteCandidates": 18,
+      "publicRouteCandidates": 20,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
       "note": "Route-local review required before corridor migration."

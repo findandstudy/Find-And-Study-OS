@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { SUPPORTED_LANGUAGES } from "@/lib/i18n";
 import DOMPurify from "isomorphic-dompurify";
 import { StageEmailReadiness } from "./StageEmailReadiness";
+import { SmtpTestEmail } from "./SmtpTestEmail";
 import { emailLibraryKey, useEmailLibrary } from "./useEmailLibrary";
 import { canApproveEmail, canVerifyEmailSender, emailAutomationCopy, emailStatusLabel, emailTemplateVariables, safeEmailPreview, type EmailTemplate, type EmailTemplateVersion, type EmailSender, type EmailHistoryItem } from "./emailAutomationModel";
 
@@ -148,6 +149,7 @@ export function EmailAutomationManager({ view = "all" }: { view?: "all" | "sende
         <div className="flex flex-wrap gap-2"><Badge variant={sender.verified ? "default" : "secondary"}>{sender.verified ? copy.verified : copy.notVerified}</Badge><Badge variant="outline">{sender.isActive ? copy.active : copy.inactive}</Badge><span className="text-xs text-muted-foreground">r{sender.revision}</span></div>
         <div className="flex flex-wrap gap-2">{sender.sourceIntegrationKey ? <a className="text-primary underline" href="/admin/settings?tab=integrations">{t("stageEmail.configureSmtp")}</a> : <Button size="sm" variant="outline" disabled={busy || !capability?.canManage} onClick={() => editSender(sender)}>{copy.edit}</Button>}
           <Button size="sm" variant="outline" disabled={busy || !capability?.connectionTestAllowed} title={!capability?.connectionTestAllowed ? t("smtpDiagnostics.disabled") : undefined} onClick={() => void testConnection(sender)}>{t("smtpDiagnostics.testConnection")}</Button>
+          <SmtpTestEmail senderAccountId={sender.id} />
           <Button size="sm" variant="outline" disabled={busy || !capability?.verificationAllowed || !canVerifyEmailSender(sender, user?.id)} onClick={() => setConfirmation({ path: `/senders/${sender.id}/verify`, body: { expectedRevision: sender.revision }, note: copy.verifyNote })}> {copy.verify}</Button></div>
         {connectionResult?.id === sender.id && connectionResult.revision === sender.revision && <p role="status" className={`text-sm ${connectionResult.ok ? "text-emerald-700" : "text-destructive"}`}>{connectionResult.ok ? t("smtpDiagnostics.success") : smtpDiagnosticMessage(connectionResult.code || "SMTP_CONNECTION_FAILED", t)}</p>}
       </article>)}

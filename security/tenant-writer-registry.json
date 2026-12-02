@@ -598,6 +598,14 @@
       "note": "Processes notification intents with email/WhatsApp execution and a worker timer. Existing execution checks and test carriers remain required; real delivery stays quarantined."
     },
     {
+      "path": "artifacts/api-server/src/lib/notifications/smtpTestEmail.ts",
+      "ownership": "external_integration",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Platform Engineering",
+      "externalPilot": "quarantine"
+    },
+    {
       "path": "artifacts/api-server/src/lib/notifications/stageEmailAutomation.ts",
       "ownership": "external_integration",
       "enforcement": "quarantine_required",
