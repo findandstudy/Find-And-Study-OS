@@ -1922,6 +1922,12 @@
     "desc": "Consulta el historial de versiones de la página y los registros de publicación. Próximamente."
   },
   "adminDash": {
+    "trendRecords": "Registros",
+    "trendShare": "Distribución de registros de la temporada",
+    "trendMonthly": "Recuento mensual",
+    "trendViewData": "Ver datos mensuales",
+    "trendMonth": "Mes",
+    "trendEmpty": "No hay registros para esta temporada.",
     "title": "Panel de administración",
     "subtitle": "Resumen operativo completo — Find And Study OS",
     "adminAccess": "Acceso de administrador",

@@ -1922,6 +1922,12 @@
     "desc": "View page version history and publishing logs. Coming soon."
   },
   "adminDash": {
+    "trendRecords": "Records",
+    "trendShare": "Share of seasonal records",
+    "trendMonthly": "Monthly counts",
+    "trendViewData": "View monthly data",
+    "trendMonth": "Month",
+    "trendEmpty": "No records for this season.",
     "title": "Admin Dashboard",
     "subtitle": "Full operational overview — Find And Study OS",
     "adminAccess": "Admin Access",

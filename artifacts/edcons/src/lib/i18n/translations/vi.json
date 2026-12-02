@@ -1922,6 +1922,12 @@
     "desc": "Xem nhật ký xuất bản và lịch sử phiên bản trang. Sắp ra mắt."
   },
   "adminDash": {
+    "trendRecords": "Bản ghi",
+    "trendShare": "Phân bố bản ghi theo mùa",
+    "trendMonthly": "Số lượng hằng tháng",
+    "trendViewData": "Xem dữ liệu hằng tháng",
+    "trendMonth": "Tháng",
+    "trendEmpty": "Không có bản ghi cho mùa này.",
     "title": "Bảng điều khiển dành cho quản trị viên",
     "subtitle": "Tổng quan về hoạt động đầy đủ — Tìm và nghiên cứu hệ điều hành",
     "adminAccess": "Quyền truy cập của quản trị viên",

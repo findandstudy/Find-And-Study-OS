@@ -1922,6 +1922,12 @@
     "desc": "페이지 버전 기록 및 게시 로그를 봅니다. 곧 제공됩니다."
   },
   "adminDash": {
+    "trendRecords": "기록",
+    "trendShare": "시즌 기록 분포",
+    "trendMonthly": "월별 기록 수",
+    "trendViewData": "월별 데이터 보기",
+    "trendMonth": "월",
+    "trendEmpty": "이번 시즌에는 기록이 없습니다.",
     "title": "관리 대시보드",
     "subtitle": "전체 운영 개요 — OS 찾기 및 연구",
     "adminAccess": "관리자 액세스",

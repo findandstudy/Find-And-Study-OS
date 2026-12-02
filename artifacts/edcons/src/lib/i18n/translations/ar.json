@@ -1922,6 +1922,12 @@
     "desc": "اعرض سجل إصدارات الصفحة وسجلات النشر. قريبًا."
   },
   "adminDash": {
+    "trendRecords": "السجلات",
+    "trendShare": "توزيع سجلات الموسم",
+    "trendMonthly": "أعداد السجلات الشهرية",
+    "trendViewData": "عرض البيانات الشهرية",
+    "trendMonth": "الشهر",
+    "trendEmpty": "لا توجد سجلات لهذا الموسم.",
     "title": "لوحة تحكم المسؤول",
     "subtitle": "نظرة تشغيلية شاملة — Find And Study OS",
     "adminAccess": "وصول المسؤول",

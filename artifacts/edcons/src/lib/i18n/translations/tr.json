@@ -1863,6 +1863,12 @@
     "desc": "Sayfa sürüm geçmişi ve yayın günlüklerini görüntüle. Çok yakında."
   },
   "adminDash": {
+    "trendRecords": "Kayıt",
+    "trendShare": "Sezon kayıtlarının dağılımı",
+    "trendMonthly": "Aylık kayıt sayıları",
+    "trendViewData": "Aylık verileri göster",
+    "trendMonth": "Ay",
+    "trendEmpty": "Bu sezonda kayıt yok.",
     "title": "Yönetici Paneli",
     "subtitle": "Tüm operasyonel görünüm — Find And Study OS",
     "adminAccess": "Yönetici Erişimi",
