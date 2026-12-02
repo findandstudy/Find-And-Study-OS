@@ -29,7 +29,7 @@ const surfacePatterns = [
   {
     kind: "external_side_effect",
     expression:
-      /\b(?:sendWhatsApp\w*|sendMessenger\w*|sendInstagram\w*|sendZernio\w*|sendViaZernio|sendEmail\w*|sendSms\w*|dispatchNotification\w*|submitApplication\w*|startSubmission\w*|enqueue\w*|publish\w*)\s*\(/g,
+      /\b(?:sendSmtpTestEmail|sendWhatsApp\w*|sendMessenger\w*|sendInstagram\w*|sendZernio\w*|sendViaZernio|sendEmail\w*|sendSms\w*|dispatchNotification\w*|submitApplication\w*|startSubmission\w*|enqueue\w*|publish\w*)\s*\(/g,
   },
   {
     kind: "event_or_cache_write",

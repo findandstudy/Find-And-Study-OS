@@ -1,9 +1,9 @@
 import {NOTICE_VARIABLES} from "../lib/notifications/pipelineNoticeContext";
 import { Router, type IRouter, type Request, type Response } from "express";
-import { db, pool, channelAccountsTable, messageTemplatesTable, emailTemplateVersionsTable, stageEmailDispatchesTable, emailQueueTable } from "@workspace/db";
+import { db, pool, channelAccountsTable, messageTemplatesTable, emailTemplateVersionsTable, stageEmailDispatchesTable, emailQueueTable, usersTable } from "@workspace/db";
 import { and, desc, eq, inArray, lt, isNotNull, sql } from "drizzle-orm";
 import { logAudit } from "../lib/auth";
-import { requireEmailAutomationHuman } from "../lib/notifications/emailAutomationPolicy";
+import { requireEmailAutomationHuman, emailAutomationHumanAllowed } from "../lib/notifications/emailAutomationPolicy";
 import { EMAIL_TEMPLATE_CATEGORIES, EMAIL_TEMPLATE_LANGUAGES, EMAIL_TEMPLATE_VARIABLES, STAGE_EMAIL_TEMPLATE_VARIABLES, EmailLibraryError,
   positiveEmailId, validateEmailVersion, renderEmailVersion, canTransitionEmailVersion } from "../lib/notifications/emailTemplateLibrary";
 import { emailSenderMetadata, safeEmailSender, senderInputFromRow, validateEmailSender, verifyEmailSenderConnection } from "../lib/notifications/emailSenderAccounts";
@@ -15,6 +15,7 @@ import { legacySmtpSnapshot } from "../lib/notifications/legacySmtpSender";
 import { senderInputForAccount, projectEmailSender } from "../lib/notifications/emailSenderAccounts";
 import { stageEmailReadiness } from "../lib/notifications/stageEmailReadiness";
 import { smtpConnectionTestAllowed } from "../lib/smtpConnectionPolicy";
+import { sendSmtpTestEmail, smtpTestEmailAllowed, smtpTestDomains, smtpTestToken, type TestSmtpContext } from "../lib/notifications/smtpTestEmail";
 
 const router: IRouter = Router();
 router.use("/notification-email", requireEmailAutomationHuman, (_req, res, next) => { res.set("Cache-Control", "private, no-store"); next(); });
@@ -27,6 +28,38 @@ const handle = (action: (req: Request, res: Response) => Promise<void>) => async
   }
 };
 const senderWhere = (id: number) => and(eq(channelAccountsTable.id, id), eq(channelAccountsTable.channel, "email"), eq(channelAccountsTable.provider, "smtp"));
+async function testSmtpContext(senderId?: number): Promise<TestSmtpContext> {
+  if (senderId === undefined) {
+    const source = await legacySmtpSnapshot();
+    if (!source?.enabled) throw new EmailLibraryError("EMAIL_SMTP_INTEGRATION_REQUIRED", 409);
+    return { token: source.fingerprint, config: validateEmailSender(source.input) };
+  }
+  const [row] = await db.select().from(channelAccountsTable).where(senderWhere(senderId)).limit(1);
+  if (!row) throw new EmailLibraryError("EMAIL_SENDER_NOT_FOUND", 404);
+  const meta = emailSenderMetadata(row.metadata);
+  if (!meta) throw new EmailLibraryError("EMAIL_SENDER_INVALID", 409);
+  // A diagnostic uses the latest saved integration; it never refreshes the pinned approval.
+  if (meta.sourceIntegrationKey) return testSmtpContext();
+  return { token: smtpTestToken([row.id, row.configEncrypted, row.metadata, row.updatedAt]), config: senderInputFromRow(row) };
+}
+router.get("/notification-email/smtp-test", handle(async (req, res) => {
+  const senderId = req.query.senderAccountId === undefined ? undefined : positiveEmailId(req.query.senderAccountId);
+  const context = await testSmtpContext(senderId);
+  res.json({ allowed: smtpTestEmailAllowed(), allowedDomains: smtpTestDomains(), token: context.token,
+    fromEmail: context.config.fromEmail, fromName: context.config.fromName });
+}));
+router.post("/notification-email/smtp-test", handle(async (req, res) => {
+  const senderId = req.body?.senderAccountId === undefined ? undefined : positiveEmailId(req.body.senderAccountId);
+  const outcome = await sendSmtpTestEmail(req.user!.id, req.body ?? {}, async () => {
+    const [actor] = await db.select({ id: usersTable.id, role: usersTable.role, isActive: usersTable.isActive }).from(usersTable).where(eq(usersTable.id, req.user!.id)).limit(1);
+    if (!actor?.isActive || actor.id !== req.user!.id || !["admin", "super_admin"].includes(actor.role)) throw new EmailLibraryError("EMAIL_HUMAN_ADMIN_REQUIRED", 403);
+    if (!await emailAutomationHumanAllowed(req)) throw new EmailLibraryError("EMAIL_HUMAN_ADMIN_REQUIRED", 403);
+    return testSmtpContext(senderId);
+  });
+  await logAudit(req.user!.id, "notification_email.smtp_test", "channel_account", senderId,
+    { status: outcome.status, testId: outcome.testId, code: outcome.code ?? null }, req.ip);
+  res.json(outcome);
+}));
 function identity(input: unknown) {
   const data = input as Record<string, unknown> | null;
   if (!data || typeof data.name !== "string" || !data.name.trim() || data.name.length > 160 || /[\x00-\x1f]/.test(data.name)

@@ -1,4 +1,5 @@
 import { smtpDiagnosticCode, smtpDiagnosticMessage } from "@/lib/smtpDiagnostics";
+import { SmtpTestEmail } from "./notifications/SmtpTestEmail";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useEffect, useRef } from "react";
 import { customFetch } from "@workspace/api-client-react";
@@ -626,8 +627,9 @@ export function IntegrationsManager() {
                         onClick={() => handleTest(def.key)}
                         disabled={testing === def.key}
                       >
-                        {testing === def.key ? <Loader2 className="w-3 h-3 animate-spin" /> : <Zap className="w-3 h-3" />} {translateUi(uiLanguage, "Test")} </Button>
+                        {testing === def.key ? <Loader2 className="w-3 h-3 animate-spin" /> : <Zap className="w-3 h-3" />} {def.key === "smtp" ? t("smtpDiagnostics.testConnection") : translateUi(uiLanguage, "Test")} </Button>
                     )}
+                    {def.key === "smtp" && isActive && canManageAccounts && <SmtpTestEmail />}
                   </div>
 
                   {def.key === "claude" && <Button size="sm" variant="outline" className="mt-3 h-auto min-h-8 whitespace-normal gap-1" onClick={openNewAnthropicConnection} data-testid="add-anthropic-connection"><Plus className="h-3 w-3 shrink-0" />{accountCopy.anthropic}</Button>}
