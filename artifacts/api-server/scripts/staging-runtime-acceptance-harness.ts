@@ -84,6 +84,36 @@ let messages = existsSync(artifactDir + "/events.ndjson")
 };
 const { default: app } = await import("../src/app");
 let operation = false;
+app.post("/api/__acceptance/stage/:id", async (req, res) => {
+  if (req.user?.role !== "super_admin" || operation) { res.status(403).json({ error: "ACCEPTANCE_DENIED" }); return; }
+  const id = Number(req.params.id);
+  const row = Number.isSafeInteger(id) && id > 0 ? (await pool.query("SELECT s.email,a.program_name FROM applications a JOIN students s ON s.id=a.student_id WHERE a.id=$1", [id])).rows[0] : null;
+  if (!row || !recipients.includes(row.email) || row.program_name !== "TEST " + run) { res.status(403).json({ error: "ACCEPTANCE_SCOPE_DENIED" }); return; }
+  if ((await pool.query("SELECT id FROM pipeline_stage_email_dispatches WHERE status='pending' AND email_queue_id IS NULL AND application_id<>$1 LIMIT 1", [id])).rowCount) { res.status(409).json({ error: "ACCEPTANCE_UNRELATED_OUTBOX_DENIED" }); return; }
+  operation = true;
+  const oldEnabled = process.env.PIPELINE_EMAIL_AUTOMATION_ENABLED, oldSince = process.env.PIPELINE_EMAIL_AUTOMATION_SINCE;
+  try {
+    process.env.PIPELINE_EMAIL_AUTOMATION_ENABLED = "true";
+    process.env.PIPELINE_EMAIL_AUTOMATION_SINCE = new Date(expires - 2 * 3600_000).toISOString();
+    const { processStageEmailOutbox } = await import("../src/lib/notifications/stageEmailAutomation");
+    await processStageEmailOutbox();
+    const dispatch = (await pool.query("SELECT * FROM pipeline_stage_email_dispatches WHERE application_id=$1 ORDER BY id DESC LIMIT 1", [id])).rows[0];
+    const mail = dispatch?.email_queue_id ? (await pool.query("SELECT * FROM email_queue WHERE id=$1", [dispatch.email_queue_id])).rows[0] : null;
+    let accepted = false;
+    if (mail) {
+      assert.equal(mail.to_email, row.email);
+      const { sendEmail } = await import("../src/lib/email");
+      accepted = await sendEmail(mail.to_email, { subject: mail.subject, html: mail.html_body, text: mail.text_body }, { senderAccountId: mail.sender_account_id, senderRevision: mail.sender_revision, templateVersionId: mail.template_version_id, idempotencyKey: mail.idempotency_key });
+    }
+    record({ type: "stage_operation", id, accepted, status: dispatch?.status, code: dispatch?.error_code });
+    res.json({ id, accepted, status: dispatch?.status, code: dispatch?.error_code });
+  } catch { res.status(500).json({ error: "ACCEPTANCE_STAGE_FAILED" }); }
+  finally {
+    oldEnabled === undefined ? delete process.env.PIPELINE_EMAIL_AUTOMATION_ENABLED : process.env.PIPELINE_EMAIL_AUTOMATION_ENABLED = oldEnabled;
+    oldSince === undefined ? delete process.env.PIPELINE_EMAIL_AUTOMATION_SINCE : process.env.PIPELINE_EMAIL_AUTOMATION_SINCE = oldSince;
+    operation = false;
+  }
+});
 // Test-only host, real authenticated admin + CSRF middleware, exact new fixture
 // recipient. No public port and no generic worker/queue drain entry point.
 app.post("/api/__acceptance/contracts/:id", async (req, res) => {

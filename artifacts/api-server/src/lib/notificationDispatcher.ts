@@ -269,7 +269,7 @@ async function emailOutcome(sent:boolean,operationId:string,userId:number):Promi
   return row?.status==="pending"?"queued":row?.status==="failed"?"failed":row?.status==="sent"?"sent":"unknown";
 }
 
-export async function dispatchNotification(ctx: DispatchContext): Promise<void> {
+export async function dispatchNotification(ctx: DispatchContext, effects?: { sendExternal: typeof sendEmail }): Promise<void | { externalEmailAccepted: boolean }> {
   const operationId = newNotificationDeliveryId();
   const receipt = (userId:number,channel:"in_app"|"email"|"whatsapp",status:DeliveryStatus,notificationId?:number,code?:string) => notificationDeliveryReceipt({operationId,userId,event:ctx.event,channel,status,notificationId,actorId:ctx.actorUserId,code,binding:notificationResource(ctx.actionUrl,ctx.data)});
   try {
@@ -494,14 +494,14 @@ export async function dispatchNotification(ctx: DispatchContext): Promise<void> 
     // in the rule's channels. Honors isActive and channels like internal delivery.
     if (ctx.externalEmail && channels.includes("email") && !stageEvent(ctx.event)) {
       const externalEmailAddr = ctx.externalEmail;
-      (async () => {
+      const accepted = await (async (): Promise<boolean> => {
         try {
           if (template?.emailTemplateVersionId) {
             const approved = await renderApprovedEmailVersion(template.emailTemplateVersionId, vars);
-            if (!approved || !template.emailSenderAccountId || !template.emailSenderRevision) return;
-            await sendEmail(externalEmailAddr, approved, { senderAccountId: template.emailSenderAccountId,
-              senderRevision: template.emailSenderRevision, templateVersionId: template.emailTemplateVersionId });
-            return;
+            if (!approved || !template.emailSenderAccountId || !template.emailSenderRevision) return false;
+            const options = { senderAccountId: template.emailSenderAccountId,
+              senderRevision: template.emailSenderRevision, templateVersionId: template.emailTemplateVersionId };
+            return await (effects ? effects.sendExternal(externalEmailAddr, approved, options) : sendEmail(externalEmailAddr, approved, options));
           }
           const localized = resolveTemplate(template, null);
           let emailContent: { subject: string; html: string; text: string };
@@ -521,11 +521,13 @@ export async function dispatchNotification(ctx: DispatchContext): Promise<void> 
               bodyHtml: bodyToHtml(ctx.body),
             });
           }
-          await sendEmail(externalEmailAddr, emailContent);
+          return await (effects ? effects.sendExternal(externalEmailAddr, emailContent) : sendEmail(externalEmailAddr, emailContent));
         } catch (err) {
           console.error(`[NOTIFY] External email dispatch error for ${ctx.event}:`, err);
+          return false;
         }
       })();
+      return { externalEmailAccepted: accepted };
     }
   } catch (err) {
     console.error(`[NOTIFY] Dispatch error for ${ctx.event}:`, err);
