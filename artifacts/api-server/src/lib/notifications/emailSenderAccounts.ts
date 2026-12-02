@@ -5,6 +5,7 @@ import { parseAccountConfig } from "../inbox/channelAccountConfig";
 import { emailDeliveryAllowed, isEmailMailbox } from "../emailDeliveryPolicy";
 import { EmailLibraryError, positiveEmailId } from "./emailTemplateLibrary";
 import { legacySmtpSnapshot } from "./legacySmtpSender";
+import { smtpConnectionErrorCode, smtpConnectionTestAllowed } from "../smtpConnectionPolicy";
 
 export type EmailSenderMetadata = {
   revision: number; fromEmail: string; fromName: string; replyTo: string;
@@ -121,9 +122,10 @@ let pendingVerifications = 0;
 const activeAccounts = new Set<number>();
 const verificationAttempts = new Map<number, number>();
 /** The retained slot bounds late DNS/SMTP work even after the caller's deadline expires. */
-export async function verifyEmailSenderConnection(accountId: number, config: SenderInput,
-  create?: () => Promise<VerifyTransport>, timeoutMs = 15_000): Promise<void> {
-  if (!emailDeliveryAllowed()) throw new EmailLibraryError("EMAIL_VERIFICATION_DISABLED", 409);
+export async function verifyEmailSenderConnection(accountId: number, config: Pick<SenderInput, "host" | "port" | "username" | "password">,
+  create?: () => Promise<VerifyTransport>, timeoutMs = 15_000, purpose: "approval" | "connection-test" = "approval"): Promise<void> {
+  const allowed = purpose === "connection-test" ? smtpConnectionTestAllowed : emailDeliveryAllowed;
+  if (!allowed()) throw new EmailLibraryError("EMAIL_VERIFICATION_DISABLED", 409);
   const now = Date.now();
   for (const [id, time] of verificationAttempts) if (now - time >= 60_000) verificationAttempts.delete(id);
   if (verificationAttempts.has(accountId) || verificationAttempts.size >= 1000) throw new EmailLibraryError("EMAIL_VERIFICATION_RATE_LIMITED", 429);
@@ -136,9 +138,9 @@ export async function verifyEmailSenderConnection(accountId: number, config: Sen
   const close = () => { try { transport?.close(); } catch { /* cleanup must never release secrets or retain a slot */ } };
   const work = (async () => {
     transport = create ? await create() : await (await import("../email")).createSmtpTransporter(config);
-    if (expired || !emailDeliveryAllowed()) throw new EmailLibraryError("EMAIL_VERIFICATION_DISABLED", 409);
+    if (expired || !allowed()) throw new EmailLibraryError("EMAIL_VERIFICATION_DISABLED", 409);
     await transport.verify();
-    if (!emailDeliveryAllowed()) throw new EmailLibraryError("EMAIL_VERIFICATION_DISABLED", 409);
+    if (!allowed()) throw new EmailLibraryError("EMAIL_VERIFICATION_DISABLED", 409);
   })().finally(() => { close(); pendingVerifications--; activeAccounts.delete(accountId); });
   try {
     await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => {
@@ -146,6 +148,6 @@ export async function verifyEmailSenderConnection(accountId: number, config: Sen
     }, timeoutMs); })]);
   } catch (error) {
     if (error instanceof EmailLibraryError) throw error;
-    throw new EmailLibraryError("EMAIL_VERIFICATION_FAILED", 422);
+    throw new EmailLibraryError(purpose === "connection-test" ? smtpConnectionErrorCode(error) : "EMAIL_VERIFICATION_FAILED", 422);
   } finally { if (timer) clearTimeout(timer); }
 }

@@ -11911,5 +11911,15 @@
     "failed": "Muvaffaqiyatsiz",
     "unknown": "Natija noma’lum",
     "simulated": "Simulyatsiya"
+  },
+  "smtpDiagnostics": {
+    "testConnection": "Ulanishni tekshirish",
+    "success": "Ulanish tekshirildi. Xat yuborilmadi; yuboruvchi tasdig‘i o‘zgarmadi.",
+    "disabled": "Bu muhitda SMTP ulanishini tekshirish o‘chirilgan.",
+    "failed": "SMTP ulanishini tekshirib bo‘lmadi.",
+    "authFailed": "SMTP autentifikatsiyasi bajarilmadi. Foydalanuvchi nomi va parolni tekshiring.",
+    "tlsFailed": "Xavfsiz SMTP ulanishi bajarilmadi. Sertifikat va portni tekshiring.",
+    "dnsFailed": "SMTP serveri nomini aniqlab bo‘lmadi.",
+    "timeout": "SMTP ulanishini tekshirish vaqti tugadi."
   }
 }

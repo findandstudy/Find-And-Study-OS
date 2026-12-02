@@ -11911,5 +11911,15 @@
     "failed": "Başarısız",
     "unknown": "Sonuç belirsiz",
     "simulated": "Simülasyon"
+  },
+  "smtpDiagnostics": {
+    "testConnection": "Bağlantıyı sına",
+    "success": "Bağlantı doğrulandı. E-posta gönderilmedi; gönderici onayı değişmedi.",
+    "disabled": "Bu ortamda SMTP bağlantı testi kapalı.",
+    "failed": "SMTP bağlantısı doğrulanamadı.",
+    "authFailed": "SMTP kimlik doğrulaması başarısız. Kullanıcı adı ve şifreyi kontrol edin.",
+    "tlsFailed": "Güvenli SMTP bağlantısı kurulamadı. Sertifika ve portu kontrol edin.",
+    "dnsFailed": "SMTP sunucu adı çözümlenemedi.",
+    "timeout": "SMTP bağlantı testi zaman aşımına uğradı."
   }
 }

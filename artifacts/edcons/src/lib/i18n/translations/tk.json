@@ -11911,5 +11911,15 @@
     "failed": "Şowsuz",
     "unknown": "Netije näbelli",
     "simulated": "Simulýasiýa"
+  },
+  "smtpDiagnostics": {
+    "testConnection": "Baglanyşygy barla",
+    "success": "Baglanyşyk tassyklandy. E-poçta iberilmedi; iberijiniň tassyklamasy üýtgemedi.",
+    "disabled": "Bu gurşawda SMTP baglanyşyk synagy öçürilen.",
+    "failed": "SMTP baglanyşygyny barlap bolmady.",
+    "authFailed": "SMTP tassyklamasy şowsuz. Ulanyjy adyny we paroly barlaň.",
+    "tlsFailed": "Howpsuz SMTP baglanyşygy şowsuz. Sertifikaty we porty barlaň.",
+    "dnsFailed": "SMTP serweriniň ady çözüp bolmady.",
+    "timeout": "SMTP baglanyşyk synagynyň wagty gutardy."
   }
 }

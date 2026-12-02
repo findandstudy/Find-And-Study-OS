@@ -11911,5 +11911,15 @@
     "failed": "Échec",
     "unknown": "Résultat inconnu",
     "simulated": "Simulation"
+  },
+  "smtpDiagnostics": {
+    "testConnection": "Tester la connexion",
+    "success": "Connexion vérifiée. Aucun e-mail envoyé ; approbation de l’expéditeur inchangée.",
+    "disabled": "Le test SMTP est désactivé dans cet environnement.",
+    "failed": "La connexion SMTP n’a pas pu être vérifiée.",
+    "authFailed": "Échec de l’authentification SMTP. Vérifiez les identifiants.",
+    "tlsFailed": "Échec de la connexion SMTP sécurisée. Vérifiez le certificat et le port.",
+    "dnsFailed": "Le nom du serveur SMTP n’a pas pu être résolu.",
+    "timeout": "Le test SMTP a expiré."
   }
 }

@@ -1,3 +1,4 @@
+import { smtpDiagnosticCode, smtpDiagnosticMessage } from "@/lib/smtpDiagnostics";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -38,6 +39,7 @@ export function EmailAutomationManager({ view = "all" }: { view?: "all" | "sende
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
   const [error, setError] = useState(false);
+  const [connectionResult, setConnectionResult] = useState<{ id: number; revision: number | null; ok: boolean; code?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const mounted = useRef(true);
@@ -45,6 +47,7 @@ export function EmailAutomationManager({ view = "all" }: { view?: "all" | "sende
   useEffect(() => { if (["#notification-email", "#email-templates", "#system-email-templates"].includes(window.location.hash)) document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "start" }); }, []);
   const history = useQuery({ queryKey: [...emailLibraryKey, "history", historySource, historyCursor], queryFn: ({ signal }) => customFetch(`/api/notification-email/history?source=${historySource}${historyCursor ? `&cursor=${historyCursor}` : ""}`, { signal, cache: "no-store" }) as Promise<{ items: EmailHistoryItem[]; nextCursor?: number | null }>, enabled: tab === "history", retry: false, staleTime: 0, gcTime: 0 });
   const smtpIntegration = useQuery({ queryKey: [...emailLibraryKey, "smtp-integration"], enabled: view === "senders", retry: false, gcTime: 0, queryFn: ({signal}) => customFetch("/api/notification-email/smtp-integration", {signal, cache:"no-store"}) as Promise<{configured:boolean; available:boolean}> });
+  useEffect(() => { setConnectionResult(null); }, [library.senders.data]);
   const capability = library.capabilities.data;
   const templates = library.templates.data?.templates ?? [];
   const senders = library.senders.data?.senders ?? [];
@@ -60,6 +63,20 @@ export function EmailAutomationManager({ view = "all" }: { view?: "all" | "sende
       return result;
     } catch { if (mounted.current) setError(true); return null; }
     finally { inFlight.current = false; if (mounted.current) setBusy(false); }
+  }
+  async function testConnection(sender: EmailSender) {
+    if (inFlight.current) return;
+    inFlight.current = true; setBusy(true); setConnectionResult(null);
+    try {
+      const result = await customFetch<{ success: boolean; verificationExecuted: boolean; senderActivated: boolean }>(`/api/notification-email/senders/${sender.id}/test-connection`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expectedRevision: sender.revision }),
+      });
+      if (result.success !== true || result.verificationExecuted !== true || result.senderActivated !== false) throw new Error("SMTP_CONNECTION_FAILED");
+      if (mounted.current) setConnectionResult({ id: sender.id, revision: sender.revision, ok: true });
+    } catch (cause) {
+      if (mounted.current) setConnectionResult({ id: sender.id, revision: sender.revision, ok: false, code: smtpDiagnosticCode(cause) });
+    } finally { inFlight.current = false; if (mounted.current) setBusy(false); }
   }
   function newVersion(template: EmailTemplate, version: EmailTemplateVersion) {
     setError(false); setDraft({ templateId: template.id, name: template.name, category: template.category, language: version.language, subject: version.subject, content: version.content });
@@ -130,7 +147,9 @@ export function EmailAutomationManager({ view = "all" }: { view?: "all" | "sende
         <h3 className="font-semibold break-words">{sender.displayName}</h3><p className="text-sm break-all" dir="ltr">{sender.fromEmail}</p>
         <div className="flex flex-wrap gap-2"><Badge variant={sender.verified ? "default" : "secondary"}>{sender.verified ? copy.verified : copy.notVerified}</Badge><Badge variant="outline">{sender.isActive ? copy.active : copy.inactive}</Badge><span className="text-xs text-muted-foreground">r{sender.revision}</span></div>
         <div className="flex flex-wrap gap-2">{sender.sourceIntegrationKey ? <a className="text-primary underline" href="/admin/settings?tab=integrations">{t("stageEmail.configureSmtp")}</a> : <Button size="sm" variant="outline" disabled={busy || !capability?.canManage} onClick={() => editSender(sender)}>{copy.edit}</Button>}
-          <Button size="sm" variant="outline" disabled={busy || !capability?.verificationAllowed || !canVerifyEmailSender(sender, user?.id)} onClick={() => setConfirmation({ path: `/senders/${sender.id}/verify`, body: { expectedRevision: sender.revision }, note: copy.verifyNote })}>{copy.verify}</Button></div>
+          <Button size="sm" variant="outline" disabled={busy || !capability?.connectionTestAllowed} title={!capability?.connectionTestAllowed ? t("smtpDiagnostics.disabled") : undefined} onClick={() => void testConnection(sender)}>{t("smtpDiagnostics.testConnection")}</Button>
+          <Button size="sm" variant="outline" disabled={busy || !capability?.verificationAllowed || !canVerifyEmailSender(sender, user?.id)} onClick={() => setConfirmation({ path: `/senders/${sender.id}/verify`, body: { expectedRevision: sender.revision }, note: copy.verifyNote })}> {copy.verify}</Button></div>
+        {connectionResult?.id === sender.id && connectionResult.revision === sender.revision && <p role="status" className={`text-sm ${connectionResult.ok ? "text-emerald-700" : "text-destructive"}`}>{connectionResult.ok ? t("smtpDiagnostics.success") : smtpDiagnosticMessage(connectionResult.code || "SMTP_CONNECTION_FAILED", t)}</p>}
       </article>)}
     </div>}
     {tab === "history" && <div className="space-y-3" data-testid="email-delivery-history">

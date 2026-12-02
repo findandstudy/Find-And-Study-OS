@@ -11911,5 +11911,15 @@
     "failed": "Falhou",
     "unknown": "Resultado desconhecido",
     "simulated": "Simulação"
+  },
+  "smtpDiagnostics": {
+    "testConnection": "Testar conexão",
+    "success": "Conexão verificada. Nenhum e-mail enviado; a aprovação do remetente não mudou.",
+    "disabled": "O teste SMTP está desativado neste ambiente.",
+    "failed": "Não foi possível verificar a conexão SMTP.",
+    "authFailed": "Falha na autenticação SMTP. Verifique o usuário e a senha.",
+    "tlsFailed": "Falha na conexão SMTP segura. Verifique o certificado e a porta.",
+    "dnsFailed": "Não foi possível resolver o nome do servidor SMTP.",
+    "timeout": "O teste SMTP excedeu o tempo limite."
   }
 }

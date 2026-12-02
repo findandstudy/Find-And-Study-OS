@@ -6,7 +6,7 @@ import { ADMIN_ROLES } from "../lib/roles";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { clearConfigCache } from "@workspace/integrations-anthropic-ai";
-import { createSmtpTransporter, invalidateSmtpCache } from "../lib/email";
+import { invalidateSmtpCache } from "../lib/email";
 import crypto from "crypto";
 import { isLiveIntegrationsEnabled, liveModeReason } from "../lib/inbox/liveMode";
 import { resolveZernioWhatsAppAccount, listZernioWhatsAppTemplates } from "../lib/inbox/zernioTemplates";
@@ -16,6 +16,9 @@ import { META_API_VERSION } from "../lib/inbox/channels/meta-shared";
 import { clearDocumentAiConnectionCache, isAnthropicConnectionKey } from "../lib/documentAiConnection";
 import { simulatedIntegrationTestResult, unsupportedIntegrationTestResult } from "../lib/integrationTestResult";
 import { cityWeatherOutboundEnabled, testOpenWeatherConnection } from "../lib/cityWeather";
+import { smtpConnectionTestAllowed } from "../lib/smtpConnectionPolicy";
+import { verifyEmailSenderConnection } from "../lib/notifications/emailSenderAccounts";
+import { EmailLibraryError } from "../lib/notifications/emailTemplateLibrary";
 
 const router: IRouter = Router();
 
@@ -287,7 +290,7 @@ router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES),
   // admin click verifies key + model access without generating content.
   const outboundCheckAllowed = integrationKey === "openweather"
     ? cityWeatherOutboundEnabled()
-    : isLiveIntegrationsEnabled();
+    : integrationKey === "smtp" ? smtpConnectionTestAllowed() : isLiveIntegrationsEnabled();
   if (
     (LIVE_GATED_KEYS.has(integrationKey) || integrationKey === "smtp" || integrationKey === "openweather")
     && !outboundCheckAllowed
@@ -380,16 +383,16 @@ router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES),
       return;
     }
     try {
-      const transporter = await createSmtpTransporter({
+      await verifyEmailSenderConnection(0, {
         host: config.host,
         port: parseInt(config.port, 10) || 587,
         username: config.username,
         password: config.password,
-      });
-      await transporter.verify();
-      res.json({ success: true, message: "SMTP connection verified successfully" });
+      }, undefined, 15_000, "connection-test");
+      res.json({ success: true, verificationExecuted: true, code: "SMTP_CONNECTION_VERIFIED", message: "SMTP connection verified successfully" });
     } catch (err: any) {
-      res.json({ success: false, message: `SMTP connection failed: ${err?.message || "Unknown error"}` });
+      res.status(err instanceof EmailLibraryError ? err.status : 503).json({ success: false,
+        error: err instanceof EmailLibraryError ? err.code : "SMTP_CONNECTION_FAILED" });
     }
     return;
   }
