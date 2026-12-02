@@ -4611,6 +4611,7 @@
     "error": "خطا",
     "selectAgent": "یک نماینده انتخاب کنید",
     "sentTitle": "قرارداد ارسال شد",
+    "deliveryUnconfirmed": "پیوند ایجاد شد؛ ارسال ایمیل تأیید نشد",
     "sentDesc": "لینک: {url}",
     "confirmRevoke": "این نشست امضا لغو شود؟",
     "revokedTitle": "لغو شد",

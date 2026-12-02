@@ -4662,6 +4662,7 @@
     "error": "Erreur",
     "selectAgent": "Sélectionner un agent",
     "sentTitle": "Contrat envoyé",
+    "deliveryUnconfirmed": "Lien créé ; envoi du courriel non confirmé",
     "sentDesc": "Lien : {url}",
     "confirmRevoke": "Révoquer cette session de signature ?",
     "revokedTitle": "Révoqué",

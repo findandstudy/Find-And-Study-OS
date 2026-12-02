@@ -205,7 +205,7 @@ export default function ContractsPage() {
     }
     setSending(true);
     try {
-      await customFetch(`/api/contracts/admin-send`, {
+      const res: any = await customFetch(`/api/contracts/admin-send`, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({
           signerName: signerName.trim() || undefined,
@@ -217,7 +217,7 @@ export default function ContractsPage() {
           subjectLabel: subjectLabel || null,
         }),
       });
-      toast({ title: t("contracts.sentTitle") });
+      toast({ title: t(res.data?.emailSent === true ? "contracts.sentTitle" : "contracts.deliveryUnconfirmed"), variant: res.data?.emailSent === true ? "default" : "destructive" });
       setShowSendDialog(false);
       resetSendForm();
       await load();
@@ -258,14 +258,14 @@ export default function ContractsPage() {
     if (!confirm(t("contracts.confirmResendOnboarding"))) return;
     try {
       const res: any = await customFetch(`/api/contracts/agent/${agentId}/resend-onboarding`, { method: "POST" });
-      toast({ title: t("contracts.onboardingResentTitle"), description: t("contracts.onboardingResentDesc", { date: fmtDateTime(res.data?.expiresAt) }) });
+      toast({ title: t(res.data?.emailSent === true ? "contracts.onboardingResentTitle" : "contracts.deliveryUnconfirmed"), description: t("contracts.onboardingResentDesc", { date: fmtDateTime(res.data?.expiresAt) }), variant: res.data?.emailSent === true ? "default" : "destructive" });
       await load();
     } catch (err: any) { toast({ title: t("contracts.error"), description: err.message, variant: "destructive" }); }
   }
   async function resend(id: number) {
     try {
       const res: any = await customFetch(`/api/contracts/sessions/${id}/resend`, { method: "POST" });
-      toast({ title: t("contracts.resentTitle"), description: t("contracts.sentDesc", { url: res.data?.signUrl }) });
+      toast({ title: t(res.data?.emailSent === true ? "contracts.resentTitle" : "contracts.deliveryUnconfirmed"), description: t("contracts.sentDesc", { url: res.data?.signUrl }), variant: res.data?.emailSent === true ? "default" : "destructive" });
       await load();
     } catch (err: any) { toast({ title: t("contracts.error"), description: err.message, variant: "destructive" }); }
   }

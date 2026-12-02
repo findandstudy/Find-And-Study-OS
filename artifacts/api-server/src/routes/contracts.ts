@@ -6,6 +6,7 @@ import { writeAudit } from "../lib/auditLog";
 import { createSigningToken } from "../lib/signingTokens";
 import { dispatchNotification } from "../lib/notificationDispatcher";
 import { buildContractSignRequestEmail, sendEmail, getAppBaseUrl } from "../lib/email";
+import { recordContractInvitationAcceptance } from "../lib/contractInvitationReceipt";
 import { signedContractFilename } from "../lib/contractRenderer";
 import { getVisibleBranchIds, isAgentInScope } from "../lib/branchScope";
 import { hasContractCompanySignature } from "../lib/contractBranding";
@@ -497,16 +498,14 @@ router.post("/contracts/admin-send", requireAuth, requirePermission("contracts.m
         expiresAt,
         selfFill: false,
       });
-      await sendEmail(signerEmail, email);
-      await markEmailSent(session.id);
-      emailSent = true;
+      emailSent = await recordContractInvitationAcceptance(() => sendEmail(signerEmail, email), () => markEmailSent(session.id));
     } catch (err) {
       console.error("[contracts] failed to send sign request email:", err);
     }
 
     const actorUserId = (req as any).user?.id ?? undefined;
     const sentVars = { signerName: signerName || "", signerEmail, contractName: tpl.name || "", contractLink: signUrl };
-    (async () => {
+    if (emailSent) (async () => {
       try {
         await dispatchNotification({
           event: "contract.sent",
@@ -520,7 +519,7 @@ router.post("/contracts/admin-send", requireAuth, requirePermission("contracts.m
 
     await writeAudit({
       userId: actorUserId ?? null,
-      action: "contract.link_sent",
+      action: emailSent ? "contract.link_sent" : "contract.link_created",
       resource: "signing_session",
       resourceId: session.id,
       changes: {
@@ -530,6 +529,7 @@ router.post("/contracts/admin-send", requireAuth, requirePermission("contracts.m
         subjectType: subject.subjectType,
         subjectId: subject.subjectId,
         expiresAt: expiresAt.toISOString(),
+        emailSent,
       },
       ipAddress: req.ip,
     });
@@ -622,9 +622,7 @@ router.post("/contracts/self-fill-link", requireAuth, requirePermission("self_fi
           expiresAt,
           selfFill: true,
         });
-        await sendEmail(session.signerEmail, email);
-        await markEmailSent(session.id);
-        emailSent = true;
+        emailSent = await recordContractInvitationAcceptance(() => sendEmail(session.signerEmail!, email), () => markEmailSent(session.id));
       } catch (err) {
         console.error("[contracts] failed to send self-fill email:", err);
       }
@@ -646,10 +644,10 @@ router.post("/contracts/self-fill-link", requireAuth, requirePermission("self_fi
 
     await writeAudit({
       userId: sfActorId ?? null,
-      action: "contract.link_sent",
+      action: emailSent ? "contract.link_sent" : "contract.link_created",
       resource: "signing_session",
       resourceId: session.id,
-      changes: { mode: "self_fill", templateId: tpl.id, expiresAt: expiresAt.toISOString() },
+      changes: { mode: "self_fill", templateId: tpl.id, expiresAt: expiresAt.toISOString(), emailSent },
       ipAddress: req.ip,
     });
 
@@ -802,9 +800,7 @@ router.post("/contracts/sessions/:id/resend", requireAuth, gateSessionMutate, as
           expiresAt,
           selfFill: session.mode === "self_fill",
         });
-        await sendEmail(session.signerEmail, email);
-        await markEmailSent(id);
-        emailSent = true;
+        emailSent = await recordContractInvitationAcceptance(() => sendEmail(session.signerEmail!, email), () => markEmailSent(id));
       } catch (err) {
         console.error("[contracts] failed to resend email:", err);
       }
@@ -824,7 +820,7 @@ router.post("/contracts/sessions/:id/resend", requireAuth, gateSessionMutate, as
     })();
     await writeAudit({
       userId: resendActorId ?? null,
-      action: "contract.link_sent",
+      action: emailSent ? "contract.link_sent" : "contract.resend_delivery_unconfirmed",
       resource: "signing_session",
       resourceId: id,
       changes: { resent: true, emailSent },
@@ -875,17 +871,16 @@ router.post("/contracts/sessions/:id/remind", requireAuth, gateSessionMutate, as
       expiresAt,
       selfFill: session.mode === "self_fill",
     });
-    await sendEmail(session.signerEmail, email);
-    await markEmailSent(id, true);
+    const emailSent = await recordContractInvitationAcceptance(() => sendEmail(session.signerEmail!, email), () => markEmailSent(id, true));
     await writeAudit({
       userId: (req as any).user?.id ?? null,
-      action: "contract.reminder_sent",
+      action: emailSent ? "contract.reminder_sent" : "contract.reminder_delivery_unconfirmed",
       resource: "signing_session",
       resourceId: id,
-      changes: { signerEmail: session.signerEmail, expiresAt: expiresAt.toISOString() },
+      changes: { signerEmail: session.signerEmail, expiresAt: expiresAt.toISOString(), emailSent },
       ipAddress: req.ip,
     });
-    res.json({ data: { signUrl, expiresAt, emailSent: true } });
+    res.json({ data: { signUrl, expiresAt, emailSent } });
   } catch (err) {
     console.error("[contracts] reminder:", err);
     res.status(502).json({ error: "Failed to send contract reminder" });

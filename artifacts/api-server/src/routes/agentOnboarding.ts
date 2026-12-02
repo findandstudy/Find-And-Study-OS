@@ -1003,6 +1003,7 @@ router.post("/contracts/agent/:agentId/resend-onboarding", requireAuth, requireR
   }
 
   const baseUrl = getAppBaseUrl();
+  let emailSent = false;
   try {
     const email = await buildContractSignRequestEmail({
       signerName,
@@ -1012,7 +1013,7 @@ router.post("/contracts/agent/:agentId/resend-onboarding", requireAuth, requireR
       expiresAt,
       selfFill: false,
     });
-    await sendEmail(agent.email, email);
+    emailSent = await sendEmail(agent.email, email);
   } catch (err) {
     console.error("[agent-onboarding] resend email failed:", err);
   }
@@ -1021,10 +1022,10 @@ router.post("/contracts/agent/:agentId/resend-onboarding", requireAuth, requireR
     action: "agent.contract_resent_after_expiry",
     resource: "signing_session",
     resourceId: session.id,
-    changes: { agentId: agent.id, templateId: template.id, expiresAt: expiresAt.toISOString() },
+    changes: { agentId: agent.id, templateId: template.id, expiresAt: expiresAt.toISOString(), emailSent },
     ipAddress: req.ip,
   });
-  res.status(201).json({ data: { sessionId: session.id, expiresAt, signUrlIfNeeded: `${baseUrl}/sign/${rawToken}` } });
+  res.status(201).json({ data: { sessionId: session.id, expiresAt, emailSent, signUrlIfNeeded: `${baseUrl}/sign/${rawToken}` } });
 });
 
 export default router;

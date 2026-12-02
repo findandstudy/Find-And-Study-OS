@@ -384,7 +384,7 @@ router.post("/public/sign/:token/send-code", codeLimiter, async (req, res): Prom
     // flags are honored: if the rule is inactive or email is not in channels, the
     // code email is not sent (dispatchNotification returns early).
     try {
-      await dispatchNotification({
+      const delivery = await dispatchNotification({
         event: "contract.verification_code",
         title: "Your verification code",
         body: `Your verification code for "${r.template.name}": ${code}`,
@@ -398,8 +398,14 @@ router.post("/public/sign/:token/send-code", codeLimiter, async (req, res): Prom
         externalEmail: email,
         externalEmailFallback: () => buildSignVerificationCodeEmail({ code, templateName: r.template.name, language: r.template.language }),
       });
+      if (!delivery?.externalEmailAccepted) {
+        res.status(503).json({ error: "Verification email delivery could not be confirmed. Check your inbox before requesting another code.", code: "verification_delivery_unconfirmed" });
+        return;
+      }
     } catch (mailErr) {
       console.error("[public-sign] failed to send verification code:", mailErr);
+      res.status(503).json({ error: "Verification email delivery could not be confirmed.", code: "verification_delivery_unconfirmed" });
+      return;
     }
     res.json({ success: true });
   } catch (err) {

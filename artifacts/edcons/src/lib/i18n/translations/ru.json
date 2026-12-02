@@ -4662,6 +4662,7 @@
     "error": "Ошибка",
     "selectAgent": "Выберите агента",
     "sentTitle": "Договор отправлен",
+    "deliveryUnconfirmed": "Ссылка создана; отправка письма не подтверждена",
     "sentDesc": "Ссылка: {url}",
     "confirmRevoke": "Отозвать этот сеанс подписания?",
     "revokedTitle": "Отозвано",

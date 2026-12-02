@@ -2581,6 +2581,7 @@
     "error": "Error",
     "selectAgent": "Select an agent",
     "sentTitle": "Contract sent",
+    "deliveryUnconfirmed": "Link created; email delivery was not confirmed",
     "sentDesc": "Link: {url}",
     "confirmRevoke": "Revoke this signing session?",
     "revokedTitle": "Revoked",

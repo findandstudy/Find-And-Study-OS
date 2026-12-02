@@ -2581,6 +2581,7 @@
     "error": "Xatolik",
     "selectAgent": "Agentni tanlang",
     "sentTitle": "Shartnoma yuborildi",
+    "deliveryUnconfirmed": "Havola yaratildi; email yuborilgani tasdiqlanmadi",
     "sentDesc": "Havola: {url}",
     "confirmRevoke": "Ushbu imzolash seansi bekor qilinsinmi?",
     "revokedTitle": "Bekor qilindi",

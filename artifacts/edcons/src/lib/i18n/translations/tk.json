@@ -2581,6 +2581,7 @@
     "error": "Ýalňyşlyk",
     "selectAgent": "Agentligi saýlaň",
     "sentTitle": "Şertnama iberildi",
+    "deliveryUnconfirmed": "Baglanyşyk döredildi; e-poçta iberilendigi tassyklanmady",
     "sentDesc": "Baglanyşyk: {url}",
     "confirmRevoke": "Bu gol çekiş sessiýasyny ýatyrmalymy?",
     "revokedTitle": "Ýatyryldy",

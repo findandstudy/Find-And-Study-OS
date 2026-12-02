@@ -4662,6 +4662,7 @@
     "error": "خطأ",
     "selectAgent": "اختر وكيلًا",
     "sentTitle": "تم إرسال العقد",
+    "deliveryUnconfirmed": "تم إنشاء الرابط؛ لم يتم تأكيد إرسال البريد الإلكتروني",
     "sentDesc": "الرابط: {url}",
     "confirmRevoke": "إلغاء جلسة التوقيع هذه؟",
     "revokedTitle": "ملغى",

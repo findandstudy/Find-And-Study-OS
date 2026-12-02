@@ -4611,6 +4611,7 @@
     "error": "त्रुटि",
     "selectAgent": "एक एजेंट चुनें",
     "sentTitle": "अनुबंध भेजा गया",
+    "deliveryUnconfirmed": "लिंक बनाया गया; ईमेल भेजने की पुष्टि नहीं हुई",
     "sentDesc": "लिंक: {url}",
     "confirmRevoke": "इस हस्ताक्षर सत्र को निरस्त करें?",
     "revokedTitle": "निरस्त",
