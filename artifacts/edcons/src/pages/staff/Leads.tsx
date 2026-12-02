@@ -1,3 +1,4 @@
+import { importLeadBatches } from "@/lib/bulkLeadImport";
 import { GpaInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { StudentListPhotoAvatar } from "@/components/StudentListPhotoAvatar";
@@ -1048,9 +1049,12 @@ function LeadBulkImportModal({ open, onClose, onSuccess }: { open: boolean; onCl
   const [preview, setPreview] = useState<any[] | null>(null);
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<{ success: number; errors: number } | null>(null);
+  const acceptedTotals = useRef({ success: 0, errors: 0 });
   const inputRef = useRef<HTMLInputElement>(null);
 
   function handleClose() {
+    if (importing || parsing) return;
+    acceptedTotals.current = { success: 0, errors: 0 };
     setCsvFile(null);
     setParsing(false);
     setPreview(null);
@@ -1072,16 +1076,15 @@ function LeadBulkImportModal({ open, onClose, onSuccess }: { open: boolean; onCl
   async function parseCSV(file: File) {
     setParsing(true);
     setPreview(null);
+    acceptedTotals.current = { success: 0, errors: 0 };
     try {
       const text = await fileToCsv(file);
-      const res = await fetch(`${BASE_URL}/api/ai/extract-bulk-csv`, {
+      const data = await customFetch<{ records?: any[]; students?: any[] }>(`${BASE_URL}/api/ai/extract-bulk-csv`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        credentials: "include",
         body: JSON.stringify({ csvData: text, entity: "lead" }),
+        responseType: "json",
       });
-      if (!res.ok) throw new Error(t("leadsPage.csvParsingFailed"));
-      const data = await res.json();
       setPreview(data.records || data.students || []);
     } catch (err: any) {
       toast({ title: t("leadsPage.csvParsingFailed"), description: err.message, variant: "destructive" });
@@ -1091,18 +1094,24 @@ function LeadBulkImportModal({ open, onClose, onSuccess }: { open: boolean; onCl
   }
 
   async function importAll() {
-    if (!preview) return;
+    if (!preview || importing) return;
     setImporting(true);
     try {
-      const res = await fetch(`${BASE_URL}/api/leads/bulk`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ leads: preview }),
-      });
-      if (!res.ok) throw new Error(t("leadsPage.importFailed"));
-      const data = await res.json();
-      setResult({ success: data.success, errors: data.errors?.length || 0 });
+      const previous = acceptedTotals.current;
+      await importLeadBatches(preview, batch =>
+        customFetch<{ success: number; errors?: unknown[] }>(`${BASE_URL}/api/leads/bulk`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ leads: batch }),
+          responseType: "json",
+        }),
+        // Remove acknowledged rows so a later retry never resends accepted batches.
+         (processed, totals) => {
+          setPreview(preview.slice(processed));
+          acceptedTotals.current = { success: previous.success + totals.success, errors: previous.errors + totals.errors };
+        },
+      );
+      setResult(acceptedTotals.current);
       onSuccess();
     } catch (err: any) {
       toast({ title: t("leadsPage.importFailed"), description: err.message, variant: "destructive" });
