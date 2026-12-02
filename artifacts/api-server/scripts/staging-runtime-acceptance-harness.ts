@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { lookup } from "node:dns/promises";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import net from "node:net";
 import nodemailer from "nodemailer";
 
@@ -19,7 +19,7 @@ const run = process.env.RUNTIME_ACCEPTANCE_RUN || "";
 assert.match(run, /^e2e-20261202-[a-f0-9]{6}$/);
 const recipients = (process.env.RUNTIME_ACCEPTANCE_RECIPIENTS || "").split(",");
 assert.ok(recipients.length >= 2 && recipients.length <= 8);
-assert.ok(recipients.every(x => x.startsWith(run + "-") && /^[a-z0-9-]+@findandstudy\.com$/.test(x)));
+assert.ok(recipients.every(x => (x.startsWith(run + "-") || x.startsWith("info+" + run + "-")) && /^(?:info\+)?[a-z0-9-]+@findandstudy\.com$/.test(x)));
 assert.equal(new Set(recipients).size, recipients.length);
 const expires = Date.parse(process.env.RUNTIME_ACCEPTANCE_EXPIRES || "");
 assert.ok(expires > Date.now() && expires <= Date.now() + 2 * 3600_000);
@@ -28,6 +28,17 @@ mkdirSync(artifactDir, { recursive: true, mode: 0o700 });
 const record = (event: object) => appendFileSync(artifactDir + "/events.ndjson", JSON.stringify({ at: new Date().toISOString(), ...event }) + "\n", { mode: 0o600 });
 const { pool } = await import("@workspace/db");
 assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name, "fasos_staging");
+const originalQuery = pool.query.bind(pool);
+(pool as any).query = (sql: any, params: any, ...rest: any[]) => {
+  if (typeof sql === "string" && /INSERT\s+INTO\s+email_queue\s*\(\s*to_email/i.test(sql)
+    && (!Array.isArray(params) || !recipients.includes(params[0]))) {
+    record({ type: "queue_recipient_denied" });
+    throw new Error("ACCEPTANCE_QUEUE_RECIPIENT_DENIED");
+  }
+  if (typeof sql === "string" && /UPDATE email_queue SET status = 'processing'/i.test(sql)
+    && (!Array.isArray(params) || !Number.isSafeInteger(params[1]) || params[1] <= 0)) throw new Error("ACCEPTANCE_GLOBAL_DRAIN_DENIED");
+  return (originalQuery as any)(sql, params, ...rest);
+};
 const { legacySmtpSnapshot } = await import("../src/lib/notifications/legacySmtpSender");
 const smtp = await legacySmtpSnapshot();
 assert.ok(smtp?.enabled && smtp.input.host && smtp.input.username && smtp.input.password);
@@ -50,7 +61,8 @@ const originalConnect = net.Socket.prototype.connect;
   return originalConnect.apply(this, supplied as any);
 };
 const originalTransport = nodemailer.createTransport.bind(nodemailer);
-let messages = 0;
+let messages = existsSync(artifactDir + "/events.ndjson")
+  ? readFileSync(artifactDir + "/events.ndjson", "utf8").split("\n").filter(x => x && JSON.parse(x).type === "smtp_attempt").length : 0;
 (nodemailer as any).createTransport = (...args: any[]) => {
   const transport: any = (originalTransport as any)(...args);
   const originalSend = transport.sendMail.bind(transport);
@@ -79,6 +91,9 @@ app.post("/api/__acceptance/contracts/:id", async (req, res) => {
   const id = Number(req.params.id), mode = req.body?.mode;
   const row = Number.isSafeInteger(id) && id > 0 ? (await pool.query("SELECT signer_email FROM signed_contracts WHERE id=$1", [id])).rows[0] : null;
   if (!row || !recipients.includes(row.signer_email) || !["off", "prepare", "send"].includes(mode)) { res.status(403).json({ error: "ACCEPTANCE_SCOPE_DENIED" }); return; }
+  if (mode === "prepare" && (await pool.query("SELECT id FROM signed_contracts WHERE id<>$1 AND emailed_at IS NULL LIMIT 1", [id])).rowCount) {
+    res.status(409).json({ error: "ACCEPTANCE_UNRELATED_PREPARATION_DENIED" }); return;
+  }
   operation = true;
   const keys = ["SIGNED_CONTRACT_DELIVERY_MODE", "SIGNED_CONTRACT_SMTP_ENABLED", "SIGNED_CONTRACT_SMTP_SCOPE", "SIGNED_CONTRACT_SMTP_CANARY_CONTRACT_ID", "SIGNED_CONTRACT_SMTP_CANARY_RECIPIENT"];
   const previous = keys.map(k => process.env[k]);
