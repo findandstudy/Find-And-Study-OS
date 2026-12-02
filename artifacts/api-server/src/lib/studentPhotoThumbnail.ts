@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import sharp from "sharp";
+import { renderPortablePdfPhoto } from "./studentPhotoPdfRenderer";
 import { loadDocumentBytes, type DocBytesSource } from "./documentBytes";
 import { readBoundedDocumentStream } from "./documentByteLimits";
 import { createThumbnailAdmission } from "./studentPhotoThumbnailAdmission";
@@ -66,7 +67,11 @@ function isPdf(buffer: Buffer, declaredMimeType: string): boolean {
 async function renderPdfFirstPage(buffer: Buffer): Promise<Buffer | null> {
   if (buffer.length === 0 || buffer.length > MAX_RENDERABLE_PDF_BYTES) return null;
 
-  // The outer admission slot covers download, both renderers, decode and cleanup.
+  // Runs inside the existing admission slot; no temp directory or system binaries.
+  const portable = await renderPortablePdfPhoto(buffer);
+  if (portable) return portable;
+
+  // Retain the existing system renderers as fallbacks inside the same slot.
   const tempDirectory = await mkdtemp(join(tmpdir(), "fas-student-photo-"));
   const pdfPath = join(tempDirectory, "source.pdf");
   const outputBase = join(tempDirectory, "page");
