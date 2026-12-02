@@ -65,7 +65,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/agentApplications.ts",
-      "sha256": "6a6ec51c5586fb49e05cd2b3530c8cceaa22fc3461e15db48374db834ed20d09",
+      "sha256": "7e9d980e445e73424459cd3375b177c1883f546889171ab6609d019890672a6e",
       "routeRegistrations": 19,
       "requireAuth": 11,
       "requireRole": 9,
@@ -410,7 +410,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/contracts.ts",
-      "sha256": "80797d5a7c95590942c1a7490fccde6ae20114b781c7fe9bc1847e9f795f9413",
+      "sha256": "ae66f2d87651588e6e509e813bc8b2b6237ee1ccbe667e4043725610b2631ffb",
       "routeRegistrations": 13,
       "requireAuth": 14,
       "requireRole": 0,

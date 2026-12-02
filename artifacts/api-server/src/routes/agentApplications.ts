@@ -20,7 +20,7 @@ import { requireAuth, requireRole } from "../lib/auth";
 import { MANAGER_ROLES, STAFF_ROLES } from "../lib/roles";
 import { createSigningToken, hashToken } from "../lib/signingTokens";
 import { resolveContractTemplateBranding } from "../lib/contractTemplateBranding";
-import { hasContractCompanySignature } from "../lib/contractBranding";
+import { hasContractCompanySignature, escapeBrandingHtml } from "../lib/contractBranding";
 import { toE164 } from "../lib/inbox/phone";
 import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
 import { PgRateLimitStore } from "../lib/pgRateLimiter";
@@ -414,7 +414,7 @@ router.post("/public/agent-applications/email-verification/request", publicLimit
       dispatched = await sendEmail(email, {
         subject: "Verify your Find And Study agency application",
         text: `Your verification code is ${code}. It expires in 15 minutes.`,
-        html: `<p>Hello ${parsed.data.firstName || "there"},</p><p>Your agency application verification code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">${code}</p><p>This code expires in 15 minutes.</p>`,
+        html: `<p>Hello ${escapeBrandingHtml(parsed.data.firstName || "there")},</p><p>Your agency application verification code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">${code}</p><p>This code expires in 15 minutes.</p>`,
       });
       if (!dispatched) {
         res.status(503).json({ error: "Verification email could not be delivered. Please try again shortly." });
