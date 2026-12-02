@@ -50,9 +50,9 @@ export function LeadApplicationTrends({ data, lang, labels }: { data: GrowthPoin
       </div>)}
     </div>
     {total === 0 && <p role="status" className="text-sm text-muted-foreground">{labels.empty}</p>}
-    <div className="border-t border-border/60 pt-4">
-      <p className="mb-3 text-xs font-semibold text-muted-foreground">{labels.monthly}</p>
-      <div dir="ltr" className="grid h-[108px] gap-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, data.length)}, minmax(0, 1fr))` }}>
+    <details className="border-t border-border/60 pt-4">
+      <summary className="w-fit cursor-pointer rounded-sm text-xs font-semibold text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{labels.monthly}</summary>
+      <div dir="ltr" className="mt-3 grid h-[108px] gap-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, data.length)}, minmax(0, 1fr))` }}>
         {data.map((row, index) => <button key={`${row.name}-${index}`} type="button" className="group flex min-w-0 flex-col justify-end rounded-md px-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onMouseEnter={() => setSelected(index)} onMouseLeave={() => setSelected(null)} onFocus={() => setSelected(index)} onBlur={() => setSelected(null)} onClick={() => setSelected(index)} aria-label={`${month(row.name)}: ${labels.leads} ${number.format(row.leads)}, ${labels.applications} ${number.format(row.applications)}`}>
           <span className="flex h-[84px] w-full items-end justify-center gap-0.5 border-b border-border" aria-hidden="true">
             {series.map(key => <span key={key} className="w-1/2 max-w-3 rounded-t-sm" style={{ backgroundColor: TREND_COLORS[key], height: row[key] ? `${Math.max(2, row[key] / maximum * 100)}%` : 0 }} />)}
@@ -61,7 +61,7 @@ export function LeadApplicationTrends({ data, lang, labels }: { data: GrowthPoin
         </button>)}
       </div>
       <p className="mt-2 min-h-8 text-xs leading-4 text-muted-foreground" aria-live="polite">{active ? `${month(active.name)} · ${labels.leads}: ${number.format(active.leads)} · ${labels.applications}: ${number.format(active.applications)}` : "\u00a0"}</p>
-    </div>
+    </details>
     <details className="text-xs">
       <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{labels.viewData}</summary>
       <div className="mt-3 overflow-x-auto"><table className="w-full text-start tabular-nums"><caption className="sr-only">{labels.monthly}</caption><thead><tr>{[labels.month, labels.leads, labels.applications].map(label => <th key={label} scope="col" className="px-1 py-2 text-start font-medium">{label}</th>)}</tr></thead><tbody>{data.map((row, i) => <tr key={i} className="border-t border-border/50"><th scope="row" className="px-1 py-2 text-start font-normal">{month(row.name)}</th><td className="px-1 py-2">{number.format(row.leads)}</td><td className="px-1 py-2">{number.format(row.applications)}</td></tr>)}</tbody></table></div>
