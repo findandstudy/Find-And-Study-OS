@@ -14,6 +14,7 @@ import { backgroundJobsEnabled } from "../lib/backgroundJobs";
 import { legacySmtpSnapshot } from "../lib/notifications/legacySmtpSender";
 import { senderInputForAccount, projectEmailSender } from "../lib/notifications/emailSenderAccounts";
 import { stageEmailReadiness } from "../lib/notifications/stageEmailReadiness";
+import { smtpConnectionTestAllowed } from "../lib/smtpConnectionPolicy";
 
 const router: IRouter = Router();
 router.use("/notification-email", requireEmailAutomationHuman, (_req, res, next) => { res.set("Cache-Control", "private, no-store"); next(); });
@@ -35,7 +36,7 @@ function identity(input: unknown) {
 
 router.get("/notification-email/capabilities", handle(async (_req, res) => {
   res.json({ enabled: stageEmailRuntime().enabled && emailDeliveryAllowed() && backgroundJobsEnabled(), runtimeConfigured: stageEmailRuntime().enabled,
-    deliveryAllowed: emailDeliveryAllowed(), backgroundJobsConfigured: backgroundJobsEnabled(), verificationAllowed: emailDeliveryAllowed(), canManage: true,
+    deliveryAllowed: emailDeliveryAllowed(), backgroundJobsConfigured: backgroundJobsEnabled(), verificationAllowed: emailDeliveryAllowed(), connectionTestAllowed: smtpConnectionTestAllowed(), canManage: true,
     variables: EMAIL_TEMPLATE_VARIABLES, stageVariables: STAGE_EMAIL_TEMPLATE_VARIABLES, variablesByKind:NOTICE_VARIABLES, languages: EMAIL_TEMPLATE_LANGUAGES, categories: EMAIL_TEMPLATE_CATEGORIES });
 }));
 
@@ -114,6 +115,23 @@ router.patch("/notification-email/senders/:id", handle(async (req, res) => {
   });
   await logAudit(req.user!.id, "notification_email.sender_updated", "channel_account", id, { revision: emailSenderMetadata(row.metadata)?.revision }, req.ip);
   res.json({ sender: safeEmailSender(row) });
+}));
+
+// Read-only authentication probe: does not approve, activate or enqueue anything.
+router.post("/notification-email/senders/:id/test-connection", handle(async (req, res) => {
+  const id = positiveEmailId(req.params.id), expected = positiveEmailId(req.body?.expectedRevision);
+  if (!smtpConnectionTestAllowed()) throw new EmailLibraryError("EMAIL_VERIFICATION_DISABLED", 409);
+  const [old] = await db.select().from(channelAccountsTable).where(senderWhere(id)).limit(1);
+  if (!old) throw new EmailLibraryError("EMAIL_SENDER_NOT_FOUND", 404);
+  const meta = emailSenderMetadata(old.metadata);
+  if (!meta || meta.revision !== expected) throw new EmailLibraryError("EMAIL_SENDER_REVISION_CONFLICT", 409);
+  await verifyEmailSenderConnection(id, await senderInputForAccount(old), undefined, 15_000, "connection-test");
+  const [current] = await db.select().from(channelAccountsTable).where(senderWhere(id)).limit(1);
+  if (!current || current.configEncrypted !== old.configEncrypted || JSON.stringify(current.metadata) !== JSON.stringify(old.metadata))
+    throw new EmailLibraryError("EMAIL_SENDER_REVISION_CONFLICT", 409);
+  if (meta.sourceIntegrationKey) await senderInputForAccount(current);
+  if (!smtpConnectionTestAllowed()) throw new EmailLibraryError("EMAIL_VERIFICATION_DISABLED", 409);
+  res.json({ success: true, code: "SMTP_CONNECTION_VERIFIED", verificationExecuted: true, senderActivated: false });
 }));
 
 router.post("/notification-email/senders/:id/verify", handle(async (req, res) => {

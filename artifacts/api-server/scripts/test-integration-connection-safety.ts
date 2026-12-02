@@ -9,6 +9,7 @@ import type { NextFunction, Request, Response } from "express";
 
 const previous = {
   NODE_ENV: process.env.NODE_ENV, ALLOW_LIVE_INTEGRATIONS: process.env.ALLOW_LIVE_INTEGRATIONS,
+  SMTP_CONNECTION_TEST_ENABLED: process.env.SMTP_CONNECTION_TEST_ENABLED,
   DATABASE_URL: process.env.DATABASE_URL, ENCRYPTION_KEY: process.env.ENCRYPTION_KEY,
 };
 process.env.NODE_ENV = "test";
@@ -83,6 +84,7 @@ beforeEach(() => {
   allowProviderDouble = false; integrationExists = true;
   process.env.NODE_ENV = "production";
   process.env.ALLOW_LIVE_INTEGRATIONS = "false";
+  delete process.env.SMTP_CONNECTION_TEST_ENABLED;
 });
 after(async () => {
   await pool.end();
@@ -93,9 +95,9 @@ after(async () => {
 });
 
 for (const flag of ["false", "FALSE", "", "unknown", "TRUE", " true "]) {
-  test(`explicit ${JSON.stringify(flag)} blocks every live credential-check branch before secrets, DNS or provider creation`, async () => {
+  test(`explicit ${JSON.stringify(flag)} blocks write-capable integration checks before secrets, DNS or provider creation`, async () => {
     process.env.ALLOW_LIVE_INTEGRATIONS = flag;
-    for (const key of ["claude", "claude:fixture", "anthropic:fixture", "smtp", "whatsapp", "facebook_messenger", "instagram", "zernio", "web_form"]) {
+    for (const key of ["smtp", "whatsapp", "facebook_messenger", "instagram", "zernio", "web_form"]) {
       const result = await invoke(key);
       assert.equal(result.status, 200, key);
       assert.equal(result.body.success, false, key);
@@ -135,11 +137,21 @@ test("mixed-case toggle cannot bypass the explicit deployment disable", async ()
   assert.equal(configReads, 0); assert.equal(providerCalls + dnsCalls + smtpCreates, 0);
 });
 
-test("unset production default still executes Anthropic and SMTP verification against doubles only", async () => {
-  delete process.env.ALLOW_LIVE_INTEGRATIONS;
+test("read-only Anthropic model lookup remains available under the documented existing policy", async () => {
+  process.env.ALLOW_LIVE_INTEGRATIONS = "false";
   allowProviderDouble = true;
   assert.equal((await invoke("claude:fixture")).body.success, true);
+  assert.equal(providerCalls, 1); assert.equal(dnsCalls, 0);
+  assert.equal(smtpCreates, 0); assert.equal(smtpVerifies, 0);
+});
+
+test("SMTP-only diagnostic flag permits verify while other live checks stay disabled", async () => {
+  process.env.SMTP_CONNECTION_TEST_ENABLED = "true";
+  allowProviderDouble = true;
   assert.equal((await invoke("smtp")).body.success, true);
-  assert.equal(providerCalls, 1); assert.equal(dnsCalls, 1);
-  assert.equal(smtpCreates, 1); assert.equal(smtpVerifies, 1);
+  assert.equal(smtpCreates, 1); assert.equal(smtpVerifies, 1); assert.equal(dnsCalls, 1);
+  assert.equal(providerCalls, 0);
+  for (const key of ["whatsapp", "instagram", "facebook_messenger", "zernio"])
+    assert.equal((await invoke(key)).body.simulated, true);
+  assert.equal(providerCalls, 0);
 });

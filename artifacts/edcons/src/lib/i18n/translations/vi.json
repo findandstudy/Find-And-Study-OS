@@ -11911,5 +11911,15 @@
     "failed": "Thất bại",
     "unknown": "Chưa rõ kết quả",
     "simulated": "Mô phỏng"
+  },
+  "smtpDiagnostics": {
+    "testConnection": "Kiểm tra kết nối",
+    "success": "Đã xác minh kết nối. Không gửi email; phê duyệt người gửi không thay đổi.",
+    "disabled": "Kiểm tra SMTP bị tắt trong môi trường này.",
+    "failed": "Không thể xác minh kết nối SMTP.",
+    "authFailed": "Xác thực SMTP thất bại. Kiểm tra tên đăng nhập và mật khẩu.",
+    "tlsFailed": "Kết nối SMTP an toàn thất bại. Kiểm tra chứng chỉ và cổng.",
+    "dnsFailed": "Không thể phân giải tên máy chủ SMTP.",
+    "timeout": "Kiểm tra kết nối SMTP đã hết thời gian."
   }
 }

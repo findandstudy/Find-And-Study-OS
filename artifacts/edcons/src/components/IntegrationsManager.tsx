@@ -1,3 +1,4 @@
+import { smtpDiagnosticCode, smtpDiagnosticMessage } from "@/lib/smtpDiagnostics";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useEffect, useRef } from "react";
 import { customFetch } from "@workspace/api-client-react";
@@ -477,12 +478,12 @@ export function IntegrationsManager() {
           description: res.message,
         });
       } else if (res.success && (res.verified === undefined || res.verified)) {
-        toast({ title: res.message || translateUi(uiLanguage, "Connection verified") });
+        toast({ title: key === "smtp" ? t("smtpDiagnostics.success") : res.message || translateUi(uiLanguage, "Connection verified") });
       } else {
         toast({ title: translateUi(uiLanguage, "Connection test failed"), description: res.message, variant: "destructive" });
       }
-    } catch {
-      toast({ title: translateUi(uiLanguage, "Connection test failed"), variant: "destructive" });
+    } catch (cause) {
+      toast({ title: translateUi(uiLanguage, "Connection test failed"), description: key === "smtp" ? smtpDiagnosticMessage(smtpDiagnosticCode(cause), t) : undefined, variant: "destructive" });
     } finally {
       setTesting(null);
     }

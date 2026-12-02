@@ -11912,5 +11912,15 @@
     "failed": "Gagal",
     "unknown": "Hasil tidak diketahui",
     "simulated": "Simulasi"
+  },
+  "smtpDiagnostics": {
+    "testConnection": "Uji koneksi",
+    "success": "Koneksi terverifikasi. Tidak ada email terkirim; persetujuan pengirim tidak berubah.",
+    "disabled": "Pengujian SMTP dinonaktifkan di lingkungan ini.",
+    "failed": "Koneksi SMTP tidak dapat diverifikasi.",
+    "authFailed": "Autentikasi SMTP gagal. Periksa nama pengguna dan kata sandi.",
+    "tlsFailed": "Koneksi SMTP aman gagal. Periksa sertifikat dan port.",
+    "dnsFailed": "Nama host SMTP tidak dapat ditemukan.",
+    "timeout": "Pengujian SMTP melewati batas waktu."
   }
 }

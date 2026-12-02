@@ -11911,5 +11911,15 @@
     "failed": "Failed",
     "unknown": "Unknown outcome",
     "simulated": "Simulation"
+  },
+  "smtpDiagnostics": {
+    "testConnection": "Test connection",
+    "success": "Connection verified. No email was sent; sender approval is unchanged.",
+    "disabled": "SMTP connection testing is disabled in this environment.",
+    "failed": "The SMTP connection could not be verified.",
+    "authFailed": "SMTP authentication failed. Check the username and password.",
+    "tlsFailed": "The secure SMTP connection failed. Check the certificate and port.",
+    "dnsFailed": "The SMTP hostname could not be resolved.",
+    "timeout": "The SMTP connection test timed out."
   }
 }

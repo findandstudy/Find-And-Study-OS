@@ -11911,5 +11911,15 @@
     "failed": "失败",
     "unknown": "结果未知",
     "simulated": "模拟"
+  },
+  "smtpDiagnostics": {
+    "testConnection": "测试连接",
+    "success": "连接已验证。未发送邮件；发件人审批状态未改变。",
+    "disabled": "此环境已禁用 SMTP 连接测试。",
+    "failed": "无法验证 SMTP 连接。",
+    "authFailed": "SMTP 身份验证失败。请检查用户名和密码。",
+    "tlsFailed": "安全 SMTP 连接失败。请检查证书和端口。",
+    "dnsFailed": "无法解析 SMTP 主机名。",
+    "timeout": "SMTP 连接测试超时。"
   }
 }
