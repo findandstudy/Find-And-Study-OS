@@ -71,6 +71,26 @@ let messages = 0;
   return transport;
 };
 const { default: app } = await import("../src/app");
+let operation = false;
+// Test-only host, real authenticated admin + CSRF middleware, exact new fixture
+// recipient. No public port and no generic worker/queue drain entry point.
+app.post("/api/__acceptance/contracts/:id", async (req, res) => {
+  if (req.user?.role !== "super_admin" || operation) { res.status(403).json({ error: "ACCEPTANCE_DENIED" }); return; }
+  const id = Number(req.params.id), mode = req.body?.mode;
+  const row = Number.isSafeInteger(id) && id > 0 ? (await pool.query("SELECT signer_email FROM signed_contracts WHERE id=$1", [id])).rows[0] : null;
+  if (!row || !recipients.includes(row.signer_email) || !["off", "prepare", "send"].includes(mode)) { res.status(403).json({ error: "ACCEPTANCE_SCOPE_DENIED" }); return; }
+  operation = true;
+  const keys = ["SIGNED_CONTRACT_DELIVERY_MODE", "SIGNED_CONTRACT_SMTP_ENABLED", "SIGNED_CONTRACT_SMTP_SCOPE", "SIGNED_CONTRACT_SMTP_CANARY_CONTRACT_ID", "SIGNED_CONTRACT_SMTP_CANARY_RECIPIENT"];
+  const previous = keys.map(k => process.env[k]);
+  try {
+    Object.assign(process.env, { SIGNED_CONTRACT_DELIVERY_MODE: mode, SIGNED_CONTRACT_SMTP_ENABLED: "true", SIGNED_CONTRACT_SMTP_SCOPE: "canary", SIGNED_CONTRACT_SMTP_CANARY_CONTRACT_ID: String(id), SIGNED_CONTRACT_SMTP_CANARY_RECIPIENT: row.signer_email });
+    const { deliverPendingSignedContracts } = await import("../src/lib/signedContractDelivery");
+    await deliverPendingSignedContracts();
+    const status = (await pool.query("SELECT id,pdf_object_key IS NOT NULL AS pdf_ready,emailed_at IS NOT NULL AS delivered FROM signed_contracts WHERE id=$1", [id])).rows[0];
+    record({ type: "contract_operation", mode, ...status });res.json(status);
+  } catch { res.status(500).json({ error: "ACCEPTANCE_OPERATION_FAILED" }); }
+  finally { keys.forEach((k, i) => previous[i] === undefined ? delete process.env[k] : process.env[k] = previous[i]); operation = false; }
+});
 const server = app.listen(24680, "127.0.0.1", () => {
   writeFileSync(artifactDir + "/ready.json", JSON.stringify({ run, recipients, expires: new Date(expires).toISOString(), release: process.env.RELEASE_ID }), { mode: 0o600 });
   record({ type: "ready", run });
