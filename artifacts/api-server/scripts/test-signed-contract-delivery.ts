@@ -26,6 +26,7 @@ const validPdf = Buffer.from("%PDF-1.7\nSYNTHETIC TEST PDF\n%%EOF");
 type Row = {
   id: number; signingSessionId: number; templateId: number; agentId: number | null;
   signerEmail: string; signerName: string; signedAt: Date; emailedAt: Date | null;
+  deliveryIntentVersion?: number | null; deliveryRequestedAt?: Date | null;
   deliveryClaimedAt: Date | null; pdfObjectKey: string | null; evidenceHash: string | null;
 };
 let rows: Row[];
@@ -67,7 +68,8 @@ function match(row: Row, condition: SQL): boolean {
   if (sql.includes('"emailed_at" is not null') && row.emailedAt === null) return false;
   if (sql.includes('"pdf_object_key" is null') && row.pdfObjectKey !== null) return false;
   const cutoff = sql.match(/"signed_at" > \$(\d+)/);
-  if (cutoff && row.signedAt <= new Date(String(params[Number(cutoff[1]) - 1]))) return false;
+  if (cutoff && row.signedAt <= new Date(String(params[Number(cutoff[1]) - 1]))
+    && !(sql.includes('"delivery_intent_version"') && row.deliveryIntentVersion === 1 && row.deliveryRequestedAt)) return false;
   const lease = sql.match(/"delivery_claimed_at" < \$(\d+)/);
   if (lease && row.deliveryClaimedAt && row.deliveryClaimedAt >= new Date(String(params[Number(lease[1]) - 1]))) return false;
   return true;
@@ -134,6 +136,7 @@ const effects: Effects = {
 };
 
 beforeEach(() => {
+  delete process.env.SIGNED_CONTRACT_DELIVERY_MODE;
   rows = [{ id: 41, signingSessionId: 72, templateId: 4, agentId: null, signerEmail: "test@example.invalid", signerName: "TEST Agency",
     signedAt: new Date(), emailedAt: null, deliveryClaimedAt: null, pdfObjectKey: null, evidenceHash: null }];
   sendCalls = []; logs = []; providerSends = 0; queueState = "empty"; failReceiptOnce = false;
@@ -142,6 +145,32 @@ beforeEach(() => {
   receipt = null; templateName = "TEST Agency Agreement"; builtEmails = 0;
 });
 after(() => mock.restoreAll());
+
+test("new durable intent remains eligible after four days while historical unowned rows stay excluded", async () => {
+  rows[0].signedAt = new Date(Date.now()-4*24*3600_000);
+  rows[0].deliveryIntentVersion=1;rows[0].deliveryRequestedAt=rows[0].signedAt;
+  await deliverPendingSignedContracts(effects);assert.equal(providerSends,1);assert.ok(rows[0].emailedAt);
+});
+test("prepare renders but never sends, notifies or marks delivered; off renders nothing", async () => {
+  process.env.SIGNED_CONTRACT_DELIVERY_MODE="off";
+  await deliverPendingSignedContracts(effects);assert.equal(renders,0);
+  process.env.SIGNED_CONTRACT_DELIVERY_MODE="prepare";
+  await deliverPendingSignedContracts(effects);
+  assert.equal(renders,1);assert.equal(providerSends,0);assert.equal(notices,0);assert.equal(rows[0].emailedAt,null);assert.equal(rows[0].deliveryClaimedAt,null);
+  await deliverPendingSignedContracts(effects);
+  assert.equal(renders,1,"prepared rows leave the render cohort instead of starving newer artifacts");
+});
+
+test("canary selection happens before the batch limit", async () => {
+  const selected=rows[0];
+  rows.unshift(...Array.from({length:6},(_,i)=>({...selected,id:i+1,signedAt:new Date(+selected.signedAt-60_000),pdfObjectKey:null})));
+  Object.assign(process.env,{NODE_ENV:"production",EMAIL_DELIVERY_DISABLED:"false",ALLOW_LIVE_INTEGRATIONS:"true",SIGNED_CONTRACT_DELIVERY_MODE:"send",SIGNED_CONTRACT_SMTP_ENABLED:"true",SIGNED_CONTRACT_SMTP_SCOPE:"canary",SIGNED_CONTRACT_SMTP_CANARY_CONTRACT_ID:"41",SIGNED_CONTRACT_SMTP_CANARY_RECIPIENT:selected.signerEmail});
+  try {
+    await deliverPendingSignedContracts(effects);
+    assert.equal(providerSends,1);assert.ok(selected.emailedAt);
+    assert.ok(rows.slice(0,6).every(r=>r.emailedAt===null));
+  } finally {process.env.NODE_ENV="test";process.env.EMAIL_DELIVERY_DISABLED="true";process.env.ALLOW_LIVE_INTEGRATIONS="false";}
+});
 
 test("real sweep delivers its stored PDF and marks delivered only after confirmed receipt", async () => {
   await deliverPendingSignedContracts(effects);

@@ -154,6 +154,14 @@
       "note": "Read-only SQL and bounded signed-PDF reads; conservative query detection. Caller signing-token or agency ownership resolution is required; no authorization is granted here."
     },
     {
+      "path": "artifacts/api-server/src/lib/contractQueueRollout.ts",
+      "ownership": "privileged_config",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Platform Engineering",
+      "externalPilot": "quarantine"
+    },
+    {
       "path": "artifacts/api-server/src/lib/crmExcelExport.ts",
       "ownership": "mixed_legacy",
       "enforcement": "quarantine_required",
@@ -503,6 +511,14 @@
       "enforcement": "quarantine_required",
       "risk": "high",
       "owner": "Admissions Platform",
+      "externalPilot": "quarantine"
+    },
+    {
+      "path": "artifacts/api-server/src/lib/legacyContractDeliveryStatus.ts",
+      "ownership": "privileged_config",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Platform Engineering",
       "externalPilot": "quarantine"
     },
     {

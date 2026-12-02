@@ -35,6 +35,7 @@ after(async()=>{await pool.end();mock.restoreAll();});
 const sign=()=>finalizeSign({sessionId:100,signatureImagePngBase64:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',signerName:'TEST',signerIp:null,signerUserAgent:'TEST'});
 test('actual signing flow validates and saves once without new queue writes or sending',async()=>{
   assert.equal((await sign()).ok,true);assert.equal(state,'signed');assert.equal(rows.length,1);
+  assert.equal(rows[0].deliveryIntentVersion,1);assert.deepEqual(rows[0].deliveryRequestedAt,rows[0].signedAt);
   assert.equal((await sign()).ok,false);assert.equal(rows.length,1);
 });
 test('signed-row failure rolls back session status atomically',async()=>{

@@ -104,7 +104,7 @@ export async function createSession(
   }
 
   const sid = crypto.randomBytes(32).toString("hex");
-  const issuedAt = resolveSessionIssuedAt(data.issued_at);
+  const issuedAt = resolveSessionIssuedAt(data.issued_at, Date.now(), (data as SessionData & { sessionCreatedAt?: unknown }).sessionCreatedAt);
   const storedData: SessionData = { ...data, issued_at: issuedAt };
   await db.insert(sessionsTable).values({
     sid,
@@ -126,7 +126,7 @@ export async function getSession(sid: string): Promise<SessionData | null> {
     return null;
   }
   const data = row.sess as unknown as SessionData;
-  const issuedAt = resolveSessionIssuedAt(data.issued_at);
+  const issuedAt = resolveSessionIssuedAt(data.issued_at, Date.now(), (data as SessionData & { sessionCreatedAt?: unknown }).sessionCreatedAt);
   if (isAbsoluteSessionExpired(issuedAt)) {
     await deleteSession(sid);
     return null;

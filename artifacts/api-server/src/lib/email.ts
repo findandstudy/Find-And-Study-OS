@@ -192,6 +192,8 @@ export interface EmailAttachment {
 
 async function sendViaSmtp(item: ClaimedEmail, attachments?: EmailAttachment[]): Promise<EmailAttemptResult> {
   if (!emailDeliveryAllowed()) return { status: "pending", code: "EMAIL_DELIVERY_DISABLED" };
+  const { contractQueueRolloutAllowed } = await import("./contractQueueRollout");
+  if (!await contractQueueRolloutAllowed(item.idempotency_key, item.to_email)) return { status: "pending", code: "SIGNED_CONTRACT_ROLLOUT_BLOCKED" };
   let smtp: Awaited<ReturnType<typeof getTransporter>>;
   let closeAfterSend = false;
   let revalidatePinnedSender: (() => Promise<boolean>) | undefined;
@@ -252,6 +254,8 @@ async function sendViaSmtp(item: ClaimedEmail, attachments?: EmailAttachment[]):
     }
     if (!emailDeliveryAllowed()) return { status: "pending", code: "EMAIL_DELIVERY_DISABLED" };
     const messageId = `<fas-email-${item.id}@${smtp.fromEmail.split("@")[1].toLowerCase()}>`;
+    // Recheck module scope after DNS/credential resolution, immediately before DATA.
+    if (!await contractQueueRolloutAllowed(item.idempotency_key, item.to_email)) return { status: "pending", code: "SIGNED_CONTRACT_ROLLOUT_BLOCKED" };
     try {
       const result = await smtp.transporter.sendMail({
         from: { name: smtp.fromName, address: smtp.fromEmail },

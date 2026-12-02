@@ -180,6 +180,10 @@ export async function finalizeSign(opts: {
         emailVerificationMethod: emailVerificationEvidence.method,
         emailVerifiedAt: emailVerificationEvidence.verifiedAt,
         signedAt,
+        // Persistent intent is committed atomically with the signature. Historical
+        // contracts remain NULL and are never implicitly enrolled by this change.
+        deliveryIntentVersion: 1,
+        deliveryRequestedAt: signedAt,
       }).returning();
       return { ok: true, row };
     });
