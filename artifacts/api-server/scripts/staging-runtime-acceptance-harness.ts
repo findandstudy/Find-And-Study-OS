@@ -1,0 +1,80 @@
+/** Temporary, loopback-only real-router acceptance host. Not imported by runtime.
+ * SMTP is real; all recipients and socket destinations are fenced independently.
+ * Never import index.ts (seeds/coordinator) or drain an existing global queue. */
+import assert from "node:assert/strict";
+import { lookup } from "node:dns/promises";
+import { createHash } from "node:crypto";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import net from "node:net";
+import nodemailer from "nodemailer";
+
+assert.equal(process.env.ALLOW_STAGING_RUNTIME_ACCEPTANCE, "true");
+assert.equal(process.env.RUNTIME_ACCEPTANCE_TARGET, "staging.findandstudy.com");
+assert.equal(process.env.BACKGROUND_JOBS_ENABLED, "false");
+assert.equal(process.env.NODE_ENV, "production");
+const target = new URL(process.env.DATABASE_URL || "");
+assert.equal(target.pathname, "/fasos_staging");
+assert.equal(target.hostname, "db");
+const run = process.env.RUNTIME_ACCEPTANCE_RUN || "";
+assert.match(run, /^e2e-20261202-[a-f0-9]{6}$/);
+const recipients = (process.env.RUNTIME_ACCEPTANCE_RECIPIENTS || "").split(",");
+assert.ok(recipients.length >= 2 && recipients.length <= 8);
+assert.ok(recipients.every(x => x.startsWith(run + "-") && /^[a-z0-9-]+@findandstudy\.com$/.test(x)));
+assert.equal(new Set(recipients).size, recipients.length);
+const expires = Date.parse(process.env.RUNTIME_ACCEPTANCE_EXPIRES || "");
+assert.ok(expires > Date.now() && expires <= Date.now() + 2 * 3600_000);
+const artifactDir = "/acceptance";
+mkdirSync(artifactDir, { recursive: true, mode: 0o700 });
+const record = (event: object) => appendFileSync(artifactDir + "/events.ndjson", JSON.stringify({ at: new Date().toISOString(), ...event }) + "\n", { mode: 0o600 });
+const { pool } = await import("@workspace/db");
+assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name, "fasos_staging");
+const { legacySmtpSnapshot } = await import("../src/lib/notifications/legacySmtpSender");
+const smtp = await legacySmtpSnapshot();
+assert.ok(smtp?.enabled && smtp.input.host && smtp.input.username && smtp.input.password);
+const { assertSafeTenantSmtpDestination } = await import("../src/lib/email");
+await assertSafeTenantSmtpDestination(String(smtp.input.host), Number(smtp.input.port));
+const databaseAddresses = new Set((await lookup(target.hostname, { all: true })).map(x => x.address));
+const smtpAddresses = new Set((await lookup(String(smtp.input.host), { all: true })).map(x => x.address));
+const originalConnect = net.Socket.prototype.connect;
+(net.Socket.prototype as any).connect = function (...supplied: any[]) {
+  const args = Array.isArray(supplied[0]) ? supplied[0] : supplied;
+  const options = typeof args[0] === "object" ? args[0] : { port: args[0], host: typeof args[1] === "string" ? args[1] : "localhost" };
+  const port = Number(options.port), host = String(options.host || "localhost");
+  const local = ["127.0.0.1", "::1", "localhost"].includes(host) && port >= 1024;
+  const database = port === Number(target.port || 5432) && (host === target.hostname || databaseAddresses.has(host));
+  const mail = port === Number(smtp!.input.port) && (host === String(smtp!.input.host) || smtpAddresses.has(host));
+  if (options.path || (!local && !database && !mail) || Date.now() >= expires) {
+    record({ type: "egress_denied", port });
+    throw new Error("ACCEPTANCE_EGRESS_DENIED");
+  }
+  return originalConnect.apply(this, supplied as any);
+};
+const originalTransport = nodemailer.createTransport.bind(nodemailer);
+let messages = 0;
+(nodemailer as any).createTransport = (...args: any[]) => {
+  const transport: any = (originalTransport as any)(...args);
+  const originalSend = transport.sendMail.bind(transport);
+  transport.sendMail = async (input: any) => {
+    assert.ok(Date.now() < expires, "ACCEPTANCE_EXPIRED");
+    assert.ok(typeof input.to === "string" && recipients.includes(input.to), "ACCEPTANCE_RECIPIENT_DENIED");
+    assert.ok(!input.cc && !input.bcc && !input.list, "ACCEPTANCE_EXTRA_RECIPIENT_DENIED");
+    if (input.envelope) assert.deepEqual(input.envelope.to, [input.to]);
+    assert.ok(++messages <= 16, "ACCEPTANCE_MAIL_BUDGET_EXCEEDED");
+    record({ type: "smtp_attempt", recipient: input.to, subject: input.subject, messageId: input.messageId,
+      attachments: (input.attachments || []).map((a: any) => ({ filename: a.filename, bytes: a.content?.length,
+        sha256: Buffer.isBuffer(a.content) ? createHash("sha256").update(a.content).digest("hex") : null })) });
+    const receipt = await originalSend(input);
+    record({ type: "smtp_receipt", recipient: input.to, messageId: receipt.messageId,
+      accepted: receipt.accepted, rejected: receipt.rejected, responseHash: createHash("sha256").update(String(receipt.response)).digest("hex") });
+    return receipt;
+  };
+  return transport;
+};
+const { default: app } = await import("../src/app");
+const server = app.listen(24680, "127.0.0.1", () => {
+  writeFileSync(artifactDir + "/ready.json", JSON.stringify({ run, recipients, expires: new Date(expires).toISOString(), release: process.env.RELEASE_ID }), { mode: 0o600 });
+  record({ type: "ready", run });
+});
+const stop = async () => { record({ type: "stopped", messages }); server.close(); await pool.end(); process.exit(0); };
+process.once("SIGTERM", () => void stop());
+setTimeout(() => void stop(), Math.max(1, expires - Date.now())).unref();
