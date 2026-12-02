@@ -1922,6 +1922,12 @@
     "desc": "查看页面版本历史与发布日志。敬请期待。"
   },
   "adminDash": {
+    "trendRecords": "记录",
+    "trendShare": "本季记录分布",
+    "trendMonthly": "每月记录数",
+    "trendViewData": "查看月度数据",
+    "trendMonth": "月份",
+    "trendEmpty": "本季暂无记录。",
     "title": "管理员仪表盘",
     "subtitle": "全面运营概览 — Find And Study OS",
     "adminAccess": "管理员权限",

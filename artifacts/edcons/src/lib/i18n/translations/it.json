@@ -1922,6 +1922,12 @@
     "desc": "Visualizza la cronologia delle versioni della pagina e i registri di pubblicazione. Disponibile a breve."
   },
   "adminDash": {
+    "trendRecords": "Registrazioni",
+    "trendShare": "Distribuzione delle registrazioni stagionali",
+    "trendMonthly": "Conteggi mensili",
+    "trendViewData": "Mostra dati mensili",
+    "trendMonth": "Mese",
+    "trendEmpty": "Nessuna registrazione per questa stagione.",
     "title": "Dashboard di amministrazione",
     "subtitle": "Panoramica operativa completa: sistema operativo Trova e studia",
     "adminAccess": "Accesso amministratore",

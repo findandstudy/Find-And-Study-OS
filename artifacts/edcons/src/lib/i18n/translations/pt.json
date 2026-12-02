@@ -1922,6 +1922,12 @@
     "desc": "Ver histórico de versões da página e registros de publicação. Em breve."
   },
   "adminDash": {
+    "trendRecords": "Registos",
+    "trendShare": "Distribuição dos registos da temporada",
+    "trendMonthly": "Contagem mensal",
+    "trendViewData": "Ver dados mensais",
+    "trendMonth": "Mês",
+    "trendEmpty": "Não há registos para esta temporada.",
     "title": "Painel de administração",
     "subtitle": "Visão geral operacional completa — Encontre e estude o sistema operacional",
     "adminAccess": "Acesso de administrador",

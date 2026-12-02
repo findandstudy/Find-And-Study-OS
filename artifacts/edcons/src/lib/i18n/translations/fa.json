@@ -1922,6 +1922,12 @@
     "desc": "مشاهده‌ی تاریخچه‌ی نسخه‌ها و گزارش‌های انتشار صفحه. به‌زودی."
   },
   "adminDash": {
+    "trendRecords": "رکوردها",
+    "trendShare": "توزیع رکوردهای فصل",
+    "trendMonthly": "تعداد ماهانه",
+    "trendViewData": "نمایش داده‌های ماهانه",
+    "trendMonth": "ماه",
+    "trendEmpty": "برای این فصل رکوردی وجود ندارد.",
     "title": "داشبورد مدیریت",
     "subtitle": "نمای کامل عملیاتی — Find And Study OS",
     "adminAccess": "دسترسی مدیریت",

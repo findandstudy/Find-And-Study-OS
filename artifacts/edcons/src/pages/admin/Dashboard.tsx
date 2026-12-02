@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { formatMoney } from "@/lib/currency";
 import { formatDuration } from "@/lib/formatDuration";
-import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
+import { LeadApplicationTrends } from "@/components/dashboard/LeadApplicationTrends";
 import { Link } from "wouter";
 import { useI18n } from "@/hooks/use-i18n";
 import { useSeason } from "@/contexts/SeasonContext";
@@ -361,7 +361,6 @@ export default function AdminDashboard() {
   const showOfferDeadlines = user?.role !== "super_admin";
   const isAdmin = ADMIN_ROLES_SET.has(user?.role || "");
 
-  const [trendRange, setTrendRange] = useState<ActivityRange>("monthly");
   const [followUpFilter, setFollowUpFilter] = useState<string>("all");
 
   const { data: stats, isLoading } = useGetOverviewStats({ season });
@@ -677,60 +676,25 @@ export default function AdminDashboard() {
       {/* ── Middle-bottom: Trends | UserActivityPanel | Follow-ups ── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-        {/* Col 1: Lead & Application Trends (narrowed, left) */}
-        <Card className="p-6 border-none shadow-lg shadow-black/5 flex flex-col">
-          <div className="flex items-center justify-between gap-2 mb-5">
+        {/* Seasonal counts have a fixed-height chart, independent of the activity panel. */}
+        <Card className="min-w-0 self-start p-6 border-none shadow-lg shadow-black/5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <h3 className="font-display font-bold text-base leading-tight">{t("adminDash.trendsTitle")}</h3>
-            <Select value={trendRange} onValueChange={(v) => setTrendRange(v as ActivityRange)}>
-              <SelectTrigger className="h-7 text-xs w-32 rounded-lg shrink-0">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="daily">{t("adminDash.rangeDaily")}</SelectItem>
-                <SelectItem value="weekly">{t("adminDash.rangeWeekly")}</SelectItem>
-                <SelectItem value="monthly">{t("adminDash.rangeMonthly")}</SelectItem>
-                <SelectItem value="yearly">{t("adminDash.rangeYearly")}</SelectItem>
-              </SelectContent>
-            </Select>
+            <Badge variant="outline" className="text-xs font-normal">{season} · {t("adminDash.rangeMonthly")}</Badge>
           </div>
-          <div className="flex-1 min-h-[260px]">
-            {growthQuery.isError ? <PanelLoadError message={translateUi(lang, "Trend data could not be loaded.", "Trend verileri yüklenemedi.")} retryLabel={translateUi(lang, "Retry", "Yeniden dene")} onRetry={() => void growthQuery.refetch()} /> : <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={growthData} margin={{ top: 10, right: 8, left: -24, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="admLeads" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.25} />
-                    <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
-                  </linearGradient>
-                  <linearGradient id="admApps" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="hsl(var(--accent))" stopOpacity={0.25} />
-                    <stop offset="95%" stopColor="hsl(var(--accent))" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
-                <YAxis axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
-                <Tooltip contentStyle={{ backgroundColor: "hsl(var(--card))", borderRadius: "12px", border: "1px solid hsl(var(--border))" }} />
-                <Area type="monotone" dataKey="leads" name={t("dashboard.leads")} stroke="hsl(var(--primary))" strokeWidth={2.5} fillOpacity={1} fill="url(#admLeads)" />
-                <Area type="monotone" dataKey="applications" name={t("dashboard.applications")} stroke="hsl(var(--accent))" strokeWidth={2.5} fillOpacity={1} fill="url(#admApps)" />
-              </AreaChart>
-            </ResponsiveContainer>}
-          </div>
-          {/* Legend */}
-          <div className="flex items-center gap-4 mt-3 justify-center">
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-1.5 rounded-full bg-primary inline-block" />
-              <span className="text-[11px] text-muted-foreground">{t("dashboard.leads")}</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-1.5 rounded-full bg-accent inline-block" />
-              <span className="text-[11px] text-muted-foreground">{t("dashboard.applications")}</span>
-            </div>
-          </div>
+          {growthQuery.isError ? <PanelLoadError message={translateUi(lang, "Trend data could not be loaded.", "Trend verileri yüklenemedi.")} retryLabel={translateUi(lang, "Retry", "Yeniden dene")} onRetry={() => void growthQuery.refetch()} />
+            : growthQuery.isLoading ? <div role="status" className="flex h-80 items-center justify-center text-sm text-muted-foreground">{t("common.loading")}</div>
+            : <LeadApplicationTrends data={growthData} lang={lang} labels={{
+              leads: t("dashboard.leads"), applications: t("dashboard.applications"),
+              records: t("adminDash.trendRecords"), share: t("adminDash.trendShare"),
+              monthly: t("adminDash.trendMonthly"), viewData: t("adminDash.trendViewData"),
+              month: t("adminDash.trendMonth"), empty: t("adminDash.trendEmpty"),
+            }} />}
         </Card>
 
         {/* Col 2: User Activity Panel (center, new) */}
         <UserActivityPanel
-          range={trendRange}
+          range="monthly"
           currentUserId={user?.id}
           isAdmin={isAdmin}
           expandable

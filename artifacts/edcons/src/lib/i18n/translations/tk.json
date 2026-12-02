@@ -1922,6 +1922,12 @@
     "desc": "Sahypanyň wersiýalarynyň taryhyny we neşir ýazgylaryny görüň. Ýakynda elýeterli bolar."
   },
   "adminDash": {
+    "trendRecords": "Ýazgylar",
+    "trendShare": "Möwsümdäki ýazgylaryň paýlanyşy",
+    "trendMonthly": "Aýlyk ýazgy sany",
+    "trendViewData": "Aýlyk maglumatlary görkez",
+    "trendMonth": "Aý",
+    "trendEmpty": "Bu möwsümde ýazgy ýok.",
     "title": "Dolandyryş paneli",
     "subtitle": "Işleriň doly syny — Find And Study operasion ulgamy",
     "adminAccess": "Dolandyryjy ygtyýary",

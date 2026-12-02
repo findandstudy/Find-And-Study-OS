@@ -1922,6 +1922,12 @@
     "desc": "Consultez l'historique des versions de page et les journaux de publication. Bientôt disponible."
   },
   "adminDash": {
+    "trendRecords": "Enregistrements",
+    "trendShare": "Répartition des enregistrements de la saison",
+    "trendMonthly": "Nombre mensuel",
+    "trendViewData": "Voir les données mensuelles",
+    "trendMonth": "Mois",
+    "trendEmpty": "Aucun enregistrement pour cette saison.",
     "title": "Tableau de bord administrateur",
     "subtitle": "Aperçu opérationnel complet — Find And Study OS",
     "adminAccess": "Accès administrateur",

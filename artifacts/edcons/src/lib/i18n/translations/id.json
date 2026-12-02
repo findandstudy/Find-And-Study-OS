@@ -1923,6 +1923,12 @@
     "desc": "Lihat riwayat versi halaman dan log publikasi. Segera hadir."
   },
   "adminDash": {
+    "trendRecords": "Catatan",
+    "trendShare": "Distribusi catatan musim",
+    "trendMonthly": "Jumlah bulanan",
+    "trendViewData": "Lihat data bulanan",
+    "trendMonth": "Bulan",
+    "trendEmpty": "Tidak ada catatan untuk musim ini.",
     "title": "Dasbor Admin",
     "subtitle": "Ikhtisar operasional lengkap — Find And Study OS",
     "adminAccess": "Akses Admin",

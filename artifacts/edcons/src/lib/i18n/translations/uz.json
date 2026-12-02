@@ -1922,6 +1922,12 @@
     "desc": "Sahifa versiyalari tarixi va nashr qilish jurnallarini ko‘ring. Tez orada."
   },
   "adminDash": {
+    "trendRecords": "Yozuvlar",
+    "trendShare": "Mavsum yozuvlari taqsimoti",
+    "trendMonthly": "Oylik yozuvlar soni",
+    "trendViewData": "Oylik ma’lumotlarni ko‘rsatish",
+    "trendMonth": "Oy",
+    "trendEmpty": "Bu mavsumda yozuvlar yo‘q.",
     "title": "Administrator boshqaruv paneli",
     "subtitle": "Barcha ish jarayonlarining umumiy ko‘rinishi — Find And Study operatsion tizimi",
     "adminAccess": "Administrator huquqi",
