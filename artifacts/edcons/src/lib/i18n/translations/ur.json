@@ -2581,6 +2581,7 @@
     "error": "خرابی",
     "selectAgent": "ایک ایجنٹ منتخب کریں",
     "sentTitle": "معاہدہ بھیج دیا گیا",
+    "deliveryUnconfirmed": "لنک بنا دیا گیا؛ ای میل بھیجنے کی تصدیق نہیں ہوئی",
     "sentDesc": "لنک: {url}",
     "confirmRevoke": "دستخط کا یہ سیشن منسوخ کریں؟",
     "revokedTitle": "منسوخ کر دیا گیا",

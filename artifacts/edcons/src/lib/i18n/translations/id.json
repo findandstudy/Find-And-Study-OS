@@ -4612,6 +4612,7 @@
     "error": "Kesalahan",
     "selectAgent": "Pilih agen",
     "sentTitle": "Kontrak terkirim",
+    "deliveryUnconfirmed": "Tautan dibuat; pengiriman email belum terkonfirmasi",
     "sentDesc": "Tautan: {url}",
     "confirmRevoke": "Cabut sesi penandatanganan ini?",
     "revokedTitle": "Dicabut",

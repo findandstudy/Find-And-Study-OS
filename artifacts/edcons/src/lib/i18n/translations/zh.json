@@ -4611,6 +4611,7 @@
     "error": "错误",
     "selectAgent": "选择一位代理",
     "sentTitle": "合同已发送",
+    "deliveryUnconfirmed": "链接已创建；尚未确认邮件发送",
     "sentDesc": "链接：{url}",
     "confirmRevoke": "撤销此签署会话？",
     "revokedTitle": "已撤销",

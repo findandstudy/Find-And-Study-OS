@@ -2581,6 +2581,7 @@
     "error": "오류",
     "selectAgent": "에이전트 선택",
     "sentTitle": "계약서 전송됨",
+    "deliveryUnconfirmed": "링크가 생성되었으나 이메일 전송은 확인되지 않았습니다",
     "sentDesc": "링크: {url}",
     "confirmRevoke": "이 서명 세션을 취소하시겠습니까?",
     "revokedTitle": "취소됨",

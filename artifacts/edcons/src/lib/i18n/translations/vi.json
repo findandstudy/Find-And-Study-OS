@@ -2581,6 +2581,7 @@
     "error": "Lỗi",
     "selectAgent": "Chọn đại lý",
     "sentTitle": "Đã gửi hợp đồng",
+    "deliveryUnconfirmed": "Đã tạo liên kết; chưa xác nhận gửi email",
     "sentDesc": "Liên kết: {url}",
     "confirmRevoke": "Thu hồi phiên ký này?",
     "revokedTitle": "Đã thu hồi",

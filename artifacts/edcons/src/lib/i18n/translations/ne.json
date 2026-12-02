@@ -2581,6 +2581,7 @@
     "error": "त्रुटि",
     "selectAgent": "एजेन्ट छान्नुहोस्",
     "sentTitle": "ठेक्का पठाइयो",
+    "deliveryUnconfirmed": "लिङ्क बनाइयो; इमेल पठाइएको पुष्टि भएन",
     "sentDesc": "लिङ्क: {url}",
     "confirmRevoke": "यो हस्ताक्षर सत्र रद्द गर्ने हो?",
     "revokedTitle": "खारेज गरियो",

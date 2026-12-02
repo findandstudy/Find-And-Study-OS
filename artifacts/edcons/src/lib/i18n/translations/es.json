@@ -4611,6 +4611,7 @@
     "error": "Error",
     "selectAgent": "Selecciona un agente",
     "sentTitle": "Contrato enviado",
+    "deliveryUnconfirmed": "Enlace creado; no se confirmó el envío del correo",
     "sentDesc": "Enlace: {url}",
     "confirmRevoke": "¿Revocar esta sesión de firma?",
     "revokedTitle": "Revocado",

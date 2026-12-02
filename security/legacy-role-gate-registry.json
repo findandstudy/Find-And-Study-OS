@@ -95,7 +95,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/agentOnboarding.ts",
-      "sha256": "f12baed5041e163813c96e66aee0b8d7458cd3f67bb58116e0a61464f482469e",
+      "sha256": "79c82f59ccb0c01d58c4dfc373cc5f70563e2661002057053cde2778500b5ecf",
       "routeRegistrations": 14,
       "requireAuth": 14,
       "requireRole": 1,

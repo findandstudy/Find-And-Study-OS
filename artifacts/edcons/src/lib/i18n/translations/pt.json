@@ -2581,6 +2581,7 @@
     "error": "Erro",
     "selectAgent": "Selecione um agente",
     "sentTitle": "Contrato enviado",
+    "deliveryUnconfirmed": "Ligação criada; envio do email não confirmado",
     "sentDesc": "Ligação: {url}",
     "confirmRevoke": "Revogar esta sessão de assinatura?",
     "revokedTitle": "Revogado",
