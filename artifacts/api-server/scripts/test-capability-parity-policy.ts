@@ -43,7 +43,9 @@ test("proof expiry is inclusive and backend proof rejection is distinct from unr
 });
 test("real signed email proof expires and re-verification retains the same document namespace", () => {
   const clock = Date.now, now = clock(), email = "parity-test@findandstudy.com";
+  const previousSecret = process.env.AGENT_APPLICATION_TOKEN_SECRET;
   try {
+    process.env.AGENT_APPLICATION_TOKEN_SECRET = "isolated-parity-fixture-secret";
     Date.now = () => now;
     const token = issueAgentApplicationEmailProof(email), before = agentApplicationUploadPrefix(email);
     assert.equal(readAgentApplicationEmailProof(token)?.expiresAt, now + 30 * 60_000);
@@ -54,7 +56,11 @@ test("real signed email proof expires and re-verification retains the same docum
     assert.equal(readAgentApplicationEmailProof(renewed)?.email, email);
     assert.equal(agentApplicationUploadPrefix(email), before);
     assert.notEqual(agentApplicationUploadPrefix("other@findandstudy.com"), before);
-  } finally { Date.now = clock; }
+  } finally {
+    Date.now = clock;
+    if (previousSecret === undefined) delete process.env.AGENT_APPLICATION_TOKEN_SECRET;
+    else process.env.AGENT_APPLICATION_TOKEN_SECRET = previousSecret;
+  }
 });
 test("Apply session timestamps cannot restart or lengthen the staging 24 hour bound", () => {
   const now=Date.now(),old=now-25*3600_000;
