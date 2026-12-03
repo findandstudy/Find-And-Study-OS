@@ -293,6 +293,7 @@ export default function SettingsPage() {
   }
 
   async function saveSection(section: string, fields: Record<string, any>) {
+    if (user?.role !== "super_admin") return;
     setSectionSaving(section);
     try {
       const res = await customFetch("/api/settings", {
@@ -432,6 +433,19 @@ export default function SettingsPage() {
     return true;
   });
 
+  function globalSettingsView(content: React.ReactNode) {
+    return <div className="space-y-4">
+      {!isSuperAdmin && <p role="status" className="rounded-xl border bg-muted/30 p-4 text-sm text-muted-foreground">
+        {translateUi(uiLanguage, "Read only")} · {translateUi(uiLanguage, "Super Admin")}
+      </p>}
+      <fieldset disabled={!isSuperAdmin} className="min-w-0"
+        onClickCapture={event => { if (!isSuperAdmin) { event.preventDefault(); event.stopPropagation(); } }}
+        onChangeCapture={event => { if (!isSuperAdmin) event.stopPropagation(); }}>
+        {content}
+      </fieldset>
+    </div>;
+  }
+
   function renderContent() {
     switch (activeTab) {
       case "profile": return ProfileTab();
@@ -440,15 +454,15 @@ export default function SettingsPage() {
       case "security": return SecurityTab();
       case "pipeline": return isManager ? <PipelineTab qc={qc} /> : null;
       case "seasons": return isManager ? <SeasonsTabContent /> : null;
-      case "branding": return isManager ? BrandingTab() : null;
-      case "company": return isManager ? CompanyTab() : null;
-      case "seo": return isManager ? SeoTab() : null;
-      case "email": return isManager ? EmailBrandingTab() : null;
-      case "documents": return isManager ? DocumentsTab() : null;
+      case "branding": return isManager ? globalSettingsView(BrandingTab()) : null;
+      case "company": return isManager ? globalSettingsView(CompanyTab()) : null;
+      case "seo": return isManager ? globalSettingsView(SeoTab()) : null;
+      case "email": return isManager ? globalSettingsView(EmailBrandingTab()) : null;
+      case "documents": return isManager ? globalSettingsView(DocumentsTab()) : null;
       case "integrations": return isManager ? IntegrationsTab() : null;
       case "quicklinks": return isManager ? <QuickLinksTab /> : null;
       case "leadAssignment": return isManager ? <LeadAssignmentRulesTab /> : null;
-      case "advanced": return isManager ? AdvancedTab() : null;
+      case "advanced": return isManager ? globalSettingsView(AdvancedTab()) : null;
       default: return null;
     }
   }
@@ -572,7 +586,7 @@ export default function SettingsPage() {
   }
 
   async function handleSaveDateFormat(fmt: DateFormatKey) {
-    if (!isManager) return;
+    if (!isSuperAdmin) return;
     try {
       await saveSection("dateFormat", { dateFormat: fmt });
     } catch {}
@@ -620,6 +634,7 @@ export default function SettingsPage() {
                 return (
                   <button
                     key={fmt}
+                    disabled={!isSuperAdmin}
                     onClick={() => handleSaveDateFormat(fmt)}
                     className={`flex items-center gap-4 p-4 rounded-xl border-2 text-left transition-all hover:border-primary/50
                       ${isSelected ? "border-primary bg-primary/5 shadow-sm shadow-primary/10" : "border-border hover:bg-secondary/30"}`}

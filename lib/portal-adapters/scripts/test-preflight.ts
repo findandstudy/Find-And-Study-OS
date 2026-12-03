@@ -163,3 +163,22 @@ test("invalid identity data is incompatible instead of merely present", () => {
   assert.ok(result.incompatibleFields.some((issue) => issue.field === "passportNumber"));
   assert.ok(result.incompatibleFields.some((issue) => issue.field === "dateOfBirth"));
 });
+
+for (const visaSupport of [undefined, "Yes", "No"] as const) {
+  test(`Altinbas requires an explicit visa answer: ${visaSupport ?? "unknown"}`, () => {
+    const result = evaluatePortalPreflight({
+      adapterKey: "altinbas", profile: { ...complete, visaSupport },
+      files: { ...threeDocs, photo: "/tmp/photo.jpg" },
+    });
+    assert.deepEqual(result.missingDocuments, []);
+    assert.equal(result.ready, visaSupport !== undefined);
+    assert.equal(result.missingFields.includes("visaSupport"), visaSupport === undefined);
+  });
+}
+
+test("Altinbas rejects a non-answer instead of inventing visa consent", () => {
+  const result = evaluatePortalPreflight({ adapterKey: "altinbas",
+    profile: { ...complete, visaSupport: "Maybe" as any }, files: { ...threeDocs, photo: "/tmp/photo.jpg" } });
+  assert.equal(result.ready, false);
+  assert.ok(result.incompatibleFields.some(issue => issue.field === "visaSupport" && issue.reason === "invalid"));
+});

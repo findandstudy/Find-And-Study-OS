@@ -3889,6 +3889,8 @@
     "errUploadImageFailed": "Gagal mengunggah gambar"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "Dokumen diperlukan",
+    "badgeReviewRequired": "Peninjauan diperlukan",
     "title": "Dokumen Tahap",
     "current": "Saat ini",
     "adminUpload": "Unggah Admin",

@@ -3939,6 +3939,8 @@
     "errUploadImageFailed": "فشل تحميل الصورة"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "المستندات مطلوبة",
+    "badgeReviewRequired": "المراجعة مطلوبة",
     "title": "مستندات المرحلة",
     "current": "الحالية",
     "adminUpload": "تحميل المسؤول",

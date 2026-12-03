@@ -4341,6 +4341,8 @@
     "errUploadImageFailed": "Resim yüklenemedi"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "Belge gerekli",
+    "badgeReviewRequired": "İnceleme gerekli",
     "title": "Aşama Belgeleri",
     "current": "Mevcut",
     "adminUpload": "Admin Yükleme",

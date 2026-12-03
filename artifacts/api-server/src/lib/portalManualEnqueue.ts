@@ -152,7 +152,10 @@ export async function enqueuePortalSubmissions(opts: {
       actorUserId: opts.userId,
     });
     if (preflight.supported && !preflight.ready) {
-      await parkApplicationInMissingDocsStage(appId);
+      // Only real file gaps may move an inquiry to Missing Documents.
+      if (preflight.missingDocuments.length > 0) {
+        await parkApplicationInMissingDocsStage(appId);
+      }
       skipped.push({
         applicationId: appId,
         reason: "PREFLIGHT_NOT_READY",

@@ -508,7 +508,10 @@ export async function enqueueIfEligible(
       ` missing=${preflight.missingFields.join(",") || "-"}` +
       ` docs=${preflight.missingDocuments.join(",") || "-"}`,
     );
-    await parkApplicationInMissingDocsStage(applicationId);
+    // Profile/identity blockers still deny enqueue, but are not missing files.
+    if (preflight.missingDocuments.length > 0) {
+      await parkApplicationInMissingDocsStage(applicationId);
+    }
     return { status: "skipped", reason: "preflight_not_ready" };
   }
 
@@ -561,7 +564,6 @@ export async function enqueueIfEligible(
         console.warn(
           `[portal-enqueue] identity validation FAILED for student=${studentId} app=${applicationId} uni=${portalUni.universityKey}: ${formatIdentityErrors(idErrors)}`,
         );
-        await parkApplicationInMissingDocsStage(applicationId);
         return { status: "skipped", reason: "invalid_identity_fields" };
       }
     }

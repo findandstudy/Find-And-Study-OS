@@ -3888,6 +3888,8 @@
     "errUploadImageFailed": "छवि अपलोड करने में विफल"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "दस्तावेज़ आवश्यक",
+    "badgeReviewRequired": "समीक्षा आवश्यक",
     "title": "चरण दस्तावेज़",
     "current": "वर्तमान",
     "adminUpload": "एडमिन अपलोड",

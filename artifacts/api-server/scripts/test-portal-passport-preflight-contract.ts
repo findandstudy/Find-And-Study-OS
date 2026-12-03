@@ -27,18 +27,13 @@ test("every supported portal synchronizes and verifies passport identity", () =>
   assert.match(source, /result = \{ \.\.\.result, ready: false, incompatibleFields \}/);
 });
 
-test("manual and automatic queue paths park blocked inquiries in Missing Documents", () => {
-  const manual = read("src/lib/portalManualEnqueue.ts");
+test("profile blockers deny queue without masquerading as missing documents", () => {
+  for (const file of ["portalManualEnqueue.ts", "portalAutoTrigger.ts"]) {
+    const source = read(`src/lib/${file}`);
+    assert.match(source, /if \(preflight\.missingDocuments\.length > 0\) \{\s+await parkApplicationInMissingDocsStage/);
+  }
   const automatic = read("src/lib/portalAutoTrigger.ts");
-
-  assert.ok(
-    (manual.match(/parkApplicationInMissingDocsStage\(/g) ?? []).length >= 2,
-    "manual queue must park both mandatory-document and preflight failures",
-  );
-  assert.ok(
-    (automatic.match(/parkApplicationInMissingDocsStage\(/g) ?? []).length >= 3,
-    "automatic queue must park document, preflight, and identity failures",
-  );
+  assert.doesNotMatch(automatic, /parkApplicationInMissingDocsStage\(applicationId\);\s+return \{ status: "skipped", reason: "invalid_identity_fields"/);
 });
 
 test("Missing Documents transition never downgrades an advanced application", () => {

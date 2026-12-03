@@ -4400,6 +4400,8 @@
     "errUploadImageFailed": "تصویر اپ لوڈ نہیں ہو سکی"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "دستاویزات درکار ہیں",
+    "badgeReviewRequired": "جائزہ درکار ہے",
     "title": "مرحلے کی دستاویزات",
     "current": "موجودہ",
     "adminUpload": "منتظم کی جانب سے اپ لوڈ",

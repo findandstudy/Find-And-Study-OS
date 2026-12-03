@@ -3939,6 +3939,8 @@
     "errUploadImageFailed": "Не удалось загрузить изображение"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "Требуются документы",
+    "badgeReviewRequired": "Требуется проверка",
     "title": "Документы этапа",
     "current": "Текущий",
     "adminUpload": "Загрузка админ",

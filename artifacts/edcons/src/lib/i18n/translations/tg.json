@@ -4400,6 +4400,8 @@
     "errUploadImageFailed": "Боргузории тасвир муяссар нашуд"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "Ҳуҷҷатҳо заруранд",
+    "badgeReviewRequired": "Баррасӣ зарур аст",
     "title": "Ҳуҷҷатҳои марҳила",
     "current": "Ҷорӣ",
     "adminUpload": "Боргузории маъмур",

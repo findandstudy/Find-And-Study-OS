@@ -4400,6 +4400,8 @@
     "errUploadImageFailed": "ছবি আপলোড করতে ব্যর্থ হয়েছে৷"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "নথি প্রয়োজন",
+    "badgeReviewRequired": "পর্যালোচনা প্রয়োজন",
     "title": "স্টেজ ডকুমেন্টস",
     "current": "বর্তমান",
     "adminUpload": "অ্যাডমিন আপলোড",

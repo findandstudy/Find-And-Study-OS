@@ -4400,6 +4400,8 @@
     "errUploadImageFailed": "Не вдалося завантажити зображення"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "Потрібні документи",
+    "badgeReviewRequired": "Потрібна перевірка",
     "title": "Документи етапу",
     "current": "Поточний",
     "adminUpload": "Завантаження адміністратора",

@@ -3888,6 +3888,8 @@
     "errUploadImageFailed": "图片上传失败"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "需要文档",
+    "badgeReviewRequired": "需要审核",
     "title": "阶段文档",
     "current": "当前",
     "adminUpload": "管理员上传",

@@ -4400,6 +4400,8 @@
     "errUploadImageFailed": "Suraty ýükläp bolmady"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "Resminamalar gerek",
+    "badgeReviewRequired": "Barlag gerek",
     "title": "Tapgyryň resminamalary",
     "current": "Häzirki",
     "adminUpload": "Dolandyryjy tarapyndan ýüklenen",

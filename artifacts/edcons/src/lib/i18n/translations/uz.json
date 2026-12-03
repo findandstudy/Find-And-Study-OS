@@ -4400,6 +4400,8 @@
     "errUploadImageFailed": "Rasmni yuklash amalga oshmadi"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "Hujjatlar talab qilinadi",
+    "badgeReviewRequired": "Tekshiruv talab qilinadi",
     "title": "Bosqich hujjatlari",
     "current": "Joriy",
     "adminUpload": "Administrator yuklagan",
