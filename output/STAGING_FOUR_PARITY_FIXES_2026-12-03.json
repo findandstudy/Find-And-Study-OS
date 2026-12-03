@@ -1,0 +1,66 @@
+{
+  "date": "2026-12-03",
+  "scope": "staging only; no Apply mutation",
+  "runtimeCommit": "ec011bb79549d9981e476d140da139c242302290",
+  "releaseId": "staging-20261203T121109Z-ec011bb79549",
+  "imageId": "sha256:96233f49af4260833970286738f620b137ef2b1cb9ea2a58019e732925a15a87",
+  "tests": {
+    "targetedBehavior": 18,
+    "preflightLifecycleAndOperations": 29,
+    "httpQueryAndRoleDenial": 2,
+    "totalUnique": 49,
+    "failedFinal": 0
+  },
+  "checks": {
+    "windowsApiTypecheck": "PASS",
+    "windowsUiTypecheck": "PASS",
+    "isolatedLinuxApiTypecheck": "PASS",
+    "isolatedLinuxUiTypecheck": "PASS",
+    "serverApiUiBuild": "PASS",
+    "translations": "23 languages key/placeholder parity",
+    "securityLinuxRuntime": "PASS",
+    "roleInventory": "PASS: 91 files, 1033 routes; counts unchanged",
+    "writerInventory": "PASS: 249 files, 3119 surfaces; external pilot allowlist 0"
+  },
+  "preservation": {
+    "tables": [
+      "settings",
+      "integrations",
+      "students",
+      "applications",
+      "documents",
+      "commissions",
+      "agents",
+      "users",
+      "application_stage_documents",
+      "visa_preparation.workflow_states"
+    ],
+    "tableDigestsEqual": true,
+    "storageFiles": 372,
+    "storageDigestEqual": true,
+    "environment": "unchanged except release/image identifiers",
+    "migrationLedger": 154,
+    "migrationsApplied": 0,
+    "otherRunningContainers": "unchanged",
+    "runtimeUser": "10042:10042",
+    "readOnlyRoot": true,
+    "freshBackupVerified": true
+  },
+  "ui": {
+    "applications": "6 existing records load; stages unchanged; no console errors",
+    "superAdmin": "Company settings editable; language/date/integrations render; no settings saved",
+    "admin": "Existing Audit Admin test session: company fieldset disabled and save disabled; read-only notice visible; personal language enabled; global date disabled",
+    "sessionRestored": "Audit SuperAdmin verified after Return"
+  },
+  "limits": [
+    "No actual institution submission or external provider call was made.",
+    "The 6 existing staging applications had no missing_docs row; all badge states were verified using synthetic behavior tests plus the actual isolated PostgreSQL/API query.",
+    "Manager and other roles were checked in the handler/HTTP role matrix; live UI role switching was limited to Admin and Super Admin."
+  ],
+  "evidenceSource": "Local logs under .runtime-tools/parity-four-20261203; private backup and full preservation digests remain on staging host, not in repository.",
+  "localLogSha256": {
+    "isolated-db.log": "c810efc1d1168adcab33c1528474262f545b4ec340de1822a330e78aab7d3649",
+    "query-role-db.log": "b1f01e0004ea838e4fe2b94ceb3abc6ae2f904f8859567f1eef300d312cec60c",
+    "migrations.log": "730f393823fec2a0854ba04028ed64206becd179f34dcfab8ed6e651602d3963"
+  }
+}
