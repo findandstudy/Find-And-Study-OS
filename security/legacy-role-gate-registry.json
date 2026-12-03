@@ -575,7 +575,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/embed.ts",
-      "sha256": "831ad26a207c4decb19c79620bcc2d1e05b61d7e48522c817b2d390dce7cea62",
+      "sha256": "634cfec761df83e36b6f76cfbf21f2961d5da20c38b0603d928e8a0108548f70",
       "routeRegistrations": 30,
       "requireAuth": 14,
       "requireRole": 13,

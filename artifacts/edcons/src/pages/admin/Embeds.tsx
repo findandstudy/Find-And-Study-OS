@@ -1,3 +1,4 @@
+import { preserveEmbedPipeline } from "@/lib/embedWidgetConfiguration";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
 import { useState, useEffect, useRef, useDeferredValue } from "react";
@@ -563,8 +564,8 @@ function WidgetFormDialog({ open, onClose, widget, initialMode, onSaved }: {
   const { data: aiOptions } = useQuery({
     queryKey: ["embed-ai-options"],
     queryFn: () => customFetch("/api/embed/widgets/ai-options") as Promise<{
-      connections: Array<{ key: string; name: string }>;
-      extractors: Array<{ id: number; name: string }>;
+      connections: Array<{ key: string; name: string; isEnabled?: boolean }>;
+      extractors: Array<{ id: number; name: string; isActive?: boolean }>;
     }>,
     enabled: open,
     staleTime: 60_000,
@@ -584,7 +585,7 @@ function WidgetFormDialog({ open, onClose, widget, initialMode, onSaved }: {
     staleTime: 60_000,
   });
 
-  const activeAiBots = (aiBotsResponse?.bots || []).filter(bot => bot.isActive);
+  const availableAiBots = aiBotsResponse?.bots || [];
   const selectedAiBotId = Number(aiBotId);
   const selectedPartnerAgentId = partnerAgentId === "__none__" ? null : Number(partnerAgentId);
 
@@ -712,7 +713,7 @@ function WidgetFormDialog({ open, onClose, widget, initialMode, onSaved }: {
       },
       allowedDomains: domains.split(",").map(d => d.trim()).filter(Boolean),
       aiBotId: aiBotId ? selectedAiBotId : null,
-      communicationPipelineId: null,
+      communicationPipelineId: preserveEmbedPipeline(widget, aiBotId ? selectedAiBotId : null),
       agentId: selectedPartnerAgentId,
       aiConnectionKey,
       aiExtractorId: aiExtractorId === "__default__" ? null : Number(aiExtractorId),
@@ -1144,14 +1145,14 @@ function WidgetFormDialog({ open, onClose, widget, initialMode, onSaved }: {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="__none__">{t("adminEmbeds.noAiBot")}</SelectItem>
-                  {activeAiBots.map(bot => (
-                    <SelectItem key={bot.id} value={String(bot.id)}>
-                      {bot.name}{bot.isDefault ? ` · ${t("adminEmbeds.defaultLabel")}` : ""}
+                  {availableAiBots.map(bot => (
+                    <SelectItem key={bot.id} value={String(bot.id)} disabled={isActive && !bot.isActive}>
+                      {bot.name}{!bot.isActive ? ` · ${translateUi(uiLanguage, "Inactive")}` : ""}{bot.isDefault ? ` · ${t("adminEmbeds.defaultLabel")}` : ""}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              {activeAiBots.length === 0 && !aiBotsLoading ? (
+              {!availableAiBots.some(bot => bot.isActive) && !aiBotsLoading ? (
                 <p className="mt-1 text-xs text-muted-foreground">{t("adminEmbeds.noActiveAiBots")}</p>
               ) : (
                 <p className="mt-1 text-xs text-muted-foreground">{t("adminEmbeds.aiBotHelp")}</p>
@@ -1190,7 +1191,7 @@ function WidgetFormDialog({ open, onClose, widget, initialMode, onSaved }: {
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {(aiOptions?.connections || [{ key: "claude", name: t("adminEmbeds.defaultClaudeConnection") }]).map(connection => (
-                    <SelectItem key={connection.key} value={connection.key}>{connection.name} ({connection.key})</SelectItem>
+                    <SelectItem key={connection.key} value={connection.key}>{connection.name} ({connection.key}){connection.isEnabled === false ? ` · ${translateUi(uiLanguage, "Inactive")}` : ""}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -1203,7 +1204,7 @@ function WidgetFormDialog({ open, onClose, widget, initialMode, onSaved }: {
                 <SelectContent>
                   <SelectItem value="__default__">{t("adminEmbeds.defaultExtractor")}</SelectItem>
                   {(aiOptions?.extractors || []).map(extractor => (
-                    <SelectItem key={extractor.id} value={String(extractor.id)}>{extractor.name}</SelectItem>
+                    <SelectItem key={extractor.id} value={String(extractor.id)} disabled={isActive && extractor.isActive === false}>{extractor.name}{extractor.isActive === false ? ` · ${translateUi(uiLanguage, "Inactive")}` : ""}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
