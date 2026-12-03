@@ -18,7 +18,11 @@ export function classifyStageReadiness(input: StageReadinessInput): StageReadine
   const documents = Math.max(0, input.studentDocumentCount ?? 0);
   const pending = Math.max(0, input.studentPendingDocumentCount ?? 0);
 
-  if (missing > responded) return "missing";
+  // An unresolved missing-document request remains blocking even after the
+  // applicant has responded. `missingRequestCount` is already filtered to
+  // unfulfilled requests by the API, so any positive value must win over
+  // uploaded/pending student documents.
+  if (missing > 0) return "missing";
   if (responded > 0 || pending > 0) return "pending_review";
   if (documents === 0) return "documents_required";
   return "review_required";

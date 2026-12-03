@@ -4,6 +4,7 @@ import { classifyStageReadiness } from "../src/lib/stageReadiness";
 
 test("open missing request stays missing until it is fulfilled", () => {
   assert.equal(classifyStageReadiness({ missingRequestCount: 2, respondedRequestCount: 1, studentDocumentCount: 3, studentPendingDocumentCount: 0 }), "missing");
+  assert.equal(classifyStageReadiness({ missingRequestCount: 1, respondedRequestCount: 1, studentDocumentCount: 3, studentPendingDocumentCount: 3 }), "missing");
 });
 
 test("uploaded pending documents are not shown as missing", () => {
