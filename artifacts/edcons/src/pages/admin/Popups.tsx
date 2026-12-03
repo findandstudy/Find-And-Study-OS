@@ -17,6 +17,8 @@ import {
   Bell, Plus, Pencil, Trash2, Loader2, Search, ExternalLink, ImageIcon, Users, Calendar, RefreshCw,
 } from "lucide-react";
 
+const BASE_URL = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
+
 interface Popup {
   id: number;
   title: string;
@@ -361,12 +363,46 @@ function PopupDialog({
   }
 
   async function handleImageUpload(file: File) {
+    const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+    const maxBytes = 5 * 1024 * 1024;
+    if (!allowedTypes.has(file.type)) {
+      toast({ title: "Image upload failed", description: "Use a JPG, PNG or WebP image.", variant: "destructive" });
+      return;
+    }
+    if (file.size <= 0 || file.size > maxBytes) {
+      toast({ title: "Image upload failed", description: "The image must be smaller than 5 MB.", variant: "destructive" });
+      return;
+    }
+
     setUploading(true);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await customFetch<{ url: string }>("/api/uploads/content", { method: "POST", body: form });
-      setImageUrl(res.url || "");
+      // Use the same signed/local object-storage contract as the rest of the
+      // application. The former /api/uploads/content endpoint does not exist
+      // on Apply, so uploads silently failed before a popup could be saved.
+      const upload = await customFetch<{ uploadURL: string; objectPath: string }>(
+        "/api/storage/uploads/request-url",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: file.name,
+            size: file.size,
+            contentType: file.type,
+            prefix: "branding/popups",
+          }),
+        },
+      );
+      if (!upload.uploadURL || !upload.objectPath) throw new Error("Failed to get upload URL");
+
+      const putResponse = await fetch(upload.uploadURL, {
+        method: "PUT",
+        body: file,
+        headers: { "Content-Type": file.type },
+      });
+      if (!putResponse.ok) throw new Error("Image upload failed");
+
+      const objectPath = upload.objectPath.replace(/^\/objects/, "");
+      setImageUrl(`${BASE_URL}/api/storage/objects${objectPath}`);
     } catch (err) {
       toastApiError(toast, err, "Image upload failed");
     } finally {

@@ -59,6 +59,12 @@ const EMBED_LOGO_RULES: Record<string, Set<string>> = {
   "image/webp": new Set(["webp"]),
 };
 const EMBED_LOGO_MAX_BYTES = 5 * 1024 * 1024;
+const POPUP_IMAGE_RULES: Record<string, Set<string>> = {
+  "image/jpeg": new Set(["jpg", "jpeg"]),
+  "image/png": new Set(["png"]),
+  "image/webp": new Set(["webp"]),
+};
+const POPUP_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
 async function isProvisionalAgentUser(userId: number): Promise<boolean> {
   const [agent] = await db
@@ -105,6 +111,7 @@ router.post("/storage/uploads/request-url", requireAuth, async (req: Request, re
     const isStudentDocument = prefix === "student-documents" || prefix?.startsWith("student-documents/");
     const isInboxUpload = prefix === "inbox" || prefix?.startsWith("inbox/");
     const isEmbedLogo = prefix === "branding/embed-widget";
+    const isPopupImage = prefix === "branding/popups" || prefix?.startsWith("branding/popups/");
     if (isStudentDocument) {
       const validationError = validateApplicationDocumentFile(name, contentType, size);
       if (validationError) {
@@ -148,6 +155,23 @@ router.post("/storage/uploads/request-url", requireAuth, async (req: Request, re
       }
       if (size <= 0 || size > EMBED_LOGO_MAX_BYTES) {
         res.status(413).json({ error: "Logo must be smaller than 5 MB" });
+        return;
+      }
+    } else if (isPopupImage) {
+      const role = (req.user as { role?: string } | undefined)?.role;
+      if (role !== "super_admin" && role !== "admin") {
+        res.status(403).json({ error: "Popup image uploads are admin-only" });
+        return;
+      }
+      const normalizedContentType = contentType.toLowerCase();
+      const extensions = POPUP_IMAGE_RULES[normalizedContentType];
+      const extension = nodePath.extname(name).slice(1).toLowerCase();
+      if (!extensions || !extension || !extensions.has(extension)) {
+        res.status(400).json({ error: "Popup image must be a JPG, PNG or WebP image" });
+        return;
+      }
+      if (size <= 0 || size > POPUP_IMAGE_MAX_BYTES) {
+        res.status(413).json({ error: "Popup image must be smaller than 5 MB" });
         return;
       }
     } else if (isInboxUpload && INBOX_MEDIA_RULES[contentType.toLowerCase()]) {
