@@ -145,7 +145,7 @@ test("applications list is server-paginated and keeps pipeline loading bounded",
   assert.match(applicationsPage, /Load more/);
   assert.match(applicationsPage, /applicationsResp\?\.meta\?\.total/);
   assert.match(applicationsRoute, /maxLimit: 5000/);
-  assert.match(applicationsRoute, /const includeFacets = query\.includeFacets !== "0"/);
+  assert.match(applicationsRoute, /const includeFacets = !exportIds && query\.includeFacets !== "0"/);
 });
 
 test("applications API owns list filtering, sorting, and cross-page facets", () => {
@@ -194,6 +194,7 @@ for (const periods of [[{ id: 9, name: "TEST Autumn" }], undefined]) {
     const forms: unknown[] = [];
     const countries: unknown[] = [];
     const university = { id: 42, name: "TEST University", country: "TEST Country", description: "Full detail" };
+    const revision = "TEST-periods-revision-42";
     const source = ts.transpileModule(`(${editUniversityHandler.getText(catalogAst)})`, {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
     }).outputText;
@@ -202,7 +203,7 @@ for (const periods of [[{ id: 9, name: "TEST Autumn" }], undefined]) {
         calls.push(path);
         if (path === "/api/universities/42") return university;
         assert.equal(path, "/api/universities/42/application-periods");
-        return { data: periods };
+        return { data: periods, revision };
       },
       setForm: (form: unknown) => forms.push(structuredClone(form)),
       setSelCountryId: (id: unknown) => countries.push(id),
@@ -213,7 +214,7 @@ for (const periods of [[{ id: 9, name: "TEST Autumn" }], undefined]) {
     }, { timeout: 1_000 }) as (id: number) => Promise<void>;
     await open(42);
     assert.deepEqual(calls.sort(), ["/api/universities/42", "/api/universities/42/application-periods"]);
-    assert.deepEqual(forms, [{ ...university, applicationPeriods: periods ?? [] }]);
+    assert.deepEqual(forms, [{ ...university, applicationPeriods: periods ?? [], applicationPeriodsRevision: revision }]);
     assert.deepEqual(countries, [7]);
   });
 }
