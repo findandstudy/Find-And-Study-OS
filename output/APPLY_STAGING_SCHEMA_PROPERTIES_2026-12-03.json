@@ -1,0 +1,10 @@
+{
+  "refs": {
+    "apply": "2b3d1b4f54c2be6f80a281b2f8331cce965410bb",
+    "staging": "a1b80923dd843f22161dc28b683bbfd656982ebd"
+  },
+  "applyTables": 130,
+  "stageTables": 255,
+  "applyPropertyCount": 1893,
+  "missing": []
+}

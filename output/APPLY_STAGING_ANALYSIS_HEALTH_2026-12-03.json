@@ -1,0 +1,14 @@
+{
+  "apply": {
+    "http": 200,
+    "status": "ok",
+    "dbConnected": true,
+    "releaseId": "20261203T-2b3d1b4f"
+  },
+  "staging": {
+    "http": 200,
+    "status": "ok",
+    "dbConnected": true,
+    "releaseId": "staging-20261203T093649Z-a1b80923dd84"
+  }
+}
