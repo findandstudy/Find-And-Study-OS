@@ -34,7 +34,7 @@ Her iki ortamın 15 Settings bölümü incelendi: Profile, Language & Region, No
 - Kaynakta bulunmayan üniversite referanslı üç preset ve bir portal üniversitesi rastgele başka kayıtla eşleştirilmez.
 - Personel profillerinin aktarılması hesap erişimi açmak değildir; yeni girişler pasif, parola ve permission override taşınmamıştır.
 - SMTP/OpenAI/OpenWeather gerçek credential kayıtları, staging güvenlik bayrakları ve daha gelişmiş modüller korunur.
-- Üniversite/program ücretleri ve tüm katalog içerik verilerinin üzerine yazılması ayar eşitliğiyle karıştırılmaz. Kapsam sorusunun yanıtına göre ayrı uygulanır.
+- Üniversite/program ücretleri ve tüm katalog içerik verilerinin üzerine yazılması ayar eşitliğiyle karıştırılmaz. Kullanıcı yanıtına göre ücret ve içerik verileri sonraki aşamaya bırakıldı.
 
 ## Doğrulama
 
@@ -44,7 +44,7 @@ Her iki ortamın 15 Settings bölümü incelendi: Profile, Language & Region, No
 - Legacy role-gate envanteri: 91 route dosyası, 1.033 kayıt; yetki sayıları değişmedi, errors=[]; yalnız değişen dosyanın hash’i güncellendi.
 - Tenant writer envanteri: 249 dosya, 3.119 yüzey, sınıflandırılmamış yok; dış pilot allowlist 0 olarak kaldı.
 - Onarım öncesi staging özel yedeği alındı ve pg_restore listesi doğrulandı. Öğrenci, başvuru, belge ve komisyon satırlarının içerik fingerprint’leri onarım sonrası aynı kaldı.
-- Linux güvenlik doğrulayıcısı Windows’ta beklendiği gibi LINUX_RUNTIME_REQUIRED verir; Linux staging build ortamında ayrıca çalıştırılacaktır.
+- Linux güvenlik doğrulayıcısı Windows’ta beklendiği gibi LINUX_RUNTIME_REQUIRED verdi; Linux staging izole build ortamındaki 61 test daha sonra PASS oldu.
 
 ## Yayın ve son UI kabulü
 
@@ -66,3 +66,9 @@ Her iki ortamın 15 Settings bölümü incelendi: Profile, Language & Region, No
 
 Kapsam kullanıcının yanıtıyla kesinleştirildi: **yalnız ayar/yapılandırma; ücret, burs, depozito tutarı ve içerik verileri sonra**. Bu alanlar değiştirilmedi. Kaynakta eksik görsel dosyaları, gerçek acente/kullanıcı bağı ve kırık üniversite referansları sessizce uydurularak tamamlanmaz; ilgili bekletmeler korunur.
 
+
+## GitHub review / CI durumu
+
+Taslak PR: https://github.com/findandstudy/Find-And-Study-OS/pull/94. Merge yapılmadı.
+
+`356fc2356111e707666ab1e65e15ba79e1196b2b` exact-head üzerinde Actions run `47079539840` dört job için failure kaydetti; GitHub UI Annotations açıkça “The job was not started because your account is locked due to a billing issue.” diyor. Job’lar çalışmaya başlamadı; bu sonuç test başarısızlığı diye sunulmaz ve CI yeşil kabul edilmez. Diğer üç PR workflow’u da aynı anda başlamadan failure döndü. Yerel Windows ve izole Linux build/test kanıtları yukarıda ayrıca raporlandı; GitHub faturama kilidi kalkmadan uzaktaki CI tamamlanamaz.
