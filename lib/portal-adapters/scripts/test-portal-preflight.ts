@@ -50,6 +50,11 @@ test("Altınbaş preflight requires an explicit visa-support answer", () => {
   });
   assert.equal(result.ready, false);
   assert.ok(result.missingFields.includes("visaSupport"));
+  assert.deepEqual(
+    result.missingDocuments,
+    [],
+    "a missing profile answer must not be reported as a document gap",
+  );
 });
 test("Altınbaş preflight accepts an explicit Yes/No answer", () => {
   for (const visaSupport of ["Yes", "No"]) {
