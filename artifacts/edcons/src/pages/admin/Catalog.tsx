@@ -1055,10 +1055,13 @@ function UniversitiesTab() {
 
   const { data: formCitiesResp } = useQuery({
     queryKey: ["form-cities-uni", selCountryId],
-    queryFn: () => api(`/api/cities?countryId=${selCountryId}&limit=500`),
+    // Countries such as Germany have more than the endpoint's first page of
+    // cities. Fetch all pages so a valid catalog city (e.g. Munich/Potsdam)
+    // is selectable when creating a university.
+    queryFn: () => fetchAllRows<City>(`/api/cities?countryId=${selCountryId}`, 500),
     enabled: selCountryId != null,
   });
-  const formCities: City[] = formCitiesResp?.data ?? [];
+  const formCities: City[] = formCitiesResp ?? [];
 
   const save = useMutation({
     mutationFn: async (f: Partial<University>) => f.id
