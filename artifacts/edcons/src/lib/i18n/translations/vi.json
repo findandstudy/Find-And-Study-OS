@@ -4400,6 +4400,8 @@
     "errUploadImageFailed": "Không thể tải hình ảnh lên"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "Cần tài liệu",
+    "badgeReviewRequired": "Cần xem xét",
     "title": "Tài liệu giai đoạn",
     "current": "Hiện tại",
     "adminUpload": "Tải lên của quản trị viên",

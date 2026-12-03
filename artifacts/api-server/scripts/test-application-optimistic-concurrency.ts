@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { exactApplicationVersion } from "../src/lib/applicationVersion";
 
 const source = readFileSync(new URL("../src/routes/applications.ts", import.meta.url), "utf8");
 const financeSource = readFileSync(new URL("../../../lib/portal-runner/src/applicationFinanceSync.ts", import.meta.url), "utf8");
@@ -13,7 +14,14 @@ assert.ok(bulkStart >= 0 && bulkEnd > bulkStart, "application bulk corridor foun
 const bulk = source.slice(bulkStart, bulkEnd);
 
 assert.match(patch, /APPLICATION_VERSION_REQUIRED/, "stage and assignment writes require a version");
-assert.match(patch, /eq\(applicationsTable\.updatedAt, expectedUpdatedAt\)/, "write predicate binds the expected version");
+assert.match(patch, /exactApplicationVersion\(expectedUpdatedAt,\s*preUpdateApp\?\.updatedAt,\s*preUpdateApp\?\.exactUpdatedAt\)/, "CAS resolves the client version against the observed exact database version");
+assert.match(patch, /conditions\.push\(sql`\$\{applicationsTable\.updatedAt\} = \$\{exactVersion\}::timestamptz`\)/, "write predicate retains exact timestamp equality");
+const expectedVersion = new Date("2026-12-03T10:00:00.123Z");
+const exactVersion = "2026-12-03 10:00:00.123456+00";
+assert.equal(exactApplicationVersion(expectedVersion, expectedVersion, exactVersion), exactVersion, "matching visible version preserves PostgreSQL microseconds");
+const staleVersion = new Date("2026-12-03T10:00:00.122Z");
+assert.equal(exactApplicationVersion(staleVersion, expectedVersion, exactVersion), staleVersion.toISOString(), "a stale command never adopts a newer database version");
+assert.equal(exactApplicationVersion(expectedVersion, undefined, undefined), expectedVersion.toISOString(), "missing observed evidence cannot invent a newer version");
 assert.match(patch, /APPLICATION_VERSION_CONFLICT/, "lost update returns an explicit conflict");
 assert.ok(
   patch.indexOf('if (!app)') < patch.indexOf('dispatchNotification({'),
@@ -70,4 +78,4 @@ assert.match(
   "lost-cascade status and audit remain inside the application transaction",
 );
 
-console.log("[application-optimistic-concurrency] 14/14 PASS");
+console.log("[application-optimistic-concurrency] PASS: exact CAS, stale-version denial and transaction guards");

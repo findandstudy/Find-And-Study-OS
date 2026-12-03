@@ -4400,6 +4400,8 @@
     "errUploadImageFailed": "Суретті жүктеу сәтсіз аяқталды"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "Құжаттар қажет",
+    "badgeReviewRequired": "Тексеру қажет",
     "title": "Кезең құжаттары",
     "current": "Ағымдағы",
     "adminUpload": "Әкімші жүктеген",

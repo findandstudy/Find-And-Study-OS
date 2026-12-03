@@ -4400,6 +4400,8 @@
     "errUploadImageFailed": "Сүрөттү жүктөө ишке ашкан жок"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "Документтер талап кылынат",
+    "badgeReviewRequired": "Текшерүү талап кылынат",
     "title": "Этаптын документтери",
     "current": "Учурдагы",
     "adminUpload": "Администратор жүктөгөн",

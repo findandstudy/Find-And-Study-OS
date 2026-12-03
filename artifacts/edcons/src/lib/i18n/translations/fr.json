@@ -3939,6 +3939,8 @@
     "errUploadImageFailed": "Échec du chargement de l'image"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "Documents requis",
+    "badgeReviewRequired": "Vérification requise",
     "title": "Documents d'étape",
     "current": "Actuelle",
     "adminUpload": "Téléversement admin",

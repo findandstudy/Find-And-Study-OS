@@ -229,7 +229,7 @@ export default function SettingsPage() {
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
     const requested = new URLSearchParams(window.location.search).get("tab");
-    return requested === "notifications" || requested === "pipeline" || requested === "integrations" ? requested : "profile";
+    return NAV_ITEMS.find(item => item.id === requested)?.id || "profile";
   });
   const [form, setForm] = useState({ firstName: "", lastName: "", phoneCode: "+90", phone: "", avatarUrl: "", email: "", startDate: "", homeAddress: "", passportNumber: "", contractUrl: "", passportUrl: "", emergencyContactName: "", emergencyPhoneCode: "+90", emergencyPhone: "" });
   const [avatarUploading, setAvatarUploading] = useState(false);
@@ -281,11 +281,19 @@ export default function SettingsPage() {
     }
   }, [isManager]);
 
+  function selectSettingsTab(tab: SettingsTab) {
+    setActiveTab(tab);
+    const params = new URLSearchParams(window.location.search);
+    params.set("tab", tab);
+    setLocation(`${window.location.pathname}?${params.toString()}`, { replace: true });
+  }
+
   function updateSettings(updates: Record<string, any>) {
     setSettings(prev => ({ ...prev, ...updates }));
   }
 
   async function saveSection(section: string, fields: Record<string, any>) {
+    if (user?.role !== "super_admin") return;
     setSectionSaving(section);
     try {
       const res = await customFetch("/api/settings", {
@@ -425,6 +433,19 @@ export default function SettingsPage() {
     return true;
   });
 
+  function globalSettingsView(content: React.ReactNode) {
+    return <div className="space-y-4">
+      {!isSuperAdmin && <p role="status" className="rounded-xl border bg-muted/30 p-4 text-sm text-muted-foreground">
+        {translateUi(uiLanguage, "Read only")} · {translateUi(uiLanguage, "Super Admin")}
+      </p>}
+      <fieldset disabled={!isSuperAdmin} className="min-w-0"
+        onClickCapture={event => { if (!isSuperAdmin) { event.preventDefault(); event.stopPropagation(); } }}
+        onChangeCapture={event => { if (!isSuperAdmin) event.stopPropagation(); }}>
+        {content}
+      </fieldset>
+    </div>;
+  }
+
   function renderContent() {
     switch (activeTab) {
       case "profile": return ProfileTab();
@@ -433,15 +454,15 @@ export default function SettingsPage() {
       case "security": return SecurityTab();
       case "pipeline": return isManager ? <PipelineTab qc={qc} /> : null;
       case "seasons": return isManager ? <SeasonsTabContent /> : null;
-      case "branding": return isManager ? BrandingTab() : null;
-      case "company": return isManager ? CompanyTab() : null;
-      case "seo": return isManager ? SeoTab() : null;
-      case "email": return isManager ? EmailBrandingTab() : null;
-      case "documents": return isManager ? DocumentsTab() : null;
+      case "branding": return isManager ? globalSettingsView(BrandingTab()) : null;
+      case "company": return isManager ? globalSettingsView(CompanyTab()) : null;
+      case "seo": return isManager ? globalSettingsView(SeoTab()) : null;
+      case "email": return isManager ? globalSettingsView(EmailBrandingTab()) : null;
+      case "documents": return isManager ? globalSettingsView(DocumentsTab()) : null;
       case "integrations": return isManager ? IntegrationsTab() : null;
       case "quicklinks": return isManager ? <QuickLinksTab /> : null;
       case "leadAssignment": return isManager ? <LeadAssignmentRulesTab /> : null;
-      case "advanced": return isManager ? AdvancedTab() : null;
+      case "advanced": return isManager ? globalSettingsView(AdvancedTab()) : null;
       default: return null;
     }
   }
@@ -565,7 +586,7 @@ export default function SettingsPage() {
   }
 
   async function handleSaveDateFormat(fmt: DateFormatKey) {
-    if (!isManager) return;
+    if (!isSuperAdmin) return;
     try {
       await saveSection("dateFormat", { dateFormat: fmt });
     } catch {}
@@ -613,6 +634,7 @@ export default function SettingsPage() {
                 return (
                   <button
                     key={fmt}
+                    disabled={!isSuperAdmin}
                     onClick={() => handleSaveDateFormat(fmt)}
                     className={`flex items-center gap-4 p-4 rounded-xl border-2 text-left transition-all hover:border-primary/50
                       ${isSelected ? "border-primary bg-primary/5 shadow-sm shadow-primary/10" : "border-border hover:bg-secondary/30"}`}
@@ -899,6 +921,9 @@ export default function SettingsPage() {
             <FieldGroup label={translateUi(uiLanguage, "Meta Description")} description={translateUi(uiLanguage, "{value0}/160 characters recommended", undefined, { value0: String(descLen) })}>
               <Textarea value={s.seoMetaDescription || ""} onChange={e => updateSettings({ seoMetaDescription: e.target.value })} maxLength={200} className="rounded-xl min-h-[70px]" />
             </FieldGroup>
+            <FieldGroup label={translateUi(uiLanguage, "Keywords")}>
+              <Input id="settings-seo-keywords" aria-label={translateUi(uiLanguage, "Keywords")} value={s.seoKeywords || ""} onChange={e => updateSettings({ seoKeywords: e.target.value })} className="rounded-xl" />
+            </FieldGroup>
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800"> {translateUi(uiLanguage, "Meta keywords are intentionally not published. Search intent and catalogue taxonomy remain separate from page metadata.")} </div>
           </div>
         </Card>
@@ -1016,7 +1041,7 @@ export default function SettingsPage() {
 
         <SaveButton onClick={() => saveSection("seo", {
           siteName: s.siteName || null, siteTitleTemplate: s.siteTitleTemplate || null,
-          seoMetaTitle: s.seoMetaTitle || null, seoMetaDescription: s.seoMetaDescription || null,
+          seoMetaTitle: s.seoMetaTitle || null, seoMetaDescription: s.seoMetaDescription || null, seoKeywords: s.seoKeywords || null,
           canonicalBaseUrl: s.canonicalBaseUrl || null,
           robotsIndex: s.robotsIndex, robotsFollow: s.robotsFollow, stagingNoindex: s.stagingNoindex,
           seoTechnicalPolicy: technicalPolicy,
@@ -1260,7 +1285,7 @@ export default function SettingsPage() {
         <div className="lg:hidden mb-4">
           <div className="flex flex-wrap gap-1.5 p-1 bg-secondary/50 rounded-xl">
             {visibleNav.map(n => (
-              <button key={n.id} onClick={() => setActiveTab(n.id)}
+              <button key={n.id} onClick={() => selectSettingsTab(n.id)}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all
                   ${activeTab === n.id ? "bg-background text-primary shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
                 <n.icon className="w-3.5 h-3.5" />
@@ -1275,7 +1300,7 @@ export default function SettingsPage() {
             <div className="sticky top-20 space-y-1">
               <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider px-3 py-2">{t("settingsPage.personalGroup")}</p>
               {visibleNav.filter(n => n.group === "personal").map(n => (
-                <button key={n.id} onClick={() => setActiveTab(n.id)}
+                <button key={n.id} onClick={() => selectSettingsTab(n.id)}
                   className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-all text-left
                     ${activeTab === n.id ? "bg-primary/10 text-primary font-semibold" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}>
                   <n.icon className="w-4 h-4 shrink-0" />
@@ -1287,7 +1312,7 @@ export default function SettingsPage() {
                   <div className="h-px bg-border/50 my-3" />
                   <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider px-3 py-2">{t("settingsPage.organizationGroup")}</p>
                   {visibleNav.filter(n => n.group === "organization").map(n => (
-                    <button key={n.id} onClick={() => setActiveTab(n.id)}
+                    <button key={n.id} onClick={() => selectSettingsTab(n.id)}
                       className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-all text-left
                         ${activeTab === n.id ? "bg-primary/10 text-primary font-semibold" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}>
                       <n.icon className="w-4 h-4 shrink-0" />

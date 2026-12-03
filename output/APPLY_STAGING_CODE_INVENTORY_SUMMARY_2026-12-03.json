@@ -1,0 +1,94 @@
+{
+  "counts": {
+    "apply": {
+      "tracked": 1862,
+      "runtime": 1110,
+      "pages": 94,
+      "routeFiles": 71,
+      "apiRegistrations": 762,
+      "frontendRoutes": 92,
+      "tables": 130
+    },
+    "staging": {
+      "tracked": 3270,
+      "runtime": 1847,
+      "pages": 176,
+      "routeFiles": 91,
+      "apiRegistrations": 1033,
+      "frontendRoutes": 126,
+      "tables": 255
+    }
+  },
+  "deltas": {
+    "runtimeApplyOnly": [
+      "artifacts/api-server/src/lib/contract47DeliveryEnrollment.ts",
+      "artifacts/api-server/src/lib/contract47Recovery.ts",
+      "artifacts/api-server/src/lib/contractDeliveryPdf.ts",
+      "artifacts/api-server/src/lib/contractDeliveryPolicy.ts",
+      "artifacts/api-server/src/lib/contractDeliveryStore.ts",
+      "artifacts/api-server/src/lib/contractDeliveryWorker.ts",
+      "artifacts/api-server/src/lib/contractSmtpReceipt.ts",
+      "artifacts/api-server/src/lib/signedContractDeliveryPolicy.ts",
+      "artifacts/edcons/src/lib/stageReadiness.ts"
+    ],
+    "pagesApplyOnly": [],
+    "routesApplyOnly": [
+      {
+        "method": "GET",
+        "path": "/adapter-specs",
+        "line": 4322,
+        "file": "artifacts/api-server/src/routes/portalAutomation.ts",
+        "guards": [
+          "requireAuth",
+          "requireRole(...ADMIN_ROLES)"
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/adapter-specs/:key/versions",
+        "line": 4385,
+        "file": "artifacts/api-server/src/routes/portalAutomation.ts",
+        "guards": [
+          "requireAuth",
+          "requireRole(...ADMIN_ROLES)",
+          "validate({ params: specKeyParamsSchema })"
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/adapter-specs/validate",
+        "line": 4413,
+        "file": "artifacts/api-server/src/routes/portalAutomation.ts",
+        "guards": [
+          "requireAuth",
+          "requireRole(...ADMIN_ROLES)",
+          "validate({ body: validateSpecBodySchema })"
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/adapter-specs",
+        "line": 4436,
+        "file": "artifacts/api-server/src/routes/portalAutomation.ts",
+        "guards": [
+          "requireAuth",
+          "requireRole(...ADMIN_ROLES)",
+          "validate({ body: upsertSpecBodySchema })"
+        ]
+      },
+      {
+        "method": "PATCH",
+        "path": "/adapter-specs/:key",
+        "line": 4534,
+        "file": "artifacts/api-server/src/routes/portalAutomation.ts",
+        "guards": [
+          "requireAuth",
+          "requireRole(...ADMIN_ROLES)",
+          "validate({ params: specKeyParamsSchema, body: patchSpecBodySchema })"
+        ]
+      }
+    ],
+    "frontendApplyOnly": [],
+    "tablesApplyOnly": []
+  }
+}

@@ -1,0 +1,311 @@
+[
+  {
+    "file": "audit.ts",
+    "path": "GET /audit/dashboard",
+    "apply": [
+      "requireRole(...STAFF_ROLES)"
+    ],
+    "staging": [
+      "requireRole(...STAFF_ROLES, ...AGENT_ROLES)"
+    ]
+  },
+  {
+    "file": "channelAccounts.ts",
+    "path": "POST /channel-accounts",
+    "apply": [
+      "requireRole(...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "humanAdmin",
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "channelAccounts.ts",
+    "path": "PUT /channel-accounts/:id",
+    "apply": [
+      "requireRole(...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "humanAdmin",
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "channelAccounts.ts",
+    "path": "PATCH /channel-accounts/:id/toggle-active",
+    "apply": [
+      "requireRole(...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "humanAdmin",
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "channelAccounts.ts",
+    "path": "PATCH /channel-accounts/:id/set-default",
+    "apply": [
+      "requireRole(...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "humanAdmin",
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "channelAccounts.ts",
+    "path": "DELETE /channel-accounts/:id",
+    "apply": [
+      "requireRole(...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "humanAdmin",
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "channelAccounts.ts",
+    "path": "POST /channel-accounts/:id/test",
+    "apply": [
+      "requireRole(...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "humanAdmin",
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "export.ts",
+    "path": "GET /export/leads",
+    "apply": [
+      "requireRole(...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requirePermission(\"leads.view\")",
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "export.ts",
+    "path": "GET /export/students",
+    "apply": [
+      "requireRole(...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requirePermission(\"students.view\")",
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "export.ts",
+    "path": "GET /export/applications",
+    "apply": [
+      "requireRole(...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requirePermission(\"applications.view\")",
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "messages.ts",
+    "path": "POST /broadcasts",
+    "apply": [
+      "requireRole(...ADMIN_ROLES, ...STAFF_ROLES)"
+    ],
+    "staging": [
+      "requireRole(\"super_admin\", \"admin\")"
+    ]
+  },
+  {
+    "file": "portalMgmt.ts",
+    "path": "PUT /portal-automation/settings",
+    "apply": [
+      "requireRole(...STAFF_ROLES, ...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "portalMgmt.ts",
+    "path": "POST /portal-universities",
+    "apply": [
+      "requireRole(...STAFF_ROLES, ...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "portalMgmt.ts",
+    "path": "PATCH /portal-universities/:id/auto-process",
+    "apply": [
+      "requireRole(...STAFF_ROLES, ...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "portalMgmt.ts",
+    "path": "PATCH /portal-universities/:id/fan-out-mode",
+    "apply": [
+      "requireRole(...STAFF_ROLES, ...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "portalMgmt.ts",
+    "path": "PATCH /portal-universities/:id/active",
+    "apply": [
+      "requireRole(...STAFF_ROLES, ...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "portalMgmt.ts",
+    "path": "PATCH /portal-universities/:id",
+    "apply": [
+      "requireRole(...STAFF_ROLES, ...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "portalMgmt.ts",
+    "path": "DELETE /portal-universities/:id",
+    "apply": [
+      "requireRole(...STAFF_ROLES, ...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "portalMgmt.ts",
+    "path": "POST /portal-universities/bulk-active",
+    "apply": [
+      "requireRole(...STAFF_ROLES, ...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "portalMgmt.ts",
+    "path": "POST /portal-universities/bulk-auto-process",
+    "apply": [
+      "requireRole(...STAFF_ROLES, ...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "portalMgmt.ts",
+    "path": "POST /portal-universities/bulk-delete",
+    "apply": [
+      "requireRole(...STAFF_ROLES, ...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "portalMgmt.ts",
+    "path": "POST /portal-universities/:id/test-login",
+    "apply": [
+      "requireRole(...STAFF_ROLES, ...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "portalMgmt.ts",
+    "path": "POST /portal-adapters",
+    "apply": [
+      "requireRole(...STAFF_ROLES, ...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "portalMgmt.ts",
+    "path": "PATCH /portal-adapters/:id",
+    "apply": [
+      "requireRole(...STAFF_ROLES, ...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "portalMgmt.ts",
+    "path": "DELETE /portal-adapters/:id",
+    "apply": [
+      "requireRole(...STAFF_ROLES, ...ADMIN_ROLES)"
+    ],
+    "staging": [
+      "requireRole(...ADMIN_ROLES)"
+    ]
+  },
+  {
+    "file": "roles.ts",
+    "path": "POST /roles",
+    "apply": [
+      "requirePermission(\"users.manage_roles\")"
+    ],
+    "staging": [
+      "requireRole(\"super_admin\")"
+    ]
+  },
+  {
+    "file": "roles.ts",
+    "path": "PATCH /roles/:id",
+    "apply": [
+      "requirePermission(\"users.manage_roles\")"
+    ],
+    "staging": [
+      "requireRole(\"super_admin\")"
+    ]
+  },
+  {
+    "file": "roles.ts",
+    "path": "DELETE /roles/:id",
+    "apply": [
+      "requirePermission(\"users.manage_roles\")"
+    ],
+    "staging": [
+      "requireRole(\"super_admin\")"
+    ]
+  },
+  {
+    "file": "settings.ts",
+    "path": "PATCH /settings",
+    "apply": [
+      "requireRole(...MANAGER_ROLES)"
+    ],
+    "staging": [
+      "requireRole(\"super_admin\")"
+    ]
+  },
+  {
+    "file": "settings.ts",
+    "path": "POST /settings/admin/backfill-assignments",
+    "apply": [
+      "requireRole(\"super_admin\", \"admin\", \"manager\")"
+    ],
+    "staging": [
+      "requireRole(\"super_admin\")"
+    ]
+  }
+]

@@ -4400,6 +4400,8 @@
     "errUploadImageFailed": "Impossibile caricare l'immagine"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "Documenti richiesti",
+    "badgeReviewRequired": "Revisione richiesta",
     "title": "Documenti di stage",
     "current": "Corrente",
     "adminUpload": "Caricamento amministratore",

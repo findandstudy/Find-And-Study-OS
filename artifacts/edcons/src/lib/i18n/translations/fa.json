@@ -3888,6 +3888,8 @@
     "errUploadImageFailed": "بارگذاری تصویر ناموفق بود"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "مدارک مورد نیاز است",
+    "badgeReviewRequired": "بررسی مورد نیاز است",
     "title": "اسناد مرحله",
     "current": "فعلی",
     "adminUpload": "بارگذاری مدیر",

@@ -4400,6 +4400,8 @@
     "errUploadImageFailed": "छवि अपलोड गर्न असफल भयो"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "कागजात आवश्यक",
+    "badgeReviewRequired": "समीक्षा आवश्यक",
     "title": "स्टेज कागजातहरू",
     "current": "वर्तमान",
     "adminUpload": "प्रशासक अपलोड",

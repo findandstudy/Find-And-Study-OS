@@ -76,10 +76,10 @@ test("widget partner ownership flows from the lead to student and application", 
   assert.match(publicApplySource, /agentId: studentRec\?\.agentId \?\? null/);
 });
 
-test("widgets may explicitly disable AI and no longer expose communication pipelines", () => {
+test("widgets disable AI explicitly while retaining existing pipeline bindings for unchanged bots", () => {
   assert.match(embedsAdminSource, /value="__none__"[^>]*>\{t\("adminEmbeds\.noAiBot"\)\}/);
   assert.match(embedsAdminSource, /aiBotId: aiBotId \? selectedAiBotId : null/);
-  assert.match(embedsAdminSource, /communicationPipelineId: null/);
+  assert.match(embedsAdminSource, /communicationPipelineId: preserveEmbedPipeline\(widget, aiBotId \? selectedAiBotId : null\)/);
   assert.match(embedsAdminSource, /adminEmbeds\.partnerAgent/);
   assert.doesNotMatch(embedsAdminSource, /queryKey: \["communication-pipelines"\]/);
 });

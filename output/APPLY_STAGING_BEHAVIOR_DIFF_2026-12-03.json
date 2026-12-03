@@ -1,0 +1,157 @@
+{
+  "refs": {
+    "apply": "2b3d1b4f54c2be6f80a281b2f8331cce965410bb",
+    "staging": "a1b80923dd843f22161dc28b683bbfd656982ebd"
+  },
+  "scope": "Pure helper execution and branch replay with stubbed database writes; no real portal or DB calls",
+  "parkingPredicate": "mandatoryDocs parks only non-deleted applications currently at inquiry",
+  "altinbas": {
+    "apply": [
+      {
+        "visaSupport": "UNKNOWN",
+        "ready": false,
+        "missingFields": [
+          "visaSupport"
+        ],
+        "missingDocuments": []
+      },
+      {
+        "visaSupport": "Yes",
+        "ready": true,
+        "missingFields": [],
+        "missingDocuments": []
+      },
+      {
+        "visaSupport": "No",
+        "ready": true,
+        "missingFields": [],
+        "missingDocuments": []
+      }
+    ],
+    "staging": [
+      {
+        "visaSupport": "UNKNOWN",
+        "ready": true,
+        "missingFields": [],
+        "missingDocuments": []
+      },
+      {
+        "visaSupport": "Yes",
+        "ready": true,
+        "missingFields": [],
+        "missingDocuments": []
+      },
+      {
+        "visaSupport": "No",
+        "ready": true,
+        "missingFields": [],
+        "missingDocuments": []
+      }
+    ]
+  },
+  "stageReadiness": [
+    {
+      "input": {
+        "missingRequestCount": 2,
+        "respondedRequestCount": 0,
+        "studentDocumentCount": 2
+      },
+      "apply": "missing"
+    },
+    {
+      "input": {
+        "missingRequestCount": 1,
+        "respondedRequestCount": 1,
+        "studentDocumentCount": 2
+      },
+      "apply": "pending_review"
+    },
+    {
+      "input": {
+        "studentDocumentCount": 0
+      },
+      "apply": "documents_required"
+    },
+    {
+      "input": {
+        "studentDocumentCount": 2,
+        "studentPendingDocumentCount": 0
+      },
+      "apply": "review_required"
+    }
+  ],
+  "queueStageBranches": [
+    {
+      "env": "apply",
+      "mode": "auto",
+      "kind": "profile_only",
+      "parkFunctionCalls": 0
+    },
+    {
+      "env": "apply",
+      "mode": "auto",
+      "kind": "document_only",
+      "parkFunctionCalls": 1
+    },
+    {
+      "env": "apply",
+      "mode": "auto",
+      "kind": "invalid_profile",
+      "parkFunctionCalls": 0
+    },
+    {
+      "env": "apply",
+      "mode": "manual",
+      "kind": "profile_only",
+      "parkFunctionCalls": 0
+    },
+    {
+      "env": "apply",
+      "mode": "manual",
+      "kind": "document_only",
+      "parkFunctionCalls": 1
+    },
+    {
+      "env": "apply",
+      "mode": "manual",
+      "kind": "invalid_profile",
+      "parkFunctionCalls": 0
+    },
+    {
+      "env": "staging",
+      "mode": "auto",
+      "kind": "profile_only",
+      "parkFunctionCalls": 1
+    },
+    {
+      "env": "staging",
+      "mode": "auto",
+      "kind": "document_only",
+      "parkFunctionCalls": 1
+    },
+    {
+      "env": "staging",
+      "mode": "auto",
+      "kind": "invalid_profile",
+      "parkFunctionCalls": 1
+    },
+    {
+      "env": "staging",
+      "mode": "manual",
+      "kind": "profile_only",
+      "parkFunctionCalls": 1
+    },
+    {
+      "env": "staging",
+      "mode": "manual",
+      "kind": "document_only",
+      "parkFunctionCalls": 1
+    },
+    {
+      "env": "staging",
+      "mode": "manual",
+      "kind": "invalid_profile",
+      "parkFunctionCalls": 1
+    }
+  ]
+}

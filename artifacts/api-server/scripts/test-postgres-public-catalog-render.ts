@@ -251,7 +251,8 @@ test("render read model serves bounded data and coalesces the same cold key", as
     );
     assert.equal(
       articleDetail.value.kind === "article_detail" ? articleDetail.value.article.readTime : null,
-      3,
+      1,
+      "reading time comes from the visible short body, not the stale stored readTime=3",
     );
     assert.equal(articleDetail.value.indexable, false);
 

@@ -3888,6 +3888,8 @@
     "errUploadImageFailed": "No se pudo subir la imagen"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "Documentos requeridos",
+    "badgeReviewRequired": "Revisión requerida",
     "title": "Documentos de etapa",
     "current": "Actual",
     "adminUpload": "Subida admin",

@@ -868,6 +868,36 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
           AND stage = ${applicationsTable.stage}
           AND (is_missing_doc_note IS NULL OR is_missing_doc_note = false)
       )`.as("current_stage_doc_count"),
+      currentStageMissingRequestCount: sql<number>`(
+        SELECT COUNT(*)::int
+        FROM application_stage_documents
+        WHERE application_id = ${applicationsTable.id}
+          AND stage = ${applicationsTable.stage}
+          AND is_missing_doc_note = true
+          AND fulfilled_at IS NULL
+      )`.as("current_stage_missing_request_count"),
+      currentStageRespondedRequestCount: sql<number>`(
+        SELECT COUNT(*)::int
+        FROM application_stage_documents
+        WHERE application_id = ${applicationsTable.id}
+          AND stage = ${applicationsTable.stage}
+          AND is_missing_doc_note = true
+          AND fulfilled_at IS NULL
+          AND responded_at IS NOT NULL
+      )`.as("current_stage_responded_request_count"),
+      studentDocumentCount: sql<number>`(
+        SELECT COUNT(*)::int
+        FROM documents d
+        WHERE d.student_id = ${applicationsTable.studentId}
+          AND d.deleted_at IS NULL
+      )`.as("student_document_count"),
+      studentPendingDocumentCount: sql<number>`(
+        SELECT COUNT(*)::int
+        FROM documents d
+        WHERE d.student_id = ${applicationsTable.studentId}
+          AND d.deleted_at IS NULL
+          AND LOWER(COALESCE(d.status, '')) = 'pending'
+      )`.as("student_pending_document_count"),
     })
     .from(applicationsTable)
     .leftJoin(studentsTable, eq(applicationsTable.studentId, studentsTable.id))

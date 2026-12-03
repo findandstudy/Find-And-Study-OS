@@ -1,0 +1,205 @@
+{
+  "refs": {
+    "apply": "2b3d1b4f54c2be6f80a281b2f8331cce965410bb",
+    "staging": "a1b80923dd843f22161dc28b683bbfd656982ebd"
+  },
+  "modules": [
+    {
+      "key": "identity",
+      "files": [
+        "artifacts/api-server/src/routes/auth.ts",
+        "artifacts/api-server/src/routes/users.ts",
+        "artifacts/api-server/src/routes/roles.ts",
+        "artifacts/api-server/src/routes/apiTokens.ts"
+      ]
+    },
+    {
+      "key": "staff",
+      "files": [
+        "artifacts/api-server/src/routes/staffCards.ts",
+        "artifacts/api-server/src/routes/branches.ts",
+        "artifacts/api-server/src/routes/leadAssignmentRules.ts"
+      ]
+    },
+    {
+      "key": "settings",
+      "files": [
+        "artifacts/api-server/src/routes/settings.ts",
+        "artifacts/api-server/src/routes/quickLinks.ts",
+        "artifacts/api-server/src/routes/integrations.ts"
+      ]
+    },
+    {
+      "key": "crm",
+      "files": [
+        "artifacts/api-server/src/routes/leads.ts",
+        "artifacts/api-server/src/routes/dataQuality.ts",
+        "artifacts/api-server/src/routes/personFeed.ts"
+      ]
+    },
+    {
+      "key": "student",
+      "files": [
+        "artifacts/api-server/src/routes/students.ts",
+        "artifacts/api-server/src/routes/education-records.ts"
+      ]
+    },
+    {
+      "key": "application",
+      "files": [
+        "artifacts/api-server/src/routes/applications.ts",
+        "artifacts/api-server/src/routes/applicationStageDocuments.ts",
+        "artifacts/api-server/src/routes/degreeDocumentRequirements.ts",
+        "artifacts/api-server/src/routes/programDocumentRequirements.ts",
+        "artifacts/api-server/src/routes/effectiveDocRequirements.ts"
+      ]
+    },
+    {
+      "key": "catalog",
+      "files": [
+        "artifacts/api-server/src/routes/catalog.ts",
+        "artifacts/api-server/src/routes/universities.ts",
+        "artifacts/api-server/src/routes/destinations.ts"
+      ]
+    },
+    {
+      "key": "discovery",
+      "files": [
+        "artifacts/api-server/src/routes/course-finder.ts",
+        "artifacts/api-server/src/routes/public-apply.ts"
+      ]
+    },
+    {
+      "key": "onboarding",
+      "files": [
+        "artifacts/api-server/src/routes/agentApplications.ts",
+        "artifacts/api-server/src/routes/agentOnboarding.ts"
+      ]
+    },
+    {
+      "key": "agency",
+      "files": [
+        "artifacts/api-server/src/routes/agents.ts",
+        "artifacts/api-server/src/routes/agentEmbed.ts"
+      ]
+    },
+    {
+      "key": "contracts",
+      "files": [
+        "artifacts/api-server/src/routes/contractTemplates.ts",
+        "artifacts/api-server/src/routes/contractBrands.ts",
+        "artifacts/api-server/src/routes/contracts.ts",
+        "artifacts/api-server/src/routes/publicSigning.ts"
+      ]
+    },
+    {
+      "key": "finance",
+      "files": [
+        "artifacts/api-server/src/routes/finance.ts",
+        "artifacts/api-server/src/routes/universityContracts.ts",
+        "artifacts/api-server/src/routes/companyContracts.ts"
+      ]
+    },
+    {
+      "key": "work",
+      "files": [
+        "artifacts/api-server/src/routes/tasks.ts",
+        "artifacts/api-server/src/routes/followUps.ts",
+        "artifacts/api-server/src/routes/pipeline.ts"
+      ]
+    },
+    {
+      "key": "messaging",
+      "files": [
+        "artifacts/api-server/src/routes/messages.ts",
+        "artifacts/api-server/src/routes/inbox.ts",
+        "artifacts/api-server/src/routes/channelAccounts.ts",
+        "artifacts/api-server/src/routes/webhooks.ts"
+      ]
+    },
+    {
+      "key": "campaigns",
+      "files": [
+        "artifacts/api-server/src/routes/campaigns.ts",
+        "artifacts/api-server/src/routes/messageCampaigns.ts"
+      ]
+    },
+    {
+      "key": "notifications",
+      "files": [
+        "artifacts/api-server/src/routes/notifications.ts"
+      ]
+    },
+    {
+      "key": "ai",
+      "files": [
+        "artifacts/api-server/src/routes/ai-defaults.ts",
+        "artifacts/api-server/src/routes/ai-extract.ts",
+        "artifacts/api-server/src/routes/ai-extractors.ts",
+        "artifacts/api-server/src/routes/ai-personas.ts",
+        "artifacts/api-server/src/routes/aiBots.ts"
+      ]
+    },
+    {
+      "key": "website",
+      "files": [
+        "artifacts/api-server/src/routes/website.ts",
+        "artifacts/api-server/src/routes/cms.ts",
+        "artifacts/api-server/src/routes/content.ts",
+        "artifacts/api-server/src/routes/popups.ts"
+      ]
+    },
+    {
+      "key": "dashboard",
+      "files": [
+        "artifacts/api-server/src/routes/stats.ts",
+        "artifacts/api-server/src/routes/activity.ts",
+        "artifacts/api-server/src/routes/activityV1.ts"
+      ]
+    },
+    {
+      "key": "quality",
+      "files": [
+        "artifacts/api-server/src/routes/audit.ts",
+        "artifacts/api-server/src/routes/quality.ts"
+      ]
+    },
+    {
+      "key": "portal",
+      "files": [
+        "artifacts/api-server/src/routes/portalAutomation.ts",
+        "artifacts/api-server/src/routes/portalMgmt.ts",
+        "artifacts/api-server/src/routes/portalProgramFallbacks.ts",
+        "artifacts/api-server/src/routes/portalUniversityExclusions.ts"
+      ]
+    },
+    {
+      "key": "files",
+      "files": [
+        "artifacts/api-server/src/routes/documents.ts",
+        "artifacts/api-server/src/routes/storage.ts",
+        "artifacts/api-server/src/routes/export.ts"
+      ]
+    },
+    {
+      "key": "academy",
+      "files": [
+        "artifacts/api-server/src/routes/academySso.ts"
+      ]
+    },
+    {
+      "key": "system",
+      "files": [
+        "artifacts/api-server/src/routes/health.ts",
+        "artifacts/api-server/src/routes/index.ts"
+      ]
+    },
+    {
+      "key": "embed",
+      "files": [
+        "artifacts/api-server/src/routes/embed.ts"
+      ]
+    }
+  ],
+  "uncovered": []
+}

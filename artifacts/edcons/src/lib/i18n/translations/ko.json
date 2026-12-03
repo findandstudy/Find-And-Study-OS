@@ -4400,6 +4400,8 @@
     "errUploadImageFailed": "이미지 업로드 실패"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "문서 필요",
+    "badgeReviewRequired": "검토 필요",
     "title": "단계 문서",
     "current": "현재",
     "adminUpload": "관리 업로드",

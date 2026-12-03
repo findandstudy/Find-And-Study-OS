@@ -4400,6 +4400,8 @@
     "errUploadImageFailed": "Failed to upload image"
   },
   "stageDocs": {
+    "badgeDocumentsRequired": "Documents required",
+    "badgeReviewRequired": "Review required",
     "title": "Stage Documents",
     "current": "Current",
     "adminUpload": "Admin Upload",

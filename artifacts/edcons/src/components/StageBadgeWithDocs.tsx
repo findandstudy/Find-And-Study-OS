@@ -4,6 +4,7 @@ import { Paperclip, Download, Loader2, AlertTriangle } from "lucide-react";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useI18n } from "@/hooks/use-i18n";
+import { classifyStageReadiness } from "@/lib/stageReadiness";
 
 interface StageDoc {
   id: number;
@@ -15,11 +16,20 @@ interface MissingDocRequest {
   id: number;
   fileName: string;
   isCustom?: boolean;
+  respondedAt?: string | null;
   fulfilledAt?: string | null;
 }
 
 interface StageBadgeWithDocsProps {
-  app: { id: number; stage: string; currentStageDocCount?: number | null };
+  app: {
+    id: number;
+    stage: string;
+    currentStageDocCount?: number | null;
+    currentStageMissingRequestCount?: number | null;
+    currentStageRespondedRequestCount?: number | null;
+    studentDocumentCount?: number | null;
+    studentPendingDocumentCount?: number | null;
+  };
   stageLabel: string;
   stageColor: string;
   baseUrl: string;
@@ -51,6 +61,20 @@ export function StageBadgeWithDocs({
 
   const hasDocIndicator = (app.currentStageDocCount ?? 0) > 0;
   const isMissingStage = app.stage === "missing_docs";
+  const readiness = classifyStageReadiness({
+    missingRequestCount: app.currentStageMissingRequestCount,
+    respondedRequestCount: app.currentStageRespondedRequestCount,
+    studentDocumentCount: app.studentDocumentCount,
+    studentPendingDocumentCount: app.studentPendingDocumentCount,
+  });
+  const readinessLabel = readiness === "pending_review"
+    ? t("stageDocs.badgeUploadedAwaiting")
+    : readiness === "documents_required"
+      ? t("stageDocs.badgeDocumentsRequired")
+      : readiness === "review_required"
+        ? t("stageDocs.badgeReviewRequired")
+        : stageLabel;
+  const displayStageLabel = isMissingStage ? readinessLabel : stageLabel;
 
   const downloadUrl = (docId: number) =>
     `${baseUrl}/api/applications/${app.id}/stage-documents/${docId}/download`;
@@ -120,7 +144,7 @@ export function StageBadgeWithDocs({
 
   const plainBadge = (
     <span className={`inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full border font-medium ${stageColor}`}>
-      {stageLabel}
+      {displayStageLabel}
       {isMissingStage && <AlertTriangle className="w-3 h-3 opacity-70 shrink-0" />}
     </span>
   );
@@ -133,7 +157,7 @@ export function StageBadgeWithDocs({
           className={`inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full border font-medium transition-opacity hover:opacity-80 cursor-pointer ${stageColor}`}
           onClick={handleClick}
         >
-          {stageLabel}
+          {displayStageLabel}
           {loading ? (
             <Loader2 className="w-3 h-3 opacity-70 animate-spin shrink-0" />
           ) : (
@@ -177,7 +201,11 @@ export function StageBadgeWithDocs({
             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-amber-100 text-amber-700">
               <AlertTriangle className="h-3.5 w-3.5" />
             </span>
-            <p className="font-semibold text-sm">{t("stageDocs.missingTitle")}</p>
+            <p className="font-semibold text-sm">
+              {missingRequests && missingRequests.some(request => !request.respondedAt)
+                ? t("stageDocs.missingTitle")
+                : displayStageLabel}
+            </p>
           </div>
           {missingLoading || missingRequests === null ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -186,12 +214,22 @@ export function StageBadgeWithDocs({
               {missingRequests.map((request) => (
                 <li key={request.id} className="flex items-start gap-2 rounded-md bg-amber-50/70 px-2.5 py-2 text-sm dark:bg-amber-950/20">
                   <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0" />
-                  <span className="leading-5">{request.isCustom ? request.fileName : localizeDocType(request.fileName)}</span>
+                  <span className="leading-5">{request.isCustom ? request.fileName : localizeDocType(request.fileName)}{request.respondedAt && <span className="block text-muted-foreground">{t("stageDocs.badgeUploadedAwaiting")}</span>}</span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-xs text-muted-foreground">{t("stageDocs.missingEmpty")}</p>
+            <div className="space-y-1.5">
+              <p className="text-xs text-muted-foreground">{t("stageDocs.missingEmpty")}</p>
+              {(app.studentPendingDocumentCount ?? 0) > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {t("stageDocs.badgeUploadedAwaiting")} ({app.studentPendingDocumentCount})
+                </p>
+              )}
+              {readiness === "documents_required" && (
+                <p className="text-xs text-muted-foreground">{t("stageDocs.badgeDocumentsRequired")}</p>
+              )}
+            </div>
           )}
       </HoverCardContent>
     </HoverCard>

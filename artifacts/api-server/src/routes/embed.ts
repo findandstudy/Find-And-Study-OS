@@ -127,7 +127,7 @@ import {
 import { getEmbedLeadFormCopy } from "../lib/embedLeadFormI18n";
 import { validatePassportNumber } from "@workspace/portal-adapters/identity-validation";
 import { resolveProgramInterestedLevel } from "../lib/programInterestedLevel";
-import { requireAiBotId } from "../lib/inbox/aiBotRuntime";
+import { EmbedAutomationSelectionError, normalizeOptionalPositiveId, resolveWidgetActive, resolveEmbedAutomationSelection as resolveAutomation } from "../lib/embedAutomationSelection";
 
 const TR_MAP: Record<string, string> = { "ç":"C","Ç":"C","ğ":"G","Ğ":"G","ı":"I","İ":"I","ö":"O","Ö":"O","ş":"S","Ş":"S","ü":"U","Ü":"U" };
 function tlu(v: any, max: number): string | null {
@@ -667,75 +667,33 @@ function normalizeAiExtractorId(value: unknown): number | null {
   return Number.isInteger(id) && id > 0 ? id : null;
 }
 
-class EmbedAutomationSelectionError extends Error {}
-
-function normalizeOptionalPositiveId(value: unknown, field: string): number | null {
-  if (value === null || value === "") return null;
-  const id = Number(value);
-  if (!Number.isInteger(id) || id <= 0) {
-    throw new EmbedAutomationSelectionError(`Invalid ${field}`);
-  }
-  return id;
-}
-
 async function resolveEmbedAutomationSelection(
   rawAiBotId: unknown,
   rawCommunicationPipelineId: unknown,
   fallback: { aiBotId: number | null; communicationPipelineId: number | null },
-): Promise<{ aiBotId: number | null; communicationPipelineId: number | null }> {
-  const hasAiBotId = rawAiBotId !== undefined;
-  const hasPipelineId = rawCommunicationPipelineId !== undefined;
-  let aiBotId = hasAiBotId
-    ? normalizeOptionalPositiveId(rawAiBotId, "AI bot")
-    : fallback.aiBotId;
-  const communicationPipelineId = hasPipelineId
-    ? normalizeOptionalPositiveId(rawCommunicationPipelineId, "communication pipeline")
-    : fallback.communicationPipelineId;
+  isActive = true,
+) {
+  return resolveAutomation(rawAiBotId, rawCommunicationPipelineId, fallback, isActive, {
+    async bot(id) {
+      const [row] = await db.select({ id: aiBotsTable.id, isActive: aiBotsTable.isActive })
+        .from(aiBotsTable).where(eq(aiBotsTable.id, id)).limit(1);
+      return row;
+    },
+    async pipeline(id) {
+      const [row] = await db.select({ id: communicationPipelinesTable.id, aiBotId: communicationPipelinesTable.aiBotId, isActive: communicationPipelinesTable.isActive })
+        .from(communicationPipelinesTable).where(eq(communicationPipelinesTable.id, id)).limit(1);
+      return row;
+    },
+  });
+}
 
-  let pipeline: { id: number; aiBotId: number | null } | undefined;
-  if (communicationPipelineId != null) {
-    [pipeline] = await db
-      .select({
-        id: communicationPipelinesTable.id,
-        aiBotId: communicationPipelinesTable.aiBotId,
-      })
-      .from(communicationPipelinesTable)
-      .where(and(
-        eq(communicationPipelinesTable.id, communicationPipelineId),
-        eq(communicationPipelinesTable.isActive, true),
-      ))
-      .limit(1);
-    if (!pipeline) {
-      throw new EmbedAutomationSelectionError("Active communication pipeline not found");
-    }
-    if (pipeline.aiBotId == null) {
-      throw new EmbedAutomationSelectionError("Communication pipeline has no AI bot");
-    }
-    if (aiBotId == null) aiBotId = pipeline.aiBotId;
+async function validateEmbedExtractor(id: number | null, isActive: boolean) {
+  if (id == null) return;
+  const [row] = await db.select({ id: aiExtractorsTable.id, isActive: aiExtractorsTable.isActive, scopes: aiExtractorsTable.scopes })
+    .from(aiExtractorsTable).where(eq(aiExtractorsTable.id, id)).limit(1);
+  if (!row || (isActive && (!row.isActive || !Array.isArray(row.scopes) || !row.scopes.includes("embed")))) {
+    throw new EmbedAutomationSelectionError("Active embed document extractor not found");
   }
-
-  let resolvedAiBotId: number | null = null;
-  if (aiBotId != null) {
-    try {
-      resolvedAiBotId = await requireAiBotId(aiBotId, { activeOnly: true });
-    } catch {
-      throw new EmbedAutomationSelectionError("Active AI bot not found");
-    }
-  }
-  if (pipeline && pipeline.aiBotId !== resolvedAiBotId) {
-    throw new EmbedAutomationSelectionError("Communication pipeline belongs to a different AI bot");
-  }
-
-  if (resolvedAiBotId != null) {
-    const [activeBot] = await db
-      .select({ id: aiBotsTable.id })
-      .from(aiBotsTable)
-      .where(and(eq(aiBotsTable.id, resolvedAiBotId), eq(aiBotsTable.isActive, true)))
-      .limit(1);
-    if (!activeBot) throw new EmbedAutomationSelectionError("Active AI bot not found");
-  }
-
-  return { aiBotId: resolvedAiBotId, communicationPipelineId };
 }
 
 async function resolveEmbedAgentId(rawAgentId: unknown, fallback: number | null): Promise<number | null> {
@@ -836,16 +794,16 @@ router.get("/embed/widgets/ai-options", requireAuth, requireRole(...ADMIN_ROLES)
     }).from(aiExtractorsTable),
   ]);
   const connections = integrations
-    .filter((row) => row.isEnabled && (row.key === "claude" || row.key.startsWith("claude:") || row.key.startsWith("anthropic:")))
-    .map(({ key, name }) => ({ key, name }));
+    .filter((row) => row.key === "claude" || row.key.startsWith("claude:") || row.key.startsWith("anthropic:"))
+    .map(({ key, name, isEnabled }) => ({ key, name, isEnabled }));
   if (!connections.some((row) => row.key === "claude")) {
-    connections.unshift({ key: "claude", name: "Default Claude connection" });
+    connections.unshift({ key: "claude", name: "Default Claude connection", isEnabled: false });
   }
   res.json({
     connections,
     extractors: extractors
-      .filter((row) => row.isActive && Array.isArray(row.scopes) && (row.scopes as string[]).includes("embed"))
-      .map(({ id, name }) => ({ id, name })),
+      .filter((row) => Array.isArray(row.scopes) && (row.scopes as string[]).includes("embed"))
+      .map(({ id, name, isActive }) => ({ id, name, isActive })),
   });
 });
 
@@ -888,7 +846,7 @@ router.get("/embed/widgets/partner-options", requireAuth, requireRole(...ADMIN_R
 });
 
 router.post("/embed/widgets", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
-  const { name, slug, mode, presetFilters, lockedFilters, hiddenFilters, visibleFilters, theme, allowedDomains, aiConnectionKey, aiExtractorId, aiBotId, communicationPipelineId, agentId } = req.body;
+  const { name, slug, mode, presetFilters, lockedFilters, hiddenFilters, visibleFilters, theme, allowedDomains, isActive, aiConnectionKey, aiExtractorId, aiBotId, communicationPipelineId, agentId } = req.body;
   if (!name || !slug) { res.status(400).json({ error: "name and slug are required" }); return; }
   const validMode = VALID_MODES.includes(mode) ? mode : "combined";
   if (!isValidEmbedUniversityScope(presetFilters)) {
@@ -904,10 +862,13 @@ router.post("/embed/widgets", requireAuth, requireRole(...ADMIN_ROLES), async (r
     return;
   }
   try {
+    const widgetActive = resolveWidgetActive(isActive);
+    await validateEmbedExtractor(cleanAiExtractorId, widgetActive);
     const automationSelection = await resolveEmbedAutomationSelection(
       aiBotId,
       communicationPipelineId,
       { aiBotId: null, communicationPipelineId: null },
+      widgetActive,
     );
     const resolvedAgentId = await resolveEmbedAgentId(agentId, null);
     const isRestricted = Array.isArray(allowedDomains) && allowedDomains.length > 0;
@@ -915,6 +876,7 @@ router.post("/embed/widgets", requireAuth, requireRole(...ADMIN_ROLES), async (r
       name,
       slug: cleanSlug,
       mode: validMode,
+      isActive: widgetActive,
       presetFilters: presetFilters || {},
       lockedFilters: lockedFilters || [],
       hiddenFilters: hiddenFilters || [],
@@ -1002,7 +964,10 @@ router.patch("/embed/widgets/:id", requireAuth, requireRole(...ADMIN_ROLES), asy
   }
 
   try {
-    if (aiBotId !== undefined || communicationPipelineId !== undefined) {
+    const widgetActive = resolveWidgetActive(isActive, current.isActive);
+    if (isActive !== undefined) updates.isActive = widgetActive;
+    if (aiExtractorId !== undefined || isActive !== undefined) await validateEmbedExtractor(updates.aiExtractorId === undefined ? current.aiExtractorId : updates.aiExtractorId, widgetActive);
+    if (aiBotId !== undefined || communicationPipelineId !== undefined || isActive !== undefined) {
       const automationSelection = await resolveEmbedAutomationSelection(
         aiBotId,
         communicationPipelineId,
@@ -1010,6 +975,7 @@ router.patch("/embed/widgets/:id", requireAuth, requireRole(...ADMIN_ROLES), asy
           aiBotId: current.aiBotId,
           communicationPipelineId: current.communicationPipelineId,
         },
+        widgetActive,
       );
       updates.aiBotId = automationSelection.aiBotId;
       updates.communicationPipelineId = automationSelection.communicationPipelineId;

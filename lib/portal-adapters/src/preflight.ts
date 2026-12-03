@@ -136,6 +136,7 @@ register(
 register(
   "altinbas",
   [
+    "visaSupport",
     ...CORE_IDENTITY,
     "address",
     "addressCity",
@@ -228,6 +229,7 @@ function validateField(
   value: unknown,
 ): PortalPreflightIssue | null {
   if (!isPresent(value)) return { field, reason: "missing" };
+  if (field === "visaSupport" && value !== "Yes" && value !== "No") return { field, reason: "invalid" };
 
   if (field === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value).trim())) {
     return { field, reason: "invalid" };
