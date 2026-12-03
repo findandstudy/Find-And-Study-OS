@@ -27,17 +27,29 @@ test("every supported portal synchronizes and verifies passport identity", () =>
   assert.match(source, /result = \{ \.\.\.result, ready: false, incompatibleFields \}/);
 });
 
-test("manual and automatic queue paths park blocked inquiries in Missing Documents", () => {
+test("queue paths park only real document gaps, not profile blockers", () => {
   const manual = read("src/lib/portalManualEnqueue.ts");
   const automatic = read("src/lib/portalAutoTrigger.ts");
 
   assert.ok(
     (manual.match(/parkApplicationInMissingDocsStage\(/g) ?? []).length >= 2,
-    "manual queue must park both mandatory-document and preflight failures",
+    "manual queue must retain the mandatory-document parking path",
   );
   assert.ok(
-    (automatic.match(/parkApplicationInMissingDocsStage\(/g) ?? []).length >= 3,
-    "automatic queue must park document, preflight, and identity failures",
+    (automatic.match(/parkApplicationInMissingDocsStage\(/g) ?? []).length >= 1,
+    "automatic queue must retain the mandatory-document parking path",
+  );
+  assert.match(
+    manual,
+    /if \(preflight\.missingDocuments\.length > 0\) \{\s+await parkApplicationInMissingDocsStage\(appId\)/,
+  );
+  assert.match(
+    automatic,
+    /if \(preflight\.missingDocuments\.length > 0\) \{\s+await parkApplicationInMissingDocsStage\(applicationId\)/,
+  );
+  assert.doesNotMatch(
+    automatic,
+    /identity validation FAILED[\s\S]{0,500}parkApplicationInMissingDocsStage\(applicationId\)/,
   );
 });
 

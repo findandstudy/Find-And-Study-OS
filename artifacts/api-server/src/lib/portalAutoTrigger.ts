@@ -458,7 +458,13 @@ export async function enqueueIfEligible(
       ` missing=${preflight.missingFields.join(",") || "-"}` +
       ` docs=${preflight.missingDocuments.join(",") || "-"}`,
     );
-    await parkApplicationInMissingDocsStage(applicationId);
+    // A missing profile answer (for example Altınbaş' explicit visa answer)
+    // is not a missing document.  Keep the application in its current stage so
+    // staff can complete the data without the automation silently relabelling
+    // it as “Missing Documents”.  Only actual document gaps use that stage.
+    if (preflight.missingDocuments.length > 0) {
+      await parkApplicationInMissingDocsStage(applicationId);
+    }
     return { status: "skipped", reason: "preflight_not_ready" };
   }
 
@@ -499,7 +505,6 @@ export async function enqueueIfEligible(
         console.warn(
           `[portal-enqueue] identity validation FAILED for student=${studentId} app=${applicationId} uni=${portalUni.universityKey}: ${formatIdentityErrors(idErrors)}`,
         );
-        await parkApplicationInMissingDocsStage(applicationId);
         return { status: "skipped", reason: "invalid_identity_fields" };
       }
     }

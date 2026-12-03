@@ -141,6 +141,12 @@ register(
     "graduationYear",
     "passportIssueDate",
     "passportExpiryDate",
+    // Altınbaş asks this explicitly in its questionnaire.  Keeping it in the
+    // shared, browser-free manifest prevents a queued job from reaching the
+    // worker and failing halfway through the wizard when the CRM answer is
+    // still unknown.  We intentionally do not infer Yes/No from nationality,
+    // address or any other field.
+    "visaSupport",
   ],
   FOUR_CORE_DOCUMENTS,
 );

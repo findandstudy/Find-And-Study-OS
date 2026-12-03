@@ -132,7 +132,12 @@ export async function enqueuePortalSubmissions(opts: {
       actorUserId: opts.userId,
     });
     if (preflight.supported && !preflight.ready) {
-      await parkApplicationInMissingDocsStage(appId);
+      // Do not turn a profile-data blocker into a document-stage transition.
+      // This keeps the student's existing application lane intact while still
+      // returning the exact fields staff must complete.
+      if (preflight.missingDocuments.length > 0) {
+        await parkApplicationInMissingDocsStage(appId);
+      }
       skipped.push({
         applicationId: appId,
         reason: "PREFLIGHT_NOT_READY",
