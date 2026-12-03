@@ -1,5 +1,7 @@
 # Apply → Staging: güncel modül ve yetenek farkları
 
+> Güncelleme — 3 Aralık 2026: Bu envanterdeki dört doğrulanmış fark staging release `staging-20261203T121109Z-ec011bb79549` ile kapatıldı. Kapsam, 49 test, UI kabulü ve veri koruma kanıtı: [yayın raporu](STAGING_FOUR_PARITY_FIXES_2026-12-03.md). Aşağıdaki bulgular değişiklik öncesi tarihsel envanterdir.
+
 Tarih: 3 Aralık 2026. Tür: salt-okunur analiz. Gerçek veri taşıma, deploy, ayar değişikliği, portal submit veya mesaj gönderimi yapılmadı.
 
 ## 1. Sonuç
