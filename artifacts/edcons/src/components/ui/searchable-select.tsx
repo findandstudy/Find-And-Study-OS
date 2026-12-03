@@ -136,8 +136,19 @@ export function SearchableSelect({
     return undefined;
   }, [open, searchable, options.length]);
 
-  const filtered = search
-    ? options.filter(o => o.label.toLowerCase().includes(search.toLowerCase()))
+  // Put direct prefix matches first. Large catalog lists are shown in a
+  // bounded dropdown; without this stable ordering a valid city such as
+  // “Munich” can be below the first visible rows even though it matches the
+  // typed query. Keep the original order within each bucket.
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const filtered = normalizedSearch
+    ? options
+        .filter(o => o.label.toLocaleLowerCase().includes(normalizedSearch))
+        .sort((a, b) => {
+          const aPrefix = a.label.toLocaleLowerCase().startsWith(normalizedSearch);
+          const bPrefix = b.label.toLocaleLowerCase().startsWith(normalizedSearch);
+          return Number(bPrefix) - Number(aPrefix);
+        })
     : options;
 
   const selected = options.find(o => o.value === value);
