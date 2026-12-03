@@ -46,4 +46,23 @@ Her iki ortamın 15 Settings bölümü incelendi: Profile, Language & Region, No
 - Onarım öncesi staging özel yedeği alındı ve pg_restore listesi doğrulandı. Öğrenci, başvuru, belge ve komisyon satırlarının içerik fingerprint’leri onarım sonrası aynı kaldı.
 - Linux güvenlik doğrulayıcısı Windows’ta beklendiği gibi LINUX_RUNTIME_REQUIRED verir; Linux staging build ortamında ayrıca çalıştırılacaktır.
 
-Yayın ve son UI kabul kanıtı tamamlanınca aşağıya eklenir.
+## Yayın ve son UI kabulü
+
+- Kaynak commit: `a1b80923dd843f22161dc28b683bbfd656982ebd`.
+- Staging release: `staging-20261203T093649Z-a1b80923dd84`; HTTP 200, dbConnected=true, container healthy.
+- Linux izole build: exact pnpm 10.33.2, network none, ayrıcalıksız 10042:10042, staging credential/DB mount olmadan PASS.
+- Linux güvenlik kapısı: 61/61 PASS. Embed testleri 25/25 PASS. Frontend build zincirindeki testler 241/241 PASS; API/frontend typecheck ve üretim build PASS.
+- Sadece staging app container değişti; Apply ve diğer container kimlikleri aynı kaldı. Ortam dosyalarında yalnız release/image kimliği değişti; gönderim ve entegrasyon güvenlik kapıları korundu. Migration yapılmadı; ledger 154.
+- UI: SEO Keywords test değeri kaydedildi, reload sonrası görüldü, eski boş değer geri alındı. Settings’in Email Branding URL’si ve reload sonrası seçili bölümü doğrulandı.
+- Test sonrası settings satırının önceki snapshot ile farkı yalnız updated_at ve amaçlanan iki onarımdır: WhatsApp iletişim numarası ile auto-convert başlangıç aşaması. Başka ayar yan etkisi yok.
+- UI: botu olmayan ve pasif bot/pipeline bağlı iki ayrı içe alınmış embed başarıyla kaydedildi. Provider seçimi Claude olarak görünüyor. API anahtarı, bot, extractor, pipeline ve pasif durumun aynı kaldığı DB’den doğrulandı.
+- UI: pasif botlar görünür, Inactive etiketi mevcut. Exams 9, Grading Systems 3, Weather Data Key saved ve katalog düzeni tekrar kontrol edildi.
+- Üniversite yapılandırmasında 39 boş kurum türü kanonik public/private olarak tamamlandı; iki mevcut personel eşlemesi doğru hedef kimlikleriyle birleştirildi, bir boş online payment URL tamamlandı, iki aktiflik ve bir durum değeri kaynakla eşitlendi. Mevcut staging ek atamaları silinmedi.
+- Kaynak kullanıcı karşılığı bulunmayan iki üniversite personel ataması tutuldu; rastgele kullanıcı atanmadı ve yeni rol/yetki verilmedi. Bunlar kimlik/veri eşlemesi sırasında çözülecek açık referanslardır.
+- Şirketin eksik WhatsApp iletişim alanı dolduruldu; mesajlaşma provider’ı veya otomatik gönderim açılmadı.
+- Önceden mevcut 350 dosya hash’i aynı. Eski aktarımdan sonra iki ek runtime dosyası oluştuğu için önceki “tam 20 yeni dosya” kontrolü mevcut toplamda geçerli değildir; eski dosya bütünlüğü, credential ve personel kontrolleri bağımsız olarak tekrar geçti. Hiçbir ek dosya silinmedi.
+- Vize workflow belgesi fresh işlem öncesi PostgreSQL dump’ından bellekte okunarak güncel belgeyle birebir karşılaştırıldı: aynı, mevcut 16 rapor korunmuş. Bu sayı önceki günün 14 raporlu eski kabul kaydından farklıdır; bu çalışmanın başlangıç yedeği esas alındı.
+- Öğrenci/başvuru/belge/komisyon fingerprint’leri işlem öncesiyle aynı. SMTP/OpenAI/OpenWeather kayıtları önceki güvenilir snapshot ile aynı; taşınan sekiz şifreli payload RAM’de doğrulandı, secret çıktısı üretilmedi.
+
+Kapsam kullanıcının yanıtıyla kesinleştirildi: **yalnız ayar/yapılandırma; ücret, burs, depozito tutarı ve içerik verileri sonra**. Bu alanlar değiştirilmedi. Kaynakta eksik görsel dosyaları, gerçek acente/kullanıcı bağı ve kırık üniversite referansları sessizce uydurularak tamamlanmaz; ilgili bekletmeler korunur.
+
