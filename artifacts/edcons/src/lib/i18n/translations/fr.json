@@ -3745,6 +3745,8 @@
     "badgeCatalog": "Catalogue",
     "badgeFulfilled": "Complété",
     "badgeUploadedAwaiting": "Téléchargé, en attente de validation",
+    "badgeDocumentsRequired": "Documents requis",
+    "badgeReviewRequired": "Révision requise",
     "requestDate": "Date de demande : {date}",
     "requestedBy": "Demandé par : {name}",
     "fulfilledOn": "Complété : {date}",

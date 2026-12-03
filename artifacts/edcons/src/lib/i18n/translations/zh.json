@@ -3694,6 +3694,8 @@
     "badgeCatalog": "目录",
     "badgeFulfilled": "已完成",
     "badgeUploadedAwaiting": "已上传,等待审核",
+    "badgeDocumentsRequired": "需要文件",
+    "badgeReviewRequired": "需要审核",
     "requestDate": "请求日期:{date}",
     "requestedBy": "请求人:{name}",
     "fulfilledOn": "完成日期:{date}",

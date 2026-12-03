@@ -3694,6 +3694,8 @@
     "badgeCatalog": "Catálogo",
     "badgeFulfilled": "Completado",
     "badgeUploadedAwaiting": "Subido, esperando revisión",
+    "badgeDocumentsRequired": "Se requieren documentos",
+    "badgeReviewRequired": "Revisión requerida",
     "requestDate": "Fecha de solicitud: {date}",
     "requestedBy": "Solicitado por: {name}",
     "fulfilledOn": "Completado: {date}",

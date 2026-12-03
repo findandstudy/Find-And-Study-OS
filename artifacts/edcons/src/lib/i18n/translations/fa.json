@@ -3694,6 +3694,8 @@
     "badgeCatalog": "کاتالوگ",
     "badgeFulfilled": "تکمیل شده",
     "badgeUploadedAwaiting": "بارگذاری شد، در انتظار بررسی",
+    "badgeDocumentsRequired": "مدارک لازم است",
+    "badgeReviewRequired": "بررسی لازم است",
     "requestDate": "تاریخ درخواست: {date}",
     "requestedBy": "درخواست‌کننده: {name}",
     "fulfilledOn": "تکمیل: {date}",

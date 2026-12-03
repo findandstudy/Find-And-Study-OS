@@ -20,6 +20,7 @@
     "test:dynamic-lead-sources": "tsx --test ./scripts/test-dynamic-lead-sources.ts",
     "test:pipeline-dialog-dismiss": "tsx --test ./scripts/test-pipeline-dialog-dismiss.ts",
     "test:table-pagination": "tsx --test ./scripts/test-table-pagination.ts",
+    "test:stage-readiness": "tsx --test ./scripts/test-stage-readiness.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

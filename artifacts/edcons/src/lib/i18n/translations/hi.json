@@ -3694,6 +3694,8 @@
     "badgeCatalog": "कैटलॉग",
     "badgeFulfilled": "पूर्ण",
     "badgeUploadedAwaiting": "अपलोड हुआ, समीक्षा प्रतीक्षित",
+    "badgeDocumentsRequired": "दस्तावेज़ आवश्यक हैं",
+    "badgeReviewRequired": "समीक्षा आवश्यक है",
     "requestDate": "अनुरोध तिथि: {date}",
     "requestedBy": "अनुरोधकर्ता: {name}",
     "fulfilledOn": "पूर्ण: {date}",

@@ -3745,6 +3745,8 @@
     "badgeCatalog": "كتالوج",
     "badgeFulfilled": "مكتمل",
     "badgeUploadedAwaiting": "تم التحميل، بانتظار المراجعة",
+    "badgeDocumentsRequired": "المستندات مطلوبة",
+    "badgeReviewRequired": "المراجعة مطلوبة",
     "requestDate": "تاريخ الطلب: {date}",
     "requestedBy": "طلب بواسطة: {name}",
     "fulfilledOn": "مكتمل: {date}",

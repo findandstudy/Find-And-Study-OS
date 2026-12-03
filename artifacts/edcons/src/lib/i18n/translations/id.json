@@ -3694,6 +3694,8 @@
     "badgeCatalog": "Katalog",
     "badgeFulfilled": "Selesai",
     "badgeUploadedAwaiting": "Diunggah, menunggu peninjauan",
+    "badgeDocumentsRequired": "Dokumen diperlukan",
+    "badgeReviewRequired": "Perlu ditinjau",
     "requestDate": "Tanggal permintaan: {date}",
     "requestedBy": "Diminta oleh: {name}",
     "fulfilledOn": "Selesai: {date}",

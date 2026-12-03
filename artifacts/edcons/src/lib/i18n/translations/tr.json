@@ -4146,6 +4146,8 @@
     "badgeCatalog": "Katalog",
     "badgeFulfilled": "Tamamlandı",
     "badgeUploadedAwaiting": "Yüklendi, onay bekliyor",
+    "badgeDocumentsRequired": "Belge gerekli",
+    "badgeReviewRequired": "İnceleme gerekli",
     "requestDate": "Talep tarihi: {date}",
     "requestedBy": "Talep eden: {name}",
     "fulfilledOn": "Tamamlandı: {date}",

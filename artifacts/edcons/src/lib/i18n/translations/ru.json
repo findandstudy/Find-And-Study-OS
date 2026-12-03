@@ -3745,6 +3745,8 @@
     "badgeCatalog": "Каталог",
     "badgeFulfilled": "Выполнено",
     "badgeUploadedAwaiting": "Загружено, ожидает проверки",
+    "badgeDocumentsRequired": "Требуются документы",
+    "badgeReviewRequired": "Требуется проверка",
     "requestDate": "Дата запроса: {date}",
     "requestedBy": "Запросил: {name}",
     "fulfilledOn": "Выполнено: {date}",

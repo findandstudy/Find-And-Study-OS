@@ -4205,6 +4205,8 @@
     "badgeCatalog": "Catalog",
     "badgeFulfilled": "Fulfilled",
     "badgeUploadedAwaiting": "Uploaded, awaiting review",
+    "badgeDocumentsRequired": "Documents required",
+    "badgeReviewRequired": "Review required",
     "requestDate": "Request date: {date}",
     "requestedBy": "Requested by: {name}",
     "fulfilledOn": "Fulfilled: {date}",
