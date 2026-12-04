@@ -1205,7 +1205,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/students.ts",
-      "sha256": "55f61a8efbcb7ff045195e67c4ad58b2238346b0f80d1f1cfcbc1a2f6c16be28",
+      "sha256": "d4e14b813415856237e9eeed64b8ac4a15343cf311335647d8d30b799f42466b",
       "routeRegistrations": 27,
       "requireAuth": 27,
       "requireRole": 16,
