@@ -27,8 +27,7 @@ import {
   Camera,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatMoney } from "@/lib/currency";
-import { normalizeCourseFinderCurrency } from "@/lib/courseFinderCurrency";
+import { formatCourseFinderCurrency, normalizeCourseFinderCurrency } from "@/lib/courseFinderCurrency";
 import { CourseFinderApiError, courseFinderApiFetch, isTransientCourseFinderError } from "@/components/course-finder/api";
 import {
   collectProposalStudyLevels,
@@ -179,12 +178,12 @@ export type PdfSettings = {
 
 const SHOW_COMMISSION_ROLES = ["super_admin", "agent", "sub_agent"];
 
-function formatCurrency(amount: number | null | undefined, currency = "USD") {
+function formatCurrency(amount: number | null | undefined, currency: unknown) {
   if (amount == null) return "—";
   // Catalog imports can contain a missing, lower-case, or otherwise invalid
   // currency value. Keep a malformed row from taking down the whole result
-  // grid; formatMoney normalizes the code and has a safe display fallback.
-  return formatMoney(amount, normalizeCourseFinderCurrency(currency), { maximumFractionDigits: 0 });
+  // grid; unknown currencies remain unconfirmed instead of being displayed as USD.
+  return formatCourseFinderCurrency(amount, currency);
 }
 
 function calcCommissionAmount(program: Program, agentShareRate?: number | null | undefined): number | null {
@@ -249,6 +248,7 @@ export default function CourseFinder() {
     currency: "USD",
     currencies: [],
     hasMultipleCurrencies: false,
+    hasUnknownCurrency: false,
     sampleFee: 0,
   });
   const [viewMode, setViewMode] = useState<"grid" | "list">(getInitialCourseFinderViewMode);
@@ -568,7 +568,9 @@ export default function CourseFinder() {
     setPreparingPdfMarkup(true);
     try {
       const selected = await loadSelectedPrograms();
-      setPdfFeeContext(getProposalFeeAdjustmentContext(selected));
+      const context = getProposalFeeAdjustmentContext(selected);
+      if (context.hasUnknownCurrency) throw new Error("Confirm the selected programs' currencies before changing monetary fees.");
+      setPdfFeeContext(context);
       setMarkupModalOpen(true);
     } catch (err: any) {
       toast({
@@ -590,7 +592,7 @@ export default function CourseFinder() {
     try {
       const selected = await loadSelectedPrograms();
       const feeContext = getProposalFeeAdjustmentContext(selected);
-      if (pdfMarkup !== 0 && feeContext.hasMultipleCurrencies) {
+      if (pdfMarkup !== 0 && (feeContext.hasMultipleCurrencies || feeContext.hasUnknownCurrency)) {
         throw new Error("PDF fee adjustment requires all selected programs to use the same currency.");
       }
       const settings = await queryClient.fetchQuery<PdfSettings>({
@@ -1242,7 +1244,7 @@ export default function CourseFinder() {
               setPdfMarkup(amount);
               if (amount !== 0) setHideServiceFee(false);
             }}
-            currency={normalizeCourseFinderCurrency(pdfFeeContext.currency)}
+            currency={pdfFeeContext.currency}
             sampleFee={pdfFeeContext.sampleFee}
             allowNegative={!!canUseNegativeMarkup}
             hasMultipleCurrencies={pdfFeeContext.hasMultipleCurrencies}

@@ -400,6 +400,18 @@ test("rendered proposal PDF survives blank and malformed legacy currencies", asy
     const pdf = await getDocument({ data: new Uint8Array(document.output("arraybuffer")), disableWorker: true }).promise;
     const page = await pdf.getPage(1), content = await page.getTextContent();
     const text = content.items.map(item => "str" in item ? item.str : "").join(" ");
-    assert.match(text, /\$5,100/);assert.doesNotMatch(text, /not-a-currency|NaN|undefined/);
+    if (currency === "usd") assert.match(text, /\$5,100/);
+    else assert.doesNotMatch(text, /\$[\d,]+|USD\s*[\d,]+/);
+    assert.doesNotMatch(text, /not-a-currency|NaN|undefined/);
   }
+});
+
+test("unknown currencies never become USD in the generated proposal", async () => {
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const doc = await buildProposalPdf({ programs: [{ ...sampleProgram, currency: null }], generatedAt: new Date("2026-12-04T10:00:00Z") });
+  const pdf = await getDocument({ data: new Uint8Array(doc.output("arraybuffer")), disableWorker: true }).promise;
+  const texts: string[] = [];
+  for (let n = 1; n <= pdf.numPages; n++) { const page = await pdf.getPage(n); const content = await page.getTextContent(); texts.push(content.items.map((item: any) => item.str || "").join(" ")); }
+  assert.doesNotMatch(texts.join(" "), /\$[\d,]+|USD\s*[\d,]+/);
+
 });

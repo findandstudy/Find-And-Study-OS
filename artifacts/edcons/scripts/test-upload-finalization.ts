@@ -19,7 +19,7 @@ const genericConsumers = files.filter((file) =>
 assert.ok(genericConsumers.length >= 18, "generic upload inventory unexpectedly shrank");
 for (const file of genericConsumers) {
   const source = readFileSync(file, "utf8");
-  assert.match(source, /uploadAndFinalizeObject|uploadDocumentFile/,
+  assert.match(source, /uploadAndFinalizeObject|uploadDocumentFile|await finalizeObjectUpload\(/,
     `${path.relative(root, file)} must finalize its generic object upload`);
 }
 

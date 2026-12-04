@@ -69,16 +69,16 @@ test("course finder rows reference the cached logo endpoint instead of inline da
   );
 });
 
-test("invalid catalog currencies fall back without crashing the card renderer", () => {
+test("invalid catalog currencies remain unknown without crashing or inventing a price currency", () => {
   assert.equal(normalizeCourseFinderCurrency("usd"), "USD");
-  assert.equal(normalizeCourseFinderCurrency(""), "USD");
-  assert.equal(normalizeCourseFinderCurrency("not-a-currency"), "USD");
+  assert.equal(normalizeCourseFinderCurrency(""), null);
+  assert.equal(normalizeCourseFinderCurrency("not-a-currency"), null);
   assert.equal(
     sanitizeCourseFinderProgram({ ...program, currency: "not-a-currency" }, {
       contacts: true,
       internalFees: true,
       serviceFee: true,
     }).currency,
-    "USD",
+    null,
   );
 });

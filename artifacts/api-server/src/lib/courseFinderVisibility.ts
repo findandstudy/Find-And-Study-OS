@@ -9,20 +9,11 @@ export type CourseFinderProgramVisibility = {
  * catalog rows can contain an empty, lower-case, or non-ISO currency value;
  * letting that value cross the API boundary makes one bad card crash the
  * entire React tree with RangeError: Invalid currency code. Keep the catalog
- * row visible and use the platform's safe display currency instead.
+ * row visible without inventing a currency for its fee.
  */
-export function normalizeCourseFinderCurrency(value: unknown): string {
-  const candidate = typeof value === "string" ? value.trim().toUpperCase() : "";
-  if (!candidate) return "USD";
-  try {
-    new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: candidate,
-    }).format(0);
-    return candidate;
-  } catch {
-    return "USD";
-  }
+export function normalizeCourseFinderCurrency(value: unknown): string | null {
+  const code = typeof value === "string" ? value.trim() : "";
+  return /^[A-Za-z]{3}$/.test(code) ? code.toUpperCase() : null;
 }
 
 /**

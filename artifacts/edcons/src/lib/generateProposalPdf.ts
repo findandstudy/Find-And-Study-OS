@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf";
-import { normalizeCourseFinderCurrency as normalizeCurrency } from "./courseFinderCurrency";
+import { formatCourseFinderCurrency, normalizeCourseFinderCurrency as normalizeCurrency } from "./courseFinderCurrency";
 
 export type ProposalProgramData = {
   id: number;
@@ -118,21 +118,12 @@ export function proposalPdfText(value: unknown): string {
     .replace(/[^\x20-\x7E]/g, "");
 }
 
-function fmt(amount: number | null | undefined, currency = "USD"): string {
-  if (amount == null || !Number.isFinite(amount)) return "-";
-  try {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: normalizeCurrency(currency),
-      maximumFractionDigits: 0,
-    }).format(amount);
-  } catch {
-    return `${normalizeCurrency(currency)} ${Math.round(amount).toLocaleString("en-US")}`;
-  }
+function fmt(amount: number | null | undefined, currency: unknown): string {
+  return formatCourseFinderCurrency(amount, currency).replace("—", "-");
 }
-
-function feeOrFree(amount: number | null | undefined, currency: string): string {
-  if (amount == null || amount <= 0) return "Free";
+function feeOrFree(amount: number | null | undefined, currency: string | null): string {
+  if (amount == null || !Number.isFinite(amount) || amount < 0) return "-";
+  if (amount === 0) return "Free";
   return fmt(amount, currency);
 }
 
@@ -654,7 +645,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
       .filter((value): value is number => value != null);
     const minTuition = tuitionValues.length ? Math.min(...tuitionValues) : null;
     const maxTuition = tuitionValues.length ? Math.max(...tuitionValues) : null;
-    const displayCurrency = commonValue(programs.map((program) => program.currency), "USD");
+    const displayCurrency = commonValue(programs.map((program) => normalizeCurrency(program.currency)), "");
     const publicCount = programs.filter(
       (program) => normaliseType(program.universityType) === "public",
     ).length;
@@ -760,9 +751,9 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
           : "Lowest listed tuition",
         program: firstYearLowest?.program || lowestTuition,
         detail: firstYearLowest
-          ? `${fmt(firstYearLowest.total, firstYearLowest.program.currency || "USD")} including visible fees`
+          ? `${fmt(firstYearLowest.total, firstYearLowest.program.currency)} including visible fees`
           : lowestTuition
-            ? `${fmt(effectiveTuition(lowestTuition), lowestTuition.currency || "USD")} ${getProposalFeeType(lowestTuition).toLowerCase()}`
+            ? `${fmt(effectiveTuition(lowestTuition), lowestTuition.currency)} ${getProposalFeeType(lowestTuition).toLowerCase()}`
             : "Tuition not available",
         color: success,
       },
@@ -776,7 +767,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
         detail: biggestDiscount
           ? `${discountData(biggestDiscount)?.percent}% discount - save ${fmt(
               discountData(biggestDiscount)?.saving,
-              biggestDiscount.currency || "USD",
+              biggestDiscount.currency,
             )}`
           : "Compare the application fee",
         color: WARNING,
@@ -787,7 +778,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
         detail: (istanbulLowest || lowestTuition)
           ? `${fmt(
               effectiveTuition(istanbulLowest || lowestTuition),
-              (istanbulLowest || lowestTuition)?.currency || "USD",
+              (istanbulLowest || lowestTuition)?.currency,
             )} ${getProposalFeeType(istanbulLowest || lowestTuition).toLowerCase()}`
           : "Review the selected options",
         color: accent,

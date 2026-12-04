@@ -9,6 +9,7 @@ export type ProposalFeeAdjustmentContext = {
   currency: string;
   currencies: string[];
   hasMultipleCurrencies: boolean;
+  hasUnknownCurrency: boolean;
   sampleFee: number;
 };
 
@@ -20,7 +21,8 @@ export type ProposalFeeAdjustmentContext = {
 export function getProposalFeeAdjustmentContext(
   programs: ProposalFeeAdjustmentProgram[],
 ): ProposalFeeAdjustmentContext {
-  const currencies = [...new Set(programs.map((program) => normalizeCourseFinderCurrency(program.currency)))];
+  const normalized = programs.map((program) => normalizeCourseFinderCurrency(program.currency));
+  const currencies = [...new Set(normalized.filter((code): code is string => code !== null))];
   const sampleFee = programs
     .map((program) => program.serviceFeeAmount)
     .find((amount): amount is number => amount != null && Number.isFinite(amount) && amount > 0) ?? 0;
@@ -29,6 +31,7 @@ export function getProposalFeeAdjustmentContext(
     currency: currencies.length === 1 ? currencies[0] : "USD",
     currencies,
     hasMultipleCurrencies: currencies.length > 1,
+    hasUnknownCurrency: normalized.some(code => code === null),
     sampleFee,
   };
 }

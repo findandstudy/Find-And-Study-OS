@@ -42,6 +42,7 @@ import {
   findProgramIdentityCollisions,
   type BulkImportProgress,
 } from "@/lib/catalogBulkImport";
+import { filterUniversityCityOptions } from "@/lib/universityCitySearch";
 
 /* ─── helpers ──────────────────────────────────────────────── */
 
@@ -1696,12 +1697,22 @@ function UniversitiesTab() {
   });
   const uniCities: string[] = Array.isArray(uniCitiesResp) ? uniCitiesResp : [];
 
-  const { data: formCitiesResp } = useQuery({
+  const formCitiesQuery = useQuery({
     queryKey: ["form-cities-uni", selCountryId],
-    queryFn: () => api(`/api/cities?countryId=${selCountryId}&limit=500`),
-    enabled: selCountryId != null,
+    queryFn: () => fetchAllRows<City>(`/api/cities?countryId=${selCountryId}`, 1000),
+    enabled: form !== null && selCountryId != null,
   });
-  const formCities: City[] = formCitiesResp?.data ?? [];
+  const formCountryCode = allCountries.find(country => country.id === selCountryId)?.code;
+  const formCityOptions = useMemo(() => {
+    const options = [
+      { value: "__none__", label: t("catalogPage.noCity") },
+      ...(formCitiesQuery.data ?? []).map(city => ({ value: city.name, label: city.name })),
+    ];
+    if (form?.city && !options.some(option => option.value === form.city)) {
+      options.push({ value: form.city, label: form.city });
+    }
+    return options;
+  }, [form?.city, formCitiesQuery.data, t]);
 
   useEffect(() => {
     if (!form?.country || selCountryId != null || allCountries.length === 0) return;
@@ -2025,13 +2036,20 @@ function UniversitiesTab() {
                     className="mt-1"
                     value={form?.city ?? ""}
                     onValueChange={v => setF({ city: v === "__none__" ? null : (v || null) })}
-                    disabled={!selCountryId}
-                    placeholder={selCountryId ? t("catalogPage.selectCity") : t("catalogPage.selectCountryFirst")}
-                    options={[
-                      { value: "__none__", label: t("catalogPage.noCity") },
-                      ...formCities.map(c => ({ value: c.name, label: c.name })),
-                    ]}
+                    disabled={!selCountryId || formCitiesQuery.isLoading || (formCitiesQuery.isError && !formCitiesQuery.data)}
+                    placeholder={selCountryId
+                      ? t(formCitiesQuery.isLoading ? "common.loading" : "catalogPage.selectCity")
+                      : t("catalogPage.selectCountryFirst")}
+                    searchPlaceholder={t("common.searchPlaceholder")}
+                    emptyMessage={t("common.noResults")}
+                    options={formCityOptions}
+                    filterOptions={(options, search) => filterUniversityCityOptions(options, search, formCountryCode)}
                   />
+                  {selCountryId && formCitiesQuery.isError && (
+                    <Button type="button" variant="link" className="h-auto px-0" onClick={() => void formCitiesQuery.refetch()}>
+                      {t("common.retry")}
+                    </Button>
+                  )}
                 </div>
                 <div>
                   <Label>{t("catalogPage.universityType")}</Label>

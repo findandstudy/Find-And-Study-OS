@@ -1160,7 +1160,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/storage.ts",
-      "sha256": "ef8e0d91ae07c1be37a87a7e3cc3d456ccf9c4ad9cb47668b9382d9e31e2c725",
+      "sha256": "dfa84036a95be21f7c55e0ef9ac5a1bb5df094c7b03dcc21f6acd7177a3e541f",
       "routeRegistrations": 7,
       "requireAuth": 6,
       "requireRole": 0,
