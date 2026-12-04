@@ -34,6 +34,11 @@ test("Reserves and uploads through the same CSRF-protected session before settin
       });
       return Response.json({ uploadURL, objectPath });
     }
+    if (url === "/api/storage/uploads/finalize") {
+      assert.equal(init.method, "POST");
+      assert.deepEqual(JSON.parse(String(init.body)), { objectPath });
+      return Response.json({ ok: true });
+    }
     assert.equal(url, uploadURL);
     assert.equal(init.method, "PUT");
     assert.equal(new Headers(init.headers).get("content-type"), "image/png");
@@ -41,7 +46,7 @@ test("Reserves and uploads through the same CSRF-protected session before settin
     return Response.json({ ok: true });
   });
   assert.equal(await uploadPopupImage(image), `/api/storage/objects/${key}`);
-  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(fetch.mock.callCount(), 3);
 });
 
 test("Rejects unsupported, mislabeled and empty files before requesting storage", async (t) => {
@@ -72,4 +77,13 @@ test("The failed byte upload does not return an image URL", async (t) => {
     ? Response.json({ uploadURL, objectPath })
     : Response.json({ error: "Storage unavailable" }, { status: 503 }));
   await assert.rejects(uploadPopupImage(image), { status: 503 });
+});
+
+test("A failed finalization never returns a usable popup image URL", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url.endsWith("request-url")) return Response.json({ uploadURL, objectPath });
+    if (url.endsWith("finalize")) return Response.json({ error: "Finalization denied" }, { status: 403 });
+    return Response.json({ ok: true });
+  });
+  await assert.rejects(uploadPopupImage(image), /Finalization denied/);
 });

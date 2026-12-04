@@ -76,6 +76,8 @@ test("Application routes let the admin upload a popup image and the targeted age
       const upload = await put(admin.cookie, Uint8Array.from(png));
       assert.equal(upload.status, 200, await upload.clone().text());
       assert.deepEqual(await upload.json(), { ok: true, replayed: false });
+      const finalized = await post("/api/storage/uploads/finalize", admin.cookie, { objectPath });
+      assert.equal(finalized.status, 200, await finalized.clone().text());
 
       const imageUrl = `/api/storage/objects${objectPath.slice("/objects".length)}`;
       const create = await post("/api/popups", admin.cookie, {

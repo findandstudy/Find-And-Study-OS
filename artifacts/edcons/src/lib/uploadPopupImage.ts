@@ -1,4 +1,5 @@
 import { customFetch } from "@workspace/api-client-react";
+import { finalizeObjectUpload } from "./finalizeObjectUpload";
 
 export const POPUP_IMAGE_ACCEPT = "image/jpeg,image/png,image/webp";
 const EXTENSIONS = new Map([
@@ -47,6 +48,7 @@ export async function uploadPopupImage(file: File): Promise<string> {
     body: file,
   });
   if (uploaded?.ok !== true) throw new Error("The server did not confirm the image upload.");
+  await finalizeObjectUpload(upload.objectPath);
 
   return `/api/storage/objects${upload.objectPath.slice("/objects".length)}`;
 }
