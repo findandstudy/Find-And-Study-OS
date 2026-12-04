@@ -1,0 +1,213 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-04",
+  "environment": "staging",
+  "runtimeCodeCommit": "77f9df6327a4d35162df2b1bcc8ad4d3b8a5d97b",
+  "releaseId": "staging-20261204T191827Z-77f9df6327a4",
+  "databaseLedger": 155,
+  "applyModified": false,
+  "finalCodeJobs": {
+    "sourceCommit": "77f9df6327a4d35162df2b1bcc8ad4d3b8a5d97b",
+    "rows": [
+      {
+        "name": "typecheck",
+        "exitCode": 0,
+        "seconds": 27.98
+      },
+      {
+        "name": "security",
+        "exitCode": 0,
+        "seconds": 115.4
+      },
+      {
+        "name": "finance-policy",
+        "exitCode": 0,
+        "seconds": 7.5
+      },
+      {
+        "name": "fee-postgres",
+        "exitCode": 0,
+        "seconds": 6.0
+      },
+      {
+        "name": "api-build",
+        "exitCode": 0,
+        "seconds": 2.18
+      },
+      {
+        "name": "role-inventory",
+        "exitCode": 0,
+        "seconds": 0.19
+      },
+      {
+        "name": "writer-inventory",
+        "exitCode": 0,
+        "seconds": 0.64
+      }
+    ]
+  },
+  "broadBaseJobs": {
+    "sourceCommit": "ae1a6e05fa6f232387bafec8027865bd04f87754",
+    "rows": [
+      {
+        "name": "workspace-typecheck",
+        "exitCode": 0,
+        "seconds": 84.54
+      },
+      {
+        "name": "security",
+        "exitCode": 0,
+        "seconds": 65.84
+      },
+      {
+        "name": "functional",
+        "exitCode": 0,
+        "seconds": 55.73
+      },
+      {
+        "name": "finance-policy",
+        "exitCode": 0,
+        "seconds": 3.57
+      },
+      {
+        "name": "owned-corridors",
+        "exitCode": 0,
+        "seconds": 34.27
+      },
+      {
+        "name": "frontend-build",
+        "exitCode": 0,
+        "seconds": 46.44
+      },
+      {
+        "name": "profile-browser",
+        "exitCode": 0,
+        "seconds": 32.35
+      },
+      {
+        "name": "language-browser",
+        "exitCode": 0,
+        "seconds": 14.89
+      },
+      {
+        "name": "finance-browser",
+        "exitCode": 0,
+        "seconds": 8.78
+      },
+      {
+        "name": "api-build",
+        "exitCode": 0,
+        "seconds": 2.24
+      },
+      {
+        "name": "role-inventory",
+        "exitCode": 0,
+        "seconds": 0.19
+      },
+      {
+        "name": "writer-inventory",
+        "exitCode": 0,
+        "seconds": 0.58
+      },
+      {
+        "name": "source-byte-regression",
+        "exitCode": 0,
+        "seconds": 0.27
+      }
+    ]
+  },
+  "stagingAccess": {
+    "checks": 96,
+    "pass": 96,
+    "skipped": 0,
+    "businessMutations": 0
+  },
+  "boundedPerformance": {
+    "maxConcurrency": 3,
+    "summary": [
+      {
+        "path": "/en",
+        "requests": 9,
+        "http200": 9,
+        "p50Ms": 174.97,
+        "p95Ms": 192.96,
+        "maxMs": 192.96
+      },
+      {
+        "path": "/en/programs",
+        "requests": 9,
+        "http200": 9,
+        "p50Ms": 166.28,
+        "p95Ms": 203.69,
+        "maxMs": 203.69
+      },
+      {
+        "path": "/en/countries",
+        "requests": 9,
+        "http200": 9,
+        "p50Ms": 175.75,
+        "p95Ms": 573.98,
+        "maxMs": 573.98
+      },
+      {
+        "path": "/api/health",
+        "requests": 9,
+        "http200": 9,
+        "p50Ms": 164.99,
+        "p95Ms": 183.92,
+        "maxMs": 183.92
+      },
+      {
+        "path": "/api/public/countries?limit=50",
+        "requests": 9,
+        "http200": 9,
+        "p50Ms": 173.32,
+        "p95Ms": 195.0,
+        "maxMs": 195.0
+      },
+      {
+        "path": "/api/course-finder?limit=10",
+        "requests": 9,
+        "http200": 9,
+        "p50Ms": 171.04,
+        "p95Ms": 329.22,
+        "maxMs": 329.22
+      }
+    ],
+    "loadTest": false
+  },
+  "protectedData": {
+    "tables": 23,
+    "storageFiles": 374,
+    "storageBytes": 31010074,
+    "unchanged": true,
+    "evidence": "operator read-only aggregate/hash checks before and after final staged UAT"
+  },
+  "backup": {
+    "databaseBytes": 22963708,
+    "isolatedRestoreComparedTables": 10,
+    "sameHostStorageRestoreFiles": 374,
+    "offsiteVerified": false
+  },
+  "ci": {
+    "run": "https://github.com/findandstudy/Find-And-Study-OS/actions/runs/47405021804",
+    "status": "not-started",
+    "reason": "account locked due to a billing issue",
+    "passed": false
+  },
+  "runtime": {
+    "uidGid": "10042:10042",
+    "readonlyRootfs": true,
+    "capDrop": [
+      "ALL"
+    ],
+    "noNewPrivileges": true,
+    "cpus": 2,
+    "memoryBytes": 2147483648,
+    "pidsLimit": 256,
+    "restartCount": 0,
+    "health": "healthy"
+  },
+  "readiness": "Not unconditionally ready for product handover or replacing Apply; see open verification boundaries in final-audit.md",
+  "localOwnedFixturesRemoved": true
+}
