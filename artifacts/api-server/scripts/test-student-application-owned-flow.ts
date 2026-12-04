@@ -221,10 +221,23 @@ test("owned student document-to-application flow preserves documents and no-agen
       .insert(programTranslationsTable)
       .values({
         programId: translated.id,
-        locale: "en",
+        locale: "tr",
         name: "TEST PUBLISHED NAME",
         status: "published",
+        sourceHash: "a".repeat(64),
         refundProcess: "TEST published refund text",
+      })
+      .onConflictDoUpdate({
+        target: [
+          programTranslationsTable.programId,
+          programTranslationsTable.locale,
+        ],
+        set: {
+          name: "TEST PUBLISHED NAME",
+          status: "published",
+          sourceHash: "a".repeat(64),
+          refundProcess: "TEST published refund text",
+        },
       });
     x = await request(owner, "/api/course-finder/apply", "POST", {
       programId: translated.id,
