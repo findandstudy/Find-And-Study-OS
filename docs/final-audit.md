@@ -86,6 +86,8 @@ Gerçek render'da86.25/100 toplamı kart sınırına yaklaşıp kesiliyordu. Yal
 
 İlk production audit59 danışma/16 paket ailesi (2critical,17high,31moderate,9low) verdi; bu59 erişilebilir exploit demek değildir. Örneğin proxy-addr kritik advisory subnet trust koşulunda; uygulama numeric trustproxy1 kullanır. cross-spawn kritik Windows batch koşulunda; staging Linux. Buna rağmen kurulu etkilenen grafik hedefli patch'lerle yenilendi. Nodemailer/sharp ve transitif parser/URL/sanitizer paketleri sabitlendi; framework toplu yükseltmesi yapılmadı. Zod4.6.6 geçişi `.issues`, iki parametreli record ve14 coerce UUID pipe uyumluluğu gerektirdi; generator sonrası dar/idempotent normalizasyon kalıcılaştırıldı. Yeni frozen Linux kurulumunda runtime mail oluşturma/native image/PDF ve giriş doğrulama testleri zorunludur. Final audit sonucu sürüm ekindedir.
 
+Zod4 partial altında gönderilmeyen alanlara default yazılması da yakalandı. `sparsePartial` yalnız gelen üst alanları günceller; explicit null/false/0 değerlerini ve gönderilen nested alanın default doğrulamasını korur. Altı helper ve13 gerçek persona-route senaryosu geçti; ilgili staff/pipeline/config PATCH tüketicileri de güncellendi.
+
 Kaynaklar: [OWASP ASVS](https://asvs.owasp.org/), [proxy-addr maintainer advisory](https://github.com/jshttp/proxy-addr/security/advisories/GHSA-jqcg-44mw-7w3h), [cross-spawn maintainer advisory](https://github.com/moxystudio/node-cross-spawn/security/advisories/GHSA-ghv9-86vm-4v8m). Bu inceleme ASVS sertifikasyonu değildir.
 
 ### F-09 — P1: Karma dövizden yanlış net
@@ -230,7 +232,7 @@ Komutlar exact pnpm10.33.2 ve commit77 ile yeni frozen install üzerinde çalı�
 | `pnpm --filter @workspace/api-server run test:delivery-finance-policy` | Son77 actual-router/doubles/Excel parse15 test |
 | `pnpm --filter @workspace/api-server exec tsx --test scripts/test-service-fee-policy-postgres.ts` | Son77 disposable gerçek PG6 test |
 | `DB_POOL_MAX=1 ... tsx --test scripts/test-exam-catalog-transaction-postgres.ts` | Ayrı process; uncommitted catalog visible, waitingCount0; ae1 runtime executor son77’de aynı |
-| `node lib/db/test-migration-source-bytes.mjs` | Exact bytes kabul; CRLF/SQL drift reddi |
+| `pnpm run test:migration-source-bytes` | Exact bytes kabul; CRLF/SQL drift reddi |
 | `node scripts/audit-legacy-role-gates.mjs` / `node scripts/audit-tenant-writers.mjs` | Son77 normal drift PASS; strict foundation kabulü değildir |
 | `pnpm --filter @workspace/edcons run build` | Canonical final77 image build içinde246 test + i18n/SSR/Vite/asset budget PASS |
 | `node lib/db/run-staging-migrations.mjs` | Yalnız guarded staging build image; exact source/DB/backup/prefix doğrulaması ile155/155 PASS |
@@ -239,10 +241,10 @@ Komutlar exact pnpm10.33.2 ve commit77 ile yeni frozen install üzerinde çalı�
 | Bulgu | Başlıca değişen dosyalar (repo köküne göre) | Doğrulama girişi |
 |---|---|---|
 | F-01/03/12 | `artifacts/api-server/src/routes/course-finder.ts`, `src/lib/agentCommission.ts`, `lib/db/drizzle/0154_application_creation_request_receipts.sql` | `test-student-application-owned-flow.ts`, `test-course-finder-application-idempotency-postgres.ts` |
-| F-02/09/10/14 | `artifacts/api-server/src/routes/finance.ts`, `lib/api-zod/src/financeCurrency.ts`, `artifacts/edcons/src/pages/staff/finance.tsx` | `test-staff-payout-atomicity-postgres.ts`, `test-finance-currency-service-fee-policy.ts`, `test-service-fee-policy-postgres.ts` |
+| F-02/09/10/14 | `artifacts/api-server/src/routes/finance.ts`, `lib/api-zod/src/financeCurrency.ts`, `artifacts/edcons/src/pages/staff/Finance.tsx` | `test-staff-payout-atomicity-postgres.ts`, `test-finance-currency-service-fee-policy.ts`, `test-service-fee-policy-postgres.ts` |
 | F-04 | `artifacts/api-server/src/routes/documents.ts`, `src/routes/leads.ts` | `test-document-mutation-target-scope.ts` |
-| F-05/06/11 | `artifacts/api-server/src/routes/students.ts`, `src/lib/examCatalog.ts`, `artifacts/edcons/src/pages/student/account.tsx` ve ortak application/intake tüketicileri | `test-self-profile-concurrency-postgres.ts`, `test-exam-catalog-transaction-postgres.ts`, profil/dil built-browser senaryoları |
-| F-07 | Vize boarding PDF score typography | Gerçek Chromium + Poppler EN/ZH/AR sentetik rapor render |
+| F-05/06/11 | `artifacts/api-server/src/routes/students.ts`, `src/lib/examCatalog.ts`, `artifacts/edcons/src/pages/student/Account.tsx` ve ortak application/intake tüketicileri | `test-self-profile-concurrency-postgres.ts`, `test-exam-catalog-transaction-postgres.ts`, profil/dil built-browser senaryoları |
+| F-07 | `artifacts/api-server/src/lib/visaPreparation/reportBoarding.ts` typography | Gerçek Chromium + Poppler EN/ZH/AR sentetik rapor render |
 | F-08 | workspace package manifest/lock, API validation schemas, Orval normalization hook | Frozen install, dependency audit, native runtime/PDF ve full security/typecheck |
 | F-13 | `lib/db/verify-migration-source-bytes.mjs`, `deploy/staging/Dockerfile` | Source-byte fixture + canonical fresh/prefix + staged runner |
 
