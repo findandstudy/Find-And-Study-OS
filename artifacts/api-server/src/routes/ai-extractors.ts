@@ -1,3 +1,4 @@
+import { sparsePartial } from "../lib/zodPatch";
 import { Router, type IRouter, json } from "express";
 import { z } from "zod";
 import { db, aiExtractorsTable, aiExtractorRunsTable, auditLogsTable, embedWidgetsTable } from "@workspace/db";
@@ -167,7 +168,7 @@ router.put(
       res.status(400).json({ error: "Invalid id" });
       return;
     }
-    const parsed = extractorSchema.partial().safeParse(req.body);
+    const parsed = sparsePartial(extractorSchema).safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: "Invalid payload", details: parsed.error.flatten() });
       return;

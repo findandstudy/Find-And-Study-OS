@@ -1480,7 +1480,10 @@ function connection<T extends z.ZodTypeAny>(
     .transform((v) => {
       if (v == null) return { nodes: [] as z.infer<T>[] };
       if (Array.isArray(v)) return { nodes: v };
-      if ("edges" in v) return { nodes: v.edges.map((e) => e.node) };
+      // The union above already validates every edge with the supplied node
+      // schema. Zod 4's conditional optional-key inference cannot retain that
+      // generic property name, so narrow only its TypeScript representation.
+      if ("edges" in v) return { nodes: v.edges.map((e) => (e as { node: z.infer<T> }).node) };
       return v;
     }) as z.ZodType<{ nodes: z.infer<T>[] }>;
 }

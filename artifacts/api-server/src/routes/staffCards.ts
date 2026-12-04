@@ -1,3 +1,4 @@
+import { sparsePartial } from "../lib/zodPatch";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { cascadeStudentAssignment } from "../lib/leadAssignment";
 import { z } from "zod";
@@ -706,7 +707,7 @@ router.patch("/staff-cards/:userId/salary-payments/:id", requireAuth, requireSta
   const userId = parsePositiveRouteId(req.params.userId);
   const id = parsePositiveRouteId(req.params.id);
   if (userId === null || id === null) { res.status(400).json({ error: "Invalid id" }); return; }
-  const parsed = salaryBodySchema.partial().safeParse(req.body);
+  const parsed = sparsePartial(salaryBodySchema).safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Invalid body" }); return; }
   const d = parsed.data;
   const updates: Record<string, unknown> = {};
@@ -793,7 +794,7 @@ router.patch("/staff-cards/:userId/commissions/:id", requireAuth, requireStaffCa
   const userId = parsePositiveRouteId(req.params.userId);
   const id = parsePositiveRouteId(req.params.id);
   if (userId === null || id === null) { res.status(400).json({ error: "Invalid id" }); return; }
-  const parsed = commissionBodySchema.partial().safeParse(req.body);
+  const parsed = sparsePartial(commissionBodySchema).safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Invalid body" }); return; }
   const d = parsed.data;
   const updates: Record<string, unknown> = {};

@@ -345,7 +345,7 @@ router.post("/auth/register", async (req: Request, res: Response) => {
 
   const pwdResult = PasswordSchema.safeParse(password);
   if (!pwdResult.success) {
-    res.status(400).json({ error: pwdResult.error.errors[0]?.message || "Invalid password" });
+    res.status(400).json({ error: pwdResult.error.issues[0]?.message || "Invalid password" });
     return;
   }
   if(matchingProfile?.success&&await rejectInvalidExamScores(res,matchingProfile.data))return;
@@ -730,7 +730,7 @@ router.post("/auth/set-password", async (req: Request, res: Response) => {
 
   const pwdResult = PasswordSchema.safeParse(password);
   if (!pwdResult.success) {
-    res.status(400).json({ error: pwdResult.error.errors[0]?.message || "Invalid password" });
+    res.status(400).json({ error: pwdResult.error.issues[0]?.message || "Invalid password" });
     return;
   }
 

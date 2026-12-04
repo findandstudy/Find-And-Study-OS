@@ -579,7 +579,11 @@ test("finance ledger mutations are serialized, positive, and idempotent", () => 
   assert.match(financeRouteSource, /finance:agent:/);
   assert.match(financeRouteSource, /finance:commission:/);
   assert.match(financeRouteSource, /db\.transaction\(async/);
-  assert.match(financeUiSource, /"Idempotency-Key": crypto\.randomUUID\(\)/);
+  // Retries of the same form command must retain their key; generating a fresh
+  // key per fetch permits a duplicate payment after a lost response.
+  assert.equal((financeUiSource.match(/"Idempotency-Key": pendingPayment\.current\.key/g) || []).length, 4);
+  assert.equal((financeUiSource.match(/paymentAttempt\(pendingPayment\.current, body\)/g) || []).length, 4);
+  assert.doesNotMatch(financeUiSource, /"Idempotency-Key": crypto\.randomUUID\(\)/);
   assert.match(financeMigrationSource, /CHECK \("amount" > 0\) NOT VALID/);
   assert.match(financeMigrationSource, /finance_mutation_requests_key_uidx/);
 });

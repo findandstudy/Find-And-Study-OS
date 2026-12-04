@@ -105,7 +105,7 @@ function validateRuntime(stdout) {
   if (Object.keys(value).sort().join() !== [...expected].sort().join()
     || value.platform !== "linux" || !["x64", "arm64"].includes(value.arch)
     || !/^v\d+\.\d+\.\d+$/.test(value.node)
-    || value.sharp !== "0.35.4" || value.portalSharp !== "0.35.4" || value.nodemailer !== "9.1.1"
+    || value.sharp !== "0.35.5" || value.portalSharp !== "0.35.5" || value.nodemailer !== "10.1.4"
     || !/^\d+\.\d+\.\d+$/.test(value.heif)) reject("RUNTIME_DEPENDENCY_MISMATCH");
   return value;
 }
@@ -139,8 +139,8 @@ async function snapshotCheckout() {
   const portalPackage = JSON.parse(await readFile(path.join(root, "lib/portal-runner/package.json"), "utf8"));
   if (rootPackage.name !== "workspace" || rootPackage.packageManager !== "pnpm@10.33.2"
     || apiPackage.name !== "@workspace/api-server" || portalPackage.name !== "@workspace/portal-runner"
-    || apiPackage.dependencies.sharp !== "0.35.4" || portalPackage.dependencies.sharp !== "0.35.4"
-    || apiPackage.dependencies.nodemailer !== "9.1.1") reject("CHECKOUT_DEPENDENCY_MISMATCH");
+    || apiPackage.dependencies.sharp !== "0.35.5" || portalPackage.dependencies.sharp !== "0.35.5"
+    || apiPackage.dependencies.nodemailer !== "10.1.4") reject("CHECKOUT_DEPENDENCY_MISMATCH");
   return { root, fingerprints };
 }
 

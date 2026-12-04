@@ -18,9 +18,9 @@ function atLeast(actual: string, minimum: string): boolean {
 
 test("API and portal runner both resolve patched sharp; mailer is patched", async () => {
   const portalRequire = createRequire(new URL("../../../lib/portal-runner/package.json", import.meta.url));
-  assert.ok(atLeast(sharp.versions.sharp, "0.35.4"));
-  assert.ok(atLeast(portalRequire("sharp").versions.sharp, "0.35.4"));
-  assert.ok(atLeast(require("nodemailer/package.json").version, "9.1.1"));
+  assert.ok(atLeast(sharp.versions.sharp, "0.35.5"));
+  assert.ok(atLeast(portalRequire("sharp").versions.sharp, "0.35.5"));
+  assert.ok(atLeast(require("nodemailer/package.json").version, "10.1.4"));
   assert.ok(atLeast(sharp.versions.heif, "1.23.2"));
 });
 

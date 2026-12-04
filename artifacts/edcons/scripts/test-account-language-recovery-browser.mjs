@@ -29,7 +29,15 @@ try {
     const errors = [], writes = [], unexpectedWrites = [];
     let savedLanguage = "en", patchStatus = 503, releasePatch;
     page.on("pageerror", error => errors.push(error.message));
-    await page.addInitScript(() => { if(!localStorage.getItem("edcons_lang")) localStorage.setItem("edcons_lang", "en"); });
+    // This fixture starts with valid persisted preferences. An absent version
+    // intentionally triggers the application's unrelated client-state reset.
+    const versionSource = await readFile(new URL("../src/lib/client-state-version.ts", import.meta.url), "utf8");
+    const version = /const CURRENT_VERSION = "([^"]+)"/.exec(versionSource)?.[1];
+    assert.ok(version, "fixture must use the current client-state version");
+    await page.addInitScript(version => {
+      localStorage.setItem("edcons_client_state_version", version);
+      if (!localStorage.getItem("edcons_lang")) localStorage.setItem("edcons_lang", "en");
+    }, version);
     await page.route("**/*", async route => {
       const url = new URL(route.request().url());
       if (url.origin !== base) { await route.abort(); return; }

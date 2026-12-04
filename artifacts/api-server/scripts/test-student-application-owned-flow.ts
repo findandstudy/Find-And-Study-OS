@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
 import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 assert.equal(
   process.env.DATABASE_URL,
@@ -25,6 +28,10 @@ test("owned student document-to-application flow preserves documents and no-agen
     name: "fasos_apply_local",
     role: "fas_migrator",
   });
+  // The publisher correctly refuses a missing/untrusted storage root. Provision
+  // an isolated fixture root before importing the real app, never a live mount.
+  const storageRoot = await mkdtemp(join(tmpdir(), "fas-owned-http-"));
+  process.env.STORAGE_LOCAL_DIR = storageRoot;
   const { default: app } = await import("../src/app");
   const { createSession } = await import("../src/lib/replitAuth");
   const { feedBus } = await import("../src/lib/feedBus");
@@ -322,5 +329,6 @@ test("owned student document-to-application flow preserves documents and no-agen
     await new Promise<void>((r) => server.close(() => r()));
     await feedBus.shutdown();
     await pool.end();
+    await rm(storageRoot, { recursive: true, force: true });
   }
 });

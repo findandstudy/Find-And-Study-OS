@@ -155,7 +155,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/ai-extractors.ts",
-      "sha256": "7ea2df42d7b129a76ef8f18f27990dd21b9b3b29ef2d24d508c32a4070babb49",
+      "sha256": "8a9411ed5c396eb16d91203d45c40c70091a3d252bddade0d71283f82452c2cd",
       "routeRegistrations": 7,
       "requireAuth": 8,
       "requireRole": 7,
@@ -170,7 +170,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/ai-personas.ts",
-      "sha256": "f7eefe90784fe2df13cae118ffa51a59c0ac8bc128b64673013af707c92283d7",
+      "sha256": "c028d1a04ddf9327c11c3dc9ad4bcd083ec9c382493d3cf4dc49b07e38b9dcd5",
       "routeRegistrations": 13,
       "requireAuth": 15,
       "requireRole": 14,
@@ -185,7 +185,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/aiBots.ts",
-      "sha256": "7d10315b04518ae43c3d7dd0415ea29e5eaea84dc8949102f776e069de964c1e",
+      "sha256": "72285ab0b6edff949d78003b3aa7751eee0bfea2166d16e5b22819e282e8e806",
       "routeRegistrations": 10,
       "requireAuth": 11,
       "requireRole": 10,
@@ -260,7 +260,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/auth.ts",
-      "sha256": "4a80893aa82fc8009b1f858f3c52a80b8f2b470a6782fe05703d2d97dba91ede",
+      "sha256": "a71f2d3bb647b6ecf2ffb8a7803b4e91d73f1522566114b2f24b59d6303978aa",
       "routeRegistrations": 10,
       "requireAuth": 0,
       "requireRole": 0,
@@ -605,7 +605,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/finance.ts",
-      "sha256": "234040c1a4fd58e919f87b9fc9f7a6b2738c9239b8c1fbbf6e9cfb829effc402",
+      "sha256": "32442e6f0c924e5032c938c34e42b4da007aee66f193e76881b2c68c00b2e191",
       "routeRegistrations": 36,
       "requireAuth": 37,
       "requireRole": 36,
@@ -890,7 +890,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalAutomation.ts",
-      "sha256": "6b53f958472874b164c10b61adaed9569982ccdb616ef98313b99cfc54ef58e4",
+      "sha256": "04bf0cf8cca8ce9e24d4b0c1ecf37ad73807632f835b32b56ad143223904bc27",
       "routeRegistrations": 44,
       "requireAuth": 45,
       "requireRole": 40,
@@ -905,7 +905,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalMgmt.ts",
-      "sha256": "d43aaa619acd93a90ede20cdfe759fa1258298e0601168a5e5b4c04e5376fcb2",
+      "sha256": "228556cecff1f33f2b3436f763ea7024d7f6e1ce9555ecd4a363d6efb70decd5",
       "routeRegistrations": 25,
       "requireAuth": 26,
       "requireRole": 26,
@@ -1130,7 +1130,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/staffCards.ts",
-      "sha256": "5a55b51621f2af58cbc9a18ec58d6de7f8805a551b1f59f94397756948777de2",
+      "sha256": "b078c38277fdc0ef60cb63722c1e345ee5b54f6942c8f78c53c2a2ce1a31ee5e",
       "routeRegistrations": 23,
       "requireAuth": 24,
       "requireRole": 1,

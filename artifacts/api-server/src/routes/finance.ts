@@ -1,3 +1,4 @@
+import { sparsePartial } from "../lib/zodPatch";
 import { Router, type IRouter } from "express";
 import { splitEvenMoneyInstallments } from "../lib/moneyInstallments";
 import { createHash } from "node:crypto";
@@ -56,10 +57,9 @@ const invoiceCreateSchema = z.object({
   dueDate: z.coerce.date().optional().nullable(),
   notes: z.string().trim().max(4000).optional().nullable(),
 });
-const invoiceUpdateSchema = invoiceCreateSchema
+const invoiceUpdateSchema = sparsePartial(invoiceCreateSchema
   .omit({ studentId: true })
-  .extend({ paidAt: z.coerce.date().optional().nullable() })
-  .partial()
+  .extend({ paidAt: z.coerce.date().optional().nullable() }))
   .refine((value) => Object.keys(value).length > 0, "At least one field is required");
 
 function isConfirmedCommissionStatus(status: string | null | undefined): boolean {

@@ -1,5 +1,6 @@
 import { defineConfig, InputTransformerFn } from "orval";
 import path from "path";
+import { execFileSync } from "node:child_process";
 
 const root = path.resolve(__dirname, "..", "..");
 const apiClientReactSrc = path.resolve(root, "lib", "api-client-react", "src");
@@ -41,6 +42,11 @@ export default defineConfig({
     },
   },
   zod: {
+    hooks: {
+      afterAllFilesWrite: () => {
+        execFileSync(process.execPath, [path.resolve(__dirname, "scripts", "normalize-zod-coercion.mjs")], { stdio: "inherit" });
+      },
+    },
     input: {
       target: "./openapi.yaml",
       override: {

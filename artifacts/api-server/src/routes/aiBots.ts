@@ -1,3 +1,4 @@
+import { sparsePartial } from "../lib/zodPatch";
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import {
@@ -32,7 +33,7 @@ const botCreateSchema = z.object({
   isDefault: z.boolean().optional(),
   isActive: z.boolean().optional(),
 });
-const botUpdateSchema = botCreateSchema.omit({ cloneFromBotId: true }).partial();
+const botUpdateSchema = sparsePartial(botCreateSchema.omit({ cloneFromBotId: true }));
 const pipelineCreateSchema = z.object({
   name: z.string().trim().min(2).max(120),
   slug: slugSchema,
@@ -41,7 +42,7 @@ const pipelineCreateSchema = z.object({
   isDefault: z.boolean().optional(),
   isActive: z.boolean().optional(),
 });
-const pipelineUpdateSchema = pipelineCreateSchema.partial();
+const pipelineUpdateSchema = sparsePartial(pipelineCreateSchema);
 const assignmentSchema = z.object({
   accounts: z.array(z.object({
     channelAccountId: z.number().int().positive(),

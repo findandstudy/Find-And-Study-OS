@@ -1,3 +1,4 @@
+import { sparsePartial } from "../zodPatch";
 // DB-managed configuration for the inbox AI intake agent (FAZ 1).
 //
 // The config lives in the `integrations` table under key `ai_agent`, stored
@@ -336,7 +337,7 @@ export const aiAgentConfigSchema = z.object({
   schedule: weeklyScheduleSchema,
 });
 
-export const aiAgentConfigPatchSchema = aiAgentConfigSchema.partial();
+export const aiAgentConfigPatchSchema = sparsePartial(aiAgentConfigSchema);
 export type AiAgentConfigPatch = z.infer<typeof aiAgentConfigPatchSchema>;
 
 // ---------------------------------------------------------------------------
