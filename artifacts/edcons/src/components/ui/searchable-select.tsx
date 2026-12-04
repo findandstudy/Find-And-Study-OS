@@ -3,15 +3,19 @@ import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from "re
 import { createPortal } from "react-dom";
 import { ChevronDown, X, Check } from "lucide-react";
 
+type SearchableOption = { value: string; label: string; node?: ReactNode; icon?: ReactNode; group?: string };
+
 interface SearchableSelectProps {
   value: string;
   /** Preferred callback. `onValueChange` is accepted as an alias. */
   onChange?: (value: string) => void;
   /** Alias for `onChange` (Radix-style naming). */
   onValueChange?: (value: string) => void;
-  options: { value: string; label: string; node?: ReactNode; icon?: ReactNode; group?: string }[];
+  options: SearchableOption[];
+  filterOptions?: (options: SearchableOption[], search: string) => SearchableOption[];
   placeholder: string;
   searchPlaceholder?: string;
+  emptyMessage?: string;
   className?: string;
   searchable?: boolean;
   clearable?: boolean;
@@ -27,8 +31,10 @@ export function SearchableSelect({
   onChange,
   onValueChange,
   options,
+  filterOptions,
   placeholder,
   searchPlaceholder = "Search...",
+  emptyMessage = "No results",
   className = "",
   searchable = true,
   clearable = false,
@@ -138,9 +144,11 @@ export function SearchableSelect({
     return undefined;
   }, [open, searchable, options.length]);
 
-  const filtered = search
-    ? options.filter(o => o.label.toLowerCase().includes(search.toLowerCase()))
-    : options;
+  const filtered = filterOptions
+    ? filterOptions(options, search)
+    : search
+      ? options.filter(o => o.label.toLowerCase().includes(search.toLowerCase()))
+      : options;
 
   const selected = options.find(o => o.value === value);
 
@@ -165,7 +173,7 @@ export function SearchableSelect({
       )}
       <div className="max-h-72 overflow-y-auto p-1">
         {filtered.length === 0 ? (
-          <div className="px-3 py-3 text-xs text-muted-foreground text-center">{translateUi(uiLanguage, "No results")}</div>
+          <div className="px-3 py-3 text-xs text-muted-foreground text-center">{translateUi(uiLanguage, emptyMessage)}</div>
         ) : (
           (() => {
             const groups = new Map<string, typeof filtered>();

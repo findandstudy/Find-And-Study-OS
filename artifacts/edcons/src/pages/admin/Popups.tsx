@@ -16,6 +16,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { useI18n } from "@/hooks/use-i18n";
+import { POPUP_IMAGE_ACCEPT, uploadPopupImage } from "@/lib/uploadPopupImage";
 import {
   Bell, Plus, Pencil, Trash2, Loader2, Search, ExternalLink, ImageIcon, Users, Calendar, RefreshCw,
 } from "lucide-react";
@@ -364,18 +365,16 @@ function PopupDialog({
   async function handleImageUpload(file: File) {
     setUploading(true);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await customFetch<{ url: string }>("/api/uploads/content", { method: "POST", body: form });
-      setImageUrl(res.url || "");
-    } catch (err) {
-      toastApiError(toast, err, "Image upload failed");
+      setImageUrl(await uploadPopupImage(file));
+    } catch {
+      toast({ title: t("common.uploadFailed"), variant: "destructive" });
     } finally {
       setUploading(false);
     }
   }
 
   async function save() {
+    if (uploading) return;
     if (!title.trim()) { toast({ title: t("popups.errors.titleRequired"), variant: "destructive" }); return; }
     if (!content.trim()) { toast({ title: t("popups.errors.contentRequired"), variant: "destructive" }); return; }
 
@@ -450,10 +449,12 @@ function PopupDialog({
           </div>
 
           <div className="md:col-span-2">
-            <Label>{t("popups.fields.imageUrl")}</Label>
+            <Label htmlFor="pf-image-url">{t("popups.fields.imageUrl")}</Label>
             <div className="flex gap-2">
               <Input
+                id="pf-image-url"
                 value={imageUrl}
+                disabled={uploading}
                 onChange={e => setImageUrl(e.target.value)}
                 placeholder={t("popups.fields.imageUrlPlaceholder")}
                 data-testid="input-image-url"
@@ -461,7 +462,7 @@ function PopupDialog({
               <input
                 ref={fileRef}
                 type="file"
-                accept="image/*"
+                accept={POPUP_IMAGE_ACCEPT}
                 className="hidden"
                 onChange={e => { const f = e.target.files?.[0]; if (f) handleImageUpload(f); e.target.value = ""; }}
               />
@@ -469,17 +470,20 @@ function PopupDialog({
                 type="button"
                 variant="outline"
                 size="sm"
+                className="shrink-0 gap-1.5"
                 onClick={() => fileRef.current?.click()}
                 disabled={uploading}
               >
                 {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
+                {t(uploading ? "common.uploading" : "common.upload")}
               </Button>
             </div>
             {imageUrl && (
               <img
+                key={imageUrl}
                 src={imageUrl}
-                alt={translateUi(uiLanguage, "Preview")}
-                className="mt-2 rounded-lg max-h-32 object-cover border"
+                alt={t("common.preview")}
+                className="mt-2 block h-32 w-full rounded-lg border bg-muted object-contain"
                 onError={e => { (e.target as HTMLImageElement).style.display = "none"; }}
               />
             )}
@@ -609,9 +613,11 @@ function PopupDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={saving}>{translateUi(uiLanguage, "Cancel")}</Button>
-          <Button onClick={save} disabled={saving} data-testid="button-save">
-            {saving && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />} {translateUi(uiLanguage, "Save")} </Button>
+          <Button variant="outline" onClick={onClose} disabled={saving}>{t("common.cancel")}</Button>
+          <Button onClick={save} disabled={saving || uploading} data-testid="button-save">
+            {saving && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
+            {t("common.save")}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

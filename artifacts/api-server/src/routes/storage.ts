@@ -26,6 +26,8 @@ import {
 import { agentsTable, db } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { finalizeUploadGrant, issueUploadGrant } from "../lib/uploadGrant";
+import { detectUploadedFileType } from "@workspace/file-upload-validation";
+import { isAdminRole } from "@workspace/roles";
 
 const RequestUploadUrlBody = z.object({
   name: z.string(),
@@ -74,6 +76,12 @@ const EMBED_LOGO_RULES: Record<string, Set<string>> = {
   "image/webp": new Set(["webp"]),
 };
 const EMBED_LOGO_MAX_BYTES = 5 * 1024 * 1024;
+const POPUP_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+function isPopupImagePath(path: string): boolean {
+  const normalized = nodePath.posix.normalize(path).replace(/\/$/, "");
+  return normalized === "branding/popups" || normalized.startsWith("branding/popups/");
+}
 
 async function isProvisionalAgentUser(userId: number): Promise<boolean> {
   const [agent] = await db
@@ -128,6 +136,7 @@ router.post("/storage/uploads/request-url", requireAuth, async (req: Request, re
     const isStudentDocument = prefix === "student-documents" || prefix?.startsWith("student-documents/");
     const isInboxUpload = prefix === "inbox" || prefix?.startsWith("inbox/");
     const isEmbedLogo = prefix === "branding/embed-widget";
+    const isPopupImage = prefix !== undefined && isPopupImagePath(prefix);
     if (isStudentDocument) {
       const validationError = validateApplicationDocumentFile(name, contentType, size);
       if (validationError) {
@@ -171,6 +180,21 @@ router.post("/storage/uploads/request-url", requireAuth, async (req: Request, re
       }
       if (size <= 0 || size > EMBED_LOGO_MAX_BYTES) {
         res.status(413).json({ error: "Logo must be smaller than 5 MB" });
+        return;
+      }
+    } else if (isPopupImage) {
+      if (!isAdminRole(req.user!.role)) {
+        res.status(403).json({ error: "Popup image uploads are admin-only" });
+        return;
+      }
+      const extension = nodePath.extname(name).slice(1).toLowerCase();
+      const mime = contentType.toLowerCase();
+      if (!Object.hasOwn(EMBED_LOGO_RULES, mime) || !EMBED_LOGO_RULES[mime].has(extension)) {
+        res.status(415).json({ error: "Choose a JPG, PNG or WebP image" });
+        return;
+      }
+      if (!Number.isSafeInteger(size) || size < 1 || size > POPUP_IMAGE_MAX_BYTES) {
+        res.status(413).json({ error: "Popup image exceeds the 5 MB limit or is empty" });
         return;
       }
     } else if (isInboxUpload && INBOX_MEDIA_RULES[contentType.toLowerCase()]) {
@@ -311,6 +335,12 @@ router.put("/storage/local-upload/:encoded", requireAuth, async (req: Request, r
     return;
   }
 
+  const popupImage = isPopupImagePath(relPath);
+  if (popupImage && !isAdminRole(req.user!.role)) {
+    res.status(403).json({ error: "Popup image uploads are admin-only" });
+    return;
+  }
+
   if (await isProvisionalAgentUser(req.user!.id) && !relPath.startsWith("agent-onboarding/")) {
     res.status(403).json({ error: "Only agency onboarding uploads are available before approval" });
     return;
@@ -333,8 +363,10 @@ router.put("/storage/local-upload/:encoded", requireAuth, async (req: Request, r
 
   const contentLengthHeader = req.headers["content-length"];
   const contentLength = typeof contentLengthHeader === "string" ? Number(contentLengthHeader) : Number.NaN;
-  if (Number.isFinite(contentLength) && contentLength > LOCAL_UPLOAD_ABSOLUTE_MAX_BYTES) {
-    res.status(413).json({ error: "Upload exceeds the 25MB absolute limit" });
+  const maxBytes = popupImage ? POPUP_IMAGE_MAX_BYTES : LOCAL_UPLOAD_ABSOLUTE_MAX_BYTES;
+  const sizeError = popupImage ? "Popup image exceeds the 5 MB limit" : "Upload exceeds the 25MB absolute limit";
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    res.status(413).json({ error: sizeError });
     return;
   }
 
@@ -344,14 +376,24 @@ router.put("/storage/local-upload/:encoded", requireAuth, async (req: Request, r
     for await (const chunk of req) {
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
       receivedBytes += buffer.length;
-      if (receivedBytes > LOCAL_UPLOAD_ABSOLUTE_MAX_BYTES) {
-        res.status(413).json({ error: "Upload exceeds the 25MB absolute limit" });
+      if (receivedBytes > maxBytes) {
+        res.status(413).json({ error: sizeError });
         return;
       }
       chunks.push(buffer);
     }
     const rawBody = Buffer.concat(chunks);
     const contentType = (req.headers["content-type"] ?? "application/octet-stream").split(";")[0].trim();
+    if (popupImage) {
+      const mime = contentType.toLowerCase();
+      const detected = Object.hasOwn(EMBED_LOGO_RULES, mime)
+        ? await detectUploadedFileType(rawBody).catch(() => undefined)
+        : undefined;
+      if (!detected || detected.mime !== mime) {
+        res.status(415).json({ error: "The uploaded file is not a supported popup image" });
+        return;
+      }
+    }
 
     // Single chokepoint: any file above the portal-ready target is
     // compressed here before it ever touches disk, so everything downstream

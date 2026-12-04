@@ -4,6 +4,7 @@ import { useLocation } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { useAuth } from "@/hooks/use-auth";
+import { useI18n } from "@/hooks/use-i18n";
 import {
   Dialog,
   DialogContent,
@@ -61,10 +62,12 @@ function clearLoginSeenIfNewSession(userId: number) {
 export function PopupRenderer() {
   const { lang: uiLanguage } = useUiLanguage();
   const { user } = useAuth();
+  const { t } = useI18n();
   const [location] = useLocation();
   const queryClient = useQueryClient();
   const [currentPopup, setCurrentPopup] = useState<Popup | null>(null);
   const [dontShow, setDontShow] = useState(false);
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
   const isAgent = !!user && AGENT_ROLES.includes(user.role);
   const isAdminOrStaff = !!user && !AGENT_ROLES.includes(user.role) && user.role !== "student";
@@ -129,7 +132,8 @@ export function PopupRenderer() {
     return null;
   }
 
-  const hasImage = !!currentPopup.imageUrl;
+  const imageUrl = currentPopup.imageUrl !== failedImageUrl ? currentPopup.imageUrl : null;
+  const hasImage = Boolean(imageUrl);
 
   return (
     <Dialog open={true} onOpenChange={(open) => { if (!open) handleClose(); }}>
@@ -138,31 +142,31 @@ export function PopupRenderer() {
         data-testid="popup-dialog"
       >
         <div className={`grid ${hasImage ? "md:grid-cols-2" : "grid-cols-1"} max-h-[90vh]`}>
-          {hasImage && (
-            <div className="relative bg-muted hidden md:block">
+          {imageUrl && (
+            <div className="relative hidden min-w-0 bg-muted md:block md:min-h-[min(20rem,50dvh)]">
               <img
-                src={currentPopup.imageUrl as string}
+                src={imageUrl}
                 alt=""
-                className="absolute inset-0 w-full h-full object-cover"
-                onError={e => { (e.target as HTMLImageElement).style.display = "none"; }}
+                className="absolute inset-0 h-full w-full object-contain"
+                onError={() => setFailedImageUrl(imageUrl)}
               />
             </div>
           )}
 
-          <div className="flex flex-col max-h-[90vh] overflow-hidden">
+          <div className="flex min-w-0 flex-col max-h-[90vh] overflow-hidden">
             <DialogHeader className="px-6 pt-6 pb-3 shrink-0">
               <DialogTitle className="text-xl md:text-2xl font-bold leading-tight pr-8" data-testid="popup-title">
                 {currentPopup.title}
               </DialogTitle>
             </DialogHeader>
 
-            {hasImage && (
+            {imageUrl && (
               <div className="md:hidden px-6 pb-3 shrink-0">
                 <img
-                  src={currentPopup.imageUrl as string}
+                  src={imageUrl}
                   alt=""
-                  className="w-full max-h-56 object-cover rounded-lg"
-                  onError={e => { (e.target as HTMLImageElement).style.display = "none"; }}
+                  className="block w-full max-h-[min(14rem,35dvh)] rounded-lg bg-muted object-contain"
+                  onError={() => setFailedImageUrl(imageUrl)}
                 />
               </div>
             )}
@@ -185,7 +189,7 @@ export function PopupRenderer() {
                   >
                     <Button type="button" variant="default" size="default" data-testid="popup-link-btn">
                       <ExternalLink className="w-4 h-4 mr-2" />
-                      {currentPopup.linkText || translateUi(uiLanguage, "Learn more")}
+                      {currentPopup.linkText || t("popups.fields.linkTextPlaceholder")}
                     </Button>
                   </a>
                 </div>
@@ -199,9 +203,13 @@ export function PopupRenderer() {
                     checked={dontShow}
                     onCheckedChange={(checked) => setDontShow(!!checked)}
                     data-testid="popup-dont-show-checkbox"
-                  /> {translateUi(uiLanguage, "Don't show again")} </label>
+                  />
+                  {t("popups.dontShowAgain")}
+                </label>
               ) : <span />}
-              <Button onClick={handleClose} size="default" data-testid="popup-close-btn"> {translateUi(uiLanguage, "Close")} </Button>
+              <Button onClick={handleClose} size="default" data-testid="popup-close-btn">
+                {t("popups.close")}
+              </Button>
             </div>
           </div>
         </div>
