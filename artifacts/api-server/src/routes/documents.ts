@@ -1,10 +1,11 @@
 import { areEquivalentDocTypes } from "@workspace/doc-equivalence";
 import { Router, type IRouter, type Request } from "express";
-import { db, documentsTable, studentsTable, applicationsTable, applicationStageDocumentsTable } from "@workspace/db";
-import { eq, and, inArray, desc, isNull, isNotNull, or, sql } from "drizzle-orm";
+import { db, documentsTable, studentsTable, applicationsTable, applicationStageDocumentsTable, auditLogsTable } from "@workspace/db";
+import { eq, and, inArray, asc, desc, isNull, isNotNull, or, sql } from "drizzle-orm";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { STAFF_ROLES, AGENT_ROLES, ADMIN_ROLES, isAgentRole } from "../lib/roles";
 import { assertCanAccessStudent } from "../lib/studentAccess";
+import { getVisibleBranchIds, visibleRecordBranches } from "../lib/branchScope";
 import { getAgentRecord, getAgentVisibleIds } from "../lib/agentVisibility";
 import { resolveAgentFeatures } from "../lib/agentFeatures";
 import { dispatchNotification } from "../lib/notificationDispatcher";
@@ -33,6 +34,41 @@ async function fetchFileKeyBytes(fileKey: string): Promise<Buffer> {
 }
 
 const router: IRouter = Router();
+
+// A previously cached private response must not outlive an access revocation.
+router.use(["/documents", "/students/:id/documents"], (_req, res, next) => { res.setHeader("Cache-Control", "private, no-store"); next(); });
+
+const MAX_DOCUMENT_DELETE_IDS = 2000;
+function documentDeleteId(value: unknown): number | null {
+  if (typeof value !== "number" && (typeof value !== "string" || !/^[1-9]\d*$/.test(value))) return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 && id <= 2147483647 ? id : null;
+}
+
+type DocumentBinding = Pick<typeof documentsTable.$inferSelect, "id" | "studentId" | "applicationId">;
+type StudentBinding = Pick<typeof studentsTable.$inferSelect, "id" | "branchId" | "assignedToId" | "agentId" | "userId" | "deletedAt">;
+
+function authorizedDocumentBinding(doc: DocumentBinding) {
+  return and(
+    eq(documentsTable.id, doc.id), isNull(documentsTable.deletedAt),
+    doc.studentId === null ? isNull(documentsTable.studentId) : eq(documentsTable.studentId, doc.studentId),
+    doc.applicationId === null ? isNull(documentsTable.applicationId) : eq(documentsTable.applicationId, doc.applicationId),
+  );
+}
+
+class DocumentBindingChanged extends Error {}
+
+async function lockDocumentStudentBindings(tx: Pick<typeof db, "select">, expected: Map<number, StudentBinding>) {
+  if (!expected.size) return;
+  // A grant may also change without moving the document (student reassignment
+  // or branch transfer). Hold these parent bindings through the delete/audit.
+  const rows = await tx.select({ id: studentsTable.id, branchId: studentsTable.branchId, assignedToId: studentsTable.assignedToId, agentId: studentsTable.agentId, userId: studentsTable.userId, deletedAt: studentsTable.deletedAt })
+    .from(studentsTable).where(inArray(studentsTable.id, [...expected.keys()])).orderBy(asc(studentsTable.id)).for("share");
+  if (rows.length !== expected.size || rows.some(row => {
+    const before = expected.get(row.id)!;
+    return row.deletedAt !== null || row.branchId !== before.branchId || row.assignedToId !== before.assignedToId || row.agentId !== before.agentId || row.userId !== before.userId;
+  })) throw new DocumentBindingChanged();
+}
 
 const DOC_PATCH_FIELDS = ["name", "type", "status", "studentId", "applicationId", "notes"];
 
@@ -150,8 +186,9 @@ router.get("/documents", requireAuth, requireAgentStaffPermission("documents"), 
       } else {
         // No student filter: scope to directly-assigned students so the caller
         // cannot browse the entire document corpus.
+        const branches = await getVisibleBranchIds(user.id, user.role, user);
         const myStudents = await db.select({ id: studentsTable.id }).from(studentsTable)
-          .where(and(eq(studentsTable.assignedToId, user.id), isNull(studentsTable.deletedAt)));
+          .where(and(eq(studentsTable.assignedToId, user.id), isNull(studentsTable.deletedAt), visibleRecordBranches(studentsTable.branchId, branches)));
         const myStudentIds = myStudents.map(s => s.id);
         if (myStudentIds.length === 0) { res.json([]); return; }
         conditions.push(inArray(documentsTable.studentId, myStudentIds));
@@ -582,7 +619,7 @@ router.get("/documents/:id/download", requireAuth, requireAgentStaffPermission("
 
   const wantsAttachment = req.query.disposition !== "inline";
   const downloadName = (req.query.filename as string | undefined) || doc.name;
-  res.setHeader("Cache-Control", "private, max-age=300");
+  res.setHeader("Cache-Control", "private, no-store");
   if (wantsAttachment) {
     res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(downloadName)}"`);
   } else {
@@ -642,7 +679,7 @@ router.get("/documents/:id/file", async (req, res): Promise<void> => {
     res.redirect(302, url);
     return;
   }
-  res.setHeader("Cache-Control", "private, max-age=300");
+  res.setHeader("Cache-Control", "private, no-store");
   try {
     const sent = await streamDocumentToResponse(doc, res);
     if (!sent && !res.headersSent) {
@@ -744,7 +781,7 @@ router.get("/students/:id/documents/:docId/download", requireAuth, requireAgentS
 
   const wantsAttachment = req.query.disposition !== "inline";
   const downloadName = (req.query.filename as string | undefined) || doc.name;
-  res.setHeader("Cache-Control", "private, max-age=300");
+  res.setHeader("Cache-Control", "private, no-store");
   res.setHeader(
     "Content-Disposition",
     `${wantsAttachment ? "attachment" : "inline"}; filename="${encodeURIComponent(downloadName)}"`,
@@ -929,32 +966,52 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), async (
 
 router.post("/documents/bulk-delete", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   const { ids } = req.body;
-  if (!Array.isArray(ids) || ids.length === 0) {
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_DOCUMENT_DELETE_IDS) {
     res.status(400).json({ error: "ids array is required" });
     return;
   }
-  const numericIds = ids.map((id: any) => parseInt(id, 10)).filter((id: number) => !isNaN(id));
-  if (numericIds.length === 0) {
+  const parsedIds = ids.map(documentDeleteId);
+  if (parsedIds.some(id => id === null)) {
     res.status(400).json({ error: "No valid ids provided" });
     return;
   }
-  const docs = await db.select().from(documentsTable).where(and(inArray(documentsTable.id, numericIds), isNull(documentsTable.deletedAt)));
+  const numericIds = [...new Set(parsedIds as number[])];
+  const docs = await db.select({ id: documentsTable.id, studentId: documentsTable.studentId, applicationId: documentsTable.applicationId, type: documentsTable.type })
+    .from(documentsTable).where(and(inArray(documentsTable.id, numericIds), isNull(documentsTable.deletedAt)));
   if (docs.length === 0) {
     res.status(404).json({ error: "No documents found" });
     return;
   }
   // Non-admin staff: verify each targeted document's student is accessible.
   const isAdmin = ADMIN_ROLES.includes(req.user!.role as any);
+  const studentBindings = new Map<number, StudentBinding>();
   if (!isAdmin) {
     for (const doc of docs) {
       if (!doc.studentId) { res.status(403).json({ error: "Access denied" }); return; }
+      if (studentBindings.has(doc.studentId)) continue;
       const access = await assertCanAccessStudent(req, doc.studentId);
       if (!access.ok) { res.status(403).json({ error: "Access denied: one or more documents are outside your scope" }); return; }
+      studentBindings.set(doc.studentId, access.student);
     }
   }
-  const activeIds = docs.map(d => d.id);
-  await db.update(documentsTable).set({ deletedAt: new Date() }).where(inArray(documentsTable.id, activeIds));
-  await logAudit(req.user!.id, "bulk_delete_documents", "document", null as any, { count: docs.length, ids: numericIds }, req.ip);
+  try {
+    await db.transaction(async tx => {
+      await lockDocumentStudentBindings(tx, studentBindings);
+      // Deterministic order avoids opposing bulk commands taking row locks in
+      // opposite orders. Recheck every binding after acquiring those locks;
+      // only metadata is loaded, never the potentially large file_data column.
+      const ids = docs.map(d => d.id);
+      const locked = await tx.select({ id: documentsTable.id, studentId: documentsTable.studentId, applicationId: documentsTable.applicationId, deletedAt: documentsTable.deletedAt })
+        .from(documentsTable).where(inArray(documentsTable.id, ids)).orderBy(asc(documentsTable.id)).for("update");
+      const expected = new Map(docs.map(d => [d.id, d]));
+      if (locked.length !== docs.length || locked.some(d => d.deletedAt !== null || d.studentId !== expected.get(d.id)?.studentId || d.applicationId !== expected.get(d.id)?.applicationId)) throw new DocumentBindingChanged();
+      await tx.update(documentsTable).set({ deletedAt: new Date() }).where(inArray(documentsTable.id, ids));
+      await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "bulk_delete_documents", resource: "document", changes: JSON.stringify({ count: docs.length, ids: docs.map(d => d.id) }), ipAddress: req.ip });
+    });
+  } catch (error) {
+    if (!(error instanceof DocumentBindingChanged)) throw error;
+    res.status(409).json({ error: "Document ownership changed; reload before editing", code: "DOCUMENT_BINDING_CHANGED" }); return;
+  }
 
   // Resync students.has_photo for any students whose photo doc(s) were just
   // soft-deleted in this batch.
@@ -970,30 +1027,33 @@ router.post("/documents/bulk-delete", requireAuth, requireRole(...STAFF_ROLES), 
 });
 
 router.delete("/documents/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const [doc] = await db.select().from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)));
+  const id = documentDeleteId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
+  const [doc] = await db.select({ id: documentsTable.id, studentId: documentsTable.studentId, applicationId: documentsTable.applicationId, type: documentsTable.type })
+    .from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)));
   if (!doc) { res.status(404).json({ error: "Document not found" }); return; }
 
   const user = req.user!;
-  if (isAgentRole(user.role)) {
+  const studentBindings = new Map<number, StudentBinding>();
+  if (!ADMIN_ROLES.includes(user.role as any)) {
     if (!doc.studentId) { res.status(403).json({ error: "Access denied" }); return; }
-    const visibleIds = await getAgentVisibleIds(user.id, user.role);
-    const [student] = await db.select().from(studentsTable).where(eq(studentsTable.id, doc.studentId));
-    if (!student || !student.agentId || !visibleIds.includes(student.agentId)) {
-      res.status(403).json({ error: "Access denied" }); return;
-    }
-  } else {
-    // Non-admin staff: row-level check before deletion.
-    const isAdmin = ADMIN_ROLES.includes(user.role as any);
-    if (!isAdmin && doc.studentId) {
-      const access = await assertCanAccessStudent(req, doc.studentId);
-      if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
-    }
+    const access = await assertCanAccessStudent(req, doc.studentId);
+    if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
+    studentBindings.set(doc.studentId, access.student);
   }
 
-  await db.update(documentsTable).set({ deletedAt: new Date() }).where(eq(documentsTable.id, id));
-  await logAudit(req.user!.id, "delete_document", "document", id, { name: doc.name }, req.ip);
+  try {
+    await db.transaction(async tx => {
+      await lockDocumentStudentBindings(tx, studentBindings);
+      const changed = await tx.update(documentsTable).set({ deletedAt: new Date() })
+        .where(authorizedDocumentBinding(doc)).returning({ id: documentsTable.id });
+      if (changed.length !== 1) throw new DocumentBindingChanged();
+      await tx.insert(auditLogsTable).values({ userId: user.id, action: "delete_document", resource: "document", resourceId: id, changes: JSON.stringify({ studentId: doc.studentId, applicationId: doc.applicationId }), ipAddress: req.ip });
+    });
+  } catch (error) {
+    if (!(error instanceof DocumentBindingChanged)) throw error;
+    res.status(409).json({ error: "Document ownership changed; reload before editing", code: "DOCUMENT_BINDING_CHANGED" }); return;
+  }
 
   // Keep students.has_photo in sync when the deleted doc was the student's
   // photo: only flip to false when no other active photo doc remains.
