@@ -1,3 +1,4 @@
+import "../lib/operationalLog";
 import { pool } from "@workspace/db";
 import {
   programTranslationWorkerEnabled,

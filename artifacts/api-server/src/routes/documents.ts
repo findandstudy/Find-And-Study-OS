@@ -2,7 +2,8 @@ import { areEquivalentDocTypes } from "@workspace/doc-equivalence";
 import { Router, type IRouter, type Request } from "express";
 import { db, documentsTable, studentsTable, applicationsTable, applicationStageDocumentsTable, auditLogsTable } from "@workspace/db";
 import { eq, and, inArray, asc, desc, isNull, isNotNull, or, sql } from "drizzle-orm";
-import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
+import { requireAuth, requireRole, requireAgentStaffPermission } from "../lib/auth";
+import { logOperationalError } from "../lib/operationalLog";
 import { STAFF_ROLES, AGENT_ROLES, ADMIN_ROLES, isAgentRole } from "../lib/roles";
 import { assertCanAccessStudent } from "../lib/studentAccess";
 import { getVisibleBranchIds, visibleRecordBranches } from "../lib/branchScope";
@@ -11,7 +12,7 @@ import { resolveAgentFeatures } from "../lib/agentFeatures";
 import { dispatchNotification } from "../lib/notificationDispatcher";
 import { validateStudentDocumentFile, validateStudentDocumentBuffer, sanitizeFileName, isPdf } from "../lib/fileUploadValidation";
 import { buildDocNameFromParts, normalizeDocumentTypeKey } from "../lib/docNaming";
-import { loadDocumentBytes, streamDocumentToResponse, recompressStoredObjectIfNeeded } from "../lib/documentBytes";
+import { streamDocumentToResponse, recompressStoredObjectIfNeeded } from "../lib/documentBytes";
 import { UploadTooLargeError } from "../lib/uploads/processUpload";
 import { verifyDocumentSignature } from "@workspace/portal-adapters";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
@@ -22,8 +23,8 @@ import { maybeTriggerAutoEducationExtract } from "../lib/educationAutoExtract";
 import { callerOwnsObject } from "../lib/objectAuthz";
 import { hasStoredDocumentContent, shouldRetirePriorDocument } from "../lib/documentContentPolicy";
 import { consumeFinalizedUploadGrantInDrizzle } from "../lib/uploadGrant";
-import archiver from "archiver";
-import { PDFDocument } from "pdf-lib";
+import { DOCUMENT_EXPORT_COLUMNS, sendDocumentExport } from "../lib/documentExport";
+import { DOCUMENT_OPERATION_LIMITS } from "../lib/documentOperationBudget";
 
 const documentsObjectStorage = new ObjectStorageService();
 
@@ -57,6 +58,14 @@ function authorizedDocumentBinding(doc: DocumentBinding) {
 }
 
 class DocumentBindingChanged extends Error {}
+
+function exportDocumentName(firstName: string | null, lastName: string | null, type: string, mimeType: string | null, id: number, seen: Set<string>) {
+  let name = sanitizeFileName(buildDocNameFromParts(firstName, lastName, type, mimeType)).replace(/[\\/\x00-\x1f]/g, "_");
+  const extension = name.match(/\.[A-Za-z0-9]{1,10}$/)?.[0] || "";
+  if (name.length > 180) name = name.slice(0, 180 - extension.length) + extension;
+  if (seen.has(name)) name = (extension ? name.slice(0, -extension.length) : name) + ` (${id})` + extension;
+  seen.add(name); return name || `document-${id}`;
+}
 
 async function lockDocumentStudentBindings(tx: Pick<typeof db, "select">, expected: Map<number, StudentBinding>) {
   if (!expected.size) return;
@@ -340,7 +349,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
         .where(eq(applicationsTable.id, applicationId));
       if (appRec?.studentId) resolvedStudentId = appRec.studentId;
     } catch (e) {
-      console.error("[DOCUMENTS] failed to resolve studentId from applicationId:", e);
+      logOperationalError("documents.operation_failed", e);
     }
   }
   if (resolvedStudentId) {
@@ -358,7 +367,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
         );
       }
     } catch (e) {
-      console.error("[DOCUMENTS] failed to resolve student name for descriptive doc name:", e);
+      logOperationalError("documents.operation_failed", e);
     }
   }
   const safeName = descriptiveName
@@ -393,7 +402,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
         res.status(400).json({ error: "Uploaded file could not be located in object storage." });
         return;
       }
-      console.error("[DOCUMENTS] head-byte fetch failed:", err);
+      logOperationalError("documents.operation_failed", err);
       res.status(502).json({ error: "Failed to verify uploaded file." });
       return;
     }
@@ -405,7 +414,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
         const file = await documentsObjectStorage.getObjectEntityFile(fileKey);
         await file.delete({ ignoreNotFound: true });
       } catch (delErr) {
-        console.error("[DOCUMENTS] failed to clean up rejected upload:", delErr);
+        logOperationalError("documents.operation_failed", delErr);
       }
       const httpStatus = bufferError.type === "size_exceeded" ? 413 : 400;
       res.status(httpStatus).json({ error: bufferError.message });
@@ -428,7 +437,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
         res.status(413).json({ error: err.message });
         return;
       }
-      console.error("[DOCUMENTS] recompressStoredObjectIfNeeded failed, keeping original:", err);
+      logOperationalError("documents.operation_failed", err);
     }
   }
 
@@ -498,6 +507,8 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
         notes: notes || null,
       });
     }
+    await tx.insert(auditLogsTable).values({ userId: user.id, action: "create_document", resource: "document", resourceId: inserted.id,
+      changes: JSON.stringify({ studentId: inserted.studentId, applicationId: inserted.applicationId }), ipAddress: req.ip });
     return inserted;
   }).catch((error) => {
     if (error instanceof Error && error.message === "DOCUMENT_REQUEST_NOT_OPEN") {requestClosed=true;return null;}
@@ -508,7 +519,6 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
     res.status(409).json({ error: "Upload must be finalized and the document request must still be open", code: requestClosed ? "DOCUMENT_REQUEST_NOT_OPEN" : "UPLOAD_GRANT_NOT_FINALIZED" });
     return;
   }
-  await logAudit(user.id, "create_document", "document", doc.id, { name, type }, req.ip);
 
   // When a document is uploaded for a specific application and the student does
   // not yet have this document type among their own (profile-level) documents,
@@ -521,6 +531,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
   // the background. Fire-and-forget by contract — the upload response never
   // waits on it and never fails because of it (idempotent: skipIfFilled +
   // per-student in-flight guard live inside the trigger).
+  try {
   if (user.role !== "student") maybeTriggerAutoEducationExtract({
     studentId: doc.studentId,
     documentType: type,
@@ -562,7 +573,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
         await reEvaluateMandatoryDocsForStudent(doc.studentId);
       }
     } catch (e) {
-      console.error("[DOCUMENTS] mandatory-document re-evaluation failed:", e);
+      logOperationalError("documents.operation_failed", e);
     }
   }
 
@@ -575,11 +586,13 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
   const targetAppId = applicationId ? Number(applicationId) : (doc.applicationId || null);
   if (targetAppId && type) {
     try {
-      void handleMissingDocFulfillment(targetAppId, type, user.id, doc.id, typeof respondingToNoteId === "number" ? respondingToNoteId : null);
+      void handleMissingDocFulfillment(targetAppId, type, user.id, doc.id, typeof respondingToNoteId === "number" ? respondingToNoteId : null).catch(error => logOperationalError("documents.post_commit_failed", error));
     } catch (e) {
-      console.error("[DOCUMENTS] missing-doc fulfillment trigger failed:", e);
+      logOperationalError("documents.operation_failed", e);
     }
   }
+
+  } catch (error) { logOperationalError("documents.post_commit_failed", error); }
 
   res.status(201).json(doc);
 });
@@ -632,7 +645,7 @@ router.get("/documents/:id/download", requireAuth, requireAgentStaffPermission("
       res.status(404).json({ error: "No file content available" });
     }
   } catch (err) {
-    console.error(`[DOCUMENTS] download #${id} failed:`, err);
+    logOperationalError("documents.operation_failed", err);
     if (!res.headersSent) res.status(500).json({ error: "Failed to download document" });
   }
 });
@@ -684,16 +697,14 @@ router.get("/documents/:id/file", async (req, res): Promise<void> => {
     const sent = await streamDocumentToResponse(doc, res);
     if (!sent && !res.headersSent) {
       // Row exists but the storage object behind fileKey is gone and there is
-      // no base64 fallback — include the fileKey so the 404 is actionable.
-      console.warn(
-        `[DOCUMENTS] signed file #${id} 404 — storage object missing (fileKey=${doc.fileKey ?? "-"}, hasFileData=${!!doc.fileData})`,
-      );
+      // no base64 fallback. Keep private storage keys out of the response.
+      logOperationalError("documents.operation_failed", undefined, 404);
       res.status(404).json({
-        error: `Document #${id} file missing in storage (fileKey=${doc.fileKey ?? "-"})`,
+        error: "Document file missing in storage",
       });
     }
   } catch (err) {
-    console.error(`[DOCUMENTS] signed file #${id} failed:`, err);
+    logOperationalError("documents.operation_failed", err);
     if (!res.headersSent) res.status(500).json({ error: "Failed to load document" });
   }
 });
@@ -793,7 +804,7 @@ router.get("/students/:id/documents/:docId/download", requireAuth, requireAgentS
       res.status(404).json({ error: "No file content available" });
     }
   } catch (err) {
-    console.error(`[DOCUMENTS] student-doc download #${docId} failed:`, err);
+    logOperationalError("documents.operation_failed", err);
     if (!res.headersSent) res.status(500).json({ error: "Failed to download document" });
   }
 });
@@ -931,15 +942,16 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), async (
   // Recheck the exact authorized source binding in the write predicate. An
   // administrator can move the document while this request waits on its row;
   // a stale authorization must not mutate that new owner's document.
-  const [doc] = await db.update(documentsTable).set(updates).where(and(
-    eq(documentsTable.id, id),
-    isNull(documentsTable.deletedAt),
-    existingDoc.studentId === null ? isNull(documentsTable.studentId) : eq(documentsTable.studentId, existingDoc.studentId),
-    existingDoc.applicationId === null ? isNull(documentsTable.applicationId) : eq(documentsTable.applicationId, existingDoc.applicationId),
-  )).returning();
+  const doc = await db.transaction(async tx => {
+    const [changed] = await tx.update(documentsTable).set(updates).where(authorizedDocumentBinding(existingDoc)).returning();
+    if (!changed) throw new DocumentBindingChanged();
+    await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "update_document", resource: "document", resourceId: id,
+      changes: JSON.stringify({ changedFields: Object.keys(updates).sort(), studentId: changed.studentId, applicationId: changed.applicationId }), ipAddress: req.ip });
+    return changed;
+  }).catch(error => { if (error instanceof DocumentBindingChanged) return null; throw error; });
   if (!doc) { res.status(409).json({ error: "Document ownership changed; reload before editing", code: "DOCUMENT_BINDING_CHANGED" }); return; }
-  await logAudit(req.user!.id, "update_document", "document", id, updates, req.ip);
 
+  try {
   if (updates.status && existingDoc && updates.status !== existingDoc.status) {
     const recipientIds: number[] = [];
     if (doc.studentId) {
@@ -960,6 +972,8 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), async (
       });
     } catch {}
   }
+
+  } catch (error) { logOperationalError("documents.post_commit_failed", error); }
 
   res.json(doc);
 });
@@ -1099,50 +1113,24 @@ router.get("/documents/download-zip/:studentId", requireAuth, requireRole(...STA
     if (isNaN(applicationId)) { res.status(400).json({ error: "Invalid applicationId" }); return; }
   }
 
-  const docs = await db.select().from(documentsTable).where(
+  const docs = await db.select(DOCUMENT_EXPORT_COLUMNS).from(documentsTable).where(
     and(
       eq(documentsTable.studentId, studentId),
       isNull(documentsTable.deletedAt),
+      or(sql`NULLIF(${documentsTable.fileKey}, '') IS NOT NULL`, sql`NULLIF(${documentsTable.fileData}, '') IS NOT NULL`),
       ...(profileOnly ? [isNull(documentsTable.applicationId)] : []),
       ...(applicationId !== null ? [eq(documentsTable.applicationId, applicationId)] : []),
     )
-  );
+  ).orderBy(asc(documentsTable.id)).limit(DOCUMENT_OPERATION_LIMITS.zip.maxFiles + 1);
 
   if (docs.length === 0) {
     res.status(404).json({ error: "No documents found for this student" });
     return;
   }
 
-  const studentName = `${student.firstName}_${student.lastName}`.replace(/\s+/g, "_");
-  res.setHeader("Content-Type", "application/zip");
-  res.setHeader("Content-Disposition", `attachment; filename="${studentName}_documents.zip"`);
-
-  const archive = archiver("zip", { zlib: { level: 5 } });
-  archive.pipe(res);
-
-  // Rebuild descriptive names on the fly so old documents (uploaded before
-  // the descriptive-naming feature) also download as
-  // "FIRSTNAME LASTNAME - DocLabel.ext". Dedupe collisions with " (id)".
+  const studentName = sanitizeFileName(`${student.firstName}_${student.lastName}`).slice(0, 180);
   const seenNames = new Set<string>();
-  for (const doc of docs) {
-    const loaded = await loadDocumentBytes(doc).catch((e) => {
-      console.error(`[DOCUMENTS] zip: failed to load doc #${doc.id}:`, e);
-      return null;
-    });
-    if (loaded) {
-      let name = buildDocNameFromParts(student.firstName, student.lastName, doc.type, doc.mimeType);
-      if (seenNames.has(name)) {
-        const dotIdx = name.lastIndexOf(".");
-        name = dotIdx > 0
-          ? `${name.slice(0, dotIdx)} (${doc.id})${name.slice(dotIdx)}`
-          : `${name} (${doc.id})`;
-      }
-      seenNames.add(name);
-      archive.append(loaded.buffer, { name });
-    }
-  }
-
-  await archive.finalize();
+  await sendDocumentExport(req, res, "zip", docs.map(doc => ({ ...doc, exportName: exportDocumentName(student.firstName, student.lastName, doc.type, doc.mimeType, doc.id, seenNames) })), `${studentName}_documents.zip`);
 });
 
 router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
@@ -1153,12 +1141,17 @@ router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...
     return;
   }
 
-  const numericIds = documentIds.map((id: any) => parseInt(id, 10)).filter((id: number) => !isNaN(id));
-  const docs = await db.select().from(documentsTable).where(
+  if (documentIds.length > DOCUMENT_OPERATION_LIMITS.pdf.maxFiles) {
+    res.status(413).json({ error: "Failed to merge PDFs", code: "DOCUMENT_OPERATION_LIMIT" }); return;
+  }
+  const ids = documentIds.map(documentDeleteId);
+  if (ids.some(id => id === null)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const numericIds = [...new Set(ids as number[])];
+  const docs = await db.select(DOCUMENT_EXPORT_COLUMNS).from(documentsTable).where(
     and(inArray(documentsTable.id, numericIds), isNull(documentsTable.deletedAt))
   );
 
-  const pdfDocs = docs.filter(d => (d.fileData || d.fileKey) && d.mimeType === "application/pdf");
+  const pdfDocs = docs.filter(d => (d.hasInline || d.fileKey) && d.mimeType === "application/pdf");
   if (pdfDocs.length < 2) {
     res.status(400).json({ error: "At least 2 PDF documents are required for merge" });
     return;
@@ -1171,7 +1164,7 @@ router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...
     // an attacker could omit studentId or supply a decoy and include arbitrary
     // victim document IDs in the merge request.
     const visibleIds = await getAgentVisibleIds(user.id, user.role);
-    for (const doc of pdfDocs) {
+    for (const doc of docs) {
       if (!doc.studentId) { res.status(403).json({ error: "Access denied" }); return; }
       const [student] = await db.select({ agentId: studentsTable.agentId }).from(studentsTable).where(eq(studentsTable.id, doc.studentId));
       if (!student || !student.agentId || !visibleIds.includes(student.agentId)) {
@@ -1182,7 +1175,7 @@ router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...
     // Non-admin staff: check each document's student.
     const isAdmin = ADMIN_ROLES.includes(user.role as any);
     if (!isAdmin) {
-      for (const doc of pdfDocs) {
+      for (const doc of docs) {
         if (!doc.studentId) { res.status(403).json({ error: "Access denied" }); return; }
         const access = await assertCanAccessStudent(req, doc.studentId);
         if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
@@ -1190,29 +1183,10 @@ router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...
     }
   }
 
-  try {
-    const mergedPdf = await PDFDocument.create();
-
-    for (const doc of pdfDocs) {
-      const loaded = await loadDocumentBytes(doc);
-      if (!loaded) continue;
-      const sourcePdf = await PDFDocument.load(loaded.buffer);
-      const pages = await mergedPdf.copyPages(sourcePdf, sourcePdf.getPageIndices());
-      for (const page of pages) {
-        mergedPdf.addPage(page);
-      }
-    }
-
-    const mergedBytes = await mergedPdf.save();
-    const base64 = Buffer.from(mergedBytes).toString("base64");
-
-    res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="merged_documents.pdf"`);
-    res.send(Buffer.from(mergedBytes));
-  } catch (err) {
-    console.error("[DOCUMENTS] PDF merge error:", err);
-    res.status(500).json({ error: "Failed to merge PDFs" });
-  }
+  if (docs.length !== numericIds.length) { res.status(404).json({ error: "Document not found" }); return; }
+  const byId = new Map(pdfDocs.map(doc => [doc.id, doc]));
+  const ordered = numericIds.flatMap(id => byId.has(id) ? [{ ...byId.get(id)!, exportName: `document-${id}.pdf` }] : []);
+  await sendDocumentExport(req, res, "pdf", ordered, "merged_documents.pdf");
 });
 
 router.post("/documents/:id/extract", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {

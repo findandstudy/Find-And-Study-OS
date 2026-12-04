@@ -2208,7 +2208,7 @@ function StudentDocumentsSection({ studentId, student, documents, applications, 
       const resp = await fetch(`${BASE_URL}/api/documents/download-zip/${studentId}?profileOnly=true`, { credentials: "include" });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({ error: "Download failed" }));
-        toast({ title: translateUi(uiLanguage, "Error"), description: err.error || translateUi(uiLanguage, "Download failed"), variant: "destructive" });
+        toast({ title: translateUi(uiLanguage, "Error"), description: err.code?.startsWith("DOCUMENT_OPERATION_") ? t("common.documentProcessingFailed") : (err.error || translateUi(uiLanguage, "Download failed")), variant: "destructive" });
         return;
       }
       const blob = await resp.blob();
@@ -2231,7 +2231,7 @@ function StudentDocumentsSection({ studentId, student, documents, applications, 
       const resp = await fetch(`${BASE_URL}/api/documents/download-zip/${studentId}?applicationId=${appId}`, { credentials: "include" });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({ error: "Download failed" }));
-        toast({ title: translateUi(uiLanguage, "Error"), description: err.error || translateUi(uiLanguage, "Download failed"), variant: "destructive" });
+        toast({ title: translateUi(uiLanguage, "Error"), description: err.code?.startsWith("DOCUMENT_OPERATION_") ? t("common.documentProcessingFailed") : (err.error || translateUi(uiLanguage, "Download failed")), variant: "destructive" });
         return;
       }
       const blob = await resp.blob();
@@ -2264,7 +2264,7 @@ function StudentDocumentsSection({ studentId, student, documents, applications, 
       });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({ error: "Merge failed" }));
-        toast({ title: translateUi(uiLanguage, "Error"), description: err.error || translateUi(uiLanguage, "Merge failed"), variant: "destructive" });
+        toast({ title: translateUi(uiLanguage, "Error"), description: err.code?.startsWith("DOCUMENT_OPERATION_") ? t("common.documentProcessingFailed") : (err.error || translateUi(uiLanguage, "Merge failed")), variant: "destructive" });
         return;
       }
       const blob = await resp.blob();

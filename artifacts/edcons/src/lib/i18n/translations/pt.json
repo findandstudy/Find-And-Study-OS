@@ -691,6 +691,7 @@
     "becomePartner": "Torne-se nosso parceiro"
   },
   "common": {
+    "documentProcessingFailed": "Não foi possível processar os ficheiros ou excedem os limites ZIP/PDF. Selecione menos ficheiros ou ficheiros menores e tente novamente dentro de instantes.",
     "latinOnlyName": "Os nomes devem usar apenas letras latinas. Remova caracteres não latinos (por exemplo, árabe, cirílico).",
     "goHome": "Vá para a página inicial",
     "learnMore": "Saiba mais",

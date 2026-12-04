@@ -691,6 +691,7 @@
     "becomePartner": "파트너가 되세요"
   },
   "common": {
+    "documentProcessingFailed": "파일을 처리할 수 없거나 ZIP/PDF 제한을 초과했습니다. 파일 수나 크기를 줄이고 잠시 후 다시 시도하세요.",
     "latinOnlyName": "이름에는 라틴 문자만 사용해야 합니다. 라틴 문자가 아닌 문자(예: 아랍어, 키릴 문자)를 삭제하세요.",
     "goHome": "홈으로 이동",
     "learnMore": "자세히 알아보기",

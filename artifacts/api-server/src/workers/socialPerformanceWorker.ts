@@ -1,3 +1,4 @@
+import "../lib/operationalLog";
 import {
   normalizeSocialRuntimeId,
   resolveSocialPerformanceGate,

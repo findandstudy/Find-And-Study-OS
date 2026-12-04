@@ -691,6 +691,7 @@
     "becomePartner": "Hamkor bo‘lish"
   },
   "common": {
+    "documentProcessingFailed": "Fayllarni qayta ishlab bo‘lmadi yoki ZIP/PDF cheklovidan oshib ketdi. Kamroq yoki kichikroq fayllarni tanlab, birozdan so‘ng qayta urinib ko‘ring.",
     "latinOnlyName": "Ismlar faqat lotin harflarida yozilishi kerak. Lotin alifbosiga kirmaydigan belgilarni (masalan, arab yoki kirill harflarini) olib tashlang.",
     "goHome": "Bosh sahifaga o‘tish",
     "learnMore": "Batafsil ma’lumot",

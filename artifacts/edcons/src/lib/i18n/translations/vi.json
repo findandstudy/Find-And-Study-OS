@@ -691,6 +691,7 @@
     "becomePartner": "Trở thành đối tác"
   },
   "common": {
+    "documentProcessingFailed": "Không thể xử lý tệp hoặc tệp vượt giới hạn ZIP/PDF. Hãy chọn ít tệp hơn hoặc tệp nhỏ hơn rồi thử lại sau ít phút.",
     "latinOnlyName": "Tên chỉ được sử dụng chữ cái Latinh. Vui lòng xóa các ký tự không phải tiếng Latinh (ví dụ: tiếng Ả Rập, chữ Cyrillic).",
     "goHome": "Truy cập Trang chủ",
     "learnMore": "Tìm hiểu thêm",
