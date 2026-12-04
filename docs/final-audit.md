@@ -1,5 +1,7 @@
 # Teslim öncesi denetim — 4 Aralık 2026
 
+Sonraki güvenlik paketi: şube erişimi ve belge silme düzeltmeleri `0d74cc1f` ile staging’e yayınlandı. Güncel dar kapsam, yayın/veri koruma kanıtı ve kalan güvenlik işleri [Staging güvenlik takip raporunda](STAGING_SECURITY_QUALITY_2026-12-04.md). Aşağıdaki önceki sürüm kayıtları tarihsel exact-source kanıtı olarak korunmuştur.
+
 ## Karar ve kapsam
 
 **Hazır değil — koşulsuz ürün teslimi veya Apply yerine geçiş onayı verilmez.** Düzeltme paketi staging’e yayınlandı ve belirtilen kapsamda doğrulandı. Bu rapor, doğrulanan düzeltmeler ile doğrulanamayan ürün/işletim sınırlarını ayırır. Birkaç testin geçmesi güvenlik sertifikasyonu veya tüm 1.033 rota için uçtan uca kabul değildir. Apply bu çalışmada değiştirilmedi; gerçek veri eşitlemesi yapılmadı.
