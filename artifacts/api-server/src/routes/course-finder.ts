@@ -939,7 +939,10 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
       applicationFee: programsTable.applicationFee,
       enrollmentFee: programsTable.enrollmentFee,
       depositFee: programsTable.depositFee,
-      refundProcess: sql<string | null>`COALESCE(${programTranslationsTable.refundProcess}, ${programsTable.refundProcess})`,
+      // This mutation reads the base program, not the localized catalogue
+      // projection. Referencing program_translations without a join makes
+      // every otherwise-valid application fail with PostgreSQL 42P01.
+      refundProcess: programsTable.refundProcess,
       advancedFee: programsTable.advancedFee,
       languageFee: programsTable.languageFee,
       intakes: programsTable.intakes,

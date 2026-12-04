@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test:student-owned-application": "tsx --test --test-force-exit ./scripts/test-student-application-owned-flow.ts",
+    "test:backup-evidence": "tsx --test ./scripts/test-backup-evidence.ts",
     "test:visa-topic-report": "tsx --test ./scripts/test-visa-topic-report.ts ./scripts/test-visa-score-mean.ts ./scripts/test-visa-workflow-pdf.ts ./scripts/test-visa-evaluation.ts",
     "test:email-automation": "tsx --test ./scripts/test-email-delivery-policy.ts ./scripts/test-email-queue-delivery.ts ./scripts/test-email-template-library.ts ./scripts/test-stage-email-policy.ts",
     "test:postgres-email-automation": "tsx --test --test-concurrency=1 ./scripts/test-postgres-stage-email.ts ./scripts/test-postgres-email-library.ts",
@@ -124,7 +126,7 @@
     "test:dormbooking-campus-map": "tsx --test ./scripts/test-dormbooking-campus-map.ts",
     "test:dormbooking-output-validator": "tsx --test ./scripts/test-dormbooking-output-validator.ts",
     "test:ai-schedule": "tsx --test ./scripts/test-ai-schedule.ts",
-    "test:contract-signing-scope": "node ./scripts/run-with-env.cjs NODE_ENV=test -- tsx --test ./scripts/test-contract-signing-scope.ts",
+    "test:contract-signing-scope": "node ./scripts/run-with-env.cjs NODE_ENV=test ALLOW_LIVE_INTEGRATIONS=false EMAIL_DELIVERY_DISABLED=true -- tsx --test ./scripts/test-contract-signing-scope.ts",
     "test:contract-operations": "node ./scripts/run-with-env.cjs NODE_ENV=test -- tsx --test ./scripts/test-contract-operations.ts",
     "test:agent-applications": "node ./scripts/run-with-env.cjs NODE_ENV=test -- node --experimental-strip-types --test ./scripts/test-agent-applications.ts",
     "test:contract-shell": "tsx --test ./scripts/test-contract-shell.ts",
