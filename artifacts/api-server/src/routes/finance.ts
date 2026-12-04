@@ -1387,7 +1387,10 @@ router.patch("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), as
           throw new FinanceMutationError(400, `${field} must be a positive two-decimal amount`);
         }
         const amount = Number(value);
-        try { if (amount !== 0 || field === "totalAmount") splitEvenMoneyInstallments(amount); } catch { throw new FinanceMutationError(400, `${field} must be a positive two-decimal amount`); }
+        // Existing zero-value history may be resubmitted unchanged by the full
+        // edit form. This does not permit repricing a nonzero fee to zero.
+        const unchangedZeroTotal = field === "totalAmount" && amount === 0 && Number(existing.totalAmount) === 0;
+        try { if (amount !== 0 || (field === "totalAmount" && !unchangedZeroTotal)) splitEvenMoneyInstallments(amount); } catch { throw new FinanceMutationError(400, `${field} must be a positive two-decimal amount`); }
         if (amount > 9_999_999_999.99) throw new FinanceMutationError(400, `${field} exceeds supported amount`);
         return amount;
       };

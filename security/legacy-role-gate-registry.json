@@ -605,7 +605,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/finance.ts",
-      "sha256": "4bc31a43da2fef13c2024f25377e8a432fa94a342ea523da208368f9dbe32f39",
+      "sha256": "86adcb44f396d02818627eb5ea3ace1221de872e77defb4a2a9a475b0523f0fa",
       "routeRegistrations": 36,
       "requireAuth": 37,
       "requireRole": 36,

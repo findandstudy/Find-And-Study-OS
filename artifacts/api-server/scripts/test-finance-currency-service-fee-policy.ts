@@ -47,6 +47,19 @@ test("uncollected odd-cent total atomically recomputes installments and audit",a
 test("collected total/currency/installment cannot be rewritten or hidden by clearing markers",async()=>{fee.firstInstallmentPaidAt=new Date();for(const body of [{totalAmount:90},{currency:"USD"},{firstInstallmentAmount:40},{firstInstallmentPaidAt:null,totalAmount:90}]){const r=await request("PATCH","/service-fees/1",body);assert.equal(r.status,409);assert.equal(fee.totalAmount,"100.00");assert.equal(audits.length,0);}});
 test("same request cannot record collection and reprice total",async()=>{const r=await request("PATCH","/service-fees/1",{totalAmount:120,firstInstallmentPaidAt:"2026-12-04"});assert.equal(r.status,409);assert.equal(fee.firstInstallmentPaidAt,null);});
 test("invalid or sub-cent total denied without writes",async()=>{for(const totalAmount of [0,-1,1.001,"12oops",null,""]){assert.equal((await request("PATCH","/service-fees/1",{totalAmount})).status,400);assert.equal(fee.totalAmount,"100.00");assert.equal(audits.length,0);}});
+test("unchanged historical zero fee permits a full-form note edit without repricing", async () => {
+  for (const paid of [false, true]) {
+    fee = { ...fee, totalAmount: "0.00", firstInstallmentAmount: "0.00", secondInstallmentAmount: "0.00",
+      firstInstallmentPaidAt: paid ? new Date("2026-12-01T00:00:00Z") : null };
+    const result = await request("PATCH", "/service-fees/1", { totalAmount: "0", firstInstallmentAmount: "0", secondInstallmentAmount: "0", currency: "EUR", notes: "Retain historic zero" });
+    assert.equal(result.status, 200);
+    assert.equal(fee.totalAmount, "0.00");
+    assert.equal(fee.firstInstallmentAmount, "0.00");
+    assert.equal(fee.secondInstallmentAmount, "0.00");
+    assert.equal(Boolean(fee.firstInstallmentPaidAt), paid);
+    assert.equal(fee.notes, "Retain historic zero");
+  }
+});
 test("audit failure rolls schedule and total back",async()=>{failAudit=true;assert.equal((await request("PATCH","/service-fees/1",{totalAmount:101})).status,500);assert.equal(fee.totalAmount,"100.00");assert.equal(fee.firstInstallmentAmount,"50.00");});
 
 test("bonus actual payments keep foreign currency and do not invent pending FX",async()=>{bonusPayouts=[{currency:"EUR",total:"20"},{currency:"USD",total:"5"}];const r=await request("GET","/finance/staff-bonuses");assert.equal(r.status,200);assert.deepEqual(r.data.paidByCurrency,{EUR:20,USD:5});assert.equal(r.data.totalPaid,null);assert.equal(r.data.totalPending,null);assert.equal(r.data.denominationReviewRequired,true);});
