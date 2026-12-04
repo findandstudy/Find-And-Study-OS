@@ -1,0 +1,1060 @@
+{
+  "target": "https://staging.findandstudy.com",
+  "method": "54 HTTPS GET requests from current Windows client; max concurrency 3; fresh TLS/connection per sample; no cache purge; first-observed is not proof of a cold backend cache",
+  "tls": {
+    "verified": true,
+    "version": "TLSv1.3",
+    "expires": "Mar  1 04:14:21 2027 GMT"
+  },
+  "summary": [
+    {
+      "path": "/en",
+      "requests": 9,
+      "http200": 9,
+      "p50Ms": 175.21,
+      "p95Ms": 196.02,
+      "maxMs": 196.02
+    },
+    {
+      "path": "/en/programs",
+      "requests": 9,
+      "http200": 9,
+      "p50Ms": 169.9,
+      "p95Ms": 190.18,
+      "maxMs": 190.18
+    },
+    {
+      "path": "/en/countries",
+      "requests": 9,
+      "http200": 9,
+      "p50Ms": 171.83,
+      "p95Ms": 628.2,
+      "maxMs": 628.2
+    },
+    {
+      "path": "/api/health",
+      "requests": 9,
+      "http200": 9,
+      "p50Ms": 169.26,
+      "p95Ms": 204.04,
+      "maxMs": 204.04
+    },
+    {
+      "path": "/api/public/countries?limit=50",
+      "requests": 9,
+      "http200": 9,
+      "p50Ms": 162.92,
+      "p95Ms": 203.92,
+      "maxMs": 203.92
+    },
+    {
+      "path": "/api/course-finder?limit=10",
+      "requests": 9,
+      "http200": 9,
+      "p50Ms": 163.08,
+      "p95Ms": 322.71,
+      "maxMs": 322.71
+    }
+  ],
+  "samples": [
+    {
+      "phase": "first-observed",
+      "path": "/en",
+      "status": 200,
+      "ttfbMs": 174.24,
+      "totalMs": 175.22,
+      "bytes": 2226,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-D3KlqpZLDUYr8J51_UdjaSNM'; style-src 'self'; style-src-elem 'self' 'nonce-D3KlqpZLDUYr8J51_UdjaSNM'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "first-observed",
+      "path": "/en/programs",
+      "status": 200,
+      "ttfbMs": 179.95,
+      "totalMs": 180.48,
+      "bytes": 2276,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-LzkPenZM5Ts_sIdCZgc4TGjm'; style-src 'self'; style-src-elem 'self' 'nonce-LzkPenZM5Ts_sIdCZgc4TGjm'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "first-observed",
+      "path": "/en/countries",
+      "status": 200,
+      "ttfbMs": 627.74,
+      "totalMs": 628.2,
+      "bytes": 2394,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-hSixsInccW5FMDprYYBIfQws'; style-src 'self'; style-src-elem 'self' 'nonce-hSixsInccW5FMDprYYBIfQws'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "first-observed",
+      "path": "/api/health",
+      "status": 200,
+      "ttfbMs": 180.08,
+      "totalMs": 180.61,
+      "bytes": 156,
+      "over2MB": false,
+      "headers": {
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "first-observed",
+      "path": "/api/public/countries?limit=50",
+      "status": 200,
+      "ttfbMs": 162.4,
+      "totalMs": 162.92,
+      "bytes": 3603,
+      "over2MB": false,
+      "headers": {
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "first-observed",
+      "path": "/api/course-finder?limit=10",
+      "status": 200,
+      "ttfbMs": 322.45,
+      "totalMs": 322.71,
+      "bytes": 1183,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "private, no-cache",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en",
+      "status": 200,
+      "ttfbMs": 178.63,
+      "totalMs": 179.03,
+      "bytes": 2224,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-c7dblMgEDGH0mbiUSTZlOtym'; style-src 'self'; style-src-elem 'self' 'nonce-c7dblMgEDGH0mbiUSTZlOtym'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/programs",
+      "status": 200,
+      "ttfbMs": 189.26,
+      "totalMs": 190.18,
+      "bytes": 2275,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-CDZ4co9p__azwp5flrIobrJY'; style-src 'self'; style-src-elem 'self' 'nonce-CDZ4co9p__azwp5flrIobrJY'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/countries",
+      "status": 200,
+      "ttfbMs": 170.44,
+      "totalMs": 178.2,
+      "bytes": 2394,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-QfwSSdaIZKmp-Ih03-Cpf6Mm'; style-src 'self'; style-src-elem 'self' 'nonce-QfwSSdaIZKmp-Ih03-Cpf6Mm'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/health",
+      "status": 200,
+      "ttfbMs": 171.29,
+      "totalMs": 172.07,
+      "bytes": 156,
+      "over2MB": false,
+      "headers": {
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/public/countries?limit=50",
+      "status": 200,
+      "ttfbMs": 148.54,
+      "totalMs": 149.04,
+      "bytes": 3603,
+      "over2MB": false,
+      "headers": {
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/course-finder?limit=10",
+      "status": 200,
+      "ttfbMs": 151.72,
+      "totalMs": 163.08,
+      "bytes": 1183,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "private, no-cache",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en",
+      "status": 200,
+      "ttfbMs": 148.32,
+      "totalMs": 148.89,
+      "bytes": 2226,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-VwqD6c5AEV-Rxy6u7I5esQ2O'; style-src 'self'; style-src-elem 'self' 'nonce-VwqD6c5AEV-Rxy6u7I5esQ2O'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/programs",
+      "status": 200,
+      "ttfbMs": 179.67,
+      "totalMs": 180.51,
+      "bytes": 2277,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-yVH9-JODyFwvI361FsYLS_4w'; style-src 'self'; style-src-elem 'self' 'nonce-yVH9-JODyFwvI361FsYLS_4w'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/countries",
+      "status": 200,
+      "ttfbMs": 150.36,
+      "totalMs": 151.41,
+      "bytes": 2393,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-rt06wBUt9erOObZuts-KAfSH'; style-src 'self'; style-src-elem 'self' 'nonce-rt06wBUt9erOObZuts-KAfSH'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/health",
+      "status": 200,
+      "ttfbMs": 158.88,
+      "totalMs": 159.25,
+      "bytes": 156,
+      "over2MB": false,
+      "headers": {
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/public/countries?limit=50",
+      "status": 200,
+      "ttfbMs": 195.19,
+      "totalMs": 196.14,
+      "bytes": 3603,
+      "over2MB": false,
+      "headers": {
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/course-finder?limit=10",
+      "status": 200,
+      "ttfbMs": 157.45,
+      "totalMs": 158.01,
+      "bytes": 1183,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "private, no-cache",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en",
+      "status": 200,
+      "ttfbMs": 158.19,
+      "totalMs": 158.5,
+      "bytes": 2227,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-I259_74UCY1VB7cyYr7zQ38U'; style-src 'self'; style-src-elem 'self' 'nonce-I259_74UCY1VB7cyYr7zQ38U'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/programs",
+      "status": 200,
+      "ttfbMs": 156.74,
+      "totalMs": 156.97,
+      "bytes": 2275,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-efb8t2YIOnCja6wgq0pmvYG7'; style-src 'self'; style-src-elem 'self' 'nonce-efb8t2YIOnCja6wgq0pmvYG7'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/countries",
+      "status": 200,
+      "ttfbMs": 169.42,
+      "totalMs": 169.67,
+      "bytes": 2394,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-ceBO0EvzTNKsgmeSs_iVpKJa'; style-src 'self'; style-src-elem 'self' 'nonce-ceBO0EvzTNKsgmeSs_iVpKJa'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/health",
+      "status": 200,
+      "ttfbMs": 151.96,
+      "totalMs": 152.25,
+      "bytes": 156,
+      "over2MB": false,
+      "headers": {
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/public/countries?limit=50",
+      "status": 200,
+      "ttfbMs": 179.79,
+      "totalMs": 180.06,
+      "bytes": 3603,
+      "over2MB": false,
+      "headers": {
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/course-finder?limit=10",
+      "status": 200,
+      "ttfbMs": 158.52,
+      "totalMs": 158.95,
+      "bytes": 1183,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "private, no-cache",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en",
+      "status": 200,
+      "ttfbMs": 178.41,
+      "totalMs": 178.87,
+      "bytes": 2223,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-0c29Ief23TtuiiA6DY-ksyjs'; style-src 'self'; style-src-elem 'self' 'nonce-0c29Ief23TtuiiA6DY-ksyjs'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/programs",
+      "status": 200,
+      "ttfbMs": 152.77,
+      "totalMs": 153.18,
+      "bytes": 2275,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce--TkrSjpUpvuno5mLuywM_Z0H'; style-src 'self'; style-src-elem 'self' 'nonce--TkrSjpUpvuno5mLuywM_Z0H'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/countries",
+      "status": 200,
+      "ttfbMs": 168.64,
+      "totalMs": 168.94,
+      "bytes": 2395,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-sXMnce1HM2LBLnHszMyXLC3v'; style-src 'self'; style-src-elem 'self' 'nonce-sXMnce1HM2LBLnHszMyXLC3v'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/health",
+      "status": 200,
+      "ttfbMs": 152.51,
+      "totalMs": 152.78,
+      "bytes": 156,
+      "over2MB": false,
+      "headers": {
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/public/countries?limit=50",
+      "status": 200,
+      "ttfbMs": 147.4,
+      "totalMs": 147.9,
+      "bytes": 3603,
+      "over2MB": false,
+      "headers": {
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/course-finder?limit=10",
+      "status": 200,
+      "ttfbMs": 175.96,
+      "totalMs": 176.27,
+      "bytes": 1183,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "private, no-cache",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en",
+      "status": 200,
+      "ttfbMs": 174.77,
+      "totalMs": 175.21,
+      "bytes": 2224,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-csDFAdR-Q3oi5ijbky9H5CGo'; style-src 'self'; style-src-elem 'self' 'nonce-csDFAdR-Q3oi5ijbky9H5CGo'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/programs",
+      "status": 200,
+      "ttfbMs": 168.55,
+      "totalMs": 168.84,
+      "bytes": 2277,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-kvhYrGX6vsblDujQWeQpF2qx'; style-src 'self'; style-src-elem 'self' 'nonce-kvhYrGX6vsblDujQWeQpF2qx'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/countries",
+      "status": 200,
+      "ttfbMs": 147.48,
+      "totalMs": 147.82,
+      "bytes": 2393,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-dXPn5iZhLJwQl66ohhGIvoIs'; style-src 'self'; style-src-elem 'self' 'nonce-dXPn5iZhLJwQl66ohhGIvoIs'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/health",
+      "status": 200,
+      "ttfbMs": 180.83,
+      "totalMs": 191.32,
+      "bytes": 156,
+      "over2MB": false,
+      "headers": {
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/public/countries?limit=50",
+      "status": 200,
+      "ttfbMs": 148.69,
+      "totalMs": 149.26,
+      "bytes": 3603,
+      "over2MB": false,
+      "headers": {
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/course-finder?limit=10",
+      "status": 200,
+      "ttfbMs": 185.61,
+      "totalMs": 185.93,
+      "bytes": 1183,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "private, no-cache",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en",
+      "status": 200,
+      "ttfbMs": 194.91,
+      "totalMs": 196.02,
+      "bytes": 2225,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-Dx5guifSCKSA24ch56FYnPMx'; style-src 'self'; style-src-elem 'self' 'nonce-Dx5guifSCKSA24ch56FYnPMx'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/programs",
+      "status": 200,
+      "ttfbMs": 182.54,
+      "totalMs": 184.43,
+      "bytes": 2276,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-1-Mayz1M79xhfwL5IvCbWSvw'; style-src 'self'; style-src-elem 'self' 'nonce-1-Mayz1M79xhfwL5IvCbWSvw'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/countries",
+      "status": 200,
+      "ttfbMs": 174.23,
+      "totalMs": 174.82,
+      "bytes": 2394,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-0z6nAa1Abu_Dqr5f0tFqP-gY'; style-src 'self'; style-src-elem 'self' 'nonce-0z6nAa1Abu_Dqr5f0tFqP-gY'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/health",
+      "status": 200,
+      "ttfbMs": 203.17,
+      "totalMs": 204.04,
+      "bytes": 156,
+      "over2MB": false,
+      "headers": {
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/public/countries?limit=50",
+      "status": 200,
+      "ttfbMs": 186.57,
+      "totalMs": 186.97,
+      "bytes": 3603,
+      "over2MB": false,
+      "headers": {
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/course-finder?limit=10",
+      "status": 200,
+      "ttfbMs": 166.68,
+      "totalMs": 166.91,
+      "bytes": 1183,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "private, no-cache",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en",
+      "status": 200,
+      "ttfbMs": 156.62,
+      "totalMs": 157.04,
+      "bytes": 2223,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-uMeGS4pzXb3-kZaizP8eLDzr'; style-src 'self'; style-src-elem 'self' 'nonce-uMeGS4pzXb3-kZaizP8eLDzr'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/programs",
+      "status": 200,
+      "ttfbMs": 169.23,
+      "totalMs": 169.48,
+      "bytes": 2278,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-wGltHGJJP9qiMKX9qMw-iC_x'; style-src 'self'; style-src-elem 'self' 'nonce-wGltHGJJP9qiMKX9qMw-iC_x'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/countries",
+      "status": 200,
+      "ttfbMs": 171.08,
+      "totalMs": 171.83,
+      "bytes": 2395,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-kUFtK7EF2fnbmgE1FzqOtrg_'; style-src 'self'; style-src-elem 'self' 'nonce-kUFtK7EF2fnbmgE1FzqOtrg_'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/health",
+      "status": 200,
+      "ttfbMs": 165.38,
+      "totalMs": 165.65,
+      "bytes": 156,
+      "over2MB": false,
+      "headers": {
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/public/countries?limit=50",
+      "status": 200,
+      "ttfbMs": 203.47,
+      "totalMs": 203.92,
+      "bytes": 3603,
+      "over2MB": false,
+      "headers": {
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/course-finder?limit=10",
+      "status": 200,
+      "ttfbMs": 158.49,
+      "totalMs": 158.78,
+      "bytes": 1183,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "private, no-cache",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en",
+      "status": 200,
+      "ttfbMs": 165.92,
+      "totalMs": 166.17,
+      "bytes": 2227,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-VB7CAteTKJkS4EGANFKc4DcR'; style-src 'self'; style-src-elem 'self' 'nonce-VB7CAteTKJkS4EGANFKc4DcR'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/programs",
+      "status": 200,
+      "ttfbMs": 169.63,
+      "totalMs": 169.9,
+      "bytes": 2277,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-BR_e66Pmrd49jQTyZlvhFS1Z'; style-src 'self'; style-src-elem 'self' 'nonce-BR_e66Pmrd49jQTyZlvhFS1Z'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/en/countries",
+      "status": 200,
+      "ttfbMs": 180.88,
+      "totalMs": 181.16,
+      "bytes": 2396,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-oQEiKYmaV_EqInODlqrxOWKv'; style-src 'self'; style-src-elem 'self' 'nonce-oQEiKYmaV_EqInODlqrxOWKv'; style-src-attr 'none'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com/maps; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/health",
+      "status": 200,
+      "ttfbMs": 168.86,
+      "totalMs": 169.26,
+      "bytes": 156,
+      "over2MB": false,
+      "headers": {
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/public/countries?limit=50",
+      "status": 200,
+      "ttfbMs": 151.94,
+      "totalMs": 152.42,
+      "bytes": 3603,
+      "over2MB": false,
+      "headers": {
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    },
+    {
+      "phase": "bounded-concurrency-3",
+      "path": "/api/course-finder?limit=10",
+      "status": 200,
+      "ttfbMs": 155.85,
+      "totalMs": 156.12,
+      "bytes": 1183,
+      "over2MB": false,
+      "headers": {
+        "Cache-Control": "private, no-cache",
+        "Content-Encoding": "gzip",
+        "Content-Security-Policy": "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: https:;font-src 'self' data:;connect-src 'self' https:;frame-src 'self' https://maps.google.com https://www.google.com/maps;frame-ancestors 'self';object-src 'none';base-uri 'self';form-action 'self';script-src-attr 'none';upgrade-insecure-requests",
+        "Content-Type": "application/json; charset=utf-8",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN"
+      }
+    }
+  ]
+}

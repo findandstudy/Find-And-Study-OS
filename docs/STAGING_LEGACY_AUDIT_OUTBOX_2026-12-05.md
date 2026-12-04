@@ -26,8 +26,21 @@ Canonical Git kaynak, migration source-byte doğrulaması, güncel backup + izol
 
 ## 6. Kalan borcun yorumu
 
-Legacy helper çağrı sayısının sıfır olmaması tek başına açık anlamına gelmez: login/deny/export teşhisleri, dış provider sonuç özetleri ve mevcut domain receipt'leri bu envanterdedir. Bununla birlikte kalan otomatik lead atama/AI extraction, bazı import/translation/portal yardımcıları ayrıca transaction/outbox incelemesi gerektirir. Bu paket tüm legacy yazarların veya dış servislerin dönüşümünün bittiğini iddia etmez. Yeni outbox/audit yardımcıları mevcut tenant-writer quarantine sınıfında kalır.
+Legacy helper çağrı sayısının sıfır olmaması tek başına açık anlamına gelmez: login/deny/export teşhisleri, dış provider sonuç özetleri ve mevcut domain receipt'leri bu envanterdedir. Bununla birlikte kalan otomatik lead atama/AI extraction, bazı import/translation/portal yardımcıları ayrıca transaction/outbox incelemesi gerektirir. Bu paket tüm legacy yazarların veya dış servislerin dönüşümünün bittiğini iddia etmez. Yeni outbox/audit yardımcıları mevcut tenant-writer quarantine sınıfında kalır. `dead/review` kayıtları operatör incelemesi gerektirir; bu pakette ayrı bir kuyruk yönetim ekranı veya otomatik belirsiz dış teslim tekrar denemesi açılmadı.
 
 ## 7. Yayın sonucu
 
-Henüz yayın kanıtı eklenmedi. Bu bölüm yalnız gözlenen sonuçlarla güncellenecek.
+Kaynak `c7e1a5e9847dd55c516c9f72c872f1b11c7a9d80`, release `staging-20261204T215835Z-c7e1a5e9847d`. [Taslak PR #100](https://github.com/findandstudy/Find-And-Study-OS/pull/100); merge yapılmadı. GitHub CI başlatılmadı/yeniden denenmedi.
+
+- Güvenlik zinciri: **432/432** Node testi; ayrıca audit contract kontrolü PASS.
+- Gerçek disposable PostgreSQL HTTP/transaction koridorları: **60/60**. Audit ve outbox insert fault, password/session rollback, tekrar/yarış, kaynak sınırları dahil.
+- 156 migration dosyası canonical Git byte'larıyla eşleşti. Fresh 156 kurulumu, kanonik 155→156 yükseltme ve 156 replay PASS.
+- Workspace typecheck, API build, tenant-writer ve legacy-role inventory PASS. Writer quarantine/allowlist gevşetilmedi (251/251 sınıflı dosya; dış allowlist 0).
+- Staging imajında UI build **246/246**, i18n **23 dil** PASS.
+- Yayın sonrası anonim + beş mevcut sentetik rol hesabında **96/96** erişim kontrolü PASS. Bunlar GET ve test login/logout kontrolleridir; gerçek iş verisi değişikliği yapılmadı.
+- Staging outbox testi: aynı sentetik niyet **2** kez işlendi, **1** in-app notification, **0** dış teslim claim'i. Bildirim ve audit kaydı admin UI'da görüldü. Belge ekranı 24 belge / 2 başvuru durumunu korudu; finans ekranı ayrı dövizleri korudu. Gerçek provider gönderimi yapılmadı.
+- Önce/sonra **31 iş tablosu + 374 özel dosya** hash eşliği PASS. Env ayarlarında yalnız release/image kimliği değişti. Diğer container kimlikleri değişmedi; Apply'a müdahale edilmedi.
+- Güncel backup `staging-backup-20261204T215012Z-33e33f41`; network-none izole DB restore testinde 10 korunan tablo eşleşti. Offsite/storage restore tatbikatı iddiası yok.
+- Sınırlı HTTPS smoke: 54/54 yanıt HTTP 200, en fazla 3 eşzamanlı istek. Bu kapasite/yük sertifikası değildir.
+
+Kanıt: [release-evidence.json](../output/legacy-audit-outbox-20261205/release-evidence.json), [yerel sonuçlar](../output/legacy-audit-outbox-20261205/final-results.json), [rol erişimi](../output/legacy-audit-outbox-20261205/live-access.json).
