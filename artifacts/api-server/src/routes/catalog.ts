@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { readCountryHeroVisibility } from "../lib/countryHeroVisibility";
 import { gradeRule, GRADE_DEFAULTS } from "@workspace/api-zod/grades";
 import { examRule, EXAM_DEFAULTS } from "@workspace/api-zod/exams";
@@ -258,11 +259,13 @@ router.post("/countries", requireAuth, requireRole(...MANAGER_ROLES), async (req
           ipAddress: req.ip || null,
         });
       }
-      return created;
+      const auditResult = await (created);
+    await writeAuditInTransaction(tx, req.user!.id, "create_country", "country", auditResult.id, { name, code }, req.ip);
+    return auditResult;
     });
     invalidatePublicCatalogRenderCache({ entityType: "catalog" });
     invalidatePublicWebDiscoveryCache();
-    await logAudit(req.user!.id, "create_country", "country", country.id, { name, code }, req.ip);
+
     res.status(201).json(country);
   } catch (error) {
     if (error instanceof InvalidCountryUniversityTypeError) { res.status(400).json({ error: error.message }); return; }
@@ -278,12 +281,16 @@ router.post("/countries/bulk", bulkJson, requireAuth, requireRole(...MANAGER_ROL
   try { values = rows.map(r => ({ name: String(r.name ?? "").trim(), code: String(r.code ?? "").trim().toUpperCase(), flagEmoji: String(r.flagEmoji ?? "").trim() || null, dialCode: normalizeDialCode(r.dialCode), isActive: !inactiveCell(r.isActive), sourceMetadata: normalizeCatalogSourceMetadataFromRow("country", r) })); }
   catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
   if (values.some(value => !value.name || !value.code)) { res.status(400).json({ error: "Every country row requires name and code" }); return; }
-  const inserted = await db.insert(countriesTable).values(values).onConflictDoNothing().returning();
+  const inserted = await db.transaction(async tx => {
+    const inserted = await tx.insert(countriesTable).values(values).onConflictDoNothing().returning();
+    await writeAuditInTransaction(tx, req.user!.id, "bulk_import_countries", "country", undefined, { count: inserted.length }, req.ip);
+    return inserted;
+  });
   if (inserted.length > 0) {
     invalidatePublicCatalogRenderCache({ entityType: "catalog" });
     invalidatePublicWebDiscoveryCache();
   }
-  await logAudit(req.user!.id, "bulk_import_countries", "country", undefined, { count: inserted.length }, req.ip);
+
   res.json({ inserted: inserted.length, skipped: rows.length - inserted.length });
 });
 
@@ -627,12 +634,16 @@ router.post("/cities", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
   let sourceMetadata: ReturnType<typeof normalizeCatalogSourceMetadata>;
   try { sourceMetadata = normalizeCatalogSourceMetadata("city", req.body.sourceMetadata); }
   catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
-  const [city] = await db.insert(citiesTable).values({ name, countryId, isActive,
+  const [city] = await db.transaction(async tx => {
+    const [city] = await tx.insert(citiesTable).values({ name, countryId, isActive,
     transportModes: textList(transportModes),
     campusGeography: campusGeography || null, latitude: optionalNumber(latitude), longitude: optionalNumber(longitude), sourceMetadata }).returning();
+    await writeAuditInTransaction(tx, req.user!.id, "create_city", "city", city.id, { name, countryId }, req.ip);
+    return [city];
+  });
   invalidatePublicCatalogRenderCache({ entityType: "catalog" });
   invalidatePublicWebDiscoveryCache();
-  await logAudit(req.user!.id, "create_city", "city", city.id, { name, countryId }, req.ip);
+
   res.status(201).json(city);
 });
 
@@ -813,9 +824,13 @@ router.put("/cities/:id/external-facts", requireAuth, requireRole(...MANAGER_ROL
     housingVerifiedAt: optionalDate(req.body.housingVerifiedAt),
     updatedAt: new Date(),
   };
-  const [facts] = await db.insert(cityExternalFactsTable).values(value).onConflictDoUpdate({ target: cityExternalFactsTable.cityId, set: value }).returning();
+  const [facts] = await db.transaction(async tx => {
+    const [facts] = await tx.insert(cityExternalFactsTable).values(value).onConflictDoUpdate({ target: cityExternalFactsTable.cityId, set: value }).returning();
+    await writeAuditInTransaction(tx, req.user!.id, "update_city_external_facts", "city", cityId, { climateProvider: value.climateProvider, housingProvider: value.housingProvider }, req.ip);
+    return [facts];
+  });
   invalidatePublicCatalogRenderCache({ entityType: "catalog" });
-  await logAudit(req.user!.id, "update_city_external_facts", "city", cityId, { climateProvider: value.climateProvider, housingProvider: value.housingProvider }, req.ip);
+
   res.json(facts);
 });
 
@@ -915,12 +930,16 @@ router.post("/universities/bulk", bulkJson, requireAuth, requireRole(...MANAGER_
   })); } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
 
   if (values.length === 0) { res.status(400).json({ error: "No valid rows" }); return; }
-  const inserted = await db.insert(universitiesTable).values(values).onConflictDoNothing().returning();
+  const inserted = await db.transaction(async tx => {
+    const inserted = await tx.insert(universitiesTable).values(values).onConflictDoNothing().returning();
+    await writeAuditInTransaction(tx, req.user!.id, "bulk_import_universities", "university", undefined, { count: inserted.length }, req.ip);
+    return inserted;
+  });
   if (inserted.length > 0) {
     invalidatePublicCatalogRenderCache({ entityType: "catalog" });
     invalidatePublicWebDiscoveryCache();
   }
-  await logAudit(req.user!.id, "bulk_import_universities", "university", undefined, { count: inserted.length }, req.ip);
+
   res.json({ inserted: inserted.length, skipped: rows.length - inserted.length });
 });
 
@@ -1562,9 +1581,11 @@ router.post("/catalog-options/grading-systems/defaults", requireAuth, requireRol
       if(current.some(o=>gradeRule(o.metadata)?.scale===entry.metadata.scale))continue;
       await tx.insert(catalogOptionsTable).values({category:"grading_systems",value:entry.value,metadata:entry.metadata,sortOrder:i+1});count++;
     }
-    return count;
+    const auditResult = await (count);
+    await writeAuditInTransaction(tx, req.user!.id, "seed_grading_systems", "catalog_option", undefined, {added:auditResult}, req.ip);
+    return auditResult;
   });
-  await logAudit(req.user!.id,"seed_grading_systems","catalog_option",undefined,{added},req.ip);
+
   res.json({added});
 });
 
@@ -1580,9 +1601,11 @@ router.post("/catalog-options/exams/defaults", requireAuth, requireRole(...MANAG
       await tx.insert(catalogOptionsTable).values({category:"exams",value:entry.value,metadata:entry.metadata,sortOrder:i+1});
       added++;
     }
-    return added;
+    const auditResult = await (added);
+    await writeAuditInTransaction(tx, req.user!.id, "seed_exam_catalog", "catalog_option", undefined, {added:auditResult}, req.ip);
+    return auditResult;
   });
-  await logAudit(req.user!.id,"seed_exam_catalog","catalog_option",undefined,{added:count},req.ip);
+
   res.json({added:count});
 });
 
@@ -1597,10 +1620,11 @@ router.post("/catalog-options", requireAuth, requireRole(...MANAGER_ROLES), asyn
       await tx.execute(sql`SELECT pg_advisory_xact_lock(61742,931)`);
       const current=await tx.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"grading_systems"));
       if(current.some(o=>gradeRule(o.metadata)?.scale===rule.scale))return null;
-      const [created]=await tx.insert(catalogOptionsTable).values({category:"grading_systems",value:value.trim(),metadata:rule,sortOrder}).returning();return created;
+      const [created]=await tx.insert(catalogOptionsTable).values({category:"grading_systems",value:value.trim(),metadata:rule,sortOrder}).returning();await writeAuditInTransaction(tx,req.user!.id,"create_catalog_option","catalog_option",created.id,{category,value},req.ip);
+      return created;
     });
     if(!opt){res.status(409).json({error:"Grading scale already exists"});return;}
-    await logAudit(req.user!.id,"create_catalog_option","catalog_option",opt.id,{category,value},req.ip);
+
     res.status(201).json(opt);return;
   }
   if (category === "exams") {
@@ -1612,16 +1636,20 @@ router.post("/catalog-options", requireAuth, requireRole(...MANAGER_ROLES), asyn
       const current=await tx.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"exams"));
       if(current.some(o=>examRule(o.metadata)?.code===rule.code))return null;
       const [created]=await tx.insert(catalogOptionsTable).values({category:"exams",value:value.trim(),sortOrder,metadata:rule}).returning();
+      await writeAuditInTransaction(tx,req.user!.id,"create_catalog_option","catalog_option",created.id,{category,value},req.ip);
       return created;
     });
     if(!opt){res.status(409).json({error:"Exam code already exists"});return;}
-    await logAudit(req.user!.id,"create_catalog_option","catalog_option",opt.id,{category,value},req.ip);
+
     res.status(201).json(opt);return;
   }
   const insertValues: Record<string, unknown> = { category, value, sortOrder };
   if (metadata !== undefined) insertValues.metadata = metadata;
-  const [opt] = await db.insert(catalogOptionsTable).values(insertValues as never).returning();
-  await logAudit(req.user!.id, "create_catalog_option", "catalog_option", opt.id, { category, value }, req.ip);
+  const [opt] = await db.transaction(async (tx) => {
+    const [opt] = await tx.insert(catalogOptionsTable).values(insertValues as never).returning();
+    await writeAuditInTransaction(tx, req.user!.id, "create_catalog_option", "catalog_option", opt.id, { category, value }, req.ip);
+    return [opt];
+  });
   if (category === "documents") invalidateDocCatalogCache();
   if (category === "currency") invalidateCurrencyCatalog();
   res.status(201).json(opt);
@@ -1882,14 +1910,18 @@ router.post("/catalog-options/orphans/cleanup", requireAuth, requireRole(...MANA
   const humanised = key
     .replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim()
     .split(" ").map((w) => w ? w[0].toUpperCase() + w.slice(1) : w).join(" ");
-  const [opt] = await db.insert(catalogOptionsTable).values({
+  const [opt] = await db.transaction(async tx => {
+    const [opt] = await tx.insert(catalogOptionsTable).values({
     category: "documents",
     value: key,
     sortOrder: 9999,
     metadata: { label: humanised, icon: "📎", accept: ".pdf,.jpg,.jpeg,.png" },
   } as never).returning();
+    await writeAuditInTransaction(tx, req.user!.id, "restore_orphan_document_to_catalog", "catalog_option", opt.id, { documentType: key, created: true }, req.ip);
+    return [opt];
+  });
   invalidateDocCatalogCache();
-  await logAudit(req.user!.id, "restore_orphan_document_to_catalog", "catalog_option", opt.id, { documentType: key, created: true }, req.ip);
+
   res.json({ ok: true, action, documentType: key, restoredId: opt.id });
 });
 
@@ -1962,6 +1994,7 @@ router.delete("/catalog-options/:id", requireAuth, requireRole(...MANAGER_ROLES)
     }
 
     await tx.delete(catalogOptionsTable).where(eq(catalogOptionsTable.id, id));
+    await writeAuditInTransaction(tx,req.user!.id,"delete_catalog_option","catalog_option",id,{category:row.category,value:row.value},req.ip);
   });
 
   if (!opt) { res.sendStatus(204); return; }
@@ -2005,7 +2038,7 @@ router.delete("/catalog-options/:id", requireAuth, requireRole(...MANAGER_ROLES)
     return;
   }
 
-  await logAudit(req.user!.id, "delete_catalog_option", "catalog_option", id, { category: opt.category, value: opt.value }, req.ip);
+
   if (opt.category === "documents") invalidateDocCatalogCache();
   if (opt.category === "currency") invalidateCurrencyCatalog();
   res.sendStatus(204);

@@ -1,3 +1,4 @@
+import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import express, { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { getRateLimitIp, getClientIp } from "../lib/clientIp";
 import crypto from "crypto";
@@ -629,13 +630,13 @@ router.post("/contracts/me/intake", requireAuth, async (req: Request, res: Respo
     }
   }
 
-  await db.update(signingSessionsTable).set({
+  await db.transaction(async tx => {
+    await tx.update(signingSessionsTable).set({
     intakeData: cleaned,
     status: "review_pending",
     signerName: cleaned.signerName || cleaned.fullName || cleaned.contactName || session.signerName,
   }).where(eq(signingSessionsTable.id, session.id));
-
-  await writeAudit({
+    await writeAuditObjectInTransaction(tx, {
     userId: req.user!.id,
     action: "agent.contract_intake_submitted",
     resource: "signing_session",
@@ -643,6 +644,10 @@ router.post("/contracts/me/intake", requireAuth, async (req: Request, res: Respo
     changes: { agentId: agent.id, fields: Object.keys(cleaned) },
     ipAddress: req.ip,
   });
+
+  });
+
+
   res.json({ data: { success: true } });
 });
 

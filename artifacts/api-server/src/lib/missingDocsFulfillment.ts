@@ -25,6 +25,7 @@ export async function handleMissingDocFulfillment(
   triggerUserId: number,
   uploadedDocumentId?: number,
   respondingToNoteId?: number | null,
+  strict = false,
 ): Promise<void> {
   if (!applicationId || !uploadedDocType) return;
   try {
@@ -187,6 +188,7 @@ export async function handleMissingDocFulfillment(
       }
     });
   } catch (err) {
+    if (strict) throw err;
     // Never block the upload on fulfillment side-effects.
     console.error("[MISSING-DOCS] fulfillment hook failed:", err);
   }

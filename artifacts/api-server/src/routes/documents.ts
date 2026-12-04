@@ -1,3 +1,4 @@
+import { enqueueLegacyNotification, enqueueLegacyDocumentReconcile } from "../lib/legacyNotificationOutbox";
 import { areEquivalentDocTypes } from "@workspace/doc-equivalence";
 import { Router, type IRouter, type Request } from "express";
 import { db, documentsTable, studentsTable, applicationsTable, applicationStageDocumentsTable, auditLogsTable } from "@workspace/db";
@@ -509,6 +510,23 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
     }
     await tx.insert(auditLogsTable).values({ userId: user.id, action: "create_document", resource: "document", resourceId: inserted.id,
       changes: JSON.stringify({ studentId: inserted.studentId, applicationId: inserted.applicationId }), ipAddress: req.ip });
+    if (inserted.studentId) {
+      if (type === "photo" || type === "photograph") await recomputeStudentPhoto(inserted.studentId,tx,true);
+      const [studentRec] = await tx.select({assignedToId:studentsTable.assignedToId}).from(studentsTable).where(eq(studentsTable.id,inserted.studentId));
+      const recipientIds=studentRec?.assignedToId ? [studentRec.assignedToId] : [];
+      await enqueueLegacyNotification(tx, {
+        actorUserId: req.user!.id,
+        event: "student.document_uploaded",
+        title: "Document Uploaded",
+        body: `A new document "${inserted.name}" (${inserted.type}) has been uploaded.`,
+        actionUrl: `/staff/students/${inserted.studentId}`,
+        data: { studentId: inserted.studentId, documentId: inserted.id, applicationId: inserted.applicationId },
+        icon: "Upload",
+        recipientUserIds: recipientIds.length > 0 ? recipientIds : undefined,
+        templateVars: { documentName: inserted.name, documentType: inserted.type },
+      });
+      await enqueueLegacyDocumentReconcile(tx,inserted.id,inserted.studentId,inserted.applicationId,type,user.id,responseNoteId);
+    }
     return inserted;
   }).catch((error) => {
     if (error instanceof Error && error.message === "DOCUMENT_REQUEST_NOT_OPEN") {requestClosed=true;return null;}
@@ -531,68 +549,8 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
   // the background. Fire-and-forget by contract — the upload response never
   // waits on it and never fails because of it (idempotent: skipIfFilled +
   // per-student in-flight guard live inside the trigger).
-  try {
-  if (user.role !== "student") maybeTriggerAutoEducationExtract({
-    studentId: doc.studentId,
-    documentType: type,
-    actorUserId: user.id,
-    ip: req.ip,
-  });
-
-  if (doc.studentId && (type === "photo" || type === "photograph")) {
-    // Recompute from the docs themselves so fileData-only photos (which carry
-    // neither fileKey nor fileUrl) still flip has_photo on. Single source of truth.
-    await recomputeStudentPhoto(doc.studentId);
-  }
-
-  if (doc.studentId) {
-    const [studentRec] = await db.select({ assignedToId: studentsTable.assignedToId }).from(studentsTable).where(eq(studentsTable.id, doc.studentId));
-    const recipientIds: number[] = [];
-    if (studentRec?.assignedToId) recipientIds.push(studentRec.assignedToId);
-    try {
-      await dispatchNotification({
-        actorUserId: req.user!.id,
-        event: "student.document_uploaded",
-        title: "Document Uploaded",
-        body: `A new document "${doc.name}" (${doc.type}) has been uploaded.`,
-        actionUrl: `/staff/students/${doc.studentId}`,
-        data: { studentId: doc.studentId, documentId: doc.id },
-        icon: "Upload",
-        recipientUserIds: recipientIds.length > 0 ? recipientIds : undefined,
-        templateVars: { documentName: doc.name, documentType: doc.type },
-      });
-    } catch {}
-
-    // A profile-level upload is shared evidence for every application owned by
-    // this student. Re-check only applications parked in `missing_docs`; an
-    // application-scoped upload remains isolated to its explicit application.
-    try {
-      if (targetApplicationId) {
-        await reEvaluateMandatoryDocs(targetApplicationId);
-      } else {
-        await reEvaluateMandatoryDocsForStudent(doc.studentId);
-      }
-    } catch (e) {
-      logOperationalError("documents.operation_failed", e);
-    }
-  }
-
-  // Task #187 — auto-match against open missing-doc requests, scoped to
-  // the SINGLE application this upload is bound to. Cross-application
-  // fulfillment is not allowed: one upload must not silently close
-  // requests (or auto-advance stages) on the student's other apps.
-  // Uploads without an explicit applicationId (e.g. profile-level docs)
-  // skip the hook entirely; the student/staff must select an application.
-  const targetAppId = applicationId ? Number(applicationId) : (doc.applicationId || null);
-  if (targetAppId && type) {
-    try {
-      void handleMissingDocFulfillment(targetAppId, type, user.id, doc.id, typeof respondingToNoteId === "number" ? respondingToNoteId : null).catch(error => logOperationalError("documents.post_commit_failed", error));
-    } catch (e) {
-      logOperationalError("documents.operation_failed", e);
-    }
-  }
-
-  } catch (error) { logOperationalError("documents.post_commit_failed", error); }
+  // AI extraction keeps its existing provider/approval policy; deterministic follow-ups are durable above.
+  if (user.role !== "student") maybeTriggerAutoEducationExtract({studentId:doc.studentId,documentType:type,actorUserId:user.id,ip:req.ip});
 
   res.status(201).json(doc);
 });
@@ -947,33 +905,33 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), async (
     if (!changed) throw new DocumentBindingChanged();
     await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "update_document", resource: "document", resourceId: id,
       changes: JSON.stringify({ changedFields: Object.keys(updates).sort(), studentId: changed.studentId, applicationId: changed.applicationId }), ipAddress: req.ip });
+  if (updates.status && existingDoc && updates.status !== existingDoc.status) {
+    const recipientIds: number[] = [];
+    if (changed.studentId) {
+      const [student] = await tx.select({ userId: studentsTable.userId, assignedToId: studentsTable.assignedToId }).from(studentsTable).where(eq(studentsTable.id, changed.studentId));
+      if (student?.userId) recipientIds.push(student.userId);
+      if (student?.assignedToId) recipientIds.push(student.assignedToId);
+    }
+      await enqueueLegacyNotification(tx, {
+        actorUserId: req.user!.id,
+        event: "document.status_changed",
+        title: "Document Status Updated",
+        body: `Document "${changed.name}" status changed to "${updates.status}".`,
+        actionUrl: changed.studentId ? `/staff/students/${changed.studentId}` : `/staff/documents`,
+        icon: "FileCheck",
+        data: { documentId:changed.id, studentId:changed.studentId, applicationId:changed.applicationId },
+        recipientUserIds: recipientIds.length > 0 ? recipientIds : undefined,
+        templateVars: { documentName: changed.name, documentType: changed.type || "", newStatus: String(updates.status) },
+      });
+
+  }
+
+
+
     return changed;
   }).catch(error => { if (error instanceof DocumentBindingChanged) return null; throw error; });
   if (!doc) { res.status(409).json({ error: "Document ownership changed; reload before editing", code: "DOCUMENT_BINDING_CHANGED" }); return; }
 
-  try {
-  if (updates.status && existingDoc && updates.status !== existingDoc.status) {
-    const recipientIds: number[] = [];
-    if (doc.studentId) {
-      const [student] = await db.select({ userId: studentsTable.userId, assignedToId: studentsTable.assignedToId }).from(studentsTable).where(eq(studentsTable.id, doc.studentId));
-      if (student?.userId) recipientIds.push(student.userId);
-      if (student?.assignedToId) recipientIds.push(student.assignedToId);
-    }
-    try {
-      await dispatchNotification({
-        actorUserId: req.user!.id,
-        event: "document.status_changed",
-        title: "Document Status Updated",
-        body: `Document "${doc.name}" status changed to "${updates.status}".`,
-        actionUrl: doc.studentId ? `/staff/students/${doc.studentId}` : `/staff/documents`,
-        icon: "FileCheck",
-        recipientUserIds: recipientIds.length > 0 ? recipientIds : undefined,
-        templateVars: { documentName: doc.name, documentType: doc.type || "", newStatus: String(updates.status) },
-      });
-    } catch {}
-  }
-
-  } catch (error) { logOperationalError("documents.post_commit_failed", error); }
 
   res.json(doc);
 });
@@ -1021,22 +979,14 @@ router.post("/documents/bulk-delete", requireAuth, requireRole(...STAFF_ROLES), 
       if (locked.length !== docs.length || locked.some(d => d.deletedAt !== null || d.studentId !== expected.get(d.id)?.studentId || d.applicationId !== expected.get(d.id)?.applicationId)) throw new DocumentBindingChanged();
       await tx.update(documentsTable).set({ deletedAt: new Date() }).where(inArray(documentsTable.id, ids));
       await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "bulk_delete_documents", resource: "document", changes: JSON.stringify({ count: docs.length, ids: docs.map(d => d.id) }), ipAddress: req.ip });
+      for (const sid of new Set(docs.filter(d=>d.studentId && (d.type==="photo" || d.type==="photograph")).map(d=>d.studentId!))) await recomputeStudentPhoto(sid,tx,true);
     });
   } catch (error) {
     if (!(error instanceof DocumentBindingChanged)) throw error;
     res.status(409).json({ error: "Document ownership changed; reload before editing", code: "DOCUMENT_BINDING_CHANGED" }); return;
   }
 
-  // Resync students.has_photo for any students whose photo doc(s) were just
-  // soft-deleted in this batch.
-  const photoStudentIds = Array.from(new Set(
-    docs.filter(d => d.studentId && (d.type === "photo" || d.type === "photograph")).map(d => d.studentId!) as number[]
-  ));
-  if (photoStudentIds.length > 0) {
-    for (const sid of photoStudentIds) {
-      await recomputeStudentPhoto(sid);
-    }
-  }
+
   res.json({ deleted: docs.length });
 });
 
@@ -1063,18 +1013,14 @@ router.delete("/documents/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGEN
         .where(authorizedDocumentBinding(doc)).returning({ id: documentsTable.id });
       if (changed.length !== 1) throw new DocumentBindingChanged();
       await tx.insert(auditLogsTable).values({ userId: user.id, action: "delete_document", resource: "document", resourceId: id, changes: JSON.stringify({ studentId: doc.studentId, applicationId: doc.applicationId }), ipAddress: req.ip });
+      if (doc.studentId && (doc.type==="photo" || doc.type==="photograph")) await recomputeStudentPhoto(doc.studentId,tx,true);
     });
   } catch (error) {
     if (!(error instanceof DocumentBindingChanged)) throw error;
     res.status(409).json({ error: "Document ownership changed; reload before editing", code: "DOCUMENT_BINDING_CHANGED" }); return;
   }
 
-  // Keep students.has_photo in sync when the deleted doc was the student's
-  // photo: only flip to false when no other active photo doc remains.
-  // Both 'photo' and 'photograph' type variants count as a student photo.
-  if (doc.studentId && (doc.type === "photo" || doc.type === "photograph")) {
-    await recomputeStudentPhoto(doc.studentId);
-  }
+
   res.sendStatus(204);
 });
 

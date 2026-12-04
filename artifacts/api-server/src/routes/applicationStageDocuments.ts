@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { recordApplicationNotice } from "../lib/notifications/applicationNotice";
 import { maybeReconcileVisaApplication } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request } from "express";
@@ -703,10 +704,12 @@ router.post("/applications/:id/missing-doc-notes", requireAuth, (req, res, next)
   )).orderBy(desc(applicationStageDocumentsTable.createdAt));
 
   if(saved.length) await recordApplicationNotice(tx,{applicationId,actorId:user.id,event:"document.requested",key:"requests:"+saved.map(row=>row.id).sort((a,b)=>a-b).join(":"),title:"Documents requested",body:"Review and upload the requested application documents.",data:{requestCount:saved.length,stage:stageKey}});
-  return saved;
+  const auditResult = await (saved);
+    await writeAuditInTransaction(tx, user.id, "update_missing_doc_notes", "application", applicationId, { count: auditResult.length, stage: stageKey }, req.ip);
+    return auditResult;
   });
 
-  await logAudit(user.id, "update_missing_doc_notes", "application", applicationId, { count: result.length, stage: stageKey }, req.ip);
+
   res.json(result);
 });
 
@@ -740,12 +743,14 @@ router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, require
   if (!row) { res.status(404).json({ error: "Request not found" }); return; }
 
   const fulfilled = !!req.body?.fulfilled;
-  const [updated] = await db.update(applicationStageDocumentsTable)
+  const [updated] = await db.transaction(async (tx) => {
+    const [updated] = await tx.update(applicationStageDocumentsTable)
     .set({ fulfilledAt: fulfilled ? new Date() : null })
     .where(eq(applicationStageDocumentsTable.id, noteId))
     .returning();
-
-  await logAudit(user.id, "update_missing_doc_note_fulfilled", "application", applicationId, { noteId, fulfilled }, req.ip);
+    await writeAuditInTransaction(tx, user.id, "update_missing_doc_note_fulfilled", "application", applicationId, { noteId, fulfilled }, req.ip);
+    return [updated];
+  });
   res.json(updated);
 });
 
@@ -765,8 +770,11 @@ router.delete("/applications/:id/missing-doc-notes/:noteId", requireAuth, requir
   ));
   if (!row) { res.status(404).json({ error: "Request not found" }); return; }
 
-  await db.delete(applicationStageDocumentsTable).where(eq(applicationStageDocumentsTable.id, noteId));
-  await logAudit(user.id, "delete_missing_doc_note", "application", applicationId, { noteId }, req.ip);
+  await db.transaction(async (tx) => {
+    await tx.delete(applicationStageDocumentsTable).where(eq(applicationStageDocumentsTable.id, noteId));
+    await writeAuditInTransaction(tx, user.id, "delete_missing_doc_note", "application", applicationId, { noteId }, req.ip);
+
+  });
   res.sendStatus(204);
 });
 

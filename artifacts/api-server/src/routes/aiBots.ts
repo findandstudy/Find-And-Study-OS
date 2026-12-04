@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { sparsePartial } from "../lib/zodPatch";
 import { Router, type IRouter } from "express";
 import { z } from "zod";
@@ -139,9 +140,11 @@ router.post("/ai-bots", requireAuth, requireRole(...ADMIN_ROLES), async (req, re
         }
       }
     }
-    return [created];
+    const auditResult = await ([created]);
+    await writeAuditInTransaction(tx, req.user!.id, "create_ai_bot", "ai_bot", auditResult[0].id, { slug: auditResult[0].slug }, req.ip);
+    return auditResult;
   });
-  await logAudit(req.user!.id, "create_ai_bot", "ai_bot", row.id, { slug: row.slug }, req.ip);
+
   res.status(201).json({ bot: botDto(row), config: initialConfig });
 });
 
@@ -193,9 +196,11 @@ router.patch("/ai-bots/:id", requireAuth, requireRole(...ADMIN_ROLES), async (re
       ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
       updatedAt: new Date(),
     }).where(eq(aiBotsTable.id, id)).returning();
-    return updated;
+    const auditResult = await (updated);
+    await writeAuditInTransaction(tx, req.user!.id, "update_ai_bot", "ai_bot", id, { slug: auditResult.slug }, req.ip);
+    return auditResult;
   });
-  await logAudit(req.user!.id, "update_ai_bot", "ai_bot", id, { slug: row.slug }, req.ip);
+
   res.json({ bot: botDto(row) });
 });
 
@@ -232,13 +237,16 @@ router.put("/ai-bots/:id/config", requireAuth, requireRole(...ADMIN_ROLES), asyn
     if (!isSuperAdmin) {
       patch = stripAlreadyEnabledAiAgentControls(current, patch);
     }
-    const config = await writeAiAgentConfig(patch, id);
-    await logAudit(req.user!.id, "update_ai_bot_config", "ai_bot", id, {
+    const config = await db.transaction(async tx => {
+    const config = await writeAiAgentConfig(patch, id, tx);
+    await writeAuditInTransaction(tx, req.user!.id, "update_ai_bot_config", "ai_bot", id, {
       enabled: config.enabled,
       externalAutoReplyEnabled: config.externalAutoReplyEnabled,
       defaultOnForNew: config.defaultOnForNew,
       model: config.model,
     }, req.ip);
+      return config;
+    });
     res.json({ config });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -318,7 +326,7 @@ router.post("/communication-pipelines", requireAuth, requireRole(...ADMIN_ROLES)
   }
   const [row] = await db.transaction(async (tx) => {
     if (makeDefault) await tx.update(communicationPipelinesTable).set({ isDefault: false });
-    return tx.insert(communicationPipelinesTable).values({
+    const auditResult = await (tx.insert(communicationPipelinesTable).values({
       name: input.name,
       slug: input.slug,
       description: input.description ?? null,
@@ -326,9 +334,11 @@ router.post("/communication-pipelines", requireAuth, requireRole(...ADMIN_ROLES)
       isDefault: makeDefault,
       isActive: input.isActive !== false,
       createdById: req.user!.id,
-    }).returning();
+    }).returning());
+    await writeAuditInTransaction(tx, req.user!.id, "create_communication_pipeline", "communication_pipeline", auditResult[0].id, { slug: auditResult[0].slug }, req.ip);
+    return auditResult;
   });
-  await logAudit(req.user!.id, "create_communication_pipeline", "communication_pipeline", row.id, { slug: row.slug }, req.ip);
+
   res.status(201).json({ pipeline: row });
 });
 
@@ -376,9 +386,11 @@ router.patch("/communication-pipelines/:id", requireAuth, requireRole(...ADMIN_R
       description: parsed.data.description === undefined ? existing.description : parsed.data.description ?? null,
       updatedAt: new Date(),
     }).where(eq(communicationPipelinesTable.id, id)).returning();
-    return updated;
+    const auditResult = await (updated);
+    await writeAuditInTransaction(tx, req.user!.id, "update_communication_pipeline", "communication_pipeline", id, { slug: auditResult.slug }, req.ip);
+    return auditResult;
   });
-  await logAudit(req.user!.id, "update_communication_pipeline", "communication_pipeline", id, { slug: row.slug }, req.ip);
+
   res.json({ pipeline: row });
 });
 
@@ -446,8 +458,10 @@ router.put("/communication-pipelines/:id/accounts", requireAuth, requireRole(...
         priority: assignment.canSend ? assignment.priority ?? 1 : null,
       })));
     }
+
+    await writeAuditInTransaction(tx, req.user!.id, "assign_pipeline_accounts", "communication_pipeline", id, { accounts }, req.ip);
   });
-  await logAudit(req.user!.id, "assign_pipeline_accounts", "communication_pipeline", id, { accounts }, req.ip);
+
   res.json({ ok: true });
 });
 

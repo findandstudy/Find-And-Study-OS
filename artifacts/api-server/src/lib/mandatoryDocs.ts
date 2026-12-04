@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "./transactionAudit";
 import {
   db,
   applicationsTable,
@@ -166,6 +167,7 @@ export async function parkApplicationInMissingDocsStage(
  */
 export async function reEvaluateMandatoryDocs(
   applicationId: number,
+  actorUserId: number | null = null,
 ): Promise<boolean> {
   const [app] = await db
     .select({
@@ -202,12 +204,13 @@ export async function reEvaluateMandatoryDocs(
   );
   if (missing.length > 0) return false;
 
-  await db
-    .update(applicationsTable)
-    .set({ stage: "inquiry", updatedAt: new Date() })
-    .where(eq(applicationsTable.id, applicationId));
-
-  return true;
+  return db.transaction(async tx => {
+    const changed=await tx.update(applicationsTable).set({stage:"inquiry",updatedAt:new Date()})
+      .where(and(eq(applicationsTable.id,applicationId),eq(applicationsTable.stage,"missing_docs"),isNull(applicationsTable.deletedAt))).returning({id:applicationsTable.id});
+    if (!changed.length) return false;
+    await writeAuditInTransaction(tx,actorUserId,"auto_stage_advance_mandatory_docs","application",applicationId,{fromStage:"missing_docs",toStage:"inquiry"});
+    return true;
+  });
 }
 
 /**
@@ -222,6 +225,7 @@ export async function reEvaluateMandatoryDocs(
  */
 export async function reEvaluateMandatoryDocsForStudent(
   studentId: number,
+  actorUserId: number | null = null,
 ): Promise<number[]> {
   const applications = await db
     .select({ id: applicationsTable.id })
@@ -234,7 +238,7 @@ export async function reEvaluateMandatoryDocsForStudent(
 
   const advanced: number[] = [];
   for (const application of applications) {
-    if (await reEvaluateMandatoryDocs(application.id)) {
+    if (await reEvaluateMandatoryDocs(application.id,actorUserId)) {
       advanced.push(application.id);
     }
   }

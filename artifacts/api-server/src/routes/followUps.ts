@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter, type Request } from "express";
 import {
   db,
@@ -399,7 +400,8 @@ router.post(
       }
       assignedToId = validated;
     }
-    const [created] = await db.insert(followUpsTable).values({
+    const [created] = await db.transaction(async (tx) => {
+    const [created] = await tx.insert(followUpsTable).values({
       leadId: resourceType === "lead" ? resourceId : null,
       studentId: resourceType === "student" ? resourceId : null,
       resourceType,
@@ -409,12 +411,14 @@ router.post(
       notes: req.body?.notes ? String(req.body.notes).slice(0, 2000) : null,
       createdById: scope.userId,
     }).returning();
-    await logAudit(scope.userId, "create_follow_up", resourceType, resourceId, {
+    await writeAuditInTransaction(tx, scope.userId, "create_follow_up", resourceType, resourceId, {
       followUpId: created.id,
       title: created.title,
       scheduledAt: created.scheduledAt,
       assignedToId,
     }, req.ip);
+    return [created];
+  });
     res.status(201).json(await loadEnrichedFollowUp(created.id));
   },
 );

@@ -567,10 +567,10 @@ function parseBotConfig(configEncrypted: string | null | undefined): AiAgentConf
   }
 }
 
-async function readRawConfig(aiBotId?: number | null): Promise<AiAgentConfig> {
+async function readRawConfig(aiBotId?: number | null, executor: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0] = db, strict = false): Promise<AiAgentConfig> {
   try {
     if (aiBotId != null) {
-      const [bot] = await db
+      const [bot] = await executor
         .select({ configEncrypted: aiBotsTable.configEncrypted })
         .from(aiBotsTable)
         .where(eq(aiBotsTable.id, aiBotId));
@@ -580,7 +580,7 @@ async function readRawConfig(aiBotId?: number | null): Promise<AiAgentConfig> {
       // no longer exists; doing so would make two bots silently share state.
       return scoped ?? mergeWithDefaults(null);
     }
-    const [row] = await db
+    const [row] = await executor
       .select()
       .from(integrationsTable)
       .where(eq(integrationsTable.key, AI_AGENT_INTEGRATION_KEY));
@@ -588,7 +588,8 @@ async function readRawConfig(aiBotId?: number | null): Promise<AiAgentConfig> {
       const decrypted = decryptConfig(row.config as Record<string, any>);
       return mergeWithDefaults(decrypted);
     }
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     // DB unavailable — fall back to safe defaults.
   }
   return mergeWithDefaults(null);
@@ -608,8 +609,9 @@ export async function getAiAgentConfig(aiBotId?: number | null): Promise<AiAgent
 export async function writeAiAgentConfig(
   patch: AiAgentConfigPatch | AiAgentConfig,
   aiBotId?: number | null,
+  executor: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0] = db,
 ): Promise<AiAgentConfig> {
-  const current = await readRawConfig(aiBotId);
+  const current = await readRawConfig(aiBotId,executor,true);
   const merged = mergeWithDefaults({
     ...current,
     ...patch,
@@ -629,7 +631,7 @@ export async function writeAiAgentConfig(
   const validated = aiAgentConfigSchema.parse(merged);
   const encrypted = encryptConfig(validated as Record<string, any>);
   if (aiBotId != null) {
-    const updated = await db
+    const updated = await executor
       .update(aiBotsTable)
       .set({
         configEncrypted: JSON.stringify(encrypted),
@@ -640,7 +642,7 @@ export async function writeAiAgentConfig(
     if (updated.length === 0) throw new Error(`AI bot ${aiBotId} not found`);
     return validated;
   }
-  await db
+  await executor
     .insert(integrationsTable)
     .values({
       key: AI_AGENT_INTEGRATION_KEY,

@@ -1,3 +1,5 @@
+import { enqueueLegacyNotification, enqueueLegacyStudentReconcile } from "../lib/legacyNotificationOutbox";
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { maybeReconcileVisaSubject } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
@@ -1004,20 +1006,19 @@ router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
         ),
       );
     }
-    return insertedStudent;
-  });
-
-  await logAudit(req.user!.id, "create_student", "student", student.id, { firstName, lastName }, req.ip);
-
-  dispatchNotification({
+    await writeAuditInTransaction(tx, req.user!.id, "create_student", "student", insertedStudent.id, { created: true }, req.ip);
+  await enqueueLegacyNotification(tx, {
     actorUserId: req.user!.id,
     event: "student.created",
     title: "New Student Registered",
-    body: `${student.firstName} ${student.lastName} has been registered as a new student.`,
-    actionUrl: `/staff/students/${student.id}`,
+    body: `${insertedStudent.firstName} ${insertedStudent.lastName} has been registered as a new student.`,
+    actionUrl: `/staff/students/${insertedStudent.id}`,
     icon: "GraduationCap",
-    templateVars: { firstName: student.firstName, lastName: student.lastName, email: student.email || "", nationality: student.nationality || "" },
-  }).catch(() => {});
+    templateVars: { firstName: insertedStudent.firstName, lastName: insertedStudent.lastName, email: insertedStudent.email || "", nationality: insertedStudent.nationality || "" },
+  });
+    return insertedStudent;
+  });
+
 
   res.status(201).json(studentForViewer(student, user.role));
 });
@@ -1058,7 +1059,8 @@ router.post("/students/bulk", requireAuth, requireRole(...STAFF_ROLES, "agent" a
       nationality: s.nationality,
     });
     try {
-      const [student] = await db.insert(studentsTable).values({
+      const student = await db.transaction(async tx => {
+      const [student] = await tx.insert(studentsTable).values({
         firstName: ns.firstName as string,
         lastName: ns.lastName as string,
         status: s.status || "active",
@@ -1083,6 +1085,9 @@ router.post("/students/bulk", requireAuth, requireRole(...STAFF_ROLES, "agent" a
         languageScore: s.languageScore || null,
         ...bulkOrigin,
       }).returning();
+        await writeAuditInTransaction(tx,req.user!.id,"bulk_create_student","student",student.id,{bulk:true},req.ip);
+        return student;
+      });
       inserted.push(student);
     } catch (err: any) {
       errors.push({ index: i, error: err.message, row: s });
@@ -1250,13 +1255,13 @@ router.put("/students/:id/education", requireAuth, requireAgentStaffPermission("
     await tx.update(studentEducationRecordsTable)
       .set({ deletedAt: new Date() })
       .where(and(eq(studentEducationRecordsTable.studentId, id), isNull(studentEducationRecordsTable.deletedAt)));
+    await writeAuditInTransaction(tx,req.user!.id,"student.education_updated","student",id,{levels:cleaned.map(r=>r.level)},req.ip);
     if (cleaned.length === 0) return [];
     return tx.insert(studentEducationRecordsTable)
       .values(cleaned.map((r) => ({ ...r, studentId: id })))
       .returning();
   });
 
-  await logAudit(req.user!.id, "student.education_updated", "student", id, { levels: cleaned.map((r) => r.level) }, req.ip);
   res.json({ records: inserted });
 });
 
@@ -1476,8 +1481,19 @@ router.patch("/students/:id", requireAuth, requireAgentStaffPermission("students
   // An explicit null also repairs an earlier partial unlink. Student/agent
   // callers cannot put agentId in normUpdates (the field allowlist above).
   const unlinkStudentAgency = Object.prototype.hasOwnProperty.call(normUpdates, "agentId") && normUpdates.agentId === null;
-  const student = studentAssignmentChanged || agencyStudentAssignmentChanged || studentStatusChanged || unlinkStudentAgency
-    ? await db.transaction(async (tx) => {
+
+  const studentDiff: Record<string, any> = {};
+  for (const k of Object.keys(normUpdates)) {
+    if (k === "phoneE164") continue;
+    const oldVal = (existing as any)[k];
+    const newVal = (normUpdates as any)[k];
+    const oldNorm = oldVal instanceof Date ? oldVal.toISOString() : oldVal;
+    const newNorm = newVal instanceof Date ? newVal.toISOString() : newVal;
+    if (oldNorm !== newNorm) {
+      studentDiff[k] = { from: oldVal ?? null, to: newVal ?? null };
+    }
+  }
+  const student = await db.transaction(async (tx) => {
         const [updatedStudent] = await tx.update(studentsTable).set(normUpdates).where(and(
           eq(studentsTable.id, id), isNull(studentsTable.deletedAt),
           unlinkStudentAgency ? (existing.agentId === null ? isNull(studentsTable.agentId) : eq(studentsTable.agentId, existing.agentId)) : undefined,
@@ -1509,22 +1525,69 @@ router.patch("/students/:id", requireAuth, requireAgentStaffPermission("students
               isNull(leadsTable.deletedAt),
             ));
         }
-        return updatedStudent;
-      })
-    : (await db.update(studentsTable).set(normUpdates).where(eq(studentsTable.id, id)).returning())[0];
-  if (!student) { res.status(404).json({ error: "Student not found" }); return; }
-  const studentDiff: Record<string, any> = {};
-  for (const k of Object.keys(normUpdates)) {
-    if (k === "phoneE164") continue;
-    const oldVal = (existing as any)[k];
-    const newVal = (normUpdates as any)[k];
-    const oldNorm = oldVal instanceof Date ? oldVal.toISOString() : oldVal;
-    const newNorm = newVal instanceof Date ? newVal.toISOString() : newVal;
-    if (oldNorm !== newNorm) {
-      studentDiff[k] = { from: oldVal ?? null, to: newVal ?? null };
+
+  await writeAuditInTransaction(tx, req.user!.id, "update_student", "student", id, Object.keys(studentDiff).length ? studentDiff : updates, req.ip);
+  if (updates.status && updates.status !== existing.status) {
+    await enqueueLegacyStudentReconcile(tx,id,String(updates.status),req.user!.id);
+
+    const recipientIds: number[] = [];
+    if (updatedStudent.assignedToId) recipientIds.push(updatedStudent.assignedToId);
+    if (updatedStudent.userId) recipientIds.push(updatedStudent.userId);
+    await enqueueLegacyNotification(tx, {
+        actorUserId: req.user!.id,
+        event: "student.status_changed",
+        title: "Student Status Changed",
+        body: `Student ${updatedStudent.firstName} ${updatedStudent.lastName} status changed from "${existing.status}" to "${updates.status}".`,
+        actionUrl: `/staff/students/${updatedStudent.id}`,
+        icon: "UserCheck",
+        recipientUserIds: recipientIds.length > 0 ? recipientIds : undefined,
+        data: { studentId: updatedStudent.id, stage: String(updates.status) },
+        templateVars: { firstName: updatedStudent.firstName, lastName: updatedStudent.lastName, oldStatus: existing.status || "", newStatus: String(updates.status) },
+    });
+  }
+
+  if (updates.assignedToId && updates.assignedToId !== existing.assignedToId) {
+    await enqueueLegacyNotification(tx, {
+    actorUserId: req.user!.id,
+      event: "student.assigned",
+      title: "Student Assigned to You",
+      body: `Student ${updatedStudent.firstName} ${updatedStudent.lastName} has been assigned to you.`,
+      actionUrl: `/staff/students/${updatedStudent.id}`,
+      icon: "UserCheck",
+      recipientUserIds: [updates.assignedToId as number],
+      templateVars: { firstName: updatedStudent.firstName, lastName: updatedStudent.lastName },
+    });
+  }
+
+  if (updates.agentId !== undefined && updates.agentId !== existing.agentId) {
+    if (updates.agentId) {
+      await enqueueLegacyNotification(tx, {
+    actorUserId: req.user!.id,
+        event: "student.agent_linked",
+        title: "Student Linked to Agent",
+        body: `Student ${updatedStudent.firstName} ${updatedStudent.lastName} has been linked to an agent.`,
+        actionUrl: `/staff/students/${updatedStudent.id}`,
+        icon: "Building2",
+        recipientUserIds: updatedStudent.assignedToId ? [updatedStudent.assignedToId] : undefined,
+        templateVars: { firstName: updatedStudent.firstName, lastName: updatedStudent.lastName },
+      });
+    } else {
+      await enqueueLegacyNotification(tx, {
+    actorUserId: req.user!.id,
+        event: "student.agent_unlinked",
+        title: "Student Unlinked from Agent",
+        body: `Student ${updatedStudent.firstName} ${updatedStudent.lastName} has been unlinked from their agent.`,
+        actionUrl: `/staff/students/${updatedStudent.id}`,
+        icon: "Unlink",
+        recipientUserIds: updatedStudent.assignedToId ? [updatedStudent.assignedToId] : undefined,
+        templateVars: { firstName: updatedStudent.firstName, lastName: updatedStudent.lastName },
+      });
     }
   }
-  await logAudit(req.user!.id, "update_student", "student", id, Object.keys(studentDiff).length ? studentDiff : updates, req.ip);
+
+        return updatedStudent;
+      });
+  if (!student) { res.status(404).json({ error: "Student not found" }); return; }
 
   if (
     Object.prototype.hasOwnProperty.call(normUpdates, "interestedLevel") &&
@@ -1556,74 +1619,6 @@ router.patch("/students/:id", requireAuth, requireAgentStaffPermission("students
   // applications so the same person shows one owner across Leads, Students and
   // Applications. With `records.cascade_assignment` permission: OVERWRITES all.
   // Without it: null-fill only — fills unassigned sibling records automatically.
-  if (updates.status && updates.status !== existing.status) {
-    await maybeReconcileVisaSubject("student", String(id), req.user!.id);
-    // Event-driven portal enqueue: student stage changed — check all their
-    // applications immediately instead of waiting for the batch scan.
-    void enqueueOnStageChange({
-      studentId:   id,
-      newStage:    String(updates.status),
-      actorUserId: req.user!.id,
-    });
-
-    const recipientIds: number[] = [];
-    if (student.assignedToId) recipientIds.push(student.assignedToId);
-    if (student.userId) recipientIds.push(student.userId);
-    try {
-      await dispatchNotification({
-        actorUserId: req.user!.id,
-        event: "student.status_changed",
-        title: "Student Status Changed",
-        body: `Student ${student.firstName} ${student.lastName} status changed from "${existing.status}" to "${updates.status}".`,
-        actionUrl: `/staff/students/${student.id}`,
-        icon: "UserCheck",
-        recipientUserIds: recipientIds.length > 0 ? recipientIds : undefined,
-        data: { studentId: student.id, stage: String(updates.status) },
-        templateVars: { firstName: student.firstName, lastName: student.lastName, oldStatus: existing.status || "", newStatus: String(updates.status) },
-      });
-    } catch (err) {
-      console.error("[STUDENTS] status_changed dispatch error:", err);
-    }
-  }
-
-  if (updates.assignedToId && updates.assignedToId !== existing.assignedToId) {
-    dispatchNotification({
-    actorUserId: req.user!.id,
-      event: "student.assigned",
-      title: "Student Assigned to You",
-      body: `Student ${student.firstName} ${student.lastName} has been assigned to you.`,
-      actionUrl: `/staff/students/${student.id}`,
-      icon: "UserCheck",
-      recipientUserIds: [updates.assignedToId as number],
-      templateVars: { firstName: student.firstName, lastName: student.lastName },
-    }).catch(() => {});
-  }
-
-  if (updates.agentId !== undefined && updates.agentId !== existing.agentId) {
-    if (updates.agentId) {
-      dispatchNotification({
-    actorUserId: req.user!.id,
-        event: "student.agent_linked",
-        title: "Student Linked to Agent",
-        body: `Student ${student.firstName} ${student.lastName} has been linked to an agent.`,
-        actionUrl: `/staff/students/${student.id}`,
-        icon: "Building2",
-        recipientUserIds: student.assignedToId ? [student.assignedToId] : undefined,
-        templateVars: { firstName: student.firstName, lastName: student.lastName },
-      }).catch(() => {});
-    } else {
-      dispatchNotification({
-    actorUserId: req.user!.id,
-        event: "student.agent_unlinked",
-        title: "Student Unlinked from Agent",
-        body: `Student ${student.firstName} ${student.lastName} has been unlinked from their agent.`,
-        actionUrl: `/staff/students/${student.id}`,
-        icon: "Unlink",
-        recipientUserIds: student.assignedToId ? [student.assignedToId] : undefined,
-        templateVars: { firstName: student.firstName, lastName: student.lastName },
-      }).catch(() => {});
-    }
-  }
 
   res.json(studentForViewer(student, role));
 });
@@ -1715,9 +1710,11 @@ router.post("/students/:id/transfer-to-sub-agent", requireAuth, requireRole("age
 
     // 4. Source lead(s) that converted into this student also follow ownership.
     await tx.update(leadsTable).set({ agentId: subAgentId }).where(eq(leadsTable.convertedStudentId, id));
+
+    await writeAuditInTransaction(tx, req.user!.id, "transfer_student_to_sub_agent", "student", id, { fromAgentId: existing.agentId, toAgentId: subAgentId }, req.ip);
   });
 
-  await logAudit(req.user!.id, "transfer_student_to_sub_agent", "student", id, { fromAgentId: existing.agentId, toAgentId: subAgentId }, req.ip);
+
 
   const [updated] = await db.select().from(studentsTable).where(eq(studentsTable.id, id));
   res.json(updated);
@@ -1822,7 +1819,7 @@ router.delete("/students/:id", requireAuth, requireRole(...STAFF_ROLES), require
 
   await softDeleteStudents([id], [student.userId].filter(Boolean) as number[], req.user!.id);
 
-  await logAudit(req.user!.id, "delete_student", "student", id, { soft: true }, req.ip);
+
   res.status(204).end();
 });
 
@@ -1833,7 +1830,11 @@ router.delete("/students/:id", requireAuth, requireRole(...STAFF_ROLES), require
 // filter on listing endpoints.
 async function softDeleteStudents(studentIds: number[], userIds: number[], actorUserId: number): Promise<void> {
   if (studentIds.length === 0) return;
-  await db.transaction(tx => archiveStudentJourneys(tx, studentIds, userIds, actorUserId));
+  await db.transaction(async tx => {
+    await archiveStudentJourneys(tx,studentIds,userIds,actorUserId);
+    for (const studentId of studentIds) await writeAuditInTransaction(tx,actorUserId,"delete_student","student",studentId,{soft:true});
+    for (const userId of userIds) await deleteSessionsForUser(userId,undefined,tx);
+  });
 }
 
 async function archiveStudentJourneys(
@@ -1912,10 +1913,12 @@ router.post("/students/:id/restore", requireAuth, requireRole("super_admin", "ad
     }
     await tx.update(studentsTable).set({ deletedAt: null, deletedBy: null }).where(eq(studentsTable.id, id));
     if (student.userId) await tx.update(usersTable).set({ isActive: true }).where(eq(usersTable.id, student.userId));
-    return { applications: appIds.length, leads: leads.length };
+    const auditResult = await ({ applications: appIds.length, leads: leads.length });
+    await writeAuditInTransaction(tx, req.user!.id, "restore_student_journey", "student", id, auditResult, req.ip);
+    return auditResult;
   });
 
-  await logAudit(req.user!.id, "restore_student_journey", "student", id, restored, req.ip);
+
   res.json({ success: true, studentId: id, restored });
 });
 
@@ -1938,8 +1941,10 @@ router.post("/students/:id/purge", requireAuth, requireRole("super_admin"), asyn
     await tx.delete(invoicesTable).where(eq(invoicesTable.studentId, id));
     await tx.delete(followUpsTable).where(eq(followUpsTable.studentId, id));
     await tx.delete(studentsTable).where(eq(studentsTable.id, id));
+
+    await writeAuditInTransaction(tx, req.user!.id, "purge_student", "student", id, { hard: true }, req.ip);
   });
-  await logAudit(req.user!.id, "purge_student", "student", id, { hard: true }, req.ip);
+
   res.json({ success: true });
 });
 
@@ -1956,15 +1961,17 @@ router.patch("/students/:id/origin", requireAuth, requireRole("super_admin", "ad
 
   const oldOrigin = { originType: existing.originType, originEntityType: existing.originEntityType, originEntityId: existing.originEntityId, originDisplayName: existing.originDisplayName };
 
-  const [updated] = await db.update(studentsTable).set({
+  const [updated] = await db.transaction(async (tx) => {
+    const [updated] = await tx.update(studentsTable).set({
     originType,
     originEntityType: originEntityType || null,
     originEntityId: originEntityId || null,
     originDisplayName: originDisplayName || null,
     originLocked: true,
   }).where(eq(studentsTable.id, id)).returning();
-
-  await logAudit(req.user!.id, "override_origin", "student", id, { old: oldOrigin, new: { originType, originEntityType, originEntityId, originDisplayName } }, req.ip);
+    await writeAuditInTransaction(tx, req.user!.id, "override_origin", "student", id, { old: oldOrigin, new: { originType, originEntityType, originEntityId, originDisplayName } }, req.ip);
+    return [updated];
+  });
   res.json(updated);
 });
 
@@ -1981,43 +1988,28 @@ router.post("/students/:id/set-password", requireAuth, requireRole(...ADMIN_ROLE
 
   const hash = await bcrypt.hash(password, 10);
 
-  if (student.userId) {
-    await db.update(usersTable).set({ passwordHash: hash, passwordResetToken: null, passwordResetExpires: null }).where(eq(usersTable.id, student.userId));
-    await deleteSessionsForUser(student.userId);
-    await logAudit(req.user!.id, "set_password", "student", id, { userId: student.userId }, req.ip);
-    res.json({ success: true, userId: student.userId });
-  } else {
-    if (!student.email) {
-      res.status(400).json({ error: "Student has no email address. Please add an email first." });
-      return;
-    }
-    const [existingUser] = await db.select().from(usersTable).where(eq(usersTable.email, student.email));
-    if (existingUser) {
-      if (existingUser.role !== "student") {
-        res.status(409).json({ error: "This email is already in use by a non-student account. Cannot link." });
-        return;
-      }
-      await db.update(usersTable).set({ passwordHash: hash, passwordResetToken: null, passwordResetExpires: null }).where(eq(usersTable.id, existingUser.id));
-      await deleteSessionsForUser(existingUser.id);
-      await db.update(studentsTable).set({ userId: existingUser.id }).where(eq(studentsTable.id, id));
-      await logAudit(req.user!.id, "set_password", "student", id, { userId: existingUser.id, linkedExisting: true }, req.ip);
-      res.json({ success: true, userId: existingUser.id });
+  const result = await db.transaction(async tx => {
+    await tx.execute(sql`SELECT id FROM students WHERE id=${id} FOR UPDATE`);
+    const [current] = await tx.select().from(studentsTable).where(and(eq(studentsTable.id,id),isNull(studentsTable.deletedAt)));
+    if (!current) throw Object.assign(new Error("Student not found"),{status:404});
+    let target = current.userId ? (await tx.select().from(usersTable).where(eq(usersTable.id,current.userId)))[0]
+      : current.email ? (await tx.select().from(usersTable).where(eq(usersTable.email,current.email)))[0] : undefined;
+    let userCreated=false;
+    if (target && target.role!=="student") throw Object.assign(new Error("Cannot link a non-student account"),{status:409});
+    if (target) {
+      await tx.update(usersTable).set({passwordHash:hash,passwordResetToken:null,passwordResetExpires:null}).where(eq(usersTable.id,target.id));
+      await deleteSessionsForUser(target.id,undefined,tx);
     } else {
-      const [newUser] = await db.insert(usersTable).values({
-        email: student.email,
-        passwordHash: hash,
-        firstName: student.firstName || "",
-        lastName: student.lastName || "",
-        role: "student",
-        isActive: true,
-        phone: student.phone || null,
-        phoneE164: (student as any).phoneE164 || toE164(student.phone || "") || null,
-      }).returning();
-      await db.update(studentsTable).set({ userId: newUser.id }).where(eq(studentsTable.id, id));
-      await logAudit(req.user!.id, "set_password", "student", id, { userId: newUser.id, createdUser: true }, req.ip);
-      res.json({ success: true, userId: newUser.id, userCreated: true });
+      if (!current.email) throw Object.assign(new Error("Student has no email address"),{status:400});
+      [target] = await tx.insert(usersTable).values({email:current.email,passwordHash:hash,firstName:current.firstName||"",lastName:current.lastName||"",
+        role:"student",isActive:true,phone:current.phone||null,phoneE164:current.phoneE164||toE164(current.phone||"")||null}).returning();
+      userCreated=true;
     }
-  }
+    await tx.update(studentsTable).set({userId:target.id}).where(eq(studentsTable.id,id));
+    await writeAuditInTransaction(tx,req.user!.id,"set_password","student",id,{userId:target.id,...(userCreated?{createdUser:true}:current.userId?{}:{linkedExisting:true})},req.ip);
+    return {success:true,userId:target.id,...(userCreated?{userCreated:true}:{})};
+  });
+  res.json(result);
 });
 
 router.get("/students/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES, "student"), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
@@ -2131,14 +2123,16 @@ router.delete("/students/:id/notes/:noteId", requireAuth, requireRole(...STAFF_R
   ));
   if (!note) { res.status(404).json({ error: "Note not found" }); return; }
 
-  await db.delete(notesTable).where(eq(notesTable.id, noteId));
-
-  await logAudit(req.user!.id, "delete_note", "student", id, {
+  await db.transaction(async (tx) => {
+    await tx.delete(notesTable).where(eq(notesTable.id, noteId));
+    await writeAuditInTransaction(tx, req.user!.id, "delete_note", "student", id, {
     noteId,
     isInternal: note.isInternal,
     authorId: note.authorId,
     contentPreview: (note.content || "").slice(0, 200),
   }, req.ip);
+
+  });
 
   res.status(204).end();
 });
@@ -2196,7 +2190,8 @@ router.post("/students/:id/follow-ups", requireAuth, requireRole(...STAFF_ROLES)
     res.status(400).json({ error: "Cannot schedule follow-ups in the past" });
     return;
   }
-  const [followUp] = await db.insert(followUpsTable).values({
+  const [followUp] = await db.transaction(async (tx) => {
+    const [followUp] = await tx.insert(followUpsTable).values({
     studentId: id,
     resourceType: "student",
     title: String(title).slice(0, 500),
@@ -2205,12 +2200,14 @@ router.post("/students/:id/follow-ups", requireAuth, requireRole(...STAFF_ROLES)
     createdById: req.user!.id,
     assignedToId: req.user!.id,
   }).returning();
-  await logAudit(req.user!.id, "create_follow_up", "student", id, {
+    await writeAuditInTransaction(tx, req.user!.id, "create_follow_up", "student", id, {
     followUpId: followUp.id,
     title: followUp.title,
     scheduledAt: followUp.scheduledAt instanceof Date ? followUp.scheduledAt.toISOString() : followUp.scheduledAt,
     notes: followUp.notes ? String(followUp.notes).slice(0, 200) : null,
   }, req.ip);
+    return [followUp];
+  });
   res.status(201).json(followUp);
 });
 

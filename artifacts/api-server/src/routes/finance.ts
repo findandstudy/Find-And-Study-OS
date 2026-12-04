@@ -1,3 +1,5 @@
+import { enqueueLegacyNotification } from "../lib/legacyNotificationOutbox";
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { commissionNetByCurrency, mergeCurrencyAmounts, singleCurrencyAmount, addCurrencyAmount, type CurrencyAmounts } from "@workspace/api-zod";
 import { sparsePartial } from "../lib/zodPatch";
 import { Router, type IRouter } from "express";
@@ -598,16 +600,12 @@ router.post("/finance/university-collection", requireAuth, requireRole(...FINANC
         distributed,
         updatedRemaining: Math.max(0, totalRemaining - amount),
       };
+      await writeAuditInTransaction(tx,req.user!.id,"record_university_collection","commission",distributed[0]?.commissionId,{universityName,currency,amount,count:distributed.length},req.ip);
       await persistFinanceMutation(tx, mutation, scope, response, req.user!.id);
       return { response, replayed: false };
     });
 
-    if (!result.replayed) {
-      const distributed = result.response.distributed as Array<{ commissionId: number; amount: number }>;
-      await logAudit(req.user!.id, "record_university_collection", "commission",
-        distributed[0]?.commissionId,
-        { universityName, currency, amount, count: distributed.length }, req.ip);
-    }
+
     res.status(result.replayed ? 200 : 201).json({ ...result.response, replayed: result.replayed });
   } catch (error) {
     if (sendFinanceMutationError(res, error)) return;
@@ -742,13 +740,12 @@ router.post("/finance/agent-payment", requireAuth, requireRole(...FINANCE_ROLES)
         distributed,
         updatedRemaining: Math.max(0, totalRemaining - amount),
       };
+      await writeAuditInTransaction(tx,req.user!.id,"create_agent_payment","financial_transaction",agentId,{agentId,currency,amount},req.ip);
       await persistFinanceMutation(tx, mutation, scope, response, req.user!.id);
       return { response, replayed: false };
     });
 
-    if (!result.replayed) {
-      await logAudit(req.user!.id, "create_agent_payment", "financial_transaction", agentId, { agentId, currency, amount }, req.ip);
-    }
+
     res.status(result.replayed ? 200 : 201).json({ ...result.response, replayed: result.replayed });
   } catch (error) {
     if (sendFinanceMutationError(res, error)) return;
@@ -1044,7 +1041,8 @@ router.post("/commissions", requireAuth, requireRole(...FINANCE_ROLES), validate
     subAgentCommissionRate, subAgentCommissionAmount,
   });
 
-  const [commission] = await db.insert(commissionsTable).values({
+  const [commission] = await db.transaction(async (tx) => {
+    const [commission] = await tx.insert(commissionsTable).values({
     applicationId: applicationId ?? null,
     studentId: studentId ?? null,
     agentId: agentId ?? null,
@@ -1072,8 +1070,9 @@ router.post("/commissions", requireAuth, requireRole(...FINANCE_ROLES), validate
     offsetAmount: String(offsetAmount ?? 0),
     notes: notes || null,
   }).returning();
-
-  await logAudit(req.user!.id, "create_commission", "commission", commission.id, { studentName, universityName }, req.ip);
+    await writeAuditInTransaction(tx, req.user!.id, "create_commission", "commission", commission.id, { studentName, universityName }, req.ip);
+    return [commission];
+  });
 
   try {
     await dispatchNotification({
@@ -1146,11 +1145,12 @@ router.patch("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), asy
     if (Object.keys(updates).length === 0) { throw new FinanceMutationError(400, "No valid fields"); }
     const [commission] = await tx.update(commissionsTable).set(updates).where(eq(commissionsTable.id, id)).returning();
     if (!commission) { throw new FinanceMutationError(404, "Commission not found"); }
+    await writeAuditInTransaction(tx,req.user!.id,"update_commission","commission",id,updates,req.ip);
     return { commission, updates };
   }).catch(error => { if (sendFinanceMutationError(res, error)) return null; throw error; });
   if (!result) return;
   const { commission, updates } = result;
-  await logAudit(req.user!.id, "update_commission", "commission", id, updates, req.ip);
+
   res.json(commission);
 });
 
@@ -1162,8 +1162,11 @@ router.post("/commissions/bulk-delete", requireAuth, requireRole(...FINANCE_ROLE
   }
   const numericIds = ids.map((id: any) => parseInt(id, 10)).filter((id: number) => !isNaN(id));
   if (numericIds.length === 0) { res.status(400).json({ error: "No valid ids" }); return; }
-  await db.delete(commissionsTable).where(inArray(commissionsTable.id, numericIds));
-  await logAudit(req.user!.id, "bulk_delete_commissions", "commission", null as any, { count: numericIds.length, ids: numericIds }, req.ip);
+  await db.transaction(async (tx) => {
+    await tx.delete(commissionsTable).where(inArray(commissionsTable.id, numericIds));
+    await writeAuditInTransaction(tx, req.user!.id, "bulk_delete_commissions", "commission", null as any, { count: numericIds.length, ids: numericIds }, req.ip);
+
+  });
   res.json({ deleted: numericIds.length });
 });
 
@@ -1175,16 +1178,22 @@ router.post("/commissions/bulk-delete-by-university", requireAuth, requireRole(.
   }
   const names = (universityNames as any[]).filter((n: any) => typeof n === "string" && n.trim());
   if (names.length === 0) { res.status(400).json({ error: "No valid university names" }); return; }
-  await db.delete(commissionsTable).where(inArray(commissionsTable.universityName, names));
-  await logAudit(req.user!.id, "bulk_delete_commissions_by_university", "commission", null as any, { count: names.length, universityNames: names }, req.ip);
+  await db.transaction(async (tx) => {
+    await tx.delete(commissionsTable).where(inArray(commissionsTable.universityName, names));
+    await writeAuditInTransaction(tx, req.user!.id, "bulk_delete_commissions_by_university", "commission", null as any, { count: names.length, universityNames: names }, req.ip);
+
+  });
   res.json({ deleted: names.length });
 });
 
 router.delete("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  await db.delete(commissionsTable).where(eq(commissionsTable.id, id));
-  await logAudit(req.user!.id, "delete_commission", "commission", id, {}, req.ip);
+  await db.transaction(async (tx) => {
+    await tx.delete(commissionsTable).where(eq(commissionsTable.id, id));
+    await writeAuditInTransaction(tx, req.user!.id, "delete_commission", "commission", id, {}, req.ip);
+
+  });
   res.sendStatus(204);
 });
 
@@ -1319,7 +1328,8 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), async (
     return;
   }
 
-  const [fee] = await db.insert(serviceFeesTable).values({
+  const [fee] = await db.transaction(async (tx) => {
+    const [fee] = await tx.insert(serviceFeesTable).values({
     applicationId: application.id,
     studentId: student.id,
     agentId: application.agentId || null,
@@ -1338,13 +1348,14 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), async (
     status: "pending",
     notes: notes || null,
   }).returning();
-
-  await logAudit(req.user!.id, "create_service_fee", "service_fee", fee.id, {
+    await writeAuditInTransaction(tx, req.user!.id, "create_service_fee", "service_fee", fee.id, {
     studentId: student.id,
     applicationId: application.id,
     studentName,
     totalAmount: total,
   }, req.ip);
+    return [fee];
+  });
   res.status(201).json(fee);
 });
 
@@ -1434,16 +1445,22 @@ router.post("/service-fees/bulk-delete", requireAuth, requireRole(...FINANCE_ROL
   }
   const numericIds = ids.map((id: any) => parseInt(id, 10)).filter((id: number) => !isNaN(id));
   if (numericIds.length === 0) { res.status(400).json({ error: "No valid ids" }); return; }
-  await db.delete(serviceFeesTable).where(inArray(serviceFeesTable.id, numericIds));
-  await logAudit(req.user!.id, "bulk_delete_service_fees", "service_fee", null as any, { count: numericIds.length, ids: numericIds }, req.ip);
+  await db.transaction(async (tx) => {
+    await tx.delete(serviceFeesTable).where(inArray(serviceFeesTable.id, numericIds));
+    await writeAuditInTransaction(tx, req.user!.id, "bulk_delete_service_fees", "service_fee", null as any, { count: numericIds.length, ids: numericIds }, req.ip);
+
+  });
   res.json({ deleted: numericIds.length });
 });
 
 router.delete("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  await db.delete(serviceFeesTable).where(eq(serviceFeesTable.id, id));
-  await logAudit(req.user!.id, "delete_service_fee", "service_fee", id, {}, req.ip);
+  await db.transaction(async (tx) => {
+    await tx.delete(serviceFeesTable).where(eq(serviceFeesTable.id, id));
+    await writeAuditInTransaction(tx, req.user!.id, "delete_service_fee", "service_fee", id, {}, req.ip);
+
+  });
   res.sendStatus(204);
 });
 
@@ -1626,6 +1643,23 @@ router.post("/financial-transactions", requireAuth, requireRole(...FINANCE_ROLES
       await recalculateCommissionFinancials(parsedCommissionId, databaseTx);
 
       const response = createdTransaction as unknown as Record<string, unknown>;
+      await writeAuditInTransaction(databaseTx,req.user!.id,"create_financial_transaction","financial_transaction",createdTransaction.id,{type,amount:parsedAmount},req.ip);
+      if (type === "agent_payment" || type === "sub_agent_payment") {
+      await enqueueLegacyNotification(databaseTx, {
+        actorUserId: req.user!.id,
+        event: "finance.agent_payout",
+        title: "Agent Payout Processed",
+        body: `A ${type === "sub_agent_payment" ? "sub-agent" : "agent"} payout of ${parsedAmount} ${normCurrency(commission.currency)} has been processed.${authoritativeAgentName ? ` Agent: ${authoritativeAgentName}.` : ""}`,
+        actionUrl: `/staff/finance`,
+        icon: "BadgeDollarSign",
+        templateVars: {
+          type,
+          amount: String(parsedAmount),
+          currency: normCurrency(commission.currency),
+          agentName: authoritativeAgentName || "",
+        },
+      });
+      }
       await persistFinanceMutation(databaseTx, mutation, scope, response, req.user!.id);
       return {
         response,
@@ -1638,37 +1672,7 @@ router.post("/financial-transactions", requireAuth, requireRole(...FINANCE_ROLES
     throw error;
   }
 
-  if (!result.replayed) {
-    await logAudit(
-      req.user!.id,
-      "create_financial_transaction",
-      "financial_transaction",
-      Number(result.response.id),
-      { type, amount: parsedAmount },
-      req.ip,
-    );
-  }
 
-  if (!result.replayed && (type === "agent_payment" || type === "sub_agent_payment")) {
-    try {
-      await dispatchNotification({
-        actorUserId: req.user!.id,
-        event: "finance.agent_payout",
-        title: "Agent Payout Processed",
-        body: `A ${type === "sub_agent_payment" ? "sub-agent" : "agent"} payout of ${parsedAmount} ${result.notification?.currency ?? ""} has been processed.${result.notification?.authoritativeAgentName ? ` Agent: ${result.notification.authoritativeAgentName}.` : ""}`,
-        actionUrl: `/staff/finance`,
-        icon: "BadgeDollarSign",
-        templateVars: {
-          type,
-          amount: String(parsedAmount),
-          currency: result.notification?.currency ?? "",
-          agentName: result.notification?.authoritativeAgentName || "",
-        },
-      });
-    } catch (err) {
-      console.error("[FINANCE] agent_payout dispatch error:", err);
-    }
-  }
 
   res.status(result.replayed ? 200 : 201).json({ ...result.response, replayed: result.replayed });
 });
@@ -2182,11 +2186,14 @@ router.post("/invoices", requireAuth, requireRole(...FINANCE_ROLES), async (req,
   const [student] = await db.select({ id: studentsTable.id }).from(studentsTable)
     .where(and(eq(studentsTable.id, studentId), isNull(studentsTable.deletedAt)));
   if (!student) { res.status(404).json({ error: "Student not found" }); return; }
-  const [invoice] = await db.insert(invoicesTable).values({
+  const [invoice] = await db.transaction(async (tx) => {
+    const [invoice] = await tx.insert(invoicesTable).values({
     studentId, amount: amount.toFixed(2), currency, status, invoiceNumber: generateInvoiceNumber(),
     dueDate: dueDate ?? null, notes: notes ?? null,
   }).returning();
-  await logAudit(req.user!.id, "create_invoice", "invoice", invoice.id, { studentId, amount }, req.ip);
+    await writeAuditInTransaction(tx, req.user!.id, "create_invoice", "invoice", invoice.id, { studentId, amount }, req.ip);
+    return [invoice];
+  });
   res.status(201).json(invoice);
 });
 
@@ -2200,7 +2207,11 @@ router.patch("/invoices/:id", requireAuth, requireRole(...FINANCE_ROLES), async 
   }
   const updates: Record<string, unknown> = { ...parsed.data };
   if (parsed.data.amount !== undefined) updates.amount = parsed.data.amount.toFixed(2);
-  const [invoice] = await db.update(invoicesTable).set(updates).where(eq(invoicesTable.id, id)).returning();
+  const invoice = await db.transaction(async tx => {
+    const [changed] = await tx.update(invoicesTable).set(updates).where(eq(invoicesTable.id,id)).returning();
+    if (changed) await writeAuditInTransaction(tx,req.user!.id,"update_invoice","invoice",id,{changedFields:Object.keys(updates).sort()},req.ip);
+    return changed;
+  });
   if (!invoice) { res.status(404).json({ error: "Invoice not found" }); return; }
   res.json(invoice);
 });

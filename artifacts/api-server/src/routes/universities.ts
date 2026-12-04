@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { loadExams, rejectInvalidExamScores } from "../lib/examCatalog";
 import { validExamScore } from "@workspace/api-zod/exams";
 import { Router, type IRouter, type Response } from "express";
@@ -564,6 +565,7 @@ router.post("/universities", requireAuth, requireRole(...MANAGER_ROLES), async (
         contentType: preparedLogo.contentType,
       })) throw new Error("UNIVERSITY_LOGO_UPLOAD_GRANT_NOT_FINALIZED");
       const [created] = await tx.insert(universitiesTable).values(universityValues).returning();
+      await writeAuditInTransaction(tx,req.user!.id,"create_university","university",created.id,{ name, country },req.ip);
       return created;
     });
   } catch (error) {
@@ -574,7 +576,7 @@ router.post("/universities", requireAuth, requireRole(...MANAGER_ROLES), async (
   }
   invalidatePublicCatalogRenderCache({ entityType: "catalog" });
   invalidatePublicWebDiscoveryCache();
-  await logAudit(req.user!.id, "create_university", "university", uni.id, { name, country }, req.ip);
+
   res.status(201).json(uni);
 });
 
@@ -583,14 +585,17 @@ router.patch("/universities/bulk-status", requireAuth, requireRole(...MANAGER_RO
   try { input = parseUniversityBulkStatus(req.body); }
   catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
   // Do not overwrite child program flags: reactivation must preserve individually inactive programs.
-  const updated = await db.update(universitiesTable).set({ isActive: input.isActive })
+  const updated = await db.transaction(async tx => {
+    const updated = await tx.update(universitiesTable).set({ isActive: input.isActive })
     .where(inArray(universitiesTable.id, input.ids)).returning({ id: universitiesTable.id });
+    await writeAuditInTransaction(tx, req.user!.id, input.isActive ? "bulk_activate_universities" : "bulk_deactivate_universities", "university", undefined, { requestedCount: input.ids.length, updatedCount: updated.length, universityIds: input.ids.slice(0, 100), truncated: input.ids.length > 100 }, req.ip);
+    return updated;
+  });
   if (updated.length) {
     invalidatePublicCatalogRenderCache({ entityType: "catalog" });
     invalidatePublicWebDiscoveryCache();
   }
-  await logAudit(req.user!.id, input.isActive ? "bulk_activate_universities" : "bulk_deactivate_universities", "university", undefined,
-    { requestedCount: input.ids.length, updatedCount: updated.length, universityIds: input.ids.slice(0, 100), truncated: input.ids.length > 100 }, req.ip);
+
   res.json({ updated: updated.length, ids: updated.map(row => row.id), isActive: input.isActive });
 });
 
@@ -809,6 +814,7 @@ router.patch("/universities/:id", requireAuth, requireRole(...MANAGER_ROLES), as
         contentType: preparedLogo.contentType,
       })) throw new Error("UNIVERSITY_LOGO_UPLOAD_GRANT_NOT_FINALIZED");
       const [saved] = await tx.update(universitiesTable).set(updates).where(eq(universitiesTable.id, id)).returning();
+      await writeAuditInTransaction(tx,req.user!.id,"update_university","university",saved.id,{ changedFields: Object.keys(updates).sort() },req.ip);
       return saved;
     });
   } catch (error) {
@@ -820,17 +826,21 @@ router.patch("/universities/:id", requireAuth, requireRole(...MANAGER_ROLES), as
   if (!uni || (!req.user && !uni.isActive)) { res.status(404).json({ error: "University not found" }); return; }
   invalidatePublicCatalogRenderCache({ entityType: "catalog" });
   invalidatePublicWebDiscoveryCache();
-  await logAudit(req.user!.id, "update_university", "university", id, updates, req.ip);
+
   res.json(uni);
 });
 
 router.delete("/universities/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  await db.delete(universitiesTable).where(eq(universitiesTable.id, id));
+  await db.transaction(async tx => {
+    await tx.delete(universitiesTable).where(eq(universitiesTable.id, id));
+    await writeAuditInTransaction(tx, req.user!.id, "delete_university", "university", id, {}, req.ip);
+
+  });
   invalidatePublicCatalogRenderCache({ entityType: "catalog" });
   invalidatePublicWebDiscoveryCache();
-  await logAudit(req.user!.id, "delete_university", "university", id, {}, req.ip);
+
   res.sendStatus(204);
 });
 
@@ -1016,7 +1026,8 @@ router.post("/programs", requireAuth, requireRole(...MANAGER_ROLES), async (req,
       hasRules: Boolean(requiredEducationLevel) || minGradeValue != null || normalizedProgramLanguages.length > 0,
     });
   } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
-  const [prog] = await db.insert(programsTable).values({
+  const [prog] = await db.transaction(async tx => {
+    const [prog] = await tx.insert(programsTable).values({
     universityId: Number(universityId), name, description: description || null, degree: degree || null, field: field || null,
     language: language || null, duration: duration || null,
     tuitionFee: n(tuitionFee), currency: normalizedCurrency,
@@ -1055,9 +1066,12 @@ router.post("/programs", requireAuth, requireRole(...MANAGER_ROLES), async (req,
     quota: quotaVal,
     isActive,
   }).returning();
+    await writeAuditInTransaction(tx, req.user!.id, "create_program", "program", prog.id, { universityId, name }, req.ip);
+    return [prog];
+  });
   invalidatePublicCatalogRenderCache({ entityType: "catalog" });
   invalidatePublicWebDiscoveryCache();
-  await logAudit(req.user!.id, "create_program", "program", prog.id, { universityId, name }, req.ip);
+
   res.status(201).json(prog);
 });
 
@@ -1109,30 +1123,27 @@ router.patch("/programs/bulk-status", requireAuth, requireRole(...MANAGER_ROLES)
     return;
   }
 
-  const updated = await db.update(programsTable)
+  const updated = await db.transaction(async tx => {
+    const updated = await tx.update(programsTable)
     .set({ isActive })
     .where(inArray(programsTable.id, ids))
     .returning({ id: programsTable.id });
+    await writeAuditInTransaction(tx, req.user!.id, isActive ? "bulk_activate_programs" : "bulk_deactivate_programs", "program", undefined, {
+      requestedCount: ids.length,
+      updatedCount: updated.length,
+      // Keep audit rows useful without storing thousands of ids.
+      programIds: ids.slice(0, 100),
+      truncated: ids.length > 100,
+    }, req.ip);
+    return updated;
+  });
 
   if (updated.length > 0) {
     invalidatePublicCatalogRenderCache({ entityType: "catalog" });
     invalidatePublicWebDiscoveryCache();
   }
 
-  await logAudit(
-    req.user!.id,
-    isActive ? "bulk_activate_programs" : "bulk_deactivate_programs",
-    "program",
-    undefined,
-    {
-      requestedCount: ids.length,
-      updatedCount: updated.length,
-      // Keep audit rows useful without storing thousands of ids.
-      programIds: ids.slice(0, 100),
-      truncated: ids.length > 100,
-    },
-    req.ip,
-  );
+
   res.json({ updated: updated.length, ids: updated.map(row => row.id), isActive });
 });
 
@@ -1337,31 +1348,43 @@ router.patch("/programs/:id", requireAuth, requireRole(...MANAGER_ROLES), async 
     });
   } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
   if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No valid fields" }); return; }
-  const [prog] = await db.update(programsTable).set(updates).where(eq(programsTable.id, id)).returning();
+  const [prog] = await db.transaction(async tx => {
+  const [prog] = await tx.update(programsTable).set(updates).where(eq(programsTable.id, id)).returning();
+    if (prog) await writeAuditInTransaction(tx,req.user!.id,"update_program","program",id,{changedFields:Object.keys(updates).sort()},req.ip);
+    return [prog];
+  });
   if (!prog) { res.status(404).json({ error: "Program not found" }); return; }
   invalidatePublicCatalogRenderCache({ entityType: "catalog" });
   invalidatePublicWebDiscoveryCache();
-  await logAudit(req.user!.id, "update_program", "program", id, updates, req.ip);
+
   res.json(prog);
 });
 
 router.delete("/programs/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  await db.delete(programsTable).where(eq(programsTable.id, id));
+  await db.transaction(async tx => {
+    await tx.delete(programsTable).where(eq(programsTable.id, id));
+    await writeAuditInTransaction(tx, req.user!.id, "delete_program", "program", id, {}, req.ip);
+
+  });
   invalidatePublicCatalogRenderCache({ entityType: "catalog" });
   invalidatePublicWebDiscoveryCache();
-  await logAudit(req.user!.id, "delete_program", "program", id, {}, req.ip);
+
   res.sendStatus(204);
 });
 
 router.delete("/programs", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const result = await db.delete(programsTable).returning({ id: programsTable.id });
+  const result = await db.transaction(async tx => {
+    const result = await tx.delete(programsTable).returning({ id: programsTable.id });
+    await writeAuditInTransaction(tx, req.user!.id, "delete_all_programs", "program", undefined, { count: result.length }, req.ip);
+    return result;
+  });
   if (result.length > 0) {
     invalidatePublicCatalogRenderCache({ entityType: "catalog" });
     invalidatePublicWebDiscoveryCache();
   }
-  await logAudit(req.user!.id, "delete_all_programs", "program", undefined, { count: result.length }, req.ip);
+
   res.json({ deleted: result.length });
 });
 

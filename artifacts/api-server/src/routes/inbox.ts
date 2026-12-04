@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { workConversationState, assignWorkConversation } from "../lib/workPipelineInbox";
 import { WorkError } from "../lib/workPipelines";
 import { Router, raw, type IRouter, type Request, type Response as ExpressResponse } from "express";
@@ -1833,16 +1834,19 @@ router.patch(
     // any escalation and are handing the conversation back to the assistant.
     // Re-enabling resets the consecutive-reply counter so the handoff threshold
     // starts fresh for the next bot-led stretch.
-    const [updated] = await db
-      .update(conversationsTable)
+    const [updated] = await db.transaction(async tx => {
+    const [updated] = await tx.update(conversationsTable)
       .set(enabled ? { botEnabled: true, needsHuman: false, botReplyCount: 0 } : { botEnabled: false })
       .where(eq(conversationsTable.id, id))
       .returning();
+    if (updated) await writeAuditInTransaction(tx, req.user!.id, "toggle_conversation_bot", "conversation", id, { enabled }, req.ip);
+    return [updated];
+  });
     if (!updated) {
       res.status(404).json({ error: "Not found" });
       return;
     }
-    await logAudit(req.user!.id, "toggle_conversation_bot", "conversation", id, { enabled }, req.ip);
+
     res.json({ data: { id: updated.id, botEnabled: updated.botEnabled, needsHuman: updated.needsHuman } });
   },
 );
@@ -3883,8 +3887,8 @@ router.post(
       return;
     }
 
-    const [template] = await db
-      .insert(messageTemplatesTable)
+    const [template] = await db.transaction(async (tx) => {
+    const [template] = await tx.insert(messageTemplatesTable)
       .values({
         name,
         category: category || "utility",
@@ -3902,14 +3906,15 @@ router.post(
         createdById: req.user!.id,
       })
       .returning();
-
-    await logAudit(req.user!.id, "create_whatsapp_template", "message_template", template.id, {
+    await writeAuditInTransaction(tx, req.user!.id, "create_whatsapp_template", "message_template", template.id, {
       name,
       mode,
       language,
       variableMappings: normalizedMappings,
       quickReplyCount: normalizedQuickReplies.length,
     }, req.ip);
+    return [template];
+  });
     res.status(201).json({ data: template });
   },
 );

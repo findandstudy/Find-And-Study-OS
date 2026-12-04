@@ -143,14 +143,14 @@ for (const action of ["create", "revoke", "rotate"]) {
     `API token ${action} persists a bounded result receipt`);
 }
 for (const action of ["sender_created", "sender_updated", "sender_verified", "template_created", "version_created"]) {
-  assert.match(email, new RegExp(`await logAudit\\(req\\.user!\\.id, "notification_email\\.${action}"`),
+  assert.match(email, new RegExp(`await writeAuditInTransaction\\(tx, req\\.user!\\.id, "notification_email\\.${action}"`),
     `email ${action} awaits audit persistence`);
 }
-assert.match(email, /await logAudit\(req\.user!\.id, `notification_email\.version_\$\{action\}`/,
+assert.match(email, /await writeAuditInTransaction\(tx, req\.user!\.id, `notification_email\.version_\$\{action\}`/,
   "email approval lifecycle awaits audit persistence");
 assert.equal((agents.match(/await logAudit\([^\n]+"auth\.impersonate\.(?:start|end)"/g) ?? []).length, 3,
   "all three legacy impersonation start/end paths await audit persistence");
-assert.match(agents, /await logAudit\(actor\.id, "agent\.academy_access\.update"/,
+assert.match(agents, /await writeAuditInTransaction\(tx,actor\.id,"agent\.academy_access\.update"/,
   "Academy privilege change awaits audit persistence");
 const destructiveApplicationRoutes = applications.slice(
   applications.indexOf('router.delete("/applications/:id"'),

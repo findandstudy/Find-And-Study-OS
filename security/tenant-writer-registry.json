@@ -522,6 +522,15 @@
       "externalPilot": "quarantine"
     },
     {
+      "path": "artifacts/api-server/src/lib/legacyNotificationOutbox.ts",
+      "ownership": "mixed_legacy",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Platform Engineering",
+      "externalPilot": "quarantine",
+      "note": "Legacy transaction receipts/internal retry queue; not a tenant authorization grant or external rollout."
+    },
+    {
       "path": "artifacts/api-server/src/lib/localUploadPublication.ts",
       "ownership": "tenant_owned",
       "enforcement": "quarantine_required",
@@ -1187,6 +1196,15 @@
       "externalPilot": "quarantine"
     },
     {
+      "path": "artifacts/api-server/src/lib/transactionAudit.ts",
+      "ownership": "mixed_legacy",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Platform Engineering",
+      "externalPilot": "quarantine",
+      "note": "Legacy transaction receipts/internal retry queue; not a tenant authorization grant or external rollout."
+    },
+    {
       "path": "artifacts/api-server/src/lib/universityContractChecker.ts",
       "ownership": "tenant_owned",
       "enforcement": "quarantine_required",
@@ -1454,19 +1472,19 @@
       "externalPilot": "quarantine"
     },
     {
-      "path": "artifacts/api-server/src/routes/applications.ts",
-      "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
-      "risk": "high",
-      "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
-    },
-    {
       "path": "artifacts/api-server/src/routes/applicationStageDocuments.ts",
       "ownership": "tenant_owned",
       "enforcement": "quarantine_required",
       "risk": "critical",
       "owner": "Evidence & Storage",
+      "externalPilot": "quarantine"
+    },
+    {
+      "path": "artifacts/api-server/src/routes/applications.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Admissions Platform",
       "externalPilot": "quarantine"
     },
     {
@@ -1550,16 +1568,16 @@
       "externalPilot": "quarantine"
     },
     {
-      "path": "artifacts/api-server/src/routes/contracts.ts",
-      "ownership": "tenant_owned",
+      "path": "artifacts/api-server/src/routes/contractTemplates.ts",
+      "ownership": "platform_global",
       "enforcement": "quarantine_required",
       "risk": "critical",
       "owner": "Finance & Contracts",
       "externalPilot": "quarantine"
     },
     {
-      "path": "artifacts/api-server/src/routes/contractTemplates.ts",
-      "ownership": "platform_global",
+      "path": "artifacts/api-server/src/routes/contracts.ts",
+      "ownership": "tenant_owned",
       "enforcement": "quarantine_required",
       "risk": "critical",
       "owner": "Finance & Contracts",

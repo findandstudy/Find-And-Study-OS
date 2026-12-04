@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { normalizeEmbedEnquiryMessage } from "../lib/embedEnquiryMessage";
 import { canIssueFirstPartyEmbedToken } from "../lib/firstPartyEmbedPolicy";
@@ -872,7 +873,8 @@ router.post("/embed/widgets", requireAuth, requireRole(...ADMIN_ROLES), async (r
     );
     const resolvedAgentId = await resolveEmbedAgentId(agentId, null);
     const isRestricted = Array.isArray(allowedDomains) && allowedDomains.length > 0;
-    const [widget] = await db.insert(embedWidgetsTable).values({
+    const [widget] = await db.transaction(async (tx) => {
+    const [widget] = await tx.insert(embedWidgetsTable).values({
       name,
       slug: cleanSlug,
       mode: validMode,
@@ -892,7 +894,9 @@ router.post("/embed/widgets", requireAuth, requireRole(...ADMIN_ROLES), async (r
       // Open widgets (no allowedDomains) don't need one.
       embedApiKey: isRestricted ? generateWidgetApiKey() : null,
     }).returning();
-    await logAudit(req.user!.id, "create_embed_widget", "embed_widget", widget.id, { name, slug: cleanSlug }, req.ip);
+    await writeAuditInTransaction(tx, req.user!.id, "create_embed_widget", "embed_widget", widget.id, { name, slug: cleanSlug }, req.ip);
+    return [widget];
+  });
     res.status(201).json(sanitizeWidget(widget, req.user!.role));
   } catch (err: any) {
     // Postgres unique-violation SQLSTATE is 23505. We previously matched on
@@ -983,9 +987,13 @@ router.patch("/embed/widgets/:id", requireAuth, requireRole(...ADMIN_ROLES), asy
     if (agentId !== undefined) {
       updates.agentId = await resolveEmbedAgentId(agentId, current.agentId);
     }
-    const [widget] = await db.update(embedWidgetsTable).set(updates).where(eq(embedWidgetsTable.id, id)).returning();
+    const [widget] = await db.transaction(async tx => {
+    const [widget] = await tx.update(embedWidgetsTable).set(updates).where(eq(embedWidgetsTable.id, id)).returning();
+    if (!(!widget)) await writeAuditInTransaction(tx, req.user!.id, "update_embed_widget", "embed_widget", id, updates, req.ip);
+    return [widget];
+  });
     if (!widget) { res.status(404).json({ error: "Widget not found" }); return; }
-    await logAudit(req.user!.id, "update_embed_widget", "embed_widget", id, updates, req.ip);
+
     res.json(sanitizeWidget(widget, req.user!.role));
   } catch (err: any) {
     if (err instanceof EmbedAutomationSelectionError) {
@@ -1276,8 +1284,11 @@ router.post(
 router.delete("/embed/widgets/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req, res, next): Promise<void> => {
   if (!/^\d+$/.test(String(req.params.id))) { next(); return; }
   const id = parseInt(String(req.params.id), 10);
-  await db.delete(embedWidgetsTable).where(eq(embedWidgetsTable.id, id));
-  await logAudit(req.user!.id, "delete_embed_widget", "embed_widget", id, {}, req.ip);
+  await db.transaction(async (tx) => {
+    await tx.delete(embedWidgetsTable).where(eq(embedWidgetsTable.id, id));
+    await writeAuditInTransaction(tx, req.user!.id, "delete_embed_widget", "embed_widget", id, {}, req.ip);
+
+  });
   res.sendStatus(204);
 });
 
@@ -1298,11 +1309,14 @@ router.post("/embed/widgets/:id/rotate-key", requireAuth, requireRole(...ADMIN_R
   }
 
   const newKey = generateWidgetApiKey();
-  const [updated] = await db.update(embedWidgetsTable)
+  const [updated] = await db.transaction(async (tx) => {
+    const [updated] = await tx.update(embedWidgetsTable)
     .set({ embedApiKey: newKey })
     .where(eq(embedWidgetsTable.id, id))
     .returning();
-  await logAudit(req.user!.id, "rotate_embed_widget_api_key", "embed_widget", id, {}, req.ip);
+    await writeAuditInTransaction(tx, req.user!.id, "rotate_embed_widget_api_key", "embed_widget", id, {}, req.ip);
+    return [updated];
+  });
   res.json({ embedApiKey: updated.embedApiKey });
 });
 

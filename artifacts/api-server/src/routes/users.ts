@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter, type Request } from "express";
 import { db, usersTable, rolesTable, studentsTable, softDelete, agentsTable, branchesTable, auditLogsTable } from "@workspace/db";
 import { eq, ilike, or, sql, and, isNull, desc, inArray, notInArray } from "drizzle-orm";
@@ -688,13 +689,16 @@ router.delete("/users/:id", requireAuth, requirePermission("users.delete"), asyn
   const renamedEmail = existing.email
     ? `${id}__deleted_${existing.email}`.slice(0, 255)
     : null;
-  await db.update(usersTable).set({
+  await db.transaction(async (tx) => {
+    await tx.update(usersTable).set({
     deletedAt: sql`now()`,
     deletedBy: req.user!.id,
     isActive: false,
     email: renamedEmail,
   }).where(eq(usersTable.id, id));
-  await logAudit(req.user!.id, "delete_user", "user", id, { soft: true }, req.ip);
+    await writeAuditInTransaction(tx, req.user!.id, "delete_user", "user", id, { soft: true }, req.ip);
+
+  });
   res.sendStatus(204);
 });
 
@@ -706,8 +710,11 @@ router.post("/users/:id/purge", requireAuth, requireRole("super_admin"), async (
     res.status(400).json({ error: "Cannot purge your own account" });
     return;
   }
-  const result = await db.delete(usersTable).where(eq(usersTable.id, id));
-  await logAudit(req.user!.id, "purge_user", "user", id, { hard: true }, req.ip);
+  const result = await db.transaction(async (tx) => {
+    const result = await tx.delete(usersTable).where(eq(usersTable.id, id));
+    await writeAuditInTransaction(tx, req.user!.id, "purge_user", "user", id, { hard: true }, req.ip);
+    return result;
+  });
   res.json({ success: true, deleted: result.rowCount ?? 0 });
 });
 
@@ -737,9 +744,13 @@ router.post("/users/:id/set-password", requireAuth, requirePermission("users.edi
     return;
   }
   const hash = await bcrypt.hash(pwd.value, 10);
-  await db.update(usersTable).set({ passwordHash: hash, passwordResetToken: null, passwordResetExpires: null }).where(eq(usersTable.id, id));
-  await deleteSessionsForUser(id);
-  await logAudit(req.user!.id, "auth.set_password", "user", id, { adminInitiated: true }, req.ip);
+  await db.transaction(async tx => {
+    const changed=await tx.update(usersTable).set({passwordHash:hash,passwordResetToken:null,passwordResetExpires:null})
+      .where(and(eq(usersTable.id,id),user.passwordHash===null?isNull(usersTable.passwordHash):eq(usersTable.passwordHash,user.passwordHash))).returning({id:usersTable.id});
+    if (!changed.length) throw Object.assign(new Error("Password state changed"),{status:409});
+    await deleteSessionsForUser(id,undefined,tx);
+  await writeAuditInTransaction(tx, req.user!.id, "auth.set_password", "user", id, { adminInitiated: true }, req.ip);
+  });
   res.json({ success: true });
 });
 
@@ -772,12 +783,13 @@ router.post("/users/me/change-password", requireAuth, async (req, res): Promise<
     return;
   }
   const hash = await bcrypt.hash(pwd.value, 10);
-  await db.update(usersTable).set({ passwordHash: hash, passwordResetToken: null, passwordResetExpires: null }).where(eq(usersTable.id, req.user!.id));
-  // Revoke every OTHER session for this user so a changed password logs out any
-  // other device (or a stolen cookie). Keep the caller's current session so the
-  // user who just changed their password stays signed in.
-  await deleteSessionsForUser(req.user!.id, getSessionId(req));
-  await logAudit(req.user!.id, "auth.change_password", "user", req.user!.id, {}, req.ip);
+  await db.transaction(async tx => {
+    const changed=await tx.update(usersTable).set({passwordHash:hash,passwordResetToken:null,passwordResetExpires:null})
+      .where(and(eq(usersTable.id,req.user!.id),user.passwordHash===null?isNull(usersTable.passwordHash):eq(usersTable.passwordHash,user.passwordHash))).returning({id:usersTable.id});
+    if (!changed.length) throw Object.assign(new Error("Password state changed"),{status:409});
+    await deleteSessionsForUser(req.user!.id,getSessionId(req),tx);
+  await writeAuditInTransaction(tx, req.user!.id, "auth.change_password", "user", req.user!.id, {}, req.ip);
+  });
   res.json({ success: true });
 });
 

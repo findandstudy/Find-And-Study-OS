@@ -40,10 +40,10 @@ export function studentHasServablePhotoSql() {
  * and error-safe — failures are logged but never thrown so they can't break the
  * surrounding upload/delete flow.
  */
-export async function recomputeStudentPhoto(studentId: number | null | undefined): Promise<void> {
+export async function recomputeStudentPhoto(studentId: number | null | undefined, executor: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0] = db, strict = false): Promise<void> {
   if (!studentId) return;
   try {
-    const [photoDoc] = await db
+    const [photoDoc] = await executor
       .select({
         fileKey: documentsTable.fileKey,
         fileData: documentsTable.fileData,
@@ -63,11 +63,12 @@ export async function recomputeStudentPhoto(studentId: number | null | undefined
       !!photoDoc.fileData ||
       (!!photoDoc.fileUrl && /^https?:\/\//i.test(photoDoc.fileUrl))
     );
-    await db
+    await executor
       .update(studentsTable)
       .set({ hasPhoto: servable, photoUrl: servable ? `/api/students/${studentId}/photo` : null })
       .where(eq(studentsTable.id, studentId));
   } catch (err) {
+    if (strict) throw err;
     console.error(`[studentPhoto] recompute for student #${studentId} failed:`, err);
   }
 }

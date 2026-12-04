@@ -1,3 +1,4 @@
+import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter } from "express";
 import {
   db,
@@ -378,19 +379,23 @@ router.delete("/university-contracts/:id", requireAuth, requirePermission("unive
   try {
     const id = parseInt(String(req.params.id), 10);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
-    const [row] = await db.update(universityContractsTable)
+    const [row] = await db.transaction(async tx => {
+    const [row] = await tx.update(universityContractsTable)
       .set({ deletedAt: new Date() })
       .where(and(eq(universityContractsTable.id, id), isNull(universityContractsTable.deletedAt)))
       .returning();
-    if (!row) { res.status(404).json({ error: "Not found" }); return; }
-
-    await writeAudit({
+    if (row) await writeAuditObjectInTransaction(tx, {
       userId: (req as any).user?.id ?? null,
       action: "university_contract.deleted",
       resource: "university_contract",
       resourceId: id,
       ipAddress: req.ip,
     });
+    return [row];
+  });
+    if (!row) { res.status(404).json({ error: "Not found" }); return; }
+
+
 
     res.sendStatus(204);
   } catch (err) {
