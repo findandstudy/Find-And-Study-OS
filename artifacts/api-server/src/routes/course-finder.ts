@@ -1,3 +1,4 @@
+import { applicationCommandIdentity, parseApplicationIdempotencyKey, positiveApplicationCommandId } from "../lib/applicationCommandIdentity";
 import { Router, type IRouter } from "express";
 import { createHash } from "node:crypto";
 import { parseCourseFinderDetailContext } from "../lib/courseFinderDetailContext";
@@ -6,7 +7,7 @@ import { parsePublicWebInternalLinkMode } from "../lib/publicCatalogRouteContrac
 import { readPublicCatalogPrices } from "../lib/publicCatalogPriceReadModel";
 import { programWithCurrentPublicFees, projectPublicTuition } from "../lib/publicCatalogTuition";
 import { getPublicCatalogCacheGeneration, invalidatePublicCatalogRenderCache } from "../lib/publicCatalogRenderReadModel";
-import { db, programsTable, programTranslationsTable, universitiesTable, countriesTable, wishlistsTable, applicationsTable, commissionsTable, serviceFeesTable, studentsTable, pipelineStagesTable, settingsTable, documentsTable, auditLogsTable, catalogOptionsTable } from "@workspace/db";
+import { db, programsTable, programTranslationsTable, universitiesTable, countriesTable, wishlistsTable, applicationsTable, commissionsTable, serviceFeesTable, studentsTable, pipelineStagesTable, settingsTable, documentsTable, auditLogsTable, catalogOptionsTable, applicationCreationRequestsTable, agentsTable } from "@workspace/db";
 import { eq, ilike, sql, and, inArray, isNull, desc, or } from "drizzle-orm";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { STAFF_ROLES, AGENT_ROLES, ADMIN_ROLES, isAgentRole } from "../lib/roles";
@@ -822,10 +823,17 @@ router.get("/course-finder/students", requireAuth, requireAgentStaffPermission("
 });
 
 router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES, "student"), requireAgentStaffPermission("course_finder"), async (req, res): Promise<void> => {
-  const { studentId, programId, notes, uploadedDocumentIds: requestedDocumentIds } = req.body;
+  const { studentId, programId: requestedProgramId, notes, uploadedDocumentIds: requestedDocumentIds } = req.body;
+  const commandKey = parseApplicationIdempotencyKey(req.headers["idempotency-key"]);
+  const programId = positiveApplicationCommandId(requestedProgramId);
+  if (!programId ||
+      (notes != null && (typeof notes !== "string" || Buffer.byteLength(notes, "utf8") > 16_384))) {
+    res.status(400).json({ error: "Invalid application command" }); return;
+  }
   const isStudentRole = req.user!.role === "student";
 
-  let resolvedStudentId = studentId;
+  let resolvedStudentId = isStudentRole ? null : positiveApplicationCommandId(studentId);
+  if (!isStudentRole && !resolvedStudentId) { res.status(400).json({ error: "Invalid studentId" }); return; }
   if (isStudentRole) {
     let [myStudent] = await db.select().from(studentsTable).where(eq(studentsTable.userId, req.user!.id));
     if (!myStudent) {
@@ -908,6 +916,61 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
       }
     }
   }
+
+  const command = applicationCommandIdentity({ actorUserId: req.user!.id, key: commandKey,
+    studentId: student.id, programId: Number(programId), notes: notes || null, uploadedDocumentIds });
+
+  async function assertCurrentApplicationAuthority(tx: any) {
+    const [actor] = await tx.select({ isActive: usersTable.isActive, role: usersTable.role, managingAgentId: usersTable.managingAgentId })
+      .from(usersTable).where(eq(usersTable.id, req.user!.id)).for("share");
+    if (!actor?.isActive || actor.role !== req.user!.role) {
+      throw Object.assign(new Error("Application actor authority changed"), { status: 403 });
+    }
+    const [currentStudent] = await tx.select().from(studentsTable).where(eq(studentsTable.id, student.id)).for("update");
+    if (!currentStudent || currentStudent.deletedAt || currentStudent.userId !== student.userId || currentStudent.agentId !== student.agentId || currentStudent.assignedToId !== student.assignedToId || currentStudent.branchId !== student.branchId) {
+      throw Object.assign(new Error("Student assignment changed; refresh before applying"), { status: 409 });
+    }
+    if (isAgentRole(req.user!.role)) {
+      // Visibility lists are cached for reads. A mutating command or historical
+      // receipt must also observe current agency membership/status under lock.
+      const [ownAgency] = await tx.select().from(agentsTable).where(req.user!.role === "agent_staff"
+        ? eq(agentsTable.id, actor.managingAgentId ?? -1) : eq(agentsTable.userId, req.user!.id)).for("share");
+      if (!ownAgency || ownAgency.deletedAt || ownAgency.status !== "active") {
+        throw Object.assign(new Error("Current agency authority is unavailable"), { status: 403 });
+      }
+      const [studentAgency] = currentStudent.agentId == null ? [] : await tx.select().from(agentsTable)
+        .where(eq(agentsTable.id, currentStudent.agentId)).for("share");
+      const parentMaySeeChild = !ownAgency.parentAgentId && (req.user!.role === "agent" || req.user!.role === "agent_staff");
+      if (!studentAgency || studentAgency.deletedAt || studentAgency.status !== "active" ||
+          (studentAgency.id !== ownAgency.id && !(parentMaySeeChild && studentAgency.parentAgentId === ownAgency.id))) {
+        throw Object.assign(new Error("Current agency cannot access this student"), { status: 403 });
+      }
+    }
+    return currentStudent;
+  }
+
+  async function readApplicationReplay(tx: any) {
+    // Actor-bound command lock also serializes first use before a receipt exists.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`application-create:${command.keyHash}`}, 0))`);
+    const [receipt] = await tx.select().from(applicationCreationRequestsTable)
+      .where(and(eq(applicationCreationRequestsTable.actorUserId, req.user!.id), eq(applicationCreationRequestsTable.keyHash, command.keyHash))).limit(1);
+    if (!receipt) return null;
+    if (receipt.receiptVersion !== 1 || receipt.requestHash !== command.requestHash || receipt.studentId !== student.id) {
+      throw Object.assign(new Error("Idempotency-Key was already used for a different application command"), { status: 409 });
+    }
+    await assertCurrentApplicationAuthority(tx);
+    const [currentApplication] = await tx.select().from(applicationsTable)
+      .where(eq(applicationsTable.id, receipt.applicationId)).for("share");
+    if (!currentApplication || currentApplication.deletedAt || currentApplication.studentId !== student.id) {
+      throw Object.assign(new Error("The original application is no longer available"), { status: 409 });
+    }
+    return receipt.response as Record<string, any>;
+  }
+
+  // A historical retry returns its frozen result after CURRENT authorization,
+  // without reapplying today's catalogue prices/readiness or external triggers.
+  const replay = await db.transaction(readApplicationReplay);
+  if (replay) { res.status(200).json(replay); return; }
 
   // Only profile documents belonging to the resolved student may be bound to
   // this application. This prevents guessed cross-student document ids.
@@ -1019,12 +1082,13 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
 
   // Business state and its receipts commit together. In particular, no portal
   // trigger can observe a half-created application after a late finance error.
-  const { application, commission, serviceFee, wonStage } = await db.transaction(async (tx) => {
-    // Serialize against agency/staff reassignment while the command writes.
-    const [currentStudent] = await tx.select().from(studentsTable).where(eq(studentsTable.id, student.id)).for("update");
-    if (!currentStudent || currentStudent.deletedAt || currentStudent.userId !== student.userId || currentStudent.agentId !== student.agentId || currentStudent.assignedToId !== student.assignedToId || currentStudent.branchId !== student.branchId) {
-      throw Object.assign(new Error("Student assignment changed; refresh before applying"), { status: 409 });
-    }
+  const { application, commission, serviceFee, wonStage, replayed } = await db.transaction(async (tx) => {
+    const concurrentReplay = await readApplicationReplay(tx);
+    if (concurrentReplay) return { application: concurrentReplay.application as typeof applicationsTable.$inferSelect,
+      commission: concurrentReplay.commission as typeof commissionsTable.$inferSelect | null,
+      serviceFee: concurrentReplay.serviceFee as typeof serviceFeesTable.$inferSelect | null,
+      wonStage: null, replayed: true };
+    const currentStudent = await assertCurrentApplicationAuthority(tx);
     const retainedDocuments = uploadedDocumentIds.length > 0
       ? await tx.select().from(documentsTable).where(and(inArray(documentsTable.id, uploadedDocumentIds), eq(documentsTable.studentId, student.id), isNull(documentsTable.applicationId), isNull(documentsTable.deletedAt))).for("share")
       : [];
@@ -1153,8 +1217,17 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
         { studentName, source: "course_finder_apply" }, req.ip);
     }
 
-    return { application, commission, serviceFee, wonStage };
+    const response = JSON.parse(JSON.stringify({ application, commission, serviceFee, status: "inquiry" }));
+    // Postgres jsonb adds spacing; leave headroom under its 128 KiB constraint.
+    if (Buffer.byteLength(JSON.stringify(response), "utf8") > 120_000) {
+      throw Object.assign(new Error("Application result exceeds receipt size limit"), { status: 422 });
+    }
+    await tx.insert(applicationCreationRequestsTable).values({ actorUserId: req.user!.id,
+      keyHash: command.keyHash, requestHash: command.requestHash, studentId: student.id,
+      applicationId: application.id, response });
+    return { application, commission, serviceFee, wonStage, replayed: false };
   });
+  if (replayed) { res.status(200).json({ application, commission, serviceFee, status: "inquiry" }); return; }
 
   // Portal automation auto-trigger (fire-and-forget — never blocks response).
   maybeEnqueuePortalSubmission({

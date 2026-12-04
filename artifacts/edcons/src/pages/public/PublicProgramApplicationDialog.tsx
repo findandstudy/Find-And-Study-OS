@@ -386,6 +386,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
   const [existingDocs, setExistingDocs] = useState<ExistingDocInfo[]>([]);
   const [replacedTypes, setReplacedTypes] = useState<Set<string>>(new Set());
   const [profileLoaded, setProfileLoaded] = useState(false);
+  const [profileVersion, setProfileVersion] = useState<string | null | undefined>(undefined);
   const [studentIntakeType,setStudentIntakeType]=useState<string|null>(null);
   const [studentIntakeRevision,setStudentIntakeRevision]=useState(0);
   const [studentIntakeDocumentIds,setStudentIntakeDocumentIds]=useState<number[]>([]);
@@ -412,11 +413,15 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
     (async () => {
       try {
         const [profileResponse, docsResp] = await Promise.all([
-          customFetch<any>("/api/students/me", { method: "GET" }).catch(() => null),
+          customFetch<any>("/api/students/me", { method: "GET" }).catch(error => {
+            if (error?.status === 404) return null;
+            throw error;
+          }),
           customFetch<any[]>("/api/documents", { method: "GET" }).catch(() => []),
         ]);
         if (cancelled) return;
         const profile = profileResponse && typeof profileResponse === 'object' ? profileResponse : {};
+        setProfileVersion(profileResponse === null ? null : profileResponse?.profileVersion);
         if (profile && typeof profile === "object") {
           const phoneStr = (profile as any).phone || user?.phone || "";
           const { code, number } = splitPhoneNumber(phoneStr, "");
@@ -460,7 +465,9 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
         setProfileLoaded(true);
       } catch (e) {
         console.error("[ApplyDialog] Failed to load student profile/docs:", e);
-        setProfileLoaded(true);
+        setProfileLoaded(false);
+        setProfileVersion(undefined);
+        setAiError(t("common.error"));
       }
     })();
     return () => { cancelled = true; };
@@ -540,6 +547,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
     setExistingDocs([]);
     setReplacedTypes(new Set());
     setProfileLoaded(false);
+    setProfileVersion(undefined);
     onClose();
   }
 
@@ -780,12 +788,14 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
         // The public intake deliberately rejects existing accounts. Portal
         // applications must keep the authenticated self-only API and upload guards.
         if (!isLoggedInStudent) throw new Error('Authentication required');
+        if (!profileLoaded || profileVersion === undefined) throw new Error('Reload the student profile before applying');
         if (missingRequired.length) {
           toast({ title: t('apply.missingRequired', { docs: missingRequired.map(d => d.label || t(d.labelKey)).join(', ') }), variant: 'destructive' });
           return;
         }
         await submitOwnProgramApplication({
           programId: program!.id, form, documents: Object.values(docs), uploadedDocumentIds: studentIntakeDocumentIds,
+          profileVersion, onProfileSaved: setProfileVersion, applicationSessionKey: applicationSessionRef.current,
         }, { request: customFetch, upload: uploadDocumentFile, register: createDocumentRecord }, savedStudentUploads.current);
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ['student-apps-list'] }),

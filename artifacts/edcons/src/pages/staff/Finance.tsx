@@ -1,3 +1,4 @@
+import { commissionNetByCurrency, compareCurrencyAmounts, type CurrencyAmounts } from "@workspace/api-zod";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { Fragment, useState, useMemo, useCallback, useRef, useEffect } from "react";
@@ -38,6 +39,13 @@ import { CurrencySelector } from "@/components/CurrencySelector";
 import { useCurrencyPreference } from "@/hooks/use-currency-preference";
 import { formatMoney, SUPPORTED_CURRENCIES, listNonZeroCurrencies, type CurrencyCode } from "@/lib/currency";
 import { useCatalogCurrencies } from "@/hooks/use-catalog-currencies";
+
+function currencyAmountsText(amounts: CurrencyAmounts | undefined): string {
+  return amounts ? Object.entries(amounts).sort(([a], [b]) => a.localeCompare(b)).map(([code, value]) => fmt(value, code)).join(" / ") : "—";
+}
+function currencyAmountsView(amounts: CurrencyAmounts | undefined) {
+  return amounts ? Object.entries(amounts).sort(([a], [b]) => a.localeCompare(b)).map(([code, value]) => <div key={code}>{fmt(value, code)}</div>) : "—";
+}
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
 const FINANCE_TOOLBAR_ACTIONS = "ms-auto flex min-w-0 max-w-full flex-wrap items-center gap-2 [&>button]:h-auto [&>button]:min-h-9 [&>button]:max-w-full [&>button]:whitespace-normal";
@@ -272,7 +280,8 @@ function CommissionModal({
   const aAmt  = uAmt > 0 && aRate > 0 ? (uAmt * aRate) / 100 : 0;
   const saAmt = aAmt > 0 && saRate > 0 ? (aAmt * saRate) / 100 : 0;
   const stAmt = toNum(form.staffCommissionAmount);
-  const netAgency = uAmt - aAmt - stAmt;
+  const netAgency = commissionNetByCurrency({ currency: form.currency, staffCommissionCurrency: form.staffCommissionCurrency,
+    universityCommissionAmount: uAmt, agentCommissionAmount: aAmt, subAgentCommissionAmount: saAmt, staffCommissionAmount: stAmt });
   const maxOffset = form.status !== "potential" && uAmt > 0 ? uAmt * 0.7 : 0;
 
   const set = (k: keyof CommissionForm) => (e: any) =>
@@ -643,7 +652,7 @@ function CommissionModal({
                 )}
                 <div className="rounded bg-emerald-50 border border-emerald-200 p-2 text-center dark:bg-emerald-900/20 dark:border-emerald-700/40">
                   <div className="text-xs text-emerald-600 font-medium dark:text-emerald-400">{t("financePage.netIncome")}</div>
-                  <div className="font-bold text-emerald-700 dark:text-emerald-300">{fmt(netAgency, form.currency)}</div>
+                  <div className="font-bold text-emerald-700 dark:text-emerald-300">{currencyAmountsView(netAgency)}</div>
                 </div>
               </div>
             )}
@@ -745,6 +754,7 @@ function ServiceFeeModal({
   const [form, setForm] = useState<ServiceFeeForm>(initial || EMPTY_FEE);
   const [saving, setSaving] = useState(false);
   const currencyOpts = useCatalogCurrencies();
+  const hasCollection = Boolean(editId && (initial?.firstInstallmentPaidAt || initial?.secondInstallmentPaidAt));
   const [studentPickerOpen, setStudentPickerOpen] = useState(false);
   const [studentQuery, setStudentQuery] = useState("");
   const [studentResults, setStudentResults] = useState<any[]>([]);
@@ -939,7 +949,7 @@ function ServiceFeeModal({
           </div>
           <div>
             <Label>{t("financePage.currency")}</Label>
-            <Select value={form.currency} onValueChange={set("currency")}>
+            <Select value={form.currency} onValueChange={set("currency")} disabled={hasCollection}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {currencyOpts.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
@@ -953,7 +963,7 @@ function ServiceFeeModal({
               value={form.totalAmount}
               onChange={set("totalAmount")}
               placeholder="0"
-              disabled={usesLinkedServiceFeeAmount}
+              disabled={usesLinkedServiceFeeAmount || hasCollection}
             />
             {usesLinkedServiceFeeAmount && (
               <p className="mt-1 text-xs text-slate-500">{translateUi(uiLanguage, "Amount linked from the selected application.")}</p>
@@ -1993,12 +2003,17 @@ export default function FinancePage() {
   const feeByCur: Record<string, any> = feeSummary?.byCurrency || {};
   const summaryCommissionByCurrency: Record<string, any> = summary?.commissions?.byCurrency || {};
   const summaryFeeByCurrency: Record<string, any> = summary?.serviceFees?.byCurrency || {};
+  function footerBucketAmounts(buckets: Record<string, any>, field: string): CurrencyAmounts {
+    const codes = currency === "all" ? Object.keys(buckets) : [currency];
+    return Object.fromEntries(codes.map(code => [code, toNum(buckets[code]?.[field])]));
+  }
+
   const activeCurrencies: CurrencyCode[] = currency === "all"
     ? (() => {
         const set = new Set<string>();
         Object.keys(summaryCommissionByCurrency).forEach(c => set.add(c));
         Object.keys(summaryFeeByCurrency).forEach(c => set.add(c));
-        const arr = [...set].filter(c => (SUPPORTED_CURRENCIES as readonly string[]).includes(c)) as CurrencyCode[];
+        const arr = [...set].filter(c => /^[A-Z]{2,5}$/.test(c)) as CurrencyCode[];
         return arr.length > 0 ? arr : ["USD"];
       })()
     : [currency as CurrencyCode];
@@ -2018,7 +2033,7 @@ export default function FinancePage() {
   }
 
   const detectedCashFlowCurrencies = currency === "all"
-    ? [...new Set([...Object.keys(summaryCommissionByCurrency), ...Object.keys(summaryFeeByCurrency)])]
+    ? [...new Set([...Object.keys(summaryCommissionByCurrency), ...Object.keys(summaryFeeByCurrency), ...Object.keys(staffBonusGlobal?.paidByCurrency ?? {})])]
     : [currency];
   const cashFlowCurrencies = detectedCashFlowCurrencies.length > 0 ? detectedCashFlowCurrencies : ["USD"];
   const cashFlowRows = cashFlowCurrencies.map(code => {
@@ -2029,7 +2044,7 @@ export default function FinancePage() {
     const agentPaid = toNum(commissionBucket.totalAgentPaid);
     const subAgentPaid = toNum(commissionBucket.totalSubAgentPaid);
     const staffPaid = toNum(commissionBucket.totalStaffPayouts);
-    const bonusPaid = code === "USD" ? toNum(staffBonusGlobal?.totalPaid) : 0;
+    const bonusPaid = toNum(staffBonusGlobal?.paidByCurrency?.[code]);
     return {
       code,
       universityCollected,
@@ -2063,9 +2078,7 @@ export default function FinancePage() {
         case "saComm": return dir * (toNum(a.subAgentCommissionAmount) - toNum(b.subAgentCommissionAmount));
         case "staffComm": return dir * (toNum(a.staffCommissionAmount) - toNum(b.staffCommissionAmount));
         case "netIncome": {
-          const netA = toNum(a.universityCommissionAmount) - toNum(a.agentCommissionAmount) - toNum(a.subAgentCommissionAmount) - toNum(a.staffCommissionAmount);
-          const netB = toNum(b.universityCommissionAmount) - toNum(b.agentCommissionAmount) - toNum(b.subAgentCommissionAmount) - toNum(b.staffCommissionAmount);
-          return dir * (netA - netB);
+          return dir * compareCurrencyAmounts(commissionNetByCurrency(a), commissionNetByCurrency(b));
         }
         case "collection": return dir * (toNum(a.universityCollected) - toNum(b.universityCollected));
         case "status": return dir * ((a.status || "").localeCompare(b.status || ""));
@@ -2088,7 +2101,7 @@ export default function FinancePage() {
         case "totalCollected": return dir * (toNum(a.totalCollected) - toNum(b.totalCollected));
         case "totalRemaining": return dir * (toNum(a.totalRemaining) - toNum(b.totalRemaining));
         case "totalAgentPaid": return dir * (toNum(a.totalAgentPaid) - toNum(b.totalAgentPaid));
-        case "netIncome": return dir * (toNum(a.netIncome) - toNum(b.netIncome));
+        case "netIncome": return dir * compareCurrencyAmounts(a.netIncomeByCurrency ?? {}, b.netIncomeByCurrency ?? {});
         case "studentCount": return dir * (toNum(a.studentCount) - toNum(b.studentCount));
         default: return 0;
       }
@@ -2366,7 +2379,7 @@ export default function FinancePage() {
             />
             <FinanceStatCard emphasis icon={PiggyBank} label={t("financePage.netCashPosition")} color="text-violet-600" borderColor="border-t-violet-500" rows={cashFlowRows.map(row => ({ label: row.code, value: summaryLoading || summaryError || bonusLoading || bonusError ? "—" : fmt(row.net, row.code) }))} />
           </div>
-          {(toNum(staffBonusGlobal?.totalPaid) > 0 || toNum(staffBonusGlobal?.totalPending) > 0) && (
+          {(Object.values(staffBonusGlobal?.paidByCurrency ?? {}).some(value => Number(value) > 0) || toNum(staffBonusGlobal?.totalPending) > 0 || staffBonusGlobal?.denominationReviewRequired) && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <FinanceStatCard
               icon={DollarSign}
@@ -2374,8 +2387,8 @@ export default function FinancePage() {
               borderColor="border-t-violet-400"
               color="text-violet-600"
               rows={[
-                { label: t("financePage.statusPaid"), value: fmt(toNum(staffBonusGlobal?.totalPaid)) },
-                { label: t("financePage.statusPending"), value: fmt(toNum(staffBonusGlobal?.totalPending)) },
+                { label: t("financePage.statusPaid"), value: currencyAmountsText(staffBonusGlobal?.paidByCurrency) },
+                { label: t("financePage.statusPending"), value: staffBonusGlobal?.totalPending == null ? "—" : fmt(toNum(staffBonusGlobal?.totalPending)) },
               ]}
             />
             </div>
@@ -2681,7 +2694,7 @@ export default function FinancePage() {
                       const aAmt = toNum(c.agentCommissionAmount);
                       const saAmt = toNum(c.subAgentCommissionAmount);
                       const stAmt = toNum(c.staffCommissionAmount);
-                      const net  = uAmt - aAmt - saAmt - stAmt;
+                      const net = commissionNetByCurrency(c);
                       const uCollected = toNum(c.universityCollected);
                       const aPaid = toNum(c.agentPaid);
                       const uRemaining = uAmt - uCollected;
@@ -2737,7 +2750,7 @@ export default function FinancePage() {
                             )}
                           </td>
                           <td className="px-4 py-3 text-right tabular-nums">
-                            <div className="font-semibold text-emerald-700">{fmt(net, c.currency)}</div>
+                            <div className="font-semibold text-emerald-700">{currencyAmountsView(net)}</div>
                             {c.offsetAmount && toNum(c.offsetAmount) > 0 && (
                               <div className="text-xs text-violet-600">{translateUi(uiLanguage, "Offset:")} {fmt(c.offsetAmount, c.currency)}</div>
                             )}
@@ -2847,23 +2860,29 @@ export default function FinancePage() {
                   <tfoot className="bg-slate-50 border-t-2 border-slate-200 font-semibold">
                     <tr>
                       <td className="px-3 py-3" />
-                      <td className="px-4 py-3 text-slate-600">{translateUi(uiLanguage, "Totals (")}{totalCommissions})</td>
+                      <td colSpan={3} className="px-4 py-3 text-slate-600">{translateUi(uiLanguage, "Totals (")}{totalCommissions})</td>
                       <td className="px-4 py-3 text-right text-slate-600 tabular-nums">
-                        {fmt(commissions.reduce((s: number, c: any) => s + toNum(c.programFee), 0))}
+                        {currencyAmountsView(footerBucketAmounts(commByCur, "allProgramFees"))}
                       </td>
                       <td className="px-4 py-3 text-right text-blue-700 tabular-nums">
-                        {fmt(commSummary.totalUniversityCommission || 0)}
+                        {currencyAmountsView(footerBucketAmounts(commByCur, "allUniversityCommission"))}
                       </td>
                       <td className="px-4 py-3 text-right text-amber-700 tabular-nums">
-                        {fmt(commSummary.totalAgentCommission || 0)}
+                        {currencyAmountsView(footerBucketAmounts(commByCur, "allAgentCommission"))}
                       </td>
                       <td className="px-4 py-3 text-right text-purple-700 tabular-nums">
-                        {fmt(commSummary.totalSubAgentCommission || 0)}
+                        {currencyAmountsView(footerBucketAmounts(commByCur, "allSubAgentCommission"))}
+                      </td>
+                      <td className="px-4 py-3 text-right text-rose-700 tabular-nums">
+                        {currencyAmountsView(footerBucketAmounts(commByCur, "allStaffCommission"))}
                       </td>
                       <td className="px-4 py-3 text-right text-emerald-700 tabular-nums">
-                        {fmt(commSummary.totalNetAgency || 0)}
+                        {currencyAmountsView(currency === "all" ? commSummary.totalNetAgencyByCurrency : Object.fromEntries(Object.entries(commSummary.totalNetAgencyByCurrency ?? {}).filter(([code]) => code === currency)))}
                       </td>
-                      <td colSpan={3} />
+                      <td className="px-4 py-3 text-right text-blue-700 tabular-nums">
+                        {currencyAmountsView(footerBucketAmounts(commByCur, "totalUniversityCollected"))}
+                      </td>
+                      <td colSpan={2} />
                     </tr>
                   </tfoot>
                 </table>
@@ -3075,10 +3094,10 @@ export default function FinancePage() {
                               )}
                             </td>
                             <td className="px-4 py-3 text-right text-violet-700 tabular-nums">
-                              {u.totalStaffPaid > 0 ? fmt(u.totalStaffPaid, u.currency) : <span className="text-slate-300">—</span>}
+                              {Object.values(u.staffPaidByCurrency ?? {}).some(value => Number(value) > 0) ? currencyAmountsView(u.staffPaidByCurrency) : <span className="text-slate-300">—</span>}
                             </td>
                             <td className="px-4 py-3 text-right font-semibold text-emerald-700 tabular-nums">
-                              {fmt(u.netIncome, u.currency)}
+                              {currencyAmountsView(u.netIncomeByCurrency)}
                             </td>
                             <td className="px-4 py-3">
                               <div className="w-20 mx-auto">
@@ -3563,9 +3582,9 @@ export default function FinancePage() {
                       <td className="px-3 py-3" />
                       <td colSpan={3} className="px-4 py-3 text-slate-600">{translateUi(uiLanguage, "Totals (")}{sortedFilteredFees.length}{sortedFilteredFees.length !== fees.length ? translateUi(uiLanguage, " of {value0}", undefined, { value0: String(fees.length) }) : ""})</td>
                       <td className="px-4 py-3 text-right text-slate-800 tabular-nums">
-                        {fmt(feeSummary.totalServiceFees || 0)}
+                        {currencyAmountsView(footerBucketAmounts(feeByCur, "totalServiceFees"))}
                       </td>
-                      <td colSpan={4} className="px-4 py-3 text-right text-emerald-700 tabular-nums"> {translateUi(uiLanguage, "Collected:")} {fmt(feeSummary.totalCollected || 0)}
+                      <td colSpan={4} className="px-4 py-3 text-right text-emerald-700 tabular-nums"> {translateUi(uiLanguage, "Collected:")} {currencyAmountsView(footerBucketAmounts(feeByCur, "totalCollected"))}
                       </td>
                     </tr>
                   </tfoot>
@@ -3644,19 +3663,19 @@ export default function FinancePage() {
                         <p className="text-xs text-purple-600 font-medium uppercase">{t("financePage.subAgentPaid")}</p>
                         {cashFlowRows.map(row => <p key={row.code} className="text-lg font-bold text-purple-700">{fmt(row.subAgentPaid, row.code)}</p>)}
                       </div>
-                      {toNum(summary?.commissions?.totalStaffPayouts) > 0 && (
+                      {cashFlowRows.some(row => row.staffPaid > 0) && (
                         <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-center">
                           <p className="text-xs text-rose-600 font-medium uppercase">{t("financePage.staffCommPaid")}</p>
                           <p className="text-lg font-bold text-rose-700">
-                            {fmt(summary?.commissions?.totalStaffPayouts || 0)}
+                            {cashFlowRows.filter(row => row.staffPaid > 0).map(row => <span key={row.code} className="block">{fmt(row.staffPaid, row.code)}</span>)}
                           </p>
                         </div>
                       )}
-                      {toNum(staffBonusGlobal?.totalPaid) > 0 && (
+                      {Object.values(staffBonusGlobal?.paidByCurrency ?? {}).some(value => Number(value) > 0) && (
                         <div className="rounded-lg bg-violet-50 border border-violet-200 p-3 text-center">
                           <p className="text-xs text-violet-600 font-medium uppercase">{t("financePage.staffBonusPaid")}</p>
                           <p className="text-lg font-bold text-violet-700">
-                            {fmt(staffBonusGlobal.totalPaid)}
+                            {currencyAmountsView(staffBonusGlobal?.paidByCurrency)}
                           </p>
                         </div>
                       )}
@@ -3682,16 +3701,16 @@ export default function FinancePage() {
                           <span className="text-purple-700">{fmt(toNum(summary?.commissions?.totalSubAgentCommission) - toNum(summary?.commissions?.totalSubAgentPaid))}</span>
                         </div>
                       )}
-                      {toNum(summary?.commissions?.staffPayable) > 0 && (
+                      {Object.values(summaryCommissionByCurrency).some((bucket: any) => toNum(bucket.staffPayable) > 0) && (
                         <div className="flex justify-between text-sm">
                           <span className="text-slate-500">{t("financePage.staffPayoutsCard")}</span>
-                          <span className="text-rose-700">{fmt(summary?.commissions?.staffPayable)}</span>
+                          <span className="text-rose-700">{Object.entries(summaryCommissionByCurrency).filter(([, bucket]: any) => toNum(bucket.staffPayable) > 0).map(([code, bucket]: any) => <span key={code} className="block">{fmt(bucket.staffPayable, code)}</span>)}</span>
                         </div>
                       )}
-                      {toNum(staffBonusGlobal?.totalPending) > 0 && (
+                      {(toNum(staffBonusGlobal?.totalPending) > 0 || staffBonusGlobal?.denominationReviewRequired) && (
                         <div className="flex justify-between text-sm">
                           <span className="text-slate-500">{t("financePage.staffBonusPayable")}</span>
-                          <span className="text-violet-700">{fmt(staffBonusGlobal.totalPending)}</span>
+                          <span className="text-violet-700">{staffBonusGlobal?.totalPending == null ? "—" : fmt(staffBonusGlobal.totalPending)}</span>
                         </div>
                       )}
                       <div className="flex justify-between text-sm">
@@ -3723,7 +3742,7 @@ export default function FinancePage() {
                           <ProgressBar value={u.totalCommission} max={uniBreakdown[0]?.totalCommission || 1} color="bg-indigo-500" />
                           <div className="flex justify-between text-xs text-slate-400 mt-0.5">
                             <span>{t("financePage.studentsCount", { count: u.studentCount })}</span>
-                            <span>{t("financePage.netLabel", { value: fmt(u.netIncome, u.currency) })}</span>
+                            <span>{t("financePage.netLabel", { value: currencyAmountsText(u.netIncomeByCurrency) })}</span>
                           </div>
                         </div>
                       ))}

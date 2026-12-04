@@ -84,12 +84,14 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
   const [studentForm, updateStudentForm] = useState(emptyStudentForm);
   const studentEditRevision = useRef(0);
   const studentFormDirty = useRef(false);
+  const studentBaseVersion = useRef<string | null | undefined>(undefined);
   function setStudentForm(value: React.SetStateAction<typeof emptyStudentForm>) {
     studentFormDirty.current = true;
     studentEditRevision.current++;
     updateStudentForm(value);
   }
   const [savingStudent, setSavingStudent] = useState(false);
+  const studentSaveLock = useRef(false);
 
   useEffect(() => {
     if (user) {
@@ -103,6 +105,7 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
 
   useEffect(() => {
     studentFormDirty.current = false;
+    studentBaseVersion.current = undefined;
     studentEditRevision.current++;
     updateStudentForm(emptyStudentForm);
   }, [user?.id]);
@@ -136,6 +139,9 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
   }));
 
   useEffect(() => {
+    if (profileReady && !studentFormDirty.current) {
+      studentBaseVersion.current = studentProfile === null ? null : studentProfile?.profileVersion;
+    }
     if (studentProfile && !studentFormDirty.current) {
       updateStudentForm({
         nationality: studentProfile.nationality || "",
@@ -154,7 +160,7 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
         languageScore: studentProfile.languageScore || "",
       });
     }
-  }, [studentProfile]);
+  }, [studentProfile, profileReady]);
 
   async function handleSaveProfile() {
     if (!user) return;
@@ -201,18 +207,21 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
   }
 
   async function handleSaveStudentInfo() {
-    if (!user || savingStudent || !profileReady || profileError || profileFetching) return;
+    if (!user || studentSaveLock.current || savingStudent || !profileReady || profileError || profileFetching || studentBaseVersion.current === undefined) return;
+    studentSaveLock.current = true;
     const savedRevision = studentEditRevision.current;
     setSavingStudent(true);
     try {
-      await customFetch("/api/students/me", {
+      const saved = await customFetch<any>("/api/students/me", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...studentForm,
+          expectedProfileVersion: studentBaseVersion.current,
           graduationYear: studentForm.graduationYear ? parseInt(studentForm.graduationYear, 10) : null,
         }),
       });
+      studentBaseVersion.current = saved.profileVersion;
       // Keep edits made while the request was in flight. Only a successful
       // save of this exact draft lets a fresh server read replace the form.
       if (studentEditRevision.current === savedRevision) studentFormDirty.current = false;
@@ -221,6 +230,7 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
     } catch (err: any) {
       toast({ title: t("account.toastError"), description: err.message, variant: "destructive" });
     } finally {
+      studentSaveLock.current = false;
       setSavingStudent(false);
     }
   }

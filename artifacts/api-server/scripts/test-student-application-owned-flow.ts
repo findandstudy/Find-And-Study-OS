@@ -103,6 +103,8 @@ test("owned student document-to-application flow preserves documents and no-agen
         headers: {
           cookie: who.cookie,
           "x-csrf-token": who.csrf,
+          ...(method === "POST" && path === "/api/course-finder/apply"
+            ? { "Idempotency-Key": randomUUID() } : {}),
           ...(method !== "GET" ? { "content-type": "application/json" } : {}),
         },
         body: body === undefined ? undefined : JSON.stringify(body),

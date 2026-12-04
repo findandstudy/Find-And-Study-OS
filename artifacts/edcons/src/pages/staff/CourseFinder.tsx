@@ -2342,6 +2342,9 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
   const [selectedStudent, setSelectedStudent] = useState<StudentOption | null>(null);
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const submittingApplication = useRef(false);
+  const applicationCommand = useRef<{ body: string; key: string } | null>(null);
+  const savedApplicationUploads = useRef(new Map<string, { file: File; id: number }>());
   const [success, setSuccess] = useState(false);
   const [requestedStep, setStep] = useState<"select" | "new_student" | "documents">("select");
   // Students apply as themselves. Never expose registration or another-person
@@ -2369,7 +2372,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
         return apiFetch(`${BASE_URL}/api/students/me`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({}),
+          body: JSON.stringify({ expectedProfileVersion: null }),
         });
       }
     },
@@ -2467,6 +2470,9 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
   const isSearching = debouncedSearch.length >= 2 ? loadingSearch : loadingRecent;
 
   function handleClose() {
+    if (submittingApplication.current) return;
+    applicationCommand.current = null;
+    savedApplicationUploads.current.clear();
     setIntakeType(null);
     setIntakeDocumentIds([]);
     setSearchTerm("");
@@ -2526,6 +2532,9 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
     const savedDocumentIds: number[] = [];
     for (const d of uploadedDocs) {
       try {
+        const cacheKey = `${studentId}:${d.key}`;
+        const saved = savedApplicationUploads.current.get(cacheKey);
+        if (saved?.file === d.file) { savedDocumentIds.push(saved.id); continue; }
         const docName = `${studentFirstName}-${studentLastName}-${d.label}`;
         // Always send the canonical doc-type key (e.g. `bachelors_certificate`,
         // `high_school_diploma_translation`) so it matches the program's
@@ -2545,6 +2554,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
           sizeBytes,
           originalFileName: d.file?.name ?? null,
         });
+        savedApplicationUploads.current.set(cacheKey, { file: d.file, id: createdDocument.id });
         savedDocumentIds.push(createdDocument.id);
       } catch (err: any) {
         console.error(`Document upload error for ${d.label}:`, err);
@@ -2557,7 +2567,8 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
   async function handleSubmit() {
     if (!selectedStudent || !p) return;
     if (isStudentUser && (selfProfileError || selectedStudent.id !== selfStudentProfile?.id)) return;
-    if (!allRequiredUploaded) return;
+    if (!allRequiredUploaded || submittingApplication.current) return;
+    submittingApplication.current = true;
     setSubmitting(true);
     try {
       // Mandatory-document and portal-readiness gates inspect the student's
@@ -2570,15 +2581,13 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
       );
       const uploadedDocumentIds = [...new Set([...intakeDocumentIds,...legacyDocumentIds])];
       setSubmittedDocumentCount(uploadedDocumentIds.length);
+      const body = JSON.stringify({ studentId: selectedStudent.id, programId: p.id,
+        notes: notes || null, uploadedDocumentIds: [...uploadedDocumentIds].sort((a,b)=>a-b) });
+      if (applicationCommand.current?.body !== body) applicationCommand.current = { body, key: crypto.randomUUID() };
       await apiFetch(`${BASE_URL}/api/course-finder/apply`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          studentId: selectedStudent.id,
-          programId: p.id,
-          notes: notes || null,
-          uploadedDocumentIds,
-        }),
+        headers: { "Content-Type": "application/json", "Idempotency-Key": applicationCommand.current.key },
+        body,
       });
 
       setSuccess(true);
@@ -2596,6 +2605,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
         t("courseFinderPage.failedToCreateApplication"),
       ));
     } finally {
+      submittingApplication.current = false;
       setSubmitting(false);
     }
   }

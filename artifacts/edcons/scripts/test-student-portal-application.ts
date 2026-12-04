@@ -3,16 +3,17 @@ import { test } from 'node:test';
 import { submitOwnProgramApplication, type SavedStudentUploads } from '../src/lib/studentProgramApplication';
 
 function fixture() {
-  const calls: { action: string; body?: any }[] = [];
+  const calls: { action: string; body?: any; key?: string | null }[] = [];
   const form = { firstName: 'SYNTHETIC', lastName: 'TEST', email: 'test@example.invalid',
     phoneCode: '+90', phone: '5550000010', passportNumber: 'TESTONLY', studentId: '999', highSchool: '' };
   const file = new File(['synthetic'], 'TEST-passport.pdf', { type: 'application/pdf' });
-  const input = { programId: 7, form, documents: [{ key: 'passport', label: 'TEST passport', file }] };
+  const input = { profileVersion: '2026-12-04T00:00:00.123456Z', onProfileSaved: (_version: string) => {}, programId: 7, form, documents: [{ key: 'passport', label: 'TEST passport', file }] };
+  input.onProfileSaved = version => { input.profileVersion = version; };
   const saved: SavedStudentUploads = new Map();
   const deps = {
     request: async <T>(path: string, options: RequestInit): Promise<T> => {
-      calls.push({ action: path, body: JSON.parse(String(options.body)) });
-      return (path === '/api/students/me' ? { id: 91 } : { id: 41 }) as T;
+      calls.push({ action: path, body: JSON.parse(String(options.body)), key: new Headers(options.headers).get("Idempotency-Key") });
+      return (path === '/api/students/me' ? { id: 91, profileVersion: '2026-12-04T00:00:01.123456Z' } : { id: 41 }) as T;
     },
     upload: async (_file: File) => {
       calls.push({ action: 'upload' });
@@ -108,4 +109,61 @@ test('invalid shared receipt ids fail before profile writes',async()=>{
   const f=fixture();
   for(const ids of [[0],[-1],[1.5],Array(51).fill(1)])await assert.rejects(submitOwnProgramApplication({...f.input,uploadedDocumentIds:ids},f.deps,f.saved),/Invalid document receipts/);
   assert.equal(f.calls.length,0);
+});
+
+
+test('profile revision is the observed draft revision and updates only after successful save', async () => {
+  const f = fixture();
+  await submitOwnProgramApplication(f.input, f.deps, f.saved);
+  assert.equal(f.calls[0].body.expectedProfileVersion, '2026-12-04T00:00:00.123456Z');
+  assert.equal(f.input.profileVersion, '2026-12-04T00:00:01.123456Z');
+});
+
+test('an unloaded profile or conflict cannot upload or submit', async () => {
+  const f = fixture();
+  await assert.rejects(submitOwnProgramApplication({ ...f.input, profileVersion: undefined }, f.deps, f.saved), /Reload/);
+  assert.equal(f.calls.length, 0);
+  f.deps.request = async () => { throw new Error('409 profile changed'); };
+  await assert.rejects(submitOwnProgramApplication(f.input, f.deps, f.saved), /409/);
+  assert.equal(f.calls.length, 0);
+});
+
+
+test('response-loss retry keeps the exact application key/body without another profile write', async () => {
+  const f = fixture(); const original = f.deps.request;
+  const attempts: { key: string | null; body: string }[] = [];
+  f.deps.request = async <T>(path: string, options: RequestInit): Promise<T> => {
+    if (path.endsWith('/apply')) {
+      attempts.push({ key: new Headers(options.headers).get('Idempotency-Key'), body: String(options.body) });
+      if (attempts.length === 1) throw new Error('response lost after server commit');
+    }
+    return original<T>(path, options);
+  };
+  await assert.rejects(submitOwnProgramApplication({ ...f.input, applicationSessionKey: 'dialog-1' }, f.deps, f.saved), /response lost/);
+  await submitOwnProgramApplication({ ...f.input, applicationSessionKey: 'dialog-1' }, f.deps, f.saved);
+  assert.equal(attempts.length, 2);
+  assert.match(attempts[0].key!, /^[0-9a-f-]{36}$/i);
+  assert.deepEqual(attempts[1], attempts[0]);
+  assert.equal(f.calls.filter(x => x.action === '/api/students/me').length, 1);
+  assert.equal(f.calls.filter(x => x.action === 'upload').length, 1);
+  assert.equal(f.calls.filter(x => x.action === 'register').length, 1);
+});
+
+test('a deliberately new dialog session creates a distinct command key', async () => {
+  const f = fixture();
+  await submitOwnProgramApplication({ ...f.input, applicationSessionKey: 'dialog-1' }, f.deps, f.saved);
+  await submitOwnProgramApplication({ ...f.input, applicationSessionKey: 'dialog-2' }, f.deps, f.saved);
+  const attempts = f.calls.filter(x => x.action.endsWith('/apply'));
+  assert.equal(attempts.length, 2);
+  assert.notEqual(attempts[0].key, attempts[1].key);
+});
+
+test('editing the application command obtains a new key while keeping registered files', async () => {
+  const f = fixture();
+  await submitOwnProgramApplication(f.input, f.deps, f.saved);
+  await submitOwnProgramApplication({ ...f.input, form: { ...f.input.form, notes: 'new intentional command' } }, f.deps, f.saved);
+  const attempts = f.calls.filter(x => x.action.endsWith('/apply'));
+  assert.notEqual(attempts[0].key, attempts[1].key);
+  assert.equal(f.calls.filter(x => x.action === 'upload').length, 1);
+  assert.equal(f.calls.filter(x => x.action === 'register').length, 1);
 });

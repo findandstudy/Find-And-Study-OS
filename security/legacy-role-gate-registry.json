@@ -13,7 +13,7 @@
     "requireRole": 527,
     "requirePermission": 85,
     "requireScope": 0,
-    "directRoleChecks": 38,
+    "directRoleChecks": 41,
     "authOnlyRouteCandidates": 133,
     "publicRouteCandidates": 309
   },
@@ -440,13 +440,13 @@
     },
     {
       "path": "artifacts/api-server/src/routes/course-finder.ts",
-      "sha256": "731f456a38d7dd0daea86b436030cf68fb2813db69a43c0057c74bfe402ba019",
+      "sha256": "a59276dcb934e7773234705f6aa9912f8242febfcda445f84688c596eb2c970e",
       "routeRegistrations": 10,
       "requireAuth": 9,
       "requireRole": 3,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 3,
+      "directRoleChecks": 6,
       "authOnlyRouteCandidates": 5,
       "publicRouteCandidates": 2,
       "enforcement": "legacy_quarantine",
@@ -605,7 +605,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/finance.ts",
-      "sha256": "32442e6f0c924e5032c938c34e42b4da007aee66f193e76881b2c68c00b2e191",
+      "sha256": "4bc31a43da2fef13c2024f25377e8a432fa94a342ea523da208368f9dbe32f39",
       "routeRegistrations": 36,
       "requireAuth": 37,
       "requireRole": 36,
@@ -1205,7 +1205,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/students.ts",
-      "sha256": "5f56a7f6cbfcdfaaf627f0eab3ffe686d52960b4db0aa95ed15668160779afd6",
+      "sha256": "55f61a8efbcb7ff045195e67c4ad58b2238346b0f80d1f1cfcbc1a2f6c16be28",
       "routeRegistrations": 27,
       "requireAuth": 27,
       "requireRole": 16,
