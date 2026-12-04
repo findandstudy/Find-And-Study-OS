@@ -185,6 +185,79 @@
       "topic": "Gerçek SMTP/AI/kurum submit",
       "state": "Kapalı",
       "reason": "Bu düzeltme gönderim veya entegrasyon güvenlik kapılarını açmaz"
+    },
+    {
+      "id": "R4",
+      "topic": "Portal worker canlılığı",
+      "state": "Ölçülemiyor",
+      "reason": "Kayıtlı portal heartbeat yok; worker veya gerçek kurum gönderimleri bu düzeltmeyle açılmadı."
     }
+  ],
+  "releaseId": "staging-20261204T171042Z-2e83b64981d6",
+  "deployedCommit": "2e83b64981d6a1825bd0f574ca91131fa855c731",
+  "verification": {
+    "apiAccess": {
+      "pass": 99,
+      "fail": 0
+    },
+    "boundedPerformance": {
+      "requests": 54,
+      "concurrency": 3,
+      "http200": 54
+    },
+    "focusedCore": {
+      "pass": 100,
+      "fail": 0,
+      "skip": 0
+    },
+    "linuxSecurity": {
+      "pass": 61,
+      "fail": 0
+    },
+    "cappedPdf": {
+      "pass": 19,
+      "fail": 0,
+      "memoryGiB": 2,
+      "cpus": 2,
+      "pidsLimit": 256
+    },
+    "ownedHttpFlow": "PASS, 10 checkpoints, synthetic preseeded identity; not a registration/email delivery claim",
+    "broadSecurity": "PASS including initial 150 tests and follow-on mutation suites",
+    "backupRestore": {
+      "tablesMatched": 10,
+      "dumpBytes": 22963261,
+      "network": "none",
+      "storageRestoreTested": false,
+      "offsiteVerified": false
+    },
+    "preservation": {
+      "tablesUnchanged": 10,
+      "storedFilesUnchanged": 374,
+      "otherContainersUnchanged": true,
+      "settingsPreserved": true
+    },
+    "ui": [
+      "Course Finder program cards → Create Application → document step (no live submit)",
+      "System Health backup visible and API telemetry measured, 137 samples, p95 133.6ms, 5xx 0%"
+    ],
+    "schedule": "Staging-only daily backup 03:17 UTC / 06:17 Europe/Istanbul; flock, 300s limit, 15 GiB free-space reserve; first scheduled execution not yet observed",
+    "uploadGrantDatabase": "17/17 PASS",
+    "scheduleCommand": "Exact cron wrapper executed manually: new backup PASS, 22,963,597 bytes; automatic clock-triggered run has not yet occurred.",
+    "finalRuntime": {
+      "healthy": true,
+      "restarts": 0,
+      "readOnlyRootfs": true,
+      "uid": "10042:10042",
+      "memoryLimitGiB": 2,
+      "cpuLimit": 2,
+      "pidsLimit": 256,
+      "memorySnapshotMiB": 309.8
+    }
+  },
+  "testingLimits": [
+    "UI canlı submit yapılmadı; gerçek Express POST ve DB etkileri network-isolated disposable PostgreSQL üzerinde doğrulandı.",
+    "Yüksek yük/stress/DR kapasitesi sertifikası veya gerçek sağlayıcı teslimatı iddiası yok.",
+    "İlk fixture denemelerinde eksik source_hash, base en locale ve trigger-created translation row çakışması düzeltildi; PostgreSQL kısıtları gevşetilmedi.",
+    "Init olmayan ilk test runner PDF zaman aşımına neden oldu; --init ile alt süreçler temizlendi. Ürün render süresi ve PDF limitleri yükseltilmedi."
   ]
 }

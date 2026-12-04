@@ -1,0 +1,4 @@
+# Staging only. Host timezone verified UTC. No external send, retention deletion or live restore.
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+17 3 * * * root /usr/bin/flock -n /run/lock/findandstudy-staging-backup.lock /usr/bin/timeout 300 /opt/findandstudy-staging/ops/backup-staging-daily.sh >> /opt/findandstudy-staging/backups/daily.log 2>&1
