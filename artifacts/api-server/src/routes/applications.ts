@@ -1,3 +1,5 @@
+import { enqueueLegacyNotification, enqueueLegacyApplicationReconcile } from "../lib/legacyNotificationOutbox";
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { loadExams } from "../lib/examCatalog";
 import { examRequirementResult } from "@workspace/api-zod/exams";
 import { maybeReconcileVisaApplication } from "../lib/visaPreparation/lifecycle";
@@ -1360,7 +1362,8 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
       return;
     }
   }
-  const [app] = await db.insert(applicationsTable).values({
+  const [app] = await db.transaction(async tx => {
+  const [app] = await tx.insert(applicationsTable).values({
     branchId: inheritedBranchId,
     // Authenticated panel "New Application" create = staff/admin (also agents).
     createdSource: "staff",
@@ -1399,27 +1402,27 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
 
   // Finance reconciliation and student status are independent.
   await Promise.all([
-    syncApplicationFinance(app.id),
+    syncApplicationFinance(app.id, tx),
 
     // Chain 3: student status update (best-effort — never throws)
     (async () => {
       try {
-        const [appMadeStage] = await db.select({ key: pipelineStagesTable.key })
+        const [appMadeStage] = await tx.select({ key: pipelineStagesTable.key })
           .from(pipelineStagesTable)
           .where(and(eq(pipelineStagesTable.entityType, "student"), eq(pipelineStagesTable.variant, "won")));
         if (appMadeStage) {
-          const [stu] = await db.select({ status: studentsTable.status }).from(studentsTable).where(eq(studentsTable.id, parseInt(studentId, 10)));
+          const [stu] = await tx.select({ status: studentsTable.status }).from(studentsTable).where(eq(studentsTable.id, parseInt(studentId, 10)));
           if (stu && (stu.status === "active" || stu.status === "inactive")) {
-            await db.update(studentsTable).set({ status: appMadeStage.key }).where(eq(studentsTable.id, parseInt(studentId, 10)));
+            await tx.update(studentsTable).set({ status: appMadeStage.key }).where(eq(studentsTable.id, parseInt(studentId, 10)));
           }
         }
       } catch {}
     })(),
   ]);
 
-  await logAudit(req.user!.id, "create_application", "application", app.id, { studentId }, req.ip);
+  await writeAuditInTransaction(tx, req.user!.id, "create_application", "application", app.id, { studentId }, req.ip);
 
-  dispatchNotification({
+  await enqueueLegacyNotification(tx, {
     actorUserId: req.user!.id,
     event: "application.created",
     title: "New Application Created",
@@ -1428,28 +1431,12 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
     icon: "FileText",
     templateVars: { studentName: studentFullName || "", universityName: snapshotUniversityName || "", programName: snapshotProgramName || "" },
     createdSource: app.createdSource,
-  }).catch(() => {});
+  });
 
-  await maybeReconcileVisaApplication(app.id, req.user!.id);
+  await enqueueLegacyApplicationReconcile(tx, app.id, app.studentId, String(app.stage), req.user!.id);
 
-  // Portal automation auto-trigger (fire-and-forget — never blocks response).
-  // Fires when a brand-new application is created at a trigger stage (e.g.
-  // "inquiry"); the gate inside enforces enabled/triggerStages/scope/dedup.
-  maybeEnqueuePortalSubmission({
-    applicationId:  app.id,
-    studentId:      app.studentId,
-    newStage:       String(app.stage),
-    universityName: app.universityName ?? null,
-    universityId:   app.universityId ?? null,
-    actorUserId:    req.user!.id,
-  }).catch((err) =>
-    console.error("[portal-auto] Trigger failed for new app", app.id, ":", err),
-  );
-
-  // SIT automatic multi-university fan-out (env-gated by SIT_AUTO_FANOUT; the
-  // orchestrator internally verifies SIT routing / trigger stage / mode / creds
-  // and dedups). Fire-and-forget — never blocks the response.
-  void maybeFanOutSitStudentForApplication(app.id, req.user!.id);
+    return [app];
+  });
 
   res.status(201).json(app);
 });
@@ -1992,6 +1979,94 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
           // committed; callers may safely retry with the same version.
           await syncApplicationFinance(updatedApp.id, tx);
         }
+  if (updates.stage !== undefined) {
+    const stageStr = String(updates.stage);
+    const [stageMeta] = await tx.select({ label: pipelineStagesTable.label })
+      .from(pipelineStagesTable)
+      .where(and(
+        eq(pipelineStagesTable.entityType, "application"),
+        eq(pipelineStagesTable.key, stageStr),
+      ))
+      .limit(1);
+    const stageLabel = stageMeta?.label?.trim() || stageStr;
+    const [studentRec3] = await tx.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName, userId: studentsTable.userId }).from(studentsTable).where(eq(studentsTable.id, updatedApp.studentId));
+    const sName3 = studentRec3 ? `${studentRec3.firstName || ""} ${studentRec3.lastName || ""}`.trim() : "";
+    const recipientIds: number[] = [];
+    // Agent-owned applications fan out to the owning agent and its active
+    // agency/sub-agent staff chain. This keeps status changes visible to the
+    // responsible agency without leaking them to sibling tenants.
+    if (updatedApp.agentId) {
+      const agentRecipients = await getAgentNotificationRecipientIds(updatedApp.agentId);
+      for (const recipientId of agentRecipients) {
+        if (!recipientIds.includes(recipientId)) recipientIds.push(recipientId);
+      }
+    } else if (studentRec3?.userId) {
+      recipientIds.push(studentRec3.userId);
+    }
+    if (updatedApp.assignedToId && !recipientIds.includes(updatedApp.assignedToId)) recipientIds.push(updatedApp.assignedToId);
+
+    await enqueueLegacyNotification(tx, {
+      actorUserId: req.user!.id,
+      event: "application.stage_changed",
+      title: "Application Status Changed",
+      body: `Application for ${sName3 || "student"} — ${updatedApp.universityName || "University"} has moved to "${stageLabel}".`,
+      actionUrl: `/staff/applications/${updatedApp.id}`,
+      icon: "ArrowRight",
+      recipientUserIds: recipientIds.length > 0 ? recipientIds : undefined,
+      templateVars: { studentName: sName3, universityName: updatedApp.universityName || "", programName: updatedApp.programName || "", newStage: stageLabel, newStageKey: stageStr },
+      data: { applicationId: updatedApp.id, stage: stageStr, stageLabel },
+      createdSource: updatedApp.createdSource,
+    });
+  }
+
+  if (updates.assignedToId && preUpdateApp && updates.assignedToId !== preUpdateApp.assignedToId) {
+    const [studentRec4] = await tx.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName }).from(studentsTable).where(eq(studentsTable.id, updatedApp.studentId));
+    const sName4 = studentRec4 ? `${studentRec4.firstName || ""} ${studentRec4.lastName || ""}`.trim() : "student";
+    await enqueueLegacyNotification(tx, {
+    actorUserId: req.user!.id,
+      event: "application.assigned",
+      title: "Application Assigned to You",
+      body: `Application for ${sName4} — ${updatedApp.universityName || "University"} has been assigned to you.`,
+      actionUrl: `/staff/applications/${updatedApp.id}`,
+      icon: "UserCheck",
+      recipientUserIds: [updates.assignedToId as number],
+      templateVars: { studentName: sName4, universityName: updatedApp.universityName || "", programName: updatedApp.programName || "" },
+      createdSource: updatedApp.createdSource,
+    });
+  }
+
+  if (updates.agentId !== undefined && preUpdateApp && updates.agentId !== preUpdateApp.agentId) {
+    const [studentRec5] = await tx.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName }).from(studentsTable).where(eq(studentsTable.id, updatedApp.studentId));
+    const sName5 = studentRec5 ? `${studentRec5.firstName || ""} ${studentRec5.lastName || ""}`.trim() : "student";
+    if (updates.agentId) {
+      await enqueueLegacyNotification(tx, {
+    actorUserId: req.user!.id,
+        event: "application.agent_linked",
+        title: "Application Linked to Agent",
+        body: `Application for ${sName5} — ${updatedApp.universityName || "University"} has been linked to an agent.`,
+        actionUrl: `/staff/applications/${updatedApp.id}`,
+        icon: "Building2",
+        recipientUserIds: updatedApp.assignedToId ? [updatedApp.assignedToId] : undefined,
+        templateVars: { studentName: sName5, universityName: updatedApp.universityName || "" },
+        createdSource: updatedApp.createdSource,
+      });
+    } else {
+      await enqueueLegacyNotification(tx, {
+    actorUserId: req.user!.id,
+        event: "application.agent_unlinked",
+        title: "Application Unlinked from Agent",
+        body: `Application for ${sName5} — ${updatedApp.universityName || "University"} has been unlinked from their agent.`,
+        actionUrl: `/staff/applications/${updatedApp.id}`,
+        icon: "Unlink",
+        recipientUserIds: updatedApp.assignedToId ? [updatedApp.assignedToId] : undefined,
+        templateVars: { studentName: sName5, universityName: updatedApp.universityName || "" },
+        createdSource: updatedApp.createdSource,
+      });
+    }
+  }
+
+
+        if (updates.stage !== undefined) await enqueueLegacyApplicationReconcile(tx,updatedApp.id,updatedApp.studentId,String(updatedApp.stage),req.user!.id);
         return updatedApp;
       });
   if (!app) {
@@ -2117,112 +2192,6 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
     if (mappedStudentStage) {
       console.log(`[APPLICATIONS] Stage '${updates.stage}' mapped student #${app.studentId} → status='${mappedStudentStage}'`);
     }
-  }
-
-  if (updates.stage !== undefined) {
-    const stageStr = String(updates.stage);
-    const [stageMeta] = await db.select({ label: pipelineStagesTable.label })
-      .from(pipelineStagesTable)
-      .where(and(
-        eq(pipelineStagesTable.entityType, "application"),
-        eq(pipelineStagesTable.key, stageStr),
-      ))
-      .limit(1);
-    const stageLabel = stageMeta?.label?.trim() || stageStr;
-    const [studentRec3] = await db.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName, userId: studentsTable.userId }).from(studentsTable).where(eq(studentsTable.id, app.studentId));
-    const sName3 = studentRec3 ? `${studentRec3.firstName || ""} ${studentRec3.lastName || ""}`.trim() : "";
-    const recipientIds: number[] = [];
-    // Agent-owned applications fan out to the owning agent and its active
-    // agency/sub-agent staff chain. This keeps status changes visible to the
-    // responsible agency without leaking them to sibling tenants.
-    if (app.agentId) {
-      const agentRecipients = await getAgentNotificationRecipientIds(app.agentId);
-      for (const recipientId of agentRecipients) {
-        if (!recipientIds.includes(recipientId)) recipientIds.push(recipientId);
-      }
-    } else if (studentRec3?.userId) {
-      recipientIds.push(studentRec3.userId);
-    }
-    if (app.assignedToId && !recipientIds.includes(app.assignedToId)) recipientIds.push(app.assignedToId);
-
-    dispatchNotification({
-      actorUserId: req.user!.id,
-      event: "application.stage_changed",
-      title: "Application Status Changed",
-      body: `Application for ${sName3 || "student"} — ${app.universityName || "University"} has moved to "${stageLabel}".`,
-      actionUrl: `/staff/applications/${app.id}`,
-      icon: "ArrowRight",
-      recipientUserIds: recipientIds.length > 0 ? recipientIds : undefined,
-      templateVars: { studentName: sName3, universityName: app.universityName || "", programName: app.programName || "", newStage: stageLabel, newStageKey: stageStr },
-      data: { applicationId: app.id, stage: stageStr, stageLabel },
-      createdSource: app.createdSource,
-    }).catch(() => {});
-  }
-
-  if (updates.assignedToId && preUpdateApp && updates.assignedToId !== preUpdateApp.assignedToId) {
-    const [studentRec4] = await db.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName }).from(studentsTable).where(eq(studentsTable.id, app.studentId));
-    const sName4 = studentRec4 ? `${studentRec4.firstName || ""} ${studentRec4.lastName || ""}`.trim() : "student";
-    dispatchNotification({
-    actorUserId: req.user!.id,
-      event: "application.assigned",
-      title: "Application Assigned to You",
-      body: `Application for ${sName4} — ${app.universityName || "University"} has been assigned to you.`,
-      actionUrl: `/staff/applications/${app.id}`,
-      icon: "UserCheck",
-      recipientUserIds: [updates.assignedToId as number],
-      templateVars: { studentName: sName4, universityName: app.universityName || "", programName: app.programName || "" },
-      createdSource: app.createdSource,
-    }).catch(() => {});
-  }
-
-  if (updates.agentId !== undefined && preUpdateApp && updates.agentId !== preUpdateApp.agentId) {
-    const [studentRec5] = await db.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName }).from(studentsTable).where(eq(studentsTable.id, app.studentId));
-    const sName5 = studentRec5 ? `${studentRec5.firstName || ""} ${studentRec5.lastName || ""}`.trim() : "student";
-    if (updates.agentId) {
-      dispatchNotification({
-    actorUserId: req.user!.id,
-        event: "application.agent_linked",
-        title: "Application Linked to Agent",
-        body: `Application for ${sName5} — ${app.universityName || "University"} has been linked to an agent.`,
-        actionUrl: `/staff/applications/${app.id}`,
-        icon: "Building2",
-        recipientUserIds: app.assignedToId ? [app.assignedToId] : undefined,
-        templateVars: { studentName: sName5, universityName: app.universityName || "" },
-        createdSource: app.createdSource,
-      }).catch(() => {});
-    } else {
-      dispatchNotification({
-    actorUserId: req.user!.id,
-        event: "application.agent_unlinked",
-        title: "Application Unlinked from Agent",
-        body: `Application for ${sName5} — ${app.universityName || "University"} has been unlinked from their agent.`,
-        actionUrl: `/staff/applications/${app.id}`,
-        icon: "Unlink",
-        recipientUserIds: app.assignedToId ? [app.assignedToId] : undefined,
-        templateVars: { studentName: sName5, universityName: app.universityName || "" },
-        createdSource: app.createdSource,
-      }).catch(() => {});
-    }
-  }
-
-  if (updates.stage !== undefined) await maybeReconcileVisaApplication(app.id, req.user!.id);
-
-  // Portal automation auto-trigger (fire-and-forget — never blocks response)
-  if (updates.stage !== undefined) {
-    maybeEnqueuePortalSubmission({
-      applicationId: app.id,
-      studentId:     app.studentId,
-      newStage:      String(updates.stage),
-      universityName: app.universityName ?? null,
-      universityId:   app.universityId ?? null,
-      actorUserId:   req.user!.id,
-    }).catch((err) =>
-      console.error("[portal-auto] Trigger failed for app", app.id, ":", err),
-    );
-
-    // SIT automatic multi-university fan-out on stage change into a trigger
-    // stage (env-gated; orchestrator re-verifies routing/stage/mode/creds/dedup).
-    void maybeFanOutSitStudentForApplication(app.id, req.user!.id);
   }
 
   res.json(app);
@@ -2718,15 +2687,17 @@ router.patch("/applications/:id/origin", requireAuth, requireRole("super_admin",
 
   const oldOrigin = { originType: existing.originType, originEntityType: existing.originEntityType, originEntityId: existing.originEntityId, originDisplayName: existing.originDisplayName };
 
-  const [updated] = await db.update(applicationsTable).set({
+  const [updated] = await db.transaction(async (tx) => {
+    const [updated] = await tx.update(applicationsTable).set({
     originType,
     originEntityType: originEntityType || null,
     originEntityId: originEntityId || null,
     originDisplayName: originDisplayName || null,
     originLocked: true,
   }).where(eq(applicationsTable.id, id)).returning();
-
-  await logAudit(req.user!.id, "override_origin", "application", id, { old: oldOrigin, new: { originType, originEntityType, originEntityId, originDisplayName } }, req.ip);
+    await writeAuditInTransaction(tx, req.user!.id, "override_origin", "application", id, { old: oldOrigin, new: { originType, originEntityType, originEntityId, originDisplayName } }, req.ip);
+    return [updated];
+  });
   res.json(updated);
 });
 

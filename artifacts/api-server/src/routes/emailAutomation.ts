@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import {NOTICE_VARIABLES} from "../lib/notifications/pipelineNoticeContext";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db, pool, channelAccountsTable, messageTemplatesTable, emailTemplateVersionsTable, stageEmailDispatchesTable, emailQueueTable, usersTable } from "@workspace/db";
@@ -120,12 +121,15 @@ router.get("/notification-email/senders/:id", handle(async (req, res) => {
 
 router.post("/notification-email/senders", handle(async (req, res) => {
   const input = validateEmailSender(req.body);
-  const [row] = await db.insert(channelAccountsTable).values({ channel: "email", provider: "smtp", displayName: input.displayName,
+  const [row] = await db.transaction(async (tx) => {
+    const [row] = await tx.insert(channelAccountsTable).values({ channel: "email", provider: "smtp", displayName: input.displayName,
     isActive: false, isDefault: false, status: "inactive",
     configEncrypted: serializeAccountConfig({ host: input.host, port: input.port, username: input.username, password: input.password }),
     metadata: { emailSender: { revision: 1, fromEmail: input.fromEmail, fromName: input.fromName, replyTo: input.replyTo,
       verified: false, createdById: req.user!.id, lastChangedById: req.user!.id } } }).returning();
-  await logAudit(req.user!.id, "notification_email.sender_created", "channel_account", row.id, { revision: 1 }, req.ip);
+    await writeAuditInTransaction(tx, req.user!.id, "notification_email.sender_created", "channel_account", row.id, { revision: 1 }, req.ip);
+    return [row];
+  });
   res.status(201).json({ sender: safeEmailSender(row) });
 }));
 
@@ -144,9 +148,11 @@ router.patch("/notification-email/senders/:id", handle(async (req, res) => {
       configEncrypted: serializeAccountConfig({ host: input.host, port: input.port, username: input.username, password: input.password }),
       metadata: { emailSender: { revision, fromEmail: input.fromEmail, fromName: input.fromName, replyTo: input.replyTo,
         verified: false, createdById: meta.createdById, lastChangedById: req.user!.id } }, updatedAt: new Date() }).where(senderWhere(id)).returning();
-    return updated;
+    const auditResult = await (updated);
+    await writeAuditInTransaction(tx, req.user!.id, "notification_email.sender_updated", "channel_account", id, { revision: emailSenderMetadata(auditResult.metadata)?.revision }, req.ip);
+    return auditResult;
   });
-  await logAudit(req.user!.id, "notification_email.sender_updated", "channel_account", id, { revision: emailSenderMetadata(row.metadata)?.revision }, req.ip);
+
   res.json({ sender: safeEmailSender(row) });
 }));
 
@@ -186,9 +192,11 @@ router.post("/notification-email/senders/:id/verify", handle(async (req, res) =>
     if (currentMeta.sourceIntegrationKey) await senderInputForAccount(current);
     const [updated] = await tx.update(channelAccountsTable).set({ isActive: true, status: "active",
       metadata: { emailSender: { ...currentMeta, verified: true, approvedById: req.user!.id } }, updatedAt: new Date() }).where(senderWhere(id)).returning();
-    return updated;
+    const auditResult = await (updated);
+    await writeAuditInTransaction(tx, req.user!.id, "notification_email.sender_verified", "channel_account", id, { revision: expected, kind: "smtp_connection_authentication" }, req.ip);
+    return auditResult;
   });
-  await logAudit(req.user!.id, "notification_email.sender_verified", "channel_account", id, { revision: expected, kind: "smtp_connection_authentication" }, req.ip);
+
   res.json({ sender: await projectEmailSender(row) });
 }));
 
@@ -209,9 +217,11 @@ router.post("/notification-email/templates", handle(async (req, res) => {
   const result = await db.transaction(async tx => {
     const [template] = await tx.insert(messageTemplatesTable).values({ ...name, ...fields, channel: "email", createdById: req.user!.id }).returning();
     const [version] = await tx.insert(emailTemplateVersionsTable).values({ templateId: template.id, version: 1, status: "draft", ...fields, createdById: req.user!.id }).returning();
-    return { template, version };
+    const auditResult = await ({ template, version });
+    await writeAuditInTransaction(tx, req.user!.id, "notification_email.template_created", "message_template", auditResult.template.id, { versionId: auditResult.version.id }, req.ip);
+    return auditResult;
   });
-  await logAudit(req.user!.id, "notification_email.template_created", "message_template", result.template.id, { versionId: result.version.id }, req.ip);
+
   res.status(201).json(result);
 }));
 
@@ -223,9 +233,11 @@ router.post("/notification-email/templates/:id/versions", handle(async (req, res
     const [last] = await tx.select({ version: emailTemplateVersionsTable.version }).from(emailTemplateVersionsTable).where(eq(emailTemplateVersionsTable.templateId, id))
       .orderBy(desc(emailTemplateVersionsTable.version)).limit(1);
     const [created] = await tx.insert(emailTemplateVersionsTable).values({ templateId: id, version: (last?.version ?? 0) + 1, status: "draft", ...fields, createdById: req.user!.id }).returning();
-    return created;
+    const auditResult = await (created);
+    await writeAuditInTransaction(tx, req.user!.id, "notification_email.version_created", "message_template", id, { versionId: auditResult.id }, req.ip);
+    return auditResult;
   });
-  await logAudit(req.user!.id, "notification_email.version_created", "message_template", id, { versionId: version.id }, req.ip);
+
   res.status(201).json({ version });
 }));
 
@@ -257,9 +269,11 @@ for (const [action, target] of [["submit", "review"], ["approve", "approved"], [
         target === "approved" && old.createdById === req.user!.id ? "EMAIL_SECOND_REVIEWER_REQUIRED" : "EMAIL_VERSION_TRANSITION_INVALID", 409);
       const [updated] = await tx.update(emailTemplateVersionsTable).set({ status: target,
         ...(target === "approved" ? { approvedById: req.user!.id, approvedAt: new Date() } : {}) }).where(eq(emailTemplateVersionsTable.id, id)).returning();
-      return updated;
+      const auditResult = await (updated);
+    await writeAuditInTransaction(tx, req.user!.id, `notification_email.version_${action}`, "message_template", auditResult.templateId, { versionId: id }, req.ip);
+    return auditResult;
     });
-    await logAudit(req.user!.id, `notification_email.version_${action}`, "message_template", version.templateId, { versionId: id }, req.ip);
+
     res.json({ version });
   }));
 }

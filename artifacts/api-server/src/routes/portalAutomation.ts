@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter, raw } from "express";
 import { createHash, randomUUID } from "node:crypto";
 import { dispatchNotification } from "../lib/notificationDispatcher.js";
@@ -1015,8 +1016,8 @@ router.post(
       }
     }
 
-    await db
-      .update(portalSubmissionsTable)
+    await db.transaction(async (tx) => {
+    await tx.update(portalSubmissionsTable)
       .set({
         status: "queued",
         lockedAt: null,
@@ -1027,8 +1028,9 @@ router.post(
         resultJson: sql`coalesce(${portalSubmissionsTable.resultJson}, '{}'::jsonb) - 'aiGuardian'`,
       })
       .where(eq(portalSubmissionsTable.id, id));
+    await writeAuditInTransaction(tx, user.id, "retry_portal_submission", "portal_submission", id, {}, req.ip);
 
-    await logAudit(user.id, "retry_portal_submission", "portal_submission", id, {}, req.ip);
+  });
 
     res.json({ ok: true });
   },
@@ -3531,8 +3533,8 @@ router.post(
   validate({ params: idParamsSchema }),
   async (req, res): Promise<void> => {
     const { id } = getValidated<IdSchemas>(req).params;
-    const [submission] = await db
-      .update(portalSubmissionsTable)
+    const [submission] = await db.transaction(async tx => {
+    const [submission] = await tx.update(portalSubmissionsTable)
       .set({
         statusCheckAttempts: 0,
         statusCheckNextAt: new Date(),
@@ -3551,18 +3553,14 @@ router.post(
         ),
       )
       .returning({ id: portalSubmissionsTable.id });
+    if (!(!submission)) await writeAuditInTransaction(tx, req.user!.id, "resume_portal_status_check", "portal_submission", id, { resetAttempts: true }, req.ip);
+    return [submission];
+  });
     if (!submission) {
       res.status(409).json({ error: "STATUS_CHECK_NOT_SUSPENDED" });
       return;
     }
-    await logAudit(
-      req.user!.id,
-      "resume_portal_status_check",
-      "portal_submission",
-      id,
-      { resetAttempts: true },
-      req.ip,
-    );
+
     res.json({ resumed: true, submissionId: id });
   },
 );

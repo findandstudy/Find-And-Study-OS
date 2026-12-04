@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { requireEmailAutomationHuman } from "../lib/notifications/emailAutomationPolicy";
 import { getVisibleBranchIds } from "../lib/branchScope";
 import { Router, type IRouter } from "express";
@@ -1549,8 +1550,8 @@ router.post("/message-templates", requireAuth, requireRole(...ADMIN_ROLES, ...ST
     return;
   }
 
-  const [template] = await db
-    .insert(messageTemplatesTable)
+  const [template] = await db.transaction(async (tx) => {
+    const [template] = await tx.insert(messageTemplatesTable)
     .values({
       name, content,
       category: category || "general",
@@ -1561,8 +1562,9 @@ router.post("/message-templates", requireAuth, requireRole(...ADMIN_ROLES, ...ST
       createdById: userId,
     })
     .returning();
-
-  await logAudit(userId, "create_message_template", "message_template", template.id, { name, category }, req.ip);
+    await writeAuditInTransaction(tx, userId, "create_message_template", "message_template", template.id, { name, category }, req.ip);
+    return [template];
+  });
   res.status(201).json(template);
 });
 
@@ -1585,18 +1587,21 @@ router.patch("/message-templates/:id", requireAuth, requireRole(...ADMIN_ROLES, 
     return;
   }
 
-  const [template] = await db
-    .update(messageTemplatesTable)
+  const [template] = await db.transaction(async tx => {
+    const [template] = await tx.update(messageTemplatesTable)
     .set(updates)
     .where(eq(messageTemplatesTable.id, id))
     .returning();
+    if (!(!template)) await writeAuditInTransaction(tx, req.user!.id, "update_message_template", "message_template", id, updates, req.ip);
+    return [template];
+  });
 
   if (!template) {
     res.status(404).json({ error: "Template not found" });
     return;
   }
 
-  await logAudit(req.user!.id, "update_message_template", "message_template", id, updates, req.ip);
+
   res.json(template);
 });
 
@@ -1605,17 +1610,20 @@ router.delete("/message-templates/:id", requireAuth, requireRole(...ADMIN_ROLES,
   const [versioned] = await db.select({ id: emailTemplateVersionsTable.id }).from(emailTemplateVersionsTable)
     .where(eq(emailTemplateVersionsTable.templateId, id)).limit(1);
   if (versioned) { res.status(409).json({ error: "EMAIL_VERSIONED_TEMPLATE_CANNOT_DELETE" }); return; }
-  const [deleted] = await db
-    .delete(messageTemplatesTable)
+  const [deleted] = await db.transaction(async tx => {
+    const [deleted] = await tx.delete(messageTemplatesTable)
     .where(eq(messageTemplatesTable.id, id))
     .returning();
+    if (!(!deleted)) await writeAuditInTransaction(tx, req.user!.id, "delete_message_template", "message_template", id, { name: deleted.name }, req.ip);
+    return [deleted];
+  });
 
   if (!deleted) {
     res.status(404).json({ error: "Template not found" });
     return;
   }
 
-  await logAudit(req.user!.id, "delete_message_template", "message_template", id, { name: deleted.name }, req.ip);
+
   res.json({ success: true });
 });
 

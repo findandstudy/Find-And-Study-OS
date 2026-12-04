@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter } from "express";
 import { db, degreeDocumentRequirementsTable, catalogOptionsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
@@ -64,9 +65,10 @@ router.put("/catalog-options/:id/document-requirements", requireAuth, requireRol
     if (cleaned.length > 0) {
       await tx.insert(degreeDocumentRequirementsTable).values(cleaned.map(c => ({ ...c, catalogOptionId: id })));
     }
+  await writeAuditInTransaction(tx, req.user!.id, "update_degree_document_requirements", "catalog_option", id, { count: cleaned.length }, req.ip);
   });
 
-  await logAudit(req.user!.id, "update_degree_document_requirements", "catalog_option", id, { count: cleaned.length }, req.ip);
+
 
   const rows = await db.select().from(degreeDocumentRequirementsTable)
     .where(eq(degreeDocumentRequirementsTable.catalogOptionId, id))

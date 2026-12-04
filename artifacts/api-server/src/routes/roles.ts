@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter } from "express";
 import {
   db,
@@ -65,8 +66,8 @@ router.post("/roles", requireAuth, requireRole("super_admin"), validate({ body: 
   const allPerms = getAllPermissions();
   const validPerms = (permissions || []).filter((p: string) => allPerms.includes(p));
 
-  const [role] = await db
-    .insert(rolesTable)
+  const [role] = await db.transaction(async (tx) => {
+    const [role] = await tx.insert(rolesTable)
     .values({
       name: slug,
       displayName,
@@ -76,11 +77,12 @@ router.post("/roles", requireAuth, requireRole("super_admin"), validate({ body: 
       permissions: validPerms,
     })
     .returning();
-
-  await logAudit(req.user!.id, "create_role", "role", role.id, {
+    await writeAuditInTransaction(tx, req.user!.id, "create_role", "role", role.id, {
     name: slug,
     permissions: validPerms,
   }, req.ip);
+    return [role];
+  });
   res.status(201).json(role);
 });
 
@@ -110,8 +112,11 @@ router.patch("/roles/:id", requireAuth, requireRole("super_admin"), validate({ b
     return;
   }
 
-  const [role] = await db.update(rolesTable).set(updates).where(eq(rolesTable.id, id)).returning();
-  await logAudit(req.user!.id, "update_role", "role", id, updates, req.ip);
+  const [role] = await db.transaction(async (tx) => {
+    const [role] = await tx.update(rolesTable).set(updates).where(eq(rolesTable.id, id)).returning();
+    await writeAuditInTransaction(tx, req.user!.id, "update_role", "role", id, updates, req.ip);
+    return [role];
+  });
   res.json(role);
 });
 
@@ -136,8 +141,11 @@ router.delete("/roles/:id", requireAuth, requireRole("super_admin"), async (req,
     return;
   }
 
-  await db.delete(rolesTable).where(eq(rolesTable.id, id));
-  await logAudit(req.user!.id, "delete_role", "role", id, { name: existing.name }, req.ip);
+  await db.transaction(async (tx) => {
+    await tx.delete(rolesTable).where(eq(rolesTable.id, id));
+    await writeAuditInTransaction(tx, req.user!.id, "delete_role", "role", id, { name: existing.name }, req.ip);
+
+  });
   res.sendStatus(204);
 });
 

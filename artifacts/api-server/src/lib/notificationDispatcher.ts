@@ -1,6 +1,6 @@
 import { preferenceAllows, stageEvent } from "./notifications/pipelineNoticePolicy";
 import { db, pool, notificationRulesTable, notificationsTable, usersTable, integrationsTable, settingsTable, studentsTable, agentsTable, agentIntegrationsTable } from "@workspace/db";
-import { eq, and, inArray, isNull } from "drizzle-orm";
+import { eq, and, inArray, isNull, sql } from "drizzle-orm";
 import { sendEmail, sendTenantEmail, buildNotificationEmail, type TenantSmtpConfig } from "./email";
 import { notificationBus } from "./notificationBus";
 import { decryptConfig } from "./encryption";
@@ -269,9 +269,19 @@ async function emailOutcome(sent:boolean,operationId:string,userId:number):Promi
   return row?.status==="pending"?"queued":row?.status==="failed"?"failed":row?.status==="sent"?"sent":"unknown";
 }
 
-export async function dispatchNotification(ctx: DispatchContext, effects?: { sendExternal: typeof sendEmail }): Promise<void | { externalEmailAccepted: boolean }> {
-  const operationId = newNotificationDeliveryId();
-  const receipt = (userId:number,channel:"in_app"|"email"|"whatsapp",status:DeliveryStatus,notificationId?:number,code?:string) => notificationDeliveryReceipt({operationId,userId,event:ctx.event,channel,status,notificationId,actorId:ctx.actorUserId,code,binding:notificationResource(ctx.actionUrl,ctx.data)});
+export interface DurableNotificationDelivery {
+  operationId: string;
+  claimExternal(userId: number, channel: "email" | "whatsapp"): Promise<boolean>;
+  outcome(userId: number, channel: "email" | "whatsapp", status: DeliveryStatus): Promise<void>;
+}
+export async function dispatchNotification(ctx: DispatchContext, effects?: { sendExternal?: typeof sendEmail; durable?: DurableNotificationDelivery }): Promise<void | { externalEmailAccepted: boolean }> {
+  const operationId = effects?.durable?.operationId ?? newNotificationDeliveryId();
+  const receipt = async (userId:number,channel:"in_app"|"email"|"whatsapp",status:DeliveryStatus,notificationId?:number,code?:string) => {
+    await notificationDeliveryReceipt({operationId,userId,event:ctx.event,channel,status,notificationId,actorId:ctx.actorUserId,code,binding:notificationResource(ctx.actionUrl,ctx.data)});
+    if (channel !== "in_app") await effects?.durable?.outcome(userId,channel,status);
+  };
+  const deliveries: Promise<void>[] = [];
+
   try {
     if (ctx.event.startsWith("application.") && ctx.createdSource === "automation") {
       if (await getSuppressAutomationAppNotifications()) return;
@@ -344,15 +354,17 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
             body: ctx.body,
             icon: ctx.icon,
             actionUrl: notificationActionUrl(ctx.actionUrl,user.role,ctx.event,ctx.data),
-            data: ctx.data || {},
+            data: effects?.durable ? { ...ctx.data, legacyOutboxId: operationId } : (ctx.data || {}),
             channel: "in_app",
           }))
-        ).returning({ id: notificationsTable.id, userId: notificationsTable.userId });
+        ).onConflictDoNothing().returning({ id: notificationsTable.id, userId: notificationsTable.userId });
         invalidateNotificationCounts(inserted.map(row => row.userId));
-        for (const row of inserted) {
+        const recorded = effects?.durable ? await db.select({ id: notificationsTable.id, userId: notificationsTable.userId }).from(notificationsTable)
+          .where(and(sql`${notificationsTable.data}->>'legacyOutboxId'=${operationId}`,inArray(notificationsTable.userId,inAppUsers.map(u=>u.id)))) : inserted;
+        for (const row of recorded) {
           await receipt(row.userId,"in_app","recorded",row.id);
           const user = inAppUsers.find(user=>user.id === row.userId)!;
-          notificationBus.publish({
+          if (inserted.some(item=>item.id===row.id)) notificationBus.publish({
             userId: row.userId,
             notificationId: row.id,
             type: ctx.event,
@@ -363,6 +375,7 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
           });
         }
       } catch (err) {
+        if (effects?.durable) throw err;
         console.error(`[NOTIFY] Failed to create in-app notifications:`, err);
       }
     }
@@ -372,7 +385,7 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
     // calls never stall the request path. The in_app DB insert above is
     // always awaited — tests that check notification counts rely on it.
     if (channels.includes("email")) {
-      (async () => {
+      const pending = (async () => {
         try {
           const users = await db.select({ id: usersTable.id, email: usersTable.email, language: usersTable.language, role: usersTable.role,
             emailVerified: usersTable.emailVerified, preferences: usersTable.notificationPreferences })
@@ -388,6 +401,7 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
             try {
               if (!await allowGeneralStageDelivery(ctx, user, "email")) {await receipt(user.id,"email","blocked",undefined,"RECIPIENT_POLICY");continue;}
               if (!emailDeliveryAllowed()) {await receipt(user.id,"email","blocked",undefined,"DELIVERY_DISABLED");continue;}
+              if (effects?.durable && !await effects.durable.claimExternal(user.id,"email")) continue;
               await receipt(user.id,"email","attempting");
               if (ctx.event === "application.stage_changed" && typeof ctx.data?.applicationId === "number" &&
                 typeof ctx.data.stage === "string" && await hasStageEmailForRecipient(ctx.data.applicationId, ctx.data.stage, user.id)) {await receipt(user.id,"email","blocked",undefined,"STAGE_DELIVERY_OWNED");continue;}
@@ -424,13 +438,16 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
               await receipt(user.id,"email",await emailOutcome(sent,operationId,user.id));
             } catch (err) {
               await receipt(user.id,"email","unknown",undefined,"DELIVERY_EXCEPTION");
+              if (effects?.durable) throw err;
               console.error("[NOTIFY] User email delivery could not be confirmed");
             }
           }
         } catch (err) {
+          if (effects?.durable) throw err;
           console.error(`[NOTIFY] Email dispatch error for ${ctx.event}:`, err);
         }
       })();
+      if (effects?.durable) deliveries.push(pending);
     }
 
     // WhatsApp: actually deliver through the configured WA Cloud integration.
@@ -439,7 +456,7 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
     // template (HSM) messaging is a separate concern. In development (without
     // ALLOW_LIVE_INTEGRATIONS) sendWhatsAppText returns a simulated success.
     if (channels.includes("whatsapp")) {
-      (async () => {
+      const pending = (async () => {
         try {
           const waUsers = await db
             .select({ id: usersTable.id, phoneE164: usersTable.phoneE164, language: usersTable.language, role: usersTable.role,
@@ -467,6 +484,7 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
                   ? replaceVars(localized.body, vars)
                   : ctx.body;
                 const text = stripHtml(rawBody) || ctx.title;
+                if (effects?.durable && !await effects.durable.claimExternal(user.id,"whatsapp")) continue;
                 await receipt(user.id,"whatsapp","attempting");
                 const result = await sendWhatsAppText({
                   config,
@@ -479,15 +497,19 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
                 }
               } catch (err) {
                 await receipt(user.id,"whatsapp","unknown",undefined,"DELIVERY_EXCEPTION");
+                if (effects?.durable) throw err;
               }
             }
           }
         } catch (err) {
+          if (effects?.durable) throw err;
           console.error(`[NOTIFY] WhatsApp dispatch error for ${ctx.event}:`, err);
         }
       })();
+      if (effects?.durable) deliveries.push(pending);
     }
 
+    if (effects?.durable) await Promise.all(deliveries);
     // External email delivery — for transactional emails to non-user recipients
     // (e.g. external signers). Only sent when externalEmail is provided, the rule
     // is active (already guarded above via `if (!rule) return`), and "email" is
@@ -501,7 +523,7 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
             if (!approved || !template.emailSenderAccountId || !template.emailSenderRevision) return false;
             const options = { senderAccountId: template.emailSenderAccountId,
               senderRevision: template.emailSenderRevision, templateVersionId: template.emailTemplateVersionId };
-            return await (effects ? effects.sendExternal(externalEmailAddr, approved, options) : sendEmail(externalEmailAddr, approved, options));
+            return await (effects?.sendExternal ? effects.sendExternal(externalEmailAddr, approved, options) : sendEmail(externalEmailAddr, approved, options));
           }
           const localized = resolveTemplate(template, null);
           let emailContent: { subject: string; html: string; text: string };
@@ -521,7 +543,7 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
               bodyHtml: bodyToHtml(ctx.body),
             });
           }
-          return await (effects ? effects.sendExternal(externalEmailAddr, emailContent) : sendEmail(externalEmailAddr, emailContent));
+          return await (effects?.sendExternal ? effects.sendExternal(externalEmailAddr, emailContent) : sendEmail(externalEmailAddr, emailContent));
         } catch (err) {
           console.error(`[NOTIFY] External email dispatch error for ${ctx.event}:`, err);
           return false;
@@ -530,6 +552,7 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
       return { externalEmailAccepted: accepted };
     }
   } catch (err) {
+    if (effects?.durable) throw err;
     console.error(`[NOTIFY] Dispatch error for ${ctx.event}:`, err);
   }
 }

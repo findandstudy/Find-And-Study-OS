@@ -1,0 +1,45 @@
+{
+  "sourceCommit": "c7e1a5e9847dd55c516c9f72c872f1b11c7a9d80",
+  "rows": [
+    {
+      "name": "workspace-typecheck",
+      "exitCode": 0,
+      "seconds": 88.6
+    },
+    {
+      "name": "security",
+      "exitCode": 0,
+      "seconds": 93.83
+    },
+    {
+      "name": "owned-corridors",
+      "exitCode": 0,
+      "seconds": 49.59
+    },
+    {
+      "name": "api-build",
+      "exitCode": 0,
+      "seconds": 2.42
+    },
+    {
+      "name": "writer-inventory",
+      "exitCode": 0,
+      "seconds": 0.69
+    },
+    {
+      "name": "role-inventory",
+      "exitCode": 0,
+      "seconds": 0.19
+    },
+    {
+      "name": "migration-ledger",
+      "exitCode": 0,
+      "seconds": 0.16
+    },
+    {
+      "name": "source-bytes",
+      "exitCode": 0,
+      "seconds": 0.59
+    }
+  ]
+}

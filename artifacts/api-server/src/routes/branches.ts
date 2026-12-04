@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter } from "express";
 import { db, branchesTable, agentBranchesTable, agentsTable, usersTable, auditLogsTable } from "@workspace/db";
 import { eq, isNull, and, sql, inArray, getTableColumns } from "drizzle-orm";
@@ -254,18 +255,24 @@ router.patch("/branches/:id", requireAuth, requireRole("super_admin"), validate(
 router.post("/branches/:id/archive", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const [branch] = await db.update(branchesTable).set({ archivedAt: new Date() }).where(eq(branchesTable.id, id)).returning();
+  const branch = await db.transaction(async tx => {
+    const [changed] = await tx.update(branchesTable).set({ archivedAt: new Date() }).where(eq(branchesTable.id, id)).returning();
+    if (changed) await writeAuditInTransaction(tx,req.user!.id,"platform_config.branch.archive","branch",id,{},req.ip);
+    return changed;
+  });
   if (!branch) { res.status(404).json({ error: "Branch not found" }); return; }
-  await logAudit(req.user!.id, "platform_config.branch.archive", "branch", id, {}, req.ip);
   res.json(branch);
 });
 
 router.post("/branches/:id/unarchive", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const [branch] = await db.update(branchesTable).set({ archivedAt: null }).where(eq(branchesTable.id, id)).returning();
+  const branch = await db.transaction(async tx => {
+    const [changed] = await tx.update(branchesTable).set({ archivedAt: null }).where(eq(branchesTable.id, id)).returning();
+    if (changed) await writeAuditInTransaction(tx,req.user!.id,"platform_config.branch.unarchive","branch",id,{},req.ip);
+    return changed;
+  });
   if (!branch) { res.status(404).json({ error: "Branch not found" }); return; }
-  await logAudit(req.user!.id, "platform_config.branch.unarchive", "branch", id, {}, req.ip);
   res.json(branch);
 });
 

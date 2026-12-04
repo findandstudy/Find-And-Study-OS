@@ -1,3 +1,4 @@
+import { startLegacyNotificationOutbox } from "./lib/legacyNotificationOutbox";
 import express from "express";
 import app from "./app";
 import { db, pool, usersTable, integrationsTable, applicationsTable, commissionsTable, serviceFeesTable, studentsTable, agentsTable, pipelineStagesTable } from "@workspace/db";
@@ -3492,6 +3493,7 @@ async function seedClaudeIntegration() {
 
   const { startWorkPipelineReminderWorker } = await import("./lib/workPipelineReminderWorker");
   const stopWorkPipelineReminders = startWorkPipelineReminderWorker();
+  const stopLegacyNotificationOutbox = startLegacyNotificationOutbox();
 
   serveStaticFrontend();
 
@@ -3540,6 +3542,7 @@ async function seedClaudeIntegration() {
         if (drainTimer) clearTimeout(drainTimer);
       }
     }
+    stopLegacyNotificationOutbox();
     if (stopWorkPipelineReminders) await stopWorkPipelineReminders();
     try { await weatherBackgroundJobs.shutdown(); } catch {
       console.error("[shutdown] Weather scheduler shutdown failed");

@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter } from "express";
 import { db, programDocumentRequirementsTable, programsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
@@ -66,9 +67,10 @@ router.put("/programs/:id/document-requirements", requireAuth, requireRole(...MA
     if (cleaned.length > 0) {
       await tx.insert(programDocumentRequirementsTable).values(cleaned.map(c => ({ ...c, programId: id })));
     }
+  await writeAuditInTransaction(tx, req.user!.id, "update_program_document_requirements", "program", id, { count: cleaned.length }, req.ip);
   });
 
-  await logAudit(req.user!.id, "update_program_document_requirements", "program", id, { count: cleaned.length }, req.ip);
+
 
   const rows = await db.select().from(programDocumentRequirementsTable)
     .where(eq(programDocumentRequirementsTable.programId, id))

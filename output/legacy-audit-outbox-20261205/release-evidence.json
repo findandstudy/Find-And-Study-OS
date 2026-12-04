@@ -1,0 +1,56 @@
+{
+  "sourceCommit": "c7e1a5e9847dd55c516c9f72c872f1b11c7a9d80",
+  "releaseId": "staging-20261204T215835Z-c7e1a5e9847d",
+  "draftPR": "https://github.com/findandstudy/Find-And-Study-OS/pull/100",
+  "githubCI": "deferred; no manual run or rerun",
+  "applyChanged": false,
+  "migration": {
+    "before": 155,
+    "after": 156,
+    "additive": true,
+    "freshAndPrefixReplayPassed": true
+  },
+  "tests": {
+    "security": 432,
+    "disposableOwnedCorridors": 60,
+    "uiBuild": 246,
+    "liveAccessChecks": 96,
+    "liveAccessPassed": 96,
+    "uiLanguages": 23
+  },
+  "stagingQueue": {
+    "attempts": 2,
+    "notifications": 1,
+    "externalDeliveryClaims": 0,
+    "status": "done",
+    "auditReceiptFoundInUI": true,
+    "notificationFoundInUI": true
+  },
+  "preservation": {
+    "businessTablesMatched": 31,
+    "privateFilesMatched": 374,
+    "settingsMatchedExceptReleaseAndImage": true,
+    "otherContainersUnchanged": true
+  },
+  "backup": {
+    "id": "staging-backup-20261204T215012Z-33e33f41",
+    "dumpSha256": "73bfdd517e4f3b73012ab2a7a34839fa66fe8747f4326292fe11d7357d6d5c7b",
+    "isolatedRestoreTablesMatched": 10,
+    "restoreNetwork": "none",
+    "offsiteVerified": false
+  },
+  "runtime": {
+    "user": "10042:10042",
+    "readOnlyRoot": true,
+    "capDrop": [
+      "ALL"
+    ],
+    "memoryBytes": 2147483648,
+    "pidsLimit": 256
+  },
+  "limits": [
+    "External provider delivery was blocked, not sent to real recipients.",
+    "Legacy diagnostic and specialized AI/import/portal paths are not all converted by this package.",
+    "Bounded HTTPS smoke is not a high-concurrency load or DR certification."
+  ]
+}

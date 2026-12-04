@@ -1,0 +1,1170 @@
+{
+  "target": "https://staging.findandstudy.com",
+  "scope": "GET-only apart from existing synthetic-account login/logout; no business mutation",
+  "results": [
+    {
+      "role": "anonymous",
+      "check": "authentication-required",
+      "path": "/api/users",
+      "status": 401,
+      "expected": [
+        401,
+        403
+      ],
+      "pass": true,
+      "ms": 252.77,
+      "json": true
+    },
+    {
+      "role": "anonymous",
+      "check": "authentication-required",
+      "path": "/api/settings",
+      "status": 401,
+      "expected": [
+        401,
+        403
+      ],
+      "pass": true,
+      "ms": 144.7,
+      "json": true
+    },
+    {
+      "role": "anonymous",
+      "check": "authentication-required",
+      "path": "/api/students",
+      "status": 401,
+      "expected": [
+        401,
+        403
+      ],
+      "pass": true,
+      "ms": 141.48,
+      "json": true
+    },
+    {
+      "role": "anonymous",
+      "check": "authentication-required",
+      "path": "/api/applications",
+      "status": 401,
+      "expected": [
+        401,
+        403
+      ],
+      "pass": true,
+      "ms": 159.87,
+      "json": true
+    },
+    {
+      "role": "anonymous",
+      "check": "authentication-required",
+      "path": "/api/documents",
+      "status": 401,
+      "expected": [
+        401,
+        403
+      ],
+      "pass": true,
+      "ms": 142.97,
+      "json": true
+    },
+    {
+      "role": "anonymous",
+      "check": "authentication-required",
+      "path": "/api/commissions",
+      "status": 401,
+      "expected": [
+        401,
+        403
+      ],
+      "pass": true,
+      "ms": 173.32,
+      "json": true
+    },
+    {
+      "role": "anonymous",
+      "check": "authentication-required",
+      "path": "/api/agents/me",
+      "status": 401,
+      "expected": [
+        401,
+        403
+      ],
+      "pass": true,
+      "ms": 137.83,
+      "json": true
+    },
+    {
+      "role": "anonymous",
+      "check": "authentication-required",
+      "path": "/api/notifications",
+      "status": 401,
+      "expected": [
+        401,
+        403
+      ],
+      "pass": true,
+      "ms": 141.13,
+      "json": true
+    },
+    {
+      "role": "anonymous",
+      "check": "authentication-required",
+      "path": "/api/contracts/sessions",
+      "status": 401,
+      "expected": [
+        401,
+        403
+      ],
+      "pass": true,
+      "ms": 141.33,
+      "json": true
+    },
+    {
+      "role": "anonymous",
+      "check": "authentication-required",
+      "path": "/api/catalog/weather/settings",
+      "status": 401,
+      "expected": [
+        401,
+        403
+      ],
+      "pass": true,
+      "ms": 213.92,
+      "json": true
+    },
+    {
+      "role": "anonymous",
+      "check": "hostile-origin",
+      "path": "/api/auth/me",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 144.31,
+      "json": true
+    },
+    {
+      "role": "anonymous",
+      "check": "cors-does-not-allow-hostile-origin",
+      "pass": true
+    },
+    {
+      "role": "student",
+      "check": "csrf-bootstrap",
+      "path": "/api/health",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 137.93,
+      "json": true
+    },
+    {
+      "role": "student",
+      "check": "login-existing-synthetic-account",
+      "path": "/api/auth/login",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 221.56,
+      "json": true
+    },
+    {
+      "role": "student",
+      "check": "current-session",
+      "path": "/api/auth/me",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 140.68,
+      "json": true
+    },
+    {
+      "role": "student",
+      "check": "admin-scope-denied",
+      "path": "/api/users",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 138.7,
+      "json": true
+    },
+    {
+      "role": "student",
+      "check": "admin-scope-denied",
+      "path": "/api/settings",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 143.84,
+      "json": true
+    },
+    {
+      "role": "student",
+      "check": "admin-scope-denied",
+      "path": "/api/catalog/weather/settings",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 143.5,
+      "json": true
+    },
+    {
+      "role": "student",
+      "check": "course-finder",
+      "path": "/api/course-finder?limit=2",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 299.68,
+      "json": true
+    },
+    {
+      "role": "student",
+      "check": "wishlist",
+      "path": "/api/wishlists/details",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 146.14,
+      "json": true
+    },
+    {
+      "role": "student",
+      "check": "self-service",
+      "path": "/api/students/me",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 143.49,
+      "json": true
+    },
+    {
+      "role": "student",
+      "check": "self-service",
+      "path": "/api/students/me/missing-docs",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 148.48,
+      "json": true
+    },
+    {
+      "role": "student",
+      "check": "self-service",
+      "path": "/api/students/me/journey",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 144.79,
+      "json": true
+    },
+    {
+      "role": "student",
+      "check": "other-student-denied",
+      "path": "/api/students/1",
+      "status": 403,
+      "expected": [
+        403,
+        404
+      ],
+      "pass": true,
+      "ms": 170.53,
+      "json": true
+    },
+    {
+      "role": "student",
+      "check": "agency-profile-denied",
+      "path": "/api/agents/me",
+      "status": 403,
+      "expected": [
+        403,
+        404
+      ],
+      "pass": true,
+      "ms": 162.18,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "csrf-bootstrap",
+      "path": "/api/health",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 152.87,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "login-existing-synthetic-account",
+      "path": "/api/auth/login",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 223.41,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "current-session",
+      "path": "/api/auth/me",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 164.07,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "admin-scope-denied",
+      "path": "/api/users",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 147.66,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "admin-scope-denied",
+      "path": "/api/settings",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 170.52,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "admin-scope-denied",
+      "path": "/api/catalog/weather/settings",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 159.63,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "course-finder",
+      "path": "/api/course-finder?limit=2",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 469.83,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "wishlist",
+      "path": "/api/wishlists/details",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 149.32,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "agency-profile",
+      "path": "/api/agents/me",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 156.02,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "student-list",
+      "path": "/api/students?limit=5",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 181.06,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "applications-permission",
+      "path": "/api/applications?limit=5",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 189.01,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "staff-management-permission",
+      "path": "/api/agents/me/staff",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 162.32,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "finance-denied",
+      "path": "/api/commissions",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 153.31,
+      "json": true
+    },
+    {
+      "role": "agent_staff",
+      "check": "csrf-bootstrap",
+      "path": "/api/health",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 151.19,
+      "json": true
+    },
+    {
+      "role": "agent_staff",
+      "check": "login-existing-synthetic-account",
+      "path": "/api/auth/login",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 213.29,
+      "json": true
+    },
+    {
+      "role": "agent_staff",
+      "check": "current-session",
+      "path": "/api/auth/me",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 145.05,
+      "json": true
+    },
+    {
+      "role": "agent_staff",
+      "check": "admin-scope-denied",
+      "path": "/api/users",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 146.97,
+      "json": true
+    },
+    {
+      "role": "agent_staff",
+      "check": "admin-scope-denied",
+      "path": "/api/settings",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 143.43,
+      "json": true
+    },
+    {
+      "role": "agent_staff",
+      "check": "admin-scope-denied",
+      "path": "/api/catalog/weather/settings",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 141.02,
+      "json": true
+    },
+    {
+      "role": "agent_staff",
+      "check": "course-finder",
+      "path": "/api/course-finder?limit=2",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 300.08,
+      "json": true
+    },
+    {
+      "role": "agent_staff",
+      "check": "wishlist",
+      "path": "/api/wishlists/details",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 153.55,
+      "json": true
+    },
+    {
+      "role": "agent_staff",
+      "check": "agency-profile",
+      "path": "/api/agents/me",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 148.0,
+      "json": true
+    },
+    {
+      "role": "agent_staff",
+      "check": "student-list",
+      "path": "/api/students?limit=5",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 152.42,
+      "json": true
+    },
+    {
+      "role": "agent_staff",
+      "check": "applications-permission",
+      "path": "/api/applications?limit=5",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 158.41,
+      "json": true
+    },
+    {
+      "role": "agent_staff",
+      "check": "staff-management-permission",
+      "path": "/api/agents/me/staff",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 148.48,
+      "json": true
+    },
+    {
+      "role": "agent_staff",
+      "check": "finance-denied",
+      "path": "/api/commissions",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 145.23,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "csrf-bootstrap",
+      "path": "/api/health",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 137.7,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "login-existing-synthetic-account",
+      "path": "/api/auth/login",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 205.8,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "current-session",
+      "path": "/api/auth/me",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 143.84,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "admin-scope-denied",
+      "path": "/api/users",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 164.18,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "admin-scope-denied",
+      "path": "/api/settings",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 154.76,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "admin-scope-denied",
+      "path": "/api/catalog/weather/settings",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 147.96,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "course-finder",
+      "path": "/api/course-finder?limit=2",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 144.13,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "wishlist",
+      "path": "/api/wishlists/details",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 146.28,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "agency-profile",
+      "path": "/api/agents/me",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 163.41,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "student-list",
+      "path": "/api/students?limit=5",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 146.3,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "applications-permission",
+      "path": "/api/applications?limit=5",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 149.45,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "staff-management-permission",
+      "path": "/api/agents/me/staff",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 146.73,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "finance-denied",
+      "path": "/api/commissions",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 143.47,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "csrf-bootstrap",
+      "path": "/api/health",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 142.29,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "login-existing-synthetic-account",
+      "path": "/api/auth/login",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 221.32,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "current-session",
+      "path": "/api/auth/me",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 140.81,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "admin-scope-denied",
+      "path": "/api/users",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 144.02,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "admin-scope-denied",
+      "path": "/api/settings",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 144.25,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "admin-scope-denied",
+      "path": "/api/catalog/weather/settings",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 143.65,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "course-finder",
+      "path": "/api/course-finder?limit=2",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 146.27,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "wishlist",
+      "path": "/api/wishlists/details",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 165.22,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "agency-profile",
+      "path": "/api/agents/me",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 163.15,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "student-list",
+      "path": "/api/students?limit=5",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 146.38,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "applications-permission",
+      "path": "/api/applications?limit=5",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 144.67,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "staff-management-permission",
+      "path": "/api/agents/me/staff",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 145.04,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "finance-denied",
+      "path": "/api/commissions",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 149.57,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "hierarchy-object-scope",
+      "path": "/api/students/15",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 143.06,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "hierarchy-object-scope",
+      "path": "/api/students/16",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 144.18,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "hierarchy-object-scope",
+      "path": "/api/students/15",
+      "status": 403,
+      "expected": [
+        403,
+        404
+      ],
+      "pass": true,
+      "ms": 167.58,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "hierarchy-object-scope",
+      "path": "/api/students/16",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 144.87,
+      "json": true
+    },
+    {
+      "role": "agent_staff",
+      "check": "hierarchy-object-scope",
+      "path": "/api/students/15",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 170.75,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "hierarchy-object-scope",
+      "path": "/api/students/15",
+      "status": 403,
+      "expected": [
+        403,
+        404
+      ],
+      "pass": true,
+      "ms": 159.02,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "hierarchy-object-scope",
+      "path": "/api/students/16",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 161.58,
+      "json": true
+    },
+    {
+      "role": "student",
+      "check": "csrf-required-on-logout",
+      "path": "/api/auth/logout",
+      "status": 403,
+      "expected": [
+        403
+      ],
+      "pass": true,
+      "ms": 148.3,
+      "json": true
+    },
+    {
+      "role": "student",
+      "check": "session-survives-rejected-csrf",
+      "path": "/api/auth/me",
+      "status": 200,
+      "expected": [
+        200
+      ],
+      "pass": true,
+      "ms": 157.86,
+      "json": true
+    },
+    {
+      "role": "student",
+      "check": "logout-own-test-session",
+      "path": "/api/auth/logout",
+      "status": 204,
+      "expected": [
+        204,
+        200
+      ],
+      "pass": true,
+      "ms": 142.39,
+      "json": false
+    },
+    {
+      "role": "student",
+      "check": "revoked-session-denied",
+      "path": "/api/auth/me",
+      "status": 401,
+      "expected": [
+        401
+      ],
+      "pass": true,
+      "ms": 150.41,
+      "json": true
+    },
+    {
+      "role": "agent",
+      "check": "logout-own-test-session",
+      "path": "/api/auth/logout",
+      "status": 204,
+      "expected": [
+        204,
+        200
+      ],
+      "pass": true,
+      "ms": 143.42,
+      "json": false
+    },
+    {
+      "role": "agent",
+      "check": "revoked-session-denied",
+      "path": "/api/auth/me",
+      "status": 401,
+      "expected": [
+        401
+      ],
+      "pass": true,
+      "ms": 141.45,
+      "json": true
+    },
+    {
+      "role": "agent_staff",
+      "check": "logout-own-test-session",
+      "path": "/api/auth/logout",
+      "status": 204,
+      "expected": [
+        204,
+        200
+      ],
+      "pass": true,
+      "ms": 149.26,
+      "json": false
+    },
+    {
+      "role": "agent_staff",
+      "check": "revoked-session-denied",
+      "path": "/api/auth/me",
+      "status": 401,
+      "expected": [
+        401
+      ],
+      "pass": true,
+      "ms": 140.9,
+      "json": true
+    },
+    {
+      "role": "sub_agent",
+      "check": "logout-own-test-session",
+      "path": "/api/auth/logout",
+      "status": 204,
+      "expected": [
+        204,
+        200
+      ],
+      "pass": true,
+      "ms": 149.9,
+      "json": false
+    },
+    {
+      "role": "sub_agent",
+      "check": "revoked-session-denied",
+      "path": "/api/auth/me",
+      "status": 401,
+      "expected": [
+        401
+      ],
+      "pass": true,
+      "ms": 141.01,
+      "json": true
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "logout-own-test-session",
+      "path": "/api/auth/logout",
+      "status": 204,
+      "expected": [
+        204,
+        200
+      ],
+      "pass": true,
+      "ms": 141.29,
+      "json": false
+    },
+    {
+      "role": "sub_agent_staff",
+      "check": "revoked-session-denied",
+      "path": "/api/auth/me",
+      "status": 401,
+      "expected": [
+        401
+      ],
+      "pass": true,
+      "ms": 143.76,
+      "json": true
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter } from "express";
 import { db, contractTemplatesTable, signingSessionsTable, signedContractsTable, agentsTable, usersTable, agentBranchesTable } from "@workspace/db";
 import { and, desc, eq, getTableColumns, gte, ilike, inArray, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
@@ -291,7 +292,8 @@ router.post("/contracts/signed/:id/regenerate", requireAuth, requirePermission("
       pdfOnly: signedContractPdfWorkerEnabled(),
     }, now);
     if (!decision.ok) { res.status(decision.status).json({ error: decision.error, code: decision.code }); return; }
-    const recovered = await db.update(signedContractsTable)
+    const recovered = await db.transaction(async tx => {
+    const recovered = await tx.update(signedContractsTable)
       .set(MISSING_PDF_LEASE_RESET)
       .where(and(
         eq(signedContractsTable.id, id),
@@ -299,8 +301,7 @@ router.post("/contracts/signed/:id/regenerate", requireAuth, requirePermission("
         isNull(signedContractsTable.evidenceHash),
         or(isNull(signedContractsTable.deliveryClaimedAt), lt(signedContractsTable.deliveryClaimedAt, new Date(now.getTime() - PDF_LEASE_MS))),
       )).returning({ id: signedContractsTable.id });
-    if (!recovered.length) { res.status(409).json({ error: "The contract changed or was claimed by a worker. Refresh before retrying." }); return; }
-    await writeAudit({
+    if (!(!recovered.length)) await writeAuditObjectInTransaction(tx, {
       userId: (req as any).user?.id ?? null,
       action: "contract.recover_missing_pdf",
       resource: "signed_contract",
@@ -308,6 +309,10 @@ router.post("/contracts/signed/:id/regenerate", requireAuth, requirePermission("
       changes: { signingSessionId: row.signingSessionId, agentId: row.agentId },
       ipAddress: Array.isArray(req.ip) ? req.ip[0] : req.ip,
     });
+    return recovered;
+  });
+    if (!recovered.length) { res.status(409).json({ error: "The contract changed or was claimed by a worker. Refresh before retrying." }); return; }
+
     res.status(202).json({ status: "pending", message: "The missing PDF is eligible for background recovery. Existing signatures and delivery records were preserved." });
   } catch (err) {
     console.error("[contracts] regenerate pdf:", err);
@@ -703,8 +708,9 @@ router.patch("/contracts/sessions/:id", requireAuth, gateSessionMutate, async (r
       }
     }
     if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No fields to update" }); return; }
-    const [row] = await db.update(signingSessionsTable).set(updates).where(eq(signingSessionsTable.id, id)).returning();
-    await writeAudit({
+    const [row] = await db.transaction(async tx => {
+    const [row] = await tx.update(signingSessionsTable).set(updates).where(eq(signingSessionsTable.id, id)).returning();
+    await writeAuditObjectInTransaction(tx, {
       userId: (req as any).user?.id ?? null,
       action: "contract.session_updated",
       resource: "signing_session",
@@ -712,6 +718,9 @@ router.patch("/contracts/sessions/:id", requireAuth, gateSessionMutate, async (r
       changes: updates,
       ipAddress: req.ip,
     });
+    return [row];
+  });
+
     res.json({ data: row });
   } catch (err) {
     console.error("[contracts] patch session:", err);
@@ -729,18 +738,22 @@ router.post("/contracts/sessions/:id/revoke", requireAuth, gateSessionMutate, as
     if (!existing) { res.status(404).json({ error: "Not found" }); return; }
     if (existing.status === "signed") { res.status(409).json({ error: "Cannot revoke a signed session" }); return; }
     if (existing.status === "revoked") { res.json({ success: true, alreadyRevoked: true }); return; }
-    const [row] = await db.update(signingSessionsTable)
+    const [row] = await db.transaction(async tx => {
+    const [row] = await tx.update(signingSessionsTable)
       .set({ status: "revoked", revokedAt: new Date() })
       .where(and(eq(signingSessionsTable.id, id), eq(signingSessionsTable.status, existing.status)))
       .returning();
-    if (!row) { res.status(409).json({ error: "Session state changed; refresh and try again" }); return; }
-    await writeAudit({
+    if (row) await writeAuditObjectInTransaction(tx, {
       userId: (req as any).user?.id ?? null,
       action: "contract.revoked",
       resource: "signing_session",
       resourceId: id,
       ipAddress: req.ip,
     });
+    return [row];
+  });
+    if (!row) { res.status(409).json({ error: "Session state changed; refresh and try again" }); return; }
+
     res.json({ success: true });
   } catch (err) {
     console.error("[contracts] revoke:", err);
@@ -756,8 +769,9 @@ router.delete("/contracts/sessions/:id", requireAuth, gateSessionMutate, async (
     const [existing] = await db.select({ status: signingSessionsTable.status }).from(signingSessionsTable).where(eq(signingSessionsTable.id, id));
     if (!existing) { res.status(404).json({ error: "Not found" }); return; }
     if (existing.status === "signed") { res.status(409).json({ error: "Cannot delete a signed session" }); return; }
-    await db.delete(signingSessionsTable).where(eq(signingSessionsTable.id, id));
-    await writeAudit({
+    await db.transaction(async tx => {
+    await tx.delete(signingSessionsTable).where(eq(signingSessionsTable.id, id));
+    await writeAuditObjectInTransaction(tx, {
       userId: (req as any).user?.id ?? null,
       action: "contract.session_deleted",
       resource: "signing_session",
@@ -765,6 +779,9 @@ router.delete("/contracts/sessions/:id", requireAuth, gateSessionMutate, async (
       changes: { previousStatus: existing.status },
       ipAddress: req.ip,
     });
+
+  });
+
     res.json({ success: true });
   } catch (err) {
     console.error("[contracts] delete session:", err);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import ts from "typescript";
 import { readFileSync } from "node:fs";
 import { exactApplicationVersion } from "../src/lib/applicationVersion";
 
@@ -23,20 +24,31 @@ const staleVersion = new Date("2026-12-03T10:00:00.122Z");
 assert.equal(exactApplicationVersion(staleVersion, expectedVersion, exactVersion), staleVersion.toISOString(), "a stale command never adopts a newer database version");
 assert.equal(exactApplicationVersion(expectedVersion, undefined, undefined), expectedVersion.toISOString(), "missing observed evidence cannot invent a newer version");
 assert.match(patch, /APPLICATION_VERSION_CONFLICT/, "lost update returns an explicit conflict");
-assert.ok(
-  patch.indexOf('if (!app)') < patch.indexOf('dispatchNotification({'),
-  "conflict exits before notification effects",
-);
+const parsed = ts.createSourceFile("applications.ts",source,ts.ScriptTarget.Latest,true);
+let mutationTransaction = "";
+function visit(node: ts.Node): void {
+  if (ts.isCallExpression(node) && node.expression.getText(parsed) === "db.transaction") {
+    const callback=node.arguments[0];
+    if (callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) && callback.body.getText(parsed).includes("const [updatedApp]")) mutationTransaction=callback.body.getText(parsed);
+  }
+  ts.forEachChild(node,visit);
+}
+visit(parsed);
+assert.ok(mutationTransaction,"application mutation transaction located structurally");
+assert.ok(mutationTransaction.indexOf("if (!updatedApp) return null;") < mutationTransaction.indexOf("await enqueueLegacyNotification(tx,"),"conflict exits before durable notification enqueue");
+assert.match(mutationTransaction,/await enqueueLegacyNotification\(tx,/);
+assert.match(mutationTransaction,/await enqueueLegacyApplicationReconcile\(tx,updatedApp\.id/);
 assert.match(
   patch,
   /await tx\.insert\(auditLogsTable\)\.values\(\{[\s\S]{0,180}action: "update_application"/,
   "application update and its audit receipt share the same transaction",
 );
 assert.match(
-  patch,
-  /await syncApplicationFinance\(updatedApp\.id, tx\);[\s\S]{0,120}return updatedApp/,
+  mutationTransaction,
+  /await syncApplicationFinance\(updatedApp\.id, tx\);/,
   "stage and canonical finance projection share the same transaction",
 );
+assert.match(mutationTransaction,/return updatedApp;/,"same transaction returns the updated row");
 assert.doesNotMatch(
   patch,
   /await syncApplicationFinance\(id\);/,

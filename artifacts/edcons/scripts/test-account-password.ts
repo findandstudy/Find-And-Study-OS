@@ -48,7 +48,8 @@ test('self change-password API keeps current password, policy, session revocatio
   assert.match(change, /requireAuth/);
   assert.match(change, /bcrypt.compare\(currentPassword, user.passwordHash\)/);
   assert.match(change, /validatePassword\(newPassword\)/);
-  assert.match(change, /deleteSessionsForUser\(req.user!\.id, getSessionId\(req\)\)/);
+  assert.match(change, /await db\.transaction\(async tx =>/);
+  assert.match(change, /await deleteSessionsForUser\(req.user!\.id,\s*getSessionId\(req\),\s*tx\)/);
   assert.match(change, /auth.change_password/);
   assert.doesNotMatch(change, /requireRole|req.body.userId/);
 });

@@ -1,3 +1,4 @@
+import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import express, { Router, type IRouter } from "express";
 import rateLimit from "express-rate-limit";
 import { agentApplicationsTable, db, contractTemplatesTable, signingSessionsTable, signedContractsTable, agentsTable, usersTable, emailVerificationCodesTable } from "@workspace/db";
@@ -182,8 +183,9 @@ router.get("/public/sign/:token", signLimiter, async (req, res): Promise<void> =
     }
     if (!r.session.openedAt && r.session.status !== "signed") {
       try {
-        await db.update(signingSessionsTable).set({ openedAt: new Date() }).where(eq(signingSessionsTable.id, r.session.id));
-        await writeAudit({
+        await db.transaction(async tx => {
+    await tx.update(signingSessionsTable).set({ openedAt: new Date() }).where(eq(signingSessionsTable.id, r.session.id));
+    await writeAuditObjectInTransaction(tx, {
           userId: r.session.createdByUserId ?? null,
           action: "contract.opened",
           resource: "signing_session",
@@ -191,6 +193,9 @@ router.get("/public/sign/:token", signLimiter, async (req, res): Promise<void> =
           changes: { signerEmail: r.session.signerEmail },
           ipAddress: req.ip,
         });
+
+  });
+
       } catch (auditErr) {
         console.error("[public-sign] failed to record open:", auditErr);
       }

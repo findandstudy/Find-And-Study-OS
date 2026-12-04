@@ -1,3 +1,4 @@
+import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import express, { Router, type IRouter, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import { db, contractTemplatesTable } from "@workspace/db";
@@ -172,8 +173,9 @@ router.post("/contract-templates", requireAuth, requirePermission("contract_temp
       brandProfileId: Number.isInteger(brandProfileId) && brandProfileId > 0 ? brandProfileId : null,
       publicationStatus: "draft",
     };
-    const [row] = await db.insert(contractTemplatesTable).values(norm).returning();
-    await writeAudit({
+    const [row] = await db.transaction(async tx => {
+    const [row] = await tx.insert(contractTemplatesTable).values(norm).returning();
+    await writeAuditObjectInTransaction(tx, {
       userId: (req as any).user?.id ?? null,
       action: "contract_template.create",
       resource: "contract_template",
@@ -187,6 +189,9 @@ router.post("/contract-templates", requireAuth, requirePermission("contract_temp
       },
       ipAddress: req.ip,
     });
+    return [row];
+  });
+
     res.status(201).json({ data: row });
   } catch (err) {
     console.error("[contract-templates] create:", err);
@@ -226,10 +231,6 @@ router.patch("/contract-templates/:id", requireAuth, requirePermission("contract
       res.status(409).json({ error: "Published templates are immutable. Create a new version before changing content, fields, or branding." });
       return;
     }
-    const [row] = await db.update(contractTemplatesTable).set(updates)
-      .where(and(eq(contractTemplatesTable.id, id), isNull(contractTemplatesTable.deletedAt)))
-      .returning();
-    if (!row) { res.status(404).json({ error: "Not found" }); return; }
     const auditChanges = { ...updates };
     if ("signingPageConfig" in auditChanges) {
       auditChanges.signingPageConfig = {
@@ -238,7 +239,12 @@ router.patch("/contract-templates/:id", requireAuth, requirePermission("contract
         emailVerificationRequired: contractRequiresEmailVerification(updates.signingPageConfig),
       };
     }
-    await writeAudit({
+    const [row] = await db.transaction(async tx => {
+    const [row] = await tx.update(contractTemplatesTable).set(updates)
+      .where(and(eq(contractTemplatesTable.id, id), isNull(contractTemplatesTable.deletedAt)))
+      .returning();
+    if (row) {
+    await writeAuditObjectInTransaction(tx, {
       userId: (req as any).user?.id ?? null,
       action: "contract_template.update",
       resource: "contract_template",
@@ -246,6 +252,11 @@ router.patch("/contract-templates/:id", requireAuth, requirePermission("contract
       changes: auditChanges,
       ipAddress: req.ip,
     });
+    }
+    return [row];
+  });
+    if (!row) { res.status(404).json({ error: "Not found" }); return; }
+
     res.json({ data: row });
   } catch (err) {
     console.error("[contract-templates] update:", err);
@@ -256,10 +267,14 @@ router.patch("/contract-templates/:id", requireAuth, requirePermission("contract
 router.post("/contract-templates/:id/submit-review", requireAuth, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
     const id = Number(req.params.id);
-    const [row] = await db.update(contractTemplatesTable).set({ publicationStatus: "review_pending" })
+    const [row] = await db.transaction(async tx => {
+    const [row] = await tx.update(contractTemplatesTable).set({ publicationStatus: "review_pending" })
       .where(and(eq(contractTemplatesTable.id, id), eq(contractTemplatesTable.publicationStatus, "draft"), isNull(contractTemplatesTable.deletedAt))).returning();
+    if (row) await writeAuditObjectInTransaction(tx, { userId: (req as any).user?.id ?? null, action: "contract_template.submit_review", resource: "contract_template", resourceId: id, ipAddress: req.ip });
+    return [row];
+  });
     if (!row) { res.status(409).json({ error: "Only a draft template can be submitted for review" }); return; }
-    await writeAudit({ userId: (req as any).user?.id ?? null, action: "contract_template.submit_review", resource: "contract_template", resourceId: id, ipAddress: req.ip });
+
     res.json({ data: row });
   } catch (err) {
     console.error("[contract-templates] submit review:", err);
@@ -280,7 +295,8 @@ router.post("/contract-templates/:id/publish", requireAuth, requirePermission("c
       return;
     }
     const now = new Date();
-    const [row] = await db.update(contractTemplatesTable).set({
+    const [row] = await db.transaction(async tx => {
+    const [row] = await tx.update(contractTemplatesTable).set({
       publicationStatus: "published",
       isActive: true,
       reviewedAt: now,
@@ -288,7 +304,10 @@ router.post("/contract-templates/:id/publish", requireAuth, requirePermission("c
       publishedAt: now,
       publishedByUserId: userId,
     }).where(eq(contractTemplatesTable.id, id)).returning();
-    await writeAudit({ userId, action: "contract_template.publish", resource: "contract_template", resourceId: id, changes: { version: row.version }, ipAddress: req.ip });
+    await writeAuditObjectInTransaction(tx, { userId, action: "contract_template.publish", resource: "contract_template", resourceId: id, changes: { version: row.version }, ipAddress: req.ip });
+    return [row];
+  });
+
     res.json({ data: row });
   } catch (err) {
     console.error("[contract-templates] publish:", err);
@@ -301,7 +320,8 @@ router.post("/contract-templates/:id/new-version", requireAuth, requirePermissio
     const id = Number(req.params.id);
     const [source] = await db.select().from(contractTemplatesTable).where(and(eq(contractTemplatesTable.id, id), isNull(contractTemplatesTable.deletedAt)));
     if (!source) { res.status(404).json({ error: "Not found" }); return; }
-    const [row] = await db.insert(contractTemplatesTable).values({
+    const [row] = await db.transaction(async tx => {
+    const [row] = await tx.insert(contractTemplatesTable).values({
       name: source.name,
       title: source.title,
       language: source.language,
@@ -315,7 +335,10 @@ router.post("/contract-templates/:id/new-version", requireAuth, requirePermissio
       supersedesTemplateId: source.id,
       isActive: true,
     }).returning();
-    await writeAudit({ userId: (req as any).user?.id ?? null, action: "contract_template.new_version", resource: "contract_template", resourceId: row.id, changes: { sourceId: id, version: row.version }, ipAddress: req.ip });
+    await writeAuditObjectInTransaction(tx, { userId: (req as any).user?.id ?? null, action: "contract_template.new_version", resource: "contract_template", resourceId: row.id, changes: { sourceId: id, version: row.version }, ipAddress: req.ip });
+    return [row];
+  });
+
     res.status(201).json({ data: row });
   } catch (err) {
     console.error("[contract-templates] new version:", err);
@@ -327,16 +350,20 @@ router.delete("/contract-templates/:id", requireAuth, requirePermission("contrac
   try {
     const id = parseInt(String(req.params.id), 10);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
-    await db.update(contractTemplatesTable)
+    await db.transaction(async tx => {
+    await tx.update(contractTemplatesTable)
       .set({ deletedAt: new Date(), isActive: false })
       .where(eq(contractTemplatesTable.id, id));
-    await writeAudit({
+    await writeAuditObjectInTransaction(tx, {
       userId: (req as any).user?.id ?? null,
       action: "contract_template.delete",
       resource: "contract_template",
       resourceId: id,
       ipAddress: req.ip,
     });
+
+  });
+
     res.json({ success: true });
   } catch (err) {
     console.error("[contract-templates] delete:", err);

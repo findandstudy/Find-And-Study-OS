@@ -1,3 +1,5 @@
+import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { syncAgentAcademyPermission } from "../lib/agentAcademyAccess";
 import { Router, type IRouter, json, raw } from "express";
 import crypto from "crypto";
@@ -229,11 +231,11 @@ function webToLeadPreviewHtml(agent: typeof agentsTable.$inferSelect): string {
 </form></body></html>`;
 }
 
-async function setUserAcademyAccessOverride(userId: number, enabled: boolean): Promise<void> {
+async function setUserAcademyAccessOverride(userId: number, enabled: boolean, executor: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0] = db): Promise<void> {
   // Persist the administrator's explicit choice. Removing the override when it
   // happens to match a static role default is unsafe because DB-managed roles
   // are authoritative and may intentionally differ from those seed defaults.
-  await db.execute(sql`
+  await executor.execute(sql`
     UPDATE users
     SET permission_overrides = COALESCE(permission_overrides, '{}'::jsonb)
       || ${JSON.stringify({ "academy.access": enabled })}::jsonb
@@ -906,7 +908,8 @@ router.put("/agents/me/integrations/:kind", requireAuth, requireRole("agent", "s
     merged.port = port;
   }
   const encrypted = encryptConfig(merged);
-  const [saved] = await db.insert(agentIntegrationsTable).values({
+  const [saved] = await db.transaction(async (tx) => {
+    const [saved] = await tx.insert(agentIntegrationsTable).values({
     agentId: agent.id,
     kind,
     isEnabled: req.body?.isEnabled === true,
@@ -915,7 +918,9 @@ router.put("/agents/me/integrations/:kind", requireAuth, requireRole("agent", "s
     target: [agentIntegrationsTable.agentId, agentIntegrationsTable.kind],
     set: { isEnabled: req.body?.isEnabled === true, config: encrypted, updatedAt: new Date() },
   }).returning();
-  await logAudit(req.user!.id, "agent.integration.update", "agent", agent.id, { kind, isEnabled: saved.isEnabled }, req.ip);
+    await writeAuditInTransaction(tx, req.user!.id, "agent.integration.update", "agent", agent.id, { kind, isEnabled: saved.isEnabled }, req.ip);
+    return [saved];
+  });
   res.json(publicAgentIntegration(saved));
 });
 
@@ -1716,8 +1721,10 @@ router.patch("/agents/:id/academy-access", requireAuth, async (req, res): Promis
   } else if (!(await isAgentInScope(actor.id, actor.role, agentId))) {
     res.status(403).json({ error: "Agent not in your branch scope" }); return;
   }
-  await setUserAcademyAccessOverride(targetAgent.userId, parsed.data.academyAccess);
-  await logAudit(actor.id, "agent.academy_access.update", "agent", agentId, { academyAccess: parsed.data.academyAccess }, req.ip);
+  await db.transaction(async tx => {
+    await setUserAcademyAccessOverride(targetAgent.userId!,parsed.data.academyAccess,tx);
+    await writeAuditInTransaction(tx,actor.id,"agent.academy_access.update","agent",agentId,{academyAccess:parsed.data.academyAccess},req.ip);
+  });
   res.json({ success: true });
 });
 
@@ -2012,7 +2019,8 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
       // Start at the intake ("Your Details") step when the template defines an
       // intake schema; otherwise jump straight to review.
       const hasIntake = Array.isArray(template.intakeSchema) && (template.intakeSchema as any[]).length > 0;
-      const [session] = await db.insert(signingSessionsTable).values({
+      const [session] = await db.transaction(async tx => {
+    const [session] = await tx.insert(signingSessionsTable).values({
         templateId: template.id,
         templateVersionSnapshot: template.version,
         templateNameSnapshot: template.name,
@@ -2032,7 +2040,7 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
         isPrimaryOnboarding: true,
         createdByUserId: req.user!.id,
       }).returning();
-      await writeAudit({
+    await writeAuditObjectInTransaction(tx, {
         userId: req.user!.id,
         action: "agent.contract_auto_assigned",
         resource: "signing_session",
@@ -2040,6 +2048,9 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
         changes: { agentId: agent.id, templateId: template.id, expiresAt: expiresAt.toISOString(), days },
         ipAddress: req.ip,
       });
+    return [session];
+  });
+
     }
   } catch (err) {
     console.error("[agents POST] onboarding setup failed:", err);

@@ -1,3 +1,4 @@
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter } from "express";
 import crypto from "crypto";
 import { db, agentsTable, aiBotsTable, embedWidgetsTable, usersTable } from "@workspace/db";
@@ -202,14 +203,15 @@ router.put("/agents/me/embed-widget", requireAuth, requireRole("agent", "sub_age
     values.visibleFilters = [...AGENT_EMBED_FILTER_KEYS];
   }
 
+  const widget = await db.transaction(async tx => {
   let widget: any;
   if (current) {
-    const rows = await db.update(embedWidgetsTable).set(values)
+    const rows = await tx.update(embedWidgetsTable).set(values)
       .where(and(eq(embedWidgetsTable.id, current.id), eq(embedWidgetsTable.agentId, agent.id)))
       .returning();
     widget = rows[0];
   } else {
-    const rows = await db.insert(embedWidgetsTable).values({
+    const rows = await tx.insert(embedWidgetsTable).values({
       ...values,
       slug: `fas-${agent.id}-${crypto.randomBytes(4).toString("hex")}`,
       presetFilters: normalizedFilters?.presetFilters || { universityScope: "all" },
@@ -219,12 +221,15 @@ router.put("/agents/me/embed-widget", requireAuth, requireRole("agent", "sub_age
     } as any).returning();
     widget = rows[0];
   }
-  await logAudit(req.user!.id, current ? "agent.embed.update" : "agent.embed.create", "embed_widget", widget.id, {
+  await writeAuditInTransaction(tx, req.user!.id, current ? "agent.embed.update" : "agent.embed.create", "embed_widget", widget.id, {
     agentId: agent.id,
     mode: requestedMode,
     allowedDomains,
     ...(normalizedFilters ? { presetFilters: normalizedFilters.presetFilters } : {}),
   }, req.ip);
+    return widget;
+  });
+
   res.json({ widget: publicWidget(widget), features });
 });
 

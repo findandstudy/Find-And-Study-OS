@@ -212,12 +212,13 @@ export async function deleteSession(sid: string): Promise<void> {
 export async function deleteSessionsForUser(
   userId: number,
   exceptSid?: string,
+  executor: Pick<typeof db, "delete"> = db,
 ): Promise<void> {
   const matchesUser = sql`(${sessionsTable.userId} = ${userId} OR (${sessionsTable.sess}->'user'->>'id')::int = ${userId})`;
   const where = exceptSid
     ? and(matchesUser, sql`${sessionsTable.sid} <> ${exceptSid}`)
     : matchesUser;
-  await db.delete(sessionsTable).where(where);
+  await executor.delete(sessionsTable).where(where);
 }
 
 export async function clearSession(
