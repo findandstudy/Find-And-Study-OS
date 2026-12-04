@@ -1000,10 +1000,9 @@ router.post("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...
   if (!fileKey || typeof fileKey !== "string") { res.status(400).json({ error: "fileKey is required" }); return; }
   if (!mimeType) { res.status(400).json({ error: "mimeType is required for file uploads" }); return; }
 
-  // A rejected upload may trigger object cleanup. Enforce the existing agent
-  // ownership requirement before any read/validation/deletion of that object;
-  // staff retain their existing allowance.
-  if (isAgentRole(user.role)) {
+  // A finalized upload grant is actor-owned for staff and agents alike.
+  // Check that boundary before validation can read or clean up foreign bytes.
+  {
     const owned = await callerOwnsObject(user.id, fileKey);
     if (!owned) {
       console.warn("[LEADS] upload object ownership denied");

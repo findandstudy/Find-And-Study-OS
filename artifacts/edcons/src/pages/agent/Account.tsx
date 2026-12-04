@@ -114,6 +114,8 @@ export default function AgentAccount() {
 
   const [form, setForm] = useState({ firstName: "", lastName: "", phoneCode: "+90", phoneNumber: "", email: "", avatarUrl: "" });
   const [saving, setSaving] = useState(false);
+  const [savingLanguage, setSavingLanguage] = useState(false);
+  const languageSaveLock = useRef(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
 
 
@@ -206,15 +208,25 @@ export default function AgentAccount() {
   }
 
   async function handleSaveLang(code: string) {
-    if (!user) return;
-    setLang(code as any);
+    if (!user || languageSaveLock.current || code === lang) return;
+    languageSaveLock.current = true;
+    setSavingLanguage(true);
     try {
       await customFetch(`/api/users/${user.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ language: code }),
       });
-    } catch {}
+      // Do not present an unsaved preference as persistent. Keep the current
+      // language throughout a failed request; allow the same option to retry.
+      if (!await setLang(code as any)) throw new Error(t("common.error"));
+      await qc.invalidateQueries({ queryKey: ["/api/auth/me"] });
+    } catch (error) {
+      toast({ title: t("common.saveFailed"), description: error instanceof Error ? error.message : t("common.error"), variant: "destructive" });
+    } finally {
+      languageSaveLock.current = false;
+      setSavingLanguage(false);
+    }
   }
 
   const isImmutable = user?.role === "agent" || user?.role === "sub_agent";
@@ -386,9 +398,10 @@ export default function AgentAccount() {
           <TabsContent value="language" className="pt-6">
             <Card className="border shadow-sm p-6">
               <h3 className="font-display font-semibold text-base mb-5">{t("account.languagePreference")}</h3>
+              {savingLanguage && <p role="status" className="text-sm text-muted-foreground mb-3">{t("common.saving")}</p>}
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {LANGUAGES.map(l => (
-                  <button key={l.code} onClick={() => handleSaveLang(l.code)}
+                  <button key={l.code} onClick={() => void handleSaveLang(l.code)} disabled={savingLanguage} aria-pressed={lang === l.code}
                     className={`flex items-center gap-3 p-4 rounded-xl border-2 text-left transition-all hover:border-primary/50
                       ${lang === l.code ? "border-primary bg-primary/5 shadow-sm" : "border-border/60 hover:bg-secondary/30"}`}>
                     <CountryFlag code={l.country} size="xl" />

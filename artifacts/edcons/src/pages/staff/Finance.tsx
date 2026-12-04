@@ -8,6 +8,8 @@ import {
 } from "@workspace/api-client-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { uploadAndFinalizeObject } from "@/lib/finalizeObjectUpload";
+import { paymentAttempt, type PaymentAttempt } from "@/lib/paymentAttempt";
+import { serviceFeeInstallmentPreview } from "@/lib/serviceFeeInstallmentPreview";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -715,6 +717,8 @@ interface ServiceFeeForm {
   season: string;
   currency: string;
   totalAmount: string;
+  firstInstallmentAmount?: string | null;
+  secondInstallmentAmount?: string | null;
   firstInstallmentPaidAt: string;
   secondInstallmentPaidAt: string;
   notes: string;
@@ -791,8 +795,9 @@ function ServiceFeeModal({
     }
     setSaving(true);
     try {
+      const { firstInstallmentAmount: _firstPreviewOnly, secondInstallmentAmount: _secondPreviewOnly, ...editableForm } = form;
       const body: Record<string, any> = {
-        ...form,
+        ...editableForm,
         studentId: form.studentId ? parseInt(form.studentId, 10) : null,
         applicationId: form.applicationId ? parseInt(form.applicationId, 10) : null,
         agentId: form.agentId ? parseInt(form.agentId, 10) : null,
@@ -815,7 +820,7 @@ function ServiceFeeModal({
   }
 
   const total = toNum(form.totalAmount);
-  const half = total / 2;
+  const installmentPreview = serviceFeeInstallmentPreview(total, editId && initial ? { total: toNum(initial.totalAmount), first: initial.firstInstallmentAmount, second: initial.secondInstallmentAmount } : undefined);
   const selectedFeeApplication = studentApplications.find((application: any) => String(application.id) === form.applicationId);
   const usesLinkedServiceFeeAmount = !editId && toNum(selectedFeeApplication?.serviceFeeAmount) > 0;
 
@@ -958,7 +963,7 @@ function ServiceFeeModal({
           {total > 0 && (
             <div className="col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 grid grid-cols-2 gap-3">
               <div>
-                <Label className="text-xs">{translateUi(uiLanguage, "1st Installment (")}{fmt(half, form.currency)})</Label>
+                <Label className="text-xs">{translateUi(uiLanguage, "1st Installment (")}{installmentPreview ? fmt(installmentPreview.first, form.currency) : "—"})</Label>
                 <Input
                   type="date"
                   value={form.firstInstallmentPaidAt}
@@ -968,7 +973,7 @@ function ServiceFeeModal({
                 <p className="text-xs text-slate-400 mt-1">{t("financePage.leaveBlankIfUnpaid")}</p>
               </div>
               <div>
-                <Label className="text-xs">{translateUi(uiLanguage, "2nd Installment (")}{fmt(half, form.currency)})</Label>
+                <Label className="text-xs">{translateUi(uiLanguage, "2nd Installment (")}{installmentPreview ? fmt(installmentPreview.second, form.currency) : "—"})</Label>
                 <Input
                   type="date"
                   value={form.secondInstallmentPaidAt}
@@ -1023,12 +1028,18 @@ function TransactionModal({
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const pendingPayment = useRef<PaymentAttempt | null>(null);
+  const savingPayment = useRef(false);
+  useEffect(() => { if (open) pendingPayment.current = null; }, [open]);
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const uploadedAttachment = useRef<{ file: File; url: string; name: string } | null>(null);
+  useEffect(() => { if (open) uploadedAttachment.current = null; }, [open]);
 
   async function uploadFile(): Promise<{ url: string; name: string } | null> {
     if (!file) return null;
+    if (uploadedAttachment.current?.file === file) return uploadedAttachment.current;
     setUploading(true);
     try {
       const data: any = await customFetch(`${BASE}/api/storage/uploads/request-url`, {
@@ -1043,7 +1054,8 @@ function TransactionModal({
         console.error("Upload PUT failed:", putResp.status);
         return null;
       }
-      return { url: `${BASE}/api/storage/objects/${data.objectPath.replace(/^\/objects\//, "")}`, name: file.name };
+      uploadedAttachment.current = { file, url: `${BASE}/api/storage/objects/${data.objectPath.replace(/^\/objects\//, "")}`, name: file.name };
+      return uploadedAttachment.current;
     } catch (e) {
       console.error("Upload error:", e);
       return null;
@@ -1053,25 +1065,25 @@ function TransactionModal({
   }
 
   async function save() {
+    if (savingPayment.current) return;
     if (!amount || !date) {
       toast({ title: t("financePage.amountAndDateRequired"), variant: "destructive" });
       return;
     }
+    savingPayment.current = true;
     setSaving(true);
     try {
       let fileUrl = null;
       let fileName = null;
       if (file) {
         const uploaded = await uploadFile();
+        if (!uploaded) throw new Error("Selected attachment could not be uploaded");
         if (uploaded) {
           fileUrl = uploaded.url;
           fileName = uploaded.name;
         }
       }
-      await customFetch(`${BASE}/api/financial-transactions`, {
-        method: "POST",
-        headers: { "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify({
+      const body = JSON.stringify({
           commissionId: commissionId || null,
           type,
           amount: toNum(amount),
@@ -1079,7 +1091,12 @@ function TransactionModal({
           reference: reference || null,
           fileUrl, fileName,
           notes: notes || null,
-        }),
+        });
+      pendingPayment.current = paymentAttempt(pendingPayment.current, body);
+      await customFetch(`${BASE}/api/financial-transactions`, {
+        method: "POST",
+        headers: { "Idempotency-Key": pendingPayment.current.key },
+        body,
       });
       qc.invalidateQueries({ queryKey: ["commissions"] });
       qc.invalidateQueries({ queryKey: ["finance-summary"] });
@@ -1092,7 +1109,7 @@ function TransactionModal({
     } catch (error: any) {
       toast({ title: t("financePage.errorSavingTransaction"), description: error?.message, variant: "destructive" });
     }
-    finally { setSaving(false); }
+    finally { savingPayment.current = false; setSaving(false); }
   }
 
   const isCollection = type === "collection";
@@ -1251,6 +1268,8 @@ function StaffCommissionModal({ open, onClose }: { open: boolean; onClose: () =>
   const qc = useQueryClient();
   const { toast } = useToast();
   const { season } = useSeason();
+  const pendingPayment = useRef<PaymentAttempt | null>(null);
+  const savingPayment = useRef(false);
 
   const [staffOpen, setStaffOpen] = useState(false);
   const [selStaffId, setSelStaffId] = useState<number | null>(null);
@@ -1265,6 +1284,7 @@ function StaffCommissionModal({ open, onClose }: { open: boolean; onClose: () =>
 
   useEffect(() => {
     if (open) {
+      pendingPayment.current = null;
       setSelStaffId(null); setSelCurrency(""); setStaffSearch("");
       setAmount(""); setDate(new Date().toISOString().split("T")[0]);
       setReference(""); setAttachmentUrl(""); setNotes("");
@@ -1315,24 +1335,21 @@ function StaffCommissionModal({ open, onClose }: { open: boolean; onClose: () =>
   const exceedsBalance = numAmount > 0 && numAmount > remainingBalance + 0.001;
 
   async function save() {
+    if (savingPayment.current) return;
     if (!selStaffId || !selCurrency || !amount || !date) {
       toast({ title: t("financePage.amountAndDateRequired"), variant: "destructive" });
       return;
     }
     if (exceedsBalance) return;
+    savingPayment.current = true;
     setSaving(true);
     try {
+      const body = JSON.stringify({ staffUserId: selStaffId, currency: selCurrency, amount: numAmount, transactionDate: date, reference: reference || null, attachmentUrl: attachmentUrl || null, notes: notes || null });
+      pendingPayment.current = paymentAttempt(pendingPayment.current, body);
       const result: any = await customFetch(`${BASE}/api/finance/staff-commission-payment`, {
         method: "POST",
-        body: JSON.stringify({
-          staffUserId: selStaffId,
-          currency: selCurrency,
-          amount: numAmount,
-          transactionDate: date,
-          reference: reference || null,
-          attachmentUrl: attachmentUrl || null,
-          notes: notes || null,
-        }),
+        headers: { "Idempotency-Key": pendingPayment.current.key },
+        body,
       });
       qc.invalidateQueries({ queryKey: ["commissions"] });
       qc.invalidateQueries({ queryKey: ["finance-summary"] });
@@ -1345,7 +1362,7 @@ function StaffCommissionModal({ open, onClose }: { open: boolean; onClose: () =>
       onClose();
     } catch {
       toast({ title: t("financePage.errorSavingTransaction"), variant: "destructive" });
-    } finally { setSaving(false); }
+    } finally { savingPayment.current = false; setSaving(false); }
   }
 
   return (
@@ -1469,6 +1486,9 @@ function AgentPaymentModal({ open, onClose }: { open: boolean; onClose: () => vo
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const pendingPayment = useRef<PaymentAttempt | null>(null);
+  const savingPayment = useRef(false);
+  useEffect(() => { if (open) pendingPayment.current = null; }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -1522,17 +1542,16 @@ function AgentPaymentModal({ open, onClose }: { open: boolean; onClose: () => vo
   const exceedsBalance = numAmount > 0 && numAmount > remainingBalance + 0.001;
 
   async function save() {
+    if (savingPayment.current) return;
     if (!selAgentId || !selCurrency || !amount || !date) {
       toast({ title: t("financePage.amountAndDateRequired"), variant: "destructive" });
       return;
     }
     if (exceedsBalance) return;
+    savingPayment.current = true;
     setSaving(true);
     try {
-      const result: any = await customFetch(`${BASE}/api/finance/agent-payment`, {
-        method: "POST",
-        headers: { "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify({
+      const body = JSON.stringify({
           agentId: selAgentId,
           currency: selCurrency,
           amount: numAmount,
@@ -1540,7 +1559,12 @@ function AgentPaymentModal({ open, onClose }: { open: boolean; onClose: () => vo
           reference: reference || null,
           notes: notes || null,
           season,
-        }),
+        });
+      pendingPayment.current = paymentAttempt(pendingPayment.current, body);
+      const result: any = await customFetch(`${BASE}/api/finance/agent-payment`, {
+        method: "POST",
+        headers: { "Idempotency-Key": pendingPayment.current.key },
+        body,
       });
       qc.invalidateQueries({ queryKey: ["commissions"] });
       qc.invalidateQueries({ queryKey: ["finance-summary"] });
@@ -1554,7 +1578,7 @@ function AgentPaymentModal({ open, onClose }: { open: boolean; onClose: () => vo
       onClose();
     } catch {
       toast({ title: t("financePage.errorSavingTransaction"), variant: "destructive" });
-    } finally { setSaving(false); }
+    } finally { savingPayment.current = false; setSaving(false); }
   }
 
   return (
@@ -1672,6 +1696,9 @@ function UniversityCollectionModal({ open, onClose }: { open: boolean; onClose: 
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const pendingPayment = useRef<PaymentAttempt | null>(null);
+  const savingPayment = useRef(false);
+  useEffect(() => { if (open) pendingPayment.current = null; }, [open]);
   const [uniSearch, setUniSearch] = useState("");
 
   const { data: recvData, isLoading: recvLoading } = useQuery<any>({
@@ -1715,6 +1742,7 @@ function UniversityCollectionModal({ open, onClose }: { open: boolean; onClose: 
   }
 
   async function save() {
+    if (savingPayment.current) return;
     if (!selectedUni || !selCurrency || !amount || !date) {
       toast({ title: t("financePage.amountAndDateRequired"), variant: "destructive" }); return;
     }
@@ -1723,12 +1751,10 @@ function UniversityCollectionModal({ open, onClose }: { open: boolean; onClose: 
     if (num > remainingBalance + 0.001) {
       toast({ title: t("financePage.exceedsRemaining"), variant: "destructive" }); return;
     }
+    savingPayment.current = true;
     setSaving(true);
     try {
-      const result: any = await customFetch(`${BASE}/api/finance/university-collection`, {
-        method: "POST",
-        headers: { "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify({
+      const body = JSON.stringify({
           universityName: selectedUni,
           currency: selCurrency,
           amount: num,
@@ -1736,7 +1762,12 @@ function UniversityCollectionModal({ open, onClose }: { open: boolean; onClose: 
           reference: reference || null,
           notes: notes || null,
           season,
-        }),
+        });
+      pendingPayment.current = paymentAttempt(pendingPayment.current, body);
+      const result: any = await customFetch(`${BASE}/api/finance/university-collection`, {
+        method: "POST",
+        headers: { "Idempotency-Key": pendingPayment.current.key },
+        body,
       });
       qc.invalidateQueries({ queryKey: ["commissions"] });
       qc.invalidateQueries({ queryKey: ["uni-receivables"] });
@@ -1748,7 +1779,7 @@ function UniversityCollectionModal({ open, onClose }: { open: boolean; onClose: 
       onClose();
     } catch {
       toast({ title: t("financePage.errorSavingTransaction"), variant: "destructive" });
-    } finally { setSaving(false); }
+    } finally { savingPayment.current = false; setSaving(false); }
   }
 
   return (
@@ -3503,6 +3534,8 @@ export default function FinancePage() {
                                     season: f.season,
                                     currency: f.currency,
                                     totalAmount: f.totalAmount || "",
+                                    firstInstallmentAmount: f.firstInstallmentAmount,
+                                    secondInstallmentAmount: f.secondInstallmentAmount,
                                     firstInstallmentPaidAt: f.firstInstallmentPaidAt || "",
                                     secondInstallmentPaidAt: f.secondInstallmentPaidAt || "",
                                     notes: f.notes || "",

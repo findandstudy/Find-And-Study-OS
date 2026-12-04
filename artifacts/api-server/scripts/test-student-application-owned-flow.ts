@@ -84,10 +84,10 @@ test("owned student document-to-application flow preserves documents and no-agen
         name: "TEST OWNED PROGRAM " + run,
         degree: "TEST-AUDIT",
         isActive: true,
-        tuitionFee: 1000,
+        tuitionFee: 1001,
         currency: "USD",
-        commissionRate: 10,
-        serviceFeeAmount: 0,
+        commissionRate: 13,
+        serviceFeeAmount: 3.33,
       })
       .returning();
     async function request(who: any, path: string, method = "GET", body?: any) {
@@ -184,11 +184,41 @@ test("owned student document-to-application flow preserves documents and no-agen
       uploadedDocumentIds: [doc.id],
       notes: "TEST ONLY " + run,
     };
+    // Real DB fault after application/document/commission writes. A 500 must
+    // roll every business write back, including the copied document and audit.
+    await pool.query(
+      `CREATE FUNCTION public.test_audit_fail_service_fee() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.student_id = ${owner.s.id} THEN RAISE EXCEPTION 'synthetic-audit-fault'; END IF; RETURN NEW; END $$`,
+    );
+    await pool.query(
+      "CREATE TRIGGER test_audit_fail_service_fee BEFORE INSERT ON service_fees FOR EACH ROW EXECUTE FUNCTION public.test_audit_fail_service_fee()",
+    );
+    try {
+      x = await request(owner, "/api/course-finder/apply", "POST", payload);
+      assert.equal(x.r.status, 500);
+      const partial = await pool.query(
+        "SELECT (SELECT count(*) FROM applications WHERE student_id=$1)::int apps, (SELECT count(*) FROM documents WHERE student_id=$1 AND application_id IS NOT NULL)::int docs, (SELECT count(*) FROM commissions WHERE student_id=$1)::int commissions",
+        [owner.s.id],
+      );
+      assert.deepEqual(partial.rows[0], { apps: 0, docs: 0, commissions: 0 });
+      rows.push({
+        check: "late-finance-failure-rolls-back-entire-command",
+        pass: true,
+      });
+    } finally {
+      await pool.query(
+        "DROP TRIGGER test_audit_fail_service_fee ON service_fees",
+      );
+      await pool.query("DROP FUNCTION public.test_audit_fail_service_fee()");
+    }
     x = await request(owner, "/api/course-finder/apply", "POST", payload);
     assert.equal(x.r.status, 201, x.raw);
     assert.equal(x.b.application.studentId, owner.s.id);
     assert.equal(x.b.commission.agentId, null);
     assert.equal(Number(x.b.commission.agentCommissionAmount), 0);
+    assert.equal(Number(x.b.commission.universityCommissionAmount), 130.13);
+    assert.equal(Number(x.b.serviceFee.totalAmount), 3.33);
+    assert.equal(Number(x.b.serviceFee.firstInstallmentAmount), 1.67);
+    assert.equal(Number(x.b.serviceFee.secondInstallmentAmount), 1.66);
     const first = x.b.application.id;
     rows.push({
       check: "actual-application-and-no-agent-commission",
@@ -248,6 +278,34 @@ test("owned student document-to-application flow preserves documents and no-agen
     rows.push({
       check:
         "program-with-published-translation-also-applies-without-duplicate-join",
+      pass: true,
+    });
+    await pool.query("UPDATE programs SET currency=$1 WHERE id=$2", [
+      "",
+      translated.id,
+    ]);
+    x = await request(owner, "/api/course-finder/apply", "POST", {
+      programId: translated.id,
+    });
+    assert.equal(x.r.status, 422);
+    assert.equal(x.b.code, "PROGRAM_CURRENCY_REQUIRED");
+    await pool.query(
+      "UPDATE programs SET currency=$1,service_fee_amount=$2 WHERE id=$3",
+      ["EUR", 0.001, translated.id],
+    );
+    x = await request(owner, "/api/course-finder/apply", "POST", {
+      programId: translated.id,
+    });
+    assert.equal(x.r.status, 422);
+    assert.equal(x.b.code, "PROGRAM_SERVICE_FEE_INVALID");
+    const count = await pool.query(
+      "SELECT count(*)::int count FROM applications WHERE student_id=$1",
+      [owner.s.id],
+    );
+    assert.equal(count.rows[0].count, 2);
+    rows.push({
+      check:
+        "invalid-currency-and-subcent-fee-reject-without-extra-application",
       pass: true,
     });
     x = await request(owner, "/api/course-finder/apply", "POST", {

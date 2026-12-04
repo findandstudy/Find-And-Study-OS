@@ -41,7 +41,10 @@
     "test:pipeline-dialog-dismiss": "tsx --test ./scripts/test-pipeline-dialog-dismiss.ts",
     "test:table-pagination": "tsx --test ./scripts/test-table-pagination.ts",
     "test:catalog-bulk-import": "tsx --test ./scripts/test-catalog-bulk-import.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:payment-attempt": "tsx --test ./scripts/test-payment-attempt.ts ./scripts/test-service-fee-installment-preview.ts",
+    "test:student-profile-recovery-browser": "node ./scripts/test-student-profile-recovery-browser.mjs",
+    "test:account-language-recovery-browser": "node ./scripts/test-account-language-recovery-browser.mjs"
   },
   "dependencies": {
     "@workspace/corporate-facts": "workspace:*",

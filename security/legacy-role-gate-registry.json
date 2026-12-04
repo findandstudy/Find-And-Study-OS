@@ -13,7 +13,7 @@
     "requireRole": 527,
     "requirePermission": 85,
     "requireScope": 0,
-    "directRoleChecks": 37,
+    "directRoleChecks": 38,
     "authOnlyRouteCandidates": 133,
     "publicRouteCandidates": 309
   },
@@ -440,13 +440,13 @@
     },
     {
       "path": "artifacts/api-server/src/routes/course-finder.ts",
-      "sha256": "58c8a745a7d7daa445876622dec1b4d598fe40f5e4dc1dd7ed631f85e806f7e6",
+      "sha256": "731f456a38d7dd0daea86b436030cf68fb2813db69a43c0057c74bfe402ba019",
       "routeRegistrations": 10,
       "requireAuth": 9,
       "requireRole": 3,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 2,
+      "directRoleChecks": 3,
       "authOnlyRouteCandidates": 5,
       "publicRouteCandidates": 2,
       "enforcement": "legacy_quarantine",
@@ -515,7 +515,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/documents.ts",
-      "sha256": "b9ed1907ca799a222e52414d8a47e6e189c1d9894a39fedd70d90fcca58a9379",
+      "sha256": "3131c59adec0937c2a69f4a0ebb18d9f4fb3054751d1c47c5bdbc8abdba7544b",
       "routeRegistrations": 14,
       "requireAuth": 14,
       "requireRole": 6,
@@ -605,7 +605,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/finance.ts",
-      "sha256": "dda28d99f2fb53892713dbdb486e28869c9a54d6e349bbf629ecb4f1515d879a",
+      "sha256": "234040c1a4fd58e919f87b9fc9f7a6b2738c9239b8c1fbbf6e9cfb829effc402",
       "routeRegistrations": 36,
       "requireAuth": 37,
       "requireRole": 36,
@@ -725,7 +725,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/leads.ts",
-      "sha256": "6fbfdc5023696b611e7d526872b7eb3d07a0df93c47e3683e600ad64edf1c44c",
+      "sha256": "e8fb011f41d6842ba7f1ef02eed93cec2f4dcb9bb37cb1ccc8189f35c725eb67",
       "routeRegistrations": 24,
       "requireAuth": 23,
       "requireRole": 22,
@@ -1205,7 +1205,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/students.ts",
-      "sha256": "99c6fdebc72b315b0776d72f5d1400cc8ab34aedc526e17a5dbd8742b1912eb8",
+      "sha256": "5f56a7f6cbfcdfaaf627f0eab3ffe686d52960b4db0aa95ed15668160779afd6",
       "routeRegistrations": 27,
       "requireAuth": 27,
       "requireRole": 16,

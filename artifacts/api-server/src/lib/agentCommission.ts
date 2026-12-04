@@ -12,7 +12,8 @@ export interface AgentCommissionInfo {
 
 export async function resolveAgentCommission(
   agentId: number | null | undefined,
-  universityCommissionAmount: number
+  universityCommissionAmount: number,
+  executor: Pick<typeof db, "select"> = db,
 ): Promise<AgentCommissionInfo> {
   const empty: AgentCommissionInfo = {
     agentId: agentId ?? null,
@@ -25,7 +26,7 @@ export async function resolveAgentCommission(
 
   if (!agentId || universityCommissionAmount <= 0) return empty;
 
-  const [agent] = await db.select().from(agentsTable).where(eq(agentsTable.id, agentId));
+  const [agent] = await executor.select().from(agentsTable).where(eq(agentsTable.id, agentId));
   if (!agent) return empty;
 
   // Resolve parent agent if any. Two defensive guards apply:
@@ -41,7 +42,7 @@ export async function resolveAgentCommission(
   //      was removed.
   let parentAgent: typeof agent | null = null;
   if (agent.parentAgentId && agent.parentAgentId !== agent.id) {
-    const [p] = await db.select().from(agentsTable).where(eq(agentsTable.id, agent.parentAgentId));
+    const [p] = await executor.select().from(agentsTable).where(eq(agentsTable.id, agent.parentAgentId));
     if (p) parentAgent = p;
     // If !p (orphan), parentAgent stays null and we fall through to standalone.
   }

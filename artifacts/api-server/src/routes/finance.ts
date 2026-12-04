@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { splitEvenMoneyInstallments } from "../lib/moneyInstallments";
 import { createHash } from "node:crypto";
 import { db, auditLogsTable, invoicesTable, commissionsTable, serviceFeesTable, financialTransactionsTable, financeMutationRequestsTable, agentsTable, programsTable, universitiesTable, usersTable, studentsTable, applicationsTable, settingsTable, staffCommissionsTable, staffCommissionPayoutsTable } from "@workspace/db";
 import { eq, sql, and, desc, asc, inArray, isNull, or } from "drizzle-orm";
@@ -784,83 +785,74 @@ const staffCommissionPaymentBodySchema = z.object({
 router.post("/finance/staff-commission-payment", requireAuth, requireRole(...FINANCE_ROLES), validate({ body: staffCommissionPaymentBodySchema }), async (req, res): Promise<void> => {
   const { staffUserId, currency, amount, transactionDate, reference, attachmentUrl, notes } =
     getValidated<{ body: typeof staffCommissionPaymentBodySchema }>(req).body;
-
-  const [staffUser] = await db.select({ id: usersTable.id, firstName: usersTable.firstName, lastName: usersTable.lastName })
-    .from(usersTable).where(eq(usersTable.id, staffUserId));
-  if (!staffUser) {
-    res.status(400).json({ error: "Staff user not found" });
-    return;
-  }
-
-  const commRows = await db.select().from(commissionsTable)
-    .where(and(
-      eq(commissionsTable.staffUserId, staffUserId),
-      eq(commissionsTable.staffCommissionCurrency, currency),
-      sql`${commissionsTable.status} IN ('confirmed', 'collected_partial', 'collected_full', 'settled')`,
-      sql`${commissionsTable.staffCommissionAmount}::numeric > 0`,
-    ))
-    .orderBy(asc(commissionsTable.confirmedAt), asc(commissionsTable.id));
-
-  if (commRows.length === 0) {
-    res.status(400).json({ error: "No staff commission balance for this staff/currency" });
-    return;
-  }
-
-  const commIds = commRows.map(r => r.id);
-  const payoutRows = await db.select({
-    commissionId: staffCommissionPayoutsTable.commissionId,
-    total: sql<string>`COALESCE(SUM(${staffCommissionPayoutsTable.amount}::numeric), 0)`,
-  }).from(staffCommissionPayoutsTable)
-    .where(and(
-      inArray(staffCommissionPayoutsTable.commissionId, commIds),
-      isNull(staffCommissionPayoutsTable.deletedAt),
-    ))
-    .groupBy(staffCommissionPayoutsTable.commissionId);
-
-  const payoutByComm: Record<number, number> = {};
-  for (const p of payoutRows) {
-    if (p.commissionId !== null) payoutByComm[p.commissionId] = toNum(p.total);
-  }
-
-  const eligibleRows = commRows
-    .map(r => ({ ...r, rowRemaining: toNum(r.staffCommissionAmount) - (payoutByComm[r.id] ?? 0) }))
-    .filter(r => r.rowRemaining > 0.001);
-
-  const totalRemaining = eligibleRows.reduce((s, r) => s + r.rowRemaining, 0);
-
-  if (amount > totalRemaining + 0.001) {
-    res.status(400).json({ error: "Amount exceeds remaining staff balance" });
-    return;
-  }
-
-  let toDistribute = amount;
-  const distributed: { commissionId: number; amount: number }[] = [];
-
-  for (const row of eligibleRows) {
-    if (toDistribute <= 0.001) break;
-    const take = Math.min(toDistribute, row.rowRemaining);
-    distributed.push({ commissionId: row.id, amount: parseFloat(take.toFixed(6)) });
-    toDistribute -= take;
-  }
-
   const paidAt = new Date(transactionDate);
-  for (const d of distributed) {
-    await db.insert(staffCommissionPayoutsTable).values({
-      commissionId: d.commissionId,
-      staffUserId,
-      amount: String(d.amount),
-      currency,
-      paidAt,
-      reference: reference || null,
-      attachmentUrl: attachmentUrl || null,
-      notes: notes || null,
-      createdBy: req.user!.id,
-    });
+  if (Number.isNaN(paidAt.getTime())) {
+    res.status(400).json({ error: "transactionDate is invalid" });
+    return;
   }
-
-  await logAudit(req.user!.id, "create_staff_commission_payment", "staff_commission_payout", staffUserId, { staffUserId, currency, amount, count: distributed.length }, req.ip);
-
-  res.status(201).json({ distributed, updatedRemaining: Math.max(0, totalRemaining - amount) });
+  // The payout ledger stores numeric(12,2): do not acknowledge fractions that
+  // PostgreSQL would silently round to a different or zero payment.
+  const amountCents = Math.round(amount * 100);
+  if (!Number.isSafeInteger(amountCents) || amountCents < 1 || amount > 9999999999.99 || Math.abs(amount * 100 - amountCents) > 1e-5) {
+    res.status(400).json({ error: "amount must be a positive two-decimal amount" });
+    return;
+  }
+  const scope = `staff-commission-payment:${req.user!.id}`;
+  const payload = { staffUserId, currency, amount, transactionDate, reference: reference ?? null, attachmentUrl: attachmentUrl ?? null, notes: notes ?? null };
+  try {
+    const result = await db.transaction(async (tx) => {
+      const mutation = await prepareFinanceMutation(tx, scope, String(req.headers["idempotency-key"] ?? ""), payload);
+      if (mutation.replay) return { response: mutation.replay, replayed: true };
+      // Serialize balance reads and all FIFO writes for this staff/currency,
+      // including callers using different keys or no idempotency header.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance:staff:${staffUserId}:${currency}`}, 0))`);
+      const [staffUser] = await tx.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.id, staffUserId));
+      if (!staffUser) throw new FinanceMutationError(400, "Staff user not found");
+      const commRows = await tx.select().from(commissionsTable).where(and(
+        eq(commissionsTable.staffUserId, staffUserId),
+        eq(commissionsTable.staffCommissionCurrency, currency),
+        sql`${commissionsTable.status} IN ('confirmed', 'collected_partial', 'collected_full', 'settled')`,
+        sql`${commissionsTable.staffCommissionAmount}::numeric > 0`,
+      )).orderBy(asc(commissionsTable.confirmedAt), asc(commissionsTable.id)).for("update");
+      if (commRows.length === 0) throw new FinanceMutationError(400, "No staff commission balance for this staff/currency");
+      const payoutRows = await tx.select({
+        commissionId: staffCommissionPayoutsTable.commissionId,
+        total: sql<string>`COALESCE(SUM(${staffCommissionPayoutsTable.amount}::numeric), 0)`,
+      }).from(staffCommissionPayoutsTable).where(and(
+        inArray(staffCommissionPayoutsTable.commissionId, commRows.map(row => row.id)),
+        isNull(staffCommissionPayoutsTable.deletedAt),
+      )).groupBy(staffCommissionPayoutsTable.commissionId);
+      const payoutByComm = new Map(payoutRows.map(row => [row.commissionId, toNum(row.total)]));
+      const eligible = commRows.map(row => ({ ...row, remainingCents: Math.round((toNum(row.staffCommissionAmount) - (payoutByComm.get(row.id) ?? 0)) * 100) })).filter(row => row.remainingCents > 0);
+      const totalCents = eligible.reduce((sum, row) => sum + row.remainingCents, 0);
+      if (amountCents > totalCents) throw new FinanceMutationError(400, "Amount exceeds remaining staff balance");
+      let leftover = amountCents;
+      const distributed: { commissionId: number; amount: number }[] = [];
+      for (const row of eligible) {
+        if (leftover <= 0) break;
+        const cents = Math.min(leftover, row.remainingCents);
+        const take = cents / 100;
+        await tx.insert(staffCommissionPayoutsTable).values({
+          commissionId: row.id, staffUserId, amount: take.toFixed(2), currency, paidAt,
+          reference: reference || null, attachmentUrl: attachmentUrl || null, notes: notes || null, createdBy: req.user!.id,
+        });
+        distributed.push({ commissionId: row.id, amount: take });
+        leftover -= cents;
+      }
+      // Audit and the replay receipt commit with the money, never before it.
+      await tx.insert(auditLogsTable).values({
+        userId: req.user!.id, action: "create_staff_commission_payment", resource: "staff_commission_payout", resourceId: staffUserId,
+        ipAddress: req.ip || null, changes: JSON.stringify({ staffUserId, currency, amount, count: distributed.length }),
+      });
+      const response = { distributed, updatedRemaining: (totalCents - amountCents) / 100 };
+      await persistFinanceMutation(tx, mutation, scope, response, req.user!.id);
+      return { response, replayed: false };
+    });
+    res.status(result.replayed ? 200 : 201).json({ ...result.response, ...(result.replayed ? { replayed: true } : {}) });
+  } catch (error) {
+    if (sendFinanceMutationError(res, error)) return;
+    throw error;
+  }
 });
 
 /* ─── COMMISSIONS ────────────────────────────────────────────── */
@@ -1278,7 +1270,15 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), async (
   const linkedAmount = toNum(application.serviceFeeAmount);
   const total = linkedAmount > 0 ? linkedAmount : toNum(totalAmount);
   if (total <= 0) { res.status(400).json({ error: "totalAmount must be positive" }); return; }
-  const half = total / 2;
+  let installments: ReturnType<typeof splitEvenMoneyInstallments>;
+  try {
+    if (total > 9999999999.99) throw new RangeError("Fee exceeds ledger precision");
+    installments = splitEvenMoneyInstallments(total);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    res.status(400).json({ error: "totalAmount must be representable as a positive two-decimal fee" });
+    return;
+  }
   const studentName = `${student.firstName || ""} ${student.lastName || ""}`.trim();
   const universityName = application.universityName || null;
   const season = application.season || (await getCurrentSeason());
@@ -1300,9 +1300,9 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), async (
     season,
     currency,
     totalAmount: String(total),
-    firstInstallmentAmount: String(half),
+    firstInstallmentAmount: installments.firstAmount,
     firstInstallmentPaidAt: null,
-    secondInstallmentAmount: String(half),
+    secondInstallmentAmount: installments.secondAmount,
     secondInstallmentPaidAt: null,
     financeStatus,
     status: "pending",

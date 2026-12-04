@@ -338,7 +338,9 @@
     "test:agency-platform-overhaul": "tsx --test ./scripts/test-agency-platform-overhaul.ts",
     "test:deadline-reminders": "tsx --test ./scripts/test-deadline-reminder-policy.ts ./src/lib/deadlineReminderPreview.test.ts",
     "test:local-deadline-reminders": "tsx ./scripts/test-local-deadline-reminders.ts",
-    "test:capability-parity": "tsx --test ./scripts/test-capability-parity-policy.ts ./scripts/test-legacy-contract-receipts.ts ./scripts/test-signed-contract-delivery.ts ./scripts/test-contract-delivery-status.ts ./scripts/test-contract-signing-preflight.ts ./scripts/test-session-lifetime.ts ./scripts/test-agent-applications.ts"
+    "test:capability-parity": "tsx --test ./scripts/test-capability-parity-policy.ts ./scripts/test-legacy-contract-receipts.ts ./scripts/test-signed-contract-delivery.ts ./scripts/test-contract-delivery-status.ts ./scripts/test-contract-signing-preflight.ts ./scripts/test-session-lifetime.ts ./scripts/test-agent-applications.ts",
+    "test:delivery-money": "tsx --test ./scripts/test-money-installments.ts",
+    "test:delivery-owned-corridors": "tsx --test --test-force-exit --test-concurrency=1 ./scripts/test-student-application-owned-flow.ts ./scripts/test-document-mutation-target-scope.ts ./scripts/test-staff-payout-atomicity-postgres.ts"
   },
   "dependencies": {
     "@workspace/corporate-facts": "workspace:*",

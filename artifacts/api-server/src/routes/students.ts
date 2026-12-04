@@ -1864,7 +1864,12 @@ router.post("/students/:id/restore", requireAuth, requireRole("super_admin", "ad
   if (!student?.deletedAt) { res.status(404).json({ error: "Archived student not found" }); return; }
 
   const restored = await db.transaction(async (tx) => {
-    const deletedAt = student.deletedAt!;
+    // Keep PostgreSQL microseconds: a JavaScript Date truncates the shared
+    // archive transaction timestamp and would leave its children archived.
+    const [locked] = await tx.select({ exactDeletedAt: sql<string>`${studentsTable.deletedAt}::text` })
+      .from(studentsTable).where(and(eq(studentsTable.id, id), isNotNull(studentsTable.deletedAt))).for("update");
+    if (!locked?.exactDeletedAt) throw Object.assign(new Error("Archived student changed; refresh before restoring"), { status: 409 });
+    const deletedAt = sql`${locked.exactDeletedAt}::timestamptz`;
     const apps = await tx.select({ id: applicationsTable.id }).from(applicationsTable)
       .where(and(eq(applicationsTable.studentId, id), eq(applicationsTable.deletedAt, deletedAt)));
     const appIds = apps.map((row) => row.id);

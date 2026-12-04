@@ -84,7 +84,21 @@ import { normalizePhoneForMatch } from "../src/lib/leadAssignment.js";
 
 const RUN_ID = `t326_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
+const createdStageIds: number[] = [];
 before(async () => {
+  // A clean migrated database has no customer-configured pipeline. Seed only
+  // missing prerequisite variants and remove only these fixture rows afterwards.
+  for (const entityType of ["application", "student", "lead"]) {
+    for (const variant of ["won", "lost"]) {
+      const existing = await db.select({ id: pipelineStagesTable.id }).from(pipelineStagesTable)
+        .where(and(eq(pipelineStagesTable.entityType, entityType), eq(pipelineStagesTable.variant, variant))).limit(1);
+      if (!existing.length) {
+        const [row] = await db.insert(pipelineStagesTable).values({ entityType, variant, key: `${RUN_ID}_${entityType}_${variant}`, label: `TEST ${variant}`, sortOrder: variant === "won" ? 100 : 101 }).returning({ id: pipelineStagesTable.id });
+        createdStageIds.push(row.id);
+      }
+    }
+  }
+
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS lifecycle_cascade_state (
       id SERIAL PRIMARY KEY,
@@ -140,6 +154,15 @@ async function request(
   if (!addr || typeof addr === "string") throw new Error("listen failed");
   const port = addr.port;
   try {
+    // The assignment/lifecycle suite supplies the same observed version that
+    // a real client must send. Separate CAS regressions cover stale versions.
+    if (method === "PATCH" && /^\/api\/applications\/\d+$/.test(path) && body && typeof body === "object" && !("expectedUpdatedAt" in body)) {
+      const current = await fetch(`http://127.0.0.1:${port}${path}`);
+      if (current.ok) {
+        const observed = await current.json() as { updatedAt: string };
+        body = { ...body, expectedUpdatedAt: observed.updatedAt };
+      }
+    }
     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
       method,
       headers: { "content-type": "application/json" },
@@ -279,6 +302,7 @@ after(async () => {
     if (createdLeadIds.length) await db.delete(leadsTable).where(inArray(leadsTable.id, createdLeadIds));
     if (createdStudentIds.length) await db.delete(studentsTable).where(inArray(studentsTable.id, createdStudentIds));
     if (createdUserIds.length) await db.delete(usersTable).where(inArray(usersTable.id, createdUserIds));
+    if (createdStageIds.length) await db.delete(pipelineStagesTable).where(inArray(pipelineStagesTable.id, createdStageIds));
   } catch (err) {
     console.error("[cleanup] failed:", err);
   }
