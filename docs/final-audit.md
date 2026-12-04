@@ -251,3 +251,10 @@ Komutlar exact pnpm10.33.2 ve commit77 ile yeni frozen install üzerinde çalı�
 | F-13 | `lib/db/verify-migration-source-bytes.mjs`, `deploy/staging/Dockerfile` | Source-byte fixture + canonical fresh/prefix + staged runner |
 
 Vite bazı geç-yüklenen locale chunk’ları için500kB uyarısı verdi; gizlenmedi veya limit yükseltilmedi. Ölçülen initial JS gzip156.813byte, CSS57.995byte, maksimum locale gzip114.513byte; mevcut budget kontrolü PASS. Bu uyarı tek başına kullanıcı performans kusuru veya giderilmiş darboğaz sayılmadı.
+
+
+## 4 Aralık — belge audit, redaksiyon ve ZIP/PDF kapanış eki
+
+Önceki eklerde açık bırakılan **document POST/PATCH audit transaction**, **API/worker error log redaksiyonu** ve **document ZIP/PDF bounded export** başlıkları `39d6df7aee649d91c4b545e098d59e7524ff9302` ile staging’e yayınlandı. Release `staging-20261204T204528Z-39d6df7aee64`; Apply değişmedi. 432güvenlik +32ownedPG, workspace typecheck, canonical UI246/23dil ve staging96erişim+54GET PASS. UI’dan ZIP ve mevcut iki PDF merge indirildi; PDF kaynak metin/sıra/Poppler raster eşliği PASS. Gerçek bozuk JSON canary’si production hata logunda bulunmadı.155/155ledger,31business tablo ve374dosya eşliği korunmuştur. Bu sayılar örtüşen testleri tekrar toplayan birleşik bir test sayısı değildir.
+
+Ayrıntılar ve kalan sınırlar: [STAGING_DOCUMENT_HARDENING_2026-12-04.md](STAGING_DOCUMENT_HARDENING_2026-12-04.md). Diğer legacy mutasyonların audit/outbox kapsamı, tüm route tenant/RLS bağımsız sertifikasyonu, native/RSS adversarial parser kapsamı, offsite/gerçek yük/DR ve GitHub CI ödeme kapısı kapanmış sayılmaz. Fiziksel object storage PostgreSQL rollback kapsamı değildir; bu görevde mevcut fiziksel dosyalar ve ayarlar hash ile korunmuştur.

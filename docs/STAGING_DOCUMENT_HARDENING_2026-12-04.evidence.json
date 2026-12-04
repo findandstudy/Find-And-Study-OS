@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "sourceCommit": "39d6df7aee649d91c4b545e098d59e7524ff9302",
+  "release": "staging-20261204T204528Z-39d6df7aee64",
+  "applyTouched": false,
+  "migrationLedger": {
+    "before": 155,
+    "after": 155,
+    "sqlChanges": 0,
+    "sourceGate": "PASS",
+    "initialBadChangeIdRejected": true
+  },
+  "local": {
+    "finalChecks": [
+      {
+        "name": "workspace-typecheck",
+        "exitCode": 0,
+        "seconds": 85.38
+      },
+      {
+        "name": "security",
+        "exitCode": 0,
+        "seconds": 76.01
+      },
+      {
+        "name": "owned-corridors",
+        "exitCode": 0,
+        "seconds": 41.54
+      },
+      {
+        "name": "api-build",
+        "exitCode": 0,
+        "seconds": 1.77
+      },
+      {
+        "name": "role-inventory",
+        "exitCode": 0,
+        "seconds": 0.28
+      },
+      {
+        "name": "writer-inventory",
+        "exitCode": 0,
+        "seconds": 0.73
+      }
+    ],
+    "security": {
+      "tests": 432,
+      "pass": 432,
+      "fail": 0,
+      "skip": 0
+    },
+    "ownedPostgres": {
+      "tests": 32,
+      "pass": 32,
+      "fail": 0,
+      "skip": 0
+    },
+    "targetedNew": {
+      "tests": 12,
+      "pass": 12,
+      "fail": 0,
+      "skip": 0
+    },
+    "documentNeighbors": 9,
+    "rbacNeighbors": 10,
+    "uiBuildTests": 246,
+    "languages": 23
+  },
+  "staging": {
+    "accessChecks": 96,
+    "passed": 96,
+    "boundedGetRequests": 54,
+    "allGet200": true,
+    "performanceIsLoadTest": false,
+    "uiAndFiles": {
+      "zip": {
+        "entries": 2,
+        "crc": "PASS",
+        "uniqueSafeNames": true,
+        "individualDownloadMatches": true,
+        "bytes": 42184,
+        "sha256": "426cfc72b950307ef23ef47a025f86223ed3267240830fd5cd2af7242ad77dce"
+      },
+      "ui": {
+        "newErrors": 0,
+        "zipDownload": true,
+        "pdfMergeToast": "success"
+      },
+      "pdf": {
+        "pages": {
+          "source24": 1,
+          "source25": 1,
+          "merged": 2
+        },
+        "sourceTextAndOrderPreserved": true,
+        "popplerRendersPixelIdentical": true,
+        "bytes": 1788
+      }
+    },
+    "productionLogCanaryAbsent": true,
+    "safeErrorLog": {
+      "event": "http.request_failed",
+      "category": "SyntaxError",
+      "traceId": "9cf856cb-245a-47eb-87fc-fc7e3b402888",
+      "status": 400
+    }
+  },
+  "preservation": {
+    "protectedTables": 31,
+    "storageFiles": 374,
+    "hashesUnchangedBeforeAfterUiAndHttp": true,
+    "settingsEnvPreservedExceptReleaseImage": true,
+    "otherServerContainersUnchanged": true
+  },
+  "backup": {
+    "bytes": 22971770,
+    "sha256": "4a2b7e653b7c4215b7b781061c72a8eb89214029b7862f7e2f255cd44b10c43e",
+    "isolatedRestoreMatchedTables": 10,
+    "network": "none",
+    "offsiteVerified": false,
+    "storageRestoreTestedThisTask": false
+  },
+  "githubCI": "deferred; no manual run/rerun/payment",
+  "draftPr": "https://github.com/findandstudy/Find-And-Study-OS/pull/99"
+}
