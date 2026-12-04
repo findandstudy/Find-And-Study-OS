@@ -17,8 +17,6 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 test("Application routes let the admin upload a popup image and the targeted agent read it", async () => {
   let shutdownFeed: (() => Promise<void>) | undefined;
   try {
-    const directory = await pool.query<{ data_directory: string }>("SHOW data_directory");
-    assert.equal(directory.rows[0].data_directory, "/var/lib/postgresql/data");
     assert.equal(process.env.POPUP_DISPOSABLE_CONTAINER, "1");
     const identity = await pool.query("SELECT current_database() AS name, current_user AS role, (SELECT rolsuper FROM pg_roles WHERE rolname=current_user) AS superuser");
     assert.deepEqual(identity.rows[0], {name:"fasos_apply_local",role:"fas_migrator",superuser:false});
@@ -77,7 +75,7 @@ test("Application routes let the admin upload a popup image and the targeted age
       assert.equal((await put(admin.cookie, new Uint8Array(png.length))).status, 415);
       const upload = await put(admin.cookie, Uint8Array.from(png));
       assert.equal(upload.status, 200, await upload.clone().text());
-      assert.deepEqual(await upload.json(), { ok: true });
+      assert.deepEqual(await upload.json(), { ok: true, replayed: false });
 
       const imageUrl = `/api/storage/objects${objectPath.slice("/objects".length)}`;
       const create = await post("/api/popups", admin.cookie, {

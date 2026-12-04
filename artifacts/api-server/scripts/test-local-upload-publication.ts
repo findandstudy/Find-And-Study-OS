@@ -397,7 +397,8 @@ test("PUT route retains auth, ownership and processing before exclusive publicat
   const route = source.slice(start, source.indexOf('// Historical inbox rows', start));
   assert.match(route, /isValidLocalUploadPath\(relPath\)/);
   assert.match(route, /callerOwnsObject\(userId, relPath\)/);
-  assert.match(route, /receivedBytes > LOCAL_UPLOAD_ABSOLUTE_MAX_BYTES/);
+  assert.match(route, /const maxBytes = popupImage \? POPUP_IMAGE_MAX_BYTES : LOCAL_UPLOAD_ABSOLUTE_MAX_BYTES/);
+  assert.match(route, /receivedBytes > maxBytes/);
   assert.match(route, /processUpload\(rawBody/);
   assert.match(route, /publishLocalUpload\(\{ root: localDir, relativePath: relPath, body, contentType: finalContentType \}\)/);
   assert.ok(route.indexOf("callerOwnsObject") < route.indexOf("for await"));
