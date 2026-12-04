@@ -548,7 +548,8 @@ test("local uploads are owner-bound, fail closed, and bounded before buffering",
   assert.match(storageRouteSource, /callerOwnsObject\(userId, relPath\)/);
   assert.match(storageRouteSource, /LOCAL_UPLOAD_ABSOLUTE_MAX_BYTES = 25 \* 1024 \* 1024/);
   assert.match(storageRouteSource, /receivedBytes \+= buffer\.length/);
-  assert.match(storageRouteSource, /receivedBytes > LOCAL_UPLOAD_ABSOLUTE_MAX_BYTES/);
+  assert.match(storageRouteSource, /const maxBytes = popupImage \? POPUP_IMAGE_MAX_BYTES : LOCAL_UPLOAD_ABSOLUTE_MAX_BYTES/);
+  assert.match(storageRouteSource, /receivedBytes > maxBytes/);
   assert.match(storageRouteSource, /const ownerRecorded = await recordObjectOwner/);
   assert.match(storageRouteSource, /if \(!ownerRecorded\)/);
   assert.doesNotMatch(storageRouteSource, /processUpload failed, storing original/);

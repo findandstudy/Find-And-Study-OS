@@ -1,5 +1,6 @@
 import { opendir, lstat, statfs } from "node:fs/promises";
 import { resolve } from "node:path";
+import { readBackupEvidence } from "./backupEvidence";
 
 export class SystemHealthReadError extends Error {
   constructor(public readonly code: "CHECK_TIMEOUT" | "CHECK_UNAVAILABLE" | "BACKUP_SCAN_LIMIT" | "BACKUP_NOT_CONFIGURED") {
@@ -137,6 +138,10 @@ export async function readSystemHealthStorage() {
 /** Metadata only: no file content, names, absolute paths, recursive traversal or
  * symlink targets are returned. A capped scan is UNKNOWN, never a partial success. */
 export async function readSystemHealthBackups(backupDir = process.env.BACKUP_DIR, now = Date.now()) {
+  if (!backupDir && process.env.BACKUP_EVIDENCE_FILE) {
+    try { return await readBackupEvidence(process.env.BACKUP_EVIDENCE_FILE, now); }
+    catch { throw new SystemHealthReadError("CHECK_UNAVAILABLE"); }
+  }
   let directory;
   const location = backupDir || "/opt/findandstudy/backups";
   try { directory = await opendir(location); }

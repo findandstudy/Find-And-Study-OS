@@ -6,10 +6,10 @@
  *   C1  self-fill email rebind lock
  *       - POST /public/sign/:token/send-code with a DIFFERENT email on a
  *         session that has expectedEmail set → 409 (email_mismatch)
- *       - POST /public/sign/:token/send-code with the SAME email → 200
+ *       - POST /public/sign/:token/send-code with the SAME email → 503 delivery-unconfirmed when email is disabled
  *       - POST /public/sign/:token/verify-code with a different email → 409
- *       - admin_driven: behaviour unchanged (still 403 on mismatch, 200 on match)
- *       - self_fill session with NO pre-set email: any valid email accepted (200)
+ *       - admin_driven: behaviour unchanged (still 403 on mismatch; match reaches delivery-disabled 503)
+ *       - self_fill session with NO pre-set email: valid email reaches the disabled delivery fence
  *
  *   C2  contracts branch scope (already in place — regression guard)
  *       - branch-limited manager (branchA) GET /contracts/sessions → only own branch
@@ -42,6 +42,12 @@ import { createSigningToken } from "../src/lib/signingTokens.js";
 import publicSigningRouter from "../src/routes/publicSigning.js";
 import contractsRouter from "../src/routes/contracts.js";
 
+assert.equal(process.env.ALLOW_LIVE_INTEGRATIONS, "false", "Scope tests must not contact live providers");
+assert.equal(process.env.EMAIL_DELIVERY_DISABLED, "true", "Scope tests exercise the delivery-disabled contract");
+function assertIdentityAcceptedDeliveryBlocked(result: {status: number; data: unknown}) {
+  assert.equal(result.status, 503);
+  assert.equal((result.data as {code: string}).code, "verification_delivery_unconfirmed");
+}
 const RUN_ID = `css_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 const TEST_COMPANY_SIGNATURE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
@@ -223,7 +229,7 @@ test("C1-1: self_fill send-code — different email rejected (409) when expected
   assert.equal((r.data as any)?.code, "email_mismatch");
 });
 
-test("C1-2: self_fill send-code — correct email accepted (200) when expectedEmail set", async () => {
+test("C1-2: self_fill send-code — correct email reaches the disabled delivery fence when expectedEmail set", async () => {
   const tplId = await createTemplate();
   const { rawToken } = await createSession({
     templateId: tplId,
@@ -234,10 +240,10 @@ test("C1-2: self_fill send-code — correct email accepted (200) when expectedEm
   const r = await apiReq("POST", `/api/public/sign/${rawToken}/send-code`, {
     email: "locked@example.com",
   });
-  assert.equal(r.status, 200, `Expected 200, got ${r.status}: ${JSON.stringify(r.data)}`);
+  assertIdentityAcceptedDeliveryBlocked(r);
 });
 
-test("C1-3: self_fill send-code — case-insensitive match accepted (200)", async () => {
+test("C1-3: self_fill send-code — case-insensitive match reaches the disabled delivery fence", async () => {
   const tplId = await createTemplate();
   const { rawToken } = await createSession({
     templateId: tplId,
@@ -248,7 +254,7 @@ test("C1-3: self_fill send-code — case-insensitive match accepted (200)", asyn
   const r = await apiReq("POST", `/api/public/sign/${rawToken}/send-code`, {
     email: "LOCKED@example.com",
   });
-  assert.equal(r.status, 200, `Expected 200 (case-insensitive), got ${r.status}: ${JSON.stringify(r.data)}`);
+  assertIdentityAcceptedDeliveryBlocked(r);
 });
 
 test("C1-4: self_fill verify-code — different email rejected (409)", async () => {
@@ -283,7 +289,7 @@ test("C1-4: self_fill verify-code — different email rejected (409)", async () 
   void sessionId;
 });
 
-test("C1-5: self_fill with NO expectedEmail — any valid email accepted (200)", async () => {
+test("C1-5: self_fill with NO expectedEmail — valid email reaches the disabled delivery fence", async () => {
   const tplId = await createTemplate();
   const { rawToken } = await createSession({
     templateId: tplId,
@@ -294,7 +300,7 @@ test("C1-5: self_fill with NO expectedEmail — any valid email accepted (200)",
   const r = await apiReq("POST", `/api/public/sign/${rawToken}/send-code`, {
     email: "anyone@example.com",
   });
-  assert.equal(r.status, 200, `Expected 200 (no lock), got ${r.status}: ${JSON.stringify(r.data)}`);
+  assertIdentityAcceptedDeliveryBlocked(r);
 });
 
 test("C1-6: admin_driven send-code — different email still rejected (403, unchanged)", async () => {
@@ -313,7 +319,7 @@ test("C1-6: admin_driven send-code — different email still rejected (403, unch
   assert.equal(r.status, 403, `Expected 403, got ${r.status}: ${JSON.stringify(r.data)}`);
 });
 
-test("C1-7: admin_driven send-code — correct email still accepted (200, unchanged)", async () => {
+test("C1-7: admin_driven send-code — correct email reaches the disabled delivery fence", async () => {
   const tplId = await createTemplate();
   const agentUserId = await createUser("agent");
   const agentId = await createAgent(agentUserId);
@@ -326,7 +332,7 @@ test("C1-7: admin_driven send-code — correct email still accepted (200, unchan
   const r = await apiReq("POST", `/api/public/sign/${rawToken}/send-code`, {
     email: "agent@example.com",
   });
-  assert.equal(r.status, 200, `Expected 200, got ${r.status}: ${JSON.stringify(r.data)}`);
+  assertIdentityAcceptedDeliveryBlocked(r);
 });
 
 // ---------------------------------------------------------------------------

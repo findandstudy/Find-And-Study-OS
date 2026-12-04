@@ -440,7 +440,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/course-finder.ts",
-      "sha256": "c460a67e55068ecc88ca0e1099fbe5fc8a8cb97be8a61f393ea17c9424cf0a35",
+      "sha256": "58c8a745a7d7daa445876622dec1b4d598fe40f5e4dc1dd7ed631f85e806f7e6",
       "routeRegistrations": 10,
       "requireAuth": 9,
       "requireRole": 3,

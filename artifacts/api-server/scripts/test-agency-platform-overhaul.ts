@@ -109,7 +109,7 @@ test("agency embed is tenant-scoped and AI is entitlement gated", async () => {
   assert.match(account, /AI study assistant/);
   assert.match(account, /Course finder \+ application form/);
   assert.match(account, /Program catalog \+ Apply/);
-  assert.match(account, /Website Widgets/);
+  assert.match(account, /translateUi\(uiLanguage, "Website Widget"\)/);
   assert.match(account, /Contact \/ Lead Form/);
   assert.match(account, /Legacy HTML Form/);
   assert.match(account, /<Collapsible open=\{legacyFormOpen\}/);
@@ -192,7 +192,7 @@ test("academy and agency favicon branding are tenant capability scoped", async (
   const brandingHook = await ui("hooks/use-agency-branding.ts");
   const publicLayout = await ui("components/layout/PublicLayout.tsx");
   const settingsRoute = await api("routes/settings.ts");
-  const websiteRoute = await api("routes/website.ts");
+  const websiteRoute = await api("routes/public-web.ts");
   const html = await uiRoot("index.html");
   const favicon = await uiRoot("public/favicon.svg");
   assert.match(sso, /tenantAcademyEnabled/);
@@ -218,7 +218,7 @@ test("academy and agency favicon branding are tenant capability scoped", async (
   assert.match(settingsRoute, /requestedVariant === "favicon"/);
   assert.match(settingsRoute, /requestedVariant === "apple-touch"/);
   assert.match(websiteRoute, /router\.get\("\/public\/web\/theme"/);
-  assert.match(websiteRoute, /PUBLIC_THEME_TOKEN_KEYS\.has\(key\)/);
+  assert.match(websiteRoute, /PUBLIC_THEME_KEYS\.has\(key\)/);
   assert.match(html, /api\/settings\/branding\/logo\?variant=favicon/);
   assert.match(html, /api\/settings\/branding\/logo\?variant=apple-touch/);
   assert.match(favicon, /Graduation cap brand mark|<path/);
@@ -243,7 +243,7 @@ test("lead and student document type pickers are searchable", async () => {
   const student = await ui("pages/staff/StudentDetail.tsx");
   for (const source of [lead, student]) {
     assert.match(source, /<SearchableSelect/);
-    assert.match(source, /searchPlaceholder="Search document types\.\.\."/);
+    assert.match(source, /searchPlaceholder=\{translateUi\(uiLanguage, "Search document types\.\.\."\)\}/);
   }
 });
 
