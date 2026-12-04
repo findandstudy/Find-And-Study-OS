@@ -1,3 +1,4 @@
+import "../lib/operationalLog";
 import os from "node:os";
 import { pool } from "@workspace/db";
 import {

@@ -692,6 +692,7 @@
     "becomePartner": "Jadi mitra"
   },
   "common": {
+    "documentProcessingFailed": "Berkas tidak dapat diproses atau melebihi batas ZIP/PDF. Pilih lebih sedikit berkas atau berkas yang lebih kecil dan coba lagi sebentar lagi.",
     "latinOnlyName": "Nama hanya boleh menggunakan huruf Latin. Hapus karakter non-Latin (misalnya huruf Arab atau Kiril).",
     "goHome": "Ke Beranda",
     "learnMore": "Pelajari Lebih Lanjut",

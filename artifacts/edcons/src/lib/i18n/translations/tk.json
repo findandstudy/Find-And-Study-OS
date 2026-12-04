@@ -691,6 +691,7 @@
     "becomePartner": "Hyzmatdaş bol"
   },
   "common": {
+    "documentProcessingFailed": "Faýllary işläp bolmady ýa-da ZIP/PDF çäklerinden geçildi. Az ýa-da kiçi faýllary saýlap, biraz soň gaýtadan synanyşyň.",
     "latinOnlyName": "Atlar diňe latyn harplary bilen ýazylmaly. Latyn elipbiýine degişli bolmadyk nyşanlary (meselem, arap ýa-da kiril harplaryny) aýryň.",
     "goHome": "Baş sahypa geç",
     "learnMore": "Giňişleýin öwren",

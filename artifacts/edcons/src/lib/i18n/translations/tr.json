@@ -691,6 +691,7 @@
     "becomePartner": "İş Ortağımız Olun"
   },
   "common": {
+    "documentProcessingFailed": "Dosyalar işlenemedi veya ZIP/PDF sınırlarını aşıyor. Daha az ya da daha küçük dosya seçip kısa süre sonra tekrar deneyin.",
     "latinOnlyName": "İsimler yalnızca Latin harfleri içermelidir. Lütfen Latin olmayan karakterleri (ör. Arapça, Kiril) kaldırın.",
     "goHome": "Ana Sayfaya Git",
     "learnMore": "Daha Fazla Bilgi",

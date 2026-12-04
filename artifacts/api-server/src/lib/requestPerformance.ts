@@ -48,8 +48,8 @@ export function isRequestPerformanceEnabled(): boolean {
 function requestMetricPath(req: Request): string {
   const routePath = req.route?.path;
   const route = typeof routePath === "string"
-    ? `${req.baseUrl || ""}${routePath}`
-    : req.path;
+    ? `${req.baseUrl === "/api" ? "/api" : ""}${routePath}`
+    : "unmatched";
   return route
     .replace(/\/[0-9]+(?=\/|$)/g, "/:id")
     .replace(/\/[0-9a-f]{8}-[0-9a-f-]{27,}(?=\/|$)/gi, "/:id");
@@ -160,7 +160,7 @@ export function requestPerformanceMiddleware(
         totalMs - (dbMetrics?.queryDurationMs ?? 0) - scopeResolveMs,
       );
       console.info("[request-performance]", JSON.stringify({
-        requestId: res.locals.requestId,
+        requestId: res.locals.operationalTraceId,
         releaseId: process.env.RELEASE_ID || "unknown",
         method: req.method,
         path: requestMetricPath(req),

@@ -1,3 +1,4 @@
+import { operationalErrorHandler, logOperationalSlowRequest, runWithOperationalTrace } from "./lib/operationalLog";
 import crypto from "crypto";
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
@@ -37,7 +38,11 @@ app.use((req, res, next) => {
   if (releaseId && /^[A-Za-z0-9._:-]{1,80}$/.test(releaseId)) {
     res.setHeader("X-Release-ID", releaseId);
   }
-  next();
+  runWithOperationalTrace(traceId => {
+    res.locals.operationalTraceId = traceId;
+    res.setHeader("X-Trace-ID", traceId);
+    next();
+  });
 });
 
 app.use(requestPerformanceMiddleware);
@@ -173,14 +178,7 @@ app.use((req, res, next) => {
     if (contentType.includes("text/event-stream")) return;
     const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
     if (durationMs < 1_500) return;
-    console.warn("[slow-request]", JSON.stringify({
-      requestId: res.locals.requestId,
-      releaseId: process.env.RELEASE_ID || "unknown",
-      method: req.method,
-      path: req.path,
-      status: res.statusCode,
-      durationMs: Math.round(durationMs),
-    }));
+    logOperationalSlowRequest(req.method, res.statusCode, durationMs);
   });
   next();
 });
@@ -268,12 +266,6 @@ if (isPersonaTeamPreviewEnabled()) {
 
 app.use("/api", router);
 
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  const status = (err as any).status || (err as any).statusCode || 500;
-  const isSafe = status < 500;
-  const message = isSafe ? err.message : "Internal server error";
-  console.error("[error]", err.message, err.stack?.split("\n")[1]);
-  res.status(status).json({ error: message });
-});
+app.use(operationalErrorHandler);
 
 export default app;

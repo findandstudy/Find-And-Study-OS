@@ -1,6 +1,6 @@
 import type { Readable } from "node:stream";
 
-export type DocumentByteLimits = { maxBytes: number; readTimeoutMs: number };
+export type DocumentByteLimits = { maxBytes: number; readTimeoutMs: number; signal?: AbortSignal; compact?: boolean };
 
 export class DocumentByteLimitError extends Error {
   constructor(readonly reason: "too_large" | "read_timeout" | "invalid_chunk") {
@@ -19,8 +19,11 @@ export function validateDocumentByteLimits(limits: DocumentByteLimits): void {
 /** Fixed allocation avoids a chunk-array/concat peak or unbounded tiny-chunk metadata. */
 export async function readBoundedDocumentStream(stream: Readable, limits: DocumentByteLimits): Promise<Buffer> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const onAbort = () => stream.destroy(new DocumentByteLimitError("read_timeout"));
   try {
     validateDocumentByteLimits(limits);
+    limits.signal?.addEventListener("abort", onAbort, { once: true });
+    if (limits.signal?.aborted) throw new DocumentByteLimitError("read_timeout");
     const target = Buffer.allocUnsafe(limits.maxBytes);
     let length = 0;
     timer = setTimeout(() => stream.destroy(new DocumentByteLimitError("read_timeout")), limits.readTimeoutMs);
@@ -31,9 +34,12 @@ export async function readBoundedDocumentStream(stream: Readable, limits: Docume
       length += chunk.byteLength;
     }
     // Never expose the uninitialized suffix. The allocation stays within the reserved cap.
-    return target.subarray(0, length);
+    // Export jobs retain several sources. Compact small reads so every tiny
+    // document does not retain a whole maxBytes backing allocation.
+    return limits.compact && length < target.length ? Buffer.from(target.subarray(0, length)) : target.subarray(0, length);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+    limits.signal?.removeEventListener("abort", onAbort);
     // An exception raised inside for-await (e.g. overflow) can finish the
     // iterator before an asynchronous _destroy callback completes. Hold the
     // enclosing thumbnail admission reservation until this source really closes;

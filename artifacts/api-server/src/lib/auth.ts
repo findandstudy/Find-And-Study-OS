@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { db, auditLogsTable, usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { getEffectivePermissionSet } from "./permissions";
+import { logOperationalError } from "./operationalLog";
 
 export type AuthUser = {
   id: number;
@@ -144,6 +145,6 @@ export function logAudit(
     // Legacy callers that intentionally treat audit as diagnostic remain
     // non-throwing. High-impact callers await this promise so the insert is no
     // longer deferred beyond the request lifecycle.
-    console.error("[audit] Failed to write audit log:", err);
+    logOperationalError("audit.write_failed", err);
   });
 }

@@ -691,6 +691,7 @@
     "becomePartner": "成为合作伙伴"
   },
   "common": {
+    "documentProcessingFailed": "无法处理文件，或文件超出 ZIP/PDF 限制。请选择更少或更小的文件，稍后重试。",
     "latinOnlyName": "姓名只能使用拉丁字母。请移除非拉丁字符（例如阿拉伯字母、西里尔字母）。",
     "goHome": "返回首页",
     "learnMore": "了解更多",
