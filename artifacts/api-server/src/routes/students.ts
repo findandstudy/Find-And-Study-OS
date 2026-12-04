@@ -400,9 +400,9 @@ router.get("/students/:id/photo", photoAccessGuard, async (req, res): Promise<vo
     res.redirect(302, url);
     return;
   }
-  // Use private caching so a shared proxy cannot serve one user's photo to
-  // another user who happens to request the same URL.
-  res.set("Cache-Control", "private, max-age=300");
+  // This can be an original PDF/identity document, including the thumbnail's
+  // protected fallback. Recheck access rather than caching the source bytes.
+  res.set("Cache-Control", "private, no-store");
   try {
     const sent = await streamDocumentToResponse(photoDoc, res);
     if (!sent && !res.headersSent) res.status(404).json({ error: "No photo" });

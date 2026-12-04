@@ -265,13 +265,16 @@ test("SP-9: recompute follows LATEST doc — newer unservable data: hides older 
   }
 });
 
-test("SP-10: valid inline PDF uses the protected source if both server renderers are unavailable", async () => {
+test("SP-10: valid PDF outside the portable aspect budget uses the protected source without external renderers", async () => {
   await setup();
   const realPath = process.env.PATH;
   const noRenderers = await mkdtemp(join(tmpdir(), "photo-no-renderers-"));
   try {
     const pdf = await PDFDocument.create();
-    pdf.addPage([140, 180]).drawRectangle({ x: 0, y: 0, width: 140, height: 180, color: rgb(0.7, 0.2, 0.1) });
+    // PATH only disables the external binaries; it does not disable the portable
+    // renderer. This valid page would render to <1px wide at the bounded 512px
+    // canvas size, so the portable renderer also takes its documented fallback.
+    pdf.addPage([1, 14400]).drawRectangle({ x: 0, y: 0, width: 1, height: 14400, color: rgb(0.7, 0.2, 0.1) });
     await insertDoc({ mimeType: "application/pdf", fileData: Buffer.from(await pdf.save()).toString("base64") });
     const base = "/api/students/" + studentId + "/photo";
     process.env.PATH = noRenderers;
@@ -287,6 +290,7 @@ test("SP-10: valid inline PDF uses the protected source if both server renderers
     const raw = await apiReq("GET", optIn.headers.location!);
     assert.equal(raw.status, 200);
     assert.equal(raw.headers["content-type"], "application/pdf");
+    assert.equal(raw.headers["cache-control"], "private, no-store");
     assert.ok(String(raw.body).startsWith("%PDF-"));
 
     const previousUser = currentUser;

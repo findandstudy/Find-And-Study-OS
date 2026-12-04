@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+
+assert.equal(process.env.DATABASE_URL, "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
+assert.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
+assert.equal(process.env.ALLOW_LIVE_INTEGRATIONS, "false");
+assert.equal(process.env.EMAIL_DELIVERY_DISABLED, "true");
+
+test("document boundaries, delete races and atomic audit on real PostgreSQL", async (t) => {
+  const { db, pool, usersTable, studentsTable, documentsTable, branchesTable } = await import("@workspace/db");
+  assert.deepEqual((await pool.query("SELECT current_database() name,current_user role")).rows[0], { name: "fasos_apply_local", role: "fas_migrator" });
+  const { default: express } = await import("express");
+  const { default: router } = await import("../src/routes/documents");
+  const { feedBus } = await import("../src/lib/feedBus");
+  const run = randomUUID();
+  const [branchA, branchB] = await db.insert(branchesTable).values([{ name: `TEST A ${run}` }, { name: `TEST B ${run}` }]).returning();
+  const [staff, admin] = await db.insert(usersTable).values([
+    { email: `TEST-staff-${run}@findandstudy.com`, role: "staff", isActive: true, branchId: branchA.id, permissionOverrides: { "records.view_others": false } },
+    { email: `TEST-admin-${run}@findandstudy.com`, role: "super_admin", isActive: true },
+  ]).returning();
+  const [own, otherBranch, unassignedOtherBranch] = await db.insert(studentsTable).values([
+    { firstName: "TEST", lastName: run, branchId: branchA.id, assignedToId: staff.id },
+    { firstName: "TEST", lastName: run, branchId: branchB.id, assignedToId: staff.id },
+    { firstName: "TEST", lastName: run, branchId: branchB.id },
+  ]).returning();
+  async function doc(studentId = own.id) {
+    return (await db.insert(documentsTable).values({ studentId, name: "TEST DOCUMENT", type: "other", status: "pending" }).returning())[0];
+  }
+  const app = express(); app.use(express.json());
+  app.use((req, _res, next) => { req.user = { ...(req.header("x-test-admin") ? admin : staff), effectivePermissions: req.header("x-test-view-others") ? ["records.view_others"] : [] } as any; next(); });
+  app.use("/api", router);
+  app.get("/api/test-unrelated", (_req, res) => res.json({ ok: true }));
+  app.use((_err: unknown, _req: any, res: any, _next: any) => res.status(500).json({ error: "TEST INJECTED FAILURE" }));
+  const server = app.listen(0, "127.0.0.1"); await once(server, "listening");
+  const origin = `http://127.0.0.1:${(server.address() as any).port}`;
+  async function call(method: string, path: string, body?: unknown, asAdmin = false, viewOthers = false) {
+    const r = await fetch(origin + path, { method, headers: { "content-type": "application/json", ...(asAdmin ? { "x-test-admin": "1" } : {}), ...(viewOthers ? { "x-test-view-others": "1" } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const raw = await r.text(); return { status: r.status, body: raw ? JSON.parse(raw) : null, cache: r.headers.get("cache-control") };
+  }
+  async function row(id: number) { return (await pool.query("SELECT student_id,deleted_at FROM documents WHERE id=$1", [id])).rows[0]; }
+  try {
+    await t.test("assigned and unassigned records cannot cross the staff branch boundary", async () => {
+      for (const student of [otherBranch, unassignedOtherBranch]) {
+        const d = await doc(student.id);
+        assert.equal((await call("GET", `/api/documents/${d.id}`)).status, 404);
+        assert.equal((await call("GET", `/api/documents/${d.id}`, undefined, false, true)).status, 404);
+        assert.equal((await call("GET", `/api/documents/${d.id}/download`)).status, 404);
+        assert.equal((await call("GET", `/api/students/${student.id}/documents`)).status, 404);
+        assert.equal((await call("GET", `/api/students/${student.id}/documents/${d.id}/download`)).status, 404);
+        assert.equal((await call("GET", `/api/documents/download-zip/${student.id}`)).status, 404);
+        assert.equal((await call("POST", `/api/documents/${d.id}/extract`, {})).status, 404);
+        assert.equal((await call("DELETE", `/api/documents/${d.id}`)).status, 404);
+        assert.equal((await row(d.id)).deleted_at, null);
+        assert.equal((await call("GET", `/api/documents/${d.id}`, undefined, true)).status, 200);
+        assert.ok(!(await call("GET", "/api/documents")).body.some((listed: any) => listed.id === d.id));
+      }
+    });
+    await t.test("private document responses cannot be reused from a browser cache", async () => {
+      const d = await doc(); const r = await call("GET", `/api/documents/${d.id}`);
+      assert.equal(r.status, 200); assert.match(r.cache ?? "", /no-store/);
+      assert.equal((await call("GET", "/api/test-unrelated")).cache, null, "document middleware must not alter unrelated API caching");
+    });
+    await t.test("bulk IDs are bounded and validated completely before any deletion", async () => {
+      for (const invalid of ["suffix", 1.5, true, {}, [1]]) {
+        const d = await doc();
+        const ids = [d.id, typeof invalid === "string" ? `${d.id}suffix` : invalid];
+        assert.equal((await call("POST", "/api/documents/bulk-delete", { ids })).status, 400);
+        assert.equal((await row(d.id)).deleted_at, null);
+      }
+      const d = await doc();
+      assert.equal((await call("POST", "/api/documents/bulk-delete", { ids: Array(2001).fill(d.id) })).status, 400);
+      assert.equal((await row(d.id)).deleted_at, null);
+      assert.equal((await call("DELETE", `/api/documents/${d.id}suffix`)).status, 400);
+      assert.equal((await row(d.id)).deleted_at, null);
+    });
+    for (const bulk of [false, true]) await t.test(`${bulk ? "bulk" : "single"} delete cannot follow a concurrent ownership move`, async () => {
+      const d = await doc(), peer = await doc();
+      const blocker = await pool.connect(); let open = false; let pending: Promise<any> | undefined;
+      try {
+        await blocker.query("BEGIN"); open = true;
+        await blocker.query("SELECT id FROM documents WHERE id=$1 FOR UPDATE", [d.id]);
+        pending = bulk ? call("POST", "/api/documents/bulk-delete", { ids: [d.id, peer.id] }) : call("DELETE", `/api/documents/${d.id}`);
+        let waiting = false;
+        for (let i = 0; i < 80; i++) {
+          const q = await pool.query("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query ILIKE '%documents%') waiting");
+          if (q.rows[0].waiting) { waiting = true; break; } await delay(25);
+        }
+        assert.ok(waiting, "request must reach a real PostgreSQL lock wait");
+        await blocker.query("UPDATE documents SET student_id=$1 WHERE id=$2", [otherBranch.id, d.id]);
+        await blocker.query("COMMIT"); open = false;
+        const r = await pending; assert.equal(r.status, 409);
+        assert.equal((await row(d.id)).student_id, otherBranch.id);
+        assert.equal((await row(d.id)).deleted_at, null);
+        assert.equal((await row(peer.id)).deleted_at, null, "a rejected bulk command must roll back every member");
+      } finally { if (open) await blocker.query("ROLLBACK"); blocker.release(); if (pending) await pending; }
+    });
+    await t.test("audit failure rolls back both single and bulk deletes", async () => {
+      const fn = `test_doc_audit_${run.replaceAll("-", "")}`;
+      await pool.query(`CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action IN ('delete_document','bulk_delete_documents') THEN RAISE EXCEPTION 'TEST AUDIT FAILURE'; END IF; RETURN NEW; END $$; CREATE TRIGGER ${fn} BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION ${fn}()`);
+      try {
+        for (const bulk of [false, true]) {
+          const d = await doc(), peer = await doc();
+          const r = bulk ? await call("POST", "/api/documents/bulk-delete", { ids: [d.id, peer.id] }) : await call("DELETE", `/api/documents/${d.id}`);
+          assert.equal(r.status, 500); assert.equal((await row(d.id)).deleted_at, null); assert.equal((await row(peer.id)).deleted_at, null);
+        }
+      } finally { await pool.query(`DROP TRIGGER ${fn} ON audit_logs; DROP FUNCTION ${fn}()`); }
+    });
+    for (const bulk of [false, true]) await t.test(`${bulk ? "bulk" : "single"} delete rechecks a concurrent student branch transfer`, async () => {
+      const d = await doc(); const blocker = await pool.connect(); let open = false; let pending: Promise<any> | undefined;
+      try {
+        await blocker.query("BEGIN"); open = true;
+        await blocker.query("SELECT id FROM students WHERE id=$1 FOR UPDATE", [own.id]);
+        pending = bulk ? call("POST", "/api/documents/bulk-delete", { ids: [d.id] }) : call("DELETE", `/api/documents/${d.id}`);
+        let waiting = false;
+        for (let i = 0; i < 80; i++) {
+          const q = await pool.query("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query ILIKE '%students%') waiting");
+          if (q.rows[0].waiting) { waiting = true; break; } await delay(25);
+        }
+        assert.ok(waiting, "request must lock the authorized student binding");
+        await blocker.query("UPDATE students SET branch_id=$1 WHERE id=$2", [branchB.id, own.id]);
+        await blocker.query("COMMIT"); open = false;
+        assert.equal((await pending).status, 409); assert.equal((await row(d.id)).deleted_at, null);
+      } finally {
+        if (open) await blocker.query("ROLLBACK"); blocker.release(); if (pending) await pending;
+        await pool.query("UPDATE students SET branch_id=$1 WHERE id=$2", [branchA.id, own.id]);
+      }
+    });
+    await t.test("ownerless deletion requires admin; same-branch and legacy null-branch access remain", async () => {
+      const orphan = (await db.insert(documentsTable).values({ name: "TEST ORPHAN", type: "other" }).returning())[0];
+      assert.equal((await call("DELETE", `/api/documents/${orphan.id}`)).status, 403);
+      assert.equal((await row(orphan.id)).deleted_at, null);
+      assert.equal((await call("DELETE", `/api/documents/${orphan.id}`, undefined, true)).status, 204);
+      const [global] = await db.insert(studentsTable).values({ firstName: "TEST", lastName: run, assignedToId: staff.id }).returning();
+      const d = await doc(global.id); assert.equal((await call("GET", `/api/documents/${d.id}`)).status, 200);
+      assert.equal((await call("DELETE", `/api/documents/${d.id}`)).status, 204);
+      const [otherAssigned] = await db.insert(studentsTable).values({ firstName: "TEST", lastName: run, assignedToId: admin.id, branchId: branchA.id }).returning();
+      const other = await doc(otherAssigned.id);
+      assert.equal((await call("GET", `/api/documents/${other.id}`)).status, 403);
+      assert.equal((await call("GET", `/api/documents/${other.id}`, undefined, false, true)).status, 200);
+    });
+    await t.test("authorized single and deduplicated bulk deletes retain atomic audit receipts", async () => {
+      const d = await doc();
+      assert.equal((await call("DELETE", `/api/documents/${d.id}`)).status, 204);
+      assert.ok((await row(d.id)).deleted_at);
+      assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE action='delete_document' AND resource_id=$1", [d.id])).rows[0].n, 1);
+      const a = await doc(), b = await doc();
+      const r = await call("POST", "/api/documents/bulk-delete", { ids: [a.id, b.id, a.id] });
+      assert.equal(r.status, 200); assert.equal(r.body.deleted, 2);
+      assert.ok((await row(a.id)).deleted_at); assert.ok((await row(b.id)).deleted_at);
+    });
+  } finally { await new Promise<void>(r => server.close(() => r())); await feedBus.shutdown(); await pool.end(); }
+});

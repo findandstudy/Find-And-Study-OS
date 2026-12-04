@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-04",
+  "target": "staging",
+  "runtimeCommit": "0d74cc1fed4d53af027ea2f04a90999acecd5afa",
+  "releaseId": "staging-20261204T195616Z-0d74cc1fed4d",
+  "jobs": [
+    {
+      "name": "typecheck",
+      "exitCode": 0,
+      "seconds": 28.75
+    },
+    {
+      "name": "security",
+      "exitCode": 0,
+      "seconds": 76.16
+    },
+    {
+      "name": "owned-corridors",
+      "exitCode": 0,
+      "seconds": 31.82
+    },
+    {
+      "name": "document-neighbor",
+      "exitCode": 0,
+      "seconds": 4.25
+    },
+    {
+      "name": "rbac-neighbor",
+      "exitCode": 0,
+      "seconds": 4.65
+    },
+    {
+      "name": "photo-neighbor",
+      "exitCode": 0,
+      "seconds": 4.84
+    },
+    {
+      "name": "photo-thumbnail",
+      "exitCode": 0,
+      "seconds": 1.38
+    },
+    {
+      "name": "api-build",
+      "exitCode": 0,
+      "seconds": 1.69
+    },
+    {
+      "name": "role-inventory",
+      "exitCode": 0,
+      "seconds": 0.17
+    },
+    {
+      "name": "writer-inventory",
+      "exitCode": 0,
+      "seconds": 0.6
+    }
+  ],
+  "stagedAccess": {
+    "checks": 96,
+    "pass": 96,
+    "businessMutations": 0
+  },
+  "documentChecks": {
+    "releaseId": "staging-20261204T195616Z-0d74cc1fed4d",
+    "businessMutations": 0,
+    "listNoStore": true,
+    "existingSelfDocumentCount": 2,
+    "existingDocumentDownload200": true,
+    "downloadNoStore": true,
+    "foreignStudentDenied": true,
+    "revokedSessionDenied": true
+  },
+  "boundedHttps": {
+    "requests": 54,
+    "successes": 54,
+    "maxConcurrency": 3,
+    "loadCertification": false
+  },
+  "preservation": {
+    "tables": 31,
+    "storageFiles": 374,
+    "matchedBeforeAfter": true,
+    "settingsPreserved": true,
+    "otherVpsContainersUnchanged": true,
+    "applyModified": false
+  },
+  "backup": {
+    "bytes": 22971410,
+    "sha256": "1963f72a0466ff0f5a908b96b1dcd285a2933604b4379faec66d3bbb7bcae808",
+    "sameHostIsolatedDbRestoreTables": 10,
+    "elapsedSeconds": 7.39,
+    "offsiteVerified": false
+  },
+  "ledger": {
+    "before": 155,
+    "after": 155,
+    "newMigration": false
+  },
+  "runtimeBoundary": {
+    "uidGid": "10042:10042",
+    "readonly": true,
+    "capDrop": [
+      "ALL"
+    ],
+    "noNewPrivileges": true,
+    "cpus": 2,
+    "memoryBytes": 2147483648,
+    "pids": 256,
+    "restartCount": 0,
+    "healthy": true
+  },
+  "ui": {
+    "existingSyntheticDocumentDownload": true,
+    "releaseObserved": true,
+    "consoleErrorsAfterHealthy": 0,
+    "transient502DuringReplacement": true
+  },
+  "canonicalImageFrontendTests": {
+    "pass": 246,
+    "fail": 0
+  },
+  "ci": "Deferred by user; no manual rerun; no green-CI claim",
+  "independentSecuritySignoff": false,
+  "localFixtureCleanup": true,
+  "remainingWork": "See prioritized table in STAGING_SECURITY_QUALITY_2026-12-04.md"
+}
