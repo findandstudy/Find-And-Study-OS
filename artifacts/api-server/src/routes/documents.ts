@@ -1,5 +1,5 @@
 import { areEquivalentDocTypes } from "@workspace/doc-equivalence";
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request } from "express";
 import { db, documentsTable, studentsTable, applicationsTable, applicationStageDocumentsTable } from "@workspace/db";
 import { eq, and, inArray, desc, isNull, isNotNull, or, sql } from "drizzle-orm";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
@@ -35,6 +35,43 @@ async function fetchFileKeyBytes(fileKey: string): Promise<Buffer> {
 const router: IRouter = Router();
 
 const DOC_PATCH_FIELDS = ["name", "type", "status", "studentId", "applicationId", "notes"];
+
+/** A source record being visible does not authorize moving it to another owner. */
+async function checkDocumentMutationBinding(
+  req: Request,
+  studentValue: unknown,
+  applicationValue: unknown,
+  resolveStudentFromApplication = false,
+): Promise<
+  | { ok: true; studentId: number | null; applicationId: number | null }
+  | { ok: false; status: number; error: string; code?: string }
+> {
+  const ownerId = (value: unknown): number | null | undefined => {
+    if (value == null) return null;
+    if (typeof value !== "number" && (typeof value !== "string" || !/^\d+$/.test(value))) return undefined;
+    const number = Number(value);
+    return Number.isSafeInteger(number) && number > 0 ? number : undefined;
+  };
+  let studentId = ownerId(studentValue);
+  const applicationId = ownerId(applicationValue);
+  if (studentId === undefined || applicationId === undefined) {
+    return { ok: false, status: 400, error: "Invalid document owner" };
+  }
+  if (applicationId !== null) {
+    const [application] = await db.select({ studentId: applicationsTable.studentId })
+      .from(applicationsTable).where(and(eq(applicationsTable.id, applicationId), isNull(applicationsTable.deletedAt)));
+    if (!application) return { ok: false, status: 404, error: "Application not found" };
+    if (studentId === null && resolveStudentFromApplication) studentId = application.studentId;
+    if (studentId !== application.studentId) {
+      return { ok: false, status: 409, error: "Student and application do not match", code: "DOCUMENT_APPLICATION_MISMATCH" };
+    }
+  }
+  if (!(ADMIN_ROLES as readonly string[]).includes(req.user!.role) && studentId !== null) {
+    const access = await assertCanAccessStudent(req, studentId);
+    if (!access.ok) return access;
+  }
+  return { ok: true, studentId, applicationId };
+}
 
 function isValidHttpUrl(value: string): boolean {
   try {
@@ -206,6 +243,16 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
     }
   }
 
+  // Staff uploads must use the same student scope as document reads. Check before
+  // storage validation/recompression and before retiring an earlier document.
+  if (isStaff && !(ADMIN_ROLES as readonly string[]).includes(user.role)) {
+    const binding = await checkDocumentMutationBinding(req, studentId, applicationId, true);
+    if (!binding.ok) {
+      res.status(binding.status).json({ error: binding.error, ...(binding.code ? { code: binding.code } : {}) });
+      return;
+    }
+  }
+
   // An authorized student and an authorized application must still be the same pair.
   if (applicationId && studentId) {
     const [boundApp] = await db.select({studentId: applicationsTable.studentId}).from(applicationsTable).where(and(eq(applicationsTable.id,Number(applicationId)),isNull(applicationsTable.deletedAt)));
@@ -234,8 +281,10 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
   // Authorize the object before reading, validating, deleting or recompressing
   // its bytes. Rejecting a foreign key only after validation would let callers
   // alter another uploader's object through the rejected-upload cleanup path.
-  // Preserve the existing staff allowance and non-staff ownership requirement.
-  if (fileKey && !isStaff) {
+  // Registration consumes a finalized grant issued to this caller below. Apply
+  // that same uploader boundary before any byte read or rejected-file cleanup,
+  // including staff: rejecting the grant afterwards cannot undo storage writes.
+  if (fileKey) {
     const owned = await callerOwnsObject(user.id, fileKey);
     if (!owned) {
       console.warn("[DOCUMENTS] upload object ownership denied");
@@ -827,8 +876,31 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), async (
     const access = await assertCanAccessStudent(req, existingDoc.studentId);
     if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
   }
-  const [doc] = await db.update(documentsTable).set(updates).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt))).returning();
-  if (!doc) { res.status(404).json({ error: "Document not found" }); return; }
+  const targetStudentId = updates.studentId !== undefined ? updates.studentId : existingDoc.studentId;
+  const targetApplicationId = updates.applicationId !== undefined ? updates.applicationId : existingDoc.applicationId;
+  // An ownerless document is a different visibility scope. Non-admin staff may
+  // not detach a private student document into that shared legacy scope.
+  if (!isAdmin && existingDoc.studentId && targetStudentId === null) {
+    res.status(403).json({ error: "Removing document ownership requires an administrator" });
+    return;
+  }
+  const binding = await checkDocumentMutationBinding(req, targetStudentId, targetApplicationId);
+  if (!binding.ok) {
+    res.status(binding.status).json({ error: binding.error, ...(binding.code ? { code: binding.code } : {}) });
+    return;
+  }
+  if (updates.studentId !== undefined) updates.studentId = binding.studentId;
+  if (updates.applicationId !== undefined) updates.applicationId = binding.applicationId;
+  // Recheck the exact authorized source binding in the write predicate. An
+  // administrator can move the document while this request waits on its row;
+  // a stale authorization must not mutate that new owner's document.
+  const [doc] = await db.update(documentsTable).set(updates).where(and(
+    eq(documentsTable.id, id),
+    isNull(documentsTable.deletedAt),
+    existingDoc.studentId === null ? isNull(documentsTable.studentId) : eq(documentsTable.studentId, existingDoc.studentId),
+    existingDoc.applicationId === null ? isNull(documentsTable.applicationId) : eq(documentsTable.applicationId, existingDoc.applicationId),
+  )).returning();
+  if (!doc) { res.status(409).json({ error: "Document ownership changed; reload before editing", code: "DOCUMENT_BINDING_CHANGED" }); return; }
   await logAudit(req.user!.id, "update_document", "document", id, updates, req.ip);
 
   if (updates.status && existingDoc && updates.status !== existingDoc.status) {

@@ -2,7 +2,7 @@ import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { maybeReconcileVisaSubject } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { db, auditLogsTable, studentsTable, documentsTable, usersTable, agentsTable, applicationsTable, applicationStageDocumentsTable, pipelineStagesTable, notesTable, followUpsTable, leadsTable, invoicesTable, commissionsTable, serviceFeesTable, settingsTable, softDelete, studentEducationRecordsTable, educationRecordsTable, lifecycleCascadeStateTable } from "@workspace/db";
-import { eq, ilike, or, sql, and, lt, lte, gte, desc, asc, inArray, isNotNull, isNull, ne } from "drizzle-orm";
+import { eq, ilike, or, sql, and, lt, lte, gte, desc, asc, inArray, isNotNull, isNull, ne, getTableColumns } from "drizzle-orm";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { STAFF_ROLES, ADMIN_ROLES, AGENT_ROLES, isAgentRole } from "../lib/roles";
 import { getAgentVisibleIds, getAgentRecord } from "../lib/agentVisibility";
@@ -98,10 +98,13 @@ function addDateRangeCondition(conditions: any[], column: any, range?: string): 
   }
 }
 
+const selfProfileVersion = sql<string>`to_char(${studentsTable.updatedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
 router.get("/students/me", requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
-  const [student] = await db.select().from(studentsTable).where(and(eq(studentsTable.userId, userId), isNull(studentsTable.deletedAt)));
+  const [student] = await db.select({ ...getTableColumns(studentsTable), profileVersion: selfProfileVersion }).from(studentsTable).where(and(eq(studentsTable.userId, userId), isNull(studentsTable.deletedAt)));
   if (!student) { res.status(404).json({ error: "Student profile not found" }); return; }
+  res.setHeader("Cache-Control", "private, no-store");
   res.json(student);
 });
 
@@ -303,34 +306,51 @@ router.put("/students/me", requireAuth, async (req, res): Promise<void> => {
   }
   Object.assign(data, normData);
 
-  const [existing] = await db.select().from(studentsTable).where(eq(studentsTable.userId, userId));
-  if (await rejectInvalidExamScores(res, data, existing)) return;
-  if (existing) {
+  const expected = req.body.expectedProfileVersion;
+  if (expected === undefined) {
+    res.status(428).json({ error: "Reload the student profile before saving", code: "PROFILE_VERSION_REQUIRED" }); return;
+  }
+  if (expected !== null && (typeof expected !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(expected))) {
+    res.status(400).json({ error: "Invalid profile version", code: "PROFILE_VERSION_INVALID" }); return;
+  }
+  const result = await db.transaction(async (tx) => {
+    // Lock the stable user row too: students.user_id has no uniqueness constraint
+    // in this legacy schema, and two first saves must not create two profiles.
+    // NO KEY UPDATE stays compatible with FK KEY SHARE checks in other commands.
+    const [user] = await tx.select().from(usersTable).where(eq(usersTable.id, userId)).for("no key update");
+    if (!user) return { status: 404, body: { error: "User not found" } };
+    const existingRows = await tx.select({ ...getTableColumns(studentsTable), profileVersion: selfProfileVersion })
+      .from(studentsTable).where(eq(studentsTable.userId, userId)).for("no key update");
+    if (existingRows.length > 1 || existingRows[0]?.deletedAt) {
+      return { status: 409, body: { error: "Student profile requires support review", code: "PROFILE_STATE_CONFLICT" } };
+    }
+    const existing = existingRows[0];
+    if ((existing?.profileVersion ?? null) !== expected) {
+      return { status: 409, body: { error: "The profile changed in another session. Reload the latest profile before saving; your edits have not been saved.", code: "PROFILE_VERSION_CONFLICT" } };
+    }
+    if (await rejectInvalidExamScores(res, data, existing, tx)) return null;
     const residence = resolveResidenceAddress({
-      address: data.address ?? existing.address,
-      addressCity: data.addressCity ?? existing.addressCity,
-      postalCode: data.postalCode ?? existing.postalCode,
-      nationality: data.nationality ?? existing.nationality,
+      address: data.address ?? existing?.address,
+      addressCity: data.addressCity ?? existing?.addressCity,
+      postalCode: data.postalCode ?? existing?.postalCode,
+      nationality: data.nationality ?? existing?.nationality,
     });
     data.addressCity = residence.addressCity;
     data.postalCode = residence.postalCode;
-    const [updated] = await db.update(studentsTable).set(data).where(eq(studentsTable.id, existing.id)).returning();
-    res.json(updated);
-  } else {
-    const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
-    if (!user) { res.status(404).json({ error: "User not found" }); return; }
-    const residence = resolveResidenceAddress(data);
-    const [created] = await db.insert(studentsTable).values({
-      userId,
-      firstName: (data.firstName as string) || user.firstName || "",
-      lastName: (data.lastName as string) || user.lastName || "",
-      email: user.email || "",
-      ...data,
-      addressCity: residence.addressCity,
-      postalCode: residence.postalCode,
-    }).returning();
-    res.json(created);
-  }
+    const returning = { ...getTableColumns(studentsTable), profileVersion: selfProfileVersion };
+    const [saved] = existing
+      ? await tx.update(studentsTable).set({ ...data,
+          updatedAt: sql`greatest(clock_timestamp(), ${studentsTable.updatedAt} + interval '1 microsecond')`,
+        }).where(and(eq(studentsTable.id, existing.id), eq(studentsTable.userId, userId), isNull(studentsTable.deletedAt))).returning(returning)
+      : await tx.insert(studentsTable).values({
+          userId, firstName: (data.firstName as string) || user.firstName || "",
+          lastName: (data.lastName as string) || user.lastName || "", email: user.email || "", ...data,
+        }).returning(returning);
+    await tx.insert(auditLogsTable).values({ userId, action: existing ? "update_self_student_profile" : "create_self_student_profile",
+      resource: "student", resourceId: saved.id, changes: JSON.stringify({ fields: Object.keys(data) }), ipAddress: req.ip || null });
+    return { status: 200, body: saved };
+  });
+  if (result) res.status(result.status).json(result.body);
 });
 
 // Photo access guard: allow either a normal authenticated session OR a valid
@@ -1864,7 +1884,12 @@ router.post("/students/:id/restore", requireAuth, requireRole("super_admin", "ad
   if (!student?.deletedAt) { res.status(404).json({ error: "Archived student not found" }); return; }
 
   const restored = await db.transaction(async (tx) => {
-    const deletedAt = student.deletedAt!;
+    // Keep PostgreSQL microseconds: a JavaScript Date truncates the shared
+    // archive transaction timestamp and would leave its children archived.
+    const [locked] = await tx.select({ exactDeletedAt: sql<string>`${studentsTable.deletedAt}::text` })
+      .from(studentsTable).where(and(eq(studentsTable.id, id), isNotNull(studentsTable.deletedAt))).for("update");
+    if (!locked?.exactDeletedAt) throw Object.assign(new Error("Archived student changed; refresh before restoring"), { status: 409 });
+    const deletedAt = sql`${locked.exactDeletedAt}::timestamptz`;
     const apps = await tx.select({ id: applicationsTable.id }).from(applicationsTable)
       .where(and(eq(applicationsTable.studentId, id), eq(applicationsTable.deletedAt, deletedAt)));
     const appIds = apps.map((row) => row.id);

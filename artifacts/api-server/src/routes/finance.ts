@@ -1,4 +1,7 @@
+import { commissionNetByCurrency, mergeCurrencyAmounts, singleCurrencyAmount, addCurrencyAmount, type CurrencyAmounts } from "@workspace/api-zod";
+import { sparsePartial } from "../lib/zodPatch";
 import { Router, type IRouter } from "express";
+import { splitEvenMoneyInstallments } from "../lib/moneyInstallments";
 import { createHash } from "node:crypto";
 import { db, auditLogsTable, invoicesTable, commissionsTable, serviceFeesTable, financialTransactionsTable, financeMutationRequestsTable, agentsTable, programsTable, universitiesTable, usersTable, studentsTable, applicationsTable, settingsTable, staffCommissionsTable, staffCommissionPayoutsTable } from "@workspace/db";
 import { eq, sql, and, desc, asc, inArray, isNull, or } from "drizzle-orm";
@@ -55,10 +58,9 @@ const invoiceCreateSchema = z.object({
   dueDate: z.coerce.date().optional().nullable(),
   notes: z.string().trim().max(4000).optional().nullable(),
 });
-const invoiceUpdateSchema = invoiceCreateSchema
+const invoiceUpdateSchema = sparsePartial(invoiceCreateSchema
   .omit({ studentId: true })
-  .extend({ paidAt: z.coerce.date().optional().nullable() })
-  .partial()
+  .extend({ paidAt: z.coerce.date().optional().nullable() }))
   .refine((value) => Object.keys(value).length > 0, "At least one field is required");
 
 function isConfirmedCommissionStatus(status: string | null | undefined): boolean {
@@ -176,6 +178,11 @@ function normCurrency(c: any): string {
 }
 
 type CommBucket = {
+  allProgramFees: number;
+  allUniversityCommission: number;
+  allAgentCommission: number;
+  allSubAgentCommission: number;
+  allStaffCommission: number;
   potentialUniversityCommission: number;
   potentialAgentCommission: number;
   confirmedUniversityCommission: number;
@@ -200,6 +207,7 @@ type CommBucket = {
 };
 function emptyCommBucket(): CommBucket {
   return {
+    allProgramFees: 0, allUniversityCommission: 0, allAgentCommission: 0, allSubAgentCommission: 0, allStaffCommission: 0,
     potentialUniversityCommission: 0, potentialAgentCommission: 0,
     confirmedUniversityCommission: 0, confirmedAgentCommission: 0,
     totalUniversityCommission: 0, totalUniversityCollected: 0,
@@ -224,6 +232,16 @@ function buildCommissionsByCurrency(rows: any[]): Record<string, CommBucket> {
     const saAmt = toNum(c.subAgentCommissionAmount);
     const saPaid = toNum(c.subAgentPaid);
     const staffAmt = toNum(c.staffCommissionAmount);
+    // Read-only gross projections retain the listing's all-active-row scope,
+    // including potential rows. Confirmed finance buckets below are unchanged.
+    b.allProgramFees += toNum(c.programFee);
+    b.allUniversityCommission += uAmt;
+    b.allAgentCommission += aAmt;
+    b.allSubAgentCommission += saAmt;
+    if (staffAmt !== 0) {
+      const staffCurrency = normCurrency(c.staffCommissionCurrency || c.currency);
+      (buckets[staffCurrency] ?? (buckets[staffCurrency] = emptyCommBucket())).allStaffCommission += staffAmt;
+    }
     if (c.status === "potential") {
       b.potentialUniversityCommission += uAmt;
       b.potentialAgentCommission += aAmt;
@@ -235,12 +253,18 @@ function buildCommissionsByCurrency(rows: any[]): Record<string, CommBucket> {
       b.totalAgentPaid += aPaid;
       b.totalSubAgentCommission += saAmt;
       b.totalSubAgentPaid += saPaid;
-      b.totalNetAgency += uAmt - aAmt - saAmt - staffAmt;
+      for (const [code, amount] of Object.entries(commissionNetByCurrency(c))) {
+        const netBucket = buckets[code] ?? (buckets[code] = emptyCommBucket());
+        netBucket.totalNetAgency += amount;
+      }
       b.totalOffsetAmount += toNum(c.offsetAmount);
       b.paidToAgents += aPaid;
       b.paidToSubAgents += saPaid;
       b.collectedFromUniversities += uColl;
-      b.totalStaffCommission += staffAmt;
+      if (staffAmt !== 0) {
+        const staffCurrency = normCurrency(c.staffCommissionCurrency || c.currency);
+        (buckets[staffCurrency] ?? (buckets[staffCurrency] = emptyCommBucket())).totalStaffCommission += staffAmt;
+      }
       b.confirmedUniversityCommission += uAmt;
       b.confirmedAgentCommission += aAmt;
       b.pendingToCollect += (uAmt - uColl);
@@ -249,6 +273,10 @@ function buildCommissionsByCurrency(rows: any[]): Record<string, CommBucket> {
     }
   }
   return buckets;
+}
+
+function commissionBucketAmounts(buckets: Record<string, CommBucket>, field: keyof CommBucket): CurrencyAmounts {
+  return Object.fromEntries(Object.entries(buckets).filter(([, bucket]) => Number(bucket[field] ?? 0) !== 0).map(([code, bucket]) => [code, Number(bucket[field] ?? 0)]));
 }
 
 type FeeBucket = {
@@ -758,6 +786,7 @@ router.get("/finance/staff-payables", requireAuth, requireRole(...FINANCE_ROLES)
       SELECT COALESCE(SUM(p.amount::numeric), 0) AS paid
       FROM staff_commission_payouts p
       WHERE p.commission_id = c.id AND p.deleted_at IS NULL
+        AND p.currency = COALESCE(NULLIF(c.staff_commission_currency, ''), c.currency, 'USD')
     ) paid_sub ON true
     WHERE c.staff_user_id IS NOT NULL
       AND c.status NOT IN ('potential', 'excluded')
@@ -784,83 +813,75 @@ const staffCommissionPaymentBodySchema = z.object({
 router.post("/finance/staff-commission-payment", requireAuth, requireRole(...FINANCE_ROLES), validate({ body: staffCommissionPaymentBodySchema }), async (req, res): Promise<void> => {
   const { staffUserId, currency, amount, transactionDate, reference, attachmentUrl, notes } =
     getValidated<{ body: typeof staffCommissionPaymentBodySchema }>(req).body;
-
-  const [staffUser] = await db.select({ id: usersTable.id, firstName: usersTable.firstName, lastName: usersTable.lastName })
-    .from(usersTable).where(eq(usersTable.id, staffUserId));
-  if (!staffUser) {
-    res.status(400).json({ error: "Staff user not found" });
-    return;
-  }
-
-  const commRows = await db.select().from(commissionsTable)
-    .where(and(
-      eq(commissionsTable.staffUserId, staffUserId),
-      eq(commissionsTable.staffCommissionCurrency, currency),
-      sql`${commissionsTable.status} IN ('confirmed', 'collected_partial', 'collected_full', 'settled')`,
-      sql`${commissionsTable.staffCommissionAmount}::numeric > 0`,
-    ))
-    .orderBy(asc(commissionsTable.confirmedAt), asc(commissionsTable.id));
-
-  if (commRows.length === 0) {
-    res.status(400).json({ error: "No staff commission balance for this staff/currency" });
-    return;
-  }
-
-  const commIds = commRows.map(r => r.id);
-  const payoutRows = await db.select({
-    commissionId: staffCommissionPayoutsTable.commissionId,
-    total: sql<string>`COALESCE(SUM(${staffCommissionPayoutsTable.amount}::numeric), 0)`,
-  }).from(staffCommissionPayoutsTable)
-    .where(and(
-      inArray(staffCommissionPayoutsTable.commissionId, commIds),
-      isNull(staffCommissionPayoutsTable.deletedAt),
-    ))
-    .groupBy(staffCommissionPayoutsTable.commissionId);
-
-  const payoutByComm: Record<number, number> = {};
-  for (const p of payoutRows) {
-    if (p.commissionId !== null) payoutByComm[p.commissionId] = toNum(p.total);
-  }
-
-  const eligibleRows = commRows
-    .map(r => ({ ...r, rowRemaining: toNum(r.staffCommissionAmount) - (payoutByComm[r.id] ?? 0) }))
-    .filter(r => r.rowRemaining > 0.001);
-
-  const totalRemaining = eligibleRows.reduce((s, r) => s + r.rowRemaining, 0);
-
-  if (amount > totalRemaining + 0.001) {
-    res.status(400).json({ error: "Amount exceeds remaining staff balance" });
-    return;
-  }
-
-  let toDistribute = amount;
-  const distributed: { commissionId: number; amount: number }[] = [];
-
-  for (const row of eligibleRows) {
-    if (toDistribute <= 0.001) break;
-    const take = Math.min(toDistribute, row.rowRemaining);
-    distributed.push({ commissionId: row.id, amount: parseFloat(take.toFixed(6)) });
-    toDistribute -= take;
-  }
-
   const paidAt = new Date(transactionDate);
-  for (const d of distributed) {
-    await db.insert(staffCommissionPayoutsTable).values({
-      commissionId: d.commissionId,
-      staffUserId,
-      amount: String(d.amount),
-      currency,
-      paidAt,
-      reference: reference || null,
-      attachmentUrl: attachmentUrl || null,
-      notes: notes || null,
-      createdBy: req.user!.id,
-    });
+  if (Number.isNaN(paidAt.getTime())) {
+    res.status(400).json({ error: "transactionDate is invalid" });
+    return;
   }
-
-  await logAudit(req.user!.id, "create_staff_commission_payment", "staff_commission_payout", staffUserId, { staffUserId, currency, amount, count: distributed.length }, req.ip);
-
-  res.status(201).json({ distributed, updatedRemaining: Math.max(0, totalRemaining - amount) });
+  // The payout ledger stores numeric(12,2): do not acknowledge fractions that
+  // PostgreSQL would silently round to a different or zero payment.
+  const amountCents = Math.round(amount * 100);
+  if (!Number.isSafeInteger(amountCents) || amountCents < 1 || amount > 9999999999.99 || Math.abs(amount * 100 - amountCents) > 1e-5) {
+    res.status(400).json({ error: "amount must be a positive two-decimal amount" });
+    return;
+  }
+  const scope = `staff-commission-payment:${req.user!.id}`;
+  const payload = { staffUserId, currency, amount, transactionDate, reference: reference ?? null, attachmentUrl: attachmentUrl ?? null, notes: notes ?? null };
+  try {
+    const result = await db.transaction(async (tx) => {
+      const mutation = await prepareFinanceMutation(tx, scope, String(req.headers["idempotency-key"] ?? ""), payload);
+      if (mutation.replay) return { response: mutation.replay, replayed: true };
+      // Serialize balance reads and all FIFO writes for this staff/currency,
+      // including callers using different keys or no idempotency header.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance:staff:${staffUserId}:${currency}`}, 0))`);
+      const [staffUser] = await tx.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.id, staffUserId));
+      if (!staffUser) throw new FinanceMutationError(400, "Staff user not found");
+      const commRows = await tx.select().from(commissionsTable).where(and(
+        eq(commissionsTable.staffUserId, staffUserId),
+        eq(commissionsTable.staffCommissionCurrency, currency),
+        sql`${commissionsTable.status} IN ('confirmed', 'collected_partial', 'collected_full', 'settled')`,
+        sql`${commissionsTable.staffCommissionAmount}::numeric > 0`,
+      )).orderBy(asc(commissionsTable.confirmedAt), asc(commissionsTable.id)).for("update");
+      if (commRows.length === 0) throw new FinanceMutationError(400, "No staff commission balance for this staff/currency");
+      const payoutRows = await tx.select({
+        commissionId: staffCommissionPayoutsTable.commissionId,
+        total: sql<string>`COALESCE(SUM(${staffCommissionPayoutsTable.amount}::numeric), 0)`,
+      }).from(staffCommissionPayoutsTable).where(and(
+        inArray(staffCommissionPayoutsTable.commissionId, commRows.map(row => row.id)),
+        eq(staffCommissionPayoutsTable.currency, currency),
+        isNull(staffCommissionPayoutsTable.deletedAt),
+      )).groupBy(staffCommissionPayoutsTable.commissionId);
+      const payoutByComm = new Map(payoutRows.map(row => [row.commissionId, toNum(row.total)]));
+      const eligible = commRows.map(row => ({ ...row, remainingCents: Math.round((toNum(row.staffCommissionAmount) - (payoutByComm.get(row.id) ?? 0)) * 100) })).filter(row => row.remainingCents > 0);
+      const totalCents = eligible.reduce((sum, row) => sum + row.remainingCents, 0);
+      if (amountCents > totalCents) throw new FinanceMutationError(400, "Amount exceeds remaining staff balance");
+      let leftover = amountCents;
+      const distributed: { commissionId: number; amount: number }[] = [];
+      for (const row of eligible) {
+        if (leftover <= 0) break;
+        const cents = Math.min(leftover, row.remainingCents);
+        const take = cents / 100;
+        await tx.insert(staffCommissionPayoutsTable).values({
+          commissionId: row.id, staffUserId, amount: take.toFixed(2), currency, paidAt,
+          reference: reference || null, attachmentUrl: attachmentUrl || null, notes: notes || null, createdBy: req.user!.id,
+        });
+        distributed.push({ commissionId: row.id, amount: take });
+        leftover -= cents;
+      }
+      // Audit and the replay receipt commit with the money, never before it.
+      await tx.insert(auditLogsTable).values({
+        userId: req.user!.id, action: "create_staff_commission_payment", resource: "staff_commission_payout", resourceId: staffUserId,
+        ipAddress: req.ip || null, changes: JSON.stringify({ staffUserId, currency, amount, count: distributed.length }),
+      });
+      const response = { distributed, updatedRemaining: (totalCents - amountCents) / 100 };
+      await persistFinanceMutation(tx, mutation, scope, response, req.user!.id);
+      return { response, replayed: false };
+    });
+    res.status(result.replayed ? 200 : 201).json({ ...result.response, ...(result.replayed ? { replayed: true } : {}) });
+  } catch (error) {
+    if (sendFinanceMutationError(res, error)) return;
+    throw error;
+  }
 });
 
 /* ─── COMMISSIONS ────────────────────────────────────────────── */
@@ -935,6 +956,7 @@ router.get("/commissions", requireAuth, requireRole(...FINANCE_ROLES), async (re
   }
 
   const byCurrency = buildCommissionsByCurrency(activeOnly);
+  for (const code of Object.keys(staffPayoutsByCurrency)) byCurrency[code] ??= emptyCommBucket();
   // Enrich each currency bucket with staffPayable
   for (const [cur, bucket] of Object.entries(byCurrency)) {
     bucket.totalStaffPayouts = staffPayoutsByCurrency[cur] ?? 0;
@@ -942,8 +964,6 @@ router.get("/commissions", requireAuth, requireRole(...FINANCE_ROLES), async (re
   }
 
   // Only confirmed (non-potential) rows count toward staff commission totals
-  const totalStaffCommission = activeOnly.filter(c => c.status !== "potential").reduce((s, c) => s + toNum(c.staffCommissionAmount), 0);
-  const totalStaffPayouts = Object.values(staffPayoutsByCurrency).reduce((s, v) => s + v, 0);
 
   const summary = {
     potentialCount: activeOnly.filter(c => c.status === "potential").length,
@@ -954,11 +974,13 @@ router.get("/commissions", requireAuth, requireRole(...FINANCE_ROLES), async (re
     totalAgentPaid: activeOnly.reduce((s, c) => s + toNum(c.agentPaid), 0),
     totalSubAgentCommission: activeOnly.reduce((s, c) => s + toNum(c.subAgentCommissionAmount), 0),
     totalSubAgentPaid: activeOnly.reduce((s, c) => s + toNum(c.subAgentPaid), 0),
-    totalStaffCommission,
-    totalStaffPayouts,
-    staffPayable: Math.max(0, totalStaffCommission - totalStaffPayouts),
+    totalStaffCommission: singleCurrencyAmount(commissionBucketAmounts(byCurrency, "totalStaffCommission")),
+    totalStaffPayouts: singleCurrencyAmount(commissionBucketAmounts(byCurrency, "totalStaffPayouts")),
+    staffPayable: singleCurrencyAmount(commissionBucketAmounts(byCurrency, "staffPayable")),
+    staffPayableByCurrency: commissionBucketAmounts(byCurrency, "staffPayable"),
     // Net Income = University − Agent − SubAgent − Staff
-    totalNetAgency: activeOnly.reduce((s, c) => s + (toNum(c.universityCommissionAmount) - toNum(c.agentCommissionAmount) - toNum(c.subAgentCommissionAmount) - toNum(c.staffCommissionAmount)), 0),
+    totalNetAgency: singleCurrencyAmount(activeOnly.reduce((amounts, c) => mergeCurrencyAmounts(amounts, commissionNetByCurrency(c)), {} as CurrencyAmounts)),
+    totalNetAgencyByCurrency: activeOnly.reduce((amounts, c) => mergeCurrencyAmounts(amounts, commissionNetByCurrency(c)), {} as CurrencyAmounts),
     totalOffsetAmount: activeOnly.reduce((s, c) => s + toNum(c.offsetAmount), 0),
     byCurrency,
   };
@@ -1278,7 +1300,15 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), async (
   const linkedAmount = toNum(application.serviceFeeAmount);
   const total = linkedAmount > 0 ? linkedAmount : toNum(totalAmount);
   if (total <= 0) { res.status(400).json({ error: "totalAmount must be positive" }); return; }
-  const half = total / 2;
+  let installments: ReturnType<typeof splitEvenMoneyInstallments>;
+  try {
+    if (total > 9999999999.99) throw new RangeError("Fee exceeds ledger precision");
+    installments = splitEvenMoneyInstallments(total);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    res.status(400).json({ error: "totalAmount must be representable as a positive two-decimal fee" });
+    return;
+  }
   const studentName = `${student.firstName || ""} ${student.lastName || ""}`.trim();
   const universityName = application.universityName || null;
   const season = application.season || (await getCurrentSeason());
@@ -1300,9 +1330,9 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), async (
     season,
     currency,
     totalAmount: String(total),
-    firstInstallmentAmount: String(half),
+    firstInstallmentAmount: installments.firstAmount,
     firstInstallmentPaidAt: null,
-    secondInstallmentAmount: String(half),
+    secondInstallmentAmount: installments.secondAmount,
     secondInstallmentPaidAt: null,
     financeStatus,
     status: "pending",
@@ -1342,25 +1372,58 @@ router.patch("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), as
     updates[key] = parsed;
   }
 
-  const existingArr = await db.select().from(serviceFeesTable).where(eq(serviceFeesTable.id, id));
-  if (!existingArr[0]) { res.status(404).json({ error: "Service fee not found" }); return; }
-  const existing = existingArr[0];
-
-  const firstPaid = req.body.firstInstallmentPaidAt !== undefined
-    ? !!req.body.firstInstallmentPaidAt
-    : !!existing.firstInstallmentPaidAt;
-  const secondPaid = req.body.secondInstallmentPaidAt !== undefined
-    ? !!req.body.secondInstallmentPaidAt
-    : !!existing.secondInstallmentPaidAt;
-
-  if (firstPaid && secondPaid) updates.status = "paid";
-  else if (firstPaid || secondPaid) updates.status = "partial";
-  else updates.status = "pending";
-
   if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No valid fields" }); return; }
-  const [fee] = await db.update(serviceFeesTable).set(updates).where(eq(serviceFeesTable.id, id)).returning();
-  await logAudit(req.user!.id, "update_service_fee", "service_fee", id, updates, req.ip);
-  res.json(fee);
+  try {
+    const fee = await db.transaction(async tx => {
+      // The payment markers and amount edit share one lock and one row snapshot.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance:service-fee:${id}`}, 0))`);
+      const [existing] = await tx.select().from(serviceFeesTable).where(eq(serviceFeesTable.id, id)).for("update");
+      if (!existing) throw new FinanceMutationError(404, "Service fee not found");
+      const firstPaid = updates.firstInstallmentPaidAt !== undefined ? !!updates.firstInstallmentPaidAt : !!existing.firstInstallmentPaidAt;
+      const secondPaid = updates.secondInstallmentPaidAt !== undefined ? !!updates.secondInstallmentPaidAt : !!existing.secondInstallmentPaidAt;
+      const hasCollection = !!existing.firstInstallmentPaidAt || !!existing.secondInstallmentPaidAt || firstPaid || secondPaid;
+      const money = (value: unknown, field: string) => {
+        if ((typeof value !== "number" && typeof value !== "string") || String(value).trim() === "") {
+          throw new FinanceMutationError(400, `${field} must be a positive two-decimal amount`);
+        }
+        const amount = Number(value);
+        // Existing zero-value history may be resubmitted unchanged by the full
+        // edit form. This does not permit repricing a nonzero fee to zero.
+        const unchangedZeroTotal = field === "totalAmount" && amount === 0 && Number(existing.totalAmount) === 0;
+        try { if (amount !== 0 || (field === "totalAmount" && !unchangedZeroTotal)) splitEvenMoneyInstallments(amount); } catch { throw new FinanceMutationError(400, `${field} must be a positive two-decimal amount`); }
+        if (amount > 9_999_999_999.99) throw new FinanceMutationError(400, `${field} exceeds supported amount`);
+        return amount;
+      };
+      for (const field of ["totalAmount", "firstInstallmentAmount", "secondInstallmentAmount"] as const) {
+        if (updates[field] === undefined) continue;
+        const amount = money(updates[field], field);
+        if (hasCollection && amount !== Number(existing[field])) {
+          throw new FinanceMutationError(409, "Collected service fee amounts cannot be changed directly");
+        }
+        updates[field] = amount.toFixed(2);
+      }
+      if (updates.currency !== undefined) {
+        if (typeof updates.currency !== "string") throw new FinanceMutationError(400, "Invalid currency");
+        const currency = String(updates.currency).trim().toUpperCase();
+        if (!/^[A-Z]{2,5}$/.test(currency)) throw new FinanceMutationError(400, "Invalid currency");
+        if (hasCollection && currency !== normCurrency(existing.currency)) throw new FinanceMutationError(409, "Collected service fee currency cannot be changed directly");
+        updates.currency = currency;
+      }
+      if (updates.totalAmount !== undefined && Number(updates.totalAmount) !== Number(existing.totalAmount)) {
+        const schedule = splitEvenMoneyInstallments(Number(updates.totalAmount));
+        updates.firstInstallmentAmount = schedule.firstAmount;
+        updates.secondInstallmentAmount = schedule.secondAmount;
+      }
+      updates.status = firstPaid && secondPaid ? "paid" : firstPaid || secondPaid ? "partial" : "pending";
+      const [saved] = await tx.update(serviceFeesTable).set(updates).where(eq(serviceFeesTable.id, id)).returning();
+      await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "update_service_fee", resource: "service_fee", resourceId: id, changes: JSON.stringify(updates), ipAddress: req.ip });
+      return saved;
+    });
+    res.json(fee);
+  } catch (error) {
+    if (sendFinanceMutationError(res, error)) return;
+    throw error;
+  }
 });
 
 router.post("/service-fees/bulk-delete", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
@@ -1655,20 +1718,21 @@ router.get("/finance/university-breakdown", requireAuth, requireRole(...FINANCE_
 
   // Build commissionId → staff payout total map (from staffCommissionPayoutsTable, deletedAt IS NULL)
   const uniBreakdownCommIds = allComm.map(c => c.id);
-  const staffPayoutsByCommission: Record<number, number> = {};
+  const staffPayoutsByCommission: Record<number, CurrencyAmounts> = {};
   if (uniBreakdownCommIds.length > 0) {
     const uniPayoutRows = await db.select({
       commissionId: staffCommissionPayoutsTable.commissionId,
+      currency: staffCommissionPayoutsTable.currency,
       total: sql<string>`sum(${staffCommissionPayoutsTable.amount})`,
     }).from(staffCommissionPayoutsTable)
       .where(and(
         inArray(staffCommissionPayoutsTable.commissionId, uniBreakdownCommIds),
         isNull(staffCommissionPayoutsTable.deletedAt),
       ))
-      .groupBy(staffCommissionPayoutsTable.commissionId);
+      .groupBy(staffCommissionPayoutsTable.commissionId, staffCommissionPayoutsTable.currency);
     for (const row of uniPayoutRows) {
       if (row.commissionId != null) {
-        staffPayoutsByCommission[row.commissionId] = toNum(row.total);
+        addCurrencyAmount(staffPayoutsByCommission[row.commissionId] ??= {}, row.currency, toNum(row.total));
       }
     }
   }
@@ -1719,9 +1783,9 @@ router.get("/finance/university-breakdown", requireAuth, requireRole(...FINANCE_
     totalAgentRemaining: number;
     totalSubAgentCommission: number;
     totalSubAgentPaid: number;
-    totalStaffCommission: number;
-    totalStaffPayouts: number;
-    netIncome: number;
+    staffPaidByCurrency: CurrencyAmounts;
+    netIncomeByCurrency: CurrencyAmounts;
+    staffCommissionByCurrency: CurrencyAmounts;
     studentCount: number;
     commissionCount: number;
     statuses: Record<string, number>;
@@ -1741,8 +1805,7 @@ router.get("/finance/university-breakdown", requireAuth, requireRole(...FINANCE_
         totalCommission: 0, totalCollected: 0, totalRemaining: 0,
         totalAgentCommission: 0, totalAgentPaid: 0, totalAgentRemaining: 0,
         totalSubAgentCommission: 0, totalSubAgentPaid: 0,
-        totalStaffCommission: 0, totalStaffPayouts: 0,
-        netIncome: 0, studentCount: 0, commissionCount: 0,
+        staffPaidByCurrency: {}, netIncomeByCurrency: {}, staffCommissionByCurrency: {}, studentCount: 0, commissionCount: 0,
         statuses: {}, oldestUnpaid: null,
         studentsByKey: new Map(),
       };
@@ -1763,10 +1826,10 @@ router.get("/finance/university-breakdown", requireAuth, requireRole(...FINANCE_
     u.totalAgentRemaining += aAmt - aPaid;
     u.totalSubAgentCommission += saAmt;
     u.totalSubAgentPaid += saPaid;
-    u.totalStaffCommission += staffAmt;
-    u.totalStaffPayouts += staffPayoutsByCommission[c.id] ?? 0;
+    mergeCurrencyAmounts(u.staffPaidByCurrency, staffPayoutsByCommission[c.id] ?? {});
     // Net Income per commission: University − Agent − SubAgent − Staff
-    u.netIncome += uAmt - aAmt - saAmt - staffAmt;
+    mergeCurrencyAmounts(u.netIncomeByCurrency, commissionNetByCurrency(c));
+    if (staffAmt !== 0) addCurrencyAmount(u.staffCommissionByCurrency, c.staffCommissionCurrency || c.currency, staffAmt);
     u.commissionCount++;
     u.statuses[c.status] = (u.statuses[c.status] || 0) + 1;
 
@@ -1812,14 +1875,17 @@ router.get("/finance/university-breakdown", requireAuth, requireRole(...FINANCE_
 
   const breakdown = Object.values(uniMap).map(({ studentsByKey, ...u }) => ({
     ...u,
+    netIncome: singleCurrencyAmount(u.netIncomeByCurrency),
     studentCount: studentsByKey.size,
     students: [...studentsByKey.values()].sort((a, b) => a.studentName.localeCompare(b.studentName)),
-    totalStaffPaid: u.totalStaffPayouts,
-    staffPayable: Math.max(0, u.totalStaffCommission - u.totalStaffPayouts),
+    totalStaffCommission: Object.keys(u.staffCommissionByCurrency).every(code => code === u.currency) ? singleCurrencyAmount(u.staffCommissionByCurrency) : null,
+    totalStaffPayouts: Object.keys(u.staffPaidByCurrency).every(code => code === u.currency) ? singleCurrencyAmount(u.staffPaidByCurrency) : null,
+    totalStaffPaid: Object.keys(u.staffPaidByCurrency).every(code => code === u.currency) ? singleCurrencyAmount(u.staffPaidByCurrency) : null,
+    staffPayableByCurrency: Object.fromEntries([...new Set([...Object.keys(u.staffCommissionByCurrency), ...Object.keys(u.staffPaidByCurrency)])].map(code => [code, Math.max(0, (u.staffCommissionByCurrency[code] ?? 0) - (u.staffPaidByCurrency[code] ?? 0))])),
   })).sort((a, b) => b.totalCommission - a.totalCommission);
 
-  const uniTotalStaffCommission = breakdown.reduce((s, u) => s + u.totalStaffCommission, 0);
-  const uniTotalStaffPayouts = breakdown.reduce((s, u) => s + u.totalStaffPayouts, 0);
+  const uniTotalStaffCommission = singleCurrencyAmount(breakdown.reduce((amounts, u) => mergeCurrencyAmounts(amounts, u.staffCommissionByCurrency), {} as CurrencyAmounts));
+  const uniTotalStaffPayouts = singleCurrencyAmount(breakdown.reduce((amounts, u) => mergeCurrencyAmounts(amounts, u.staffPaidByCurrency), {} as CurrencyAmounts));
   const totals = {
     totalCommission: breakdown.reduce((s, u) => s + u.totalCommission, 0),
     totalCollected: breakdown.reduce((s, u) => s + u.totalCollected, 0),
@@ -1831,8 +1897,9 @@ router.get("/finance/university-breakdown", requireAuth, requireRole(...FINANCE_
     totalStaffCommission: uniTotalStaffCommission,
     totalStaffPayouts: uniTotalStaffPayouts,
     totalStaffPaid: uniTotalStaffPayouts,
-    staffPayable: Math.max(0, uniTotalStaffCommission - uniTotalStaffPayouts),
-    totalNetIncome: breakdown.reduce((s, u) => s + u.netIncome, 0),
+    staffPayable: singleCurrencyAmount(breakdown.reduce((amounts, u) => mergeCurrencyAmounts(amounts, u.staffPayableByCurrency), {} as CurrencyAmounts)),
+    totalNetIncome: singleCurrencyAmount(breakdown.reduce((amounts, u) => mergeCurrencyAmounts(amounts, u.netIncomeByCurrency), {} as CurrencyAmounts)),
+    totalNetIncomeByCurrency: breakdown.reduce((amounts, u) => mergeCurrencyAmounts(amounts, u.netIncomeByCurrency), {} as CurrencyAmounts),
     universityCount: breakdown.length,
     studentCount: breakdown.reduce((sum, university) => sum + university.studentCount, 0),
   };
@@ -1843,7 +1910,7 @@ router.get("/finance/university-breakdown", requireAuth, requireRole(...FINANCE_
       totalAgentCommission: 0, totalAgentPaid: 0,
       totalSubAgentCommission: 0, totalSubAgentPaid: 0,
       totalStaffCommission: 0, totalStaffPayouts: 0, totalStaffPaid: 0,
-      staffPayable: 0, totalNetIncome: 0, universityCount: 0, studentCount: 0,
+      staffPayable: 0, totalNetIncome: 0, totalNetIncomeByCurrency: {}, universityCount: 0, studentCount: 0,
     });
     bucket.totalCommission += university.totalCommission;
     bucket.totalCollected += university.totalCollected;
@@ -1852,16 +1919,29 @@ router.get("/finance/university-breakdown", requireAuth, requireRole(...FINANCE_
     bucket.totalAgentPaid += university.totalAgentPaid;
     bucket.totalSubAgentCommission += university.totalSubAgentCommission;
     bucket.totalSubAgentPaid += university.totalSubAgentPaid;
-    bucket.totalStaffCommission += university.totalStaffCommission;
-    bucket.totalStaffPayouts += university.totalStaffPayouts;
-    bucket.totalStaffPaid += university.totalStaffPayouts;
-    bucket.staffPayable += university.staffPayable;
-    bucket.totalNetIncome += university.netIncome;
+
+
+
     bucket.universityCount += 1;
     bucket.studentCount += university.studentCount;
     return buckets;
   }, {});
 
+  for (const university of breakdown) {
+    for (const code of new Set([...Object.keys(university.netIncomeByCurrency), ...Object.keys(university.staffCommissionByCurrency), ...Object.keys(university.staffPaidByCurrency)])) {
+      const bucket = totalsByCurrency[code] ?? (totalsByCurrency[code] = {
+        totalCommission: 0, totalCollected: 0, totalRemaining: 0, totalAgentCommission: 0, totalAgentPaid: 0,
+        totalSubAgentCommission: 0, totalSubAgentPaid: 0, totalStaffCommission: 0, totalStaffPayouts: 0,
+        totalStaffPaid: 0, staffPayable: 0, totalNetIncome: 0, totalNetIncomeByCurrency: {}, universityCount: 0, studentCount: 0,
+      });
+      bucket.totalNetIncome = (bucket.totalNetIncome ?? 0) + (university.netIncomeByCurrency[code] ?? 0);
+      bucket.totalStaffCommission = (bucket.totalStaffCommission ?? 0) + (university.staffCommissionByCurrency[code] ?? 0);
+      bucket.totalStaffPayouts = (bucket.totalStaffPayouts ?? 0) + (university.staffPaidByCurrency[code] ?? 0);
+      bucket.totalNetIncomeByCurrency[code] = bucket.totalNetIncome;
+      bucket.totalStaffPaid = bucket.totalStaffPayouts;
+      bucket.staffPayable = Math.max(0, bucket.totalStaffCommission - bucket.totalStaffPayouts);
+    }
+  }
   res.json({ breakdown, totals, totalsByCurrency });
 });
 
@@ -1924,10 +2004,10 @@ router.get("/finance/summary", requireAuth, requireRole(...FINANCE_ROLES), async
   const paidComms = commissions.filter(c => c.status === "collected_partial" || c.status === "collected_full" || c.status === "settled");
 
   // Only confirmed (non-potential) rows count toward staff commission totals
-  const summaryTotalStaffCommission = confirmedCommissions.reduce((s, c) => s + toNum(c.staffCommissionAmount), 0);
 
   // Build byCurrency and enrich each bucket with staffPayable
   const summaryByCurrency = buildCommissionsByCurrency(commissions);
+  for (const code of Object.keys(staffSummaryPayoutsByCurrency)) summaryByCurrency[code] ??= emptyCommBucket();
   for (const [cur, bucket] of Object.entries(summaryByCurrency)) {
     bucket.totalStaffPayouts = staffSummaryPayoutsByCurrency[cur] ?? 0;
     bucket.staffPayable = Math.max(0, bucket.totalStaffCommission - (staffSummaryPayoutsByCurrency[cur] ?? 0));
@@ -1948,11 +2028,13 @@ router.get("/finance/summary", requireAuth, requireRole(...FINANCE_ROLES), async
       totalSubAgentPaid: confirmedCommissions.reduce((s, c) => s + toNum(c.subAgentPaid), 0),
       totalSubAgentPending: confirmedCommissions.reduce((s, c) => s + (toNum(c.subAgentCommissionAmount) - toNum(c.subAgentPaid)), 0),
       // Only confirmed rows
-      totalStaffCommission: summaryTotalStaffCommission,
-      totalStaffPayouts: summaryTotalStaffPayouts,
-      staffPayable: Math.max(0, summaryTotalStaffCommission - summaryTotalStaffPayouts),
+      totalStaffCommission: singleCurrencyAmount(commissionBucketAmounts(summaryByCurrency, "totalStaffCommission")),
+      totalStaffPayouts: singleCurrencyAmount(commissionBucketAmounts(summaryByCurrency, "totalStaffPayouts")),
+      staffPayable: singleCurrencyAmount(commissionBucketAmounts(summaryByCurrency, "staffPayable")),
+      staffPayableByCurrency: commissionBucketAmounts(summaryByCurrency, "staffPayable"),
       // Net Income = University − Agent − SubAgent − Staff
-      totalNetAgency: confirmedCommissions.reduce((s, c) => s + (toNum(c.universityCommissionAmount) - toNum(c.agentCommissionAmount) - toNum(c.subAgentCommissionAmount) - toNum(c.staffCommissionAmount)), 0),
+      totalNetAgency: singleCurrencyAmount(confirmedCommissions.reduce((amounts, c) => mergeCurrencyAmounts(amounts, commissionNetByCurrency(c)), {} as CurrencyAmounts)),
+      totalNetAgencyByCurrency: confirmedCommissions.reduce((amounts, c) => mergeCurrencyAmounts(amounts, commissionNetByCurrency(c)), {} as CurrencyAmounts),
       overdueCount: overdueItems.length,
       overdueAmount: overdueItems.reduce((s, c) => s + (toNum(c.universityCommissionAmount) - toNum(c.universityCollected)), 0),
       potentialUniversityCommission: potentialComms.reduce((s, c) => s + toNum(c.universityCommissionAmount), 0),
@@ -2013,20 +2095,26 @@ router.get("/finance/staff-bonuses", requireAuth, requireRole(...FINANCE_ROLES),
 
     // totalPaid: paid commissions scoped to direct/no-agent domain only
     let paidForDirectTotal = 0;
+    const paidByCurrency: CurrencyAmounts = {};
     if (allDirectIds.length > 0) {
-      const [directPaidRow] = await db.select({ total: sql<string>`coalesce(sum(amount::numeric), 0)` })
+      const directPaidRows = await db.select({ currency: staffCommissionsTable.currency, total: sql<string>`coalesce(sum(amount::numeric), 0)` })
         .from(staffCommissionsTable)
-        .where(and(eq(staffCommissionsTable.status, "paid"), inArray(staffCommissionsTable.studentId, allDirectIds)));
-      paidForDirectTotal = toNum(directPaidRow?.total);
+        .where(and(eq(staffCommissionsTable.status, "paid"), inArray(staffCommissionsTable.studentId, allDirectIds)))
+        .groupBy(staffCommissionsTable.currency);
+      for (const row of directPaidRows) addCurrencyAmount(paidByCurrency, row.currency, toNum(row.total));
+      paidForDirectTotal = paidByCurrency.USD ?? 0;
     }
 
     // totalPending: currently enrolled direct students × rate − historically-paid (rate changes reprice unpaid)
     const allEnrolledDirect = await db.select({ id: studentsTable.id })
       .from(studentsTable)
       .where(and(...directBaseConds, eq(studentsTable.status, "enrolled")));
-    const totalPending = Math.max(0, allEnrolledDirect.length * rate - paidForDirectTotal);
+    const denominationReviewRequired = Object.entries(paidByCurrency).some(([code, amount]) => code !== "USD" && amount !== 0);
+    // The configured legacy rate has no currency column. Do not invent an FX
+    // equivalence for foreign historical bonus payments or reprice those debts.
+    const totalPending = denominationReviewRequired ? null : Math.max(0, allEnrolledDirect.length * rate - paidForDirectTotal);
 
-    res.json({ rate, totalPaid: paidForDirectTotal, totalPending, perStaff: [] });
+    res.json({ rate, totalPaid: singleCurrencyAmount(paidByCurrency), paidByCurrency, totalPending, denominationReviewRequired, perStaff: [] });
     return;
   }
   const staffId = parseInt(staffUserId, 10);
@@ -2311,7 +2399,8 @@ router.get("/finance/export/commissions", requireAuth, requireRole(...FINANCE_RO
     "Sub-Agent Commission": c.subAgentCommissionAmount ?? "",
     "Sub-Agent Paid": c.subAgentPaid ?? "",
     "Staff Commission": c.staffCommissionAmount ?? "",
-    "Net Income": (toNum(c.universityCommissionAmount) - toNum(c.agentCommissionAmount) - toNum(c.subAgentCommissionAmount) - toNum(c.staffCommissionAmount)).toFixed(2),
+    "Staff Currency": normCurrency(c.staffCommissionCurrency || c.currency),
+    "Net Income": Object.entries(commissionNetByCurrency(c)).map(([code, value]) => `${code} ${value.toFixed(2)}`).join("; "),
     "Status": c.status || "",
     "State University": c.isStateUniversity ? "Yes" : "No",
     "Offset Amount": c.offsetAmount ?? "",
@@ -2355,8 +2444,8 @@ router.get("/finance/export/university-breakdown", requireAuth, requireRole(...F
     totalAgentCommission: number;
     totalAgentPaid: number;
     totalSubAgentCommission: number;
-    totalStaffCommission: number;
-    netIncome: number;
+    netIncomeByCurrency: CurrencyAmounts;
+    staffCommissionByCurrency: CurrencyAmounts;
   }> = {};
 
   const studentKeys = new Set<string>();
@@ -2365,7 +2454,7 @@ router.get("/finance/export/university-breakdown", requireAuth, requireRole(...F
     const rowCurrency = normCurrency(c.currency);
     const universityKey = `${name}::${rowCurrency}`;
     if (!uniMap[universityKey]) {
-      uniMap[universityKey] = { universityName: name, currency: rowCurrency, commissionCount: 0, studentCount: 0, totalCommission: 0, totalCollected: 0, totalRemaining: 0, totalAgentCommission: 0, totalAgentPaid: 0, totalSubAgentCommission: 0, totalStaffCommission: 0, netIncome: 0 };
+      uniMap[universityKey] = { universityName: name, currency: rowCurrency, commissionCount: 0, studentCount: 0, totalCommission: 0, totalCollected: 0, totalRemaining: 0, totalAgentCommission: 0, totalAgentPaid: 0, totalSubAgentCommission: 0, netIncomeByCurrency: {}, staffCommissionByCurrency: {} };
     }
     const u = uniMap[universityKey];
     const uAmt = toNum(c.universityCommissionAmount);
@@ -2380,9 +2469,9 @@ router.get("/finance/export/university-breakdown", requireAuth, requireRole(...F
     u.totalAgentCommission += aAmt;
     u.totalAgentPaid += aPaid;
     u.totalSubAgentCommission += saAmt;
-    u.totalStaffCommission += staffAmt;
     // Net Income = University − Agent − SubAgent − Staff
-    u.netIncome += uAmt - aAmt - saAmt - staffAmt;
+    mergeCurrencyAmounts(u.netIncomeByCurrency, commissionNetByCurrency(c));
+    if (staffAmt !== 0) addCurrencyAmount(u.staffCommissionByCurrency, c.staffCommissionCurrency || c.currency, staffAmt);
     u.commissionCount++;
     if (c.studentId || c.studentName) {
       const key = `${universityKey}::${c.studentId || String(c.studentName).toLowerCase()}`;
@@ -2403,8 +2492,8 @@ router.get("/finance/export/university-breakdown", requireAuth, requireRole(...F
     "Agent Commission": u.totalAgentCommission.toFixed(2),
     "Agent Paid": u.totalAgentPaid.toFixed(2),
     "Sub-Agent Commission": u.totalSubAgentCommission.toFixed(2),
-    "Staff Commission": u.totalStaffCommission.toFixed(2),
-    "Net Income": u.netIncome.toFixed(2),
+    "Staff Commission": Object.entries(u.staffCommissionByCurrency).map(([code, value]) => `${code} ${value.toFixed(2)}`).join("; "),
+    "Net Income": Object.entries(u.netIncomeByCurrency).map(([code, value]) => `${code} ${value.toFixed(2)}`).join("; "),
     "Collection %": u.totalCommission > 0 ? Math.round((u.totalCollected / u.totalCommission) * 100) + "%" : "0%",
   }));
 
@@ -2432,6 +2521,10 @@ router.get("/finance/export/university-breakdown", requireAuth, requireRole(...F
     : "all";
   sendXlsxSheets(res, [
     { name: "University Summary", data },
+    { name: "Net by Currency", data: breakdown.flatMap(u => Object.entries(u.netIncomeByCurrency).map(([code, value]) => ({
+      "University": u.universityName, "Commission Currency": u.currency, "Net Currency": code,
+      "Net Income": value, "Staff Commission": u.staffCommissionByCurrency[code] ?? 0,
+    }))) },
     { name: "Confirmed Students", data: studentData },
   ], `university_reconciliation_${suffix}_${season || "all"}_${new Date().toISOString().slice(0, 10)}.xlsx`);
 });

@@ -9,7 +9,7 @@ export const PasswordSchema = z
 export function validatePassword(password: unknown): { ok: true; value: string } | { ok: false; message: string } {
   const result = PasswordSchema.safeParse(password);
   if (!result.success) {
-    return { ok: false, message: result.error.errors[0]?.message || "Invalid password" };
+    return { ok: false, message: result.error.issues[0]?.message || "Invalid password" };
   }
   return { ok: true, value: result.data };
 }

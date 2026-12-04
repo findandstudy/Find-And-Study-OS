@@ -77,3 +77,4 @@ export * from "./controlPlane";
 export * from "./studentJourney";
 export * from "./institutionAdmissions";
 export * from "./socialOperations";
+export * from "./applicationCreationRequests";

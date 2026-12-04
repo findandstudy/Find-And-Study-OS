@@ -160,7 +160,7 @@ after(async () => {
   }
 });
 
-for (const [target, role] of [["document", "student"], ["document", "agent"], ["lead", "agent"]] as const) {
+for (const [target, role] of [["document", "student"], ["document", "agent"], ["document", "admin"], ["lead", "agent"], ["lead", "admin"]] as const) {
   test(`${target}: ${role} foreign/missing/null-owner keys are denied before object I/O or reference effects`, async () => {
     for (const recordedOwner of [userId + 1, null, undefined]) {
       owner = recordedOwner;
@@ -207,12 +207,13 @@ for (const [target, role] of [["document", "student"], ["lead", "agent"]] as con
 }
 
 for (const target of ["document", "lead"] as const) {
-  test(`${target}: existing staff allowance is unchanged`, async () => {
+  test(`${target}: staff owned finalized upload succeeds`, async () => {
+    owner = userId;
     storedBody = validBody;
     const result = await invoke(target, "admin");
     assert.equal(result.status, 201);
     assert.equal(result.body.fileKey, key);
-    assert.equal(events.includes("ownership"), false);
+    assert.equal(events.includes("ownership"), true);
     assert.ok(events.includes("insert-reference"));
   });
   test(`${target}: unauthenticated calls stop before all fixture access`, async () => {

@@ -3752,7 +3752,7 @@ router.get(
 // (synonyms, country_overrides) are left untouched. Audited.
 // ---------------------------------------------------------------------------
 const putMappingBodySchema = z.object({
-  programOverrides: z.record(z.string()),
+  programOverrides: z.record(z.string(), z.string()),
 });
 type PutMappingSchemas = {
   params: typeof uniKeyParamsSchema;

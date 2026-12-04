@@ -5,17 +5,18 @@ import type { Response } from "express";
 import { invalidGpaPath, splitGpa, validGpa, type GradeOption } from "@workspace/api-zod/grades";
 
 // Always read current rules. Admin edits take effect immediately; no stale cache.
-export async function loadExams(): Promise<ExamOption[]> {
-  return db.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"exams"));
+type CatalogReadExecutor = Pick<typeof db, "select">;
+export async function loadExams(executor: CatalogReadExecutor = db): Promise<ExamOption[]> {
+  return executor.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"exams"));
 }
-export async function rejectInvalidExamScores(res: Response, body: unknown, previous?: unknown): Promise<boolean> {
+export async function rejectInvalidExamScores(res: Response, body: unknown, previous?: unknown, executor: CatalogReadExecutor = db): Promise<boolean> {
   if(invalidGpaPath(body,[],previous)){
-    const grades=await db.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"grading_systems"));
+    const grades=await executor.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"grading_systems"));
     const field=invalidGpaPath(body,grades,previous);
     if(field){res.status(422).json({error:"Select a grading system and enter a score within its permitted range.",code:"GPA_INVALID",field});return true;}
   }
   if (!invalidExamPath(body, [], previous)) return false;
-  const field = invalidExamPath(body, await loadExams(), previous);
+  const field = invalidExamPath(body, await loadExams(executor), previous);
   if (!field) return false;
   res.status(422).json({error:"Select an exam and enter a score within its published scale.",code:"EXAM_SCORE_INVALID",field});
   return true;

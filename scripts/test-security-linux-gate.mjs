@@ -8,8 +8,8 @@ import {
 
 const root = path.resolve(tmpdir(), "synthetic-checkout");
 const fixture = path.resolve(tmpdir(), "synthetic-fixtures");
-const runtime = { platform: "linux", arch: "x64", node: "v24.19.0", sharp: "0.35.4",
-  portalSharp: "0.35.4", heif: "1.23.2", nodemailer: "9.1.1" };
+const runtime = { platform: "linux", arch: "x64", node: "v24.19.0", sharp: "0.35.5",
+  portalSharp: "0.35.5", heif: "1.23.2", nodemailer: "10.1.4" };
 function tap(count) {
   return ["TAP version 13", ...Array.from({ length: count }, (_, index) => `ok ${index + 1} - synthetic assertion`),
     `1..${count}`, `# tests ${count}`, "# suites 0", `# pass ${count}`, "# fail 0", "# cancelled 0", "# skipped 0", "# todo 0"].join("\n");

@@ -32,7 +32,7 @@ const bodySchema = z
   .object({
     sourceBoardId: z.string().uuid().optional(),
     rows: z
-      .array(z.record(z.union([z.string().max(10000), z.number(), z.null()])))
+      .array(z.record(z.string(), z.union([z.string().max(10000), z.number(), z.null()])))
       .min(1)
       .max(TRANSFER_LIMIT),
     previewHash: z.string().length(64).optional(),

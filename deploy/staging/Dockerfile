@@ -23,7 +23,8 @@ USER findandstudy
 
 RUN test -n "${FASOS_SOURCE_COMMIT}" \
   && test "$(git rev-parse --verify HEAD)" = "${FASOS_SOURCE_COMMIT}" \
-  && test -z "$(git status --porcelain=v1 --untracked-files=no)"
+  && test -z "$(git status --porcelain=v1 --untracked-files=no)" \
+  && node lib/db/verify-migration-source-bytes.mjs
 RUN pnpm install --frozen-lockfile
 RUN SKIP_PLAYWRIGHT_BROWSER_CHECK=1 pnpm run build:prod
 RUN node lib/db/validate-migrations.mjs

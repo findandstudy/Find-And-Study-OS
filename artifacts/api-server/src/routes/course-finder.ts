@@ -1,3 +1,4 @@
+import { applicationCommandIdentity, parseApplicationIdempotencyKey, positiveApplicationCommandId } from "../lib/applicationCommandIdentity";
 import { Router, type IRouter } from "express";
 import { createHash } from "node:crypto";
 import { parseCourseFinderDetailContext } from "../lib/courseFinderDetailContext";
@@ -6,11 +7,12 @@ import { parsePublicWebInternalLinkMode } from "../lib/publicCatalogRouteContrac
 import { readPublicCatalogPrices } from "../lib/publicCatalogPriceReadModel";
 import { programWithCurrentPublicFees, projectPublicTuition } from "../lib/publicCatalogTuition";
 import { getPublicCatalogCacheGeneration, invalidatePublicCatalogRenderCache } from "../lib/publicCatalogRenderReadModel";
-import { db, programsTable, programTranslationsTable, universitiesTable, countriesTable, wishlistsTable, applicationsTable, commissionsTable, serviceFeesTable, studentsTable, pipelineStagesTable, settingsTable, documentsTable, auditLogsTable, catalogOptionsTable } from "@workspace/db";
+import { db, programsTable, programTranslationsTable, universitiesTable, countriesTable, wishlistsTable, applicationsTable, commissionsTable, serviceFeesTable, studentsTable, pipelineStagesTable, settingsTable, documentsTable, auditLogsTable, catalogOptionsTable, applicationCreationRequestsTable, agentsTable } from "@workspace/db";
 import { eq, ilike, sql, and, inArray, isNull, desc, or } from "drizzle-orm";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { STAFF_ROLES, AGENT_ROLES, ADMIN_ROLES, isAgentRole } from "../lib/roles";
 import { usersTable } from "@workspace/db";
+import { splitEvenMoneyInstallments } from "../lib/moneyInstallments";
 import { resolveAgentCommission } from "../lib/agentCommission";
 import { getCurrentSeason } from "../lib/season";
 import { checkMandatoryDocsForStudent } from "../lib/mandatoryDocs.js";
@@ -23,6 +25,7 @@ import { getAgentVisibleIds } from "../lib/agentVisibility";
 import { getVisibleBranchIds } from "../lib/branchScope";
 import { getDocLabel } from "../lib/docNaming";
 import {
+  normalizeCourseFinderCurrency,
   courseFinderUniversityLogoUrl,
   sanitizeCourseFinderProgram,
 } from "../lib/courseFinderVisibility";
@@ -820,10 +823,17 @@ router.get("/course-finder/students", requireAuth, requireAgentStaffPermission("
 });
 
 router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES, "student"), requireAgentStaffPermission("course_finder"), async (req, res): Promise<void> => {
-  const { studentId, programId, notes, uploadedDocumentIds: requestedDocumentIds } = req.body;
+  const { studentId, programId: requestedProgramId, notes, uploadedDocumentIds: requestedDocumentIds } = req.body;
+  const commandKey = parseApplicationIdempotencyKey(req.headers["idempotency-key"]);
+  const programId = positiveApplicationCommandId(requestedProgramId);
+  if (!programId ||
+      (notes != null && (typeof notes !== "string" || Buffer.byteLength(notes, "utf8") > 16_384))) {
+    res.status(400).json({ error: "Invalid application command" }); return;
+  }
   const isStudentRole = req.user!.role === "student";
 
-  let resolvedStudentId = studentId;
+  let resolvedStudentId = isStudentRole ? null : positiveApplicationCommandId(studentId);
+  if (!isStudentRole && !resolvedStudentId) { res.status(400).json({ error: "Invalid studentId" }); return; }
   if (isStudentRole) {
     let [myStudent] = await db.select().from(studentsTable).where(eq(studentsTable.userId, req.user!.id));
     if (!myStudent) {
@@ -907,6 +917,61 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     }
   }
 
+  const command = applicationCommandIdentity({ actorUserId: req.user!.id, key: commandKey,
+    studentId: student.id, programId: Number(programId), notes: notes || null, uploadedDocumentIds });
+
+  async function assertCurrentApplicationAuthority(tx: any) {
+    const [actor] = await tx.select({ isActive: usersTable.isActive, role: usersTable.role, managingAgentId: usersTable.managingAgentId })
+      .from(usersTable).where(eq(usersTable.id, req.user!.id)).for("share");
+    if (!actor?.isActive || actor.role !== req.user!.role) {
+      throw Object.assign(new Error("Application actor authority changed"), { status: 403 });
+    }
+    const [currentStudent] = await tx.select().from(studentsTable).where(eq(studentsTable.id, student.id)).for("update");
+    if (!currentStudent || currentStudent.deletedAt || currentStudent.userId !== student.userId || currentStudent.agentId !== student.agentId || currentStudent.assignedToId !== student.assignedToId || currentStudent.branchId !== student.branchId) {
+      throw Object.assign(new Error("Student assignment changed; refresh before applying"), { status: 409 });
+    }
+    if (isAgentRole(req.user!.role)) {
+      // Visibility lists are cached for reads. A mutating command or historical
+      // receipt must also observe current agency membership/status under lock.
+      const [ownAgency] = await tx.select().from(agentsTable).where(req.user!.role === "agent_staff"
+        ? eq(agentsTable.id, actor.managingAgentId ?? -1) : eq(agentsTable.userId, req.user!.id)).for("share");
+      if (!ownAgency || ownAgency.deletedAt || ownAgency.status !== "active") {
+        throw Object.assign(new Error("Current agency authority is unavailable"), { status: 403 });
+      }
+      const [studentAgency] = currentStudent.agentId == null ? [] : await tx.select().from(agentsTable)
+        .where(eq(agentsTable.id, currentStudent.agentId)).for("share");
+      const parentMaySeeChild = !ownAgency.parentAgentId && (req.user!.role === "agent" || req.user!.role === "agent_staff");
+      if (!studentAgency || studentAgency.deletedAt || studentAgency.status !== "active" ||
+          (studentAgency.id !== ownAgency.id && !(parentMaySeeChild && studentAgency.parentAgentId === ownAgency.id))) {
+        throw Object.assign(new Error("Current agency cannot access this student"), { status: 403 });
+      }
+    }
+    return currentStudent;
+  }
+
+  async function readApplicationReplay(tx: any) {
+    // Actor-bound command lock also serializes first use before a receipt exists.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`application-create:${command.keyHash}`}, 0))`);
+    const [receipt] = await tx.select().from(applicationCreationRequestsTable)
+      .where(and(eq(applicationCreationRequestsTable.actorUserId, req.user!.id), eq(applicationCreationRequestsTable.keyHash, command.keyHash))).limit(1);
+    if (!receipt) return null;
+    if (receipt.receiptVersion !== 1 || receipt.requestHash !== command.requestHash || receipt.studentId !== student.id) {
+      throw Object.assign(new Error("Idempotency-Key was already used for a different application command"), { status: 409 });
+    }
+    await assertCurrentApplicationAuthority(tx);
+    const [currentApplication] = await tx.select().from(applicationsTable)
+      .where(eq(applicationsTable.id, receipt.applicationId)).for("share");
+    if (!currentApplication || currentApplication.deletedAt || currentApplication.studentId !== student.id) {
+      throw Object.assign(new Error("The original application is no longer available"), { status: 409 });
+    }
+    return receipt.response as Record<string, any>;
+  }
+
+  // A historical retry returns its frozen result after CURRENT authorization,
+  // without reapplying today's catalogue prices/readiness or external triggers.
+  const replay = await db.transaction(readApplicationReplay);
+  if (replay) { res.status(200).json(replay); return; }
+
   // Only profile documents belonging to the resolved student may be bound to
   // this application. This prevents guessed cross-student document ids.
   const uploadedDocuments = uploadedDocumentIds.length > 0
@@ -989,6 +1054,9 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     },
     actorUserId: req.user!.id,
     ip: req.ip,
+    // Student profile changes belong to the reviewed document-approval flow;
+    // checking an application's readiness must not silently apply OCR fields.
+    autoEnrich: req.user!.role !== "student",
   });
   if (
     routedPreflight?.preflight.supported &&
@@ -998,63 +1066,168 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     return;
   }
 
+  const applicationCurrency = normalizeCourseFinderCurrency(program.currency);
+  if (!applicationCurrency) {
+    res.status(422).json({ error: "Program currency must be configured before creating financial records", code: "PROGRAM_CURRENCY_REQUIRED" });
+    return;
+  }
+  let serviceFeeInstallments: ReturnType<typeof splitEvenMoneyInstallments> | null = null;
+  if (program.serviceFeeAmount && program.serviceFeeAmount > 0) {
+    try { serviceFeeInstallments = splitEvenMoneyInstallments(program.serviceFeeAmount); }
+    catch { res.status(422).json({ error: "Program service fee is outside the supported monetary precision", code: "PROGRAM_SERVICE_FEE_INVALID" }); return; }
+  }
   const effectiveFee = program.discountedFee ?? program.tuitionFee;
   const currentYear = await getCurrentSeason();
   const studentName = `${student.firstName || ""} ${student.lastName || ""}`.trim();
 
-  const [application] = await db.insert(applicationsTable).values({
-    studentId: student.id,
-    programId: program.id,
-    universityId: program.universityId,
-    agentId: student.agentId || null,
-    // Preserve the platform ownership lane when an agency-owned student
-    // applies through Course Finder. Agency-internal assignment remains on
-    // students.agency_assigned_to_id and is intentionally not copied here.
-    assignedToId: student.assignedToId || null,
-    season: currentYear,
-    stage: "inquiry",
-    // Authenticated panel Course Finder "apply" = staff/admin (also agents).
-    createdSource: "staff",
-    programName: program.name,
-    universityName: program.universityName,
-    country: program.universityCountry || null,
-    level: program.degree || null,
-    instructionLanguage: program.language || null,
-    tuitionFee: program.tuitionFee ?? null,
-    discountedFee: program.discountedFee ?? null,
-    scholarship: program.scholarship ?? null,
-    commissionRate: program.commissionRate ?? null,
-    serviceFeeAmount: program.serviceFeeAmount ?? null,
-    applicationFee: program.applicationFee ?? null,
-    enrollmentFee: program.enrollmentFee ?? null,
-    depositFee: program.depositFee ?? null,
-    advancedFee: program.advancedFee ?? null,
-    languageFee: program.languageFee ?? null,
-    currency: program.currency || "USD",
-    intake: program.intakes || null,
-    notes: notes || null,
-  }).returning();
-
-  // Keep a reusable profile copy and bind only this request's newly uploaded
-  // records to the application by referencing the same stored object.
-  if (uploadedDocuments.length > 0) {
-    await db.insert(documentsTable).values(uploadedDocuments.map((document) => ({
+  // Business state and its receipts commit together. In particular, no portal
+  // trigger can observe a half-created application after a late finance error.
+  const { application, commission, serviceFee, wonStage, replayed } = await db.transaction(async (tx) => {
+    const concurrentReplay = await readApplicationReplay(tx);
+    if (concurrentReplay) return { application: concurrentReplay.application as typeof applicationsTable.$inferSelect,
+      commission: concurrentReplay.commission as typeof commissionsTable.$inferSelect | null,
+      serviceFee: concurrentReplay.serviceFee as typeof serviceFeesTable.$inferSelect | null,
+      wonStage: null, replayed: true };
+    const currentStudent = await assertCurrentApplicationAuthority(tx);
+    const retainedDocuments = uploadedDocumentIds.length > 0
+      ? await tx.select().from(documentsTable).where(and(inArray(documentsTable.id, uploadedDocumentIds), eq(documentsTable.studentId, student.id), isNull(documentsTable.applicationId), isNull(documentsTable.deletedAt))).for("share")
+      : [];
+    if (retainedDocuments.length !== uploadedDocumentIds.length) {
+      throw Object.assign(new Error("Student documents changed; refresh before applying"), { status: 409 });
+    }
+    async function commandAudit(userId: number | null, action: string, resource: string, resourceId: number, changes: object, ipAddress?: string) {
+      await tx.insert(auditLogsTable).values({ userId, action, resource, resourceId, changes: JSON.stringify(changes), ipAddress: ipAddress || null });
+    }
+    const [application] = await tx.insert(applicationsTable).values({
       studentId: student.id,
-      applicationId: application.id,
-      name: document.name,
-      type: document.type,
-      status: document.status,
-      fileKey: document.fileKey,
-      fileUrl: document.fileUrl,
-      mimeType: document.mimeType,
-      sizeBytes: document.sizeBytes,
-      extractedData: document.extractedData,
-      confidenceScore: document.confidenceScore,
-      fileData: document.fileData,
-      notes: document.notes,
-      source: "course_finder",
-    })));
-  }
+      programId: program.id,
+      universityId: program.universityId,
+      agentId: student.agentId || null,
+      // Preserve the platform ownership lane when an agency-owned student
+      // applies through Course Finder. Agency-internal assignment remains on
+      // students.agency_assigned_to_id and is intentionally not copied here.
+      assignedToId: student.assignedToId || null,
+      season: currentYear,
+      stage: "inquiry",
+      // Authenticated panel Course Finder "apply" = staff/admin (also agents).
+      createdSource: "staff",
+      programName: program.name,
+      universityName: program.universityName,
+      country: program.universityCountry || null,
+      level: program.degree || null,
+      instructionLanguage: program.language || null,
+      tuitionFee: program.tuitionFee ?? null,
+      discountedFee: program.discountedFee ?? null,
+      scholarship: program.scholarship ?? null,
+      commissionRate: program.commissionRate ?? null,
+      serviceFeeAmount: program.serviceFeeAmount ?? null,
+      applicationFee: program.applicationFee ?? null,
+      enrollmentFee: program.enrollmentFee ?? null,
+      depositFee: program.depositFee ?? null,
+      advancedFee: program.advancedFee ?? null,
+      languageFee: program.languageFee ?? null,
+      currency: applicationCurrency,
+      intake: program.intakes || null,
+      notes: notes || null,
+    }).returning();
+
+    // Keep a reusable profile copy and bind only this request's newly uploaded
+    // records to the application by referencing the same stored object.
+    if (retainedDocuments.length > 0) {
+      await tx.insert(documentsTable).values(retainedDocuments.map((document) => ({
+        studentId: student.id,
+        applicationId: application.id,
+        name: document.name,
+        type: document.type,
+        status: document.status,
+        fileKey: document.fileKey,
+        fileUrl: document.fileUrl,
+        mimeType: document.mimeType,
+        sizeBytes: document.sizeBytes,
+        extractedData: document.extractedData,
+        confidenceScore: document.confidenceScore,
+        fileData: document.fileData,
+        notes: document.notes,
+        source: "course_finder",
+      })));
+    }
+
+    await commandAudit(req.user!.id, "create_application", "application", application.id,
+      { studentId: student.id, programId: program.id, source: "course_finder" }, req.ip);
+
+    const [appMadeStage] = await tx.select({ key: pipelineStagesTable.key })
+      .from(pipelineStagesTable)
+      .where(and(eq(pipelineStagesTable.entityType, "student"), eq(pipelineStagesTable.variant, "won")));
+    const wonStage = appMadeStage && (currentStudent.status === "active" || currentStudent.status === "inactive") ? appMadeStage.key : null;
+    if (wonStage) await tx.update(studentsTable).set({ status: wonStage }).where(eq(studentsTable.id, student.id));
+
+    let commission = null;
+    if (program.commissionRate && program.commissionRate > 0 && effectiveFee && effectiveFee > 0) {
+      const universityCommAmount = Math.round((effectiveFee * program.commissionRate) + Number.EPSILON) / 100;
+      const agentComm = await resolveAgentCommission(student.agentId, universityCommAmount, tx);
+      [commission] = await tx.insert(commissionsTable).values({
+        applicationId: application.id,
+        studentId: student.id,
+        agentId: agentComm.agentId,
+        studentName,
+        universityName: program.universityName,
+        programName: program.name,
+        isStateUniversity: ["public", "state"].includes((program.universityType ?? "").toLowerCase()),
+        season: currentYear,
+        currency: applicationCurrency,
+        programFee: String(effectiveFee),
+        universityCommissionRate: String(program.commissionRate),
+        universityCommissionAmount: String(universityCommAmount),
+        universityCollected: "0",
+        agentCommissionRate: agentComm.agentCommissionRate || "0",
+        agentCommissionAmount: agentComm.agentCommissionAmount || "0",
+        agentPaid: "0",
+        subAgentId: agentComm.subAgentId,
+        subAgentCommissionRate: agentComm.subAgentCommissionRate,
+        subAgentCommissionAmount: agentComm.subAgentCommissionAmount,
+        status: "potential",
+        offsetAmount: "0",
+      }).returning();
+      await commandAudit(req.user!.id, "create_commission", "commission", commission.id,
+        { studentName, source: "course_finder_apply" }, req.ip);
+    }
+
+    let serviceFee = null;
+    if (program.serviceFeeAmount && program.serviceFeeAmount > 0) {
+      const total = program.serviceFeeAmount;
+      const installments = serviceFeeInstallments!;
+      [serviceFee] = await tx.insert(serviceFeesTable).values({
+        applicationId: application.id,
+        studentId: student.id,
+        agentId: student.agentId || null,
+        studentName,
+        universityName: program.universityName,
+        isStateUniversity: ["public", "state"].includes((program.universityType ?? "").toLowerCase()),
+        payerType: "student",
+        season: currentYear,
+        currency: applicationCurrency,
+        totalAmount: String(total),
+        firstInstallmentAmount: installments.firstAmount,
+        firstInstallmentPaidAt: null,
+        secondInstallmentAmount: installments.secondAmount,
+        secondInstallmentPaidAt: null,
+        status: "pending",
+      }).returning();
+      await commandAudit(req.user!.id, "create_service_fee", "service_fee", serviceFee.id,
+        { studentName, source: "course_finder_apply" }, req.ip);
+    }
+
+    const response = JSON.parse(JSON.stringify({ application, commission, serviceFee, status: "inquiry" }));
+    // Postgres jsonb adds spacing; leave headroom under its 128 KiB constraint.
+    if (Buffer.byteLength(JSON.stringify(response), "utf8") > 120_000) {
+      throw Object.assign(new Error("Application result exceeds receipt size limit"), { status: 422 });
+    }
+    await tx.insert(applicationCreationRequestsTable).values({ actorUserId: req.user!.id,
+      keyHash: command.keyHash, requestHash: command.requestHash, studentId: student.id,
+      applicationId: application.id, response });
+    return { application, commission, serviceFee, wonStage, replayed: false };
+  });
+  if (replayed) { res.status(200).json({ application, commission, serviceFee, status: "inquiry" }); return; }
 
   // Portal automation auto-trigger (fire-and-forget — never blocks response).
   maybeEnqueuePortalSubmission({
@@ -1068,84 +1241,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     console.error("[portal-auto] Trigger failed for new app", application.id, ":", err),
   );
 
-  await logAudit(req.user!.id, "create_application", "application", application.id,
-    { studentId: student.id, programId: program.id, source: "course_finder" }, req.ip);
-
-  try {
-    const [appMadeStage] = await db.select({ key: pipelineStagesTable.key })
-      .from(pipelineStagesTable)
-      .where(and(eq(pipelineStagesTable.entityType, "student"), eq(pipelineStagesTable.variant, "won")));
-    if (appMadeStage && (student.status === "active" || student.status === "inactive")) {
-      await db.update(studentsTable).set({ status: appMadeStage.key }).where(eq(studentsTable.id, student.id));
-      // Event-driven portal enqueue: the new application was created at "inquiry"
-      // but the student just entered a won stage — trigger immediately rather than
-      // waiting for the next batch scan.
-      void enqueueOnStageChange({
-        applicationId:  application.id,
-        studentId:      student.id,
-        newStage:       appMadeStage.key,
-        universityName: application.universityName ?? null,
-        universityId:   application.universityId ?? null,
-        actorUserId:    req.user!.id,
-      });
-    }
-  } catch {}
-
-  let commission = null;
-  if (program.commissionRate && program.commissionRate > 0 && effectiveFee && effectiveFee > 0) {
-    const universityCommAmount = Math.round((effectiveFee * program.commissionRate) / 100);
-    const agentComm = await resolveAgentCommission(student.agentId, universityCommAmount);
-    [commission] = await db.insert(commissionsTable).values({
-      applicationId: application.id,
-      studentId: student.id,
-      agentId: agentComm.agentId,
-      studentName,
-      universityName: program.universityName,
-      programName: program.name,
-      isStateUniversity: ["public", "state"].includes((program.universityType ?? "").toLowerCase()),
-      season: currentYear,
-      currency: program.currency || "USD",
-      programFee: String(effectiveFee),
-      universityCommissionRate: String(program.commissionRate),
-      universityCommissionAmount: String(universityCommAmount),
-      universityCollected: "0",
-      agentCommissionRate: agentComm.agentCommissionRate || "0",
-      agentCommissionAmount: agentComm.agentCommissionAmount || "0",
-      agentPaid: "0",
-      subAgentId: agentComm.subAgentId,
-      subAgentCommissionRate: agentComm.subAgentCommissionRate,
-      subAgentCommissionAmount: agentComm.subAgentCommissionAmount,
-      status: "potential",
-      offsetAmount: "0",
-    }).returning();
-    await logAudit(req.user!.id, "create_commission", "commission", commission.id,
-      { studentName, source: "course_finder_apply" }, req.ip);
-  }
-
-  let serviceFee = null;
-  if (program.serviceFeeAmount && program.serviceFeeAmount > 0) {
-    const total = program.serviceFeeAmount;
-    const half = total / 2;
-    [serviceFee] = await db.insert(serviceFeesTable).values({
-      applicationId: application.id,
-      studentId: student.id,
-      agentId: student.agentId || null,
-      studentName,
-      universityName: program.universityName,
-      isStateUniversity: ["public", "state"].includes((program.universityType ?? "").toLowerCase()),
-      payerType: "student",
-      season: currentYear,
-      currency: program.currency || "USD",
-      totalAmount: String(total),
-      firstInstallmentAmount: String(half),
-      firstInstallmentPaidAt: null,
-      secondInstallmentAmount: String(half),
-      secondInstallmentPaidAt: null,
-      status: "pending",
-    }).returning();
-    await logAudit(req.user!.id, "create_service_fee", "service_fee", serviceFee.id,
-      { studentName, source: "course_finder_apply" }, req.ip);
-  }
+  if (wonStage) void enqueueOnStageChange({ applicationId: application.id, studentId: student.id, newStage: wonStage, universityName: application.universityName ?? null, universityId: application.universityId ?? null, actorUserId: req.user!.id }).catch((err) => console.error("[portal-auto] Committed stage trigger failed", application.id, err));
 
   res.status(201).json({
     application,

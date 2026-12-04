@@ -644,7 +644,7 @@ const createUniversityBodySchema = z.object({
   // New partners always start inert. Activation is a separate readiness-bound
   // operation so a stale client cannot skip credentials/catalog checks.
   isActive:         z.literal(false).optional(),
-  defaults:         z.record(z.unknown()).optional(),
+  defaults:         z.record(z.string(), z.unknown()).optional(),
 });
 type CreateUniSchemas = { body: typeof createUniversityBodySchema };
 
@@ -939,7 +939,7 @@ const updateUniversityBodySchema = z.object({
   universityName:  z.string().min(1).optional(),
   adapterKey:      z.string().min(1).optional(),
   crmUniversityId: z.coerce.number().int().positive().nullable().optional(),
-  defaults:        z.record(z.unknown()).nullable().optional(),
+  defaults:        z.record(z.string(), z.unknown()).nullable().optional(),
   isMultiPortal:   z.boolean().optional(),
   fanOutMode:      z.enum(["off", "manual", "auto"]).nullable().optional(),
 }).strict();
@@ -1472,10 +1472,10 @@ router.get(
 // OVER the adapter's built-in code defaults (DB wins). Empty = no change.
 // ---------------------------------------------------------------------------
 const putMappingBodySchema = z.object({
-  mappings:         z.record(z.string()).optional(),
-  programOverrides: z.record(z.string()).optional(),
+  mappings:         z.record(z.string(), z.string()).optional(),
+  programOverrides: z.record(z.string(), z.string()).optional(),
   synonyms:         z.array(z.array(z.string().min(1)).min(2)).optional(),
-  countryOverrides: z.record(z.string()).optional(),
+  countryOverrides: z.record(z.string(), z.string()).optional(),
 });
 type PutMappingSchemas = { params: typeof uniKeyParamsSchema; body: typeof putMappingBodySchema };
 
@@ -1730,7 +1730,7 @@ const createAdapterBodySchema = z.object({
   baseUrl:    z.string().min(1),
   matchNames: z.string().min(1),
   kind:       z.enum(["declarative", "code"]).optional(),
-  configJson: z.record(z.unknown()).optional(),
+  configJson: z.record(z.string(), z.unknown()).optional(),
   isActive:   z.boolean().optional(),
 });
 type CreateAdapterSchemas = { body: typeof createAdapterBodySchema };
@@ -1798,7 +1798,7 @@ const updateAdapterBodySchema = z.object({
   baseUrl:    z.string().min(1).optional(),
   matchNames: z.string().min(1).optional(),
   kind:       z.enum(["declarative", "code"]).optional(),
-  configJson: z.record(z.unknown()).nullable().optional(),
+  configJson: z.record(z.string(), z.unknown()).nullable().optional(),
   isActive:   z.boolean().optional(),
 }).strict();
 type UpdateAdapterSchemas = { params: typeof idParamsSchema; body: typeof updateAdapterBodySchema };
@@ -1914,7 +1914,7 @@ router.delete(
 const credentialsBodySchema = z.object({
   username: z.string().min(1, "username required"),
   password: z.string().min(1, "password required"),
-  extra: z.record(z.unknown()).optional(),
+  extra: z.record(z.string(), z.unknown()).optional(),
 });
 type CredentialsBodySchemas = { body: typeof credentialsBodySchema };
 

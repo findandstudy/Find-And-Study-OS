@@ -117,7 +117,7 @@ database URL/password on the command line. The runner requires:
 
 After migration, run `deploy/staging/seed-staging.mjs` only for a fresh database
 whose ledger exactly matches the migration files shipped by the reviewed source
-(currently `124/124`) and has zero users. The seed derives this count from the
+(validated from that exact source) and has zero users. The seed derives this count from the
 contiguous `lib/db/drizzle` ledger and refuses gaps or duplicate prefixes. It creates synthetic reference data and one synthetic
 Super Admin; it refuses any other database or pre-populated user table. Keep
 the generated password only in `/opt/findandstudy-staging/secrets/admin-password`.
@@ -143,12 +143,12 @@ Required acceptance evidence:
   expected staging release ID;
 - TLS verification succeeds and HTTPS sends HSTS;
 - every staging response sends `X-Robots-Tag: noindex, nofollow`;
-- the migration ledger exactly matches the reviewed source (currently `124/124`);
+- the migration ledger exactly matches the reviewed source (validated from that exact source);
 - a server-side login / `auth/me` / logout smoke succeeds with the synthetic
   account without logging its password or session cookie;
 - the app runs as UID/GID `10042`, with read-only root filesystem, all Linux
   capabilities dropped and `no-new-privileges` enabled;
-- no external delivery, background job or portal automation worker is active.
+- no external delivery or portal submission worker is active; the global background-job gate remains off. Dedicated translation, contract-PDF and weather workers, if explicitly configured for staging, must retain their reviewed individual gates and must not enable unrelated workers.
 
 ## Synthetic RBAC UAT
 
@@ -160,7 +160,7 @@ contain `e2e` or `test`.
 `deploy/staging/seed-staging-rbac-uat.mjs` provisions the fixed `@audit.test`
 matrix used by `rbac-functional.spec.ts`. The seed refuses every target except
 `fas_migrator@127.0.0.1:5432/fasos_staging`, requires the exact source-bound
-ledger (currently `124/124`),
+ledger (validated from that exact source),
 accepts only the original staging admin plus its known fixture identities, and
 reconciles to exactly 11 UAT users, two agent profiles, one student profile and
 12 total users. Keep the UAT password and its complete runner env in

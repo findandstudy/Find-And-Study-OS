@@ -5552,7 +5552,7 @@ export const CreateSocialCreativeRequestResponse = zod.object({
  * @summary Approve AI spend or reject a request using maker-checker
  */
 export const ReviewSocialCreativeRequestParams = zod.object({
-  "id": zod.coerce.string().uuid()
+  "id": zod.coerce.string().pipe(zod.string().uuid())
 })
 
 export const reviewSocialCreativeRequestBodyReasonMax = 2000;
@@ -5765,7 +5765,7 @@ export const CreateSocialAdCampaignResponse = zod.object({
  * @summary Request a maker-checker-approved pause, resume, budget update or end
  */
 export const CreateSocialAdCampaignActionParams = zod.object({
-  "id": zod.coerce.string().uuid()
+  "id": zod.coerce.string().pipe(zod.string().uuid())
 })
 
 export const createSocialAdCampaignActionBodyRequestKeyMin = 8;
@@ -5802,7 +5802,7 @@ export const CreateSocialAdCampaignActionResponse = zod.object({
  * @summary Independently approve or reject an advertising operation
  */
 export const ReviewSocialAdOperationParams = zod.object({
-  "id": zod.coerce.string().uuid()
+  "id": zod.coerce.string().pipe(zod.string().uuid())
 })
 
 export const reviewSocialAdOperationBodyReasonMax = 2000;
@@ -5831,7 +5831,7 @@ export const ReviewSocialAdOperationResponse = zod.object({
  * @summary Cancel an advertising operation before execution starts
  */
 export const CancelSocialAdOperationParams = zod.object({
-  "id": zod.coerce.string().uuid()
+  "id": zod.coerce.string().pipe(zod.string().uuid())
 })
 
 export const cancelSocialAdOperationBodyRequestKeyMin = 8;
@@ -5852,7 +5852,7 @@ export const CancelSocialAdOperationResponse = zod.unknown()
  * @summary List redacted provider execution attempts for an advertising operation
  */
 export const ListSocialAdOperationAttemptsParams = zod.object({
-  "id": zod.coerce.string().uuid()
+  "id": zod.coerce.string().pipe(zod.string().uuid())
 })
 
 export const listSocialAdOperationAttemptsResponseDataItemAttemptNumberMax = 8;
@@ -6025,7 +6025,7 @@ export const RegisterSocialMediaAssetResponse = zod.object({
  * @summary Stream a tenant-authorized private social media asset
  */
 export const GetSocialMediaAssetContentParams = zod.object({
-  "id": zod.coerce.string().uuid()
+  "id": zod.coerce.string().pipe(zod.string().uuid())
 })
 
 export const GetSocialMediaAssetContentResponse = zod.unknown()
@@ -6122,7 +6122,7 @@ export const CreateSocialContentBriefResponse = zod.object({
  * @summary Move a DRAFT brief to IN_REVIEW
  */
 export const SubmitSocialContentBriefParams = zod.object({
-  "id": zod.coerce.string().uuid()
+  "id": zod.coerce.string().pipe(zod.string().uuid())
 })
 
 export const submitSocialContentBriefBodyRequestKeyMin = 8;
@@ -6173,7 +6173,7 @@ export const SubmitSocialContentBriefResponse = zod.object({
  * @summary Approve or reject an IN_REVIEW brief using maker-checker
  */
 export const ReviewSocialContentBriefParams = zod.object({
-  "id": zod.coerce.string().uuid()
+  "id": zod.coerce.string().pipe(zod.string().uuid())
 })
 
 export const reviewSocialContentBriefBodyReasonMax = 2000;
@@ -6199,7 +6199,7 @@ export const ReviewSocialContentBriefResponse = zod.object({
  * @summary Verify an account through the explicitly enabled provider adapter
  */
 export const VerifySocialAccountParams = zod.object({
-  "id": zod.coerce.string().uuid()
+  "id": zod.coerce.string().pipe(zod.string().uuid())
 })
 
 export const verifySocialAccountBodyRequestKeyMin = 8;
@@ -6322,7 +6322,7 @@ export const CreateSocialPublicationResponse = zod.object({
  * @summary Submit a draft publication intent for maker-checker review
  */
 export const SubmitSocialPublicationParams = zod.object({
-  "id": zod.coerce.string().uuid()
+  "id": zod.coerce.string().pipe(zod.string().uuid())
 })
 
 export const submitSocialPublicationBodyRequestKeyMin = 8;
@@ -6369,7 +6369,7 @@ export const SubmitSocialPublicationResponse = zod.object({
  * @summary Approve or reject a publication intent using maker-checker
  */
 export const ReviewSocialPublicationParams = zod.object({
-  "id": zod.coerce.string().uuid()
+  "id": zod.coerce.string().pipe(zod.string().uuid())
 })
 
 export const reviewSocialPublicationBodyReasonMax = 2000;
@@ -6395,7 +6395,7 @@ export const ReviewSocialPublicationResponse = zod.object({
  * @summary List immutable worker attempts for a publication
  */
 export const ListSocialPublicationAttemptsParams = zod.object({
-  "id": zod.coerce.string().uuid()
+  "id": zod.coerce.string().pipe(zod.string().uuid())
 })
 
 export const listSocialPublicationAttemptsResponseDataItemAttemptNumberMax = 12;
@@ -6420,7 +6420,7 @@ export const ListSocialPublicationAttemptsResponse = zod.object({
  * @summary Cancel a publication that has not started executing
  */
 export const CancelSocialPublicationParams = zod.object({
-  "id": zod.coerce.string().uuid()
+  "id": zod.coerce.string().pipe(zod.string().uuid())
 })
 
 export const cancelSocialPublicationBodyRequestKeyMin = 8;
@@ -6563,7 +6563,7 @@ export const ListSocialPerformanceResponse = zod.object({
  * @summary Queue a bounded performance refresh for a published item
  */
 export const RequestSocialPerformanceSyncParams = zod.object({
-  "id": zod.coerce.string().uuid()
+  "id": zod.coerce.string().pipe(zod.string().uuid())
 })
 
 export const requestSocialPerformanceSyncBodyRequestKeyMin = 8;

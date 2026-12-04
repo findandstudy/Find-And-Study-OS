@@ -21,7 +21,10 @@ test("course finder persists selected documents before application validation", 
   assert.ok(submitStart > 0);
   assert.ok(saveIndex > submitStart, "selected files must be persisted during submit");
   assert.ok(applyIndex > saveIndex, "files must be persisted before the apply API call");
-  assert.match(source, /uploadedDocumentIds,/);
+  assert.match(source, /uploadedDocumentIds: \[\.\.\.uploadedDocumentIds\]\.sort/);
+  assert.match(source, /"Idempotency-Key": applicationCommand\.current\.key/);
+  assert.match(source, /savedApplicationUploads\.current\.get\(cacheKey\)/);
+  assert.match(source, /submittingApplication\.current/);
   assert.match(source, /submittedDocumentCount/);
   assert.doesNotMatch(source, /\bdocCount\b/);
   assert.doesNotMatch(source, /\{uploadedCount\}/);

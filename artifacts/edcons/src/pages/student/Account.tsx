@@ -69,6 +69,8 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
 
   const [form, setForm] = useState({ firstName: "", lastName: "", phone: "" });
   const [saving, setSaving] = useState(false);
+  const [savingLanguage, setSavingLanguage] = useState(false);
+  const languageSaveLock = useRef(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -79,8 +81,17 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
     highSchool: "", universityBachelor: "", universityMaster: "",
     graduationYear: "", gpa: "", languageScore: "",
   };
-  const [studentForm, setStudentForm] = useState(emptyStudentForm);
+  const [studentForm, updateStudentForm] = useState(emptyStudentForm);
+  const studentEditRevision = useRef(0);
+  const studentFormDirty = useRef(false);
+  const studentBaseVersion = useRef<string | null | undefined>(undefined);
+  function setStudentForm(value: React.SetStateAction<typeof emptyStudentForm>) {
+    studentFormDirty.current = true;
+    studentEditRevision.current++;
+    updateStudentForm(value);
+  }
   const [savingStudent, setSavingStudent] = useState(false);
+  const studentSaveLock = useRef(false);
 
   useEffect(() => {
     if (user) {
@@ -92,14 +103,26 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
     }
   }, [user]);
 
-  const { data: studentProfile, isLoading: profileLoading } = useQuery<any>({
-    queryKey: ["student-me"],
+  useEffect(() => {
+    studentFormDirty.current = false;
+    studentBaseVersion.current = undefined;
+    studentEditRevision.current++;
+    updateStudentForm(emptyStudentForm);
+  }, [user?.id]);
+
+  const { data: studentProfile, isLoading: profileLoading, isFetching: profileFetching, isError: profileError, isSuccess: profileReady, refetch: retryProfile } = useQuery<any>({
+    queryKey: ["student-me", user?.id],
     enabled: !!user,
+    retry: false,
+    placeholderData: undefined, // Never show another account's previous query data.
     queryFn: async () => {
       try {
         return await customFetch("/api/students/me");
-      } catch {
-        return null;
+      } catch (error) {
+        // A missing profile may be created by the first save. A failed read
+        // must never become an empty editable record that overwrites old data.
+        if ((error as { status?: number })?.status === 404) return null;
+        throw error;
       }
     },
   });
@@ -116,8 +139,11 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
   }));
 
   useEffect(() => {
-    if (studentProfile) {
-      setStudentForm({
+    if (profileReady && !studentFormDirty.current) {
+      studentBaseVersion.current = studentProfile === null ? null : studentProfile?.profileVersion;
+    }
+    if (studentProfile && !studentFormDirty.current) {
+      updateStudentForm({
         nationality: studentProfile.nationality || "",
         dateOfBirth: studentProfile.dateOfBirth || "",
         passportNumber: studentProfile.passportNumber || "",
@@ -134,7 +160,7 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
         languageScore: studentProfile.languageScore || "",
       });
     }
-  }, [studentProfile]);
+  }, [studentProfile, profileReady]);
 
   async function handleSaveProfile() {
     if (!user) return;
@@ -159,34 +185,52 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
   }
 
   async function handleSaveLang(code: string) {
-    if (!user) return;
-    setLang(code as any);
+    if (!user || languageSaveLock.current || code === lang) return;
+    languageSaveLock.current = true;
+    setSavingLanguage(true);
     try {
       await customFetch(`/api/users/${user.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ language: code }),
       });
-    } catch {}
+      // Do not present an unsaved preference as persistent. Keep the current
+      // language throughout a failed request; allow the same option to retry.
+      if (!await setLang(code as any)) throw new Error(t("common.error"));
+      await qc.invalidateQueries({ queryKey: ["/api/auth/me"] });
+    } catch (error) {
+      toast({ title: t("common.saveFailed"), description: error instanceof Error ? error.message : t("common.error"), variant: "destructive" });
+    } finally {
+      languageSaveLock.current = false;
+      setSavingLanguage(false);
+    }
   }
 
   async function handleSaveStudentInfo() {
-    if (!user) return;
+    if (!user || studentSaveLock.current || savingStudent || !profileReady || profileError || profileFetching || studentBaseVersion.current === undefined) return;
+    studentSaveLock.current = true;
+    const savedRevision = studentEditRevision.current;
     setSavingStudent(true);
     try {
-      await customFetch("/api/students/me", {
+      const saved = await customFetch<any>("/api/students/me", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...studentForm,
+          expectedProfileVersion: studentBaseVersion.current,
           graduationYear: studentForm.graduationYear ? parseInt(studentForm.graduationYear, 10) : null,
         }),
       });
-      await qc.invalidateQueries({ queryKey: ["student-me"] });
+      studentBaseVersion.current = saved.profileVersion;
+      // Keep edits made while the request was in flight. Only a successful
+      // save of this exact draft lets a fresh server read replace the form.
+      if (studentEditRevision.current === savedRevision) studentFormDirty.current = false;
+      await qc.invalidateQueries({ queryKey: ["student-me", user.id] });
       toast({ title: t("account.toastStudentUpdated"), description: t("account.toastStudentUpdatedDesc") });
     } catch (err: any) {
       toast({ title: t("account.toastError"), description: err.message, variant: "destructive" });
     } finally {
+      studentSaveLock.current = false;
       setSavingStudent(false);
     }
   }
@@ -305,13 +349,18 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
 
           {/* ── Student Info ── */}
           <section>
-            <Card className="border-none shadow-lg shadow-black/5 p-6">
+            <Card className="border-none shadow-lg shadow-black/5 p-6" data-testid="student-record">
               <h2 className="font-display font-bold text-lg mb-6">{t("account.studentRecord")}</h2>
               {profileLoading ? (
                 <div className="space-y-3">
                   {[...Array(5)].map((_, i) => <div key={i} className="h-10 bg-secondary animate-pulse rounded-xl" />)}
                 </div>
-              ) : (
+              ) : profileError ? (
+                <div role="alert" className="space-y-3">
+                  <p>{t("common.error")}</p>
+                  <Button variant="outline" onClick={() => void retryProfile()} disabled={profileFetching}>{t("common.retry")}</Button>
+                </div>
+              ) : profileReady ? (
                 <div className="space-y-6">
                   <div>
                     <p className="text-sm font-semibold text-muted-foreground mb-3 flex items-center gap-1.5">
@@ -403,17 +452,17 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
                     </div>
                   </div>
 
-                  <Button onClick={handleSaveStudentInfo} disabled={savingStudent} className="rounded-xl gap-2 px-8">
+                  <Button onClick={handleSaveStudentInfo} disabled={savingStudent || profileFetching || !profileReady || profileError} className="rounded-xl gap-2 px-8">
                     {savingStudent ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                     {t("account.saveStudentInfo")}
                   </Button>
                 </div>
-              )}
+              ) : null}
             </Card>
           </section>
 
         </div>}
-        {section === "documents" && <StudentDocumentsTab user={user} studentProfile={studentProfile} />}
+        {section === "documents" && (profileError ? <div role="alert" className="space-y-3"><p>{t("common.error")}</p><Button variant="outline" onClick={() => void retryProfile()} disabled={profileFetching}>{t("common.retry")}</Button></div> : profileReady ? <StudentDocumentsTab user={user} studentProfile={studentProfile} /> : <p role="status">{t("common.loading")}</p>)}
         {section === "settings" && <Tabs defaultValue="language" dir={dir} className="min-w-0">
           <TabsList className="rounded-xl bg-secondary/50 p-1">
             <TabsTrigger value="language" className="rounded-lg gap-2"><Globe className="w-4 h-4" /> {t("account.languageTab")}</TabsTrigger>
@@ -424,9 +473,10 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
           <TabsContent value="language" className="mt-6">
             <Card className="border-none shadow-lg shadow-black/5 p-6">
               <h2 className="font-display font-bold text-lg mb-6">{t("account.languagePreference")}</h2>
+              {savingLanguage && <p role="status" className="text-sm text-muted-foreground mb-3">{t("common.saving")}</p>}
               <div className="grid sm:grid-cols-2 gap-3">
                 {LANGUAGES.map(l => (
-                  <button key={l.code} onClick={() => handleSaveLang(l.code)}
+                  <button key={l.code} onClick={() => void handleSaveLang(l.code)} disabled={savingLanguage} aria-pressed={lang === l.code}
                     className={`flex items-center gap-4 p-4 rounded-xl border-2 text-left transition-all hover:border-primary/50
                       ${lang === l.code ? "border-primary bg-primary/5 shadow-sm shadow-primary/10" : "border-border hover:bg-secondary/30"}`}>
                     <CountryFlag code={l.country} size="xl" />

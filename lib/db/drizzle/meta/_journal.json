@@ -1079,6 +1079,13 @@
       "when": 1796209200000,
       "tag": "0153_signed_contract_delivery_intent",
       "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1796410800000,
+      "tag": "0154_application_creation_request_receipts",
+      "breakpoints": true
     }
   ]
 }
