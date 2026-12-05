@@ -5,6 +5,15 @@ import { shouldRetirePriorDocument } from "../src/lib/documentContentPolicy";
 import { IntakeProposalStore, intakeFields, sanitizeIntakeExtraction, studentIntakeSyntheticPolicy } from "../src/lib/studentDocumentIntake";
 
 const input = { owner: 18, studentId: 12, current: { nationality: "Pakistan" }, userNames: { firstName:"TEST",lastName:"STUDENT" }, fields: { nationality:"Pakistan" }, evidence:"hash-a",documentIds:[10],mode:"ai" as const };
+
+test("review-only acknowledgement requires owner and consent and cannot carry profile mutations",()=>{
+  const store=new IntakeProposalStore();const proposal=store.create({...input});
+  assert.throws(()=>store.claim(proposal.id,19,{},true,{},true));
+  assert.throws(()=>store.claim(proposal.id,18,{},false,{},true));
+  assert.throws(()=>store.claim(proposal.id,18,{nationality:"Canada"},true,{},true));
+  const claim=store.claim(proposal.id,18,{},true,{},true);assert.equal(claim.replay,false);
+  store.finish(claim.proposal,true);assert.equal(store.claim(proposal.id,18,{},true,{},true).replay,true);
+});
 test("student intake uploads preserve earlier documents and same-type batch evidence",()=>{
   assert.equal(shouldRetirePriorDocument("student", false),false);
   assert.equal(shouldRetirePriorDocument("student", true),false);
@@ -59,8 +68,10 @@ test("expiration, bounded retention and foreign document classification fail clo
 });
 test("routes bind actor, evidence and explicit approval; provider policy is checked before reading bytes",()=>{
   const source=readFileSync(new URL("../src/routes/student-document-intake.ts",import.meta.url),"utf8");
-  assert.equal((source.match(/requireAuth, requireRole\("student"\)/g)||[]).length,2);
+  assert.equal((source.match(/requireAuth, requireRole\("student"\)/g)||[]).length,3);
   assert.match(source,/!isLiveIntegrationsEnabled\(\)&&!synthetic/);
+  assert.match(source,/db.select\(documentMetadata\)/);
+  assert.match(source,/length\(\$\{documentsTable.fileData\}\) <= 6990508/);
   assert.ok(source.indexOf("!isLiveIntegrationsEnabled()")<source.indexOf('await resolveWebsiteAiIntegration()'));
   assert.ok(source.indexOf("!isLiveIntegrationsEnabled()")<source.indexOf("await loadDocumentBytes"));
   assert.match(source,/eq\(studentsTable.userId, req.user!\.id\)/);
@@ -72,7 +83,9 @@ test("routes bind actor, evidence and explicit approval; provider policy is chec
   assert.match(source,/await tx.insert\(auditLogsTable\)/);
   assert.doesNotMatch(source,/console\.(?:log|error)/);
   const docs=readFileSync(new URL("../src/routes/documents.ts",import.meta.url),"utf8");
-  assert.match(docs,/if \(user.role !== "student"\) maybeTriggerAutoEducationExtract/);
+  assert.match(docs,/await requestDocumentProfileReview\(tx, inserted.studentId, inserted.id, user.id\)/);
+  const automatic=readFileSync(new URL("../src/lib/educationAutoExtract.ts",import.meta.url),"utf8");
+  assert.doesNotMatch(automatic,/setImmediate|inFlight|messages\.create|loadDocumentBytes|\.insert\(studentEducationRecordsTable\)|\.update\(studentsTable\)/);
 });
 
 test("synthetic AI permission is staging-only, expiring, actor/student/byte-bound and default-off",()=>{

@@ -75,11 +75,12 @@ export class IntakeProposalStore {
     this.clearExpired();
     return [...this.entries.values()].find(p=>p.owner===owner&&p.evidence===evidence&&p.mode===mode&&p.state==="ready"&&JSON.stringify(p.current)===JSON.stringify(current));
   }
-  claim(id: string, owner: number, changes: IntakeFields, consent: boolean, types: Record<string,string> = {}): { proposal: IntakeProposal; replay: boolean } {
-    if (consent !== true || !(Object.keys(changes).length+Object.keys(types).length)) throw new Error("INTAKE_CONSENT_REQUIRED");
+  claim(id: string, owner: number, changes: IntakeFields, consent: boolean, types: Record<string,string> = {}, reviewOnly = false): { proposal: IntakeProposal; replay: boolean } {
+    if (consent !== true || !(Object.keys(changes).length+Object.keys(types).length) && reviewOnly !== true) throw new Error("INTAKE_CONSENT_REQUIRED");
+    if (reviewOnly && Object.keys(changes).length+Object.keys(types).length) throw new Error("INTAKE_INVALID_APPROVAL");
     const parsed = intakeFields.parse(changes);
     const p = this.get(id, owner);
-    const canonical = JSON.stringify([Object.keys(parsed).sort().map(k => [k, (parsed as any)[k]]),Object.keys(types).sort().map(k=>[k,types[k]])]);
+    const canonical = JSON.stringify([Object.keys(parsed).sort().map(k => [k, (parsed as any)[k]]),Object.keys(types).sort().map(k=>[k,types[k]]),reviewOnly]);
     if(Object.keys(types).some(k=>!p.documentIds.includes(Number(k))))throw new Error("INTAKE_INVALID_DOCUMENT");
     if (p.state === "approved" && p.approvedChanges === canonical) return { proposal: p, replay: true };
     if (p.state !== "ready") throw new Error("INTAKE_ALREADY_USED");

@@ -8,9 +8,9 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1035,
-    "requireAuth": 818,
-    "requireRole": 529,
+    "routeRegistrations": 1036,
+    "requireAuth": 819,
+    "requireRole": 530,
     "requirePermission": 85,
     "requireScope": 0,
     "directRoleChecks": 41,
@@ -140,7 +140,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/ai-extract.ts",
-      "sha256": "c4407e04607864caa3f688eb656fbb141694acb11c208bfe32e184aadfcae40f",
+      "sha256": "ae15c9c1934b233349690fd16235a47f760bedaf12d1fdb965f89200100edbe0",
       "routeRegistrations": 4,
       "requireAuth": 5,
       "requireRole": 3,
@@ -515,7 +515,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/documents.ts",
-      "sha256": "ee9592717ebe0b3f2d0c9e80cd361568ce1b71e896f7ab5c5ae91341340bc12b",
+      "sha256": "eec0ce23e1c2f5e7f52348797440ab2dbede90aaa7a4ea46cea07ae3905fc4de",
       "routeRegistrations": 14,
       "requireAuth": 14,
       "requireRole": 6,
@@ -575,7 +575,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/embed.ts",
-      "sha256": "5f98ad0df6117d87b8fd7db66ae3fb53c04a8b9a7efbb1fa7164f298ffd31c79",
+      "sha256": "f2550ca6dbf2d83264c478233d3f9b5b4cc18caedec3580ca77f6b5ec1dcfd1d",
       "routeRegistrations": 30,
       "requireAuth": 14,
       "requireRole": 13,
@@ -725,7 +725,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/leads.ts",
-      "sha256": "fa762701970765a7b1cadc05210689ac3b1ea8f6c4a414839d1f519d7f6005b6",
+      "sha256": "383bf42052696e4b3c5eb97c87137234998e87d3fd79def44a9a8f891778cf3f",
       "routeRegistrations": 24,
       "requireAuth": 23,
       "requireRole": 22,
@@ -1175,10 +1175,10 @@
     },
     {
       "path": "artifacts/api-server/src/routes/student-document-intake.ts",
-      "sha256": "6855e3327f0a975752ab762293c52d472bb043cdf1c8e9351a2d3d7c8496f9a4",
-      "routeRegistrations": 2,
-      "requireAuth": 3,
-      "requireRole": 2,
+      "sha256": "4650351881799807975ff012b42118a5eb00813d4103ba3ed1434261a34aab7f",
+      "routeRegistrations": 3,
+      "requireAuth": 4,
+      "requireRole": 3,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
@@ -1205,7 +1205,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/students.ts",
-      "sha256": "60aa60d264f5f8a256d834ba05a170bca6dd3bc09ec17c30916ae66ac8b80e43",
+      "sha256": "6f8730d0077ab1d6e647cbfbf1dfb4ca74b9aa933bf245ba5cc6b9ea30a6b2d6",
       "routeRegistrations": 27,
       "requireAuth": 27,
       "requireRole": 16,

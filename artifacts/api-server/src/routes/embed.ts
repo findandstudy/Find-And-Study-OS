@@ -55,7 +55,7 @@ import { createApplicationForStudent } from "./public-apply";
 import { checkMandatoryDocs, checkMandatoryDocsForStudent, parkApplicationInMissingDocsStage } from "../lib/mandatoryDocs.js";
 import { dispatchNotification } from "../lib/notificationDispatcher.js";
 import { enqueueOnStageChange, maybeEnqueuePortalSubmission } from "../lib/portalAutoTrigger.js";
-import { maybeTriggerAutoEducationExtractForStudent } from "../lib/educationAutoExtract";
+import { requestStudentEducationReview } from "../lib/documentProfileReview";
 import { getDocEquivalenceGroup, getRelevantGroupsForLevel, type DocEquivalenceGroupId } from "@workspace/doc-equivalence";
 import { generateSecureToken } from "../lib/email";
 import { applyLeadAssignmentRules } from "../lib/leadAssignment";
@@ -2277,65 +2277,37 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
     // resultAppId is null but the docs must still ride with the student so they
     // are not orphaned on a lead that is about to be converted away.
     if (validDocs.length > 0 && resultStudentId) {
+      const reviewStudentId = resultStudentId;
       for (const doc of validDocs) {
         if (!doc.label || !doc.data) continue;
-        const docType = String(doc.label || "other").toLowerCase();
-        const docName = buildDocNameFromParts(firstName, lastName, docType, doc.mediaType);
-        const [draftDoc] = await db.select({ id: documentsTable.id })
-          .from(documentsTable)
-          .where(and(
-            eq(documentsTable.leadId, result.leadId),
-            eq(documentsTable.type, docType),
-            isNull(documentsTable.studentId),
-            isNull(documentsTable.applicationId),
-            isNull(documentsTable.deletedAt),
-          ))
-          .orderBy(desc(documentsTable.createdAt), desc(documentsTable.id));
-        if (draftDoc) {
-          await db.update(documentsTable).set({
-            studentId: resultStudentId,
-            applicationId: resultAppId,
-            name: docName,
-            fileData: doc.data,
-            mimeType: doc.mediaType || null,
-            sizeBytes: doc.sizeBytes || null,
-            updatedAt: new Date(),
-          }).where(eq(documentsTable.id, draftDoc.id));
-        } else {
-          await db.insert(documentsTable).values({
-            studentId: resultStudentId,
-            applicationId: resultAppId,
-            leadId: result.leadId,
-            name: docName,
-            type: docType,
-            status: "pending",
-            fileData: doc.data,
-            mimeType: doc.mediaType || null,
-            sizeBytes: doc.sizeBytes || null,
-          });
-        }
-        // Mirror to the student's own (profile-level) documents when the doc was
-        // attached to an application AND the student has no active profile-level
-        // doc of that type yet. Mirrors the staff upload rule (documents.ts): an
-        // application upload fills the student's reusable document library only
-        // when it is empty for that type, and never overwrites a doc already on
-        // file. When resultAppId is null the doc above is already profile-level,
-        // so no mirror is needed.
-        if (resultAppId) {
-          const [existingProfileDoc] = await db
-            .select({ id: documentsTable.id })
+        await db.transaction(async tx => {
+          const docType = String(doc.label || "other").toLowerCase();
+          const docName = buildDocNameFromParts(firstName, lastName, docType, doc.mediaType);
+          const [draftDoc] = await tx.select({ id: documentsTable.id })
             .from(documentsTable)
             .where(and(
-              eq(documentsTable.studentId, resultStudentId),
+              eq(documentsTable.leadId, result.leadId),
               eq(documentsTable.type, docType),
+              isNull(documentsTable.studentId),
               isNull(documentsTable.applicationId),
               isNull(documentsTable.deletedAt),
-            ));
-          if (!existingProfileDoc) {
-            await db.insert(documentsTable).values({
-              studentId: resultStudentId,
-              applicationId: null,
-              leadId: null,
+            ))
+            .orderBy(desc(documentsTable.createdAt), desc(documentsTable.id));
+          if (draftDoc) {
+            await tx.update(documentsTable).set({
+              studentId: reviewStudentId,
+              applicationId: resultAppId,
+              name: docName,
+              fileData: doc.data,
+              mimeType: doc.mediaType || null,
+              sizeBytes: doc.sizeBytes || null,
+              updatedAt: new Date(),
+            }).where(eq(documentsTable.id, draftDoc.id));
+          } else {
+            await tx.insert(documentsTable).values({
+              studentId: reviewStudentId,
+              applicationId: resultAppId,
+              leadId: result.leadId,
               name: docName,
               type: docType,
               status: "pending",
@@ -2344,7 +2316,39 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
               sizeBytes: doc.sizeBytes || null,
             });
           }
-        }
+          // Mirror to the student's own (profile-level) documents when the doc was
+          // attached to an application AND the student has no active profile-level
+          // doc of that type yet. Mirrors the staff upload rule (documents.ts): an
+          // application upload fills the student's reusable document library only
+          // when it is empty for that type, and never overwrites a doc already on
+          // file. When resultAppId is null the doc above is already profile-level,
+          // so no mirror is needed.
+          if (resultAppId) {
+            const [existingProfileDoc] = await tx
+              .select({ id: documentsTable.id })
+              .from(documentsTable)
+              .where(and(
+                eq(documentsTable.studentId, reviewStudentId),
+                eq(documentsTable.type, docType),
+                isNull(documentsTable.applicationId),
+                isNull(documentsTable.deletedAt),
+              ));
+            if (!existingProfileDoc) {
+              await tx.insert(documentsTable).values({
+                studentId: reviewStudentId,
+                applicationId: null,
+                leadId: null,
+                name: docName,
+                type: docType,
+                status: "pending",
+                fileData: doc.data,
+                mimeType: doc.mediaType || null,
+                sizeBytes: doc.sizeBytes || null,
+              });
+            }
+          }
+          await requestStudentEducationReview(tx, reviewStudentId, null);
+        });
       }
     }
 
@@ -2352,14 +2356,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
     // photograph uploaded through the embed widget shows on every avatar surface.
     if (resultStudentId) {
       await recomputeStudentPhoto(resultStudentId);
-      // Fire-and-forget: run AI education extraction on any education-trigger
-      // docs that were just inserted for this student (transcript/diploma/degree).
-      // Public widget submission: actorUserId is null (no logged-in user).
-      maybeTriggerAutoEducationExtractForStudent({
-        studentId: resultStudentId,
-        actorUserId: null,
-        ip: req.ip,
-      });
+      // Review requests were committed with each document above.
     }
 
     // Auto-convert the lead → "converted" + flip student → "active" on

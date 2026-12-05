@@ -40,9 +40,9 @@ import {
   hydrateStudentEducationRecords,
 } from "../lib/studentEducationHydration";
 import {
-  maybeTriggerAutoEducationExtractForStudent,
   resolveAppliedLevelKey,
 } from "../lib/educationAutoExtract";
+import { requestStudentEducationReview } from "../lib/documentProfileReview";
 import { authorizeStudentCreationSourceLead } from "../lib/studentCreationSource";
 import { validatePassportNumber } from "@workspace/portal-adapters/identity-validation";
 import { validateStudentCreateFields } from "../lib/studentCreateValidation";
@@ -1585,20 +1585,13 @@ router.patch("/students/:id", requireAuth, requireAgentStaffPermission("students
     }
   }
 
+        if (Object.prototype.hasOwnProperty.call(normUpdates, "interestedLevel") && updatedStudent.interestedLevel !== existing.interestedLevel) {
+          await requestStudentEducationReview(tx, updatedStudent.id, req.user!.id);
+        }
         return updatedStudent;
       });
   if (!student) { res.status(404).json({ error: "Student not found" }); return; }
 
-  if (
-    Object.prototype.hasOwnProperty.call(normUpdates, "interestedLevel") &&
-    student.interestedLevel !== existing.interestedLevel
-  ) {
-    maybeTriggerAutoEducationExtractForStudent({
-      studentId: id,
-      actorUserId: req.user!.id,
-      ip: req.ip,
-    });
-  }
 
   // T4: Cross-sync contact info back to source lead(s) (best-effort)
   const studentSyncFields: Record<string, unknown> = {};

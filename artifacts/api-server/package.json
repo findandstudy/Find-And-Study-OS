@@ -340,12 +340,13 @@
     "test:local-deadline-reminders": "tsx ./scripts/test-local-deadline-reminders.ts",
     "test:capability-parity": "tsx --test ./scripts/test-capability-parity-policy.ts ./scripts/test-legacy-contract-receipts.ts ./scripts/test-signed-contract-delivery.ts ./scripts/test-contract-delivery-status.ts ./scripts/test-contract-signing-preflight.ts ./scripts/test-session-lifetime.ts ./scripts/test-agent-applications.ts",
     "test:delivery-money": "tsx --test ./scripts/test-money-installments.ts",
-    "test:delivery-owned-corridors": "tsx --test --test-force-exit --test-concurrency=1 ./scripts/test-student-application-owned-flow.ts ./scripts/test-document-mutation-target-scope.ts ./scripts/test-document-delete-integrity-postgres.ts ./scripts/test-staff-payout-atomicity-postgres.ts ./scripts/test-self-profile-concurrency-postgres.ts ./scripts/test-course-finder-application-idempotency-postgres.ts ./scripts/test-service-fee-policy-postgres.ts ./scripts/test-document-hardening-postgres.ts ./scripts/test-legacy-mutation-audit-postgres.ts ./scripts/test-legacy-outbox-postgres.ts",
+    "test:delivery-owned-corridors": "tsx --test --test-force-exit --test-concurrency=1 ./scripts/test-student-application-owned-flow.ts ./scripts/test-document-mutation-target-scope.ts ./scripts/test-document-delete-integrity-postgres.ts ./scripts/test-staff-payout-atomicity-postgres.ts ./scripts/test-self-profile-concurrency-postgres.ts ./scripts/test-course-finder-application-idempotency-postgres.ts ./scripts/test-service-fee-policy-postgres.ts ./scripts/test-document-hardening-postgres.ts ./scripts/test-legacy-mutation-audit-postgres.ts ./scripts/test-legacy-outbox-postgres.ts ./scripts/test-document-profile-review-postgres.ts",
     "test:delivery-finance-policy": "tsx --test ./scripts/test-finance-currency-service-fee-policy.ts",
     "test:document-hardening": "tsx --test ./scripts/test-document-hardening.ts",
     "test:document-hardening-postgres": "tsx --test --test-force-exit ./scripts/test-document-hardening-postgres.ts",
     "test:legacy-outbox-postgres": "tsx --test --test-force-exit ./scripts/test-legacy-outbox-postgres.ts",
     "test:legacy-mutation-audit-postgres": "tsx --test --test-force-exit ./scripts/test-legacy-mutation-audit-postgres.ts",
+    "test:document-profile-review-postgres": "tsx scripts/test-document-profile-review-postgres.ts",
     "audit:lead-assignment-postgres": "tsx scripts/audit-lead-assignment-postgres.ts"
   },
   "dependencies": {

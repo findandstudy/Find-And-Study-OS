@@ -212,11 +212,11 @@
       "externalPilot": "quarantine"
     },
     {
-      "path": "artifacts/api-server/src/lib/educationAutoExtract.ts",
+      "path": "artifacts/api-server/src/lib/documentProfileReview.ts",
       "ownership": "tenant_owned",
       "enforcement": "quarantine_required",
       "risk": "high",
-      "owner": "Platform Engineering",
+      "owner": "Student Documents",
       "externalPilot": "quarantine"
     },
     {
