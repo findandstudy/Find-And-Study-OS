@@ -1,3 +1,5 @@
+import { getSession, getSessionId } from "../lib/replitAuth";
+import { createWorkMessageCampaign } from "../lib/workMessageCampaigns";
 import {emailAutomationHumanAllowed} from "../lib/notifications/emailAutomationPolicy";
 import {configurePipelineNotice} from "../lib/notifications/pipelineNoticeConfiguration";
 import { bulkUpdateWorkCards, workConversationState, updateWorkCard } from "../lib/workPipelineInbox";
@@ -71,6 +73,11 @@ const wrap = (fn: any) => async (req: any, res: any) => {
     });
   }
 };
+router.post("/work-pipelines/:id/message-campaigns", wrap(async (req: any, res: any) => {
+  const sid=getSessionId(req);const session=sid?await getSession(sid):null;
+  if(!session||session.originalSid||session.user.id!==req.user.id) {res.status(403).json({error:"Internal non-impersonated session required"});return;}
+  res.status(201).json(await createWorkMessageCampaign(req.user, req.params.id, req.body));
+}));
 router.get(
   "/work-pipelines/feature",
   wrap(async (_req: any, res: any) =>

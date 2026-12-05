@@ -1,3 +1,4 @@
+import { TemplateLibraryTools, TemplateRowSelection, useTemplateLibraryTools } from "@/components/TemplateLibraryTools";
 import { PersonalNotificationPreferences } from "./notifications/PersonalNotificationPreferences";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useEffect } from "react";
@@ -148,6 +149,7 @@ export function NotificationRulesManager({ isAdmin, notifications, setNotificati
   const { lang: uiLanguage } = useUiLanguage();
   const [rules, setRules] = useState<NotificationRule[]>([]);
   const [loading, setLoading] = useState(false);
+  const ruleTools=useTemplateLibraryTools(rules);
   const [saving, setSaving] = useState<number | null>(null);
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
   const [editingTemplate, setEditingTemplate] = useState<NotificationRule | null>(null);
@@ -499,10 +501,11 @@ export function NotificationRulesManager({ isAdmin, notifications, setNotificati
           </div>
         </div>
       );
-  if (mode === "templates") return <details id="system-email-templates" className="space-y-3 rounded-xl border p-4">
+  if (mode === "templates") return <details open id="system-email-templates" className="space-y-3 rounded-xl border p-4">
     <summary className="font-semibold cursor-pointer">{t("notificationRules.systemRules")}</summary>
     {loading && <p role="status">{emailCopy.loading}</p>}
-    {rules.map(rule => <div key={rule.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3"><span>{rule.name}</span><Button variant="outline" size="sm" disabled={!canManageRules} onClick={() => openTemplateEditor(rule)}>{t("notificationRules.editEmailTemplate")}</Button></div>)}
+    <TemplateLibraryTools tools={ruleTools}/>
+    {ruleTools.visible.map(rule => <div key={rule.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3"><label className="flex min-w-0 items-center gap-2"><TemplateRowSelection tools={ruleTools} id={rule.id} name={rule.name}/><span>{rule.name}</span></label><Button variant="outline" size="sm" disabled={!canManageRules} onClick={() => openTemplateEditor(rule)}>{t("notificationRules.editEmailTemplate")}</Button></div>)}
     {templateDialog}
   </details>;
   return (

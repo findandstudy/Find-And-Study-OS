@@ -26,6 +26,8 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     const errors = [], writes = [], historySources = [];
     const tr = lang === "tr";
+    const dictionary=JSON.parse(await readFile(new URL(`../src/lib/i18n/translations/${lang}.json`,import.meta.url),"utf8"));
+    const ui=(english,turkish)=>{let h=2166136261;for(let i=0;i<english.length;i++)h=Math.imul(h^english.charCodeAt(i),16777619);return dictionary.uiText?.['s'+(h>>>0).toString(16)]??(tr&&turkish?turkish:english);};
     const templates = [{ id: 1, name: "Synthetic stage email", channel: "email", category: "applications", language: "en", isActive: true, versions: [
       { id: 11, templateId: 1, version: 1, status: "approved", language: "en", subject: "Application update", content: "Hello {{studentName}}", variables: ["studentName"], createdById: 5 },
       { id: 12, templateId: 1, version: 2, status: "review", language: "tr", subject: "Own version", content: "Hello", variables: [], createdById: 987654 },
@@ -39,8 +41,11 @@ try {
       if (!url.pathname.startsWith("/api/")) { await route.continue(); return; }
       const method = route.request().method();
       let body = {};
-      if (url.pathname === "/api/auth/me") body = { id: 987654, firstName: "Synthetic", lastName: "Admin", role: "super_admin", language: lang, isActive: true, emailVerified: true, email: "synthetic@example.test", permissions: [], createdAt: "2026-01-01T00:00:00Z" };
+      if (url.pathname === "/api/application-deadline-reminders/settings") body={mode:"SYSTEM",days:[],globalDays:[],effectiveDays:[],version:"synthetic",deliveryEnabled:false};
+      else if (url.pathname === "/api/auth/me") body = { id: 987654, firstName: "Synthetic", lastName: "Admin", role: "super_admin", language: lang, isActive: true, emailVerified: true, email: "synthetic@example.test", permissions: [], createdAt: "2026-01-01T00:00:00Z" };
       else if (url.pathname === "/api/notification-email/capabilities") body = { enabled: false, verificationAllowed: false, canManage: true, variables: ["studentName"], stageVariables: ["studentName"], languages: ["en", "tr", "ar"], categories: ["applications", "general"] };
+      else if (url.pathname === "/api/notification-email/smtp-integration") body={configured:false,available:false};
+      else if (url.pathname === "/api/notification-email/readiness") body = {runtime:false,delivery:false,worker:false,ready:false,counts:{approved_versions:1,verified_senders:1,total_stages:1,configured_stages:0,ready_stages:0}};
       else if (url.pathname === "/api/notification-email/templates" && method === "GET") body = { templates };
       else if (url.pathname === "/api/notification-email/senders" && method === "GET") body = { senders };
       else if (url.pathname === "/api/notification-email/history") {
@@ -54,6 +59,7 @@ try {
       } else if (url.pathname.endsWith("/preview")) {
         assert.equal(method, "POST"); body = { subject: "Synthetic preview", html: "<p>Safe preview</p><script>parent.__unsafePreview = true</script>", text: "Safe preview" };
       } else if (url.pathname.startsWith("/api/notification-email/")) { throw new Error(`Unexpected automation action ${method} ${url.pathname}`); }
+      else if (url.pathname === "/api/notification-preferences") body = {preferences:{popup:false}};
       else if (url.pathname === "/api/notification-rules") body = { data: [] };
       else if (url.pathname === "/api/conversations") body = { data: [] };
       else if (url.pathname === "/api/settings/available-years") body = { years: [2026] };
@@ -61,33 +67,40 @@ try {
       if (url.pathname.endsWith("/events")) { await route.fulfill({ status: 200, contentType: "text/event-stream", body: ": synthetic\n\n" }); return; }
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     });
-    await page.goto(`${base}/admin/settings?tab=notifications#notification-email`);
+    await page.goto(`${base}/staff/messages?tab=templates#email-templates`);
     const panel = page.getByTestId("email-automation-manager"); await panel.waitFor();
     await panel.getByText("Synthetic stage email", { exact: true }).waitFor();
-    assert.match(await page.getByTestId("email-runtime-status").innerText(), tr ? /kapalı/ : /disabled/);
-    assert.equal(await panel.getByRole("button", { name: tr ? "Sürümü onayla" : "Approve version", exact: true }).isDisabled(), true);
-    await panel.getByRole("button", { name: tr ? "Önizleme" : "Preview", exact: true }).first().click();
+    assert.equal(await page.getByTestId("email-runtime-status").innerText(),dictionary.pipelineNotice.inactive);
+    await panel.getByRole("button",{name:`${ui('Versions','Sürümler')} (2)`,exact:true}).click();
+    assert.equal(await panel.getByRole("button", { name: ui('Approve version','Sürümü onayla'), exact: true }).isDisabled(), true);
+    await panel.getByRole("button", { name: ui('Preview','Önizleme'), exact: true }).first().click();
     await page.getByRole("dialog").locator("iframe").waitFor();
     assert.equal(await page.getByRole("dialog").locator("iframe").getAttribute("sandbox"), "");
     assert.equal(await page.evaluate(() => window.__unsafePreview), undefined);
     await page.keyboard.press("Escape");
-    await panel.getByRole("button", { name: tr ? "Yeni e-posta şablonu" : "New email template", exact: true }).click();
+    await panel.getByRole("button", { name: ui('New email template','Yeni e-posta şablonu'), exact: true }).click();
     const form = page.getByTestId("email-template-form");
-    await form.getByLabel(tr ? "Ad" : "Name", { exact: true }).fill("Synthetic new template");
-    await form.getByLabel(tr ? "Konu" : "Subject", { exact: true }).fill("Hello {{studentName}}");
-    await form.getByLabel(tr ? "E-posta gövdesi (metin veya HTML)" : "Email body (text or HTML)", { exact: true }).fill("<p>Update</p>");
+    await form.getByLabel(ui('Name','Ad'), { exact: true }).fill("Synthetic new template");
+    await form.getByLabel(ui('Subject','Konu'), { exact: true }).fill("Hello {{studentName}}");
+    await form.getByLabel(ui('Email body (text or HTML)','E-posta gövdesi (metin veya HTML)'), { exact: true }).fill("<p>Update</p>");
     assert.ok(await page.getByRole("dialog").evaluate(node => node.scrollWidth <= node.clientWidth + 1), `${lang} dialog overflow`);
-    await form.getByRole("button", { name: tr ? "Taslağı kaydet" : "Save draft", exact: true }).click();
+    await form.getByRole("button", { name: ui('Save draft','Taslağı kaydet'), exact: true }).click();
     await panel.getByText("Synthetic new template", { exact: true }).waitFor();
     assert.equal(writes.length, 1); assert.equal(writes[0].body.subject, "Hello {{studentName}}");
-    await panel.getByRole("button", { name: tr ? "Gönderici e-posta adresleri" : "Sender email addresses", exact: true }).click();
+    await page.goto(`${base}/admin/settings?tab=integrations`);
+    await page.getByTestId("integration-accounts-smtp").click();
     await panel.getByText("Synthetic admissions", { exact: true }).waitFor();
-    assert.equal(await panel.getByRole("button", { name: tr ? "SMTP bağlantısını doğrula" : "Verify SMTP connection", exact: true }).isDisabled(), true);
-    await panel.getByRole("button", { name: tr ? "Gönderim geçmişi" : "Delivery history", exact: true }).click();
-    await Promise.all([page.waitForResponse(response => response.url().includes("/notification-email/history?source=system")), page.getByTestId("email-delivery-history").getByLabel(tr ? "Kaynak" : "Source", { exact: true }).selectOption("system")]);
+    assert.equal(await panel.getByRole("button", { name: ui('Verify SMTP connection','SMTP bağlantısını doğrula'), exact: true }).isDisabled(), true);
+    await page.keyboard.press("Escape");
+    await page.goto(`${base}/admin/settings?tab=notifications#notification-email`);
+    await page.getByTestId("email-delivery-history").waitFor();
+    await Promise.all([page.waitForResponse(response => response.url().includes("/notification-email/history?source=system")), page.getByTestId("email-delivery-history").getByLabel(ui('Source','Kaynak'), { exact: true }).selectOption("system")]);
     assert.ok(historySources.includes("system"));
-    for (const label of tr ? ["Gönderim sonucu bilinmiyor", "İşleniyor", "Gönderim kuyruğuna alındı"] : ["Delivery outcome unknown", "Processing", "Queued for sending"]) await page.getByTestId("email-delivery-history").getByText(new RegExp(label)).first().waitFor();
-    assert.equal(await page.getByTestId("email-history-limit").innerText(), tr ? "Son 100 kayıt gösteriliyor." : "Only the latest 100 records are shown.");
+    for (const label of [["Delivery outcome unknown","Gönderim sonucu bilinmiyor"],["Processing","İşleniyor"],["Queued for sending","Gönderim kuyruğuna alındı"]].map(([en,tr])=>ui(en,tr))) await page.getByTestId("email-delivery-history").getByText(new RegExp(label)).first().waitFor();
+    assert.equal(await page.getByTestId("email-delivery-history").locator("article").count(),100);
+    await page.getByTestId("email-delivery-history").getByRole("button",{name:dictionary.common.next,exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('[data-testid="email-delivery-history"] button')?.disabled===false);
+    assert.equal(await page.getByTestId("email-delivery-history").getByRole("button",{name:dictionary.common.previous,exact:true}).isEnabled(),true);
     if (lang === "ar") assert.equal(await panel.getAttribute("dir"), "rtl");
     assert.ok(await panel.evaluate(node => node.scrollWidth <= node.clientWidth + 1), `${lang} panel overflow`);
     assert.deepEqual(errors, [], `${lang} client errors`);
@@ -106,7 +119,9 @@ try {
       if (!url.pathname.startsWith("/api/")) { await route.continue(); return; }
       if (!["GET", "HEAD"].includes(route.request().method()) && (url.pathname.startsWith("/api/notification-rules") || url.pathname.startsWith("/api/notification-email"))) writes++;
       let body = {}, status = 200;
-      if (url.pathname === "/api/auth/me") body = { id: 987650, firstName: "Synthetic", lastName: "Read-only", role: scenario === "manager" ? "manager" : "admin", isImpersonating: scenario === "impersonated-admin", isActive: true, emailVerified: true, language: "en", email: "synthetic@example.test", permissions: [], createdAt: "2026-01-01T00:00:00Z" };
+      if (url.pathname === "/api/application-deadline-reminders/settings") body={mode:"SYSTEM",days:[],globalDays:[],effectiveDays:[],version:"synthetic",deliveryEnabled:false};
+      else if (url.pathname === "/api/auth/me") body = { id: 987650, firstName: "Synthetic", lastName: "Read-only", role: scenario === "manager" ? "manager" : "admin", isImpersonating: scenario === "impersonated-admin", isActive: true, emailVerified: true, language: "en", email: "synthetic@example.test", permissions: [], createdAt: "2026-01-01T00:00:00Z" };
+      else if (url.pathname === "/api/notification-preferences") body = {preferences:{popup:false}};
       else if (url.pathname === "/api/notification-rules") body = { data: [{ id: 1, event: "application.stage_changed", name: "Synthetic rule", category: "applications", channels: ["email"], recipientType: "owner", recipientRoles: [], isActive: true }] };
       else if (url.pathname === "/api/notification-email/capabilities") { authorityChecks++; status = 403; body = { error: "EMAIL_HUMAN_ADMIN_REQUIRED" }; }
       else if (url.pathname === "/api/conversations") body = { data: [] };

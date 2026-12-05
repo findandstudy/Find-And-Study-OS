@@ -1,3 +1,4 @@
+import { visibleWorkCampaignIds } from "../lib/workMessageCampaigns";
 import { Router, type IRouter } from "express";
 import {
   db,
@@ -262,7 +263,9 @@ router.get(
         : eq(messageCampaignsTable.createdById, req.user!.id))
       .orderBy(desc(messageCampaignsTable.createdAt))
       .limit(100);
-    res.json({ data: rows.map((row) => ({ ...row.campaign, templateName: row.templateName, externalTemplateName: row.externalTemplateName })) });
+    const visibleWork = req.apiTokenAuth ? new Set<number>() : await visibleWorkCampaignIds(req.user!,rows.map(r=>r.campaign));
+    res.setHeader("Cache-Control","private, no-store");
+    res.json({ data: rows.filter(row=>row.campaign.sourceEntityType!=="work"||visibleWork.has(row.campaign.id)).map((row) => ({ ...row.campaign, templateName: row.templateName, externalTemplateName: row.externalTemplateName })) });
   },
 );
 
@@ -284,10 +287,11 @@ router.get(
         ...(canViewAllCampaigns(req.user!.role) ? [] : [eq(messageCampaignsTable.createdById, req.user!.id)]),
       ))
       .limit(1);
-    if (!campaign) {
+    if (!campaign || (campaign.sourceEntityType === "work" && (req.apiTokenAuth || !(await visibleWorkCampaignIds(req.user!,[campaign])).has(campaign.id)))) {
       res.status(404).json({ error: "campaign_not_found" });
       return;
     }
+    res.setHeader("Cache-Control","private, no-store");
     const recipients = await db
       .select()
       .from(messageCampaignRecipientsTable)
@@ -315,7 +319,7 @@ router.post(
         ...(canViewAllCampaigns(req.user!.role) ? [] : [eq(messageCampaignsTable.createdById, req.user!.id)]),
       ))
       .limit(1);
-    if (!campaign) {
+    if (!campaign || (campaign.sourceEntityType === "work" && (req.apiTokenAuth || !(await visibleWorkCampaignIds(req.user!,[campaign])).has(campaign.id)))) {
       res.status(404).json({ error: "campaign_not_found" });
       return;
     }

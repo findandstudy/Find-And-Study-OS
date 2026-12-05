@@ -1,3 +1,4 @@
+import { TemplateLibraryTools, TemplateRowSelection, useTemplateLibraryTools } from "@/components/TemplateLibraryTools";
 import { EmailAutomationManager } from "@/components/notifications/EmailAutomationManager";
 import { NotificationRulesManager } from "@/components/NotificationRulesManager";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -5022,11 +5023,11 @@ function TemplatesTab() {
   const { t: tx, lang } = useI18n();
   const { user: templateUser } = useAuth();
   const [templatePreferences, setTemplatePreferences] = useState<Record<string, boolean>>({});
+  const isTemplateAdmin = ["admin","super_admin"].includes(templateUser?.role??"");
+  const [templateSection,setTemplateSection] = useState(()=>window.location.hash==="#system-email-templates"?"rules":isTemplateAdmin?"email":"quick");
   const { toast } = useToast();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filterCategory, setFilterCategory] = useState("all");
-  const [searchTerm, setSearchTerm] = useState("");
   const [editOpen, setEditOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
   const [saving, setSaving] = useState(false);
@@ -5104,7 +5105,7 @@ function TemplatesTab() {
   }, [tx]);
 
   useEffect(() => { fetchTemplates(); }, [fetchTemplates]);
-  useEffect(() => { syncWhatsAppTemplates(); }, [syncWhatsAppTemplates]);
+  // Provider refresh is explicit; browsing another library never calls Meta/Zernio.
 
   function openNewWaTemplate() {
     setWaMode("custom");
@@ -5318,19 +5319,28 @@ function TemplatesTab() {
     toast({ title: tx("messagesPage.templateContentCopied") });
   }
 
-  const filtered = templates.filter(t => {
-    if (filterCategory !== "all" && t.category !== filterCategory) return false;
-    if (searchTerm && !t.name.toLowerCase().includes(searchTerm.toLowerCase()) && !t.content.toLowerCase().includes(searchTerm.toLowerCase())) return false;
-    return true;
-  });
-
-  const cannedFiltered = filtered.filter(t => !t.externalTemplateName && t.channel !== "email" && !t.isVersionedEmail);
-  const waFiltered = filtered.filter(t => !!t.externalTemplateName);
-
-  const grouped = cannedFiltered.reduce<Record<string, Template[]>>((acc, t) => {
-    (acc[t.category] = acc[t.category] || []).push(t);
-    return acc;
-  }, {});
+  const quickTools = useTemplateLibraryTools(templates.filter(t=>!t.externalTemplateName && t.channel!=="email" && !t.isVersionedEmail));
+  const waTools = useTemplateLibraryTools(templates.filter(t=>!!t.externalTemplateName));
+  const cannedFiltered = quickTools.visible;
+  const waFiltered = waTools.visible;
+  const grouped = cannedFiltered.reduce<Record<string, Template[]>>((acc,t)=>{(acc[t.category] = acc[t.category] || []).push(t);return acc;},{});
+  const [bulkTemplateAction,setBulkTemplateAction] = useState<{ids:number[];active:boolean}|null>(null);
+  const [bulkTemplateBusy,setBulkTemplateBusy] = useState(false);
+  const [bulkTemplateError,setBulkTemplateError] = useState(false);
+  const templateTools = templateSection==="whatsapp" ? waTools : quickTools;
+  async function runTemplateBulk() {
+    if(!bulkTemplateAction || bulkTemplateBusy) return;
+    setBulkTemplateBusy(true);setBulkTemplateError(false);
+    const failed:number[]=[];
+    for(const id of bulkTemplateAction.ids) {
+      try {await customFetch(`/api/message-templates/${id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({isActive:bulkTemplateAction.active})});}
+      catch {failed.push(id);}
+    }
+    await fetchTemplates();setBulkTemplateBusy(false);
+    if(failed.length){setBulkTemplateError(true);setBulkTemplateAction({...bulkTemplateAction,ids:failed});}
+    else {setBulkTemplateAction(null);templateTools.clear();}
+  }
+  const libraryTools = (tools: typeof quickTools) => <TemplateLibraryTools tools={tools} official={templateSection==="whatsapp"}>{isTemplateAdmin && <><Button size="sm" variant="outline" disabled={bulkTemplateBusy} onClick={()=>setBulkTemplateAction({ids:tools.selectedRows.map(t=>t.id),active:true})}>{translateUi(uiLanguage,"Activate","Etkinleştir")}</Button><Button size="sm" variant="outline" disabled={bulkTemplateBusy} onClick={()=>setBulkTemplateAction({ids:tools.selectedRows.map(t=>t.id),active:false})}>{translateUi(uiLanguage,"Deactivate","Devre dışı bırak")}</Button></>}</TemplateLibraryTools>;
 
   const channelBadge = (ch: string) => {
     const colors: Record<string, string> = {
@@ -5346,12 +5356,14 @@ function TemplatesTab() {
 
   return (
     <>
+    <Dialog open={!!bulkTemplateAction} onOpenChange={open=>{if(!open&&!bulkTemplateBusy)setBulkTemplateAction(null);}}><DialogContent><DialogHeader><DialogTitle>{translateUi(uiLanguage,"Update selected templates","Seçili şablonları güncelle")}</DialogTitle></DialogHeader><p>{bulkTemplateAction?.ids.length} · {bulkTemplateAction?.active?translateUi(uiLanguage,"Activate","Etkinleştir"):translateUi(uiLanguage,"Deactivate","Devre dışı bırak")}</p><p className="text-sm text-muted-foreground">{translateUi(uiLanguage,"This changes local availability only. Provider approval and content are unchanged.","Yalnız yerel kullanılabilirlik değişir. Sağlayıcı onayı ve içerik korunur.")}</p>{bulkTemplateError&&<p role="alert" className="text-destructive">{translateUi(uiLanguage,"Some items failed. Only failed items remain for retry.","Bazı işlemler başarısız. Yeniden denemede yalnız başarısız kayıtlar işlenir.")}</p>}<DialogFooter><Button variant="outline" disabled={bulkTemplateBusy} onClick={()=>setBulkTemplateAction(null)}>{translateUi(uiLanguage,"Cancel","İptal")}</Button><Button disabled={bulkTemplateBusy} onClick={()=>void runTemplateBulk()}>{translateUi(uiLanguage,"Confirm","Onayla")}</Button></DialogFooter></DialogContent></Dialog>
     <div className="space-y-4">
-      {["admin", "super_admin"].includes(templateUser?.role ?? "") && <>
-        <EmailAutomationManager view="templates" />
-        <NotificationRulesManager isAdmin notifications={templatePreferences} setNotifications={setTemplatePreferences} mode="templates" />
-      </>}
-      <Card className="border-none shadow-lg shadow-black/5 p-6">
+      <nav aria-label={translateUi(uiLanguage,"Template libraries","Şablon kütüphaneleri")} className="flex flex-wrap gap-2 rounded-xl bg-secondary/50 p-2">
+        {(isTemplateAdmin?["email","whatsapp","quick","rules"]:["whatsapp","quick"]).map(section=><Button key={section} variant={templateSection===section?"default":"ghost"} size="sm" aria-pressed={templateSection===section} disabled={bulkTemplateBusy} onClick={()=>{setTemplateSection(section);quickTools.clear();waTools.clear();}}>{({email:translateUi(uiLanguage,"Email templates","E-posta şablonları"),whatsapp:"WhatsApp",quick:translateUi(uiLanguage,"Quick replies","Hızlı yanıtlar"),rules:translateUi(uiLanguage,"System templates","Sistem şablonları")} as Record<string,string>)[section]}</Button>)}
+      </nav>
+      {isTemplateAdmin && templateSection==="email" && <EmailAutomationManager view="templates" />}
+      {isTemplateAdmin && templateSection==="rules" && <NotificationRulesManager isAdmin notifications={templatePreferences} setNotifications={setTemplatePreferences} mode="templates" />}
+      {templateSection==="quick" && <Card className="border-none shadow-lg shadow-black/5 p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
           <div>
             <h3 className="font-semibold text-foreground flex items-center gap-2">
@@ -5363,34 +5375,13 @@ function TemplatesTab() {
             <Plus className="w-4 h-4" /> {translateUi(uiLanguage, "New Template")} </Button>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 mb-6">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              placeholder={tx("messagesPage.searchTemplates")}
-              className="pl-9 rounded-xl"
-            />
-          </div>
-          <Select value={filterCategory} onValueChange={setFilterCategory}>
-            <SelectTrigger className="w-full sm:w-48 rounded-xl">
-              <SelectValue placeholder={tx("messagesPage.category")} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{tx("messagesPage.allCategories")}</SelectItem>
-              {TEMPLATE_CATEGORIES.map(c => (
-                <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        {libraryTools(quickTools)}
 
         {loading ? (
           <div className="flex items-center justify-center py-16">
             <Loader2 className="w-6 h-6 animate-spin text-primary" />
           </div>
-        ) : filtered.length === 0 ? (
+        ) : quickTools.filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
             <FileText className="w-12 h-12 mb-3 opacity-20" />
             <p className="font-medium">{tx("messagesPage.noTemplatesFound")}</p>
@@ -5414,7 +5405,7 @@ function TemplatesTab() {
                       >
                         <div className="flex items-start justify-between gap-2 mb-2">
                           <div className="flex-1 min-w-0">
-                            <p className="font-semibold text-sm text-foreground truncate">{t.name}</p>
+                            <div className="flex items-center gap-2"><TemplateRowSelection tools={quickTools} id={t.id} name={t.name}/><p className="font-semibold text-sm text-foreground truncate">{t.name}</p></div>
                             {t.subject && (
                               <p className="text-xs text-muted-foreground mt-0.5 truncate">{translateUi(uiLanguage, "Subject:")} {t.subject}</p>
                             )}
@@ -5502,9 +5493,9 @@ function TemplatesTab() {
             })}
           </div>
         )}
-      </Card>
+      </Card>}
 
-      <Card className="border-none shadow-lg shadow-black/5 p-6">
+      {templateSection==="whatsapp" && <Card className="border-none shadow-lg shadow-black/5 p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
           <div>
             <h3 className="font-semibold text-foreground flex items-center gap-2">
@@ -5525,6 +5516,7 @@ function TemplatesTab() {
           </div>
         </div>
 
+        {libraryTools(waTools)}
         {waSyncError && (
           <div className="mb-4 p-3 rounded-lg border border-amber-300 bg-amber-50 text-xs text-amber-900">
             {waSyncError}
@@ -5542,7 +5534,7 @@ function TemplatesTab() {
               <div key={t.id} className={`border rounded-xl p-4 transition-all hover:shadow-md ${!t.isActive ? "opacity-50 bg-secondary/30" : "bg-card hover:border-primary/30"}`}>
                 <div className="flex items-start justify-between gap-2 mb-2">
                   <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-sm text-foreground truncate">{t.name}</p>
+                    <div className="flex items-center gap-2"><TemplateRowSelection tools={waTools} id={t.id} name={t.name}/><p className="font-semibold text-sm text-foreground truncate">{t.name}</p></div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     {waStatusBadge(t.approvalStatus)}
@@ -5602,7 +5594,7 @@ function TemplatesTab() {
             ))}
           </div>
         )}
-      </Card>
+      </Card>}
 
       <Dialog open={waTplOpen} onOpenChange={setWaTplOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">

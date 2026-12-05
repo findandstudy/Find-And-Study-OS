@@ -90,6 +90,7 @@ export function MultiSelectFilter({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={searchPlaceholder}
+              aria-label={searchPlaceholder}
               className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
           </div>
@@ -103,8 +104,10 @@ export function MultiSelectFilter({
                   <button
                     key={o.value}
                     type="button"
+                    role="checkbox"
+                    aria-checked={checked}
                     onClick={() => toggle(o.value)}
-                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-sm hover:bg-accent"
                   >
                     <span
                       className={cn(
@@ -126,10 +129,11 @@ export function MultiSelectFilter({
       {value.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {value.map((v) => (
-            <Badge key={v} variant="secondary" className="gap-1 py-0 pr-1 text-xs font-normal">
+            <Badge key={v} variant="secondary" className="gap-1 py-0 pe-1 text-xs font-normal">
               <span className="max-w-[160px] truncate">{labelFor(v)}</span>
               <button
                 type="button"
+                aria-label={labelFor(v)}
                 onClick={() => toggle(v)}
                 className="rounded-sm hover:bg-muted-foreground/20"
               >

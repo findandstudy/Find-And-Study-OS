@@ -7074,20 +7074,20 @@
   },
   "bulkMessageDialog": {
     "title": "Enviar plantilla de WhatsApp aprobada",
-    "description": "Cree una campaña de CRM con seguimiento para {{count}} {{entity}} seleccionados.",
+    "description": "Cree una campaña de CRM con seguimiento para {count} {entity} seleccionados.",
     "entities": {
       "lead": "clientes potenciales",
       "student": "estudiantes",
       "application": "solicitudes"
     },
     "loadFailed": "No se pudieron cargar las plantillas aprobadas o las líneas de WhatsApp.",
-    "queuedToast": "{{count}} mensajes de WhatsApp en cola",
-    "skippedToast": "Se omitieron {{count}} registros porque faltaba el teléfono o estaba duplicado.",
+    "queuedToast": "{count} mensajes de WhatsApp en cola",
+    "skippedToast": "Se omitieron {count} registros porque faltaba el teléfono o estaba duplicado.",
     "workerNotice": "El servicio de envío procesará esta campaña en segundo plano.",
     "createFailed": "No se pudo crear la campaña",
     "notQueued": "Los destinatarios seleccionados no se añadieron a la cola.",
     "campaignQueued": "Campaña en cola",
-    "summary": "{{queued}} en cola, {{skipped}} omitidos, {{total}} registros de destinatarios en total.",
+    "summary": "{queued} en cola, {skipped} omitidos, {total} registros de destinatarios en total.",
     "historyNotice": "El progreso de los envíos y los errores por destinatario están disponibles en Mensajes → Difusión → Campañas de CRM.",
     "selectedSenderTitle": "Una línea de envío para la campaña",
     "selectedSenderHelp": "Los mensajes a todos los destinatarios se enviarán desde la línea seleccionada. Se verifica que la plantilla esté aprobada para esa línea específica antes de poner la campaña en cola.",
@@ -7103,7 +7103,7 @@
     "noPreview": "Sin vista previa",
     "close": "Cerrar",
     "cancel": "Cancelar",
-    "queueRecipients": "Añadir {{count}} destinatarios a la cola"
+    "queueRecipients": "Añadir {count} destinatarios a la cola"
   },
   "institution": {
     "nav": {

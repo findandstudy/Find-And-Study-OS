@@ -15,6 +15,11 @@ const sourceRoots = [
 
 const surfacePatterns = [
   {
+    // Work contacts use tenant/board/card UUID references, not CRM numeric IDs.
+    kind: "durable_work_message_campaign",
+    expression: /\b(?:createWorkMessageCampaign|sendWorkCampaignRecipient)\s*\(/g,
+  },
+  {
     // Provider wrappers and injected transports still cross an external-data boundary.
     kind: "document_ai_provider_execution",
     expression: /\b(?:executeDocumentAi|runApprovedDocumentAi|fetcher)\s*\(/g,

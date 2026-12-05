@@ -7074,20 +7074,20 @@
   },
   "bulkMessageDialog": {
     "title": "Envoyer un modèle WhatsApp approuvé",
-    "description": "Créer une campagne CRM avec suivi pour les {{count}} {{entity}} sélectionnés.",
+    "description": "Créer une campagne CRM avec suivi pour les {count} {entity} sélectionnés.",
     "entities": {
       "lead": "prospects",
       "student": "étudiants",
       "application": "candidatures"
     },
     "loadFailed": "Impossible de charger les modèles approuvés ou les lignes WhatsApp.",
-    "queuedToast": "{{count}} messages WhatsApp mis en file d’attente",
-    "skippedToast": "{{count}} fiches ont été ignorées car le numéro de téléphone était manquant ou en double.",
+    "queuedToast": "{count} messages WhatsApp mis en file d’attente",
+    "skippedToast": "{count} fiches ont été ignorées car le numéro de téléphone était manquant ou en double.",
     "workerNotice": "Le service d’envoi traitera cette campagne en arrière-plan.",
     "createFailed": "Impossible de créer la campagne",
     "notQueued": "Les destinataires sélectionnés n’ont pas été mis en file d’attente.",
     "campaignQueued": "Campagne mise en file d’attente",
-    "summary": "{{queued}} en file d’attente, {{skipped}} ignorés, {{total}} fiches de destinataires au total.",
+    "summary": "{queued} en file d’attente, {skipped} ignorés, {total} fiches de destinataires au total.",
     "historyNotice": "La progression des envois et les échecs par destinataire sont disponibles dans Messages → Diffusion → Campagnes CRM.",
     "selectedSenderTitle": "Une seule ligne d’envoi pour la campagne",
     "selectedSenderHelp": "Les messages seront envoyés à tous les destinataires depuis la ligne sélectionnée. L’approbation du modèle est vérifiée pour cette ligne précise avant la mise en file d’attente de la campagne.",
@@ -7103,7 +7103,7 @@
     "noPreview": "Aucun aperçu",
     "close": "Fermer",
     "cancel": "Annuler",
-    "queueRecipients": "Mettre {{count}} destinataires en file d’attente"
+    "queueRecipients": "Mettre {count} destinataires en file d’attente"
   },
   "institution": {
     "nav": {

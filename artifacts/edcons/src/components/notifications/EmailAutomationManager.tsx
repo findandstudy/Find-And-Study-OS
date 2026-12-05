@@ -1,3 +1,4 @@
+import { TemplateLibraryTools, TemplateRowSelection, useTemplateLibraryTools } from "@/components/TemplateLibraryTools";
 import { smtpDiagnosticCode, smtpDiagnosticMessage } from "@/lib/smtpDiagnostics";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useEffect, useRef, useState } from "react";
@@ -52,6 +53,21 @@ export function EmailAutomationManager({ view = "all" }: { view?: "all" | "sende
   const capability = library.capabilities.data;
   const templates = library.templates.data?.templates ?? [];
   const senders = library.senders.data?.senders ?? [];
+  const tools = useTemplateLibraryTools(templates);
+  const [expandedTemplate,setExpandedTemplate] = useState<number|null>(null);
+  const [bulkDrafts,setBulkDrafts] = useState<number[]|null>(null);
+  const [bulkError,setBulkError] = useState(false);
+  const [bulkBusy,setBulkBusy]=useState(false);
+  const mutationBusy=busy||bulkBusy;
+  const bulkInFlight=useRef(false);
+  async function submitDraftSelection() {
+    if(!bulkDrafts||bulkInFlight.current)return;
+    bulkInFlight.current=true;setBulkBusy(true);setBulkError(false);
+    const failed:number[]=[];
+    try {for(const id of bulkDrafts) if(!await action(`/versions/${id}/submit`))failed.push(id);
+      if(failed.length){setBulkDrafts(failed);setBulkError(true);}else{setBulkDrafts(null);tools.clear();}
+    } finally {bulkInFlight.current=false;setBulkBusy(false);}
+  }
   const activeQuery = tab === "templates" ? library.templates : tab === "senders" ? library.senders : history;
   const statusLabel = (status: string) => emailStatusLabel(status, lang);
 
@@ -102,7 +118,8 @@ export function EmailAutomationManager({ view = "all" }: { view?: "all" | "sende
     if (result && mounted.current) setPreview(result);
   }
   const errorNotice = error ? <p role="alert" className="text-sm text-destructive">{copy.error}</p> : null;
-  return <Card id={view === "templates" ? "email-templates" : "notification-email"} className="p-4 sm:p-6 space-y-4 min-w-0 scroll-mt-6" data-testid="email-automation-manager" dir={dir}>
+  return <><Dialog open={bulkDrafts!==null} onOpenChange={open=>{if(!open&&!bulkInFlight.current)setBulkDrafts(null);}}><DialogContent><DialogHeader><DialogTitle>{copy.copy("Submit drafts for review", "Taslakları incelemeye gönder")}</DialogTitle></DialogHeader><p>{bulkDrafts?.length} · {copy.makerChecker}</p>{bulkError&&<p role="alert" className="text-destructive">{copy.copy("Some items failed; only those remain for retry.", "Bazı işlemler başarısız; yalnız bunlar yeniden denenecek.")}</p>}<div className="flex justify-end gap-2"><Button variant="outline" disabled={mutationBusy} onClick={()=>setBulkDrafts(null)}>{copy.copy("Cancel", "İptal")}</Button><Button disabled={mutationBusy} onClick={()=>void submitDraftSelection()}>{copy.submit}</Button></div></DialogContent></Dialog>
+  <Card id={view === "templates" ? "email-templates" : "notification-email"} className="p-4 sm:p-6 space-y-4 min-w-0 scroll-mt-6" data-testid="email-automation-manager" dir={dir}>
     <header className="space-y-2"><h2 className="font-semibold text-lg">{view === "templates" ? copy.templates : view === "senders" ? copy.senders : copy.title}</h2><p className="text-sm text-muted-foreground">{copy.intro}</p>
       {view !== "templates" && <a href="/staff/messages?tab=templates#email-templates" className="block text-sm text-primary underline">{t("stageEmail.manageTemplates")}</a>}
       {library.capabilities.isError ? <p role="alert" className="text-sm text-destructive">{copy.loadError} <Button variant="outline" size="sm" onClick={() => void library.capabilities.refetch()}>{copy.refresh}</Button></p> : capability ? <p className="rounded-md border bg-secondary/40 p-3 text-sm" data-testid="email-runtime-status">{capability.enabled ? copy.enabled : t("pipelineNotice.inactive")}</p> : <p role="status">{copy.loading}</p>}
@@ -118,20 +135,23 @@ export function EmailAutomationManager({ view = "all" }: { view?: "all" | "sende
     {(library.templates.data?.truncated || library.senders.data?.truncated) && <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{copy.copy("The catalogue exceeds the current retrieval limit; some versions or senders are not shown.", "Katalog mevcut sorgu sınırını aşıyor; bazı sürümler veya göndericiler gösterilmiyor.")}</p>}
     {tab === "templates" && <div className="space-y-4" data-testid="email-template-library">
       <p className="text-xs text-muted-foreground">{copy.makerChecker}</p>
-      <Button disabled={busy || !capability?.canManage} onClick={() => { setError(false); setDraft(blankTemplate()); }}>{copy.newTemplate}</Button>
+      <Button disabled={mutationBusy || !capability?.canManage} onClick={() => { setError(false); setDraft(blankTemplate()); }}>{copy.newTemplate}</Button>
       {!library.templates.isLoading && !library.templates.isError && templates.length === 0 && <p className="text-sm text-muted-foreground">{copy.empty}</p>}
-      {templates.map(template => <article key={template.id} className="rounded-lg border p-3 sm:p-4 space-y-3 min-w-0">
-        <div className="flex flex-wrap gap-2 items-center"><h3 className="font-semibold break-words">{template.name}</h3><Badge variant="outline">{template.category}</Badge>{!template.isActive && <Badge variant="outline">{copy.inactive}</Badge>}</div>
-        {template.versions.length === 0 && <Button size="sm" variant="outline" disabled={busy || !capability?.canManage} onClick={() => { setError(false); setDraft({ ...blankTemplate(), templateId: template.id, name: template.name, category: template.category, language: template.language || "en" }); }}>{copy.newVersion}</Button>}
-        {template.versions.map(version => <div key={version.id} className="border-t pt-3 space-y-2">
+      <TemplateLibraryTools tools={tools} versioned>{capability?.canManage&&<Button variant="outline" size="sm" title={copy.copy("Up to 200 draft versions per action", "İşlem başına en fazla 200 taslak sürüm")} disabled={mutationBusy||!tools.selectedRows.some(r=>r.versions.some(v=>v.status==="draft"))||tools.selectedRows.flatMap(r=>r.versions.filter(v=>v.status==="draft")).length>200} onClick={()=>{setBulkError(false);setBulkDrafts(tools.selectedRows.flatMap(r=>r.versions.filter(v=>v.status==="draft").map(v=>v.id)).slice(0,200));}}>{copy.copy("Submit selected drafts", "Seçili taslakları incelemeye gönder")}</Button>}</TemplateLibraryTools>
+      {!tools.filtered.length && templates.length>0 && <p role="status">{copy.empty}</p>}
+      {tools.visible.map(template => <article key={template.id} className="rounded-lg border p-3 sm:p-4 space-y-3 min-w-0">
+        <div className="flex flex-wrap gap-2 items-center"><TemplateRowSelection tools={tools} id={template.id} name={template.name}/><h3 className="font-semibold break-words">{template.name}</h3><Badge variant="outline">{template.category}</Badge>{!template.isActive && <Badge variant="outline">{copy.inactive}</Badge>}</div>
+        {template.versions.length === 0 && <Button size="sm" variant="outline" disabled={mutationBusy || !capability?.canManage} onClick={() => { setError(false); setDraft({ ...blankTemplate(), templateId: template.id, name: template.name, category: template.category, language: template.language || "en" }); }}>{copy.newVersion}</Button>}
+        {template.versions.length > 0 && <Button variant="ghost" size="sm" aria-expanded={expandedTemplate===template.id} onClick={()=>setExpandedTemplate(expandedTemplate===template.id?null:template.id)}>{copy.copy("Versions", "Sürümler")} ({template.versions.length})</Button>}
+        {expandedTemplate===template.id && template.versions.map(version => <div key={version.id} className="border-t pt-3 space-y-2">
           <div className="flex flex-wrap gap-2 text-sm items-center"><span>v{version.version} · {version.language.toUpperCase()}</span><Badge variant={version.status === "approved" ? "default" : "secondary"}>{statusLabel(version.status)}</Badge></div>
           <p className="text-sm break-words">{version.subject}</p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void showPreview(version)}>{copy.preview}</Button>
-            <Button size="sm" variant="outline" disabled={busy || !capability?.canManage} onClick={() => newVersion(template, version)}>{copy.newVersion}</Button>
-            {version.status === "draft" && <Button size="sm" disabled={busy || !capability?.canManage} onClick={() => void action(`/versions/${version.id}/submit`)}>{copy.submit}</Button>}
-            {version.status === "review" && <Button size="sm" disabled={busy || !canApproveEmail(version, user?.id) || !capability?.canManage} title={copy.makerChecker} onClick={() => setConfirmation({ path: `/versions/${version.id}/approve`, note: copy.approvalNote })}>{copy.approve}</Button>}
-            {version.status === "approved" && <Button size="sm" variant="outline" disabled={busy || !capability?.canManage} onClick={() => setConfirmation({ path: `/versions/${version.id}/retire`, note: copy.retireNote })}>{copy.retire}</Button>}
+            <Button size="sm" variant="outline" disabled={mutationBusy} onClick={() => void showPreview(version)}>{copy.preview}</Button>
+            <Button size="sm" variant="outline" disabled={mutationBusy || !capability?.canManage} onClick={() => newVersion(template, version)}>{copy.newVersion}</Button>
+            {version.status === "draft" && <Button size="sm" disabled={mutationBusy || !capability?.canManage} onClick={() => void action(`/versions/${version.id}/submit`)}>{copy.submit}</Button>}
+            {version.status === "review" && <Button size="sm" disabled={mutationBusy || !canApproveEmail(version, user?.id) || !capability?.canManage} title={copy.makerChecker} onClick={() => setConfirmation({ path: `/versions/${version.id}/approve`, note: copy.approvalNote })}>{copy.approve}</Button>}
+            {version.status === "approved" && <Button size="sm" variant="outline" disabled={mutationBusy || !capability?.canManage} onClick={() => setConfirmation({ path: `/versions/${version.id}/retire`, note: copy.retireNote })}>{copy.retire}</Button>}
           </div>
         </div>)}
       </article>)}
@@ -139,18 +159,18 @@ export function EmailAutomationManager({ view = "all" }: { view?: "all" | "sende
     {tab === "senders" && <div className="space-y-4" data-testid="email-sender-library">
       <p className="text-xs text-muted-foreground">{copy.senderHint}</p><p className="text-xs text-muted-foreground">{copy.verifyNote}</p>
       <div className="flex flex-wrap gap-2">
-      <Button disabled={busy || !capability?.canManage || !smtpIntegration.data?.available} onClick={() => void action("/senders/use-smtp-integration")}>{t("stageEmail.reuseSmtp")}</Button>
+      <Button disabled={mutationBusy || !capability?.canManage || !smtpIntegration.data?.available} onClick={() => void action("/senders/use-smtp-integration")}>{t("stageEmail.reuseSmtp")}</Button>
       <a className="text-primary underline self-center" href="/admin/settings?tab=integrations">{t("stageEmail.configureSmtp")}</a>
-      <Button variant="outline" disabled={busy || !capability?.canManage} onClick={() => { setError(false); setSenderDraft(blankSender()); }}>{copy.newSender}</Button>
+      <Button variant="outline" disabled={mutationBusy || !capability?.canManage} onClick={() => { setError(false); setSenderDraft(blankSender()); }}>{copy.newSender}</Button>
       </div>
       {!library.senders.isLoading && !library.senders.isError && senders.length === 0 && <p className="text-sm text-muted-foreground">{copy.empty}</p>}
       {senders.map(sender => <article key={sender.id} className="rounded-lg border p-3 space-y-3 min-w-0">
         <h3 className="font-semibold break-words">{sender.displayName}</h3><p className="text-sm break-all" dir="ltr">{sender.fromEmail}</p>
         <div className="flex flex-wrap gap-2"><Badge variant={sender.verified ? "default" : "secondary"}>{sender.verified ? copy.verified : copy.notVerified}</Badge><Badge variant="outline">{sender.isActive ? copy.active : copy.inactive}</Badge><span className="text-xs text-muted-foreground">r{sender.revision}</span></div>
-        <div className="flex flex-wrap gap-2">{sender.sourceIntegrationKey ? <a className="text-primary underline" href="/admin/settings?tab=integrations">{t("stageEmail.configureSmtp")}</a> : <Button size="sm" variant="outline" disabled={busy || !capability?.canManage} onClick={() => editSender(sender)}>{copy.edit}</Button>}
-          <Button size="sm" variant="outline" disabled={busy || !capability?.connectionTestAllowed} title={!capability?.connectionTestAllowed ? t("smtpDiagnostics.disabled") : undefined} onClick={() => void testConnection(sender)}>{t("smtpDiagnostics.testConnection")}</Button>
+        <div className="flex flex-wrap gap-2">{sender.sourceIntegrationKey ? <a className="text-primary underline" href="/admin/settings?tab=integrations">{t("stageEmail.configureSmtp")}</a> : <Button size="sm" variant="outline" disabled={mutationBusy || !capability?.canManage} onClick={() => editSender(sender)}>{copy.edit}</Button>}
+          <Button size="sm" variant="outline" disabled={mutationBusy || !capability?.connectionTestAllowed} title={!capability?.connectionTestAllowed ? t("smtpDiagnostics.disabled") : undefined} onClick={() => void testConnection(sender)}>{t("smtpDiagnostics.testConnection")}</Button>
           <SmtpTestEmail senderAccountId={sender.id} />
-          <Button size="sm" variant="outline" disabled={busy || !capability?.verificationAllowed || !canVerifyEmailSender(sender, user?.id)} onClick={() => setConfirmation({ path: `/senders/${sender.id}/verify`, body: { expectedRevision: sender.revision }, note: copy.verifyNote })}> {copy.verify}</Button></div>
+          <Button size="sm" variant="outline" disabled={mutationBusy || !capability?.verificationAllowed || !canVerifyEmailSender(sender, user?.id)} onClick={() => setConfirmation({ path: `/senders/${sender.id}/verify`, body: { expectedRevision: sender.revision }, note: copy.verifyNote })}> {copy.verify}</Button></div>
         {connectionResult?.id === sender.id && connectionResult.revision === sender.revision && <p role="status" className={`text-sm ${connectionResult.ok ? "text-emerald-700" : "text-destructive"}`}>{connectionResult.ok ? t("smtpDiagnostics.success") : smtpDiagnosticMessage(connectionResult.code || "SMTP_CONNECTION_FAILED", t)}</p>}
       </article>)}
     </div>}
@@ -183,7 +203,7 @@ export function EmailAutomationManager({ view = "all" }: { view?: "all" | "sende
         <p className="text-xs text-muted-foreground">{copy.variablesHint}</p>
         <p className="text-xs break-words">{copy.variables}: {emailTemplateVariables(draft.subject, draft.content).join(", ") || "—"}</p>
         <details className="text-xs"><summary>{copy.copy("Supported variables", "Desteklenen değişkenler")}</summary><p className="mt-2 break-words">{capability?.variables.map(variable => `{{${variable}}}`).join(" · ")}</p></details>
-        <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={busy} onClick={() => setDraft(null)}>{copy.cancel}</Button><Button type="submit" disabled={busy || !capability?.canManage}>{busy ? copy.loading : copy.saveDraft}</Button></div>
+        <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={mutationBusy} onClick={() => setDraft(null)}>{copy.cancel}</Button><Button type="submit" disabled={mutationBusy || !capability?.canManage}>{busy ? copy.loading : copy.saveDraft}</Button></div>
       </form>}
     </DialogContent></Dialog>
     <Dialog open={Boolean(senderDraft)} onOpenChange={open => { if (!open && !busy) setSenderDraft(null); }}><DialogContent dir={dir} className="max-w-2xl max-h-[90vh] overflow-y-auto w-[calc(100%-2rem)]"><DialogHeader><DialogTitle>{senderDraft?.id ? copy.edit : copy.newSender}</DialogTitle></DialogHeader>
@@ -195,15 +215,15 @@ export function EmailAutomationManager({ view = "all" }: { view?: "all" | "sende
           <label className="block text-sm space-y-1"><span>{copy.password}</span><Input required={!senderDraft.id} type="password" autoComplete="new-password" maxLength={4096} value={senderDraft.password} onChange={e => setSenderDraft({ ...senderDraft, password: e.target.value })} /></label>
         </div>
         <p className="text-xs text-muted-foreground">{copy.passwordHint}</p>
-        <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={busy} onClick={() => setSenderDraft(null)}>{copy.cancel}</Button><Button type="submit" disabled={busy || !capability?.canManage}>{busy ? copy.loading : copy.save}</Button></div>
+        <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={mutationBusy} onClick={() => setSenderDraft(null)}>{copy.cancel}</Button><Button type="submit" disabled={mutationBusy || !capability?.canManage}>{busy ? copy.loading : copy.save}</Button></div>
       </form>}
     </DialogContent></Dialog>
     <Dialog open={Boolean(confirmation)} onOpenChange={open => { if (!open && !busy) setConfirmation(null); }}><DialogContent dir={dir} className="w-[calc(100%-2rem)]"><DialogHeader><DialogTitle>{copy.confirmation}</DialogTitle></DialogHeader>
-      <p className="text-sm">{confirmation?.note}</p>{errorNotice}<div className="flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={busy} onClick={() => setConfirmation(null)}>{copy.cancel}</Button><Button disabled={busy} onClick={async () => { if (confirmation && await action(confirmation.path, confirmation.body)) setConfirmation(null); }}>{busy ? copy.loading : copy.continue}</Button></div>
+      <p className="text-sm">{confirmation?.note}</p>{errorNotice}<div className="flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={mutationBusy} onClick={() => setConfirmation(null)}>{copy.cancel}</Button><Button disabled={mutationBusy} onClick={async () => { if (confirmation && await action(confirmation.path, confirmation.body)) setConfirmation(null); }}>{busy ? copy.loading : copy.continue}</Button></div>
     </DialogContent></Dialog>
     <Dialog open={Boolean(preview)} onOpenChange={open => { if (!open) setPreview(null); }}><DialogContent dir={dir} className="max-w-3xl w-[calc(100%-2rem)]"><DialogHeader><DialogTitle>{copy.preview}</DialogTitle></DialogHeader>
       <p className="text-xs text-muted-foreground">{copy.previewNote}</p><p className="font-semibold break-words">{preview?.subject}</p>
       {preview && <iframe title={copy.preview} sandbox="" referrerPolicy="no-referrer" srcDoc={safeEmailPreview(DOMPurify.sanitize(preview.html, { FORBID_TAGS: ["meta", "link", "form", "script", "iframe", "object", "embed"], FORBID_ATTR: ["href", "target", "action", "formaction"] }))} className="w-full h-[50vh] rounded border bg-white" />}
     </DialogContent></Dialog>
-  </Card>;
+  </Card></>;
 }

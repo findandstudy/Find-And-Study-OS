@@ -7074,20 +7074,20 @@
   },
   "bulkMessageDialog": {
     "title": "Tasdiqlangan WhatsApp shablonini yuborish",
-    "description": "Tanlangan {{count}} ta {{entity}} uchun kuzatib boriladigan CRM kampaniyasini yarating.",
+    "description": "Tanlangan {count} ta {entity} uchun kuzatib boriladigan CRM kampaniyasini yarating.",
     "entities": {
       "lead": "potensial mijozlar",
       "student": "talabalar",
       "application": "arizalar"
     },
     "loadFailed": "Tasdiqlangan shablonlar yoki WhatsApp liniyalarini yuklab bo‘lmadi.",
-    "queuedToast": "{{count}} ta WhatsApp xabari navbatga qo‘yildi",
-    "skippedToast": "Telefon raqami yo‘qligi yoki takrorlangani sababli {{count}} ta yozuv o‘tkazib yuborildi.",
+    "queuedToast": "{count} ta WhatsApp xabari navbatga qo‘yildi",
+    "skippedToast": "Telefon raqami yo‘qligi yoki takrorlangani sababli {count} ta yozuv o‘tkazib yuborildi.",
     "workerNotice": "Xabarlarni yetkazish xizmati ushbu kampaniyani fon rejimida qayta ishlaydi.",
     "createFailed": "Kampaniyani yaratib bo‘lmadi",
     "notQueued": "Tanlangan qabul qiluvchilar navbatga qo‘yilmadi.",
     "campaignQueued": "Kampaniya navbatga qo‘yildi",
-    "summary": "{{queued}} ta navbatga qo‘yildi, {{skipped}} ta o‘tkazib yuborildi, jami {{total}} ta qabul qiluvchi yozuvi.",
+    "summary": "{queued} ta navbatga qo‘yildi, {skipped} ta o‘tkazib yuborildi, jami {total} ta qabul qiluvchi yozuvi.",
     "historyNotice": "Yetkazish jarayoni va qabul qiluvchilarga yuborishdagi xatolarni Xabarlar → Ommaviy yuborish → CRM kampaniyalari bo‘limida ko‘rish mumkin.",
     "selectedSenderTitle": "Kampaniya uchun bitta yuboruvchi liniyasi",
     "selectedSenderHelp": "Barcha qabul qiluvchilarga xabarlar tanlangan raqamdan yuboriladi. Kampaniya navbatga qo‘yilishidan oldin shablon aynan shu raqam uchun tasdiqlangani tekshiriladi.",
@@ -7103,7 +7103,7 @@
     "noPreview": "Oldindan ko‘rish mavjud emas",
     "close": "Yopish",
     "cancel": "Bekor qilish",
-    "queueRecipients": "{{count}} ta qabul qiluvchini navbatga qo‘yish"
+    "queueRecipients": "{count} ta qabul qiluvchini navbatga qo‘yish"
   },
   "institution": {
     "nav": {

@@ -7074,20 +7074,20 @@
   },
   "bulkMessageDialog": {
     "title": "Send approved WhatsApp template",
-    "description": "Create a tracked CRM campaign for {{count}} selected {{entity}}.",
+    "description": "Create a tracked CRM campaign for {count} selected {entity}.",
     "entities": {
       "lead": "leads",
       "student": "students",
       "application": "applications"
     },
     "loadFailed": "Approved templates or WhatsApp lines could not be loaded.",
-    "queuedToast": "{{count}} WhatsApp messages queued",
-    "skippedToast": "{{count}} records were skipped because the phone was missing or duplicated.",
+    "queuedToast": "{count} WhatsApp messages queued",
+    "skippedToast": "{count} records were skipped because the phone was missing or duplicated.",
     "workerNotice": "The delivery worker will process this campaign in the background.",
     "createFailed": "Campaign could not be created",
     "notQueued": "The selected recipients were not queued.",
     "campaignQueued": "Campaign queued",
-    "summary": "{{queued}} queued, {{skipped}} skipped, {{total}} total recipient records.",
+    "summary": "{queued} queued, {skipped} skipped, {total} total recipient records.",
     "historyNotice": "Delivery progress and recipient failures are available in Messages → Broadcast → CRM Campaigns.",
     "selectedSenderTitle": "One sender line for the campaign",
     "selectedSenderHelp": "Every recipient will be sent from the selected line. Template approval is verified for that exact line before the campaign is queued.",
@@ -7103,7 +7103,7 @@
     "noPreview": "No preview",
     "close": "Close",
     "cancel": "Cancel",
-    "queueRecipients": "Queue {{count}} recipients"
+    "queueRecipients": "Queue {count} recipients"
   },
   "institution": {
     "nav": {

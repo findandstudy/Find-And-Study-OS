@@ -7074,20 +7074,20 @@
   },
   "bulkMessageDialog": {
     "title": "Invia modello WhatsApp approvato",
-    "description": "Crea una campagna CRM tracciata per {{count}} ha selezionato {{entity}}.",
+    "description": "Crea una campagna CRM tracciata per {count} ha selezionato {entity}.",
     "entities": {
       "lead": "lead",
       "student": "studenti",
       "application": "applicazioni"
     },
     "loadFailed": "Impossibile caricare i modelli approvati o le linee WhatsApp.",
-    "queuedToast": "{{count}} Messaggi WhatsApp in coda",
-    "skippedToast": "I record di {{count}} sono stati saltati perché il telefono era mancante o duplicato.",
+    "queuedToast": "{count} Messaggi WhatsApp in coda",
+    "skippedToast": "I record di {count} sono stati saltati perché il telefono era mancante o duplicato.",
     "workerNotice": "L'addetto alle consegne elaborerà questa campagna in background.",
     "createFailed": "Impossibile creare la campagna",
     "notQueued": "I destinatari selezionati non sono stati messi in coda.",
     "campaignQueued": "Campagna in coda",
-    "summary": "{{queued}} in coda, {{skipped}} saltato, {{total}} record di destinatari totali.",
+    "summary": "{queued} in coda, {skipped} saltato, {total} record di destinatari totali.",
     "historyNotice": "L'avanzamento della consegna e gli errori dei destinatari sono disponibili in Messaggi → Trasmissione → Campagne CRM.",
     "selectedSenderTitle": "Una riga del mittente per la campagna",
     "selectedSenderHelp": "Ogni destinatario verrà inviato dalla linea selezionata. L'approvazione del modello viene verificata per quella riga esatta prima che la campagna venga messa in coda.",
@@ -7103,7 +7103,7 @@
     "noPreview": "Nessuna anteprima",
     "close": "Chiudi",
     "cancel": "Annulla",
-    "queueRecipients": "Coda Destinatari {{count}}"
+    "queueRecipients": "Coda Destinatari {count}"
   },
   "institution": {
     "nav": {

@@ -68,8 +68,8 @@ export async function exportWorkRecords(
   const filter = z
     .object({
       q: z.string().max(200).default(""),
-      stage: z.string().default("all"),
-      assignee: z.string().default("all"),
+      stage: z.string().max(2000).default("all"),
+      assignee: z.string().max(2000).default("all"),
       template: z.enum(["true", "false"]).default("false"),
     })
     .parse(raw);
@@ -79,7 +79,7 @@ export async function exportWorkRecords(
       filter.template === "true"
         ? { rows: [] as Stored[] }
         : await c.query(
-            "SELECT document,revision FROM local_work_pipelines.cards WHERE tenant_id=$1 AND board_id=$2 AND document->>'removedAt' IS NULL AND ($3='' OR document->>'title' ILIKE $4 OR document->>'contactName' ILIKE $4) AND ($5='all' OR document->>'stageId'=$5) AND ($6='all' OR ($6='none' AND document->>'assigneeId' IS NULL) OR document->>'assigneeId'=$6) ORDER BY document->>'createdAt',id LIMIT 2001",
+            "SELECT document,revision FROM local_work_pipelines.cards WHERE tenant_id=$1 AND board_id=$2 AND document->>'removedAt' IS NULL AND ($3='' OR document->>'title' ILIKE $4 OR document->>'contactName' ILIKE $4) AND ($5='all' OR document->>'stageId'=ANY(string_to_array($5,','))) AND ($6='all' OR coalesce(document->>'assigneeId','none')=ANY(string_to_array($6,','))) ORDER BY document->>'createdAt',id LIMIT 2001",
             [t, id, filter.q, `%${filter.q}%`, filter.stage, filter.assignee],
           );
     if (r.rows.length > TRANSFER_LIMIT)

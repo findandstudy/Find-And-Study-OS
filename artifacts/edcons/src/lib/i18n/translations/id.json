@@ -7075,20 +7075,20 @@
   },
   "bulkMessageDialog": {
     "title": "Kirim template WhatsApp yang disetujui",
-    "description": "Buat kampanye CRM yang dapat dilacak untuk {{count}} {{entity}} terpilih.",
+    "description": "Buat kampanye CRM yang dapat dilacak untuk {count} {entity} terpilih.",
     "entities": {
       "lead": "calon pelanggan",
       "student": "mahasiswa",
       "application": "pendaftaran"
     },
     "loadFailed": "Templat yang disetujui atau saluran WhatsApp tidak dapat dimuat.",
-    "queuedToast": "{{count}} pesan WhatsApp masuk antrean",
-    "skippedToast": "{{count}} data dilewati karena nomor telepon tidak tersedia atau duplikat.",
+    "queuedToast": "{count} pesan WhatsApp masuk antrean",
+    "skippedToast": "{count} data dilewati karena nomor telepon tidak tersedia atau duplikat.",
     "workerNotice": "Proses pengiriman akan menangani kampanye ini di latar belakang.",
     "createFailed": "Kampanye tidak dapat dibuat",
     "notQueued": "Penerima yang dipilih tidak dimasukkan ke antrean.",
     "campaignQueued": "Kampanye masuk antrean",
-    "summary": "{{queued}} masuk antrean, {{skipped}} dilewati, total {{total}} data penerima.",
+    "summary": "{queued} masuk antrean, {skipped} dilewati, total {total} data penerima.",
     "historyNotice": "Progres pengiriman dan kegagalan pengiriman ke penerima tersedia di Pesan → Siaran → Kampanye CRM.",
     "selectedSenderTitle": "Satu saluran pengirim untuk kampanye",
     "selectedSenderHelp": "Pesan kepada setiap penerima akan dikirim melalui saluran yang dipilih. Persetujuan templat untuk saluran tersebut diverifikasi sebelum kampanye dimasukkan ke antrean.",
@@ -7104,7 +7104,7 @@
     "noPreview": "Tidak ada pratinjau",
     "close": "Tutup",
     "cancel": "Batal",
-    "queueRecipients": "Masukkan {{count}} penerima ke antrean"
+    "queueRecipients": "Masukkan {count} penerima ke antrean"
   },
   "institution": {
     "nav": {
