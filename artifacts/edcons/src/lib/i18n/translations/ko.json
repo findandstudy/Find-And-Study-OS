@@ -4700,7 +4700,8 @@
     "providerNotWired": "이 공급자는 아직 런타임에 연결되지 않았습니다. 저장은 작동하지만 엔지니어링에서 활성화할 때까지 추출은 실패합니다. 지금은 Anthropic을 사용하세요.",
     "normalizeNone": "정규화 없음",
     "normalizeGpa100": "GPA → 0-100 척도",
-    "normalizeDateYmd": "날짜 → YYYY-MM-DD"
+    "normalizeDateYmd": "날짜 → YYYY-MM-DD",
+    "scope_student_intake": "학생 문서 검토"
   },
   "aiDefault": {
     "sectionSubtitle": "활성화된 사용자 정의 추출기/페르소나가 없으면 이러한 기본 제공 기본값이 사용됩니다. 사용자 정의하려면 편집하세요. 원래 하드코딩된 값으로 되돌리려면 재설정하세요.",
@@ -11865,7 +11866,8 @@
     "review": "내 프로필",
     "current": "프로필",
     "approve": "변경 사항 저장",
-    "directSessionRequired": "AI 읽기 및 프로필 승인은 학생 본인의 로그인이 필요합니다. 학생으로 보기에서는 미리보기만 가능합니다."
+    "directSessionRequired": "AI 읽기 및 프로필 승인은 학생 본인의 로그인이 필요합니다. 학생으로 보기에서는 미리보기만 가능합니다.",
+    "providers": "이 파일을 읽을 수 있는 AI 서비스 순서:"
   },
   "exams": {
     "title": "Exams",
@@ -11936,5 +11938,18 @@
     "tlsFailed": "보안 SMTP 연결에 실패했습니다. 인증서와 포트를 확인하세요.",
     "dnsFailed": "SMTP 호스트 이름을 확인할 수 없습니다.",
     "timeout": "SMTP 연결 테스트 시간이 초과되었습니다."
+  },
+  "documentAiPolicy": {
+    "title": "문서 AI 제공업체",
+    "hint": "모델을 먼저 저장하세요. 흐름별로 예비 제공업체 승인이 필요하며 통합 제한은 유지됩니다.",
+    "savedPrimary": "저장된 기본 제공업체",
+    "connection": "연결 키",
+    "backup": "예비 제공업체",
+    "addBackup": "예비 추가",
+    "noBackup": "승인된 예비 제공업체가 없습니다.",
+    "confirm": "선택한 흐름에서 이 제공업체들이 문서를 처리하도록 승인합니다.",
+    "save": "제공업체 승인 저장",
+    "refresh": "저장된 설정을 새로 고치고 다시 검토하세요.",
+    "saved": "승인을 저장했습니다. 통합은 변경되지 않았습니다."
   }
 }

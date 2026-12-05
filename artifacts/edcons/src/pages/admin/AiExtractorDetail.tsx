@@ -17,6 +17,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useI18n } from "@/hooks/use-i18n";
 import { ArrowLeft, Plus, Trash2, Play, Save } from "lucide-react";
 import { SUPPORTED_LANGUAGES } from "@/lib/i18n";
+import {DocumentAiProviderPolicy} from "@/components/DocumentAiProviderPolicy";
 
 type FieldType = "string" | "number" | "date" | "boolean" | "enum";
 interface Field {
@@ -41,7 +42,7 @@ interface Extractor {
   systemPrompt: string;
   systemPromptByLang: Record<string, string>;
   fields: Field[];
-  rules: { globalRules: string[]; perDocType: Record<string, string[]> };
+  rules: { globalRules: string[]; perDocType: Record<string, string[]>;documentAiConnectionKey?:string;documentAiFallbacks?:any };
   scopes: string[];
   documentTypes: string[];
   temperature: number;
@@ -50,7 +51,7 @@ interface Extractor {
   isDefault: boolean;
 }
 
-const SCOPES = ["public_apply", "embed", "staff", "agent"] as const;
+const SCOPES = ["public_apply", "embed", "staff", "agent", "student_intake"] as const;
 const LANGS = SUPPORTED_LANGUAGES;
 const FIELD_TYPES: FieldType[] = ["string", "number", "date", "boolean", "enum"];
 
@@ -273,6 +274,7 @@ export default function AiExtractorDetail() {
         </TabsContent>
 
         <TabsContent value="model" className="space-y-3">
+          <DocumentAiProviderPolicy id={data.id} onSaved={row=>setData(current=>({...current,rules:{...current.rules,...row.rules}}))}/>
           <Card>
             <CardContent className={`${ADMIN_FORM_WIDTH} pt-4 space-y-3`}>
               <div>
@@ -285,9 +287,6 @@ export default function AiExtractorDetail() {
                     <SelectItem value="gemini">{t("aiExtractor.providerGemini")}</SelectItem>
                   </SelectContent>
                 </Select>
-                {data.provider !== "anthropic" && (
-                  <p className="text-xs text-amber-600 mt-1">{t("aiExtractor.providerNotWired")}</p>
-                )}
               </div>
               <div>
                 <Label>{t("aiExtractor.model")}</Label>

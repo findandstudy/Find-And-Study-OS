@@ -13,6 +13,11 @@ const sourceRoots = [
 
 const surfacePatterns = [
   {
+    // Provider wrappers and injected transports still cross an external-data boundary.
+    kind: "document_ai_provider_execution",
+    expression: /\b(?:executeDocumentAi|runApprovedDocumentAi|fetcher)\s*\(/g,
+  },
+  {
     // Durable commands remain mutation surfaces even when a route delegates its SQL.
     kind: "durable_document_review_intent",
     expression: /\b(?:requestDocumentProfileReview|requestStudentEducationReview)\s*\(/g,

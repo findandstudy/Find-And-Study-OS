@@ -4700,7 +4700,8 @@
     "providerNotWired": "This provider is not yet wired into the runtime. Saving will work, but extractions will fail until engineering enables it. Use Anthropic for now.",
     "normalizeNone": "No normalization",
     "normalizeGpa100": "GPA → 0-100 scale",
-    "normalizeDateYmd": "Date → YYYY-MM-DD"
+    "normalizeDateYmd": "Date → YYYY-MM-DD",
+    "scope_student_intake": "Student document review"
   },
   "aiDefault": {
     "sectionSubtitle": "When no custom extractor/persona is active, these built-in defaults are used. Edit to customize; reset to revert to the original hardcoded values.",
@@ -11865,7 +11866,8 @@
     "review": "My Profile",
     "current": "Profile",
     "approve": "Save Changes",
-    "directSessionRequired": "AI reading and profile approval require the student’s own login. Viewing as a student allows preview only."
+    "directSessionRequired": "AI reading and profile approval require the student’s own login. Viewing as a student allows preview only.",
+    "providers": "AI services that may read these files, in order:"
   },
   "exams": {
     "title": "Exams",
@@ -11936,5 +11938,18 @@
     "tlsFailed": "The secure SMTP connection failed. Check the certificate and port.",
     "dnsFailed": "The SMTP hostname could not be resolved.",
     "timeout": "The SMTP connection test timed out."
+  },
+  "documentAiPolicy": {
+    "title": "Document AI providers",
+    "hint": "Save the model first. Backups require separate approval for each flow; integration gates remain active.",
+    "savedPrimary": "Saved primary provider",
+    "connection": "Connection key",
+    "backup": "Backup",
+    "addBackup": "Add backup",
+    "noBackup": "No backup approved.",
+    "confirm": "I approve document processing by these providers for the selected flows.",
+    "save": "Save provider approval",
+    "refresh": "Refresh the saved settings and review again.",
+    "saved": "Provider approval saved. Integrations unchanged."
   }
 }

@@ -4700,7 +4700,8 @@
     "providerNotWired": "Nhà cung cấp này chưa được kết nối với thời gian chạy. Quá trình lưu sẽ hoạt động nhưng việc trích xuất sẽ không thành công cho đến khi kỹ thuật cho phép thực hiện việc đó. Hãy sử dụng Anthropic ngay bây giờ.",
     "normalizeNone": "Không chuẩn hóa",
     "normalizeGpa100": "GPA → thang đo 0-100",
-    "normalizeDateYmd": "Ngày → YYYY-MM-DD"
+    "normalizeDateYmd": "Ngày → YYYY-MM-DD",
+    "scope_student_intake": "Xem xét tài liệu sinh viên"
   },
   "aiDefault": {
     "sectionSubtitle": "Khi không có trình trích xuất/nhân vật tùy chỉnh nào hoạt động, các giá trị mặc định tích hợp này sẽ được sử dụng. Chỉnh sửa để tùy chỉnh; đặt lại để hoàn nguyên về các giá trị được mã hóa cứng ban đầu.",
@@ -11865,7 +11866,8 @@
     "review": "Hồ sơ của tôi",
     "current": "Hồ sơ",
     "approve": "Lưu thay đổi",
-    "directSessionRequired": "Việc cho phép AI đọc và phê duyệt hồ sơ yêu cầu chính sinh viên đăng nhập. Chế độ xem với tư cách sinh viên chỉ cho phép xem trước."
+    "directSessionRequired": "Việc cho phép AI đọc và phê duyệt hồ sơ yêu cầu chính sinh viên đăng nhập. Chế độ xem với tư cách sinh viên chỉ cho phép xem trước.",
+    "providers": "Dịch vụ AI có thể đọc các tệp này, theo thứ tự:"
   },
   "exams": {
     "title": "Exams",
@@ -11936,5 +11938,18 @@
     "tlsFailed": "Kết nối SMTP an toàn thất bại. Kiểm tra chứng chỉ và cổng.",
     "dnsFailed": "Không thể phân giải tên máy chủ SMTP.",
     "timeout": "Kiểm tra kết nối SMTP đã hết thời gian."
+  },
+  "documentAiPolicy": {
+    "title": "Nhà cung cấp AI tài liệu",
+    "hint": "Lưu mô hình trước. Nhà cung cấp dự phòng cần phê duyệt riêng cho từng luồng; giới hạn tích hợp vẫn giữ nguyên.",
+    "savedPrimary": "Nhà cung cấp chính đã lưu",
+    "connection": "Khóa kết nối",
+    "backup": "Dự phòng",
+    "addBackup": "Thêm dự phòng",
+    "noBackup": "Chưa có dự phòng được duyệt.",
+    "confirm": "Tôi cho phép các nhà cung cấp này xử lý tài liệu cho các luồng đã chọn.",
+    "save": "Lưu phê duyệt",
+    "refresh": "Làm mới cài đặt đã lưu và xem lại.",
+    "saved": "Đã lưu phê duyệt. Tích hợp không đổi."
   }
 }

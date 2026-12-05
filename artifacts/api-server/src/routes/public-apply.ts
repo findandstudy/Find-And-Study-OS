@@ -43,7 +43,9 @@ import {
 } from "../lib/studentEducationInput";
 import { resolveAppliedLevelKey } from "../lib/educationAutoExtract";
 import { AiLaneQueueError, documentAiScheduler } from "../lib/aiLaneScheduler";
-import { getDocumentAiConnection } from "../lib/documentAiConnection";
+import { resolveDocumentAiPlan, executeDocumentAi, documentAiRequestSignal } from "../lib/documentAiRuntime";
+import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
+import { logOperationalError } from "../lib/operationalLog";
 import { getEmbedSigningSecret } from "../lib/embedSigningSecret";
 import { verifyEmbedLeadDocumentSessionToken } from "../lib/embedLeadDocumentSession";
 import { normalizeInboxStudentExtraction } from "../lib/inboxStudentExtraction";
@@ -1377,6 +1379,8 @@ Rules:
 
 router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionLimiter, applyJson, async (req: Request, res: Response): Promise<void> => {
   try {
+    res.set("Cache-Control","private, no-store");
+    if(!isLiveIntegrationsEnabled()){res.status(503).json({error:"AI_DOCUMENT_UNAVAILABLE"});return;}
     const { documents } = req.body as {
       documents: Array<{
         type: "image" | "pdf";
@@ -1456,7 +1460,7 @@ router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionL
     const requestedScope = ((req as any).body?.scope || "public_apply").toString();
     const scope: "public_apply" | "embed" = requestedScope === "embed" ? "embed" : "public_apply";
     let laneKey = "public-web";
-    let requestedConnectionKey = process.env.PUBLIC_DOCUMENT_AI_CONNECTION_KEY || "claude";
+    let requestedConnectionKey: string|undefined = process.env.PUBLIC_DOCUMENT_AI_CONNECTION_KEY || undefined;
     let preferredExtractorId: number | null = null;
     if (scope === "embed") {
       const widgetSlug = String((req.body as any)?.widgetSlug || "").trim();
@@ -1483,38 +1487,17 @@ router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionL
           return;
         }
         laneKey = `widget:${widget.id}`;
-        requestedConnectionKey = widget.aiConnectionKey || "claude";
+        requestedConnectionKey = widget.aiConnectionKey || undefined;
         preferredExtractorId = widget.aiExtractorId;
       } else {
         laneKey = "widget:legacy";
       }
     }
 
-    const extractor = await getActiveExtractor(scope, preferredExtractorId);
-    if (extractor.provider !== "anthropic") {
-      res.status(503).json({
-        error: "Configured AI provider is not yet supported on the runtime. Please contact support.",
-      });
-      return;
-    }
-    const useLegacy = isFallbackExtractor(extractor);
-    const promptText = useLegacy ? EXTRACT_PROMPT : buildExtractionPrompt(extractor, { lang: requestedLang });
-
-    let anthropic;
-    let claudeConfig;
-    let resolvedConnectionKey: string;
-    try {
-      const connection = await getDocumentAiConnection(requestedConnectionKey, { fallbackToDefault: true });
-      anthropic = connection.client;
-      claudeConfig = { model: connection.model };
-      resolvedConnectionKey = connection.resolvedConnectionKey;
-      if (connection.usedFallback) {
-        console.warn(`[public-ai] lane=${laneKey} requested connection unavailable; using default fallback`);
-      }
-    } catch (err: any) {
-      res.status(503).json({ error: err.message || "AI integration not configured" });
-      return;
-    }
+    const configuration=await resolveDocumentAiPlan({scope,preferredExtractorId,connectionKey:requestedConnectionKey});
+    const extractor=configuration.extractor;
+    const useLegacy=isFallbackExtractor(extractor);
+    const promptText=useLegacy?EXTRACT_PROMPT:buildExtractionPrompt(extractor,{lang:requestedLang});
     const contentBlocks: any[] = [
       { type: "text", text: promptText },
     ];
@@ -1548,20 +1531,20 @@ router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionL
       }
     }
 
-    const model = useLegacy
-      ? (claudeConfig.model || "claude-sonnet-4-6")
-      : (extractor.model || claudeConfig.model || "claude-sonnet-4-6");
-    const maxTokens = useLegacy ? 4096 : (extractor.maxTokens || 4096);
-    const runStart = Date.now();
-    const message = await documentAiScheduler.run(
-      { laneKey, connectionKey: resolvedConnectionKey },
-      () => anthropic.messages.create({
-        model,
-        max_tokens: maxTokens,
-        messages: [{ role: "user", content: contentBlocks }],
-      }),
-    );
-
+    const maxTokens=useLegacy?4096:(extractor.maxTokens||4096);
+    const runStart=Date.now();
+    const result=await documentAiScheduler.run({laneKey,connectionKey:configuration.plan.targets[0].connectionKey},()=>executeDocumentAi({
+      scope,preferredExtractorId,connectionKey:requestedConnectionKey,plan:configuration.plan,blocks:contentBlocks,maxTokens,signal:documentAiRequestSignal(req,res),
+      authorize:async()=>{
+        if(scope!=="embed"||laneKey==="widget:legacy")return;
+        const slug=String(req.body?.widgetSlug||"").trim();
+        if(!verifyEmbedLeadDocumentSessionToken(getEmbedSigningSecret(),req.get("x-application-session"),slug))throw new Error("AI_DOCUMENT_SESSION_EXPIRED");
+        const [current]=await db.select({key:embedWidgetsTable.aiConnectionKey,extractor:embedWidgetsTable.aiExtractorId}).from(embedWidgetsTable).where(and(eq(embedWidgetsTable.slug,slug),eq(embedWidgetsTable.isActive,true)));
+        if(!current||(current.key||undefined)!==requestedConnectionKey||current.extractor!==preferredExtractorId)throw new Error("AI_DOCUMENT_POLICY_CHANGED");
+      },
+    }));
+    const model=result.model;
+    const message={content:[{type:"text",text:result.text}],usage:{input_tokens:result.promptTokens,output_tokens:result.completionTokens}};
     const textBlock = message.content.find((b) => b.type === "text");
     if (!textBlock || textBlock.type !== "text") {
       res.status(500).json({ error: "No response from AI" });
@@ -1640,7 +1623,7 @@ router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionL
       status: "success",
     });
   } catch (err: any) {
-    console.error("Public AI extraction error:", err);
+    logOperationalError("documents.operation_failed",err);
     if (err instanceof AiLaneQueueError) {
       res.status(503).json({
         error: "AI analysis is busy. Your documents are safe; please continue manually or try again shortly.",

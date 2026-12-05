@@ -40,8 +40,8 @@ Gerçek provider/OCR doğruluk kabulü bu yerel matris değildir. UI fixture'lar
 
 ## Açık işlerin sırası
 
-1. İkinci dilimin son regression/fresh-prefix testleri, staging yayını ve UI kontrolü.
-2. Akışa özel onaylı provider adapter/fallback; yetki/consent hatalarında fallback yok.
+1. Atama/alan eşleme, ortak belge incelemesi, doğrudan öğrenci rızası ve ayrı legacy eğitim yazıcısı düzeltmeleri staging'de doğrulandı.
+2. Akışa özel onaylı provider adapter/fallback uygulaması ve testi sürüyor; yetki/consent hatalarında fallback yok.
 3. Tek uyruk/uygunluk değerlendirmesi, akademik başvuru niyetini incelemeye alma, karşılaştırılabilir alternatif sıralama ve dondurulmuş teklif.
 4. Kalıcı bildirim kuyruk operatör UI'ı ve policy/receipt bağlı alternatif mesajları.
 5. AI Personas + Team Designer/Workspace ortak içerik/sosyal medya pilotu; gerçek scope/bütçe ve insan yayın onayı.
@@ -70,3 +70,17 @@ Kaynak `990f045d2fe92cc2b2c7545f3354e59f47108604`, release `staging-20261205T081
 Kaynak taraması `/ai/extract-document` yolunda öğrenci ID'si verilince ayrı bir otomatik eğitim kaydı yazıcısı buldu. Bu yol kaldırıldı. Mevcut öğrenci için önce erişim doğrulanır, parent bağlantıları transaction içinde kilitlenip tekrar karşılaştırılır; yalnız kayıtlı eğitim belgelerine kalıcı inceleme isteği ve aynı transaction'da audit eklenir. Bu çağrı model/provider çalıştırmaz, mevcut profil/eğitim kaydını veya belgeyi değiştirmez. Kayıtlı belge yoksa 422, stale bağlamda 409, audit hatasında rollback/503 üretir. Yeni öğrenci belge okuması yalnız taslaktır ve mevcut live-integrations kapısına tabidir; kapı açılmadı.
 
 31 gerçek PostgreSQL kontrolü; yetkisiz/eksik öğrenci, geçersiz ID, belge yokluğu, dedup, değişmez profil/eğitim/belge, audit fault rollback, parent drift ve provider kapalı durumunu kapsar. Ortak onay için önceki 51 kontrol tekrar PASS; 54 saf test, API typecheck/build, tam güvenlik zinciri ve 62 owned-corridor testi PASS. Dolaylı kalıcı inceleme çağrıları da writer tarayıcısına eklendi: 252 sınıflandırılmış dosya, 3.174 surface, 12 inceleme niyeti; dış izin listesi sıfır ve quarantine korunur. Rol envanteri de güncellendi, bypass eklenmedi. Staging yayın kanıtı izleyen kayıtta tutulacaktır.
+
+## Dördüncü dilimin staging kanıtı
+
+Kaynak `b9e8e65360f0f0e8e109257cd756f19060d4866d`, release `staging-20261205T084226Z-b9e8e65360f0`, taslak PR #104. Ledger 158; migration yok. 25 iş tablosu/tüm mevcut alanlar, 374 dosya içeriği, release/image dışındaki ayarlar ve diğer container kimlikleri aynı. 22.993.617 bayt yedek network-none restore ile 10 tabloya karşı doğrulandı. Runtime non-root/read-only/healthy ve public health exact release PASS. Aynı test öğrencisinin profili, 7 belgesi ve 1 başvuru bağlantısı UI'da görüldü; kaydetme/onay/silme veya provider çağrısı yapılmadı. Apply değişmedi.
+
+## Beşinci dilim — belge sağlayıcıları ve akışa özel onay (yayın öncesi)
+
+Anthropic/OpenAI/Gemini için ortak, sabit HTTPS hostlu ve yönlendirme takip etmeyen taşıyıcı eklendi. En fazla 5 belge, belge başına 5 MiB/toplam 10 MiB; kanonik base64 ve MIME imzası, sınırlı prompt/yanıt, 40 saniye attempt/120 saniye toplam bütçe, iptalde durma ve araç çağrısı/refusal/truncated/bozuk yanıtta kapalı sonuç vardır. Provider payload veya secret hata yanıtına/loga kopyalanmaz. Büyük base64 için başlangıçtaki iç içe regex'in stack-overflow ürettiği adversarial testte görüldü; doğrusal karakter doğrulaması + decode/re-encode ile düzeltildi. Bu bir gerçek provider/OCR doğruluk testi değildir.
+
+Yedek listesi varsayılan boş, en fazla iki ve flow/model/connection kapsamlıdır. Ayrı normal admin cookie oturumu, içerik bağlı güncel önizleme sürümü ve açık onay gerekir. Actor/tarih sunucuda damgalanır; API token/vekil oturum veya sıradan extractor PUT bu onayı oluşturamaz. Policy/audit aynı transaction'dadır. İzin ve katalog/connection durumu her denemede tekrar okunur. Kimlik/rıza/policy/credential/refusal/output hatası fallback sebebi değildir; yalnız sınırlı geçici transport/408/429/5xx hatası onaylı yedeği deneyebilir. Cache'li eski bağlantı bu yeni taşıyıcıda kullanılmaz.
+
+Öğrenci ortak inceleme ekranı gerçek önizleme hash'ine bağlı sağlayıcı sırasını gösterir ve okuma rızasını bu hash'e bağlar. Eski istemciler hash göstermeden yalnız birincil sağlayıcıyla devam eder; public/staff/agent/eski embed istemcilerine sessiz yedek izni verilmez. Bu istemciler için sağlayıcı önizleme/rıza UI köprüsü ayrı takip işidir. Bütün ana belge endpoint'lerinde üç primary adaptörü bağlıdır; admin extractor testinde kayıt aktive edilmeden model denenebilir fakat mevcut live-integrations kapısı kaldırılmaz. Staging anahtarları, aktiflikler ve onay listeleri değiştirilmez.
+
+Widget'in mevcut Claude bağlantısı chatbot tarafından da kullanıldığından non-Claude belge extractor'ı kendi tanımlı bağlantısını kullanır; chatbot ayarı yeniden yazılmaz. Aynı sağlayıcı için geçersiz widget bağlantısı sessiz default bağlantıya düşmez. Bu ayrım, gerçek widget session token'ı ve yerel sahte provider yanıtlarıyla testlidir. Son yerel kanıt: 50 PostgreSQL kontrolü (concurrency, rollback, revocation, üç admin adapter, public/staff/embed), 51 ortak review kontrolü, 35 saf test, workspace typecheck/API/UI build, 23 dil, 7 eski belge + 3 yeni policy browser vakası PASS. Güvenlik zinciri, 63 owned-corridor testi ve final envanterler PASS. Yeni provider execution wrapper'ları da writer envanterine alındı; 254 dosya sınıflandırılmış, external allowlist sıfır ve quarantine korunur. Yayın öncesi yedek/restore, veri değişmezliği ve staging UI kanıtı ayrıca tutulacaktır.

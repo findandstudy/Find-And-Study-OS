@@ -28,6 +28,7 @@ import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
 import { logOperationalError } from "../lib/operationalLog";
 import { AiLaneQueueError, documentAiScheduler } from "../lib/aiLaneScheduler";
 import { getDocumentAiConnection } from "../lib/documentAiConnection";
+import { resolveDocumentAiPlan, executeDocumentAi, assertDocumentAiActorCurrent, documentAiRequestSignal } from "../lib/documentAiRuntime";
 import { normalizeInboxStudentExtraction } from "../lib/inboxStudentExtraction";
 import {
   DocumentPartMergeError,
@@ -178,23 +179,8 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
       return;
     }
 
-    let anthropic;
-    let claudeConfig;
-    try {
-      const connection = await getDocumentAiConnection("claude", { fallbackToDefault: false });
-      anthropic = connection.client;
-      claudeConfig = { model: connection.model };
-    } catch (err: any) {
-      res.status(503).json({ error: err.message || "AI integration not configured" });
-      return;
-    }
-
-    if (extractor.provider !== "anthropic") {
-      res.status(400).json({
-        error: `Provider "${extractor.provider}" is not yet wired into the runtime. Set the active extractor's provider to "anthropic" in the admin panel.`,
-      });
-      return;
-    }
+    const configuration=await resolveDocumentAiPlan({scope});
+    if(configuration.extractor.id!==extractor.id||configuration.extractor.updatedAt.getTime()!==extractor.updatedAt.getTime())throw new Error("AI_EXTRACTOR_REFRESH_REQUIRED");
     // Backward compatibility: when no DB extractor is configured for this scope,
     // keep the exact legacy prompt + token defaults so existing callers see no
     // behavioural change. As soon as an admin defines an extractor, the dynamic
@@ -242,18 +228,13 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
       }
     }
 
-    const model = useLegacy
-      ? (claudeConfig.model || DEFAULT_VISION_MODEL)
-      : (extractor.model || claudeConfig.model || DEFAULT_VISION_MODEL);
     const maxTokens = useLegacy ? 8192 : (extractor.maxTokens || 8192);
-    const message = await documentAiScheduler.run(
-      { laneKey: scope === "agent" ? "agent-document" : "staff-document", connectionKey: "claude" },
-      () => anthropic.messages.create({
-        model,
-        max_tokens: maxTokens,
-        messages: [{ role: "user", content: contentBlocks }],
-      }),
-    );
+    const result=await documentAiScheduler.run({laneKey:scope==="agent"?"agent-document":"staff-document",connectionKey:configuration.plan.targets[0].connectionKey},()=>executeDocumentAi({scope,plan:configuration.plan,blocks:contentBlocks,maxTokens,signal:documentAiRequestSignal(req,res),
+      // Legacy form clients retain the primary provider until they display/approve a policy hash.
+      authorize:()=>assertDocumentAiActorCurrent(req),
+    }));
+    const model=result.model;
+    const message={content:[{type:"text",text:result.text}],usage:{input_tokens:result.promptTokens,output_tokens:result.completionTokens}};
 
     const textBlock = message.content.find((b) => b.type === "text");
     if (!textBlock || textBlock.type !== "text") {

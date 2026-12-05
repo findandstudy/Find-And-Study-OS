@@ -4700,7 +4700,8 @@
     "providerNotWired": "Este provedor ainda não está conectado ao tempo de execução. Salvar funcionará, mas as extrações falharão até que a engenharia o permita. Use Anthropic por enquanto.",
     "normalizeNone": "Sem normalização",
     "normalizeGpa100": "GPA → escala de 0 a 100",
-    "normalizeDateYmd": "Data → AAAA-MM-DD"
+    "normalizeDateYmd": "Data → AAAA-MM-DD",
+    "scope_student_intake": "Revisão de documentos do estudante"
   },
   "aiDefault": {
     "sectionSubtitle": "Quando nenhum extrator/persona personalizado está ativo, esses padrões integrados são usados. Edite para personalizar; redefinir para reverter para os valores codificados originais.",
@@ -11865,7 +11866,8 @@
     "review": "Meu perfil",
     "current": "Perfil",
     "approve": "Salvar alterações",
-    "directSessionRequired": "A leitura por IA e a aprovação do perfil exigem o acesso do próprio estudante. Ver como estudante permite apenas a pré-visualização."
+    "directSessionRequired": "A leitura por IA e a aprovação do perfil exigem o acesso do próprio estudante. Ver como estudante permite apenas a pré-visualização.",
+    "providers": "Serviços de IA que podem ler estes ficheiros, por ordem:"
   },
   "exams": {
     "title": "Exams",
@@ -11936,5 +11938,18 @@
     "tlsFailed": "Falha na conexão SMTP segura. Verifique o certificado e a porta.",
     "dnsFailed": "Não foi possível resolver o nome do servidor SMTP.",
     "timeout": "O teste SMTP excedeu o tempo limite."
+  },
+  "documentAiPolicy": {
+    "title": "Fornecedores de IA documental",
+    "hint": "Guarde primeiro o modelo. Cada fluxo exige aprovação dos suplentes; os controlos de integração mantêm-se.",
+    "savedPrimary": "Fornecedor principal guardado",
+    "connection": "Chave de ligação",
+    "backup": "Suplente",
+    "addBackup": "Adicionar suplente",
+    "noBackup": "Nenhum suplente aprovado.",
+    "confirm": "Autorizo estes fornecedores a processar documentos nos fluxos selecionados.",
+    "save": "Guardar aprovação",
+    "refresh": "Atualize as definições guardadas e reveja-as.",
+    "saved": "Aprovação guardada. Integrações inalteradas."
   }
 }
