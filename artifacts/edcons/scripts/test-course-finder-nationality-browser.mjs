@@ -67,6 +67,15 @@ try {
     else { assert.equal(reads.length, 0, "no applicant search before nationality"); await nationality.selectOption("PK"); }
     await page.getByText(program.name, { exact: true }).first().waitFor();
     assert.ok(reads.length > 0);
+    if (role && width >= 1024) {
+      const geometry=await page.locator('[data-testid="course-finder-results-toolbar"]').evaluate(element=>({
+        sameRow:Math.abs(element.getBoundingClientRect().bottom-element.previousElementSibling.getBoundingClientRect().bottom)<2,
+        atInlineEnd:getComputedStyle(element).justifyContent==="flex-end",
+        hasTwoColumns:getComputedStyle(element).gridColumnEnd==="span 2"
+      }));
+      assert.deepEqual(geometry,{sameRow:true,atInlineEnd:true,hasTwoColumns:true},"toolbar must use the free right-hand cells beside the fee filters");
+    }
+
     if (!known) {
       await nationality.selectOption("");
       await page.waitForFunction(() => !document.body.textContent.includes("TEST Nationality Engineering"));

@@ -956,7 +956,7 @@ export default function CourseFinder() {
               </Select>
             </div>
 
-          <div className="col-span-full flex min-w-0 flex-wrap items-center gap-2 self-end lg:col-span-3" data-testid="course-finder-results-toolbar">
+          <div className="col-span-full flex min-w-0 flex-wrap items-center justify-end gap-2 self-end sm:col-span-2" data-testid="course-finder-results-toolbar">
               <div
                 className="inline-flex h-9 items-center overflow-hidden rounded-xl border border-border/70 bg-muted/50 p-0.5 shadow-sm"
                 role="group"

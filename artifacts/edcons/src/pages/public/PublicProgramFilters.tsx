@@ -67,12 +67,10 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
     {showFilters && <div>
       <div id={panelId} className="pt-5 space-y-4">
         <div className="h-px bg-gradient-to-r from-transparent via-border/60 to-transparent" />
-        {(applicantNationality || locationControls.some(item => !locked.has(item.key))) && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3">
           {applicantNationality && <ApplicantNationalityFilter value={applicantNationality} />}
           {locationControls.filter(item => !locked.has(item.key)).map(control)}
-        </div>}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3">
-          {programControls.map(control)}
+          {programControls.filter(item => item.key !== "enrollmentFee").map(control)}
           <div className="space-y-1.5 min-w-0">
             <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><DollarSign className="w-3 h-3" aria-hidden="true" />{t("programs.filterTuitionFee")}</span>
             <div className="flex items-center gap-2">
@@ -82,6 +80,7 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
             </div>
             {feeHint && <p className="text-[11px] text-muted-foreground leading-relaxed">{feeHint}</p>}
           </div>
+          {programControls.filter(item => item.key === "enrollmentFee").map(control)}
         </div>
         {hasFilters && <div className="flex flex-wrap items-center justify-between gap-3 pt-3 mt-1 border-t border-border/30">
           <div className="flex items-center gap-2"><SlidersHorizontal className="w-4 h-4 text-primary" aria-hidden="true" /><p className="text-sm text-muted-foreground">{t("programs.showingResults", { count: String(total) })}</p></div>
