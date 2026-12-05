@@ -11963,5 +11963,13 @@
   "applicationEligibility": {
     "reviewTitle": "Permohonan diterima untuk ditinjau",
     "reviewDescription": "Beberapa persyaratan perlu ditinjau oleh penasihat. Ini bukan keputusan penerimaan."
+  },
+  "applicantSearch": {
+    "nationality": "Kewarganegaraan",
+    "choose": "Pilih kewarganegaraan",
+    "explanation": "Pilih kewarganegaraan pemohon terlebih dahulu. Ketentuan yang belum diverifikasi perlu ditinjau.",
+    "profile": "Dari profil siswa. Ubah kewarganegaraan di Profil Saya.",
+    "error": "Data pemohon tidak dapat dimuat.",
+    "record": "Menggunakan kewarganegaraan dari catatan calon siswa."
   }
 }

@@ -11962,5 +11962,13 @@
   "applicationEligibility": {
     "reviewTitle": "Ariza ko‘rib chiqish uchun qabul qilindi",
     "reviewDescription": "Ayrim talablarni maslahatchi tekshirishi kerak. Bu o‘qishga qabul qilish qarori emas."
+  },
+  "applicantSearch": {
+    "nationality": "Fuqarolik",
+    "choose": "Fuqarolikni tanlang",
+    "explanation": "Avval ariza beruvchining fuqaroligini tanlang. Tasdiqlanmagan shartlar tekshiruvni talab qiladi.",
+    "profile": "Talaba profilidan olingan. Fuqarolikni Mening profilim bo‘limida o‘zgartiring.",
+    "error": "Ariza beruvchi ma’lumotlari yuklanmadi.",
+    "record": "Lid yozuvidagi fuqarolik ishlatilmoqda."
   }
 }

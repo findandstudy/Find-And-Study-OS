@@ -11962,5 +11962,13 @@
   "applicationEligibility": {
     "reviewTitle": "申请已收到，等待审核",
     "reviewDescription": "部分要求需要顾问审核。这并非录取决定。"
+  },
+  "applicantSearch": {
+    "nationality": "国籍",
+    "choose": "选择国籍",
+    "explanation": "请先选择申请人的国籍。未经核实的录取条件需要审核。",
+    "profile": "来自学生档案。请在“我的档案”中修改国籍。",
+    "error": "无法加载申请人信息。",
+    "record": "使用线索记录中的国籍。"
   }
 }

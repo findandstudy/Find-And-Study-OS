@@ -492,7 +492,8 @@ export default function LeadDetail({ id, basePath = "/staff" }: Props) {
             <p className="text-sm text-muted-foreground mt-0.5">{t("leadDetailPage.leadDetail")}</p>
           </div>
           {!isLoading && lead && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href={`${isAgent ? "/agent" : "/staff"}/course-finder?leadId=${id}`}><Button variant="outline" className="rounded-full">{t("dashboard.courseFinder")}</Button></Link>
               <QuickContactButtons
                 name={`${lead.firstName} ${lead.lastName}`}
                 email={lead.email}

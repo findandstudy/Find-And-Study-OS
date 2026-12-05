@@ -10,7 +10,7 @@ const publicUiTextKeys = JSON.parse(fs.readFileSync(path.join(root, 'scripts/pub
 const namespaces = [
   "a11y", "nav", "footer", "cookie", "hero", "stats", "features",
   "countries", "countryDetail", "catalogDetail", "programs",
-  "courseFinderPage", "applicationEligibility", "studentJourney", "common", "seo", "apply", "about", "blog", "contact", "phone",
+  "courseFinderPage", "applicantSearch", "applicationEligibility", "studentJourney", "common", "seo", "apply", "about", "blog", "contact", "phone",
 ];
 // Public pages render before the full portal dictionary is loaded. Include
 // their literal translation keys automatically as new controls are added.

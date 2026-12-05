@@ -1,3 +1,5 @@
+import { ApplicantNationalityFilter } from "@/components/ApplicantNationalityFilter";
+import { useApplicantNationality } from "@/hooks/use-applicant-nationality";
 import { ApplicationReviewNotice } from "@/components/ApplicationReviewNotice";
 import { applicationReviewPending } from "@/lib/applicationEligibilityOutcome";
 import { AdminPageDescription, AdminPageTitle } from "@/components/layout/AdminPage";
@@ -220,6 +222,7 @@ function getInitialCourseFinderViewMode(): "grid" | "list" {
 }
 
 export default function CourseFinder() {
+  const applicantNationality = useApplicantNationality();
   const { lang: uiLanguage } = useUiLanguage();
   const { t, lang } = useI18n();
   const { user, hasAgentStaffPermission } = useAuth(true);
@@ -298,7 +301,7 @@ export default function CourseFinder() {
   // for the program list and (now) for the cascading /filters endpoint so
   // each dropdown narrows itself based on the other selected facets.
   const filterParams = useMemo(() => {
-    const p = new URLSearchParams();
+    const p = new URLSearchParams(applicantNationality.params);
     if (filters.country.length) p.set("country", filters.country.join(","));
     if (filters.city.length) p.set("city", filters.city.join(","));
     if (filters.universityType.length) p.set("universityType", filters.universityType.join(","));
@@ -311,10 +314,11 @@ export default function CourseFinder() {
     if (debouncedFeeMax) p.set("feeMax", debouncedFeeMax);
     if (filters.enrollmentFee) p.set("enrollmentFee", filters.enrollmentFee);
     return p.toString();
-  }, [filters, debouncedSearch, debouncedFeeMin, debouncedFeeMax]);
+  }, [filters, debouncedSearch, debouncedFeeMin, debouncedFeeMax, applicantNationality.params]);
 
   const { data: filterOptions } = useQuery<FilterOptions>({
     queryKey: ["course-finder-filters", filterParams],
+    enabled: applicantNationality.ready,
     retry: false, // The transport owns the bounded retry/deadline budget.
     queryFn: ({ signal }) => apiFetch(
       `${BASE_URL}/api/course-finder/filters${filterParams ? `?${filterParams}` : ""}`,
@@ -377,12 +381,13 @@ export default function CourseFinder() {
 
   const {
     data,
-    isPending,
+    isPending: programsPending,
     isFetching,
     isError,
     refetch,
   } = useQuery<CourseFinderPage>({
     queryKey: ["course-finder", queryParams],
+    enabled: applicantNationality.ready,
     retry: false,
     queryFn: ({ signal }) => apiFetch(`${BASE_URL}/api/course-finder?${queryParams}`, { signal }),
     staleTime: 60_000,
@@ -393,8 +398,9 @@ export default function CourseFinder() {
     placeholderData: undefined,
   });
 
-  const programs = data?.data ?? [];
-  const meta = data?.meta;
+  const isPending = applicantNationality.ready && programsPending;
+  const programs = applicantNationality.ready ? data?.data ?? [] : [];
+  const meta = applicantNationality.ready ? data?.meta : undefined;
 
   // Prepare only the next page after the current page has settled. This keeps
   // the initial request small while making the common next-page action feel
@@ -454,7 +460,7 @@ export default function CourseFinder() {
   }
 
   function buildProposalSelectionParams(): URLSearchParams {
-    const allParams = new URLSearchParams();
+    const allParams = new URLSearchParams(applicantNationality.params);
     allParams.set("page", "1");
     allParams.set("limit", "500");
     allParams.set("locale", lang);
@@ -478,7 +484,8 @@ export default function CourseFinder() {
       const cachedParams = Array.isArray(cachedKey) ? cachedKey[1] : null;
       if (
         typeof cachedParams !== "string" ||
-        new URLSearchParams(cachedParams).get("locale") !== lang
+        new URLSearchParams(cachedParams).get("locale") !== lang ||
+        ["applicationSearch", "nationalityCode", "studentId", "leadId"].some(key => new URLSearchParams(cachedParams).get(key) !== new URLSearchParams(applicantNationality.params).get(key))
       ) {
         continue;
       }
@@ -675,6 +682,10 @@ export default function CourseFinder() {
     }
   }
 
+  useEffect(() => {
+    setSelectedIds(new Set()); setPage(1); setPdfMarkup(0);
+  }, [applicantNationality.params]);
+
   function handleFilterChange(key: keyof Filters, value: any) {
     setFilters(prev => ({ ...prev, [key]: value }));
     setPage(1);
@@ -754,7 +765,7 @@ export default function CourseFinder() {
     const total = meta?.total ?? 0;
     if (total > programs.length) {
       try {
-        const allParams = new URLSearchParams();
+        const allParams = new URLSearchParams(applicantNationality.params);
         allParams.set("page", "1");
         allParams.set("limit", "1000");
         if (filters.country.length) allParams.set("country", filters.country.join(","));
@@ -814,6 +825,7 @@ export default function CourseFinder() {
         </div>
 
         <div className="bg-card rounded-2xl border p-4 space-y-4">
+          <ApplicantNationalityFilter value={applicantNationality} />
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
@@ -1099,7 +1111,7 @@ export default function CourseFinder() {
           </div>
         </div>
 
-        {isPending ? (
+        {!applicantNationality.ready ? <div role="status" className="rounded-2xl border bg-card p-8 text-center text-muted-foreground">{t("applicantSearch.explanation")}</div> : isPending ? (
           viewMode === "grid" ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {Array.from({ length: 6 }).map((_, i) => (

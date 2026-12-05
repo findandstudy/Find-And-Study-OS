@@ -703,24 +703,25 @@ export default function StudentDetail({ id, basePath = "/staff" }: Props) {
   // filters endpoint so they only show destinations that actually have active
   // programs — matching the Course Finder filter exactly (no empty countries
   // like Australia/France that have a university record but no active programs).
-  const { data: appFiltersData } = useQuery({
-    queryKey: ["app-filters"],
-    queryFn: () => customFetch("/api/course-finder/filters") as Promise<{ countries: string[] }>,
+  const { data: appFiltersData, isError: appFiltersError, error: appFilterError, refetch: retryAppFilters } = useQuery({
+    queryKey: ["app-filters", id, student?.nationality],
+    queryFn: () => customFetch(`/api/course-finder/filters?applicationSearch=1&studentId=${id}`) as Promise<{ countries: string[] }>,
     staleTime: 10 * 60 * 1000,
     enabled: showNewApp,
   });
   const countriesList = appFiltersData?.countries;
+  useEffect(() => { setAppCountry(""); setAppUniversityId(""); setAppProgramId(""); }, [id, student?.nationality]);
 
   const { data: universitiesData } = useQuery({
-    queryKey: ["app-universities", appCountry],
-    queryFn: () => customFetch(`/api/course-finder/filters?country=${encodeURIComponent(appCountry)}`) as Promise<{ universities: { id: number; name: string }[] }>,
+    queryKey: ["app-universities", id, student?.nationality, appCountry],
+    queryFn: () => customFetch(`/api/course-finder/filters?applicationSearch=1&studentId=${id}&country=${encodeURIComponent(appCountry)}`) as Promise<{ universities: { id: number; name: string }[] }>,
     staleTime: 5 * 60 * 1000,
     enabled: showNewApp && !!appCountry,
   });
 
   const { data: programsData } = useQuery({
-    queryKey: ["app-programs", appUniversityId],
-    queryFn: () => customFetch(`/api/course-finder?universityId=${appUniversityId}&limit=500`) as Promise<any>,
+    queryKey: ["app-programs", id, student?.nationality, appUniversityId],
+    queryFn: () => customFetch(`/api/course-finder?applicationSearch=1&studentId=${id}&universityId=${appUniversityId}&limit=500`) as Promise<any>,
     staleTime: 60_000,
     enabled: showNewApp && !!appUniversityId,
   });
@@ -1317,6 +1318,10 @@ export default function StudentDetail({ id, basePath = "/staff" }: Props) {
 
             {showNewApp && (
               <div className="bg-card rounded-2xl border shadow-sm p-4 mb-4">
+                {appFiltersError && <div role="alert" className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm dark:bg-amber-950/20">
+                  <p>{t((appFilterError as any)?.status === 422 ? "applicantSearch.choose" : "applicantSearch.error")}</p>
+                  <div className="mt-2 flex gap-2"><Button size="sm" variant="outline" onClick={() => void retryAppFilters()}>{t("common.retry")}</Button><Button size="sm" variant="outline" onClick={() => setShowEditDialog(true)}>{t("common.edit")}</Button></div>
+                </div>}
                 <div className="grid gap-3" style={{ gridTemplateColumns: "1fr 1fr 2fr 1fr" }}>
                   <div>
                     <Label className="text-xs font-medium mb-1 block">{translateUi(uiLanguage, "Country")}</Label>

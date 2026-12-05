@@ -11962,5 +11962,13 @@
   "applicationEligibility": {
     "reviewTitle": "Đã nhận đơn để xem xét",
     "reviewDescription": "Một số yêu cầu cần được cố vấn xem xét. Đây không phải quyết định tuyển sinh."
+  },
+  "applicantSearch": {
+    "nationality": "Quốc tịch",
+    "choose": "Chọn quốc tịch",
+    "explanation": "Chọn quốc tịch của người nộp đơn trước. Điều kiện chưa xác minh cần được xem xét.",
+    "profile": "Lấy từ hồ sơ học sinh. Đổi quốc tịch trong Hồ sơ của tôi.",
+    "error": "Không thể tải thông tin người nộp đơn.",
+    "record": "Sử dụng quốc tịch từ hồ sơ khách hàng tiềm năng."
   }
 }

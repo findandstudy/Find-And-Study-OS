@@ -1,3 +1,5 @@
+import { ApplicantNationalityFilter } from "@/components/ApplicantNationalityFilter";
+import { useApplicantNationality } from "@/hooks/use-applicant-nationality";
 import "./programDirectory.css";
 import { lazy, Suspense, useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useLocation } from "wouter";
@@ -106,6 +108,7 @@ function canonicalCountrySelection(value: string, options: string[]): string | n
 }
 
 export default function Programs() {
+  const applicantNationality = useApplicantNationality();
   const { t, lang } = useI18n();
   const managedPage = useTemplatePage("programs", lang);
   useSeo({ title: managedPage?.meta.title || t("seo.programsTitle"), description: managedPage?.meta.description || t("seo.programsDesc"), lang,
@@ -123,7 +126,9 @@ export default function Programs() {
   const [enrollmentFee, setEnrollmentFee] = useState<string[]>(() => initialQueryValues("enrollmentFee"));
   const [feeMin, setFeeMin] = useState("");
   const [feeMax, setFeeMax] = useState("");
-  const [programs, setPrograms] = useState<Program[]>([]);
+  const [programResults, setPrograms] = useState<Program[]>([]);
+  const [resultContext, setResultContext] = useState("");
+  const programs = applicantNationality.ready && resultContext === applicantNationality.params ? programResults : [];
   const [proposalPrograms, setProposalPrograms] = useState<Map<number, Program>>(() => new Map());
   const [hasLoadedInitialPrograms, setHasLoadedInitialPrograms] = useState(false);
 
@@ -204,7 +209,7 @@ export default function Programs() {
   // dropdown reflects only options compatible with the user's other choices
   // (e.g. picking Country=Turkey narrows the City and University lists).
   const filterParams = useMemo(() => {
-    const p = new URLSearchParams();
+    const p = new URLSearchParams(applicantNationality.params);
     p.set("scope", "public");
     if (debouncedSearch) p.set("search", debouncedSearch);
     if (country.length) p.set("country", country.join(","));
@@ -218,18 +223,20 @@ export default function Programs() {
     if (debouncedFeeMin) p.set("feeMin", debouncedFeeMin);
     if (debouncedFeeMax) p.set("feeMax", debouncedFeeMax);
     return p.toString();
-  }, [debouncedSearch, country, city, universityType, universityId, level, language, field, enrollmentFee, debouncedFeeMin, debouncedFeeMax]);
+  }, [debouncedSearch, country, city, universityType, universityId, level, language, field, enrollmentFee, debouncedFeeMin, debouncedFeeMax, applicantNationality.params]);
 
   useEffect(() => {
     // Let the first result page settle before loading the seven cascading
     // facet groups. This keeps the initial programme cards and their database
     // query ahead of optional filter metadata without changing later filter
     // refresh behaviour.
-    if (!hasLoadedInitialPrograms) return;
-    customFetch<Filters>(`/api/course-finder/filters${filterParams ? `?${filterParams}` : ""}`, { method: "GET" })
-      .then(data => setFilters(data))
+    if (!hasLoadedInitialPrograms || !applicantNationality.ready) return;
+    const abort = new AbortController();
+    customFetch<Filters>(`/api/course-finder/filters${filterParams ? `?${filterParams}` : ""}`, { method: "GET", signal: abort.signal })
+      .then(data => { if (!abort.signal.aborted) setFilters(data); })
       .catch(() => {});
-  }, [filterParams, hasLoadedInitialPrograms]);
+    return () => abort.abort();
+  }, [filterParams, hasLoadedInitialPrograms, applicantNationality.ready]);
 
   // Auto-prune selections that the new option list no longer contains, so a
   // stale pick (e.g. City=Istanbul after switching Country to Germany) does
@@ -260,10 +267,12 @@ export default function Programs() {
     setField(prev => { const n = prev.filter(v => validField.has(v.toLowerCase())); return n.length === prev.length ? prev : n; });
   }, [filters]);
 
-  const fetchPrograms = useCallback(async () => {
+  const fetchPrograms = useCallback(async (signal: AbortSignal) => {
+    if (!applicantNationality.ready) { setIsLoading(false); setPrograms([]); return; }
     setIsLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: String(PUBLIC_PROGRAM_PAGE_SIZE) });
+      const params = new URLSearchParams(applicantNationality.params);
+      params.set("page", String(page)); params.set("limit", String(PUBLIC_PROGRAM_PAGE_SIZE));
       params.set("scope", "public");
       params.set("locale", lang);
       if (debouncedSearch) params.set("search", debouncedSearch);
@@ -284,23 +293,28 @@ export default function Programs() {
 
       const resp = await customFetch<{ data: Program[]; meta: { total: number; page: number; totalPages: number } }>(
         `/api/course-finder?${params.toString()}`,
-        { method: "GET" }
+        { method: "GET", signal }
       );
+      if (signal.aborted) return;
+      setResultContext(applicantNationality.params);
       setPrograms(resp.data || []);
-      if (requestedProgramId && resp.data?.length === 1) {
+      if (applicantNationality.ready && requestedProgramId && resp.data?.length === 1) {
         setApplyProgram((current) => current || resp.data[0]);
       }
       setTotal(resp.meta?.total || 0);
       setTotalPages(resp.meta?.totalPages || 1);
     } catch {
+      if (signal.aborted) return;
       setPrograms([]);
     } finally {
+      if (signal.aborted) return;
       setIsLoading(false);
       setHasLoadedInitialPrograms(true);
     }
-  }, [page, debouncedSearch, country, city, universityType, universityId, level, language, field, enrollmentFee, debouncedFeeMin, debouncedFeeMax, lang]);
+  }, [page, debouncedSearch, country, city, universityType, universityId, level, language, field, enrollmentFee, debouncedFeeMin, debouncedFeeMax, lang, applicantNationality.ready, applicantNationality.params]);
 
-  useEffect(() => { fetchPrograms(); }, [fetchPrograms]);
+  useEffect(() => { const abort = new AbortController(); void fetchPrograms(abort.signal); return () => abort.abort(); }, [fetchPrograms]);
+  useEffect(() => { setPage(1); setProposalPrograms(new Map()); setApplyProgram(null); }, [applicantNationality.params]);
   useEffect(() => { setPage(1); }, [debouncedSearch, country, city, universityType, universityId, level, language, field, debouncedFeeMin, debouncedFeeMax]);
 
   function clearAllFilters() {
@@ -335,6 +349,7 @@ export default function Programs() {
     <>
       <div className="programs-directory"><section id="program-directory" aria-label={t("nav.programs")} className="programs-directory-search scroll-mt-28">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="mb-4 rounded-2xl border bg-card p-5"><ApplicantNationalityFilter value={applicantNationality} /></div>
           <PublicProgramFilters
             filters={filters}
             selection={{ country, city, universityType, universityId, level, language, field, enrollmentFee, feeMin, feeMax }}
@@ -364,7 +379,7 @@ export default function Programs() {
             </div>
           ) : null}
 
-          {isLoading ? (
+          {!applicantNationality.ready ? <div role="status" className="rounded-2xl border bg-card p-8 text-center text-muted-foreground">{t("applicantSearch.explanation")}</div> : isLoading ? (
             <div className="programs-results-grid">
               {[...Array(6)].map((_, i) => (
                 <div key={i} className="rounded-2xl overflow-hidden border border-border/30 bg-card">
@@ -406,7 +421,7 @@ export default function Programs() {
                     else next.set(prog.id, prog);
                     return next;
                   })}
-                  onDetails={() => setDetailProgram(prog)} onApply={() => setApplyProgram(prog)} />)}
+                  onDetails={() => setDetailProgram(prog)} onApply={() => { if (applicantNationality.ready) setApplyProgram(prog); else document.querySelector<HTMLSelectElement>("[data-applicant-nationality] select")?.focus(); }} />)}
               </div>
 
               {totalPages > 1 && (
@@ -449,12 +464,13 @@ export default function Programs() {
   return (
     <>
       <ManagedPublicPage template="programs" lang={lang} page={managedPage} slotBlockType="catalog_grid" slotContent={programDirectory} />
-      {applyProgram ? (
+      {applyProgram && applicantNationality.ready ? (
         <Suspense fallback={null}>
           <PublicProgramApplicationDialog
             open
             onClose={() => setApplyProgram(null)}
             program={applyProgram}
+            initialNationality={applicantNationality.context.data?.countries.find(country => country.code === applicantNationality.code)?.name}
           />
         </Suspense>
       ) : null}

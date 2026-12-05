@@ -365,7 +365,7 @@ interface ExistingDocInfo {
   type: string;
 }
 
-export default function PublicProgramApplicationDialog({ open, onClose, program, studentPortal = false }: { open: boolean; onClose: () => void; program: PublicApplicationProgram | null; studentPortal?: boolean }) {
+export default function PublicProgramApplicationDialog({ open, onClose, program, studentPortal = false, initialNationality = "" }: { open: boolean; onClose: () => void; program: PublicApplicationProgram | null; studentPortal?: boolean; initialNationality?: string }) {
   const { lang: uiLanguage } = useUiLanguage();
   const { t, localePath } = useI18n();
   const [, setLocation] = useLocation();
@@ -377,7 +377,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
   const [step, setStep] = useState<ApplyStep>(studentPortal ? "documents" : "personal");
   const [reviewPending,setReviewPending] = useState(false);
   const [docs, setDocs] = useState<Record<string, UploadedDoc>>({});
-  const [form, setForm] = useState({ ...EMPTY_FORM });
+  const [form, setForm] = useState({ ...EMPTY_FORM, nationality: initialNationality });
   // SIT student-information questions (Review & Submit step only).
   const [sitInfo, setSitInfo] = useState({ transferStudent: false, hasTcId: false, hasBlueCard: false });
   const [extracted, setExtracted] = useState<Set<string>>(new Set());
@@ -542,7 +542,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
     applicationSessionRef.current = globalThis.crypto?.randomUUID?.() || `app-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     setStep("personal");
     setDocs({});
-    setForm({ ...EMPTY_FORM });
+    setForm({ ...EMPTY_FORM, nationality: initialNationality });
     setSitInfo({ transferStudent: false, hasTcId: false, hasBlueCard: false });
     setExtracted(new Set());
     setSubmitting(false);

@@ -11962,5 +11962,13 @@
   "applicationEligibility": {
     "reviewTitle": "Arza gözden geçirmek üçin alyndy",
     "reviewDescription": "Käbir talaplar geňeşçi tarapyndan barlanmaly. Bu okuwa kabul etmek karary däldir."
+  },
+  "applicantSearch": {
+    "nationality": "Raýatlyk",
+    "choose": "Raýatlygy saýlaň",
+    "explanation": "Ilki ýüz tutýanyň raýatlygyny saýlaň. Tassyklanmadyk şertler barlagy talap edýär.",
+    "profile": "Talybyň profilinden alyndy. Raýatlygy Meniň profilim bölüminde üýtgediň.",
+    "error": "Ýüz tutýanyň maglumatlary ýüklenmedi.",
+    "record": "Lid ýazgysyndaky raýatlyk ulanylýar."
   }
 }
