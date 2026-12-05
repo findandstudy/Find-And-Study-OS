@@ -8,6 +8,7 @@ import studentDocumentIntakeRouter from "./student-document-intake";
 import agentsRouter from "./agents";
 import agentEmbedRouter from "./agentEmbed";
 import applicationsRouter from "./applications";
+import applicationAlternativesRouter from "./applicationAlternatives";
 import documentsRouter from "./documents";
 import universitiesRouter from "./universities";
 import deadlineRemindersRouter from "./deadlineReminders";
@@ -236,6 +237,7 @@ router.use(studentDocumentIntakeRouter);
 router.use(studentsRouter);
 router.use(agentsRouter);
 router.use(agentEmbedRouter);
+router.use(applicationAlternativesRouter);
 router.use(applicationsRouter);
 router.use(documentsRouter);
 // Catalog owns reserved /programs/import-template and /programs/bulk routes.

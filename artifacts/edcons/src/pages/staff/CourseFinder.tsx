@@ -287,15 +287,20 @@ export default function CourseFinder() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const pid = params.get("programId");
-    if (pid) {
-      apiFetch(`${BASE_URL}/api/course-finder?programId=${pid}&limit=1&locale=${encodeURIComponent(lang)}`)
+    const controller = new AbortController();
+    if (pid && /^[1-9][0-9]{0,9}$/.test(pid) && applicantNationality.ready) {
+      const context = new URLSearchParams(applicantNationality.params);
+      context.set("programId", pid); context.set("limit", "1"); context.set("locale", lang);
+      apiFetch(`${BASE_URL}/api/course-finder?${context}`, { signal: controller.signal })
         .then((res: any) => {
           const prog = res?.data?.[0];
+          if (controller.signal.aborted) return;
           if (prog) setSelectedProgram(prog);
         })
         .catch(() => {});
     }
-  }, [lang]);
+    return () => controller.abort();
+  }, [lang, applicantNationality.ready, applicantNationality.params]);
 
   // Build a query string of just the active filter selections — used both
   // for the program list and (now) for the cascading /filters endpoint so

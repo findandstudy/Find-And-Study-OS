@@ -1,4 +1,11 @@
 export const applicationEligibilityProblems = {
+    ALTERNATIVES_ACCESS_DENIED: { status: 403, message: "You cannot access this alternative offer." },
+    ALTERNATIVE_OFFER_LIMIT: { status: 409, message: "The alternative search requires a narrower reviewed scope." },
+    ALTERNATIVE_OFFER_EMPTY: { status: 409, message: "No currently supported alternatives are ready to publish." },
+    ALTERNATIVE_PREVIEW_EXPIRED: { status: 409, message: "Refresh the alternative preview before publishing." },
+    ALTERNATIVE_CONTEXT_CHANGED: { status: 409, message: "The applicant or catalogue changed. Review a fresh preview." },
+    ALTERNATIVE_OFFER_NOT_AVAILABLE: { status: 404, message: "Alternative offer unavailable." },
+    ALTERNATIVE_DECISION_INVALID: { status: 422, message: "Choose an available option from this offer." },
     EMBED_PROGRAM_OUTSIDE_SCOPE: { status: 422, message: "Choose a program available in this widget." },
     EMBED_SCOPE_CHANGED: { status: 409, message: "The widget configuration changed. Reload before applying." },
     QUOTA_FULL: { status: 422, message: "Program quota is full. Please select another program." },

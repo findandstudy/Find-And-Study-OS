@@ -1,4 +1,5 @@
 import { ApplicationReviewNotice } from "@/components/ApplicationReviewNotice";
+import { ApplicationAlternativesPanel } from "@/components/ApplicationAlternativesPanel";
 import { useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
@@ -200,6 +201,7 @@ export default function StudentApplications() {
                   </>}>
                   {app.stage === "eligibility_review" && <div className="px-5 pb-4"><ApplicationReviewNotice/></div>}
                   <StudentApplicationRequests applicationId={app.id} rows={applicationRequests(requests.data??[],app.id)} loading={requests.isLoading} error={requests.isError} retry={()=>{void requests.refetch();}}/>
+                  <div className="mx-5 mb-4"><ApplicationAlternativesPanel applicationId={app.id} stage={app.stage} student/></div>
                   <div className="px-5 pb-4"><StudentApplicationStage stage={app.stage} applicationId={app.id} showLabel={false}/></div>
 
                   {stageCfg.isLost && <p className="mx-5 mb-4 rounded-xl bg-destructive/5 p-3 text-sm text-destructive">{t("studentApps.notSuccessful")}</p>}

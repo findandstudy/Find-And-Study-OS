@@ -11970,5 +11970,21 @@
     "profile": "Taken from the student profile. Change nationality in My Profile.",
     "error": "Applicant context could not be loaded.",
     "record": "Using nationality from the lead record."
+  },
+  "applicationAlternatives": {
+    "title": "Alternative programs",
+    "preview": "Preview alternatives",
+    "publish": "Share with student",
+    "interest": "I am interested",
+    "adviser": "Ask my adviser",
+    "decline": "Not interested",
+    "empty": "No published alternatives.",
+    "notice": "This is a program recommendation, not an admission decision. No application or message is sent automatically.",
+    "confirm": "I reviewed these alternatives and want to share them with the student.",
+    "error": "Could not complete the action. Refresh the preview and try again.",
+    "recorded": "Your response has been recorded.",
+    "comparable": "Comparable currency and fee period",
+    "separate": "Different currency or fee period; compare separately",
+    "continue": "Continue to program"
   }
 }

@@ -1,4 +1,5 @@
 import { AdminPageTitle } from "@/components/layout/AdminPage";
+import { ApplicationAlternativesPanel } from "@/components/ApplicationAlternativesPanel";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
@@ -437,6 +438,7 @@ export default function ApplicationDetail({ id, basePath = "/staff" }: Props) {
               </>
             )}
 
+            {app && <ApplicationAlternativesPanel key={app.id} applicationId={app.id} stage={app.stage}/>}
             <div className="bg-card rounded-2xl border shadow-sm p-6 space-y-4">
               <div className="flex items-center gap-2">
                 <MessageSquare className="w-4 h-4 text-muted-foreground" />

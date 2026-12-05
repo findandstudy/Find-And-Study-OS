@@ -11970,5 +11970,21 @@
     "profile": "Do perfil do estudante. Altere a nacionalidade em Meu perfil.",
     "error": "Não foi possível carregar os dados do candidato.",
     "record": "É utilizada a nacionalidade do registro do contato."
+  },
+  "applicationAlternatives": {
+    "title": "Programas alternativos",
+    "preview": "Pré-visualizar alternativas",
+    "publish": "Partilhar com o estudante",
+    "interest": "Tenho interesse",
+    "adviser": "Consultar o meu orientador",
+    "decline": "Sem interesse",
+    "empty": "Não há alternativas publicadas.",
+    "notice": "É uma recomendação, não uma decisão de admissão. Não são enviados pedidos nem mensagens automaticamente.",
+    "confirm": "Analisei as alternativas e quero partilhá-las com o estudante.",
+    "error": "Não foi possível concluir. Atualize a pré-visualização e tente novamente.",
+    "recorded": "A sua resposta foi registada.",
+    "comparable": "Moeda e período de propinas comparáveis",
+    "separate": "Moeda ou período diferente; comparar separadamente",
+    "continue": "Continuar para o programa"
   }
 }

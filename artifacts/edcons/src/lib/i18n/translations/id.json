@@ -11971,5 +11971,21 @@
     "profile": "Dari profil siswa. Ubah kewarganegaraan di Profil Saya.",
     "error": "Data pemohon tidak dapat dimuat.",
     "record": "Menggunakan kewarganegaraan dari catatan calon siswa."
+  },
+  "applicationAlternatives": {
+    "title": "Program alternatif",
+    "preview": "Pratinjau alternatif",
+    "publish": "Bagikan kepada siswa",
+    "interest": "Saya tertarik",
+    "adviser": "Tanya penasihat saya",
+    "decline": "Tidak tertarik",
+    "empty": "Belum ada alternatif yang diterbitkan.",
+    "notice": "Ini rekomendasi program, bukan keputusan penerimaan. Pendaftaran atau pesan tidak dikirim otomatis.",
+    "confirm": "Saya telah meninjau alternatif ini dan ingin membagikannya kepada siswa.",
+    "error": "Tindakan gagal. Perbarui pratinjau dan coba lagi.",
+    "recorded": "Tanggapan Anda telah dicatat.",
+    "comparable": "Mata uang dan periode biaya dapat dibandingkan",
+    "separate": "Mata uang atau periode berbeda; bandingkan terpisah",
+    "continue": "Lanjut ke program"
   }
 }

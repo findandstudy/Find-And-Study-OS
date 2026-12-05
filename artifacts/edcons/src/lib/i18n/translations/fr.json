@@ -11970,5 +11970,21 @@
     "profile": "Issue du profil étudiant. Modifiez la nationalité dans Mon profil.",
     "error": "Impossible de charger les informations du candidat.",
     "record": "La nationalité du dossier prospect est utilisée."
+  },
+  "applicationAlternatives": {
+    "title": "Programmes alternatifs",
+    "preview": "Aperçu des alternatives",
+    "publish": "Partager avec l’étudiant",
+    "interest": "Je suis intéressé",
+    "adviser": "Demander à mon conseiller",
+    "decline": "Pas intéressé",
+    "empty": "Aucune alternative publiée.",
+    "notice": "Il s’agit d’une recommandation, pas d’une décision d’admission. Aucune candidature ni aucun message n’est envoyé automatiquement.",
+    "confirm": "J’ai examiné ces alternatives et souhaite les partager avec l’étudiant.",
+    "error": "Action impossible. Actualisez l’aperçu et réessayez.",
+    "recorded": "Votre réponse a été enregistrée.",
+    "comparable": "Devise et période de frais comparables",
+    "separate": "Devise ou période différente ; comparer séparément",
+    "continue": "Continuer vers le programme"
   }
 }

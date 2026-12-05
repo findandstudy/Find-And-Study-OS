@@ -80,3 +80,4 @@ export * from "./socialOperations";
 export * from "./applicationCreationRequests";
 export * from "./documentProfileReviews";
 export * from "./applicationEligibilityReceipts";
+export * from "./applicationAlternativeDecisions";

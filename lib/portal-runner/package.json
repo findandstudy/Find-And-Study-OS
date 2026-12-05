@@ -11,7 +11,9 @@
     "./admission/applicationEligibilityRepository": "./src/admission/applicationEligibilityRepository.ts",
     "./admission/applicationEligibilityErrors": "./src/admission/applicationEligibilityErrors.ts",
     "./admission/applicationEligibilityReceipt": "./src/admission/applicationEligibilityReceipt.ts",
-    "./admission/portalAdmissionEligibility": "./src/admission/portalAdmissionEligibility.ts"
+    "./admission/portalAdmissionEligibility": "./src/admission/portalAdmissionEligibility.ts",
+    "./admission/alternativeOffer": "./src/admission/alternativeOffer.ts",
+    "./admission/applicationEligibilitySnapshot": "./src/admission/applicationEligibilitySnapshot.ts"
   },
   "scripts": {
     "test:fallback": "tsx --test ./scripts/test-fallback.ts",

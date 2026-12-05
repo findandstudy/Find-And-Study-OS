@@ -2121,6 +2121,14 @@
       "externalPilot": "quarantine"
     },
     {
+      "path": "artifacts/api-server/src/routes/applicationAlternatives.ts",
+      "ownership": "mixed_legacy",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Platform Engineering",
+      "externalPilot": "quarantine"
+    },
+    {
       "path": "lib/portal-runner/src/admission/applicationEligibilityReceipt.ts",
       "ownership": "mixed_legacy",
       "enforcement": "quarantine_required",

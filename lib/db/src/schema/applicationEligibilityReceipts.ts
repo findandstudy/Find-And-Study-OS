@@ -20,6 +20,7 @@ export const applicationEligibilityReceiptsTable = pgTable("application_eligibil
 }, table => [
     foreignKey({ name: "application_eligibility_receipts_subject_fk", columns: [table.applicationId, table.studentId], foreignColumns: [applicationsTable.id, applicationsTable.studentId] }).onDelete("restrict"),
     uniqueIndex("application_eligibility_receipts_fact_uidx").on(table.applicationId, table.purpose, table.contentHash),
+    uniqueIndex("application_eligibility_receipts_subject_uidx").on(table.id, table.applicationId, table.studentId),
     index("application_eligibility_receipts_application_idx").on(table.applicationId, table.createdAt),
     index("application_eligibility_receipts_student_idx").on(table.studentId),
     check("application_eligibility_receipts_version_chk", sql `${table.schemaVersion} = 1`),

@@ -1,40 +1,11 @@
 import { ApplicationEligibilityError } from "./applicationEligibilityErrors";
-import { createHash } from "node:crypto";
+import { freezeApplicationEligibility } from "./applicationEligibilitySnapshot";
+export { freezeApplicationEligibility } from "./applicationEligibilitySnapshot";
 import { and, eq } from "drizzle-orm";
 import { db, applicationEligibilityReceiptsTable, pipelineStagesTable, auditLogsTable } from "@workspace/db";
 type ReceiptExecutor = Pick<typeof db, "select" | "insert">;
 type AssessmentSnapshot = Awaited<ReturnType<typeof import("./applicationEligibilityRepository").assessStudentApplicationEligibility>>;
 export type EligibilityReceiptSource = "course_finder" | "public_apply" | "embed" | "staff_application" | "portal_worker" | "manual_review";
-function canonical(value: unknown, depth = 0): string {
-    if (depth > 20)
-        throw new Error("ELIGIBILITY_SNAPSHOT_DEPTH");
-    if (value === null || typeof value === "string" || typeof value === "boolean")
-        return JSON.stringify(value);
-    if (typeof value === "number" && Number.isFinite(value))
-        return JSON.stringify(value);
-    if (Array.isArray(value)) {
-        if (value.length > 1000)
-            throw new Error("ELIGIBILITY_SNAPSHOT_ARRAY_LIMIT");
-        return "[" + value.map(item => canonical(item, depth + 1)).join(",") + "]";
-    }
-    if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
-        const keys = Object.keys(value).sort();
-        if (keys.length > 200)
-            throw new Error("ELIGIBILITY_SNAPSHOT_OBJECT_LIMIT");
-        return "{" + keys.filter(key => (value as Record<string, unknown>)[key] !== undefined)
-            .map(key => JSON.stringify(key) + ":" + canonical((value as Record<string, unknown>)[key], depth + 1)).join(",") + "}";
-    }
-    throw new Error("ELIGIBILITY_SNAPSHOT_INVALID_VALUE");
-}
-export function freezeApplicationEligibility(snapshot: AssessmentSnapshot) {
-    // Date instances are explicitly normalized before canonical encoding; raw
-    // implementation objects or undefined array entries are not accepted.
-    const normalized = JSON.parse(JSON.stringify({ schemaVersion: 1, ...snapshot })) as Record<string, unknown>;
-    const text = canonical(normalized);
-    if (Buffer.byteLength(text, "utf8") > 120000)
-        throw new Error("ELIGIBILITY_SNAPSHOT_SIZE_LIMIT");
-    return { snapshot: normalized, contentHash: createHash("sha256").update(text).digest("hex") };
-}
 /** Must share the application command's transaction. Receipt/audit failure is
  * a business-command failure, never a background best-effort side effect.
  */

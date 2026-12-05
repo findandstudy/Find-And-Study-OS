@@ -11970,5 +11970,21 @@
     "profile": "Talybyň profilinden alyndy. Raýatlygy Meniň profilim bölüminde üýtgediň.",
     "error": "Ýüz tutýanyň maglumatlary ýüklenmedi.",
     "record": "Lid ýazgysyndaky raýatlyk ulanylýar."
+  },
+  "applicationAlternatives": {
+    "title": "Alternatiw programmalar",
+    "preview": "Alternatiwalary öňünden gör",
+    "publish": "Talyp bilen paýlaş",
+    "interest": "Gyzyklanýaryn",
+    "adviser": "Maslahatçymdan sora",
+    "decline": "Gyzyklanamok",
+    "empty": "Çap edilen alternatiwa ýok.",
+    "notice": "Bu programma teklibi, kabul karary däl. Arza ýa-da habar awtomatik iberilmeýär.",
+    "confirm": "Alternatiwalary gözden geçirdim we talyp bilen paýlaşmak isleýärin.",
+    "error": "Amal tamamlanmady. Öňünden görşi täzeläp gaýtalaň.",
+    "recorded": "Jogabyňyz ýatda saklandy.",
+    "comparable": "Deňeşdirilýän pul birligi we töleg döwri",
+    "separate": "Pul birligi ýa-da döwri başga; aýratyn deňeşdiriň",
+    "continue": "Programma geç"
   }
 }
