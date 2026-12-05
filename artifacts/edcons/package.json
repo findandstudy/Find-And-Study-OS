@@ -44,7 +44,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:payment-attempt": "tsx --test ./scripts/test-payment-attempt.ts ./scripts/test-service-fee-installment-preview.ts",
     "test:student-profile-recovery-browser": "node ./scripts/test-student-profile-recovery-browser.mjs",
-    "test:account-language-recovery-browser": "node ./scripts/test-account-language-recovery-browser.mjs"
+    "test:account-language-recovery-browser": "node ./scripts/test-account-language-recovery-browser.mjs",
+    "test:document-ai-disclosure-browser": "node scripts/test-document-ai-disclosure-browser.mjs && node scripts/test-document-ai-disclosure-public-browser.mjs && node scripts/test-document-ai-disclosure-widget-browser.mjs"
   },
   "dependencies": {
     "@workspace/corporate-facts": "workspace:*",

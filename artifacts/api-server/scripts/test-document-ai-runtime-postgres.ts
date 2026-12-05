@@ -1,3 +1,4 @@
+import { Script } from "node:vm";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {once} from "node:events";
@@ -16,11 +17,12 @@ const {default:extractorsRouter}=await import("../src/routes/ai-extractors");
 const {default:intakeRouter}=await import("../src/routes/student-document-intake");
 const {default:publicRouter}=await import("../src/routes/public-apply");
 const {default:staffRouter}=await import("../src/routes/ai-extract");
+const {default:embedRouter}=await import("../src/routes/embed");
 const {feedBus}=await import("../src/lib/feedBus");
 const {createEmbedLeadDocumentSessionToken}=await import("../src/lib/embedLeadDocumentSession");
 const {getEmbedSigningSecret}=await import("../src/lib/embedSigningSecret");
 const tag=randomUUID().replaceAll("-","");
-const users=await db.insert(usersTable).values(["super_admin","staff","student"].map((role,i)=>({role,isActive:true,email:`TEST-provider-${tag}-${i}@findandstudy.com`,firstName:"TEST",lastName:"PROVIDER"}))).returning();
+const users=await db.insert(usersTable).values(["super_admin","staff","student","agent","agent_staff"].map((role,i)=>({role,isActive:true,email:`TEST-provider-${tag}-${i}@findandstudy.com`,firstName:"TEST",lastName:"PROVIDER"}))).returning();
 const sessions=await Promise.all(users.map(user=>createSession({user:user as any,access_token:"TEST ONLY"},user.id)));
 const delegated=await createSession({user:users[0] as any,access_token:"TEST ONLY",originalSid:sessions[1]});
 const keys={anthropic:`claude:test-${tag}`,openai:`openai:test-${tag}`,gemini:`gemini:test-${tag}`};
@@ -31,7 +33,7 @@ const bytes=Buffer.from(await pdf.save()).toString("base64");
 const [doc]=await db.insert(documentsTable).values({studentId:student.id,name:"TEST.pdf",type:"diploma",mimeType:"application/pdf",fileData:bytes,status:"pending"}).returning();
 const before=await db.select().from(studentsTable).where(eq(studentsTable.id,student.id));
 const [extractor]=await db.insert(aiExtractorsTable).values({name:"TEST PROVIDER",slug:`test-provider-${tag}`,provider:"anthropic",model:"fixture-anthropic",fields:[{key:"firstName",label:"First name",type:"string"}],rules:{globalRules:["Read facts only"]},scopes:["student_intake"],isActive:true,isDefault:true,createdBy:users[0].id}).returning();
-const app=express();app.set("trust proxy","loopback");app.use(express.json());app.use((req,_res,next)=>{const i=Number(req.headers["x-fixture-user"]??0);req.user=users[i] as any;req.cookies={sid:req.headers["x-fixture-delegated"]?delegated:sessions[i]};req.apiTokenAuth=req.headers["x-fixture-token"]==="1";next();});app.use("/api",extractorsRouter);app.use("/api",intakeRouter);app.use("/api",publicRouter);app.use("/api",staffRouter);
+const app=express();app.set("trust proxy","loopback");app.use(express.json());app.use((req,_res,next)=>{const i=Number(req.headers["x-fixture-user"]??0);req.user=users[i] as any;req.cookies={sid:req.headers["x-fixture-delegated"]?delegated:sessions[i]};req.apiTokenAuth=req.headers["x-fixture-token"]==="1";next();});app.use("/api",extractorsRouter);app.use("/api",intakeRouter);app.use("/api",publicRouter);app.use("/api",staffRouter);app.use("/api",embedRouter);
 app.use((_error:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>res.status(500).json({error:"FIXTURE_FAILURE"}));
 const server=app.listen(0,"127.0.0.1");await once(server,"listening");
 const base=`http://127.0.0.1:${(server.address() as any).port}`,originalFetch=globalThis.fetch,checks:{name:string;pass:boolean}[]=[];
@@ -41,7 +43,8 @@ globalThis.fetch=(async(url,init)=>{
  const target=new URL(String(url));if(target.origin===base)return originalFetch(url,init);
  assert.equal(target.protocol,"https:");assert.ok(["api.anthropic.com","api.openai.com","generativelanguage.googleapis.com"].includes(target.hostname),"unexpected outbound host");
  sends.push(target.hostname);
- if(target.hostname==="api.anthropic.com"&&mode!=="success"){
+ if(target.hostname==="generativelanguage.googleapis.com"&&mode==="gemini-transient")return new Response("TEST ONLY",{status:503});
+ if(target.hostname==="api.anthropic.com"&&mode!=="success"&&mode!=="gemini-transient"){
   if(mode==="revoke")await db.update(aiExtractorsTable).set({rules:{...extractor.rules,documentAiConnectionKey:keys.anthropic,documentAiFallbacks:{schemaVersion:1,fallbacks:[]}} as any}).where(eq(aiExtractorsTable.id,extractor.id));
   return new Response("TEST REDACTED ERROR",{status:mode==="auth"?401:503});
  }
@@ -90,7 +93,7 @@ try{
   const [testExtractor]=await db.insert(aiExtractorsTable).values({name:"TEST adapter",slug:`test-${provider}-${tag}`,provider,model:`fixture-${provider}`,fields:[{key:"firstName",label:"First name",type:"string"}],rules:{documentAiConnectionKey:keys[provider]} as any,scopes:[],isActive:false}).returning();
   sends=[];const run=await call(`/ai-extractors/${testExtractor.id}/test`,"POST",{documents:[{type:"pdf",data:bytes,mediaType:"application/pdf",label:"TEST.pdf"}]});check(`admin-test-${provider}-works-without-activation`,run.status,200);check(`admin-test-${provider}-parses-facts`,run.body.extracted?.firstName,"TEST");check(`admin-test-${provider}-single-attempt`,sends.length,1);
  }
- const [portal]=await db.insert(aiExtractorsTable).values({name:"TEST portals",slug:`test-portals-${tag}`,provider:"gemini",model:"fixture-gemini",fields:[{key:"firstName",label:"First name",type:"string"}],rules:{documentAiConnectionKey:keys.gemini} as any,scopes:["public_apply","staff","embed"],isActive:true,isDefault:true}).returning();
+ const [portal]=await db.insert(aiExtractorsTable).values({name:"TEST portals",slug:`test-portals-${tag}`,provider:"gemini",model:"fixture-gemini",fields:[{key:"firstName",label:"First name",type:"string"}],rules:{documentAiConnectionKey:keys.gemini} as any,scopes:["public_apply","staff","agent","embed"],isActive:true,isDefault:true}).returning();
  const documents=[{type:"pdf",data:bytes,mediaType:"application/pdf",label:"TEST.pdf"}];
  sends=[];check("staff-overlong-array-rejected-before-provider",(await call("/ai/extract-document","POST",{documents:Array(1000).fill(null)})).status,400);check("staff-overlong-array-zero-calls",sends.length,0);
  const manyAdmin=await call(`/ai-extractors/${extractor.id}/test`,"POST",{documents:Array(1000).fill(null)});check("admin-overlong-array-rejected-before-provider",manyAdmin.status,400);check("admin-overlong-array-zero-calls",sends.length,0);
@@ -103,6 +106,63 @@ try{
  check("embed-chatbot-connection-preserved",(await db.select().from(embedWidgetsTable).where(eq(embedWidgetsTable.id,widget.id)))[0].aiConnectionKey,keys.anthropic);
  await db.update(embedWidgetsTable).set({aiConnectionKey:`gemini:missing-${tag}`}).where(eq(embedWidgetsTable.id,widget.id));sends=[];
  check("missing-widget-connection-never-silently-defaults",(await call("/public/ai/extract-document","POST",{documents,scope:"embed",widgetSlug:widget.slug},0,{"x-application-session":token})).status,500);check("missing-widget-connection-zero-calls",sends.length,0);
+ // New disclosures bind explicit consent to the actual actor/widget/session and current plan.
+ await db.update(embedWidgetsTable).set({aiConnectionKey:keys.anthropic}).where(eq(embedWidgetsTable.id,widget.id));
+ const portalVersion=(await call(`/ai-extractors/${portal.id}`)).body.extractor.providerPolicyVersion;
+ check("disclosure-backup-explicitly-approved",(await call(`/ai-extractors/${portal.id}/document-ai-policy`,"PUT",{expectedVersion:portalVersion,confirm:true,connectionKey:keys.gemini,fallbacks:[{provider:"anthropic",connectionKey:keys.anthropic,model:"fixture-anthropic",scopes:["staff","agent","public_apply","embed"]}]})).status,200);
+ sends=[];
+ const staffPolicy=await call("/ai/document-provider-policy","GET",undefined,1);
+ check("staff-disclosure-actual-scope",staffPolicy.body.providers.map((p:any)=>p.provider),["gemini","anthropic"]);
+ check("metadata-never-returns-connections",JSON.stringify(staffPolicy.body).includes(keys.gemini),false);
+ check("metadata-never-calls-provider",sends.length,0);
+ check("student-cannot-read-staff-provider-policy",(await call("/ai/document-provider-policy","GET",undefined,2)).status,403);
+ check("agent-staff-without-document-permission-cannot-read-policy",(await call("/ai/document-provider-policy","GET",undefined,4)).status,403);
+ const consent={providerConsent:true,providerPolicyHash:staffPolicy.body.hash};
+ check("missing-explicit-consent-refused",(await call("/ai/extract-document","POST",{documents,providerPolicyHash:staffPolicy.body.hash},1)).status,400);
+ check("false-consent-refused",(await call("/ai/extract-document","POST",{documents,...consent,providerConsent:false},1)).status,400);
+ check("stale-disclosure-refused",(await call("/ai/extract-document","POST",{documents,...consent,providerPolicyHash:"0".repeat(64)},1)).status,409);
+ check("another-actor-cannot-reuse-disclosure",(await call("/ai/extract-document","POST",{documents,...consent},0)).status,409);
+ check("consent-rejection-zero-transmissions",sends.length,0);
+ mode="gemini-transient";
+ const staffFallback=await call("/ai/extract-document","POST",{documents,...consent,scope:"agent"},1);
+ check("staff-disclosed-fallback-works",staffFallback.status,200);check("staff-disclosed-provider-order",sends,["generativelanguage.googleapis.com","api.anthropic.com"]);
+ sends=[];
+ const agentPolicy=await call("/ai/document-provider-policy","GET",undefined,3);
+ check("agent-context-separate-from-staff",agentPolicy.body.hash!==staffPolicy.body.hash,true);
+ check("agent-disclosed-fallback-works",(await call("/ai/extract-document","POST",{documents,providerConsent:true,providerPolicyHash:agentPolicy.body.hash},3)).status,200);
+ check("agent-disclosed-provider-order",sends,["generativelanguage.googleapis.com","api.anthropic.com"]);
+ const publicHeaders={"x-application-session":`disclosure-${tag}`};
+ const publicPolicy=await call("/public/ai/document-provider-policy","GET",undefined,0,publicHeaders);
+ check("public-provider-order",publicPolicy.body.providers.map((p:any)=>p.provider),["gemini","anthropic"]);
+ check("public-metadata-requires-session",(await call("/public/ai/document-provider-policy","GET",undefined,0,{"x-application-session":""})).status,403);
+ check("public-scope-spoof-refused",(await call("/public/ai/document-provider-policy?scope=staff")).status,400);
+ sends=[];
+ check("public-disclosed-fallback-works",(await call("/public/ai/extract-document","POST",{documents,providerConsent:true,providerPolicyHash:publicPolicy.body.hash},0,publicHeaders)).status,200);
+ check("public-disclosed-provider-order",sends,["generativelanguage.googleapis.com","api.anthropic.com"]);
+ sends=[];
+ check("public-different-session-refused",(await call("/public/ai/extract-document","POST",{documents,providerConsent:true,providerPolicyHash:publicPolicy.body.hash},0,{"x-application-session":`other-${tag}`})).status,409);
+ check("public-replay-no-transmission",sends.length,0);
+ const widgetHeaders={"x-application-session":token};
+ const embedPolicy=await call(`/public/ai/document-provider-policy?scope=embed&widgetSlug=${widget.slug}`,"GET",undefined,0,widgetHeaders);
+ check("embed-metadata-valid-session",embedPolicy.status,200);
+ check("embed-metadata-invalid-session",(await call(`/public/ai/document-provider-policy?scope=embed&widgetSlug=${widget.slug}`)).status,403);
+ check("anonymous-legacy-embed-has-no-disclosure",(await call("/public/ai/document-provider-policy?scope=embed")).status,403);
+ sends=[];
+ // The earlier legacy embed attempts use a separate per-session quota below.
+ check("embed-disclosed-fallback-works",(await call("/public/ai/extract-document","POST",{documents,scope:"embed",widgetSlug:widget.slug,providerConsent:true,providerPolicyHash:embedPolicy.body.hash},0,widgetHeaders)).status,200);
+ check("embed-disclosed-provider-order",sends,["generativelanguage.googleapis.com","api.anthropic.com"]);
+ mode="success";
+ const widgetResponse=await fetch(base+`/api/public/embed/${widget.slug}/widget`);
+ check("generated-widget-html",widgetResponse.status,200);
+ const widgetHtml=await widgetResponse.text();
+ const widgetScript=widgetHtml.match(/<script[^>]*>([\s\S]*?)<\/script>/)?.[1];
+ assert.ok(widgetScript);new Script(widgetScript);check("generated-widget-javascript-compiles",true,true);
+ await writeFile("/tmp/document-disclosure-widget.html",widgetHtml);
+ await db.update(embedWidgetsTable).set({mode:"application_only"}).where(eq(embedWidgetsTable.id,widget.id));
+ const inlineResponse=await fetch(base+`/api/public/embed/${widget.slug}/widget`);
+ check("generated-inline-widget-html",inlineResponse.status,200);
+ await writeFile("/tmp/document-disclosure-widget-inline.html",await inlineResponse.text());
+
  const beforeFault=await read(),fn="test_provider_audit_"+tag;
  await pool.query(`CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='approve_document_ai_policy' AND NEW.resource_id=${extractor.id} THEN RAISE EXCEPTION 'TEST POLICY AUDIT FAULT'; END IF; RETURN NEW; END $$; CREATE TRIGGER ${fn} BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION ${fn}()`);
  try{check("policy-audit-fault-fails-closed",(await call(`/ai-extractors/${extractor.id}/document-ai-policy`,"PUT",command(beforeFault))).status,503);check("policy-audit-fault-rolls-back-all-settings",await read(),beforeFault);}

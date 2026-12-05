@@ -1,3 +1,4 @@
+import { useDocumentAiDisclosure } from "@/components/DocumentAiDisclosure";
 import { GpaPairInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { StudentListPhotoAvatar } from "@/components/StudentListPhotoAvatar";
@@ -476,6 +477,7 @@ function _AddStudentModalInline_REMOVED({
 
   const [step, setStep] = useState<Step>("upload");
   const [docs, setDocs] = useState<Record<string, UploadedDoc>>({});
+  const providerDisclosure = useDocumentAiDisclosure(open && step === "upload", docs);
   const [extractedFields, setExtractedFields] = useState<Set<string>>(new Set());
   const [form, setForm] = useState(EMPTY_FORM);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
@@ -511,6 +513,7 @@ function _AddStudentModalInline_REMOVED({
   }
 
   async function analyzeDocuments() {
+    if (!providerDisclosure.accepted) return;
     const uploadedDocs = Object.values(docs);
     if (uploadedDocs.length === 0) {
       toast({ title: "Upload at least one document", variant: "destructive" });
@@ -532,7 +535,7 @@ function _AddStudentModalInline_REMOVED({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ documents: docPayload, scope: "agent" }),
+        body: JSON.stringify({ documents: docPayload, scope: "agent", ...providerDisclosure.consent }),
       });
 
       if (!res.ok) {
@@ -540,7 +543,7 @@ function _AddStudentModalInline_REMOVED({
           throw new Error("Documents are too large even after compression. Please use smaller files (max ~10MB total).");
         }
         const err = await res.json().catch(() => ({ error: "AI extraction failed" }));
-        throw new Error(err.error || "AI extraction failed");
+        throw new Error(["AI_PROVIDER_POLICY_REFRESH_REQUIRED","AI_PROVIDER_CONSENT_REQUIRED"].includes(err.error) ? providerDisclosure.refreshMessage : err.error || "AI extraction failed");
       }
 
       const { extracted, warnings: serverWarnings }: { extracted: ExtractedData; warnings?: string[] } = await res.json();
@@ -1052,9 +1055,10 @@ function _AddStudentModalInline_REMOVED({
               </div>
             </div>
           )}
+          {providerDisclosure.disclosure}
         </div>
 
-        <div className="px-6 pb-5 pt-3 border-t border-border/50 flex items-center justify-between shrink-0 gap-3">
+        <div className="px-6 pb-5 pt-3 border-t border-border/50 flex flex-wrap items-center justify-between shrink-0 gap-3">
           {step === "upload" && (
             <>
               <Button variant="ghost" onClick={handleClose} className="rounded-xl"><UiText text={"Cancel"} /></Button>
@@ -1062,7 +1066,7 @@ function _AddStudentModalInline_REMOVED({
                 <Button variant="outline" onClick={() => setStep("review")} className="rounded-xl text-muted-foreground"> <UiText text={"Skip to Form"} /> </Button>
                 <Button
                   onClick={analyzeDocuments}
-                  disabled={uploadedCount === 0}
+                  disabled={uploadedCount === 0 || !providerDisclosure.accepted}
                   className="rounded-xl gap-2 bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-700 hover:to-blue-700 text-white border-0"
                 >
                   <Sparkles className="w-4 h-4" /> <UiText text={"Analyze"} /> {uploadedCount > 0 ? `${uploadedCount} Doc${uploadedCount !== 1 ? "s" : ""}` : "Documents"}

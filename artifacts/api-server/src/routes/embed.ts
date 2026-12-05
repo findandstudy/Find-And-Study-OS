@@ -4468,6 +4468,35 @@ var detailProgram=null, detailOpen=false;
 var formStep='personal';
 var phoneError=false;
 var uploadedDocs={};
+var ewProviderPolicy=null,ewProviderPolicyState='idle',ewProviderContext='',ewProviderApprovedHash=null;
+var ewDocumentRevision=0,ewProviderApprovedRevision=-1,ewProviderLoadSequence=0;
+function ewProviderSession(){return leadDocumentSessionToken||applicationSessionId;}
+function ewProviderAccepted(){return !!ewProviderPolicy&&ewProviderApprovedHash===ewProviderPolicy.hash&&ewProviderApprovedRevision===ewDocumentRevision&&ewProviderContext===ewProviderSession();}
+function ewProviderMarkup(){
+  var h='<div class="ew-provider-disclosure" style="border:1px solid #dbe3ee;border-radius:12px;padding:12px;margin-top:12px;overflow-wrap:anywhere">';
+  h+='<p><strong>AI services that may read these files, in order:</strong></p>';
+  if(ewProviderPolicy&&ewProviderContext===ewProviderSession())ewProviderPolicy.providers.forEach(function(p,i){h+='<p style="font-size:12px">'+(i+1)+'. '+esc(p.provider)+' · '+esc(p.model)+'</p>';});
+  if(ewProviderPolicyState==='error')h+='<p role="alert">AI service details are unavailable. Retry or continue manually.</p>';
+  h+='<label style="display:flex;align-items:flex-start;gap:8px"><input type="checkbox" id="ew-provider-consent"'+(ewProviderAccepted()?' checked':'')+(!ewProviderPolicy||ewProviderContext!==ewProviderSession()?' disabled':'')+'>I allow these files to be read by the listed AI services.</label>';
+  h+='<button type="button" class="ew-btn-back" id="ew-provider-retry">Retry</button></div>';
+  return h;
+}
+function ewLoadProviderPolicy(){
+  var session=ewProviderSession(),sequence=++ewProviderLoadSequence;
+  var controller=typeof AbortController!=='undefined'?new AbortController():null;
+  var timeout=setTimeout(function(){if(sequence===ewProviderLoadSequence){ewProviderLoadSequence++;ewProviderPolicyState='error';if(controller)controller.abort();if(formStep==='documents'){if(formOpen)showModal();else render(false);}}},10000);
+  ewProviderPolicy=null;ewProviderApprovedHash=null;ewProviderApprovedRevision=-1;ewProviderPolicyState='loading';ewProviderContext=session;
+  var apiBase=API.replace('/public/embed/'+SLUG,'');
+  return fetch(apiBase+'/public/ai/document-provider-policy?scope=embed&widgetSlug='+encodeURIComponent(SLUG),{headers:{'X-Application-Session':session},cache:'no-store',signal:controller?controller.signal:undefined})
+    .then(function(r){if(!r.ok)throw new Error('unavailable');return r.json();})
+    .then(function(policy){
+      if(!policy||typeof policy.hash!=='string'||!/^[a-f0-9]{64}$/.test(policy.hash)||!Array.isArray(policy.providers)||policy.providers.length<1||policy.providers.length>3||policy.providers.some(function(p){return !p||['anthropic','openai','gemini'].indexOf(p.provider)<0||typeof p.model!=='string'||p.model.length>120;}))throw new Error('unavailable');
+      if(sequence!==ewProviderLoadSequence||ewProviderContext!==session||ewProviderSession()!==session)return;
+      ewProviderPolicy=policy;ewProviderPolicyState='ready';
+    }).catch(function(){if(sequence===ewProviderLoadSequence&&ewProviderContext===session)ewProviderPolicyState='error';})
+    .finally(function(){clearTimeout(timeout);if(sequence===ewProviderLoadSequence&&formStep==='documents'&&ewProviderContext===session&&ewProviderSession()===session){if(formOpen)showModal();else render(false);}});
+}
+
 var documentMergeInFlight={};
 // Message shown when the applicant tries to advance past the Documents step
 // without uploading every document marked Required. {docs} is replaced with
@@ -4900,6 +4929,7 @@ function fileToBase64(file){
 }
 
 function handleDocumentFiles(key,files){
+  ewDocumentRevision++;ewProviderApprovedHash=null;ewProviderApprovedRevision=-1;
   files=Array.prototype.slice.call(files||[]);
   if(files.length===0)return Promise.resolve();
   if(documentMergeInFlight[key])return documentMergeInFlight[key];
@@ -5383,8 +5413,9 @@ function renderFormContent(prog){
     if(_gate)h+='<span>'+esc(REQUIRED_DOCS_MSG.replace('{docs}',_missReq.map(function(d){return d.label;}).join(', ')))+'</span>';
     h+='<span class="ew-doc-size-badge">'+esc(${JSON.stringify(APPLICATION_DOCUMENT_HELP_TEXT)})+'</span>';
     h+='</div>';
+    h+=ewProviderMarkup();
     h+='<div class="ew-form-actions" style="margin-top:16px">';
-    h+='<button type="button" class="ew-btn" id="ew-analyze-btn"'+(_gate?' disabled':'')+' style="background:linear-gradient(135deg,${primaryColor},${secondaryColor})">\\u2728 Analyze with AI & Continue</button>';
+    h+='<button type="button" class="ew-btn" id="ew-analyze-btn"'+(_gate||!ewProviderAccepted()?' disabled':'')+' style="background:linear-gradient(135deg,${primaryColor},${secondaryColor})">\\u2728 Analyze with AI & Continue</button>';
     h+='<button type="button" class="ew-btn ew-btn-outline" id="ew-skip-btn"'+(_gate?' disabled':'')+'>Skip & Continue</button>';
     h+='<button type="button" class="ew-btn-back" id="ew-back-personal">\\u2190 Back</button>';
     if(formOpen)h+='<button type="button" class="ew-btn ew-btn-outline" id="ew-cancel">Cancel</button>';
@@ -5592,7 +5623,7 @@ function showDetailModal(){
     var pid=parseInt(applyBtn.getAttribute('data-apply'));
     closeDetailModal();
     formProgram=programs.find(function(p){return p.id===pid})||null;
-    formOpen=true;formSubmitted=false;formStep='personal';phoneError=false;uploadedDocs={};persistedDocumentFingerprints={};aiResult=null;extractedFields={};savedFormData={};leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
+    formOpen=true;formSubmitted=false;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};savedFormData={};leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
     showModal();
     loadProgramDocs(pid,function(){if(formOpen)showModal();});
   });
@@ -5794,6 +5825,20 @@ function bindExamField(modal){
   }).catch(function(){if(root.isConnected)hint.textContent='Exam catalog unavailable. Please retry.';});
 }
 
+function ewBindProviderDisclosure(modal){
+  if(formStep==='documents'){
+    if(ewProviderContext!==ewProviderSession()){ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderApprovedHash=null;}
+    var providerConsent=$('#ew-provider-consent',modal);
+    if(providerConsent)providerConsent.addEventListener('change',function(){
+      ewProviderApprovedHash=providerConsent.checked&&ewProviderPolicy?ewProviderPolicy.hash:null;
+      ewProviderApprovedRevision=ewDocumentRevision;
+      var button=$('#ew-analyze-btn',modal);if(button)button.disabled=missingRequiredDocs().length>0||!ewProviderAccepted();
+    });
+    var providerRetry=$('#ew-provider-retry',modal);
+    if(providerRetry)providerRetry.addEventListener('click',function(){if(ewProviderPolicyState!=='loading'){ewLoadProviderPolicy();if(formOpen)showModal();else render(false);}});
+    if(ewProviderPolicyState==='idle')ewLoadProviderPolicy();
+  }
+}
 function bindModalEvents(modal,overlay){
   bindExamField(modal);
   bindGradeField(modal);
@@ -5826,6 +5871,8 @@ function bindModalEvents(modal,overlay){
       handleScanForKey(btn.getAttribute('data-doc-scan'));
     });
   });
+
+  ewBindProviderDisclosure(modal);
   var analyzeBtn=$('#ew-analyze-btn',modal);
   if(analyzeBtn)analyzeBtn.addEventListener('click',handleAnalyze);
   var skipBtn=$('#ew-skip-btn',modal);
@@ -6263,11 +6310,12 @@ function ewPersistLeadDocuments(docPayload){
   },Promise.resolve());
 }
 function handleAnalyze(){
-  if(!enforceDocGate())return;
+  if(!enforceDocGate()||!ewProviderAccepted())return;
+  var approvedProviderHash=ewProviderPolicy.hash;
   var docPayload=ewBuildDocumentPayload();
   if(docPayload.length===0){formStep='review';if(formOpen)showModal();else render(false);return;}
   var analyzeController=typeof AbortController!=='undefined'?new AbortController():null;
-  var analyzeTimer=analyzeController?setTimeout(function(){analyzeController.abort();},60000):null;
+  var analyzeTimer=analyzeController?setTimeout(function(){analyzeController.abort();},125000):null;
   formStep='analyzing';
   if(formOpen)showModal();else render(false);
   var apiBase=API.replace('/public/embed/'+SLUG,'');
@@ -6275,11 +6323,12 @@ function handleAnalyze(){
     return fetch(apiBase+'/public/ai/extract-document',{
       method:'POST',
       headers:{'Content-Type':'application/json','X-Application-Session':leadDocumentSessionToken||applicationSessionId},
-      body:JSON.stringify({documents:docPayload,scope:'embed',widgetSlug:SLUG}),
+      body:JSON.stringify({documents:docPayload,scope:'embed',widgetSlug:SLUG,providerPolicyHash:approvedProviderHash,providerConsent:true}),
       signal:analyzeController?analyzeController.signal:undefined
     });
   }).then(function(r){
     if(r.ok)return r.json();
+    if(r.status===409){var changed=new Error('AI service details changed. Review them and approve again.');changed.isProviderPolicyError=true;throw changed;}
     throw new Error('AI analysis failed');
   }).then(function(data){
     aiResult=data.extracted||null;
@@ -6329,6 +6378,7 @@ function handleAnalyze(){
     }
   }).catch(function(err){
     aiResult=null;
+    if(err&&err.isProviderPolicyError){ewProviderPolicy=null;ewProviderApprovedHash=null;ewProviderPolicyState='idle';analyzeNextStep='documents';alert(err.message);}
     if(err&&err.isDocumentSaveError){
       analyzeNextStep='documents';
       alert(err.message||'Documents could not be saved. Please try again.');
@@ -6423,6 +6473,7 @@ function handleFormSubmit(e){
 }
 
 function bindEvents(){
+  if(!formOpen)ewBindProviderDisclosure(null);
   var searchInput=$('#ew-search');
   if(searchInput){
     searchInput.addEventListener('input',function(e){
@@ -6443,7 +6494,7 @@ function bindEvents(){
       var pid=parseInt(btn.getAttribute('data-apply'));
       formProgram=programs.find(function(p){return p.id===pid})||null;
       applicationSessionId=(window.crypto&&window.crypto.randomUUID)?window.crypto.randomUUID():('app-'+Date.now()+'-'+Math.random().toString(36).slice(2));
-      formOpen=true;formSubmitted=false;formStep='personal';phoneError=false;uploadedDocs={};persistedDocumentFingerprints={};aiResult=null;extractedFields={};savedFormData={};leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
+      formOpen=true;formSubmitted=false;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};savedFormData={};leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
       loadProgramDocs(pid,function(){if(formOpen)showModal();else render(false);});
       showModal();
     });
