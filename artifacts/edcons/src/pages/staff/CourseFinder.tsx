@@ -830,7 +830,6 @@ export default function CourseFinder() {
         </div>
 
         <div className="bg-card rounded-2xl border p-4 space-y-4">
-          <ApplicantNationalityFilter value={applicantNationality} />
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
@@ -842,6 +841,7 @@ export default function CourseFinder() {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            <ApplicantNationalityFilter value={applicantNationality} />
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">{t("courseFinderPage.country")}</Label>
               <MultiSelectFilter

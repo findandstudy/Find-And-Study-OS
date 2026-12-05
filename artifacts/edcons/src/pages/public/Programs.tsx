@@ -1,4 +1,3 @@
-import { ApplicantNationalityFilter } from "@/components/ApplicantNationalityFilter";
 import { useApplicantNationality } from "@/hooks/use-applicant-nationality";
 import "./programDirectory.css";
 import { lazy, Suspense, useState, useEffect, useCallback, useRef, useMemo } from "react";
@@ -349,8 +348,8 @@ export default function Programs() {
     <>
       <div className="programs-directory"><section id="program-directory" aria-label={t("nav.programs")} className="programs-directory-search scroll-mt-28">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-4 rounded-2xl border bg-card p-5"><ApplicantNationalityFilter value={applicantNationality} /></div>
           <PublicProgramFilters
+            applicantNationality={applicantNationality}
             filters={filters}
             selection={{ country, city, universityType, universityId, level, language, field, enrollmentFee, feeMin, feeMax }}
             onSelect={(key, values) => ({ country: setCountry, city: setCity, universityType: setUniversityType, universityId: setUniversityId, level: setLevel, language: setLanguage, field: setField, enrollmentFee: setEnrollmentFee })[key](values)}

@@ -1,3 +1,5 @@
+import { ApplicantNationalityFilter } from "@/components/ApplicantNationalityFilter";
+import type { useApplicantNationality } from "@/hooks/use-applicant-nationality";
 import { useId, useState } from "react";
 import { Search, SlidersHorizontal, ChevronUp, ChevronDown, Globe2, MapPin, Building2, GraduationCap, BookOpen, Languages, Award, DollarSign, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -17,15 +19,16 @@ export type PublicProgramSelection = {
 type MultiKey = Exclude<keyof PublicProgramSelection, "feeMin" | "feeMax">;
 
 /** The existing public Programs controls, shared without owning query/business logic. */
-export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange, search, onSearchChange, onClear, total, universityLocked = false, lockedLocationKeys = [], feeHint }: {
+export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange, search, onSearchChange, onClear, total, universityLocked = false, lockedLocationKeys = [], feeHint, applicantNationality }: {
   filters: PublicProgramFacets; selection: PublicProgramSelection;
+  applicantNationality?: ReturnType<typeof useApplicantNationality>;
   onSelect: (key: MultiKey, values: string[]) => void;
   onFeeChange: (key: "feeMin" | "feeMax", value: string) => void;
   search: string; onSearchChange: (value: string) => void;
   onClear: () => void; total: number; universityLocked?: boolean; lockedLocationKeys?: MultiKey[]; feeHint?: string;
 }) {
   const { t } = useI18n();
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(Boolean(applicantNationality && !applicantNationality.ready));
   const panelId = useId();
   const locked = new Set<MultiKey>(universityLocked ? ["country", "city", "universityType", "universityId"] : lockedLocationKeys);
   const allKeys: Array<keyof PublicProgramSelection> = ["country", "city", "universityType", "universityId", "level", "language", "field", "enrollmentFee", "feeMin", "feeMax"];
@@ -64,7 +67,10 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
     {showFilters && <div>
       <div id={panelId} className="pt-5 space-y-4">
         <div className="h-px bg-gradient-to-r from-transparent via-border/60 to-transparent" />
-        {locationControls.some(item => !locked.has(item.key)) && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3">{locationControls.filter(item => !locked.has(item.key)).map(control)}</div>}
+        {(applicantNationality || locationControls.some(item => !locked.has(item.key))) && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3">
+          {applicantNationality && <ApplicantNationalityFilter value={applicantNationality} />}
+          {locationControls.filter(item => !locked.has(item.key)).map(control)}
+        </div>}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3">
           {programControls.map(control)}
           <div className="space-y-1.5 min-w-0">
