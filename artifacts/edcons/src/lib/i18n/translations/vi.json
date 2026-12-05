@@ -11969,7 +11969,8 @@
     "explanation": "Chọn quốc tịch của người nộp đơn trước. Điều kiện chưa xác minh cần được xem xét.",
     "profile": "Lấy từ hồ sơ học sinh. Đổi quốc tịch trong Hồ sơ của tôi.",
     "error": "Không thể tải thông tin người nộp đơn.",
-    "record": "Sử dụng quốc tịch từ hồ sơ khách hàng tiềm năng."
+    "record": "Sử dụng quốc tịch từ hồ sơ khách hàng tiềm năng.",
+    "allNationalities": "Tất cả quốc tịch"
   },
   "applicationAlternatives": {
     "title": "Chương trình thay thế",

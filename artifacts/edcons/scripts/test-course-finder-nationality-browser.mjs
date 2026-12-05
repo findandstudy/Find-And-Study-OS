@@ -57,6 +57,8 @@ try {
     await page.goto(base + (role ? `/${role === "super_admin" ? "staff" : role}/course-finder` : `/${locale}/programs`));
     const nationality = page.locator("[data-applicant-nationality] select");
     await nationality.waitFor();
+    if(locale==="en"&&!known) assert.equal(await nationality.locator('option[value=""]').textContent(),"All Nationalities");
+    assert.equal(await page.locator('[data-applicant-nationality] label span').evaluate(element=>element.classList.contains("text-destructive")),true,"required asterisk must use the red design token");
     assert.deepEqual(await nationality.locator("option").evaluateAll(items => items.map(item => item.value)), ["", "PK", "TR"], "choices must match the system applicant-context catalog exactly");
     assert.equal(await nationality.evaluate(element => {
       const field = element.closest("[data-applicant-nationality]");

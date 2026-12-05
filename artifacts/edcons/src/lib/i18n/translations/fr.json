@@ -11969,7 +11969,8 @@
     "explanation": "Sélectionnez d’abord la nationalité du candidat. Les conditions non vérifiées nécessitent un examen.",
     "profile": "Issue du profil étudiant. Modifiez la nationalité dans Mon profil.",
     "error": "Impossible de charger les informations du candidat.",
-    "record": "La nationalité du dossier prospect est utilisée."
+    "record": "La nationalité du dossier prospect est utilisée.",
+    "allNationalities": "Toutes les nationalités"
   },
   "applicationAlternatives": {
     "title": "Programmes alternatifs",

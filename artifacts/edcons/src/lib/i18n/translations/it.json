@@ -11969,7 +11969,8 @@
     "explanation": "Seleziona prima la nazionalità del candidato. Le condizioni non verificate richiedono una revisione.",
     "profile": "Dal profilo dello studente. Modifica la nazionalità in Il mio profilo.",
     "error": "Impossibile caricare i dati del candidato.",
-    "record": "Viene usata la nazionalità del contatto."
+    "record": "Viene usata la nazionalità del contatto.",
+    "allNationalities": "Tutte le nazionalità"
   },
   "applicationAlternatives": {
     "title": "Programmi alternativi",

@@ -5209,7 +5209,7 @@ function renderFilters(){
   var locked=config.lockedFilters||[];
   var hidden=config.hiddenFilters||[];
   var h='<div class="ew-filters">';
-  h+='<div class="ew-filter-group"><label for="ew-f-nationality">'+esc(NS.nationality)+' *</label><select id="ew-f-nationality" required'+(applicantContext.source==='student'||applicantContext.source==='lead'?' disabled':'')+'><option value="">'+esc(NS.choose)+'</option>';
+  h+='<div class="ew-filter-group"><label for="ew-f-nationality">'+esc(NS.nationality)+' <span aria-hidden="true" style="color:#ef172f">*</span></label><select id="ew-f-nationality" required'+(applicantContext.source==='student'||applicantContext.source==='lead'?' disabled':'')+'><option value="">'+esc(NS.allNationalities)+'</option>';
   (applicantContext.countries||[]).forEach(function(c){h+='<option value="'+esc(c.code)+'"'+(applicantNationality===c.code?' selected':'')+'>'+esc(c.name)+'</option>';});
   h+='</select><small'+(applicantContext.source==='student'||applicantContext.source==='lead'?'':' style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0"')+'>'+esc(applicantContext.source==='student'?NS.profile:applicantContext.source==='lead'?NS.record:NS.explanation)+'</small></div>';
 

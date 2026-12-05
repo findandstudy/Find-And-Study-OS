@@ -11969,7 +11969,8 @@
     "explanation": "Select the applicant’s nationality first. Unverified acceptance requires review.",
     "profile": "Taken from the student profile. Change nationality in My Profile.",
     "error": "Applicant context could not be loaded.",
-    "record": "Using nationality from the lead record."
+    "record": "Using nationality from the lead record.",
+    "allNationalities": "All Nationalities"
   },
   "applicationAlternatives": {
     "title": "Alternative programs",

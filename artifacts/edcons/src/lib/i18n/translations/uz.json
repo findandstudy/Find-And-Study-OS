@@ -11969,7 +11969,8 @@
     "explanation": "Avval ariza beruvchining fuqaroligini tanlang. Tasdiqlanmagan shartlar tekshiruvni talab qiladi.",
     "profile": "Talaba profilidan olingan. Fuqarolikni Mening profilim bo‘limida o‘zgartiring.",
     "error": "Ariza beruvchi ma’lumotlari yuklanmadi.",
-    "record": "Lid yozuvidagi fuqarolik ishlatilmoqda."
+    "record": "Lid yozuvidagi fuqarolik ishlatilmoqda.",
+    "allNationalities": "Barcha fuqaroliklar"
   },
   "applicationAlternatives": {
     "title": "Muqobil dasturlar",
