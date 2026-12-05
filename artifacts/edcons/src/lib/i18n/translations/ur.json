@@ -4398,7 +4398,13 @@
     "uploadActionPending": "زیرِ التوا",
     "uploadActionUpload": "اپ لوڈ کریں",
     "uploadActionPendingTitle": "دستاویز اپ لوڈ ہو گئی، مشیر کی منظوری کی منتظر ہے",
-    "errUploadImageFailed": "تصویر اپ لوڈ نہیں ہو سکی"
+    "errUploadImageFailed": "تصویر اپ لوڈ نہیں ہو سکی",
+    "cityOfBirth": "پیدائش کا شہر",
+    "addressCity": "رہائش کا شہر",
+    "gender": "جنس",
+    "gender_male": "مرد",
+    "gender_female": "عورت",
+    "gender_other": "دیگر"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "دستاویزات درکار ہیں",

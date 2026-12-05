@@ -4398,7 +4398,13 @@
     "uploadActionPending": "Đang chờ xử lý",
     "uploadActionUpload": "Tải lên",
     "uploadActionPendingTitle": "Tài liệu đã tải lên, đang chờ cố vấn phê duyệt",
-    "errUploadImageFailed": "Không thể tải hình ảnh lên"
+    "errUploadImageFailed": "Không thể tải hình ảnh lên",
+    "cityOfBirth": "Thành phố nơi sinh",
+    "addressCity": "Thành phố cư trú",
+    "gender": "Giới tính",
+    "gender_male": "Nam",
+    "gender_female": "Nữ",
+    "gender_other": "Khác"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "Cần tài liệu",

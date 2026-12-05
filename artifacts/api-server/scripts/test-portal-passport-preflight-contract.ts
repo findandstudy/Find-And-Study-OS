@@ -5,7 +5,7 @@ import { test } from "node:test";
 const read = (relativePath: string): string =>
   readFileSync(new URL(`../${relativePath}`, import.meta.url), "utf8");
 
-test("every supported portal synchronizes and verifies passport identity", () => {
+test("every supported portal reads cached identity and requires review without automatic profile writes", () => {
   const source = read("src/lib/portalApplicationPreflight.ts");
 
   assert.match(
@@ -16,14 +16,8 @@ test("every supported portal synchronizes and verifies passport identity", () =>
   assert.match(source, /passportIdentitySyncStatus === "passport_conflict"/);
   assert.match(source, /const reusableIdentityFailure =/);
   assert.match(source, /const identityProof = reusableIdentityFailure/);
-  assert.match(
-    source,
-    /else if \(identityProof\.status === "ai_unavailable"\) \{[\s\S]*passportIdentity:verification_unavailable/,
-  );
-  assert.doesNotMatch(
-    source,
-    /reason: identityProof\.status === "ai_unavailable"/,
-  );
+  assert.match(source, /passportIdentitySyncStatus === "review_required"/);
+  assert.doesNotMatch(source, /else if \(identityProof\.status === "ai_unavailable"\) \{/);
   assert.match(source, /result = \{ \.\.\.result, ready: false, incompatibleFields \}/);
 });
 
@@ -60,4 +54,12 @@ test("student and public intake boundaries reject malformed passport numbers", (
   const leadConversion = read("src/routes/leads.ts");
   assert.match(leadConversion, /const safeAiPassportNumber =/);
   assert.match(leadConversion, /!validatePassportNumber\(aiPassportNumber\)/);
+});
+
+test("maintenance reports identity review separately and never logs raw failures",()=>{
+  const source=read("scripts/reconcile-portal-passport-identities.ts");
+  assert.match(source,/!result\.ready && result\.missingDocuments\.length > 0/);
+  assert.match(source,/"missing_documents" : "review_required"/);
+  assert.doesNotMatch(source,/error\.message|console\.error\(error/);
+  assert.match(source,/applicationIds\.length > 100/);
 });

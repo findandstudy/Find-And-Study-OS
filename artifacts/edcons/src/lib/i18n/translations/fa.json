@@ -3886,7 +3886,13 @@
     "uploadActionPending": "در انتظار",
     "uploadActionUpload": "بارگذاری",
     "uploadActionPendingTitle": "سند بارگذاری شد، در انتظار تأیید مشاور",
-    "errUploadImageFailed": "بارگذاری تصویر ناموفق بود"
+    "errUploadImageFailed": "بارگذاری تصویر ناموفق بود",
+    "cityOfBirth": "شهر تولد",
+    "addressCity": "شهر محل اقامت",
+    "gender": "جنسیت",
+    "gender_male": "مرد",
+    "gender_female": "زن",
+    "gender_other": "سایر"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "مدارک مورد نیاز است",

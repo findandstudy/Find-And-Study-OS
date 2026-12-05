@@ -3886,7 +3886,13 @@
     "uploadActionPending": "लंबित",
     "uploadActionUpload": "अपलोड",
     "uploadActionPendingTitle": "दस्तावेज़ अपलोड हुआ, सलाहकार अनुमोदन प्रतीक्षित",
-    "errUploadImageFailed": "छवि अपलोड करने में विफल"
+    "errUploadImageFailed": "छवि अपलोड करने में विफल",
+    "cityOfBirth": "जन्म का शहर",
+    "addressCity": "निवास का शहर",
+    "gender": "लिंग",
+    "gender_male": "पुरुष",
+    "gender_female": "महिला",
+    "gender_other": "अन्य"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "दस्तावेज़ आवश्यक",

@@ -4398,7 +4398,13 @@
     "uploadActionPending": "Дар интизорӣ",
     "uploadActionUpload": "Боргузорӣ",
     "uploadActionPendingTitle": "Ҳуҷҷат боргузорӣ шуд, дар интизори тасдиқи мушовир",
-    "errUploadImageFailed": "Боргузории тасвир муяссар нашуд"
+    "errUploadImageFailed": "Боргузории тасвир муяссар нашуд",
+    "cityOfBirth": "Шаҳри таваллуд",
+    "addressCity": "Шаҳри истиқомат",
+    "gender": "Ҷинс",
+    "gender_male": "Мард",
+    "gender_female": "Зан",
+    "gender_other": "Дигар"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "Ҳуҷҷатҳо заруранд",

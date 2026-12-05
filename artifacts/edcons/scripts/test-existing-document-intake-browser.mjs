@@ -17,6 +17,7 @@ try{
   const page=await browser.newPage({viewport:{width,height:900}}),writes=[],errors=[];
   const profile={id:77,userId:99,firstName:"TEST",lastName:"STUDENT",highSchool:"EXISTING SCHOOL",gpa:"3 / 4",languageScore:"TEST_REVIEW 7"};
   const original=structuredClone(profile);let approved=false;
+  const selectedIdentityFields=mode==="manual"&&!impersonated?{addressCity:"GUJRAT",cityOfBirth:"LAHORE",gender:"male"}:{};
   const document={id:101,studentId:77,name:"TEST diploma.pdf",type:"diploma",status:"pending",mimeType:"application/pdf",fileKey:"test/diploma.pdf",createdAt:"2026-12-05T00:00:00Z"};
   page.on("pageerror",error=>errors.push(error.message));
   await page.addInitScript(lang=>localStorage.setItem("edcons_lang",lang),locale);
@@ -30,7 +31,7 @@ try{
    else if(url.pathname==="/api/students/me/document-intake/provider-policy")body={hash:"a".repeat(64),providers:[{provider:"anthropic",model:"fixture-primary"},{provider:"openai",model:"fixture-backup"}],fallbackCount:1};
    else if(url.pathname==="/api/students/me/document-intake/preview"){
     const data=route.request().postDataJSON();writes.push({kind:"preview",data});
-    body={proposalId:"00000000-0000-4000-8000-000000000001",mode:data.mode,fields:data.mode==="ai"?{gpa:"3.5 / 4",languageScore:"TEST_REVIEW 7.5"}:{},current:profile,documentIds:[101]};
+    body={proposalId:"00000000-0000-4000-8000-000000000001",mode:data.mode,fields:data.mode==="ai"?{gpa:"3.5 / 4",languageScore:"TEST_REVIEW 7.5"}:selectedIdentityFields,current:profile,documentIds:[101]};
    }else if(url.pathname==="/api/students/me/document-intake/approve"){
     const data=route.request().postDataJSON();writes.push({kind:"approve",data});Object.assign(profile,data.changes);approved=true;body={approved:true};
    }else if(url.pathname==="/api/catalog-options")body={grouped:{grading_systems:[{id:1,value:"4-point",isActive:true,metadata:{schemaVersion:1,scale:4,min:0,max:4,step:0.01}}],exams:[{id:2,value:"TEST review exam",isActive:true,metadata:{schemaVersion:1,code:"TEST_REVIEW",kind:"numeric",min:0,max:9,step:0.5,inputMode:"number",sourceUrl:"https://example.test/exam",checkedAt:"2026-12-05"}}]}};
@@ -61,7 +62,15 @@ try{
    await dialog.getByRole("checkbox",{name:copy.account.gpa,exact:true}).check();
    await dialog.getByRole("checkbox",{name:copy.account.languageScore,exact:true}).check();
   }
-  const confirmation=dialog.getByRole("button",{name:mode==="ai"?copy.studentIntake.approve:copy.common.confirm,exact:true});
+  if(mode==="manual"&&!impersonated){
+   for(const key of ["addressCity","cityOfBirth","gender"]){
+    const checkbox=dialog.getByRole("checkbox",{name:copy.account[key],exact:true});assert.equal(await checkbox.isChecked(),false);await checkbox.check();
+    if(key==="gender")await dialog.getByRole("combobox",{name:copy.account[key],exact:true}).selectOption("male");
+    else await dialog.getByRole("textbox",{name:copy.account[key],exact:true}).fill(selectedIdentityFields[key]);
+   }
+   assert.deepEqual(profile,original,"selected identity fields remain a preview until explicit approval");
+  }
+  const confirmation=dialog.getByRole("button",{name:mode==="ai"||Object.keys(selectedIdentityFields).length?copy.studentIntake.approve:copy.common.confirm,exact:true});
   assert.equal(await confirmation.isEnabled(),false);
   if(impersonated){
    assert.equal(await dialog.getByRole("checkbox",{name:copy.studentIntake.approveConsent,exact:true}).isDisabled(),true);
@@ -74,8 +83,8 @@ try{
   await page.screenshot({path:`/tmp/existing-document-browser/${locale}-${width}-${mode}.png`});
   await confirmation.click();await dialog.getByText(copy.studentIntake.profileSaved,{exact:true}).waitFor();
   assert.equal(writes.length,2);const approvedPayload=writes[1].data;
-  assert.equal(approvedPayload.consent,true);assert.equal(approvedPayload.reviewOnly,mode==="manual");
-  assert.deepEqual(approvedPayload.changes,mode==="ai"?{gpa:"3.5 / 4",languageScore:"TEST_REVIEW 7.5"}:{});
+  assert.equal(approvedPayload.consent,true);assert.equal(approvedPayload.reviewOnly,mode==="manual"&&!Object.keys(selectedIdentityFields).length);
+  assert.deepEqual(approvedPayload.changes,mode==="ai"?{gpa:"3.5 / 4",languageScore:"TEST_REVIEW 7.5"}:selectedIdentityFields);
   assert.equal(profile.highSchool,original.highSchool);assert.deepEqual(errors,[]);
   console.log(JSON.stringify({locale,width,mode,noUpload:true,explicitConsents:true,selectedFieldsOnly:true,errors}));
   await page.close();

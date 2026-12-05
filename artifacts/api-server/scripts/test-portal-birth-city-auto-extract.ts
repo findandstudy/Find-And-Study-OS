@@ -11,13 +11,13 @@ import {
 const read = (relativePath: string): string =>
   readFileSync(new URL(`../${relativePath}`, import.meta.url), "utf8");
 
-test("portal preflight invokes the birth-city fallback and passport prompt is field-specific", () => {
+test("portal preflight requests review and shared consent prompt keeps birth city field-specific", () => {
   const preflight = read("src/lib/portalApplicationPreflight.ts");
-  const passport = read("src/lib/portalProfileAutoExtract.ts");
+  const passport = read("src/routes/student-document-intake.ts");
   assert.match(preflight, /autoFillMissingBirthCityFromDocuments\(\{/);
   assert.match(preflight, /result\.missingFields\.includes\("cityOfBirth"\)/);
-  assert.match(passport, /"cityOfBirthConfidence": "high\|medium\|low"/);
-  assert.match(passport, /extracted\.cityOfBirthConfidence/);
+  assert.match(passport, /never infer birth city from residence, nationality, issuing place or institution/);
+  assert.match(passport, /never infer gender from a name or photograph/);
 });
 
 test("document priority keeps authoritative identity sources first", () => {

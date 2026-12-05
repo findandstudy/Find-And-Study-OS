@@ -32,6 +32,7 @@ const FIELD_LABELS: Record<string, string> = {
   firstName: "First name",
   lastName: "Last name",
   passportNumber: "Passport number",
+  passportIdentityProof: "Passport consistency review",
   email: "Email",
   dateOfBirth: "Date of birth",
   gender: "Gender",
@@ -146,7 +147,7 @@ export async function preparePortalDraftPreflight(opts: {
       requiredFields: result.missingFields,
     });
     autoFilledFields.push(...identity.fields);
-    if (identity.status === "low_confidence" || identity.status === "ai_unavailable") {
+    if (identity.status === "review_required" || identity.status === "low_confidence" || identity.status === "ai_unavailable") {
       enrichmentWarnings.push(`identity:${identity.status}`);
     }
 
@@ -159,6 +160,7 @@ export async function preparePortalDraftPreflight(opts: {
       });
       autoFilledFields.push(...addressCity.fields);
       if (
+        addressCity.status === "review_required" ||
         addressCity.status === "low_confidence" ||
         addressCity.status === "unreadable" ||
         addressCity.status === "ai_unavailable"

@@ -117,3 +117,10 @@ test("student consent rejects impersonation, bearer tokens, absent and mismatche
  assert.equal(directStudentConsentSnapshot({...user,role:"admin"},false,session),false);
  assert.equal(directStudentConsentSnapshot(undefined,false,session),false);
 });
+
+test("city and gender mappings remain explicit, bounded student declarations",()=>{
+  assert.deepEqual(sanitizeIntakeExtraction({cityOfBirth:"Lahore",addressCity:"Gujrat",gender:"male",role:"admin",userId:1}),{cityOfBirth:"Lahore",addressCity:"Gujrat",gender:"male"});
+  assert.equal(intakeFields.safeParse({cityOfBirth:"x".repeat(81)}).success,false);
+  assert.equal(intakeFields.safeParse({gender:"guessed_from_photo"}).success,false);
+  assert.equal(intakeFields.safeParse({addressCity:"x".repeat(81)}).success,false);
+});

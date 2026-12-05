@@ -4398,7 +4398,13 @@
     "uploadActionPending": "Garaşylýar",
     "uploadActionUpload": "Ýükle",
     "uploadActionPendingTitle": "Resminama ýüklendi, geňeşçiniň tassyklamagyna garaşylýar",
-    "errUploadImageFailed": "Suraty ýükläp bolmady"
+    "errUploadImageFailed": "Suraty ýükläp bolmady",
+    "cityOfBirth": "Doglan şäheri",
+    "addressCity": "Ýaşaýan şäheri",
+    "gender": "Jynsy",
+    "gender_male": "Erkek",
+    "gender_female": "Aýal",
+    "gender_other": "Başga"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "Resminamalar gerek",

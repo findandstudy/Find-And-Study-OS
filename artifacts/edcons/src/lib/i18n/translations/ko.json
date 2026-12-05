@@ -4398,7 +4398,13 @@
     "uploadActionPending": "보류 중",
     "uploadActionUpload": "업로드",
     "uploadActionPendingTitle": "문서 업로드됨, 고문 승인 대기 중",
-    "errUploadImageFailed": "이미지 업로드 실패"
+    "errUploadImageFailed": "이미지 업로드 실패",
+    "cityOfBirth": "출생 도시",
+    "addressCity": "거주 도시",
+    "gender": "성별",
+    "gender_male": "남성",
+    "gender_female": "여성",
+    "gender_other": "기타"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "문서 필요",

@@ -3937,7 +3937,13 @@
     "uploadActionPending": "En attente",
     "uploadActionUpload": "Téléverser",
     "uploadActionPendingTitle": "Document téléchargé, en attente de validation du conseiller",
-    "errUploadImageFailed": "Échec du chargement de l'image"
+    "errUploadImageFailed": "Échec du chargement de l'image",
+    "cityOfBirth": "Ville de naissance",
+    "addressCity": "Ville de résidence",
+    "gender": "Genre",
+    "gender_male": "Masculin",
+    "gender_female": "Féminin",
+    "gender_other": "Autre"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "Documents requis",

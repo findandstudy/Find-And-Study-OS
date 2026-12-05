@@ -4398,7 +4398,13 @@
     "uploadActionPending": "Pending",
     "uploadActionUpload": "Upload",
     "uploadActionPendingTitle": "Document uploaded, awaiting advisor approval",
-    "errUploadImageFailed": "Failed to upload image"
+    "errUploadImageFailed": "Failed to upload image",
+    "cityOfBirth": "City of birth",
+    "addressCity": "Residence city",
+    "gender": "Gender",
+    "gender_male": "Male",
+    "gender_female": "Female",
+    "gender_other": "Other"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "Documents required",

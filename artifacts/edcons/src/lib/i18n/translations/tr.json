@@ -4339,7 +4339,13 @@
     "uploadActionPending": "Bekliyor",
     "uploadActionUpload": "Yükle",
     "uploadActionPendingTitle": "Belge yüklendi, danışman onayı bekleniyor",
-    "errUploadImageFailed": "Resim yüklenemedi"
+    "errUploadImageFailed": "Resim yüklenemedi",
+    "cityOfBirth": "Doğum şehri",
+    "addressCity": "İkamet şehri",
+    "gender": "Cinsiyet",
+    "gender_male": "Erkek",
+    "gender_female": "Kadın",
+    "gender_other": "Diğer"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "Belge gerekli",

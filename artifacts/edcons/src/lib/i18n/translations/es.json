@@ -3886,7 +3886,13 @@
     "uploadActionPending": "Pendiente",
     "uploadActionUpload": "Subir",
     "uploadActionPendingTitle": "Documento subido, esperando aprobación del asesor",
-    "errUploadImageFailed": "No se pudo subir la imagen"
+    "errUploadImageFailed": "No se pudo subir la imagen",
+    "cityOfBirth": "Ciudad de nacimiento",
+    "addressCity": "Ciudad de residencia",
+    "gender": "Género",
+    "gender_male": "Masculino",
+    "gender_female": "Femenino",
+    "gender_other": "Otro"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "Documentos requeridos",

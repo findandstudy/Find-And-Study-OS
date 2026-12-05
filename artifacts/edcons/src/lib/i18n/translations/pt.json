@@ -4398,7 +4398,13 @@
     "uploadActionPending": "Pendente",
     "uploadActionUpload": "Carregar",
     "uploadActionPendingTitle": "Documento enviado, aguardando aprovação do consultor",
-    "errUploadImageFailed": "Falha ao fazer upload da imagem"
+    "errUploadImageFailed": "Falha ao fazer upload da imagem",
+    "cityOfBirth": "Cidade de nascimento",
+    "addressCity": "Cidade de residência",
+    "gender": "Gênero",
+    "gender_male": "Masculino",
+    "gender_female": "Feminino",
+    "gender_other": "Outro"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "Documentos necessários",

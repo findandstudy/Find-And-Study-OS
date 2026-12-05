@@ -60,6 +60,7 @@ export async function prepareApplicationPortalPreflight(opts: {
     autoFilledFields.push(...identity.fields);
     passportAutoFillAiUnavailable = identity.status === "ai_unavailable";
     if (
+      identity.status === "review_required" ||
       identity.status === "low_confidence" ||
       identity.status === "ai_unavailable"
     ) {
@@ -75,6 +76,7 @@ export async function prepareApplicationPortalPreflight(opts: {
       });
       autoFilledFields.push(...addressCity.fields);
       if (
+        addressCity.status === "review_required" ||
         addressCity.status === "low_confidence" ||
         addressCity.status === "unreadable" ||
         addressCity.status === "ai_unavailable"
@@ -93,6 +95,7 @@ export async function prepareApplicationPortalPreflight(opts: {
       });
       autoFilledFields.push(...birthCity.fields);
       if (
+        birthCity.status === "review_required" ||
         birthCity.status === "low_confidence" ||
         birthCity.status === "unreadable" ||
         birthCity.status === "ai_unavailable"
@@ -136,10 +139,8 @@ export async function prepareApplicationPortalPreflight(opts: {
     }
   }
 
-  // Every university portal identity is passport-backed. Before creating or
-  // reusing a portal student, synchronize the CRM name and passport number
-  // from a complete high-confidence passport. A staff/admin correction made
-  // after an earlier AI synchronization remains locked and authoritative.
+  // Read cached passport consistency and preserve recorded human overrides.
+  // A mismatch creates a student review request; readiness never changes profile facts.
   if (result.supported) {
     const identitySync = await autoSyncProfileIdentityFromPassport({
       studentId: snapshot.studentId,
@@ -191,6 +192,7 @@ export async function prepareApplicationPortalPreflight(opts: {
         documentTypes: snapshot.documentTypes,
       });
     } else if (
+      repair.status === "review_required" ||
       repair.status === "identity_mismatch" ||
       repair.status === "low_confidence" ||
       repair.status === "unreadable" ||
@@ -210,6 +212,7 @@ export async function prepareApplicationPortalPreflight(opts: {
     // document cannot produce proof. A later RUN starts a fresh preflight and
     // may retry normally.
     const reusableIdentityFailure =
+      passportIdentitySyncStatus === "review_required" ||
       passportIdentitySyncStatus === "no_passport_document" ||
       passportIdentitySyncStatus === "low_confidence" ||
       passportIdentitySyncStatus === "unreadable" ||
@@ -245,15 +248,6 @@ export async function prepareApplicationPortalPreflight(opts: {
       // intentionally authoritative. Keep the non-sensitive warning for audit
       // visibility, but do not let the read-only verifier undo that decision.
       enrichmentWarnings.push("passportIdentity:manual_override");
-    } else if (identityProof.status === "ai_unavailable") {
-      // The deterministic preflight above has already validated the CRM
-      // identity fields and confirmed the required passport document exists.
-      // A temporary provider outage must not turn otherwise valid, previously
-      // working applications into an "invalid passport" failure across every
-      // portal lane. Keep the outage visible in the audit trail, but let the
-      // worker's independent identity validation remain the final fail-closed
-      // guard for malformed values (including OCR quotes/apostrophes).
-      enrichmentWarnings.push("passportIdentity:verification_unavailable");
     } else if (identityProof.status !== "verified") {
       enrichmentWarnings.push(`passportIdentity:${identityProof.status}`);
       const fields = blockingIdentityFields.length > 0

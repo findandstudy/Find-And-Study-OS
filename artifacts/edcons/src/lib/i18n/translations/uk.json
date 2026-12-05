@@ -4398,7 +4398,13 @@
     "uploadActionPending": "Очікує на розгляд",
     "uploadActionUpload": "Завантажити",
     "uploadActionPendingTitle": "Документ завантажено, очікується схвалення консультанта",
-    "errUploadImageFailed": "Не вдалося завантажити зображення"
+    "errUploadImageFailed": "Не вдалося завантажити зображення",
+    "cityOfBirth": "Місто народження",
+    "addressCity": "Місто проживання",
+    "gender": "Стать",
+    "gender_male": "Чоловіча",
+    "gender_female": "Жіноча",
+    "gender_other": "Інша"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "Потрібні документи",
