@@ -74,6 +74,7 @@ import type {
   DocumentExtraction,
   EnqueuePortalSubmissionBody,
   ErrorResponse,
+  ExportReportingNumericSummaryBody,
   GetActivitySummaryParams,
   GetBlogPostParams,
   GetEligibleApplications200,
@@ -303,6 +304,7 @@ export const getHealthCheckQueryKey = () => {
     `/api/healthz`
     ] as const;
     }
+
 
 export const getHealthCheckQueryOptions = <TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
@@ -11089,6 +11091,78 @@ export const useDeleteUniversityExclusion = <TError = ErrorType<ErrorResponse>,
         TContext
       > => {
       return useMutation(getDeleteUniversityExclusionMutationOptions(options));
+    }
+
+export const getExportReportingNumericSummaryUrl = () => {
+
+
+
+
+  return `/api/reporting/export`
+}
+
+/**
+ * Requires a direct internal session with reporting.view and reporting.export. Operations reports additionally require reporting.operations; finance requires reporting.finance and finance.view. Current role, explicit revocations, session and branch are rechecked under transaction locks. No record identifiers or free-text group labels are exported. Ordered group numbers follow the report. Uses the same server readers as the screen. No cross-currency total. At most 366 days, 2000 groups per section, 10000 rows and 512 KiB. A 12-second SQL processing budget includes at most one complete serialization retry. Pool acquisition is bounded and at most four export leases are held per API process. Audit commits before CSV release; preparation is not proof of delivery.
+ * @summary Audited numeric aggregate CSV for the current authorized scope
+ */
+export const exportReportingNumericSummary = async (exportReportingNumericSummaryBody: ExportReportingNumericSummaryBody, options?: Parameters<typeof customFetch>[1]): Promise<string> => {
+
+  return customFetch<string>(getExportReportingNumericSummaryUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(exportReportingNumericSummaryBody)
+  }
+);}
+
+
+
+
+
+export const getExportReportingNumericSummaryMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportReportingNumericSummary>>, TError,{data: BodyType<ExportReportingNumericSummaryBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof exportReportingNumericSummary>>, TError,{data: BodyType<ExportReportingNumericSummaryBody>}, TContext> => {
+
+const mutationKey = ['exportReportingNumericSummary'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof exportReportingNumericSummary>>, {data: BodyType<ExportReportingNumericSummaryBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  exportReportingNumericSummary(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ExportReportingNumericSummaryMutationResult = NonNullable<Awaited<ReturnType<typeof exportReportingNumericSummary>>>
+    export type ExportReportingNumericSummaryMutationBody = BodyType<ExportReportingNumericSummaryBody>
+    export type ExportReportingNumericSummaryMutationError = ErrorType<void>
+
+    /**
+ * @summary Audited numeric aggregate CSV for the current authorized scope
+ */
+export const useExportReportingNumericSummary = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportReportingNumericSummary>>, TError,{data: BodyType<ExportReportingNumericSummaryBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof exportReportingNumericSummary>>,
+        TError,
+        {data: BodyType<ExportReportingNumericSummaryBody>},
+        TContext
+      > => {
+      return useMutation(getExportReportingNumericSummaryMutationOptions(options));
     }
 
 export const getGetReportingMetaUrl = () => {

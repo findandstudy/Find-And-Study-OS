@@ -2151,6 +2151,14 @@
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine"
+    },
+    {
+      "path": "artifacts/api-server/src/lib/reportingExport.ts",
+      "ownership": "mixed_legacy",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Reporting & Intelligence",
+      "externalPilot": "quarantine"
     }
   ]
 }

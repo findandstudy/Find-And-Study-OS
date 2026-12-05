@@ -3708,6 +3708,60 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
 
   # REPORTING
+  /reporting/export:
+    post:
+      tags: [Reporting]
+      operationId: exportReportingNumericSummary
+      summary: Audited numeric aggregate CSV for the current authorized scope
+      description: >-
+        Requires a direct internal session with reporting.view and reporting.export.
+        Operations reports additionally require reporting.operations; finance requires
+        reporting.finance and finance.view. Current role, explicit revocations,
+        session and branch are rechecked under transaction locks. No record identifiers
+        or free-text group labels are exported. Ordered group numbers follow the report.
+        Uses the same server readers as the screen. No cross-currency total.
+        At most 366 days, 2000 groups per section, 10000 rows and 512 KiB.
+        A 12-second SQL processing budget includes at most one complete serialization retry.
+        Pool acquisition is bounded and at most four export leases are held per API process.
+        Audit commits before CSV release; preparation is not proof of delivery.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [report, filters, expectedActorId]
+              properties:
+                expectedActorId: { type: integer, minimum: 1 }
+                report:
+                  type: string
+                  enum: [command-center, funnel, applications, finance, data-quality]
+                filters:
+                  type: object
+                  additionalProperties: false
+                  required: [from, to]
+                  properties:
+                    from: { type: string, format: date }
+                    to: { type: string, format: date }
+                    season: { type: string, maxLength: 20 }
+                    branchId: { type: string, maxLength: 12 }
+                    bucket: { type: string, enum: [day, week, month] }
+      responses:
+        "200":
+          description: Authorized numeric CSV; preparation durably audited
+          headers:
+            X-Report-SHA256:
+              schema: { type: string, pattern: "^[a-f0-9]{64}$" }
+          content:
+            text/csv:
+              schema: { type: string }
+        "400": { description: Invalid report or filters }
+        "401": { description: Authentication required }
+        "403": { description: Export authority or branch denied }
+        "422": { description: Export schema or processing budget exceeded }
+        "429": { description: Five exports per actor per minute exceeded }
+        "503": { description: "Snapshot, audit or database unavailable" }
   /reporting/meta:
     get:
       operationId: getReportingMeta
@@ -4781,7 +4835,7 @@ components:
         exportPolicy:
           {
             type: string,
-            const: disabled_in_v1_until_audited_field_level_export_is_approved,
+            const: aggregate_numeric_csv_v1,
           }
         metrics:
           type: array

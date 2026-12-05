@@ -1,5 +1,18 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { pool } from "@workspace/db";
+import rateLimit from "express-rate-limit";
+import { PgRateLimitStore } from "../lib/pgRateLimiter";
+import {
+  aggregateReportCsv,
+  acquireReportConnection,
+  boundedReportQuery,
+  type ReportQueryClient,
+  lockReportExport,
+  reportingExportInput,
+  ReportExportError,
+  REPORT_EXPORT_POLICY,
+} from "../lib/reportingExport";
+import { logOperationalError } from "../lib/operationalLog";
 import type { PoolClient } from "pg";
 import { requireAuth, requirePermission } from "../lib/auth";
 import { getVisibleBranchIds } from "../lib/branchScope";
@@ -145,69 +158,15 @@ function reportFailure(res: Response, error: unknown): void {
   });
 }
 
-router.get(
-  "/reporting/meta",
-  requireAuth,
-  requirePermission("reporting.view"),
-  async (req, res): Promise<void> => {
-    setReportingHeaders(res);
-    try {
-      const visibleBranchIds = await getVisibleBranchIds(
-        req.user!.id,
-        req.user!.role,
-        req.user!,
-      );
-      const branches = await withReadOnlyReporting(async (client) => {
-        const result = await client.query<QueryRow>(
-          `
-          SELECT id, name, country, city
-          FROM branches
-          WHERE archived_at IS NULL
-            AND ($1::int[] IS NULL OR id = ANY($1::int[]))
-          ORDER BY name ASC
-          LIMIT 500
-        `,
-          [visibleBranchIds],
-        );
-        return result.rows.map((row) => ({
-          id: numberValue(row.id),
-          name: String(row.name ?? ""),
-          country: row.country ? String(row.country) : null,
-          city: row.city ? String(row.city) : null,
-        }));
-      });
-      res.json({
-        schemaVersion: REPORTING_SCHEMA_VERSION,
-        metricVersion: REPORTING_METRIC_VERSION,
-        generatedAt: new Date().toISOString(),
-        timezone: "UTC",
-        maximumRangeDays: 366,
-        currencyPolicy: "original_currency_only_no_cross_currency_sum",
-        exportPolicy:
-          "disabled_in_v1_until_audited_field_level_export_is_approved",
-        metrics: REPORTING_METRICS,
-        branches,
-      });
-    } catch (error) {
-      reportFailure(res, error);
-    }
-  },
-);
-
-router.get(
-  "/reporting/command-center",
-  requireAuth,
-  requirePermission("reporting.view"),
-  async (req, res): Promise<void> => {
-    setReportingHeaders(res);
-    const filters = await readScopedFilters(req, res);
-    if (!filters) return;
-    const startedAt = Date.now();
-    try {
-      const data = await withReadOnlyReporting(async (client) => {
-        const params = responseFilters(filters);
-        const summary = await client.query<QueryRow>(
-          `
+async function readCommandCenterReport(
+  client: ReportQueryClient,
+  filters: ScopedReportingFilters,
+  startedAt: number,
+) {
+  const data = await (async () => {
+    const params = responseFilters(filters);
+    const summary = await client.query<QueryRow>(
+      `
           WITH lead_counts AS (
             SELECT
               count(*) FILTER (WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz)::int AS current_count,
@@ -262,12 +221,12 @@ router.get(
                  i.active_count AS applications_active, i.stale_count AS applications_stale
           FROM lead_counts lc CROSS JOIN student_counts sc CROSS JOIN application_counts ac CROSS JOIN inventory i
         `,
-          params,
-        );
-        const row = summary.rows[0] ?? {};
+      params,
+    );
+    const row = summary.rows[0] ?? {};
 
-        const trendResult = await client.query<QueryRow>(
-          `
+    const trendResult = await client.query<QueryRow>(
+      `
           WITH series AS (
             SELECT date_trunc($5::text, created_at) AS bucket, count(*)::int AS value, 'leads'::text AS metric
             FROM leads
@@ -289,103 +248,100 @@ router.get(
           )
           SELECT bucket, metric, value FROM series ORDER BY bucket, metric
         `,
-          [...params.slice(0, 4), filters.bucket],
-        );
+      [...params.slice(0, 4), filters.bucket],
+    );
 
-        const byBucket = new Map<
-          string,
-          {
-            bucket: string;
-            leads: number;
-            students: number;
-            applications: number;
-          }
-        >();
-        for (const trend of trendResult.rows) {
-          const bucket = new Date(String(trend.bucket)).toISOString();
-          const entry = byBucket.get(bucket) ?? {
-            bucket,
-            leads: 0,
-            students: 0,
-            applications: 0,
-          };
-          const metric = String(trend.metric) as
-            | "leads"
-            | "students"
-            | "applications";
-          if (metric in entry) entry[metric] = numberValue(trend.value);
-          byBucket.set(bucket, entry);
-        }
-
-        const leadsCurrent = numberValue(row.leads_current);
-        const applicationsCurrent = numberValue(row.applications_current);
-        return {
-          cards: {
-            leadsCreated: leadsCurrent,
-            leadsChangePercent: safeChange(
-              leadsCurrent,
-              numberValue(row.leads_previous),
-            ),
-            leadConversionRate: safeRate(
-              numberValue(row.leads_converted),
-              leadsCurrent,
-            ),
-            studentsCreated: numberValue(row.students_current),
-            studentsChangePercent: safeChange(
-              numberValue(row.students_current),
-              numberValue(row.students_previous),
-            ),
-            applicationsCreated: applicationsCurrent,
-            applicationsChangePercent: safeChange(
-              applicationsCurrent,
-              numberValue(row.applications_previous),
-            ),
-            applicationWinRate: safeRate(
-              numberValue(row.applications_won),
-              applicationsCurrent,
-            ),
-            activeApplications: numberValue(row.applications_active),
-            staleApplications: numberValue(row.applications_stale),
-          },
-          trendBucket: filters.bucket,
-          trend: Array.from(byBucket.values()),
-        };
-      });
-      res.json({
-        meta: buildReportingMeta(filters, startedAt, [
-          ...reportingScopeWarnings(filters.allowedBranchIds),
-          ...reportingSmallCohortWarnings([
-            { label: "lead cohort", value: data.cards.leadsCreated },
-            {
-              label: "application cohort",
-              value: data.cards.applicationsCreated,
-            },
-          ]),
-          "Conversion and win rates describe the selected creation cohort's current outcome, not event-time conversion throughput.",
-          "Stale application inventory uses last record update as a stage-age proxy until canonical stage-transition events are fully wired.",
-        ]),
-        data,
-      });
-    } catch (error) {
-      reportFailure(res, error);
+    const byBucket = new Map<
+      string,
+      {
+        bucket: string;
+        leads: number;
+        students: number;
+        applications: number;
+      }
+    >();
+    for (const trend of trendResult.rows) {
+      const bucket = new Date(String(trend.bucket)).toISOString();
+      const entry = byBucket.get(bucket) ?? {
+        bucket,
+        leads: 0,
+        students: 0,
+        applications: 0,
+      };
+      const metric = String(trend.metric) as
+        | "leads"
+        | "students"
+        | "applications";
+      if (metric in entry) entry[metric] = numberValue(trend.value);
+      byBucket.set(bucket, entry);
     }
-  },
-);
 
-router.get(
-  "/reporting/funnel",
-  requireAuth,
-  requirePermission("reporting.view", "reporting.operations"),
-  async (req, res): Promise<void> => {
-    setReportingHeaders(res);
-    const filters = await readScopedFilters(req, res);
-    if (!filters) return;
-    const startedAt = Date.now();
-    try {
-      const data = await withReadOnlyReporting(async (client) => {
-        const params = responseFilters(filters).slice(0, 4);
-        const totalResult = await client.query<QueryRow>(
-          `
+    const leadsCurrent = numberValue(row.leads_current);
+    const applicationsCurrent = numberValue(row.applications_current);
+    return {
+      cards: {
+        leadsCreated: leadsCurrent,
+        leadsChangePercent: safeChange(
+          leadsCurrent,
+          numberValue(row.leads_previous),
+        ),
+        leadConversionRate: safeRate(
+          numberValue(row.leads_converted),
+          leadsCurrent,
+        ),
+        studentsCreated: numberValue(row.students_current),
+        studentsChangePercent: safeChange(
+          numberValue(row.students_current),
+          numberValue(row.students_previous),
+        ),
+        applicationsCreated: applicationsCurrent,
+        applicationsChangePercent: safeChange(
+          applicationsCurrent,
+          numberValue(row.applications_previous),
+        ),
+        applicationWinRate: safeRate(
+          numberValue(row.applications_won),
+          applicationsCurrent,
+        ),
+        activeApplications: numberValue(row.applications_active),
+        staleApplications: numberValue(row.applications_stale),
+      },
+      trendBucket: filters.bucket,
+      trend: Array.from(byBucket.values()),
+    };
+  })();
+  if (
+    Object.values(data).some(
+      (value) => Array.isArray(value) && value.length > 2000,
+    )
+  )
+    throw new ReportExportError(422, "REPORT_GROUP_BUDGET");
+  return {
+    meta: buildReportingMeta(filters, startedAt, [
+      ...reportingScopeWarnings(filters.allowedBranchIds),
+      ...reportingSmallCohortWarnings([
+        { label: "lead cohort", value: data.cards.leadsCreated },
+        {
+          label: "application cohort",
+          value: data.cards.applicationsCreated,
+        },
+      ]),
+      "Conversion and win rates describe the selected creation cohort's current outcome, not event-time conversion throughput.",
+      "Stale application inventory uses last record update as a stage-age proxy until canonical stage-transition events are fully wired.",
+    ]),
+    data,
+  };
+}
+
+async function readFunnelReport(
+  client: ReportQueryClient,
+  filters: ScopedReportingFilters,
+  startedAt: number,
+) {
+  const data = await (async () => {
+    const params = responseFilters(filters).slice(0, 4);
+    const totalResult = await client.query<QueryRow>(
+      `
           WITH lead_cohort AS (
             SELECT id, converted_student_id
             FROM leads
@@ -415,12 +371,12 @@ router.get(
             (SELECT count(*)::int FROM cohort_apps WHERE variant = 'won') AS won,
             (SELECT count(*)::int FROM cohort_apps WHERE variant = 'lost') AS lost
         `,
-          params,
-        );
-        const row = totalResult.rows[0] ?? {};
+      params,
+    );
+    const row = totalResult.rows[0] ?? {};
 
-        const sourceResult = await client.query<QueryRow>(
-          `
+    const sourceResult = await client.query<QueryRow>(
+      `
           WITH lead_cohort AS (
             SELECT id, converted_student_id,
                    coalesce(nullif(trim(utm_source), ''), nullif(trim(source), ''), nullif(trim(origin_type), ''), 'Unknown') AS source_name
@@ -449,103 +405,94 @@ router.get(
           ORDER BY leads DESC, l.source_name ASC
           LIMIT 20
         `,
-          params,
-        );
-        const leads = numberValue(row.leads);
-        const applications = numberValue(row.applications);
-        return {
-          stages: [
-            { key: "leads", value: leads, rateFromPrevious: null },
-            {
-              key: "converted",
-              value: numberValue(row.converted),
-              rateFromPrevious: safeRate(numberValue(row.converted), leads),
-            },
-            {
-              key: "students",
-              value: numberValue(row.students),
-              rateFromPrevious: safeRate(
-                numberValue(row.students),
-                numberValue(row.converted),
-              ),
-            },
-            {
-              key: "applications",
-              value: applications,
-              rateFromPrevious: safeRate(
-                applications,
-                numberValue(row.students),
-              ),
-            },
-            {
-              key: "submitted",
-              value: numberValue(row.submitted),
-              rateFromPrevious: safeRate(
-                numberValue(row.submitted),
-                applications,
-              ),
-            },
-            {
-              key: "won",
-              value: numberValue(row.won),
-              rateFromPrevious: safeRate(
-                numberValue(row.won),
-                numberValue(row.submitted),
-              ),
-            },
-          ],
-          lost: numberValue(row.lost),
-          sources: sourceResult.rows.map((source) => ({
-            source: String(source.source_name ?? "Unknown"),
-            leads: numberValue(source.leads),
-            converted: numberValue(source.converted),
-            applications: numberValue(source.applications),
-            won: numberValue(source.won),
-            leadConversionRate: safeRate(
-              numberValue(source.converted),
-              numberValue(source.leads),
-            ),
-            applicationWinRate: safeRate(
-              numberValue(source.won),
-              numberValue(source.applications),
-            ),
-          })),
-        };
-      });
-      res.json({
-        meta: buildReportingMeta(filters, startedAt, [
-          ...reportingScopeWarnings(filters.allowedBranchIds),
-          ...reportingSmallCohortWarnings([
-            {
-              label: "lead cohort",
-              value: data.stages.find((stage) => stage.key === "leads")?.value ?? 0,
-            },
-          ]),
-          "Funnel membership is fixed by lead creation date; later student and application outcomes are current-state observations.",
-          "Source uses UTM source first, then lead source and origin type; unattributed records remain visible as Unknown.",
-        ]),
-        data,
-      });
-    } catch (error) {
-      reportFailure(res, error);
-    }
-  },
-);
+      params,
+    );
+    const leads = numberValue(row.leads);
+    const applications = numberValue(row.applications);
+    return {
+      stages: [
+        { key: "leads", value: leads, rateFromPrevious: null },
+        {
+          key: "converted",
+          value: numberValue(row.converted),
+          rateFromPrevious: safeRate(numberValue(row.converted), leads),
+        },
+        {
+          key: "students",
+          value: numberValue(row.students),
+          rateFromPrevious: safeRate(
+            numberValue(row.students),
+            numberValue(row.converted),
+          ),
+        },
+        {
+          key: "applications",
+          value: applications,
+          rateFromPrevious: safeRate(applications, numberValue(row.students)),
+        },
+        {
+          key: "submitted",
+          value: numberValue(row.submitted),
+          rateFromPrevious: safeRate(numberValue(row.submitted), applications),
+        },
+        {
+          key: "won",
+          value: numberValue(row.won),
+          rateFromPrevious: safeRate(
+            numberValue(row.won),
+            numberValue(row.submitted),
+          ),
+        },
+      ],
+      lost: numberValue(row.lost),
+      sources: sourceResult.rows.map((source) => ({
+        source: String(source.source_name ?? "Unknown"),
+        leads: numberValue(source.leads),
+        converted: numberValue(source.converted),
+        applications: numberValue(source.applications),
+        won: numberValue(source.won),
+        leadConversionRate: safeRate(
+          numberValue(source.converted),
+          numberValue(source.leads),
+        ),
+        applicationWinRate: safeRate(
+          numberValue(source.won),
+          numberValue(source.applications),
+        ),
+      })),
+    };
+  })();
+  if (
+    Object.values(data).some(
+      (value) => Array.isArray(value) && value.length > 2000,
+    )
+  )
+    throw new ReportExportError(422, "REPORT_GROUP_BUDGET");
+  return {
+    meta: buildReportingMeta(filters, startedAt, [
+      ...reportingScopeWarnings(filters.allowedBranchIds),
+      ...reportingSmallCohortWarnings([
+        {
+          label: "lead cohort",
+          value: data.stages.find((stage) => stage.key === "leads")?.value ?? 0,
+        },
+      ]),
+      "Funnel membership is fixed by lead creation date; later student and application outcomes are current-state observations.",
+      "Source uses UTM source first, then lead source and origin type; unattributed records remain visible as Unknown.",
+    ]),
+    data,
+  };
+}
 
-router.get(
-  "/reporting/applications",
-  requireAuth,
-  requirePermission("reporting.view", "reporting.operations"),
-  async (req, res): Promise<void> => {
-    setReportingHeaders(res);
-    const filters = await readScopedFilters(req, res);
-    if (!filters) return;
-    const startedAt = Date.now();
-    try {
-      const data = await withReadOnlyReporting(async (client) => {
-        const params = responseFilters(filters).slice(0, 4);
-        const stages = await client.query<QueryRow>(
-          `
+async function readApplicationsReport(
+  client: ReportQueryClient,
+  filters: ScopedReportingFilters,
+  startedAt: number,
+) {
+  const data = await (async () => {
+    const params = responseFilters(filters).slice(0, 4);
+    const stages = await client.query<QueryRow>(
+      `
           SELECT a.stage AS stage_key, coalesce(ps.label, a.stage) AS stage_label,
                  coalesce(ps.variant, 'open') AS variant, coalesce(ps.sort_order, 9999)::int AS sort_order,
                  count(*)::int AS inventory_count,
@@ -556,12 +503,12 @@ router.get(
             AND ($3::text IS NULL OR a.season = $3::text)
             AND ($4::int[] IS NULL OR a.branch_id = ANY($4::int[]))
           GROUP BY a.stage, ps.label, ps.variant, ps.sort_order
-          ORDER BY sort_order, stage_label
+          ORDER BY sort_order, stage_label LIMIT 2001
         `,
-          params,
-        );
-        const aging = await client.query<QueryRow>(
-          `
+      params,
+    );
+    const aging = await client.query<QueryRow>(
+      `
           SELECT CASE
               WHEN now() - a.updated_at < interval '3 days' THEN '0-2d'
               WHEN now() - a.updated_at < interval '8 days' THEN '3-7d'
@@ -578,10 +525,10 @@ router.get(
             AND ($4::int[] IS NULL OR a.branch_id = ANY($4::int[]))
           GROUP BY 1
         `,
-          params,
-        );
-        const destinations = await client.query<QueryRow>(
-          `
+      params,
+    );
+    const destinations = await client.query<QueryRow>(
+      `
           SELECT coalesce(nullif(trim(country), ''), 'Unknown') AS destination,
                  count(*)::int AS applications,
                  count(*) FILTER (WHERE ps.variant = 'won')::int AS won
@@ -592,74 +539,68 @@ router.get(
             AND ($4::int[] IS NULL OR a.branch_id = ANY($4::int[]))
           GROUP BY 1 ORDER BY applications DESC, destination ASC LIMIT 20
         `,
-          params,
-        );
-        const inventoryTotal = stages.rows.reduce(
-          (sum, row) => sum + numberValue(row.inventory_count),
-          0,
-        );
-        const cohortTotal = stages.rows.reduce(
-          (sum, row) => sum + numberValue(row.cohort_count),
-          0,
-        );
-        return {
-          totals: { inventory: inventoryTotal, createdCohort: cohortTotal },
-          stages: stages.rows.map((row) => ({
-            key: String(row.stage_key),
-            label: String(row.stage_label),
-            variant: String(row.variant),
-            inventory: numberValue(row.inventory_count),
-            cohort: numberValue(row.cohort_count),
-          })),
-          lastUpdatedAging: aging.rows.map((row) => ({
-            bucket: String(row.bucket),
-            value: numberValue(row.value),
-          })),
-          destinations: destinations.rows.map((row) => ({
-            destination: String(row.destination),
-            applications: numberValue(row.applications),
-            won: numberValue(row.won),
-            winRate: safeRate(
-              numberValue(row.won),
-              numberValue(row.applications),
-            ),
-          })),
-        };
-      });
-      res.json({
-        meta: buildReportingMeta(filters, startedAt, [
-          ...reportingScopeWarnings(filters.allowedBranchIds),
-          ...reportingSmallCohortWarnings([
-            {
-              label: "application cohort",
-              value: data.totals.createdCohort,
-            },
-          ]),
-          "Inventory counts are current-state totals; cohort counts use application creation date.",
-          "Aging uses applications.updated_at as a temporary stage-age proxy and must not be interpreted as an SLA clock.",
-        ]),
-        data,
-      });
-    } catch (error) {
-      reportFailure(res, error);
-    }
-  },
-);
+      params,
+    );
+    const inventoryTotal = stages.rows.reduce(
+      (sum, row) => sum + numberValue(row.inventory_count),
+      0,
+    );
+    const cohortTotal = stages.rows.reduce(
+      (sum, row) => sum + numberValue(row.cohort_count),
+      0,
+    );
+    return {
+      totals: { inventory: inventoryTotal, createdCohort: cohortTotal },
+      stages: stages.rows.map((row) => ({
+        key: String(row.stage_key),
+        label: String(row.stage_label),
+        variant: String(row.variant),
+        inventory: numberValue(row.inventory_count),
+        cohort: numberValue(row.cohort_count),
+      })),
+      lastUpdatedAging: aging.rows.map((row) => ({
+        bucket: String(row.bucket),
+        value: numberValue(row.value),
+      })),
+      destinations: destinations.rows.map((row) => ({
+        destination: String(row.destination),
+        applications: numberValue(row.applications),
+        won: numberValue(row.won),
+        winRate: safeRate(numberValue(row.won), numberValue(row.applications)),
+      })),
+    };
+  })();
+  if (
+    Object.values(data).some(
+      (value) => Array.isArray(value) && value.length > 2000,
+    )
+  )
+    throw new ReportExportError(422, "REPORT_GROUP_BUDGET");
+  return {
+    meta: buildReportingMeta(filters, startedAt, [
+      ...reportingScopeWarnings(filters.allowedBranchIds),
+      ...reportingSmallCohortWarnings([
+        {
+          label: "application cohort",
+          value: data.totals.createdCohort,
+        },
+      ]),
+      "Inventory counts are current-state totals; cohort counts use application creation date.",
+      "Aging uses applications.updated_at as a temporary stage-age proxy and must not be interpreted as an SLA clock.",
+    ]),
+    data,
+  };
+}
 
-router.get(
-  "/reporting/finance",
-  requireAuth,
-  requirePermission("reporting.view", "reporting.finance", "finance.view"),
-  async (req, res): Promise<void> => {
-    setReportingHeaders(res);
-    const filters = await readScopedFilters(req, res);
-    if (!filters) return;
-    const startedAt = Date.now();
-    try {
-      const data = await withReadOnlyReporting(async (client) => {
-        const params = responseFilters(filters).slice(0, 4);
-        const commissions = await client.query<QueryRow>(
-          `
+async function readFinanceReport(
+  client: ReportQueryClient,
+  filters: ScopedReportingFilters,
+  startedAt: number,
+) {
+  const data = await (async () => {
+    const params = responseFilters(filters).slice(0, 4);
+    const commissions = await client.query<QueryRow>(
+      `
           SELECT upper(coalesce(nullif(trim(c.currency), ''), 'USD')) AS currency,
                  count(*)::int AS records,
                  coalesce(sum(c.university_commission_amount), 0) AS gross_commission,
@@ -673,12 +614,12 @@ router.get(
             AND c.status IN ('confirmed', 'collected_partial', 'collected_full', 'settled')
             AND ($3::text IS NULL OR c.season = $3::text)
             AND ($4::int[] IS NULL OR a.branch_id = ANY($4::int[]))
-          GROUP BY 1 ORDER BY 1
+          GROUP BY 1 ORDER BY 1 LIMIT 2001
         `,
-          params,
-        );
-        const serviceFees = await client.query<QueryRow>(
-          `
+      params,
+    );
+    const serviceFees = await client.query<QueryRow>(
+      `
           SELECT upper(coalesce(nullif(trim(sf.currency), ''), 'USD')) AS currency,
                  count(*)::int AS records,
                  coalesce(sum(sf.total_amount), 0) AS billed,
@@ -692,12 +633,12 @@ router.get(
             AND sf.finance_status <> 'excluded'
             AND ($3::text IS NULL OR sf.season = $3::text)
             AND ($4::int[] IS NULL OR a.branch_id = ANY($4::int[]))
-          GROUP BY 1 ORDER BY 1
+          GROUP BY 1 ORDER BY 1 LIMIT 2001
         `,
-          params,
-        );
-        const transactions = await client.query<QueryRow>(
-          `
+      params,
+    );
+    const transactions = await client.query<QueryRow>(
+      `
           SELECT upper(coalesce(nullif(trim(ft.currency), ''), 'USD')) AS currency,
                  ft.type, count(*)::int AS records, coalesce(sum(ft.amount), 0) AS amount
           FROM financial_transactions ft
@@ -707,66 +648,63 @@ router.get(
             AND coalesce(ft.transaction_date, ft.created_at) < $2::timestamptz
             AND ($3::text IS NULL OR c.season = $3::text)
             AND ($4::int[] IS NULL OR a.branch_id = ANY($4::int[]))
-          GROUP BY 1, ft.type ORDER BY 1, ft.type
+          GROUP BY 1, ft.type ORDER BY 1, ft.type LIMIT 2001
         `,
-          params,
-        );
-        return {
-          currencyPolicy: "original_currency_only_no_cross_currency_sum",
-          commissions: commissions.rows.map((row) => ({
-            currency: String(row.currency),
-            records: numberValue(row.records),
-            grossCommission: moneyValue(row.gross_commission),
-            agentLiability: moneyValue(row.agent_liability),
-            netCommission: moneyValue(row.net_commission),
-            collected: moneyValue(row.collected),
-            outstanding: moneyValue(row.outstanding),
-          })),
-          serviceFees: serviceFees.rows.map((row) => ({
-            currency: String(row.currency),
-            records: numberValue(row.records),
-            billed: moneyValue(row.billed),
-            collected: moneyValue(row.collected),
-            outstanding: moneyValue(
-              numberValue(row.billed) - numberValue(row.collected),
-            ),
-          })),
-          transactions: transactions.rows.map((row) => ({
-            currency: String(row.currency),
-            type: String(row.type),
-            records: numberValue(row.records),
-            amount: moneyValue(row.amount),
-          })),
-        };
-      });
-      res.json({
-        meta: buildReportingMeta(filters, startedAt, [
-          ...reportingScopeWarnings(filters.allowedBranchIds),
-          "Amounts remain in their original currency; the API never produces a mixed-currency grand total.",
-          "Commission metrics use confirmed_at; service-fee metrics describe records created in the selected interval.",
-        ]),
-        data,
-      });
-    } catch (error) {
-      reportFailure(res, error);
-    }
-  },
-);
+      params,
+    );
+    return {
+      currencyPolicy: "original_currency_only_no_cross_currency_sum",
+      commissions: commissions.rows.map((row) => ({
+        currency: String(row.currency),
+        records: numberValue(row.records),
+        grossCommission: moneyValue(row.gross_commission),
+        agentLiability: moneyValue(row.agent_liability),
+        netCommission: moneyValue(row.net_commission),
+        collected: moneyValue(row.collected),
+        outstanding: moneyValue(row.outstanding),
+      })),
+      serviceFees: serviceFees.rows.map((row) => ({
+        currency: String(row.currency),
+        records: numberValue(row.records),
+        billed: moneyValue(row.billed),
+        collected: moneyValue(row.collected),
+        outstanding: moneyValue(
+          numberValue(row.billed) - numberValue(row.collected),
+        ),
+      })),
+      transactions: transactions.rows.map((row) => ({
+        currency: String(row.currency),
+        type: String(row.type),
+        records: numberValue(row.records),
+        amount: moneyValue(row.amount),
+      })),
+    };
+  })();
+  if (
+    Object.values(data).some(
+      (value) => Array.isArray(value) && value.length > 2000,
+    )
+  )
+    throw new ReportExportError(422, "REPORT_GROUP_BUDGET");
+  return {
+    meta: buildReportingMeta(filters, startedAt, [
+      ...reportingScopeWarnings(filters.allowedBranchIds),
+      "Amounts remain in their original currency; the API never produces a mixed-currency grand total.",
+      "Commission metrics use confirmed_at; service-fee metrics describe records created in the selected interval.",
+    ]),
+    data,
+  };
+}
 
-router.get(
-  "/reporting/data-quality",
-  requireAuth,
-  requirePermission("reporting.view", "reporting.operations"),
-  async (req, res): Promise<void> => {
-    setReportingHeaders(res);
-    const filters = await readScopedFilters(req, res);
-    if (!filters) return;
-    const startedAt = Date.now();
-    try {
-      const data = await withReadOnlyReporting(async (client) => {
-        const params = responseFilters(filters).slice(0, 4);
-        const result = await client.query<QueryRow>(
-          `
+async function readDataQualityReport(
+  client: ReportQueryClient,
+  filters: ScopedReportingFilters,
+  startedAt: number,
+) {
+  const data = await (async () => {
+    const params = responseFilters(filters).slice(0, 4);
+    const result = await client.query<QueryRow>(
+      `
           WITH lead_cohort AS (
             SELECT id, utm_source, source, origin_type, assigned_to_id
             FROM leads
@@ -806,124 +744,395 @@ router.get(
             (SELECT groups FROM duplicate_groups) AS duplicate_groups,
             (SELECT affected FROM duplicate_groups) AS duplicate_records
         `,
-          params,
+      params,
+    );
+    const row = result.rows[0] ?? {};
+    const leadTotal = numberValue(row.lead_total);
+    const applicationTotal = numberValue(row.application_total);
+    const checks = [
+      {
+        key: "leads_missing_source",
+        label: "Leads without acquisition source",
+        severity: "warning",
+        count: numberValue(row.leads_missing_source),
+        scope: "selected_cohort",
+      },
+      {
+        key: "leads_unassigned",
+        label: "Unassigned leads",
+        severity: "warning",
+        count: numberValue(row.leads_unassigned),
+        scope: "selected_cohort",
+      },
+      {
+        key: "applications_missing_lead",
+        label: "Applications without explicit lead lineage",
+        severity: "warning",
+        count: numberValue(row.applications_missing_lead),
+        scope: "selected_cohort",
+      },
+      {
+        key: "applications_missing_university",
+        label: "Applications without university link",
+        severity: "warning",
+        count: numberValue(row.applications_missing_university),
+        scope: "selected_cohort",
+      },
+      {
+        key: "applications_missing_program",
+        label: "Applications without program link",
+        severity: "warning",
+        count: numberValue(row.applications_missing_program),
+        scope: "selected_cohort",
+      },
+      {
+        key: "applications_unassigned",
+        label: "Unassigned applications",
+        severity: "warning",
+        count: numberValue(row.applications_unassigned),
+        scope: "selected_cohort",
+      },
+      {
+        key: "orphan_applications",
+        label: "Active applications without an active student",
+        severity: "critical",
+        count: numberValue(row.orphan_applications),
+        scope:
+          filters.allowedBranchIds === null
+            ? "global_snapshot"
+            : "branch_snapshot",
+      },
+      {
+        key: "branch_conflicts",
+        label: "Application/student branch conflicts",
+        severity: "critical",
+        count: numberValue(row.branch_conflicts),
+        scope:
+          filters.allowedBranchIds === null
+            ? "global_snapshot"
+            : "branch_snapshot",
+      },
+      {
+        key: "duplicate_groups",
+        label: "Potential duplicate identity groups",
+        severity: "warning",
+        count: numberValue(row.duplicate_groups),
+        affectedRecords: numberValue(row.duplicate_records),
+        scope:
+          filters.allowedBranchIds === null
+            ? "global_snapshot"
+            : "branch_snapshot",
+      },
+    ];
+    return {
+      coverage: {
+        leadSourcePercent: safeRate(
+          leadTotal - numberValue(row.leads_missing_source),
+          leadTotal,
+        ),
+        applicationLeadLineagePercent: safeRate(
+          applicationTotal - numberValue(row.applications_missing_lead),
+          applicationTotal,
+        ),
+        applicationCatalogLinkPercent: safeRate(
+          applicationTotal - numberValue(row.applications_missing_catalog_link),
+          applicationTotal,
+        ),
+      },
+      summary: {
+        critical: checks
+          .filter((check) => check.severity === "critical")
+          .reduce((sum, check) => sum + check.count, 0),
+        warning: checks
+          .filter((check) => check.severity === "warning")
+          .reduce((sum, check) => sum + check.count, 0),
+      },
+      checks,
+      mutationAvailable: false,
+    };
+  })();
+  if (
+    Object.values(data).some(
+      (value) => Array.isArray(value) && value.length > 2000,
+    )
+  )
+    throw new ReportExportError(422, "REPORT_GROUP_BUDGET");
+  return {
+    meta: buildReportingMeta(filters, startedAt, [
+      ...reportingScopeWarnings(filters.allowedBranchIds),
+      "Checks are read-only and aggregate-only; this endpoint never returns email, phone, passport or record identifiers.",
+      "Snapshot integrity and duplicate checks are intentionally independent of the selected date range.",
+    ]),
+    data,
+  };
+}
+
+router.get(
+  "/reporting/meta",
+  requireAuth,
+  requirePermission("reporting.view"),
+  async (req, res): Promise<void> => {
+    setReportingHeaders(res);
+    try {
+      const visibleBranchIds = await getVisibleBranchIds(
+        req.user!.id,
+        req.user!.role,
+        req.user!,
+      );
+      const branches = await withReadOnlyReporting(async (client) => {
+        const result = await client.query<QueryRow>(
+          `
+          SELECT id, name, country, city
+          FROM branches
+          WHERE archived_at IS NULL
+            AND ($1::int[] IS NULL OR id = ANY($1::int[]))
+          ORDER BY name ASC
+          LIMIT 500
+        `,
+          [visibleBranchIds],
         );
-        const row = result.rows[0] ?? {};
-        const leadTotal = numberValue(row.lead_total);
-        const applicationTotal = numberValue(row.application_total);
-        const checks = [
-          {
-            key: "leads_missing_source",
-            label: "Leads without acquisition source",
-            severity: "warning",
-            count: numberValue(row.leads_missing_source),
-            scope: "selected_cohort",
-          },
-          {
-            key: "leads_unassigned",
-            label: "Unassigned leads",
-            severity: "warning",
-            count: numberValue(row.leads_unassigned),
-            scope: "selected_cohort",
-          },
-          {
-            key: "applications_missing_lead",
-            label: "Applications without explicit lead lineage",
-            severity: "warning",
-            count: numberValue(row.applications_missing_lead),
-            scope: "selected_cohort",
-          },
-          {
-            key: "applications_missing_university",
-            label: "Applications without university link",
-            severity: "warning",
-            count: numberValue(row.applications_missing_university),
-            scope: "selected_cohort",
-          },
-          {
-            key: "applications_missing_program",
-            label: "Applications without program link",
-            severity: "warning",
-            count: numberValue(row.applications_missing_program),
-            scope: "selected_cohort",
-          },
-          {
-            key: "applications_unassigned",
-            label: "Unassigned applications",
-            severity: "warning",
-            count: numberValue(row.applications_unassigned),
-            scope: "selected_cohort",
-          },
-          {
-            key: "orphan_applications",
-            label: "Active applications without an active student",
-            severity: "critical",
-            count: numberValue(row.orphan_applications),
-            scope:
-              filters.allowedBranchIds === null
-                ? "global_snapshot"
-                : "branch_snapshot",
-          },
-          {
-            key: "branch_conflicts",
-            label: "Application/student branch conflicts",
-            severity: "critical",
-            count: numberValue(row.branch_conflicts),
-            scope:
-              filters.allowedBranchIds === null
-                ? "global_snapshot"
-                : "branch_snapshot",
-          },
-          {
-            key: "duplicate_groups",
-            label: "Potential duplicate identity groups",
-            severity: "warning",
-            count: numberValue(row.duplicate_groups),
-            affectedRecords: numberValue(row.duplicate_records),
-            scope:
-              filters.allowedBranchIds === null
-                ? "global_snapshot"
-                : "branch_snapshot",
-          },
-        ];
-        return {
-          coverage: {
-            leadSourcePercent: safeRate(
-              leadTotal - numberValue(row.leads_missing_source),
-              leadTotal,
-            ),
-            applicationLeadLineagePercent: safeRate(
-              applicationTotal - numberValue(row.applications_missing_lead),
-              applicationTotal,
-            ),
-            applicationCatalogLinkPercent: safeRate(
-              applicationTotal -
-                numberValue(row.applications_missing_catalog_link),
-              applicationTotal,
-            ),
-          },
-          summary: {
-            critical: checks
-              .filter((check) => check.severity === "critical")
-              .reduce((sum, check) => sum + check.count, 0),
-            warning: checks
-              .filter((check) => check.severity === "warning")
-              .reduce((sum, check) => sum + check.count, 0),
-          },
-          checks,
-          mutationAvailable: false,
-        };
+        return result.rows.map((row) => ({
+          id: numberValue(row.id),
+          name: String(row.name ?? ""),
+          country: row.country ? String(row.country) : null,
+          city: row.city ? String(row.city) : null,
+        }));
       });
       res.json({
-        meta: buildReportingMeta(filters, startedAt, [
-          ...reportingScopeWarnings(filters.allowedBranchIds),
-          "Checks are read-only and aggregate-only; this endpoint never returns email, phone, passport or record identifiers.",
-          "Snapshot integrity and duplicate checks are intentionally independent of the selected date range.",
-        ]),
-        data,
+        schemaVersion: REPORTING_SCHEMA_VERSION,
+        metricVersion: REPORTING_METRIC_VERSION,
+        generatedAt: new Date().toISOString(),
+        timezone: "UTC",
+        maximumRangeDays: 366,
+        currencyPolicy: "original_currency_only_no_cross_currency_sum",
+        exportPolicy: REPORT_EXPORT_POLICY,
+        metrics: REPORTING_METRICS,
+        branches,
       });
     } catch (error) {
       reportFailure(res, error);
+    }
+  },
+);
+
+router.get(
+  "/reporting/command-center",
+  requireAuth,
+  requirePermission("reporting.view"),
+  async (req, res): Promise<void> => {
+    setReportingHeaders(res);
+    const filters = await readScopedFilters(req, res);
+    if (!filters) return;
+    const startedAt = Date.now();
+    try {
+      res.json(
+        await withReadOnlyReporting((client) =>
+          readCommandCenterReport(client, filters, startedAt),
+        ),
+      );
+    } catch (error) {
+      reportFailure(res, error);
+    }
+  },
+);
+
+router.get(
+  "/reporting/funnel",
+  requireAuth,
+  requirePermission("reporting.view", "reporting.operations"),
+  async (req, res): Promise<void> => {
+    setReportingHeaders(res);
+    const filters = await readScopedFilters(req, res);
+    if (!filters) return;
+    const startedAt = Date.now();
+    try {
+      res.json(
+        await withReadOnlyReporting((client) =>
+          readFunnelReport(client, filters, startedAt),
+        ),
+      );
+    } catch (error) {
+      reportFailure(res, error);
+    }
+  },
+);
+
+router.get(
+  "/reporting/applications",
+  requireAuth,
+  requirePermission("reporting.view", "reporting.operations"),
+  async (req, res): Promise<void> => {
+    setReportingHeaders(res);
+    const filters = await readScopedFilters(req, res);
+    if (!filters) return;
+    const startedAt = Date.now();
+    try {
+      res.json(
+        await withReadOnlyReporting((client) =>
+          readApplicationsReport(client, filters, startedAt),
+        ),
+      );
+    } catch (error) {
+      reportFailure(res, error);
+    }
+  },
+);
+
+router.get(
+  "/reporting/finance",
+  requireAuth,
+  requirePermission("reporting.view", "reporting.finance", "finance.view"),
+  async (req, res): Promise<void> => {
+    setReportingHeaders(res);
+    const filters = await readScopedFilters(req, res);
+    if (!filters) return;
+    const startedAt = Date.now();
+    try {
+      res.json(
+        await withReadOnlyReporting((client) =>
+          readFinanceReport(client, filters, startedAt),
+        ),
+      );
+    } catch (error) {
+      reportFailure(res, error);
+    }
+  },
+);
+
+router.get(
+  "/reporting/data-quality",
+  requireAuth,
+  requirePermission("reporting.view", "reporting.operations"),
+  async (req, res): Promise<void> => {
+    setReportingHeaders(res);
+    const filters = await readScopedFilters(req, res);
+    if (!filters) return;
+    const startedAt = Date.now();
+    try {
+      res.json(
+        await withReadOnlyReporting((client) =>
+          readDataQualityReport(client, filters, startedAt),
+        ),
+      );
+    } catch (error) {
+      reportFailure(res, error);
+    }
+  },
+);
+
+const exportLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 5,
+  store: new PgRateLimitStore(60_000, "report-export"),
+  keyGenerator: (req) => String(req.user!.id),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+const exportReaders = {
+  "command-center": readCommandCenterReport,
+  funnel: readFunnelReport,
+  applications: readApplicationsReport,
+  finance: readFinanceReport,
+  "data-quality": readDataQualityReport,
+};
+router.post(
+  "/reporting/export",
+  requireAuth,
+  requirePermission("reporting.view", "reporting.export"),
+  exportLimit,
+  async (req, res): Promise<void> => {
+    setReportingHeaders(res);
+    const input = reportingExportInput.safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({ code: "REPORT_EXPORT_INPUT_INVALID" });
+      return;
+    }
+    if (input.data.expectedActorId !== req.user!.id) {
+      res.status(409).json({ code: "REPORT_EXPORT_ACTOR_CHANGED" });
+      return;
+    }
+    let client: PoolClient | null = null;
+    let lease: Awaited<ReturnType<typeof acquireReportConnection>> | null =
+      null;
+    let destroyConnection = false;
+    const deadline = Date.now() + 12000;
+    try {
+      lease = await acquireReportConnection(deadline);
+      client = lease.client;
+      const executor = boundedReportQuery(client, deadline);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+          await client.query(
+            "SET LOCAL statement_timeout='8000ms';SET LOCAL lock_timeout='2000ms';SET LOCAL idle_in_transaction_session_timeout='15000ms'",
+          );
+          const { report, filters: raw } = input.data;
+          const filters = await lockReportExport(executor, req, report, raw);
+          const result = await exportReaders[report](
+            executor,
+            filters,
+            Date.now(),
+          );
+          const output = aggregateReportCsv(report, result);
+          await executor.query(
+            `INSERT INTO audit_logs(user_id,action,resource,changes) VALUES($1,'report_export_prepared','reporting',$2)`,
+            [
+              req.user!.id,
+              JSON.stringify({
+                report,
+                policy: REPORT_EXPORT_POLICY,
+                metricVersion: result.meta.metricVersion,
+                filters: result.meta.filters,
+                allowedBranchIds: filters.allowedBranchIds,
+                rows: output.rows,
+                bytes: output.bytes.length,
+                sha256: output.sha256,
+                delivery: "not_attested",
+              }),
+            ],
+          );
+          await executor.query("COMMIT");
+          // No bytes are released if current authority, snapshot, bounds or audit fail.
+          res.setHeader("Content-Type", "text/csv; charset=utf-8");
+          res.setHeader(
+            "Content-Disposition",
+            `attachment; filename="report-${report}-${filters.from}-${filters.to}.csv"`,
+          );
+          res.setHeader("X-Report-SHA256", output.sha256);
+          res.send(output.bytes);
+          return;
+        } catch (error) {
+          await client.query("ROLLBACK").catch(() => {
+            destroyConnection = true;
+          });
+          // A sliding session touch can win before our row lock. Retry the
+          // complete rolled-back snapshot once; authority is rechecked in full.
+          if (
+            attempt === 0 &&
+            (error as { code?: string } | null)?.code === "40001"
+          )
+            continue;
+          throw error;
+        }
+      }
+    } catch (error) {
+      if (error instanceof ReportExportError) {
+        res.status(error.status).json({ code: error.code });
+        return;
+      }
+      if (
+        error instanceof ReportingQueryError ||
+        error instanceof ReportingScopeError
+      ) {
+        res
+          .status(error instanceof ReportingScopeError ? 403 : 400)
+          .json({ code: "REPORT_EXPORT_SCOPE_OR_FILTER_INVALID" });
+        return;
+      }
+      logOperationalError("http.request_failed", error, 503);
+      res.status(503).json({ code: "REPORT_EXPORT_UNAVAILABLE" });
+    } finally {
+      lease?.release(destroyConnection);
     }
   },
 );
