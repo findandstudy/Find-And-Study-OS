@@ -161,9 +161,16 @@ export function drainLegacyNotificationOutbox(options?: { dispatch?: typeof impo
   return running;
 }
 
+let registeredWorkers = 0;
+/** Process-local registration is independent from the general scheduler flag.
+ * It is not a heartbeat, provider readiness or delivery-success assertion. */
+export function legacyNotificationOutboxRuntime() {
+  return { workerRegistered: registeredWorkers > 0, inFlight: running !== null };
+}
 export function startLegacyNotificationOutbox(): () => void {
   // Internal intents only. Email/WhatsApp still pass their existing runtime, consent and sender gates.
   const tick=()=>{ void drainLegacyNotificationOutbox().catch(error=>logOperationalError("audit.write_failed",error)); };
-  const timer=setInterval(tick,5_000); timer.unref(); tick();
-  return ()=>clearInterval(timer);
+  const timer=setInterval(tick,5_000); timer.unref(); registeredWorkers++; tick();
+  let stopped = false;
+  return ()=>{ if (stopped) return; stopped = true; clearInterval(timer); registeredWorkers--; };
 }

@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { PgRateLimitStore } from "../lib/pgRateLimiter";
 import { backgroundJobsEnabled } from "../lib/backgroundJobs";
+import { legacyNotificationOutboxRuntime } from "../lib/legacyNotificationOutbox";
 import { lockOutboxOperator, outboxActions, outboxFingerprint, outboxOperatorReceipt, OutboxOperatorError, type OperatorJob } from "../lib/legacyOutboxOperator";
 
 const router: IRouter = Router();
@@ -41,7 +42,7 @@ router.get("/admin/notification-outbox", requireAuth, limit, async (req, res, ne
         ${query.data.cursor ? sql`AND o.id > ${query.data.cursor}::uuid` : sql``} ORDER BY o.id LIMIT 26`);
       const jobs = rows.rows as unknown as Array<OperatorJob & { retried: boolean }>;
       return { rows: jobs.slice(0,25).map(job => view(job,job.retried)), nextCursor: jobs.length>25 ? jobs[24].id : null,
-        workerEnabled: backgroundJobsEnabled(), ordering: "operation_id", reconciliationRequired: true };
+        ...legacyNotificationOutboxRuntime(), generalSchedulersEnabled: backgroundJobsEnabled(), ordering: "operation_id", reconciliationRequired: true };
     });
     res.json(result);
   } catch (error) { if (error instanceof OutboxOperatorError) res.status(error.status).json({ error: error.code }); else next(error); }
