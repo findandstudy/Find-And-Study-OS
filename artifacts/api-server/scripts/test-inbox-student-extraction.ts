@@ -59,3 +59,11 @@ test("preserves a valid passport number", () => {
   assert.equal(result.passportNumber, "AB1234567");
   assert.equal(result.passportNumberRejected, undefined);
 });
+
+
+test("repeated legacy normalization never replaces the original printed scale", () => {
+  const first = normalizeInboxStudentExtraction({ gpa: "3.5/4" });
+  const second = normalizeInboxStudentExtraction(first);
+  assert.equal(second.gpaRaw, "3.5/4");
+  assert.deepEqual(second, first);
+});

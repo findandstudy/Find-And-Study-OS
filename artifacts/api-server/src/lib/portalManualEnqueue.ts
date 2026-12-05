@@ -1,3 +1,4 @@
+import { applicationSubmissionAdmissionGate } from "@workspace/portal-runner/admission/portalAdmissionEligibility";
 /**
  * portalManualEnqueue.ts
  *
@@ -34,6 +35,7 @@ export type PortalEnqueueSkipReason =
   | "ALREADY_QUEUED"
   | "RECONCILIATION_REQUIRED"
   | "MISSING_MANDATORY_DOCUMENTS"
+  | "ADMISSION_REVIEW_REQUIRED"
   | "PREFLIGHT_NOT_READY"
   | "PARTNER_VERIFICATION_REQUIRED";
 
@@ -239,6 +241,11 @@ export async function enqueuePortalSubmissions(opts: {
         if (submitted) return { kind: "reconciliation" as const, id: submitted.id };
       }
 
+      if (opts.mode === "real") {
+        const admission = await applicationSubmissionAdmissionGate(appId,target?.catalogUniversityId ?? app.universityId ?? null,tx,true);
+        if (!admission.ready) return {kind:"admission_review" as const,code:admission.code};
+      }
+
       const [row] = await tx
         .insert(portalSubmissionsTable)
         .values({
@@ -279,6 +286,10 @@ export async function enqueuePortalSubmissions(opts: {
       return { kind: "inserted" as const, id: row.id };
     });
 
+    if (outcome.kind === "admission_review") {
+      skipped.push({applicationId:appId,reason:"ADMISSION_REVIEW_REQUIRED",missingFields:["admissionEligibility"]});
+      continue;
+    }
     if (outcome.kind === "existing") {
       skipped.push({
         applicationId: appId,

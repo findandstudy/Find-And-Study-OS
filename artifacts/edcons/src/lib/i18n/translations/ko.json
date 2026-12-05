@@ -508,7 +508,8 @@
     "welcomeBack": "돌아오신 것을 환영합니다, {name}! 귀하의 정보는 미리 입력되어 있으며 이전에 업로드한 문서는 이 신청서에 재사용됩니다.",
     "docsAlreadyUploaded": "{count} 문서는 이 신청서에 사용할 준비가 되어 있으므로 다시 업로드할 필요가 없습니다.",
     "docsAllOnFile": "모든 필수 문서가 이미 파일에 있습니다. 다시 사용하겠습니다. 업로드가 필요하지 않습니다.",
-    "nationality": "국적"
+    "nationality": "국적",
+    "appDocLabel_eligibility_review": "검토 대기 중"
   },
   "dashboard": {
     "portal": "포털",
@@ -11957,5 +11958,9 @@
     "save": "제공업체 승인 저장",
     "refresh": "저장된 설정을 새로 고치고 다시 검토하세요.",
     "saved": "승인을 저장했습니다. 통합은 변경되지 않았습니다."
+  },
+  "applicationEligibility": {
+    "reviewTitle": "검토를 위해 지원서가 접수되었습니다",
+    "reviewDescription": "일부 요건은 상담사의 검토가 필요합니다. 이는 입학 결정이 아닙니다."
   }
 }

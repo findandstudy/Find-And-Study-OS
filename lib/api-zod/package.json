@@ -8,7 +8,8 @@
     "./student-services": "./src/studentServices.ts",
     "./exams": "./src/exams.ts",
     "./grades": "./src/grades.ts",
-    "./nationalities": "./src/nationalities.ts"
+    "./nationalities": "./src/nationalities.ts",
+    "./currencies": "./src/currencies.ts"
   },
   "dependencies": {
     "zod": "catalog:"

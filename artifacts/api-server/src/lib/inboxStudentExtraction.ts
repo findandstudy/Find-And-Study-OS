@@ -47,7 +47,10 @@ export function normalizeInboxStudentExtraction(
   }
 
   if (extracted.gpa != null && extracted.gpa !== "") {
-    const raw = String(extracted.gpa).trim();
+    // A prior legacy normalizer may already have produced a percentage.
+    // Keep the printed source value for catalogue-bound review instead of
+    // overwriting it during a second normalization pass.
+    const raw = String(extracted.gpaRaw ?? extracted.gpa).trim();
     const hasExplicitScale = /-?\d+(?:[.,]\d+)?\s*\/\s*\d+(?:[.,]\d+)?/.test(
       raw,
     );

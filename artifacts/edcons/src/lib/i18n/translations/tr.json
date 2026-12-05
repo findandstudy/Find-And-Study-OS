@@ -508,7 +508,8 @@
     "welcomeBack": "Tekrar hoş geldiniz, {name}! Bilgileriniz önceden dolduruldu ve daha önce yüklediğiniz belgeler bu başvuru için kullanılacak.",
     "docsAlreadyUploaded": "Belge kütüphanenizdeki {count} belge bu başvuru için hazır — yeniden yüklemenize gerek yok.",
     "docsAllOnFile": "Bu başvuru için gereken tüm belgeler zaten dosyanızda. Mevcut belgeleriniz kullanılacak — tekrar yüklemenize gerek yok.",
-    "nationality": "Uyruk"
+    "nationality": "Uyruk",
+    "appDocLabel_eligibility_review": "İnceleme bekliyor"
   },
   "dashboard": {
     "portal": "Portal",
@@ -11957,5 +11958,9 @@
     "save": "Sağlayıcı onayını kaydet",
     "refresh": "Kayıtlı ayarları yenileyip tekrar inceleyin.",
     "saved": "Sağlayıcı onayı kaydedildi. Entegrasyonlar değişmedi."
+  },
+  "applicationEligibility": {
+    "reviewTitle": "Başvuru inceleme için alındı",
+    "reviewDescription": "Bazı koşullar danışman incelemesi gerektiriyor. Bu bir kabul kararı değildir."
   }
 }

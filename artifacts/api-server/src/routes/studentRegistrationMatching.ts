@@ -1,3 +1,5 @@
+import { admissionRuleSelection } from "../lib/applicationEligibilityRepository";
+import { effectiveAdmissionRequirements } from "../lib/applicationEligibilityContext";
 import { rejectInvalidExamScores, loadExams, loadGradingSystems } from "../lib/examCatalog";
 import { Router, type IRouter } from "express";
 import { and, eq, sql, or, ilike, inArray } from "drizzle-orm";
@@ -75,21 +77,7 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
     tuitionFee: programsTable.tuitionFee,
     discountedFee: programsTable.discountedFee,
     currency: programsTable.currency,
-    nationalityPolicy: universitiesTable.nationalityPolicy,
-    acceptedNationalityCodes: universitiesTable.acceptedNationalityCodes,
-    nationalitySourceUrl: universitiesTable.admissionSourceUrl,
-    nationalityVerifiedAt: universitiesTable.admissionVerifiedAt,
-    nationalityValidUntil: universitiesTable.admissionValidUntil,
-    requiredEducationLevel: sql<string | null>`coalesce(${programsTable.requiredEducationLevel}, ${universitiesTable.defaultRequiredEducationLevel})`,
-    minGradeValue: sql<number | null>`coalesce(${programsTable.minGradeValue}, ${universitiesTable.defaultMinGradeValue})`,
-    gradeScale: sql<string | null>`coalesce(${programsTable.gradeScale}, ${universitiesTable.defaultGradeScale})`,
-    legacyMinGpa: programsTable.minGpa,
-    languageRequirements: sql<unknown>`coalesce(${programsTable.languageRequirements}, ${universitiesTable.defaultLanguageRequirements})`,
-    legacyMinLanguageScore: programsTable.minLanguageScore,
-    conditionalAdmission: sql<boolean>`coalesce(${programsTable.conditionalAdmission}, ${universitiesTable.defaultConditionalAdmission})`,
-    requirementSourceUrl: sql<string | null>`coalesce(${programsTable.admissionSourceUrl}, ${universitiesTable.admissionSourceUrl})`,
-    requirementVerifiedAt: sql<Date | null>`coalesce(${programsTable.admissionVerifiedAt}, ${universitiesTable.admissionVerifiedAt})`,
-    requirementValidUntil: sql<Date | null>`coalesce(${programsTable.admissionValidUntil}, ${universitiesTable.admissionValidUntil})`,
+    ...admissionRuleSelection,
   }).from(programsTable)
     .innerJoin(universitiesTable, eq(programsTable.universityId, universitiesTable.id))
     .leftJoin(countriesTable, sql`lower(trim(${countriesTable.name})) = lower(trim(${universitiesTable.country}))`)
@@ -98,10 +86,13 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
     .orderBy(universitiesTable.name, programsTable.name)
     .limit(1000);
 
-  const asProgram=(row:typeof candidates[number])=>({...row,fee:row.discountedFee??row.tuitionFee});
+  const asProgram = (row: typeof candidates[number]) => {
+    const { programAdmission, institutionAdmission, ...publicFields } = row;
+    return { ...publicFields, ...effectiveAdmissionRequirements(programAdmission, institutionAdmission), fee: row.discountedFee ?? row.tuitionFee };
+  };
   const evaluated = candidates.map(row => {
     const assessment=evaluateProgramEligibility(answers,asProgram(row),catalogs,evaluatedAt);
-    return {...row,...assessment,status:assessment.decision==="compatible"?"compatible" as const:assessment.decision==="nationality_blocked"||assessment.decision==="nationality_required"?"not_met" as const:"review_required" as const};
+    return {...asProgram(row),...assessment,status:assessment.decision==="compatible"?"compatible" as const:assessment.decision==="nationality_blocked"||assessment.decision==="nationality_required"?"not_met" as const:"review_required" as const};
   });
   // A declaration below an academic threshold can still be selected for adviser
   // review. It creates no application or portal-submission authority here.

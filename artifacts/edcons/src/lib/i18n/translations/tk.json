@@ -508,7 +508,8 @@
     "welcomeBack": "Gaýtadan hoş geldiňiz, {name}! Maglumatlaryňyz öňünden dolduryldy we öň ýüklän resminamalaryňyz şu arza üçin gaýtadan ulanylar.",
     "docsAlreadyUploaded": "Resminamalar ýygyndyňyzdan {count} resminama şu arza üçin taýýar — gaýtadan ýüklemek gerek däl.",
     "docsAllOnFile": "Ähli zerur resminamalar eýýäm saklanan. Olary gaýtadan ulanarys — ýüklemek gerek däl.",
-    "nationality": "Raýatlygy"
+    "nationality": "Raýatlygy",
+    "appDocLabel_eligibility_review": "Gözden geçirilmegine garaşylýar"
   },
   "dashboard": {
     "portal": "Portal",
@@ -11957,5 +11958,9 @@
     "save": "Rugsady ýatda sakla",
     "refresh": "Ýatda saklanan sazlamalary täzeläp, gaýtadan barlaň.",
     "saved": "Rugsat saklandy. Integrasiýalar üýtgemedi."
+  },
+  "applicationEligibility": {
+    "reviewTitle": "Arza gözden geçirmek üçin alyndy",
+    "reviewDescription": "Käbir talaplar geňeşçi tarapyndan barlanmaly. Bu okuwa kabul etmek karary däldir."
   }
 }

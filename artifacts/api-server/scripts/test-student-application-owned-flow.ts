@@ -20,6 +20,7 @@ test("owned student document-to-application flow preserves documents and no-agen
     studentsTable,
     universitiesTable,
     programsTable,
+    countriesTable,
   } = await import("@workspace/db");
   const ident = await pool.query(
     "SELECT current_database() name, current_user role",
@@ -60,6 +61,7 @@ test("owned student document-to-application flow preserves documents and no-agen
           firstName: u.firstName!,
           lastName: u.lastName!,
           email: u.email,
+          nationality: "TR",
         })
         .returning();
       const csrf = randomUUID();
@@ -72,6 +74,7 @@ test("owned student document-to-application flow preserves documents and no-agen
       );
       return { u, s, csrf, cookie: `sid=${sid}; csrf_token=${csrf}` };
     }
+    await db.insert(countriesTable).values({name:"Türkiye",code:"TR"}).onConflictDoNothing();
     const owner = await student(),
       other = await student();
     const [university] = await db

@@ -14,11 +14,12 @@ function hashVerificationToken(rawToken: string): string {
  * Only the SHA-256 digest is stored. Reissuing a link invalidates previous
  * link tokens for the same email without invalidating manual six-digit codes.
  */
-export async function issueEmailVerificationToken(emailInput: string): Promise<string> {
+export async function issueEmailVerificationToken(emailInput: string, executor?: Pick<typeof db,"update"|"insert">): Promise<string> {
   const email = emailInput.trim().toLowerCase();
   if (!email) throw new Error("Email is required for verification-token issuance");
 
-  await db.update(emailVerificationCodesTable)
+  const issue = async (tx: Pick<typeof db,"update"|"insert">) => {
+  await tx.update(emailVerificationCodesTable)
     .set({ used: true })
     .where(and(
       eq(emailVerificationCodesTable.email, email),
@@ -27,7 +28,7 @@ export async function issueEmailVerificationToken(emailInput: string): Promise<s
     ));
 
   const rawToken = crypto.randomBytes(32).toString("base64url");
-  await db.insert(emailVerificationCodesTable).values({
+  await tx.insert(emailVerificationCodesTable).values({
     email,
     // The link flow does not expose or consume this code, but the shared table
     // keeps it non-null for the manual-code flows.
@@ -36,7 +37,10 @@ export async function issueEmailVerificationToken(emailInput: string): Promise<s
     expiresAt: new Date(Date.now() + EMAIL_VERIFICATION_LINK_TTL_MS),
   });
 
-  return rawToken;
+    return rawToken;
+  };
+
+  return executor ? issue(executor) : db.transaction(issue);
 }
 
 /** Atomically consumes a valid link token and returns its bound email. */

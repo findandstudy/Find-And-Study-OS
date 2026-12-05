@@ -1,3 +1,6 @@
+import { embedProgramWithinScope } from "../lib/embedProgramScope";
+import { respondApplicationEligibilityProblem, ApplicationEligibilityError } from "../lib/applicationEligibilityErrors";
+import { positiveApplicationCommandId } from "../lib/applicationCommandIdentity";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { normalizeEmbedEnquiryMessage } from "../lib/embedEnquiryMessage";
@@ -51,7 +54,7 @@ import { buildDocNameFromParts } from "../lib/docNaming";
 import { recomputeStudentPhoto } from "../lib/studentPhoto";
 import { PgRateLimitStore } from "../lib/pgRateLimiter";
 import { getRateLimitIp } from "../lib/clientIp";
-import { createApplicationForStudent } from "./public-apply";
+import { createApplicationForStudent, precheckProgramEligibility } from "./public-apply";
 import { checkMandatoryDocs, checkMandatoryDocsForStudent, parkApplicationInMissingDocsStage } from "../lib/mandatoryDocs.js";
 import { dispatchNotification } from "../lib/notificationDispatcher.js";
 import { enqueueOnStageChange, maybeEnqueuePortalSubmission } from "../lib/portalAutoTrigger.js";
@@ -1969,6 +1972,17 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
     nationality,
   });
 
+  const selectedProgramId = programId == null || programId === "" ? null : positiveApplicationCommandId(programId);
+  if (programId != null && programId !== "" && !selectedProgramId) { res.status(400).json({error:"Invalid programId"}); return; }
+  try {
+    if (selectedProgramId && !(await embedProgramWithinScope(selectedProgramId,widget.presetFilters))) throw new ApplicationEligibilityError("EMBED_PROGRAM_OUTSIDE_SCOPE");
+    const precheck = await precheckProgramEligibility(selectedProgramId, s(gpa,100), s(languageScore,100), nationality);
+    if (precheck?.quotaError) { res.status(422).json({code:"QUOTA_FULL",error:precheck.quotaError}); return; }
+  } catch (error) {
+    if (respondApplicationEligibilityProblem(res,error)) return;
+    throw error;
+  }
+
   let documentSessionLeadId: number | null = null;
   let preparedDocuments: Awaited<ReturnType<typeof prepareEmbedDocuments>>;
   if (documentSessionToken) {
@@ -2159,6 +2173,8 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
   // ─────────────────────────────────────────────────────────────────────
   let resultStudentId: number | null = null;
   let resultAppId: number | null = null;
+  let resultApplicationStage = "lead";
+  let resultEligibilityReceipt: { id: number; contentHash: string; decision: string } | undefined;
   let embedMissingDocTypes: string[] = [];
   try {
     const normalizedEmail = String(email).toLowerCase().trim();
@@ -2179,7 +2195,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
     //
     // `existingStudentBlocked` prevents the fallthrough new-account path from
     // running (and failing on the unique-email constraint) when we skip here.
-    let existingStudentBlocked = false;
+    let existingStudentBlocked = Boolean(existingUser);
     if (archivedStudent) {
       console.warn(`[EMBED-APPLY] Archived student #${archivedStudent.id} requires an administrator restore (slug=${widget.slug})`);
       existingStudentBlocked = true;
@@ -2199,12 +2215,13 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
       // Create a placeholder user + student record. Account starts inactive
       // and unverified; staff can invite the student later when they want
       // to give them portal access.
+      const created = await db.transaction(async tx => {
       let userId: number;
       if (existingUser) {
         userId = existingUser.id;
       } else {
         const passwordToken = generateSecureToken();
-        const [newUser] = await db.insert(usersTable).values({
+        const [newUser] = await tx.insert(usersTable).values({
           email: normalizedEmail,
           firstName: tlu(firstName, 100)!,
           lastName: tlu(lastName, 100)!,
@@ -2225,7 +2242,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
       let newStudent: typeof studentsTable.$inferSelect;
       const normalizedGender = gender ? String(gender).toLowerCase() : null;
       const safeGender = (normalizedGender === "female" || normalizedGender === "male") ? normalizedGender : null;
-      [newStudent] = await db.insert(studentsTable).values({
+      [newStudent] = await tx.insert(studentsTable).values({
           userId,
           firstName: tlu(firstName, 100)!,
           lastName: tlu(lastName, 100)!,
@@ -2258,17 +2275,29 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
           originDisplayName: enrichedLead?.originDisplayName ?? null,
           originLeadId: result.leadId,
         }).returning();
-      resultStudentId = newStudent.id;
+      const [currentWidget] = await tx.select().from(embedWidgetsTable).where(eq(embedWidgetsTable.id,widget.id)).for("share");
+      if (!currentWidget?.isActive || !checkEmbedAccess(currentWidget,req.query.t as string | undefined) || JSON.stringify(currentWidget.presetFilters) !== JSON.stringify(widget.presetFilters)) throw new ApplicationEligibilityError("EMBED_SCOPE_CHANGED");
+      if (selectedProgramId && !(await embedProgramWithinScope(selectedProgramId,currentWidget.presetFilters,tx,true))) throw new ApplicationEligibilityError("EMBED_PROGRAM_OUTSIDE_SCOPE");
       const newAppResult = await createApplicationForStudent(
         newStudent.id,
-        programId ? parseInt(String(programId), 10) : null,
+        selectedProgramId,
         s(programName, 255),
         s(universityName, 255),
         s(gpa, 20),
         s(languageScore, 100),
         result.leadId,
+        "embed",
+        tx,
       );
+      if (newAppResult.quotaError) throw new ApplicationEligibilityError("QUOTA_FULL");
+      if (!newAppResult.appId) throw new Error("APPLICATION_CREATION_FAILED");
+      return {newStudent,newAppResult};
+      });
+      const {newStudent,newAppResult} = created;
+      resultStudentId = newStudent.id;
       resultAppId = newAppResult.appId;
+      resultApplicationStage = newAppResult.stage ?? "lead";
+      resultEligibilityReceipt = newAppResult.eligibilityReceipt;
     }
 
     // Attach the uploaded documents to the student (and application when one
@@ -2459,7 +2488,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
         .from(applicationsTable)
         .where(eq(applicationsTable.id, resultAppId))
         .limit(1);
-      if (appForPortal) {
+      if (appForPortal && appForPortal.stage !== "eligibility_review") {
         void maybeEnqueuePortalSubmission({
           applicationId: resultAppId,
           studentId: resultStudentId,
@@ -2471,6 +2500,11 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
       }
     }
   } catch (postErr) {
+    if (postErr instanceof ApplicationEligibilityError) {
+      // Keep the already captured lead/documents; never claim that an
+      // application exists after a current catalogue/policy race.
+      if (respondApplicationEligibilityProblem(res,postErr)) return;
+    }
     console.error("[EMBED-APPLY] Post-processing (student/app/auto-convert) failed:", postErr);
   }
 
@@ -2483,7 +2517,8 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
     ...(documentWarnings.length > 0 ? { documentWarnings } : {}),
     ...(embedMissingDocTypes.length > 0
       ? { status: "missing_documents", missing: embedMissingDocTypes }
-      : { status: "inquiry" }),
+      : { status: resultApplicationStage }),
+    ...(resultEligibilityReceipt ? { eligibility: resultEligibilityReceipt } : {}),
   });
 });
 
@@ -4405,7 +4440,7 @@ var TOKEN=(typeof URLSearchParams!=='undefined'?(new URLSearchParams(window.loca
 // on Origin/Referer headers (which reflect the iframe's own api-server origin).
 function addToken(u){if(!TOKEN)return u;var sep=u.indexOf('?')>=0?'&':'?';return u+sep+'t='+encodeURIComponent(TOKEN);}
 var config=null, filters=null, programs=[], meta={}, currentPage=1;
-var formOpen=false, formProgram=null, formSubmitted=false, formLoading=false;
+var formOpen=false, formProgram=null, formSubmitted=false, formLoading=false, formOutcomeStatus=null;
 var programDocs=null;
 var programDocsLoadError=false;
 // Tracks which program ID the current programDocs cache belongs to.
@@ -5500,7 +5535,7 @@ function renderFormContent(prog){
 }
 
 function renderSuccess(){
-  if(MODE==='lead_form')return '<div class="ew-success"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><h3>'+esc(LC.successTitle)+'</h3><p>'+esc(LC.successText)+'</p></div>';
+  if(MODE==='lead_form'||formOutcomeStatus==='lead')return '<div class="ew-success"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><h3>'+esc(LC.successTitle)+'</h3><p>'+esc(LC.successText)+'</p></div>';
   var docCount=Object.keys(uploadedDocs).length;
   var docMsg=docCount>0?' with '+docCount+' document'+(docCount!==1?'s':''):'';
   return '<div class="ew-success"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><h3>Application Submitted!</h3><p>Thank you! Your application'+docMsg+' has been received. We will review it and get back to you shortly.</p></div>';
@@ -5623,7 +5658,7 @@ function showDetailModal(){
     var pid=parseInt(applyBtn.getAttribute('data-apply'));
     closeDetailModal();
     formProgram=programs.find(function(p){return p.id===pid})||null;
-    formOpen=true;formSubmitted=false;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};savedFormData={};leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
+    formOpen=true;formSubmitted=false;formOutcomeStatus=null;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};savedFormData={};leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
     showModal();
     loadProgramDocs(pid,function(){if(formOpen)showModal();});
   });
@@ -6458,9 +6493,11 @@ function handleFormSubmit(e){
       if(d&&d.missingDocuments&&d.missingDocuments.length)formStep='documents';
       throw new Error(d.error||'Submission failed')
     });
-    formSubmitted=true;
-    if(formOpen)showModal();
-    else render(false);
+    return r.json().then(function(outcome){
+      formOutcomeStatus=outcome&&outcome.status;
+      formSubmitted=true;
+      if(formOpen)showModal();else render(false);
+    });
   }).catch(function(err){
     formLoading=false;
     if(formOpen)showModal();else render(false);
@@ -6494,7 +6531,7 @@ function bindEvents(){
       var pid=parseInt(btn.getAttribute('data-apply'));
       formProgram=programs.find(function(p){return p.id===pid})||null;
       applicationSessionId=(window.crypto&&window.crypto.randomUUID)?window.crypto.randomUUID():('app-'+Date.now()+'-'+Math.random().toString(36).slice(2));
-      formOpen=true;formSubmitted=false;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};savedFormData={};leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
+      formOpen=true;formSubmitted=false;formOutcomeStatus=null;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};savedFormData={};leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
       loadProgramDocs(pid,function(){if(formOpen)showModal();else render(false);});
       showModal();
     });

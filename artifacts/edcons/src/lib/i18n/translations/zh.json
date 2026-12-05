@@ -508,7 +508,8 @@
     "aiCouldNotExtract": "AI 无法提取此字段，请手动填写。",
     "applicationSpecificDocuments": "申请专属文件",
     "applicationSpecificDocumentsHint": "为特定申请上传，与学生档案文件分开保存。",
-    "nationality": "国籍"
+    "nationality": "国籍",
+    "appDocLabel_eligibility_review": "等待审核"
   },
   "dashboard": {
     "portal": "门户",
@@ -11957,5 +11958,9 @@
     "save": "保存服务商批准",
     "refresh": "刷新已保存的设置并重新检查。",
     "saved": "批准已保存。集成未更改。"
+  },
+  "applicationEligibility": {
+    "reviewTitle": "申请已收到，等待审核",
+    "reviewDescription": "部分要求需要顾问审核。这并非录取决定。"
   }
 }

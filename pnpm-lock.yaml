@@ -938,6 +938,9 @@ importers:
 
   lib/portal-runner:
     dependencies:
+      '@workspace/api-zod':
+        specifier: workspace:*
+        version: link:../api-zod
       '@workspace/db':
         specifier: workspace:*
         version: link:../db

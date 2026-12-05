@@ -508,7 +508,8 @@
     "aiCouldNotExtract": "AI इस फ़ील्ड को नहीं निकाल सका, कृपया इसे स्वयं भरें।",
     "applicationSpecificDocuments": "आवेदन-विशिष्ट दस्तावेज़",
     "applicationSpecificDocumentsHint": "किसी विशेष आवेदन के लिए अपलोड किए गए, छात्र के प्रोफ़ाइल दस्तावेज़ों से अलग रखे गए हैं।",
-    "nationality": "राष्ट्रीयता"
+    "nationality": "राष्ट्रीयता",
+    "appDocLabel_eligibility_review": "समीक्षा की प्रतीक्षा में"
   },
   "dashboard": {
     "portal": "पोर्टल",
@@ -11957,5 +11958,9 @@
     "save": "मंजूरी सहेजें",
     "refresh": "सहेजी गई सेटिंग ताज़ा करें और फिर जाँचें।",
     "saved": "मंजूरी सहेजी गई। एकीकरण अपरिवर्तित हैं।"
+  },
+  "applicationEligibility": {
+    "reviewTitle": "आवेदन समीक्षा के लिए प्राप्त हुआ",
+    "reviewDescription": "कुछ आवश्यकताओं की सलाहकार द्वारा समीक्षा ज़रूरी है। यह प्रवेश का निर्णय नहीं है।"
   }
 }

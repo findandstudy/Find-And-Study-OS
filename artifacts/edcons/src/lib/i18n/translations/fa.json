@@ -508,7 +508,8 @@
     "aiCouldNotExtract": "هوش مصنوعی نتوانست این فیلد را استخراج کند؛ لطفاً آن را به‌صورت دستی پر کنید.",
     "applicationSpecificDocuments": "مدارک مخصوص این پرونده",
     "applicationSpecificDocumentsHint": "برای یک پرونده‌ی خاص بارگذاری شده و جدا از مدارک پروفایل دانشجو نگهداری می‌شود.",
-    "nationality": "ملیت"
+    "nationality": "ملیت",
+    "appDocLabel_eligibility_review": "در انتظار بررسی"
   },
   "dashboard": {
     "portal": "پورتال",
@@ -11957,5 +11958,9 @@
     "save": "ذخیره تأیید",
     "refresh": "تنظیمات ذخیره‌شده را تازه‌سازی و دوباره بررسی کنید.",
     "saved": "تأیید ذخیره شد. یکپارچه‌سازی‌ها تغییر نکردند."
+  },
+  "applicationEligibility": {
+    "reviewTitle": "درخواست برای بررسی دریافت شد",
+    "reviewDescription": "برخی شرایط نیاز به بررسی مشاور دارند. این تصمیم پذیرش نیست."
   }
 }

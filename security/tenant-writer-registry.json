@@ -2119,6 +2119,14 @@
       "risk": "critical",
       "owner": "Portal Automation",
       "externalPilot": "quarantine"
+    },
+    {
+      "path": "lib/portal-runner/src/admission/applicationEligibilityReceipt.ts",
+      "ownership": "mixed_legacy",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Platform Engineering",
+      "externalPilot": "quarantine"
     }
   ]
 }

@@ -9,6 +9,8 @@ const registryPath = join(repoRoot, "security", "tenant-writer-registry.json");
 const sourceRoots = [
   join(repoRoot, "artifacts", "api-server", "src"),
   join(repoRoot, "artifacts", "portal-automation-worker", "src"),
+  // Shared admission commands are durable writers even outside API routes.
+  join(repoRoot, "lib", "portal-runner", "src", "admission"),
 ];
 
 const surfacePatterns = [

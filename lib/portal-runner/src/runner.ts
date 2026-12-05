@@ -1,3 +1,4 @@
+import { portalExecutionAdmissionGate } from "./admission/portalAdmissionEligibility.js";
 /**
  * runner.ts — orchestrates the adapter login + submit flow for a single
  * portal submission.
@@ -117,6 +118,14 @@ export async function runSubmission(
     memberUniversityId?: number | null;
   },
 ): Promise<RunResult> {
+  async function requireCurrentAdmission() {
+    if (submission.mode !== "real") return;
+    const gate = await portalExecutionAdmissionGate(submission.id,submission.universityKey,profile);
+    if (!gate.ready) throw new Error(`ADMISSION_REVIEW_REQUIRED: ${gate.code}`);
+  }
+  try { await requireCurrentAdmission(); }
+  catch (error) { await cleanup(tempDir); throw error; }
+
   // ----- 0. Preventive nationality-exclusion check ------------------------
   // If the student's nationality is on this university's exclusive-region list
   // the application must go through a specific agency — skip the portal ENTIRELY
@@ -289,6 +298,7 @@ export async function runSubmission(
   }
 
   try {
+    await requireCurrentAdmission();
     session = await adapter.login({ headless: opts?.headless ?? true });
 
     // Inject panel-managed mapping (synonyms / program & country overrides)
@@ -305,6 +315,7 @@ export async function runSubmission(
       ...(memberUniversities !== undefined ? { memberUniversities } : {}),
     };
 
+    await requireCurrentAdmission();
     const result = await adapter.submit(
       session,
       enrichedProfile,

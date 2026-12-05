@@ -1,3 +1,5 @@
+import { normalizeCatalogCurrency as normalizeCourseFinderCurrency } from "@workspace/api-zod/currencies";
+export { normalizeCatalogCurrency as normalizeCourseFinderCurrency } from "@workspace/api-zod/currencies";
 export type CourseFinderProgramVisibility = {
   contacts: boolean;
   internalFees: boolean;
@@ -11,10 +13,7 @@ export type CourseFinderProgramVisibility = {
  * entire React tree with RangeError: Invalid currency code. Keep the catalog
  * row visible without inventing a currency for its fee.
  */
-export function normalizeCourseFinderCurrency(value: unknown): string | null {
-  const code = typeof value === "string" ? value.trim() : "";
-  return /^[A-Za-z]{3}$/.test(code) ? code.toUpperCase() : null;
-}
+
 
 /**
  * Course Finder list rows must never inline the stored university logo.

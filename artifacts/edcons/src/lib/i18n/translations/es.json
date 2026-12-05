@@ -508,7 +508,8 @@
     "aiCouldNotExtract": "La IA no pudo extraer este campo, complétalo manualmente.",
     "applicationSpecificDocuments": "Documentos específicos de la solicitud",
     "applicationSpecificDocumentsHint": "Subidos para una solicitud específica, se mantienen separados de los documentos del perfil del estudiante.",
-    "nationality": "Nacionalidad"
+    "nationality": "Nacionalidad",
+    "appDocLabel_eligibility_review": "Pendiente de revisión"
   },
   "dashboard": {
     "portal": "Portal",
@@ -11957,5 +11958,9 @@
     "save": "Guardar autorización",
     "refresh": "Actualiza los ajustes guardados y revísalos.",
     "saved": "Autorización guardada. Integraciones sin cambios."
+  },
+  "applicationEligibility": {
+    "reviewTitle": "Solicitud recibida para revisión",
+    "reviewDescription": "Algunos requisitos necesitan la revisión de un asesor. Esto no es una decisión de admisión."
   }
 }

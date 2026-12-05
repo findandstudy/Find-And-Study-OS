@@ -235,6 +235,8 @@ export interface SubmitProfile {
   gpa?: number;
   graduationYear?: number;
   languageScore?: number;
+  /** Explicit current catalogue exam code; never inferred from a numeric score. */
+  languageTestCode?: string;
   // Passport validity dates (ISO-8601 "YYYY-MM-DD"). Optional — only portals
   // that require them (e.g. Medipol) use these. Sourced from the CRM student record.
   passportIssueDate?: string;

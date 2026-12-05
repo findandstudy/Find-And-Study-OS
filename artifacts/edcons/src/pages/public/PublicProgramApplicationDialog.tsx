@@ -1,3 +1,5 @@
+import { ApplicationReviewNotice } from "@/components/ApplicationReviewNotice";
+import { applicationReviewPending } from "@/lib/applicationEligibilityOutcome";
 import { useDocumentAiDisclosure } from "@/components/DocumentAiDisclosure";
 import { GpaInput } from "@/components/GpaInput";
 import { splitGpa } from "@workspace/api-zod/grades";
@@ -373,6 +375,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
   const savedStudentUploads = useRef<SavedStudentUploads>(new Map());
   const isLoggedInStudent = !!user && user.role === "student";
   const [step, setStep] = useState<ApplyStep>(studentPortal ? "documents" : "personal");
+  const [reviewPending,setReviewPending] = useState(false);
   const [docs, setDocs] = useState<Record<string, UploadedDoc>>({});
   const [form, setForm] = useState({ ...EMPTY_FORM });
   // SIT student-information questions (Review & Submit step only).
@@ -797,7 +800,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
           toast({ title: t('apply.missingRequired', { docs: missingRequired.map(d => d.label || t(d.labelKey)).join(', ') }), variant: 'destructive' });
           return;
         }
-        await submitOwnProgramApplication({
+        const outcome = await submitOwnProgramApplication({
           programId: program!.id, form, documents: Object.values(docs), uploadedDocumentIds: studentIntakeDocumentIds,
           profileVersion, onProfileSaved: setProfileVersion, applicationSessionKey: applicationSessionRef.current,
         }, { request: customFetch, upload: uploadDocumentFile, register: createDocumentRecord }, savedStudentUploads.current);
@@ -811,6 +814,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
           queryClient.invalidateQueries({ queryKey: ['student-missing-docs'] }),
           queryClient.invalidateQueries({ queryKey: ['student-applications-for-checklist'] }),
         ]);
+        setReviewPending(applicationReviewPending(outcome));
         setStep('success');
         return;
       }
@@ -869,6 +873,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
         return;
       }
 
+      setReviewPending(applicationReviewPending(await resp.json()));
       setStep("success");
     } catch (error) {
       toast(studentPortal ? applicationCreationErrorToast(error, t('apply.failedToSubmit')) : { title: t("apply.failedToSubmit"), variant: "destructive" });
@@ -1136,6 +1141,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
                 {studentPortal ? translateUi(uiLanguage, 'Your application has been submitted for review.') : t("apply.appSubmittedDesc")}
               </p>
             </div>
+            {reviewPending && <ApplicationReviewNotice/>}
             {!studentPortal && <div className="bg-primary/5 border border-primary/20 rounded-xl p-4 w-full text-left">
               <p className="text-sm font-semibold text-foreground mb-2">{t("apply.whatHappensNext")}</p>
               <ul className="text-xs text-muted-foreground space-y-1.5">

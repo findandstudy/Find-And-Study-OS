@@ -1,3 +1,4 @@
+import { ApplicationReviewNotice } from "@/components/ApplicationReviewNotice";
 import { useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
@@ -21,6 +22,7 @@ import { usePipelineStages } from "@/hooks/use-pipeline-stages";
 // from the API and a neutral color/icon — so the progress bar stays in sync
 // with whatever the admin has configured.
 const STAGE_OVERRIDES: Record<string, { tKey: string; color: string; icon: typeof CheckCircle }> = {
+  eligibility_review: {tKey:"apply.appDocLabel_eligibility_review",color:"bg-amber-100 text-amber-800 border-amber-200",icon:Clock},
   final_acceptance_letter: { tKey: "apply.appDocLabel_final_acceptance", color: "bg-emerald-100 text-emerald-800 border-emerald-200", icon: CheckCircle },
   final_acceptance:     { tKey: "apply.appDocLabel_final_acceptance", color: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800", icon: CheckCircle },
   inquiry:              { tKey: "studentDash.stageInquiry",            color: "bg-slate-100 text-slate-700 border-slate-200",         icon: AlertCircle },
@@ -196,6 +198,7 @@ export default function StudentApplications() {
                       </div>
                     </div>
                   </>}>
+                  {app.stage === "eligibility_review" && <div className="px-5 pb-4"><ApplicationReviewNotice/></div>}
                   <StudentApplicationRequests applicationId={app.id} rows={applicationRequests(requests.data??[],app.id)} loading={requests.isLoading} error={requests.isError} retry={()=>{void requests.refetch();}}/>
                   <div className="px-5 pb-4"><StudentApplicationStage stage={app.stage} applicationId={app.id} showLabel={false}/></div>
 

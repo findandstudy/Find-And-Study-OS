@@ -4,7 +4,14 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./admission/studentRegistrationMatching": "./src/admission/studentRegistrationMatching.ts",
+    "./admission/programEligibility": "./src/admission/programEligibility.ts",
+    "./admission/applicationEligibilityContext": "./src/admission/applicationEligibilityContext.ts",
+    "./admission/applicationEligibilityRepository": "./src/admission/applicationEligibilityRepository.ts",
+    "./admission/applicationEligibilityErrors": "./src/admission/applicationEligibilityErrors.ts",
+    "./admission/applicationEligibilityReceipt": "./src/admission/applicationEligibilityReceipt.ts",
+    "./admission/portalAdmissionEligibility": "./src/admission/portalAdmissionEligibility.ts"
   },
   "scripts": {
     "test:fallback": "tsx --test ./scripts/test-fallback.ts",
@@ -20,7 +27,8 @@
     "@workspace/portal-adapters": "workspace:*",
     "drizzle-orm": "catalog:",
     "pdf-lib": "^1.17.1",
-    "sharp": "0.35.5"
+    "sharp": "0.35.5",
+    "@workspace/api-zod": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

@@ -508,7 +508,8 @@
     "welcomeBack": "Chào mừng bạn quay lại, {name}! Thông tin của bạn đã được điền sẵn và các tài liệu đã tải lên trước đây của bạn sẽ được sử dụng lại cho đơn đăng ký này.",
     "docsAlreadyUploaded": "{count} (các) tài liệu từ thư viện của bạn đã sẵn sàng cho đơn đăng ký này — không cần phải tải lên lại.",
     "docsAllOnFile": "Tất cả các tài liệu cần thiết đã có trong hồ sơ. Chúng tôi sẽ sử dụng lại chúng — không cần tải lên.",
-    "nationality": "Quốc tịch"
+    "nationality": "Quốc tịch",
+    "appDocLabel_eligibility_review": "Đang chờ xem xét"
   },
   "dashboard": {
     "portal": "Cổng thông tin",
@@ -11957,5 +11958,9 @@
     "save": "Lưu phê duyệt",
     "refresh": "Làm mới cài đặt đã lưu và xem lại.",
     "saved": "Đã lưu phê duyệt. Tích hợp không đổi."
+  },
+  "applicationEligibility": {
+    "reviewTitle": "Đã nhận đơn để xem xét",
+    "reviewDescription": "Một số yêu cầu cần được cố vấn xem xét. Đây không phải quyết định tuyển sinh."
   }
 }

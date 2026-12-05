@@ -508,7 +508,8 @@
     "welcomeBack": "Bem-vindo de volta, {name}! Suas informações são pré-preenchidas e os documentos carregados anteriormente serão reutilizados para esta inscrição.",
     "docsAlreadyUploaded": "{count} os documentos da sua biblioteca estão prontos para esta inscrição — não há necessidade de reenviá-los.",
     "docsAllOnFile": "Todos os documentos necessários já estão arquivados. Nós os reutilizaremos, sem necessidade de upload.",
-    "nationality": "Nacionalidade"
+    "nationality": "Nacionalidade",
+    "appDocLabel_eligibility_review": "A aguardar análise"
   },
   "dashboard": {
     "portal": "Portal",
@@ -11957,5 +11958,9 @@
     "save": "Guardar aprovação",
     "refresh": "Atualize as definições guardadas e reveja-as.",
     "saved": "Aprovação guardada. Integrações inalteradas."
+  },
+  "applicationEligibility": {
+    "reviewTitle": "Candidatura recebida para análise",
+    "reviewDescription": "Alguns requisitos precisam da análise de um consultor. Isto não é uma decisão de admissão."
   }
 }
