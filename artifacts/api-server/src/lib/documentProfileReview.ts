@@ -25,7 +25,13 @@ export async function requestDocumentProfileReview(tx: Tx, studentId: number, do
   return created.id;
 }
 
-export async function requestStudentEducationReview(tx: Tx, studentId: number, actorUserId: number | null): Promise<number> {
+export async function requestStudentEducationReview(tx: Tx, studentId: number, actorUserId: number | null,
+  expectedBindings?:{agentId:number|null;assignedToId:number|null;branchId:number|null;userId:number|null}): Promise<number> {
+  if(expectedBindings){
+    const [current]=await tx.select({agentId:studentsTable.agentId,assignedToId:studentsTable.assignedToId,branchId:studentsTable.branchId,userId:studentsTable.userId})
+      .from(studentsTable).where(and(eq(studentsTable.id,studentId),isNull(studentsTable.deletedAt))).for("share");
+    if(!current||(["agentId","assignedToId","branchId","userId"] as const).some(key=>current[key]!==expectedBindings[key]))throw new Error("INTAKE_REFRESH_REQUIRED");
+  }
   const docs = await tx.select({ id: documentsTable.id, type: documentsTable.type }).from(documentsTable)
     .where(and(eq(documentsTable.studentId, studentId), isNull(documentsTable.deletedAt)));
   let count = 0;

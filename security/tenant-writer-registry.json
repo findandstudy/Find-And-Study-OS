@@ -220,6 +220,14 @@
       "externalPilot": "quarantine"
     },
     {
+      "path": "artifacts/api-server/src/lib/educationAutoExtract.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Student Documents",
+      "externalPilot": "quarantine"
+    },
+    {
       "path": "artifacts/api-server/src/lib/email.ts",
       "ownership": "mixed_legacy",
       "enforcement": "quarantine_required",

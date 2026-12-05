@@ -13,6 +13,11 @@ const sourceRoots = [
 
 const surfacePatterns = [
   {
+    // Durable commands remain mutation surfaces even when a route delegates its SQL.
+    kind: "durable_document_review_intent",
+    expression: /\b(?:requestDocumentProfileReview|requestStudentEducationReview)\s*\(/g,
+  },
+  {
     kind: "database_orm_write",
     expression: /\b(?:db|tx|conn|pool|client|executor)\s*\.(?:insert|update|delete|execute|query)\s*\(/g,
   },

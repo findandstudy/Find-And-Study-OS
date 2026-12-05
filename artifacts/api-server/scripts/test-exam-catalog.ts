@@ -45,7 +45,8 @@ test("self/staff/agent/education/public/AI persistence routes retain server vali
   for(const name of ["education-records","public-apply","embed","student-document-intake","leads"])assert.match(route(name),/await rejectInvalidExamScores\(/);
   const catalog=route("catalog");assert.match(catalog,/exams\/defaults", requireAuth, requireRole\(\.\.\.MANAGER_ROLES\)/);
   assert.match(catalog,/code is immutable/);assert.match(catalog,/Deactivate an exam instead of deleting/);
-  assert.match(route("ai-extract"),/await normalizeExtractedExamScore/);
+  assert.match(route("student-document-intake"),/await normalizeExtractedExamScore/);
+  assert.doesNotMatch(route("ai-extract"),/\.insert\(educationRecordsTable\)/);
 });
 
 test("exam-specific thresholds never compare IELTS to TOEFL or reject ambiguous historical evidence",()=>{
