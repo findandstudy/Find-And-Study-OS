@@ -27,7 +27,8 @@ import { PasswordSchema } from "../lib/passwordPolicy";
 import { logAudit } from "../lib/auth";
 import { validate, getValidated } from "../middlewares/validate";
 import { consumeEmailVerificationToken, findEmailVerificationRecipient, issueEmailVerificationToken } from "../lib/emailVerificationToken";
-import { evaluateRegistrationCandidate, registrationScoreSnapshot } from "../lib/studentRegistrationMatching";
+import { registrationScoreSnapshot } from "../lib/studentRegistrationMatching";
+import { evaluateProgramEligibility } from "../lib/programEligibility";
 import { registrationIdentitySchema } from "../lib/registrationIdentitySchema";
 import {
   LOGIN_RATE_LIMIT_POINTS,
@@ -61,6 +62,9 @@ const registrationProfileSchema = z.object({
 
 async function selectedProgramMatchesDeclaration(profile: z.infer<typeof registrationProfileSchema>): Promise<boolean> {
   if (!profile.selectedProgramId) return true;
+  if (!profile.nationalityCode) return false;
+  const [nationality] = await db.select({id:countriesTable.id}).from(countriesTable).where(eq(countriesTable.code,profile.nationalityCode)).limit(1);
+  if (!nationality) return false;
   const [program] = await db.select({
     id: programsTable.id,
     degree: programsTable.degree,
@@ -92,7 +96,12 @@ async function selectedProgramMatchesDeclaration(profile: z.infer<typeof registr
       eq(universitiesTable.isActive, true),
       eq(universitiesTable.status, "open"),
     )).limit(1);
-  return Boolean(program && evaluateRegistrationCandidate(profile, program).status !== "not_met");
+  if (!program) return false;
+  const assessment=evaluateProgramEligibility(profile,program,{grades:await loadGradingSystems(),exams:await loadExams(),currencies:[]});
+  // Selected-program declaration is not an application or admission decision.
+  // Academic mismatch remains declared for review; only a known nationality
+  // rejection (or missing nationality) prevents selecting that institution.
+  return assessment.decision!=="nationality_blocked"&&assessment.decision!=="nationality_required";
 }
 
 import { RateLimiterPostgres } from "rate-limiter-flexible";
