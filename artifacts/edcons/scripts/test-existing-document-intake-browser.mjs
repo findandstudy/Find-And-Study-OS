@@ -27,6 +27,7 @@ try{
    else if(url.pathname==="/api/students/me")body=profile;
    else if(url.pathname==="/api/documents")body=[document];
    else if(url.pathname==="/api/students/me/document-intake/requests")body={data:approved?[]:[{id:1,documentId:101,name:document.name}]};
+   else if(url.pathname==="/api/students/me/document-intake/provider-policy")body={hash:"a".repeat(64),providers:[{provider:"anthropic",model:"fixture-primary"},{provider:"openai",model:"fixture-backup"}],fallbackCount:1};
    else if(url.pathname==="/api/students/me/document-intake/preview"){
     const data=route.request().postDataJSON();writes.push({kind:"preview",data});
     body={proposalId:"00000000-0000-4000-8000-000000000001",mode:data.mode,fields:data.mode==="ai"?{gpa:"3.5 / 4",languageScore:"TEST_REVIEW 7.5"}:{},current:profile,documentIds:[101]};
@@ -55,7 +56,7 @@ try{
   }else await dialog.getByRole("button",{name:copy.studentIntake.manual,exact:true}).click();
   await dialog.getByText(copy.studentIntake.review,{exact:true}).waitFor();
   assert.deepEqual(profile,original,"preview must not write the profile");
-  assert.deepEqual(writes[0].data,{documentIds:[101],mode,consent:true});
+  assert.deepEqual(writes[0].data,{documentIds:[101],mode,consent:true,...(mode==="ai"?{providerPolicyHash:"a".repeat(64)}:{})});
   if(mode==="ai"){
    await dialog.getByRole("checkbox",{name:copy.account.gpa,exact:true}).check();
    await dialog.getByRole("checkbox",{name:copy.account.languageScore,exact:true}).check();

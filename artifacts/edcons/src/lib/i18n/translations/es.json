@@ -4188,7 +4188,8 @@
     "providerNotWired": "Este proveedor aún no está integrado en el entorno de ejecución. Guardar funcionará, pero las extracciones fallarán hasta que ingeniería lo habilite. Usa Anthropic por ahora.",
     "normalizeNone": "Sin normalización",
     "normalizeGpa100": "GPA → escala 0-100",
-    "normalizeDateYmd": "Fecha → AAAA-MM-DD"
+    "normalizeDateYmd": "Fecha → AAAA-MM-DD",
+    "scope_student_intake": "Revisión de documentos del estudiante"
   },
   "aiDefault": {
     "sectionSubtitle": "Cuando no hay extractor/persona personalizado activo, se usan estos valores predeterminados integrados. Edítalos para personalizar; restablécelos para volver a los valores originales.",
@@ -11865,7 +11866,8 @@
     "review": "Mi perfil",
     "current": "Perfil",
     "approve": "Guardar cambios",
-    "directSessionRequired": "La lectura con IA y la aprobación del perfil requieren el acceso propio del estudiante. Ver como estudiante solo permite la vista previa."
+    "directSessionRequired": "La lectura con IA y la aprobación del perfil requieren el acceso propio del estudiante. Ver como estudiante solo permite la vista previa.",
+    "providers": "Servicios de IA que pueden leer estos archivos, en orden:"
   },
   "exams": {
     "title": "Exams",
@@ -11936,5 +11938,18 @@
     "tlsFailed": "Falló la conexión SMTP segura. Revise el certificado y el puerto.",
     "dnsFailed": "No se pudo resolver el nombre del servidor SMTP.",
     "timeout": "La prueba SMTP agotó el tiempo de espera."
+  },
+  "documentAiPolicy": {
+    "title": "Proveedores de IA documental",
+    "hint": "Guarda primero el modelo. Cada flujo requiere aprobar sus alternativas; los controles de integración siguen activos.",
+    "savedPrimary": "Proveedor principal guardado",
+    "connection": "Clave de conexión",
+    "backup": "Alternativa",
+    "addBackup": "Añadir alternativa",
+    "noBackup": "Sin alternativas aprobadas.",
+    "confirm": "Autorizo a estos proveedores a procesar documentos en los flujos seleccionados.",
+    "save": "Guardar autorización",
+    "refresh": "Actualiza los ajustes guardados y revísalos.",
+    "saved": "Autorización guardada. Integraciones sin cambios."
   }
 }

@@ -4700,7 +4700,8 @@
     "providerNotWired": "Ushbu xizmat provayderi hali ishlash muhitiga ulanmagan. Sozlamalarni saqlash mumkin, ammo texnik jamoa uni yoqmaguncha ma’lumot ajratib olish ishlamaydi. Hozircha Anthropic xizmatidan foydalaning.",
     "normalizeNone": "Standartlashtirilmasin",
     "normalizeGpa100": "GPA → 0-100 ballik shkala",
-    "normalizeDateYmd": "Sana → YYYY-MM-DD"
+    "normalizeDateYmd": "Sana → YYYY-MM-DD",
+    "scope_student_intake": "Talaba hujjatlarini ko‘rib chiqish"
   },
   "aiDefault": {
     "sectionSubtitle": "Maxsus ma’lumot ajratib oluvchi vosita yoki persona faol bo‘lmasa, ushbu standart sozlamalar ishlatiladi. Moslashtirish uchun tahrirlang; dastlabki, kodda belgilangan qiymatlarga qaytish uchun tiklang.",
@@ -11865,7 +11866,8 @@
     "review": "Mening profilim",
     "current": "Profil",
     "approve": "O‘zgarishlarni saqlash",
-    "directSessionRequired": "AI orqali o‘qish va profilni tasdiqlash uchun talaba o‘z hisobiga kirishi kerak. Talaba sifatida ko‘rish faqat oldindan ko‘rish imkonini beradi."
+    "directSessionRequired": "AI orqali o‘qish va profilni tasdiqlash uchun talaba o‘z hisobiga kirishi kerak. Talaba sifatida ko‘rish faqat oldindan ko‘rish imkonini beradi.",
+    "providers": "Fayllarni o‘qishi mumkin bo‘lgan AI xizmatlari, tartib bilan:"
   },
   "exams": {
     "title": "Exams",
@@ -11936,5 +11938,18 @@
     "tlsFailed": "Xavfsiz SMTP ulanishi bajarilmadi. Sertifikat va portni tekshiring.",
     "dnsFailed": "SMTP serveri nomini aniqlab bo‘lmadi.",
     "timeout": "SMTP ulanishini tekshirish vaqti tugadi."
+  },
+  "documentAiPolicy": {
+    "title": "Hujjat AI provayderlari",
+    "hint": "Avval modelni saqlang. Har bir oqim zaxirasi alohida tasdiqlanadi; integratsiya cheklovlari saqlanadi.",
+    "savedPrimary": "Saqlangan asosiy provayder",
+    "connection": "Ulanish kaliti",
+    "backup": "Zaxira",
+    "addBackup": "Zaxira qo‘shish",
+    "noBackup": "Tasdiqlangan zaxira yo‘q.",
+    "confirm": "Tanlangan oqimlarda bu provayderlarga hujjatlarni qayta ishlashga ruxsat beraman.",
+    "save": "Ruxsatni saqlash",
+    "refresh": "Saqlangan sozlamalarni yangilang va qayta tekshiring.",
+    "saved": "Ruxsat saqlandi. Integratsiyalar o‘zgarmadi."
   }
 }

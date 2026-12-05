@@ -1,9 +1,13 @@
 import { sparsePartial } from "../lib/zodPatch";
 import { Router, type IRouter, json } from "express";
 import { z } from "zod";
+import {createHash} from "node:crypto";
 import { db, aiExtractorsTable, aiExtractorRunsTable, auditLogsTable, embedWidgetsTable } from "@workspace/db";
 import { eq, desc, sql } from "drizzle-orm";
-import { getAnthropicClient, getClaudeConfig } from "@workspace/integrations-anthropic-ai";
+import { documentAiFallbackInputSchema, documentAiFallbackPolicySchema, documentAiTargetSchema, DOCUMENT_AI_SCOPES, DocumentAiFailure } from "../lib/documentAiPolicy";
+import { assertDocumentAiActorCurrent, resolveDocumentAiPlan, executeDocumentAi, documentAiRequestSignal } from "../lib/documentAiRuntime";
+import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
+import { logOperationalError } from "../lib/operationalLog";
 import { requireAuth, requireRole } from "../lib/auth";
 import { ADMIN_ROLES } from "../lib/roles";
 import {
@@ -19,8 +23,9 @@ const jsonBody = json({ limit: "20mb" });
 const configJsonBody = json({ limit: "256kb" });
 
 const FIELD_TYPES = ["string", "number", "date", "boolean", "enum"] as const;
-const SCOPES = ["public_apply", "embed", "staff", "agent"] as const;
+const SCOPES = DOCUMENT_AI_SCOPES;
 const PROVIDERS = ["anthropic", "openai", "gemini"] as const;
+const providerPolicyVersion=(row:unknown)=>createHash("sha256").update(JSON.stringify(row)).digest("hex");
 
 const fieldSchema = z.object({
   key: z.string().min(1).max(80).regex(/^[a-zA-Z][a-zA-Z0-9_]*$/, "key must be camelCase"),
@@ -47,6 +52,8 @@ const extractorSchema = z.object({
     .object({
       globalRules: z.array(z.string().max(2_000)).max(200).optional().default([]),
       perDocType: z.record(z.string().max(120), z.array(z.string().max(2_000)).max(200)).optional().default({}),
+      documentAiConnectionKey:z.string().max(80).optional(),
+      documentAiFallbacks:documentAiFallbackPolicySchema.optional(),
     })
     .default({ globalRules: [], perDocType: {} }),
   scopes: z.array(z.enum(SCOPES)).max(SCOPES.length).default([]),
@@ -93,7 +100,7 @@ router.get(
       res.status(404).json({ error: "Not found" });
       return;
     }
-    res.json({ extractor: ext });
+    res.json({ extractor: {...ext,providerPolicyVersion:providerPolicyVersion(ext)} });
   },
 );
 
@@ -125,6 +132,7 @@ router.post(
       return;
     }
     const data = parsed.data;
+    if(data.rules.documentAiConnectionKey!==undefined||data.rules.documentAiFallbacks!==undefined){res.status(400).json({error:"AI_PROVIDER_APPROVAL_SEPARATE_COMMAND_REQUIRED"});return;}
     if (Buffer.byteLength(JSON.stringify(data), "utf8") > 131_072) {
       res.status(413).json({ error: "AI extractor configuration exceeds 128 KiB" });
       return;
@@ -180,10 +188,18 @@ router.put(
     }
     const updates: Record<string, unknown> = { ...data };
     if (data.temperature != null) updates.temperature = String(data.temperature);
-    const row = await db.transaction(async (tx) => {
+    let row;
+    try {row = await db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('ai-extractor-management'), 0)`);
       const [current] = await tx.select().from(aiExtractorsTable).where(eq(aiExtractorsTable.id, id)).for("update");
       if (!current) return null;
+      if(data.rules){
+        const prior=current.rules as Record<string,unknown>;
+        for(const key of ["documentAiConnectionKey","documentAiFallbacks"] as const){
+          if(data.rules[key]!==undefined&&JSON.stringify(data.rules[key])!==JSON.stringify(prior[key]))throw new Error("AI_PROVIDER_APPROVAL_SEPARATE_COMMAND_REQUIRED");
+        }
+        updates.rules={...prior,...data.rules,documentAiConnectionKey:prior.documentAiConnectionKey,documentAiFallbacks:prior.documentAiFallbacks};
+      }
       if (data.isDefault === true) {
         const scopes = data.scopes ?? current.scopes ?? [];
         await clearOtherDefaultsForScopes(tx, scopes as string[], id);
@@ -192,7 +208,10 @@ router.put(
       await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "update_ai_extractor", resource: "ai_extractor",
         resourceId: id, changes: JSON.stringify({ changedFields: Object.keys(data).sort(), slug: saved.slug, provider: saved.provider, isActive: saved.isActive, isDefault: saved.isDefault }), ipAddress: req.ip || null });
       return saved;
-    });
+    });}catch(error){
+      if(error instanceof Error&&error.message==="AI_PROVIDER_APPROVAL_SEPARATE_COMMAND_REQUIRED"){res.status(400).json({error:error.message});return;}
+      throw error;
+    }
     if (!row) {
       res.status(404).json({ error: "Not found" });
       return;
@@ -200,6 +219,41 @@ router.put(
     res.json({ extractor: row });
   },
 );
+
+const providerPolicyInput=z.object({expectedVersion:z.string().regex(/^[a-f0-9]{64}$/),confirm:z.literal(true),connectionKey:z.string().max(80).optional(),fallbacks:z.array(documentAiFallbackInputSchema).max(2)}).strict();
+router.put("/ai-extractors/:id/document-ai-policy",requireAuth,requireRole(...ADMIN_ROLES),configJsonBody,async(req,res):Promise<void>=>{
+  res.set("Cache-Control","private, no-store");
+  const id=Number(req.params.id),input=providerPolicyInput.safeParse(req.body);
+  if(!Number.isSafeInteger(id)||id<=0||!input.success){res.status(400).json({error:"AI_PROVIDER_POLICY_INVALID"});return;}
+  try {
+    await assertDocumentAiActorCurrent(req,true);
+    const saved=await db.transaction(async tx=>{
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('ai-extractor-management'), 0)`);
+      const [current]=await tx.select().from(aiExtractorsTable).where(eq(aiExtractorsTable.id,id)).for("update");
+      if(!current)throw new Error("AI_EXTRACTOR_NOT_FOUND");
+      if(providerPolicyVersion(current)!==input.data.expectedVersion)throw new Error("AI_PROVIDER_POLICY_REFRESH_REQUIRED");
+      const connectionKey=input.data.connectionKey||(current.provider==="anthropic"?"claude":current.provider);
+      const primary=documentAiTargetSchema.parse({provider:current.provider,connectionKey,model:current.model});
+      const fallbacks=input.data.fallbacks.map(item=>({...item,approvedBy:req.user!.id,approvedAt:new Date().toISOString()}));
+      const policy=documentAiFallbackPolicySchema.parse({schemaVersion:1,fallbacks});
+      if(policy.fallbacks.some(item=>item.provider===primary.provider&&item.connectionKey===primary.connectionKey&&item.model===primary.model))throw new Error("AI_PROVIDER_POLICY_INVALID");
+      const rules={...current.rules,documentAiConnectionKey:connectionKey,documentAiFallbacks:policy};
+      await assertDocumentAiActorCurrent(req,true);
+      const [row]=await tx.update(aiExtractorsTable).set({rules}).where(eq(aiExtractorsTable.id,id)).returning();
+      await tx.insert(auditLogsTable).values({userId:req.user!.id,action:"approve_document_ai_policy",resource:"ai_extractor",resourceId:id,
+        changes:JSON.stringify({schemaVersion:1,fallbacks:policy.fallbacks.map(({provider,connectionKey,model,scopes})=>({provider,connectionKey,model,scopes}))}),ipAddress:req.ip||null});
+      return row;
+    });
+    res.json({extractor:{...saved,providerPolicyVersion:providerPolicyVersion(saved)}});
+  }catch(error){
+    const code=error instanceof Error?error.message:"";
+    if(error instanceof DocumentAiFailure&&error.code==="POLICY"){res.status(403).json({error:"AI_DIRECT_ADMIN_SESSION_REQUIRED"});return;}
+    if(error instanceof z.ZodError||code==="AI_PROVIDER_POLICY_INVALID"){res.status(400).json({error:"AI_PROVIDER_POLICY_INVALID"});return;}
+    if(code==="AI_PROVIDER_POLICY_REFRESH_REQUIRED"){res.status(409).json({error:code});return;}
+    if(code==="AI_EXTRACTOR_NOT_FOUND"){res.status(404).json({error:code});return;}
+    logOperationalError("documents.operation_failed",error);res.status(503).json({error:"AI_PROVIDER_POLICY_UNAVAILABLE"});
+  }
+});
 
 // Delete
 router.delete(
@@ -247,6 +301,10 @@ router.post(
   jsonBody,
   async (req, res): Promise<void> => {
     const id = Number(req.params.id);
+    res.set("Cache-Control","private, no-store");
+    if(!Number.isSafeInteger(id)||id<=0){res.status(400).json({error:"Invalid id"});return;}
+    if(!isLiveIntegrationsEnabled()){res.status(503).json({error:"AI_DOCUMENT_UNAVAILABLE"});return;}
+    try{await assertDocumentAiActorCurrent(req,true);}catch{res.status(403).json({error:"AI_DIRECT_ADMIN_SESSION_REQUIRED"});return;}
     const ext = await getExtractorById(id);
     if (!ext) {
       res.status(404).json({ error: "Not found" });
@@ -256,27 +314,13 @@ router.post(
       documents: Array<{ type: "image" | "pdf"; data: string; mediaType: string; label: string }>;
       lang?: string;
     };
-    if (!Array.isArray(documents) || documents.length === 0) {
+    if (!Array.isArray(documents) || documents.length === 0 || documents.length > 5) {
       res.status(400).json({ error: "No documents provided" });
-      return;
-    }
-    if (ext.provider !== "anthropic") {
-      res.status(400).json({
-        error: `Provider "${ext.provider}" is not yet wired into the runtime. Switch the provider to "anthropic" or contact engineering to enable additional providers.`,
-      });
-      return;
-    }
-    let anthropic;
-    try {
-      anthropic = await getAnthropicClient();
-      await getClaudeConfig();
-    } catch (e: any) {
-      res.status(503).json({ error: e?.message || "AI integration not configured" });
       return;
     }
     const prompt = buildExtractionPrompt(ext, { lang });
     const content: any[] = [{ type: "text", text: prompt }];
-    for (const d of documents.slice(0, 4)) {
+    for (const d of documents) {
       content.push({ type: "text", text: `\n--- Document: ${d.label} ---` });
       if (d.type === "image") {
         const allowed = ["image/jpeg", "image/png", "image/gif", "image/webp"];
@@ -288,11 +332,11 @@ router.post(
     }
     const start = Date.now();
     try {
-      const msg = await anthropic.messages.create({
-        model: ext.model,
-        max_tokens: ext.maxTokens,
-        messages: [{ role: "user", content }],
-      });
+      const configuration=await resolveDocumentAiPlan({scope:"staff",testExtractorId:id});
+      if(configuration.extractor.updatedAt.getTime()!==ext.updatedAt.getTime())throw new Error("AI_PROVIDER_POLICY_REFRESH_REQUIRED");
+      const result=await executeDocumentAi({scope:"staff",testExtractorId:id,plan:configuration.plan,blocks:content,maxTokens:ext.maxTokens,signal:documentAiRequestSignal(req,res),
+        authorize:()=>assertDocumentAiActorCurrent(req,true)});
+      const msg={content:[{type:"text",text:result.text}],usage:{input_tokens:result.promptTokens,output_tokens:result.completionTokens}};
       const text = msg.content.find((b: any) => b.type === "text") as any;
       let extracted: any = {};
       try {
@@ -321,7 +365,7 @@ router.post(
         },
       });
     } catch (e: any) {
-      res.status(500).json({ error: e?.message || "Extraction failed" });
+      logOperationalError("documents.operation_failed",e);res.status(503).json({error:"AI_DOCUMENT_UNAVAILABLE"});
     }
   },
 );

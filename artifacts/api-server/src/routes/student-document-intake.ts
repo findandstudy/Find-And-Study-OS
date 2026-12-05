@@ -8,11 +8,10 @@ import { invalidGpaPath } from "@workspace/api-zod/grades";
 import { invalidExamPath } from "@workspace/api-zod/exams";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { requireAuth, requireRole } from "../lib/auth";
-import { requireDirectStudentConsent } from "../lib/studentConsentSession";
+import { requireDirectStudentConsent, hasDirectStudentConsent } from "../lib/studentConsentSession";
 import { PgRateLimitStore } from "../lib/pgRateLimiter";
 import { loadDocumentBytes } from "../lib/documentBytes";
-import { getDocumentAiConnection } from "../lib/documentAiConnection";
-import { resolveWebsiteAiIntegration } from "../lib/websiteAiIntegration";
+import { resolveDocumentAiPlan, executeDocumentAi, assertDocumentAiActorCurrent, documentAiRequestSignal } from "../lib/documentAiRuntime";
 import { documentAiScheduler } from "../lib/aiLaneScheduler";
 import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
 import { EXTRACT_PROMPT } from "../lib/extractPrompt";
@@ -26,7 +25,7 @@ let activeAiPreviews=0;
 let syntheticAiPreviews=0;
 const windowMs = 15 * 60_000;
 const limiter = rateLimit({ windowMs, max: 10, store: new PgRateLimitStore(windowMs, "student-intake"), keyGenerator: req => `user:${req.user!.id}`, standardHeaders: true, legacyHeaders: false });
-const previewInput = z.object({ documentIds: z.array(z.number().int().positive()).min(1).max(5).refine(v => new Set(v).size === v.length), mode: z.enum(["ai", "manual"]), consent: z.literal(true) }).strict();
+const previewInput = z.object({ documentIds: z.array(z.number().int().positive()).min(1).max(5).refine(v => new Set(v).size === v.length), mode: z.enum(["ai", "manual"]), consent: z.literal(true), providerPolicyHash:z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict();
 const documentTypes = z.record(z.string().regex(/^[1-9][0-9]*$/),z.enum(["passport","diploma","transcript","photo","language_certificate","cv","motivation_letter","recommendation","other"]));
 const approveInput = z.object({ proposalId: z.string().uuid(), changes: intakeFields, documentTypes: documentTypes.default({}), consent: z.literal(true), reviewOnly:z.boolean().default(false) }).strict();
 const evidenceHash = (docs: any[]) => createHash("sha256").update(JSON.stringify(docs.map(d => [d.id, d.fileKey, d.mimeType, d.type, d.sizeBytes, d.status, d.reviewedBy, d.sourceStageDocumentId]).sort((a,b) => a[0]-b[0]))).digest("hex");
@@ -47,6 +46,14 @@ router.get("/students/me/document-intake/requests", requireAuth, requireRole("st
     .where(and(eq(documentProfileReviewsTable.studentId, student.id), isNull(documentProfileReviewsTable.approvedAt)))
     .orderBy(documentProfileReviewsTable.createdAt, documentProfileReviewsTable.id).limit(50);
   res.json({ data: rows });
+});
+
+router.get("/students/me/document-intake/provider-policy",requireAuth,requireRole("student"),async(_req,res):Promise<void>=>{
+  res.set("Cache-Control","private, no-store");
+  try {
+    const {plan}=await resolveDocumentAiPlan({scope:"student_intake"});
+    res.json({hash:plan.hash,providers:plan.targets.map(({provider,model})=>({provider,model})),fallbackCount:plan.targets.length-1});
+  }catch{res.status(503).json({error:"INTAKE_AI_UNAVAILABLE"});}
 });
 
 router.post("/students/me/document-intake/preview", requireAuth, requireRole("student"), async (req,res,next): Promise<void> => {
@@ -97,26 +104,21 @@ router.post("/students/me/document-intake/preview", requireAuth, requireRole("st
       const exams=await loadExams(),grades=await loadGradingSystems();
       content.push({type:"text",text:"Preserve GPA on the printed scale as numerator / denominator; never convert it to percent or guess a missing denominator. For languageScore use CODE SCORE only when the printed exam title uniquely matches a listed exam. Otherwise keep the printed text for student review. Return null for absent facts. Current exam names/codes: "+JSON.stringify(exams.filter(x=>x.isActive).map(x=>({name:x.value,rule:x.metadata})))+". Current grading systems: "+JSON.stringify(grades.filter(x=>x.isActive).map(x=>({name:x.value,rule:x.metadata})))});
       // Pinned synthetic bytes are checked before credentials or any provider call.
-      const config=await resolveWebsiteAiIntegration();
-      if(!config)throw new Error("INTAKE_AI_UNAVAILABLE");
+      const configuration=await resolveDocumentAiPlan({scope:"student_intake"});
       if(synthetic)syntheticAiPreviews++;
-      const text = await documentAiScheduler.run({ laneKey: "student-document", connectionKey: config.provider }, async () => {
-        if(config.provider!=="openai"){
-          const connection=await getDocumentAiConnection("claude",{fallbackToDefault:false});
-          const result=await connection.client.messages.create({model:connection.model||"claude-sonnet-4-6",max_tokens:2048,messages:[{role:"user",content}]});
-          if(result.stop_reason!=="end_turn")throw new Error("INTAKE_AI_UNAVAILABLE");
-          return result.content.filter(b=>b.type==="text").map(b=>b.type==="text"?b.text:"").join("");
-        }
-        const blocks=content.map(b=>b.type==="text"?{type:"input_text",text:b.text}:b.type==="document"?{type:"input_file",filename:"student-document.pdf",file_data:`data:${b.source.media_type};base64,${b.source.data}`}:{type:"input_image",image_url:`data:${b.source.media_type};base64,${b.source.data}`});
-        const result=await fetch("https://api.openai.com/v1/responses",{method:"POST",redirect:"error",signal:AbortSignal.timeout(45_000),headers:{"Content-Type":"application/json",Authorization:`Bearer ${config.apiKey}`},body:JSON.stringify({model:config.model||"gpt-4.1",input:[{role:"user",content:blocks}],max_output_tokens:2048,store:false})});
-        if(!result.ok){await result.body?.cancel();throw new Error("INTAKE_AI_UNAVAILABLE");}
-        const reader=result.body?.getReader();if(!reader)throw new Error("INTAKE_AI_UNAVAILABLE");
-        const chunks:Uint8Array[]=[];let bytes=0;
-        try{for(;;){const part=await reader.read();if(part.done)break;bytes+=part.value.length;if(bytes>262144)throw new Error("INTAKE_RESPONSE_LIMIT");chunks.push(part.value);}}finally{await reader.cancel();}
-        const body=JSON.parse(Buffer.concat(chunks).toString());
-        if(body.status!=="completed"||!Array.isArray(body.output)||body.output.some((x:any)=>!["message","reasoning"].includes(x.type)))throw new Error("INTAKE_AI_UNAVAILABLE");
-        return body.output.flatMap((x:any)=>x.content??[]).filter((x:any)=>x.type==="output_text").map((x:any)=>x.text??"").join("") as string;
-      });
+      const result=await documentAiScheduler.run({laneKey:"student-document",connectionKey:configuration.plan.targets[0].connectionKey},()=>executeDocumentAi({
+        scope:"student_intake",plan:configuration.plan,blocks:content,maxTokens:2048,consentHash:input.data.providerPolicyHash,signal:documentAiRequestSignal(req,res),
+        syntheticAllowed:()=>!!synthetic&&!!studentIntakeSyntheticPolicy(process.env,req.user!,student.id),
+        authorize:async()=>{
+          await assertDocumentAiActorCurrent(req);
+          if(!await hasDirectStudentConsent(req))throw new Error("INTAKE_DIRECT_STUDENT_SESSION_REQUIRED");
+          const currentStudent=await ownStudent(req.user!.id);
+          if(currentStudent?.id!==student.id)throw new Error("INTAKE_CONFLICT");
+          const currentDocs=await ownDocuments(student.id,input.data.documentIds);
+          if(currentDocs.length!==docs.length||evidenceHash(currentDocs)!==evidence)throw new Error("INTAKE_CONFLICT");
+        },
+      }));
+      const text=result.text;
       if(!text)throw new Error("INTAKE_AI_UNAVAILABLE");
       const match = text.match(/\{[\s\S]*\}/);
       const raw=match ? JSON.parse(match[0]) : {};

@@ -4700,7 +4700,8 @@
     "providerNotWired": "Questo provider non è ancora collegato al runtime. Il salvataggio funzionerà, ma le estrazioni falliranno finché la progettazione non lo consentirà. Utilizza Anthropic per ora.",
     "normalizeNone": "Nessuna normalizzazione",
     "normalizeGpa100": "GPA → scala 0-100",
-    "normalizeDateYmd": "Data → AAAA-MM-GG"
+    "normalizeDateYmd": "Data → AAAA-MM-GG",
+    "scope_student_intake": "Revisione dei documenti studente"
   },
   "aiDefault": {
     "sectionSubtitle": "Quando nessun estrattore/persona personalizzato è attivo, vengono utilizzate queste impostazioni predefinite integrate. Modifica per personalizzare; ripristina per ripristinare i valori originali codificati.",
@@ -11865,7 +11866,8 @@
     "review": "Il mio profilo",
     "current": "Profilo",
     "approve": "Salva modifiche",
-    "directSessionRequired": "La lettura IA e l’approvazione del profilo richiedono l’accesso personale dello studente. La visualizzazione come studente consente solo l’anteprima."
+    "directSessionRequired": "La lettura IA e l’approvazione del profilo richiedono l’accesso personale dello studente. La visualizzazione come studente consente solo l’anteprima.",
+    "providers": "Servizi IA che possono leggere questi file, in ordine:"
   },
   "exams": {
     "title": "Exams",
@@ -11936,5 +11938,18 @@
     "tlsFailed": "Connessione SMTP sicura non riuscita. Controlla certificato e porta.",
     "dnsFailed": "Impossibile risolvere il nome del server SMTP.",
     "timeout": "Tempo del test SMTP scaduto."
+  },
+  "documentAiPolicy": {
+    "title": "Fornitori IA per documenti",
+    "hint": "Salva prima il modello. Ogni flusso richiede l’approvazione dei fornitori di riserva; i controlli restano attivi.",
+    "savedPrimary": "Fornitore principale salvato",
+    "connection": "Chiave di connessione",
+    "backup": "Riserva",
+    "addBackup": "Aggiungi riserva",
+    "noBackup": "Nessuna riserva approvata.",
+    "confirm": "Autorizzo questi fornitori a elaborare documenti per i flussi selezionati.",
+    "save": "Salva approvazione",
+    "refresh": "Aggiorna le impostazioni salvate e ricontrolla.",
+    "saved": "Approvazione salvata. Integrazioni invariate."
   }
 }

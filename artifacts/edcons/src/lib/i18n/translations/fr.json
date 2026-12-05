@@ -4239,7 +4239,8 @@
     "providerNotWired": "Ce fournisseur n'est pas encore intégré à l'environnement d'exécution. L'enregistrement fonctionnera, mais les extractions échoueront tant que l'équipe technique ne l'aura pas activé. Utilisez Anthropic pour le moment.",
     "normalizeNone": "Aucune normalisation",
     "normalizeGpa100": "Moyenne → échelle 0-100",
-    "normalizeDateYmd": "Date → AAAA-MM-JJ"
+    "normalizeDateYmd": "Date → AAAA-MM-JJ",
+    "scope_student_intake": "Revue des documents étudiants"
   },
   "aiDefault": {
     "sectionSubtitle": "Lorsqu'aucun extracteur/persona personnalisé n'est actif, ces paramètres par défaut intégrés sont utilisés. Modifiez-les pour les personnaliser ou réinitialisez-les aux valeurs d'origine.",
@@ -11865,7 +11866,8 @@
     "review": "Mon profil",
     "current": "Profil",
     "approve": "Enregistrer",
-    "directSessionRequired": "La lecture IA et la validation du profil nécessitent la connexion personnelle de l’étudiant. Le mode étudiant permet uniquement un aperçu."
+    "directSessionRequired": "La lecture IA et la validation du profil nécessitent la connexion personnelle de l’étudiant. Le mode étudiant permet uniquement un aperçu.",
+    "providers": "Services IA pouvant lire ces fichiers, dans l’ordre :"
   },
   "exams": {
     "title": "Exams",
@@ -11936,5 +11938,18 @@
     "tlsFailed": "Échec de la connexion SMTP sécurisée. Vérifiez le certificat et le port.",
     "dnsFailed": "Le nom du serveur SMTP n’a pas pu être résolu.",
     "timeout": "Le test SMTP a expiré."
+  },
+  "documentAiPolicy": {
+    "title": "Fournisseurs IA de documents",
+    "hint": "Enregistrez le modèle avant tout. Chaque flux exige une approbation distincte des secours ; les contrôles restent actifs.",
+    "savedPrimary": "Fournisseur principal enregistré",
+    "connection": "Clé de connexion",
+    "backup": "Secours",
+    "addBackup": "Ajouter un secours",
+    "noBackup": "Aucun secours approuvé.",
+    "confirm": "J’autorise ces fournisseurs à traiter les documents pour les flux sélectionnés.",
+    "save": "Enregistrer l’approbation",
+    "refresh": "Actualisez les réglages enregistrés puis vérifiez-les.",
+    "saved": "Approbation enregistrée. Intégrations inchangées."
   }
 }

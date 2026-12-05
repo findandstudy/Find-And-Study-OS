@@ -4188,7 +4188,8 @@
     "providerNotWired": "此提供商尚未接入运行时。保存可正常进行，但在工程团队启用前提取将失败。目前请使用 Anthropic。",
     "normalizeNone": "不进行标准化",
     "normalizeGpa100": "GPA → 0-100 制",
-    "normalizeDateYmd": "日期 → YYYY-MM-DD"
+    "normalizeDateYmd": "日期 → YYYY-MM-DD",
+    "scope_student_intake": "学生文档审核"
   },
   "aiDefault": {
     "sectionSubtitle": "当没有自定义提取器/角色处于活跃状态时，将使用这些内置默认值。编辑以自定义；重置以恢复原始硬编码值。",
@@ -11865,7 +11866,8 @@
     "review": "我的资料",
     "current": "个人资料",
     "approve": "保存更改",
-    "directSessionRequired": "AI读取授权和个人资料确认需要学生本人登录。以学生身份查看时仅可预览。"
+    "directSessionRequired": "AI读取授权和个人资料确认需要学生本人登录。以学生身份查看时仅可预览。",
+    "providers": "可能读取这些文件的 AI 服务，按顺序排列："
   },
   "exams": {
     "title": "Exams",
@@ -11936,5 +11938,18 @@
     "tlsFailed": "安全 SMTP 连接失败。请检查证书和端口。",
     "dnsFailed": "无法解析 SMTP 主机名。",
     "timeout": "SMTP 连接测试超时。"
+  },
+  "documentAiPolicy": {
+    "title": "文档 AI 服务商",
+    "hint": "请先保存模型。每个流程的备用服务商都需单独批准；集成限制保持有效。",
+    "savedPrimary": "已保存的主要服务商",
+    "connection": "连接标识",
+    "backup": "备用服务商",
+    "addBackup": "添加备用服务商",
+    "noBackup": "尚未批准备用服务商。",
+    "confirm": "我批准这些服务商为所选流程处理文档。",
+    "save": "保存服务商批准",
+    "refresh": "刷新已保存的设置并重新检查。",
+    "saved": "批准已保存。集成未更改。"
   }
 }

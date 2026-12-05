@@ -212,6 +212,22 @@
       "externalPilot": "quarantine"
     },
     {
+      "path": "artifacts/api-server/src/lib/documentAiRuntime.ts",
+      "ownership": "mixed_legacy",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Student Documents",
+      "externalPilot": "quarantine"
+    },
+    {
+      "path": "artifacts/api-server/src/lib/documentAiTransport.ts",
+      "ownership": "external_integration",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Student Documents",
+      "externalPilot": "quarantine"
+    },
+    {
       "path": "artifacts/api-server/src/lib/documentProfileReview.ts",
       "ownership": "tenant_owned",
       "enforcement": "quarantine_required",

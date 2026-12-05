@@ -68,11 +68,12 @@ test("expiration, bounded retention and foreign document classification fail clo
 });
 test("routes bind actor, evidence and explicit approval; provider policy is checked before reading bytes",()=>{
   const source=readFileSync(new URL("../src/routes/student-document-intake.ts",import.meta.url),"utf8");
-  assert.equal((source.match(/requireAuth, requireRole\("student"\)/g)||[]).length,3);
+  assert.equal((source.match(/requireAuth,\s*requireRole\("student"\)/g)||[]).length,4);
   assert.match(source,/!isLiveIntegrationsEnabled\(\)&&!synthetic/);
   assert.match(source,/db.select\(documentMetadata\)/);
   assert.match(source,/length\(\$\{documentsTable.fileData\}\) <= 6990508/);
-  assert.ok(source.indexOf("!isLiveIntegrationsEnabled()")<source.indexOf('await resolveWebsiteAiIntegration()'));
+  const preview=source.slice(source.indexOf('router.post("/students/me/document-intake/preview"'));
+  assert.ok(preview.indexOf("!isLiveIntegrationsEnabled()")>=0&&preview.indexOf("await resolveDocumentAiPlan(")>preview.indexOf("!isLiveIntegrationsEnabled()"));
   assert.ok(source.indexOf("!isLiveIntegrationsEnabled()")<source.indexOf("await loadDocumentBytes"));
   assert.match(source,/eq\(studentsTable.userId, req.user!\.id\)/);
   assert.match(source,/maxBytes: 5 \* 1024 \* 1024, readTimeoutMs: 10_000/);
@@ -99,7 +100,8 @@ test("synthetic AI permission is staging-only, expiring, actor/student/byte-boun
   assert.equal(studentIntakeSyntheticPolicy(env,{...actor,role:"admin"},12,now),null);
   assert.equal(studentIntakeSyntheticPolicy(env,{...actor,email:"real@example.com"},12,now),null);
   const source=readFileSync(new URL("../src/routes/student-document-intake.ts",import.meta.url),"utf8");
-  assert.ok(source.indexOf("synthetic.hashes.includes(hash)")<source.indexOf('await resolveWebsiteAiIntegration()'));
+  const preview=source.slice(source.indexOf('router.post("/students/me/document-intake/preview"'));
+  assert.ok(preview.indexOf("synthetic.hashes.includes(hash)")>=0&&preview.indexOf("await resolveDocumentAiPlan(")>preview.indexOf("synthetic.hashes.includes(hash)"));
   assert.match(source,/syntheticAiPreviews>=2/);
   assert.match(source,/normalizeExtractedGpa\(raw.gpaRaw/);
   assert.match(source,/normalizeExtractedExamScore\(raw.languageScore/);

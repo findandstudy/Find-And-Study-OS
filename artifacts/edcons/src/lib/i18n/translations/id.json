@@ -4189,7 +4189,8 @@
     "providerNotWired": "Penyedia ini belum terhubung ke runtime. Penyimpanan akan berfungsi, tetapi ekstraksi akan gagal sampai tim teknik mengaktifkannya. Gunakan Anthropic untuk saat ini.",
     "normalizeNone": "Tanpa normalisasi",
     "normalizeGpa100": "GPA → skala 0-100",
-    "normalizeDateYmd": "Tanggal → YYYY-MM-DD"
+    "normalizeDateYmd": "Tanggal → YYYY-MM-DD",
+    "scope_student_intake": "Tinjauan dokumen mahasiswa"
   },
   "aiDefault": {
     "sectionSubtitle": "Ketika tidak ada ekstraktor/persona kustom yang aktif, nilai default bawaan ini digunakan. Edit untuk menyesuaikan; reset untuk kembali ke nilai hardcoded asli.",
@@ -11866,7 +11867,8 @@
     "review": "Profil Saya",
     "current": "Profil",
     "approve": "Simpan perubahan",
-    "directSessionRequired": "Pembacaan AI dan persetujuan profil memerlukan login siswa sendiri. Melihat sebagai siswa hanya mengizinkan pratinjau."
+    "directSessionRequired": "Pembacaan AI dan persetujuan profil memerlukan login siswa sendiri. Melihat sebagai siswa hanya mengizinkan pratinjau.",
+    "providers": "Layanan AI yang dapat membaca berkas ini, berurutan:"
   },
   "exams": {
     "title": "Exams",
@@ -11937,5 +11939,18 @@
     "tlsFailed": "Koneksi SMTP aman gagal. Periksa sertifikat dan port.",
     "dnsFailed": "Nama host SMTP tidak dapat ditemukan.",
     "timeout": "Pengujian SMTP melewati batas waktu."
+  },
+  "documentAiPolicy": {
+    "title": "Penyedia AI dokumen",
+    "hint": "Simpan model terlebih dahulu. Cadangan memerlukan persetujuan terpisah per alur; batas integrasi tetap berlaku.",
+    "savedPrimary": "Penyedia utama tersimpan",
+    "connection": "Kunci koneksi",
+    "backup": "Cadangan",
+    "addBackup": "Tambah cadangan",
+    "noBackup": "Belum ada cadangan disetujui.",
+    "confirm": "Saya menyetujui penyedia ini memproses dokumen untuk alur yang dipilih.",
+    "save": "Simpan persetujuan",
+    "refresh": "Muat ulang pengaturan tersimpan dan tinjau kembali.",
+    "saved": "Persetujuan tersimpan. Integrasi tidak berubah."
   }
 }

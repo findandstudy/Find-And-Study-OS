@@ -4641,7 +4641,8 @@
     "providerNotWired": "Bu sağlayıcı henüz çalıştırma katmanına bağlı değil. Kaydetme çalışır ama belge çıkarımı başarısız olur. Şimdilik Anthropic'i kullanın.",
     "normalizeNone": "Normalleştirme yok",
     "normalizeGpa100": "Not → 0-100 ölçeği",
-    "normalizeDateYmd": "Tarih → YYYY-AA-GG"
+    "normalizeDateYmd": "Tarih → YYYY-AA-GG",
+    "scope_student_intake": "Öğrenci belge incelemesi"
   },
   "aiDefault": {
     "sectionSubtitle": "Özel extractor/persona aktif değilken bu yerleşik varsayılanlar kullanılır. Düzenleyerek özelleştirebilir, Sıfırla ile orijinal kodlanmış değere dönebilirsiniz.",
@@ -11865,7 +11866,8 @@
     "review": "Profilim",
     "current": "Profil",
     "approve": "Değişiklikleri Kaydet",
-    "directSessionRequired": "AI okuma izni ve profil onayı için öğrencinin kendi girişi gerekir. Öğrenci olarak görüntüleme yalnız önizleme sağlar."
+    "directSessionRequired": "AI okuma izni ve profil onayı için öğrencinin kendi girişi gerekir. Öğrenci olarak görüntüleme yalnız önizleme sağlar.",
+    "providers": "Bu dosyaları okuyabilecek AI hizmetleri, sırasıyla:"
   },
   "exams": {
     "title": "Exams",
@@ -11936,5 +11938,18 @@
     "tlsFailed": "Güvenli SMTP bağlantısı kurulamadı. Sertifika ve portu kontrol edin.",
     "dnsFailed": "SMTP sunucu adı çözümlenemedi.",
     "timeout": "SMTP bağlantı testi zaman aşımına uğradı."
+  },
+  "documentAiPolicy": {
+    "title": "Belge AI sağlayıcıları",
+    "hint": "Önce modeli kaydedin. Yedekler her akış için ayrı onay gerektirir; entegrasyon kapıları korunur.",
+    "savedPrimary": "Kayıtlı birincil sağlayıcı",
+    "connection": "Bağlantı anahtarı",
+    "backup": "Yedek",
+    "addBackup": "Yedek ekle",
+    "noBackup": "Onaylanmış yedek yok.",
+    "confirm": "Seçili akışlarda belgelerin bu sağlayıcılarca işlenmesini onaylıyorum.",
+    "save": "Sağlayıcı onayını kaydet",
+    "refresh": "Kayıtlı ayarları yenileyip tekrar inceleyin.",
+    "saved": "Sağlayıcı onayı kaydedildi. Entegrasyonlar değişmedi."
   }
 }

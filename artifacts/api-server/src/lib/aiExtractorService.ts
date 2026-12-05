@@ -6,7 +6,7 @@ import {
   readDefaultConfig,
 } from "./aiDefaultConfigs";
 
-export type ExtractorScope = "public_apply" | "embed" | "staff" | "agent";
+export type ExtractorScope = "public_apply" | "embed" | "staff" | "agent" | "student_intake";
 
 export const FALLBACK_EXTRACTOR: AiExtractor = {
   id: 0,
@@ -30,7 +30,7 @@ export const FALLBACK_EXTRACTOR: AiExtractor = {
   updatedAt: new Date(0),
 } as AiExtractor;
 
-async function getFallbackExtractor(): Promise<AiExtractor> {
+async function getFallbackExtractor(strict=false): Promise<AiExtractor> {
   try {
     const [systemPromptCfg, fieldsCfg, rulesCfg] = await Promise.all([
       readDefaultConfig("extractor.builtin.systemPrompt"),
@@ -43,7 +43,8 @@ async function getFallbackExtractor(): Promise<AiExtractor> {
       fields: Array.isArray(fieldsCfg.fields) ? fieldsCfg.fields : HARDCODED_EXTRACTOR_FIELDS,
       rules: { globalRules: Array.isArray(rulesCfg.globalRules) ? rulesCfg.globalRules : HARDCODED_EXTRACTOR_RULES },
     };
-  } catch {
+  } catch (error) {
+    if(strict)throw error;
     return FALLBACK_EXTRACTOR;
   }
 }
@@ -58,7 +59,7 @@ async function getFallbackExtractor(): Promise<AiExtractor> {
  * Extractors that do not list the scope are NEVER applied to that scope —
  * this avoids leaking, say, a "staff" extractor onto "public_apply" traffic.
  */
-export async function getActiveExtractor(scope: ExtractorScope, preferredId?: number | null): Promise<AiExtractor> {
+export async function getActiveExtractor(scope: ExtractorScope, preferredId?: number | null, strict=false): Promise<AiExtractor> {
   try {
     if (preferredId && Number.isInteger(preferredId) && preferredId > 0) {
       const [preferred] = await db
@@ -75,6 +76,7 @@ export async function getActiveExtractor(scope: ExtractorScope, preferredId?: nu
       ) {
         return preferred;
       }
+      if(strict)throw new Error("AI_EXTRACTOR_SCOPE_UNAVAILABLE");
     }
     const rows = await db
       .select()
@@ -82,10 +84,11 @@ export async function getActiveExtractor(scope: ExtractorScope, preferredId?: nu
       .where(eq(aiExtractorsTable.isActive, true))
       .orderBy(desc(aiExtractorsTable.isDefault), desc(aiExtractorsTable.updatedAt));
     const inScope = rows.filter((r) => Array.isArray(r.scopes) && (r.scopes as string[]).includes(scope));
-    if (inScope.length === 0) return getFallbackExtractor();
+    if (inScope.length === 0) return getFallbackExtractor(strict);
     const def = inScope.find((r) => r.isDefault);
     return def ?? inScope[0];
-  } catch {
+  } catch (error) {
+    if(strict)throw error;
     return getFallbackExtractor();
   }
 }

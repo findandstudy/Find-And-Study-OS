@@ -4700,7 +4700,8 @@
     "providerNotWired": "Bu üpjün ediji entek işleýiş ulgamyna birikdirilmedi. Ýatda saklamak işlär, emma tehniki topar ony işjeňleşdirýänçä maglumat çykarmak başa barmaz. Häzirlikçe Anthropic ulanyň.",
     "normalizeNone": "Birmeňzeş görnüşe getirme ýok",
     "normalizeGpa100": "Ortaça baha → 0-100 şkalasy",
-    "normalizeDateYmd": "Sene → YYYY-MM-DD"
+    "normalizeDateYmd": "Sene → YYYY-MM-DD",
+    "scope_student_intake": "Talyp resminamalaryny barlamak"
   },
   "aiDefault": {
     "sectionSubtitle": "Ýörite maglumat çykaryjy ýa-da özüni alyp baryş nusgasy işjeň bolmasa, ulgamda öňünden kesgitlenen şu sazlamalar ulanylýar. Özüňize laýyklaşdyrmak üçin üýtgediň; koda berkidilen asyl bahalara dolanmak üçin başky ýagdaýa gaýtaryň.",
@@ -11865,7 +11866,8 @@
     "review": "Meniň profilim",
     "current": "Profil",
     "approve": "Üýtgeşmeleri ýatda sakla",
-    "directSessionRequired": "AI okamagyna rugsat bermek we profili tassyklamak üçin talyp öz hasabyna girmeli. Talyp hökmünde görmek diňe deslapky syna mümkinçilik berýär."
+    "directSessionRequired": "AI okamagyna rugsat bermek we profili tassyklamak üçin talyp öz hasabyna girmeli. Talyp hökmünde görmek diňe deslapky syna mümkinçilik berýär.",
+    "providers": "Faýllary okap biljek AI hyzmatlary, tertip boýunça:"
   },
   "exams": {
     "title": "Exams",
@@ -11936,5 +11938,18 @@
     "tlsFailed": "Howpsuz SMTP baglanyşygy şowsuz. Sertifikaty we porty barlaň.",
     "dnsFailed": "SMTP serweriniň ady çözüp bolmady.",
     "timeout": "SMTP baglanyşyk synagynyň wagty gutardy."
+  },
+  "documentAiPolicy": {
+    "title": "Resminama AI üpjün edijileri",
+    "hint": "Ilki modeli ýatda saklaň. Her akymyň ätiýaçlyk üpjün edijisi aýratyn tassyklanýar; integrasiýa çäkleri saklanýar.",
+    "savedPrimary": "Ýatda saklanan esasy üpjün ediji",
+    "connection": "Birikme açary",
+    "backup": "Ätiýaçlyk",
+    "addBackup": "Ätiýaçlyk goş",
+    "noBackup": "Tassyklanan ätiýaçlyk ýok.",
+    "confirm": "Saýlanan akymlarda bu üpjün edijileriň resminamalary işlemegine rugsat berýärin.",
+    "save": "Rugsady ýatda sakla",
+    "refresh": "Ýatda saklanan sazlamalary täzeläp, gaýtadan barlaň.",
+    "saved": "Rugsat saklandy. Integrasiýalar üýtgemedi."
   }
 }
