@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n } from "@/hooks/use-i18n";
+import { LegacyOutboxPanel } from "@/components/LegacyOutboxPanel";
 import { healthCopy, issueCopy } from "./system-health/copy";
 import { appendHealthHistory, createHealthReader, healthHref, healthIsStale, healthNumber, healthRefreshEnabled, healthSummary, type CheckKey, type DisplayState, type HealthHistory, type HealthResponse, type MetricRecord } from "./system-health/model";
 
@@ -168,6 +169,7 @@ export default function SystemHealthPage() {
     {history.length > 0 && <Card data-testid="health-history"><CardHeader><CardTitle className="text-base">{copy.observations}</CardTitle><p className="text-xs text-muted-foreground">{copy.historyNote}</p></CardHeader><CardContent>
       <div className="overflow-x-auto"><table className="w-full text-start text-sm"><caption className="sr-only">{copy.observations}</caption><thead><tr className="border-b"><th scope="col" className="pb-2 pe-4 text-start">{copy.checked}</th><th scope="col" className="pb-2 pe-4 text-start">{copy.state}</th><th scope="col" className="pb-2 pe-4 text-start">{copy.findings}</th><th scope="col" className="pb-2 text-start">{copy.latency}</th></tr></thead><tbody>{[...history].reverse().map((entry, index) => <tr key={`${entry.checkedAt}-${index}`} className="border-b last:border-0"><td className="py-2 pe-4 whitespace-nowrap">{date(entry.checkedAt)}</td><td className="py-2 pe-4">{copy.states[entry.state]}</td><td className="py-2 pe-4">{number(entry.issueCount)}</td><td className="py-2">{number(entry.latencyMs, " ms")}</td></tr>)}</tbody></table></div>
     </CardContent></Card>}
+    <LegacyOutboxPanel />
     <Card><CardHeader><CardTitle className="text-base">{copy.limits}</CardTitle></CardHeader><CardContent><p className="text-sm text-muted-foreground">{copy.limitsNote}</p></CardContent></Card>
   </div>;
 }

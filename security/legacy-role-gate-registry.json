@@ -8,13 +8,13 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1047,
-    "requireAuth": 828,
+    "routeRegistrations": 1049,
+    "requireAuth": 831,
     "requireRole": 534,
     "requirePermission": 85,
     "requireScope": 0,
     "directRoleChecks": 38,
-    "authOnlyRouteCandidates": 137,
+    "authOnlyRouteCandidates": 139,
     "publicRouteCandidates": 312
   },
   "files": [
@@ -680,7 +680,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/index.ts",
-      "sha256": "37e73fa883c5106fd6d69483324b893a40060d6a7eb86dee5a05e3851bbdf8bb",
+      "sha256": "9b2c93355c3420ccb8b86b6d89cc424de8bf21ab4ed832ae2d1751539fa0ff4f",
       "routeRegistrations": 0,
       "requireAuth": 0,
       "requireRole": 0,
@@ -752,6 +752,21 @@
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
       "note": "Route-local review required before corridor migration."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/legacyOutboxOperator.ts",
+      "sha256": "fed8d2d61e6af77b1c8c9fe99efdc5a592831c6dc1f937a379515d344103792f",
+      "routeRegistrations": 2,
+      "requireAuth": 3,
+      "requireRole": 0,
+      "requirePermission": 0,
+      "requireScope": 0,
+      "directRoleChecks": 0,
+      "authOnlyRouteCandidates": 2,
+      "publicRouteCandidates": 0,
+      "enforcement": "legacy_quarantine",
+      "owner": "Platform Engineering",
+      "note": "Direct session only; fresh locked active Super Admin and settings revocations in lockOutboxOperator. Worker lease fencing, no external-claim replay, single retry receipt, same-transaction audit; legacy quarantine remains."
     },
     {
       "path": "artifacts/api-server/src/routes/messageCampaigns.ts",
