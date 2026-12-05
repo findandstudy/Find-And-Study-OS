@@ -260,7 +260,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/auth.ts",
-      "sha256": "a71f2d3bb647b6ecf2ffb8a7803b4e91d73f1522566114b2f24b59d6303978aa",
+      "sha256": "10c66936692d333dd8204046090ad7bc20b3cb668f493e43dcc0943d9d0f6bb9",
       "routeRegistrations": 10,
       "requireAuth": 0,
       "requireRole": 0,
@@ -1190,7 +1190,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/studentRegistrationMatching.ts",
-      "sha256": "a3e81ccd90be9765e6277999b256622363e2d62d17003964c3038e650ca77c18",
+      "sha256": "02aeb375a745b0406c3cd94bbe884c8dc988a7b1f1d8151edbf489d81059b357",
       "routeRegistrations": 1,
       "requireAuth": 0,
       "requireRole": 0,

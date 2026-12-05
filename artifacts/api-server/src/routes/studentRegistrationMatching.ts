@@ -1,16 +1,19 @@
-import { rejectInvalidExamScores } from "../lib/examCatalog";
+import { rejectInvalidExamScores, loadExams, loadGradingSystems } from "../lib/examCatalog";
 import { Router, type IRouter } from "express";
 import { and, eq, sql, or, ilike, inArray } from "drizzle-orm";
 import { z } from "zod/v4";
-import { db, programsTable, universitiesTable, countriesTable } from "@workspace/db";
-import { evaluateRegistrationCandidate } from "../lib/studentRegistrationMatching";
+import { db, programsTable, universitiesTable, countriesTable, catalogOptionsTable } from "@workspace/db";
+import { evaluateProgramEligibility, freezeProgramAlternatives } from "../lib/programEligibility";
 import { publicStudentMatchingLimiter } from "../lib/limiters";
 
 const router: IRouter = Router();
 
 const code = z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/);
 const answersSchema = z.object({
-  nationalityCode: code.optional(),
+  nationalityCode: code,
+  selectedProgramId: z.number().int().positive().optional(),
+  languageTestDate: z.string().datetime().optional(),
+  languageSubscores: z.record(z.string(),z.number().finite().min(0).max(1000)).optional(),
   educationCountryCode: code.optional(),
   completedEducationLevel: z.string().trim().min(1).max(80).optional(),
   targetEducationLevel: z.string().trim().min(1).max(80).optional(),
@@ -25,13 +28,23 @@ const answersSchema = z.object({
 }).strict();
 
 router.post("/public/student-registration/matches", publicStudentMatchingLimiter, async (req, res): Promise<void> => {
+  res.setHeader("Cache-Control", "private, no-store");
   const parsed = answersSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "INVALID_MATCHING_PROFILE", fields: parsed.error.issues.map(issue => issue.path.join(".")) });
     return;
   }
   if(await rejectInvalidExamScores(res,parsed.data))return;
-  const answers = parsed.data;
+  const {selectedProgramId,...answers} = parsed.data;
+  res.setHeader("Cache-Control", "private, no-store");
+  const [country] = await db.select({code:countriesTable.code}).from(countriesTable).where(eq(countriesTable.code,answers.nationalityCode)).limit(1);
+  if (!country) { res.status(400).json({error:"NATIONALITY_UNKNOWN"}); return; }
+  const [grades,exams,currencies] = await Promise.all([
+    loadGradingSystems(),loadExams(),
+    db.select({value:catalogOptionsTable.value}).from(catalogOptionsTable).where(and(eq(catalogOptionsTable.category,"currency"),eq(catalogOptionsTable.isActive,true))),
+  ]);
+  const catalogs={grades,exams,currencies:currencies.map(row=>row.value)};
+  const evaluatedAt=new Date();
   const conditions = [
     eq(programsTable.isActive, true),
     eq(universitiesTable.isActive, true),
@@ -47,12 +60,7 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
   }
   if (answers.preferredCountryCodes.length) conditions.push(inArray(countriesTable.code, answers.preferredCountryCodes));
   if (answers.preferredFields.length) conditions.push(or(...answers.preferredFields.map(field => ilike(programsTable.field, field)))!);
-  if (answers.nationalityCode) conditions.push(or(
-    sql`${universitiesTable.nationalityPolicy} <> 'restricted'`,
-    sql`not (${universitiesTable.admissionSourceUrl} like 'https://%' and ${universitiesTable.admissionVerifiedAt} <= now() and ${universitiesTable.admissionValidUntil} >= now())`,
-    sql`${universitiesTable.acceptedNationalityCodes} @> ${JSON.stringify([answers.nationalityCode])}::jsonb`,
-  )!);
-  const candidates = await db.select({
+  const selectCandidates = () => db.select({
     id: programsTable.id,
     name: programsTable.name,
     universityId: universitiesTable.id,
@@ -63,6 +71,7 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
     degree: programsTable.degree,
     field: programsTable.field,
     language: programsTable.language,
+    feeType: programsTable.feeType,
     tuitionFee: programsTable.tuitionFee,
     discountedFee: programsTable.discountedFee,
     currency: programsTable.currency,
@@ -84,18 +93,36 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
   }).from(programsTable)
     .innerJoin(universitiesTable, eq(programsTable.universityId, universitiesTable.id))
     .leftJoin(countriesTable, sql`lower(trim(${countriesTable.name})) = lower(trim(${universitiesTable.country}))`)
-    .where(and(...conditions))
+;
+  const candidates = await selectCandidates().where(and(...conditions))
     .orderBy(universitiesTable.name, programsTable.name)
     .limit(1000);
 
+  const asProgram=(row:typeof candidates[number])=>({...row,fee:row.discountedFee??row.tuitionFee});
   const evaluated = candidates.map(row => {
-    const match = evaluateRegistrationCandidate(answers, {
-      ...row,
-      fee: row.discountedFee ?? row.tuitionFee,
-    });
-    return { ...row, ...match };
+    const assessment=evaluateProgramEligibility(answers,asProgram(row),catalogs,evaluatedAt);
+    return {...row,...assessment,status:assessment.decision==="compatible"?"compatible" as const:assessment.decision==="nationality_blocked"||assessment.decision==="nationality_required"?"not_met" as const:"review_required" as const};
   });
-  const visible = evaluated.filter(row => row.status !== "not_met").slice(0, 100);
+  // A declaration below an academic threshold can still be selected for adviser
+  // review. It creates no application or portal-submission authority here.
+  const allowed=evaluated.filter(row=>row.status!=="not_met");
+  const visible = allowed.slice(0, 100);
+  let preview:ReturnType<typeof freezeProgramAlternatives>|null=null;
+  let previewAlternativeSearchLimited=false;
+  if (selectedProgramId) {
+    const [selected]=await selectCandidates().where(and(eq(programsTable.id,selectedProgramId),eq(programsTable.isActive,true),eq(universitiesTable.isActive,true),eq(universitiesTable.status,"open"))).limit(1);
+    if (!selected) {res.status(422).json({error:"SELECTED_PROGRAM_UNAVAILABLE"});return;}
+    const assessment=evaluateProgramEligibility(answers,asProgram(selected),catalogs,evaluatedAt);
+    if (assessment.decision==="nationality_blocked"||assessment.decision==="nationality_required") {res.status(422).json({error:"SELECTED_PROGRAM_NATIONALITY_NOT_ACCEPTED"});return;}
+    const alternatives=await selectCandidates().where(and(
+      eq(programsTable.isActive,true),eq(universitiesTable.isActive,true),eq(universitiesTable.status,"open"),
+      sql`lower(trim(${programsTable.name})) = lower(trim(${selected.name}))`,
+      sql`lower(trim(${programsTable.language})) = lower(trim(${selected.language}))`,
+      sql`lower(trim(${universitiesTable.country})) = lower(trim(${selected.country}))`,
+    )).orderBy(programsTable.id).limit(1000);
+    preview=freezeProgramAlternatives({selected:asProgram(selected),answers,candidates:alternatives.map(asProgram),catalogs,now:evaluatedAt});
+    previewAlternativeSearchLimited=alternatives.length===1000;
+  }
   const destinationMap = new Map<string, { code: string; name: string; compatible: number; reviewRequired: number }>();
   for (const row of visible) {
     if (!row.countryCode) continue;
@@ -106,6 +133,7 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
   }
   res.setHeader("Cache-Control", "private, no-store");
   res.json({
+    preview,
     destinations: [...destinationMap.values()].sort((a, b) => a.name.localeCompare(b.name)),
     programs: visible,
     meta: {
@@ -113,7 +141,8 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
       compatible: evaluated.filter(row => row.status === "compatible").length,
       reviewRequired: evaluated.filter(row => row.status === "review_required").length,
       excluded: evaluated.filter(row => row.status === "not_met").length,
-      truncated: candidates.length === 1000 || visible.length === 100,
+      truncated: candidates.length === 1000 || allowed.length > 100,
+      alternativeSearchLimited: previewAlternativeSearchLimited,
     },
   });
 });

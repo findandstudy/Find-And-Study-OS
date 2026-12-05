@@ -91,15 +91,18 @@ function degreeMatches(target: string, degree: string): boolean {
   return (aliases[requested] ?? [requested]).some(alias => available.includes(alias));
 }
 
-function hasCurrentEvidence(source: unknown, verifiedAt: unknown, validUntil: unknown, now: Date): boolean {
-  if (typeof source !== "string" || !source.trim()) return false;
+export function hasCurrentAdmissionEvidence(source: unknown, verifiedAt: unknown, validUntil: unknown, now: Date): boolean {
+  if (typeof source !== "string" || !source.trim() || source.length > 2000) return false;
   try {
-    if (new URL(source).protocol !== "https:") return false;
+    const url = new URL(source);
+    if (url.protocol !== "https:" || url.username || url.password || !url.hostname) return false;
   } catch {
     return false;
   }
-  const verified = new Date(verifiedAt as string | number | Date);
-  const valid = new Date(validUntil as string | number | Date);
+  if (!(verifiedAt instanceof Date || typeof verifiedAt === "string" && verifiedAt.trim())
+    || !(validUntil instanceof Date || typeof validUntil === "string" && validUntil.trim())) return false;
+  const verified = new Date(verifiedAt);
+  const valid = new Date(validUntil);
   return Number.isFinite(verified.getTime()) && verified.getTime() <= now.getTime()
     && Number.isFinite(valid.getTime()) && valid.getTime() >= now.getTime();
 }
@@ -117,7 +120,7 @@ export function evaluateRegistrationCandidate(
     : { code: "target_level_not_met", outcome: "fail", detail: candidate.degree });
   const nationality = code(answers.nationalityCode);
   const policy = clean(candidate.nationalityPolicy) || "unknown";
-  const nationalityEvidenceCurrent = hasCurrentEvidence(
+  const nationalityEvidenceCurrent = hasCurrentAdmissionEvidence(
     candidate.nationalitySourceUrl,
     candidate.nationalityVerifiedAt,
     candidate.nationalityValidUntil,
@@ -133,7 +136,7 @@ export function evaluateRegistrationCandidate(
       : { code: "nationality_not_accepted", outcome: "fail" });
   } else reasons.push({ code: "nationality_policy_unverified", outcome: "review" });
 
-  const requirementEvidenceCurrent = hasCurrentEvidence(
+  const requirementEvidenceCurrent = hasCurrentAdmissionEvidence(
     candidate.requirementSourceUrl,
     candidate.requirementVerifiedAt,
     candidate.requirementValidUntil,
