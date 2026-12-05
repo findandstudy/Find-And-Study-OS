@@ -11962,5 +11962,13 @@
   "applicationEligibility": {
     "reviewTitle": "Başvuru inceleme için alındı",
     "reviewDescription": "Bazı koşullar danışman incelemesi gerektiriyor. Bu bir kabul kararı değildir."
+  },
+  "applicantSearch": {
+    "nationality": "Uyruk",
+    "choose": "Uyruk seçin",
+    "explanation": "Önce başvuranın uyruğunu seçin. Doğrulanmamış kabul koşulları inceleme gerektirir.",
+    "profile": "Öğrenci profilinden alındı. Uyruğu My Profile bölümünden değiştirebilirsiniz.",
+    "error": "Başvuran bilgisi yüklenemedi.",
+    "record": "Lead kaydındaki uyruk kullanılıyor."
   }
 }

@@ -1,3 +1,4 @@
+import { applicantNationalityContext, courseFinderNationalityScope, NationalitySearchError } from "../lib/courseFinderNationality";
 import { currentApplicationAgencyAuthority } from "../lib/applicationAgencyAuthority";
 import { respondApplicationEligibilityProblem } from "../lib/applicationEligibilityErrors";
 import { assessStudentApplicationEligibility, assertReviewableApplicationIntent } from "../lib/applicationEligibilityRepository";
@@ -170,7 +171,22 @@ function parseNonNegativeInt(raw: string | undefined): number | null {
   return n;
 }
 
+router.get("/course-finder/applicant-context", async (req, res): Promise<void> => {
+  res.setHeader("Cache-Control", "private, no-store");
+  try { res.json(await applicantNationalityContext(req)); }
+  catch (error) {
+    if (error instanceof NationalitySearchError) { res.status(error.status).json({ error: error.code }); return; }
+    res.status(500).json({ error: "APPLICANT_CONTEXT_UNAVAILABLE" });
+  }
+});
+
 router.get("/course-finder", async (req, res): Promise<void> => {
+  let nationalityScope: Awaited<ReturnType<typeof courseFinderNationalityScope>>;
+  try { nationalityScope = await courseFinderNationalityScope(req); }
+  catch (error) {
+    if (error instanceof NationalitySearchError) { res.status(error.status).json({ error: error.code }); return; }
+    res.status(500).json({ error: "APPLICANT_CONTEXT_UNAVAILABLE" }); return;
+  }
   try { parseCourseFinderDetailContext(req.query); } catch {
     res.status(400).json({ error: "INVALID_DETAIL_UNIVERSITY_CONTEXT" }); return;
   }
@@ -192,6 +208,7 @@ router.get("/course-finder", async (req, res): Promise<void> => {
   const offset = detailScope ? (pageNum - 1) * limitNum : pagination.offset;
 
   const conditions = [eq(programsTable.isActive, true)];
+  if (nationalityScope?.condition) conditions.push(nationalityScope.condition);
   const publicPolicy = await resolveCourseFinderPolicy(req);
   addPublicCatalogConditions(conditions, publicPolicy);
   if (detailScope?.eligibility) conditions.push(detailScope.eligibility);
@@ -299,7 +316,7 @@ router.get("/course-finder", async (req, res): Promise<void> => {
     page: String(pageNum),
     limit: String(limitNum),
   });
-  const cacheKey = `${getPublicCatalogCacheGeneration()}:${detailScope?.key ?? "default"}:${policyKey}:${visibilityKey}:locale=${contentLocale}:${requestKey}`;
+  const cacheKey = `${getPublicCatalogCacheGeneration()}:${detailScope?.key ?? "default"}:${policyKey}:${nationalityScope?.key ?? "catalogue"}:${visibilityKey}:locale=${contentLocale}:${requestKey}`;
   // Verified detail-card evidence can expire without a catalogue mutation.
   // Keep in-flight coalescing, but never replay its completed price projection.
   const cached = publicDetailRequest ? undefined : courseFinderListCache.get(cacheKey);
@@ -456,10 +473,11 @@ export function buildProgramFacetConditions(
   excludeKey?:
     | "country" | "city" | "universityType" | "universityId"
     | "level" | "language" | "field" | "fee" | "search",
-  opts?: { fuzzyField?: boolean; publicPolicy?: PublicCatalogPolicy | null; detailScope?: Awaited<ReturnType<typeof detailReadScope>> },
+  opts?: { fuzzyField?: boolean; publicPolicy?: PublicCatalogPolicy | null; detailScope?: Awaited<ReturnType<typeof detailReadScope>>; nationalityCondition?: import("drizzle-orm").SQL },
 ) {
   const conditions = [eq(programsTable.isActive, true)];
   addPublicCatalogConditions(conditions, opts?.publicPolicy ?? null);
+  if (opts?.nationalityCondition) conditions.push(opts.nationalityCondition);
   if (opts?.detailScope) {
     conditions.push(eq(programsTable.universityId, opts.detailScope.universityId));
     if (opts.detailScope.eligibility) conditions.push(opts.detailScope.eligibility);
@@ -536,13 +554,14 @@ router.get("/course-finder/filters", async (req, res): Promise<void> => {
     res.status(400).json({ error: "INVALID_DETAIL_UNIVERSITY_CONTEXT" }); return;
   }
   try {
+    const nationalityScope = await courseFinderNationalityScope(req);
     const detailScope = await detailReadScope(req.query);
     const params = req.query as Record<string, string | undefined>;
     const publicPolicy = await resolveCourseFinderPolicy(req);
     const policyKey = publicPolicy
       ? `public:${publicCatalogPolicyCacheKey(publicPolicy)}`
       : "internal";
-    const cacheKey = `${getPublicCatalogCacheGeneration()}:${detailScope?.key ?? "default"}:${policyKey}:${courseFinderFilterCacheKey(params)}`;
+    const cacheKey = `${getPublicCatalogCacheGeneration()}:${detailScope?.key ?? "default"}:${policyKey}:${nationalityScope?.key ?? "catalogue"}:${courseFinderFilterCacheKey(params)}`;
     const cached = courseFinderFilterCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       res.setHeader("Cache-Control", "private, no-cache");
@@ -560,7 +579,7 @@ router.get("/course-finder/filters", async (req, res): Promise<void> => {
       enabled: true,
       execute: async (): Promise<CourseFinderFilterPayload> => {
         const join = eq(programsTable.universityId, universitiesTable.id);
-        const policyOpts = { publicPolicy, detailScope };
+        const policyOpts = { publicPolicy, detailScope, nationalityCondition: nationalityScope?.condition };
         const wCountry = buildProgramFacetConditions(params, "country", policyOpts);
         const wCity = buildProgramFacetConditions(params, "city", policyOpts);
         const wType = buildProgramFacetConditions(params, "universityType", policyOpts);
@@ -639,7 +658,8 @@ router.get("/course-finder/filters", async (req, res): Promise<void> => {
     );
     res.json(payload);
   } catch (err: any) {
-    console.error("[course-finder/filters] failed:", err?.message || err);
+    if (err instanceof NationalitySearchError) { res.status(err.status).json({ error: err.code }); return; }
+    console.error("[course-finder/filters] failed");
     res.status(500).json({ error: "Failed to load filters" });
   }
 });

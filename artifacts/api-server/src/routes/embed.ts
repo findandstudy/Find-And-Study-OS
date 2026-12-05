@@ -1,3 +1,6 @@
+import { applicantSearchCopy } from "../lib/applicantSearchCopy";
+import { applicantNationalityContext, courseFinderNationalityScope, NationalitySearchError } from "../lib/courseFinderNationality";
+import { nationalityCodeFromCatalog } from "@workspace/api-zod/nationalities";
 import { embedProgramWithinScope } from "../lib/embedProgramScope";
 import { respondApplicationEligibilityProblem, ApplicationEligibilityError } from "../lib/applicationEligibilityErrors";
 import { positiveApplicationCommandId } from "../lib/applicationCommandIdentity";
@@ -1487,6 +1490,35 @@ router.get("/public/embed/:slug/config", async (req, res): Promise<void> => {
   });
 });
 
+async function embedApplicantContext(req: import("express").Request, slug: string) {
+  if (req.query.studentId !== undefined || req.query.leadId !== undefined) throw new NationalitySearchError(400, "INVALID_NATIONALITY_CONTEXT");
+  const context = await applicantNationalityContext(req);
+  const token = req.headers["x-embed-document-session"];
+  if (token === undefined) return context;
+  if (typeof token !== "string" || token.length > 4096) throw new NationalitySearchError(403, "APPLICANT_CONTEXT_UNAVAILABLE");
+  const session = verifyEmbedLeadDocumentSessionToken(getEmbedSigningSecret(), token, slug);
+  if (!session) throw new NationalitySearchError(403, "APPLICANT_CONTEXT_UNAVAILABLE");
+  const [lead] = await db.select({ nationality: sql<string | null>`left(${leadsTable.nationality},161)`, source: leadsTable.source, convertedStudentId: leadsTable.convertedStudentId }).from(leadsTable)
+    .where(and(eq(leadsTable.id, session.leadId), isNull(leadsTable.deletedAt)));
+  if (!lead || lead.source !== `embed:${slug}` || lead.convertedStudentId) throw new NationalitySearchError(403, "APPLICANT_CONTEXT_UNAVAILABLE");
+  const known = nationalityCodeFromCatalog(lead.nationality, context.countries);
+  return { ...context, nationalityCode: known ?? context.nationalityCode, source: known ? "lead" as const : context.source };
+}
+
+router.get("/public/embed/:slug/applicant-context", async (req, res): Promise<void> => {
+  const slug = String(req.params.slug);
+  const [widget] = await db.select().from(embedWidgetsTable).where(and(eq(embedWidgetsTable.slug, slug), eq(embedWidgetsTable.isActive, true)));
+  if (!widget) { res.status(404).json({ error: "Widget not found" }); return; }
+  if (!checkEmbedAccess(widget, req.query.t as string | undefined)) { res.status(403).json({ error: "Invalid or expired embed token" }); return; }
+  setEmbedCors(res, widget, req.headers.origin);
+  res.setHeader("Cache-Control", "private, no-store");
+  try { res.json(await embedApplicantContext(req, slug)); }
+  catch (error) {
+    if (error instanceof NationalitySearchError) { res.status(error.status).json({ error: error.code }); return; }
+    res.status(500).json({ error: "APPLICANT_CONTEXT_UNAVAILABLE" });
+  }
+});
+
 router.get("/public/embed/:slug/programs", async (req, res): Promise<void> => {
   const slug = String(req.params.slug);
   const [widget] = await db.select().from(embedWidgetsTable).where(and(eq(embedWidgetsTable.slug, slug), eq(embedWidgetsTable.isActive, true)));
@@ -1507,7 +1539,14 @@ router.get("/public/embed/:slug/programs", async (req, res): Promise<void> => {
   const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
   const offset = (pageNum - 1) * limitNum;
 
+  let nationalityScope: Awaited<ReturnType<typeof courseFinderNationalityScope>>;
+  try { nationalityScope = await courseFinderNationalityScope(req, true, await embedApplicantContext(req, slug)); }
+  catch (error) {
+    if (error instanceof NationalitySearchError) { res.status(error.status).json({ error: error.code }); return; }
+    res.status(500).json({ error: "APPLICANT_CONTEXT_UNAVAILABLE" }); return;
+  }
   const conditions = [eq(programsTable.isActive, true)];
+  if (nationalityScope?.condition) conditions.push(nationalityScope.condition);
   const universityScope = resolveEmbedUniversityScope(presetFilters);
 
   function applyFilter(filterKey: string, userValue: string | undefined, applyFn: (val: string) => void) {
@@ -1628,11 +1667,13 @@ router.get("/public/embed/:slug/filters", async (req, res): Promise<void> => {
     const presetFilters = (widget.presetFilters || {}) as Record<string, any>;
     const universityScope = resolveEmbedUniversityScope(presetFilters);
     const userParams = req.query as Record<string, string | undefined>;
+    const nationalityScope = await courseFinderNationalityScope(req, true, await embedApplicantContext(req, slug));
     const join = eq(programsTable.universityId, universitiesTable.id);
 
     type FacetKey = "country" | "city" | "universityType" | "universityId" | "level" | "language" | "field" | "fee";
     function buildWhere(excludeKey?: FacetKey) {
       const c = [eq(programsTable.isActive, true)];
+      if (nationalityScope?.condition) c.push(nationalityScope.condition);
 
       // Preset filters always apply (even on their own facet) — admin
       // pinned them and the visitor cannot override.
@@ -1713,7 +1754,8 @@ router.get("/public/embed/:slug/filters", async (req, res): Promise<void> => {
       feeRange: { min: feeRange[0]?.min ?? 0, max: feeRange[0]?.max ?? 100000 },
     });
   } catch (err: any) {
-    console.error("[embed/filters] failed:", err?.message || err);
+    if (err instanceof NationalitySearchError) { res.status(err.status).json({ error: err.code }); return; }
+    console.error("[embed/filters] failed");
     res.status(500).json({ error: "Failed to load filters" });
   }
 });
@@ -4440,6 +4482,10 @@ var TOKEN=(typeof URLSearchParams!=='undefined'?(new URLSearchParams(window.loca
 // on Origin/Referer headers (which reflect the iframe's own api-server origin).
 function addToken(u){if(!TOKEN)return u;var sep=u.indexOf('?')>=0?'&':'?';return u+sep+'t='+encodeURIComponent(TOKEN);}
 var config=null, filters=null, programs=[], meta={}, currentPage=1;
+var applicantContext={countries:[],nationalityCode:null,source:'missing'}, applicantNationality='', searchRevision=0;
+var NS=${JSON.stringify(applicantSearchCopy(locale)).replace(/</g, "\\u003c")};
+function nationalityFormDefaults(){var country=(applicantContext.countries||[]).find(function(c){return c.code===applicantNationality;});return country?{nationality:country.name}:{};}
+
 var formOpen=false, formProgram=null, formSubmitted=false, formLoading=false, formOutcomeStatus=null;
 var programDocs=null;
 var programDocsLoadError=false;
@@ -5034,7 +5080,9 @@ function $$(s,p){return (p||document).querySelectorAll(s)}
 function el(tag,cls,html){var e=document.createElement(tag);if(cls)e.className=cls;if(html)e.innerHTML=html;return e}
 
 function fetchJSON(url){
-  return fetch(addToken(url)).then(function(r){
+  var secureHeaders={};
+  if(leadDocumentSessionToken&&(url.indexOf(API+'/programs')===0||url.indexOf(API+'/filters')===0||url.indexOf(API+'/applicant-context')===0))secureHeaders['X-Embed-Document-Session']=leadDocumentSessionToken;
+  return fetch(addToken(url),{headers:secureHeaders}).then(function(r){
     if(!r.ok)throw new Error(r.statusText);
     return r.json();
   });
@@ -5048,8 +5096,10 @@ function init(){
     if(Number.isInteger(defaultUniversityId)&&defaultUniversityId>0){
       userFilters.universityId=String(defaultUniversityId);
     }
-    // loadPrograms also loads filters in parallel (cascading-aware).
-    loadPrograms();
+    if(MODE==='lead_form'||MODE==='application_only'){loadPrograms();return;}
+    return fetchJSON(API+'/applicant-context').then(function(context){
+      applicantContext=context;applicantNationality=context.nationalityCode||'';loadPrograms();
+    });
   }).catch(function(e){
     $('#ew-app').innerHTML='<div class="ew-empty"><p>Unable to load widget</p></div>';
   });
@@ -5057,6 +5107,8 @@ function init(){
 
 function buildUserFilterParams(){
   var params=new URLSearchParams();
+  params.set("applicationSearch","1");
+  if(applicantNationality)params.set("nationalityCode",applicantNationality);
   var pf=config.presetFilters||{};
   Object.keys(userFilters).forEach(function(k){
     if(!pf[k]&&userFilters[k]) params.set(k,userFilters[k]);
@@ -5066,8 +5118,9 @@ function buildUserFilterParams(){
 
 // Cascading: re-fetch facet options each time a selection changes so
 // dropdowns only show choices compatible with the user's other picks.
-function loadFilters(){
+function loadFilters(revision){
   return fetchJSON(API+'/filters?'+buildUserFilterParams().toString()).then(function(res){
+    if(revision!==searchRevision)return false;
     filters=res;
     return pruneStaleSelections();
   }).catch(function(){return false;});
@@ -5094,25 +5147,28 @@ function pruneStaleSelections(){
 }
 
 function loadPrograms(){
+  var revision=++searchRevision;
+  if(MODE==='lead_form'||MODE==='application_only'){render(false);return;}
+  if((MODE==='combined'||MODE==='course_finder')&&!applicantNationality){programs=[];meta={total:0};filters={};render(false);return;}
   var params=buildUserFilterParams();
   params.set('page',currentPage);
   params.set('limit','12');
 
   render(true);
   Promise.all([
-    fetchJSON(API+'/programs?'+params.toString()).then(function(res){programs=res.data;meta=res.meta;}).catch(function(){}),
-    loadFilters()
+    fetchJSON(API+'/programs?'+params.toString()).then(function(res){if(revision===searchRevision){programs=res.data;meta=res.meta;}}).catch(function(){}),
+    loadFilters(revision)
   ]).then(function(results){
-    if(!results[1])return;
+    if(revision!==searchRevision||!results[1])return;
     // A configured default can become stale when a university is disabled or
     // no longer matches the other preset filters. Fall back to the valid
     // unfiltered result set instead of leaving an empty, misleading widget.
     var retryParams=buildUserFilterParams();
     retryParams.set('page',currentPage);
     retryParams.set('limit','12');
-    return fetchJSON(API+'/programs?'+retryParams.toString()).then(function(res){programs=res.data;meta=res.meta;}).catch(function(){});
+    return fetchJSON(API+'/programs?'+retryParams.toString()).then(function(res){if(revision===searchRevision){programs=res.data;meta=res.meta;}}).catch(function(){});
   }).then(function(){
-    render(false);
+    if(revision===searchRevision)render(false);
   });
 }
 
@@ -5155,6 +5211,9 @@ function renderFilters(){
   var locked=config.lockedFilters||[];
   var hidden=config.hiddenFilters||[];
   var h='<div class="ew-filters">';
+  h+='<div class="ew-filter-group" style="min-width:200px"><label for="ew-f-nationality">'+esc(NS.nationality)+' *</label><select id="ew-f-nationality" required'+(applicantContext.source==='student'||applicantContext.source==='lead'?' disabled':'')+'><option value="">'+esc(NS.choose)+'</option>';
+  (applicantContext.countries||[]).forEach(function(c){h+='<option value="'+esc(c.code)+'"'+(applicantNationality===c.code?' selected':'')+'>'+esc(c.name)+'</option>';});
+  h+='</select><small>'+esc(applicantContext.source==='student'?NS.profile:applicantContext.source==='lead'?NS.record:NS.explanation)+'</small></div>';
 
   h+='<div class="ew-filter-group" style="min-width:200px"><label>Search</label><input type="text" id="ew-search" placeholder="Search programs..." value="'+esc(userFilters.search||'')+'"></div>';
 
@@ -5658,7 +5717,7 @@ function showDetailModal(){
     var pid=parseInt(applyBtn.getAttribute('data-apply'));
     closeDetailModal();
     formProgram=programs.find(function(p){return p.id===pid})||null;
-    formOpen=true;formSubmitted=false;formOutcomeStatus=null;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};savedFormData={};leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
+    formOpen=true;formSubmitted=false;formOutcomeStatus=null;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};savedFormData=nationalityFormDefaults();leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
     showModal();
     loadProgramDocs(pid,function(){if(formOpen)showModal();});
   });
@@ -6510,6 +6569,8 @@ function handleFormSubmit(e){
 }
 
 function bindEvents(){
+  var nationalitySelect=$('#ew-f-nationality');
+  if(nationalitySelect)nationalitySelect.addEventListener('change',function(event){applicantNationality=event.target.value;currentPage=1;programs=[];meta={};loadPrograms();});
   if(!formOpen)ewBindProviderDisclosure(null);
   var searchInput=$('#ew-search');
   if(searchInput){
@@ -6531,7 +6592,7 @@ function bindEvents(){
       var pid=parseInt(btn.getAttribute('data-apply'));
       formProgram=programs.find(function(p){return p.id===pid})||null;
       applicationSessionId=(window.crypto&&window.crypto.randomUUID)?window.crypto.randomUUID():('app-'+Date.now()+'-'+Math.random().toString(36).slice(2));
-      formOpen=true;formSubmitted=false;formOutcomeStatus=null;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};savedFormData={};leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
+      formOpen=true;formSubmitted=false;formOutcomeStatus=null;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};savedFormData=nationalityFormDefaults();leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
       loadProgramDocs(pid,function(){if(formOpen)showModal();else render(false);});
       showModal();
     });

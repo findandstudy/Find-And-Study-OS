@@ -11962,5 +11962,13 @@
   "applicationEligibility": {
     "reviewTitle": "Domanda ricevuta per la verifica",
     "reviewDescription": "Alcuni requisiti richiedono la verifica di un consulente. Questa non è una decisione di ammissione."
+  },
+  "applicantSearch": {
+    "nationality": "Nazionalità",
+    "choose": "Seleziona nazionalità",
+    "explanation": "Seleziona prima la nazionalità del candidato. Le condizioni non verificate richiedono una revisione.",
+    "profile": "Dal profilo dello studente. Modifica la nazionalità in Il mio profilo.",
+    "error": "Impossibile caricare i dati del candidato.",
+    "record": "Viene usata la nazionalità del contatto."
   }
 }

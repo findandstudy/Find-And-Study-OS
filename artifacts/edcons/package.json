@@ -47,7 +47,8 @@
     "test:account-language-recovery-browser": "node ./scripts/test-account-language-recovery-browser.mjs",
     "test:document-ai-disclosure-browser": "node scripts/test-document-ai-disclosure-browser.mjs && node scripts/test-document-ai-disclosure-public-browser.mjs && node scripts/test-document-ai-disclosure-widget-browser.mjs",
     "test:program-eligibility-browser": "node scripts/test-program-eligibility-browser.mjs",
-    "test:application-eligibility-browser": "node ./scripts/test-application-eligibility-browser.mjs"
+    "test:application-eligibility-browser": "node ./scripts/test-application-eligibility-browser.mjs",
+    "test:course-finder-nationality-browser": "node scripts/test-course-finder-nationality-browser.mjs"
   },
   "dependencies": {
     "@workspace/corporate-facts": "workspace:*",

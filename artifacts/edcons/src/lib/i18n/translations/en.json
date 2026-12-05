@@ -11962,5 +11962,13 @@
   "applicationEligibility": {
     "reviewTitle": "Application received for review",
     "reviewDescription": "Some requirements need an adviser’s review. This is not an admission decision."
+  },
+  "applicantSearch": {
+    "nationality": "Nationality",
+    "choose": "Choose nationality",
+    "explanation": "Select the applicant’s nationality first. Unverified acceptance requires review.",
+    "profile": "Taken from the student profile. Change nationality in My Profile.",
+    "error": "Applicant context could not be loaded.",
+    "record": "Using nationality from the lead record."
   }
 }

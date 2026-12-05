@@ -8,14 +8,14 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1041,
+    "routeRegistrations": 1043,
     "requireAuth": 823,
     "requireRole": 534,
     "requirePermission": 85,
     "requireScope": 0,
     "directRoleChecks": 38,
     "authOnlyRouteCandidates": 133,
-    "publicRouteCandidates": 310
+    "publicRouteCandidates": 312
   },
   "files": [
     {
@@ -440,18 +440,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/course-finder.ts",
-      "sha256": "674e331a358191150c25f11d327966dcfb9737759126bfc9965a9b5210ca8c80",
-      "routeRegistrations": 10,
+      "sha256": "44bd1b085cc3ed0893aeb88fcd5f55a9d2b9570da73943c0d2242a1101514244",
+      "routeRegistrations": 11,
       "requireAuth": 9,
       "requireRole": 3,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 3,
       "authOnlyRouteCandidates": 5,
-      "publicRouteCandidates": 2,
+      "publicRouteCandidates": 3,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. Applicant nationality context is a no-store, minimal read projection; explicit student/lead contexts require active actor and current record/branch/agency authority. Search exclusion grants no application authority. See test-course-finder-nationality-postgres.ts."
     },
     {
       "path": "artifacts/api-server/src/routes/dataQuality.ts",
@@ -575,18 +575,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/embed.ts",
-      "sha256": "b94dffc81afcabc55e001657048d80ea15de9a3cadbe85c4c92e89ec4e796790",
-      "routeRegistrations": 30,
+      "sha256": "5acd852602473bb46e41d854fb9a01b3ff741aec0d0d54da6b6062d772f94c27",
+      "routeRegistrations": 31,
       "requireAuth": 14,
       "requireRole": 13,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
-      "publicRouteCandidates": 17,
+      "publicRouteCandidates": 18,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Route-local review required before corridor migration. Applicant-context/program/facet reads retain active widget HMAC and preset scopes; signed lead read additionally binds current slug/source and rejects converted/deleted records. No arbitrary student/lead IDs accepted. Nationality does not authorize submit."
     },
     {
       "path": "artifacts/api-server/src/routes/export.ts",

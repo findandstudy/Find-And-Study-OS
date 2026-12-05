@@ -351,11 +351,12 @@
     "test:ai-extract-profile-review-postgres": "tsx scripts/test-ai-extract-profile-review-postgres.ts",
     "test:document-ai-policy": "tsx --test ./scripts/test-document-ai-policy.ts ./scripts/test-document-ai-transport.ts ./scripts/test-document-ai-disclosure.ts",
     "test:document-ai-runtime-postgres": "tsx ./scripts/test-document-ai-runtime-postgres.ts",
-    "test:program-eligibility": "tsx --test ./scripts/test-program-eligibility.ts ./scripts/test-student-registration-matching.ts ./scripts/test-application-eligibility-context.ts",
+    "test:program-eligibility": "tsx --test ./scripts/test-program-eligibility.ts ./scripts/test-student-registration-matching.ts ./scripts/test-application-eligibility-context.ts ./scripts/test-course-finder-nationality-copy.ts",
     "test:program-eligibility-postgres": "tsx ./scripts/test-program-eligibility-postgres.ts",
     "test:portal-profile-review-postgres": "tsx ./scripts/test-portal-profile-review-postgres.ts",
     "test:portal-profile-review": "tsx --test ./scripts/test-portal-passport-preflight-contract.ts ./scripts/test-portal-draft-preflight.ts ./scripts/test-portal-passport-extraction-policy.ts ./scripts/test-portal-passport-identity-sync.ts ./scripts/test-portal-passport-date-repair.ts ./scripts/test-portal-address-auto-extract.ts ./scripts/test-portal-birth-city-auto-extract.ts ./scripts/test-student-document-intake.ts",
-    "test:application-eligibility-postgres": "tsx ./scripts/test-application-eligibility-context-postgres.ts && tsx ./scripts/test-application-eligibility-http-postgres.ts && tsx ./scripts/test-program-eligibility-postgres.ts"
+    "test:application-eligibility-postgres": "tsx ./scripts/test-application-eligibility-context-postgres.ts && tsx ./scripts/test-application-eligibility-http-postgres.ts && tsx ./scripts/test-program-eligibility-postgres.ts",
+    "test:course-finder-nationality-postgres": "tsx scripts/test-course-finder-nationality-postgres.ts"
   },
   "dependencies": {
     "@workspace/corporate-facts": "workspace:*",
