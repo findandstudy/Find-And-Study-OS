@@ -215,7 +215,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/applicationAlternatives.ts",
-      "sha256": "27685c98f3527d8fb550b2bbcc5990ba526f7ed41a66a02cff9c6e785c4c2f33",
+      "sha256": "442a77863b393d8c547e363fac458b5045cb59572cd605d4a67ff6e583412462",
       "routeRegistrations": 4,
       "requireAuth": 5,
       "requireRole": 0,

@@ -13,6 +13,7 @@ import { SESSION_COOKIE } from "../lib/replitAuth";
 import { isAbsoluteSessionExpired } from "../lib/sessionLifetime";
 import { PgRateLimitStore } from "../lib/pgRateLimiter";
 import { lockApplicationAlternativeAccess } from "../lib/applicationAlternativeAccess";
+import { buildCurrentAlternativeDraft, readAlternativePreparation } from "../lib/alternativePreparation";
 import { currentAlternativeStudentVisibility } from "../lib/alternativeCatalogVisibility";
 import { ApplicationEligibilityError, respondApplicationEligibilityProblem } from "../lib/applicationEligibilityErrors";
 
@@ -31,13 +32,7 @@ async function limits(tx: Tx) {
 }
 async function build(tx: Tx, access: Awaited<ReturnType<typeof lockApplicationAlternativeAccess>>, previewAt?: string) {
   if (access.application.stage !== "eligibility_review") return unavailable();
-  const now = new Date();
-  const assessment = await assessStudentApplicationEligibility(access.student.id, access.application.programId, tx, true, now);
-  if (!assessment.program) return unavailable();
-  const visibility = await currentAlternativeStudentVisibility(tx);
-  const { candidates, limited } = await readAlternativeEligibilityCandidates(assessment.program, tx, true, visibility);
-  const { catalogs } = await readEligibilityCatalogs(tx, true);
-  return prepareAlternativeOffer({ applicationId: access.application.id, studentId: access.student.id, assessment, candidates, limited, catalogs, now, previewAt });
+  return buildCurrentAlternativeDraft(tx, access.application, previewAt);
 }
 function view(row: Pick<typeof offers.$inferSelect, "id" | "applicationId" | "studentId" | "snapshot" | "contentHash" | "createdAt">) {
   const frozen = row.snapshot.alternativeOffer as ReturnType<typeof prepareAlternativeOffer>["alternativeOffer"] | undefined;
@@ -66,7 +61,12 @@ router.get("/applications/:id/alternatives", requireAuth, limit, async (req, res
       const rows = await tx.select().from(offers).where(and(eq(offers.applicationId, parsed.data), eq(offers.purpose, "alternative_offer"))).orderBy(desc(offers.id)).limit(10);
       const latest = await tx.select({ id: decisions.id, offerId: decisions.offerId, decision: decisions.decision, programId: decisions.programId, createdAt: decisions.createdAt }).from(decisions)
         .where(eq(decisions.applicationId, parsed.data)).orderBy(desc(decisions.id)).limit(30);
-      return { offers: rows.map(view), decisions: latest, canPrepare: access.actor.role !== "student" && access.permissions.has("applications.create") && access.application.stage === "eligibility_review", authorizationEffect: "NONE" };
+      const preparation = access.actor.role !== "student" && access.permissions.has("applications.create") && access.application.stage === "eligibility_review"
+        ? await readAlternativePreparation(tx, parsed.data) : null;
+      const preparationView = preparation ? { status: preparation.status, attempts: preparation.attempts, completedAt: preparation.completed_at, reason: preparation.reason,
+        draft: preparation.snapshot && preparation.content_hash ? view({ id: 0, applicationId: parsed.data, studentId: access.student.id, snapshot: preparation.snapshot, contentHash: preparation.content_hash, createdAt: preparation.completed_at! }) : null,
+        communicationAuthorized: false, authorizationEffect: "NONE" } : null;
+      return { preparation: preparationView, offers: rows.map(view), decisions: latest, canPrepare: access.actor.role !== "student" && access.permissions.has("applications.create") && access.application.stage === "eligibility_review", authorizationEffect: "NONE" };
     });
     res.json(data);
   } catch (error) { if (!respondApplicationEligibilityProblem(res, error)) next(error); }

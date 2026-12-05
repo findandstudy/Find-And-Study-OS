@@ -11986,6 +11986,13 @@
     "recorded": "Tanggapan Anda telah dicatat.",
     "comparable": "Mata uang dan periode biaya dapat dibandingkan",
     "separate": "Mata uang atau periode berbeda; bandingkan terpisah",
-    "continue": "Lanjut ke program"
+    "continue": "Lanjut ke program",
+    "preparationNotice": "Automatically prepared draft. Refresh the preview and approve before sharing. No message has been sent.",
+    "preparation_queued": "Preparation queued",
+    "preparation_ready": "Draft ready",
+    "preparation_empty": "No verified compatible alternatives",
+    "preparation_limited": "Search limit reached; manual review required",
+    "preparation_cancelled": "Case changed; preparation stopped",
+    "preparation_dead": "Preparation could not finish; use manual preview"
   }
 }

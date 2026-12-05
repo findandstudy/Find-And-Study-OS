@@ -11985,6 +11985,13 @@
     "recorded": "Yanıtınız kaydedildi.",
     "comparable": "Para birimi ve ücret dönemi karşılaştırılabilir",
     "separate": "Para birimi veya ücret dönemi farklı; ayrı karşılaştırın",
-    "continue": "Programa devam et"
+    "continue": "Programa devam et",
+    "preparationNotice": "Otomatik hazırlanmış taslak. Paylaşmadan önce önizlemeyi yenileyip onaylayın. Mesaj gönderilmedi.",
+    "preparation_queued": "Hazırlık kuyrukta",
+    "preparation_ready": "Taslak hazır",
+    "preparation_empty": "Doğrulanmış uygun alternatif bulunamadı",
+    "preparation_limited": "Arama sınırına ulaşıldı; inceleme gerekiyor",
+    "preparation_cancelled": "Başvuru değişti; hazırlık durduruldu",
+    "preparation_dead": "Hazırlık tamamlanamadı; elle önizleyin"
   }
 }

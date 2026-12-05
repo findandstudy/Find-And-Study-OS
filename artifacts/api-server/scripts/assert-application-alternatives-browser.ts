@@ -21,7 +21,7 @@ export async function assertApplicationAlternativesBrowser(options: { origin:str
       await context.addCookies(cookie.split("; ").map(part=>{const split=part.indexOf("=");return {name:part.slice(0,split),value:part.slice(split+1),url:options.origin,sameSite:"Lax" as const,httpOnly:part.startsWith("sid=")};}));
       const page=await context.newPage();page.on("pageerror",error=>errors.push(error.message));
       page.setDefaultTimeout(15000); page.setDefaultNavigationTimeout(15000);
-      const path=role==="staff"?`/staff/applications/${options.applicationId}`:"/student/applications";
+      const path=role==="staff"?`/staff/applications/${options.applicationId}`:`/student/applications?applicationId=${options.applicationId}`;
       await page.goto(options.origin+path);
       const panel=page.locator("details").filter({has:page.locator("summary",{hasText:"Alternative programs"})}).last();
       await panel.waitFor();

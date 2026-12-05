@@ -1128,6 +1128,13 @@
       "when": 1796479200000,
       "tag": "0160_legacy_outbox_operator_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 161,
+      "version": "7",
+      "when": 1796482800000,
+      "tag": "0161_application_alternative_preparation",
+      "breakpoints": true
     }
   ]
 }

@@ -10,7 +10,7 @@ import { resolveProposalBranding, type ProposalBrandingSettings, type ProposalAg
 
 type Option = { program: { id: number; name: string; universityName: string; city: string | null; country: string; language: string | null; degree: string | null; fee: number | null; currency: string | null; feeType: string | null }; location: string; priceComparison: string };
 type Offer = { id: number; contentHash: string; expiresAt: string; alternatives: Option[]; assessment: { academicStatus: string; reasons: {code: string; outcome: string; detail?: string}[] }; learnerProfile: {gradeValue?: number; gradeScale?: string; languageTest?: string; languageOverall?: number; completedEducationLevel?: string}; previewAt?: string; publishable?: boolean; searchLimited?: boolean };
-type Data = { offers: Offer[]; canPrepare: boolean; decisions: { id: number; offerId: number; decision: string; programId: number | null }[] };
+type Data = { preparation?: { status: string; attempts: number; draft: Offer | null } | null; offers: Offer[]; canPrepare: boolean; decisions: { id: number; offerId: number; decision: string; programId: number | null }[] };
 async function request<T>(path: string, body?: unknown): Promise<T> {
   const response = await apiFetch(path, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!response.ok) throw new Error("ALTERNATIVE_REQUEST_FAILED");
@@ -26,7 +26,7 @@ export function ApplicationAlternativesPanel({ applicationId, stage, student = f
   const path = `/api/applications/${applicationId}/alternatives`, key = ["application-alternatives", user?.id, user?.role, applicationId];
   const decisionKeys = useRef(new Map<string, string>());
   useEffect(() => { setPrepared(null); setConfirm(false); setPdfError(false); decisionKeys.current.clear(); }, [scope]);
-  const query = useQuery({ queryKey: key, queryFn: () => request<Data>(path), enabled: open && Boolean(user), retry: false, staleTime: 0 });
+  const query = useQuery({ queryKey: key, queryFn: () => request<Data>(path), enabled: open && Boolean(user), retry: false, staleTime: 0, refetchInterval: query => query.state.data?.preparation?.status === "queued" ? 15000 : false });
   const action = useMutation({ mutationFn: async (value: { type: "preview" | "publish" | "decision"; body: unknown }) => {
     const response = await request<Offer | { programId?: number }>(`${path}/${value.type}`, value.body);
     if (currentScope.current !== scope) return response;
@@ -34,7 +34,7 @@ export function ApplicationAlternativesPanel({ applicationId, stage, student = f
     else { setPrepared(null); setConfirm(false); await cache.invalidateQueries({ queryKey: key }); }
     return response;
   } });
-  const latest = query.data?.offers[0], visible = preview ?? latest;
+  const latest = query.data?.offers[0], automaticDraft = !student && query.data?.canPrepare ? query.data.preparation?.draft : null, visible = preview ?? latest ?? automaticDraft;
   const choice = query.data?.decisions.find(row => row.offerId === latest?.id);
   const interested = choice?.decision === "interested" ? choice.programId : null;
   async function pdf(offer: Offer) {
@@ -67,6 +67,7 @@ export function ApplicationAlternativesPanel({ applicationId, stage, student = f
       <p className="text-xs text-muted-foreground">{t("applicationAlternatives.notice")}</p>
       {query.isLoading && <p role="status">{t("common.loading")}</p>}
       {query.isError && <div role="alert"><p>{t("applicationAlternatives.error")}</p><Button variant="outline" onClick={() => void query.refetch()}>{t("common.retry")}</Button></div>}
+      {!student && query.data?.preparation && <p role="status" className="break-words rounded-lg bg-muted p-3 text-xs">{t("applicationAlternatives.preparationNotice")} · {t(`applicationAlternatives.preparation_${query.data.preparation.status}`)}</p>}
       {!student && query.data?.canPrepare && <Button variant="outline" disabled={action.isPending} onClick={() => action.mutate({ type: "preview", body: {} })}>{t("applicationAlternatives.preview")}</Button>}
       {query.data && !visible && <p className="text-sm text-muted-foreground">{t("applicationAlternatives.empty")}</p>}
       {visible && <>
