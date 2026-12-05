@@ -7074,20 +7074,20 @@
   },
   "bulkMessageDialog": {
     "title": "Enviar modelo de WhatsApp aprovado",
-    "description": "Criar uma campanha de CRM rastreada para {{count}} {{entity}} selecionados.",
+    "description": "Criar uma campanha de CRM rastreada para {count} {entity} selecionados.",
     "entities": {
       "lead": "pistas",
       "student": "alunos",
       "application": "aplicativos"
     },
     "loadFailed": "Não foi possível carregar modelos aprovados ou linhas do WhatsApp.",
-    "queuedToast": "{{count}} mensagens do WhatsApp enfileiradas",
-    "skippedToast": "{{count}} registros foram ignorados porque o telefone estava ausente ou duplicado.",
+    "queuedToast": "{count} mensagens do WhatsApp enfileiradas",
+    "skippedToast": "{count} registros foram ignorados porque o telefone estava ausente ou duplicado.",
     "workerNotice": "O entregador irá processar esta campanha em segundo plano.",
     "createFailed": "Não foi possível criar a campanha",
     "notQueued": "Os destinatários selecionados não foram colocados na fila.",
     "campaignQueued": "Campanha na fila",
-    "summary": "{{queued}} enfileirados, {{skipped}} ignorados, {{total}} registros de destinatários totais.",
+    "summary": "{queued} enfileirados, {skipped} ignorados, {total} registros de destinatários totais.",
     "historyNotice": "O progresso da entrega e as falhas dos destinatários estão disponíveis em Mensagens → Transmissão → Campanhas de CRM.",
     "selectedSenderTitle": "Uma linha de remetente para a campanha",
     "selectedSenderHelp": "Todos os destinatários serão enviados da linha selecionada. A aprovação do modelo é verificada para essa linha exata antes da campanha ser colocada na fila.",
@@ -7103,7 +7103,7 @@
     "noPreview": "Sem visualização",
     "close": "Fechar",
     "cancel": "Cancelar",
-    "queueRecipients": "Fila {{count}} destinatários"
+    "queueRecipients": "Fila {count} destinatários"
   },
   "institution": {
     "nav": {

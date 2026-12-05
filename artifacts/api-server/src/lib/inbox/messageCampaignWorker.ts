@@ -1,3 +1,4 @@
+import { sendWorkCampaignRecipient } from "../workMessageCampaigns";
 import {
   channelAccountsTable,
   db,
@@ -28,10 +29,12 @@ let workerTimer: ReturnType<typeof setInterval> | null = null;
 interface ClaimedRecipient {
   id: number;
   campaign_id: number;
-  entity_type: MessageTemplateEntityType;
+  entity_type: MessageTemplateEntityType | "work";
   entity_id: number;
   phone_e164: string | null;
   channel_account_id: number | null;
+  source_snapshot: unknown;
+  campaign_created_at: Date;
   attempts: number;
   template_id: number;
   created_by_id: number;
@@ -95,6 +98,8 @@ async function claimRecipient(): Promise<ClaimedRecipient | null> {
               recipient.campaign_id,
               recipient.entity_type,
               recipient.entity_id,
+              recipient.source_snapshot,
+              (SELECT created_at FROM message_campaigns WHERE id = recipient.campaign_id) AS campaign_created_at,
               recipient.phone_e164,
               recipient.channel_account_id,
               recipient.attempts,
@@ -164,7 +169,9 @@ async function processRecipient(recipient: ClaimedRecipient): Promise<void> {
   }
 
   try {
-    const result = await sendWhatsAppTemplateToEntity({
+    const result = recipient.entity_type === "work"
+      ? await sendWorkCampaignRecipient({actor:actor as AuthUser,recipientId:recipient.id,templateId:recipient.template_id,channelAccountId:recipient.channel_account_id ?? 0,phone:recipient.phone_e164 ?? "",snapshot:recipient.source_snapshot,createdAt:recipient.campaign_created_at})
+      : await sendWhatsAppTemplateToEntity({
       actor: actor as AuthUser,
       entityType: recipient.entity_type,
       entityId: recipient.entity_id,

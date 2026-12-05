@@ -63,6 +63,7 @@ test("student and latest application values take priority over lead fallbacks", 
         universityName: "Application University",
         level: "Application Level",
         intake: "Sep 2026",
+        deadline: "2026-12-31",
       },
     }),
     {
@@ -73,6 +74,7 @@ test("student and latest application values take priority over lead fallbacks", 
       universityName: "Application University",
       level: "Application Level",
       intake: "Sep 2026",
+      deadline: "2026-12-31",
     },
   );
 });
@@ -94,6 +96,7 @@ test("unlinked student context falls back to lead and external display name", ()
       universityName: "Example University",
       level: undefined,
       intake: undefined,
+      deadline: undefined,
     },
   );
 });

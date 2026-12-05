@@ -1,3 +1,5 @@
+import { BulkMessageDialog } from "@/components/BulkMessageDialog";
+import { MultiSelectFilter } from "@/components/admin/MultiSelectFilter";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import {VisaStageRuleFields} from "@/components/visa-preparation/VisaStageRuleFields";
 import {WorkStageNotifications} from "@/components/notifications/WorkStageNotifications";
@@ -352,8 +354,8 @@ export default function WorkPipelines() {
   const [settings, setSettings] = useState<
     "create" | "rename" | "stages" | "sources" | "team"
   >("create");
-  const [assignment, setAssignment] = useState("all"),
-    [stageFilter, setStageFilter] = useState("all"),
+  const [assignment, setAssignment] = useState<string[]>([]),
+    [stageFilter, setStageFilter] = useState<string[]>([]),
     [active, setActive] = useState<string | null>(null);
   const keyboardStage = useRef<string | null>(null);
   const people =
@@ -362,13 +364,11 @@ export default function WorkPipelines() {
     ) || [];
   const rows = m.rows.filter(
     (r) =>
-      (stageFilter === "all" || r.document.stageId === stageFilter) &&
-      (assignment === "all" ||
-        (assignment === "none"
-          ? r.document.assigneeId === null
-          : String(r.document.assigneeId) === assignment)),
+      (stageFilter.length === 0 || stageFilter.includes(r.document.stageId)) &&
+      (assignment.length === 0 || assignment.includes(r.document.assigneeId === null ? "none" : String(r.document.assigneeId))),
   );
   const [selection, setSelection] = useState<{ boardId: string; ids: Set<string> }>({ boardId: "", ids: new Set() });
+  const [messageDraft, setMessageDraft] = useState<PipelineSelection | null>(null);
   const [deleteDraft, setDeleteDraft] = useState<PipelineSelection | null>(null);
   const canSelect = Boolean(b && !b.archived);
   const selectedIds = selection.boardId === m.selected ? selection.ids : null;
@@ -396,7 +396,7 @@ export default function WorkPipelines() {
     boardId: m.selected,
     cards: selectedRows.map((r) => ({ id: r.document.id, revision: r.revision })),
   });
-  const visibleStages = b?.stages.filter((stage) => stageFilter === "all" || stageFilter === stage.id) ?? [];
+  const visibleStages = b?.stages.filter((stage) => stageFilter.length === 0 || stageFilter.includes(stage.id)) ?? [];
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(KeyboardSensor, {
@@ -428,10 +428,11 @@ export default function WorkPipelines() {
   );
   const selectBoard = (id: string) => {
     setDeleteDraft(null);
+    setMessageDraft(null);
     setSelection({ boardId: id, ids: new Set() });
     m.choose(id);
-    setStageFilter("all");
-    setAssignment("all");
+    setStageFilter([]);
+    setAssignment([]);
   };
   const openSettings = (kind: typeof settings) => {
     setSettings(kind);
@@ -502,6 +503,7 @@ export default function WorkPipelines() {
       className="flex h-[calc(100dvh-8rem)] min-h-0 w-full min-w-0 flex-col"
       dir={m.isRTL ? "rtl" : "ltr"}
     >
+      <BulkMessageDialog key={m.user?.id ?? "anonymous"} open={Boolean(messageDraft && messageDraft.boardId === m.selected)} onOpenChange={open=>{if(!open)setMessageDraft(null);}} entityType="work" entityIds={[]} workSelection={messageDraft ?? undefined} onCreated={clearSelection} />
       <AdminPageHeader className="mb-4 shrink-0 min-w-0">
         <div>
           <AdminPageTitle>
@@ -509,7 +511,7 @@ export default function WorkPipelines() {
           </AdminPageTitle>
           <AdminPageDescription>{l.simpleIntro}</AdminPageDescription>
         </div>
-        <AdminPageActions className="w-full xl:w-auto xl:justify-end">
+        <AdminPageActions>
           <div className="relative w-full sm:w-56 lg:w-64">
             <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
@@ -521,48 +523,29 @@ export default function WorkPipelines() {
             />
           </div>
           <Popover>
-            <PopoverTrigger asChild>
-              <Button variant="outline" className="rounded-full gap-2">
-                <Filter className="w-4 h-4" />
-                {l.filters}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-72 space-y-4" align="end">
-              <div className="space-y-2">
-                <Label>{l.stage}</Label>
-                <Select value={stageFilter} onValueChange={(value) => { clearSelection(); setStageFilter(value); }}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">{l.allStages}</SelectItem>
-                    {b?.stages.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>
-                        {s.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>{l.assignee}</Label>
-                <Select value={assignment} onValueChange={(value) => { clearSelection(); setAssignment(value); }}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">{l.everyone}</SelectItem>
-                    <SelectItem value="none">{l.none}</SelectItem>
-                    {people.map((p) => (
-                      <SelectItem key={p.id} value={String(p.id)}>
-                        {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+            <PopoverTrigger asChild><Button variant="outline" size="icon" aria-label={l.filters} className={`rounded-full relative ${stageFilter.length || assignment.length ? "border-primary text-primary bg-primary/5" : ""}`}><Filter className="w-4 h-4" />{(stageFilter.length + assignment.length > 0) && <span className="absolute -top-1 -end-1 size-2 rounded-full bg-primary" />}</Button></PopoverTrigger>
+            <PopoverContent className="w-72 p-4 space-y-3 max-h-[70vh] overflow-y-auto" align="end">
+              <div className="flex justify-between items-center"><p className="text-sm font-semibold">{l.filters}</p><Button variant="ghost" size="sm" onClick={()=>{clearSelection();setStageFilter([]);setAssignment([]);}}>{m.t("leadsPage.clear")}</Button></div>
+              <div className="space-y-1.5"><Label className="text-xs">{l.stage}</Label><MultiSelectFilter options={b?.stages.map(s=>({value:s.id,label:s.name}))??[]} value={stageFilter} onChange={v=>{clearSelection();setStageFilter(v);}} placeholder={l.allStages} searchPlaceholder={l.search} emptyText={l.noCards} selectedText={n=>m.t("common.selectedCount",{n})} /></div>
+              <div className="space-y-1.5"><Label className="text-xs">{l.assignee}</Label><MultiSelectFilter options={[{value:"none",label:l.none},...people.map(p=>({value:String(p.id),label:p.name}))]} value={assignment} onChange={v=>{clearSelection();setAssignment(v);}} placeholder={l.everyone} searchPlaceholder={l.search} emptyText={l.noCards} selectedText={n=>m.t("common.selectedCount",{n})} /></div>
             </PopoverContent>
           </Popover>
+          <BulkActionBar
+            selectedCount={selectedCount}
+            onSendMessage={() => setMessageDraft(selectionSnapshot())}
+            disabled={m.busy}
+            staffUsers={people}
+            stages={b?.stages.map((stage) => ({ key: stage.id, label: stage.name })) ?? []}
+            assignPrompt={l.assignee}
+            moveLabel={m.t("workPipelines.moveStage")}
+            movePrompt={l.stage}
+            onAssign={(assigneeId) => runBulk({ type: "assign", assigneeId })}
+            onMove={(stageId) => runBulk({ type: "move", stageId })}
+            onDelete={m.options.data?.canManage ? () => {
+              m.setError("");
+              setDeleteDraft(selectionSnapshot());
+            } : undefined}
+          />
           {b && (
             <WorkPipelineExcel
               key={b.id}
@@ -571,8 +554,8 @@ export default function WorkPipelines() {
               lang={m.lang}
               archived={b.archived}
               query={m.query}
-              stage={stageFilter}
-              assignee={assignment}
+              stage={stageFilter.join(",") || "all"}
+              assignee={assignment.join(",") || "all"}
               refresh={m.refresh}
             />
           )}
@@ -656,21 +639,6 @@ export default function WorkPipelines() {
               {m.t("common.selectAll")}
             </label>
           )}
-          <BulkActionBar
-            selectedCount={selectedCount}
-            disabled={m.busy}
-            staffUsers={people}
-            stages={b?.stages.map((stage) => ({ key: stage.id, label: stage.name })) ?? []}
-            assignPrompt={l.assignee}
-            moveLabel={m.t("workPipelines.moveStage")}
-            movePrompt={l.stage}
-            onAssign={(assigneeId) => runBulk({ type: "assign", assigneeId })}
-            onMove={(stageId) => runBulk({ type: "move", stageId })}
-            onDelete={m.options.data?.canManage ? () => {
-              m.setError("");
-              setDeleteDraft(selectionSnapshot());
-            } : undefined}
-          />
           {selectedCount > 0 && (
             <Button variant="ghost" size="sm" disabled={m.busy} onClick={clearSelection}>
               {m.t("agentStudents.clearSelection")}

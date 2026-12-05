@@ -7074,20 +7074,20 @@
   },
   "bulkMessageDialog": {
     "title": "Tassyklanan WhatsApp şablonyny iber",
-    "description": "Saýlanan {{count}} {{entity}} üçin netijeleri yzarlanýan CRM kampaniýasyny dörediň.",
+    "description": "Saýlanan {count} {entity} üçin netijeleri yzarlanýan CRM kampaniýasyny dörediň.",
     "entities": {
       "lead": "mümkin bolan müşderiler",
       "student": "talyplar",
       "application": "arzalar"
     },
     "loadFailed": "Tassyklanan şablonlar ýa-da WhatsApp belgileri ýüklenip bilinmedi.",
-    "queuedToast": "{{count}} WhatsApp habary nobata goýuldy",
-    "skippedToast": "Telefon belgisi ýok ýa-da gaýtalanýan bolandygy sebäpli {{count}} ýazgy geçirildi.",
+    "queuedToast": "{count} WhatsApp habary nobata goýuldy",
+    "skippedToast": "Telefon belgisi ýok ýa-da gaýtalanýan bolandygy sebäpli {count} ýazgy geçirildi.",
     "workerNotice": "Habar gowşuryş hyzmaty bu kampaniýany fonda işlär.",
     "createFailed": "Kampaniýa döredilip bilinmedi",
     "notQueued": "Saýlanan alyjylar nobata goýulmady.",
     "campaignQueued": "Kampaniýa nobata goýuldy",
-    "summary": "{{queued}} nobata goýuldy, {{skipped}} geçirildi, jemi {{total}} alyjy ýazgysy.",
+    "summary": "{queued} nobata goýuldy, {skipped} geçirildi, jemi {total} alyjy ýazgysy.",
     "historyNotice": "Gowşurylyşyň gidişini we alyjylara gowşuryşdaky näsazlyklary Habarlar → Köpçülikleýin iberiş → CRM kampaniýalary bölüminde görüp bilersiňiz.",
     "selectedSenderTitle": "Kampaniýa üçin bir iberiji belgisi",
     "selectedSenderHelp": "Her alyja habar saýlanan belgiden iberiler. Kampaniýa nobata goýulmazdan öň, şablonyň hut şol belgi üçin tassyklanandygy barlanýar.",
@@ -7103,7 +7103,7 @@
     "noPreview": "Öňünden syn ýok",
     "close": "Ýapyň",
     "cancel": "Ýatyryň",
-    "queueRecipients": "{{count}} alyjyny nobata goýuň"
+    "queueRecipients": "{count} alyjyny nobata goýuň"
   },
   "institution": {
     "nav": {

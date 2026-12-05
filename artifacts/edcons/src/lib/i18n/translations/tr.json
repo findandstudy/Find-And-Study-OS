@@ -7074,20 +7074,20 @@
   },
   "bulkMessageDialog": {
     "title": "Onaylı WhatsApp şablonu gönder",
-    "description": "Seçilen {{count}} {{entity}} için takibi yapılabilen bir CRM kampanyası oluşturun.",
+    "description": "Seçilen {count} {entity} için takibi yapılabilen bir CRM kampanyası oluşturun.",
     "entities": {
       "lead": "müşteri adayı",
       "student": "öğrenci",
       "application": "başvuru"
     },
     "loadFailed": "Onaylı şablonlar veya WhatsApp hatları yüklenemedi.",
-    "queuedToast": "{{count}} WhatsApp mesajı kuyruğa alındı",
-    "skippedToast": "Telefon numarası eksik veya yinelenen olduğu için {{count}} kayıt atlandı.",
+    "queuedToast": "{count} WhatsApp mesajı kuyruğa alındı",
+    "skippedToast": "Telefon numarası eksik veya yinelenen olduğu için {count} kayıt atlandı.",
     "workerNotice": "Gönderim işlemi bu kampanya için arka planda yürütülecek.",
     "createFailed": "Kampanya oluşturulamadı",
     "notQueued": "Seçilen alıcılar kuyruğa alınmadı.",
     "campaignQueued": "Kampanya kuyruğa alındı",
-    "summary": "{{queued}} kayıt kuyruğa alındı, {{skipped}} kayıt atlandı, toplam {{total}} alıcı kaydı.",
+    "summary": "{queued} kayıt kuyruğa alındı, {skipped} kayıt atlandı, toplam {total} alıcı kaydı.",
     "historyNotice": "Gönderim ilerlemesi ve alıcı bazındaki hatalar Mesajlar → Toplu Gönderim → CRM Kampanyaları bölümünde görülebilir.",
     "selectedSenderTitle": "Kampanya için tek gönderici hattı",
     "selectedSenderHelp": "Tüm alıcılara seçilen hattan gönderim yapılır. Kampanya kuyruğa alınmadan önce şablonun bu hat için onaylı olduğu doğrulanır.",
@@ -7103,7 +7103,7 @@
     "noPreview": "Önizleme yok",
     "close": "Kapat",
     "cancel": "İptal",
-    "queueRecipients": "{{count}} alıcıyı kuyruğa al"
+    "queueRecipients": "{count} alıcıyı kuyruğa al"
   },
   "institution": {
     "nav": {

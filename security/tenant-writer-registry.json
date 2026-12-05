@@ -2175,6 +2175,14 @@
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine"
+    },
+    {
+      "path": "artifacts/api-server/src/lib/workMessageCampaigns.ts",
+      "ownership": "mixed_legacy",
+      "enforcement": "runtime_scoped",
+      "risk": "high",
+      "owner": "Platform Engineering / Communications",
+      "externalPilot": "quarantine"
     }
   ]
 }

@@ -7074,20 +7074,20 @@
   },
   "bulkMessageDialog": {
     "title": "Gửi mẫu WhatsApp đã được phê duyệt",
-    "description": "Tạo chiến dịch CRM được theo dõi cho {{count}} đã chọn {{entity}}.",
+    "description": "Tạo chiến dịch CRM được theo dõi cho {count} đã chọn {entity}.",
     "entities": {
       "lead": "khách hàng tiềm năng",
       "student": "học sinh",
       "application": "ứng dụng"
     },
     "loadFailed": "Không thể tải các mẫu đã phê duyệt hoặc dòng WhatsApp.",
-    "queuedToast": "{{count}} Tin nhắn WhatsApp đã xếp hàng đợi",
-    "skippedToast": "{{count}} hồ sơ đã bị bỏ qua vì điện thoại bị thiếu hoặc bị trùng lặp.",
+    "queuedToast": "{count} Tin nhắn WhatsApp đã xếp hàng đợi",
+    "skippedToast": "{count} hồ sơ đã bị bỏ qua vì điện thoại bị thiếu hoặc bị trùng lặp.",
     "workerNotice": "Nhân viên giao hàng sẽ xử lý chiến dịch này ở chế độ nền.",
     "createFailed": "Không thể tạo chiến dịch",
     "notQueued": "Những người nhận đã chọn không được xếp hàng đợi.",
     "campaignQueued": "Chiến dịch đã được xếp hàng đợi",
-    "summary": "{{queued}} đã xếp hàng, {{skipped}} bị bỏ qua, tổng cộng {{total}} bản ghi người nhận.",
+    "summary": "{queued} đã xếp hàng, {skipped} bị bỏ qua, tổng cộng {total} bản ghi người nhận.",
     "historyNotice": "Tiến trình gửi và lỗi của người nhận có sẵn trong Tin nhắn → Phát sóng → Chiến dịch CRM.",
     "selectedSenderTitle": "Một dòng người gửi cho chiến dịch",
     "selectedSenderHelp": "Mỗi người nhận sẽ được gửi từ dòng đã chọn. Phê duyệt mẫu được xác minh cho dòng chính xác đó trước khi chiến dịch được xếp hàng.",
@@ -7103,7 +7103,7 @@
     "noPreview": "Không có bản xem trước",
     "close": "Đóng",
     "cancel": "Hủy",
-    "queueRecipients": "Hàng đợi {{count}} người nhận"
+    "queueRecipients": "Hàng đợi {count} người nhận"
   },
   "institution": {
     "nav": {

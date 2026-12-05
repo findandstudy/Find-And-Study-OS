@@ -1,5 +1,5 @@
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { customFetch } from "@workspace/api-client-react";
 import { AlertCircle, CheckCircle2, Loader2, MessageCircle, Send } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -20,7 +20,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useI18n } from "@/hooks/use-i18n";
 
-type CampaignEntityType = "lead" | "student" | "application";
+type CampaignEntityType = "lead" | "student" | "application" | "work";
 
 interface ApprovedTemplate {
   id: number;
@@ -49,6 +49,7 @@ interface BulkMessageDialogProps {
   onOpenChange: (open: boolean) => void;
   entityType: CampaignEntityType;
   entityIds: number[];
+  workSelection?: { boardId: string; cards: { id: string; revision: number }[] };
   onCreated?: () => void;
 }
 
@@ -62,12 +63,14 @@ export function BulkMessageDialog({
   onOpenChange,
   entityType,
   entityIds,
+  workSelection,
   onCreated,
 }: BulkMessageDialogProps) {
   const { lang: uiLanguage } = useUiLanguage();
   const { toast } = useToast();
   const { t } = useI18n();
   const tx = (key: string, vars?: Record<string, string | number>) => t(`bulkMessageDialog.${key}`, vars);
+  const requestId = useRef(crypto.randomUUID());
   const [templates, setTemplates] = useState<ApprovedTemplate[]>([]);
   const [accounts, setAccounts] = useState<WhatsAppAccount[]>([]);
   const [channelAccountId, setChannelAccountId] = useState<string>("");
@@ -81,6 +84,8 @@ export function BulkMessageDialog({
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
+    requestId.current = crypto.randomUUID();
     setLoading(true);
     setLoadError(null);
     setResult(null);
@@ -89,6 +94,7 @@ export function BulkMessageDialog({
       customFetch("/api/inbox/whatsapp-accounts"),
     ])
       .then(([response, accountResponse]: any[]) => {
+        if (cancelled) return;
         const approved = unwrapTemplates(response).filter((template) => (
           Boolean(template.externalTemplateName)
           && String(template.approvalStatus || "").toLowerCase() === "approved"
@@ -104,9 +110,11 @@ export function BulkMessageDialog({
         setChannelAccountId((current) => current || String(accountRows.find((account: WhatsAppAccount) => account.isDefault)?.id || accountRows[0]?.id || ""));
       })
       .catch((error: any) => {
+        if (cancelled) return;
         setLoadError(error?.message || tx("loadFailed"));
       })
-      .finally(() => setLoading(false));
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [open]);
 
   const filteredTemplates = useMemo(() => {
@@ -130,17 +138,17 @@ export function BulkMessageDialog({
     setResult(null);
   };
 
+  const recipientCount = entityType === "work" ? workSelection?.cards.length ?? 0 : uniqueEntityIds.length;
   const createCampaign = async () => {
-    if (!templateId || !channelAccountId || uniqueEntityIds.length === 0) return;
+    if (!templateId || !channelAccountId || recipientCount === 0) return;
     setSending(true);
     try {
-      const response = await customFetch("/api/message-campaigns", {
+      const response = await customFetch(entityType === "work" && workSelection ? `/api/work-pipelines/${workSelection.boardId}/message-campaigns` : "/api/message-campaigns", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: campaignName.trim() || undefined,
-          entityType,
-          entityIds: uniqueEntityIds,
+          ...(entityType === "work" ? { requestId: requestId.current, cards: workSelection?.cards } : { entityType, entityIds: uniqueEntityIds }),
           templateId,
           channelAccountId: Number(channelAccountId),
         }),
@@ -174,7 +182,7 @@ export function BulkMessageDialog({
             {tx("title")}
           </DialogTitle>
           <DialogDescription>
-            {tx("description", { count: uniqueEntityIds.length, entity: t(`bulkMessageDialog.entities.${entityType}`) })}
+            {tx("description", { count: recipientCount, entity: entityType === "work" ? translateUi(uiLanguage,"records","kayıt") : t(`bulkMessageDialog.entities.${entityType}`) })}
           </DialogDescription>
         </DialogHeader>
 
@@ -184,7 +192,7 @@ export function BulkMessageDialog({
               <CheckCircle2 className="h-4 w-4 text-emerald-600" />
               <AlertTitle>{tx("campaignQueued")}</AlertTitle>
               <AlertDescription>
-                {tx("summary", { queued: result.summary?.queued ?? 0, skipped: result.summary?.skipped ?? 0, total: result.summary?.total ?? uniqueEntityIds.length })}
+                {tx("summary", { queued: result.summary?.queued ?? 0, skipped: result.summary?.skipped ?? 0, total: result.summary?.total ?? recipientCount })}
               </AlertDescription>
             </Alert>
             <p className="text-sm text-muted-foreground">
@@ -224,7 +232,7 @@ export function BulkMessageDialog({
                 id="campaign-name"
                 value={campaignName}
                 onChange={(event) => setCampaignName(event.target.value)}
-                placeholder={translateUi(uiLanguage, "{value0} · {value1} selected", undefined, { value0: String(selectedTemplate?.externalTemplateName || "WhatsApp campaign"), value1: String(uniqueEntityIds.length) })}
+                placeholder={translateUi(uiLanguage, "{value0} · {value1} selected", undefined, { value0: String(selectedTemplate?.externalTemplateName || "WhatsApp campaign"), value1: String(recipientCount) })}
                 maxLength={180}
               />
             </div>
@@ -284,9 +292,9 @@ export function BulkMessageDialog({
             {result ? tx("close") : tx("cancel")}
           </Button>
           {!result && (
-            <Button onClick={createCampaign} disabled={!templateId || !channelAccountId || uniqueEntityIds.length === 0 || sending}>
+            <Button onClick={createCampaign} disabled={!templateId || !channelAccountId || recipientCount === 0 || sending}>
               {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-              {tx("queueRecipients", { count: uniqueEntityIds.length })}
+              {tx("queueRecipients", { count: recipientCount })}
             </Button>
           )}
         </DialogFooter>

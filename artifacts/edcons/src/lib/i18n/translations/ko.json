@@ -7074,20 +7074,20 @@
   },
   "bulkMessageDialog": {
     "title": "승인된 WhatsApp 템플릿 보내기",
-    "description": "선택된 {{count}}에 대한 추적 CRM 캠페인 만들기 {{entity}}.",
+    "description": "선택된 {count}에 대한 추적 CRM 캠페인 만들기 {entity}.",
     "entities": {
       "lead": "리드",
       "student": "학생",
       "application": "응용 프로그램"
     },
     "loadFailed": "승인된 템플릿 또는 WhatsApp 라인을 로드할 수 없습니다.",
-    "queuedToast": "{{count}} WhatsApp 메시지가 대기 중입니다",
-    "skippedToast": "{{count}} 휴대폰이 분실되었거나 중복되었기 때문에 레코드를 건너뛰었습니다.",
+    "queuedToast": "{count} WhatsApp 메시지가 대기 중입니다",
+    "skippedToast": "{count} 휴대폰이 분실되었거나 중복되었기 때문에 레코드를 건너뛰었습니다.",
     "workerNotice": "배달 담당자가 이 캠페인을 백그라운드에서 처리합니다.",
     "createFailed": "캠페인을 생성할 수 없습니다.",
     "notQueued": "선택한 수신자가 대기열에 추가되지 않았습니다.",
     "campaignQueued": "캠페인 대기열에 추가되었습니다.",
-    "summary": "{{queued}} 대기 중, {{skipped}} 건너뛰기, 총 수신자 기록 {{total}}.",
+    "summary": "{queued} 대기 중, {skipped} 건너뛰기, 총 수신자 기록 {total}.",
     "historyNotice": "배송 진행 상황 및 수신자 실패는 메시지 → 브로드캐스트 → CRM 캠페인에서 확인할 수 있습니다.",
     "selectedSenderTitle": "캠페인에 대한 발신자 한 줄",
     "selectedSenderHelp": "모든 수신자는 선택한 라인에서 전송됩니다. 캠페인이 대기열에 추가되기 전에 해당 라인에 대한 템플릿 승인이 확인됩니다.",
@@ -7103,7 +7103,7 @@
     "noPreview": "미리보기 없음",
     "close": "닫기",
     "cancel": "취소",
-    "queueRecipients": "큐 {{count}} 수신자"
+    "queueRecipients": "큐 {count} 수신자"
   },
   "institution": {
     "nav": {

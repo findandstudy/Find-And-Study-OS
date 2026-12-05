@@ -7074,20 +7074,20 @@
   },
   "bulkMessageDialog": {
     "title": "发送已批准的 WhatsApp 模板",
-    "description": "为选定的 {{count}} 条{{entity}}创建可追踪的客户关系管理营销活动。",
+    "description": "为选定的 {count} 条{entity}创建可追踪的客户关系管理营销活动。",
     "entities": {
       "lead": "潜在客户",
       "student": "学生",
       "application": "申请"
     },
     "loadFailed": "无法加载已获批模板或 WhatsApp 线路。",
-    "queuedToast": "{{count}} 条 WhatsApp 消息已加入队列",
-    "skippedToast": "{{count}} 条记录因电话号码缺失或重复而被跳过。",
+    "queuedToast": "{count} 条 WhatsApp 消息已加入队列",
+    "skippedToast": "{count} 条记录因电话号码缺失或重复而被跳过。",
     "workerNotice": "发送服务将在后台处理此营销活动。",
     "createFailed": "无法创建营销活动",
     "notQueued": "所选收件人未加入队列。",
     "campaignQueued": "营销活动已加入队列",
-    "summary": "{{queued}} 条已加入队列，{{skipped}} 条已跳过，共 {{total}} 条收件人记录。",
+    "summary": "{queued} 条已加入队列，{skipped} 条已跳过，共 {total} 条收件人记录。",
     "historyNotice": "可在消息 → 群发 → 客户关系管理营销活动中查看发送进度和发送失败的收件人。",
     "selectedSenderTitle": "营销活动统一使用一条发送线路",
     "selectedSenderHelp": "所有收件人的消息都将通过所选线路发送。营销活动加入队列前，系统会核实模板是否已在该线路获批。",
@@ -7103,7 +7103,7 @@
     "noPreview": "暂无预览",
     "close": "关闭",
     "cancel": "取消",
-    "queueRecipients": "将 {{count}} 位收件人加入队列"
+    "queueRecipients": "将 {count} 位收件人加入队列"
   },
   "institution": {
     "nav": {
