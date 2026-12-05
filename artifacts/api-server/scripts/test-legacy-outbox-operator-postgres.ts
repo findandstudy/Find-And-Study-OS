@@ -9,7 +9,7 @@ const {db,pool,usersTable}=await import("@workspace/db");
 assert.deepEqual((await pool.query("SELECT current_database() db,current_user role")).rows[0],{db:"fasos_apply_local",role:"fas_migrator"});
 const {default:app}=await import("../src/app");
 const {createSession}=await import("../src/lib/replitAuth");
-const {drainLegacyNotificationOutbox}=await import("../src/lib/legacyNotificationOutbox");
+const {drainLegacyNotificationOutbox,startLegacyNotificationOutbox,legacyNotificationOutboxRuntime}=await import("../src/lib/legacyNotificationOutbox");
 const buses=await Promise.all([import("../src/lib/feedBus"),import("../src/lib/notificationBus"),import("../src/lib/publicCatalogInvalidationBus"),import("../src/lib/inbox/eventBus")]);
 const web=express();web.use(app);
 if(process.env.RUN_OUTBOX_BROWSER==="1"){const dist=resolve("../edcons/dist/public");web.use(express.static(dist));web.use((_req,res)=>res.sendFile(resolve(dist,"index.html")));}
@@ -18,6 +18,7 @@ const origin=`http://127.0.0.1:${(server.address() as any).port}`,realFetch=glob
 globalThis.fetch=(async(url,options)=>{assert.equal(new URL(String(url)).origin,origin,"external request forbidden");return realFetch(url,options);})as typeof fetch;
 const check=(name:string,a:unknown,b:unknown)=>{assert.deepEqual(a,b,name);checks.push(name);};
 let faultInstalled=false;
+let stopOwnedWorker: (()=>void)|null=null;
 try{
   async function user(role:string){return(await db.insert(usersTable).values({email:`TEST-outbox-${role}-${randomUUID()}@findandstudy.com`,firstName:"TEST",lastName:"OUTBOX",role,isActive:true,emailVerified:true}).returning())[0];}
   const operator=await user("super_admin"),other=await user("super_admin"),source=await user("super_admin"),recipient=await user("student");
@@ -29,7 +30,7 @@ try{
   async function row(id:string,status="dead"){let cursor:string|undefined;for(let p=0;p<20;p++){const result=await call(`?status=${status}${cursor?`&cursor=${cursor}`:""}`);assert.equal(result.status,200);const found=result.body.rows.find((r:any)=>r.id===id);if(found)return found;cursor=result.body.nextCursor;if(!cursor)break;}throw Error("fixture not found");}
   const id=await job(),r=await row(id),cmd={requestKey:randomUUID(),expectedHash:r.expectedHash,action:"retry",reasonCode:"TRANSIENT_FAILURE_REVIEWED",confirm:true};
   check("read private and bounded",(await call()).cache,"private, no-store");check("payload and contact redacted",JSON.stringify(await call()).includes("SECRET"),false);
-  check("worker remains disabled",(await call()).body.workerEnabled,false);check("safe failed notification offers retry",r.actions,["retry","cancel"]);
+  check("worker unregistered before bootstrap",(await call()).body.workerRegistered,false);check("general schedulers stay disabled",(await call()).body.generalSchedulersEnabled,false);check("safe failed notification offers retry",r.actions,["retry","cancel"]);
   for(const role of ["admin","staff","agent","agent_staff","sub_agent","student"]){const a=await cookie(await user(role));check(`${role} cannot inspect`,(await call("",undefined,a)).status,403);check(`${role} cannot command`,(await call(`/${id}/command`,cmd,a)).status,403);}
   await pool.query(`UPDATE users SET permission_overrides='{"settings.edit":false}' WHERE id=$1`,[operator.id]);check("current explicit edit revocation",(await call(`/${id}/command`,cmd)).status,403);
   await pool.query(`UPDATE users SET permission_overrides='{"settings.view":false}' WHERE id=$1`,[operator.id]);check("current explicit read revocation",(await call()).status,403);
@@ -61,10 +62,13 @@ try{
   check("page bounded to 25",first.body.rows.length,25);assert.ok(first.body.nextCursor);checks.push("page cursor present");
   check("keyset pages disjoint",first.body.rows.some((a:any)=>second.body.rows.some((b:any)=>a.id===b.id)),false);
   const stale=await cookie(operator,{issued_at:Date.now()-25*3600000});check("expired direct session denied",(await call("",undefined,stale)).status,401);
+  stopOwnedWorker=startLegacyNotificationOutbox();
+  check("independent worker registered with general jobs disabled",(await call()).body.workerRegistered,true);
+  check("general flag does not misreport independent worker",(await call()).body.generalSchedulersEnabled,false);
   if(process.env.RUN_OUTBOX_BROWSER==="1"){
     const {chromium}=await import("playwright-core");const browser=await chromium.launch({executablePath:"/usr/bin/chromium",headless:true,args:["--no-sandbox"]});
     try{for(const [language,width]of[["en",1440],["tr",390],["ar",390]]as const){await pool.query("UPDATE users SET language=$2 WHERE id=$1",[operator.id,language]);const context=await browser.newContext({viewport:{width,height:1000}});await context.addCookies(auth.split("; ").map(v=>{const[n,value]=v.split("=");return{name:n,value,url:origin};}));const page=await context.newPage();const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message));await page.goto(origin+"/admin/system-health");await page.getByTestId("legacy-outbox-panel").getByRole("button",{name:language==="tr"?"Kuyruğu incele":"Inspect queue",exact:true}).click();await page.getByTestId("legacy-outbox-panel").getByRole("button",{name:language==="tr"?"İptali incele":"Review cancellation",exact:true}).filter({visible:true}).first().waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);
-      const panel=page.getByTestId("legacy-outbox-panel");await panel.getByRole("button",{name:language==="tr"?"İptali incele":"Review cancellation",exact:true}).filter({visible:true}).first().click();
+      const panel=page.getByTestId("legacy-outbox-panel");await panel.getByText(language==="tr"?"İç bildirim worker'ı bu API sürecinde kayıtlı.":"Internal notification worker is registered in this API process.",{exact:false}).waitFor();await panel.getByRole("button",{name:language==="tr"?"İptali incele":"Review cancellation",exact:true}).filter({visible:true}).first().click();
       const preview=panel.getByRole("region",{name:language==="tr"?"Komut önizlemesi":"Command preview"});await page.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="Command preview"||document.activeElement?.getAttribute("aria-label")==="Komut önizlemesi");const target=(await preview.locator("p").first().innerText()).trim();
       await preview.locator("select").selectOption("NO_LONGER_REQUIRED");await preview.getByRole("checkbox").check();
       await panel.screenshot({path:`/tmp/outbox-operator-${language}-${width}.png`});
@@ -74,8 +78,14 @@ try{
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);
       await context.close();checks.push(`actual built UI command ${language} ${width}`);}}finally{await browser.close();}
   }
+  stopOwnedWorker();stopOwnedWorker();
+  check("idempotent stop unregisters worker",legacyNotificationOutboxRuntime().workerRegistered,false);
+  await drainLegacyNotificationOutbox({limit:1,dispatch:async()=>{}});stopOwnedWorker=null;
+  stopOwnedWorker=startLegacyNotificationOutbox();check("restart remains registered after double stop",legacyNotificationOutboxRuntime().workerRegistered,true);stopOwnedWorker();await drainLegacyNotificationOutbox({limit:1,dispatch:async()=>{}});stopOwnedWorker=null;
+
   console.log(JSON.stringify({passed:checks.length,checks,actualProviderRequests:0}));
 }finally{
+  if(stopOwnedWorker){stopOwnedWorker();await drainLegacyNotificationOutbox({limit:1,dispatch:async()=>{}});}
   if(faultInstalled)await pool.query(`DROP TRIGGER ${fault} ON audit_logs;DROP FUNCTION ${fault}()`);
   globalThis.fetch=realFetch;for(const module of buses)for(const bus of Object.values(module))if(bus&&typeof bus==="object"&&"shutdown"in bus)await(bus as {shutdown:()=>Promise<void>}).shutdown();server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));await pool.end();
 }

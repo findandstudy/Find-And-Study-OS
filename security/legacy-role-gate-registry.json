@@ -755,7 +755,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/legacyOutboxOperator.ts",
-      "sha256": "fed8d2d61e6af77b1c8c9fe99efdc5a592831c6dc1f937a379515d344103792f",
+      "sha256": "7d555957444e0d17a6684d78da34a4872f5a23b4fcc9bddb6a03abeffe75bfc4",
       "routeRegistrations": 2,
       "requireAuth": 3,
       "requireRole": 0,
