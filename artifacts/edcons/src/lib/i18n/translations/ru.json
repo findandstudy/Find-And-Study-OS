@@ -4361,7 +4361,17 @@
     "deleteTitle": "Удалить правило?",
     "deleteConfirm": "Это действие нельзя отменить.",
     "deleteCancel": "Отмена",
-    "deleteBtn": "Удалить"
+    "deleteBtn": "Удалить",
+    "nationality": "Гражданство",
+    "residenceCountry": "Страна проживания",
+    "residenceCity": "Город проживания",
+    "targetCountry": "Страна назначения",
+    "targetCity": "Город назначения",
+    "mapFields": "Сопоставить поля",
+    "legacyPreserved": "Существующие правила и исходные значения сохраняются.",
+    "exactFieldsOnly": "Сопоставляются только выбранные поля; заметки не используются.",
+    "previewMapping": "Предпросмотр сопоставления",
+    "confirmMapping": "Подтвердить преобразование"
   },
   "staffCards": {
     "openInUsers": "Карточка сотрудника",

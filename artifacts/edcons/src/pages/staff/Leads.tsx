@@ -787,6 +787,9 @@ function EditLeadDialogBody({ open, onClose, lead, canSeeRevenue, columns, t }: 
         interestedUniversity: lead.interestedUniversity || "",
         interestedCountry: lead.interestedCountry || "",
         nationality: lead.nationality || "",
+        country: lead.country || "",
+        residenceCity: lead.residenceCity || "",
+        targetCity: lead.targetCity || "",
         estimatedValue: lead.estimatedValue ? String(lead.estimatedValue) : "",
         status: lead.status || "new",
         interestedLevel: lead.interestedLevel || "",
@@ -862,6 +865,13 @@ function EditLeadDialogBody({ open, onClose, lead, canSeeRevenue, columns, t }: 
           <div className="space-y-1.5">
             <Label>{t("leadsPage.nationality")}</Label>
             <NationalityCombobox value={form.nationality} onChange={v => setForm({ ...form, nationality: v })} />
+</div>
+          {(["country", "residenceCity", "targetCity"] as const).map(field => <div className="space-y-1.5" key={field}>
+            <Label htmlFor={`lead-${field}`}>{t(`leadAssignment.${field === "country" ? "residenceCountry" : field}`)}</Label>
+            {field === "country" ? <NationalityCombobox value={form.country} onChange={value => setForm({ ...form, country: value })} /> :
+              <Input id={`lead-${field}`} maxLength={200} value={form[field]} onChange={event => setForm({ ...form, [field]: event.target.value })} />}
+          </div>)}
+          <div className="hidden">
           </div>
           <div className="space-y-1.5">
             <Label>{t("leadsPage.source")}</Label>
@@ -1022,6 +1032,9 @@ const EMPTY_FORM = {
   interestedUniversity: "",
   interestedCountry: "",
   nationality: "",
+  country: "",
+  residenceCity: "",
+  targetCity: "",
   estimatedValue: "",
   status: "new",
   interestedLevel: "",
@@ -2157,6 +2170,13 @@ export default function LeadsPage() {
             <div className="space-y-1.5">
               <Label>{t("leadsPage.nationality")}</Label>
               <NationalityCombobox value={form.nationality} onChange={v => setForm({ ...form, nationality: v })} />
+</div>
+          {(["country", "residenceCity", "targetCity"] as const).map(field => <div className="space-y-1.5" key={field}>
+            <Label htmlFor={`lead-${field}`}>{t(`leadAssignment.${field === "country" ? "residenceCountry" : field}`)}</Label>
+            {field === "country" ? <NationalityCombobox value={form.country} onChange={value => setForm({ ...form, country: value })} /> :
+              <Input id={`lead-${field}`} maxLength={200} value={form[field]} onChange={event => setForm({ ...form, [field]: event.target.value })} />}
+          </div>)}
+          <div className="hidden">
             </div>
             <div className="space-y-1.5">
               <Label>{t("leadsPage.source")}</Label>

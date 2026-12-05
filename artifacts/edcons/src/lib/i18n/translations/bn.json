@@ -4822,7 +4822,17 @@
     "deleteTitle": "নিয়ম মুছবেন?",
     "deleteConfirm": "এই ক্রিয়াটি পূর্বাবস্থায় ফেরানো যাবে না৷",
     "deleteCancel": "বাতিল করুন",
-    "deleteBtn": "মুছুন"
+    "deleteBtn": "মুছুন",
+    "nationality": "জাতীয়তা",
+    "residenceCountry": "বসবাসের দেশ",
+    "residenceCity": "বসবাসের শহর",
+    "targetCountry": "গন্তব্য দেশ",
+    "targetCity": "গন্তব্য শহর",
+    "mapFields": "ক্ষেত্র মেলান",
+    "legacyPreserved": "বর্তমান নিয়ম ও মূল মান সংরক্ষিত থাকবে।",
+    "exactFieldsOnly": "শুধু নির্বাচিত ক্ষেত্র মেলানো হবে; নোট ব্যবহার করা হবে না।",
+    "previewMapping": "মিলের পূর্বরূপ",
+    "confirmMapping": "রূপান্তর নিশ্চিত করুন"
   },
   "docChecklist": {
     "selectProgramFirst": "একটি প্রোগ্রাম নির্বাচন না করা পর্যন্ত ডকুমেন্ট চেকলিস্ট দেখানো যাবে না।",

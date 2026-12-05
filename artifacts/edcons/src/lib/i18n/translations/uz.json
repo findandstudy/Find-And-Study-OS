@@ -4822,7 +4822,17 @@
     "deleteTitle": "Qoida o‘chirilsinmi?",
     "deleteConfirm": "Bu amalni ortga qaytarib bo‘lmaydi.",
     "deleteCancel": "Bekor qilish",
-    "deleteBtn": "O‘chirish"
+    "deleteBtn": "O‘chirish",
+    "nationality": "Fuqarolik",
+    "residenceCountry": "Yashash mamlakati",
+    "residenceCity": "Yashash shahri",
+    "targetCountry": "Boriladigan mamlakat",
+    "targetCity": "Boriladigan shahar",
+    "mapFields": "Maydonlarni moslash",
+    "legacyPreserved": "Mavjud qoidalar va asl qiymatlar saqlanadi.",
+    "exactFieldsOnly": "Faqat tanlangan maydonlar solishtiriladi; izohlar ishlatilmaydi.",
+    "previewMapping": "Moslashni oldindan koʻrish",
+    "confirmMapping": "Oʻzgartirishni tasdiqlash"
   },
   "docChecklist": {
     "selectProgramFirst": "Dastur tanlanmaguncha hujjatlar ro‘yxatini ko‘rsatib bo‘lmaydi.",

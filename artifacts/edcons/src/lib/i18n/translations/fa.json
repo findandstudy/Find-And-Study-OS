@@ -4310,7 +4310,17 @@
     "deleteTitle": "حذف قانون؟",
     "deleteConfirm": "این عملیات قابل برگشت نیست.",
     "deleteCancel": "لغو",
-    "deleteBtn": "حذف"
+    "deleteBtn": "حذف",
+    "nationality": "ملیت",
+    "residenceCountry": "کشور محل اقامت",
+    "residenceCity": "شهر محل اقامت",
+    "targetCountry": "کشور مقصد",
+    "targetCity": "شهر مقصد",
+    "mapFields": "تطبیق فیلدها",
+    "legacyPreserved": "قوانین فعلی و مقادیر اصلی حفظ می‌شوند.",
+    "exactFieldsOnly": "فقط فیلدهای انتخاب‌شده تطبیق داده می‌شوند؛ یادداشت‌ها استفاده نمی‌شوند.",
+    "previewMapping": "پیش‌نمایش تطبیق",
+    "confirmMapping": "تأیید تبدیل"
   },
   "staffCards": {
     "openInUsers": "کارت کارمند",

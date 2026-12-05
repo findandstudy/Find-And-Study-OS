@@ -8,9 +8,9 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1033,
-    "requireAuth": 816,
-    "requireRole": 527,
+    "routeRegistrations": 1035,
+    "requireAuth": 818,
+    "requireRole": 529,
     "requirePermission": 85,
     "requireScope": 0,
     "directRoleChecks": 41,
@@ -710,10 +710,10 @@
     },
     {
       "path": "artifacts/api-server/src/routes/leadAssignmentRules.ts",
-      "sha256": "705690cc73626088e969819dff5bbfed42b51d855083d1e86410c80fe7a92359",
-      "routeRegistrations": 4,
-      "requireAuth": 5,
-      "requireRole": 4,
+      "sha256": "a54b572466e25b3f809f4b45e0ff6888a8d41647c137f9330c2df9da5d54a86e",
+      "routeRegistrations": 6,
+      "requireAuth": 7,
+      "requireRole": 6,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
@@ -725,7 +725,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/leads.ts",
-      "sha256": "a631404361223653781890cd7a5667f630fbc00a07be3badce9a18855e6c2234",
+      "sha256": "fa762701970765a7b1cadc05210689ac3b1ea8f6c4a414839d1f519d7f6005b6",
       "routeRegistrations": 24,
       "requireAuth": 23,
       "requireRole": 22,

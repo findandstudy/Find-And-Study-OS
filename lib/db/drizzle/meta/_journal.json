@@ -1093,6 +1093,13 @@
       "when": 1796428800000,
       "tag": "0155_legacy_notification_outbox",
       "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1796446800000,
+      "tag": "0156_lead_assignment_structured_criteria",
+      "breakpoints": true
     }
   ]
 }

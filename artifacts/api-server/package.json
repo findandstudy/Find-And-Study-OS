@@ -345,7 +345,8 @@
     "test:document-hardening": "tsx --test ./scripts/test-document-hardening.ts",
     "test:document-hardening-postgres": "tsx --test --test-force-exit ./scripts/test-document-hardening-postgres.ts",
     "test:legacy-outbox-postgres": "tsx --test --test-force-exit ./scripts/test-legacy-outbox-postgres.ts",
-    "test:legacy-mutation-audit-postgres": "tsx --test --test-force-exit ./scripts/test-legacy-mutation-audit-postgres.ts"
+    "test:legacy-mutation-audit-postgres": "tsx --test --test-force-exit ./scripts/test-legacy-mutation-audit-postgres.ts",
+    "audit:lead-assignment-postgres": "tsx scripts/audit-lead-assignment-postgres.ts"
   },
   "dependencies": {
     "@workspace/corporate-facts": "workspace:*",

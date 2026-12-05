@@ -4822,7 +4822,17 @@
     "deleteTitle": "Düzgüni pozmalymy?",
     "deleteConfirm": "Bu amaly yzyna gaýtaryp bolmaýar.",
     "deleteCancel": "Ýatyr",
-    "deleteBtn": "Poz"
+    "deleteBtn": "Poz",
+    "nationality": "Raýatlyk",
+    "residenceCountry": "Ýaşaýan ýurdy",
+    "residenceCity": "Ýaşaýan şäheri",
+    "targetCountry": "Barmaly ýurt",
+    "targetCity": "Barmaly şäher",
+    "mapFields": "Meýdanlary gabat getirmek",
+    "legacyPreserved": "Bar bolan düzgünler we asyl bahalar saklanýar.",
+    "exactFieldsOnly": "Diňe saýlanan meýdanlar deňeşdirilýär; bellikler ulanylmaýar.",
+    "previewMapping": "Gabat getirmegi öňünden görmek",
+    "confirmMapping": "Özgertmegi tassyklamak"
   },
   "docChecklist": {
     "selectProgramFirst": "Okuw maksatnamasy saýlanýança resminamalaryň barlag sanawyny görkezip bolmaýar.",

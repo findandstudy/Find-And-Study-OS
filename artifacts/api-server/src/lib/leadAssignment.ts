@@ -1,8 +1,11 @@
-import { db, auditLogsTable, leadAssignmentRulesTable, leadsTable, studentsTable, applicationsTable, universitiesTable, type LeadAssignmentRule } from "@workspace/db";
+import { db, auditLogsTable, leadAssignmentRulesTable, leadsTable, studentsTable, applicationsTable, universitiesTable, usersTable, type LeadAssignmentRule } from "@workspace/db";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { logAudit } from "./auth";
 import { resolveAgencyPlatformAssignee } from "./agencyStaff";
+import { STAFF_ROLES } from "./roles";
+import { logOperationalError } from "./operationalLog";
 import { visibleRecordBranches } from "./branchScope";
+import { matchAssignmentCriteria, parseAssignmentCriteria } from "./leadAssignmentCriteria";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type DbLike = typeof db | Tx;
@@ -32,8 +35,11 @@ interface LeadLike {
   source?: string | null;
   nationality?: string | null;
   country?: string | null;
+  residenceCity?: string | null;
+  targetCity?: string | null;
   interestedCountry?: string | null;
   interestedProgram?: string | null;
+  interestedUniversity?: string | null;
   notes?: string | null;
   phone?: string | null;
   phoneE164?: string | null;
@@ -61,16 +67,24 @@ function includesCI(haystacks: (string | null | undefined)[], needles: string[])
   return wanted.some(n => hay.some(h => h === n || h.includes(n)));
 }
 
-async function ruleMatches(rule: LeadAssignmentRule, lead: LeadLike): Promise<boolean> {
+async function ruleMatches(rule: LeadAssignmentRule, lead: LeadLike, executor: DbLike = db): Promise<boolean> {
   if (!rule.isActive) return false;
   if (!rule.staffUserIds || rule.staffUserIds.length === 0) return false;
 
-  const haystack = [lead.interestedCountry, lead.nationality, lead.country, lead.interestedProgram, lead.notes];
+  const haystack = [lead.interestedCountry, lead.nationality, lead.country, lead.interestedProgram, lead.interestedUniversity, lead.notes];
 
-  const countries = rule.countries || [];
+  if (rule.criteria != null) {
+    try {
+      if (!matchAssignmentCriteria(parseAssignmentCriteria(rule.criteria), {
+        nationality: lead.nationality, residenceCountry: lead.country, residenceCity: lead.residenceCity,
+        targetCountry: lead.interestedCountry, targetCity: lead.targetCity,
+      })) return false;
+    } catch { return false; }
+  }
+  const countries = rule.criteria == null ? rule.countries || [] : [];
   if (countries.length > 0 && !includesCI(haystack, countries)) return false;
 
-  const cities = rule.cities || [];
+  const cities = rule.criteria == null ? rule.cities || [] : [];
   if (cities.length > 0 && !includesCI(haystack, cities)) return false;
 
   const phoneCodes: string[] = (rule as any).phoneCodes || [];
@@ -104,111 +118,92 @@ async function ruleMatches(rule: LeadAssignmentRule, lead: LeadLike): Promise<bo
     // Resolve the university names and check whether any appears in the
     // lead's text fields (interestedProgram / interestedCountry — embed
     // widget stores university name in interestedCountry).
-    const unis = await db.select({ name: universitiesTable.name })
+    const unis = await executor.select({ name: universitiesTable.name })
       .from(universitiesTable)
       .where(inArray(universitiesTable.id, universityIds));
     const names = unis.map(u => u.name).filter(Boolean);
     if (names.length === 0) return false;
-    if (!includesCI(haystack, names)) return false;
+    if (rule.criteria != null) {
+      if (!names.some(name => name.trim().toLowerCase() === lead.interestedUniversity?.trim().toLowerCase())) return false;
+    } else if (!includesCI(haystack, names)) return false;
   }
 
   return true;
 }
 
-export async function findMatchingLeadAssignmentRule(lead: LeadLike): Promise<LeadAssignmentRule | null> {
-  const rules = await db.select().from(leadAssignmentRulesTable)
+export async function findMatchingLeadAssignmentRule(lead: LeadLike, executor: DbLike = db): Promise<LeadAssignmentRule | null> {
+  const rules = await executor.select().from(leadAssignmentRulesTable)
     .where(eq(leadAssignmentRulesTable.isActive, true))
     .orderBy(asc(leadAssignmentRulesTable.priority), asc(leadAssignmentRulesTable.id));
   for (const rule of rules) {
-    if (await ruleMatches(rule, lead)) return rule;
+    if (await ruleMatches(rule, lead, executor)) return rule;
   }
   return null;
 }
 
-/**
- * Atomically pick the next staff member for a round-robin rule. Increments
- * `last_assigned_index` in a single SQL statement and returns the freshly
- * advanced value, so concurrent lead-creates can never collide on the same
- * staff slot.
- */
-async function pickStaffAtomic(rule: LeadAssignmentRule): Promise<number | null> {
-  const staff = rule.staffUserIds;
-  if (!staff || staff.length === 0) return null;
-  if (rule.strategy !== "round_robin") return staff[0];
-
-  const len = staff.length;
-  const [updated] = await db.update(leadAssignmentRulesTable)
-    .set({ lastAssignedIndex: sql`((${leadAssignmentRulesTable.lastAssignedIndex} + 1) % ${len})` })
-    .where(eq(leadAssignmentRulesTable.id, rule.id))
-    .returning({ lastAssignedIndex: leadAssignmentRulesTable.lastAssignedIndex });
-  if (!updated) return null;
-  // The returned value is the *next* index; the assigned slot is one before.
-  const nextIdx = updated.lastAssignedIndex;
-  const idx = ((nextIdx - 1) % len + len) % len;
-  return staff[idx] ?? null;
+/** Fresh role/active/branch checks under shared row locks; array order remains the configured order. */
+async function eligibleAssignmentStaff(tx: Tx, ids: number[], branchId: number | null): Promise<Set<number>> {
+  if (!ids.length) return new Set();
+  const users = await tx.select().from(usersTable).where(and(
+    inArray(usersTable.id, ids), eq(usersTable.isActive, true),
+    isNull(usersTable.deletedAt), inArray(usersTable.role, STAFF_ROLES),
+  )).orderBy(asc(usersTable.id)).for("share");
+  return new Set(users.filter(user => branchId === null || user.role === "super_admin" || user.branchId === branchId).map(user => user.id));
 }
 
-/**
- * Apply lead auto-assignment rules to a freshly created lead. Walks active
- * rules in priority order (lowest priority first, then by id) and applies the
- * first matching one. If a match is found, updates `leads.assignedToId` and
- * writes an audit log. Silent no-op when no rule matches or the lead already
- * has an `assignedToId`. Errors are caught and logged so this helper never
- * breaks the calling lead-create flow.
- */
+/** Locks lead before rule: one committed assignment consumes one round-robin slot.
+ * Result audit and null-fill cascades share the same transaction. A failed helper
+ * leaves the lead unassigned and the cursor unchanged, preserving caller behavior. */
 export async function applyLeadAssignmentRules(lead: LeadLike & { assignedToId?: number | null }, ipAddress?: string): Promise<number | null> {
   try {
-    if (lead.assignedToId) return null;
-
-    // Agency ownership has priority over generic round-robin rules. The value
-    // is written only to the platform lane; the agency's internal assignee is
-    // stored separately in agencyAssignedToId.
-    if (lead.agentId) {
-      const platformStaffId = await resolveAgencyPlatformAssignee(lead.agentId);
-      if (platformStaffId) {
-        const [assigned] = await db.update(leadsTable)
-          .set({ assignedToId: platformStaffId })
-          .where(and(eq(leadsTable.id, lead.id), isNull(leadsTable.assignedToId)))
-          .returning({ convertedStudentId: leadsTable.convertedStudentId });
-        if (assigned) {
-          logAudit(null, "lead.agency_contact_auto_assigned", "lead", lead.id, { agentId: lead.agentId, staffId: platformStaffId }, ipAddress);
-          await cascadeLeadAssignment({
-            leadId: lead.id,
-            convertedStudentId: assigned.convertedStudentId,
-            newAssignedToId: platformStaffId,
-            actorUserId: null,
-            ipAddress,
-            nullFillOnly: true,
-          });
-          return platformStaffId;
+    return await db.transaction(async tx => {
+      const [current] = await tx.select().from(leadsTable)
+        .where(and(eq(leadsTable.id, lead.id), isNull(leadsTable.deletedAt))).for("update");
+      if (!current || current.assignedToId !== null) return null;
+      const context = { ...lead, ...current };
+      async function assign(staffId: number, action: string, changes: Record<string, unknown>): Promise<number> {
+        await tx.update(leadsTable).set({ assignedToId: staffId }).where(eq(leadsTable.id, current.id));
+        await writeAssignmentAudit(tx, null, action, "lead", current.id, changes, ipAddress);
+        await cascadeLeadAssignment({
+          leadId: current.id, convertedStudentId: current.convertedStudentId, newAssignedToId: staffId,
+          actorUserId: null, ipAddress, nullFillOnly: true, throwOnError: true, executor: tx,
+          visibleBranchIds: current.branchId === null ? [] : [current.branchId],
+        });
+        return staffId;
+      }
+      if (current.agentId) {
+        const agencyStaffId = await resolveAgencyPlatformAssignee(current.agentId);
+        if (agencyStaffId && (await eligibleAssignmentStaff(tx, [agencyStaffId], current.branchId)).has(agencyStaffId)) {
+          return assign(agencyStaffId, "lead.agency_contact_auto_assigned", { agentId: current.agentId, staffId: agencyStaffId });
         }
       }
-    }
-
-    const rule = await findMatchingLeadAssignmentRule(lead);
-    if (rule) {
-      const staffId = await pickStaffAtomic(rule);
-      if (!staffId) return null;
-
-      const [assigned] = await db.update(leadsTable)
-        .set({ assignedToId: staffId })
-        .where(and(eq(leadsTable.id, lead.id), isNull(leadsTable.assignedToId)))
-        .returning({ convertedStudentId: leadsTable.convertedStudentId });
-      if (!assigned) return null;
-      logAudit(null, "lead.auto_assigned", "lead", lead.id, { ruleId: rule.id, ruleName: rule.name, staffId }, ipAddress);
-      await cascadeLeadAssignment({
-        leadId: lead.id,
-        convertedStudentId: assigned.convertedStudentId,
-        newAssignedToId: staffId,
-        actorUserId: null,
-        ipAddress,
-        nullFillOnly: true,
-      });
-      return staffId;
-    }
-    return null;
-  } catch (err: any) {
-    console.error("[applyLeadAssignmentRules] failed:", err?.message || err);
+      const rules = await tx.select().from(leadAssignmentRulesTable).where(eq(leadAssignmentRulesTable.isActive, true))
+        .orderBy(asc(leadAssignmentRulesTable.priority), asc(leadAssignmentRulesTable.id));
+      for (const candidate of rules) {
+        if (!await ruleMatches(candidate, context, tx)) continue;
+        const [rule] = await tx.select().from(leadAssignmentRulesTable)
+          .where(eq(leadAssignmentRulesTable.id, candidate.id)).for("update");
+        if (!rule || !await ruleMatches(rule, context, tx)) continue;
+        const ids = rule.staffUserIds;
+        const eligible = await eligibleAssignmentStaff(tx, ids, current.branchId);
+        if (!eligible.size) continue;
+        const initial = rule.strategy === "round_robin" ? ((rule.lastAssignedIndex % ids.length) + ids.length) % ids.length : 0;
+        let selected = -1;
+        for (let offset = 0; offset < ids.length; offset++) {
+          const index = (initial + offset) % ids.length;
+          if (eligible.has(ids[index])) { selected = index; break; }
+        }
+        if (selected < 0) continue;
+        if (rule.strategy === "round_robin") {
+          await tx.update(leadAssignmentRulesTable).set({ lastAssignedIndex: (selected + 1) % ids.length })
+            .where(eq(leadAssignmentRulesTable.id, rule.id));
+        }
+        return assign(ids[selected], "lead.auto_assigned", { ruleId: rule.id, ruleName: rule.name, staffId: ids[selected] });
+      }
+      return null;
+    });
+  } catch (error) {
+    logOperationalError("audit.write_failed", error);
     return null;
   }
 }
@@ -310,7 +305,7 @@ export async function cascadeLeadAssignment(opts: {
       }, ipAddress);
     }
   } catch (err: any) {
-    console.error("[cascadeLeadAssignment] failed:", err?.message || err);
+    logOperationalError("audit.write_failed", err);
     if (throwOnError) throw err;
   }
 }

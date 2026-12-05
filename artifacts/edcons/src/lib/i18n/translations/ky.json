@@ -4822,7 +4822,17 @@
     "deleteTitle": "Эреже өчүрүлсүнбү?",
     "deleteConfirm": "Бул аракетти артка кайтаруу мүмкүн эмес.",
     "deleteCancel": "Жокко чыгаруу",
-    "deleteBtn": "Өчүрүү"
+    "deleteBtn": "Өчүрүү",
+    "nationality": "Жарандык",
+    "residenceCountry": "Жашаган өлкө",
+    "residenceCity": "Жашаган шаар",
+    "targetCountry": "Бара турган өлкө",
+    "targetCity": "Бара турган шаар",
+    "mapFields": "Талааларды дал келтирүү",
+    "legacyPreserved": "Учурдагы эрежелер жана баштапкы маанилер сакталат.",
+    "exactFieldsOnly": "Тандалган талаалар гана салыштырылат; эскертмелер колдонулбайт.",
+    "previewMapping": "Дал келтирүүнү алдын ала көрүү",
+    "confirmMapping": "Өзгөртүүнү ырастоо"
   },
   "docChecklist": {
     "selectProgramFirst": "Программа тандалмайынча документтердин тизмесин көрсөтүү мүмкүн эмес.",

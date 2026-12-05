@@ -4822,7 +4822,17 @@
     "deleteTitle": "Xóa quy tắc?",
     "deleteConfirm": "Không thể hoàn tác hành động này.",
     "deleteCancel": "Hủy",
-    "deleteBtn": "Xóa"
+    "deleteBtn": "Xóa",
+    "nationality": "Quốc tịch",
+    "residenceCountry": "Quốc gia cư trú",
+    "residenceCity": "Thành phố cư trú",
+    "targetCountry": "Quốc gia đích",
+    "targetCity": "Thành phố đích",
+    "mapFields": "Ánh xạ trường",
+    "legacyPreserved": "Các quy tắc hiện có và giá trị gốc được giữ nguyên.",
+    "exactFieldsOnly": "Chỉ đối chiếu các trường đã chọn; không dùng ghi chú.",
+    "previewMapping": "Xem trước ánh xạ",
+    "confirmMapping": "Xác nhận chuyển đổi"
   },
   "docChecklist": {
     "selectProgramFirst": "Không thể xóa tài liệu này được hiển thị cho đến khi một chương trình được chọn.",

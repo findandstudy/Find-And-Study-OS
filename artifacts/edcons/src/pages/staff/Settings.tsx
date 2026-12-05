@@ -34,7 +34,7 @@ import {
 } from "lucide-react";
 import { DATE_FORMAT_OPTIONS, type DateFormatKey } from "@workspace/i18n";
 import { performLogout } from "@/lib/logout";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -2919,6 +2919,7 @@ interface AssignmentRule {
   countries: string[];
   universityIds: number[];
   cities: string[];
+  criteria?: { version: 2; filters: Record<string, string[]> } | null;
   phoneCodes: string[];
   sources: string[];
   staffUserIds: number[];
@@ -2969,6 +2970,11 @@ function LeadAssignmentRulesTab() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
+  const [conversion, setConversion] = useState<AssignmentRule | null>(null);
+  const [mapping, setMapping] = useState({ countries: "nationality", cities: "targetCity" });
+  const [preview, setPreview] = useState<{ criteria: { version: 2; filters: Record<string, string[]> }; previewHash: string } | null>(null);
+  const [converting, setConverting] = useState(false);
+  const criteriaFields = ["nationality", "residenceCountry", "residenceCity", "targetCountry", "targetCity"];
 
   const emptyForm = {
     name: "",
@@ -2981,6 +2987,7 @@ function LeadAssignmentRulesTab() {
     universityIds: [] as number[],
     staffUserIds: [] as number[],
     strategy: "first" as "first" | "round_robin",
+    criteria: { version: 2 as const, filters: {} as Record<string, string[]> } as AssignmentRule["criteria"],
   };
   const [form, setForm] = useState(emptyForm);
 
@@ -3058,6 +3065,7 @@ function LeadAssignmentRulesTab() {
       isActive: rule.isActive,
       countries: rule.countries || [],
       cities: rule.cities || [],
+      criteria: rule.criteria ?? null,
       phoneCodes: rule.phoneCodes || [],
       sources: rule.sources || [],
       universityIds: rule.universityIds || [],
@@ -3089,6 +3097,7 @@ function LeadAssignmentRulesTab() {
         universityIds: form.universityIds,
         staffUserIds: form.staffUserIds,
         strategy: form.strategy,
+        ...(form.criteria ? { criteria: form.criteria } : {}),
       };
       const url = editingId
         ? `/api/settings/lead-assignment-rules/${editingId}`
@@ -3136,6 +3145,22 @@ function LeadAssignmentRulesTab() {
     }
   }
 
+  async function handleConversion(confirm: boolean) {
+    if (!conversion) return;
+    setConverting(true);
+    try {
+      const response = await customFetch(`/api/settings/lead-assignment-rules/${conversion.id}/${confirm ? "convert" : "conversion-preview"}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mapping, ...(confirm ? { previewHash: preview?.previewHash } : {}) }),
+      }) as NonNullable<typeof preview>;
+      if (confirm) { setConversion(null); setPreview(null); await fetchAll(); }
+      else setPreview(response);
+    } catch {
+      setPreview(null);
+      toast({ title: t("leadAssignment.saveFailed"), variant: "destructive" });
+    } finally { setConverting(false); }
+  }
+
   return (
     <div className="space-y-6">
       <Card className="border-none shadow-lg shadow-black/5 p-6">
@@ -3161,7 +3186,7 @@ function LeadAssignmentRulesTab() {
                 <Label className="text-xs font-medium mb-1.5">{t("leadAssignment.priorityLabel")}</Label>
                 <Input type="number" value={form.priority} onChange={e => setForm(f => ({ ...f, priority: parseInt(e.target.value, 10) || 0 }))} />
               </div>
-              <div>
+              {!form.criteria && <div>
                 <Label className="text-xs font-medium mb-1.5">{t("leadAssignment.countriesLabel")}</Label>
                 <MultiSelectFilter
                   values={form.countries}
@@ -3169,7 +3194,16 @@ function LeadAssignmentRulesTab() {
                   options={countries.map(c => ({ value: c.name, label: c.name }))}
                   placeholder={t("leadAssignment.allCountries")}
                 />
-              </div>
+              </div>}
+              {form.criteria && criteriaFields.map(field => (
+                <div key={field}>
+                  <Label className="text-xs font-medium mb-1.5">{t(`leadAssignment.${field}`)}</Label>
+                  <MultiSelectFilter values={form.criteria?.filters[field] || []}
+                    onChange={values => setForm(current => ({ ...current, criteria: { version: 2, filters: { ...current.criteria?.filters, [field]: values } } }))}
+                    options={(field.endsWith("City") ? cities : countries.map(country => country.name)).map(value => ({ value, label: value }))}
+                    placeholder={t(field.endsWith("City") ? "leadAssignment.allCities" : "leadAssignment.allCountries")} />
+                </div>
+              ))}
               <div>
                 <Label className="text-xs font-medium mb-1.5">{t("leadAssignment.sourcesLabel")}</Label>
                 <MultiSelectFilter
@@ -3179,7 +3213,7 @@ function LeadAssignmentRulesTab() {
                   placeholder={sources.length === 0 ? t("leadAssignment.noSources") : t("leadAssignment.allSources")}
                 />
               </div>
-              <div>
+              {!form.criteria && <div>
                 <Label className="text-xs font-medium mb-1.5">{t("leadAssignment.citiesLabel")}</Label>
                 <MultiSelectFilter
                   values={form.cities}
@@ -3187,7 +3221,7 @@ function LeadAssignmentRulesTab() {
                   options={cities.map(c => ({ value: c, label: c }))}
                   placeholder={cities.length === 0 ? t("leadAssignment.noCities") : t("leadAssignment.allCities")}
                 />
-              </div>
+              </div>}
               <div>
                 <Label className="text-xs font-medium mb-1.5">{t("leadAssignment.universitiesLabel")}</Label>
                 <MultiSelectFilter
@@ -3255,9 +3289,9 @@ function LeadAssignmentRulesTab() {
         ) : (
           <div className="space-y-2">
             {rules.map(rule => (
-              <div key={rule.id} className="flex items-start gap-3 p-4 rounded-xl border border-border hover-elevate">
+              <div key={rule.id} className="flex flex-col sm:flex-row items-start gap-3 p-4 rounded-xl border border-border hover-elevate">
                 <div className="text-xs font-mono text-muted-foreground shrink-0 mt-0.5 w-8">#{rule.priority}</div>
-                <div className="flex-1 min-w-0">
+                <div className="flex-1 min-w-0 w-full">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-sm">{rule.name}</span>
                     {!rule.isActive && <Badge variant="secondary" className="text-[10px]">{t("leadAssignment.inactive")}</Badge>}
@@ -3266,16 +3300,19 @@ function LeadAssignmentRulesTab() {
                     </Badge>
                   </div>
                   <div className="text-xs text-muted-foreground mt-1 space-y-0.5">
-                    {rule.countries.length > 0 && <div>{t("leadAssignment.filterCountry", { values: rule.countries.join(", ") })}</div>}
-                    {rule.cities.length > 0 && <div>{t("leadAssignment.filterCity", { values: rule.cities.join(", ") })}</div>}
+                    {!rule.criteria && <div>{t("leadAssignment.legacyPreserved")}</div>}
+                    {rule.criteria && Object.entries(rule.criteria.filters).map(([field, values]) => values.length > 0 && <div key={field}>{t(`leadAssignment.${field}`)}: {values.join(", ")}</div>)}
+                    {!rule.criteria && rule.countries.length > 0 && <div>{t("leadAssignment.filterCountry", { values: rule.countries.join(", ") })}</div>}
+                    {!rule.criteria && rule.cities.length > 0 && <div>{t("leadAssignment.filterCity", { values: rule.cities.join(", ") })}</div>}
                     {(rule.phoneCodes?.length ?? 0) > 0 && <div>{t("leadAssignment.filterPhoneCode", { values: rule.phoneCodes.map(phoneCodeLabel).join(", ") })}</div>}
                     {rule.sources.length > 0 && <div>{t("leadAssignment.filterSource", { values: rule.sources.map(sourceLabel).join(", ") })}</div>}
                     {rule.universityIds.length > 0 && <div>{t("leadAssignment.filterUniversity", { values: rule.universityIds.map(uniLabel).join(", ") })}</div>}
-                    {rule.countries.length === 0 && rule.cities.length === 0 && (rule.phoneCodes?.length ?? 0) === 0 && rule.sources.length === 0 && rule.universityIds.length === 0 && <div className="italic">{t("leadAssignment.filterAll")}</div>}
+                    {!Object.values(rule.criteria?.filters || {}).some(values => values.length) && rule.countries.length === 0 && rule.cities.length === 0 && (rule.phoneCodes?.length ?? 0) === 0 && rule.sources.length === 0 && rule.universityIds.length === 0 && <div className="italic">{t("leadAssignment.filterAll")}</div>}
                     <div>{t("leadAssignment.filterStaff", { values: rule.staffUserIds.map(staffLabel).join(", ") })}</div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex flex-wrap items-center justify-end gap-1 shrink-0 w-full sm:w-auto">
+                  {!rule.criteria && <Button variant="outline" size="sm" onClick={() => { setConversion(rule); setPreview(null); }}>{t("leadAssignment.mapFields")}</Button>}
                   <Switch checked={rule.isActive} onCheckedChange={() => handleToggle(rule)} />
                   <Button variant="ghost" size="icon" onClick={() => openEdit(rule)}><Pencil className="w-4 h-4" /></Button>
                   <Button variant="ghost" size="icon" onClick={() => setDeleteConfirm(rule.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
@@ -3285,6 +3322,32 @@ function LeadAssignmentRulesTab() {
           </div>
         )}
 
+        {conversion && (
+          <Dialog open onOpenChange={open => { if (!open && !converting) { setConversion(null); setPreview(null); } }}>
+            <DialogContent className="max-w-lg space-y-4 max-h-[90vh] overflow-auto">
+              <DialogHeader>
+                <DialogTitle>{t("leadAssignment.mapFields")} · {conversion.name}</DialogTitle>
+                <DialogDescription>{t("leadAssignment.legacyPreserved")}</DialogDescription>
+              </DialogHeader>
+              {(["countries", "cities"] as const).map(source => <div key={source}>
+                <Label htmlFor={`assignment-map-${source}`}>{t(source === "countries" ? "leadAssignment.countriesLabel" : "leadAssignment.citiesLabel")}: {conversion[source].join(", ") || "—"}</Label>
+                <select id={`assignment-map-${source}`} className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={mapping[source]}
+                  onChange={event => { setMapping(current => ({ ...current, [source]: event.target.value })); setPreview(null); }} disabled={converting}>
+                  {(source === "countries" ? ["nationality", "residenceCountry", "targetCountry"] : ["residenceCity", "targetCity"]).map(field => <option key={field} value={field}>{t(`leadAssignment.${field}`)}</option>)}
+                </select>
+              </div>)}
+              {preview && <div aria-live="polite" className="rounded-md border p-3 text-sm space-y-2">
+                <p>{t("leadAssignment.exactFieldsOnly")}</p>
+                {Object.entries(preview.criteria.filters).map(([field, values]) => <div key={field}>{t(`leadAssignment.${field}`)}: {values.join(", ") || "—"}</div>)}
+              </div>}
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button variant="outline" disabled={converting} onClick={() => { setConversion(null); setPreview(null); }}>{t("leadAssignment.cancel")}</Button>
+                <Button variant="outline" disabled={converting} onClick={() => handleConversion(false)}>{t("leadAssignment.previewMapping")}</Button>
+                <Button disabled={converting || !preview} onClick={() => handleConversion(true)}>{t("leadAssignment.confirmMapping")}</Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        )}
         {deleteConfirm !== null && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setDeleteConfirm(null)}>
             <Card className="p-6 max-w-sm w-full mx-4" onClick={e => e.stopPropagation()}>

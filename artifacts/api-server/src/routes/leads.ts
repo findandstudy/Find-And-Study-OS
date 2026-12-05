@@ -79,6 +79,7 @@ function enqueueFtcLeadStageAnalytics(
 }
 
 const LEAD_PATCH_FIELDS = [
+  "country", "residenceCity", "targetCity",
   "firstName", "lastName", "email", "phone", "nationality",
   "motherName", "fatherName",
   "interestedProgram", "interestedUniversity", "interestedCountry", "source",
@@ -694,6 +695,9 @@ router.post("/leads", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), 
   }
   const [lead] = await db.insert(leadsTable).values({
     branchId: inheritedBranchId,
+    country: typeof req.body.country === "string" ? req.body.country.trim().slice(0, 200) : null,
+    residenceCity: typeof req.body.residenceCity === "string" ? req.body.residenceCity.trim().slice(0, 200) : null,
+    targetCity: typeof req.body.targetCity === "string" ? req.body.targetCity.trim().slice(0, 200) : null,
     firstName: normBody.firstName as string, lastName: normBody.lastName as string, status, email,
     phone: phone ? normalizePhoneField(phone) : phone, phoneE164: toE164(phone ? normalizePhoneField(phone) : phone),
     nationality: nationality || null,
@@ -1143,6 +1147,7 @@ router.post("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...
 });
 
 const AGENT_LEAD_PATCH_FIELDS = [
+  "country", "residenceCity", "targetCity",
   "firstName", "lastName", "email", "phone", "nationality",
   "motherName", "fatherName",
   "interestedProgram", "interestedUniversity", "interestedCountry", "source",
@@ -1250,6 +1255,11 @@ router.patch("/leads/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROL
     }
   }
   const updates: Record<string, unknown> = {};
+  for (const field of ["country", "residenceCity", "targetCity"] as const) {
+    if (req.body[field] !== undefined && req.body[field] !== null && (typeof req.body[field] !== "string" || req.body[field].length > 200)) {
+      res.status(400).json({ error: "INVALID_ASSIGNMENT_FACT" }); return;
+    }
+  }
   for (const key of allowedFields) {
     if (req.body[key] !== undefined) {
       if (key === "assignedTo") {

@@ -4822,7 +4822,17 @@
     "deleteTitle": "Eliminare la regola?",
     "deleteConfirm": "Questa azione non può essere annullata.",
     "deleteCancel": "Annulla",
-    "deleteBtn": "Elimina"
+    "deleteBtn": "Elimina",
+    "nationality": "Nazionalità",
+    "residenceCountry": "Paese di residenza",
+    "residenceCity": "Città di residenza",
+    "targetCountry": "Paese di destinazione",
+    "targetCity": "Città di destinazione",
+    "mapFields": "Associa campi",
+    "legacyPreserved": "Le regole esistenti e i valori originali vengono conservati.",
+    "exactFieldsOnly": "Vengono confrontati solo i campi selezionati; le note sono escluse.",
+    "previewMapping": "Anteprima associazione",
+    "confirmMapping": "Conferma conversione"
   },
   "docChecklist": {
     "selectProgramFirst": "L'elenco di controllo dei documenti non può essere visualizzato finché non viene selezionato un programma.",

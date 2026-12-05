@@ -4361,7 +4361,17 @@
     "deleteTitle": "Supprimer la règle ?",
     "deleteConfirm": "Cette action est irréversible.",
     "deleteCancel": "Annuler",
-    "deleteBtn": "Supprimer"
+    "deleteBtn": "Supprimer",
+    "nationality": "Nationalité",
+    "residenceCountry": "Pays de résidence",
+    "residenceCity": "Ville de résidence",
+    "targetCountry": "Pays de destination",
+    "targetCity": "Ville de destination",
+    "mapFields": "Associer les champs",
+    "legacyPreserved": "Les règles existantes et les valeurs originales sont conservées.",
+    "exactFieldsOnly": "Seuls les champs sélectionnés sont comparés ; les notes sont exclues.",
+    "previewMapping": "Aperçu des associations",
+    "confirmMapping": "Confirmer la conversion"
   },
   "staffCards": {
     "openInUsers": "Fiche du personnel",

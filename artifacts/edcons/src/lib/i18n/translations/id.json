@@ -4311,7 +4311,17 @@
     "deleteTitle": "Hapus aturan?",
     "deleteConfirm": "Tindakan ini tidak dapat dibatalkan.",
     "deleteCancel": "Batal",
-    "deleteBtn": "Hapus"
+    "deleteBtn": "Hapus",
+    "nationality": "Kewarganegaraan",
+    "residenceCountry": "Negara tempat tinggal",
+    "residenceCity": "Kota tempat tinggal",
+    "targetCountry": "Negara tujuan",
+    "targetCity": "Kota tujuan",
+    "mapFields": "Petakan kolom",
+    "legacyPreserved": "Aturan yang ada dan nilai asli tetap disimpan.",
+    "exactFieldsOnly": "Hanya kolom terpilih yang dicocokkan; catatan tidak digunakan.",
+    "previewMapping": "Pratinjau pemetaan",
+    "confirmMapping": "Konfirmasi konversi"
   },
   "staffCards": {
     "openInUsers": "Kartu Staf",

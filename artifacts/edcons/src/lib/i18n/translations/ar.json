@@ -4361,7 +4361,17 @@
     "deleteTitle": "حذف القاعدة؟",
     "deleteConfirm": "لا يمكن التراجع عن هذا الإجراء.",
     "deleteCancel": "إلغاء",
-    "deleteBtn": "حذف"
+    "deleteBtn": "حذف",
+    "nationality": "الجنسية",
+    "residenceCountry": "بلد الإقامة",
+    "residenceCity": "مدينة الإقامة",
+    "targetCountry": "بلد الوجهة",
+    "targetCity": "مدينة الوجهة",
+    "mapFields": "ربط الحقول",
+    "legacyPreserved": "تُحفظ القواعد الحالية والقيم الأصلية.",
+    "exactFieldsOnly": "تُطابق الحقول المحددة فقط؛ ولا تُستخدم الملاحظات.",
+    "previewMapping": "معاينة الربط",
+    "confirmMapping": "تأكيد التحويل"
   },
   "staffCards": {
     "openInUsers": "بطاقة الموظف",
