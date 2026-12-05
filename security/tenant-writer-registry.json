@@ -2135,6 +2135,22 @@
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine"
+    },
+    {
+      "path": "artifacts/api-server/src/routes/legacyOutboxOperator.ts",
+      "ownership": "mixed_legacy",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Platform Engineering",
+      "externalPilot": "quarantine"
+    },
+    {
+      "path": "artifacts/api-server/src/lib/legacyOutboxOperator.ts",
+      "ownership": "mixed_legacy",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Platform Engineering",
+      "externalPilot": "quarantine"
     }
   ]
 }

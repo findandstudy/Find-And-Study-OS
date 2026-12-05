@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
+import legacyOutboxOperatorRouter from "./legacyOutboxOperator";
 import authRouter from "./auth";
 import usersRouter from "./users";
 import leadsRouter from "./leads";
@@ -228,6 +229,7 @@ router.use(socialAdvertisingRouter);
 router.use(operationsRouter);
 
 router.use(healthRouter);
+router.use(legacyOutboxOperatorRouter);
 router.use(storageRouter);
 router.use(authRouter);
 router.use(studentRegistrationMatchingRouter);

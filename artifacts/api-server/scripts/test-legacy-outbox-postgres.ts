@@ -13,7 +13,10 @@ test("durable legacy intents: real rollback, crash recovery, dedup and external 
   const {enqueueLegacyNotification,drainLegacyNotificationOutbox}=await import("../src/lib/legacyNotificationOutbox");
   const {writeAuditInTransaction}=await import("../src/lib/transactionAudit");
   const {dispatchNotification}=await import("../src/lib/notificationDispatcher");
-  await pool.query("DELETE FROM legacy_notification_outbox"); // Guarded disposable fixture reset; no real records.
+  assert.deepEqual((await pool.query("SELECT current_database() db,current_user role")).rows[0],{db:"fasos_apply_local",role:"fas_migrator"});
+  // Explicit fixture reset in this exact disposable DB only. Production
+  // append-only receipts are not made deletable to accommodate test reruns.
+  await pool.query("TRUNCATE legacy_outbox_operator_receipts,legacy_notification_delivery_claims,legacy_notification_outbox RESTART IDENTITY");
   const run=randomUUID();
   const [actor,recipient]=await db.insert(usersTable).values([
     {email:`TEST-actor-${run}@findandstudy.com`,role:"super_admin",isActive:true},

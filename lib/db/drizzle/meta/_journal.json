@@ -1121,6 +1121,13 @@
       "when": 1796475600000,
       "tag": "0159_application_alternative_decisions",
       "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1796479200000,
+      "tag": "0160_legacy_outbox_operator_receipts",
+      "breakpoints": true
     }
   ]
 }

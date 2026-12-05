@@ -100,3 +100,11 @@ test("tokenScopeGuard: token with empty scopes is rejected on a mapped endpoint"
   assert.equal(res.statusCode, 403);
   assert.equal((res.body as any).code, "INSUFFICIENT_SCOPE");
 });
+
+test("operator queue has no API-token scope even with application and document grants", () => {
+  for (const [method,path] of [["GET","/admin/notification-outbox"],["POST","/admin/notification-outbox/00000000-0000-4000-8000-000000000000/command"]]) {
+    assert.equal(resolveScopeRule(method,path),null);
+    const {nextCalled,res}=run({apiTokenAuth:true,tokenScopes:["applications:read","applications:write","documents:read"],method,path});
+    assert.equal(nextCalled,false);assert.equal(res.statusCode,403);assert.equal((res.body as any).code,"TOKEN_ENDPOINT_FORBIDDEN");
+  }
+});
