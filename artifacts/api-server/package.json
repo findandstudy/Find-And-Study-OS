@@ -359,7 +359,9 @@
     "test:course-finder-nationality-postgres": "tsx scripts/test-course-finder-nationality-postgres.ts",
     "test:alternative-offer": "tsx --test scripts/test-alternative-offer.ts",
     "test:application-alternatives-postgres": "tsx scripts/test-application-alternatives-postgres.ts",
-    "test:legacy-outbox-operator-postgres": "tsx scripts/test-legacy-outbox-operator-postgres.ts"
+    "test:legacy-outbox-operator-postgres": "tsx scripts/test-legacy-outbox-operator-postgres.ts",
+    "test:reporting-export": "tsx --test ./scripts/test-reporting-export.ts",
+    "test:reporting-export-postgres": "tsx ./scripts/test-reporting-export-postgres.ts"
   },
   "dependencies": {
     "@workspace/corporate-facts": "workspace:*",

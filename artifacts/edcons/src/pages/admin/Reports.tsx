@@ -1,6 +1,11 @@
-import { AdminPageDescription, AdminPageHeader, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
+import {
+  AdminPageDescription,
+  AdminPageHeader,
+  AdminPageTitle,
+  AdminTabsList,
+} from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { Link } from "wouter";
@@ -16,6 +21,7 @@ import {
   CheckCircle2,
   CircleDollarSign,
   Database,
+  Download,
   FileSearch,
   Filter,
   GraduationCap,
@@ -886,7 +892,8 @@ function FinancePanel({
                 <div className="mb-3 flex justify-between">
                   <Badge variant="outline">{row.currency}</Badge>
                   <span className="text-xs text-muted-foreground">
-                    {row.records} {translateUi(uiLanguage, "records")} </span>
+                    {row.records} {translateUi(uiLanguage, "records")}{" "}
+                  </span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-xs">
                   <div>
@@ -927,7 +934,8 @@ function FinancePanel({
                     {row.type.replaceAll("_", " ")}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {row.records} {translateUi(uiLanguage, "records ·")} {row.currency}
+                    {row.records} {translateUi(uiLanguage, "records ·")}{" "}
+                    {row.currency}
                   </p>
                 </div>
                 <p className="font-semibold">
@@ -1032,7 +1040,7 @@ function DataQualityPanel({
 
 export default function ReportsPage() {
   const { lang, t } = useI18n();
-  const { hasPermission } = useAuth(true);
+  const { hasPermission, user } = useAuth(true);
   const { season, setSeason, availableYears } = useSeason();
   const queryClient = useQueryClient();
   const copy = useMemo(() => buildCopy(t), [lang, t]);
@@ -1089,6 +1097,74 @@ export default function ReportsPage() {
     enabled: canOperations && tab === "quality",
   });
 
+  const [exportState, setExportState] = useState<"idle" | "loading" | "error">(
+    "idle",
+  );
+  const exportAbort = useRef<AbortController | null>(null);
+  const canExport =
+    hasPermission("reporting.export") &&
+    !!user &&
+    ["super_admin", "admin", "staff"].includes(user.role);
+  const exportCopy =
+    lang === "tr"
+      ? {
+          button: "Sayısal özet · CSV",
+          busy: "Hazırlanıyor…",
+          hint: "Yalnız izinli sayısal özetler indirilir; serbest metin etiketleri ve kişi/kayıt kimlikleri hariçtir. Grup numaraları ekrandaki sırayı izler. Güncel veriler sunucuda yeniden hesaplanır ve indirme hazırlığı denetim kaydına yazılır.",
+          error:
+            "Rapor indirilemedi. Yetki, filtre veya işlem sınırını kontrol edip tekrar deneyin.",
+        }
+      : {
+          button: "Numeric summary · CSV",
+          busy: "Preparing…",
+          hint: "Only authorized numeric aggregates are exported; free-text labels and person/record identifiers are excluded. Group numbers follow display order. Current data is recalculated on the server and export preparation is audited.",
+          error:
+            "Report could not be downloaded. Check permissions, filters and processing limits before retrying.",
+        };
+  useEffect(() => {
+    exportAbort.current?.abort();
+    setExportState("idle");
+    return () => exportAbort.current?.abort();
+  }, [user?.id, user?.role, params, tab, canExport]);
+  const exportReport = async () => {
+    if (!canExport || exportState === "loading") return;
+    exportAbort.current?.abort();
+    const controller = new AbortController();
+    exportAbort.current = controller;
+    setExportState("loading");
+    const report =
+      tab === "overview"
+        ? "command-center"
+        : tab === "quality"
+          ? "data-quality"
+          : tab;
+    try {
+      const blob = await customFetch<Blob>("/api/reporting/export", {
+        method: "POST",
+        responseType: "blob",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          expectedActorId: user!.id,
+          report,
+          filters: Object.fromEntries(new URLSearchParams(params)),
+        }),
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      if (blob.size > 512 * 1024 || !blob.type.startsWith("text/csv"))
+        throw new Error("Unexpected export");
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `report-${report}-${filters.from}-${filters.to}.csv`;
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setExportState("idle");
+    } catch {
+      if (!controller.signal.aborted) setExportState("error");
+    }
+  };
+
   const applyFilters = () => {
     setFilters(draft);
     setSeason(draft.season);
@@ -1110,15 +1186,33 @@ export default function ReportsPage() {
             <BarChart3 className="h-5 w-5 text-primary" />
           </div>
           <div>
-            <AdminPageTitle>
-              {copy.title}
-            </AdminPageTitle>
-            <AdminPageDescription>
-              {copy.description}
-            </AdminPageDescription>
+            <AdminPageTitle>{copy.title}</AdminPageTitle>
+            <AdminPageDescription>{copy.description}</AdminPageDescription>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          <div
+            data-testid="report-export-action"
+            className="max-w-full space-y-2"
+            lang={lang === "tr" ? "tr" : "en"}
+          >
+            {canExport && (
+              <Button
+                type="button"
+                aria-describedby="report-export-explanation"
+                variant="outline"
+                disabled={exportState === "loading"}
+                onClick={() => void exportReport()}
+              >
+                <Download className="h-4 w-4 me-2" />
+                {exportState === "loading"
+                  ? exportCopy.busy
+                  : exportCopy.button}
+              </Button>
+            )}
+            {exportState === "error" && <p role="alert">{exportCopy.error}</p>}
+          </div>
+
           <Badge
             variant="outline"
             className="gap-1.5 border-primary/20 bg-primary/10 px-3 py-1.5 text-primary"
@@ -1341,7 +1435,12 @@ export default function ReportsPage() {
           </div>
           <div className="mt-4 flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
             <ShieldCheck className="h-4 w-4 shrink-0" />
-            {copy.exportDisabled}
+            <div className="space-y-2" data-testid="report-export">
+              <p id="report-export-explanation">{exportCopy.hint}</p>
+              {lang !== "en" && lang !== "tr" && (
+                <p lang="en">Export controls currently use English.</p>
+              )}
+            </div>
           </div>
         </CardContent>
       </Card>

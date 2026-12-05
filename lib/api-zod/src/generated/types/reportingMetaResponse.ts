@@ -16,7 +16,7 @@ export interface ReportingMetaResponse {
   timezone: 'UTC';
   maximumRangeDays: 366;
   currencyPolicy: 'original_currency_only_no_cross_currency_sum';
-  exportPolicy: 'disabled_in_v1_until_audited_field_level_export_is_approved';
+  exportPolicy: 'aggregate_numeric_csv_v1';
   metrics: ReportingMetricDefinition[];
   /** @maxItems 500 */
   branches: ReportingMetaResponseBranchesItem[];

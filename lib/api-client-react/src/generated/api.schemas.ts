@@ -103,7 +103,7 @@ export interface ReportingMetaResponse {
   timezone: 'UTC';
   maximumRangeDays: 366;
   currencyPolicy: 'original_currency_only_no_cross_currency_sum';
-  exportPolicy: 'disabled_in_v1_until_audited_field_level_export_is_approved';
+  exportPolicy: 'aggregate_numeric_csv_v1';
   metrics: ReportingMetricDefinition[];
   /** @maxItems 500 */
   branches: ReportingMetaResponseBranchesItem[];
@@ -1406,6 +1406,8 @@ export interface Program {
   /** @nullable */
   applicationFee?: number | null;
   /** @nullable */
+  enrollmentFee?: number | null;
+  /** @nullable */
   advancedFee?: number | null;
   /** @nullable */
   depositFee?: number | null;
@@ -1415,6 +1417,8 @@ export interface Program {
   discountedFee?: number | null;
   /** @nullable */
   languageFee?: number | null;
+  /** @nullable */
+  refundProcess?: string | null;
   isActive: boolean;
   createdAt: string;
 }
@@ -1447,6 +1451,8 @@ export interface CreateProgramBody {
   /** @nullable */
   applicationFee?: number | null;
   /** @nullable */
+  enrollmentFee?: number | null;
+  /** @nullable */
   advancedFee?: number | null;
   /** @nullable */
   depositFee?: number | null;
@@ -1456,6 +1462,8 @@ export interface CreateProgramBody {
   discountedFee?: number | null;
   /** @nullable */
   languageFee?: number | null;
+  /** @nullable */
+  refundProcess?: string | null;
   isActive: boolean;
 }
 
@@ -1487,6 +1495,8 @@ export interface UpdateProgramBody {
   /** @nullable */
   applicationFee?: number | null;
   /** @nullable */
+  enrollmentFee?: number | null;
+  /** @nullable */
   advancedFee?: number | null;
   /** @nullable */
   depositFee?: number | null;
@@ -1496,6 +1506,8 @@ export interface UpdateProgramBody {
   discountedFee?: number | null;
   /** @nullable */
   languageFee?: number | null;
+  /** @nullable */
+  refundProcess?: string | null;
   /** @nullable */
   isActive?: boolean | null;
 }
@@ -4732,6 +4744,7 @@ search?: string;
 page?: number;
 limit?: number;
 };
+
 export type ListLeadsParams = {
 season?: string;
 status?: string;
@@ -5109,6 +5122,43 @@ universityKey?: string;
 
 export type ListUniversityExclusionsParams = {
 universityKey?: string;
+};
+
+export type ExportReportingNumericSummaryBodyReport = typeof ExportReportingNumericSummaryBodyReport[keyof typeof ExportReportingNumericSummaryBodyReport];
+
+
+export const ExportReportingNumericSummaryBodyReport = {
+  'command-center': 'command-center',
+  funnel: 'funnel',
+  applications: 'applications',
+  finance: 'finance',
+  'data-quality': 'data-quality',
+} as const;
+
+export type ExportReportingNumericSummaryBodyFiltersBucket = typeof ExportReportingNumericSummaryBodyFiltersBucket[keyof typeof ExportReportingNumericSummaryBodyFiltersBucket];
+
+
+export const ExportReportingNumericSummaryBodyFiltersBucket = {
+  day: 'day',
+  week: 'week',
+  month: 'month',
+} as const;
+
+export type ExportReportingNumericSummaryBodyFilters = {
+  from: string;
+  to: string;
+  /** @maxLength 20 */
+  season?: string;
+  /** @maxLength 12 */
+  branchId?: string;
+  bucket?: ExportReportingNumericSummaryBodyFiltersBucket;
+};
+
+export type ExportReportingNumericSummaryBody = {
+  /** @minimum 1 */
+  expectedActorId: number;
+  report: ExportReportingNumericSummaryBodyReport;
+  filters: ExportReportingNumericSummaryBodyFilters;
 };
 
 export type GetReportingCommandCenterParams = {

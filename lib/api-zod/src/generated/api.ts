@@ -15,6 +15,7 @@ export const HealthCheckResponse = zod.object({
   "status": zod.string()
 })
 
+
 /**
  * @summary Get current user
  */
@@ -4584,6 +4585,32 @@ export const DeleteUniversityExclusionResponse = zod.object({
 
 
 /**
+ * Requires a direct internal session with reporting.view and reporting.export. Operations reports additionally require reporting.operations; finance requires reporting.finance and finance.view. Current role, explicit revocations, session and branch are rechecked under transaction locks. No record identifiers or free-text group labels are exported. Ordered group numbers follow the report. Uses the same server readers as the screen. No cross-currency total. At most 366 days, 2000 groups per section, 10000 rows and 512 KiB. A 12-second SQL processing budget includes at most one complete serialization retry. Pool acquisition is bounded and at most four export leases are held per API process. Audit commits before CSV release; preparation is not proof of delivery.
+ * @summary Audited numeric aggregate CSV for the current authorized scope
+ */
+
+export const exportReportingNumericSummaryBodyFiltersSeasonMax = 20;
+
+export const exportReportingNumericSummaryBodyFiltersBranchIdMax = 12;
+
+
+
+export const ExportReportingNumericSummaryBody = zod.object({
+  "expectedActorId": zod.number().int().min(1),
+  "report": zod.enum(['command-center', 'funnel', 'applications', 'finance', 'data-quality']),
+  "filters": zod.object({
+  "from": zod.date(),
+  "to": zod.date(),
+  "season": zod.string().max(exportReportingNumericSummaryBodyFiltersSeasonMax).optional(),
+  "branchId": zod.string().max(exportReportingNumericSummaryBodyFiltersBranchIdMax).optional(),
+  "bucket": zod.enum(['day', 'week', 'month']).optional()
+})
+})
+
+export const ExportReportingNumericSummaryResponse = zod.unknown()
+
+
+/**
  * @summary Get the reporting metric catalog and visible branches
  */
 
@@ -4598,7 +4625,7 @@ export const GetReportingMetaResponse = zod.object({
   "timezone": zod.literal("UTC"),
   "maximumRangeDays": zod.literal(366),
   "currencyPolicy": zod.literal("original_currency_only_no_cross_currency_sum"),
-  "exportPolicy": zod.literal("disabled_in_v1_until_audited_field_level_export_is_approved"),
+  "exportPolicy": zod.literal("aggregate_numeric_csv_v1"),
   "metrics": zod.array(zod.object({
   "key": zod.string(),
   "label": zod.string(),
@@ -6220,6 +6247,7 @@ export const VerifySocialAccountResponse = zod.object({
   "errorCode": zod.string().nullish(),
   "replay": zod.boolean().optional()
 })
+
 
 /**
  * @summary List publication intents in the selected tenant scope

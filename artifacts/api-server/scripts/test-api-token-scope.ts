@@ -108,3 +108,11 @@ test("operator queue has no API-token scope even with application and document g
     assert.equal(nextCalled,false);assert.equal(res.statusCode,403);assert.equal((res.body as any).code,"TOKEN_ENDPOINT_FORBIDDEN");
   }
 });
+
+
+test("report exports remain default-deny for every API-token scope", () => {
+  assert.equal(resolveScopeRule("POST", "/reporting/export"), null);
+  const { nextCalled, res } = run({ apiTokenAuth: true, tokenScopes: ["applications:read", "students:read", "documents:read"], method: "POST", path: "/reporting/export" });
+  assert.equal(nextCalled, false); assert.equal(res.statusCode, 403);
+  assert.equal((res.body as {code:string}).code, "TOKEN_ENDPOINT_FORBIDDEN");
+});
