@@ -38,5 +38,6 @@ test("shared API validation, AI persistence and manager-only catalog definitions
  assert.match(source("routes/student-document-intake"),/normalizeExtractedGpa\(raw.gpaRaw/);
  assert.match(source("routes/student-document-intake"),/invalidGpaPath\(changes, definitions.filter/);
  assert.doesNotMatch(source("lib/educationAutoExtract"),/\.update\(studentsTable\)|\.insert\(studentEducationRecordsTable\)|messages\.create/);
- assert.match(source("routes/ai-extract"),/normalizeCatalogGpa\(extracted.gpaRaw\?\?extracted.gpa/);
+ assert.doesNotMatch(source("routes/ai-extract"),/\.insert\(educationRecordsTable\)|\.update\(studentsTable\)/);
+ assert.match(source("routes/ai-extract"),/requestStudentEducationReview\(tx,studentId,req.user!\.id,access.student\)/);
 });

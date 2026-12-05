@@ -140,7 +140,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/ai-extract.ts",
-      "sha256": "ae15c9c1934b233349690fd16235a47f760bedaf12d1fdb965f89200100edbe0",
+      "sha256": "1b0f9494e4078aa40c2188c4e6025e30d79a5a311b22fbed7a5b6be59833de77",
       "routeRegistrations": 4,
       "requireAuth": 5,
       "requireRole": 3,

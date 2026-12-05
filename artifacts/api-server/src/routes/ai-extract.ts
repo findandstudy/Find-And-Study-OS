@@ -1,5 +1,3 @@
-import {splitGpa} from "@workspace/api-zod/grades";
-import { normalizeExtractedExamScore, normalizeExtractedGpa as normalizeCatalogGpa } from "../lib/examCatalog";
 import { Router, type IRouter, type Request, type Response, json } from "express";
 import rateLimit from "express-rate-limit";
 import * as XLSX from "xlsx";
@@ -16,23 +14,18 @@ import {
   isFallbackExtractor,
   recordExtractorRun,
 } from "../lib/aiExtractorService";
-import {
-  db,
-  educationRecordsTable,
-  studentsTable,
-  applicationsTable,
-  programsTable,
-} from "@workspace/db";
-import { eq, desc, and, isNull, sql } from "drizzle-orm";
+import { db } from "@workspace/db";
 import { isPassportExpired } from "../lib/passportValidity";
 import {
   buildEducationPromptSection,
   mapExtractionToEducation,
-  decideLegacyEducationAutoUpsert,
 } from "../lib/educationExtraction";
 import { EXTRACT_PROMPT } from "../lib/extractPrompt";
 import { runEducationExtraction } from "../lib/educationAutoExtract";
 import { assertCanAccessStudent } from "../lib/studentAccess";
+import { requestStudentEducationReview } from "../lib/documentProfileReview";
+import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
+import { logOperationalError } from "../lib/operationalLog";
 import { AiLaneQueueError, documentAiScheduler } from "../lib/aiLaneScheduler";
 import { getDocumentAiConnection } from "../lib/documentAiConnection";
 import { normalizeInboxStudentExtraction } from "../lib/inboxStudentExtraction";
@@ -148,6 +141,27 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
   // Scope is a server-side authorization decision. Never let a client select
   // the staff prompt/model (or its cost/accounting lane) by changing JSON.
   const scope: "staff" | "agent" = isAgentRole(req.user!.role) ? "agent" : "staff";
+  res.set("Cache-Control","private, no-store");
+  // Existing profiles use stored evidence and student review, never direct AI writes.
+  const requestedStudentId=req.body?.studentId;
+  if(requestedStudentId !== undefined && requestedStudentId !== null){
+    const valid=(typeof requestedStudentId === "number" && Number.isSafeInteger(requestedStudentId) && requestedStudentId>0)
+      || (typeof requestedStudentId === "string" && /^[1-9][0-9]*$/.test(requestedStudentId) && Number.isSafeInteger(Number(requestedStudentId)));
+    if(!valid){res.status(400).json({error:"INTAKE_INVALID_STUDENT"});return;}
+    const studentId=Number(requestedStudentId),access=await assertCanAccessStudent(req,studentId);
+    if(!access.ok){res.status(access.status).json({error:access.error});return;}
+    try {
+      const requested=await db.transaction(tx=>requestStudentEducationReview(tx,studentId,req.user!.id,access.student));
+      if(!requested){res.status(422).json({error:"INTAKE_STORED_DOCUMENT_REQUIRED",profileUpdated:false});return;}
+      res.status(202).json({requiresStudentApproval:true,profileUpdated:false,extracted:{},education:[],warnings:["STUDENT_APPROVAL_REQUIRED"],
+        eduUpserted:{skipped:true,level:null},actionUrl:"/student/documents"});return;
+    }catch(error){
+      if(error instanceof Error&&error.message==="INTAKE_REFRESH_REQUIRED"){res.status(409).json({error:"INTAKE_REFRESH_REQUIRED"});return;}
+      logOperationalError("documents.operation_failed",error);res.status(503).json({error:"INTAKE_UNAVAILABLE"});return;
+    }
+  }
+  // A new-student extraction is a draft; the deployment policy governs provider sends.
+  if(!isLiveIntegrationsEnabled()){res.status(503).json({error:"INTAKE_AI_UNAVAILABLE"});return;}
   const extractor = await getActiveExtractor(scope);
   try {
     const { documents } = req.body as {
@@ -188,37 +202,9 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
     const useLegacy = isFallbackExtractor(extractor);
     let promptText = useLegacy ? EXTRACT_PROMPT : buildExtractionPrompt(extractor, { lang: requestedLang });
 
-    // FAZ 3 — level-based education extraction. Resolve the applied study
-    // level from the student's interestedLevel, falling back to the level
-    // (degree) of the most recent application's program. When resolvable,
-    // instruct the AI which education records to fill.
-    let appliedLevelKey: string | null = null;
-    {
-      const studentIdParam = Number((req.body as { studentId?: unknown })?.studentId);
-      const explicitLevel = (req.body as { appliedLevel?: unknown })?.appliedLevel;
-      if (typeof explicitLevel === "string" && explicitLevel.trim()) {
-        appliedLevelKey = explicitLevel.trim();
-      } else if (Number.isFinite(studentIdParam) && studentIdParam > 0) {
-        try {
-          const [stu] = await db.select({ interestedLevel: studentsTable.interestedLevel })
-            .from(studentsTable)
-            .where(and(eq(studentsTable.id, studentIdParam), isNull(studentsTable.deletedAt)));
-          if (stu?.interestedLevel && stu.interestedLevel.trim()) {
-            appliedLevelKey = stu.interestedLevel.trim();
-          } else {
-            const [appRow] = await db.select({ degree: programsTable.degree })
-              .from(applicationsTable)
-              .innerJoin(programsTable, eq(applicationsTable.programId, programsTable.id))
-              .where(eq(applicationsTable.studentId, studentIdParam))
-              .orderBy(desc(applicationsTable.id))
-              .limit(1);
-            if (appRow?.degree && appRow.degree.trim()) appliedLevelKey = appRow.degree.trim();
-          }
-        } catch (levelErr) {
-          console.warn("[ai-extract] applied-level lookup failed (non-fatal):", levelErr);
-        }
-      }
-    }
+    // Existing student IDs are handled above without a provider call.
+    const explicitLevel=req.body?.appliedLevel;
+    const appliedLevelKey=typeof explicitLevel === "string" && explicitLevel.trim() ? explicitLevel.trim() : null;
     if (appliedLevelKey) {
       promptText += "\n" + buildEducationPromptSection(appliedLevelKey);
     }
@@ -353,128 +339,18 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
       ? mapExtractionToEducation(extracted.educationRecords, appliedLevelKey)
       : [];
 
-    // FIX-15D (FAZ 2 refactor): Auto-upsert education_records when diploma or
-    // transcript is extracted and a studentId is provided in the request body.
-    // Confidence gating now uses the SHARED core rule
-    // (decideLegacyEducationAutoUpsert / educationRecordHasData): low
-    // confidence never blanket-skips — a record with at least one readable
-    // field is still saved (partial-save) and flagged LOW_CONFIDENCE_EDUCATION.
-    const studentIdRaw = (req.body as any)?.studentId;
     const eduUpserted = { skipped: true, level: null as string | null };
-    let lowConfidenceEducationSaved = false;
-    if (studentIdRaw && /diploma|transcript|degree/i.test(String(extracted.documentType || ""))) {
-      const studentId = Number(studentIdRaw);
-      if (Number.isFinite(studentId) && studentId > 0) {
-        try {
-          // Determine education level — eduLevel canonical field takes priority.
-          const eduLevelNorm = String(extracted.eduLevel || "").toLowerCase().replace(/[-\s]+/g, "_").trim();
-          let level: "high_school" | "bachelor" | "master";
-          if (eduLevelNorm === "high_school" || eduLevelNorm === "high school" || eduLevelNorm === "highschool") {
-            level = "high_school";
-          } else if (eduLevelNorm === "master") {
-            level = "master";
-          } else if (eduLevelNorm === "bachelor") {
-            level = "bachelor";
-          } else {
-            // Fallback: keyword scan of degree / level / documentType fields
-            const degreeRaw = String(extracted.degree || extracted.level || extracted.documentType || "").toLowerCase();
-            if (/high.?school|secondary|lisans öncesi/i.test(degreeRaw)) level = "high_school";
-            else if (/master|msc|ma\b|mba|graduate/i.test(degreeRaw)) level = "master";
-            else level = "bachelor";
-          }
-
-          // Derive gpaType from gpaScale returned by normalizer
-          const gpaType: string | null =
-            extracted.gpaScale === 100 ? "percentage" :
-            extracted.gpaScale === 4   ? "4.0" :
-            null;
-
-          // Parse graduation year from extracted data for endYear
-          const endYear = extracted.graduationYear
-            ? Number(String(extracted.graduationYear).slice(0, 4))
-            : null;
-
-          // Parse start year from extracted data
-          const startYearRaw = extracted.eduStartYear
-            ? Number(String(extracted.eduStartYear).slice(0, 4))
-            : null;
-          const startYear = Number.isFinite(startYearRaw) && startYearRaw! > 1900 ? startYearRaw : null;
-
-          const parsedGpa=splitGpa(await normalizeCatalogGpa(extracted.gpaRaw??extracted.gpa,extracted.gpaRaw!=null?undefined:extracted.gpaScale));
-          const upsertRow = {
-            studentId,
-            level,
-            schoolName:    extracted.institutionName ?? extracted.schoolName ?? null,
-            country:       extracted.country ?? null,
-            city:          extracted.eduCity ?? null,
-            fieldOfStudy:  extracted.fieldOfStudy ?? extracted.major ?? null,
-            startMonth:    extracted.eduStartMonth ?? null,
-            startYear,
-            endMonth:      extracted.eduEndMonth ?? null,
-            endYear:       Number.isFinite(endYear) ? endYear : null,
-            gpa:           parsedGpa?.score ?? null,
-            gpaType: parsedGpa ? String(parsedGpa.scale) : null,
-            languageScore: await normalizeExtractedExamScore(extracted.eduLanguageScore),
-            source:        "ai_extracted" as const,
-          };
-
-          // Shared low-confidence gate: save when at least one readable field
-          // is present (partial-save), skip only truly empty low-conf records.
-          const gate = decideLegacyEducationAutoUpsert({
-            confidence: extracted.confidence,
-            record: {
-              level,
-              institution: upsertRow.schoolName != null ? String(upsertRow.schoolName) : null,
-              country: upsertRow.country != null ? String(upsertRow.country) : null,
-              program: upsertRow.fieldOfStudy != null ? String(upsertRow.fieldOfStudy) : null,
-              graduationYear: upsertRow.endYear,
-              gpa: upsertRow.gpa,
-              gpaRaw: upsertRow.gpa,
-              gpaScale: null,
-              languageScore: upsertRow.languageScore != null ? String(upsertRow.languageScore) : null,
-            },
-          });
-
-          if (gate.save) {
-            await db
-              .insert(educationRecordsTable)
-              .values(upsertRow)
-              .onConflictDoUpdate({
-                target: [educationRecordsTable.studentId, educationRecordsTable.level],
-                set: {
-                  ...upsertRow,
-                  gpa:upsertRow.gpa??sql`${educationRecordsTable.gpa}`,
-                  gpaType:upsertRow.gpaType??sql`${educationRecordsTable.gpaType}`,
-                  updatedAt: new Date(),
-                },
-              });
-            eduUpserted.skipped = false;
-            eduUpserted.level = level;
-            if (gate.lowConfidence) {
-              lowConfidenceEducationSaved = true;
-              warnings.push("LOW_CONFIDENCE_EDUCATION");
-            }
-          }
-        } catch (upsertErr) {
-          // Non-fatal — AI extraction result is still returned to client.
-          console.warn("[ai-extract] education_records upsert failed (non-fatal):", upsertErr);
-        }
-      }
-    }
-
     if (extracted.confidence === "low") {
       extracted.extractedNotes = [
         extracted.extractedNotes,
-        lowConfidenceEducationSaved
-          ? "LOW_CONFIDENCE_EDUCATION: Low confidence — education record was auto-saved with the readable fields (partial-save). Please review."
-          : "Low confidence — extracted fields were not auto-saved. Please review and save manually.",
+        "Low confidence — extracted fields were not saved. Please review the draft.",
       ].filter(Boolean).join(" ");
     }
 
-    res.json({ extracted, warnings, extractorId: extractor.id || null, eduUpserted, education, appliedLevel: appliedLevelKey });
+    res.json({ extracted, warnings, profileUpdated:false, extractorId: extractor.id || null, eduUpserted, education, appliedLevel: appliedLevelKey });
     await recordExtractorRun({
       extractorId: extractor.id,
-      scope: "staff",
+      scope,
       documentCount: documents.length,
       documentTypes: [extracted.documentType].filter(Boolean) as string[],
       model,
@@ -485,7 +361,7 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
       triggeredBy: (req as any).user?.id ?? null,
     });
   } catch (err: any) {
-    console.error("AI extraction error:", err);
+    logOperationalError("documents.operation_failed",err);
     res.status(err instanceof AiLaneQueueError ? 503 : 500).json({
       error: err instanceof AiLaneQueueError
         ? "AI analysis is busy. Your documents remain available; please retry shortly."
@@ -493,12 +369,12 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
     });
     await recordExtractorRun({
       extractorId: extractor.id,
-      scope: "staff",
+      scope,
       documentCount: 0,
       model: extractor.model,
       latencyMs: Date.now() - runStart,
       status: "error",
-      errorMessage: String(err?.message || err),
+      errorMessage: "AI_EXTRACTION_FAILED",
       triggeredBy: (req as any).user?.id ?? null,
     });
   }
@@ -693,18 +569,8 @@ Headers: ${JSON.stringify(unmappedIdx.map((i) => headers[i]))}`,
 // ---------------------------------------------------------------------------
 // FAZ 1 — POST /ai/students/:id/extract-education
 //
-// Sends ALL of a student's education-related documents (transcript, diploma,
-// "other"; never photo/passport) to the AI in ONE messages.create call, maps
-// the returned educationRecords[] to the PUT /students/:id/education body
-// shape via mapExtractionToEducation, and idempotently upserts them into
-// student_education_records level-by-level (no duplicates thanks to the
-// partial unique index on (student_id, level) WHERE deleted_at IS NULL).
-//
-// Critical gate fix vs /ai/extract-document: even when the AI reports
-// confidence === "low", a record is STILL saved as long as at least one of
-// institution/program/gpa/graduationYear/languageScore is non-null — the
-// response then carries a "LOW_CONFIDENCE_EDUCATION" warning instead of
-// silently dropping readable data.
+// Creates durable review requests for stored education evidence. The student
+// previews and approves through the common intake. No provider or profile writes.
 // ---------------------------------------------------------------------------
 
 const extractEducationParamsSchema = z.object({
