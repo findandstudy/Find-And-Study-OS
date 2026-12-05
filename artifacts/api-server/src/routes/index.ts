@@ -77,6 +77,7 @@ import academySsoRouter from "./academySso";
 import educationRecordsRouter from "./education-records";
 import messageCampaignsRouter from "./messageCampaigns";
 import dataQualityRouter from "./dataQuality";
+import studentMergePreflightRouter from "./studentMergePreflight";
 import aiBotsRouter from "./aiBots";
 import agentApplicationsRouter from "./agentApplications";
 import institutionAdmissionsRouter from "./institutionAdmissions";
@@ -310,6 +311,7 @@ router.use(qualityRouter);
 router.use(academySsoRouter);
 router.use(educationRecordsRouter);
 router.use(dataQualityRouter);
+router.use(studentMergePreflightRouter);
 router.use(aiBotsRouter);
 router.use(agentApplicationsRouter);
 

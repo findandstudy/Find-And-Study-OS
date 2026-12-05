@@ -116,3 +116,10 @@ test("report exports remain default-deny for every API-token scope", () => {
   assert.equal(nextCalled, false); assert.equal(res.statusCode, 403);
   assert.equal((res.body as {code:string}).code, "TOKEN_ENDPOINT_FORBIDDEN");
 });
+
+
+test("student identity merge preview stays outside token authority", () => {
+  assert.equal(resolveScopeRule("POST", "/admin/data-quality/student-merge/preview"), null);
+  const {nextCalled,res}=run({apiTokenAuth:true,tokenScopes:["*","students:read","students:write"],method:"POST",path:"/admin/data-quality/student-merge/preview"});
+  assert.equal(nextCalled,false);assert.equal(res.statusCode,403);assert.equal((res.body as any).code,"TOKEN_ENDPOINT_FORBIDDEN");
+});

@@ -8,9 +8,9 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1050,
-    "requireAuth": 832,
-    "requireRole": 534,
+    "routeRegistrations": 1051,
+    "requireAuth": 834,
+    "requireRole": 535,
     "requirePermission": 86,
     "requireScope": 0,
     "directRoleChecks": 38,
@@ -680,7 +680,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/index.ts",
-      "sha256": "9b2c93355c3420ccb8b86b6d89cc424de8bf21ab4ed832ae2d1751539fa0ff4f",
+      "sha256": "52f3ab808bd94c0a862396de21fdeef86d30f7355d34671e354c39bacfbcc609",
       "routeRegistrations": 0,
       "requireAuth": 0,
       "requireRole": 0,
@@ -1217,6 +1217,21 @@
       "enforcement": "legacy_quarantine",
       "owner": "Student Experience",
       "note": "Two student-only self-owned intake routes; explicit consent and proposal ownership/expiry, row-locked profile/evidence revalidation, transactional audit. Legacy quarantine retained; no role expansion or external rollout."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/studentMergePreflight.ts",
+      "sha256": "0d9a2322078130852331e09fd2be08947ac405fa8a3fcd2575ee3f64333414b4",
+      "routeRegistrations": 1,
+      "requireAuth": 2,
+      "requireRole": 1,
+      "requirePermission": 0,
+      "requireScope": 0,
+      "directRoleChecks": 0,
+      "authOnlyRouteCandidates": 0,
+      "publicRouteCandidates": 0,
+      "enforcement": "legacy_quarantine",
+      "owner": "Platform Engineering",
+      "note": "Route-local review required before corridor migration."
     },
     {
       "path": "artifacts/api-server/src/routes/studentRegistrationMatching.ts",

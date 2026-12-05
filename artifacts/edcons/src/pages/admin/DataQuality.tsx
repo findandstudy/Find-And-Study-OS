@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { customFetch } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useI18n } from "@/hooks/use-i18n";
+import { StudentMergePreflight } from "@/components/StudentMergePreflight";
 import { Badge } from "@/components/ui/badge";
 import { AlertTriangle, DatabaseZap, ExternalLink, Link2, RefreshCw, ShieldCheck } from "lucide-react";
 
@@ -79,6 +81,7 @@ type CatalogConfidenceResponse = {
 
 export default function DataQualityPage() {
   const { lang: uiLanguage } = useUiLanguage();
+  const { t } = useI18n();
   const [result, setResult] = useState<Response | null>(null);
   const [applicationLinks, setApplicationLinks] = useState<ApplicationLeadResponse | null>(null);
   const [catalogConfidence, setCatalogConfidence] = useState<CatalogConfidenceResponse | null>(null);
@@ -185,7 +188,7 @@ export default function DataQualityPage() {
                 <div className="flex items-center gap-2"><Badge variant="outline">{row.entity}</Badge><Badge variant="secondary">{row.matchKey}</Badge><span className="font-medium">{row.recordCount} {translateUi(uiLanguage, "records")}</span></div>
                 <p className="mt-1 truncate text-sm text-muted-foreground">{translateUi(uiLanguage, "IDs:")} {row.recordIds.join(", ")}</p>
               </div>
-              <span className="max-w-xs truncate text-sm" title={row.normalizedValue}>{row.normalizedValue}</span>
+              <div className="flex flex-wrap items-center gap-2"><span className="max-w-xs truncate text-sm" title={row.normalizedValue}>{row.normalizedValue}</span>{row.entity==="student"&&<StudentMergePreflight candidateIds={row.recordIds}/>}</div>
             </div>
           ))}
           {!loading && (result?.data.length ?? 0) === 0 && <div className="flex items-center gap-2 py-8 justify-center text-muted-foreground"><ShieldCheck className="w-5 h-5" /> {translateUi(uiLanguage, "No duplicate candidates found.")}</div>}
@@ -247,7 +250,7 @@ export default function DataQualityPage() {
         </CardContent>
       </Card>
 
-      <p className="text-xs text-muted-foreground">{translateUi(uiLanguage, "Merge is intentionally disabled until application, document, finance, conversation and audit ownership can be moved atomically.")}</p>
+      <p className="text-xs text-muted-foreground">{t("studentMerge.policyNotice")}</p>
     </div>
   );
 }
