@@ -14,7 +14,7 @@ export type PublicProgramFacets = {
 };
 export type PublicProgramSelection = {
   country: string[]; city: string[]; universityType: string[]; universityId: string[];
-  level: string[]; language: string[]; field: string[]; enrollmentFee: string[]; feeMin: string; feeMax: string;
+  level: string[]; language: string[]; field: string[]; feeMin: string; feeMax: string;
 };
 type MultiKey = Exclude<keyof PublicProgramSelection, "feeMin" | "feeMax">;
 
@@ -31,7 +31,7 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
   const [showFilters, setShowFilters] = useState(Boolean(applicantNationality && !applicantNationality.ready));
   const panelId = useId();
   const locked = new Set<MultiKey>(universityLocked ? ["country", "city", "universityType", "universityId"] : lockedLocationKeys);
-  const allKeys: Array<keyof PublicProgramSelection> = ["country", "city", "universityType", "universityId", "level", "language", "field", "enrollmentFee", "feeMin", "feeMax"];
+  const allKeys: Array<keyof PublicProgramSelection> = ["country", "city", "universityType", "universityId", "level", "language", "field", "feeMin", "feeMax"];
   const activeKeys = allKeys.filter(key => !locked.has(key as MultiKey));
   const activeCount = activeKeys.filter(key => selection[key].length > 0).length;
   const hasFilters = activeCount > 0 || search.length > 0;
@@ -45,7 +45,6 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
     { key: "level", label: "programs.filterLevel", placeholder: "programs.allLevels", Icon: BookOpen, options: filters.degrees.map(value => ({ value, label: value })) },
     { key: "language", label: "programs.filterLanguage", placeholder: "programs.allLanguages", Icon: Languages, options: filters.languages.map(value => ({ value, label: value })) },
     { key: "field", label: "programs.filterField", placeholder: "programs.allFields", Icon: Award, options: filters.fields.map(value => ({ value, label: value })) },
-    { key: "enrollmentFee", label: "catalogPage.enrollmentFee", placeholder: "programs.anyEnrolmentFee", Icon: DollarSign, options: Array.from([{ value: "with", label: t("programs.withEnrolmentFee") }, { value: "without", label: t("programs.withoutEnrolmentFee") }]) },
   ] as const;
   const control = (item: typeof locationControls[number] | typeof programControls[number]) => <div key={item.key} className="space-y-1.5 min-w-0" role="group" aria-label={t(item.label)}>
     <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><item.Icon className="w-3 h-3" aria-hidden="true" />{t(item.label)}</span>
@@ -70,7 +69,7 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3">
           {applicantNationality && <ApplicantNationalityFilter value={applicantNationality} />}
           {locationControls.filter(item => !locked.has(item.key)).map(control)}
-          {programControls.filter(item => item.key !== "enrollmentFee").map(control)}
+          {programControls.map(control)}
           <div className="space-y-1.5 min-w-0">
             <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><DollarSign className="w-3 h-3" aria-hidden="true" />{t("programs.filterTuitionFee")}</span>
             <div className="flex items-center gap-2">
@@ -80,7 +79,6 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
             </div>
             {feeHint && <p className="text-[11px] text-muted-foreground leading-relaxed">{feeHint}</p>}
           </div>
-          {programControls.filter(item => item.key === "enrollmentFee").map(control)}
         </div>
         {hasFilters && <div className="flex flex-wrap items-center justify-between gap-3 pt-3 mt-1 border-t border-border/30">
           <div className="flex items-center gap-2"><SlidersHorizontal className="w-4 h-4 text-primary" aria-hidden="true" /><p className="text-sm text-muted-foreground">{t("programs.showingResults", { count: String(total) })}</p></div>

@@ -40,6 +40,7 @@ try {
         else { status = 401; body = { error: "Unauthorized" }; }
       } else if (url.pathname === "/api/course-finder/applicant-context") body = { schemaVersion: 1, authorizationEffect: "NONE", countries, nationalityCode: known ? "PK" : null, source: known ? "student" : "missing" };
       else if (url.pathname === "/api/course-finder" || url.pathname === "/api/course-finder/filters") {
+        assert.equal(url.searchParams.has("enrollmentFee"),false,"removed filter must not survive in outgoing search or facet queries");
         reads.push(url.searchParams);
         assert.equal(url.searchParams.get("applicationSearch"), "1");
         assert.equal(url.searchParams.get("nationalityCode"), "PK");
@@ -54,9 +55,10 @@ try {
       }
       await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     });
-    await page.goto(base + (role ? `/${role === "super_admin" ? "staff" : role}/course-finder` : `/${locale}/programs`));
+    await page.goto(base + (role ? `/${role === "super_admin" ? "staff" : role}/course-finder?enrollmentFee=with` : `/${locale}/programs?enrollmentFee=with`));
     const nationality = page.locator("[data-applicant-nationality] select");
     await nationality.waitFor();
+    assert.equal(await page.getByText("Any enrolment fee",{exact:true}).count(),0,"removed filter is absent");
     if(locale==="en"&&!known) assert.equal(await nationality.locator('option[value=""]').textContent(),"All Nationalities");
     assert.equal(await page.locator('[data-applicant-nationality] label span').evaluate(element=>element.classList.contains("text-destructive")),true,"required asterisk must use the red design token");
     assert.deepEqual(await nationality.locator("option").evaluateAll(items => items.map(item => item.value)), ["", "PK", "TR"], "choices must match the system applicant-context catalog exactly");
@@ -73,9 +75,9 @@ try {
       const geometry=await page.locator('[data-testid="course-finder-results-toolbar"]').evaluate(element=>({
         sameRow:Math.abs(element.getBoundingClientRect().bottom-element.previousElementSibling.getBoundingClientRect().bottom)<2,
         atInlineEnd:getComputedStyle(element).justifyContent==="flex-end",
-        hasTwoColumns:getComputedStyle(element).gridColumnEnd==="span 2"
+        hasThreeColumns:getComputedStyle(element).gridColumnEnd==="span 3"
       }));
-      assert.deepEqual(geometry,{sameRow:true,atInlineEnd:true,hasTwoColumns:true},"toolbar must use the free right-hand cells beside the fee filters");
+      assert.deepEqual(geometry,{sameRow:true,atInlineEnd:true,hasThreeColumns:true},"toolbar must use the free right-hand cells beside the tuition filter");
     }
 
     if (!known) {
@@ -114,6 +116,7 @@ try {
   });
   await widgetPage.goto(base + "/widget-fixture");
   await widgetPage.locator("#ew-f-nationality").waitFor();
+  assert.equal(await widgetPage.locator("#ew-f-enrollmentFee").count(),0);
   assert.equal(await widgetPage.locator("#ew-f-nationality").evaluate(element => element.closest(".ew-filters")?.firstElementChild === element.parentElement), true);
   assert.deepEqual(await widgetPage.locator("#ew-f-nationality option").evaluateAll(items => items.map(item => item.value)), ["", "PK", "TR"]);
 
