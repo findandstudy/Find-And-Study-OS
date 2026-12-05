@@ -12,7 +12,7 @@ await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 const base=`http://127.0.0.1:${server.address().port}`,browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE||"/usr/bin/chromium"});
 await mkdir("/tmp/existing-document-browser",{recursive:true});
 try{
- for(const [locale,width] of [["en",1440],["tr",390],["ar",390]])for(const mode of ["ai","manual"]){
+ for(const [locale,width,impersonated] of [["en",1440,false],["tr",390,false],["ar",390,false],["en",1440,true]])for(const mode of impersonated?["manual"]:["ai","manual"]){
   const copy=JSON.parse(await readFile(new URL(`../src/lib/i18n/translations/${locale}.json`,import.meta.url),"utf8"));
   const page=await browser.newPage({viewport:{width,height:900}}),writes=[],errors=[];
   const profile={id:77,userId:99,firstName:"TEST",lastName:"STUDENT",highSchool:"EXISTING SCHOOL",gpa:"3 / 4",languageScore:"TEST_REVIEW 7"};
@@ -23,7 +23,7 @@ try{
   await page.route("**/*",async route=>{
    const url=new URL(route.request().url());if(url.origin!==base){await route.abort();return;}if(!url.pathname.startsWith("/api/")){await route.continue();return;}
    const method=route.request().method();let body={},status=200;
-   if(url.pathname==="/api/auth/me")body={id:99,firstName:"TEST",lastName:"STUDENT",role:"student",email:"test@findandstudy.com",isActive:true,emailVerified:true,language:locale,permissions:[]};
+   if(url.pathname==="/api/auth/me")body={id:99,firstName:"TEST",lastName:"STUDENT",role:"student",email:"test@findandstudy.com",isActive:true,emailVerified:true,language:locale,permissions:[],isImpersonating:impersonated};
    else if(url.pathname==="/api/students/me")body=profile;
    else if(url.pathname==="/api/documents")body=[document];
    else if(url.pathname==="/api/students/me/document-intake/requests")body={data:approved?[]:[{id:1,documentId:101,name:document.name}]};
@@ -62,6 +62,13 @@ try{
   }
   const confirmation=dialog.getByRole("button",{name:mode==="ai"?copy.studentIntake.approve:copy.common.confirm,exact:true});
   assert.equal(await confirmation.isEnabled(),false);
+  if(impersonated){
+   assert.equal(await dialog.getByRole("checkbox",{name:copy.studentIntake.approveConsent,exact:true}).isDisabled(),true);
+   await dialog.getByText(copy.studentIntake.directSessionRequired,{exact:true}).waitFor();
+   assert.equal(writes.length,1);assert.deepEqual(profile,original);
+   await page.screenshot({path:`/tmp/existing-document-browser/impersonated-en-1440.png`});
+   console.log(JSON.stringify({locale,width,impersonated:true,previewOnly:true,profileUnchanged:true}));await page.close();continue;
+  }
   await dialog.getByRole("checkbox",{name:copy.studentIntake.approveConsent,exact:true}).check();
   await page.screenshot({path:`/tmp/existing-document-browser/${locale}-${width}-${mode}.png`});
   await confirmation.click();await dialog.getByText(copy.studentIntake.profileSaved,{exact:true}).waitFor();

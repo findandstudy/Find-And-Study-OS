@@ -11864,7 +11864,8 @@
     "title": "上传文档 · AI",
     "review": "我的资料",
     "current": "个人资料",
-    "approve": "保存更改"
+    "approve": "保存更改",
+    "directSessionRequired": "AI读取授权和个人资料确认需要学生本人登录。以学生身份查看时仅可预览。"
   },
   "exams": {
     "title": "Exams",

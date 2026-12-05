@@ -48,3 +48,15 @@ Gerçek provider/OCR doğruluk kabulü bu yerel matris değildir. UI fixture'lar
 6. Güvenli merge önizleme/komut, Reports export ve gerçek belge/provider kabul paketleri.
 
 Bu dosya bütün modüller tamamlandı iddiası değildir. Institution/Journey/Portal/Social gerçek kullanım kapıları ve gerçek provider kabulü kanıt olmadan açılmaz. GitHub CI kullanıcı talimatıyla bekler; yerel/izole test kanıtı CI sonucu diye sunulmaz.
+
+## İkinci dilimin staging kanıtı
+
+Kaynak `57457a6b1ab51b4dcd4b88bd799b75d6ebab517a`, release `staging-20261205T075426Z-57457a6b1ab5`, taslak PR #102. Ledger 158/158; fresh/prefix/replay PASS. 41 gerçek PostgreSQL kontrolü ve son altı EN/TR/AR browser vakası PASS. Workspace typecheck, API/UI build, güvenlik zinciri, owned-corridor ve iki envanter PASS. 25 iş tablosunun artık yeni nullable alanları da dahil tüm mevcut değerleri, 374 özel dosya, konfigürasyon ve diğer container kimlikleri aynı. 22.988.317 bayt yedek network-none restore ile 10 tabloya karşı doğrulandı.
+
+Aynı TEST Visa Agency Student hesabında 7 mevcut belge korunmuş; diploma yeniden yüklenmeden açılmış, manuel alan önizlemesi ve katalog GPA/exam seçenekleri görülmüş, kaydetmeden iptal edilmiştir. Adminin öğrenci olarak görüntülediği oturum gerçek öğrenci rızası diye sayılmaz. Bu incelemede eksik doğrudan öğrenci oturumu kapısı ayrıca fark edilmiştir: izleyen güvenlik yaması AI okuma ve tüm profil onaylarını impersonation/API-token/eksik-yanlış oturum için reddeder. Manuel önizleme salt-okunur kalır. Staging'de vekil oturumla rıza/onay verilmemiştir.
+
+## Doğrudan öğrenci rızası oturum sınırı
+
+`studentConsentSession` yalnız aynı öğrenciye ait aktif, normal cookie oturumunu kabul eder. `originalSid` bulunan/malformed vekil oturumu, Bearer/API-token, eksik veya başka kullanıcıya bağlı oturum AI okumayı ve bütün onayları reddeder. Doğrulama hatası 503 ve kapalı sonuçtur; hata yanıtları private/no-store'dur. Manuel önizleme başvuru/belge sahipliğiyle salt-okunur kalır. UI bu durumu 23 dilde açıklar ve iki rıza denetimini kapatır. Var olan dosya yükleme yetkileri farklı bir komuttur; öğrenci rızası diye kaydedilmez.
+
+51 PostgreSQL kontrolü gerçek kalıcı session kaydıyla normal onay ve vekil/eksik/yanlış/token retlerini doğrular. Son yayın ve UI kanıtı ayrıca kaydedilecek; mevcut provider kapıları açılmaz. Yapılandırılmış eğitim kayıtlarının daha geniş alan eşlemesi ve gerçek provider/OCR doğruluk kabulü bu profil alanı paketinin tamamlanma iddiasına dahil değildir.

@@ -11864,7 +11864,8 @@
     "title": "Hujjat yuklash · AI",
     "review": "Mening profilim",
     "current": "Profil",
-    "approve": "O‘zgarishlarni saqlash"
+    "approve": "O‘zgarishlarni saqlash",
+    "directSessionRequired": "AI orqali o‘qish va profilni tasdiqlash uchun talaba o‘z hisobiga kirishi kerak. Talaba sifatida ko‘rish faqat oldindan ko‘rish imkonini beradi."
   },
   "exams": {
     "title": "Exams",

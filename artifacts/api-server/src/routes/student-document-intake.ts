@@ -8,6 +8,7 @@ import { invalidGpaPath } from "@workspace/api-zod/grades";
 import { invalidExamPath } from "@workspace/api-zod/exams";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { requireAuth, requireRole } from "../lib/auth";
+import { requireDirectStudentConsent } from "../lib/studentConsentSession";
 import { PgRateLimitStore } from "../lib/pgRateLimiter";
 import { loadDocumentBytes } from "../lib/documentBytes";
 import { getDocumentAiConnection } from "../lib/documentAiConnection";
@@ -48,7 +49,10 @@ router.get("/students/me/document-intake/requests", requireAuth, requireRole("st
   res.json({ data: rows });
 });
 
-router.post("/students/me/document-intake/preview", requireAuth, requireRole("student"), limiter, async (req, res): Promise<void> => {
+router.post("/students/me/document-intake/preview", requireAuth, requireRole("student"), async (req,res,next): Promise<void> => {
+  if(req.body?.mode === "ai"){await requireDirectStudentConsent(req,res,next);return;}
+  next();
+}, limiter, async (req, res): Promise<void> => {
   res.set("Cache-Control", "private, no-store");
   const input = previewInput.safeParse(req.body);
   if (!input.success) { res.status(400).json({ error: "INTAKE_INVALID_INPUT" }); return; }
@@ -129,7 +133,7 @@ router.post("/students/me/document-intake/preview", requireAuth, requireRole("st
   } catch { res.status(503).json({ error: "INTAKE_UNAVAILABLE" }); }
 });
 
-router.post("/students/me/document-intake/approve", requireAuth, requireRole("student"), limiter, async (req, res): Promise<void> => {
+router.post("/students/me/document-intake/approve", requireAuth, requireRole("student"), requireDirectStudentConsent, limiter, async (req, res): Promise<void> => {
   res.set("Cache-Control", "private, no-store");
   const input = approveInput.safeParse(req.body);
   if (!input.success) { res.status(400).json({ error: "INTAKE_INVALID_APPROVAL" }); return; }

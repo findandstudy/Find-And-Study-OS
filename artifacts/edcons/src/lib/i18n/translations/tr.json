@@ -11864,7 +11864,8 @@
     "title": "Belge Yükle · AI",
     "review": "Profilim",
     "current": "Profil",
-    "approve": "Değişiklikleri Kaydet"
+    "approve": "Değişiklikleri Kaydet",
+    "directSessionRequired": "AI okuma izni ve profil onayı için öğrencinin kendi girişi gerekir. Öğrenci olarak görüntüleme yalnız önizleme sağlar."
   },
   "exams": {
     "title": "Exams",

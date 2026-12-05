@@ -11864,7 +11864,8 @@
     "title": "Upload Document · AI",
     "review": "My Profile",
     "current": "Profile",
-    "approve": "Save Changes"
+    "approve": "Save Changes",
+    "directSessionRequired": "AI reading and profile approval require the student’s own login. Viewing as a student allows preview only."
   },
   "exams": {
     "title": "Exams",

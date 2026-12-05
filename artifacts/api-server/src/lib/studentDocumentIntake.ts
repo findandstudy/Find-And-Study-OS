@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
+export function directStudentConsentSnapshot(user: {id:number;role:string;isActive:boolean}|undefined,
+  bearer: boolean, session: {user:{id:number;role:string};originalSid?:string}|null): boolean {
+  return !!user && user.isActive && user.role === "student" && !bearer && !!session
+    && session.user.id === user.id && session.user.role === "student" && session.originalSid === undefined;
+}
+
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v => !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v);
 const text = z.string().trim().min(1).max(200).refine(v => !/[\u0000-\u001f]/.test(v));
 export const intakeFields = z.object({

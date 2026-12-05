@@ -11864,7 +11864,8 @@
     "title": "Subir documento · AI",
     "review": "Mi perfil",
     "current": "Perfil",
-    "approve": "Guardar cambios"
+    "approve": "Guardar cambios",
+    "directSessionRequired": "La lectura con IA y la aprobación del perfil requieren el acceso propio del estudiante. Ver como estudiante solo permite la vista previa."
   },
   "exams": {
     "title": "Exams",
