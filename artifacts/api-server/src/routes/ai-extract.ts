@@ -174,7 +174,7 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
       }>;
     };
 
-    if (!documents || !Array.isArray(documents) || documents.length === 0) {
+    if (!documents || !Array.isArray(documents) || documents.length === 0 || documents.length > 5) {
       res.status(400).json({ error: "No documents provided" });
       return;
     }

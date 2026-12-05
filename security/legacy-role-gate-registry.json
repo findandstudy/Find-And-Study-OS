@@ -140,7 +140,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/ai-extract.ts",
-      "sha256": "8fddc35077b3cc73dd2ca3b4457a537006c6adf47a375aa23d5d753ef4148867",
+      "sha256": "dec117c14c2067ed545dedc60e5b6716a26ee7b6bfb2a4d9a786fe537e123226",
       "routeRegistrations": 4,
       "requireAuth": 5,
       "requireRole": 3,
@@ -155,7 +155,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/ai-extractors.ts",
-      "sha256": "7378106ed6ef07ee43e002e90d6f464eb0ef5b6b88e639d7977dcbecfc079875",
+      "sha256": "6e8e1073b9b6ff104122473ce496c5478243b60c0665b39476d8fa02ede54d04",
       "routeRegistrations": 8,
       "requireAuth": 9,
       "requireRole": 8,

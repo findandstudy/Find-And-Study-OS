@@ -72,3 +72,11 @@ test("caller cancellation cannot trigger a backup",async()=>{
  const fixture=context((async()=>{calls++;controller.abort();throw new Error("test-secret");}) as typeof fetch);
  await assert.rejects(runApprovedDocumentAi({...fixture.input,signal:controller.signal}),error=>error instanceof DocumentAiFailure&&error.code==="CANCELLED"&&error.message==="AI_DOCUMENT_UNAVAILABLE");assert.equal(calls,1);
 });
+
+test("overlong block arrays are rejected before item validation or credential access",async()=>{
+ let touched=false;
+ const huge=new Array(100_000);Object.defineProperty(huge,0,{get(){touched=true;throw new Error("must not inspect item");}});
+ const fixture=context((async()=>{throw new Error("must not send");}) as typeof fetch);
+ await assert.rejects(runApprovedDocumentAi({...fixture.input,blocks:huge}),error=>error instanceof DocumentAiFailure&&error.code==="POLICY");
+ assert.equal(touched,false);assert.equal(fixture.loaded.length,0);assert.equal(fixture.authorized.length,0);
+});

@@ -31,7 +31,7 @@ const bytes=Buffer.from(await pdf.save()).toString("base64");
 const [doc]=await db.insert(documentsTable).values({studentId:student.id,name:"TEST.pdf",type:"diploma",mimeType:"application/pdf",fileData:bytes,status:"pending"}).returning();
 const before=await db.select().from(studentsTable).where(eq(studentsTable.id,student.id));
 const [extractor]=await db.insert(aiExtractorsTable).values({name:"TEST PROVIDER",slug:`test-provider-${tag}`,provider:"anthropic",model:"fixture-anthropic",fields:[{key:"firstName",label:"First name",type:"string"}],rules:{globalRules:["Read facts only"]},scopes:["student_intake"],isActive:true,isDefault:true,createdBy:users[0].id}).returning();
-const app=express();app.use(express.json());app.use((req,_res,next)=>{const i=Number(req.headers["x-fixture-user"]??0);req.user=users[i] as any;req.cookies={sid:req.headers["x-fixture-delegated"]?delegated:sessions[i]};req.apiTokenAuth=req.headers["x-fixture-token"]==="1";next();});app.use("/api",extractorsRouter);app.use("/api",intakeRouter);app.use("/api",publicRouter);app.use("/api",staffRouter);
+const app=express();app.set("trust proxy","loopback");app.use(express.json());app.use((req,_res,next)=>{const i=Number(req.headers["x-fixture-user"]??0);req.user=users[i] as any;req.cookies={sid:req.headers["x-fixture-delegated"]?delegated:sessions[i]};req.apiTokenAuth=req.headers["x-fixture-token"]==="1";next();});app.use("/api",extractorsRouter);app.use("/api",intakeRouter);app.use("/api",publicRouter);app.use("/api",staffRouter);
 app.use((_error:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>res.status(500).json({error:"FIXTURE_FAILURE"}));
 const server=app.listen(0,"127.0.0.1");await once(server,"listening");
 const base=`http://127.0.0.1:${(server.address() as any).port}`,originalFetch=globalThis.fetch,checks:{name:string;pass:boolean}[]=[];
@@ -51,7 +51,9 @@ globalThis.fetch=(async(url,init)=>{
   :{candidates:[{finishReason:"STOP",content:{parts:[{text}]}}]};
  return new Response(JSON.stringify(body),{headers:{"content-type":"application/json"}});
 }) as typeof fetch;
-async function call(path:string,method="GET",body?:unknown,user=0,headers:Record<string,string>={}){const r=await fetch(base+"/api"+path,{method,headers:{"content-type":"application/json","x-fixture-user":String(user),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,body:await r.json() as any};}
+// Independent synthetic clients retain real route limits without deleting rate-limit state.
+const fixtureIp=`198.18.${parseInt(tag.slice(0,2),16)}.${parseInt(tag.slice(2,4),16)}`;
+async function call(path:string,method="GET",body?:unknown,user=0,headers:Record<string,string>={}){const r=await fetch(base+"/api"+path,{method,headers:{"content-type":"application/json","x-fixture-user":String(user),"x-forwarded-for":fixtureIp,"x-application-session":tag,...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,body:await r.json() as any};}
 const read=async()=>(await call(`/ai-extractors/${extractor.id}`)).body.extractor;
 const backup={provider:"openai",connectionKey:keys.openai,model:"fixture-openai",scopes:["student_intake"]};
 const command=(row:any)=>({expectedVersion:row.providerPolicyVersion,confirm:true,connectionKey:keys.anthropic,fallbacks:[backup]});
@@ -90,6 +92,8 @@ try{
  }
  const [portal]=await db.insert(aiExtractorsTable).values({name:"TEST portals",slug:`test-portals-${tag}`,provider:"gemini",model:"fixture-gemini",fields:[{key:"firstName",label:"First name",type:"string"}],rules:{documentAiConnectionKey:keys.gemini} as any,scopes:["public_apply","staff","embed"],isActive:true,isDefault:true}).returning();
  const documents=[{type:"pdf",data:bytes,mediaType:"application/pdf",label:"TEST.pdf"}];
+ sends=[];check("staff-overlong-array-rejected-before-provider",(await call("/ai/extract-document","POST",{documents:Array(1000).fill(null)})).status,400);check("staff-overlong-array-zero-calls",sends.length,0);
+ const manyAdmin=await call(`/ai-extractors/${extractor.id}/test`,"POST",{documents:Array(1000).fill(null)});check("admin-overlong-array-rejected-before-provider",manyAdmin.status,400);check("admin-overlong-array-zero-calls",sends.length,0);
  check("public-gemini-draft-runtime",(await call("/public/ai/extract-document","POST",{documents})).status,200);
  const staff=await call("/ai/extract-document","POST",{documents});check("staff-gemini-draft-runtime",staff.status,200);check("staff-draft-no-profile-write",staff.body.profileUpdated,false);
  const [widget]=await db.insert(embedWidgetsTable).values({name:"TEST ONLY",slug:`test-${tag}`,aiConnectionKey:keys.anthropic,aiExtractorId:portal.id,isActive:true}).returning();
