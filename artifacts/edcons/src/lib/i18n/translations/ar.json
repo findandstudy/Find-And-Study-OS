@@ -3937,7 +3937,13 @@
     "uploadActionPending": "بانتظار",
     "uploadActionUpload": "تحميل",
     "uploadActionPendingTitle": "تم تحميل المستند، بانتظار موافقة المستشار",
-    "errUploadImageFailed": "فشل تحميل الصورة"
+    "errUploadImageFailed": "فشل تحميل الصورة",
+    "cityOfBirth": "مدينة الميلاد",
+    "addressCity": "مدينة الإقامة",
+    "gender": "الجنس",
+    "gender_male": "ذكر",
+    "gender_female": "أنثى",
+    "gender_other": "آخر"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "المستندات مطلوبة",

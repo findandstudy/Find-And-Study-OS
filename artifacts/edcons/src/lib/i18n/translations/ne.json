@@ -4398,7 +4398,13 @@
     "uploadActionPending": "बाँकी",
     "uploadActionUpload": "अपलोड गर्नुहोस्",
     "uploadActionPendingTitle": "कागजात अपलोड गरियो, सल्लाहकारको स्वीकृतिको पर्खाइमा",
-    "errUploadImageFailed": "छवि अपलोड गर्न असफल भयो"
+    "errUploadImageFailed": "छवि अपलोड गर्न असफल भयो",
+    "cityOfBirth": "जन्म भएको सहर",
+    "addressCity": "बसोबासको सहर",
+    "gender": "लिङ्ग",
+    "gender_male": "पुरुष",
+    "gender_female": "महिला",
+    "gender_other": "अन्य"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "कागजात आवश्यक",

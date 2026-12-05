@@ -11,6 +11,7 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v => !Number.isNaN(D
 const text = z.string().trim().min(1).max(200).refine(v => !/[\u0000-\u001f]/.test(v));
 export const intakeFields = z.object({
   firstName: text, lastName: text, nationality: text, dateOfBirth: date,
+  cityOfBirth: text.max(80), addressCity: text.max(80), gender: z.enum(["male","female","other"]),
   passportNumber: z.string().trim().regex(/^[A-Za-z0-9 -]{3,30}$/),
   passportIssueDate: date, passportExpiry: date, motherName: text, fatherName: text,
   address: z.string().trim().min(1).max(1000), highSchool: text,

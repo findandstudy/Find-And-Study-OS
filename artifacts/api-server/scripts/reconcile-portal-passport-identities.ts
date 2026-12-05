@@ -2,9 +2,9 @@
  * Safely reconcile explicitly supplied application IDs against passport data.
  *
  * This script never queues or submits a portal application. It only runs the
- * normal preflight enrichment and parks an Inquiry application in Missing
- * Documents when passport proof remains absent, invalid, conflicting or
- * unreadable. Output contains IDs and field names only (no PII).
+ * read-only preflight and requests student review. An Inquiry application is
+ * parked in Missing Documents only when files are actually missing; identity
+ * conflicts and confirmation requests are reported separately. Output contains IDs and field names only (no PII).
  *
  * Usage:
  *   pnpm --filter @workspace/api-server exec tsx \
@@ -15,10 +15,11 @@ import { parkApplicationInMissingDocsStage } from "../src/lib/mandatoryDocs.js";
 
 const applicationIds = process.argv.slice(2).map(Number);
 if (
-  applicationIds.length === 0 ||
+  applicationIds.length === 0 || applicationIds.length > 100 ||
+  new Set(applicationIds).size !== applicationIds.length ||
   applicationIds.some((id) => !Number.isSafeInteger(id) || id <= 0)
 ) {
-  throw new Error("Provide one or more explicit positive application IDs");
+  throw new Error("Provide 1 to 100 distinct positive application IDs");
 }
 
 for (const applicationId of applicationIds) {
@@ -30,12 +31,12 @@ for (const applicationId of applicationIds) {
       ip: "passport-identity-reconciliation",
       autoEnrich: true,
     });
-    const parked = result.ready
-      ? false
-      : await parkApplicationInMissingDocsStage(applicationId);
+    const parked = !result.ready && result.missingDocuments.length > 0
+      ? await parkApplicationInMissingDocsStage(applicationId)
+      : false;
     console.log(JSON.stringify({
       applicationId,
-      status: result.ready ? "ready" : "missing_documents",
+      status: result.ready ? "ready" : result.missingDocuments.length > 0 ? "missing_documents" : "review_required",
       parked,
       autoFilledFields: result.autoFilledFields,
       missingFields: result.missingFields,
@@ -46,7 +47,7 @@ for (const applicationId of applicationIds) {
     console.log(JSON.stringify({
       applicationId,
       status: "error",
-      message: error instanceof Error ? error.message : "unknown_error",
+      category: "preflight_failed",
     }));
   }
 }

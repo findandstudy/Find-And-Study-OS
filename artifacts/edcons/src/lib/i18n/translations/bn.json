@@ -4398,7 +4398,13 @@
     "uploadActionPending": "পেন্ডিং",
     "uploadActionUpload": "আপলোড",
     "uploadActionPendingTitle": "নথি আপলোড করা হয়েছে, উপদেষ্টার অনুমোদনের অপেক্ষায়",
-    "errUploadImageFailed": "ছবি আপলোড করতে ব্যর্থ হয়েছে৷"
+    "errUploadImageFailed": "ছবি আপলোড করতে ব্যর্থ হয়েছে৷",
+    "cityOfBirth": "জন্মের শহর",
+    "addressCity": "বসবাসের শহর",
+    "gender": "লিঙ্গ",
+    "gender_male": "পুরুষ",
+    "gender_female": "নারী",
+    "gender_other": "অন্যান্য"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "নথি প্রয়োজন",

@@ -3886,7 +3886,13 @@
     "uploadActionPending": "等待中",
     "uploadActionUpload": "上传",
     "uploadActionPendingTitle": "文档已上传,等待顾问审核",
-    "errUploadImageFailed": "图片上传失败"
+    "errUploadImageFailed": "图片上传失败",
+    "cityOfBirth": "出生城市",
+    "addressCity": "居住城市",
+    "gender": "性别",
+    "gender_male": "男",
+    "gender_female": "女",
+    "gender_other": "其他"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "需要文档",

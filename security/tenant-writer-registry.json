@@ -749,14 +749,6 @@
       "externalPilot": "quarantine"
     },
     {
-      "path": "artifacts/api-server/src/lib/portalAddressAutoExtract.ts",
-      "ownership": "external_integration",
-      "enforcement": "quarantine_required",
-      "risk": "critical",
-      "owner": "Portal Automation",
-      "externalPilot": "quarantine"
-    },
-    {
       "path": "artifacts/api-server/src/lib/portalAiGuardian.ts",
       "ownership": "external_integration",
       "enforcement": "quarantine_required",

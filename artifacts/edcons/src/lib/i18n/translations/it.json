@@ -4398,7 +4398,13 @@
     "uploadActionPending": "In attesa",
     "uploadActionUpload": "Carica",
     "uploadActionPendingTitle": "Documento caricato, in attesa di approvazione del consulente",
-    "errUploadImageFailed": "Impossibile caricare l'immagine"
+    "errUploadImageFailed": "Impossibile caricare l'immagine",
+    "cityOfBirth": "Città di nascita",
+    "addressCity": "Città di residenza",
+    "gender": "Genere",
+    "gender_male": "Maschile",
+    "gender_female": "Femminile",
+    "gender_other": "Altro"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "Documenti richiesti",

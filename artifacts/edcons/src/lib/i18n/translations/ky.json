@@ -4398,7 +4398,13 @@
     "uploadActionPending": "Күтүүдө",
     "uploadActionUpload": "Жүктөө",
     "uploadActionPendingTitle": "Документ жүктөлдү, кеңешчинин жактыруусун күтүүдө",
-    "errUploadImageFailed": "Сүрөттү жүктөө ишке ашкан жок"
+    "errUploadImageFailed": "Сүрөттү жүктөө ишке ашкан жок",
+    "cityOfBirth": "Туулган шаар",
+    "addressCity": "Жашаган шаар",
+    "gender": "Жынысы",
+    "gender_male": "Эркек",
+    "gender_female": "Аял",
+    "gender_other": "Башка"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "Документтер талап кылынат",

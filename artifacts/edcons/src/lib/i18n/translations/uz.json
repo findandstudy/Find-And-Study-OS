@@ -4398,7 +4398,13 @@
     "uploadActionPending": "Kutilmoqda",
     "uploadActionUpload": "Yuklash",
     "uploadActionPendingTitle": "Hujjat yuklangan, maslahatchi tasdig‘i kutilmoqda",
-    "errUploadImageFailed": "Rasmni yuklash amalga oshmadi"
+    "errUploadImageFailed": "Rasmni yuklash amalga oshmadi",
+    "cityOfBirth": "Tug‘ilgan shahar",
+    "addressCity": "Yashash shahri",
+    "gender": "Jins",
+    "gender_male": "Erkak",
+    "gender_female": "Ayol",
+    "gender_other": "Boshqa"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "Hujjatlar talab qilinadi",

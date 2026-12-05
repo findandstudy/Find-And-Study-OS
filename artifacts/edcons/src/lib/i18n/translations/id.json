@@ -3887,7 +3887,13 @@
     "uploadActionPending": "Tertunda",
     "uploadActionUpload": "Unggah",
     "uploadActionPendingTitle": "Dokumen diunggah, menunggu persetujuan penasihat",
-    "errUploadImageFailed": "Gagal mengunggah gambar"
+    "errUploadImageFailed": "Gagal mengunggah gambar",
+    "cityOfBirth": "Kota kelahiran",
+    "addressCity": "Kota tempat tinggal",
+    "gender": "Jenis kelamin",
+    "gender_male": "Laki-laki",
+    "gender_female": "Perempuan",
+    "gender_other": "Lainnya"
   },
   "stageDocs": {
     "badgeDocumentsRequired": "Dokumen diperlukan",
