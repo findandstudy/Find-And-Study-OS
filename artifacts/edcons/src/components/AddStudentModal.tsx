@@ -1,3 +1,4 @@
+import { useDocumentAiDisclosure } from "@/components/DocumentAiDisclosure";
 import { GpaPairInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -503,6 +504,7 @@ export function AddStudentModal({
 
   const [step, setStep] = useState<Step>("upload");
   const [docs, setDocs] = useState<Record<string, UploadedDoc>>({});
+  const providerDisclosure = useDocumentAiDisclosure(open && step === "upload", docs);
   const [extractedFields, setExtractedFields] = useState<Set<string>>(new Set());
   const [form, setForm] = useState(() => buildInitialForm(prefill));
   const [analysisError, setAnalysisError] = useState<string | null>(null);
@@ -581,6 +583,7 @@ export function AddStudentModal({
   }
 
   async function analyzeDocuments() {
+    if (!providerDisclosure.accepted) return;
     const uploadedDocs = Object.values(docs);
     if (uploadedDocs.length === 0) {
       toast({ title: translateUi(uiLanguage, "Upload at least one document"), variant: "destructive" });
@@ -599,12 +602,12 @@ export function AddStudentModal({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ documents: docPayload, appliedLevel: form.interestedLevel || applicationLevel }),
+        body: JSON.stringify({ documents: docPayload, appliedLevel: form.interestedLevel || applicationLevel, ...providerDisclosure.consent }),
       });
       if (!res.ok) {
         if (res.status === 413) throw new Error(t("studentsPage.documentsTooLarge"));
         const err = await res.json().catch(() => ({ error: "AI extraction failed" }));
-        throw new Error(err.error || t("studentsPage.aiExtractionFailed"));
+        throw new Error(["AI_PROVIDER_POLICY_REFRESH_REQUIRED","AI_PROVIDER_CONSENT_REQUIRED"].includes(err.error) ? providerDisclosure.refreshMessage : err.error || t("studentsPage.aiExtractionFailed"));
       }
       const { extracted, warnings: serverWarnings }: { extracted: ExtractedData; warnings?: string[] } = await res.json();
       if ((extracted as any).passportExpired === true) {
@@ -1137,6 +1140,7 @@ export function AddStudentModal({
               </div>
             </div>
           )}
+          {providerDisclosure.disclosure}
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/50 px-4 pt-3 pb-4 sm:px-6">
@@ -1147,7 +1151,7 @@ export function AddStudentModal({
                 <Button variant="outline" onClick={() => setStep("review")} disabled={!canProceedToForm} className="whitespace-normal rounded-xl text-muted-foreground"> {translateUi(uiLanguage, "Skip AI Analysis")} </Button>
                 <Button
                   onClick={analyzeDocuments}
-                  disabled={!canProceedToForm}
+                  disabled={!canProceedToForm || !providerDisclosure.accepted}
                   className="whitespace-normal rounded-xl gap-2 bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-700 hover:to-blue-700 text-white border-0"
                 >
                   <Sparkles className="w-4 h-4" /> {translateUi(uiLanguage, "Analyze")} {uploadedCount > 0 ? translateUi(uiLanguage, "{value0} Doc{value1}", undefined, { value0: String(uploadedCount), value1: String(uploadedCount !== 1 ? "s" : "") }) : translateUi(uiLanguage, "Documents")}

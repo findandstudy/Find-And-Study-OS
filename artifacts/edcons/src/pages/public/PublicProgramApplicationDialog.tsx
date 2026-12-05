@@ -1,3 +1,4 @@
+import { useDocumentAiDisclosure } from "@/components/DocumentAiDisclosure";
 import { GpaInput } from "@/components/GpaInput";
 import { splitGpa } from "@workspace/api-zod/grades";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
@@ -395,6 +396,8 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
     globalThis.crypto?.randomUUID?.() || `app-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
 
+  const providerDisclosure = useDocumentAiDisclosure(open && !isLoggedInStudent && step === "documents", docs, applicationSessionRef.current);
+
   useEffect(() => {
     if (open && studentPortal) setStep('documents');
   }, [open, studentPortal, program?.id]);
@@ -613,6 +616,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
 
   async function analyzeDocuments() {
     if(isLoggedInStudent)return;
+    if (!providerDisclosure.accepted) return;
     const uploadedDocs = Object.values(docs);
     if (uploadedDocs.length === 0) {
       toast({ title: t("apply.uploadAtLeastOne"), variant: "destructive" });
@@ -625,7 +629,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
 
     try {
       const controller = new AbortController();
-      timeout = window.setTimeout(() => controller.abort(), 60_000);
+      timeout = window.setTimeout(() => controller.abort(), 125_000);
       const docPayload = uploadedDocs.map((d) => ({
         type: d.isImage ? "image" as const : "pdf" as const,
         data: d.base64,
@@ -639,12 +643,12 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
           "Content-Type": "application/json",
           "X-Application-Session": applicationSessionRef.current,
         },
-        body: JSON.stringify({ documents: docPayload }),
+        body: JSON.stringify({ documents: docPayload, ...providerDisclosure.consent }),
         signal: controller.signal,
       });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({ error: "AI extraction failed" }));
-        throw new Error(err.error || "AI extraction failed");
+        throw new Error(["AI_PROVIDER_POLICY_REFRESH_REQUIRED","AI_PROVIDER_CONSENT_REQUIRED"].includes(err.error) ? providerDisclosure.refreshMessage : err.error || "AI extraction failed");
       }
 
       const { extracted: data, warnings: serverWarnings } = await resp.json();
@@ -1089,9 +1093,10 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
               </div>
             )}
 
+            {providerDisclosure.disclosure}
             <div className="flex gap-3">
               {!isLoggedInStudent && newUploadsCount > 0 && (
-                <Button onClick={analyzeDocuments} className="flex-1 rounded-xl gap-2" disabled={missingRequired.length > 0 || programReqsLoading || programReqsError}>
+                <Button onClick={analyzeDocuments} className="flex-1 rounded-xl gap-2" disabled={!providerDisclosure.accepted || missingRequired.length > 0 || programReqsLoading || programReqsError}>
                   <Sparkles className="w-4 h-4" /> {t("apply.analyzeWithAi")}
                 </Button>
               )}

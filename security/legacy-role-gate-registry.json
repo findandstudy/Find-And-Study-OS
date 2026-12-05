@@ -8,14 +8,14 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1038,
-    "requireAuth": 821,
-    "requireRole": 532,
+    "routeRegistrations": 1040,
+    "requireAuth": 822,
+    "requireRole": 533,
     "requirePermission": 85,
     "requireScope": 0,
     "directRoleChecks": 41,
     "authOnlyRouteCandidates": 133,
-    "publicRouteCandidates": 309
+    "publicRouteCandidates": 310
   },
   "files": [
     {
@@ -140,10 +140,10 @@
     },
     {
       "path": "artifacts/api-server/src/routes/ai-extract.ts",
-      "sha256": "dec117c14c2067ed545dedc60e5b6716a26ee7b6bfb2a4d9a786fe537e123226",
-      "routeRegistrations": 4,
-      "requireAuth": 5,
-      "requireRole": 3,
+      "sha256": "400ae28aeca8947c1c1d84607dab8bf1f19991bfc68fe81efd71b500b30b5796",
+      "routeRegistrations": 5,
+      "requireAuth": 6,
+      "requireRole": 4,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
@@ -575,7 +575,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/embed.ts",
-      "sha256": "f2550ca6dbf2d83264c478233d3f9b5b4cc18caedec3580ca77f6b5ec1dcfd1d",
+      "sha256": "e44c9f982d93ad059504552551767805f61ee94199b171db01d16e2a64e894ef",
       "routeRegistrations": 30,
       "requireAuth": 14,
       "requireRole": 13,
@@ -965,15 +965,15 @@
     },
     {
       "path": "artifacts/api-server/src/routes/public-apply.ts",
-      "sha256": "b784c68646a6f0dd5c1f10c3b0d90991e00f5d3e5f527a8808814a0596502dd0",
-      "routeRegistrations": 3,
+      "sha256": "023a311af0af977f4485d806e29c4dff2f9fb679b02bbd6cfdb38437b49881b0",
+      "routeRegistrations": 4,
       "requireAuth": 0,
       "requireRole": 0,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
-      "publicRouteCandidates": 3,
+      "publicRouteCandidates": 4,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
       "note": "Route-local review required before corridor migration."

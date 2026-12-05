@@ -349,7 +349,7 @@
     "test:document-profile-review-postgres": "tsx scripts/test-document-profile-review-postgres.ts",
     "audit:lead-assignment-postgres": "tsx scripts/audit-lead-assignment-postgres.ts",
     "test:ai-extract-profile-review-postgres": "tsx scripts/test-ai-extract-profile-review-postgres.ts",
-    "test:document-ai-policy": "tsx --test ./scripts/test-document-ai-policy.ts ./scripts/test-document-ai-transport.ts",
+    "test:document-ai-policy": "tsx --test ./scripts/test-document-ai-policy.ts ./scripts/test-document-ai-transport.ts ./scripts/test-document-ai-disclosure.ts",
     "test:document-ai-runtime-postgres": "tsx ./scripts/test-document-ai-runtime-postgres.ts"
   },
   "dependencies": {

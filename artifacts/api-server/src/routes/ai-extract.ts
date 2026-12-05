@@ -29,6 +29,7 @@ import { logOperationalError } from "../lib/operationalLog";
 import { AiLaneQueueError, documentAiScheduler } from "../lib/aiLaneScheduler";
 import { getDocumentAiConnection } from "../lib/documentAiConnection";
 import { resolveDocumentAiPlan, executeDocumentAi, assertDocumentAiActorCurrent, documentAiRequestSignal } from "../lib/documentAiRuntime";
+import { documentAiDisclosure, documentAiDisclosureConsent, documentAiConsentError } from "../lib/documentAiDisclosure";
 import { normalizeInboxStudentExtraction } from "../lib/inboxStudentExtraction";
 import {
   DocumentPartMergeError,
@@ -136,6 +137,16 @@ router.post(
   },
 );
 
+router.get("/ai/document-provider-policy", requireAuth, requireRole(...STAFF_ROLES,...AGENT_ROLES), requireAgentStaffPermission("documents"), aiRateLimit(30, "ai-authenticated-disclosure"), async (req,res):Promise<void>=>{
+  res.set("Cache-Control","private, no-store");
+  try {
+    await assertDocumentAiActorCurrent(req);
+    const scope=isAgentRole(req.user!.role)?"agent":"staff";
+    const {plan}=await resolveDocumentAiPlan({scope});
+    res.json(documentAiDisclosure(plan,`actor:${req.user!.id}:${req.user!.role}`));
+  } catch {res.status(503).json({error:"AI_DOCUMENT_UNAVAILABLE"});}
+});
+
 router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authenticated-extract"), aiJson, async (req, res): Promise<void> => {
   const runStart = Date.now();
   const requestedLang = ((req as any).body?.lang || req.headers["accept-language"] || "en").toString().slice(0, 2);
@@ -180,6 +191,9 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
     }
 
     const configuration=await resolveDocumentAiPlan({scope});
+    let consentHash:string|undefined;
+    try {consentHash=documentAiDisclosureConsent(configuration.plan,`actor:${req.user!.id}:${req.user!.role}`,req.body);}
+    catch(error){const code=documentAiConsentError(error);if(code){res.status(code==="AI_PROVIDER_POLICY_REFRESH_REQUIRED"?409:400).json({error:code});return;}throw error;}
     if(configuration.extractor.id!==extractor.id||configuration.extractor.updatedAt.getTime()!==extractor.updatedAt.getTime())throw new Error("AI_EXTRACTOR_REFRESH_REQUIRED");
     // Backward compatibility: when no DB extractor is configured for this scope,
     // keep the exact legacy prompt + token defaults so existing callers see no
@@ -229,8 +243,7 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
     }
 
     const maxTokens = useLegacy ? 8192 : (extractor.maxTokens || 8192);
-    const result=await documentAiScheduler.run({laneKey:scope==="agent"?"agent-document":"staff-document",connectionKey:configuration.plan.targets[0].connectionKey},()=>executeDocumentAi({scope,plan:configuration.plan,blocks:contentBlocks,maxTokens,signal:documentAiRequestSignal(req,res),
-      // Legacy form clients retain the primary provider until they display/approve a policy hash.
+    const result=await documentAiScheduler.run({laneKey:scope==="agent"?"agent-document":"staff-document",connectionKey:configuration.plan.targets[0].connectionKey},()=>executeDocumentAi({scope,plan:configuration.plan,blocks:contentBlocks,maxTokens,consentHash,signal:documentAiRequestSignal(req,res),
       authorize:()=>assertDocumentAiActorCurrent(req),
     }));
     const model=result.model;

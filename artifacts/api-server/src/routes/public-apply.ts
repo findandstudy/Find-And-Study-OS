@@ -44,6 +44,7 @@ import {
 import { resolveAppliedLevelKey } from "../lib/educationAutoExtract";
 import { AiLaneQueueError, documentAiScheduler } from "../lib/aiLaneScheduler";
 import { resolveDocumentAiPlan, executeDocumentAi, documentAiRequestSignal } from "../lib/documentAiRuntime";
+import { documentAiDisclosure, documentAiDisclosureConsent, documentAiConsentError } from "../lib/documentAiDisclosure";
 import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
 import { logOperationalError } from "../lib/operationalLog";
 import { getEmbedSigningSecret } from "../lib/embedSigningSecret";
@@ -1377,6 +1378,55 @@ Rules:
 - Return ONLY the JSON object, no other text
 - Set null for fields you cannot find or are not sure about`;
 
+/** Resolve widget audience on the server; metadata never accepts arbitrary extractor/connection IDs. */
+async function publicDocumentContext(req:Request,input:{scope?:unknown;widgetSlug?:unknown}) {
+  const scope:"public_apply"|"embed"=input.scope==="embed"?"embed":"public_apply";
+  const token=req.get("x-application-session")||"";
+  if(token.length>2048)return {ok:false as const,status:400,error:"AI_PROVIDER_CONSENT_REQUIRED"};
+  let laneKey="public-web",requestedConnectionKey:string|undefined=process.env.PUBLIC_DOCUMENT_AI_CONNECTION_KEY||undefined;
+  let preferredExtractorId:number|null=null,widgetId:number|null=null;
+  const slug=typeof input.widgetSlug==="string"?input.widgetSlug.trim():"";
+  if(scope==="embed"){
+    if(slug){
+      if(slug.length>200)return {ok:false as const,status:400,error:"Widget not found"};
+      const [widget]=await db.select({id:embedWidgetsTable.id,key:embedWidgetsTable.aiConnectionKey,extractor:embedWidgetsTable.aiExtractorId})
+        .from(embedWidgetsTable).where(and(eq(embedWidgetsTable.slug,slug),eq(embedWidgetsTable.isActive,true)));
+      if(!widget)return {ok:false as const,status:404,error:"Widget not found"};
+      if(!verifyEmbedLeadDocumentSessionToken(getEmbedSigningSecret(),token,slug))return {ok:false as const,status:403,error:"Invalid or expired widget document session"};
+      widgetId=widget.id;laneKey=`widget:${widget.id}`;requestedConnectionKey=widget.key||undefined;preferredExtractorId=widget.extractor;
+    }else laneKey="widget:legacy";
+  }
+  return {ok:true as const,scope,laneKey,requestedConnectionKey,preferredExtractorId,
+    canDisclose:!!token&&(scope!=="embed"||widgetId!==null),
+    disclosureContext:JSON.stringify([scope,widgetId,token]),
+    authorize:async()=>{
+      if(scope!=="embed"||widgetId===null)return;
+      if(!verifyEmbedLeadDocumentSessionToken(getEmbedSigningSecret(),token,slug))throw new Error("AI_DOCUMENT_SESSION_EXPIRED");
+      const [current]=await db.select({id:embedWidgetsTable.id,key:embedWidgetsTable.aiConnectionKey,extractor:embedWidgetsTable.aiExtractorId})
+        .from(embedWidgetsTable).where(and(eq(embedWidgetsTable.slug,slug),eq(embedWidgetsTable.isActive,true)));
+      if(!current||current.id!==widgetId||(current.key||undefined)!==requestedConnectionKey||current.extractor!==preferredExtractorId)throw new Error("AI_DOCUMENT_POLICY_CHANGED");
+    },
+  };
+}
+
+// Reading provider metadata must not consume one of the five actual AI attempts.
+const documentDisclosureLimiter=rateLimit({windowMs:APPLY_WINDOW_MS,max:60,standardHeaders:true,legacyHeaders:false,
+  store:new PgRateLimitStore(APPLY_WINDOW_MS,"document-ai-disclosure-ip"),keyGenerator:req=>getRateLimitIp(req),
+  message:{error:"Too many requests. Please try again later."}});
+router.get("/public/ai/document-provider-policy",documentDisclosureLimiter,async(req,res):Promise<void>=>{
+  res.set("Cache-Control","private, no-store");
+  try {
+    if(req.query.scope!==undefined&&req.query.scope!=="public_apply"&&req.query.scope!=="embed"||req.query.widgetSlug!==undefined&&typeof req.query.widgetSlug!=="string"){
+      res.status(400).json({error:"AI_PROVIDER_CONSENT_REQUIRED"});return;
+    }
+    const context=await publicDocumentContext(req,{scope:req.query.scope,widgetSlug:req.query.widgetSlug});
+    if(!context.ok){res.status(context.status).json({error:context.error});return;}
+    if(!context.canDisclose){res.status(403).json({error:"AI_PROVIDER_CONSENT_REQUIRED"});return;}
+    const {plan}=await resolveDocumentAiPlan({scope:context.scope,preferredExtractorId:context.preferredExtractorId,connectionKey:context.requestedConnectionKey});
+    res.json(documentAiDisclosure(plan,context.disclosureContext));
+  }catch{res.status(503).json({error:"AI_DOCUMENT_UNAVAILABLE"});}
+});
+
 router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionLimiter, applyJson, async (req: Request, res: Response): Promise<void> => {
   try {
     res.set("Cache-Control","private, no-store");
@@ -1454,47 +1504,15 @@ router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionL
     }
 
     const requestedLang = ((req as any).body?.lang || req.headers["accept-language"] || "en").toString().slice(0, 2);
-    // The public extract endpoint is shared between the public apply form and
-    // the embed widget. Clients pass a `scope` so admins can wire a separate
-    // extractor per audience (e.g. shorter prompt for embed).
-    const requestedScope = ((req as any).body?.scope || "public_apply").toString();
-    const scope: "public_apply" | "embed" = requestedScope === "embed" ? "embed" : "public_apply";
-    let laneKey = "public-web";
-    let requestedConnectionKey: string|undefined = process.env.PUBLIC_DOCUMENT_AI_CONNECTION_KEY || undefined;
-    let preferredExtractorId: number | null = null;
-    if (scope === "embed") {
-      const widgetSlug = String((req.body as any)?.widgetSlug || "").trim();
-      if (widgetSlug) {
-        const [widget] = await db.select({
-          id: embedWidgetsTable.id,
-          aiConnectionKey: embedWidgetsTable.aiConnectionKey,
-          aiExtractorId: embedWidgetsTable.aiExtractorId,
-        }).from(embedWidgetsTable).where(and(
-          eq(embedWidgetsTable.slug, widgetSlug),
-          eq(embedWidgetsTable.isActive, true),
-        ));
-        if (!widget) {
-          res.status(404).json({ error: "Widget not found" });
-          return;
-        }
-        const documentSession = verifyEmbedLeadDocumentSessionToken(
-          getEmbedSigningSecret(),
-          req.get("x-application-session"),
-          widgetSlug,
-        );
-        if (!documentSession) {
-          res.status(403).json({ error: "Invalid or expired widget document session" });
-          return;
-        }
-        laneKey = `widget:${widget.id}`;
-        requestedConnectionKey = widget.aiConnectionKey || undefined;
-        preferredExtractorId = widget.aiExtractorId;
-      } else {
-        laneKey = "widget:legacy";
-      }
-    }
-
+    const context=await publicDocumentContext(req,{scope:req.body?.scope,widgetSlug:req.body?.widgetSlug});
+    if(!context.ok){res.status(context.status).json({error:context.error});return;}
+    const {scope,laneKey,requestedConnectionKey,preferredExtractorId}=context;
     const configuration=await resolveDocumentAiPlan({scope,preferredExtractorId,connectionKey:requestedConnectionKey});
+    let consentHash:string|undefined;
+    try {
+      consentHash=documentAiDisclosureConsent(configuration.plan,context.disclosureContext,req.body);
+      if(consentHash&&!context.canDisclose){res.status(403).json({error:"AI_PROVIDER_CONSENT_REQUIRED"});return;}
+    } catch(error){const code=documentAiConsentError(error);if(code){res.status(code==="AI_PROVIDER_POLICY_REFRESH_REQUIRED"?409:400).json({error:code});return;}throw error;}
     const extractor=configuration.extractor;
     const useLegacy=isFallbackExtractor(extractor);
     const promptText=useLegacy?EXTRACT_PROMPT:buildExtractionPrompt(extractor,{lang:requestedLang});
@@ -1534,14 +1552,8 @@ router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionL
     const maxTokens=useLegacy?4096:(extractor.maxTokens||4096);
     const runStart=Date.now();
     const result=await documentAiScheduler.run({laneKey,connectionKey:configuration.plan.targets[0].connectionKey},()=>executeDocumentAi({
-      scope,preferredExtractorId,connectionKey:requestedConnectionKey,plan:configuration.plan,blocks:contentBlocks,maxTokens,signal:documentAiRequestSignal(req,res),
-      authorize:async()=>{
-        if(scope!=="embed"||laneKey==="widget:legacy")return;
-        const slug=String(req.body?.widgetSlug||"").trim();
-        if(!verifyEmbedLeadDocumentSessionToken(getEmbedSigningSecret(),req.get("x-application-session"),slug))throw new Error("AI_DOCUMENT_SESSION_EXPIRED");
-        const [current]=await db.select({key:embedWidgetsTable.aiConnectionKey,extractor:embedWidgetsTable.aiExtractorId}).from(embedWidgetsTable).where(and(eq(embedWidgetsTable.slug,slug),eq(embedWidgetsTable.isActive,true)));
-        if(!current||(current.key||undefined)!==requestedConnectionKey||current.extractor!==preferredExtractorId)throw new Error("AI_DOCUMENT_POLICY_CHANGED");
-      },
+      scope,preferredExtractorId,connectionKey:requestedConnectionKey,plan:configuration.plan,blocks:contentBlocks,maxTokens,consentHash,signal:documentAiRequestSignal(req,res),
+      authorize:context.authorize,
     }));
     const model=result.model;
     const message={content:[{type:"text",text:result.text}],usage:{input_tokens:result.promptTokens,output_tokens:result.completionTokens}};
