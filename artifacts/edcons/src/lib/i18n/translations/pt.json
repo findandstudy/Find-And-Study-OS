@@ -11864,7 +11864,8 @@
     "title": "Carregar documento · AI",
     "review": "Meu perfil",
     "current": "Perfil",
-    "approve": "Salvar alterações"
+    "approve": "Salvar alterações",
+    "directSessionRequired": "A leitura por IA e a aprovação do perfil exigem o acesso do próprio estudante. Ver como estudante permite apenas a pré-visualização."
   },
   "exams": {
     "title": "Exams",

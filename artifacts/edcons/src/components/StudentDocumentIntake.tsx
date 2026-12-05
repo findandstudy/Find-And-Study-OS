@@ -24,6 +24,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
   existingDocuments?:{id:number;name:string}[];
 }) {
   const {user}=useAuth(true); const {t}=useI18n(); const qc=useQueryClient();
+  const impersonating=(user as {isImpersonating?:boolean}|undefined)?.isImpersonating === true;
   const owner=useRef(user?.id); owner.current=user?.id;
   const alive=useRef(true);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
@@ -46,7 +47,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
   }
   async function invalidate(documentIds:number[]=saved){for(const key of ["student-document-review-requests","student-documents","apply-existing-docs","student-me","student-intake-profile","course-finder-self-student","student-missing-docs","/api/auth/me"])await qc.invalidateQueries({queryKey:[key]});onSaved?.(documentIds);}
   async function prepare(mode:"ai"|"manual"|"save") {
-    if(!profile?.id||!user||busy||(!items.length&&!saved.length)||(mode==="ai"&&!readConsent))return;
+    if(!profile?.id||!user||busy||(!items.length&&!saved.length)||(mode==="ai"&&(!readConsent||impersonating)))return;
     const actor=user.id; const assertOwner=()=>{if(!alive.current||owner.current!==actor)throw new Error("account changed");};
     setBusy(true);setError(""); let ids=[...saved];
     try{
@@ -70,7 +71,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
     finally{if(alive.current&&owner.current===actor)setBusy(false);}
   }
   async function approve(){
-    if(!proposal||!approveConsent||busy)return;
+    if(!proposal||!approveConsent||busy||impersonating)return;
     const changes=Object.fromEntries(Object.entries(values).filter(([k,v])=>selected[k]&&v.trim()).map(([k,v])=>[k,k==="graduationYear"?Number(v):v]));
     const reviewOnly=!Object.keys(changes).length&&!Object.keys(approvedTypes).length;
     setBusy(true);setError("");const actor=user?.id;
@@ -82,6 +83,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
       <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto" onEscapeKeyDown={e=>{if(busy)e.preventDefault();}} onInteractOutside={e=>{if(busy)e.preventDefault();}}>
         <DialogHeader><DialogTitle>{t("studentIntake.title")}</DialogTitle></DialogHeader>
         <p className="text-sm text-muted-foreground">{t("studentIntake.hint")}</p>
+        {impersonating&&<p role="status" className="rounded-lg border p-3 text-sm">{t("studentIntake.directSessionRequired")}</p>}
         {done?<div role="status" className="space-y-4"><CheckCircle2 className="text-green-600"/><p>{t(proposal?"studentIntake.profileSaved":"studentIntake.filesSaved")}</p><Button onClick={onClose}>{t("common.close")}</Button></div>:<>
           {!proposal&&<>
             {existingDocuments.length>0 ? <ul className="text-sm space-y-2">{existingDocuments.map(document=><li key={document.id} className="break-words rounded-lg border p-3">{document.name}</li>)}</ul> : <>
@@ -93,8 +95,8 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
             <Button variant="outline" disabled={busy||!!saved.length||!!Object.keys(pendingObjects.current).length} onClick={()=>setScanner(true)}><Camera className="h-4 w-4 mr-2"/>{t("scanner.scanWithCamera")}</Button>
             </>}
             <ul className="space-y-2">{items.map((item,i)=><li key={i} className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm"><span className="min-w-0 flex-1 break-words">{item.file.name}</span>{saved[i]?<CheckCircle2 className="w-4 h-4 text-green-600"/>:<><select aria-label={`${t("account.documentType")}: ${item.file.name}`} value={item.type} disabled={busy||!!Object.keys(pendingObjects.current).length} className="max-w-full rounded-lg border p-2" onChange={e=>setItems(xs=>xs.map((x,n)=>n===i?{...x,type:e.target.value}:x))}>{[...new Set([initialType,...TYPES])].map(type=><option key={type} value={type}>{t(`docTypes.${type}`)===`docTypes.${type}`?type:t(`docTypes.${type}`)}</option>)}</select><Button variant="ghost" disabled={busy||!!Object.keys(pendingObjects.current).length} onClick={()=>setItems(xs=>xs.filter((_,n)=>n!==i))}>{t("common.remove")}</Button></>}</li>)}</ul>
-            <label className="flex gap-2 text-sm"><input type="checkbox" checked={readConsent} disabled={busy} onChange={e=>setReadConsent(e.target.checked)}/><span>{t("studentIntake.readConsent")}</span></label>
-            <div className="flex flex-wrap gap-2"><Button disabled={(!items.length&&!saved.length)||!profile?.id||!readConsent||busy} onClick={()=>void prepare("ai")}>{busy&&<Loader2 className="w-4 h-4 mr-2 animate-spin"/>}{t("studentIntake.read")}</Button>{!existingDocuments.length&&<Button variant="outline" disabled={!items.length||!profile?.id||busy} onClick={()=>void prepare("save")}>{t("studentIntake.saveOnly")}</Button>}{(saved.length===items.length||existingDocuments.length>0)&&saved.length>0&&<Button variant="outline" disabled={busy} onClick={()=>void prepare("manual")}>{t("studentIntake.manual")}</Button>}</div>
+            <label className="flex gap-2 text-sm"><input type="checkbox" checked={readConsent} disabled={busy||impersonating} onChange={e=>setReadConsent(e.target.checked)}/><span>{t("studentIntake.readConsent")}</span></label>
+            <div className="flex flex-wrap gap-2"><Button disabled={(!items.length&&!saved.length)||!profile?.id||!readConsent||busy||impersonating} onClick={()=>void prepare("ai")}>{busy&&<Loader2 className="w-4 h-4 mr-2 animate-spin"/>}{t("studentIntake.read")}</Button>{!existingDocuments.length&&<Button variant="outline" disabled={!items.length||!profile?.id||busy} onClick={()=>void prepare("save")}>{t("studentIntake.saveOnly")}</Button>}{(saved.length===items.length||existingDocuments.length>0)&&saved.length>0&&<Button variant="outline" disabled={busy} onClick={()=>void prepare("manual")}>{t("studentIntake.manual")}</Button>}</div>
           </>}
           {proposal&&<div className="space-y-4">
             <h3 className="font-semibold">{t("studentIntake.review")}</h3>
@@ -109,8 +111,8 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
               {key==="gpa"?<GpaInput value={value} disabled={busy} onChange={value=>setValues(v=>({...v,[key]:value}))}/>:key==="languageScore"?<ExamScoreInput value={value} disabled={busy} onChange={value=>setValues(v=>({...v,[key]:value}))}/>: <Input aria-label={t(`account.${FIELDS[key]}`)} value={value} disabled={busy} onChange={e=>setValues(v=>({...v,[key]:e.target.value}))}/>}
               {proposal.current[key]!=null&&String(proposal.current[key])!==value&&<p className="text-xs text-amber-700">{t("studentIntake.changed")}</p>}
             </div>)}
-            <label className="flex gap-2 text-sm"><input type="checkbox" checked={approveConsent} disabled={busy} onChange={e=>setApproveConsent(e.target.checked)}/><span>{t("studentIntake.approveConsent")}</span></label>
-            <Button disabled={busy||!approveConsent} onClick={()=>void approve()}>{t(!Object.keys(approvedTypes).length&&!Object.keys(selected).some(k=>selected[k]&&values[k]?.trim())?"common.confirm":"studentIntake.approve")}</Button>
+            <label className="flex gap-2 text-sm"><input type="checkbox" checked={approveConsent} disabled={busy||impersonating} onChange={e=>setApproveConsent(e.target.checked)}/><span>{t("studentIntake.approveConsent")}</span></label>
+            <Button disabled={busy||!approveConsent||impersonating} onClick={()=>void approve()}>{t(!Object.keys(approvedTypes).length&&!Object.keys(selected).some(k=>selected[k]&&values[k]?.trim())?"common.confirm":"studentIntake.approve")}</Button>
           </div>}
           {error&&<><p role="alert" className="text-sm text-destructive">{error}</p>{proposal&&<Button variant="outline" disabled={busy} onClick={()=>void prepare(proposal.mode)}>{t("common.retry")}</Button>}</>}
           <Button variant="ghost" disabled={busy} onClick={onClose}>{t("account.cancelBtn")}</Button>

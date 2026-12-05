@@ -13,16 +13,24 @@ const {runEducationExtraction}=await import("../src/lib/educationAutoExtract");
 const {default:documentsRouter}=await import("../src/routes/documents");
 const {default:intakeRouter}=await import("../src/routes/student-document-intake");
 const {feedBus}=await import("../src/lib/feedBus");
+const {createSession,deleteSession}=await import("../src/lib/replitAuth");
 const tag=randomUUID();
 const users=await db.insert(usersTable).values(["super_admin","student","student","staff"].map((role,i)=>({role,isActive:true,email:`TEST-review-${tag}-${i}@findandstudy.com`,firstName:"TEST",lastName:"REVIEW",permissionOverrides:{"records.view_others":false,"records.view_unassigned":false}}))).returning();
 const [student,other]=await db.insert(studentsTable).values([1,2].map(i=>({userId:users[i].id,assignedToId:users[0].id,firstName:"TEST",lastName:"REVIEW",highSchool:"EXISTING SCHOOL",gpa:"3 / 4",languageScore:"IELTS 7"}))).returning();
 const [document,foreign]=await db.insert(documentsTable).values([{studentId:student.id,name:"TEST diploma.pdf",type:"diploma",status:"pending",fileKey:`test/${tag}/a.pdf`,mimeType:"application/pdf"},{studentId:other.id,name:"TEST foreign.pdf",type:"diploma",status:"pending",fileKey:`test/${tag}/b.pdf`,mimeType:"application/pdf"}]).returning();
-const app=express();app.use(express.json());app.use((req,_res,next)=>{req.user=users.find(u=>String(u.id)===req.headers["x-fixture-user"]) as any;next();});app.use("/api",documentsRouter);app.use("/api",intakeRouter);
+const sessions=await Promise.all(users.map(user=>createSession({user:user as any,access_token:"TEST ONLY"},user.id)));
+const impersonated=await createSession({user:users[1] as any,access_token:"TEST ONLY",originalSid:sessions[0]});
+const app=express();app.use(express.json());app.use((req,_res,next)=>{
+ const index=users.findIndex(u=>String(u.id)===req.headers["x-fixture-user"]);req.user=users[index] as any;
+ const variant=req.headers["x-fixture-session"];
+ req.cookies=variant==="missing"?{}:{sid:variant==="impersonated"?impersonated:variant==="mismatch"?sessions[2]:sessions[index]};
+ req.apiTokenAuth=variant==="token";next();
+});app.use("/api",documentsRouter);app.use("/api",intakeRouter);
 app.use((_error:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>res.status(500).json({error:"FIXTURE_FAILURE"}));
 const server=app.listen(0,"127.0.0.1");await once(server,"listening");
 const base=`http://127.0.0.1:${(server.address() as any).port}`,results:{check:string;pass:boolean}[]=[];
 const check=(name:string,actual:unknown,expected:unknown)=>{assert.deepStrictEqual(actual,expected,name);results.push({check:name,pass:true});};
-async function call(user:number,path:string,body?:unknown){const response=await fetch(base+"/api"+path,{method:body===undefined?"GET":"POST",headers:{"x-fixture-user":String(users[user].id),"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:response.status,body:await response.json() as any};}
+async function call(user:number,path:string,body?:unknown,variant?:string){const response=await fetch(base+"/api"+path,{method:body===undefined?"GET":"POST",headers:{"x-fixture-user":String(users[user].id),"content-type":"application/json",...(variant?{"x-fixture-session":variant}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:response.status,body:await response.json() as any};}
 const current=async()=>(await db.select().from(studentsTable).where(eq(studentsTable.id,student.id)))[0];
 const optionIds:number[]=[];
 try {
@@ -45,6 +53,13 @@ try {
   const preview=await call(1,"/students/me/document-intake/preview",{documentIds:[document.id],mode:"manual",consent:true});
   check("existing-document-preview-without-upload",preview.status,200);check("preview-does-not-write-profile",await current(),before);
   const payload={proposalId:preview.body.proposalId,changes:{highSchool:"CONFIRMED SCHOOL"},consent:true};
+  for(const variant of ["impersonated","missing","mismatch","token"]){
+    check(variant+"-cannot-supply-student-approval",(await call(1,"/students/me/document-intake/approve",payload,variant)).status,403);
+    check(variant+"-cannot-authorize-AI-reading",(await call(1,"/students/me/document-intake/preview",{documentIds:[document.id],mode:"ai",consent:true},variant)).status,403);
+  }
+  check("delegated-session-can-preview-manually-without-writing",(await call(1,"/students/me/document-intake/preview",{documentIds:[document.id],mode:"manual",consent:true},"impersonated")).status,200);
+  check("denied-delegation-preserves-profile",await current(),before);
+
   check("approval-consent-enforced",(await call(1,"/students/me/document-intake/approve",{...payload,consent:false})).status,400);
   check("proposal-owner-enforced",(await call(2,"/students/me/document-intake/approve",payload)).status,409);
   const fn="test_review_fault_"+tag.replaceAll("-","");
@@ -105,4 +120,4 @@ try {
     check("catalog-race-keeps-profile-unchanged",(await db.select().from(studentsTable).where(eq(studentsTable.id,other.id)))[0],peerBefore);
   } finally {await locker.query("ROLLBACK");locker.release();if(attempt)await attempt;}
   await writeFile("/tmp/document-profile-review-tests.json",JSON.stringify({results,passed:results.length},null,2));console.log(JSON.stringify({passed:results.length}));
-} finally {if(optionIds.length)await db.delete(catalogOptionsTable).where(inArray(catalogOptionsTable.id,optionIds));await new Promise<void>(resolve=>server.close(()=>resolve()));await feedBus.shutdown();await pool.end();}
+} finally {for(const sid of [...sessions,impersonated])await deleteSession(sid);if(optionIds.length)await db.delete(catalogOptionsTable).where(inArray(catalogOptionsTable.id,optionIds));await new Promise<void>(resolve=>server.close(()=>resolve()));await feedBus.shutdown();await pool.end();}

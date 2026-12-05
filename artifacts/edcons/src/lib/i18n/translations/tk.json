@@ -11864,7 +11864,8 @@
     "title": "Resminama ýükle · AI",
     "review": "Meniň profilim",
     "current": "Profil",
-    "approve": "Üýtgeşmeleri ýatda sakla"
+    "approve": "Üýtgeşmeleri ýatda sakla",
+    "directSessionRequired": "AI okamagyna rugsat bermek we profili tassyklamak üçin talyp öz hasabyna girmeli. Talyp hökmünde görmek diňe deslapky syna mümkinçilik berýär."
   },
   "exams": {
     "title": "Exams",

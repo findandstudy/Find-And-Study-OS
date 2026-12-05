@@ -11865,7 +11865,8 @@
     "title": "Unggah dokumen · AI",
     "review": "Profil Saya",
     "current": "Profil",
-    "approve": "Simpan perubahan"
+    "approve": "Simpan perubahan",
+    "directSessionRequired": "Pembacaan AI dan persetujuan profil memerlukan login siswa sendiri. Melihat sebagai siswa hanya mengizinkan pratinjau."
   },
   "exams": {
     "title": "Exams",

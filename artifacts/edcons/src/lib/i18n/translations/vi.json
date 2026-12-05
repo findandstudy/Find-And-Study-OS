@@ -11864,7 +11864,8 @@
     "title": "Tải tài liệu lên · AI",
     "review": "Hồ sơ của tôi",
     "current": "Hồ sơ",
-    "approve": "Lưu thay đổi"
+    "approve": "Lưu thay đổi",
+    "directSessionRequired": "Việc cho phép AI đọc và phê duyệt hồ sơ yêu cầu chính sinh viên đăng nhập. Chế độ xem với tư cách sinh viên chỉ cho phép xem trước."
   },
   "exams": {
     "title": "Exams",

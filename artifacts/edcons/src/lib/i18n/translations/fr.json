@@ -11864,7 +11864,8 @@
     "title": "Télécharger un document · AI",
     "review": "Mon profil",
     "current": "Profil",
-    "approve": "Enregistrer"
+    "approve": "Enregistrer",
+    "directSessionRequired": "La lecture IA et la validation du profil nécessitent la connexion personnelle de l’étudiant. Le mode étudiant permet uniquement un aperçu."
   },
   "exams": {
     "title": "Exams",

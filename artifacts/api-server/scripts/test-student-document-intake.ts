@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { shouldRetirePriorDocument } from "../src/lib/documentContentPolicy";
-import { IntakeProposalStore, intakeFields, sanitizeIntakeExtraction, studentIntakeSyntheticPolicy } from "../src/lib/studentDocumentIntake";
+import { directStudentConsentSnapshot, IntakeProposalStore, intakeFields, sanitizeIntakeExtraction, studentIntakeSyntheticPolicy } from "../src/lib/studentDocumentIntake";
 
 const input = { owner: 18, studentId: 12, current: { nationality: "Pakistan" }, userNames: { firstName:"TEST",lastName:"STUDENT" }, fields: { nationality:"Pakistan" }, evidence:"hash-a",documentIds:[10],mode:"ai" as const };
 
@@ -103,4 +103,15 @@ test("synthetic AI permission is staging-only, expiring, actor/student/byte-boun
   assert.match(source,/syntheticAiPreviews>=2/);
   assert.match(source,/normalizeExtractedGpa\(raw.gpaRaw/);
   assert.match(source,/normalizeExtractedExamScore\(raw.languageScore/);
+});
+
+
+test("student consent rejects impersonation, bearer tokens, absent and mismatched sessions",()=>{
+ const user={id:18,role:"student",isActive:true};const session={user:{id:18,role:"student"}};
+ assert.equal(directStudentConsentSnapshot(user,false,session),true);
+ for(const other of [null,{...session,originalSid:"parent"},{...session,originalSid:""},{user:{id:19,role:"student"}},{user:{id:18,role:"admin"}}])assert.equal(directStudentConsentSnapshot(user,false,other),false);
+ assert.equal(directStudentConsentSnapshot(user,true,session),false);
+ assert.equal(directStudentConsentSnapshot({...user,isActive:false},false,session),false);
+ assert.equal(directStudentConsentSnapshot({...user,role:"admin"},false,session),false);
+ assert.equal(directStudentConsentSnapshot(undefined,false,session),false);
 });
