@@ -15,6 +15,8 @@ export const leadsTable = pgTable("leads", {
   phoneE164: text("phone_e164"),
   nationality: text("nationality"),
   country: text("country"),
+  residenceCity: text("residence_city"),
+  targetCity: text("target_city"),
   source: text("source"),
   contactType: text("contact_type").notNull().default("student"),
   status: text("status").notNull().default("new"),

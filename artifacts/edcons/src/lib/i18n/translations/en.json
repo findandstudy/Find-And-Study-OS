@@ -4822,7 +4822,17 @@
     "deleteTitle": "Delete rule?",
     "deleteConfirm": "This action cannot be undone.",
     "deleteCancel": "Cancel",
-    "deleteBtn": "Delete"
+    "deleteBtn": "Delete",
+    "nationality": "Nationality",
+    "residenceCountry": "Country of residence",
+    "residenceCity": "City of residence",
+    "targetCountry": "Destination country",
+    "targetCity": "Destination city",
+    "mapFields": "Map fields",
+    "legacyPreserved": "Existing rules and original values are preserved.",
+    "exactFieldsOnly": "Only the selected fields will be matched; notes are excluded.",
+    "previewMapping": "Preview mapping",
+    "confirmMapping": "Confirm conversion"
   },
   "docChecklist": {
     "selectProgramFirst": "The document checklist cannot be shown until a program is selected.",

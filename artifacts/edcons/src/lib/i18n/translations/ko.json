@@ -4822,7 +4822,17 @@
     "deleteTitle": "규칙을 삭제하시겠습니까?",
     "deleteConfirm": "이 작업은 취소할 수 없습니다.",
     "deleteCancel": "취소",
-    "deleteBtn": "삭제"
+    "deleteBtn": "삭제",
+    "nationality": "국적",
+    "residenceCountry": "거주 국가",
+    "residenceCity": "거주 도시",
+    "targetCountry": "목적지 국가",
+    "targetCity": "목적지 도시",
+    "mapFields": "필드 연결",
+    "legacyPreserved": "기존 규칙과 원래 값은 보존됩니다.",
+    "exactFieldsOnly": "선택한 필드만 일치 여부를 확인하며 메모는 제외됩니다.",
+    "previewMapping": "연결 미리보기",
+    "confirmMapping": "변환 확인"
   },
   "docChecklist": {
     "selectProgramFirst": "프로그램을 선택할 때까지 문서 체크리스트를 표시할 수 없습니다.",

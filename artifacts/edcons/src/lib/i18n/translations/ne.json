@@ -4822,7 +4822,17 @@
     "deleteTitle": "नियम मेट्ने हो?",
     "deleteConfirm": "यो कार्य अन्डू गर्न सकिँदैन।",
     "deleteCancel": "रद्द गर्नुहोस्",
-    "deleteBtn": "मेटाउनुहोस्"
+    "deleteBtn": "मेटाउनुहोस्",
+    "nationality": "राष्ट्रियता",
+    "residenceCountry": "बसोबासको देश",
+    "residenceCity": "बसोबासको शहर",
+    "targetCountry": "गन्तव्य देश",
+    "targetCity": "गन्तव्य शहर",
+    "mapFields": "फिल्ड मिलाउनुहोस्",
+    "legacyPreserved": "हालका नियम र मूल मानहरू सुरक्षित रहनेछन्।",
+    "exactFieldsOnly": "छानिएका फिल्डहरू मात्र मिलाइनेछन्; टिप्पणी प्रयोग हुँदैन।",
+    "previewMapping": "मिलानको पूर्वावलोकन",
+    "confirmMapping": "रूपान्तरण पुष्टि गर्नुहोस्"
   },
   "docChecklist": {
     "selectProgramFirst": "कार्यक्रम चयन नगरेसम्म कागजात चेकलिस्ट देखाउन सकिँदैन।",

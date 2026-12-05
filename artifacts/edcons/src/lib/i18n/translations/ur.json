@@ -4822,7 +4822,17 @@
     "deleteTitle": "اصول حذف کریں؟",
     "deleteConfirm": "یہ کارروائی واپس نہیں لی جا سکتی۔",
     "deleteCancel": "منسوخ کریں",
-    "deleteBtn": "حذف کریں"
+    "deleteBtn": "حذف کریں",
+    "nationality": "قومیت",
+    "residenceCountry": "رہائش کا ملک",
+    "residenceCity": "رہائش کا شہر",
+    "targetCountry": "منزل کا ملک",
+    "targetCity": "منزل کا شہر",
+    "mapFields": "خانے منسلک کریں",
+    "legacyPreserved": "موجودہ قواعد اور اصل قدریں محفوظ رہیں گی۔",
+    "exactFieldsOnly": "صرف منتخب خانوں کو ملایا جائے گا؛ نوٹس استعمال نہیں ہوں گے۔",
+    "previewMapping": "ربط کا پیش نظارہ",
+    "confirmMapping": "تبدیلی کی تصدیق"
   },
   "docChecklist": {
     "selectProgramFirst": "پروگرام منتخب کیے جانے تک دستاویزات کی فہرست نہیں دکھائی جا سکتی۔",

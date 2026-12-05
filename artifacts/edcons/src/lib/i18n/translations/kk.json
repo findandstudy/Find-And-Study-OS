@@ -4822,7 +4822,17 @@
     "deleteTitle": "Ереже жойылсын ба?",
     "deleteConfirm": "Бұл әрекетті кері қайтару мүмкін емес.",
     "deleteCancel": "Бас тарту",
-    "deleteBtn": "Жою"
+    "deleteBtn": "Жою",
+    "nationality": "Азаматтық",
+    "residenceCountry": "Тұратын ел",
+    "residenceCity": "Тұратын қала",
+    "targetCountry": "Баратын ел",
+    "targetCity": "Баратын қала",
+    "mapFields": "Өрістерді сәйкестендіру",
+    "legacyPreserved": "Қолданыстағы ережелер мен бастапқы мәндер сақталады.",
+    "exactFieldsOnly": "Тек таңдалған өрістер салыстырылады; жазбалар қолданылмайды.",
+    "previewMapping": "Сәйкестендіруді алдын ала қарау",
+    "confirmMapping": "Түрлендіруді растау"
   },
   "docChecklist": {
     "selectProgramFirst": "Бағдарлама таңдалмайынша құжаттар тізімін көрсету мүмкін емес.",

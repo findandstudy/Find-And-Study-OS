@@ -3,6 +3,7 @@ import { db, leadAssignmentRulesTable, auditLogsTable } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth, requireRole } from "../lib/auth";
 import { MANAGER_ROLES } from "../lib/roles";
+import { assignmentPreviewHash, mapLegacyAssignment, parseAssignmentCriteria } from "../lib/leadAssignmentCriteria";
 
 const router: IRouter = Router();
 
@@ -46,6 +47,9 @@ router.post("/settings/lead-assignment-rules", requireAuth, requireRole(...MANAG
   const staff = sanitizeIntArray(staffUserIds);
   if (staff.length === 0) { res.status(400).json({ error: "At least one staff member is required" }); return; }
   const strat: "first" | "round_robin" = VALID_STRATEGIES.includes(strategy as any) ? strategy : "first";
+  let criteria;
+  try { criteria = req.body.criteria == null ? null : parseAssignmentCriteria(req.body.criteria); }
+  catch { res.status(400).json({ error: "INVALID_ASSIGNMENT_CRITERIA" }); return; }
 
   const rule = await db.transaction(async tx => {
     const [created] = await tx.insert(leadAssignmentRulesTable).values({
@@ -55,6 +59,7 @@ router.post("/settings/lead-assignment-rules", requireAuth, requireRole(...MANAG
       countries: sanitizeStringArray(countries),
       universityIds: sanitizeIntArray(universityIds),
       cities: sanitizeStringArray(cities),
+      criteria,
       phoneCodes: sanitizeStringArray(phoneCodes),
       sources: sanitizeStringArray(sources),
       staffUserIds: staff,
@@ -67,11 +72,44 @@ router.post("/settings/lead-assignment-rules", requireAuth, requireRole(...MANAG
   res.status(201).json(rule);
 });
 
+router.post("/settings/lead-assignment-rules/:id/conversion-preview", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) { res.status(400).json({ error: "INVALID_ASSIGNMENT_RULE" }); return; }
+  const [rule] = await db.select().from(leadAssignmentRulesTable).where(eq(leadAssignmentRulesTable.id, id));
+  if (!rule) { res.status(404).json({ error: "ASSIGNMENT_RULE_NOT_FOUND" }); return; }
+  try {
+    const criteria = mapLegacyAssignment(rule, req.body.mapping);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json({ criteria, previewHash: assignmentPreviewHash(rule, criteria), legacyPreserved: true });
+  } catch { res.status(400).json({ error: "INVALID_ASSIGNMENT_MAPPING" }); }
+});
+
+router.post("/settings/lead-assignment-rules/:id/convert", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) { res.status(400).json({ error: "INVALID_ASSIGNMENT_RULE" }); return; }
+  const result = await db.transaction(async tx => {
+    const [rule] = await tx.select().from(leadAssignmentRulesTable).where(eq(leadAssignmentRulesTable.id, id)).for("update");
+    if (!rule) return { status: 404, error: "ASSIGNMENT_RULE_NOT_FOUND" };
+    let criteria;
+    try { criteria = mapLegacyAssignment(rule, req.body.mapping); }
+    catch { return { status: 400, error: "INVALID_ASSIGNMENT_MAPPING" }; }
+    if (req.body.previewHash !== assignmentPreviewHash(rule, criteria)) return { status: 409, error: "ASSIGNMENT_PREVIEW_STALE" };
+    const [saved] = await tx.update(leadAssignmentRulesTable).set({ criteria }).where(eq(leadAssignmentRulesTable.id, id)).returning();
+    await writeRuleAudit(tx, req, "convert_lead_assignment_rule", id, { fromVersion: 1, toVersion: 2, fields: Object.keys(criteria.filters).sort() });
+    return { status: 200, saved };
+  });
+  res.status(result.status).json(result.saved ?? { error: result.error });
+});
+
 router.patch("/settings/lead-assignment-rules/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const updates: Record<string, unknown> = {};
   const b = req.body;
+  if (b.criteria !== undefined) {
+    try { updates.criteria = parseAssignmentCriteria(b.criteria); }
+    catch { res.status(400).json({ error: "INVALID_ASSIGNMENT_CRITERIA" }); return; }
+  }
   if (b.name !== undefined) {
     const nextName = String(b.name).trim().slice(0, 200);
     if (!nextName) { res.status(400).json({ error: "name is required" }); return; }
@@ -95,11 +133,17 @@ router.patch("/settings/lead-assignment-rules/:id", requireAuth, requireRole(...
   }
   if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No fields to update" }); return; }
   const updated = await db.transaction(async tx => {
+    // A legacy rule cannot bypass its mapping preview via the general editor.
+    if (b.criteria !== undefined) {
+      const [current] = await tx.select().from(leadAssignmentRulesTable).where(eq(leadAssignmentRulesTable.id, id)).for("update");
+      if (!current?.criteria) return { conversionRequired: true };
+    }
     const [saved] = await tx.update(leadAssignmentRulesTable).set(updates).where(eq(leadAssignmentRulesTable.id, id)).returning();
     if (!saved) return null;
     await writeRuleAudit(tx, req, "update_lead_assignment_rule", id, { changedFields: Object.keys(updates).sort() });
     return saved;
   });
+  if (updated && "conversionRequired" in updated) { res.status(409).json({ error: "ASSIGNMENT_CONVERSION_PREVIEW_REQUIRED" }); return; }
   if (!updated) { res.status(404).json({ error: "Rule not found" }); return; }
   res.json(updated);
 });

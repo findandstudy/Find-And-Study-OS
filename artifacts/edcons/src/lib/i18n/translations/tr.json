@@ -4763,7 +4763,17 @@
     "deleteTitle": "Kuralı sil?",
     "deleteConfirm": "Bu işlem geri alınamaz.",
     "deleteCancel": "İptal",
-    "deleteBtn": "Sil"
+    "deleteBtn": "Sil",
+    "nationality": "Uyruk",
+    "residenceCountry": "İkamet ülkesi",
+    "residenceCity": "İkamet şehri",
+    "targetCountry": "Hedef ülke",
+    "targetCity": "Hedef şehir",
+    "mapFields": "Alanları eşle",
+    "legacyPreserved": "Mevcut kurallar ve özgün değerler korunur.",
+    "exactFieldsOnly": "Yalnız seçilen alanlar eşleştirilir; notlar kullanılmaz.",
+    "previewMapping": "Eşlemeyi önizle",
+    "confirmMapping": "Dönüşümü onayla"
   },
   "docChecklist": {
     "selectProgramFirst": "Bir program seçilmeden belge kontrol listesi gösterilemez.",

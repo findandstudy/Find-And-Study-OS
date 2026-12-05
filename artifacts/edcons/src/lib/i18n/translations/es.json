@@ -4310,7 +4310,17 @@
     "deleteTitle": "¿Eliminar regla?",
     "deleteConfirm": "Esta acción no se puede deshacer.",
     "deleteCancel": "Cancelar",
-    "deleteBtn": "Eliminar"
+    "deleteBtn": "Eliminar",
+    "nationality": "Nacionalidad",
+    "residenceCountry": "País de residencia",
+    "residenceCity": "Ciudad de residencia",
+    "targetCountry": "País de destino",
+    "targetCity": "Ciudad de destino",
+    "mapFields": "Asignar campos",
+    "legacyPreserved": "Se conservan las reglas existentes y los valores originales.",
+    "exactFieldsOnly": "Solo se comparan los campos seleccionados; se excluyen las notas.",
+    "previewMapping": "Vista previa de asignación",
+    "confirmMapping": "Confirmar conversión"
   },
   "staffCards": {
     "openInUsers": "Ficha del personal",

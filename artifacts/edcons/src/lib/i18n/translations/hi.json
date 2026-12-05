@@ -4310,7 +4310,17 @@
     "deleteTitle": "नियम हटाएं?",
     "deleteConfirm": "यह क्रिया वापस नहीं की जा सकती।",
     "deleteCancel": "रद्द करें",
-    "deleteBtn": "हटाएं"
+    "deleteBtn": "हटाएं",
+    "nationality": "राष्ट्रीयता",
+    "residenceCountry": "निवास का देश",
+    "residenceCity": "निवास का शहर",
+    "targetCountry": "गंतव्य देश",
+    "targetCity": "गंतव्य शहर",
+    "mapFields": "फ़ील्ड मिलाएँ",
+    "legacyPreserved": "मौजूदा नियम और मूल मान सुरक्षित रहेंगे।",
+    "exactFieldsOnly": "केवल चुने गए फ़ील्ड मिलाए जाएँगे; नोट इस्तेमाल नहीं होंगे।",
+    "previewMapping": "मिलान का पूर्वावलोकन",
+    "confirmMapping": "रूपांतरण की पुष्टि करें"
   },
   "staffCards": {
     "openInUsers": "स्टाफ़ कार्ड",

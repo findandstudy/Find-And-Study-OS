@@ -4310,7 +4310,17 @@
     "deleteTitle": "删除规则？",
     "deleteConfirm": "此操作无法撤销。",
     "deleteCancel": "取消",
-    "deleteBtn": "删除"
+    "deleteBtn": "删除",
+    "nationality": "国籍",
+    "residenceCountry": "居住国家",
+    "residenceCity": "居住城市",
+    "targetCountry": "目的地国家",
+    "targetCity": "目的地城市",
+    "mapFields": "映射字段",
+    "legacyPreserved": "保留现有规则和原始值。",
+    "exactFieldsOnly": "仅匹配所选字段，不使用备注。",
+    "previewMapping": "预览映射",
+    "confirmMapping": "确认转换"
   },
   "staffCards": {
     "openInUsers": "员工卡片",
