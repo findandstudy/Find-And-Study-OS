@@ -11970,5 +11970,21 @@
     "profile": "Del perfil del estudiante. Cambie la nacionalidad en Mi perfil.",
     "error": "No se pudo cargar el contexto del solicitante.",
     "record": "Se utiliza la nacionalidad del registro del contacto."
+  },
+  "applicationAlternatives": {
+    "title": "Programas alternativos",
+    "preview": "Vista previa de alternativas",
+    "publish": "Compartir con el estudiante",
+    "interest": "Me interesa",
+    "adviser": "Consultar a mi asesor",
+    "decline": "No me interesa",
+    "empty": "No hay alternativas publicadas.",
+    "notice": "Es una recomendación, no una decisión de admisión. No se envían solicitudes ni mensajes automáticamente.",
+    "confirm": "He revisado estas alternativas y quiero compartirlas con el estudiante.",
+    "error": "No se pudo completar. Actualice la vista previa e inténtelo de nuevo.",
+    "recorded": "Su respuesta se ha registrado.",
+    "comparable": "Moneda y período de tasas comparables",
+    "separate": "Moneda o período diferente; comparar por separado",
+    "continue": "Continuar al programa"
   }
 }

@@ -11970,5 +11970,21 @@
     "profile": "Dal profilo dello studente. Modifica la nazionalità in Il mio profilo.",
     "error": "Impossibile caricare i dati del candidato.",
     "record": "Viene usata la nazionalità del contatto."
+  },
+  "applicationAlternatives": {
+    "title": "Programmi alternativi",
+    "preview": "Anteprima delle alternative",
+    "publish": "Condividi con lo studente",
+    "interest": "Sono interessato",
+    "adviser": "Chiedi al mio consulente",
+    "decline": "Non interessato",
+    "empty": "Nessuna alternativa pubblicata.",
+    "notice": "È una raccomandazione, non una decisione di ammissione. Nessuna domanda o messaggio viene inviato automaticamente.",
+    "confirm": "Ho esaminato le alternative e desidero condividerle con lo studente.",
+    "error": "Operazione non completata. Aggiorna l’anteprima e riprova.",
+    "recorded": "La risposta è stata registrata.",
+    "comparable": "Valuta e periodo delle tasse confrontabili",
+    "separate": "Valuta o periodo diverso; confrontare separatamente",
+    "continue": "Vai al programma"
   }
 }

@@ -11970,5 +11970,21 @@
     "profile": "Talaba profilidan olingan. Fuqarolikni Mening profilim bo‘limida o‘zgartiring.",
     "error": "Ariza beruvchi ma’lumotlari yuklanmadi.",
     "record": "Lid yozuvidagi fuqarolik ishlatilmoqda."
+  },
+  "applicationAlternatives": {
+    "title": "Muqobil dasturlar",
+    "preview": "Muqobillarni oldindan ko‘rish",
+    "publish": "Talaba bilan ulashish",
+    "interest": "Qiziqyapman",
+    "adviser": "Maslahatchimdan so‘rash",
+    "decline": "Qiziqmayman",
+    "empty": "Chop etilgan muqobil yo‘q.",
+    "notice": "Bu dastur tavsiyasi, qabul qarori emas. Ariza yoki xabar avtomatik yuborilmaydi.",
+    "confirm": "Muqobillarni tekshirdim va talaba bilan ulashmoqchiman.",
+    "error": "Amal bajarilmadi. Oldindan ko‘rishni yangilab, qayta urinib ko‘ring.",
+    "recorded": "Javobingiz saqlandi.",
+    "comparable": "Taqqoslanadigan valyuta va to‘lov davri",
+    "separate": "Valyuta yoki davr boshqa; alohida taqqoslang",
+    "continue": "Dasturga o‘tish"
   }
 }

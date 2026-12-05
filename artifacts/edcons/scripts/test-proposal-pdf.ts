@@ -415,3 +415,30 @@ test("unknown currencies never become USD in the generated proposal", async () =
   assert.doesNotMatch(texts.join(" "), /\$[\d,]+|USD\s*[\d,]+/);
 
 });
+
+test("frozen alternatives retain reviewed order and never compare mixed currencies or fee periods", async () => {
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const hash = "a123456789abcdef".repeat(4);
+  const document = await buildProposalPdf({
+    programs: [
+      {...sampleProgram,id:101,name:"TEST Reviewed First",tuitionFee:12000,discountedFee:null,currency:"USD",feeType:"Per Year",applicationFee:null,enrollmentFee:null},
+      {...sampleProgram,id:102,name:"TEST Reviewed Second",tuitionFee:10,discountedFee:null,currency:"EUR",feeType:"Per Semester",applicationFee:null,enrollmentFee:null},
+    ],
+    hideServiceFee:true,showCommission:false,
+    alternativeOffer:{receiptId:123,contentHash:hash,expiresAt:"2026-12-06T12:00:00.000Z"},
+    generatedAt:new Date("2026-12-05T12:00:00.000Z"),
+  });
+  const bytes=new Uint8Array(document.output("arraybuffer"));
+  const pdf=await getDocument({data:bytes.slice(),disableWorker:true}).promise;
+  let text="";
+  for(let n=1;n<=pdf.numPages;n++){
+    const page=await pdf.getPage(n),content=await page.getTextContent();
+    for(const item of content.items){if("str" in item){text+=" "+item.str;assert.ok(item.transform.every(Number.isFinite));assert.ok(item.transform[4]>=0 && item.transform[4]+item.width<=596,"text stays inside A4 width");}}
+  }
+  assert.ok(text.indexOf("TEST Reviewed First")<text.indexOf("TEST Reviewed Second"));
+  assert.match(text,/See individual fees/);assert.match(text,/Not an admission decision/);assert.match(text,/Offer #123/);assert.match(text,new RegExp(hash));
+  assert.doesNotMatch(text,/Lowest listed tuition|Lowest first-year|LOWEST TOTAL|Programs sorted by listed tuition/);
+  assert.match(text,/USD 12,000/);assert.match(text,/EUR 10/);
+  const path=process.env.ALTERNATIVE_PROPOSAL_VISUAL_PATH;
+  if(path){await mkdir(dirname(path),{recursive:true});await writeFile(path,bytes);}
+});

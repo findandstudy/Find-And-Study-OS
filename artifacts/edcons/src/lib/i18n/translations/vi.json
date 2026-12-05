@@ -11970,5 +11970,21 @@
     "profile": "Lấy từ hồ sơ học sinh. Đổi quốc tịch trong Hồ sơ của tôi.",
     "error": "Không thể tải thông tin người nộp đơn.",
     "record": "Sử dụng quốc tịch từ hồ sơ khách hàng tiềm năng."
+  },
+  "applicationAlternatives": {
+    "title": "Chương trình thay thế",
+    "preview": "Xem trước lựa chọn",
+    "publish": "Chia sẻ với sinh viên",
+    "interest": "Tôi quan tâm",
+    "adviser": "Hỏi cố vấn của tôi",
+    "decline": "Không quan tâm",
+    "empty": "Chưa có lựa chọn được công bố.",
+    "notice": "Đây là đề xuất, không phải quyết định tuyển sinh. Không tự động gửi đơn hoặc tin nhắn.",
+    "confirm": "Tôi đã xem các lựa chọn và muốn chia sẻ với sinh viên.",
+    "error": "Không thể hoàn tất. Làm mới bản xem trước rồi thử lại.",
+    "recorded": "Phản hồi đã được ghi nhận.",
+    "comparable": "Cùng tiền tệ và kỳ học phí để so sánh",
+    "separate": "Khác tiền tệ hoặc kỳ học phí; so sánh riêng",
+    "continue": "Tiếp tục đến chương trình"
   }
 }

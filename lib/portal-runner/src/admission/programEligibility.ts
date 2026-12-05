@@ -63,6 +63,16 @@ export function evaluateProgramEligibility(answers: EligibilityAnswers, candidat
         throw new Error("INVALID_ASSESSMENT_TIME");
     const input = { ...answers }, rule = { ...candidate };
     const additional: MatchReason[] = [];
+    // Reserved overflow markers are missing evidence, never a real education
+    // level that a matching client declaration can turn into a passing rule.
+    if (rule.requiredEducationLevel === "__review_required__") {
+        rule.requiredEducationLevel = null;
+        additional.push({ code: "education_requirement_requires_review", outcome: "review" });
+    }
+    if (input.completedEducationLevel === "__review_required__") {
+        input.completedEducationLevel = undefined;
+        additional.push({ code: "education_value_requires_review", outcome: "review" });
+    }
     if (!/^[A-Z]{2}$/.test(input.nationalityCode ?? ""))
         input.nationalityCode = undefined;
     if (rule.nationalityPolicy.trim().toLowerCase() === "restricted") {

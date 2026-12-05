@@ -11970,5 +11970,21 @@
     "profile": "Öğrenci profilinden alındı. Uyruğu My Profile bölümünden değiştirebilirsiniz.",
     "error": "Başvuran bilgisi yüklenemedi.",
     "record": "Lead kaydındaki uyruk kullanılıyor."
+  },
+  "applicationAlternatives": {
+    "title": "Alternatif programlar",
+    "preview": "Alternatifleri önizle",
+    "publish": "Öğrenciyle paylaş",
+    "interest": "İlgileniyorum",
+    "adviser": "Danışmanıma sor",
+    "decline": "İlgilenmiyorum",
+    "empty": "Yayımlanmış alternatif yok.",
+    "notice": "Bu bir program önerisidir, kabul kararı değildir. Otomatik başvuru veya mesaj gönderilmez.",
+    "confirm": "Alternatifleri inceledim ve öğrenciyle paylaşmak istiyorum.",
+    "error": "İşlem tamamlanamadı. Önizlemeyi yenileyip tekrar deneyin.",
+    "recorded": "Yanıtınız kaydedildi.",
+    "comparable": "Para birimi ve ücret dönemi karşılaştırılabilir",
+    "separate": "Para birimi veya ücret dönemi farklı; ayrı karşılaştırın",
+    "continue": "Programa devam et"
   }
 }

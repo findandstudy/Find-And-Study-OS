@@ -8,13 +8,13 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1043,
-    "requireAuth": 823,
+    "routeRegistrations": 1047,
+    "requireAuth": 828,
     "requireRole": 534,
     "requirePermission": 85,
     "requireScope": 0,
     "directRoleChecks": 38,
-    "authOnlyRouteCandidates": 133,
+    "authOnlyRouteCandidates": 137,
     "publicRouteCandidates": 312
   },
   "files": [
@@ -212,6 +212,21 @@
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
       "note": "Route-local review required before corridor migration."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/applicationAlternatives.ts",
+      "sha256": "27685c98f3527d8fb550b2bbcc5990ba526f7ed41a66a02cff9c6e785c4c2f33",
+      "routeRegistrations": 4,
+      "requireAuth": 5,
+      "requireRole": 0,
+      "requirePermission": 0,
+      "requireScope": 0,
+      "directRoleChecks": 0,
+      "authOnlyRouteCandidates": 4,
+      "publicRouteCandidates": 0,
+      "enforcement": "legacy_quarantine",
+      "owner": "Platform Engineering",
+      "note": "Legacy quarantined. Every read/preview/publish/decision uses transaction-locked current actor, role permissions, branch/assignment, both current agency bindings and own-student scope. Student decision additionally requires direct, locked non-impersonated session. No API-token scope or Institution/Journey grant. Negative PostgreSQL/HTTP and rollback tests required."
     },
     {
       "path": "artifacts/api-server/src/routes/applications.ts",
@@ -665,7 +680,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/index.ts",
-      "sha256": "3ff69a5881b0dff974d5fd478c4bc90cf41d72097fcb378c6574061b6323f17d",
+      "sha256": "37e73fa883c5106fd6d69483324b893a40060d6a7eb86dee5a05e3851bbdf8bb",
       "routeRegistrations": 0,
       "requireAuth": 0,
       "requireRole": 0,

@@ -54,6 +54,7 @@ export type ProposalOptions = {
   accentColor?: string | null;
   successColor?: string | null;
   generatedAt?: Date;
+  alternativeOffer?: { receiptId: number; contentHash: string; expiresAt: string };
 };
 
 type Rgb = readonly [number, number, number];
@@ -118,13 +119,13 @@ export function proposalPdfText(value: unknown): string {
     .replace(/[^\x20-\x7E]/g, "");
 }
 
-function fmt(amount: number | null | undefined, currency: unknown): string {
+function baseFmt(amount: number | null | undefined, currency: unknown): string {
   return formatCourseFinderCurrency(amount, currency).replace("—", "-");
 }
 function feeOrFree(amount: number | null | undefined, currency: string | null): string {
   if (amount == null || !Number.isFinite(amount) || amount < 0) return "-";
   if (amount === 0) return "Free";
-  return fmt(amount, currency);
+  return baseFmt(amount, currency);
 }
 
 export function getProposalFeeType(
@@ -363,6 +364,12 @@ function discountData(program: ProposalProgramData): { saving: number; percent: 
 }
 
 export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF> {
+  function fmt(amount: number | null | undefined, currency: unknown): string {
+    if (!options.alternativeOffer) return baseFmt(amount, currency);
+    const code = normalizeCurrency(currency);
+    return code && amount != null && Number.isFinite(amount)
+      ? `${code} ${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(amount)}` : "-";
+  }
   const {
     programs,
     documentRequirements = [],
@@ -620,7 +627,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
       commonValue(programs.map((program) => program.language)),
       commonValue(programs.map((program) => program.duration), ""),
       commonValue(programs.map((program) => program.universityCountry)),
-      commonValue(programs.map((program) => program.intakes)),
+      commonValue(programs.map((program) => program.intakes), options.alternativeOffer ? "" : "Multiple"),
     ].filter(Boolean);
     let chipX = marginX + 4;
     let chipY = top + 6.5;
@@ -657,6 +664,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
     doc.setFont("helvetica", "bold");
     setReadableFontSize(5.6);
     const feeTypes = [...new Set(programs.map(getProposalFeeType))];
+    const comparableRange = !options.alternativeOffer || (feeTypes.length === 1 && feeTypes[0] !== "Unconfirmed fee period" && Boolean(displayCurrency));
     const tuitionRangeLabel = feeTypes.length === 1
       ? `Tuition range (${feeTypes[0]})`
       : "Tuition range (mixed fee periods)";
@@ -664,7 +672,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
     setText(primary);
     setReadableFontSize(12);
     doc.text(
-      minTuition == null
+      !comparableRange ? "See individual fees" : minTuition == null
         ? "-"
         : `${fmt(minTuition, displayCurrency)} - ${fmt(maxTuition, displayCurrency)}`,
       statsX,
@@ -693,18 +701,30 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
     const language = commonValue(programs.map((program) => program.language), "multiple languages");
     doc.text(
       fitText(
-        `Compare these ${degree} options by tuition, university, location and intake. All fees remain subject to university confirmation.`,
+        options.alternativeOffer ? "Academic alternatives from current catalogue. Not an admission decision. Fees require university confirmation."
+          : `Compare these ${degree} options by tuition, university, location and intake. All fees remain subject to university confirmation.`,
         contentW - 9,
       ),
       marginX + 4,
       top + 34.5,
     );
 
-    drawSectionLabel("Data-driven quick picks", marginX, top + 44);
+    drawSectionLabel(options.alternativeOffer ? "Frozen alternative offer" : "Data-driven quick picks", marginX, top + 44);
     drawQuickPicks(top + 47);
   }
 
   function drawQuickPicks(y: number) {
+    if (options.alternativeOffer) {
+      const offer = options.alternativeOffer;
+      setFill(LIGHT_BG); setDraw(BORDER);
+      doc.roundedRect(marginX, y, contentW, 16, 2, 2, "FD");
+      setText(BODY); doc.setFont("helvetica", "normal"); setReadableFontSize(6);
+      doc.text(fitText(`Offer #${offer.receiptId} | Review valid until ${offer.expiresAt} | No automatic application or message`, contentW - 8), marginX + 4, y + 4);
+      doc.text(fitText("Same city first; price compared only within the same currency and fee period. Other fees are not included.", contentW - 8), marginX + 4, y + 9);
+      setReadableFontSize(5);
+      doc.text(`Snapshot SHA-256: ${offer.contentHash}`, marginX + 4, y + 13.5);
+      return;
+    }
     const available = programs.filter((program) => effectiveTuition(program) != null);
     const lowestTuition = [...available].sort(
       (a, b) => (effectiveTuition(a) ?? Infinity) - (effectiveTuition(b) ?? Infinity),
@@ -902,7 +922,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
         ) + 1.2;
       }
       if (featured) {
-        drawPill("LOWEST TOTAL", chipX, y + 10.2, 24, success, successSoft, 4.3);
+        drawPill(options.alternativeOffer ? "REVIEWED" : "LOWEST TOTAL", chipX, y + 10.2, 24, success, successSoft, 4.3);
       } else if (discount) {
         drawPill(`${discount.percent}% DISCOUNT`, chipX, y + 10.2, 26, success, successSoft, 4.3);
       }
@@ -1011,7 +1031,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
 
   function drawProgramsLabel(y: number, continued = false) {
     drawSectionLabel(
-      continued ? "Programs continued" : "Programs sorted by listed tuition",
+      continued ? "Programs continued" : options.alternativeOffer ? "Alternatives in reviewed order" : "Programs sorted by listed tuition",
       marginX,
       y,
     );
@@ -1145,7 +1165,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
     });
   }
 
-  const sortedPrograms = [...programs].sort((a, b) => {
+  const sortedPrograms = options.alternativeOffer ? [...programs] : [...programs].sort((a, b) => {
     const left = effectiveTuition(a);
     const right = effectiveTuition(b);
     if (left == null && right == null) return a.name.localeCompare(b.name);
