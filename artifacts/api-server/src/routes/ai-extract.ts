@@ -32,6 +32,7 @@ import {
 } from "../lib/educationExtraction";
 import { EXTRACT_PROMPT } from "../lib/extractPrompt";
 import { runEducationExtraction } from "../lib/educationAutoExtract";
+import { assertCanAccessStudent } from "../lib/studentAccess";
 import { AiLaneQueueError, documentAiScheduler } from "../lib/aiLaneScheduler";
 import { getDocumentAiConnection } from "../lib/documentAiConnection";
 import { normalizeInboxStudentExtraction } from "../lib/inboxStudentExtraction";
@@ -719,6 +720,8 @@ router.post(
   validate({ params: extractEducationParamsSchema }),
   async (req, res): Promise<void> => {
     const { id: studentId } = getValidated<{ params: typeof extractEducationParamsSchema }>(req).params;
+    const access = await assertCanAccessStudent(req, studentId);
+    if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
     try {
       // Core moved to ../lib/educationAutoExtract so the automatic
       // document-upload trigger reuses EXACTLY the same logic.
@@ -744,7 +747,9 @@ router.post(
           res.json({ records: [], warnings: [], levelKey: null, upserted: 0 });
           return;
         case "ok":
-          res.json({
+          res.status(202).json({
+            requiresStudentApproval: true,
+            profileUpdated: false,
             records: result.records,
             warnings: result.warnings,
             levelKey: result.levelKey,

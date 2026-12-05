@@ -26,7 +26,7 @@ import { captureWorkSource } from "../lib/workPipelines";
 import { exportLeads } from "../lib/crmExcelExport";
 import { upcomingWorkFollowUps, mergeUpcomingFollowUps } from "../lib/workPipelineUpcoming";
 import { recomputeStudentPhoto, studentHasServablePhotoSql } from "../lib/studentPhoto";
-import { maybeTriggerAutoEducationExtractForStudent } from "../lib/educationAutoExtract";
+import { requestStudentEducationReview } from "../lib/documentProfileReview";
 import { parsePaginationParams, buildPageMeta } from "@workspace/pagination";
 import { validateStudentDocumentFile, validateStudentDocumentBuffer, sanitizeFileName, isPdf } from "../lib/fileUploadValidation";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
@@ -1114,6 +1114,7 @@ router.post("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...
       mimeType: storedMimeType || null,
       sizeBytes: storedSizeBytes,
     }).returning();
+    if (inserted.studentId) await requestStudentEducationReview(tx, inserted.studentId, user.id);
     return inserted;
   }).catch((error) => {
     if (error instanceof Error && error.message === "LEAD_DOCUMENT_UPLOAD_GRANT_NOT_FINALIZED") return null;
@@ -1132,11 +1133,6 @@ router.post("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...
     if (type === "photo" || type === "photograph") {
       await recomputeStudentPhoto(doc.studentId);
     }
-    maybeTriggerAutoEducationExtractForStudent({
-      studentId: doc.studentId,
-      actorUserId: user.id,
-      ip: req.ip,
-    });
     try {
       await reEvaluateMandatoryDocsForStudent(doc.studentId);
     } catch (err) {
@@ -1921,14 +1917,10 @@ router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AG
       await recomputeStudentPhoto(student.id,tx,true);
       await writeAuditInTransaction(tx,req.user!.id,"convert_lead","lead",id,{studentId:student.id,merged,alreadyConverted:false,applicationId:appResult.app?.id??null},req.ip);
       if (appResult.app && appResult.created) await enqueueLegacyApplicationReconcile(tx,appResult.app.id,student.id,String(appResult.app.stage),req.user!.id);
+      await requestStudentEducationReview(tx, student.id, req.user!.id);
       return { studentId: student.id, merged, alreadyConverted: false, app: appResult.app, appCreated: appResult.created };
     });
 
-    maybeTriggerAutoEducationExtractForStudent({
-      studentId: conversion.studentId,
-      actorUserId: req.user?.id ?? null,
-      ip: req.ip,
-    });
     if (!conversion.alreadyConverted) enqueueFtcLeadStageAnalytics(lead, lead.status, "converted");
     const [student] = await db.select().from(studentsTable).where(eq(studentsTable.id, conversion.studentId));
     res.json({ student, merged: conversion.merged, alreadyConverted: conversion.alreadyConverted });

@@ -20,7 +20,8 @@ import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage"
 import { handleMissingDocFulfillment } from "../lib/missingDocsFulfillment";
 import { reEvaluateMandatoryDocs, reEvaluateMandatoryDocsForStudent } from "../lib/mandatoryDocs";
 import { recomputeStudentPhoto } from "../lib/studentPhoto";
-import { maybeTriggerAutoEducationExtract } from "../lib/educationAutoExtract";
+import { requestDocumentProfileReview } from "../lib/documentProfileReview";
+import { isEducationTriggerDocType } from "../lib/educationExtraction";
 import { callerOwnsObject } from "../lib/objectAuthz";
 import { hasStoredDocumentContent, shouldRetirePriorDocument } from "../lib/documentContentPolicy";
 import { consumeFinalizedUploadGrantInDrizzle } from "../lib/uploadGrant";
@@ -526,6 +527,9 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
         templateVars: { documentName: inserted.name, documentType: inserted.type },
       });
       await enqueueLegacyDocumentReconcile(tx,inserted.id,inserted.studentId,inserted.applicationId,type,user.id,responseNoteId);
+      if (user.role !== "student" && isEducationTriggerDocType(type)) {
+        await requestDocumentProfileReview(tx, inserted.studentId, inserted.id, user.id);
+      }
     }
     return inserted;
   }).catch((error) => {
@@ -544,13 +548,8 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
   // The copy reuses the same stored file (fileKey), so no bytes are duplicated.
   // If the student already has a profile-level document of this type, leave it
   // untouched — the new upload stays only in the application's documents.
-  // AUTO-TRIGGER: transcript/diploma/degree upload for a student whose
-  // education records are still empty fires the FAZ 1 extraction core in
-  // the background. Fire-and-forget by contract — the upload response never
-  // waits on it and never fails because of it (idempotent: skipIfFilled +
-  // per-student in-flight guard live inside the trigger).
-  // AI extraction keeps its existing provider/approval policy; deterministic follow-ups are durable above.
-  if (user.role !== "student") maybeTriggerAutoEducationExtract({studentId:doc.studentId,documentType:type,actorUserId:user.id,ip:req.ip});
+  // The durable student-review request is committed above with the document.
+  // No automatic provider call or profile/education mutation is permitted here.
 
   res.status(201).json(doc);
 });
@@ -1136,9 +1135,10 @@ router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...
 });
 
 router.post("/documents/:id/extract", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const [doc] = await db.select().from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)));
+  const id = documentDeleteId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
+  const [doc] = await db.select({ id:documentsTable.id, studentId:documentsTable.studentId, fileKey:documentsTable.fileKey, fileUrl:documentsTable.fileUrl,
+    hasInline:sql<boolean>`length(${documentsTable.fileData})>0` }).from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)));
   if (!doc) { res.status(404).json({ error: "Document not found" }); return; }
 
   const user = req.user!;
@@ -1157,15 +1157,18 @@ router.post("/documents/:id/extract", requireAuth, requireRole(...STAFF_ROLES, .
     }
   }
 
-  if (!doc.fileUrl) {
+  if (!hasStoredDocumentContent(doc) && !doc.hasInline) {
     res.status(422).json({ error: "Document has no file attached. Upload a file before extracting." });
     return;
   }
 
-  res.status(501).json({
-    error: "AI document extraction is not yet configured. Please contact your administrator to enable this feature.",
-    documentId: id,
-  });
+  if (!doc.studentId) { res.status(422).json({ error: "INTAKE_PROFILE_REQUIRED" }); return; }
+  const access = await assertCanAccessStudent(req, doc.studentId);
+  if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
+  const requestId = await db.transaction(tx => requestDocumentProfileReview(tx, doc.studentId!, doc.id, user.id));
+  if (!requestId) { res.status(409).json({ error: "INTAKE_REFRESH_REQUIRED" }); return; }
+  res.status(202).json({ requestId, documentId: id, requiresStudentApproval: true, profileUpdated: false,
+    actionUrl: `/student/documents?reviewDoc=${id}` });
 });
 
 export default router;

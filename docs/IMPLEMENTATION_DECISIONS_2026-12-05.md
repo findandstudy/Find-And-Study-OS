@@ -18,50 +18,33 @@ Kullanıcı önce ekli brifin detaylı okunmasını, karar gerektiren konuların
 
 Kullanıcı: “Eski kuralları koru, önizleme ve alan eşlemesiyle dönüştür.” Eski kayıtlar NULL criteria ile eski davranışını korur. Yönetici ülke→uyruk/ikamet/hedef ve şehir→ikamet/hedef eşlemesini seçer; salt-okunur önizleme sonrasında açık onay verir. Önizlemeden sonra kural veya round-robin sırası değişmişse kayıt reddedilir ve yeni önizleme gerekir. Dönüşüm eski değerleri, personel listesini ve cursor'ı silmez/değiştirmez; kalıcı audit aynı transaction'dadır.
 
-## Açıklamalar ve önerilen çalışma sınırları
+## Tamamlanan ilk yayın — atama ve alan eşleme
 
-### Eğitim çıkarımı
+Staging kaynak commit'i `5e85da249e0c3a35165c0a88d36d14416615c14b`, release `staging-20261205T070959Z-5e85da249e0c`, taslak PR #101. Apply değişmedi. 0156 additive migration ile ledger 156→157 oldu; mevcut kuralların criteria değeri NULL kalır. Yönetici dönüşüm önizlemesini açıkça onaylamadan legacy eşleşmesi değişmez.
 
-Ortak öğrenci belge akışı öneri → öğrenci onayı → kayıt kullanır. Ayrı otomatik eğitim çıkarımı personel/acente yüklemesinde boş eğitim alanlarını doğrudan doldurabilir ve process içi setImmediate/inFlight kullanır. Hedef, aynı öneri/onay sözleşmesi ve kalıcı iş niyetidir; mevcut dolu bilgiler ezilmez. Öğrenci onayı ile danışmanın hazırlaması ayrı aktör eylemleridir.
+Beş kriter AND, alan içindeki seçimler OR ile eşleşir; notlardan uyruk/hedef/ikamet türetilmez. Önizleme kuralın güncel değerlerine ve round-robin cursor'ına bağlıdır; drift halinde dönüşüm reddedilir. Aktif/yetkili personel, branch erişimi, assignment/audit/cascade atomikliği ve yarış durumları testlidir.
 
-### Mükerrer birleştirme önerisi — henüz uygulanmadı
+Son kanıt: 57 gerçek PostgreSQL kontrolü, 60 mevcut owned-corridor testi, güvenlik zinciri, workspace typecheck, API/UI build ve 23 dil kontrolü PASS. EN masaüstü/TR mobil/AR RTL mobil tarayıcı matrisi PASS. Staging admin UI'da eski kural önizlemesi iptal edilerek ve yeni form doğrulaması kaydetmeden kontrol edildi.
 
-Önce salt-okunur merge önizlemesi: aynı kişi kanıtları, çelişkiler, ana kayıt seçimi ve taşınacak tüm ilişkiler gösterilir. Sonra ayrı insan onaylı atomik komut gerekir. Aynı e-posta/telefon tek başına otomatik merge yetkisi değildir. Finans/rapor/belge geçmişi silinmez; eski kimlik ve ilişki izi korunur. Geri alma/alias tasarımı yapılmadan veri birleştirilmez.
+Yayın öncesi checksum'lı 22.987.488 bayt yedek ayrı network-none PostgreSQL'de restore edildi; 10 çekirdek tablo karşılaştırması PASS. Yayın öncesi/sonrası 25 iş tablosu, 374 özel dosya içeriği, release/image dışındaki konfigürasyon ve diğer container kimlikleri aynıydı. İlk collector Python tuple/JSON list tür farkı nedeniyle false mismatch üretti; normalize edilmiş JSON eşitliği ve düzeltilmiş collector PASS. Runtime UID/GID 10042:10042, read-only root ve healthy doğrulandı.
 
-### Visa kabulü
+## İkinci dilim — ortak belge incelemesi (yerel uygulama)
 
-Anonimleştirilmiş gerçek taramalar ve kontrollü bozulmuş/çelişkili varyantlar için ground truth, alan bazlı doğruluk ve unknown davranışı gerekir. Yerel test altyapısı sentetik dosyalarla geliştirilebilir; bu gerçek belge doğruluk kabulü değildir. Gerçek kişisel belge veya yeni sağlayıcı çağrısı bu başlangıçta yapılmaz.
+Legacy Extract ve otomatik eğitim çıkarımı doğrudan profil/eğitim kaydı yazmak yerine belgeye bağlı kalıcı inceleme işi oluşturur. Birincil upload/lead dönüşüm/adoption işlemlerinde istek ve audit aynı transaction'dadır; kullanıcı belgeyi My Documents'tan yeniden yüklemeden açar. Mevcut eğitim kayıtlarına backfill/silme yoktur. Öğrenci okuma izni, öneri önizlemesi, alan seçimi ve ayrı kayıt onayı verir; hiçbir alanı değiştirmeden incelemeyi tamamlayabilir. Bu işlem belgeyi doğrulanmış yapmaz.
 
-## Bağımsız başlayan iş: Lead Auto Assignment
+0157 migration yalnız yeni inceleme tablosu/index ekler; mevcut belge, profil ve ayarlara UPDATE/DELETE yapmaz. İstek metadata'sının CASCADE davranışı mevcut yetkili hard-purge akışlarının önünü kesmez; audit ayrı korunur. Yinelenen otomatik tetikler tek istek/tek audit üretir. Eski tamamlanmış inceleme yeniden otomatik açılmaz; öğrenci mevcut belge inceleme düğmesinden yeni önizleme yapabilir.
 
-İzole PostgreSQL 16, kapalı dış entegrasyon/e-posta/background kapıları. Başlangıç matrisi 21 kontrol: 13 geçti, 6 hata, 2 şehir semantiği gözlemi. Eşzamanlı 30 farklı lead 10/10/10 dağıldı; fakat üniversitenin özel alanı eşleşmedi, aynı lead yarışı cursor'ı gereksiz ilerletti, pasif/yanlış rol/yabancı şubeli personel seçilebildi, audit fault atamayı geri almadı.
+Manuel önizleme belge baytlarını okumaz. AI yolu sahiplik/okuma onayı/provider kapılarından sonra sınırlı byte okuyabilir. GPA ve dil puanı yalnız katalog tanımlarıyla doğrulanır; onay transaction'ında tanımlar kilitlenip tekrar kontrol edilir. Eski sessiz eğitim yazıcısı kaldırıldığı için writer envanterinden çıkarıldı; yeni yazıcı aynı quarantine altında, external allowlist 0 kalır. Güvenlik kapıları gevşetilmez.
 
-Yerel ilk düzeltme yalnız bu bağımsız hatalara yöneliktir: lead satırı ve seçilen kural kilidi, güncel aktif rol/şube kontrolü, atama + audit + null-fill cascade aynı transaction, üniversitenin kendi alanının eşleştirilmesi. Yeni kriter şeması/arayüzü henüz uygulanmadı. Şehir için mevcut serbest metin davranışı başarılı yeni ürün kriteri olarak kabul edilmez.
+Gerçek provider/OCR doğruluk kabulü bu yerel matris değildir. UI fixture'ları gerçek model sonucu olarak sunulmaz; staging'de kapalı AI entegrasyonu açılmaz.
 
-## Sonraki uygulama sırası
+## Açık işlerin sırası
 
-1. Bağımsız atama düzeltmesinin negatif/race/API görünürlük regresyonunu bitir.
-2. Ayrı kriter alanları ve güvenli eski kural geçişi; rule preview ile hangi kriterin eşleştiğini göster.
-3. Genel Extract yolunu ortak öneri/onay servisine bağla; otomatik eğitim yolunu aynı modele geçir. Sağlayıcı adapter'ı ile onaylı fallback ayrı tutulur.
-4. Uyruk bağlamı + tek uygunluk değerlendirmesi + alternatif sıralama ve dondurulmuş teklif üretimi.
-5. Bildirim kuyruk yönetimi ve alternatif mesajları için mevcut kanal policy/receipt bağlantıları.
-6. İçerik/sosyal medya AI ekibi: organizasyon → yetki/bütçe → taslak işler → insan onayı → izinli yürütme/receipt. Mock sınırı kanıtsız kaldırılmaz.
-7. Güvenli merge tasarımı, Reports export ve gerçek belge/provider kabulü ayrı inceleme paketleri.
+1. İkinci dilimin son regression/fresh-prefix testleri, staging yayını ve UI kontrolü.
+2. Akışa özel onaylı provider adapter/fallback; yetki/consent hatalarında fallback yok.
+3. Tek uyruk/uygunluk değerlendirmesi, akademik başvuru niyetini incelemeye alma, karşılaştırılabilir alternatif sıralama ve dondurulmuş teklif.
+4. Kalıcı bildirim kuyruk operatör UI'ı ve policy/receipt bağlı alternatif mesajları.
+5. AI Personas + Team Designer/Workspace ortak içerik/sosyal medya pilotu; gerçek scope/bütçe ve insan yayın onayı.
+6. Güvenli merge önizleme/komut, Reports export ve gerçek belge/provider kabul paketleri.
 
-Bu belge tamamlama iddiası değildir; onaylı kararlar ile uygulanmış ilk dilimi ayırır.
-
-## İlk yayın dilimi — alan eşleme ve atama
-
-Additive migration 0156 yalnız nullable yapılandırılmış criteria ve lead residence_city/target_city alanlarını ekler; UPDATE/DELETE/backfill içermez. Mevcut country ikamet, interestedCountry hedef ülke olarak ayrı kullanılır. Yeni alanlar lead oluşturma/düzenlemede yazılabilir; notlardan değer türetilmez. Beş yapılandırılmış alan AND ile birlikte, her alanın seçimleri OR ile eşleşir. Eksik veri eşleşme değildir. Yeni kuralın üniversite filtresi yalnız ilgili üniversite alanından tam isimle eşleşir; legacy davranış ayrı korunur.
-
-23 dilde alanlar ve dönüşüm metinleri eklendi. Dönüşüm modalı ortak Dialog ile odak/Escape davranışını kullanır. Eski kuralları toptan dönüştüren, durduran veya kullanıcı yerine alan anlamını seçen bir migration yoktur.
-
-Güncel gerçek PostgreSQL matrisi 52/52 PASS, ertelenen kriter kontrolü 0; API/workspace typecheck, güvenlik zinciri ve 60/60 owned-corridor testi PASS. Yeni yayın tamamlanana kadar runtime/staging doğrulaması yapılmış sayılmaz. Diğer modül işleri ayrı sırada açık kalır.
-
-## Yerel doğrulama sonucu
-
-Son gerçek PostgreSQL matrisi: 28 kontrol, 26 PASS, 0 FAIL, 2 ertelenmiş kriter kontrolü. İki ertelenen kontrol eski şehir/serbest metin semantiğidir; yeni yapılandırılmış filtre kabulü olarak sayılmaz. Aynı lead'e eşzamanlı çağrılar tek dağıtım sırası tüketir; 30 ayrı eşzamanlı lead 10/10/10 dağılır. Audit veya downstream öğrenci yazma hatasında atama ve cursor geri alınır; manuel atama korunur. Gerçek Express liste/detay handler'larında atanan personelin erişimi ve diğer personelin reddi doğrulandı; bu tarayıcı veya tam oturum açma testi değildir.
-
-API typecheck, güvenlik regresyon zinciri, 60/60 gerçek PostgreSQL owned-corridor testi, writer ve legacy role envanter kapıları PASS. Güvenlik kontrolleri/allowlist'ler gevşetilmedi. Kaynak commit 784a1beda üzerinden yerel çalışma dalı: codex/staging-lead-assignment-validation-20261205. Staging/Apply yayını, gerçek provider çağrısı veya mesaj gönderimi yapılmadı.
-
-Kalan sınırlar: ayrı uyruk/ikamet/hedef kriterleri ve eski kural geçişi; ortak Extract/onay akışı ve provider fallback; AI organizasyonu; diğer modül işleri henüz uygulanmadı. Tüm legacy atama/backfill ailesinin atomik/outbox dönüşümü veya aynı öğrenciye bağlı farklı lead'lerin bütün yarış durumları için kabul iddiası yoktur. Hata enjeksiyonu, mevcut cascade hata logunun ham sorgu parametresi yazabildiğini de gösterdi; kapsamlı log redaksiyonu için takip maddesidir.
+Bu dosya bütün modüller tamamlandı iddiası değildir. Institution/Journey/Portal/Social gerçek kullanım kapıları ve gerçek provider kabulü kanıt olmadan açılmaz. GitHub CI kullanıcı talimatıyla bekler; yerel/izole test kanıtı CI sonucu diye sunulmaz.

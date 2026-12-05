@@ -78,3 +78,4 @@ export * from "./studentJourney";
 export * from "./institutionAdmissions";
 export * from "./socialOperations";
 export * from "./applicationCreationRequests";
+export * from "./documentProfileReviews";

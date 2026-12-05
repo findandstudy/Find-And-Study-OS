@@ -3,8 +3,10 @@ import { Router, type IRouter } from "express";
 import { createHash } from "node:crypto";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
-import { db, studentsTable, usersTable, documentsTable, auditLogsTable } from "@workspace/db";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { db, studentsTable, usersTable, documentsTable, auditLogsTable, documentProfileReviewsTable, catalogOptionsTable } from "@workspace/db";
+import { invalidGpaPath } from "@workspace/api-zod/grades";
+import { invalidExamPath } from "@workspace/api-zod/exams";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { requireAuth, requireRole } from "../lib/auth";
 import { PgRateLimitStore } from "../lib/pgRateLimiter";
 import { loadDocumentBytes } from "../lib/documentBytes";
@@ -25,10 +27,26 @@ const windowMs = 15 * 60_000;
 const limiter = rateLimit({ windowMs, max: 10, store: new PgRateLimitStore(windowMs, "student-intake"), keyGenerator: req => `user:${req.user!.id}`, standardHeaders: true, legacyHeaders: false });
 const previewInput = z.object({ documentIds: z.array(z.number().int().positive()).min(1).max(5).refine(v => new Set(v).size === v.length), mode: z.enum(["ai", "manual"]), consent: z.literal(true) }).strict();
 const documentTypes = z.record(z.string().regex(/^[1-9][0-9]*$/),z.enum(["passport","diploma","transcript","photo","language_certificate","cv","motivation_letter","recommendation","other"]));
-const approveInput = z.object({ proposalId: z.string().uuid(), changes: intakeFields, documentTypes: documentTypes.default({}), consent: z.literal(true) }).strict();
+const approveInput = z.object({ proposalId: z.string().uuid(), changes: intakeFields, documentTypes: documentTypes.default({}), consent: z.literal(true), reviewOnly:z.boolean().default(false) }).strict();
 const evidenceHash = (docs: any[]) => createHash("sha256").update(JSON.stringify(docs.map(d => [d.id, d.fileKey, d.mimeType, d.type, d.sizeBytes, d.status, d.reviewedBy, d.sourceStageDocumentId]).sort((a,b) => a[0]-b[0]))).digest("hex");
 const ownStudent = async (owner: number) => (await db.select().from(studentsTable).where(and(eq(studentsTable.userId, owner), isNull(studentsTable.deletedAt))).limit(1))[0];
-const ownDocuments = (studentId: number, ids: number[]) => db.select().from(documentsTable).where(and(eq(documentsTable.studentId, studentId), inArray(documentsTable.id, ids), isNull(documentsTable.deletedAt)));
+// Metadata only: manual preview/approval never loads legacy base64 content.
+const documentMetadata = { id:documentsTable.id, studentId:documentsTable.studentId, name:documentsTable.name,
+  fileKey:documentsTable.fileKey, mimeType:documentsTable.mimeType, type:documentsTable.type, sizeBytes:documentsTable.sizeBytes,
+  status:documentsTable.status, reviewedBy:documentsTable.reviewedBy, sourceStageDocumentId:documentsTable.sourceStageDocumentId };
+const ownDocuments = (studentId: number, ids: number[]) => db.select(documentMetadata).from(documentsTable).where(and(eq(documentsTable.studentId, studentId), inArray(documentsTable.id, ids), isNull(documentsTable.deletedAt)));
+
+router.get("/students/me/document-intake/requests", requireAuth, requireRole("student"), async (req, res): Promise<void> => {
+  res.set("Cache-Control", "private, no-store");
+  const student = await ownStudent(req.user!.id);
+  if (!student) { res.status(404).json({ error: "INTAKE_PROFILE_REQUIRED" }); return; }
+  const rows = await db.select({ id: documentProfileReviewsTable.id, documentId: documentsTable.id, name: documentsTable.name })
+    .from(documentProfileReviewsTable).innerJoin(documentsTable, and(eq(documentsTable.id, documentProfileReviewsTable.documentId),
+      eq(documentsTable.studentId, documentProfileReviewsTable.studentId), isNull(documentsTable.deletedAt)))
+    .where(and(eq(documentProfileReviewsTable.studentId, student.id), isNull(documentProfileReviewsTable.approvedAt)))
+    .orderBy(documentProfileReviewsTable.createdAt, documentProfileReviewsTable.id).limit(50);
+  res.json({ data: rows });
+});
 
 router.post("/students/me/document-intake/preview", requireAuth, requireRole("student"), limiter, async (req, res): Promise<void> => {
   res.set("Cache-Control", "private, no-store");
@@ -60,7 +78,10 @@ router.post("/students/me/document-intake/preview", requireAuth, requireRole("st
       const hashes:string[]=[];
       for (const doc of docs) {
         if (!["application/pdf", "image/png", "image/jpeg"].includes(doc.mimeType || "")) { res.status(422).json({ error: "INTAKE_UNSUPPORTED_FILE" }); return; }
-        const loaded = await loadDocumentBytes(doc, { maxBytes: 5 * 1024 * 1024, readTimeoutMs: 10_000 });
+        // Legacy inline bytes are fetched only after ownership, consent and provider gates.
+        const [inline] = doc.fileKey ? [] : await db.select({ fileData:sql<string|null>`CASE WHEN length(${documentsTable.fileData}) <= 6990508 THEN ${documentsTable.fileData} ELSE NULL END` })
+          .from(documentsTable).where(and(eq(documentsTable.id,doc.id),eq(documentsTable.studentId,student.id),isNull(documentsTable.deletedAt)));
+        const loaded = await loadDocumentBytes({ ...doc, fileData:inline?.fileData }, { maxBytes: 5 * 1024 * 1024, readTimeoutMs: 10_000 });
         if (!loaded || (total += loaded.buffer.length) > 10 * 1024 * 1024) { res.status(413).json({ error: "INTAKE_FILE_LIMIT" }); return; }
         const hash=createHash("sha256").update(loaded.buffer).digest("hex");
         if(synthetic&&!synthetic.hashes.includes(hash)){res.status(422).json({error:"INTAKE_SYNTHETIC_DOCUMENT_REQUIRED"});return;}
@@ -118,18 +139,24 @@ router.post("/students/me/document-intake/approve", requireAuth, requireRole("st
     const normalized = normalizeAndValidateNames(input.data.changes, EXTENDED_NAME_FIELDS);
     if (normalized.error) { res.status(400).json({ error: "INTAKE_INVALID_NAME" }); return; }
     const changes = intakeFields.parse(normalized.normalized);
-    const claim = proposals.claim(input.data.proposalId, req.user!.id, changes, input.data.consent, input.data.documentTypes);
+    const claim = proposals.claim(input.data.proposalId, req.user!.id, changes, input.data.consent, input.data.documentTypes, input.data.reviewOnly);
     proposal = claim.proposal;
     if (claim.replay) { res.json({ approved: true, replay: true }); return; }
     await db.transaction(async tx => {
       const [student] = await tx.select().from(studentsTable).where(and(eq(studentsTable.id, proposal!.studentId), eq(studentsTable.userId, req.user!.id), isNull(studentsTable.deletedAt))).for("update");
       const [user] = await tx.select().from(usersTable).where(eq(usersTable.id, req.user!.id)).for("update");
       if (!student || !user) throw new Error("INTAKE_CONFLICT");
+      if (changes.gpa !== undefined || changes.languageScore !== undefined) {
+        const definitions = await tx.select().from(catalogOptionsTable)
+          .where(inArray(catalogOptionsTable.category, ["grading_systems", "exams"])).for("share");
+        if (invalidGpaPath(changes, definitions.filter(option => option.category === "grading_systems"))) throw new Error("GPA_INVALID");
+        if (invalidExamPath(changes, definitions.filter(option => option.category === "exams"))) throw new Error("EXAM_SCORE_INVALID");
+      }
       for (const k of Object.keys(changes)) {
         if (((student as any)[k] ?? null) !== proposal!.current[k]) throw new Error("INTAKE_CONFLICT");
         if ((k === "firstName" || k === "lastName") && user[k] !== proposal!.userNames[k]) throw new Error("INTAKE_CONFLICT");
       }
-      const docs = await tx.select().from(documentsTable).where(and(eq(documentsTable.studentId, student.id), inArray(documentsTable.id, proposal!.documentIds), isNull(documentsTable.deletedAt))).for("share");
+      const docs = await tx.select(documentMetadata).from(documentsTable).where(and(eq(documentsTable.studentId, student.id), inArray(documentsTable.id, proposal!.documentIds), isNull(documentsTable.deletedAt))).for("share");
       if (docs.length !== proposal!.documentIds.length || evidenceHash(docs) !== proposal!.evidence) throw new Error("INTAKE_CONFLICT");
       if(Object.keys(changes).length) await tx.update(studentsTable).set(changes).where(and(eq(studentsTable.id, student.id), eq(studentsTable.userId, req.user!.id)));
       const ownReceipts = Object.keys(input.data.documentTypes).length ? await tx.select({id:auditLogsTable.resourceId}).from(auditLogsTable).where(and(eq(auditLogsTable.userId,req.user!.id),eq(auditLogsTable.action,"create_document"),eq(auditLogsTable.resource,"document"),inArray(auditLogsTable.resourceId,proposal!.documentIds))) : [];
@@ -139,8 +166,12 @@ router.post("/students/me/document-intake/approve", requireAuth, requireRole("st
         await tx.update(documentsTable).set({type}).where(and(eq(documentsTable.id,Number(id)),eq(documentsTable.studentId,student.id),isNull(documentsTable.deletedAt)));
       }
       const names = Object.fromEntries(Object.entries(changes).filter(([k]) => k === "firstName" || k === "lastName"));
+      await tx.update(documentProfileReviewsTable).set({ approvedAt: new Date() }).where(and(
+        eq(documentProfileReviewsTable.studentId, student.id), inArray(documentProfileReviewsTable.documentId, proposal!.documentIds),
+        isNull(documentProfileReviewsTable.approvedAt),
+      ));
       if (Object.keys(names).length) await tx.update(usersTable).set(names).where(eq(usersTable.id, req.user!.id));
-      await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "student_document_profile_approved", resource: "student", resourceId: student.id, changes: JSON.stringify({ proposalId: proposal!.id, documentIds: proposal!.documentIds, fields: Object.keys(changes), classifiedDocumentIds: Object.keys(input.data.documentTypes), mode: proposal!.mode, consent: true }) });
+      await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "student_document_profile_approved", resource: "student", resourceId: student.id, changes: JSON.stringify({ proposalId: proposal!.id, documentIds: proposal!.documentIds, fields: Object.keys(changes), classifiedDocumentIds: Object.keys(input.data.documentTypes), mode: proposal!.mode, consent: true, reviewOnly:input.data.reviewOnly }) });
     });
     proposals.finish(proposal, true);
     res.json({ approved: true });
@@ -148,6 +179,9 @@ router.post("/students/me/document-intake/approve", requireAuth, requireRole("st
     if (proposal) {
       if(error instanceof Error&&error.message==="INTAKE_CONFLICT")proposals.discard(proposal);
       else proposals.finish(proposal, false);
+    }
+    if (error instanceof Error && ["GPA_INVALID", "EXAM_SCORE_INVALID"].includes(error.message)) {
+      res.status(422).json({ error: error.message, code: error.message }); return;
     }
     res.status(409).json({ error: "INTAKE_REFRESH_REQUIRED" });
   }

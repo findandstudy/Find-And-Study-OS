@@ -601,6 +601,15 @@ function StudentDocumentsTab({ user, studentProfile }: { user: any; studentProfi
   const qc = useQueryClient();
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadType, setUploadType] = useState("passport");
+  const [reviewDocuments, setReviewDocuments] = useState<{id:number;name:string}[]>([]);
+  const reviewRequests = useQuery<{data:{id:number;documentId:number;name:string}[]}>({
+    queryKey:["student-document-review-requests",user?.id],
+    queryFn:async()=>{
+      const response=await customFetch<{data:{id:number;documentId:number;name:string}[]}>("/api/students/me/document-intake/requests");
+      if(!Array.isArray(response?.data)||response.data.length>50||response.data.some(row=>!Number.isSafeInteger(row.id)||!Number.isSafeInteger(row.documentId)||typeof row.name!=="string"))throw new Error("INTAKE_UNAVAILABLE");
+      return response;
+    },enabled:!!studentProfile?.id,retry:false,
+  });
 
   const { data: applicationsResp } = useQuery<any>({
     queryKey: ["student-applications-for-checklist"],
@@ -628,7 +637,20 @@ function StudentDocumentsTab({ user, studentProfile }: { user: any; studentProfi
     queryFn: () => customFetch("/api/documents"),
   });
 
+  const openedReviewLink = useRef("");
+  useEffect(() => {
+    const raw=new URLSearchParams(window.location.search).get("reviewDoc");
+    if(!raw||!/^([1-9][0-9]*)$/.test(raw)||!Number.isSafeInteger(Number(raw))||!user?.id)return;
+    const key=`${user.id}:${raw}`;
+    if(openedReviewLink.current===key)return;
+    const doc=documents.find(document=>document.id===Number(raw));
+    if(!doc)return;
+    openedReviewLink.current=key;
+    setReviewDocuments([{id:doc.id,name:doc.name}]);setUploadOpen(true);
+  },[documents,user?.id]);
+
   function openUpload() {
+    setReviewDocuments([]);
     setUploadType("passport");
     const first = (user?.firstName ?? "").toLowerCase();
     const last = (user?.lastName ?? "").toLowerCase();
@@ -638,6 +660,7 @@ function StudentDocumentsTab({ user, studentProfile }: { user: any; studentProfi
   const [pendingForApplicationId, setPendingForApplicationId] = useState<number | null>(null);
   const [pendingForNoteId, setPendingForNoteId] = useState<number | null>(null);
   function openUploadForRequest(row: any) {
+    setReviewDocuments([]);
     const first = (user?.firstName ?? "").toLowerCase();
     const last = (user?.lastName ?? "").toLowerCase();
     setPendingForApplicationId(typeof row?.applicationId === "number" ? row.applicationId : null);
@@ -691,6 +714,14 @@ function StudentDocumentsTab({ user, studentProfile }: { user: any; studentProfi
       )}
 
       {studentProfile?.id && <PendingMissingDocRequests onUploadFor={openUploadForRequest} />}
+      {!!reviewRequests.data?.data?.length && <section className="rounded-xl border p-4 mb-4 space-y-3" aria-label={t("studentIntake.review")}>
+        <h3 className="font-semibold text-sm">{t("studentIntake.review")}</h3>
+        <div className="max-h-60 overflow-y-auto space-y-3">{reviewRequests.data.data.map(request=><div key={request.id} className="flex flex-wrap gap-2 items-center justify-between text-sm">
+          <span className="min-w-0 break-words">{request.name}</span>
+          <Button size="sm" variant="outline" onClick={()=>{setReviewDocuments([{id:request.documentId,name:request.name}]);setUploadOpen(true);}}>{t("studentIntake.read")}</Button>
+        </div>)}</div>
+      </section>}
+      {reviewRequests.isError && <div role="alert" className="mb-4 text-sm text-destructive">{t("studentIntake.unavailable")} <Button variant="outline" size="sm" onClick={()=>reviewRequests.refetch()}>{t("common.retry")}</Button></div>}
 
       {isLoading ? (
         <div className="space-y-3">
@@ -726,6 +757,7 @@ function StudentDocumentsTab({ user, studentProfile }: { user: any; studentProfi
                   <td className="px-4 py-3 font-medium">{doc.name}</td>
                   <td className="px-4 py-3 text-muted-foreground">{typeLabel}</td>
                   <td className="px-4 py-3">
+                    {["application/pdf","image/jpeg","image/png"].includes(doc.mimeType)&&<Button size="sm" variant="ghost" onClick={()=>{setReviewDocuments([{id:doc.id,name:doc.name}]);setUploadOpen(true);}}>{t("studentIntake.read")}</Button>}
                     <Badge className={`capitalize text-xs px-2 py-0.5 border-0 rounded-full ${
                       doc.status === "approved" ? "bg-green-500/10 text-green-600" :
                       doc.status === "rejected" ? "bg-red-500/10 text-red-600" :
@@ -762,7 +794,7 @@ function StudentDocumentsTab({ user, studentProfile }: { user: any; studentProfi
         </div>
       )}
 
-      <StudentDocumentIntake open={uploadOpen} onClose={()=>{setUploadOpen(false);setPendingForApplicationId(null);setPendingForNoteId(null);}} initialType={uploadType} applicationId={pendingForApplicationId||undefined} noteId={pendingForNoteId||undefined} />
+      <StudentDocumentIntake open={uploadOpen} onClose={()=>{setUploadOpen(false);setPendingForApplicationId(null);setPendingForNoteId(null);setReviewDocuments([]);}} existingDocuments={reviewDocuments} initialType={uploadType} applicationId={pendingForApplicationId||undefined} noteId={pendingForNoteId||undefined} />
 
     </Card>
   );
