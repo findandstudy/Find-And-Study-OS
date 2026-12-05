@@ -3494,6 +3494,8 @@ async function seedClaudeIntegration() {
   const { startWorkPipelineReminderWorker } = await import("./lib/workPipelineReminderWorker");
   const stopWorkPipelineReminders = startWorkPipelineReminderWorker();
   const stopLegacyNotificationOutbox = startLegacyNotificationOutbox();
+  const { startAlternativePreparation } = await import("./lib/alternativePreparation");
+  const stopAlternativePreparation = startAlternativePreparation();
 
   serveStaticFrontend();
 
@@ -3543,6 +3545,7 @@ async function seedClaudeIntegration() {
       }
     }
     stopLegacyNotificationOutbox();
+    await stopAlternativePreparation();
     if (stopWorkPipelineReminders) await stopWorkPipelineReminders();
     try { await weatherBackgroundJobs.shutdown(); } catch {
       console.error("[shutdown] Weather scheduler shutdown failed");

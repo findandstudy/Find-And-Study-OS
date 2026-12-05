@@ -11985,6 +11985,13 @@
     "recorded": "Votre réponse a été enregistrée.",
     "comparable": "Devise et période de frais comparables",
     "separate": "Devise ou période différente ; comparer séparément",
-    "continue": "Continuer vers le programme"
+    "continue": "Continuer vers le programme",
+    "preparationNotice": "Automatically prepared draft. Refresh the preview and approve before sharing. No message has been sent.",
+    "preparation_queued": "Preparation queued",
+    "preparation_ready": "Draft ready",
+    "preparation_empty": "No verified compatible alternatives",
+    "preparation_limited": "Search limit reached; manual review required",
+    "preparation_cancelled": "Case changed; preparation stopped",
+    "preparation_dead": "Preparation could not finish; use manual preview"
   }
 }

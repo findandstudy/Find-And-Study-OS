@@ -11985,6 +11985,13 @@
     "recorded": "Your response has been recorded.",
     "comparable": "Comparable currency and fee period",
     "separate": "Different currency or fee period; compare separately",
-    "continue": "Continue to program"
+    "continue": "Continue to program",
+    "preparationNotice": "Automatically prepared draft. Refresh the preview and approve before sharing. No message has been sent.",
+    "preparation_queued": "Preparation queued",
+    "preparation_ready": "Draft ready",
+    "preparation_empty": "No verified compatible alternatives",
+    "preparation_limited": "Search limit reached; manual review required",
+    "preparation_cancelled": "Case changed; preparation stopped",
+    "preparation_dead": "Preparation could not finish; use manual preview"
   }
 }
