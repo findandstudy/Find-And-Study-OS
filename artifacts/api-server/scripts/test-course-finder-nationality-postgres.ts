@@ -125,6 +125,14 @@ try {
   await writeFile("/tmp/nationality-search-widget.html", html);
   for (const script of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(script[1]);
   check("generated widget has mandatory first nationality control", html.includes('id="ew-f-nationality"') && html.includes("NS.nationality"), true);
+  for (const mode of ["lead_form", "application_only"] as const) {
+    await db.update(embedWidgetsTable).set({ mode }).where(eq(embedWidgetsTable.id, widget.id));
+    const response = await fetch(origin + embed + `/widget?t=${token}`);
+    check(`${mode} generated successfully`, response.status, 200);
+    const generated = await response.text();
+    for (const script of generated.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(script[1]);
+    await writeFile(`/tmp/nationality-search-widget-${mode}.html`, generated);
+  }
   console.log(JSON.stringify({ passed: checks.length, checks, externalRequests: 0 }));
 } finally {
   globalThis.fetch = realFetch;

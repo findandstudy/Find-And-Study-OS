@@ -24,7 +24,7 @@ const countries = [{ code: "PK", name: "Pakistan" }, { code: "TR", name: "Türki
 const program = { id: 101, name: "TEST Nationality Engineering", universityId: 201, universityName: "TEST Nationality University", country: "Türkiye", city: "Istanbul", degree: "Bachelor", language: "English", duration: "4 Years", tuitionFee: 10000, discountedFee: null, currency: "USD", feeType: "Per Year", universityType: "Private", universityStatus: "open", scholarship: 0, intakes: "September", tuition: { status: "unverified", amount: null, currency: null } };
 const facets = { countries: ["Türkiye"], cities: ["Istanbul"], universityTypes: ["Private"], universities: [{ id: 201, name: program.universityName }], degrees: ["Bachelor"], languages: ["English"], fields: [], feeRange: { min: 10000, max: 10000 } };
 try {
-  for (const [role, locale, width, known] of [[null, "en", 1440, false], ["student", "tr", 390, true], ["agent", "ar", 390, false]]) {
+  for (const [role, locale, width, known] of [[null, "en", 1440, false], [null, "tr", 390, false], ["student", "tr", 390, true], ["agent", "ar", 390, false], ["staff", "en", 1440, false], ["super_admin", "en", 1440, false]]) {
     const page = await browser.newPage({ viewport: { width, height: 950 } });
     const errors = [], writes = [], reads = [];
     page.setDefaultTimeout(15000);
@@ -40,6 +40,7 @@ try {
         else { status = 401; body = { error: "Unauthorized" }; }
       } else if (url.pathname === "/api/course-finder/applicant-context") body = { schemaVersion: 1, authorizationEffect: "NONE", countries, nationalityCode: known ? "PK" : null, source: known ? "student" : "missing" };
       else if (url.pathname === "/api/course-finder" || url.pathname === "/api/course-finder/filters") {
+        assert.equal(url.searchParams.has("enrollmentFee"),false,"removed filter must not survive in outgoing search or facet queries");
         reads.push(url.searchParams);
         assert.equal(url.searchParams.get("applicationSearch"), "1");
         assert.equal(url.searchParams.get("nationalityCode"), "PK");
@@ -54,13 +55,31 @@ try {
       }
       await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     });
-    await page.goto(base + (role ? `/${role}/course-finder` : `/${locale}/programs`));
+    await page.goto(base + (role ? `/${role === "super_admin" ? "staff" : role}/course-finder?enrollmentFee=with` : `/${locale}/programs?enrollmentFee=with`));
     const nationality = page.locator("[data-applicant-nationality] select");
     await nationality.waitFor();
+    assert.equal(await page.getByText("Any enrolment fee",{exact:true}).count(),0,"removed filter is absent");
+    if(locale==="en"&&!known) assert.equal(await nationality.locator('option[value=""]').textContent(),"All Nationalities");
+    assert.equal(await page.locator('[data-applicant-nationality] label span').evaluate(element=>element.classList.contains("text-destructive")),true,"required asterisk must use the red design token");
+    assert.deepEqual(await nationality.locator("option").evaluateAll(items => items.map(item => item.value)), ["", "PK", "TR"], "choices must match the system applicant-context catalog exactly");
+    assert.equal(await nationality.evaluate(element => {
+      const field = element.closest("[data-applicant-nationality]");
+      return field?.parentElement?.classList.contains("grid") && field.parentElement.firstElementChild === field;
+    }), true, "nationality must be the first field inside the shared filter grid");
+
     if (known) { await page.waitForFunction(() => document.querySelector("[data-applicant-nationality] select")?.value === "PK"); assert.equal(await nationality.isDisabled(), true); }
     else { assert.equal(reads.length, 0, "no applicant search before nationality"); await nationality.selectOption("PK"); }
     await page.getByText(program.name, { exact: true }).first().waitFor();
     assert.ok(reads.length > 0);
+    if (role && width >= 1024) {
+      const geometry=await page.locator('[data-testid="course-finder-results-toolbar"]').evaluate(element=>({
+        sameRow:Math.abs(element.getBoundingClientRect().bottom-element.previousElementSibling.getBoundingClientRect().bottom)<2,
+        atInlineEnd:getComputedStyle(element).justifyContent==="flex-end",
+        hasThreeColumns:getComputedStyle(element).gridColumnEnd==="span 3"
+      }));
+      assert.deepEqual(geometry,{sameRow:true,atInlineEnd:true,hasThreeColumns:true},"toolbar must use the free right-hand cells beside the tuition filter");
+    }
+
     if (!known) {
       await nationality.selectOption("");
       await page.waitForFunction(() => !document.body.textContent.includes("TEST Nationality Engineering"));
@@ -97,6 +116,10 @@ try {
   });
   await widgetPage.goto(base + "/widget-fixture");
   await widgetPage.locator("#ew-f-nationality").waitFor();
+  assert.equal(await widgetPage.locator("#ew-f-enrollmentFee").count(),0);
+  assert.equal(await widgetPage.locator("#ew-f-nationality").evaluate(element => element.closest(".ew-filters")?.firstElementChild === element.parentElement), true);
+  assert.deepEqual(await widgetPage.locator("#ew-f-nationality option").evaluateAll(items => items.map(item => item.value)), ["", "PK", "TR"]);
+
   assert.equal(widgetSearches.length, 0, "widget must not query options before nationality");
   await widgetPage.locator("#ew-f-nationality").selectOption("PK");
   await widgetPage.getByText(program.name, { exact: true }).first().waitFor();
@@ -105,4 +128,24 @@ try {
   await widgetPage.screenshot({ path: "/tmp/course-finder-nationality-browser/widget-en-390.png", fullPage: true });
   console.log(JSON.stringify({ role: "generated-widget", width: 390, mandatoryNationality: true, externalRequests: 0, businessWrites: 0, errors: widgetErrors }));
   await widgetPage.close();
+  for (const mode of ["lead_form", "application_only"]) {
+    const formHtml = await readFile(`/tmp/nationality-search-widget-${mode}.html`, "utf8");
+    const page = await browser.newPage({ viewport: { width:390, height:950 } });
+    const errors=[];let contextReads=0; page.on("pageerror", error=>errors.push(error.message));
+    await page.route("**/*", async route => {
+      const url=new URL(route.request().url());
+      if(url.origin===base && url.pathname==="/form-fixture") { await route.fulfill({status:200,contentType:"text/html",body:formHtml});return; }
+      assert.equal(route.request().method(),"GET","form loading must not write data");
+      if(url.pathname.endsWith("/config")) await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({mode,presetFilters:{},lockedFilters:[],hiddenFilters:[]})});
+      else if(url.pathname.endsWith("/applicant-context")) { contextReads++;await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({countries,nationalityCode:null,source:"missing"})}); }
+      else await route.abort();
+    });
+    await page.goto(base+"/form-fixture");
+    await page.locator('input[name="firstName"]').waitFor();
+    assert.equal(contextReads,1,"standalone forms must load the system catalog before rendering");
+    assert.ok(formHtml.includes("applicantContext.countries[ni].name"),"review nationality options share the fetched catalog");
+    assert.ok(!formHtml.includes("var NATIONALITIES="),"no independent nationality list may be embedded");
+    assert.deepEqual(errors,[]);await page.close();
+    console.log(JSON.stringify({mode,systemCatalog:true,businessWrites:0,errors}));
+  }
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

@@ -11970,7 +11970,8 @@
     "explanation": "Pilih kewarganegaraan pemohon terlebih dahulu. Ketentuan yang belum diverifikasi perlu ditinjau.",
     "profile": "Dari profil siswa. Ubah kewarganegaraan di Profil Saya.",
     "error": "Data pemohon tidak dapat dimuat.",
-    "record": "Menggunakan kewarganegaraan dari catatan calon siswa."
+    "record": "Menggunakan kewarganegaraan dari catatan calon siswa.",
+    "allNationalities": "Semua kewarganegaraan"
   },
   "applicationAlternatives": {
     "title": "Program alternatif",

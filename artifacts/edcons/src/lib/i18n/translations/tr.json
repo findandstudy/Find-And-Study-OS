@@ -11969,7 +11969,8 @@
     "explanation": "Önce başvuranın uyruğunu seçin. Doğrulanmamış kabul koşulları inceleme gerektirir.",
     "profile": "Öğrenci profilinden alındı. Uyruğu My Profile bölümünden değiştirebilirsiniz.",
     "error": "Başvuran bilgisi yüklenemedi.",
-    "record": "Lead kaydındaki uyruk kullanılıyor."
+    "record": "Lead kaydındaki uyruk kullanılıyor.",
+    "allNationalities": "Tüm Uyruklar"
   },
   "applicationAlternatives": {
     "title": "Alternatif programlar",

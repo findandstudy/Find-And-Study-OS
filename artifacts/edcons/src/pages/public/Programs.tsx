@@ -1,4 +1,3 @@
-import { ApplicantNationalityFilter } from "@/components/ApplicantNationalityFilter";
 import { useApplicantNationality } from "@/hooks/use-applicant-nationality";
 import "./programDirectory.css";
 import { lazy, Suspense, useState, useEffect, useCallback, useRef, useMemo } from "react";
@@ -123,7 +122,6 @@ export default function Programs() {
   const [level, setLevel] = useState<string[]>(() => initialQueryValues("level"));
   const [language, setLanguage] = useState<string[]>(() => initialQueryValues("language"));
   const [field, setField] = useState<string[]>(() => initialQueryValues("field"));
-  const [enrollmentFee, setEnrollmentFee] = useState<string[]>(() => initialQueryValues("enrollmentFee"));
   const [feeMin, setFeeMin] = useState("");
   const [feeMax, setFeeMax] = useState("");
   const [programResults, setPrograms] = useState<Program[]>([]);
@@ -219,11 +217,10 @@ export default function Programs() {
     if (level.length) p.set("level", level.join(","));
     if (language.length) p.set("language", language.join(","));
     if (field.length) p.set("field", field.join(","));
-    if (enrollmentFee.length === 1) p.set("enrollmentFee", enrollmentFee[0]);
     if (debouncedFeeMin) p.set("feeMin", debouncedFeeMin);
     if (debouncedFeeMax) p.set("feeMax", debouncedFeeMax);
     return p.toString();
-  }, [debouncedSearch, country, city, universityType, universityId, level, language, field, enrollmentFee, debouncedFeeMin, debouncedFeeMax, applicantNationality.params]);
+  }, [debouncedSearch, country, city, universityType, universityId, level, language, field, debouncedFeeMin, debouncedFeeMax, applicantNationality.params]);
 
   useEffect(() => {
     // Let the first result page settle before loading the seven cascading
@@ -283,7 +280,6 @@ export default function Programs() {
       if (level.length) params.set("level", level.join(","));
       if (language.length) params.set("language", language.join(","));
       if (field.length) params.set("field", field.join(","));
-      if (enrollmentFee.length === 1) params.set("enrollmentFee", enrollmentFee[0]);
       const requestedProgramId = initialQueryValues("programId")[0];
       if (requestedProgramId && /^\d{1,10}$/.test(requestedProgramId)) {
         params.set("programId", requestedProgramId);
@@ -311,7 +307,7 @@ export default function Programs() {
       setIsLoading(false);
       setHasLoadedInitialPrograms(true);
     }
-  }, [page, debouncedSearch, country, city, universityType, universityId, level, language, field, enrollmentFee, debouncedFeeMin, debouncedFeeMax, lang, applicantNationality.ready, applicantNationality.params]);
+  }, [page, debouncedSearch, country, city, universityType, universityId, level, language, field, debouncedFeeMin, debouncedFeeMax, lang, applicantNationality.ready, applicantNationality.params]);
 
   useEffect(() => { const abort = new AbortController(); void fetchPrograms(abort.signal); return () => abort.abort(); }, [fetchPrograms]);
   useEffect(() => { setPage(1); setProposalPrograms(new Map()); setApplyProgram(null); }, [applicantNationality.params]);
@@ -325,7 +321,6 @@ export default function Programs() {
     setLevel([]);
     setLanguage([]);
     setField([]);
-    setEnrollmentFee([]);
     setFeeMin("");
     setFeeMax("");
     setSearch("");
@@ -349,11 +344,11 @@ export default function Programs() {
     <>
       <div className="programs-directory"><section id="program-directory" aria-label={t("nav.programs")} className="programs-directory-search scroll-mt-28">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-4 rounded-2xl border bg-card p-5"><ApplicantNationalityFilter value={applicantNationality} /></div>
           <PublicProgramFilters
+            applicantNationality={applicantNationality}
             filters={filters}
-            selection={{ country, city, universityType, universityId, level, language, field, enrollmentFee, feeMin, feeMax }}
-            onSelect={(key, values) => ({ country: setCountry, city: setCity, universityType: setUniversityType, universityId: setUniversityId, level: setLevel, language: setLanguage, field: setField, enrollmentFee: setEnrollmentFee })[key](values)}
+            selection={{ country, city, universityType, universityId, level, language, field, feeMin, feeMax }}
+            onSelect={(key, values) => ({ country: setCountry, city: setCity, universityType: setUniversityType, universityId: setUniversityId, level: setLevel, language: setLanguage, field: setField })[key](values)}
             onFeeChange={(key, value) => key === "feeMin" ? setFeeMin(value) : setFeeMax(value)}
             search={search} onSearchChange={setSearch} onClear={clearAllFilters} total={total}
           />

@@ -11969,7 +11969,8 @@
     "explanation": "Selecione primeiro a nacionalidade do candidato. Condições não verificadas exigem revisão.",
     "profile": "Do perfil do estudante. Altere a nacionalidade em Meu perfil.",
     "error": "Não foi possível carregar os dados do candidato.",
-    "record": "É utilizada a nacionalidade do registro do contato."
+    "record": "É utilizada a nacionalidade do registro do contato.",
+    "allNationalities": "Todas as nacionalidades"
   },
   "applicationAlternatives": {
     "title": "Programas alternativos",

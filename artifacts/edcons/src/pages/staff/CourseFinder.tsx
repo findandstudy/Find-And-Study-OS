@@ -151,7 +151,6 @@ type Filters = {
   search: string;
   feeMin: string;
   feeMax: string;
-  enrollmentFee: "" | "with" | "without";
 };
 
 type CourseFinderPage = {
@@ -231,7 +230,7 @@ export default function CourseFinder() {
   const resolveProposalDocMeta = useResolveDocMeta();
   const [filters, setFilters] = useState<Filters>({
     country: [], city: [], universityType: [], universityId: [],
-    level: [], language: [], field: [], search: "", feeMin: "", feeMax: "", enrollmentFee: "",
+    level: [], language: [], field: [], search: "", feeMin: "", feeMax: "",
   });
   // Text and numeric inputs update immediately in the UI, but wait briefly
   // before changing the server query. This prevents one list request plus
@@ -317,7 +316,6 @@ export default function CourseFinder() {
     if (debouncedSearch) p.set("search", debouncedSearch);
     if (debouncedFeeMin) p.set("feeMin", debouncedFeeMin);
     if (debouncedFeeMax) p.set("feeMax", debouncedFeeMax);
-    if (filters.enrollmentFee) p.set("enrollmentFee", filters.enrollmentFee);
     return p.toString();
   }, [filters, debouncedSearch, debouncedFeeMin, debouncedFeeMax, applicantNationality.params]);
 
@@ -479,7 +477,6 @@ export default function CourseFinder() {
     if (filters.search) allParams.set("search", filters.search);
     if (filters.feeMin) allParams.set("feeMin", filters.feeMin);
     if (filters.feeMax) allParams.set("feeMax", filters.feeMax);
-    if (filters.enrollmentFee) allParams.set("enrollmentFee", filters.enrollmentFee);
     return allParams;
   }
 
@@ -699,13 +696,13 @@ export default function CourseFinder() {
   }
 
   function clearFilters() {
-    setFilters({ country: [], city: [], universityType: [], universityId: [], level: [], language: [], field: [], search: "", feeMin: "", feeMax: "", enrollmentFee: "" });
+    setFilters({ country: [], city: [], universityType: [], universityId: [], level: [], language: [], field: [], search: "", feeMin: "", feeMax: "" });
     setPage(1);
     setSelectedIds(new Set());
     setPdfMarkup(0);
   }
 
-  const hasActiveFilters = filters.country.length || filters.city.length || filters.universityType.length || filters.universityId.length || filters.level.length || filters.language.length || filters.field.length || filters.search || filters.feeMin || filters.feeMax || filters.enrollmentFee;
+  const hasActiveFilters = filters.country.length || filters.city.length || filters.universityType.length || filters.universityId.length || filters.level.length || filters.language.length || filters.field.length || filters.search || filters.feeMin || filters.feeMax;
 
   function handleSort(field: string) {
     if (sortField === field) {
@@ -783,7 +780,6 @@ export default function CourseFinder() {
         if (filters.search) allParams.set("search", filters.search);
         if (filters.feeMin) allParams.set("feeMin", filters.feeMin);
         if (filters.feeMax) allParams.set("feeMax", filters.feeMax);
-        if (filters.enrollmentFee) allParams.set("enrollmentFee", filters.enrollmentFee);
         const allData = await apiFetch(`${BASE_URL}/api/course-finder?${allParams.toString()}`) as { data: Program[] };
         exportPrograms = allData.data;
       } catch {}
@@ -830,7 +826,6 @@ export default function CourseFinder() {
         </div>
 
         <div className="bg-card rounded-2xl border p-4 space-y-4">
-          <ApplicantNationalityFilter value={applicantNationality} />
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
@@ -842,6 +837,7 @@ export default function CourseFinder() {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            <ApplicantNationalityFilter value={applicantNationality} />
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">{t("courseFinderPage.country")}</Label>
               <MultiSelectFilter
@@ -939,24 +935,7 @@ export default function CourseFinder() {
               </div>
             </div>
 
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">{t("catalogPage.enrollmentFee")}</Label>
-              <Select
-                value={filters.enrollmentFee || "all"}
-                onValueChange={value => handleFilterChange("enrollmentFee", value === "all" ? "" : value)}
-              >
-                <SelectTrigger className="h-9 rounded-lg text-sm">
-                  <SelectValue placeholder={t("programs.anyEnrolmentFee")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{t("programs.anyEnrolmentFee")}</SelectItem>
-                  <SelectItem value="with">{t("programs.withEnrolmentFee")}</SelectItem>
-                  <SelectItem value="without">{t("programs.withoutEnrolmentFee")}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-          <div className="col-span-full flex min-w-0 flex-wrap items-center gap-2 self-end lg:col-span-3" data-testid="course-finder-results-toolbar">
+          <div className="col-span-full flex min-w-0 flex-wrap items-center justify-end gap-2 self-end lg:col-span-3" data-testid="course-finder-results-toolbar">
               <div
                 className="inline-flex h-9 items-center overflow-hidden rounded-xl border border-border/70 bg-muted/50 p-0.5 shadow-sm"
                 role="group"

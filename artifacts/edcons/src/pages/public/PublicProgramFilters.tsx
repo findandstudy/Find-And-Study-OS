@@ -1,3 +1,5 @@
+import { ApplicantNationalityFilter } from "@/components/ApplicantNationalityFilter";
+import type { useApplicantNationality } from "@/hooks/use-applicant-nationality";
 import { useId, useState } from "react";
 import { Search, SlidersHorizontal, ChevronUp, ChevronDown, Globe2, MapPin, Building2, GraduationCap, BookOpen, Languages, Award, DollarSign, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -12,23 +14,24 @@ export type PublicProgramFacets = {
 };
 export type PublicProgramSelection = {
   country: string[]; city: string[]; universityType: string[]; universityId: string[];
-  level: string[]; language: string[]; field: string[]; enrollmentFee: string[]; feeMin: string; feeMax: string;
+  level: string[]; language: string[]; field: string[]; feeMin: string; feeMax: string;
 };
 type MultiKey = Exclude<keyof PublicProgramSelection, "feeMin" | "feeMax">;
 
 /** The existing public Programs controls, shared without owning query/business logic. */
-export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange, search, onSearchChange, onClear, total, universityLocked = false, lockedLocationKeys = [], feeHint }: {
+export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange, search, onSearchChange, onClear, total, universityLocked = false, lockedLocationKeys = [], feeHint, applicantNationality }: {
   filters: PublicProgramFacets; selection: PublicProgramSelection;
+  applicantNationality?: ReturnType<typeof useApplicantNationality>;
   onSelect: (key: MultiKey, values: string[]) => void;
   onFeeChange: (key: "feeMin" | "feeMax", value: string) => void;
   search: string; onSearchChange: (value: string) => void;
   onClear: () => void; total: number; universityLocked?: boolean; lockedLocationKeys?: MultiKey[]; feeHint?: string;
 }) {
   const { t } = useI18n();
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(Boolean(applicantNationality && !applicantNationality.ready));
   const panelId = useId();
   const locked = new Set<MultiKey>(universityLocked ? ["country", "city", "universityType", "universityId"] : lockedLocationKeys);
-  const allKeys: Array<keyof PublicProgramSelection> = ["country", "city", "universityType", "universityId", "level", "language", "field", "enrollmentFee", "feeMin", "feeMax"];
+  const allKeys: Array<keyof PublicProgramSelection> = ["country", "city", "universityType", "universityId", "level", "language", "field", "feeMin", "feeMax"];
   const activeKeys = allKeys.filter(key => !locked.has(key as MultiKey));
   const activeCount = activeKeys.filter(key => selection[key].length > 0).length;
   const hasFilters = activeCount > 0 || search.length > 0;
@@ -42,7 +45,6 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
     { key: "level", label: "programs.filterLevel", placeholder: "programs.allLevels", Icon: BookOpen, options: filters.degrees.map(value => ({ value, label: value })) },
     { key: "language", label: "programs.filterLanguage", placeholder: "programs.allLanguages", Icon: Languages, options: filters.languages.map(value => ({ value, label: value })) },
     { key: "field", label: "programs.filterField", placeholder: "programs.allFields", Icon: Award, options: filters.fields.map(value => ({ value, label: value })) },
-    { key: "enrollmentFee", label: "catalogPage.enrollmentFee", placeholder: "programs.anyEnrolmentFee", Icon: DollarSign, options: Array.from([{ value: "with", label: t("programs.withEnrolmentFee") }, { value: "without", label: t("programs.withoutEnrolmentFee") }]) },
   ] as const;
   const control = (item: typeof locationControls[number] | typeof programControls[number]) => <div key={item.key} className="space-y-1.5 min-w-0" role="group" aria-label={t(item.label)}>
     <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><item.Icon className="w-3 h-3" aria-hidden="true" />{t(item.label)}</span>
@@ -64,8 +66,9 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
     {showFilters && <div>
       <div id={panelId} className="pt-5 space-y-4">
         <div className="h-px bg-gradient-to-r from-transparent via-border/60 to-transparent" />
-        {locationControls.some(item => !locked.has(item.key)) && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3">{locationControls.filter(item => !locked.has(item.key)).map(control)}</div>}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3">
+          {applicantNationality && <ApplicantNationalityFilter value={applicantNationality} />}
+          {locationControls.filter(item => !locked.has(item.key)).map(control)}
           {programControls.map(control)}
           <div className="space-y-1.5 min-w-0">
             <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><DollarSign className="w-3 h-3" aria-hidden="true" />{t("programs.filterTuitionFee")}</span>

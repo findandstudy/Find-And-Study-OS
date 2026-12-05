@@ -4227,7 +4227,6 @@ function generateWidgetHTML(slug: string, baseUrl: string, widget: any, docMeta:
   const safeMode = VALID_MODES.includes(widget.mode) ? widget.mode : "combined";
   const leadCopy = getEmbedLeadFormCopy(locale);
 
-  const NATIONALITIES = ["Afghanistan","Albania","Algeria","Andorra","Angola","Antigua and Barbuda","Argentina","Armenia","Australia","Austria","Azerbaijan","Bahamas","Bahrain","Bangladesh","Barbados","Belarus","Belgium","Belize","Benin","Bhutan","Bolivia","Bosnia and Herzegovina","Botswana","Brazil","Brunei","Bulgaria","Burkina Faso","Burundi","Cabo Verde","Cambodia","Cameroon","Canada","Central African Republic","Chad","Chile","China","Colombia","Comoros","Congo","Costa Rica","Croatia","Cuba","Cyprus","Czech Republic","Denmark","Djibouti","Dominican Republic","East Timor","Ecuador","Egypt","El Salvador","Equatorial Guinea","Eritrea","Estonia","Eswatini","Ethiopia","Fiji","Finland","France","Gabon","Gambia","Georgia","Germany","Ghana","Greece","Grenada","Guatemala","Guinea","Guyana","Haiti","Honduras","Hungary","Iceland","India","Indonesia","Iran","Iraq","Ireland","Israel","Italy","Ivory Coast","Jamaica","Japan","Jordan","Kazakhstan","Kenya","Kiribati","Kosovo","Kuwait","Kyrgyzstan","Laos","Latvia","Lebanon","Liberia","Libya","Liechtenstein","Lithuania","Luxembourg","Madagascar","Malawi","Malaysia","Maldives","Mali","Malta","Marshall Islands","Mauritania","Mauritius","Mexico","Micronesia","Moldova","Monaco","Mongolia","Montenegro","Morocco","Mozambique","Myanmar","Namibia","Nauru","Nepal","Netherlands","New Zealand","Nicaragua","Niger","Nigeria","North Korea","North Macedonia","Norway","Oman","Pakistan","Palau","Palestine","Panama","Papua New Guinea","Paraguay","Peru","Philippines","Poland","Portugal","Qatar","Romania","Russia","Rwanda","Saint Kitts and Nevis","Saint Lucia","Samoa","San Marino","São Tomé and Príncipe","Saudi Arabia","Senegal","Serbia","Seychelles","Sierra Leone","Singapore","Slovakia","Slovenia","Solomon Islands","Somalia","South Africa","South Korea","South Sudan","Spain","Sri Lanka","Sudan","Suriname","Sweden","Switzerland","Syria","Tajikistan","Tanzania","Thailand","Togo","Tonga","Trinidad and Tobago","Tunisia","Turkey","Turkmenistan","Tuvalu","Uganda","Ukraine","United Arab Emirates","United Kingdom","United States","Uruguay","Uzbekistan","Vanuatu","Venezuela","Vietnam","Yemen","Zambia","Zimbabwe"];
 
   return `<!DOCTYPE html>
 <html lang="${locale}" dir="${leadCopy.dir}">
@@ -4615,7 +4614,7 @@ function enforceDocGate(){
 }
 var aiResult=null;
 var extractedFields={};
-var NATIONALITIES=${JSON.stringify(NATIONALITIES)};
+
 // Comprehensive ITU-T E.164 country dialing codes for the custom flag dropdown.
 // Sorted alphabetically by display name; the dropdown's search input handles
 // selection. Tuples are [code, isoAlpha2, displayName]. Flags rendered via
@@ -5096,7 +5095,6 @@ function init(){
     if(Number.isInteger(defaultUniversityId)&&defaultUniversityId>0){
       userFilters.universityId=String(defaultUniversityId);
     }
-    if(MODE==='lead_form'||MODE==='application_only'){loadPrograms();return;}
     return fetchJSON(API+'/applicant-context').then(function(context){
       applicantContext=context;applicantNationality=context.nationalityCode||'';loadPrograms();
     });
@@ -5211,9 +5209,9 @@ function renderFilters(){
   var locked=config.lockedFilters||[];
   var hidden=config.hiddenFilters||[];
   var h='<div class="ew-filters">';
-  h+='<div class="ew-filter-group" style="min-width:200px"><label for="ew-f-nationality">'+esc(NS.nationality)+' *</label><select id="ew-f-nationality" required'+(applicantContext.source==='student'||applicantContext.source==='lead'?' disabled':'')+'><option value="">'+esc(NS.choose)+'</option>';
+  h+='<div class="ew-filter-group"><label for="ew-f-nationality">'+esc(NS.nationality)+' <span aria-hidden="true" style="color:#ef172f">*</span></label><select id="ew-f-nationality" required'+(applicantContext.source==='student'||applicantContext.source==='lead'?' disabled':'')+'><option value="">'+esc(NS.allNationalities)+'</option>';
   (applicantContext.countries||[]).forEach(function(c){h+='<option value="'+esc(c.code)+'"'+(applicantNationality===c.code?' selected':'')+'>'+esc(c.name)+'</option>';});
-  h+='</select><small>'+esc(applicantContext.source==='student'?NS.profile:applicantContext.source==='lead'?NS.record:NS.explanation)+'</small></div>';
+  h+='</select><small'+(applicantContext.source==='student'||applicantContext.source==='lead'?'':' style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0"')+'>'+esc(applicantContext.source==='student'?NS.profile:applicantContext.source==='lead'?NS.record:NS.explanation)+'</small></div>';
 
   h+='<div class="ew-filter-group" style="min-width:200px"><label>Search</label><input type="text" id="ew-search" placeholder="Search programs..." value="'+esc(userFilters.search||'')+'"></div>';
 
@@ -5545,7 +5543,7 @@ function renderFormContent(prog){
     var natIsAi=!!extractedFields.nationality;
     var natStyle=natIsAi?'border-color:#22c55e;background:#f0fdf4':'';
     var natOpts='<option value="">Select nationality...</option>';
-    for(var ni=0;ni<NATIONALITIES.length;ni++){var nc=NATIONALITIES[ni];natOpts+='<option value="'+esc(nc)+'"'+(natVal===nc?' selected':'')+'>'+esc(nc)+'</option>';}
+    for(var ni=0;ni<applicantContext.countries.length;ni++){var nc=applicantContext.countries[ni].name;natOpts+='<option value="'+esc(nc)+'"'+(natVal===nc?' selected':'')+'>'+esc(nc)+'</option>';}
     h+='<div class="ew-form-group"><label>Nationality *'+(natIsAi?' <span style="color:#22c55e;font-size:0.65rem;font-weight:700;margin-left:4px">AI</span>':'')+'</label><select name="nationality" style="'+natStyle+'" required>'+natOpts+'</select></div>';
     h+='<div class="ew-form-group"><label>Desired Level</label><select name="desiredLevel"><option value="">Select...</option><option value="Foundation"'+(fv2.desiredLevel==='Foundation'?' selected':'')+'>Foundation</option><option value="Associate"'+(fv2.desiredLevel==='Associate'?' selected':'')+'>Associate</option><option value="Bachelor"'+(fv2.desiredLevel==='Bachelor'?' selected':'')+'>Bachelor</option><option value="Master"'+(fv2.desiredLevel==='Master'?' selected':'')+'>Master</option><option value="PhD"'+(fv2.desiredLevel==='PhD'?' selected':'')+'>PhD</option></select></div>';
     if(!prog){

@@ -11969,7 +11969,8 @@
     "explanation": "Seleccione primero la nacionalidad del solicitante. Las condiciones no verificadas requieren revisión.",
     "profile": "Del perfil del estudiante. Cambie la nacionalidad en Mi perfil.",
     "error": "No se pudo cargar el contexto del solicitante.",
-    "record": "Se utiliza la nacionalidad del registro del contacto."
+    "record": "Se utiliza la nacionalidad del registro del contacto.",
+    "allNationalities": "Todas las nacionalidades"
   },
   "applicationAlternatives": {
     "title": "Programas alternativos",
