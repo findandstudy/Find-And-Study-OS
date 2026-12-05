@@ -508,7 +508,8 @@
     "welcomeBack": "Bentornato, {name}! Le tue informazioni sono precompilate e i documenti caricati in precedenza verranno riutilizzati per questa applicazione.",
     "docsAlreadyUploaded": "I documenti {count} della tua libreria sono pronti per questa applicazione: non è necessario caricarli nuovamente.",
     "docsAllOnFile": "Tutti i documenti richiesti sono già in archivio. Li riutilizzeremo, non è necessario alcun caricamento.",
-    "nationality": "Nazionalità"
+    "nationality": "Nazionalità",
+    "appDocLabel_eligibility_review": "In attesa di verifica"
   },
   "dashboard": {
     "portal": "Portale",
@@ -11957,5 +11958,9 @@
     "save": "Salva approvazione",
     "refresh": "Aggiorna le impostazioni salvate e ricontrolla.",
     "saved": "Approvazione salvata. Integrazioni invariate."
+  },
+  "applicationEligibility": {
+    "reviewTitle": "Domanda ricevuta per la verifica",
+    "reviewDescription": "Alcuni requisiti richiedono la verifica di un consulente. Questa non è una decisione di ammissione."
   }
 }

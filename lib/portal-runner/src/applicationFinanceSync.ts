@@ -63,22 +63,20 @@ export async function syncApplicationFinance(
       .limit(1);
     if (!app) return null;
 
-    const [[stage], [student], [university]] = await Promise.all([
-      tx.select({
-        variant: pipelineStagesTable.variant,
-        commissionFinanceStatus: pipelineStagesTable.commissionFinanceStatus,
-        serviceFeeFinanceStatus: pipelineStagesTable.serviceFeeFinanceStatus,
-      }).from(pipelineStagesTable).where(and(
-        eq(pipelineStagesTable.entityType, "application"),
-        eq(pipelineStagesTable.key, app.stage),
-      )).limit(1),
-      tx.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName })
-        .from(studentsTable).where(eq(studentsTable.id, app.studentId)).limit(1),
-      app.universityId
-        ? tx.select({ universityType: universitiesTable.universityType }).from(universitiesTable)
-            .where(eq(universitiesTable.id, app.universityId)).limit(1)
-        : Promise.resolve([]),
-    ]);
+    // One transaction has one pg client; avoid concurrent client.query calls.
+    const [stage] = await tx.select({
+      variant: pipelineStagesTable.variant,
+      commissionFinanceStatus: pipelineStagesTable.commissionFinanceStatus,
+      serviceFeeFinanceStatus: pipelineStagesTable.serviceFeeFinanceStatus,
+    }).from(pipelineStagesTable).where(and(
+      eq(pipelineStagesTable.entityType, "application"),
+      eq(pipelineStagesTable.key, app.stage),
+    )).limit(1);
+    const [student] = await tx.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName })
+      .from(studentsTable).where(eq(studentsTable.id, app.studentId)).limit(1);
+    const [university] = app.universityId ? await tx.select({ universityType: universitiesTable.universityType }).from(universitiesTable)
+      .where(eq(universitiesTable.id, app.universityId)).limit(1) : [];
+
 
     const commissionStatus = statusFromStage(stage?.commissionFinanceStatus, stage?.variant);
     const serviceFeeStatus = statusFromStage(stage?.serviceFeeFinanceStatus, stage?.variant);

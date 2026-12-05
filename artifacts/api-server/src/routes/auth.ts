@@ -1,3 +1,5 @@
+import { admissionRuleSelection } from "../lib/applicationEligibilityRepository";
+import { effectiveAdmissionRequirements } from "../lib/applicationEligibilityContext";
 import { rejectInvalidExamScores, loadExams, loadGradingSystems } from "../lib/examCatalog";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { getRateLimitIp } from "../lib/clientIp";
@@ -68,21 +70,7 @@ async function selectedProgramMatchesDeclaration(profile: z.infer<typeof registr
   const [program] = await db.select({
     id: programsTable.id,
     degree: programsTable.degree,
-    nationalityPolicy: universitiesTable.nationalityPolicy,
-    acceptedNationalityCodes: universitiesTable.acceptedNationalityCodes,
-    nationalitySourceUrl: universitiesTable.admissionSourceUrl,
-    nationalityVerifiedAt: universitiesTable.admissionVerifiedAt,
-    nationalityValidUntil: universitiesTable.admissionValidUntil,
-    requiredEducationLevel: sql<string | null>`coalesce(${programsTable.requiredEducationLevel}, ${universitiesTable.defaultRequiredEducationLevel})`,
-    minGradeValue: sql<number | null>`coalesce(${programsTable.minGradeValue}, ${universitiesTable.defaultMinGradeValue})`,
-    gradeScale: sql<string | null>`coalesce(${programsTable.gradeScale}, ${universitiesTable.defaultGradeScale})`,
-    legacyMinGpa: programsTable.minGpa,
-    languageRequirements: sql<unknown>`coalesce(${programsTable.languageRequirements}, ${universitiesTable.defaultLanguageRequirements})`,
-    legacyMinLanguageScore: programsTable.minLanguageScore,
-    conditionalAdmission: sql<boolean>`coalesce(${programsTable.conditionalAdmission}, ${universitiesTable.defaultConditionalAdmission})`,
-    requirementSourceUrl: sql<string | null>`coalesce(${programsTable.admissionSourceUrl}, ${universitiesTable.admissionSourceUrl})`,
-    requirementVerifiedAt: sql<Date | null>`coalesce(${programsTable.admissionVerifiedAt}, ${universitiesTable.admissionVerifiedAt})`,
-    requirementValidUntil: sql<Date | null>`coalesce(${programsTable.admissionValidUntil}, ${universitiesTable.admissionValidUntil})`,
+    ...admissionRuleSelection,
     countryCode: countriesTable.code,
     field: programsTable.field,
     fee: sql<number | null>`coalesce(${programsTable.discountedFee}, ${programsTable.tuitionFee})`,
@@ -97,7 +85,7 @@ async function selectedProgramMatchesDeclaration(profile: z.infer<typeof registr
       eq(universitiesTable.status, "open"),
     )).limit(1);
   if (!program) return false;
-  const assessment=evaluateProgramEligibility(profile,program,{grades:await loadGradingSystems(),exams:await loadExams(),currencies:[]});
+  const assessment=evaluateProgramEligibility(profile,{...program,...effectiveAdmissionRequirements(program.programAdmission,program.institutionAdmission)},{grades:await loadGradingSystems(),exams:await loadExams(),currencies:[]});
   // Selected-program declaration is not an application or admission decision.
   // Academic mismatch remains declared for review; only a known nationality
   // rejection (or missing nationality) prevents selecting that institution.

@@ -1,3 +1,4 @@
+import { portalExecutionAdmissionGate } from "@workspace/portal-runner/admission/portalAdmissionEligibility";
 /**
  * runner.ts — orchestrates the adapter login + submit flow for a single
  * portal submission.
@@ -57,6 +58,14 @@ export async function runSubmission(
   files: SubmitFiles,
   tempDir: string,
 ): Promise<RunResult> {
+  async function requireCurrentAdmission() {
+    if (submission.mode !== "real") return;
+    const gate = await portalExecutionAdmissionGate(submission.id,submission.universityKey,profile);
+    if (!gate.ready) throw new Error(`ADMISSION_REVIEW_REQUIRED: ${gate.code}`);
+  }
+  try { await requireCurrentAdmission(); }
+  catch (error) { await cleanup(tempDir); throw error; }
+
   // ----- 1. Resolve adapter (code adapters + DB declarative adapters) ------
   const adapter =
     (await resolveAdapterByKey(submission.universityKey)) ??
@@ -142,6 +151,7 @@ export async function runSubmission(
   });
 
   try {
+    await requireCurrentAdmission();
     session = await adapter.login({
       headless: true,
       credentials: {
@@ -151,6 +161,7 @@ export async function runSubmission(
       },
     });
 
+    await requireCurrentAdmission();
     const result = await adapter.submit(session, profile, files);
 
     // Capture post-submit screenshot (debug only — gate behind PORTAL_DEBUG=1)

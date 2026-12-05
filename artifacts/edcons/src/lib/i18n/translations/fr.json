@@ -508,7 +508,8 @@
     "aiCouldNotExtract": "L'IA n'a pas pu extraire ce champ, veuillez le remplir manuellement.",
     "applicationSpecificDocuments": "Documents propres à la candidature",
     "applicationSpecificDocumentsHint": "Téléversés pour une candidature spécifique, conservés séparément des documents du profil de l'étudiant.",
-    "nationality": "Nationalité"
+    "nationality": "Nationalité",
+    "appDocLabel_eligibility_review": "En attente d’examen"
   },
   "dashboard": {
     "portal": "Portail",
@@ -11957,5 +11958,9 @@
     "save": "Enregistrer l’approbation",
     "refresh": "Actualisez les réglages enregistrés puis vérifiez-les.",
     "saved": "Approbation enregistrée. Intégrations inchangées."
+  },
+  "applicationEligibility": {
+    "reviewTitle": "Demande reçue pour examen",
+    "reviewDescription": "Certaines conditions nécessitent un examen par un conseiller. Il ne s’agit pas d’une décision d’admission."
   }
 }

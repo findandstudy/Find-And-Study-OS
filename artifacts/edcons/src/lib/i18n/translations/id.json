@@ -509,7 +509,8 @@
     "aiCouldNotExtract": "AI tidak dapat mengekstrak kolom ini, silakan isi secara manual.",
     "applicationSpecificDocuments": "Dokumen Khusus Aplikasi",
     "applicationSpecificDocumentsHint": "Diunggah untuk aplikasi tertentu, disimpan terpisah dari dokumen profil siswa.",
-    "nationality": "Kewarganegaraan"
+    "nationality": "Kewarganegaraan",
+    "appDocLabel_eligibility_review": "Menunggu peninjauan"
   },
   "dashboard": {
     "portal": "Portal",
@@ -11958,5 +11959,9 @@
     "save": "Simpan persetujuan",
     "refresh": "Muat ulang pengaturan tersimpan dan tinjau kembali.",
     "saved": "Persetujuan tersimpan. Integrasi tidak berubah."
+  },
+  "applicationEligibility": {
+    "reviewTitle": "Permohonan diterima untuk ditinjau",
+    "reviewDescription": "Beberapa persyaratan perlu ditinjau oleh penasihat. Ini bukan keputusan penerimaan."
   }
 }

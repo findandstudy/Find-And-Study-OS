@@ -9,7 +9,7 @@ assert.equal(process.env.EMAIL_DELIVERY_DISABLED,"true");
 assert.equal(process.env.BACKGROUND_JOBS_ENABLED,"false");
 
 test("Course Finder command receipts survive retries and revalidate current authority",async()=>{
- const {db,pool,usersTable,studentsTable,universitiesTable,programsTable,agentsTable}=await import("@workspace/db");
+ const {db,pool,usersTable,studentsTable,universitiesTable,programsTable,agentsTable,countriesTable}=await import("@workspace/db");
  const ident=await pool.query("SELECT current_database() name,current_user role");
  assert.deepEqual(ident.rows[0],{name:"fasos_apply_local",role:"fas_migrator"});
  const {default:app}=await import("../src/app");
@@ -26,9 +26,10 @@ test("Course Finder command receipts survive retries and revalidate current auth
    const sid=await createSession({access_token:"synthetic-audit",user:{...user,replitId:`local-${user.id}`,language:"en"}},user.id);
    return {user,cookie:`sid=${sid}; csrf_token=${randomUUID()}`};
   }
+  await db.insert(countriesTable).values({name:"Türkiye",code:"TR"}).onConflictDoNothing();
   const owner=await actor(),other=await actor();
-  const [student]=await db.insert(studentsTable).values({userId:owner.user.id,firstName:"TEST",lastName:"RETRY",email:owner.user.email}).returning();
-  const [otherStudent]=await db.insert(studentsTable).values({userId:other.user.id,firstName:"TEST",lastName:"OTHER",email:other.user.email}).returning();
+  const [student]=await db.insert(studentsTable).values({userId:owner.user.id,firstName:"TEST",lastName:"RETRY",nationality:"TR",email:owner.user.email}).returning();
+  const [otherStudent]=await db.insert(studentsTable).values({userId:other.user.id,firstName:"TEST",lastName:"OTHER",nationality:"TR",email:other.user.email}).returning();
   const [university]=await db.insert(universitiesTable).values({name:`TEST NO SUBMISSION ${run}`,country:"Turkey",isActive:true,status:"open",universityType:"private"}).returning();
   const [program]=await db.insert(programsTable).values({universityId:university.id,name:`TEST RETRY ${run}`,degree:"TEST-AUDIT",isActive:true,tuitionFee:1001,currency:"EUR",commissionRate:13,serviceFeeAmount:3.33}).returning();
   async function request(who=owner,key:string|undefined=randomUUID(),body:Record<string,unknown>={programId:program.id}) {
@@ -56,6 +57,15 @@ test("Course Finder command receipts survive retries and revalidate current auth
   assert.equal(first.status,201,JSON.stringify(first.body));assert.equal(retry.status,200,JSON.stringify(retry.body));
   assert.deepEqual(retry.body,first.body);assert.deepEqual(await counts(),{apps:1,commissions:1,fees:1,receipts:1,audits:1});
   checks.push("sequential-response-loss-retry-is-one-frozen-result");
+  assert.equal(first.body.application.stage,"eligibility_review");
+  assert.equal(first.body.eligibilityReceipt.decision,"review_required");
+  const eligibilityFact=await pool.query("SELECT content_hash,snapshot FROM application_eligibility_receipts WHERE application_id=$1",[first.body.application.id]);
+  assert.equal(eligibilityFact.rows.length,1);assert.equal(eligibilityFact.rows[0].content_hash,first.body.eligibilityReceipt.contentHash);
+  assert.equal(eligibilityFact.rows[0].snapshot.authorizationEffect,"NONE");
+  assert.equal(eligibilityFact.rows[0].snapshot.answers.nationalityCode,"TR");
+  await assert.rejects(pool.query("UPDATE application_eligibility_receipts SET source='manual_review' WHERE application_id=$1",[first.body.application.id]),/immutable/);
+  await assert.rejects(pool.query("DELETE FROM application_eligibility_receipts WHERE application_id=$1",[first.body.application.id]),/immutable/);
+  checks.push("review-intent-has-one-immutable-subject-bound-assessment-without-authority");
   const conflict=await request(owner,key,{programId:program.id,notes:"different command"});
   assert.equal(conflict.status,409);assert.equal((await counts()).apps,1);
   checks.push("same-key-changed-request-conflicts-without-writes");
@@ -71,6 +81,11 @@ test("Course Finder command receipts survive retries and revalidate current auth
   assert.equal(Number(historical.body.serviceFee.totalAmount),3.33);
   await pool.query("UPDATE programs SET currency='EUR',service_fee_amount=3.33 WHERE id=$1",[program.id]);
   checks.push("historical-retry-does-not-reapply-current-catalogue-validation-or-prices");
+  await pool.query("UPDATE students SET nationality=null WHERE id=$1",[student.id]);
+  assert.deepEqual((await request(owner,key)).body,first.body);
+  const missingNationality=await request(owner,randomUUID());assert.equal(missingNationality.status,422);assert.equal(missingNationality.body.code,"NATIONALITY_REQUIRED");
+  await pool.query("UPDATE students SET nationality='TR' WHERE id=$1",[student.id]);
+  checks.push("historical-fact-survives-cleared-nationality-but-new-intent-requires-it");
   const otherResult=await request(other,key,{studentId:student.id,programId:program.id});
   assert.equal(otherResult.status,201);assert.equal(otherResult.body.application.studentId,otherStudent.id);
   assert.notEqual(otherResult.body.application.id,first.body.application.id);

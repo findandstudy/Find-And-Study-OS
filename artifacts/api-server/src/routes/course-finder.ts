@@ -1,3 +1,7 @@
+import { currentApplicationAgencyAuthority } from "../lib/applicationAgencyAuthority";
+import { respondApplicationEligibilityProblem } from "../lib/applicationEligibilityErrors";
+import { assessStudentApplicationEligibility, assertReviewableApplicationIntent } from "../lib/applicationEligibilityRepository";
+import { applicationIntentStage, recordApplicationEligibility } from "../lib/applicationEligibilityReceipt";
 import { applicationCommandIdentity, parseApplicationIdempotencyKey, positiveApplicationCommandId } from "../lib/applicationCommandIdentity";
 import { Router, type IRouter } from "express";
 import { createHash } from "node:crypto";
@@ -823,6 +827,7 @@ router.get("/course-finder/students", requireAuth, requireAgentStaffPermission("
 });
 
 router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES, "student"), requireAgentStaffPermission("course_finder"), async (req, res): Promise<void> => {
+  try {
   const { studentId, programId: requestedProgramId, notes, uploadedDocumentIds: requestedDocumentIds } = req.body;
   const commandKey = parseApplicationIdempotencyKey(req.headers["idempotency-key"]);
   const programId = positiveApplicationCommandId(requestedProgramId);
@@ -930,22 +935,8 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     if (!currentStudent || currentStudent.deletedAt || currentStudent.userId !== student.userId || currentStudent.agentId !== student.agentId || currentStudent.assignedToId !== student.assignedToId || currentStudent.branchId !== student.branchId) {
       throw Object.assign(new Error("Student assignment changed; refresh before applying"), { status: 409 });
     }
-    if (isAgentRole(req.user!.role)) {
-      // Visibility lists are cached for reads. A mutating command or historical
-      // receipt must also observe current agency membership/status under lock.
-      const [ownAgency] = await tx.select().from(agentsTable).where(req.user!.role === "agent_staff"
-        ? eq(agentsTable.id, actor.managingAgentId ?? -1) : eq(agentsTable.userId, req.user!.id)).for("share");
-      if (!ownAgency || ownAgency.deletedAt || ownAgency.status !== "active") {
-        throw Object.assign(new Error("Current agency authority is unavailable"), { status: 403 });
-      }
-      const [studentAgency] = currentStudent.agentId == null ? [] : await tx.select().from(agentsTable)
-        .where(eq(agentsTable.id, currentStudent.agentId)).for("share");
-      const parentMaySeeChild = !ownAgency.parentAgentId && (req.user!.role === "agent" || req.user!.role === "agent_staff");
-      if (!studentAgency || studentAgency.deletedAt || studentAgency.status !== "active" ||
-          (studentAgency.id !== ownAgency.id && !(parentMaySeeChild && studentAgency.parentAgentId === ownAgency.id))) {
-        throw Object.assign(new Error("Current agency cannot access this student"), { status: 403 });
-      }
-    }
+    await currentApplicationAgencyAuthority(tx,{id:req.user!.id,role:actor.role,managingAgentId:actor.managingAgentId},currentStudent.agentId);
+
     return currentStudent;
   }
 
@@ -987,8 +978,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     return;
   }
 
-  const [program] = await db
-    .select({
+  const programSnapshotColumns = {
       id: programsTable.id,
       name: programsTable.name,
       degree: programsTable.degree,
@@ -1015,12 +1005,17 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
       universityName: universitiesTable.name,
       universityCountry: universitiesTable.country,
       universityType: universitiesTable.universityType,
-    })
+    };
+  const [program] = await db
+    .select(programSnapshotColumns)
     .from(programsTable)
     .innerJoin(universitiesTable, eq(programsTable.universityId, universitiesTable.id))
     .where(eq(programsTable.id, Number(programId)));
 
   if (!program) { res.status(404).json({ error: "Program not found" }); return; }
+
+  const eligibilityPreview = await assessStudentApplicationEligibility(student.id, program.id);
+  assertReviewableApplicationIntent(eligibilityPreview.assessment);
 
   const docStatus = await checkMandatoryDocsForStudent(
     program.id,
@@ -1059,6 +1054,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     autoEnrich: req.user!.role !== "student",
   });
   if (
+    eligibilityPreview.assessment.decision === "compatible" &&
     routedPreflight?.preflight.supported &&
     !routedPreflight.preflight.ready
   ) {
@@ -1082,13 +1078,27 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
 
   // Business state and its receipts commit together. In particular, no portal
   // trigger can observe a half-created application after a late finance error.
-  const { application, commission, serviceFee, wonStage, replayed } = await db.transaction(async (tx) => {
+  const { application, commission, serviceFee, wonStage, replayed, eligibilityReceipt, frozenResponse } = await db.transaction(async (tx) => {
     const concurrentReplay = await readApplicationReplay(tx);
     if (concurrentReplay) return { application: concurrentReplay.application as typeof applicationsTable.$inferSelect,
       commission: concurrentReplay.commission as typeof commissionsTable.$inferSelect | null,
       serviceFee: concurrentReplay.serviceFee as typeof serviceFeesTable.$inferSelect | null,
-      wonStage: null, replayed: true };
+      wonStage: null, replayed: true, eligibilityReceipt: concurrentReplay.eligibilityReceipt, frozenResponse: concurrentReplay };
     const currentStudent = await assertCurrentApplicationAuthority(tx);
+    const [currentProgramSnapshot] = await tx.select(programSnapshotColumns).from(programsTable)
+      .innerJoin(universitiesTable, eq(programsTable.universityId, universitiesTable.id))
+      .where(eq(programsTable.id, program.id)).for("share", { of: [programsTable, universitiesTable] });
+    if (!currentProgramSnapshot || JSON.stringify(currentProgramSnapshot) !== JSON.stringify(program)) {
+      throw Object.assign(new Error("Program details changed; refresh before applying"), { status: 409 });
+    }
+    const eligibility = await assessStudentApplicationEligibility(student.id, program.id, tx, true);
+    assertReviewableApplicationIntent(eligibility.assessment);
+    // A prior failed readiness check cannot become submission-ready merely
+    // because the catalogue changed between preview and this transaction.
+    if (routedPreflight?.preflight.supported && !routedPreflight.preflight.ready) {
+      eligibility.assessment = { ...eligibility.assessment, decision: "review_required", reasons: [...eligibility.assessment.reasons, { code: "portal_preflight_requires_review", outcome: "review" }] };
+    }
+    const intentStage = await applicationIntentStage(tx, eligibility.assessment.decision);
     const retainedDocuments = uploadedDocumentIds.length > 0
       ? await tx.select().from(documentsTable).where(and(inArray(documentsTable.id, uploadedDocumentIds), eq(documentsTable.studentId, student.id), isNull(documentsTable.applicationId), isNull(documentsTable.deletedAt))).for("share")
       : [];
@@ -1108,7 +1118,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
       // students.agency_assigned_to_id and is intentionally not copied here.
       assignedToId: student.assignedToId || null,
       season: currentYear,
-      stage: "inquiry",
+      stage: intentStage,
       // Authenticated panel Course Finder "apply" = staff/admin (also agents).
       createdSource: "staff",
       programName: program.name,
@@ -1152,13 +1162,16 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
       })));
     }
 
+    const eligibilityReceipt = await recordApplicationEligibility(tx, { applicationId: application.id, studentId: student.id,
+      actorUserId: req.user!.id, source: "course_finder", purpose: "creation", assessment: eligibility });
+
     await commandAudit(req.user!.id, "create_application", "application", application.id,
       { studentId: student.id, programId: program.id, source: "course_finder" }, req.ip);
 
     const [appMadeStage] = await tx.select({ key: pipelineStagesTable.key })
       .from(pipelineStagesTable)
       .where(and(eq(pipelineStagesTable.entityType, "student"), eq(pipelineStagesTable.variant, "won")));
-    const wonStage = appMadeStage && (currentStudent.status === "active" || currentStudent.status === "inactive") ? appMadeStage.key : null;
+    const wonStage = eligibility.assessment.decision === "compatible" && appMadeStage && (currentStudent.status === "active" || currentStudent.status === "inactive") ? appMadeStage.key : null;
     if (wonStage) await tx.update(studentsTable).set({ status: wonStage }).where(eq(studentsTable.id, student.id));
 
     let commission = null;
@@ -1217,7 +1230,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
         { studentName, source: "course_finder_apply" }, req.ip);
     }
 
-    const response = JSON.parse(JSON.stringify({ application, commission, serviceFee, status: "inquiry" }));
+    const response = JSON.parse(JSON.stringify({ application, commission, serviceFee, status: application.stage, eligibilityReceipt }));
     // Postgres jsonb adds spacing; leave headroom under its 128 KiB constraint.
     if (Buffer.byteLength(JSON.stringify(response), "utf8") > 120_000) {
       throw Object.assign(new Error("Application result exceeds receipt size limit"), { status: 422 });
@@ -1225,12 +1238,12 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     await tx.insert(applicationCreationRequestsTable).values({ actorUserId: req.user!.id,
       keyHash: command.keyHash, requestHash: command.requestHash, studentId: student.id,
       applicationId: application.id, response });
-    return { application, commission, serviceFee, wonStage, replayed: false };
+    return { application, commission, serviceFee, wonStage, replayed: false, eligibilityReceipt, frozenResponse: null };
   });
-  if (replayed) { res.status(200).json({ application, commission, serviceFee, status: "inquiry" }); return; }
+  if (replayed) { res.status(200).json(frozenResponse); return; }
 
   // Portal automation auto-trigger (fire-and-forget — never blocks response).
-  maybeEnqueuePortalSubmission({
+  if (application.stage !== "eligibility_review") maybeEnqueuePortalSubmission({
     applicationId:  application.id,
     studentId:      application.studentId,
     newStage:       String(application.stage),
@@ -1247,8 +1260,13 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     application,
     commission,
     serviceFee,
-    status: "inquiry",
+    status: application.stage,
+    eligibilityReceipt,
   });
+  } catch (error) {
+    if (respondApplicationEligibilityProblem(res, error)) return;
+    throw error;
+  }
 });
 
 router.get("/wishlists", requireAuth, async (req, res): Promise<void> => {

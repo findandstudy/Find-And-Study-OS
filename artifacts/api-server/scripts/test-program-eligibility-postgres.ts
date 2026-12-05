@@ -22,17 +22,17 @@ const exam=`E2E_${tag.toUpperCase()}`;
 await db.insert(catalogOptionsTable).values({category:"exams",value:`TEST Eligibility ${tag}`,isActive:true,metadata:{schemaVersion:1,code:exam,kind:"numeric",min:0,max:9,step:0.5,inputMode:"select",sourceUrl:"https://example.org",checkedAt:"2026-12-05"}});
 const current=new Date(),past=new Date(current.getTime()-86400000),future=new Date(current.getTime()+86400000);
 async function university(name:string,city="TEST CITY"){
- const [row]=await db.insert(universitiesTable).values({name:`TEST Eligibility ${tag} ${name}`,country:country.name,city,status:"open",isActive:true,nationalityPolicy:"restricted",acceptedNationalityCodes:["TR"],admissionSourceUrl:"https://example.org",admissionVerifiedAt:past,admissionValidUntil:future,defaultRequiredEducationLevel:"high_school",defaultMinGradeValue:70,defaultGradeScale:String(scale),defaultLanguageRequirements:[{test:exam,overall:6}]}).returning();return row;
+ const [row]=await db.insert(universitiesTable).values({name:`TEST Eligibility ${tag} ${name}`,country:country.name,city,status:"open",isActive:true,nationalityPolicy:"restricted",acceptedNationalityCodes:["TR"],admissionSourceUrl:"https://example.org",admissionVerifiedAt:past,admissionValidUntil:future,defaultRequiredEducationLevel:"high_school",defaultMinGradeValue:scale-10,defaultGradeScale:String(scale),defaultLanguageRequirements:[{test:exam,overall:6}]}).returning();return row;
 }
 const primary=await university("A"),other=await university("B"),far=await university("C","OTHER CITY");
-async function program(universityId:number,fee:number,currency="USD",feeType="Per Year",minGradeValue:number|null=null){const [row]=await db.insert(programsTable).values({universityId,name:`TEST Engineering ${tag}`,degree:"Bachelor",language:"English",tuitionFee:fee,currency,feeType,minGradeValue}).returning();return row;}
-const selected=await program(primary.id,10000,"USD","Per Year",90),near=await program(other.id,10100),separate=await program(other.id,9000,"EUR"),farther=await program(far.id,10001);
+async function program(universityId:number,fee:number,currency="USD",feeType="Per Year",minGradeValue:number|null=null){const [row]=await db.insert(programsTable).values({universityId,name:`TEST Engineering ${tag}`,degree:"Bachelor",language:"English",tuitionFee:fee,currency,feeType,minGradeValue,...(minGradeValue!=null?{gradeScale:String(scale),admissionSourceUrl:"https://example.org/program",admissionVerifiedAt:past,admissionValidUntil:future}:{})}).returning();return row;}
+const selected=await program(primary.id,10000,"USD","Per Year",scale-1),near=await program(other.id,10100),separate=await program(other.id,9000,"EUR"),farther=await program(far.id,10001);
 const before=await pool.query("SELECT (SELECT count(*) FROM applications)::int apps,(SELECT count(*) FROM portal_submissions)::int queue");
 const app=express();app.set("trust proxy","loopback");app.use(express.json());app.use("/api",matching);app.use("/api",auth);app.use((_err:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>res.status(500).json({error:"FIXTURE_FAILURE"}));
 const server=app.listen(0,"127.0.0.1");await once(server,"listening");const base=`http://127.0.0.1:${(server.address() as any).port}`;
 const realFetch=globalThis.fetch;let outbound=0;globalThis.fetch=(async(url,init)=>{assert.equal(new URL(String(url)).origin,base,"no external calls allowed");outbound++;return realFetch(url,init);}) as typeof fetch;
 const ip=`198.18.${randomBytes(1)[0]}.${randomBytes(1)[0]}`;
-const answers={nationalityCode:"TR",completedEducationLevel:"high_school",targetEducationLevel:"bachelor",gradeValue:80,gradeScale:String(scale),languageTest:exam,languageOverall:7,preferredCountryCodes:["TR"],preferredFields:[]};
+const answers={nationalityCode:"TR",completedEducationLevel:"high_school",targetEducationLevel:"bachelor",gradeValue:scale-5,gradeScale:String(scale),languageTest:exam,languageOverall:7,preferredCountryCodes:["TR"],preferredFields:[]};
 async function post(path:string,body:unknown){const r=await fetch(base+path,{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":ip},body:JSON.stringify(body)});return {status:r.status,body:await r.json() as any,cache:r.headers.get("cache-control")};}
 const check=(name:string,actual:unknown,expected:unknown)=>{assert.deepEqual(actual,expected,name);checks.push(name);};
 try{
@@ -54,5 +54,5 @@ try{
  x=await post("/api/public/student-registration/matches",{...answers,selectedProgramId:selected.id});check("stale policy stays reviewable",x.status,200);check("stale policy never eligible",x.body.preview.body.assessment.decision,"review_required");
  await db.update(universitiesTable).set({isActive:false}).where(eq(universitiesTable.id,primary.id));x=await post("/api/public/student-registration/matches",{...answers,selectedProgramId:selected.id});check("inactive institution denied",x.status,422);
  check("no applications or queued submissions from matching/declaration",(await pool.query("SELECT (SELECT count(*) FROM applications)::int apps,(SELECT count(*) FROM portal_submissions)::int queue")).rows,before.rows);
- check("previous detached preview retains its facts",preview.body.selected.minGradeValue,90);assert(outbound>0);
+ check("previous detached preview retains its facts",preview.body.selected.minGradeValue,scale-1);assert(outbound>0);
 }finally{globalThis.fetch=realFetch;console.log(JSON.stringify({checks,passed:checks.length,actualProviderRequests:0}));await new Promise<void>(r=>server.close(()=>r()));await feedBus.shutdown();await pool.end();}

@@ -508,7 +508,8 @@
     "welcomeBack": "Welcome back, {name}! Your information is pre-filled and your previously uploaded documents will be reused for this application.",
     "docsAlreadyUploaded": "{count} document(s) from your library are ready for this application — no need to re-upload.",
     "docsAllOnFile": "All required documents are already on file. We'll reuse them — no upload needed.",
-    "nationality": "Nationality"
+    "nationality": "Nationality",
+    "appDocLabel_eligibility_review": "Awaiting review"
   },
   "dashboard": {
     "portal": "Portal",
@@ -11957,5 +11958,9 @@
     "save": "Save provider approval",
     "refresh": "Refresh the saved settings and review again.",
     "saved": "Provider approval saved. Integrations unchanged."
+  },
+  "applicationEligibility": {
+    "reviewTitle": "Application received for review",
+    "reviewDescription": "Some requirements need an adviser’s review. This is not an admission decision."
   }
 }

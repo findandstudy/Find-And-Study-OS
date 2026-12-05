@@ -132,6 +132,9 @@ test("migration, route and registration wiring preserve declared-versus-verified
   assert.match(auth, /db\.transaction\(async \(tx\)/);
   assert.match(auth, /SELECTED_PROGRAM_NO_LONGER_MATCHES/);
   assert.match(route, /Cache-Control", "private, no-store"/);
-  assert.match(route, /defaultRequiredEducationLevel/);
+  const shared = readFileSync(new URL("../../../lib/portal-runner/src/admission/applicationEligibilityRepository.ts", import.meta.url), "utf8");
+  assert.match(route, /admissionRuleSelection/);
+  assert.match(route, /effectiveAdmissionRequirements\(programAdmission, institutionAdmission\)/);
+  assert.match(shared, /defaultRequiredEducationLevel/);
   assert.doesNotMatch(route, /openai|anthropic|generate/i);
 });

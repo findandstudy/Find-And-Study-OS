@@ -1,3 +1,5 @@
+import { applicationEligibilityAnswers } from "./admission/applicationEligibilityContext";
+import { readEligibilityCatalogs } from "./admission/applicationEligibilityRepository";
 /**
  * profile.ts — builds a SubmitProfile + SubmitFiles from the DB record
  * for a given portal submission (or directly from an application).
@@ -178,6 +180,7 @@ async function buildPreflightSnapshotFromRecords(
     allowIncompleteProfile: true,
   });
   applyEducationFallbacks(profile, merged);
+  await applyCurrentCatalogProfileScores(profile, student);
   const residence = resolvePortalResidenceDefaults({
     universityKey: adapterKey,
     addressCity: student.addressCity,
@@ -361,6 +364,18 @@ export async function buildDraftApplicationPreflightSnapshot(
     },
     options.adapterKey ?? "",
   );
+}
+
+/** Explicit current catalogue scales override legacy first-number guesses in
+ * transport payloads only. Stored student/education data is never changed.
+ */
+export async function applyCurrentCatalogProfileScores(profile: SubmitProfile, student: Pick<StudentRow,"nationality"|"gpa"|"languageScore">): Promise<void> {
+  const {countries,catalogs} = await readEligibilityCatalogs();
+  const answers = applicationEligibilityAnswers(student,null,countries,catalogs,null);
+  profile.gpa = answers.gradeValue;
+  profile.eduGpaType = answers.gradeScale === "100" ? "percentage" : answers.gradeScale ? `${answers.gradeScale}.0` : undefined;
+  profile.languageScore = answers.languageOverall;
+  profile.languageTestCode = answers.languageTest;
 }
 
 // ---------------------------------------------------------------------------
@@ -970,6 +985,7 @@ export async function buildStudentProfile(
       portalPreflightManifest(sub.adapterKey ?? "") !== null,
   });
   applyEducationFallbacks(profile, mergedEducationRecords);
+  await applyCurrentCatalogProfileScores(profile, student);
   const residence = resolvePortalResidenceDefaults({
     universityKey: sub.universityKey,
     addressCity: student.addressCity,
@@ -1127,6 +1143,7 @@ export async function buildProfileFromApplication(
 
   const profile = buildSubmitProfileFromRecords(student, app);
   applyEducationFallbacks(profile, mergedEducationRecords);
+  await applyCurrentCatalogProfileScores(profile, student);
   if (mergedEducationRecords.length > 0) {
     profile.educationRecords = mergedEducationRecords as any;
   }
@@ -1142,6 +1159,7 @@ export async function buildProfileFromApplication(
   if (dl.photoUrl) profile.photoUrl = dl.photoUrl;
   if (dl.documentRefs.length) profile.studentDocuments = dl.documentRefs;
   profile.passportIdentityProof = dl.passportIdentityProof;
+  profile.applicationDbId = applicationId;
 
   return { profile, ...dl };
 }

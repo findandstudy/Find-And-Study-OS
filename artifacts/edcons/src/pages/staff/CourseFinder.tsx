@@ -1,3 +1,5 @@
+import { ApplicationReviewNotice } from "@/components/ApplicationReviewNotice";
+import { applicationReviewPending } from "@/lib/applicationEligibilityOutcome";
 import { AdminPageDescription, AdminPageTitle } from "@/components/layout/AdminPage";
 import { ApplicationCalendarInfo } from "@/components/ApplicationCalendarInfo";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -2346,6 +2348,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
   const applicationCommand = useRef<{ body: string; key: string } | null>(null);
   const savedApplicationUploads = useRef(new Map<string, { file: File; id: number }>());
   const [success, setSuccess] = useState(false);
+  const [reviewPending, setReviewPending] = useState(false);
   const [requestedStep, setStep] = useState<"select" | "new_student" | "documents">("select");
   // Students apply as themselves. Never expose registration or another-person
   // selection, including during profile loading and after returning from upload.
@@ -2584,12 +2587,14 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
       const body = JSON.stringify({ studentId: selectedStudent.id, programId: p.id,
         notes: notes || null, uploadedDocumentIds: [...uploadedDocumentIds].sort((a,b)=>a-b) });
       if (applicationCommand.current?.body !== body) applicationCommand.current = { body, key: crypto.randomUUID() };
-      await apiFetch(`${BASE_URL}/api/course-finder/apply`, {
+      const outcome = await apiFetch(`${BASE_URL}/api/course-finder/apply`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": applicationCommand.current.key },
         body,
       });
 
+      const pendingReview = applicationReviewPending(outcome);
+      setReviewPending(pendingReview);
       setSuccess(true);
       queryClient.invalidateQueries({ queryKey: ["applications"] });
       queryClient.invalidateQueries({ queryKey: ["students"] });
@@ -2597,8 +2602,8 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
       const docMsg = uploadedDocumentIds.length > 0
         ? t("courseFinderPage.withDocuments", { n: uploadedDocumentIds.length })
         : "";
-      toast({ title: t("courseFinderPage.applicationCreated"), description: t("courseFinderPage.applicationCreatedDesc", { student: `${selectedStudent.firstName} ${selectedStudent.lastName}`, program: p.name, docs: docMsg }) });
-      setTimeout(() => handleClose(), 1500);
+      toast({ title: t(pendingReview ? "applicationEligibility.reviewTitle" : "courseFinderPage.applicationCreated"), description: pendingReview ? t("applicationEligibility.reviewDescription") : t("courseFinderPage.applicationCreatedDesc", { student: `${selectedStudent.firstName} ${selectedStudent.lastName}`, program: p.name, docs: docMsg }) });
+      if (!pendingReview) setTimeout(() => handleClose(), 1500);
     } catch (err: any) {
       toast(applicationCreationErrorToast(
         err,
@@ -2631,10 +2636,10 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
             <div className="w-16 h-16 rounded-full bg-emerald-100 flex items-center justify-center">
               <Check className="w-8 h-8 text-emerald-600" />
             </div>
-            <p className="text-lg font-semibold text-emerald-700">{translateUi(uiLanguage, "Application Created!")}</p>
-            <p className="text-sm text-muted-foreground text-center">
+            <p className="text-lg font-semibold text-emerald-700">{reviewPending ? t("applicationEligibility.reviewTitle") : translateUi(uiLanguage, "Application Created!")}</p>
+            {reviewPending ? <ApplicationReviewNotice/> : <p className="text-sm text-muted-foreground text-center">
               {isStudentUser ? translateUi(uiLanguage, "Your application has been submitted for review.") : translateUi(uiLanguage, "Application, commission and service fee records have been created automatically.")}
-            </p>
+            </p>}
             {submittedDocumentCount > 0 && (
               <p className="text-xs text-muted-foreground">{submittedDocumentCount} {translateUi(uiLanguage, "document")}{submittedDocumentCount !== 1 ? "s" : ""} {translateUi(uiLanguage, "uploaded successfully.")}</p>
             )}

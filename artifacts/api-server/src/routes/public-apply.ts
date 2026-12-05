@@ -1,8 +1,15 @@
-import { examRequirementResult } from "@workspace/api-zod/exams";
-import { rejectInvalidExamScores, loadExams } from "../lib/examCatalog";
+import { positiveApplicationCommandId } from "../lib/applicationCommandIdentity";
+import { ApplicationEligibilityError, respondApplicationEligibilityProblem } from "../lib/applicationEligibilityErrors";
+import { assessStudentApplicationEligibility, assertReviewableApplicationIntent, readEligibilityCatalogs, readProgramEligibilityCandidate } from "../lib/applicationEligibilityRepository";
+import { applicationEligibilityAnswers } from "../lib/applicationEligibilityContext";
+import { evaluateProgramEligibility } from "../lib/programEligibility";
+import { recordApplicationEligibility, applicationIntentStage } from "../lib/applicationEligibilityReceipt";
+import { normalizeCourseFinderCurrency } from "../lib/courseFinderVisibility";
+import { splitEvenMoneyInstallments } from "../lib/moneyInstallments";
+import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { Router, type IRouter, type Request, type Response, json } from "express";
 import crypto from "crypto";
-import { db, usersTable, studentsTable, applicationsTable, programsTable, universitiesTable, commissionsTable, serviceFeesTable, leadsTable, documentsTable, pipelineStagesTable, programDocumentRequirementsTable, settingsTable, educationRecordsTable, embedWidgetsTable } from "@workspace/db";
+import { db, usersTable, studentsTable, applicationsTable, programsTable, universitiesTable, commissionsTable, serviceFeesTable, leadsTable, documentsTable, pipelineStagesTable, programDocumentRequirementsTable, settingsTable, educationRecordsTable, embedWidgetsTable, auditLogsTable } from "@workspace/db";
 import { eq, and, isNotNull, inArray, isNull, sql, desc } from "drizzle-orm";
 import { getDocEquivalenceGroup, getRelevantGroupsForLevel, type DocEquivalenceGroupId } from "@workspace/doc-equivalence";
 import rateLimit from "express-rate-limit";
@@ -201,29 +208,26 @@ router.post(
  * Returns null when the program is fine to apply to (or when there is no
  * programId / the program does not declare these constraints).
  */
-async function precheckProgramEligibility(
+export async function precheckProgramEligibility(
   programId: number | null,
   studentGpa: string | null | undefined,
   studentLanguageScore: string | null | undefined,
+  studentNationality: unknown,
 ): Promise<{ eligibilityErrors?: string[]; quotaError?: string } | null> {
-  if (!programId) return null;
-  const [prog] = await db.select().from(programsTable).where(eq(programsTable.id, programId));
-  if (!prog) return null;
-
-  const eligibilityErrors: string[] = [];
-  if (prog.minGpa != null && prog.minGpa > 0) {
-    const gpaNum = normalizeGpaTo100(studentGpa);
-    if (isNaN(gpaNum)) {
-      eligibilityErrors.push(`Program requires minimum GPA of ${prog.minGpa} (out of 100), but no GPA was provided`);
-    } else if (gpaNum < prog.minGpa) {
-      eligibilityErrors.push(`GPA (${gpaNum.toFixed(2)}/100) is below the minimum required (${prog.minGpa}/100)`);
-    }
+  const {countries,catalogs} = await readEligibilityCatalogs();
+  const candidate = programId == null ? null : await readProgramEligibilityCandidate(programId);
+  if (programId != null && !candidate) throw new ApplicationEligibilityError("ELIGIBILITY_PROGRAM_UNAVAILABLE");
+  const answers = applicationEligibilityAnswers({nationality:studentNationality,gpa:studentGpa,languageScore:studentLanguageScore},null,countries,catalogs,candidate?.degree);
+  if (!answers.nationalityCode) throw new ApplicationEligibilityError("NATIONALITY_REQUIRED");
+  if (!programId || !candidate) return null;
+  assertReviewableApplicationIntent(evaluateProgramEligibility(answers,candidate,catalogs));
+  const [prog] = await db.select().from(programsTable).where(eq(programsTable.id,programId));
+  if (!prog) throw new ApplicationEligibilityError("ELIGIBILITY_PROGRAM_UNAVAILABLE");
+  if (!normalizeCourseFinderCurrency(prog.currency)) throw new ApplicationEligibilityError("PROGRAM_CURRENCY_REQUIRED");
+  if (prog.serviceFeeAmount != null && prog.serviceFeeAmount > 0) {
+    try { splitEvenMoneyInstallments(prog.serviceFeeAmount); }
+    catch { throw new ApplicationEligibilityError("PROGRAM_SERVICE_FEE_INVALID"); }
   }
-  const languageResult=examRequirementResult(studentLanguageScore,prog.languageRequirements,prog.minLanguageScore,await loadExams());
-  if(languageResult==="fail")eligibilityErrors.push("The exam result does not meet this program's exam-specific requirement");
-  if(languageResult==="review")eligibilityErrors.push("This language requirement needs an exam-specific review; scores from different tests cannot be compared");
-
-  if (eligibilityErrors.length > 0) return { eligibilityErrors };
 
   if (prog.quota != null) {
     const wonStages = await db.select({ key: pipelineStagesTable.key })
@@ -248,8 +252,13 @@ async function precheckProgramEligibility(
   return null;
 }
 
-export async function createApplicationForStudent(studentId: number, programId: number | null, programName: string | null, universityName: string | null, studentGpa?: string | null, studentLanguageScore?: string | null, sourceLeadId?: number | null): Promise<{ appId: number | null; eligibilityErrors?: string[]; quotaError?: string }> {
+type ApplicationCreationTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function createApplicationForStudent(studentId: number, programId: number | null, programName: string | null, universityName: string | null, studentGpa?: string | null, studentLanguageScore?: string | null, sourceLeadId?: number | null, eligibilitySource: "public_apply" | "embed" = "public_apply", executor?: ApplicationCreationTx): Promise<{ appId: number | null; eligibilityErrors?: string[]; quotaError?: string; stage?: string; eligibilityReceipt?: { id: number; contentHash: string; decision: string } }> {
   try {
+    const command = async (tx: ApplicationCreationTx) => {
+    const eligibility = await assessStudentApplicationEligibility(studentId, programId, tx, true);
+    assertReviewableApplicationIntent(eligibility.assessment);
     let snapshotTuitionFee: number | null = null;
     let snapshotDiscountedFee: number | null = null;
     let snapshotScholarship: number | null = null;
@@ -260,7 +269,7 @@ export async function createApplicationForStudent(studentId: number, programId: 
     let snapshotDepositFee: number | null = null;
     let snapshotAdvancedFee: number | null = null;
     let snapshotLanguageFee: number | null = null;
-    let snapshotCurrency = "USD";
+    let snapshotCurrency: string | null = null;
     let snapshotProgramName = programName || null;
     let snapshotUniversityName = universityName || null;
     let snapshotCountry: string | null = null;
@@ -270,37 +279,16 @@ export async function createApplicationForStudent(studentId: number, programId: 
     let isStateUniversity = false;
 
     if (programId) {
-      const [prog] = await db.select().from(programsTable).where(eq(programsTable.id, programId));
+      const [prog] = await tx.select().from(programsTable).where(eq(programsTable.id, programId));
       if (prog) {
-        const eligibilityErrors: string[] = [];
-        if (prog.minGpa != null && prog.minGpa > 0) {
-          const gpaNum = normalizeGpaTo100(studentGpa);
-          if (isNaN(gpaNum)) {
-            eligibilityErrors.push(`Program requires minimum GPA of ${prog.minGpa} (out of 100), but no GPA was provided`);
-          } else if (gpaNum < prog.minGpa) {
-            eligibilityErrors.push(`GPA (${gpaNum.toFixed(2)}/100) is below the minimum required (${prog.minGpa}/100)`);
-          }
-        }
-        if (prog.minLanguageScore != null && prog.minLanguageScore > 0) {
-          const langNum = parseFloat(studentLanguageScore || "");
-          if (isNaN(langNum)) {
-            eligibilityErrors.push(`Program requires minimum language score of ${prog.minLanguageScore}, but no language score was provided`);
-          } else if (langNum < prog.minLanguageScore) {
-            eligibilityErrors.push(`Language score (${langNum}) is below the minimum required (${prog.minLanguageScore})`);
-          }
-        }
-        if (eligibilityErrors.length > 0) {
-          return { appId: null, eligibilityErrors };
-        }
-
         if (prog.quota != null) {
-          const wonStages = await db.select({ key: pipelineStagesTable.key })
+          const wonStages = await tx.select({ key: pipelineStagesTable.key })
             .from(pipelineStagesTable)
             .where(and(eq(pipelineStagesTable.entityType, "application"), eq(pipelineStagesTable.variant, "won")));
           const wonKeys = wonStages.map(s => s.key);
           if (wonKeys.length > 0) {
             const currentYear = await getCurrentSeason();
-            const [{ cnt }] = await db.select({ cnt: sql<number>`count(*)` })
+            const [{ cnt }] = await tx.select({ cnt: sql<number>`count(*)` })
               .from(applicationsTable)
               .where(and(
                 eq(applicationsTable.programId, prog.id),
@@ -324,16 +312,17 @@ export async function createApplicationForStudent(studentId: number, programId: 
         snapshotDepositFee = prog.depositFee ?? null;
         snapshotAdvancedFee = prog.advancedFee ?? null;
         snapshotLanguageFee = prog.languageFee ?? null;
-        snapshotCurrency = prog.currency || "USD";
-        snapshotProgramName = snapshotProgramName || prog.name;
+        snapshotCurrency = normalizeCourseFinderCurrency(prog.currency);
+        if (!snapshotCurrency) throw new ApplicationEligibilityError("PROGRAM_CURRENCY_REQUIRED");
+        snapshotProgramName = prog.name;
         snapshotLevel = prog.degree || null;
         snapshotLanguage = prog.language || null;
         snapshotUniversityId = prog.universityId;
 
         if (prog.universityId) {
-          const [uni] = await db.select().from(universitiesTable).where(eq(universitiesTable.id, prog.universityId));
+          const [uni] = await tx.select().from(universitiesTable).where(eq(universitiesTable.id, prog.universityId));
           if (uni) {
-            snapshotUniversityName = snapshotUniversityName || uni.name;
+            snapshotUniversityName = uni.name;
             snapshotCountry = uni.country || null;
             isStateUniversity = ["public", "state"].includes((uni.universityType ?? "").toLowerCase());
           }
@@ -342,9 +331,9 @@ export async function createApplicationForStudent(studentId: number, programId: 
     }
 
     const currentYear = await getCurrentSeason();
-    const stage = "inquiry";
+    const stage = await applicationIntentStage(tx, eligibility.assessment.decision);
 
-    const [studentRec] = await db.select({
+    const [studentRec] = await tx.select({
       firstName: studentsTable.firstName,
       lastName: studentsTable.lastName,
       assignedToId: studentsTable.assignedToId,
@@ -357,7 +346,7 @@ export async function createApplicationForStudent(studentId: number, programId: 
     }).from(studentsTable).where(eq(studentsTable.id, studentId));
     const studentFullName = studentRec ? `${studentRec.firstName || ""} ${studentRec.lastName || ""}`.trim() : null;
 
-    const [app] = await db.insert(applicationsTable).values({
+    const [app] = await tx.insert(applicationsTable).values({
       studentId,
       leadId: sourceLeadId ?? null,
       stage,
@@ -392,23 +381,25 @@ export async function createApplicationForStudent(studentId: number, programId: 
       currency: snapshotCurrency,
     }).returning();
 
+    const eligibilityReceipt = await recordApplicationEligibility(tx, {applicationId:app.id,studentId,actorUserId:null,source:eligibilitySource,purpose:"creation",assessment:eligibility});
+    await tx.insert(auditLogsTable).values({userId:null,action:"create_application",resource:"application",resourceId:app.id,changes:JSON.stringify({studentId,programId,source:eligibilitySource,eligibilityReceiptId:eligibilityReceipt.id})});
+
     const commissionBaseFee = (snapshotDiscountedFee != null && !isNaN(snapshotDiscountedFee))
       ? snapshotDiscountedFee
       : snapshotTuitionFee;
 
-    // Commission, service fee, and student status are independent — run in parallel.
-    await Promise.all([
+    // A transaction owns one PostgreSQL client: execute writes in sequence.
       // Chain 1: commission record
-      (async () => {
+      await (async () => {
         const commFinStatus = await getCommissionFinanceStatus(stage);
-        if (commFinStatus === "excluded") return;
+        if (commFinStatus === "excluded" || !snapshotCurrency || !programId) return;
         const uCommAmount = commissionBaseFee && snapshotCommissionRate
-          ? (commissionBaseFee * snapshotCommissionRate) / 100 : 0;
-        const agentComm = await resolveAgentCommission(null, uCommAmount);
-        await db.insert(commissionsTable).values({
+          ? Math.round(commissionBaseFee * snapshotCommissionRate + Number.EPSILON) / 100 : 0;
+        const agentComm = await resolveAgentCommission(studentRec?.agentId ?? null, uCommAmount, tx);
+        await tx.insert(commissionsTable).values({
           applicationId: app.id,
           studentId,
-          agentId: null,
+          agentId: agentComm.agentId,
           studentName: studentFullName,
           universityName: snapshotUniversityName,
           programName: snapshotProgramName,
@@ -425,50 +416,50 @@ export async function createApplicationForStudent(studentId: number, programId: 
           subAgentCommissionRate: agentComm.subAgentCommissionRate,
           subAgentCommissionAmount: agentComm.subAgentCommissionAmount,
         });
-      })(),
+      })();
 
       // Chain 2: service fee record
-      (async () => {
+      await (async () => {
         const sfFinStatus = await getServiceFeeFinanceStatus(stage);
-        if (sfFinStatus === "excluded") return;
+        if (sfFinStatus === "excluded" || !snapshotCurrency || !programId) return;
         const sfTotal = snapshotServiceFeeAmount ? String(snapshotServiceFeeAmount) : "0";
-        const sfHalf = snapshotServiceFeeAmount ? String(snapshotServiceFeeAmount / 2) : null;
-        await db.insert(serviceFeesTable).values({
+        const installments = snapshotServiceFeeAmount ? splitEvenMoneyInstallments(snapshotServiceFeeAmount) : null;
+        await tx.insert(serviceFeesTable).values({
           applicationId: app.id,
           studentId,
-          agentId: null,
+          agentId: studentRec?.agentId ?? null,
           studentName: studentFullName,
           universityName: snapshotUniversityName,
           isStateUniversity,
           season: currentYear,
           currency: snapshotCurrency,
           totalAmount: sfTotal,
-          firstInstallmentAmount: sfHalf,
-          secondInstallmentAmount: sfHalf,
+          firstInstallmentAmount: installments?.firstAmount ?? null,
+          secondInstallmentAmount: installments?.secondAmount ?? null,
           financeStatus: sfFinStatus,
           status: "pending",
         });
-      })(),
+      })();
 
-      // Chain 3: student status update (best-effort — never throws)
-      (async () => {
-        try {
-          const appMadeStages = await db.select({ key: pipelineStagesTable.key, label: pipelineStagesTable.label })
+      // Review intents do not mark the student as having completed an application.
+      await (async () => {
+        if (eligibility.assessment.decision !== "compatible") return;
+          const appMadeStages = await tx.select({ key: pipelineStagesTable.key, label: pipelineStagesTable.label })
             .from(pipelineStagesTable)
             .where(eq(pipelineStagesTable.entityType, "student"));
           const appMadeStage = appMadeStages.find(s => s.key === "done") || appMadeStages.find(s => s.label?.toLowerCase().includes("application made"));
           if (appMadeStage) {
-            await db.update(studentsTable).set({ status: appMadeStage.key }).where(eq(studentsTable.id, studentId));
+            await tx.update(studentsTable).set({ status: appMadeStage.key }).where(eq(studentsTable.id, studentId));
           }
-        } catch {}
-      })(),
-    ]);
+      })();
 
-    console.log(`[AUTO-APPLICATION] Created application #${app.id} for student #${studentId}, program: ${snapshotProgramName}`);
-    return { appId: app.id };
+    return { appId: app.id, stage, eligibilityReceipt };
+    };
+    return executor ? await command(executor) : await db.transaction(command);
   } catch (err) {
-    console.error("[AUTO-APPLICATION] Error creating application:", err);
-    return { appId: null };
+    if (err instanceof ApplicationEligibilityError) throw err;
+    logOperationalError("http.request_failed", err);
+    throw err;
   }
 }
 
@@ -616,9 +607,10 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
     // record. If we created the user first and then 422'd here, a retried
     // submission would hit the email-already-exists path and be blocked
     // forever ("hesabınız kayıtlıdır" loop).
-    const programIdNum = programId ? parseInt(String(programId), 10) : null;
+    const programIdNum = programId == null || programId === "" ? null : positiveApplicationCommandId(programId);
+    if (programId != null && programId !== "" && !programIdNum) { res.status(400).json({error:"Invalid programId"}); return; }
     const resolvedInterestedLevel = await resolveProgramInterestedLevel(programIdNum, programDegree);
-    const precheck = await precheckProgramEligibility(programIdNum, gpa || null, languageScore || null);
+    const precheck = await precheckProgramEligibility(programIdNum, gpa || null, languageScore || null, nationality);
     if (precheck?.eligibilityErrors) {
       res.status(422).json({ error: "Student does not meet program eligibility requirements", eligibilityErrors: precheck.eligibilityErrors, code: "ELIGIBILITY_FAILED" });
       return;
@@ -715,6 +707,8 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
 
     let resultStudentId: number | null = null;
     let resultAppId: number | null = null;
+    let resultApplicationStage = "inquiry";
+    let resultEligibilityReceipt: { id: number; contentHash: string; decision: string } | undefined;
 
     if (existingUser) {
       // SECURITY (Public Intake — account takeover via email): an existing
@@ -754,7 +748,7 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
         resultStudentId = existingStudent.id;
         const reApplyResult = await createApplicationForStudent(
           existingStudent.id,
-          programId ? parseInt(String(programId), 10) : null,
+          programIdNum,
           programName,
           universityName,
           gpa || null,
@@ -770,6 +764,8 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
           return;
         }
         resultAppId = reApplyResult.appId;
+        resultApplicationStage = reApplyResult.stage ?? "inquiry";
+        resultEligibilityReceipt = reApplyResult.eligibilityReceipt;
         console.log("[PUBLIC-APPLY] EXISTING_STUDENT_APPLICATION_CREATED", { studentId: existingStudent.id, applicationId: resultAppId });
       } else {
         res.status(409).json({
@@ -783,7 +779,8 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
 
     if (!existingUser || resultStudentId === null) {
       const passwordToken = generateSecureToken();
-      const [newUser] = await db.insert(usersTable).values({
+      const created = await db.transaction(async tx => {
+      const [newUser] = await tx.insert(usersTable).values({
         email: normalizedEmail,
         firstName: s(firstName, 100)!,
         lastName: s(lastName, 100)!,
@@ -798,10 +795,10 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
         createdFromSource: "public_apply",
       }).returning();
 
-      const verificationToken = await issueEmailVerificationToken(normalizedEmail);
+      const verificationToken = await issueEmailVerificationToken(normalizedEmail,tx);
 
       let newStudent: any;
-      [newStudent] = await db.insert(studentsTable).values({
+      [newStudent] = await tx.insert(studentsTable).values({
           userId: newUser.id,
           firstName: s(firstName, 100)!,
           lastName: s(lastName, 100)!,
@@ -827,17 +824,16 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
           branchId: websiteLead?.branchId ?? null,
         }).returning();
 
+      const newAppResult = await createApplicationForStudent(newStudent.id, programIdNum, programName, universityName, gpa || null, languageScore || null, leadId,"public_apply",tx);
+      if (newAppResult.quotaError) throw new ApplicationEligibilityError("QUOTA_FULL");
+      if (!newAppResult.appId) throw new Error("APPLICATION_CREATION_FAILED");
+      return {newUser,newStudent,newAppResult,verificationToken};
+      });
+      const {newUser,newStudent,newAppResult,verificationToken} = created;
       resultStudentId = newStudent.id;
-      const newAppResult = await createApplicationForStudent(newStudent.id, programId ? parseInt(String(programId), 10) : null, programName, universityName, gpa || null, languageScore || null, leadId);
-      if (newAppResult.eligibilityErrors) {
-        res.status(422).json({ error: "Student does not meet program eligibility requirements", eligibilityErrors: newAppResult.eligibilityErrors, code: "ELIGIBILITY_FAILED" });
-        return;
-      }
-      if (newAppResult.quotaError) {
-        res.status(422).json({ error: newAppResult.quotaError, code: "QUOTA_FULL" });
-        return;
-      }
       resultAppId = newAppResult.appId;
+      resultApplicationStage = newAppResult.stage ?? "inquiry";
+      resultEligibilityReceipt = newAppResult.eligibilityReceipt;
 
       const setPasswordUrl = `${baseUrl}/login?token=${passwordToken}`;
       const verifyEmailUrl = `${baseUrl}/api/auth/verify-email-token/${verificationToken}`;
@@ -1309,7 +1305,7 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
         .from(applicationsTable)
         .where(eq(applicationsTable.id, resultAppId))
         .limit(1);
-      if (appForPortal) {
+      if (appForPortal && appForPortal.stage !== "eligibility_review") {
         void maybeEnqueuePortalSubmission({
           applicationId: resultAppId,
           studentId: resultStudentId,
@@ -1325,10 +1321,12 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
       success: true,
       ...(missingDocTypes.length > 0
         ? { status: "missing_documents", missing: missingDocTypes }
-        : { status: "inquiry" }),
+        : { status: resultApplicationStage }),
+      ...(resultEligibilityReceipt ? { eligibility: resultEligibilityReceipt } : {}),
     });
   } catch (err) {
-    console.error("[PUBLIC-APPLY] Error during student/application creation:", err);
+    if (respondApplicationEligibilityProblem(res, err)) return;
+    logOperationalError("http.request_failed", err, 500);
     res.status(500).json({ error: "An error occurred while processing your application. Please try again." });
   }
 });

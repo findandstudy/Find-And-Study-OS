@@ -45,7 +45,7 @@ export function StudentApplicationStage({
             {t("studentApps.appNumber", { id: applicationId })}
           </span>
           <span
-            className={`inline-flex items-center gap-1.5 font-semibold ${negative ? "text-destructive" : "text-emerald-700 dark:text-emerald-400"}`}
+            className={`inline-flex items-center gap-1.5 font-semibold ${negative ? "text-destructive" : stage === "eligibility_review" ? "text-amber-800 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-400"}`}
           >
             <CircleDot className="h-3.5 w-3.5" />
             {studentApplicationStageLabel(stage, stages, t)}

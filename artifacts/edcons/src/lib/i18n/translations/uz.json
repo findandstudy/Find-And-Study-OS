@@ -508,7 +508,8 @@
     "welcomeBack": "Yana xush kelibsiz, {name}! Ma’lumotlaringiz oldindan to‘ldirilgan va avval yuklagan hujjatlaringiz ushbu ariza uchun qayta ishlatiladi.",
     "docsAlreadyUploaded": "Hujjatlar kutubxonangizdagi {count} ta hujjat ushbu ariza uchun tayyor — qayta yuklash shart emas.",
     "docsAllOnFile": "Barcha kerakli hujjatlar tizimda mavjud. Ulardan qayta foydalanamiz — yuklash shart emas.",
-    "nationality": "Fuqarolik"
+    "nationality": "Fuqarolik",
+    "appDocLabel_eligibility_review": "Ko‘rib chiqilmoqda"
   },
   "dashboard": {
     "portal": "Portal",
@@ -11957,5 +11958,9 @@
     "save": "Ruxsatni saqlash",
     "refresh": "Saqlangan sozlamalarni yangilang va qayta tekshiring.",
     "saved": "Ruxsat saqlandi. Integratsiyalar o‘zgarmadi."
+  },
+  "applicationEligibility": {
+    "reviewTitle": "Ariza ko‘rib chiqish uchun qabul qilindi",
+    "reviewDescription": "Ayrim talablarni maslahatchi tekshirishi kerak. Bu o‘qishga qabul qilish qarori emas."
   }
 }

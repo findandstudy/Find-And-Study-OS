@@ -508,7 +508,8 @@
     "aiCouldNotExtract": "تعذّر على الذكاء الاصطناعي استخراج هذا الحقل، يرجى تعبئته يدويًا.",
     "applicationSpecificDocuments": "المستندات الخاصة بالطلب",
     "applicationSpecificDocumentsHint": "تم رفعها لطلب محدّد، وتُحفظ منفصلة عن مستندات ملف الطالب.",
-    "nationality": "الجنسية"
+    "nationality": "الجنسية",
+    "appDocLabel_eligibility_review": "بانتظار المراجعة"
   },
   "dashboard": {
     "portal": "البوابة",
@@ -11957,5 +11958,9 @@
     "save": "حفظ موافقة المزود",
     "refresh": "حدّث الإعدادات المحفوظة وراجعها مجدداً.",
     "saved": "حُفظت الموافقة. لم تتغير التكاملات."
+  },
+  "applicationEligibility": {
+    "reviewTitle": "تم استلام الطلب للمراجعة",
+    "reviewDescription": "تحتاج بعض المتطلبات إلى مراجعة مستشار. هذا ليس قرار قبول."
   }
 }

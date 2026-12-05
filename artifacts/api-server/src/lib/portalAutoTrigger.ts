@@ -1,3 +1,4 @@
+import { applicationSubmissionAdmissionGate } from "@workspace/portal-runner/admission/portalAdmissionEligibility";
 /**
  * portalAutoTrigger.ts — automatic portal submission enqueue
  *
@@ -128,6 +129,7 @@ export type SkipReason =
   | "preflight_not_ready"
   | "partner_verification_required"
   /** mode=real submission blocked due to invalid/placeholder identity fields. */
+  | "admission_review_required"
   | "invalid_identity_fields";
 
 export type EnqueueOutcome =
@@ -652,6 +654,11 @@ export async function enqueueIfEligible(
           `${failedCountRow!.n} başarısız deneme — otomatik yeniden kuyruklama durduruldu (max_failures)`,
       );
       return { status: "skipped", reason: "max_failures" };
+    }
+
+    if (settings.mode === "real") {
+      const admission = await applicationSubmissionAdmissionGate(applicationId,target?.catalogUniversityId ?? universityId ?? null,tx,true);
+      if (!admission.ready) return {status:"skipped",reason:"admission_review_required"};
     }
 
     const [row] = await tx

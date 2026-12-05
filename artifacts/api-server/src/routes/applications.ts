@@ -1,13 +1,16 @@
+import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
+import { currentApplicationAgencyAuthority } from "../lib/applicationAgencyAuthority";
+import { positiveApplicationCommandId } from "../lib/applicationCommandIdentity";
+import { assessStudentApplicationEligibility, assertReviewableApplicationIntent } from "../lib/applicationEligibilityRepository";
+import { applicationIntentStage, recordApplicationEligibility } from "../lib/applicationEligibilityReceipt";
+import { ApplicationEligibilityError, respondApplicationEligibilityProblem } from "../lib/applicationEligibilityErrors";
 import { enqueueLegacyNotification, enqueueLegacyApplicationReconcile } from "../lib/legacyNotificationOutbox";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
-import { loadExams } from "../lib/examCatalog";
-import { examRequirementResult } from "@workspace/api-zod/exams";
 import { maybeReconcileVisaApplication } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { exactApplicationVersion } from "../lib/applicationVersion";
 import { db, applicationsTable, notesTable, usersTable, studentsTable, leadsTable, agentsTable, commissionsTable, serviceFeesTable, programsTable, universitiesTable, pipelineStagesTable, applicationStageDocumentsTable, documentsTable, settingsTable, lifecycleCascadeStateTable, auditLogsTable, softDelete } from "@workspace/db";
 import { eq, sql, and, inArray, asc, desc, ilike, isNull, isNotNull, ne, lt, gte, getTableColumns } from "drizzle-orm";
-import { normalizeGpaTo100 } from "../lib/gpaNormalize";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import type { SessionUser } from "../lib/replitAuth";
 import { STAFF_ROLES, ADMIN_ROLES, AGENT_ROLES, isAgentRole } from "../lib/roles";
@@ -1087,15 +1090,17 @@ router.get("/applications/offer-letter-deadlines", requireAuth, async (req, res)
 });
 
 router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
+  try {
   const user = req.user!;
   const {
     studentId, stage = "inquiry", universityId, programId, agentId,
     universityName, country, programName, intake, level, instructionLanguage,
     deadline, tuitionFee, scholarship, notes, season,
   } = req.body;
-  if (!studentId) {
-    res.status(400).json({ error: "studentId is required" });
-    return;
+  const resolvedStudentId = positiveApplicationCommandId(studentId);
+  const resolvedProgramId = programId == null || programId === "" ? null : positiveApplicationCommandId(programId);
+  if (!resolvedStudentId || programId != null && programId !== "" && !resolvedProgramId) {
+    res.status(400).json({ error: "Valid studentId and programId are required" }); return;
   }
   const currentYear = await getCurrentSeason();
   let resolvedAgentId = agentId || null;
@@ -1115,11 +1120,9 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
       return;
     }
   }
-  const [studentFull] = await db.select().from(studentsTable).where(eq(studentsTable.id, parseInt(studentId, 10)));
-  if (!studentFull) {
-    res.status(404).json({ error: "Student not found" });
-    return;
-  }
+  const studentAccess = await assertCanAccessStudent(req, resolvedStudentId);
+  if (!studentAccess.ok) { res.status(studentAccess.status).json({error:studentAccess.error}); return; }
+  const studentFull = studentAccess.student;
   const missingFields: string[] = [];
   if (!studentFull.firstName) missingFields.push("firstName");
   if (!studentFull.lastName) missingFields.push("lastName");
@@ -1162,6 +1165,8 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
   const studentRec2 = studentFull;
   const studentFullName = `${studentRec2.firstName || ""} ${studentRec2.lastName || ""}`.trim();
 
+  let observedProgramSnapshot: string | null = null;
+  let observedInstitutionSnapshot: string | null = null;
   let snapshotTuitionFee = tuitionFee ? Number(tuitionFee) : null;
   let snapshotDiscountedFee: number | null = null;
   let snapshotScholarship = scholarship ? Number(scholarship) : null;
@@ -1185,28 +1190,9 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
   if (programId) {
     const [prog] = await db.select().from(programsTable).where(eq(programsTable.id, parseInt(String(programId), 10)));
     if (prog) {
-      const eligibilityErrors: string[] = [];
-      if (prog.minGpa != null && prog.minGpa > 0) {
-        const studentGpaNum = normalizeGpaTo100(studentFull.gpa);
-        if (isNaN(studentGpaNum)) {
-          eligibilityErrors.push(`Program requires minimum GPA of ${prog.minGpa} (out of 100), but student has no GPA recorded`);
-        } else if (studentGpaNum < prog.minGpa) {
-          eligibilityErrors.push(`Student GPA (${studentGpaNum.toFixed(2)}/100) is below the minimum required (${prog.minGpa}/100)`);
-        }
-      }
-      const languageResult=examRequirementResult(studentFull.languageScore,prog.languageRequirements,prog.minLanguageScore,await loadExams());
-      if(languageResult==="fail")eligibilityErrors.push("The exam result does not meet this program's exam-specific requirement");
-      if(languageResult==="review")eligibilityErrors.push("This language requirement needs an exam-specific review; scores from different tests cannot be compared");
-
-      if (eligibilityErrors.length > 0) {
-        res.status(422).json({
-          error: "Student does not meet program eligibility requirements",
-          eligibilityErrors,
-          code: "ELIGIBILITY_FAILED",
-        });
-        return;
-      }
-
+      observedProgramSnapshot = JSON.stringify(prog);
+      const normalizedCurrency = normalizeCatalogCurrency(prog.currency);
+      if (!normalizedCurrency) throw new ApplicationEligibilityError("PROGRAM_CURRENCY_REQUIRED");
       if (prog.quota != null) {
         const wonStages = await db.select({ key: pipelineStagesTable.key })
           .from(pipelineStagesTable)
@@ -1242,18 +1228,19 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
       snapshotDepositFee = prog.depositFee ?? null;
       snapshotAdvancedFee = prog.advancedFee ?? null;
       snapshotLanguageFee = prog.languageFee ?? null;
-      snapshotCurrency = prog.currency || "USD";
-      snapshotProgramName = snapshotProgramName || prog.name;
-      snapshotLevel = snapshotLevel || prog.degree || null;
-      snapshotLanguage = snapshotLanguage || prog.language || null;
+      snapshotCurrency = normalizeCatalogCurrency(prog.currency)!;
+      snapshotProgramName = prog.name;
+      snapshotLevel = prog.degree || null;
+      snapshotLanguage = prog.language || null;
       snapshotIntake = resolveApplicationIntakeSnapshot(snapshotIntake, prog.intakes);
-      snapshotUniversityId = snapshotUniversityId || prog.universityId;
+      snapshotUniversityId = prog.universityId;
 
       if (prog.universityId) {
         const [uni] = await db.select().from(universitiesTable).where(eq(universitiesTable.id, prog.universityId));
         if (uni) {
-          snapshotUniversityName = snapshotUniversityName || uni.name;
-          snapshotCountry = snapshotCountry || uni.country || null;
+          observedInstitutionSnapshot = JSON.stringify(uni);
+          snapshotUniversityName = uni.name;
+          snapshotCountry = uni.country || null;
           isStateUniversity = ["public", "state"].includes((uni.universityType ?? "").toLowerCase());
         }
       }
@@ -1265,6 +1252,8 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
   // Topkapı needs its four core files. Safe values are recovered from existing
   // documents first; unresolved items block creation before an Inquiry row is
   // written.
+  const eligibilityPreview = await assessStudentApplicationEligibility(resolvedStudentId, resolvedProgramId);
+  assertReviewableApplicationIntent(eligibilityPreview.assessment);
   const routedPreflight = await prepareRoutedPortalDraftPreflight({
     universityId: snapshotUniversityId ? Number(snapshotUniversityId) : null,
     universityName: snapshotUniversityName,
@@ -1279,6 +1268,7 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
     ip: req.ip,
   });
   if (
+    eligibilityPreview.assessment.decision === "compatible" &&
     routedPreflight?.preflight.supported &&
     !routedPreflight.preflight.ready
   ) {
@@ -1363,11 +1353,27 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
     }
   }
   const [app] = await db.transaction(async tx => {
+    const [currentActor] = await tx.select({role:usersTable.role,isActive:usersTable.isActive,managingAgentId:usersTable.managingAgentId}).from(usersTable).where(eq(usersTable.id,user.id)).for("share");
+    if (!currentActor?.isActive || currentActor.role !== user.role) throw Object.assign(new Error("Application actor authority changed"),{status:403});
+    const [currentStudent] = await tx.select().from(studentsTable).where(eq(studentsTable.id,resolvedStudentId)).for("update");
+    if (!currentStudent || currentStudent.deletedAt || ["userId","agentId","assignedToId","branchId"].some(key=>currentStudent[key as keyof typeof currentStudent] !== studentFull[key as keyof typeof studentFull])) throw Object.assign(new Error("Student assignment changed; refresh before applying"),{status:409});
+    const currentAgencyId = await currentApplicationAgencyAuthority(tx,{id:user.id,role:currentActor.role,managingAgentId:currentActor.managingAgentId},currentStudent.agentId);
+    if (isAgentRole(user.role) && currentAgencyId !== resolvedAgentId) throw Object.assign(new Error("Agency context changed; refresh before applying"),{status:409});
+    if (resolvedProgramId) {
+      const [currentProgram] = await tx.select().from(programsTable).where(eq(programsTable.id,resolvedProgramId)).for("share");
+      if (!currentProgram || JSON.stringify(currentProgram) !== observedProgramSnapshot) throw Object.assign(new Error("Program details changed; refresh before applying"),{status:409});
+      const [currentInstitution] = await tx.select().from(universitiesTable).where(eq(universitiesTable.id,currentProgram.universityId)).for("share");
+      if (!currentInstitution || JSON.stringify(currentInstitution) !== observedInstitutionSnapshot) throw Object.assign(new Error("Institution details changed; refresh before applying"),{status:409});
+    }
+    const eligibility = await assessStudentApplicationEligibility(resolvedStudentId,resolvedProgramId,tx,true);
+    assertReviewableApplicationIntent(eligibility.assessment);
+    if (routedPreflight?.preflight.supported && !routedPreflight.preflight.ready) eligibility.assessment = {...eligibility.assessment,decision:"review_required",reasons:[...eligibility.assessment.reasons,{code:"portal_preflight_requires_review",outcome:"review"}]};
+    const resolvedStage = eligibility.assessment.decision === "review_required" ? await applicationIntentStage(tx,"review_required") : stage;
   const [app] = await tx.insert(applicationsTable).values({
     branchId: inheritedBranchId,
     // Authenticated panel "New Application" create = staff/admin (also agents).
     createdSource: "staff",
-    studentId, stage,
+    studentId, stage:resolvedStage,
     season: season || currentYear,
     universityId: snapshotUniversityId || null,
     programId: programId || null,
@@ -1400,13 +1406,14 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
     originStudentId: parseInt(studentId, 10),
   }).returning();
 
-  // Finance reconciliation and student status are independent.
-  await Promise.all([
-    syncApplicationFinance(app.id, tx),
+  const eligibilityReceipt = await recordApplicationEligibility(tx,{applicationId:app.id,studentId:resolvedStudentId,actorUserId:user.id,source:"staff_application",purpose:"creation",assessment:eligibility});
 
-    // Chain 3: student status update (best-effort — never throws)
-    (async () => {
-      try {
+  // One transaction/one client: complete reconciliation before the next write.
+  await syncApplicationFinance(app.id, tx);
+
+    // Review intents never mark a student's journey as won/completed.
+    await (async () => {
+      if (eligibility.assessment.decision !== "compatible") return;
         const [appMadeStage] = await tx.select({ key: pipelineStagesTable.key })
           .from(pipelineStagesTable)
           .where(and(eq(pipelineStagesTable.entityType, "student"), eq(pipelineStagesTable.variant, "won")));
@@ -1416,9 +1423,7 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
             await tx.update(studentsTable).set({ status: appMadeStage.key }).where(eq(studentsTable.id, parseInt(studentId, 10)));
           }
         }
-      } catch {}
-    })(),
-  ]);
+    })();
 
   await writeAuditInTransaction(tx, req.user!.id, "create_application", "application", app.id, { studentId }, req.ip);
 
@@ -1435,10 +1440,14 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
 
   await enqueueLegacyApplicationReconcile(tx, app.id, app.studentId, String(app.stage), req.user!.id);
 
-    return [app];
+    return [{...app,eligibility:eligibilityReceipt}];
   });
 
   res.status(201).json(app);
+  } catch (error) {
+    if (respondApplicationEligibilityProblem(res,error)) return;
+    throw error;
+  }
 });
 
 router.get("/applications/:id", requireAuth, requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
@@ -2701,64 +2710,34 @@ router.patch("/applications/:id/origin", requireAuth, requireRole("super_admin",
   res.json(updated);
 });
 
-router.post("/applications/reject-unqualified", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
-  const allApps = await db.select({
-    id: applicationsTable.id,
-    studentId: applicationsTable.studentId,
-    programId: applicationsTable.programId,
-    stage: applicationsTable.stage,
-  }).from(applicationsTable).where(and(
-    isNull(applicationsTable.deletedAt),
-    sql`${applicationsTable.programId} IS NOT NULL`,
-    sql`${applicationsTable.stage} NOT IN ('rejected', 'cancelled')`,
-  ));
+// Historical bulk rejection must never convert grade scales or reject an
+// existing case because new catalogue information is absent. Explicit IDs only;
+// preview is advisory and cannot alter pipeline/finance/evidence state.
+router.post("/applications/reject-unqualified", requireAuth, requireRole("super_admin"), async (_req, res): Promise<void> => {
+  res.status(409).json({code: "ELIGIBILITY_PREVIEW_REQUIRED", error: "Automatic academic rejection is unavailable. Review the selected applications first.", previewPath: "/api/applications/eligibility-preview", authorizationEffect: "NONE"});
+});
 
-  const programIds = [...new Set(allApps.filter(a => a.programId).map(a => a.programId!))];
-  if (programIds.length === 0) { res.json({ rejected: 0 }); return; }
-
-  const programs = await db.select({
-    id: programsTable.id,
-    minGpa: programsTable.minGpa,
-    minLanguageScore: programsTable.minLanguageScore,
-    languageRequirements: programsTable.languageRequirements,
-  }).from(programsTable).where(inArray(programsTable.id, programIds));
-  const progMap = new Map(programs.filter(p => (p.minGpa != null && p.minGpa > 0) || (p.minLanguageScore != null && p.minLanguageScore > 0) || !!p.languageRequirements?.length).map(p => [p.id, p]));
-
-  if (progMap.size === 0) { res.json({ rejected: 0 }); return; }
-
-  const studentIds = [...new Set(allApps.map(a => a.studentId))];
-  const students = await db.select({
-    id: studentsTable.id,
-    gpa: studentsTable.gpa,
-    languageScore: studentsTable.languageScore,
-  }).from(studentsTable).where(inArray(studentsTable.id, studentIds));
-  const stuMap = new Map(students.map(s => [s.id, s]));
-
-  const examOptions=await loadExams();
-  let rejectedCount = 0;
-  for (const app of allApps) {
-    if (!app.programId) continue;
-    const prog = progMap.get(app.programId);
-    if (!prog) continue;
-    const stu = stuMap.get(app.studentId);
-    if (!stu) continue;
-
-    let fail = false;
-    if (prog.minGpa != null && prog.minGpa > 0) {
-      const gpaNum = normalizeGpaTo100(stu.gpa);
-      if (isNaN(gpaNum) || gpaNum < prog.minGpa) fail = true;
-    }
-    // Ambiguous or missing language evidence is a manual review, never an automatic rejection.
-    if(examRequirementResult(stu.languageScore,prog.languageRequirements,prog.minLanguageScore,examOptions)==="fail")fail=true;
-
-    if (fail) {
-      await db.update(applicationsTable).set({ stage: "rejected" }).where(eq(applicationsTable.id, app.id));
-      rejectedCount++;
+router.post("/applications/eligibility-preview", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+  const raw = req.body?.applicationIds;
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 50 || raw.some(value => !positiveApplicationCommandId(value))) {
+    res.status(400).json({error: "Select between 1 and 50 application IDs."}); return;
+  }
+  const ids = [...new Set(raw.map(value => positiveApplicationCommandId(value)!))];
+  const applications = await db.select({id:applicationsTable.id, studentId:applicationsTable.studentId, programId:applicationsTable.programId})
+    .from(applicationsTable).where(and(inArray(applicationsTable.id,ids),isNull(applicationsTable.deletedAt))).limit(50);
+  if (applications.length !== ids.length) { res.status(404).json({error:"One or more selected applications are unavailable."}); return; }
+  const results = [];
+  for (const application of applications) {
+    try {
+      const snapshot = await assessStudentApplicationEligibility(application.studentId, application.programId);
+      results.push({applicationId:application.id, assessment:snapshot.assessment, assessedAt:snapshot.assessedAt});
+    } catch (error) {
+      if (!(error instanceof ApplicationEligibilityError)) throw error;
+      results.push({applicationId:application.id, assessment:{decision:"review_required",academicStatus:"review_required",reasons:[{code:"current_eligibility_requires_review",outcome:"review"}]}});
     }
   }
-
-  await logAudit(req.user!.id, "bulk_reject_unqualified", "application", undefined, { rejectedCount }, req.ip);
-  res.json({ rejected: rejectedCount });
+  res.setHeader("Cache-Control","private, no-store");
+  res.json({schemaVersion:1,results,changed:0,authorizationEffect:"NONE"});
 });
 
 export default router;
