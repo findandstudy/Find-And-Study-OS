@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { and, eq } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
@@ -9,7 +9,7 @@ import { GRADE_DEFAULTS } from "@workspace/api-zod/grades";
 import { evaluateProgramEligibility } from "../src/lib/programEligibility";
 import { assessStudentApplicationEligibility, readEligibilityCatalogs, readProgramEligibilityCandidate } from "../src/lib/applicationEligibilityRepository";
 import { ObjectStorageService } from "../src/lib/objectStorage";
-import { onboardingAiSuggestion, type Field } from "../src/lib/universityOnboarding";
+import { onboardingAiSuggestion, onboardingSyntheticDocumentPolicy, type Field } from "../src/lib/universityOnboarding";
 
 assert.equal(process.env.DATABASE_URL, "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
 assert.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
@@ -110,7 +110,30 @@ try {
   await expect(await send(`${path}/documents/${encodeURIComponent(keys.discount)}`, "GET", undefined, { session: outsider }), 403, "other staff cannot download supporting document");
   const downloaded = await expect(await send(`${path}/documents/${encodeURIComponent(keys.discount)}`, "GET", undefined, { session: admin }), 200, "assigned reviewers can download submitted evidence");
   assert.equal((await downloaded.arrayBuffer()).byteLength, file.length);
-  await expect(await send(`${path}/document-ai/${encodeURIComponent(keys.discount)}?revision=6`, "GET", undefined, { session: admin }), 503, "disabled external processing does not read a provider credential or send evidence");
+  const aiPath = `${path}/document-ai/${encodeURIComponent(keys.discount)}`;
+  await expect(await send(`${aiPath}?revision=6`, "GET", undefined, { session: admin }), 503, "disabled external processing does not read a provider credential or send evidence");
+  const now = Date.now();
+  const scope = { universityId: university.id, academicYear: 2027 };
+  const testPolicy = { ...scope, fileSha256: createHash("sha256").update(file).digest("hex"), expiresAt: new Date(now + 60_000).toISOString() };
+  const testEnv = { WORK_PIPELINES_ENV: "staging", BASE_URL: "https://staging.findandstudy.com", ALLOW_LIVE_INTEGRATIONS: "false",
+    EMAIL_DELIVERY_DISABLED: "true", BACKGROUND_JOBS_ENABLED: "false", UNIVERSITY_ONBOARDING_AI_TEST_POLICY: JSON.stringify(testPolicy) };
+  assert.deepEqual(onboardingSyntheticDocumentPolicy(testEnv, scope, now), testPolicy);
+  assert.equal(onboardingSyntheticDocumentPolicy(testEnv, { ...scope, universityId: other.id }, now), null);
+  assert.equal(onboardingSyntheticDocumentPolicy(testEnv, { ...scope, academicYear: 2028 }, now), null);
+  assert.equal(onboardingSyntheticDocumentPolicy(testEnv, scope, now + 60_000), null);
+  assert.equal(onboardingSyntheticDocumentPolicy({ ...testEnv, BACKGROUND_JOBS_ENABLED: "true" }, scope, now), null);
+  assert.equal(onboardingSyntheticDocumentPolicy({ ...testEnv, BASE_URL: origin }, scope, now), null);
+  const previousAiEnv = Object.fromEntries(Object.keys(testEnv).map(key => [key, process.env[key]]));
+  try {
+    Object.assign(process.env, testEnv, { UNIVERSITY_ONBOARDING_AI_TEST_POLICY: JSON.stringify({ ...testPolicy, fileSha256: "0".repeat(64) }) });
+    await expect(await send(`${aiPath}?revision=6`, "GET", undefined, { session: admin }), 503, "staging policy refuses a different PDF even for a manager");
+    await expect(await send(`${aiPath}?revision=6`, "GET", undefined, { session: staff }), 403, "staging policy preserves manager-only document reading");
+  } finally {
+    for (const [key, value] of Object.entries(previousAiEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
   assert.equal((await current()).tuitionFee, 5000);
   assert.equal((await current()).discountedFee, null);
 

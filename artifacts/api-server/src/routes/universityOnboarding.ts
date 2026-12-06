@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Router, raw, type Request, type Response, type NextFunction } from "express";
 import rateLimit from "express-rate-limit";
 import { and, asc, eq, gt, inArray, isNull, isNotNull, lte, gte } from "drizzle-orm";
@@ -20,11 +20,11 @@ import { writeAuditInTransaction, type AuditTransaction } from "../lib/transacti
 import { invalidatePublicCatalogRenderCache } from "../lib/publicCatalogRenderReadModel";
 import { invalidatePublicWebDiscoveryCache } from "../lib/publicWebDiscoveryReadModel";
 import { appendOnboardingWorkbook, readOnboardingWorkbook } from "../lib/universityOnboardingWorkbook";
-import { assertDocumentAiActorCurrent, documentAiRequestSignal, executeDocumentAi, resolveDocumentAiPlan } from "../lib/documentAiRuntime";
+import { assertDocumentAiActorCurrent, documentAiRequestSignal, executeDocumentAi, loadDocumentAiApiKey, resolveDocumentAiPlan } from "../lib/documentAiRuntime";
 import { documentAiScheduler } from "../lib/aiLaneScheduler";
 import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
 import { loadDocumentBytes } from "../lib/documentBytes";
-import { academicValue, commissionValue, effectiveOnboardingCommission, fieldRevision, hashOnboardingToken, issueOnboardingToken, nationalityValue, ONBOARDING_FILE_LIMIT, ONBOARDING_MAX_ENTRIES, ONBOARDING_MAX_PERIODS, ONBOARDING_MAX_PROGRAMS, ONBOARDING_MAX_REQUEST_FIELDS, ONBOARDING_MAX_WORKBOOK_FIELDS, ONBOARDING_MIMES, onboardingAiSuggestion, onboardingPdfBlocks, onboardingFieldKey as validKey, officialOnboardingSource, parseOnboardingValue, programFeeFields, projectOnboardingField, requiresVerifiedSource, satValue, validOnboardingSource, type Field, type OnboardingChoices } from "../lib/universityOnboarding";
+import { academicValue, commissionValue, effectiveOnboardingCommission, fieldRevision, hashOnboardingToken, issueOnboardingToken, nationalityValue, ONBOARDING_FILE_LIMIT, ONBOARDING_MAX_ENTRIES, ONBOARDING_MAX_PERIODS, ONBOARDING_MAX_PROGRAMS, ONBOARDING_MAX_REQUEST_FIELDS, ONBOARDING_MAX_WORKBOOK_FIELDS, ONBOARDING_MIMES, onboardingAiSuggestion, onboardingPdfBlocks, onboardingSyntheticDocumentPolicy, onboardingFieldKey as validKey, officialOnboardingSource, parseOnboardingValue, programFeeFields, projectOnboardingField, requiresVerifiedSource, satValue, validOnboardingSource, type Field, type OnboardingChoices } from "../lib/universityOnboarding";
 
 const router = Router();
 const store = new ObjectStorageService();
@@ -376,40 +376,63 @@ async function aiDocument(req: Request, key: string, revision: number) {
       entry.document.bytes > 0 && entry.document.bytes <= ONBOARDING_FILE_LIMIT, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
     const field = (await loadFields(tx, ctx.universityId, ctx.academicYear)).find(item => item.key === key);
     check(field, 404, "ONBOARDING_FIELD_UNAVAILABLE");
-    return { document: entry.document, field };
+    return { document: entry.document, field, universityId: ctx.universityId, academicYear: ctx.academicYear };
   });
+}
+
+const onboardingAiConfiguration = { scope: "staff", useConfiguredBuiltinProvider: true } as const;
+
+async function loadOnboardingAiPdf(document: Awaited<ReturnType<typeof aiDocument>>["document"], fileSha256?: string) {
+  const loaded = await loadDocumentBytes({ fileKey: document.key, mimeType: document.type },
+    { maxBytes: ONBOARDING_FILE_LIMIT, readTimeoutMs: 10_000 });
+  check(loaded?.buffer.length === document.bytes, 409, "ONBOARDING_CHANGED");
+  check(!fileSha256 || createHash("sha256").update(loaded.buffer).digest("hex") === fileSha256, 503, "ONBOARDING_AI_DISABLED");
+  return loaded.buffer;
 }
 
 router.get(`${protectedPath}/document-ai/:field`, aiLimit, endpoint(async (req, res) => {
   const key = validKey.parse(req.params.field);
   const revision = version.parse(Number(req.query.revision));
-  await aiDocument(req, key, revision);
-  check(isLiveIntegrationsEnabled(), 503, "ONBOARDING_AI_DISABLED");
+  const context = await aiDocument(req, key, revision);
+  const synthetic = onboardingSyntheticDocumentPolicy(process.env, context);
+  check(isLiveIntegrationsEnabled() || synthetic, 503, "ONBOARDING_AI_DISABLED");
   try {
-    const { plan } = await resolveDocumentAiPlan({ scope: "staff" });
-    res.json({ hash: plan.hash, providers: plan.targets.map(target => ({ provider: target.provider, model: target.model })) });
-  } catch { throw new OnboardingError(503, "ONBOARDING_AI_DISABLED"); }
+    if (synthetic) {
+      await assertDocumentAiActorCurrent(req, true);
+      await loadOnboardingAiPdf(context.document, synthetic.fileSha256);
+    }
+    const { plan } = await resolveDocumentAiPlan(onboardingAiConfiguration);
+    await loadDocumentAiApiKey(plan.targets[0]);
+    const targets = synthetic ? plan.targets.slice(0, 1) : plan.targets;
+    res.json({ hash: plan.hash, providers: targets.map(target => ({ provider: target.provider, model: target.model })) });
+  } catch (error) {
+    if (error instanceof OnboardingError) throw error;
+    throw new OnboardingError(503, "ONBOARDING_AI_DISABLED");
+  }
 }));
 
 router.post(`${protectedPath}/document-ai/:field`, aiLimit, endpoint(async (req, res) => {
   const key = validKey.parse(req.params.field);
   const { revision, policyHash } = z.object({ revision: version, policyHash: z.string().regex(/^[0-9a-f]{64}$/) }).strict().parse(req.body);
-  const { document, field } = await aiDocument(req, key, revision);
-  check(isLiveIntegrationsEnabled(), 503, "ONBOARDING_AI_DISABLED");
+  const context = await aiDocument(req, key, revision);
+  const { document, field } = context;
+  const synthetic = onboardingSyntheticDocumentPolicy(process.env, context);
+  check(isLiveIntegrationsEnabled() || synthetic, 503, "ONBOARDING_AI_DISABLED");
   const signal = documentAiRequestSignal(req, res);
   try {
-    const { plan } = await resolveDocumentAiPlan({ scope: "staff" });
+    if (synthetic) await assertDocumentAiActorCurrent(req, true);
+    const { plan } = await resolveDocumentAiPlan(onboardingAiConfiguration);
     check(plan.hash === policyHash, 409, "ONBOARDING_CHANGED");
-    const loaded = await loadDocumentBytes({ fileKey: document.key, mimeType: document.type }, { maxBytes: ONBOARDING_FILE_LIMIT, readTimeoutMs: 10_000 });
-    check(loaded?.buffer.length === document.bytes, 409, "ONBOARDING_CHANGED");
+    const bytes = await loadOnboardingAiPdf(document, synthetic?.fileSha256);
     const result = await documentAiScheduler.run({ laneKey: "university-onboarding", connectionKey: plan.targets[0].connectionKey }, () => executeDocumentAi({
-      scope: "staff", plan, consentHash: policyHash, signal, maxTokens: 1536,
+      ...onboardingAiConfiguration, plan, consentHash: synthetic ? undefined : policyHash, signal, maxTokens: 1536,
+      syntheticAllowed: () => !!synthetic && onboardingSyntheticDocumentPolicy(process.env, context)?.fileSha256 === synthetic.fileSha256,
       authorize: async () => {
-        await assertDocumentAiActorCurrent(req);
+        await assertDocumentAiActorCurrent(req, !!synthetic);
         const current = await aiDocument(req, key, revision);
         check(current.document.key === document.key && fieldRevision(current.field) === fieldRevision(field), 409, "ONBOARDING_CHANGED");
       },
-      blocks: onboardingPdfBlocks(field, loaded.buffer),
+      blocks: onboardingPdfBlocks(field, bytes),
     }));
     res.json({ ...onboardingAiSuggestion(field, result.text), document: document.name });
   } catch (error) {

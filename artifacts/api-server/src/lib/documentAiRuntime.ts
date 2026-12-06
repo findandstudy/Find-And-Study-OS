@@ -10,7 +10,7 @@ import { runApprovedDocumentAi } from "./documentAiTransport";
 import { isLiveIntegrationsEnabled } from "./inbox/liveMode";
 import { getSession, SESSION_COOKIE } from "./replitAuth";
 
-type ResolveInput={scope:ExtractorScope;preferredExtractorId?:number|null;connectionKey?:string;testExtractorId?:number};
+type ResolveInput={scope:ExtractorScope;preferredExtractorId?:number|null;connectionKey?:string;testExtractorId?:number;useConfiguredBuiltinProvider?:boolean};
 const baseKey=(provider:string)=>provider==="anthropic"?"claude":provider;
 
 export function documentAiRequestSignal(req:Request,res:Response):AbortSignal{
@@ -61,7 +61,7 @@ export async function resolveDocumentAiPlan(input:ResolveInput){
   // the chatbot setting is never rewritten or used as cross-provider fallback.
   if(input.scope==="embed"&&provider!=="anthropic"&&input.connectionKey&&connectionMatchesProvider("anthropic",input.connectionKey))key=rules.documentAiConnectionKey??baseKey(provider);
   let legacyGeneration="";
-  if(extractor.id===0&&input.scope==="student_intake"){
+  if(extractor.id===0&&(input.scope==="student_intake"||input.useConfiguredBuiltinProvider)){
     const config=await resolveWebsiteAiIntegration();
     if(!config)throw new DocumentAiFailure("CONNECTION");
     provider=config.provider;key=baseKey(provider);model=config.model||(provider==="openai"?"gpt-4.1":"claude-sonnet-4-6");
