@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useI18n } from "@/hooks/use-i18n";
+import { WorkEmailCampaignDialog } from "./WorkEmailCampaignDialog";
 
 type CampaignEntityType = "lead" | "student" | "application" | "work";
 
@@ -58,14 +59,24 @@ function unwrapTemplates(response: any): ApprovedTemplate[] {
   return Array.isArray(rows) ? rows : [];
 }
 
-export function BulkMessageDialog({
+export function BulkMessageDialog(props:BulkMessageDialogProps) {
+  const [email,setEmail]=useState(false);
+  useEffect(()=>{if(!props.open)setEmail(false);},[props.open]);
+  return <>
+    <WhatsAppBulkMessageDialog {...props} open={props.open&&!email} onEmail={props.entityType==="work"?()=>setEmail(true):undefined}/>
+    {props.entityType==="work"&&<WorkEmailCampaignDialog open={props.open&&email} onOpenChange={props.onOpenChange} selection={props.workSelection} onBack={()=>setEmail(false)} onCreated={props.onCreated}/>}
+  </>;
+}
+
+function WhatsAppBulkMessageDialog({
   open,
   onOpenChange,
   entityType,
   entityIds,
   workSelection,
   onCreated,
-}: BulkMessageDialogProps) {
+  onEmail,
+}: BulkMessageDialogProps & {onEmail?:()=>void}) {
   const { lang: uiLanguage } = useUiLanguage();
   const { toast } = useToast();
   const { t } = useI18n();
@@ -185,6 +196,8 @@ export function BulkMessageDialog({
             {tx("description", { count: recipientCount, entity: entityType === "work" ? translateUi(uiLanguage,"records","kayıt") : t(`bulkMessageDialog.entities.${entityType}`) })}
           </DialogDescription>
         </DialogHeader>
+
+        {onEmail&&<div className="flex gap-2"><Button size="sm" disabled>WhatsApp</Button><Button size="sm" variant="outline" onClick={onEmail} disabled={sending}>Email</Button></div>}
 
         {result ? (
           <div className="space-y-4 py-2">

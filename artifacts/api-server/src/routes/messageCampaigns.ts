@@ -323,6 +323,7 @@ router.post(
       res.status(404).json({ error: "campaign_not_found" });
       return;
     }
+    if(campaign.channel === "email") {res.status(409).json({error:"email_queue_owns_retries"});return;}
     const retriedCount = await db.transaction(async (tx) => {
       const retried = await tx
         .update(messageCampaignRecipientsTable)

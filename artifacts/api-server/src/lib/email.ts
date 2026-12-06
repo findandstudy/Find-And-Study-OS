@@ -256,6 +256,12 @@ async function sendViaSmtp(item: ClaimedEmail, attachments?: EmailAttachment[]):
     const messageId = `<fas-email-${item.id}@${smtp.fromEmail.split("@")[1].toLowerCase()}>`;
     // Recheck module scope after DNS/credential resolution, immediately before DATA.
     if (!await contractQueueRolloutAllowed(item.idempotency_key, item.to_email)) return { status: "pending", code: "SIGNED_CONTRACT_ROLLOUT_BLOCKED" };
+    if (item.idempotency_key?.startsWith("work-email:")) {
+      try {
+        const { validateWorkEmailQueueItem } = await import("./workEmailCampaigns");
+        if (!await validateWorkEmailQueueItem(item.id)) return {status:"blocked",code:"WORK_EMAIL_SCOPE_CHANGED"};
+      } catch { return {status:"blocked",code:"WORK_EMAIL_POLICY_UNAVAILABLE"}; }
+    }
     try {
       const result = await smtp.transporter.sendMail({
         from: { name: smtp.fromName, address: smtp.fromEmail },
