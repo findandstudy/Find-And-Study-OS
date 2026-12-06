@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { and, eq } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
@@ -9,7 +9,7 @@ import { GRADE_DEFAULTS } from "@workspace/api-zod/grades";
 import { evaluateProgramEligibility } from "../src/lib/programEligibility";
 import { assessStudentApplicationEligibility, readEligibilityCatalogs, readProgramEligibilityCandidate } from "../src/lib/applicationEligibilityRepository";
 import { ObjectStorageService } from "../src/lib/objectStorage";
-import { onboardingAiSuggestion, onboardingSyntheticDocumentPolicy, type Field } from "../src/lib/universityOnboarding";
+import { isStagingOnboardingDocumentAiEnabled, onboardingAiSuggestion, type Field } from "../src/lib/universityOnboarding";
 
 assert.equal(process.env.DATABASE_URL, "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
 assert.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
@@ -17,7 +17,7 @@ for (const [key, expected] of Object.entries({ ALLOW_LIVE_INTEGRATIONS: "false",
   assert.equal(process.env[key], expected);
 }
 
-const { db, pool, usersTable, studentsTable, documentsTable, programsTable, universitiesTable, universityOnboardingTable, universityApplicationPeriodsTable, auditLogsTable, countriesTable, catalogOptionsTable, universityContractsTable } = await import("@workspace/db");
+const { db, pool, usersTable, studentsTable, documentsTable, programsTable, universitiesTable, universityOnboardingTable, universityApplicationPeriodsTable, auditLogsTable, countriesTable, catalogOptionsTable, universityContractsTable, aiExtractorsTable, integrationsTable } = await import("@workspace/db");
 assert.deepEqual((await pool.query("select current_database() as db, current_user as role")).rows[0], { db: "fasos_apply_local", role: "fas_migrator" });
 const { createSession } = await import("../src/lib/replitAuth");
 const { default: app } = await import("../src/app");
@@ -29,6 +29,7 @@ const origin = `http://127.0.0.1:${address.port}`;
 process.env.ALLOWED_ORIGINS = origin;
 const publicPath = "/api/public/university-onboarding";
 const tag = randomUUID();
+const fixtureIp = `198.18.${parseInt(tag.slice(0, 2), 16)}.${parseInt(tag.slice(2, 4), 16)}`;
 
 async function actor(role: "super_admin" | "staff" | "student") {
   const [user] = await db.insert(usersTable).values({ email: `test-onboarding-${randomUUID()}@example.invalid`, role, firstName: "Synthetic", lastName: "Onboarding", isActive: true, emailVerified: true }).returning();
@@ -39,7 +40,7 @@ async function actor(role: "super_admin" | "staff" | "student") {
 
 type Session = Awaited<ReturnType<typeof actor>>;
 async function send(path: string, method = "GET", body?: unknown, security: { session?: Session; token?: string } = {}) {
-  const headers = new Headers({ Origin: origin });
+  const headers = new Headers({ Origin: origin, "X-Forwarded-For": fixtureIp });
   if (security.session) {
     headers.set("Cookie", security.session.cookie);
     headers.set("X-CSRF-Token", security.session.csrf);
@@ -112,27 +113,63 @@ try {
   assert.equal((await downloaded.arrayBuffer()).byteLength, file.length);
   const aiPath = `${path}/document-ai/${encodeURIComponent(keys.discount)}`;
   await expect(await send(`${aiPath}?revision=6`, "GET", undefined, { session: admin }), 503, "disabled external processing does not read a provider credential or send evidence");
-  const now = Date.now();
-  const scope = { universityId: university.id, academicYear: 2027 };
-  const testPolicy = { ...scope, fileSha256: createHash("sha256").update(file).digest("hex"), expiresAt: new Date(now + 60_000).toISOString() };
   const testEnv = { WORK_PIPELINES_ENV: "staging", BASE_URL: "https://staging.findandstudy.com", ALLOW_LIVE_INTEGRATIONS: "false",
-    EMAIL_DELIVERY_DISABLED: "true", BACKGROUND_JOBS_ENABLED: "false", UNIVERSITY_ONBOARDING_AI_TEST_POLICY: JSON.stringify(testPolicy) };
-  assert.deepEqual(onboardingSyntheticDocumentPolicy(testEnv, scope, now), testPolicy);
-  assert.equal(onboardingSyntheticDocumentPolicy(testEnv, { ...scope, universityId: other.id }, now), null);
-  assert.equal(onboardingSyntheticDocumentPolicy(testEnv, { ...scope, academicYear: 2028 }, now), null);
-  assert.equal(onboardingSyntheticDocumentPolicy(testEnv, scope, now + 60_000), null);
-  assert.equal(onboardingSyntheticDocumentPolicy({ ...testEnv, BACKGROUND_JOBS_ENABLED: "true" }, scope, now), null);
-  assert.equal(onboardingSyntheticDocumentPolicy({ ...testEnv, BASE_URL: origin }, scope, now), null);
+    EMAIL_DELIVERY_DISABLED: "true", BACKGROUND_JOBS_ENABLED: "false", UNIVERSITY_ONBOARDING_AI_ENABLED: "true" };
+  assert.equal(isStagingOnboardingDocumentAiEnabled(testEnv), true);
+  for (const [key, value] of Object.entries({ UNIVERSITY_ONBOARDING_AI_ENABLED: "false", WORK_PIPELINES_ENV: "local",
+    BASE_URL: origin, ALLOW_LIVE_INTEGRATIONS: "true", EMAIL_DELIVERY_DISABLED: "false", BACKGROUND_JOBS_ENABLED: "true" })) {
+    assert.equal(isStagingOnboardingDocumentAiEnabled({ ...testEnv, [key]: value }), false, key);
+  }
   const previousAiEnv = Object.fromEntries(Object.keys(testEnv).map(key => [key, process.env[key]]));
+  const connectionKey = `openai:fixture-${tag}`;
+  const [connection] = await db.insert(integrationsTable).values({ key: connectionKey, name: "Synthetic Onboarding", category: "ai",
+    isEnabled: true, config: { apiKey: "synthetic-document-token" } }).returning();
+  const [extractor] = await db.insert(aiExtractorsTable).values({ name: "Synthetic Onboarding", slug: `onboarding-${tag}`, provider: "openai",
+    model: "onboarding-fixture", scopes: ["staff"], isActive: true, isDefault: true,
+    rules: { documentAiConnectionKey: connectionKey } }).returning();
+  const originalFetch = globalThis.fetch;
+  let providerCalls = 0;
+  globalThis.fetch = async (url, init) => {
+    if (new URL(String(url)).origin === origin) return originalFetch(url, init);
+    assert.equal(String(url), "https://api.openai.com/v1/responses");
+    const payload = JSON.parse(String(init?.body));
+    assert.equal(payload.model, "onboarding-fixture");
+    assert.equal(payload.store, false);
+    assert.deepEqual(payload.input[0].content[1], { type: "input_file", filename: "student-document.pdf",
+      file_data: `data:application/pdf;base64,${Buffer.from(file).toString("base64")}` });
+    providerCalls++;
+    return Response.json({ status: "completed", output: [{ type: "message", role: "assistant",
+      content: [{ type: "output_text", text: JSON.stringify({ value: "4300", page: 1 }) }] }] });
+  };
   try {
-    Object.assign(process.env, testEnv, { UNIVERSITY_ONBOARDING_AI_TEST_POLICY: JSON.stringify({ ...testPolicy, fileSha256: "0".repeat(64) }) });
-    await expect(await send(`${aiPath}?revision=6`, "GET", undefined, { session: admin }), 503, "staging policy refuses a different PDF even for a manager");
+    Object.assign(process.env, testEnv);
     await expect(await send(`${aiPath}?revision=6`, "GET", undefined, { session: staff }), 403, "staging policy preserves manager-only document reading");
+    const policyResponse = await expect(await send(`${aiPath}?revision=6`, "GET", undefined, { session: admin }), 200, "staging Onboarding discloses the configured primary provider");
+    const policy = await policyResponse.json();
+    assert.deepEqual(policy.providers, [{ provider: "openai", model: "onboarding-fixture" }]);
+    assert.match(policy.hash, /^[a-f0-9]{64}$/);
+    assert.equal(providerCalls, 0);
+    const otherAdmin = await actor("super_admin");
+    await expect(await send(aiPath, "POST", { revision: 6, policyHash: policy.hash }, { session: otherAdmin }), 409, "another administrator cannot reuse the preview confirmation");
+    await expect(await send(aiPath, "POST", { revision: 6, policyHash: "0".repeat(64) }, { session: admin }), 409, "staging denies provider calls without matching document confirmation");
+    const { resolveDocumentAiPlan, executeDocumentAi } = await import("../src/lib/documentAiRuntime");
+    const { plan } = await resolveDocumentAiPlan({ scope: "staff" });
+    await assert.rejects(executeDocumentAi({ scope: "staff", plan, authorize: async () => undefined,
+      blocks: [{ type: "document", source: { type: "base64", media_type: "application/pdf", data: Buffer.from(file).toString("base64") } }] }), { code: "POLICY" });
+    assert.equal(providerCalls, 0, "non-Onboarding staff document AI remains disabled");
+    const before = await state();
+    const result = await expect(await send(aiPath, "POST", { revision: 6, policyHash: policy.hash }, { session: admin }), 200, "confirmed Onboarding PDF produces a typed page-based suggestion");
+    assert.deepEqual(await result.json(), { value: "4300", page: 1, document: "test-fees.pdf" });
+    assert.equal(providerCalls, 1);
+    assert.deepEqual(await state(), before, "AI extraction does not save, approve or publish a proposal");
   } finally {
+    globalThis.fetch = originalFetch;
     for (const [key, value] of Object.entries(previousAiEnv)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+    await db.delete(aiExtractorsTable).where(eq(aiExtractorsTable.id, extractor.id));
+    await db.delete(integrationsTable).where(eq(integrationsTable.id, connection.id));
   }
   assert.equal((await current()).tuitionFee, 5000);
   assert.equal((await current()).discountedFee, null);

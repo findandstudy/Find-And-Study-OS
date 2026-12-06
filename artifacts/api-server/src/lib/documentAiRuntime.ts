@@ -9,6 +9,7 @@ import { documentAiPlan, documentAiTargetSchema, connectionMatchesProvider, Docu
 import { runApprovedDocumentAi } from "./documentAiTransport";
 import { isLiveIntegrationsEnabled } from "./inbox/liveMode";
 import { getSession, SESSION_COOKIE } from "./replitAuth";
+import { isStagingOnboardingDocumentAiEnabled } from "./universityOnboarding";
 
 type ResolveInput={scope:ExtractorScope;preferredExtractorId?:number|null;connectionKey?:string;testExtractorId?:number;useConfiguredBuiltinProvider?:boolean};
 const baseKey=(provider:string)=>provider==="anthropic"?"claude":provider;
@@ -83,12 +84,13 @@ export async function resolveDocumentAiPlan(input:ResolveInput){
 
 export async function executeDocumentAi(input:ResolveInput&{
   plan:Awaited<ReturnType<typeof resolveDocumentAiPlan>>["plan"];blocks:unknown;maxTokens?:number;consentHash?:string;
-  authorize:()=>Promise<void>;signal?:AbortSignal;syntheticAllowed?:()=>boolean;
+  authorize:()=>Promise<void>;signal?:AbortSignal;syntheticAllowed?:()=>boolean;purpose?:"university-onboarding";
 }){
   return runApprovedDocumentAi({plan:input.plan,blocks:input.blocks,maxTokens:input.maxTokens,consentHash:input.consentHash,signal:input.signal,
     loadApiKey:loadDocumentAiApiKey,
     authorizeAttempt:async(target)=>{
-      if(!isLiveIntegrationsEnabled()&&!input.syntheticAllowed?.())throw new DocumentAiFailure("POLICY");
+      const stagingOnboarding=input.purpose==="university-onboarding"&&input.scope==="staff"&&isStagingOnboardingDocumentAiEnabled(process.env);
+      if(!isLiveIntegrationsEnabled()&&!stagingOnboarding&&!input.syntheticAllowed?.())throw new DocumentAiFailure("POLICY");
       await input.authorize();
       const current=await resolveDocumentAiPlan(input);
       if(current.plan.hash!==input.plan.hash)throw new DocumentAiFailure("POLICY");

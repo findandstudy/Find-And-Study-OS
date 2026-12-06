@@ -17,34 +17,12 @@ export const ONBOARDING_MIMES = {
 
 export const FIELDS = ["deadline", "tuitionFee", "discountedFee", "applicationFee", "refundProcess", "academicAdmission", "sat", "nationalityExclusions", "commission"] as const;
 export const onboardingFieldKey = z.string().regex(new RegExp(`^(${FIELDS.join("|")}):[1-9]\\d{0,9}$`));
-const syntheticDocumentPolicy = z.object({
-  universityId: z.number().int().positive(),
-  academicYear: z.number().int().min(2000).max(2200),
-  fileSha256: z.string().regex(/^[a-f0-9]{64}$/),
-  expiresAt: z.iso.datetime(),
-}).strict();
-
-/** A staging test authorizes one university, academic year and exact synthetic PDF for at most an hour. */
-export function onboardingSyntheticDocumentPolicy(
-  env: NodeJS.ProcessEnv,
-  scope: { universityId: number; academicYear: number },
-  now = Date.now(),
-) {
-  if (env.WORK_PIPELINES_ENV !== "staging" || env.BASE_URL !== "https://staging.findandstudy.com" ||
-      env.ALLOW_LIVE_INTEGRATIONS !== "false" || env.EMAIL_DELIVERY_DISABLED !== "true" ||
-      env.BACKGROUND_JOBS_ENABLED !== "false") return null;
-  const raw = env.UNIVERSITY_ONBOARDING_AI_TEST_POLICY;
-  if (!raw || raw.length > 1024) return null;
-  try {
-    const result = syntheticDocumentPolicy.safeParse(JSON.parse(raw));
-    if (!result.success) return null;
-    const policy = result.data;
-    const expires = Date.parse(policy.expiresAt);
-    return policy.universityId === scope.universityId && policy.academicYear === scope.academicYear &&
-      expires > now && expires <= now + 60 * 60_000 ? policy : null;
-  } catch {
-    return null;
-  }
+/** The staging exception applies only to the Onboarding document reader. */
+export function isStagingOnboardingDocumentAiEnabled(env: NodeJS.ProcessEnv): boolean {
+  return env.UNIVERSITY_ONBOARDING_AI_ENABLED === "true" &&
+    env.WORK_PIPELINES_ENV === "staging" && env.BASE_URL === "https://staging.findandstudy.com" &&
+    env.ALLOW_LIVE_INTEGRATIONS === "false" && env.EMAIL_DELIVERY_DISABLED === "true" &&
+    env.BACKGROUND_JOBS_ENABLED === "false";
 }
 
 export const programFeeFields = ["tuitionFee", "discountedFee", "applicationFee", "refundProcess"] as const;
