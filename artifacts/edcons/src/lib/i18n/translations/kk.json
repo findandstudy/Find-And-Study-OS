@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "Университет туралы ақпарат нысаны",
+    "partnerIntro": "Бар құжаттарыңызды бөлісіп, каталог үшін қажетті ақпаратты растаңыз.",
+    "partnerYear": "{year} оқу жылы",
+    "partnerDetails": "Мәліметтерді толтыру",
+    "partnerAdmissions": "Қабылдау талаптары",
+    "partnerReview": "Тексеру және жіберу",
+    "partnerDocumentTitle": "Құжаттарды санат бойынша қосу",
+    "partnerFees": "Оқу ақысы және басқа төлемдер",
+    "partnerAdmissionDocs": "Қабылдау құжаттары",
+    "partnerPickQuestion": "Осы құжатқа қатысты сұрақ",
+    "partnerAttachHint": "Сақтамас немесе жібермес бұрын құжат тіркелген әр сұраққа жауап беріңіз.",
+    "partnerReadiness": "Каталогтың дайындығы",
     "partnerResume": "Нобайды сақтап, осы сілтеме арқылы формаға кейін орала аласыз.",
     "partnerProgress": "{total} жауаптың {count} жауабы басталды",
     "partnerPdfTitle": "PDF файлыңыз тексеруге қалай көмектеседі",

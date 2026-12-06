@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "Incorporación de universidades",
+    "partnerIntro": "Comparte los documentos que ya utilizas y confirma la información necesaria para tu catálogo.",
+    "partnerYear": "Año académico {year}",
+    "partnerDetails": "Completar datos",
+    "partnerAdmissions": "Admisiones",
+    "partnerReview": "Revisar y enviar",
+    "partnerDocumentTitle": "Añade documentos por categoría",
+    "partnerFees": "Matrícula y otras tasas",
+    "partnerAdmissionDocs": "Documentos de admisión",
+    "partnerPickQuestion": "Pregunta que respalda este documento",
+    "partnerAttachHint": "Responde a cada pregunta con un documento adjunto antes de guardar o enviar.",
+    "partnerReadiness": "Preparación del catálogo",
     "partnerResume": "Puedes guardar un borrador y volver a este formulario con el mismo enlace.",
     "partnerProgress": "{count} de {total} respuestas iniciadas",
     "partnerPdfTitle": "Cómo ayuda tu PDF",

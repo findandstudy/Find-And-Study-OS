@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "Universitet ma’lumotlari shakli",
+    "partnerIntro": "Mavjud hujjatlaringizni ulashing va katalog uchun kerakli ma’lumotlarni tasdiqlang.",
+    "partnerYear": "{year} o‘quv yili",
+    "partnerDetails": "Ma’lumotlarni to‘ldirish",
+    "partnerAdmissions": "Qabul talablari",
+    "partnerReview": "Tekshirish va yuborish",
+    "partnerDocumentTitle": "Hujjatlarni toifa bo‘yicha qo‘shish",
+    "partnerFees": "O‘qish haqi va boshqa to‘lovlar",
+    "partnerAdmissionDocs": "Qabul hujjatlari",
+    "partnerPickQuestion": "Ushbu hujjatga tegishli savol",
+    "partnerAttachHint": "Saqlash yoki yuborishdan oldin hujjat biriktirilgan har bir savolga javob bering.",
+    "partnerReadiness": "Katalogning tayyorligi",
     "partnerResume": "Qoralamani saqlab, shu havola orqali formaga keyinroq qaytishingiz mumkin.",
     "partnerProgress": "{total} ta javobdan {count} tasi boshlandi",
     "partnerPdfTitle": "PDF faylingiz tekshiruvga qanday yordam beradi",

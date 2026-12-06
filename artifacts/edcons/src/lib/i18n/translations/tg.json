@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "Варақаи маълумоти донишгоҳ",
+    "partnerIntro": "Ҳуҷҷатҳои мавҷударо пешниҳод кунед ва маълумоти барои феҳрист зарурро тасдиқ намоед.",
+    "partnerYear": "Соли таҳсили {year}",
+    "partnerDetails": "Пур кардани маълумот",
+    "partnerAdmissions": "Шартҳои қабул",
+    "partnerReview": "Баррасӣ ва ирсол",
+    "partnerDocumentTitle": "Иловаи ҳуҷҷатҳо аз рӯи гурӯҳ",
+    "partnerFees": "Пардохти таҳсил ва дигар пардохтҳо",
+    "partnerAdmissionDocs": "Ҳуҷҷатҳои қабул",
+    "partnerPickQuestion": "Саволи марбут ба ин ҳуҷҷат",
+    "partnerAttachHint": "Пеш аз сабт ё ирсол ба ҳар саволе, ки ҳуҷҷат дорад, ҷавоб диҳед.",
+    "partnerReadiness": "Омодагии феҳрист",
     "partnerResume": "Метавонед пешнависро захира карда, бо ҳамин пайванд ба варақа баргардед.",
     "partnerProgress": "Аз {total} ҷавоб {count} ҷавоб оғоз шудааст",
     "partnerPdfTitle": "PDF-и шумо ба баррасӣ чӣ гуна кӯмак мекунад",

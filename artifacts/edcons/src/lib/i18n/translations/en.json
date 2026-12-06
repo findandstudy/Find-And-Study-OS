@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "Partner onboarding",
+    "partnerIntro": "Share the documents you already use and confirm the information we need for your catalogue.",
+    "partnerYear": "Academic year {year}",
+    "partnerDetails": "Complete details",
+    "partnerAdmissions": "Admissions",
+    "partnerReview": "Review & send",
+    "partnerDocumentTitle": "Add documents by category",
+    "partnerFees": "Tuition and fees",
+    "partnerAdmissionDocs": "Admissions documents",
+    "partnerPickQuestion": "Question this document supports",
+    "partnerAttachHint": "Enter an answer for each attached document before saving or sending.",
+    "partnerReadiness": "Catalogue readiness",
     "partnerResume": "You can save a draft and return to this form using the same link.",
     "partnerProgress": "{count} of {total} answers started",
     "partnerPdfTitle": "AI-assisted PDF review",

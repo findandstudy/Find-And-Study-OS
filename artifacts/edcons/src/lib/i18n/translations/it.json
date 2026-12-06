@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "Registrazione delle università partner",
+    "partnerIntro": "Condividi i documenti che già utilizzi e conferma le informazioni necessarie per il tuo catalogo.",
+    "partnerYear": "Anno accademico {year}",
+    "partnerDetails": "Completa i dettagli",
+    "partnerAdmissions": "Ammissioni",
+    "partnerReview": "Rivedi e invia",
+    "partnerDocumentTitle": "Aggiungi documenti per categoria",
+    "partnerFees": "Retta e altre spese",
+    "partnerAdmissionDocs": "Documenti di ammissione",
+    "partnerPickQuestion": "Domanda a cui si riferisce il documento",
+    "partnerAttachHint": "Rispondi a ogni domanda con un allegato prima di salvare o inviare.",
+    "partnerReadiness": "Preparazione del catalogo",
     "partnerResume": "Puoi salvare una bozza e tornare a questo modulo con lo stesso link.",
     "partnerProgress": "{count} risposte avviate su {total}",
     "partnerPdfTitle": "Come aiuta il tuo PDF",

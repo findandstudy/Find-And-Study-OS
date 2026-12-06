@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "نموذج معلومات الجامعة",
+    "partnerIntro": "شارك مستنداتك الحالية وأكّد المعلومات اللازمة لدليل برامجك.",
+    "partnerYear": "العام الأكاديمي {year}",
+    "partnerDetails": "إكمال التفاصيل",
+    "partnerAdmissions": "شروط القبول",
+    "partnerReview": "مراجعة وإرسال",
+    "partnerDocumentTitle": "إضافة المستندات حسب الفئة",
+    "partnerFees": "الرسوم الدراسية وغيرها",
+    "partnerAdmissionDocs": "مستندات القبول",
+    "partnerPickQuestion": "السؤال الذي يدعمه هذا المستند",
+    "partnerAttachHint": "أجب عن كل سؤال أرفقت به مستندًا قبل الحفظ أو الإرسال.",
+    "partnerReadiness": "جاهزية دليل البرامج",
     "partnerResume": "يمكنك حفظ مسودة والعودة إلى هذا النموذج من الرابط نفسه.",
     "partnerProgress": "تم بدء {count} من أصل {total} إجابة",
     "partnerPdfTitle": "كيف يساعد ملف PDF في المراجعة",

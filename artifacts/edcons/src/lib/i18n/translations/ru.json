@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "Форма сведений об университете",
+    "partnerIntro": "Поделитесь готовыми документами и подтвердите сведения, необходимые для каталога.",
+    "partnerYear": "Учебный год {year}",
+    "partnerDetails": "Заполнить сведения",
+    "partnerAdmissions": "Условия приёма",
+    "partnerReview": "Проверить и отправить",
+    "partnerDocumentTitle": "Добавить документы по категориям",
+    "partnerFees": "Стоимость обучения и другие сборы",
+    "partnerAdmissionDocs": "Документы об условиях приёма",
+    "partnerPickQuestion": "Вопрос, к которому относится документ",
+    "partnerAttachHint": "Перед сохранением или отправкой ответьте на все вопросы с прикреплёнными документами.",
+    "partnerReadiness": "Готовность каталога",
     "partnerResume": "Можно сохранить черновик и вернуться к форме по той же ссылке.",
     "partnerProgress": "Начато {count} из {total} ответов",
     "partnerPdfTitle": "Как ваш PDF помогает при проверке",

@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "Biểu mẫu thông tin trường đại học",
+    "partnerIntro": "Chia sẻ tài liệu hiện có và xác nhận thông tin cần thiết cho danh mục chương trình.",
+    "partnerYear": "Năm học {year}",
+    "partnerDetails": "Hoàn tất thông tin",
+    "partnerAdmissions": "Điều kiện tuyển sinh",
+    "partnerReview": "Xem lại và gửi",
+    "partnerDocumentTitle": "Thêm tài liệu theo danh mục",
+    "partnerFees": "Học phí và các khoản phí khác",
+    "partnerAdmissionDocs": "Tài liệu tuyển sinh",
+    "partnerPickQuestion": "Câu hỏi liên quan đến tài liệu này",
+    "partnerAttachHint": "Trả lời mọi câu hỏi có tài liệu đính kèm trước khi lưu hoặc gửi.",
+    "partnerReadiness": "Tiến độ chuẩn bị danh mục",
     "partnerResume": "Bạn có thể lưu bản nháp và quay lại biểu mẫu bằng cùng đường liên kết.",
     "partnerProgress": "Đã bắt đầu {count} trên {total} câu trả lời",
     "partnerPdfTitle": "Tệp PDF giúp gì cho việc xem xét",

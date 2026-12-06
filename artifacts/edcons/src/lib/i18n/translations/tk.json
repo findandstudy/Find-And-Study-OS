@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "Uniwersitet maglumat formasy",
+    "partnerIntro": "Bar bolan resminamalaryňyzy paýlaşyň we katalog üçin zerur maglumatlary tassyklaň.",
+    "partnerYear": "{year} okuw ýyly",
+    "partnerDetails": "Maglumatlary doldurmak",
+    "partnerAdmissions": "Kabul ediş şertleri",
+    "partnerReview": "Barlamak we ibermek",
+    "partnerDocumentTitle": "Resminamalary kategoriýa boýunça goşmak",
+    "partnerFees": "Okuw tölegi we beýleki tölegler",
+    "partnerAdmissionDocs": "Kabul ediş resminamalary",
+    "partnerPickQuestion": "Bu resminama degişli sorag",
+    "partnerAttachHint": "Ýatda saklamazdan ýa-da ibermezden öň resminama goşulan her soraga jogap beriň.",
+    "partnerReadiness": "Katalogyň taýýarlygy",
     "partnerResume": "Garalamany saklap, şol bir baglanyşyk arkaly forma gaýdyp bilersiňiz.",
     "partnerProgress": "{total} jogabyň {count} sanysy başlandy",
     "partnerPdfTitle": "PDF faýlyňyz barlaga nähili kömek edýär",

@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "فرم اطلاعات دانشگاه",
+    "partnerIntro": "مدارک موجود را به اشتراک بگذارید و اطلاعات لازم برای کاتالوگ را تأیید کنید.",
+    "partnerYear": "سال تحصیلی {year}",
+    "partnerDetails": "تکمیل اطلاعات",
+    "partnerAdmissions": "شرایط پذیرش",
+    "partnerReview": "بازبینی و ارسال",
+    "partnerDocumentTitle": "افزودن مدارک بر اساس دسته‌بندی",
+    "partnerFees": "شهریه و سایر هزینه‌ها",
+    "partnerAdmissionDocs": "مدارک پذیرش",
+    "partnerPickQuestion": "سؤالی که این مدرک از آن پشتیبانی می‌کند",
+    "partnerAttachHint": "پیش از ذخیره یا ارسال، به هر سؤالی که مدرک دارد پاسخ دهید.",
+    "partnerReadiness": "آمادگی کاتالوگ",
     "partnerResume": "می‌توانید پیش‌نویس را ذخیره کنید و با همین پیوند به فرم برگردید.",
     "partnerProgress": "{count} از {total} پاسخ آغاز شده است",
     "partnerPdfTitle": "فایل PDF شما چگونه کمک می‌کند",

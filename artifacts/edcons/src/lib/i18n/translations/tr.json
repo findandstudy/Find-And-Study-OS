@@ -12,6 +12,18 @@
     "changed": "Belge veya doğrulama değişti. Güncel sürümü inceleyin."
   },
   "universityOnboarding": {
+    "partnerTitle": "Üniversite bilgi formu",
+    "partnerIntro": "Mevcut belgelerinizi paylaşın ve kataloğunuz için gereken bilgileri doğrulayın.",
+    "partnerYear": "{year} akademik yılı",
+    "partnerDetails": "Bilgileri tamamla",
+    "partnerAdmissions": "Kabul koşulları",
+    "partnerReview": "İncele ve gönder",
+    "partnerDocumentTitle": "Kategorilere göre belge ekleyin",
+    "partnerFees": "Öğrenim ve diğer ücretler",
+    "partnerAdmissionDocs": "Kabul belgeleri",
+    "partnerPickQuestion": "Belgenin desteklediği soru",
+    "partnerAttachHint": "Kaydetmeden veya göndermeden önce belge eklediğiniz her soruyu yanıtlayın.",
+    "partnerReadiness": "Katalog hazırlığı",
     "partnerResume": "Taslağı kaydedip aynı bağlantıdan forma daha sonra dönebilirsiniz.",
     "partnerProgress": "{total} yanıttan {count} tanesine başlandı",
     "partnerPdfTitle": "Yapay zekâ destekli PDF incelemesi",

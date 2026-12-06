@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "جامعہ کی معلومات کا فارم",
+    "partnerIntro": "اپنی موجودہ دستاویزات فراہم کریں اور کیٹلاگ کے لیے ضروری معلومات کی تصدیق کریں۔",
+    "partnerYear": "تعلیمی سال {year}",
+    "partnerDetails": "تفصیلات مکمل کریں",
+    "partnerAdmissions": "داخلے کی شرائط",
+    "partnerReview": "جائزہ لیں اور بھیجیں",
+    "partnerDocumentTitle": "زمرے کے مطابق دستاویزات شامل کریں",
+    "partnerFees": "ٹیوشن اور دیگر فیسیں",
+    "partnerAdmissionDocs": "داخلے کی دستاویزات",
+    "partnerPickQuestion": "اس دستاویز سے متعلق سوال",
+    "partnerAttachHint": "محفوظ کرنے یا بھیجنے سے پہلے ہر اس سوال کا جواب دیں جس کے ساتھ دستاویز لگی ہے۔",
+    "partnerReadiness": "کیٹلاگ کی تیاری",
     "partnerResume": "آپ مسودہ محفوظ کر کے اسی لنک سے بعد میں اس فارم پر واپس آ سکتے ہیں۔",
     "partnerProgress": "{total} میں سے {count} جوابات شروع ہوئے ہیں",
     "partnerPdfTitle": "آپ کی PDF جائزے میں کیسے مدد کرتی ہے",

@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "বিশ্ববিদ্যালয়ের তথ্য ফর্ম",
+    "partnerIntro": "আপনার বিদ্যমান নথি শেয়ার করুন এবং ক্যাটালগের জন্য প্রয়োজনীয় তথ্য নিশ্চিত করুন।",
+    "partnerYear": "শিক্ষাবর্ষ {year}",
+    "partnerDetails": "তথ্য পূরণ করুন",
+    "partnerAdmissions": "ভর্তির শর্ত",
+    "partnerReview": "পর্যালোচনা করে পাঠান",
+    "partnerDocumentTitle": "বিভাগ অনুযায়ী নথি যোগ করুন",
+    "partnerFees": "টিউশন ও অন্যান্য ফি",
+    "partnerAdmissionDocs": "ভর্তির নথি",
+    "partnerPickQuestion": "এই নথি যে প্রশ্নের পক্ষে প্রযোজ্য",
+    "partnerAttachHint": "সংরক্ষণ বা পাঠানোর আগে নথি যুক্ত করা প্রতিটি প্রশ্নের উত্তর দিন।",
+    "partnerReadiness": "ক্যাটালগের প্রস্তুতি",
     "partnerResume": "খসড়া সংরক্ষণ করে একই লিংক থেকে পরে এই ফর্মে ফিরতে পারেন।",
     "partnerProgress": "{total}টির মধ্যে {count}টি উত্তরের কাজ শুরু হয়েছে",
     "partnerPdfTitle": "আপনার PDF কীভাবে কাজে লাগে",

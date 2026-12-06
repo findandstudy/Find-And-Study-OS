@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "Форма відомостей про університет",
+    "partnerIntro": "Поділіться наявними документами та підтвердьте відомості, потрібні для каталогу.",
+    "partnerYear": "Навчальний рік {year}",
+    "partnerDetails": "Заповнити відомості",
+    "partnerAdmissions": "Умови вступу",
+    "partnerReview": "Перевірити й надіслати",
+    "partnerDocumentTitle": "Додати документи за категоріями",
+    "partnerFees": "Вартість навчання та інші збори",
+    "partnerAdmissionDocs": "Документи про умови вступу",
+    "partnerPickQuestion": "Запитання, якого стосується документ",
+    "partnerAttachHint": "Перед збереженням або надсиланням дайте відповідь на кожне запитання з прикріпленим документом.",
+    "partnerReadiness": "Готовність каталогу",
     "partnerResume": "Можна зберегти чернетку й повернутися до форми за тим самим посиланням.",
     "partnerProgress": "Розпочато {count} із {total} відповідей",
     "partnerPdfTitle": "Як ваш PDF допомагає під час перевірки",

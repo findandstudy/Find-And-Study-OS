@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "Formulir informasi universitas",
+    "partnerIntro": "Bagikan dokumen yang sudah Anda gunakan dan konfirmasikan informasi untuk katalog Anda.",
+    "partnerYear": "Tahun akademik {year}",
+    "partnerDetails": "Lengkapi informasi",
+    "partnerAdmissions": "Persyaratan penerimaan",
+    "partnerReview": "Tinjau dan kirim",
+    "partnerDocumentTitle": "Tambahkan dokumen menurut kategori",
+    "partnerFees": "Biaya kuliah dan biaya lain",
+    "partnerAdmissionDocs": "Dokumen penerimaan",
+    "partnerPickQuestion": "Pertanyaan yang didukung dokumen ini",
+    "partnerAttachHint": "Jawab setiap pertanyaan yang memiliki lampiran sebelum menyimpan atau mengirim.",
+    "partnerReadiness": "Kesiapan katalog",
     "partnerResume": "Anda dapat menyimpan draf dan kembali ke formulir ini dengan tautan yang sama.",
     "partnerProgress": "{count} dari {total} jawaban sudah dimulai",
     "partnerPdfTitle": "Bagaimana PDF Anda membantu",

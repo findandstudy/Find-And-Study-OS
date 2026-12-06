@@ -12,6 +12,18 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerTitle": "विश्वविद्यालय जानकारी फाराम",
+    "partnerIntro": "आफूसँग भएका कागजात साझा गर्नुहोस् र क्याटलगका लागि आवश्यक जानकारी पुष्टि गर्नुहोस्।",
+    "partnerYear": "शैक्षिक वर्ष {year}",
+    "partnerDetails": "विवरण पूरा गर्नुहोस्",
+    "partnerAdmissions": "भर्नाका सर्तहरू",
+    "partnerReview": "समीक्षा गरी पठाउनुहोस्",
+    "partnerDocumentTitle": "श्रेणीअनुसार कागजात थप्नुहोस्",
+    "partnerFees": "शिक्षण तथा अन्य शुल्क",
+    "partnerAdmissionDocs": "भर्नासम्बन्धी कागजात",
+    "partnerPickQuestion": "यो कागजातसँग सम्बन्धित प्रश्न",
+    "partnerAttachHint": "सुरक्षित गर्न वा पठाउनुअघि कागजात जोडिएका सबै प्रश्नका उत्तर दिनुहोस्।",
+    "partnerReadiness": "क्याटलगको तयारी",
     "partnerResume": "मस्यौदा सुरक्षित राखेर सोही लिङ्कबाट पछि यो फाराममा फर्कन सक्नुहुन्छ।",
     "partnerProgress": "{total} मध्ये {count} उत्तर सुरु भएका छन्",
     "partnerPdfTitle": "तपाईंको PDF कसरी उपयोगी हुन्छ",
