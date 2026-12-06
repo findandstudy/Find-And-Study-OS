@@ -34,7 +34,7 @@ async function responseAfter(page,action,key,value){
  const response=page.waitForResponse(r=>{const u=new URL(r.url());return u.pathname==='/api/course-finder'&&u.searchParams.get(key)===value;});await action();await response;
 }
 try{
- for(const [role,locale,width,height] of (process.env.MOBILE_FILTERS_DIALOG_ONLY?[]:[[null,'en',320,740],[null,'tr',390,844],[null,'ar',667,375],['student','tr',320,740],['agent','ar',390,844],['staff','en',320,740],['super_admin','en',667,375]])){
+ for(const [role,locale,width,height] of (process.env.MOBILE_FILTERS_DIALOG_ONLY?[]:[[null,'en',320,740],[null,'tr',390,844],[null,'ar',667,375],['student','tr',320,740],['agent','ar',390,844],['staff','en',320,740],['super_admin','en',667,375]]).filter(([role])=>!process.argv.includes('--public-only')||!role)){
   phase=`${role||'public'}-${locale}-${width}`;
   const page=await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true});page.setDefaultTimeout(12000);
   const errors=[],writes=[];page.on('pageerror',e=>errors.push(e.message));
@@ -59,7 +59,10 @@ try{
   for(let i=0;i<keys.length;i++){
    phase=`${role||'public'}-${width}:${keys[i]}`;
    const trigger=grid.locator(':scope > div').nth(i+1).locator('button').first();
+   await page.mouse.move(0,0);const closedBackground=await trigger.evaluate(e=>getComputedStyle(e).backgroundColor);
    await trigger.click();const menu=page.locator('div[style*="position: fixed"][style*="z-index: 9999"]');await menu.waitFor();
+   await page.mouse.move(0,0);await trigger.evaluate(e=>Promise.all(e.getAnimations().map(a=>a.finished)));
+   assert.equal(await trigger.evaluate(e=>getComputedStyle(e).backgroundColor),closedBackground,'opening a filter does not create solid selected color');
    await page.waitForFunction(()=>Array.from(document.querySelectorAll('div[style*="z-index: 9999"]')).every(e=>e.getAnimations().every(a=>a.playState==='finished')));
    await inViewport(menu,width,height,phase+' open');
    const search=menu.locator('input');assert.equal(await search.count(),1,'large catalog has search');
@@ -91,7 +94,7 @@ try{
   await page.screenshot({path:`/tmp/mobile-filters/${role||'public'}-${locale}-${width}.png`,fullPage:true});
   console.log(JSON.stringify({surface:role||'public',locale,width,height,filters:7,feeBounds:true,programSearch:true,errors:0,writes:0}));await page.close();
  }
- for(const [mode,locale,width,height,scoped] of (process.env.MOBILE_FILTERS_DIALOG_ONLY?[]:[['course_finder','en',320,740,false],['course_finder','en',667,375,false],['combined','ar',390,844,false],['course_finder','en',320,740,true]])){
+ for(const [mode,locale,width,height,scoped] of (process.env.MOBILE_FILTERS_DIALOG_ONLY||process.argv.includes('--public-only')?[]:[['course_finder','en',320,740,false],['course_finder','en',667,375,false],['combined','ar',390,844,false],['course_finder','en',320,740,true]])){
   phase=`embed-${mode}-${locale}-${width}-${scoped}`;
   const html=await readFile(`/tmp/nationality-search-widget-${mode}${locale==='ar'?'-ar':''}.html`,'utf8');
   const page=await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true});page.setDefaultTimeout(12000);const errors=[],writes=[];page.on('pageerror',e=>errors.push(e.message));
@@ -115,7 +118,7 @@ try{
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
   await page.screenshot({path:`/tmp/mobile-filters/embed-${mode}-${locale}-${width}-${scoped}.png`,fullPage:true});console.log(JSON.stringify({surface:'embed',mode,locale,width,height,scoped,filters:6,programSearch:true,errors:0,writes:0}));await page.close();
  }
- for(const [width,height,rtl] of [[320,740,false],[667,375,true]]){
+ for(const [width,height,rtl] of (process.argv.includes('--public-only')?[]:[[320,740,false],[667,375,true]])){
   phase=`dialog-${width}-${rtl}`;const page=await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true});page.setDefaultTimeout(12000);const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
   await page.goto(base+'/filter-fixture'+(rtl?'?rtl':''));const dialog=page.getByRole('dialog'),large=dialog.getByRole('button',{name:'Large catalog',exact:true});await large.click();const menu=page.locator('[data-multi-select-menu]');await menu.waitFor();await inViewport(menu,width,height,phase);
   await menu.locator('input').fill('Mark 0');await menu.getByRole('button',{name:'Mark 0',exact:true}).click();await menu.locator('input').press('Escape');assert.equal(await menu.count(),0);assert.equal(await dialog.isVisible(),true,'Escape closes the filter without closing its modal');
