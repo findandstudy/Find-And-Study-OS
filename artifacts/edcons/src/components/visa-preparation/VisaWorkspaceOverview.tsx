@@ -1,5 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import {
   VisaBulkToolbar,
   VisaSelectAll,
@@ -18,6 +20,8 @@ import {
   BookOpen,
   LockKeyhole,
   Palette,
+  Eye,
+  Pencil,
 } from "lucide-react";
 import {
   publishedVisaVersion,
@@ -241,7 +245,7 @@ export function VisaDestinationTable({
             <TableHead>{t("visaPreparation.routes")}</TableHead>
             <TableHead>{t("visaAdmin.approvedRoutes")}</TableHead>
             <TableHead>{t("visaPreparation.sources")}</TableHead>
-            <TableHead>{t("common.actions")}</TableHead>
+            <TableHead className="text-end">{t("common.actions")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -289,23 +293,15 @@ export function VisaDestinationTable({
                   </span>
                 )}
               </TableCell>
-              <TableCell>
-                <div className="flex flex-wrap gap-1">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => onNavigate("routes", row.country)}
-                  >
-                    {t("common.view")}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => onDestination(row.country)}
-                  >
-                    {t("common.edit")}
-                  </Button>
-                </div>
+              <TableCell className="text-end">
+                <TableRowActions recordLabel={name(row.country)}>
+                  <DropdownMenuItem onSelect={() => onNavigate("routes", row.country)}>
+                    <Eye /> {t("common.view")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => onDestination(row.country)}>
+                    <Pencil /> {t("common.edit")}
+                  </DropdownMenuItem>
+                </TableRowActions>
               </TableCell>
             </TableRow>
           ))}

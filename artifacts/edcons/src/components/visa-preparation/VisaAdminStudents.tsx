@@ -6,6 +6,9 @@ import {
   downloadVisaCsv,
 } from "./VisaBulkControls";
 import { useState } from "react";
+import { Eye } from "lucide-react";
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import type { VisaWorkflowResponse } from "@workspace/api-zod";
@@ -182,7 +185,7 @@ export function VisaAdminStudents() {
                 <TableHead>{t("common.status")}</TableHead>
                 <TableHead>{t("visaPreparation.missing")}</TableHead>
                 <TableHead>{t("visaPreparation.report")}</TableHead>
-                <TableHead>{t("common.actions")}</TableHead>
+                <TableHead className="text-end">{t("common.actions")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -224,14 +227,12 @@ export function VisaAdminStudents() {
                         ).length ?? "—")}
                   </TableCell>
                   <TableCell>{row.reports.length}</TableCell>
-                  <TableCell>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setSelected(row.id)}
-                    >
-                      {t("common.view")}
-                    </Button>
+                  <TableCell className="text-end">
+                    <TableRowActions recordLabel={row.application.name}>
+                      <DropdownMenuItem onSelect={() => setSelected(row.id)}>
+                        <Eye /> {t("common.view")}
+                      </DropdownMenuItem>
+                    </TableRowActions>
                   </TableCell>
                 </TableRow>
               ))}

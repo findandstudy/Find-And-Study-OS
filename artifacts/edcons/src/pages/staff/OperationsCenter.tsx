@@ -1,4 +1,6 @@
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -210,7 +212,7 @@ function QueueTable({
             <th className="px-3 py-2.5 font-medium">{translateUi(uiLanguage, "Tarih")}</th>
             <th className="px-3 py-2.5 font-medium">{translateUi(uiLanguage, "Risk / engel")}</th>
             <th className="px-3 py-2.5 font-medium">{translateUi(uiLanguage, "Son hareket")}</th>
-            <th className="w-[190px] px-3 py-2.5 text-right">{translateUi(uiLanguage, "Aksiyon")}</th>
+            <th className="px-3 py-2.5 text-end">{translateUi(uiLanguage, "Actions")}</th>
           </tr>
         </thead>
         <tbody className="divide-y">
@@ -250,38 +252,25 @@ function QueueTable({
                 <td className="whitespace-nowrap px-3 py-3 text-xs text-muted-foreground">
                   {safeDate(row.lastActivityAt)}
                 </td>
-                <td className="px-3 py-3 text-right">
-                  {canActOnTask(row, isAdmin) && (
-                    <div className="flex flex-wrap justify-end gap-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 gap-1 px-2 text-xs text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
-                        onClick={() => onTaskAction(row, "complete")}
-                        disabled={pendingAction === row.id + ":complete"}
-                        title={translateUi(uiLanguage, "Görevi tamamlandı olarak işaretle")}
-                      >
-                        <CheckCircle2 className="size-3.5" /> {translateUi(uiLanguage, "Tamamla")} </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 gap-1 px-2 text-xs text-amber-700 hover:bg-amber-50 hover:text-amber-800"
-                        onClick={() => onTaskAction(row, "snooze")}
-                        disabled={pendingAction === row.id + ":snooze"}
-                        title={translateUi(uiLanguage, "Görevi 3 gün ertele")}
-                      >
-                        <Clock3 className="size-3.5" /> {translateUi(uiLanguage, "+3 gün")} </Button>
-                    </div>
-                  )}
-                  <a
-                    href={taskId !== null ? "/staff/tasks?taskId=" + taskId : row.href}
-                    aria-label={translateUi(uiLanguage, "Kaydı aç")}
-                    className="inline-flex rounded-md p-2 text-primary hover:bg-primary/10"
-                  >
-                    <ArrowRight className="size-4" />
-                  </a>
+                <td className="px-3 py-3 text-end">
+                  <TableRowActions recordLabel={row.identity}>
+                    <DropdownMenuItem asChild>
+                      <a href={taskId !== null ? "/staff/tasks?taskId=" + taskId : row.href}>
+                        <ArrowRight className="rtl:rotate-180" /> {translateUi(uiLanguage, "Kaydı aç")}
+                      </a>
+                    </DropdownMenuItem>
+                    {canActOnTask(row, isAdmin) && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={() => onTaskAction(row, "complete")} disabled={pendingAction === row.id + ":complete"}>
+                          <CheckCircle2 /> {translateUi(uiLanguage, "Görevi tamamlandı olarak işaretle")}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => onTaskAction(row, "snooze")} disabled={pendingAction === row.id + ":snooze"}>
+                          <Clock3 /> {translateUi(uiLanguage, "Görevi 3 gün ertele")}
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </TableRowActions>
                 </td>
               </tr>
             );
@@ -881,18 +870,15 @@ export default function OperationsCenter() {
                           <td className="px-3 py-3 text-xs text-muted-foreground">
                             {safeDate(document.updatedAt ?? document.createdAt)}
                           </td>
-                          <td className="px-3 py-3 text-right">
+                          <td className="px-3 py-3 text-end">
                             {(document.applicationId || document.studentId) && (
-                              <a
-                                href={
-                                  document.applicationId
-                                    ? `/staff/applications/${document.applicationId}`
-                                    : `/staff/students/${document.studentId}`
-                                }
-                                className="text-primary"
-                              >
-                                <ArrowRight className="size-4" />
-                              </a>
+                              <TableRowActions recordLabel={document.name || document.type || `#${document.id}`}>
+                                <DropdownMenuItem asChild>
+                                  <a href={document.applicationId ? `/staff/applications/${document.applicationId}` : `/staff/students/${document.studentId}`}>
+                                    <ArrowRight className="rtl:rotate-180" /> {translateUi(uiLanguage, "Kaydı aç")}
+                                  </a>
+                                </DropdownMenuItem>
+                              </TableRowActions>
                             )}
                           </td>
                         </tr>
@@ -1022,13 +1008,14 @@ export default function OperationsCenter() {
                                 {tr ? translateUi(uiLanguage, "Doğrulanmadı") : translateUi(uiLanguage, "Unverified")}
                               </Badge>
                             </td>
-                            <td className="px-3 py-3 text-right">
-                              <a
-                                href="/admin/settings"
-                                className="text-primary"
-                              >
-                                <ArrowRight className="size-4" />
-                              </a>
+                            <td className="px-3 py-3 text-end">
+                              <TableRowActions recordLabel={integration.name}>
+                                <DropdownMenuItem asChild>
+                                  <a href="/admin/settings">
+                                    <ArrowRight className="rtl:rotate-180" /> {translateUi(uiLanguage, "Settings")}
+                                  </a>
+                                </DropdownMenuItem>
+                              </TableRowActions>
                             </td>
                           </tr>
                         ))}
