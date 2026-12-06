@@ -192,6 +192,7 @@ export default function Programs() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
+  const visibleTotal = applicantNationality.ready && resultContext === applicantNationality.params ? total : 0;
   const [applyProgram, setApplyProgram] = useState<Program | null>(null);
   const [detailProgram, setDetailProgram] = useState<Program | null>(null);
 
@@ -350,7 +351,7 @@ export default function Programs() {
             selection={{ country, city, universityType, universityId, level, language, field, feeMin, feeMax }}
             onSelect={(key, values) => ({ country: setCountry, city: setCity, universityType: setUniversityType, universityId: setUniversityId, level: setLevel, language: setLanguage, field: setField })[key](values)}
             onFeeChange={(key, value) => key === "feeMin" ? setFeeMin(value) : setFeeMax(value)}
-            search={search} onSearchChange={setSearch} onClear={clearAllFilters} total={total}
+            search={search} onSearchChange={setSearch} onClear={clearAllFilters} total={visibleTotal}
           />
         </div>
       </section>
@@ -363,7 +364,7 @@ export default function Programs() {
                 <BookOpen className="w-4 h-4 text-primary" />
               </div>
               <p className="text-muted-foreground" role="status" aria-live="polite">
-                {t("programs.showingResults", { count: String(total) })}
+                {t("programs.showingResults", { count: String(visibleTotal) })}
               </p>
             </div>
           </div>
