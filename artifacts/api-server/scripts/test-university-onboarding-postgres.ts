@@ -7,7 +7,8 @@ import XLSX from "xlsx";
 import { EXAM_DEFAULTS } from "@workspace/api-zod/exams";
 import { GRADE_DEFAULTS } from "@workspace/api-zod/grades";
 import { evaluateProgramEligibility } from "../src/lib/programEligibility";
-import { readEligibilityCatalogs, readProgramEligibilityCandidate } from "../src/lib/applicationEligibilityRepository";
+import { assessStudentApplicationEligibility, readEligibilityCatalogs, readProgramEligibilityCandidate } from "../src/lib/applicationEligibilityRepository";
+import { ObjectStorageService } from "../src/lib/objectStorage";
 import { onboardingAiSuggestion, type Field } from "../src/lib/universityOnboarding";
 
 assert.equal(process.env.DATABASE_URL, "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
@@ -16,7 +17,7 @@ for (const [key, expected] of Object.entries({ ALLOW_LIVE_INTEGRATIONS: "false",
   assert.equal(process.env[key], expected);
 }
 
-const { db, pool, usersTable, programsTable, universitiesTable, universityOnboardingTable, universityApplicationPeriodsTable, auditLogsTable, countriesTable, catalogOptionsTable, universityContractsTable } = await import("@workspace/db");
+const { db, pool, usersTable, studentsTable, documentsTable, programsTable, universitiesTable, universityOnboardingTable, universityApplicationPeriodsTable, auditLogsTable, countriesTable, catalogOptionsTable, universityContractsTable } = await import("@workspace/db");
 assert.deepEqual((await pool.query("select current_database() as db, current_user as role")).rows[0], { db: "fasos_apply_local", role: "fas_migrator" });
 const { createSession } = await import("../src/lib/replitAuth");
 const { default: app } = await import("../src/app");
@@ -29,7 +30,7 @@ process.env.ALLOWED_ORIGINS = origin;
 const publicPath = "/api/public/university-onboarding";
 const tag = randomUUID();
 
-async function actor(role: "super_admin" | "staff") {
+async function actor(role: "super_admin" | "staff" | "student") {
   const [user] = await db.insert(usersTable).values({ email: `test-onboarding-${randomUUID()}@example.invalid`, role, firstName: "Synthetic", lastName: "Onboarding", isActive: true, emailVerified: true }).returning();
   const csrf = randomUUID();
   const sid = await createSession({ access_token: "synthetic", user: { ...user, replitId: `test-${user.id}`, language: "en" } }, user.id);
@@ -193,6 +194,36 @@ try {
   assert.notEqual(evaluateProgramEligibility({ nationalityCode: "GB" }, { ...candidate, nationalityExclusions: { codes: ["GB"], sourceUrl: official, verifiedAt: "2025-01-01", validUntil: "2025-12-31" } }, catalogs).decision, "nationality_blocked");
   assert.ok(evaluateProgramEligibility({ nationalityCode: "DE", satTotal: 1100 }, candidate, catalogs).reasons.some(reason => reason.code === "sat_not_met"));
   assert.ok(evaluateProgramEligibility({ nationalityCode: "DE", satTotal: 1300 }, candidate, catalogs).reasons.some(reason => reason.code === "sat_met"));
+  const studentActor = await actor("student");
+  const [student] = await db.insert(studentsTable).values({ userId: studentActor.id, firstName: "Synthetic", lastName: "SAT", nationality: "Germany", assignedToId: staff.id }).returning();
+  const fileKey = `/objects/testing-sat/${randomUUID()}`;
+  await new ObjectStorageService().overwriteObjectBuffer(fileKey, Buffer.from(file), "application/pdf");
+  const [report] = await db.insert(documentsTable).values({ studentId: student.id, type: "sat_score_report", name: "Synthetic SAT.pdf", fileKey, mimeType: "application/pdf" }).returning();
+  const proofPath = `/api/students/${student.id}/sat-score`;
+  async function assessmentReason(code: string) {
+    const result = await db.transaction(tx => assessStudentApplicationEligibility(student.id, program.id, tx, true));
+    assert.ok(result.assessment.reasons.some(reason => reason.code === code));
+    return result.answers.satTotal;
+  }
+  assert.equal(await assessmentReason("sat_missing"), undefined);
+  const proof = await expect(await send(proofPath, "GET", undefined, { session: admin }), 200, "admin can read matching official document choices");
+  const { documents } = await proof.json();
+  assert.equal(documents.length, 1);
+  const input = { documentId: report.id, documentVersion: documents[0].version, expectedVersion: null, total: 1290, confirmed: true };
+  await expect(await send(proofPath, "PUT", input, { session: studentActor }), 403, "student cannot mark personal SAT score verified");
+  await expect(await send(proofPath, "PUT", { ...input, total: 1293 }, { session: admin }), 422, "verified SAT score rejects unsupported increments");
+  await expect(await send(proofPath, "PUT", { ...input, documentId: report.id + 1 }, { session: admin }), 409, "foreign or unknown reports cannot verify a student score");
+  await expect(await send(proofPath, "PUT", input, { session: admin }), 204, "authorized reviewer verifies the exact report version");
+  await expect(await send(proofPath, "PUT", input, { session: admin }), 409, "stale verification request cannot replace a current score");
+  assert.equal(await assessmentReason("sat_met"), 1290);
+  const self = await expect(await send("/api/students/me", "GET", undefined, { session: studentActor }), 200, "the student's own profile exposes the verified score");
+  assert.equal((await self.json()).verifiedSat.total, 1290);
+  await db.update(documentsTable).set({ status: "rejected" }).where(eq(documentsTable.id, report.id));
+  assert.equal(await assessmentReason("sat_missing"), undefined);
+  const staleProof = await send(proofPath, "GET", undefined, { session: admin }).then(response => response.json());
+  assert.equal(staleProof.score, null);
+  await expect(await send(`${proofPath}/revoke`, "POST", { expectedVersion: staleProof.version }, { session: admin }), 204, "staff can revoke superseded evidence");
+  assert.equal(await assessmentReason("sat_missing"), undefined);
   console.log(`PASS ${checks.length} university onboarding HTTP checks and catalogue preservation assertions`);
 } finally {
   await new Promise<void>(resolve => server.close(() => resolve()));

@@ -1,4 +1,16 @@
 {
+  "studentSat": {
+    "title": "Verified SAT score",
+    "none": "Awaiting a verified SAT score.",
+    "report": "SAT score report",
+    "total": "SAT total",
+    "openReport": "Open report",
+    "confirm": "I checked the student’s identity and total score against the report.",
+    "verify": "Verify SAT score",
+    "revoke": "Revoke verification",
+    "revokeConfirm": "Revoke verification for this SAT score?",
+    "changed": "The report or verification has changed. Review the latest version."
+  },
   "universityOnboarding": {
     "title": "Onboarding",
     "deadline": "Application deadline",

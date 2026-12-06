@@ -32,6 +32,7 @@ import { Label } from "@/components/ui/label";
 import { ArrowLeft, Mail, Phone, Globe, GraduationCap, FileText, User, Home, Calendar, Upload, X, CheckCircle2, Camera, Download, Trash2, Plus, Loader2, Pencil, Clock, CalendarClock, Copy, Check, Eye, UserPlus } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { apiFetch } from "@/lib/apiFetch";
+import { VerifiedSatCard } from "@/components/VerifiedSatCard";
 import { useDocumentPreview } from "@/components/DocumentPreviewDialog";
 import { getPreviewKind } from "@/components/documentPreview";
 import { createDocumentRecord, uploadDocumentFile } from "@/lib/uploadDocumentFile";
@@ -1469,6 +1470,7 @@ export default function StudentDetail({ id, basePath = "/staff" }: Props) {
           </TabsContent>
 
           <TabsContent value="documents" className="mt-4 space-y-4">
+            {isStaffUser && hasPermission("students.view") && hasPermission("documents.view") && <VerifiedSatCard studentId={id} canVerify={hasPermission("students.edit")} />}
             <StudentDocumentsSection
               studentId={id}
               student={student}

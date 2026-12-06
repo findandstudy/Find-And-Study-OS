@@ -3,6 +3,8 @@ import { and, eq, isNull, sql, or, gt, type SQL } from "drizzle-orm";
 import { db, studentsTable, studentRegistrationProfilesTable, programsTable, universitiesTable, countriesTable, catalogOptionsTable, } from "@workspace/db";
 import { applicationEligibilityAnswers, effectiveAdmissionRequirements } from "./applicationEligibilityContext";
 import { evaluateProgramEligibility, type AlternativeProgram, type EligibilityCatalogs, type ProgramEligibility } from "./programEligibility";
+import { readVerifiedStudentSat } from "./verifiedStudentSat";
+export { readVerifiedStudentSat, satDocumentVersion, verifiedSatDocument } from "./verifiedStudentSat";
 type ReadExecutor = Pick<typeof db, "select">;
 const boundedJson = (column: import("drizzle-orm/pg-core").AnyPgColumn, max = 8192) => sql<unknown> `CASE WHEN ${column} IS NULL THEN NULL WHEN octet_length(${column}::text) <= ${max} THEN ${column} ELSE '{"requiresReview":true}'::jsonb END`;
 const boundedText = (column: import("drizzle-orm/pg-core").AnyPgColumn, max: number, overflow: string | null = null) => sql<string | null> `CASE WHEN ${column} IS NULL THEN NULL WHEN octet_length(${column}) <= ${max} THEN ${column} ELSE ${overflow} END`;
@@ -156,6 +158,9 @@ export async function assessStudentApplicationEligibility(studentId: number, pro
     const [declaration] = declarationQuery ? await (lock ? declarationQuery.for("share") : declarationQuery) : [];
     const { countries, catalogs } = await readEligibilityCatalogs(executor, lock);
     const answers = applicationEligibilityAnswers(person, declaration ?? null, countries, catalogs, program?.degree);
+    // Alternatives can require SAT even if the selected programme has no SAT threshold.
+    const sat = program ? await readVerifiedStudentSat(executor, studentId, lock) : null;
+    if (sat) answers.satTotal = sat.total;
     const assessment: ProgramEligibility = program ? evaluateProgramEligibility(answers, program, catalogs, now)
         : { schemaVersion: 1, decision: answers.nationalityCode ? "review_required" : "nationality_required", academicStatus: "review_required", reasons: [{ code: "manual_program_requires_review", outcome: "review" }, ...(!answers.nationalityCode ? [{ code: "nationality_missing", outcome: "review" as const }] : [])] };
     return { program, answers, assessment, assessedAt: now.toISOString(), authorizationEffect: "NONE" as const };

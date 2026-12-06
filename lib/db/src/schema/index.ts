@@ -70,6 +70,7 @@ export * from "./knowledgeSources";
 export * from "./educationRecords";
 export * from "./studentEducationRecords";
 export * from "./studentRegistrationProfiles";
+export * from "./studentVerifiedSatScores";
 export * from "./operationalMetadata";
 export * from "./agentApplications";
 export * from "./authorization";

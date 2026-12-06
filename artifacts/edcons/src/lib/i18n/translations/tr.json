@@ -1,4 +1,16 @@
 {
+  "studentSat": {
+    "title": "Doğrulanmış SAT puanı",
+    "none": "Doğrulanmış SAT puanı bekleniyor.",
+    "report": "SAT sonuç belgesi",
+    "total": "SAT toplam puanı",
+    "openReport": "Belgeyi aç",
+    "confirm": "Öğrencinin kimliğini ve toplam puanını belgeyle karşılaştırdım.",
+    "verify": "SAT puanını doğrula",
+    "revoke": "Doğrulamayı geri al",
+    "revokeConfirm": "Bu SAT puanının doğrulaması geri alınsın mı?",
+    "changed": "Belge veya doğrulama değişti. Güncel sürümü inceleyin."
+  },
   "universityOnboarding": {
     "title": "Onboarding",
     "deadline": "Son başvuru tarihi",

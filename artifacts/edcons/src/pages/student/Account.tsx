@@ -449,6 +449,10 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
                         <Label className="flex items-center gap-1.5"><Languages className="w-3.5 h-3.5" /> {t("account.languageScore")}</Label>
                         <ExamScoreInput value={studentForm.languageScore} onChange={value=>setStudentForm(f=>({...f,languageScore:value}))}/>
                       </div>
+                      <div className="space-y-1.5">
+                        <p className="text-sm font-medium">{t("studentSat.title")}</p>
+                        {studentProfile?.verifiedSat ? <Badge variant="secondary">{studentProfile.verifiedSat.total} / 1600</Badge> : <p className="text-sm text-muted-foreground">{t("studentSat.none")}</p>}
+                      </div>
                     </div>
                   </div>
 

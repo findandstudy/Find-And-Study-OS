@@ -15,6 +15,7 @@ import { resolveAgentCommission } from "../lib/agentCommission";
 import { getAgencyMemberAgentIds, resolveAgencyPlatformAssignee } from "../lib/agencyStaff";
 import { getVisibleBranchIds, isInBranchScope, resolveCreateBranchId, visibleRecordBranches } from "../lib/branchScope";
 import { assertCanAccessStudent } from "../lib/studentAccess";
+import { readVerifiedStudentSat } from "@workspace/portal-runner/admission/applicationEligibilityRepository";
 import { exportStudents } from "../lib/crmExcelExport";
 import { streamDocumentToResponse } from "../lib/documentBytes";
 import { normalizeAndValidateNames, normalizePhoneField, EXTENDED_NAME_FIELDS, toLatinUpper } from "../lib/textNormalize";
@@ -107,7 +108,8 @@ router.get("/students/me", requireAuth, async (req, res): Promise<void> => {
   const [student] = await db.select({ ...getTableColumns(studentsTable), profileVersion: selfProfileVersion }).from(studentsTable).where(and(eq(studentsTable.userId, userId), isNull(studentsTable.deletedAt)));
   if (!student) { res.status(404).json({ error: "Student profile not found" }); return; }
   res.setHeader("Cache-Control", "private, no-store");
-  res.json(student);
+  const sat = req.user!.role === "student" ? await readVerifiedStudentSat(db, student.id) : null;
+  res.json({ ...student, verifiedSat: sat && { total: sat.total, verifiedAt: sat.verifiedAt } });
 });
 
 // Student Journey v1: a deterministic, server-owned projection for the one
