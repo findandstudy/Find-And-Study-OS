@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { normalizeCatalogCurrency as normalizeCourseFinderCurrency } from "@workspace/api-zod/currencies";
-import { evaluateRegistrationCandidate, currentRequirementEvidence, type RegistrationAnswers, type MatchCandidate, type MatchReason } from "./studentRegistrationMatching";
+import { evaluateRegistrationCandidate, currentRequirementEvidence, hasCurrentAdmissionEvidence, type RegistrationAnswers, type MatchCandidate, type MatchReason } from "./studentRegistrationMatching";
+import { validSatTotal } from "./onboardingAdmissionRules";
 import { gradeScale, validGpa, type GradeOption } from "@workspace/api-zod/grades";
 import { examRule, validExamScore, type ExamOption } from "@workspace/api-zod/exams";
 export type EligibilityCatalogs = {
@@ -143,12 +144,21 @@ export function evaluateProgramEligibility(answers: EligibilityAnswers, candidat
         }
     }
     const match = evaluateRegistrationCandidate(input, rule, now);
+    if (rule.satRequirement != null) {
+        const sat = rule.satRequirement as Record<string, unknown>;
+        if (!validSatTotal(sat?.minimum) || !hasCurrentAdmissionEvidence(sat.sourceUrl, sat.verifiedAt, sat.validUntil, now))
+            additional.push({ code: "sat_requirement_unverified", outcome: "review" });
+        else if (!validSatTotal(input.satTotal))
+            additional.push({ code: "sat_missing", outcome: "review" });
+        else
+            additional.push({ code: input.satTotal >= sat.minimum ? "sat_met" : "sat_not_met", outcome: input.satTotal >= sat.minimum ? "pass" : "fail", detail: String(sat.minimum) });
+    }
     const reasons = [...match.reasons, ...additional];
     const academic = reasons.filter(reason => !reason.code.startsWith("nationality_") && !reason.code.endsWith("preference_not_met") && !/^(budget_|currency_|fee_)/.test(reason.code));
     const academicStatus = academic.some(reason => reason.outcome === "fail") ? "not_met" : academic.some(reason => reason.outcome === "review") ? "review_required" : "met";
     const decision = reasons.some(reason => reason.code === "nationality_missing") ? "nationality_required"
         : reasons.some(reason => reason.code === "nationality_not_accepted") ? "nationality_blocked"
-            : match.status === "compatible" && additional.length === 0 ? "compatible" : "review_required";
+            : match.status === "compatible" && additional.every(reason => reason.outcome === "pass") ? "compatible" : "review_required";
     return { schemaVersion: 1, decision, academicStatus, reasons };
 }
 export type AlternativeProgram = MatchCandidate & {

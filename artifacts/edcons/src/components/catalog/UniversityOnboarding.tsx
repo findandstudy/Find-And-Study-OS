@@ -10,18 +10,23 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { OnboardingRuleInputs, ruleSummary, type RuleKind, type OnboardingChoices } from "./OnboardingRuleInputs";
 
-type FieldKind = "deadline" | "tuitionFee" | "discountedFee" | "applicationFee" | "refundProcess";
+type FieldKind = "deadline" | "tuitionFee" | "discountedFee" | "applicationFee" | "refundProcess" | RuleKind;
 type Status = "draft" | "pending" | "conflict" | "approved" | "missing" | "confirmed";
 type BaseField = { key: string; type: FieldKind; scope: string; currency: string | null; boundary: string | null; timezone?: string };
 type InternalField = BaseField & { current: string | null; source: string | null; status: Status; canApprove: boolean; proposal: null | { value: string; source: string; actor: "staff" | "partner"; document: null | { name: string } } };
 type Answer = { key: string; value: string; source: string };
 type PublicField = BaseField & Answer & { document?: string };
-type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; fields: InternalField[]; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string };
-type PublicData = { university: { name: string }; academicYear: number; revision: number; expiresAt: string; submittedAt: string | null; fields: PublicField[] };
+type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string };
+type PublicData = { university: { name: string }; academicYear: number; revision: number; expiresAt: string; submittedAt: string | null; fields: PublicField[]; choices: OnboardingChoices };
+type WorkbookPreview = { revision: number; changes: { key: string; scope: string; current: string | null; answer: Answer }[] };
+type AiPolicy = { hash: string; providers: { provider: string; model: string }[] };
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-const fieldLabel: Record<FieldKind, string> = { deadline: "universityOnboarding.deadline", tuitionFee: "courseFinderPage.tuitionFee", discountedFee: "catalogPage.discountedFee", applicationFee: "catalogPage.applicationFee", refundProcess: "catalogPage.refundProcess" };
+const fieldLabel: Record<FieldKind, string> = { deadline: "universityOnboarding.deadline", tuitionFee: "courseFinderPage.tuitionFee", discountedFee: "catalogPage.discountedFee", applicationFee: "catalogPage.applicationFee", refundProcess: "catalogPage.refundProcess",
+  academicAdmission: "universityOnboarding.academicAdmission", sat: "universityOnboarding.sat", nationalityExclusions: "universityOnboarding.nationalityExclusions", commission: "universityOnboarding.commission" };
+const isRule = (kind: FieldKind): kind is RuleKind => kind === "academicAdmission" || kind === "sat" || kind === "nationalityExclusions" || kind === "commission";
 const statusLabel: Record<Status, string> = { draft: "universityOnboarding.draft", pending: "common.pending", conflict: "universityOnboarding.conflict", approved: "common.approved", missing: "universityOnboarding.missing", confirmed: "common.confirmed" };
 const statusClass: Record<Status, string> = { draft: "", pending: "border-amber-100 bg-amber-50 text-amber-900", conflict: "border-rose-100 bg-rose-50 text-rose-800", approved: "border-emerald-100 bg-emerald-50 text-emerald-800", missing: "", confirmed: "border-emerald-100 bg-emerald-50 text-emerald-800" };
 const requestPath = "/api/public/university-onboarding";
@@ -46,6 +51,9 @@ function problem(error: unknown, t: Translate) {
   if (code === "ONBOARDING_DECISION_UNAVAILABLE") return t("universityOnboarding.independentReview");
   if (code === "ONBOARDING_DEADLINE_SOURCE_REQUIRED") return t("universityOnboarding.deadlineSource");
   if (code === "ONBOARDING_INCOMPLETE") return t("universityOnboarding.incomplete");
+  if (code === "ONBOARDING_WORKBOOK_INVALID" || code === "ONBOARDING_WORKBOOK_SCOPE") return t("universityOnboarding.workbookInvalid");
+  if (code === "ONBOARDING_AI_DISABLED") return t("universityOnboarding.aiUnavailable");
+  if (code === "ONBOARDING_INVALID_VALUE") return t("universityOnboarding.invalidValue");
   if (code === "ONBOARDING_INVALID_DOCUMENT" || code === "413") return t("common.documentProcessingFailed");
   return t("common.error");
 }
@@ -54,28 +62,31 @@ function StatusBadge({ status, t }: { status: Status; t: Translate }) {
   return <Badge variant="secondary" className={statusClass[status]}>{t(statusLabel[status])}</Badge>;
 }
 
-function displayValue(value: string | null | undefined, field: BaseField, t: Translate) {
+function displayValue(value: string | null | undefined, field: BaseField, t: Translate, choices: OnboardingChoices = {}) {
   if (!value) return "—";
+  if (isRule(field.type)) return ruleSummary(field.type, value, choices, t);
   if (value === "none" && field.type === "discountedFee") return t("universityOnboarding.noDiscount");
   return field.currency && field.type !== "refundProcess" ? `${value} ${field.currency}` : value;
 }
 
-function AnswerFields({ field, value, onChange, t, sourceOptional = false }: {
-  field: BaseField; value: Answer; onChange: (value: Answer) => void; t: Translate; sourceOptional?: boolean;
+function AnswerFields({ field, value, onChange, t, choices, sourceOptional = false }: {
+  field: BaseField; value: Answer; onChange: (value: Answer) => void; t: Translate; choices: OnboardingChoices; sourceOptional?: boolean;
 }) {
   const id = field.key;
   const none = field.type === "discountedFee" && value.value === "none";
   const title = `${t(fieldLabel[field.type])}${field.currency && field.type !== "refundProcess" ? ` (${field.currency})` : ""}`;
+  const official = field.type === "deadline" || isRule(field.type) && field.type !== "commission";
   return <div className="grid gap-3 sm:grid-cols-2">
-    <div className={field.type === "refundProcess" ? "space-y-1.5 sm:col-span-2" : "space-y-1.5"}>
+    {isRule(field.type) ? <div className="sm:col-span-2"><OnboardingRuleInputs kind={field.type} value={value.value} choices={choices} update={next => onChange({ ...value, value: next })} t={t} /></div>
+      : <div className={field.type === "refundProcess" ? "space-y-1.5 sm:col-span-2" : "space-y-1.5"}>
       <Label htmlFor={`${id}-value`}>{title}</Label>
       {field.type === "refundProcess" ? <Textarea id={`${id}-value`} maxLength={3000} rows={3} value={value.value} onChange={e => onChange({ ...value, value: e.target.value })} />
         : <Input id={`${id}-value`} type={field.type === "deadline" ? "date" : "number"} min={field.type === "deadline" ? field.boundary ?? undefined : 0} max={field.type === "discountedFee" ? field.boundary ?? undefined : undefined} step={field.type === "deadline" ? undefined : .01} disabled={none} value={none ? "" : value.value} onChange={e => onChange({ ...value, value: e.target.value })} />}
       {field.type === "discountedFee" && <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={none} onChange={e => onChange({ ...value, value: e.target.checked ? "none" : "" })} />{t("universityOnboarding.noDiscount")}</label>}
       {field.type === "deadline" && field.timezone && <p className="text-xs text-muted-foreground">{field.timezone}</p>}
-    </div>
-    <div className="space-y-1.5"><Label htmlFor={`${id}-source`}>{t("common.source")} {sourceOptional && field.type !== "deadline" && <span className="text-muted-foreground">({t("common.optional")})</span>}</Label>
-      <Input id={`${id}-source`} type={field.type === "deadline" ? "url" : "text"} maxLength={1000} placeholder={field.type === "deadline" ? "https://…" : undefined} value={value.source} onChange={e => onChange({ ...value, source: e.target.value })} />
+    </div>}
+    <div className="space-y-1.5"><Label htmlFor={`${id}-source`}>{t("common.source")} {sourceOptional && !official && <span className="text-muted-foreground">({t("common.optional")})</span>}</Label>
+      <Input id={`${id}-source`} type={official ? "url" : "text"} maxLength={1000} placeholder={official ? "https://…" : undefined} value={value.source} onChange={e => onChange({ ...value, source: e.target.value })} />
     </div>
   </div>;
 }
@@ -86,7 +97,7 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
   const queryKey = ["university-onboarding", universityId, year];
   const path = `/api/universities/${universityId}/onboarding/${year}`;
   const query = useQuery({ queryKey, queryFn: async () => result<InternalData>(await apiFetch(path)), refetchOnWindowFocus: false });
-  const [modal, setModal] = useState<"request" | "publish" | "excel" | null>(null);
+  const [modal, setModal] = useState<"request" | "publish" | "excel" | "import" | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [requestSearch, setRequestSearch] = useState("");
   const [requestPage, setRequestPage] = useState(0);
@@ -98,12 +109,15 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
   const [invitation, setInvitation] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [workbook, setWorkbook] = useState<WorkbookPreview>();
+  const [aiPolicy, setAiPolicy] = useState<AiPolicy>();
+  const [aiReference, setAiReference] = useState("");
   const data = query.data;
   const fields = data?.fields ?? [];
   const ready = fields.filter(field => field.status === "confirmed" || field.status === "approved").length;
   const pending = fields.filter(field => field.status === "pending");
   const approvable = pending.filter(field => field.canApprove);
-  const requestable = fields.filter(field => !field.proposal || field.status === "draft" && field.proposal.actor === "partner");
+  const requestable = fields.filter(field => field.type !== "commission" && (!field.proposal || field.status === "draft" && field.proposal.actor === "partner"));
   const requestResults = requestable.filter(field => !requestSearch || `${field.scope} ${t(fieldLabel[field.type])}`.toLocaleLowerCase().includes(requestSearch.toLocaleLowerCase()));
   const missing = fields.filter(field => field.status === "missing").length;
   const conflicts = fields.filter(field => field.status === "conflict").length;
@@ -126,9 +140,9 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
     finally { setBusy(false); }
   }
 
-  async function download() {
+  async function download(templateKeys?: string[]) {
     try {
-      const response = await apiFetch(`${path}/excel`);
+      const response = await apiFetch(templateKeys ? `${path}/excel-workbook?fields=${encodeURIComponent(templateKeys.join(","))}` : `${path}/excel`);
       if (!response.ok) await result(response);
       const address = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
@@ -137,6 +151,40 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
       link.click();
       setTimeout(() => URL.revokeObjectURL(address), 30_000);
     } catch (error) { setError(problem(error, t)); }
+  }
+
+  async function previewWorkbook(file: File | undefined) {
+    if (!file) return;
+    setError("");
+    setWorkbook(undefined);
+    if (!/\.xlsx$/i.test(file.name) || !file.size || file.size > 5 * 1024 * 1024) { setError(t("universityOnboarding.workbookInvalid")); return; }
+    setBusy(true);
+    try {
+      const response = await apiFetch(`${path}/excel-import-preview`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+      setWorkbook(await result<WorkbookPreview>(response));
+    } catch (error) { setError(problem(error, t)); }
+    finally { setBusy(false); }
+  }
+
+  async function readDocument() {
+    if (!selected || !data || busy) return;
+    setBusy(true);
+    setError("");
+    const endpoint = `${path}/document-ai/${encodeURIComponent(selected.key)}`;
+    try {
+      if (!aiPolicy) {
+        setAiPolicy(await result<AiPolicy>(await apiFetch(`${endpoint}?revision=${data.revision}`)));
+      } else {
+        const response = await apiFetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revision: data.revision, policyHash: aiPolicy.hash }) });
+        const proposal = await result<{ value: string | null; page: number | null; document: string }>(response);
+        setAiPolicy(undefined);
+        if (proposal.value && proposal.page) {
+          setAiReference(`${proposal.document} · ${t("universityOnboarding.page")} ${proposal.page}`);
+          setDraft({ key: selected.key, value: proposal.value, source: selected.proposal?.source ?? "" });
+        } else setError(t("universityOnboarding.aiNoValue"));
+      }
+    } catch (error) { setError(problem(error, t)); }
+    finally { setBusy(false); }
   }
 
   function openRequest() {
@@ -153,7 +201,7 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
     {query.isPending ? <p role="status">{t("common.loading")}</p> : query.isError || !data ? <p role="alert" className="text-destructive">{problem(query.error, t)}</p> : <>
       <Card className="flex flex-wrap items-start justify-between gap-4 p-4">
         <div className="flex items-start gap-3"><div className="rounded-lg bg-primary/10 p-2 text-primary"><GraduationCap className="size-5" /></div><div><h3 className="text-lg font-semibold">{data.university.name}</h3><p className="text-sm text-muted-foreground">{t("universityOnboarding.title")} · {data.academicYear}–{data.academicYear + 1}</p></div></div>
-        {data.canManage && <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => { void navigator.clipboard.writeText(teamLink).catch(() => setError(t("common.error"))); }}>{t("dashboard.work")} · {t("common.copy")}</Button><Button variant="outline" onClick={() => setModal("excel")}><FileSpreadsheet className="size-4" />{t("universityOnboarding.excelPreview")}</Button><Button onClick={openRequest} disabled={!!data.publishedAt || requestable.length === 0}><Link2 className="size-4" />{t("universityOnboarding.request")}</Button></div>}
+        {data.canManage && <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => { void navigator.clipboard.writeText(teamLink).catch(() => setError(t("common.error"))); }}>{t("dashboard.work")} · {t("common.copy")}</Button><Button variant="outline" onClick={() => setModal("excel")}><FileSpreadsheet className="size-4" />{t("universityOnboarding.excelPreview")}</Button><Button variant="outline" onClick={() => { setError(""); setWorkbook(undefined); setModal("import"); }}>{t("universityOnboarding.workbookImport")}</Button><Button onClick={openRequest} disabled={!!data.publishedAt || requestable.length === 0}><Link2 className="size-4" />{t("universityOnboarding.request")}</Button></div>}
       </Card>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -168,7 +216,7 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
           <table className="w-full min-w-[590px] text-start text-xs"><thead className="bg-muted/60 text-muted-foreground"><tr>{["common.name", "common.current", "universityOnboarding.proposed", "common.source", "common.status", "common.actions"].map(key => <th scope="col" key={key} className="p-2 text-start font-semibold">{t(key)}</th>)}</tr></thead>
             <tbody className="divide-y">
               {view.slice(page * perPage, (page + 1) * perPage).map(field => <tr key={field.key} className="align-top hover:bg-muted/20">
-                <td className="p-2"><strong>{t(fieldLabel[field.type])}</strong><p className="text-muted-foreground">{field.scope}</p></td><td className="max-w-52 whitespace-pre-wrap break-words p-2">{displayValue(field.current, field, t)}</td><td className="max-w-52 whitespace-pre-wrap break-words p-2">{displayValue(field.proposal?.value, field, t)}</td><td className="max-w-44 break-words p-2">{field.proposal?.source || field.source || "—"}</td><td className="p-2"><StatusBadge status={field.status} t={t} /></td><td className="p-2"><Button size="sm" variant="outline" onClick={() => { setDraft(undefined); setSelection(field.key); }}>{t("common.view")}</Button></td>
+                <td className="p-2"><strong>{t(fieldLabel[field.type])}</strong><p className="text-muted-foreground">{field.scope}</p></td><td className="max-w-52 whitespace-pre-wrap break-words p-2">{displayValue(field.current, field, t, data.choices)}</td><td className="max-w-52 whitespace-pre-wrap break-words p-2">{displayValue(field.proposal?.value, field, t, data.choices)}</td><td className="max-w-44 break-words p-2">{field.proposal?.source || field.source || "—"}</td><td className="p-2"><StatusBadge status={field.status} t={t} /></td><td className="p-2"><Button size="sm" variant="outline" onClick={() => { setDraft(undefined); setSelection(field.key); }}>{t("common.view")}</Button></td>
               </tr>)}
               {!view.length && <tr><td colSpan={6} className="p-5 text-muted-foreground">{t("common.noResults")}</td></tr>}
             </tbody>
@@ -177,11 +225,16 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
         {view.length > perPage && <div className="mt-3 flex items-center justify-end gap-2"><Button size="sm" variant="outline" disabled={!page} onClick={() => setPage(page - 1)}>{t("common.previous")}</Button><span className="text-xs tabular-nums">{page + 1} / {Math.ceil(view.length / perPage)}</span><Button size="sm" variant="outline" disabled={(page + 1) * perPage >= view.length} onClick={() => setPage(page + 1)}>{t("common.next")}</Button></div>}
       </Card>
       {data.canManage && <Card className="flex flex-wrap items-center justify-between gap-3 p-4"><div><h3 className="font-semibold">{t("universityOnboarding.publication")}</h3><p className="text-sm text-muted-foreground">{data.publishedAt ? new Date(data.publishedAt).toLocaleString() : publishable ? t("common.approved") : t("universityOnboarding.incomplete")}</p></div><div className="flex flex-wrap gap-2">{data.activeLink && <Button variant="outline" disabled={busy} onClick={() => void mutate("revoke", {}, () => setInvitation(""))}>{t("universityOnboarding.revoke")}</Button>}<Button disabled={!publishable || busy || !!data.publishedAt} onClick={() => setModal("publish")}>{t("universityOnboarding.publish")}</Button></div></Card>}
-      <Dialog open={!!selected} onOpenChange={open => { if (!open) { setDraft(undefined); setSelection(undefined); } }}>
+      <Dialog open={!!selected} onOpenChange={open => { if (!open && !busy) { setDraft(undefined); setSelection(undefined); setAiPolicy(undefined); setAiReference(""); setError(""); } }}>
         {selected && <DialogContent className="max-h-[90vh] overflow-auto"><DialogHeader><DialogTitle>{t(fieldLabel[selected.type])}</DialogTitle><p className="text-sm text-muted-foreground">{selected.scope}</p></DialogHeader>
-          <div className="grid gap-2 sm:grid-cols-2"><div className="rounded-md border bg-muted/40 p-3"><p className="text-xs text-muted-foreground">{t("common.current")}</p><p className="whitespace-pre-wrap break-words font-medium">{displayValue(selected.current, selected, t)}</p><p className="break-words text-xs text-muted-foreground">{selected.source}</p></div><div className="rounded-md border bg-primary/5 p-3"><p className="text-xs text-muted-foreground">{t("universityOnboarding.proposed")}</p><p className="whitespace-pre-wrap break-words font-medium">{displayValue(selected.proposal?.value, selected, t)}</p><p className="break-words text-xs text-muted-foreground">{selected.proposal?.source}</p>{selected.proposal && <p className="mt-1 text-xs">{t(selected.proposal.actor === "partner" ? "common.university" : "dashboard.work")}</p>}</div></div>
+          <div className="grid gap-2 sm:grid-cols-2"><div className="rounded-md border bg-muted/40 p-3"><p className="text-xs text-muted-foreground">{t("common.current")}</p><p className="whitespace-pre-wrap break-words font-medium">{displayValue(selected.current, selected, t, data.choices)}</p><p className="break-words text-xs text-muted-foreground">{selected.source}</p></div><div className="rounded-md border bg-primary/5 p-3"><p className="text-xs text-muted-foreground">{t("universityOnboarding.proposed")}</p><p className="whitespace-pre-wrap break-words font-medium">{displayValue(selected.proposal?.value, selected, t, data.choices)}</p><p className="break-words text-xs text-muted-foreground">{selected.proposal?.source}</p>{selected.proposal && <p className="mt-1 text-xs">{t(selected.proposal.actor === "partner" ? "common.university" : "dashboard.work")}</p>}</div></div>
           {selected.proposal?.document && selected.status !== "draft" && <a className="break-all text-sm text-primary underline" href={`${path}/documents/${encodeURIComponent(selected.key)}`}>{selected.proposal.document.name}</a>}
-          {draft && <AnswerFields field={selected} value={draft} onChange={setDraft} t={t} />}
+          {data.canManage && selected.status === "pending" && selected.proposal?.document?.name.toLowerCase().endsWith(".pdf") && !draft && <div className="space-y-2 rounded-md border p-3">
+            {aiPolicy && <p className="text-xs text-muted-foreground">{t("universityOnboarding.aiProvider")} · {aiPolicy.providers.map(target => `${target.provider} / ${target.model}`).join(", ")}</p>}
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void readDocument()}>{t(aiPolicy ? "universityOnboarding.aiRun" : "universityOnboarding.aiRead")}</Button>
+          </div>}
+          {aiReference && <p className="text-sm text-muted-foreground">{aiReference}</p>}
+          {draft && <AnswerFields field={selected} value={draft} onChange={setDraft} t={t} choices={data.choices} />}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           {!data.publishedAt && <DialogFooter>
             {draft ? <Button disabled={busy || !draft.value || !draft.source.trim()} onClick={() => void mutate("entry", { answer: draft }, () => setDraft(undefined))}>{t("common.save")}</Button> : <>
@@ -192,8 +245,8 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
           </DialogFooter>}
         </DialogContent>}
       </Dialog>
-      <Dialog open={!!modal} onOpenChange={open => { if (!open) { setModal(null); setInvitation(""); } }}>
-        <DialogContent className="max-h-[90vh] overflow-auto"><DialogHeader><DialogTitle>{t(modal === "request" ? "universityOnboarding.request" : modal === "excel" ? "universityOnboarding.excelPreview" : "universityOnboarding.publish")}</DialogTitle></DialogHeader>
+      <Dialog open={!!modal} onOpenChange={open => { if (!open && !busy) { setModal(null); setInvitation(""); setWorkbook(undefined); setError(""); } }}>
+        <DialogContent className="max-h-[90vh] overflow-auto"><DialogHeader><DialogTitle>{t(modal === "request" ? "universityOnboarding.request" : modal === "excel" ? "universityOnboarding.excelPreview" : modal === "import" ? "universityOnboarding.workbookImport" : "universityOnboarding.publish")}</DialogTitle></DialogHeader>
           {modal === "request" && (invitation ? <div className="space-y-3"><Input aria-label={t("universityOnboarding.request")} readOnly value={readableInvitation} onFocus={e => e.target.select()} /><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => { void navigator.clipboard.writeText(readableInvitation).catch(() => setError(t("common.error"))); }}>{t("common.copy")}</Button><Button asChild><a href={readableInvitation} target="_blank" rel="noreferrer">{t("common.preview")}</a></Button></div></div> : <>
             <p className="text-sm text-muted-foreground">{t("universityOnboarding.requestHint")}</p>
             <Input aria-label={t("common.search")} placeholder={t("common.searchPlaceholder")} value={requestSearch} onChange={e => { setRequestSearch(e.target.value); setRequestPage(0); }} />
@@ -201,8 +254,22 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{t("common.selectedCount", { n: chosen.length })}</span>{requestResults.length > perPage && <div className="flex gap-2"><Button variant="outline" size="sm" disabled={!requestPage} onClick={() => setRequestPage(requestPage - 1)}>{t("common.previous")}</Button><Button variant="outline" size="sm" disabled={(requestPage + 1) * perPage >= requestResults.length} onClick={() => setRequestPage(requestPage + 1)}>{t("common.next")}</Button></div>}</div>
             <DialogFooter><Button disabled={busy || !chosen.length} onClick={() => void mutate<{ token: string }>("request", { fields: chosen }, payload => setInvitation(payload.token))}>{t("common.create")}</Button></DialogFooter>
           </>)}
-          {modal === "excel" && <><div className="max-h-64 space-y-2 overflow-auto">{packageFields.filter(field => field.status === "approved").map(field => <div key={field.key} className="rounded border p-2 text-sm">{field.scope} · {t(fieldLabel[field.type])}<p className="break-words text-muted-foreground">{displayValue(field.proposal?.value, field, t)}</p></div>)}</div><DialogFooter><Button disabled={!publishable && !data.publishedAt} onClick={() => void download()}>{t("common.download")}</Button></DialogFooter></>}
+          {modal === "excel" && <><div className="max-h-64 space-y-2 overflow-auto">{packageFields.filter(field => field.status === "approved").map(field => <div key={field.key} className="rounded border p-2 text-sm">{field.scope} · {t(fieldLabel[field.type])}<p className="break-words text-muted-foreground">{displayValue(field.proposal?.value, field, t, data.choices)}</p></div>)}</div><DialogFooter><Button disabled={!publishable && !data.publishedAt} onClick={() => void download()}>{t("common.download")}</Button></DialogFooter></>}
           {modal === "publish" && <><p className="text-sm text-muted-foreground">{t("universityOnboarding.publishConfirm")}</p><DialogFooter><Button disabled={busy || !publishable} onClick={() => void mutate("publish", {}, () => setModal(null))}>{t("common.confirm")}</Button></DialogFooter></>}
+          {modal === "import" && <>
+            <p className="text-sm text-muted-foreground">{t("universityOnboarding.workbookHint")}</p>
+            <Button type="button" variant="outline" disabled={busy || !view.length || !!data.publishedAt} onClick={() => void download(view.slice(page * perPage, (page + 1) * perPage).map(field => field.key))}><FileSpreadsheet className="size-4" />{t("universityOnboarding.workbookTemplate")}</Button>
+            <Input aria-label={t("universityOnboarding.workbookImport")} type="file" accept=".xlsx" disabled={busy || !!data.publishedAt} onChange={event => void previewWorkbook(event.target.files?.[0])} />
+            {workbook && <div className="max-h-64 space-y-2 overflow-auto">
+              {!workbook.changes.length && <p className="text-sm text-muted-foreground">{t("common.noResults")}</p>}
+              {workbook.changes.map(change => {
+                const field = fields.find(option => option.key === change.key);
+                if (!field) return null;
+                return <div className="rounded-md border p-2 text-sm" key={change.key}><strong>{t(fieldLabel[field.type])} · {change.scope}</strong><p>{displayValue(change.current, field, t, data.choices)} → {displayValue(change.answer.value, field, t, data.choices)}</p><p className="break-all text-xs text-muted-foreground">{change.answer.source}</p></div>;
+              })}
+            </div>}
+            <DialogFooter><Button disabled={busy || !workbook?.changes.length || workbook.revision !== data.revision} onClick={() => workbook && void mutate("excel-import", { answers: workbook.changes.map(change => change.answer) }, () => { setWorkbook(undefined); setModal(null); })}>{t("universityOnboarding.workbookSubmit")}</Button></DialogFooter>
+          </>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </DialogContent>
       </Dialog>
@@ -277,7 +344,7 @@ export function UniversityPartnerForm() {
             const savedName = savedDocuments[field.key] || field.document;
             const fileName = files[field.key]?.name || savedName;
             return <Card key={field.key} className="rounded-2xl p-4 sm:p-5"><div className="mb-4 flex items-start gap-3"><div className="rounded-lg bg-blue-50 p-2 text-primary">{field.type === "deadline" ? <Check className="size-4" /> : <GraduationCap className="size-4" />}</div><div><h2 className="font-semibold">{t(fieldLabel[field.type])}</h2><p className="text-sm text-muted-foreground">{field.scope}</p></div></div>
-              <AnswerFields field={field} value={answer} onChange={value => setDraft(current => ({ ...current, [field.key]: value }))} t={t} sourceOptional />
+              <AnswerFields field={field} value={answer} onChange={value => setDraft(current => ({ ...current, [field.key]: value }))} t={t} choices={data.choices} sourceOptional />
               <div className={`mt-4 flex flex-wrap items-center gap-3 rounded-xl border px-3 py-2.5 ${fileName ? "border-emerald-200 bg-emerald-50" : `border-dashed border-blue-200 ${drag === field.key ? "bg-blue-100" : "bg-blue-50/40"}`}`} onDragOver={e => { if (!savedName) { e.preventDefault(); setDrag(field.key); } }} onDragLeave={() => setDrag("")} onDrop={e => { e.preventDefault(); setDrag(""); if (!savedName) selectFile(field.key, e.dataTransfer.files); }}>
                 <Upload className="size-4 text-primary" /><div className="min-w-0 flex-1 break-all text-xs font-medium">{fileName || t("universityOnboarding.sourceDocument")}<span className="block text-muted-foreground">PDF · XLSX · DOCX · 5 MB</span></div>
                 {!savedName && <><input type="file" className="sr-only" tabIndex={-1} aria-label={t("universityOnboarding.sourceDocument")} accept=".pdf,.xlsx,.docx" ref={node => { fileInputs.current[field.key] = node; }} onChange={e => { selectFile(field.key, e.target.files); e.target.value = ""; }} /><Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => fileInputs.current[field.key]?.click()}>{t("common.upload")}</Button></>}

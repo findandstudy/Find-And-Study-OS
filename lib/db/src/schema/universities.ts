@@ -41,6 +41,7 @@ export const universitiesTable = pgTable("universities", {
   // human/catalog check is required until verified evidence is entered.
   nationalityPolicy: text("nationality_policy").notNull().default("unknown"),
   acceptedNationalityCodes: jsonb("accepted_nationality_codes").notNull().default([]).$type<string[]>(),
+  nationalityExclusions: jsonb("nationality_exclusions").$type<{ codes: string[]; sourceUrl: string; verifiedAt: string; validUntil: string }>(),
   defaultRequiredEducationLevel: text("default_required_education_level"),
   defaultMinGradeValue: real("default_min_grade_value"),
   defaultGradeScale: text("default_grade_scale"),
@@ -113,6 +114,7 @@ export const programsTable = pgTable("programs", {
   admissionSourceUrl: text("admission_source_url"),
   admissionVerifiedAt: timestamp("admission_verified_at", { withTimezone: true }),
   admissionValidUntil: timestamp("admission_valid_until", { withTimezone: true }),
+  satRequirement: jsonb("sat_requirement").$type<{ minimum: number; sourceUrl: string; verifiedAt: string; validUntil: string }>(),
   universityApplicationPeriodId: integer("university_application_period_id"),
   applicationsOpenOverrideAt: date("applications_open_override_at"),
   applicationDeadlineOverrideAt: date("application_deadline_override_at"),

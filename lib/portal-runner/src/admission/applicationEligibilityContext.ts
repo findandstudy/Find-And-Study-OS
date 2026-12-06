@@ -13,6 +13,7 @@ type ProgramRules = RuleEvidence & {
     minGradeValue: number | null;
     gradeScale: string | null;
     languageRequirements: unknown;
+    satRequirement?: unknown;
     conditionalAdmission: boolean | null;
     minGpa: number | null;
     minLanguageScore: number | null;
@@ -20,6 +21,7 @@ type ProgramRules = RuleEvidence & {
 type InstitutionRules = RuleEvidence & {
     nationalityPolicy: string;
     acceptedNationalityCodes: unknown;
+    nationalityExclusions?: unknown;
     defaultRequiredEducationLevel: string | null;
     defaultMinGradeValue: number | null;
     defaultGradeScale: string | null;
@@ -41,6 +43,7 @@ export function effectiveAdmissionRequirements(program: ProgramRules, institutio
     return {
         nationalityPolicy: institution.nationalityPolicy,
         acceptedNationalityCodes: institution.acceptedNationalityCodes,
+        nationalityExclusions: institution.nationalityExclusions,
         nationalitySourceUrl: institution.admissionSourceUrl,
         nationalityVerifiedAt: institution.admissionVerifiedAt,
         nationalityValidUntil: institution.admissionValidUntil,
@@ -48,6 +51,7 @@ export function effectiveAdmissionRequirements(program: ProgramRules, institutio
         minGradeValue: ownGrade ? program.minGradeValue : institution.defaultMinGradeValue,
         gradeScale: ownGrade ? program.gradeScale : institution.defaultGradeScale,
         languageRequirements: ownLanguage ? program.languageRequirements : institution.defaultLanguageRequirements,
+        satRequirement: program.satRequirement,
         conditionalAdmission: ownLanguage ? program.conditionalAdmission : institution.defaultConditionalAdmission,
         educationRequirementEvidence: proof(ownEducation ? program : institution),
         gradeRequirementEvidence: proof(ownGrade ? program : institution),

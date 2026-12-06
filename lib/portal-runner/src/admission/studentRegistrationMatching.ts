@@ -27,11 +27,13 @@ export type RegistrationAnswers = {
     preferredFields?: string[];
     budgetAmount?: number;
     budgetCurrency?: string;
+    satTotal?: number;
 };
 export type MatchCandidate = {
     id: number;
     nationalityPolicy: string;
     acceptedNationalityCodes: unknown;
+    nationalityExclusions?: unknown;
     nationalitySourceUrl?: string | null;
     nationalityVerifiedAt?: Date | string | null;
     nationalityValidUntil?: Date | string | null;
@@ -41,6 +43,7 @@ export type MatchCandidate = {
     gradeScale?: string | null;
     legacyMinGpa?: number | null;
     languageRequirements: unknown;
+    satRequirement?: unknown;
     legacyMinLanguageScore?: number | null;
     conditionalAdmission?: boolean | null;
     requirementSourceUrl?: string | null;
@@ -123,6 +126,14 @@ export function hasCurrentAdmissionEvidence(source: unknown, verifiedAt: unknown
     return Number.isFinite(verified.getTime()) && verified.getTime() <= now.getTime()
         && Number.isFinite(valid.getTime()) && valid.getTime() >= now.getTime();
 }
+function explicitExclusion(nationality: string, raw: unknown, now: Date) {
+    if (raw == null) return null;
+    if (typeof raw !== "object" || Array.isArray(raw)) return "review";
+    const rule = raw as Record<string, unknown>;
+    if (!Array.isArray(rule.codes) || rule.codes.length > 250 || rule.codes.some(code => typeof code !== "string" || !/^[A-Z]{2}$/.test(code))) return "review";
+    if (!rule.codes.includes(nationality)) return null;
+    return hasCurrentAdmissionEvidence(rule.sourceUrl, rule.verifiedAt, rule.validUntil, now) ? "fail" : "review";
+}
 export function evaluateRegistrationCandidate(answers: RegistrationAnswers, candidate: MatchCandidate, now = new Date()): {
     status: MatchStatus;
     reasons: MatchReason[];
@@ -137,19 +148,22 @@ export function evaluateRegistrationCandidate(answers: RegistrationAnswers, cand
             ? { code: "target_level_met", outcome: "pass" }
             : { code: "target_level_not_met", outcome: "fail", detail: candidate.degree });
     const nationality = code(answers.nationalityCode);
+    const exclusion = explicitExclusion(nationality, candidate.nationalityExclusions, now);
     const policy = clean(candidate.nationalityPolicy) || "unknown";
     const nationalityEvidenceCurrent = hasCurrentAdmissionEvidence(candidate.nationalitySourceUrl, candidate.nationalityVerifiedAt, candidate.nationalityValidUntil, now);
+    const accepted = policy === "restricted" ? stringArray(candidate.acceptedNationalityCodes) : [];
     if (!nationality)
         reasons.push({ code: "nationality_missing", outcome: "review" });
+    else if (exclusion === "fail" || nationalityEvidenceCurrent && policy === "restricted" && !accepted.includes(nationality))
+        reasons.push({ code: "nationality_not_accepted", outcome: "fail" });
+    else if (exclusion === "review")
+        reasons.push({ code: "nationality_policy_unverified", outcome: "review" });
     else if (!nationalityEvidenceCurrent)
         reasons.push({ code: "nationality_policy_unverified", outcome: "review" });
     else if (policy === "open")
         reasons.push({ code: "nationality_open", outcome: "pass" });
     else if (policy === "restricted") {
-        const accepted = stringArray(candidate.acceptedNationalityCodes);
-        reasons.push(accepted.includes(nationality)
-            ? { code: "nationality_accepted", outcome: "pass" }
-            : { code: "nationality_not_accepted", outcome: "fail" });
+        reasons.push({ code: "nationality_accepted", outcome: "pass" });
     }
     else
         reasons.push({ code: "nationality_policy_unverified", outcome: "review" });

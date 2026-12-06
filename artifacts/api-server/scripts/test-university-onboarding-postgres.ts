@@ -3,6 +3,12 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { and, eq } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
+import XLSX from "xlsx";
+import { EXAM_DEFAULTS } from "@workspace/api-zod/exams";
+import { GRADE_DEFAULTS } from "@workspace/api-zod/grades";
+import { evaluateProgramEligibility } from "../src/lib/programEligibility";
+import { readEligibilityCatalogs, readProgramEligibilityCandidate } from "../src/lib/applicationEligibilityRepository";
+import { onboardingAiSuggestion, type Field } from "../src/lib/universityOnboarding";
 
 assert.equal(process.env.DATABASE_URL, "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
 assert.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
@@ -10,7 +16,7 @@ for (const [key, expected] of Object.entries({ ALLOW_LIVE_INTEGRATIONS: "false",
   assert.equal(process.env[key], expected);
 }
 
-const { db, pool, usersTable, programsTable, universitiesTable, universityOnboardingTable, universityApplicationPeriodsTable, auditLogsTable } = await import("@workspace/db");
+const { db, pool, usersTable, programsTable, universitiesTable, universityOnboardingTable, universityApplicationPeriodsTable, auditLogsTable, countriesTable, catalogOptionsTable, universityContractsTable } = await import("@workspace/db");
 assert.deepEqual((await pool.query("select current_database() as db, current_user as role")).rows[0], { db: "fasos_apply_local", role: "fas_migrator" });
 const { createSession } = await import("../src/lib/replitAuth");
 const { default: app } = await import("../src/app");
@@ -103,6 +109,7 @@ try {
   await expect(await send(`${path}/documents/${encodeURIComponent(keys.discount)}`, "GET", undefined, { session: outsider }), 403, "other staff cannot download supporting document");
   const downloaded = await expect(await send(`${path}/documents/${encodeURIComponent(keys.discount)}`, "GET", undefined, { session: admin }), 200, "assigned reviewers can download submitted evidence");
   assert.equal((await downloaded.arrayBuffer()).byteLength, file.length);
+  await expect(await send(`${path}/document-ai/${encodeURIComponent(keys.discount)}?revision=6`, "GET", undefined, { session: admin }), 503, "disabled external processing does not read a provider credential or send evidence");
   assert.equal((await current()).tuitionFee, 5000);
   assert.equal((await current()).discountedFee, null);
 
@@ -119,6 +126,73 @@ try {
   assert.ok((await state()).publishedAt);
   await expect(await send(publicPath, "GET", undefined, { token }), 404, "publication closes external request access");
   assert.equal((await db.select().from(auditLogsTable).where(and(eq(auditLogsTable.resourceId, university.id), eq(auditLogsTable.action, "university_onboarding_published")))).length, 1);
+
+  const reviewer = await actor("super_admin");
+  const nextPath = `/api/universities/${university.id}/onboarding/2028`;
+  const [contract] = await db.insert(universityContractsTable).values({ universityId: university.id, country: "Türkiye", effectiveDate: new Date("2026-01-01"), expiryDate: new Date("2028-12-31"), fileObjectKey: "/objects/tests/onboarding-contract", fileName: "test-agreement.pdf" }).returning();
+  await db.insert(countriesTable).values({ name: "United Kingdom", code: "GB" }).onConflictDoNothing();
+  await db.insert(countriesTable).values({ name: "Germany", code: "DE" }).onConflictDoNothing();
+  if (!(await db.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category, "grading_systems"))).some(row => row.isActive))
+    await db.insert(catalogOptionsTable).values(GRADE_DEFAULTS.map(option => ({ ...option, category: "grading_systems" })));
+  if (!(await db.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category, "exams"))).some(row => row.isActive))
+    await db.insert(catalogOptionsTable).values(EXAM_DEFAULTS.map(option => ({ ...option, category: "exams" })));
+  const key = { academic: `academicAdmission:${program.id}`, sat: `sat:${program.id}`, nationality: `nationalityExclusions:${university.id}`, commission: `commission:${program.id}` };
+  const official = "https://example.invalid/admissions";
+  const academic = { education: "high_school", grade: 75, scale: "100", languages: [{ test: "IELTS_ACADEMIC", overall: 6.5 }], validUntil: "2028-10-01", conditional: false };
+  const answers2028 = [
+    { key: key.academic, value: JSON.stringify(academic), source: official },
+    { key: key.sat, value: JSON.stringify({ minimum: 1200, validUntil: "2028-10-01" }), source: official },
+    { key: key.nationality, value: JSON.stringify({ codes: ["GB"], validUntil: "2028-10-01" }), source: official },
+    { key: key.commission, value: JSON.stringify({ contractId: contract.id, rate: 10, deduction: 10 }), source: "Clause 6, page 4" },
+  ];
+  const satPreview: Field = { key: key.sat, type: "sat", id: program.id, scope: "Synthetic Program", current: null, source: null, currency: null, boundary: null };
+  assert.deepEqual(onboardingAiSuggestion(satPreview, JSON.stringify({ value: answers2028[1].value, page: 2 })), { value: answers2028[1].value, page: 2 });
+  assert.deepEqual(onboardingAiSuggestion(satPreview, JSON.stringify({ value: answers2028[1].value, page: null })), { value: null, page: null });
+  assert.deepEqual(onboardingAiSuggestion(satPreview, JSON.stringify({ value: "{\"minimum\":2500,\"validUntil\":\"2028-10-01\"}", page: 2 })), { value: null, page: null });
+  await expect(await send(`${nextPath}/entry`, "POST", { revision: 0, answer: { ...answers2028[0], value: JSON.stringify({ ...academic, grade: 105 }) } }, { session: staff }), 422, "out-of-scale GPA is rejected");
+  await expect(await send(`${nextPath}/entry`, "POST", { revision: 0, answer: { ...answers2028[0], value: JSON.stringify({ ...academic, languages: [{ test: "IELTS_ACADEMIC", overall: 7.3 }] }) } }, { session: staff }), 422, "language score must match the catalogue increment");
+  await expect(await send(`${nextPath}/entry`, "POST", { revision: 0, answer: { ...answers2028[1], value: JSON.stringify({ minimum: 1205, validUntil: "2028-10-01" }) } }, { session: staff }), 422, "SAT score must match the official increment");
+  await expect(await send(`${nextPath}/entry`, "POST", { revision: 0, answer: answers2028[3] }, { session: staff }), 403, "commission proposals require manager authority");
+  await expect(await send(`${nextPath}/request`, "POST", { revision: 0, fields: [key.commission] }, { session: admin }), 409, "external request cannot include commission");
+  const workbookResponse = await expect(await send(`${nextPath}/excel-workbook?fields=${encodeURIComponent(Object.values(key).join(","))}`, "GET", undefined, { session: admin }), 200, "scoped Excel template downloads");
+  const workbook = XLSX.read(await workbookResponse.arrayBuffer());
+  const sheet = workbook.Sheets["Onboarding review"];
+  const rows = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, defval: "" });
+  for (const row of rows.slice(1)) {
+    const answer = answers2028.find(item => item.key === row[0])!;
+    row[4] = answer.value;
+    row[5] = answer.source;
+  }
+  workbook.Sheets["Onboarding review"] = XLSX.utils.aoa_to_sheet(rows);
+  const uploadWorkbook = async (value: XLSX.WorkBook) => fetch(origin + nextPath + "/excel-import-preview", {
+    method: "POST", headers: { Origin: origin, "Content-Type": "application/octet-stream", Cookie: admin.cookie, "X-CSRF-Token": admin.csrf },
+    body: new Uint8Array(XLSX.write(value, { type: "buffer", bookType: "xlsx" })),
+  });
+  const originalScope = workbook.Sheets["Onboarding identity"].A2.v;
+  workbook.Sheets["Onboarding identity"].A2.v = other.id;
+  await expect(await uploadWorkbook(workbook), 409, "foreign workbook scope is rejected");
+  workbook.Sheets["Onboarding identity"].A2.v = originalScope;
+  const preview = await expect(await uploadWorkbook(workbook), 200, "edited workbook produces a read-only preview");
+  const imported = await preview.json();
+  assert.equal(imported.changes.length, 4);
+  assert.equal((await current()).commissionRate, 8);
+  await expect(await send(`${nextPath}/excel-import`, "POST", { revision: 0, answers: imported.changes.map((change: { answer: unknown }) => change.answer) }, { session: admin }), 204, "Excel changes enter the review queue");
+  await expect(await send(`${nextPath}/decision`, "POST", { revision: 1, fields: Object.values(key), decision: "approve" }, { session: admin }), 409, "Excel importer cannot approve own proposals");
+  await expect(await send(`${nextPath}/decision`, "POST", { revision: 1, fields: Object.values(key), decision: "approve" }, { session: reviewer }), 204, "independent manager approves all four rules");
+  assert.equal((await current()).commissionRate, 8);
+  await expect(await send(`${nextPath}/publish`, "POST", { revision: 2 }, { session: reviewer }), 204, "approved catalogue rules activate atomically");
+  assert.equal((await current()).commissionRate, 9);
+  assert.equal((await current()).satRequirement?.minimum, 1200);
+  assert.equal((await current()).minGradeValue, 75);
+  assert.deepEqual((await current()).languageRequirements, [{ test: "ielts_academic", overall: 6.5 }]);
+  const candidate = await readProgramEligibilityCandidate(program.id);
+  assert.ok(candidate);
+  const { catalogs } = await readEligibilityCatalogs();
+  assert.equal(evaluateProgramEligibility({ nationalityCode: "GB" }, candidate, catalogs).decision, "nationality_blocked");
+  assert.notEqual(evaluateProgramEligibility({ nationalityCode: "DE" }, candidate, catalogs).decision, "nationality_blocked");
+  assert.notEqual(evaluateProgramEligibility({ nationalityCode: "GB" }, { ...candidate, nationalityExclusions: { codes: ["GB"], sourceUrl: official, verifiedAt: "2025-01-01", validUntil: "2025-12-31" } }, catalogs).decision, "nationality_blocked");
+  assert.ok(evaluateProgramEligibility({ nationalityCode: "DE", satTotal: 1100 }, candidate, catalogs).reasons.some(reason => reason.code === "sat_not_met"));
+  assert.ok(evaluateProgramEligibility({ nationalityCode: "DE", satTotal: 1300 }, candidate, catalogs).reasons.some(reason => reason.code === "sat_met"));
   console.log(`PASS ${checks.length} university onboarding HTTP checks and catalogue preservation assertions`);
 } finally {
   await new Promise<void>(resolve => server.close(() => resolve()));

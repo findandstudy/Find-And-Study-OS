@@ -99,6 +99,7 @@ export async function courseFinderNationalityScope(req: Request, required = fals
     id: universitiesTable.id,
     nationalityPolicy: sql<string>`CASE WHEN octet_length(${universitiesTable.nationalityPolicy}) <= 80 THEN ${universitiesTable.nationalityPolicy} ELSE 'unknown' END`,
     acceptedNationalityCodes: sql<unknown>`CASE WHEN octet_length(${universitiesTable.acceptedNationalityCodes}::text) <= 8192 THEN ${universitiesTable.acceptedNationalityCodes} ELSE '{"requiresReview":true}'::jsonb END`,
+    nationalityExclusions: sql<unknown>`CASE WHEN octet_length(${universitiesTable.nationalityExclusions}::text) > 8192 THEN '{"requiresReview":true}'::jsonb ELSE ${universitiesTable.nationalityExclusions} END`,
     nationalitySourceUrl: sql<string | null>`CASE WHEN octet_length(${universitiesTable.admissionSourceUrl}) <= 2000 THEN ${universitiesTable.admissionSourceUrl} ELSE NULL END`,
     nationalityVerifiedAt: universitiesTable.admissionVerifiedAt, nationalityValidUntil: universitiesTable.admissionValidUntil,
   }).from(universitiesTable).orderBy(universitiesTable.id).limit(10001);
