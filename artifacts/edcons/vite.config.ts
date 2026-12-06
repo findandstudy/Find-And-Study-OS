@@ -2,7 +2,8 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
-import { readFileSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
 import { configureProxyCleanup } from "./dev/proxyCleanup";
 
@@ -34,6 +35,15 @@ const injectSiteBaseUrl = {
 export default defineConfig({
   base: basePath,
   plugins: [
+    {
+      name: "university-onboarding-setup-workbook",
+      apply: "build",
+      closeBundle() {
+        const require = createRequire(import.meta.url);
+        const xlsxPath = path.join(path.dirname(require.resolve("xlsx")), "dist", "xlsx.full.min.js");
+        copyFileSync(xlsxPath, path.resolve(import.meta.dirname, "dist/public/university-onboarding-setup/xlsx.full.min.js"));
+      },
+    },
     {
       name: 'bounded-ui-locale-packs',
       enforce: 'pre',

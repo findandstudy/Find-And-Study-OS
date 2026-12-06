@@ -27,6 +27,7 @@ import {
   resolvePublicAssetPreloads,
 } from "./lib/publicAssetPreloads";
 import { shouldNoindexSpaPath } from "./lib/spaRobotsPolicy";
+import { setupPreviewEnabled } from "./lib/universitySetupPreview";
 import {
   parsePublicWebRobotsConfig,
   renderPublicWebRobots,
@@ -337,6 +338,16 @@ function serveStaticFrontend() {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.status(404).type("text/plain").send("Asset not found");
   });
+
+  app.use("/university-onboarding-setup", (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    res.set({ "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow" });
+    if (!setupPreviewEnabled() || req.hostname !== "staging.findandstudy.com") {
+      res.sendStatus(404);
+      return;
+    }
+    next();
+  }, express.static(path.join(distPath, "university-onboarding-setup"), { cacheControl: false }),
+  (_req: express.Request, res: express.Response) => { res.sendStatus(404); });
 
   app.use(express.static(distPath, {
     index: false,

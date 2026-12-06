@@ -20,6 +20,7 @@ import { writeAuditInTransaction, type AuditTransaction } from "../lib/transacti
 import { invalidatePublicCatalogRenderCache } from "../lib/publicCatalogRenderReadModel";
 import { invalidatePublicWebDiscoveryCache } from "../lib/publicWebDiscoveryReadModel";
 import { appendOnboardingWorkbook, readOnboardingWorkbook } from "../lib/universityOnboardingWorkbook";
+import { setupPreviewDraft, setupPreviewEnabled, setupPreviewEntryKey, setupPreviewSchool, setupPreviewVersion } from "../lib/universitySetupPreview";
 import { assertDocumentAiActorCurrent, documentAiRequestSignal, executeDocumentAi, loadDocumentAiApiKey, resolveDocumentAiPlan } from "../lib/documentAiRuntime";
 import { documentAiScheduler } from "../lib/aiLaneScheduler";
 import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
@@ -184,13 +185,14 @@ async function staffContext(tx: AuditTransaction, req: Request, managerOnly: boo
   return { ...ids, school, actor, manager, row };
 }
 
-async function partnerContext(tx: AuditTransaction, req: Request, write: boolean) {
+async function partnerContext(tx: AuditTransaction, req: Request, write: boolean, setupPreview = false) {
   const hash = hashOnboardingToken(req.get("X-University-Onboarding-Token"));
   check(hash, 404, "ONBOARDING_LINK_UNAVAILABLE");
   if (write) check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
   const query = tx.select().from(universityOnboardingTable).where(and(eq(universityOnboardingTable.tokenHash, hash), gt(universityOnboardingTable.expiresAt, new Date())));
   const [row] = await (write ? query.for("update") : query);
   check(row && !row.publishedAt, 404, "ONBOARDING_LINK_UNAVAILABLE");
+  check(Boolean(row.entries[setupPreviewEntryKey]) === setupPreview, 404, "ONBOARDING_LINK_UNAVAILABLE");
   const school = await schoolFor(tx, row.universityId, false);
   check(school.isActive, 404, "ONBOARDING_LINK_UNAVAILABLE");
   return { row, school };
@@ -284,6 +286,60 @@ router.post(`${protectedPath}/revoke`, endpoint(async (req, res) => {
     await audit(tx, ctx.actor.id, ctx.universityId, "university_onboarding_request_revoked", 1);
   });
   res.status(204).end();
+}));
+
+router.post(`${protectedPath}/setup-preview/request`, endpoint(async (req, res) => {
+  check(setupPreviewEnabled(), 404, "ONBOARDING_NOT_FOUND");
+  const invite = await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, true, true);
+    check(ctx.school.isActive && ctx.school.name === setupPreviewSchool, 404, "ONBOARDING_NOT_FOUND");
+    check(!ctx.row, 409, "ONBOARDING_CHANGED");
+    const invite = issueOnboardingToken();
+    await tx.insert(universityOnboardingTable).values({
+      universityId: ctx.universityId, academicYear: ctx.academicYear, tokenHash: invite.hash, expiresAt: invite.expiresAt,
+      entries: { [setupPreviewEntryKey]: { baseline: setupPreviewVersion, value: "null", source: "manual", actor: "staff", actorId: ctx.actor.id, draft: true } },
+    });
+    await audit(tx, ctx.actor.id, ctx.universityId, "university_onboarding_setup_preview_requested", 1);
+    return invite;
+  });
+  res.status(201).json({ token: invite.token, expiresAt: invite.expiresAt });
+}));
+
+function setupPreviewEntry(row: Row, school: School) {
+  const entry = row.entries[setupPreviewEntryKey];
+  check(school.name === setupPreviewSchool && !row.requestedFields.length && entry?.baseline === setupPreviewVersion &&
+    entry.draft === true && !row.submittedAt, 404, "ONBOARDING_LINK_UNAVAILABLE");
+  return entry;
+}
+
+router.get(`${publicPath}/setup-preview`, endpoint(async (req, res) => {
+  check(setupPreviewEnabled(), 404, "ONBOARDING_NOT_FOUND");
+  const output = await db.transaction(async tx => {
+    const { row, school } = await partnerContext(tx, req, false, true);
+    const entry = setupPreviewEntry(row, school);
+    const draft = JSON.parse(entry.value) as unknown;
+    return { university: school.name, revision: row.revision, expiresAt: row.expiresAt,
+      draft: draft === null ? null : setupPreviewDraft.parse(draft), source: entry.source };
+  });
+  res.json(output);
+}));
+
+router.patch(`${publicPath}/setup-preview`, endpoint(async (req, res) => {
+  check(setupPreviewEnabled(), 404, "ONBOARDING_NOT_FOUND");
+  const input = z.strictObject({ revision: version, source: z.enum(["manual", "excel"]), draft: setupPreviewDraft }).parse(req.body);
+  const output = await db.transaction(async tx => {
+    const { row, school } = await partnerContext(tx, req, true, true);
+    setupPreviewEntry(row, school);
+    checkRevision(row, input.revision);
+    const saved = await persist(tx, row, {
+      entries: { ...row.entries, [setupPreviewEntryKey]: { baseline: setupPreviewVersion, value: JSON.stringify(input.draft),
+        source: input.source, actor: "partner", actorId: null, draft: true } },
+    });
+    await audit(tx, null, row.universityId, input.source === "excel"
+      ? "university_onboarding_setup_preview_excel_saved" : "university_onboarding_setup_preview_draft_saved", input.draft.programs.length);
+    return { revision: saved.revision };
+  });
+  res.json(output);
 }));
 
 router.post(`${protectedPath}/entry`, endpoint(async (req, res) => {
