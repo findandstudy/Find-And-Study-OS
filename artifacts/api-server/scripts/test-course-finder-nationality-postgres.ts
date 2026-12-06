@@ -125,13 +125,22 @@ try {
   await writeFile("/tmp/nationality-search-widget.html", html);
   for (const script of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(script[1]);
   check("generated widget has mandatory first nationality control", html.includes('id="ew-f-nationality"') && html.includes("NS.nationality"), true);
-  for (const mode of ["lead_form", "application_only"] as const) {
+  const catalogResponse = await get("/api/course-finder/applicant-context");
+  await writeFile("/tmp/nationality-search-catalog.json", JSON.stringify(catalogResponse.body.countries));
+  for (const mode of ["course_finder", "combined", "lead_form", "application_only"] as const) {
     await db.update(embedWidgetsTable).set({ mode }).where(eq(embedWidgetsTable.id, widget.id));
     const response = await fetch(origin + embed + `/widget?t=${token}`);
     check(`${mode} generated successfully`, response.status, 200);
     const generated = await response.text();
     for (const script of generated.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(script[1]);
     await writeFile(`/tmp/nationality-search-widget-${mode}.html`, generated);
+    if(mode === "course_finder" || mode === "combined") {
+      const arabic = await fetch(origin + embed + `/widget?t=${token}&lang=ar`);
+      check(`${mode} Arabic generated successfully`, arabic.status, 200);
+      const arabicHtml = await arabic.text();
+      for (const script of arabicHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(script[1]);
+      await writeFile(`/tmp/nationality-search-widget-${mode}-ar.html`, arabicHtml);
+    }
   }
   console.log(JSON.stringify({ passed: checks.length, checks, externalRequests: 0 }));
 } finally {

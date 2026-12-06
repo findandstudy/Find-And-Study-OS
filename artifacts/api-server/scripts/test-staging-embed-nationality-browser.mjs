@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+// Opt-in, read-only staging acceptance. Never reads a partner/real-person widget.
+assert.equal(process.env.STAGING_EMBED_ACCEPTANCE, "1");
+assert.ok(/^staging-\d{8}T\d{6}Z-[a-f0-9]{12}$/.test(process.env.EXPECTED_STAGING_RELEASE || ""));
+assert.equal(process.env.RELEASE_ID, process.env.EXPECTED_STAGING_RELEASE);
+for (const [key,value] of Object.entries({ALLOW_LIVE_INTEGRATIONS:"false",EMAIL_DELIVERY_DISABLED:"true",BACKGROUND_JOBS_ENABLED:"false"})) assert.equal(process.env[key],value);
+const origin="https://staging.findandstudy.com", slug="test-nationality-menu-20261206", prefix=`/api/public/embed/${slug}`;
+const {pool}=await import("@workspace/db");
+const {chromium}=createRequire(import.meta.url)("playwright-core");
+let browser,phase="database",key="",token="";
+const client=await pool.connect(),results=[];
+try {
+  await client.query("BEGIN READ ONLY");
+  await client.query("SET LOCAL statement_timeout=10000");
+  assert.equal((await client.query("SELECT current_database() name")).rows[0].name,"fasos_staging");
+  const row=(await client.query("SELECT id,name,mode,allowed_domains,ai_bot_id,agent_id,embed_api_key FROM embed_widgets WHERE slug=$1 AND is_active=true",[slug])).rows[0];
+  assert.ok(row?.name.startsWith("TEST"));assert.equal(row.mode,"course_finder");assert.deepEqual(row.allowed_domains,["staging.findandstudy.com"]);assert.equal(row.ai_bot_id,null);assert.equal(row.agent_id,null);
+  key=row.embed_api_key;assert.ok(typeof key==="string"&&key.length>=32&&key.length<=256);
+  const before=(await client.query("SELECT count(*)::int n FROM embed_submissions WHERE widget_id=$1",[row.id])).rows[0].n;
+  await client.query("ROLLBACK");
+  phase="token-gates";
+  assert.equal((await fetch(origin+prefix+"/config",{redirect:"error"})).status,403);
+  const response=await fetch(origin+prefix+"/token",{headers:{"X-Widget-Api-Key":key},redirect:"error"});assert.equal(response.status,200);
+  const auth=await response.json();token=auth.token;assert.ok(typeof token==="string"&&token.length<2000);key="";
+  const health=await fetch(origin+"/api/health",{redirect:"error"});assert.equal(health.status,200);assert.equal((await health.json()).releaseId,process.env.EXPECTED_STAGING_RELEASE);
+  phase="browser-launch";
+  browser=await chromium.launch({headless:true,executablePath:"/usr/bin/chromium",args:["--no-sandbox","--disable-dev-shm-usage"]});
+  for(const [locale,width] of [["en",1440],["tr",390],["ar",390]]) {
+    const page=await browser.newPage({viewport:{width,height:950}});page.setDefaultTimeout(30000);
+    const errors=[],writes=[];page.on("pageerror",e=>errors.push(e.name));
+    await page.route("**/*",async route=>{
+      const request=route.request(),url=new URL(request.url());
+      if(request.method()!=="GET"){writes.push(url.pathname);await route.abort();return;}
+      if(url.origin===origin&&["widget","config","applicant-context","programs","filters"].some(end=>url.pathname===prefix+"/"+end))await route.continue();else await route.abort();
+    });
+    phase=locale+":load";await page.goto(origin+prefix+"/widget?t="+encodeURIComponent(token)+"&lang="+locale);
+    const trigger=page.locator("#ew-f-nationality"),menu=page.locator("#ew-nationality-menu"),input=page.locator("#ew-nationality-search");
+    await trigger.waitFor();const emptyLabel=await trigger.innerText();assert.equal(await trigger.isDisabled(),false);
+    assert.equal(await page.locator("html").getAttribute("dir"),locale==="ar"?"rtl":"ltr");
+    phase=locale+":empty-menu";await trigger.click();const options=await page.locator(".ew-nationality-option").count();assert.ok(options>100);assert.equal(await page.locator('.ew-nationality-option[aria-selected="true"]').count(),0);
+    assert.equal(await input.evaluate(e=>getComputedStyle(e).outlineStyle),"none");assert.notEqual(await input.evaluate(e=>getComputedStyle(e).boxShadow),"none");
+    await input.fill("zzzz-not-a-country");assert.equal(await page.locator(".ew-nationality-empty").isVisible(),true);await input.press("Escape");assert.equal(await menu.isHidden(),true);
+    phase=locale+":search-select";await trigger.press("ArrowDown");await input.fill("PK");assert.equal(await page.locator(".ew-nationality-option").count(),1);await input.press("Enter");await page.locator(".ew-card").first().waitFor();assert.equal(await trigger.getAttribute("data-has-value"),"true");
+    await trigger.click();await input.fill("PK");assert.equal(await page.locator('.ew-nationality-option[aria-selected="true"] svg').count(),1);
+    await page.screenshot({path:`/tmp/embed-nationality-staging-${locale}.png`,fullPage:true});
+    phase=locale+":clear";await input.fill(emptyLabel);await input.press("Enter");await page.locator(".ew-empty").waitFor();assert.equal(await page.locator(".ew-card").count(),0);assert.equal(await trigger.getAttribute("data-has-value"),"false");
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
+    results.push({locale,width,options,search:true,keyboard:true,realSelectionCheck:true,clearGate:true,overflow:false,businessWrites:0});await page.close();
+  }
+  phase="submission-preservation";
+  await client.query("BEGIN READ ONLY");
+  await client.query("SET LOCAL statement_timeout=10000");
+  const after=(await client.query("SELECT count(*)::int n FROM embed_submissions WHERE widget_id=$1",[row.id])).rows[0].n;assert.equal(after,before);
+  console.log(JSON.stringify({ok:true,release:process.env.EXPECTED_STAGING_RELEASE,missingTokenDenied:true,testWidgetOnly:true,providerSends:0,submissionsPreserved:true,cases:results}));
+} catch(error) {
+  // No URL, API key, token, page body or database credential in test output.
+  console.error(JSON.stringify({ok:false,phase,error:error?.name||"Error"}));process.exitCode=1;
+} finally {
+  key="";token="";if(browser)await browser.close();await client.query("ROLLBACK");client.release();await pool.end();
+}

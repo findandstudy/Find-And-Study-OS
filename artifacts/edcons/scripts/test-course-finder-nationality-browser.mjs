@@ -94,6 +94,7 @@ try {
       const closedBackground=await nationality.evaluate(e=>getComputedStyle(e).backgroundColor);
       await nationality.click();
       await page.mouse.move(0,0);
+      await page.waitForFunction(()=>document.querySelector("[data-applicant-nationality] button[role=combobox]").getAnimations().every(a=>a.playState==="finished"));
       await page.waitForFunction(()=>{const m=document.querySelector("[data-nationality-menu]");return m&&m.getAnimations().every(a=>a.playState==="finished")});
       assert.equal(await nationality.evaluate(e=>getComputedStyle(e).backgroundColor),closedBackground,"opening alone does not create selected trigger color");
       await checkMenuAppearance();
@@ -136,40 +137,71 @@ try {
   }
   // HTML is produced by the real widget route in the guarded PostgreSQL suite,
   // not a separately maintained copy of its JavaScript or markup.
-  const widgetHtml = await readFile("/tmp/nationality-search-widget.html", "utf8");
-  const widgetPage = await browser.newPage({ viewport: { width: 390, height: 950 } });
-  const widgetErrors = [], widgetSearches = [];
-  widgetPage.on("pageerror", error => widgetErrors.push(error.message));
-  await widgetPage.route("**/*", async route => {
-    const url = new URL(route.request().url());
-    if (url.origin === base && url.pathname === "/widget-fixture") {
-      await route.fulfill({ status: 200, contentType: "text/html", body: widgetHtml }); return;
+  const catalog = JSON.parse(await readFile("/tmp/nationality-search-catalog.json", "utf8"));
+  assert.ok(catalog.some(c=>c.code==="PK")&&catalog.some(c=>c.code==="TR"),"actual disposable system catalog is retained");
+  const unsafeLabel = '<img src="/xss-probe" onerror="window.EW_TEST_XSS=1">';
+  const widgetCountries=[...catalog,{code:"XSS",name:unsafeLabel},...Array.from({length:200},(_,i)=>({code:`TEST${i}`,name:`TEST catalog scroll ${i}`}))];
+  for(const [mode,locale,width,known] of [["course_finder","en",1440,false],["course_finder","en",390,false],["course_finder","ar",390,false],["combined","en",390,false],["combined","ar",390,false],["course_finder","en",390,true]]) {
+    const widgetHtml=await readFile(`/tmp/nationality-search-widget-${mode}${locale==="ar"?"-ar":""}.html`,"utf8");
+    const page=await browser.newPage({viewport:{width,height:950}});
+    const errors=[],searches=[],unsafeRequests=[];let resizeEvents=0;
+    page.on("pageerror",e=>errors.push(e.message));
+    await page.route("**/*",async route=>{
+      const url=new URL(route.request().url());
+      if(url.origin===base&&url.pathname==="/host-fixture") {
+        await route.fulfill({contentType:"text/html",body:`<html><body style="margin:0"><iframe id="widget" src="/widget-fixture?t=TEST_ONLY" style="width:100%;height:300px;border:0"></iframe><script>const f=document.querySelector('iframe');addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==f.contentWindow||e.data.type!=='edcons-resize')return;const h=e.data.height;if(Number.isFinite(h)&&h>=100&&h<=20000){f.style.height=h+'px';document.body.dataset.resizes=String(Number(document.body.dataset.resizes||0)+1);}});</script></body></html>`});return;
+      }
+      if(url.origin===base&&url.pathname==="/widget-fixture") {await route.fulfill({contentType:"text/html",body:widgetHtml});return;}
+      if(url.pathname==="/xss-probe")unsafeRequests.push(url.href);
+      let body;
+      if(url.pathname.endsWith("/config"))body={mode,presetFilters:{},lockedFilters:[],hiddenFilters:[]};
+      else if(url.pathname.endsWith("/applicant-context"))body={schemaVersion:1,authorizationEffect:"NONE",countries:widgetCountries,nationalityCode:known?"PK":null,source:known?"student":"missing"};
+      else if(url.pathname.endsWith("/programs")||url.pathname.endsWith("/filters")) {
+        searches.push(url.searchParams);assert.equal(url.searchParams.get("nationalityCode"),"PK");
+        body=url.pathname.endsWith("/filters")?facets:{data:[program],meta:{total:1,page:1,totalPages:1}};
+      } else {await route.abort();return;}
+      assert.equal(route.request().method(),"GET");assert.equal(url.searchParams.get("t"),"TEST_ONLY","widget access-token transport is preserved");
+      await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(body)});
+    });
+    await page.goto(base+"/host-fixture");
+    const frame=page.frameLocator("#widget"),trigger=frame.locator("#ew-f-nationality"),menu=frame.locator("#ew-nationality-menu"),input=frame.locator("#ew-nationality-search");
+    await trigger.waitFor();assert.equal(await frame.locator("#ew-f-enrollmentFee").count(),0);
+    assert.equal(await trigger.evaluate(e=>e.closest('.ew-filters')?.firstElementChild===e.closest('[data-applicant-nationality]')),true);
+    assert.equal(await frame.locator('.ew-nationality-label svg').count(),1);
+    if(known) {
+      assert.equal(await trigger.isDisabled(),true);await frame.getByText(program.name,{exact:true}).first().waitFor();assert.equal(await menu.isHidden(),true);
+    } else {
+      assert.equal(searches.length,0);const emptyLabel=await trigger.innerText();
+      const closedBg=await trigger.evaluate(e=>getComputedStyle(e).backgroundColor);
+      await trigger.click();await menu.waitFor({state:"visible"});
+      assert.equal(await trigger.evaluate(e=>getComputedStyle(e).backgroundColor),closedBg);
+      assert.equal(await frame.locator('.ew-nationality-option').count(),widgetCountries.length+1);
+      assert.equal(await frame.locator('.ew-nationality-option[aria-selected=true]').count(),0,"empty selection has no selected row");
+      assert.equal(await frame.getByText(unsafeLabel,{exact:true}).count(),1,"catalog labels are escaped text");
+      assert.equal(await frame.locator('img[src="/xss-probe"]').count(),0);
+      const appearance=await input.evaluate(e=>({outline:getComputedStyle(e).outlineStyle,height:e.getBoundingClientRect().height,shadow:getComputedStyle(e).boxShadow}));
+      assert.equal(appearance.outline,"none");assert.equal(appearance.height,28);assert.notEqual(appearance.shadow,"none");
+      await input.fill("zzzz-no-result");assert.equal(await frame.locator('.ew-nationality-empty').isVisible(),true);assert.equal(searches.length,0,"search does not issue program or provider requests");
+      await input.press("Escape");assert.equal(await menu.isHidden(),true);assert.equal(await trigger.evaluate(e=>document.activeElement===e),true);
+      await trigger.press("ArrowDown");await menu.waitFor({state:"visible"});await input.fill("PK");assert.equal(await frame.locator('.ew-nationality-option').count(),1);
+      await input.press("ArrowDown");await input.press("ArrowUp");
+      const box=await menu.evaluate(e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:innerWidth,height:innerHeight}});
+      assert.ok(box.left>=0&&box.right<=box.width+1&&box.top>=0&&box.bottom<=box.height+1,"iframe menu is not clipped");
+      await input.press("Enter");await frame.getByText(program.name,{exact:true}).first().waitFor();assert.ok(searches.length>0);
+      await trigger.click();await input.fill("PK");assert.equal(await frame.locator('.ew-nationality-option[aria-selected=true] .ew-nationality-marker svg').count(),1,"only a real selected country is ticked");
+      await page.screenshot({path:`/tmp/course-finder-nationality-browser/widget-${mode}-${locale}-${width}-selected.png`,fullPage:true});
+      await input.fill(emptyLabel);await input.press("Enter");await frame.locator('.ew-empty').waitFor();assert.equal(await frame.getByText(program.name,{exact:true}).count(),0,"clearing restores mandatory nationality gate");
+      await trigger.click();await frame.locator('#ew-app').click({position:{x:2,y:2}});assert.equal(await menu.isHidden(),true,"outside click closes menu");
+      await trigger.click();await input.press("Tab");assert.equal(await menu.isHidden(),true,"keyboard focus is not trapped");
     }
-    let body;
-    if (url.pathname.endsWith("/config")) body = { mode: "course_finder", presetFilters: {}, lockedFilters: [], hiddenFilters: [] };
-    else if (url.pathname.endsWith("/applicant-context")) body = { schemaVersion: 1, authorizationEffect: "NONE", countries, nationalityCode: null, source: "missing" };
-    else if (url.pathname.endsWith("/programs") || url.pathname.endsWith("/filters")) {
-      widgetSearches.push(url.searchParams);
-      assert.equal(url.searchParams.get("nationalityCode"), "PK");
-      body = url.pathname.endsWith("/filters") ? facets : { data: [program], meta: { total: 1, page: 1, totalPages: 1 } };
-    } else { await route.abort(); return; }
-    assert.equal(route.request().method(), "GET");
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
-  });
-  await widgetPage.goto(base + "/widget-fixture");
-  await widgetPage.locator("#ew-f-nationality").waitFor();
-  assert.equal(await widgetPage.locator("#ew-f-enrollmentFee").count(),0);
-  assert.equal(await widgetPage.locator("#ew-f-nationality").evaluate(element => element.closest(".ew-filters")?.firstElementChild === element.parentElement), true);
-  assert.deepEqual(await widgetPage.locator("#ew-f-nationality option").evaluateAll(items => items.map(item => item.value)), ["", "PK", "TR"]);
-
-  assert.equal(widgetSearches.length, 0, "widget must not query options before nationality");
-  await widgetPage.locator("#ew-f-nationality").selectOption("PK");
-  await widgetPage.getByText(program.name, { exact: true }).first().waitFor();
-  assert.deepEqual(widgetErrors, []);
-  assert.ok(await widgetPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-  await widgetPage.screenshot({ path: "/tmp/course-finder-nationality-browser/widget-en-390.png", fullPage: true });
-  console.log(JSON.stringify({ role: "generated-widget", width: 390, mandatoryNationality: true, externalRequests: 0, businessWrites: 0, errors: widgetErrors }));
-  await widgetPage.close();
+    assert.deepEqual(errors,[]);assert.deepEqual(unsafeRequests,[]);
+    assert.equal(await trigger.evaluate(()=>window.EW_TEST_XSS),undefined);
+    assert.ok(await trigger.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.waitForFunction(()=>{const f=document.querySelector('#widget'),root=f.contentDocument.querySelector('.ew-root');return f.clientHeight<=Math.max(root.scrollHeight,root.offsetHeight)+24;});
+    resizeEvents=await page.evaluate(()=>Number(document.body.dataset.resizes||0));assert.ok(resizeEvents>0,"real iframe resize bridge remains functional");
+    await page.screenshot({path:`/tmp/course-finder-nationality-browser/widget-${mode}-${locale}-${width}.png`,fullPage:true});
+    console.log(JSON.stringify({role:"generated-widget",mode,locale,width,known,systemCatalog:catalog.length,stressCatalog:widgetCountries.length,searchAndKeyboard:true,iframeResize:true,businessWrites:0,errors}));await page.close();
+  }
   for (const mode of ["lead_form", "application_only"]) {
     const formHtml = await readFile(`/tmp/nationality-search-widget-${mode}.html`, "utf8");
     const page = await browser.newPage({ viewport: { width:390, height:950 } });
