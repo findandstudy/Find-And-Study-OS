@@ -67,16 +67,16 @@
   const accordion = (id, label, content) => `<details class="panel" data-section="${esc(id)}" ${disclosure.has(id) ? "open" : ""}><summary>${esc(label)}</summary>${content}</details>`;
 
   function renderDocuments() {
-    const recent = files.map((file, i) => `<li class="item"><span class="file-tag">${esc(file.name.split(".").at(-1).toUpperCase())}</span>
+    const recent = files.map(file => `<li class="item"><span class="file-tag">${esc(file.name.split(".").at(-1).toUpperCase())}</span>
       <span class="file-name"><strong>${esc(file.name)}</strong><br><span class="subtle">${Math.ceil(file.size / 1024)} KB</span></span>
-      ${btn("Remove", "remove-file", { small: true, data: `data-index="${i}" aria-label="Remove ${esc(file.name)}"` })}</li>`);
+      <span class="pill">Uploaded</span></li>`);
     const linkRows = links.map((item, i) => `<li class="item"><span class="file-tag">LINK</span>
       <a class="file-name" href="${esc(item)}" target="_blank" rel="noopener noreferrer">${esc(item)}</a>
       ${btn("Remove", "remove-link", { small: true, data: `data-index="${i}" aria-label="Remove link ${i + 1}"` })}</li>`);
     return heading("Share your documents", "file", "Add your programme list, fees, admissions guide, brochures or draft agreement together.") +
       `<div class="drop" id="drop-zone"><div class="drop-icon">${icon("upload")}</div>
         <h3>Drag your files here or browse</h3>
-        <p class="subtle">PDF, Excel, Word or image files. You can add several at once.</p>
+        <p class="subtle">PDF, Excel, Word or images. Up to 8 files, 5 MB each.</p>
         <input id="document-files" type="file" accept=".pdf,.xlsx,.docx,.png,.jpg,.jpeg,.webp" multiple hidden>
         ${btn("Choose files", "choose-files", { icon: "upload", primary: true })}
       </div>` +
@@ -85,7 +85,7 @@
           <label class="field"><span>Official link</span><input id="material-url" type="url" placeholder="https://" autocomplete="off"></label>
           ${btn("Add link", "add-link", { icon: "plus" })}
         </div>`) +
-      note("Attachments stay in this browser during the staging test. The Excel workbook and form fields can be saved to the staging draft.");
+      note("The Find & Study team can use AI to read your PDFs and prepare field suggestions with page references. The team reviews each suggestion before approval.");
   }
   function renderUniversity() {
     const u = draft.university;
@@ -343,17 +343,48 @@
       saving = false;
     }
   }
-  function addFiles(selected) {
-    const oldLength = files.length;
-    const rejected = [];
-    for (const file of selected) {
-      if (!file.size || file.size > 20 * 1024 * 1024 || !/\.(pdf|xlsx|docx|png|jpe?g|webp)$/i.test(file.name)) { rejected.push(file.name); continue; }
-      if (!files.some(old => old.name === file.name && old.size === file.size && old.lastModified === file.lastModified)) files.push(file);
+  async function addFiles(selected) {
+    if (saving || !selected?.length) return;
+    const queue = Array.from(selected);
+    if (queue.length > 8) return inform("Choose up to 8 files at a time.", "warn");
+    saving = true;
+    inform("Uploading documents…");
+    workspace.inert = true;
+    const failed = [];
+    let added = 0;
+    try {
+      for (const file of queue) {
+        if (!file.size || file.size > 5 * 1024 * 1024 || !/\.(pdf|xlsx|docx|png|jpe?g|webp)$/i.test(file.name)) {
+          failed.push(file.name);
+          continue;
+        }
+        const response = await fetch(`${draftPath}/documents`, {
+          method: "PUT", credentials: "omit", cache: "no-store", body: file,
+          headers: { "Content-Type": "application/octet-stream", "X-University-Onboarding-Token": token,
+            "X-Onboarding-Filename": encodeURIComponent(file.name), "X-Onboarding-Revision": String(revision) },
+        });
+        const payload = await response.json().catch(() => null);
+        if (payload?.code === "ONBOARDING_DOCUMENT_LIMIT") throw Error("This draft already has 8 documents.");
+        if (response.status === 409) throw Error("The draft changed in another tab. Reload it before uploading again.");
+        if (response.status === 429) throw Error("Upload limit reached. Please wait before trying again.");
+        if (!response.ok) {
+          failed.push(file.name);
+          continue;
+        }
+        revision = payload.revision;
+        if (!payload.duplicate) {
+          files.push(payload.document);
+          added++;
+        }
+      }
+      const outcome = added ? `Uploaded ${added} ${added === 1 ? "document" : "documents"}.` : "No new documents uploaded.";
+      inform(failed.length ? `${outcome} Check these files: ${failed.join(", ")}.` : outcome, failed.length ? "warn" : "ok");
+    } catch (error) {
+      inform(error.message, "warn");
+    } finally {
+      workspace.inert = false;
+      saving = false;
     }
-    const count = files.length - oldLength;
-    const text = rejected.length ? `Added ${count}. Check file type or size for ${rejected.join(", ")} (20 MB per file).`
-      : count ? `Added ${count} ${count === 1 ? "file" : "files"} to the draft.` : "These files are already attached.";
-    inform(text, rejected.length ? "warn" : "ok");
   }
   async function parseExcel(file) {
     if (!file) return;
@@ -387,7 +418,6 @@
     "choose-files": () => get("document-files").click(),
     "choose-excel": () => get("excel-file").click(),
     "export-excel": exportDraft,
-    "remove-file": node => { files.splice(Number(node.dataset.index), 1); render(); },
     "remove-link": node => { links.splice(Number(node.dataset.index), 1); render(); },
     "add-link": () => {
       const url = get("material-url").value.trim();
@@ -480,7 +510,7 @@
   });
   workspace.addEventListener("change", event => {
     const node = event.target;
-    if (node.id === "document-files") return addFiles(node.files);
+    if (node.id === "document-files") return void addFiles(node.files);
     if (node.id === "excel-file") return void parseExcel(node.files?.[0]);
     if (node.id === "program-picker") { programKey = node.value; return render(); }
     if (node.id === "admission-scope") { admissionScope = node.value; return render(); }
@@ -519,7 +549,7 @@
     if (!drop) return;
     event.preventDefault();
     drop.classList.toggle("drag", name === "dragover");
-    if (name === "drop") addFiles(event.dataTransfer.files);
+    if (name === "drop") void addFiles(event.dataTransfer.files);
   });
 
   disclosure.add("nationalities");
@@ -529,6 +559,7 @@
       if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw Error("Open this form using the staging test invitation link.");
       const record = await requestDraft(null);
       revision = record.revision;
+      files = record.documents;
       if (record.draft) draft = record.draft;
       else draft.university.name = record.university;
       programKey = draft.programs[0]?.key;

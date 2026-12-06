@@ -26,6 +26,13 @@ const { parentPort, workerData: d } = require('node:worker_threads');
     archive.finalize().catch(reject);
    });
    bytes = Uint8Array.from(target.subarray(0, length));
+  } else if (d.mode === 'pdf-inspect') {
+   const { PDFDocument } = require(d.pdfModule);
+   const pdf = await PDFDocument.load(d.files[0].bytes, { updateMetadata: false, throwOnInvalidObject: true });
+   const pages = pdf.getPageCount();
+   if (pages > d.maxPages) throw new Error('too_many_pages');
+   if (!pages) throw new Error('invalid_pdf');
+   bytes = Uint8Array.of(pages);
   } else {
    const { PDFDocument } = require(d.pdfModule);
    const merged = await PDFDocument.create(); let pages = 0;
@@ -48,10 +55,10 @@ const { parentPort, workerData: d } = require('node:worker_threads');
 })().catch(() => parentPort.postMessage({ reason: 'invalid_pdf' }));
 `;
 
-export async function runDocumentOperationWorker(mode: "zip" | "pdf", files: { name: string; bytes: Buffer }[], signal: AbortSignal, timeoutMs = L.operationTimeoutMs): Promise<Buffer> {
+export async function runDocumentOperationWorker(mode: "zip" | "pdf" | "pdf-inspect", files: { name: string; bytes: Buffer }[], signal: AbortSignal, timeoutMs: number = L.operationTimeoutMs): Promise<Buffer> {
   throwIfDocumentOperationAborted(signal);
-  const limits = L[mode];
-  if (!files.length || files.length > limits.maxFiles) throw new DocumentOperationError("too_many");
+  const limits = mode === "pdf-inspect" ? L.pdf : L[mode];
+  if (!files.length || files.length > (mode === "pdf-inspect" ? 1 : limits.maxFiles)) throw new DocumentOperationError("too_many");
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > L.operationTimeoutMs) throw new Error("Invalid document worker deadline");
   let total = 0;
   for (const file of files) {
@@ -63,7 +70,7 @@ export async function runDocumentOperationWorker(mode: "zip" | "pdf", files: { n
   let worker: Worker | undefined, timer: ReturnType<typeof setTimeout> | undefined, abort: (() => void) | undefined;
   try {
     worker = new Worker(source, { eval: true, execArgv: [], stdout: true, stderr: true,
-      workerData: { mode, files: inputs, maxOutputBytes: limits.maxOutputBytes, maxPages: L.maxPages,
+      workerData: { mode, files: inputs, maxOutputBytes: limits.maxOutputBytes, maxPages: mode === "pdf-inspect" ? 30 : L.maxPages,
         archiveModule: moduleRequire.resolve("archiver"), pdfModule: moduleRequire.resolve("pdf-lib") },
       transferList: inputs.map(file => file.bytes.buffer),
       resourceLimits: { maxOldGenerationSizeMb: L.workerHeapMb, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 } });

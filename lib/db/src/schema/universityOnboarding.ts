@@ -10,6 +10,7 @@ export type UniversityOnboardingEntry = {
   actorId: number | null;
   draft?: boolean;
   document?: UniversityOnboardingDocument;
+  documentPage?: number;
   reviewerId?: number;
   decision?: "approve" | "keep";
 };

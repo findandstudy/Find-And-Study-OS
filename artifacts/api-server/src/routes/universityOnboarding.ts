@@ -20,12 +20,13 @@ import { writeAuditInTransaction, type AuditTransaction } from "../lib/transacti
 import { invalidatePublicCatalogRenderCache } from "../lib/publicCatalogRenderReadModel";
 import { invalidatePublicWebDiscoveryCache } from "../lib/publicWebDiscoveryReadModel";
 import { appendOnboardingWorkbook, readOnboardingWorkbook } from "../lib/universityOnboardingWorkbook";
-import { setupPreviewDraft, setupPreviewEnabled, setupPreviewEntryKey, setupPreviewSchool, setupPreviewVersion } from "../lib/universitySetupPreview";
+import { setupDocumentId, setupDocumentLimit, setupDocumentPrefix, setupPreviewDraft, setupPreviewEnabled, setupPreviewEntryKey, setupPreviewSchool, setupPreviewVersion } from "../lib/universitySetupPreview";
 import { assertDocumentAiActorCurrent, documentAiRequestSignal, executeDocumentAi, loadDocumentAiApiKey, resolveDocumentAiPlan } from "../lib/documentAiRuntime";
 import { documentAiScheduler } from "../lib/aiLaneScheduler";
 import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
 import { loadDocumentBytes } from "../lib/documentBytes";
-import { academicValue, commissionValue, effectiveOnboardingCommission, fieldRevision, hashOnboardingToken, isStagingOnboardingDocumentAiEnabled, issueOnboardingToken, nationalityValue, ONBOARDING_FILE_LIMIT, ONBOARDING_MAX_ENTRIES, ONBOARDING_MAX_PERIODS, ONBOARDING_MAX_PROGRAMS, ONBOARDING_MAX_REQUEST_FIELDS, ONBOARDING_MAX_WORKBOOK_FIELDS, ONBOARDING_MIMES, onboardingAiSuggestion, onboardingPdfBlocks, onboardingFieldKey as validKey, officialOnboardingSource, parseOnboardingValue, programFeeFields, projectOnboardingField, requiresVerifiedSource, satValue, validOnboardingSource, type Field, type OnboardingChoices } from "../lib/universityOnboarding";
+import { runDocumentOperationWorker } from "../lib/documentOperationWorker";
+import { academicValue, commissionValue, effectiveOnboardingCommission, fieldRevision, hashOnboardingToken, isStagingOnboardingDocumentAiEnabled, issueOnboardingToken, nationalityValue, ONBOARDING_FILE_LIMIT, ONBOARDING_MAX_ENTRIES, ONBOARDING_MAX_PERIODS, ONBOARDING_MAX_PROGRAMS, ONBOARDING_MAX_REQUEST_FIELDS, ONBOARDING_MAX_WORKBOOK_FIELDS, ONBOARDING_MIMES, onboardingAiSuggestion, onboardingPdfBlocks, onboardingSetupPdfBlocks, onboardingSetupSuggestions, onboardingFieldKey as validKey, officialOnboardingSource, parseOnboardingValue, programFeeFields, projectOnboardingField, requiresVerifiedSource, satValue, setupAiFieldLimit, validOnboardingSource, type Field, type OnboardingChoices } from "../lib/universityOnboarding";
 
 const router = Router();
 const store = new ObjectStorageService();
@@ -211,7 +212,8 @@ function checkRevision(row: Row | undefined, revision: number) {
 function updatedEntry(field: Field, answer: Answer, previous: UniversityOnboardingEntry | undefined, actorId: number | null, draft: boolean): UniversityOnboardingEntry {
   const value = parseOnboardingValue(field, answer.value);
   check(value !== null && (validOnboardingSource(answer.source) || (draft && !answer.source)), 422, "ONBOARDING_INVALID_VALUE");
-  return { value, source: answer.source, baseline: fieldRevision(field), actor: actorId === null ? "partner" : "staff", actorId, draft, document: previous?.document };
+  return { value, source: answer.source, baseline: fieldRevision(field), actor: actorId === null ? "partner" : "staff", actorId, draft, document: previous?.document,
+    documentPage: previous?.value === value ? previous?.documentPage : undefined };
 }
 
 function verifiedEntry(field: Field, entry: UniversityOnboardingEntry) {
@@ -238,7 +240,9 @@ router.get(protectedPath, endpoint(async (req, res) => {
   const result = await db.transaction(async tx => {
     const ctx = await staffContext(tx, req, false, false);
     const fields = await loadFields(tx, ctx.universityId, ctx.academicYear);
+    const isSetup = setupPreviewEnabled() && ctx.school.name === setupPreviewSchool && !!ctx.row?.entries[setupPreviewEntryKey];
     return { university: { id: ctx.school.id, name: ctx.school.name }, academicYear: ctx.academicYear, canManage: ctx.manager,
+      setupDocuments: isSetup && ctx.row ? setupDocuments(ctx.row) : null,
       choices: { ...publicChoices(fields), ...(ctx.manager ? { contracts: fields.find(field => field.options)?.options?.contracts } : {}) },
       revision: ctx.row?.revision || 0, fields: fields.filter(field => ctx.manager || field.type !== "commission").map(field => {
         const entry = ctx.row?.entries[field.key];
@@ -258,6 +262,7 @@ router.post(`${protectedPath}/request`, endpoint(async (req, res) => {
     const ctx = await staffContext(tx, req, true, true);
     checkRevision(ctx.row, input.revision);
     check(ctx.school.isActive, 409, "ONBOARDING_LINK_UNAVAILABLE");
+    check(!ctx.row?.entries[setupPreviewEntryKey], 409, "ONBOARDING_LINK_UNAVAILABLE");
     const fields = await loadFields(tx, ctx.universityId, ctx.academicYear);
     const requestable = new Set(fields.filter(field => field.type !== "commission").map(field => field.key));
     const keys = [...new Set(input.fields)];
@@ -312,6 +317,11 @@ function setupPreviewEntry(row: Row, school: School) {
   return entry;
 }
 
+function setupDocuments(row: Row) {
+  return Object.entries(row.entries).flatMap(([key, entry]) => key.startsWith(setupDocumentPrefix) && entry.document
+    ? [{ id: key.slice(setupDocumentPrefix.length), name: entry.document.name, type: entry.document.type, size: entry.document.bytes }] : []);
+}
+
 router.get(`${publicPath}/setup-preview`, endpoint(async (req, res) => {
   check(setupPreviewEnabled(), 404, "ONBOARDING_NOT_FOUND");
   const output = await db.transaction(async tx => {
@@ -319,10 +329,57 @@ router.get(`${publicPath}/setup-preview`, endpoint(async (req, res) => {
     const entry = setupPreviewEntry(row, school);
     const draft = JSON.parse(entry.value) as unknown;
     return { university: school.name, revision: row.revision, expiresAt: row.expiresAt,
-      draft: draft === null ? null : setupPreviewDraft.parse(draft), source: entry.source };
+      draft: draft === null ? null : setupPreviewDraft.parse(draft), source: entry.source, documents: setupDocuments(row) };
   });
   res.json(output);
 }));
+
+async function authorizeSetupUpload(req: Request, res: Response, next: NextFunction) {
+  await endpoint(async () => {
+    check(setupPreviewEnabled(), 404, "ONBOARDING_NOT_FOUND");
+    await db.transaction(async tx => {
+      const { row, school } = await partnerContext(tx, req, true, true);
+      setupPreviewEntry(row, school);
+      checkRevision(row, version.parse(Number(req.get("X-Onboarding-Revision"))));
+    });
+    next();
+  })(req, res, next);
+}
+
+const setupMimes = { ...ONBOARDING_MIMES, png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" } as const;
+
+router.put(`${publicPath}/setup-preview/documents`, uploadLimit, authorizeSetupUpload,
+  raw({ type: "application/octet-stream", limit: ONBOARDING_FILE_LIMIT, inflate: false }), endpoint(async (req, res) => {
+    const revision = version.parse(Number(req.get("X-Onboarding-Revision")));
+    const { name, type, bytes } = await readOnboardingUpload(req, setupMimes);
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    let storageKey: string | undefined;
+    try {
+      const output = await db.transaction(async tx => {
+        const { row, school } = await partnerContext(tx, req, true, true);
+        setupPreviewEntry(row, school);
+        checkRevision(row, revision);
+        const existing = setupDocuments(row);
+        const duplicate = existing.find(file => row.entries[`${setupDocumentPrefix}${file.id}`]?.value === digest);
+        if (duplicate) return { revision, document: duplicate, duplicate: true };
+        check(existing.length < setupDocumentLimit, 409, "ONBOARDING_DOCUMENT_LIMIT");
+        const id = randomUUID();
+        storageKey = `/objects/university-onboarding/${row.id}/${id}`;
+        await store.overwriteObjectBuffer(storageKey, bytes, type);
+        const storageDocument = { name, type, key: storageKey, bytes: bytes.length };
+        const saved = await persist(tx, row, { entries: { ...row.entries, [`${setupDocumentPrefix}${id}`]: {
+          value: digest, source: name, baseline: null, actor: "partner", actorId: null, draft: true, document: storageDocument,
+        } } });
+        await audit(tx, null, row.universityId, "university_onboarding_setup_document_added", 1);
+        return { revision: saved.revision, document: { id, name, type, size: bytes.length }, duplicate: false };
+      });
+      storageKey = undefined;
+      res.status(output.duplicate ? 200 : 201).json(output);
+    } catch (error) {
+      await discardOnboardingUpload(storageKey);
+      throw error;
+    }
+  }));
 
 router.patch(`${publicPath}/setup-preview`, endpoint(async (req, res) => {
   check(setupPreviewEnabled(), 404, "ONBOARDING_NOT_FOUND");
@@ -478,7 +535,7 @@ router.post(`${protectedPath}/document-ai/:field`, aiLimit, endpoint(async (req,
     check(onboardingAiDisclosureHash(req, context, revision, plan.hash) === policyHash, 409, "ONBOARDING_CHANGED");
     const loaded = await loadDocumentBytes({ fileKey: document.key, mimeType: document.type },
       { maxBytes: ONBOARDING_FILE_LIMIT, readTimeoutMs: 10_000 });
-    check(loaded?.buffer.length === document.bytes, 409, "ONBOARDING_CHANGED");
+    check(loaded && loaded.buffer.length === document.bytes, 409, "ONBOARDING_CHANGED");
     const result = await documentAiScheduler.run({ laneKey: "university-onboarding", connectionKey: plan.targets[0].connectionKey }, () => executeDocumentAi({
       ...onboardingAiConfiguration, purpose: "university-onboarding", plan,
       consentHash: stagingOnboarding ? undefined : plan.hash, signal, maxTokens: 1536,
@@ -490,6 +547,110 @@ router.post(`${protectedPath}/document-ai/:field`, aiLimit, endpoint(async (req,
       blocks: onboardingPdfBlocks(field, loaded.buffer),
     }));
     res.json({ ...onboardingAiSuggestion(field, result.text), document: document.name });
+  } catch (error) {
+    if (error instanceof OnboardingError) throw error;
+    throw new OnboardingError(503, "ONBOARDING_AI_DISABLED");
+  }
+}));
+
+const setupAiInput = z.strictObject({ revision: version, fields: z.array(validKey).min(1).max(setupAiFieldLimit) });
+
+async function setupDocumentFor(tx: AuditTransaction, req: Request, id: string, write: boolean, managerOnly = true) {
+  check(setupPreviewEnabled(), 404, "ONBOARDING_NOT_FOUND");
+  const ctx = await staffContext(tx, req, managerOnly, write);
+  check(ctx.row, 404, "ONBOARDING_NOT_FOUND");
+  setupPreviewEntry(ctx.row, ctx.school);
+  const document = ctx.row.entries[`${setupDocumentPrefix}${id}`]?.document;
+  check(document, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
+  return { ...ctx, row: ctx.row, document };
+}
+
+async function setupAiContext(tx: AuditTransaction, req: Request, id: string, input: z.infer<typeof setupAiInput>, write: boolean) {
+  const ctx = await setupDocumentFor(tx, req, id, write);
+  checkRevision(ctx.row, input.revision);
+  check(ctx.document.type === "application/pdf" && ctx.document.bytes > 0 &&
+    ctx.document.bytes <= ONBOARDING_FILE_LIMIT, 422, "ONBOARDING_INVALID_DOCUMENT");
+  const available = await loadFields(tx, ctx.universityId, ctx.academicYear, write ? input.fields : undefined);
+  const keys = new Set(input.fields);
+  const fields = available.filter(field => keys.has(field.key) && field.type !== "commission" && !ctx.row.entries[field.key]);
+  check(fields.length === keys.size && keys.size === input.fields.length, 409, "ONBOARDING_FIELD_UNAVAILABLE");
+  return { ...ctx, fields };
+}
+
+function setupAiPolicyHash(req: Request, ctx: Awaited<ReturnType<typeof setupAiContext>>, planHash: string) {
+  return createHash("sha256").update(JSON.stringify([planHash, ctx.actor.id, getSessionId(req), ctx.row.id,
+    ctx.row.revision, ctx.document.key, ctx.fields.map(field => [field.key, field.scope, fieldRevision(field)])])).digest("hex");
+}
+
+router.get(`${protectedPath}/setup-preview/documents/:documentId`, endpoint(async (req, res) => {
+  const id = setupDocumentId.parse(req.params.documentId);
+  const { document } = await db.transaction(tx => setupDocumentFor(tx, req, id, false, false));
+  const loaded = await loadDocumentBytes({ fileKey: document.key, mimeType: document.type },
+    { maxBytes: ONBOARDING_FILE_LIMIT, readTimeoutMs: 10_000 });
+  check(loaded && loaded.buffer.length === document.bytes, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
+  res.attachment(document.name).set({ "Content-Type": document.type, "X-Content-Type-Options": "nosniff" }).send(loaded.buffer);
+}));
+
+const setupDocumentAiPath = `${protectedPath}/setup-preview/documents/:documentId/ai`;
+
+router.post(`${setupDocumentAiPath}/disclosure`, aiLimit, endpoint(async (req, res) => {
+  check(isStagingOnboardingDocumentAiEnabled(process.env), 503, "ONBOARDING_AI_DISABLED");
+  const id = setupDocumentId.parse(req.params.documentId);
+  const input = setupAiInput.parse(req.body);
+  const ctx = await db.transaction(tx => setupAiContext(tx, req, id, input, false));
+  try {
+    await assertDocumentAiActorCurrent(req, true);
+    const { plan } = await resolveDocumentAiPlan(onboardingAiConfiguration);
+    const [target] = plan.targets;
+    await loadDocumentAiApiKey(target);
+    res.json({ hash: setupAiPolicyHash(req, ctx, plan.hash), providers: [{ provider: target.provider, model: target.model }] });
+  } catch {
+    throw new OnboardingError(503, "ONBOARDING_AI_DISABLED");
+  }
+}));
+
+router.post(setupDocumentAiPath, aiLimit, endpoint(async (req, res) => {
+  check(isStagingOnboardingDocumentAiEnabled(process.env), 503, "ONBOARDING_AI_DISABLED");
+  const id = setupDocumentId.parse(req.params.documentId);
+  const { policyHash, ...input } = setupAiInput.extend({ policyHash: z.string().regex(/^[0-9a-f]{64}$/) }).parse(req.body);
+  const ctx = await db.transaction(tx => setupAiContext(tx, req, id, input, false));
+  const signal = documentAiRequestSignal(req, res);
+  try {
+    await assertDocumentAiActorCurrent(req, true);
+    const { plan } = await resolveDocumentAiPlan(onboardingAiConfiguration);
+    check(setupAiPolicyHash(req, ctx, plan.hash) === policyHash, 409, "ONBOARDING_CHANGED");
+    const result = await documentAiScheduler.run({ laneKey: "university-onboarding", connectionKey: plan.targets[0].connectionKey }, async () => {
+      const loaded = await loadDocumentBytes({ fileKey: ctx.document.key, mimeType: ctx.document.type },
+        { maxBytes: ONBOARDING_FILE_LIMIT, readTimeoutMs: 10_000 });
+      check(loaded && loaded.buffer.length === ctx.document.bytes, 409, "ONBOARDING_CHANGED");
+      const inspection = await runDocumentOperationWorker("pdf-inspect", [{ name: ctx.document.name, bytes: loaded.buffer }], signal, 5_000)
+        .catch(() => { throw new OnboardingError(422, "ONBOARDING_INVALID_DOCUMENT"); });
+      const { text } = await executeDocumentAi({
+        ...onboardingAiConfiguration, purpose: "university-onboarding", plan, signal, maxTokens: 4096,
+        authorize: async () => {
+          await assertDocumentAiActorCurrent(req, true);
+          const current = await db.transaction(tx => setupAiContext(tx, req, id, input, false));
+          check(setupAiPolicyHash(req, current, plan.hash) === policyHash, 409, "ONBOARDING_CHANGED");
+        },
+        blocks: onboardingSetupPdfBlocks(ctx.fields, loaded.buffer),
+      });
+      return onboardingSetupSuggestions(ctx.fields, text, inspection[0]);
+    });
+    if (result.length) {
+      await assertDocumentAiActorCurrent(req, true);
+      await db.transaction(async tx => {
+        const current = await setupAiContext(tx, req, id, input, true);
+        check(setupAiPolicyHash(req, current, plan.hash) === policyHash, 409, "ONBOARDING_CHANGED");
+        const entries = { ...current.row.entries };
+        for (const { field, value, page } of result) {
+          entries[field.key] = { ...updatedEntry(field, { key: field.key, value, source: `PDF · ${ctx.document.name}` },
+            undefined, current.actor.id, false), document: ctx.document, documentPage: page };
+        }
+        await persist(tx, current.row, { entries });
+        await audit(tx, current.actor.id, current.universityId, "university_onboarding_setup_ai_suggested", result.length);
+      });
+    }
+    res.json({ count: result.length });
   } catch (error) {
     if (error instanceof OnboardingError) throw error;
     throw new OnboardingError(503, "ONBOARDING_AI_DISABLED");
@@ -586,16 +747,27 @@ async function authorizeUpload(req: Request, res: Response, next: NextFunction) 
   }
 }
 
+async function readOnboardingUpload(req: Request, mimes: Readonly<Record<string, string>>) {
+  let rawName = "";
+  try { rawName = decodeURIComponent(req.get("X-Onboarding-Filename") || ""); } catch { /* rejected below */ }
+  const bytes: unknown = req.body;
+  check(rawName && rawName.length <= titleLimit && !/[\u0000-\u001f/\\]/.test(rawName) && Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= ONBOARDING_FILE_LIMIT, 400, "ONBOARDING_INVALID_DOCUMENT");
+  const name = sanitizeFileName(rawName);
+  const extension = name.split(".").pop()?.toLowerCase() ?? "";
+  const type = mimes[extension];
+  check(typeof type === "string" && !(await validateUploadedFileBuffer(name, type, bytes)), 422, "ONBOARDING_INVALID_DOCUMENT");
+  return { name, type, bytes };
+}
+
+async function discardOnboardingUpload(key: string | undefined) {
+  if (!key) return;
+  try { await (await store.getObjectEntityFile(key)).delete({ ignoreNotFound: true }); } catch { /* An unattached private object cannot be read. */ }
+}
+
 router.put(`${publicPath}/documents/:field`, uploadLimit, authorizeUpload, raw({ type: "application/octet-stream", limit: ONBOARDING_FILE_LIMIT, inflate: false }), endpoint(async (req, res) => {
   const key = validKey.parse(req.params.field);
   const revision = version.parse(Number(req.get("X-Onboarding-Revision")));
-  let rawName = "";
-  try { rawName = decodeURIComponent(req.get("X-Onboarding-Filename") || ""); } catch { /* rejected below */ }
-  check(rawName && rawName.length <= titleLimit && !/[\u0000-\u001f/\\]/.test(rawName) && Buffer.isBuffer(req.body) && req.body.length > 0 && req.body.length <= ONBOARDING_FILE_LIMIT, 400, "ONBOARDING_INVALID_DOCUMENT");
-  const name = sanitizeFileName(rawName);
-  const extension = name.split(".").pop()?.toLowerCase() as keyof typeof ONBOARDING_MIMES;
-  const type = ONBOARDING_MIMES[extension];
-  check(typeof type === "string" && !(await validateUploadedFileBuffer(name, type, req.body)), 422, "ONBOARDING_INVALID_DOCUMENT");
+  const { name, type, bytes } = await readOnboardingUpload(req, ONBOARDING_MIMES);
   let newKey: string | undefined;
   try {
     const saved = await db.transaction(async tx => {
@@ -604,17 +776,16 @@ router.put(`${publicPath}/documents/:field`, uploadLimit, authorizeUpload, raw({
       const entry = row.entries[key];
       check(!row.submittedAt && row.requestedFields.includes(key) && entry?.draft && entry.actor === "partner" && !entry.document, 409, "ONBOARDING_DOCUMENT_UNAVAILABLE");
       newKey = `/objects/university-onboarding/${row.id}/${randomUUID()}`;
-      await store.overwriteObjectBuffer(newKey, req.body, type);
-      const document = { key: newKey, name, type, bytes: req.body.length };
+      await store.overwriteObjectBuffer(newKey, bytes, type);
+      const document = { key: newKey, name, type, bytes: bytes.length };
       const result = await persist(tx, row, { entries: { ...row.entries, [key]: { ...entry, document } } });
       await audit(tx, null, row.universityId, "university_onboarding_document_added", 1);
       return result;
     });
+    newKey = undefined;
     res.status(201).json({ revision: saved.revision, name });
   } catch (error) {
-    if (newKey) {
-      try { await (await store.getObjectEntityFile(newKey)).delete({ ignoreNotFound: true }); } catch { /* Private object is not accessible without its record. */ }
-    }
+    await discardOnboardingUpload(newKey);
     throw error;
   }
 }));
@@ -654,6 +825,7 @@ router.post(`${protectedPath}/publish`, endpoint(async (req, res) => {
     const ctx = await staffContext(tx, req, true, true);
     checkRevision(ctx.row, revision);
     check(ctx.row, 404, "ONBOARDING_NOT_FOUND");
+    check(!ctx.row.entries[setupPreviewEntryKey], 409, "ONBOARDING_INCOMPLETE");
     const fields = await loadFields(tx, ctx.universityId, ctx.academicYear, new Set([...ctx.row.requestedFields, ...Object.keys(ctx.row.entries)]));
     const changes = publication(ctx.row, fields);
     const changesByKey = new Map(changes.map(change => [change.field.key, change.entry]));

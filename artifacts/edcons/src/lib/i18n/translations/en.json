@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "Documents from the university form",
+    "setupNoDocuments": "Uploaded documents will appear here.",
+    "setupAiFields": "Search for and select up to 12 fields to check in this PDF.",
+    "setupAiAdded": "{count} suggestions added to the review queue.",
+    "setupReviewOnly": "This staging draft supports review and approval only.",
     "partnerTitle": "Partner onboarding",
     "partnerIntro": "Share the documents you already use and confirm the information we need for your catalogue.",
     "partnerYear": "Academic year {year}",

@@ -12,6 +12,11 @@
     "changed": "Belge veya doğrulama değişti. Güncel sürümü inceleyin."
   },
   "universityOnboarding": {
+    "setupDocuments": "Üniversite formundan gelen belgeler",
+    "setupNoDocuments": "Yüklenen belgeler burada görünecek.",
+    "setupAiFields": "Bu PDF’de aranacak en fazla 12 alanı bulup seçin.",
+    "setupAiAdded": "{count} öneri inceleme listesine eklendi.",
+    "setupReviewOnly": "Bu staging taslağında inceleme ve onay yapılabilir.",
     "partnerTitle": "Üniversite bilgi formu",
     "partnerIntro": "Mevcut belgelerinizi paylaşın ve kataloğunuz için gereken bilgileri doğrulayın.",
     "partnerYear": "{year} akademik yılı",

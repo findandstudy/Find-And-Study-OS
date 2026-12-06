@@ -94,6 +94,8 @@ test("real PDF worker preserves page order, enforces pages and terminates timeou
   const b = await PDFDocument.create(); b.addPage([333,444]); b.addPage([555,666]);
   const files = [{ name: "a.pdf", bytes: Buffer.from(await a.save()) }, { name: "b.pdf", bytes: Buffer.from(await b.save()) }];
   const result = await PDFDocument.load(await runDocumentOperationWorker("pdf", files, signal));
+  assert.equal((await runDocumentOperationWorker("pdf-inspect", files.slice(0, 1), signal))[0], 1);
+  await assert.rejects(runDocumentOperationWorker("pdf-inspect", files, signal), { reason: "too_many" });
   assert.deepEqual(result.getPages().map(p => p.getWidth()), [111,333,555]);
   await assert.rejects(runDocumentOperationWorker("pdf", [{ name: "bad.pdf", bytes: Buffer.from("private broken PDF") }], signal), { reason: "invalid_pdf" });
   const big = await PDFDocument.create(); for (let n=0;n<=L.maxPages;n++) big.addPage();

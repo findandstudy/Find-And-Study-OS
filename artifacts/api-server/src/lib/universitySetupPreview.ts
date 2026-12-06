@@ -3,6 +3,9 @@ import { z } from "zod/v4";
 export const setupPreviewEntryKey = "_catalogueSetupPreview";
 export const setupPreviewVersion = "staging-catalogue-setup-v1";
 export const setupPreviewSchool = "TEST — University Information Form 20261206 · Onboarding AI Coverage";
+export const setupDocumentPrefix = "_catalogueSetupDocument:";
+export const setupDocumentLimit = 8;
+export const setupDocumentId = z.uuid();
 
 export function setupPreviewEnabled(env: NodeJS.ProcessEnv = process.env) {
   if (env.WORK_PIPELINES_ENV !== "staging" || env.BASE_URL !== "https://staging.findandstudy.com" ||

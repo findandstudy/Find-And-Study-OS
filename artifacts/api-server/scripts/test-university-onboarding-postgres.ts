@@ -9,7 +9,7 @@ import { GRADE_DEFAULTS } from "@workspace/api-zod/grades";
 import { evaluateProgramEligibility } from "../src/lib/programEligibility";
 import { assessStudentApplicationEligibility, readEligibilityCatalogs, readProgramEligibilityCandidate } from "../src/lib/applicationEligibilityRepository";
 import { ObjectStorageService } from "../src/lib/objectStorage";
-import { isStagingOnboardingDocumentAiEnabled, onboardingAiSuggestion, type Field } from "../src/lib/universityOnboarding";
+import { isStagingOnboardingDocumentAiEnabled, onboardingAiSuggestion, onboardingSetupSuggestions, type Field } from "../src/lib/universityOnboarding";
 
 assert.equal(process.env.DATABASE_URL, "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
 assert.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
@@ -70,6 +70,14 @@ try {
   const current = () => db.select().from(programsTable).where(eq(programsTable.id, program.id)).then(rows => rows[0]);
   const state = () => send(path, "GET", undefined, { session: admin }).then(response => response.json());
   const keys = { discount: `discountedFee:${program.id}`, deadline: `deadline:${period.id}`, tuition: `tuitionFee:${program.id}` };
+  const feeTarget: Field = { key: keys.tuition, id: program.id, type: "tuitionFee", scope: program.name,
+    currency: "EUR", current: "5000", boundary: null, source: null };
+  const suggestion = { key: keys.tuition, value: "6200", page: 2 };
+  assert.deepEqual(onboardingSetupSuggestions([feeTarget], JSON.stringify([suggestion, { ...suggestion, key: `tuitionFee:${unrelated.id}` }]), 2),
+    [{ field: feeTarget, value: "6200", page: 2 }]);
+  for (const invalid of [[{ ...suggestion, page: 3 }], [suggestion, suggestion], [{ ...suggestion, value: "6200 USD" }]]) {
+    assert.deepEqual(onboardingSetupSuggestions([feeTarget], JSON.stringify(invalid), 2), []);
+  }
 
   await expect(await send(path), 401, "staff session is required");
   await expect(await send(path, "GET", undefined, { session: staff }), 200, "assigned staff can open the record");
