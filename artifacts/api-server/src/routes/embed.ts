@@ -4245,6 +4245,26 @@ body{font-family:${fontFamily};background:transparent;color:#1f2937;line-height:
 .ew-filter-group label{display:block;font-size:0.75rem;font-weight:600;color:#64748b;margin-bottom:4px;text-transform:uppercase;letter-spacing:0.5px}
 .ew-filter-group select,.ew-filter-group input{width:100%;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:0.875rem;background:#fff;color:#1f2937;outline:none}
 .ew-filter-group select:focus,.ew-filter-group input:focus{border-color:${primaryColor};box-shadow:0 0 0 3px ${primaryColor}22}
+
+.ew-nationality-label{display:flex!important;align-items:center;gap:6px}.ew-nationality-label svg{width:12px;height:12px;flex-shrink:0}
+.ew-nationality-control{position:relative;min-width:0}
+.ew-nationality-trigger{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;height:36px;padding:0 12px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#64748b;font:inherit;font-size:14px;text-align:start;cursor:pointer}
+.ew-nationality-trigger span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ew-nationality-trigger svg{width:14px;height:14px;flex-shrink:0}.ew-nationality-trigger[aria-expanded=true] svg{transform:rotate(180deg)}
+.ew-nationality-trigger[data-has-value=true]{background:${primaryColor}1a;border-color:${primaryColor}4d;color:${primaryColor};font-weight:500}.ew-nationality-trigger:disabled{opacity:.7;cursor:default}
+.ew-nationality-trigger:focus-visible{outline:2px solid ${primaryColor};outline-offset:2px}
+.ew-nationality-menu{position:absolute;z-index:100;inset-inline-start:0;top:calc(100% + 4px);width:100%;min-width:0;background:#fff;color:#1f2937;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 10px 15px -3px #0000001a;overflow:hidden}
+.ew-nationality-menu[hidden]{display:none}.ew-nationality-menu.ew-nationality-up{top:auto;bottom:calc(100% + 4px)}
+.ew-nationality-search-wrap{padding:8px;border-bottom:1px solid #e2e8f0}
+.ew-nationality-control input.ew-nationality-search{width:100%;height:28px;padding:0 8px;border:1px solid #d1d5db;border-radius:4px;background:#fff;color:#1f2937;font-size:12px;outline:none;box-shadow:none}
+.ew-nationality-control input.ew-nationality-search:focus{border-color:${primaryColor};outline:none;box-shadow:0 0 0 1px ${primaryColor}}
+.ew-nationality-options{max-height:224px;overflow-y:auto;overscroll-behavior:contain;padding:4px}
+.ew-nationality-option{display:flex;align-items:center;gap:8px;width:100%;padding:6px 10px;border:0;border-radius:6px;background:transparent;color:#1f2937;font:inherit;font-size:12px;line-height:16px;text-align:start;cursor:pointer;overflow-wrap:anywhere}
+.ew-nationality-option.is-active,.ew-nationality-option:hover,.ew-nationality-option[aria-selected=true]{background:${primaryColor}1a}
+.ew-nationality-option[aria-selected=true]{color:${primaryColor};font-weight:500}
+.ew-nationality-marker{display:flex;align-items:center;justify-content:center;width:14px;height:14px;border:1px solid #94a3b866;border-radius:3px;flex-shrink:0}.ew-nationality-marker svg{width:10px;height:10px}
+.ew-nationality-option[aria-selected=true] .ew-nationality-marker{background:${primaryColor};border-color:${primaryColor};color:#fff}
+.ew-nationality-empty{padding:8px 12px;text-align:center;color:#64748b;font-size:12px}
+
 .ew-results-info{font-size:0.875rem;color:#64748b;margin-bottom:12px}
 .ew-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:20px;margin-bottom:20px}
 .ew-card{border:1px solid rgba(226,232,240,.7);border-radius:16px;background:#fff;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 1px 3px rgba(0,0,0,.04);transition:box-shadow .25s,transform .25s,border-color .25s}
@@ -5209,9 +5229,12 @@ function renderFilters(){
   var locked=config.lockedFilters||[];
   var hidden=config.hiddenFilters||[];
   var h='<div class="ew-filters">';
-  h+='<div class="ew-filter-group"><label for="ew-f-nationality">'+esc(NS.nationality)+' <span aria-hidden="true" style="color:#ef172f">*</span></label><select id="ew-f-nationality" required'+(applicantContext.source==='student'||applicantContext.source==='lead'?' disabled':'')+'><option value="">'+esc(NS.allNationalities)+'</option>';
-  (applicantContext.countries||[]).forEach(function(c){h+='<option value="'+esc(c.code)+'"'+(applicantNationality===c.code?' selected':'')+'>'+esc(c.name)+'</option>';});
-  h+='</select><small'+(applicantContext.source==='student'||applicantContext.source==='lead'?'':' style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0"')+'>'+esc(applicantContext.source==='student'?NS.profile:applicantContext.source==='lead'?NS.record:NS.explanation)+'</small></div>';
+  var nationalityLocked=applicantContext.source==='student'||applicantContext.source==='lead';
+  var nationalityChoice=(applicantContext.countries||[]).find(function(c){return c.code===applicantNationality;});
+  h+='<div class="ew-filter-group" data-applicant-nationality><label class="ew-nationality-label" id="ew-nationality-label" for="ew-f-nationality"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22V3m0 1c5-4 11 4 16 0v12c-5 4-11-4-16 0"/></svg>'+esc(NS.nationality)+' <span aria-hidden="true" style="color:#ef172f">*</span></label>';
+  h+='<div class="ew-nationality-control"><button type="button" id="ew-f-nationality" class="ew-nationality-trigger" role="combobox" aria-required="true" aria-expanded="false" aria-controls="ew-nationality-options" aria-labelledby="ew-nationality-label" aria-describedby="ew-nationality-description" data-has-value="'+(!!applicantNationality)+'"'+(nationalityLocked?' disabled':'')+'><span>'+esc(nationalityChoice?nationalityChoice.name:NS.allNationalities)+'</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button>';
+  h+='<div class="ew-nationality-menu" id="ew-nationality-menu" hidden><div class="ew-nationality-search-wrap"><input type="text" id="ew-nationality-search" class="ew-nationality-search" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="ew-nationality-options" aria-labelledby="ew-nationality-label" autocomplete="off"></div><div id="ew-nationality-options" class="ew-nationality-options" role="listbox" aria-labelledby="ew-nationality-label"></div></div></div>';
+  h+='<small id="ew-nationality-description"'+(nationalityLocked?'':' style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0"')+'>'+esc(applicantContext.source==='student'?NS.profile:applicantContext.source==='lead'?NS.record:NS.explanation)+'</small></div>';
 
   h+='<div class="ew-filter-group" style="min-width:200px"><label>Search</label><input type="text" id="ew-search" placeholder="Search programs..." value="'+esc(userFilters.search||'')+'"></div>';
 
@@ -6566,9 +6589,80 @@ function handleFormSubmit(e){
   });
 }
 
+
+// One scoped, searchable single-select. Catalog/subject policy remains server-owned.
+function ewCloseNationalityMenu(restoreFocus){
+  var menu=$('#ew-nationality-menu'),trigger=$('#ew-f-nationality');
+  if(!menu||menu.hidden)return;
+  menu.hidden=true;if(trigger)trigger.setAttribute('aria-expanded','false');
+  if(restoreFocus&&trigger)trigger.focus({preventScroll:true});
+  resizeParent();
+}
+function ewPositionNationalityMenu(){
+  var menu=$('#ew-nationality-menu'),trigger=$('#ew-f-nationality'),list=$('#ew-nationality-options');
+  if(!menu||menu.hidden||!trigger||!list)return;
+  var r=trigger.getBoundingClientRect(),top=0,bottom=window.innerHeight;
+  if(parentViewport&&Number.isFinite(parentViewport.parentViewportHeight)&&parentViewport.parentViewportHeight>0){
+    var scroll=window.pageYOffset||0;
+    top=Math.max(0,parentViewport.parentScrollY-parentViewport.iframeTop)-scroll;
+    bottom=Math.min(window.innerHeight,parentViewport.parentScrollY+parentViewport.parentViewportHeight-parentViewport.iframeTop-scroll);
+  }
+  var below=bottom-r.bottom-8,above=r.top-top-8,up=below<Math.min(272,list.scrollHeight+48)&&above>below;
+  menu.classList.toggle('ew-nationality-up',up);
+  list.style.maxHeight=Math.max(64,Math.min(224,(up?above:below)-48))+'px';
+}
+function bindNationalityFilter(){
+  var trigger=$('#ew-f-nationality'),menu=$('#ew-nationality-menu'),input=$('#ew-nationality-search'),list=$('#ew-nationality-options');
+  if(!trigger||!menu||!input||!list)return;
+  input.placeholder=LC.countrySearch;
+  var choices=[],active=0;
+  function locked(){return applicantContext.source==='student'||applicantContext.source==='lead';}
+  function fold(v){return String(v).toLocaleLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/ı/g,'i');}
+  function activate(index){
+    var options=list.querySelectorAll('[data-nationality-index]');
+    active=options.length?Math.max(0,Math.min(index,options.length-1)):0;
+    options.forEach(function(option,i){option.classList.toggle('is-active',i===active);});
+    var option=options[active];
+    if(option){
+      input.setAttribute('aria-activedescendant',option.id);
+      var r=option.getBoundingClientRect(),lr=list.getBoundingClientRect();
+      if(r.bottom>lr.bottom)list.scrollTop+=r.bottom-lr.bottom;
+      if(r.top<lr.top)list.scrollTop-=lr.top-r.top;
+    }else input.removeAttribute('aria-activedescendant');
+  }
+  function update(){
+    var query=fold(input.value.trim());
+    choices=[{code:'',name:NS.allNationalities}].concat(applicantContext.countries||[]).filter(function(c){return !query||fold(c.name).includes(query)||fold(c.code).includes(query);});
+    list.innerHTML=choices.map(function(c,i){
+      var selected=!!c.code&&c.code===applicantNationality;
+      return '<button type="button" tabindex="-1" role="option" id="ew-nationality-option-'+i+'" class="ew-nationality-option" data-nationality-index="'+i+'" aria-selected="'+selected+'"><span class="ew-nationality-marker" aria-hidden="true">'+(selected?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 12 4 4 10-10"/></svg>':'')+'</span><span>'+esc(c.name)+'</span></button>';
+    }).join('');
+    if(!choices.length)list.innerHTML='<div role="status" class="ew-nationality-empty">'+esc(LC.countryNoMatches)+'</div>';
+    activate(0);ewPositionNationalityMenu();resizeParent();
+  }
+  function show(){if(locked()||trigger.disabled)return;input.value='';menu.hidden=false;trigger.setAttribute('aria-expanded','true');update();input.focus({preventScroll:true});}
+  function choose(index){
+    var choice=choices[index];
+    if(locked()||!choice||choice.code&&!applicantContext.countries.some(function(c){return c.code===choice.code;}))return;
+    ewCloseNationalityMenu(false);applicantNationality=choice.code;currentPage=1;programs=[];meta={};loadPrograms();
+    var next=$('#ew-f-nationality');if(next)next.focus({preventScroll:true});
+  }
+  trigger.addEventListener('click',function(){if(menu.hidden)show();else ewCloseNationalityMenu(true);});
+  trigger.addEventListener('keydown',function(event){if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();show();if(event.key==='ArrowUp')activate(choices.length-1);}});
+  input.addEventListener('input',update);
+  input.addEventListener('keydown',function(event){
+    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();ewCloseNationalityMenu(true);}
+    else if(event.key==='Tab'){ewCloseNationalityMenu(true);}
+    else if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();activate(active+(event.key==='ArrowDown'?1:-1));}
+    else if(event.key==='Enter'){event.preventDefault();choose(active);}
+  });
+  list.addEventListener('click',function(event){var option=event.target.closest('[data-nationality-index]');if(option&&list.contains(option))choose(Number(option.getAttribute('data-nationality-index')));});
+}
+document.addEventListener('click',function(event){var control=$('.ew-nationality-control');if(control&&!control.contains(event.target))ewCloseNationalityMenu(false);});
+window.addEventListener('resize',ewPositionNationalityMenu);
+
 function bindEvents(){
-  var nationalitySelect=$('#ew-f-nationality');
-  if(nationalitySelect)nationalitySelect.addEventListener('change',function(event){applicantNationality=event.target.value;currentPage=1;programs=[];meta={};loadPrograms();});
+  bindNationalityFilter();
   if(!formOpen)ewBindProviderDisclosure(null);
   var searchInput=$('#ew-search');
   if(searchInput){
@@ -6667,14 +6761,17 @@ function resizeParent(){
     // reported height and force an inner scrollbar on the host page.
     var rootH=root?Math.max(root.scrollHeight,root.offsetHeight):0;
     var docH=Math.max(document.body.scrollHeight,document.documentElement.scrollHeight);
-    var h=MODE==='lead_form'?rootH:Math.max(rootH,docH);
+    // A resizable iframe's document height includes its previous viewport.
+    // Nationality open/search/close must not feed that old height back +16px.
+    // Out-of-flow menus/modals remain explicitly measured below.
+    var h=MODE==='lead_form'||document.querySelector('.ew-nationality-control')?rootH:Math.max(rootH,docH);
     // Absolutely-positioned overlays (the apply modal and any open country
     // code dropdown) do not contribute to scrollHeight, so query their
     // bounding rects explicitly and grow the iframe just enough to contain
     // them. This both prevents the modal/dropdown from being clipped at
     // the iframe boundary AND lets the iframe shrink back to the launcher
     // card height once they close.
-    var extras=document.querySelectorAll('.ew-modal, .ew-cc-list.open');
+    var extras=document.querySelectorAll('.ew-modal, .ew-cc-list.open, .ew-nationality-menu:not([hidden])');
     for(var i=0;i<extras.length;i++){
       var r=extras[i].getBoundingClientRect();
       var bottom=r.bottom+(window.pageYOffset||document.documentElement.scrollTop||0);
@@ -6708,6 +6805,7 @@ window.addEventListener('message',function(e){
       iframeHeight:d.iframeHeight||0
     };
     if(modalElements)repositionModal();
+    ewPositionNationalityMenu();
   }else if(d.type==='edcons-analytics-context'){
     var cid=String(d.clientId||'').trim();
     var sid=String(d.sessionId||'').trim();
