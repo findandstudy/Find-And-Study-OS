@@ -1,0 +1,446 @@
+import { randomUUID } from "node:crypto";
+import { Router, raw, type Request, type Response, type NextFunction } from "express";
+import rateLimit from "express-rate-limit";
+import { and, asc, eq, gt, inArray } from "drizzle-orm";
+import { z } from "zod/v4";
+import XLSX from "xlsx";
+import { db, programsTable, universityApplicationPeriodsTable, universitiesTable, universityOnboardingTable, type UniversityOnboardingEntry } from "@workspace/db";
+import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
+import { MANAGER_ROLES, STAFF_ROLES } from "@workspace/roles";
+import { requireAuth } from "../lib/auth";
+import { getSession, getSessionId } from "../lib/replitAuth";
+import { PgRateLimitStore } from "../lib/pgRateLimiter";
+import { getRateLimitIp } from "../lib/clientIp";
+import { isTrustedOrigin } from "../lib/requestOrigin";
+import { ObjectStorageService } from "../lib/objectStorage";
+import { sanitizeFileName, validateUploadedFileBuffer } from "../lib/fileUploadValidation";
+import { writeAuditInTransaction, type AuditTransaction } from "../lib/transactionAudit";
+import { invalidatePublicCatalogRenderCache } from "../lib/publicCatalogRenderReadModel";
+import { invalidatePublicWebDiscoveryCache } from "../lib/publicWebDiscoveryReadModel";
+import { fieldRevision, hashOnboardingToken, issueOnboardingToken, ONBOARDING_FILE_LIMIT, ONBOARDING_MAX_ENTRIES, ONBOARDING_MAX_REQUEST_FIELDS, ONBOARDING_MIMES, parseOnboardingValue, projectOnboardingField, validOnboardingSource, type Field } from "../lib/universityOnboarding";
+
+const router = Router();
+const store = new ObjectStorageService();
+const protectedPath = "/universities/:id/onboarding/:year";
+const publicPath = "/public/university-onboarding";
+const validKey = z.string().regex(/^(deadline|tuitionFee|discountedFee|applicationFee|refundProcess):[1-9]\d{0,9}$/);
+const version = z.number().int().min(0).max(2_147_483_647);
+const proposal = z.object({ key: validKey, value: z.string().max(3000), source: z.string().trim().max(1000) }).strict();
+const partnerUpdate = z.object({ revision: version, answers: z.array(proposal).max(ONBOARDING_MAX_REQUEST_FIELDS), submit: z.boolean() }).strict();
+const titleLimit = 150;
+type Row = typeof universityOnboardingTable.$inferSelect;
+type Answer = z.infer<typeof proposal>;
+type School = Pick<typeof universitiesTable.$inferSelect, "id" | "name" | "assignedStaffIds" | "isActive">;
+
+class OnboardingError extends Error {
+  constructor(readonly status: number, readonly code: string) { super(code); }
+}
+
+function check(condition: unknown, status: number, code: string): asserts condition {
+  if (!condition) throw new OnboardingError(status, code);
+}
+
+function privateResponse(_req: Request, res: Response, next: NextFunction) {
+  res.set({ "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow" });
+  next();
+}
+
+const windowMs = 15 * 60_000;
+const publicLimit = rateLimit({ windowMs, limit: 80, standardHeaders: true, legacyHeaders: false,
+  store: new PgRateLimitStore(windowMs, "university-onboarding"), keyGenerator: getRateLimitIp });
+const uploadLimit = rateLimit({ windowMs, limit: 12, standardHeaders: true, legacyHeaders: false,
+  store: new PgRateLimitStore(windowMs, "university-onboarding-upload"), keyGenerator: getRateLimitIp });
+router.use(publicPath, privateResponse, publicLimit);
+router.use(protectedPath, privateResponse, requireAuth, async (req, res, next) => {
+  const sid = getSessionId(req);
+  const session = sid && !req.apiTokenAuth ? await getSession(sid) : null;
+  if (!session || session.user.id !== req.user?.id || session.originalSid) {
+    res.status(403).json({ code: "ONBOARDING_FORBIDDEN" });
+    return;
+  }
+  next();
+});
+
+function endpoint(work: (req: Request, res: Response) => Promise<void>) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try { await work(req, res); }
+    catch (error) {
+      if (error instanceof OnboardingError) { res.status(error.status).json({ code: error.code }); return; }
+      if (error instanceof z.ZodError) { res.status(400).json({ code: "INVALID_ONBOARDING_INPUT" }); return; }
+      next(error);
+    }
+  };
+}
+
+function recordIds(req: Request) {
+  const universityId = Number(req.params.id);
+  const academicYear = Number(req.params.year);
+  check(Number.isSafeInteger(universityId) && universityId > 0 && Number.isInteger(academicYear) && academicYear >= 2000 && academicYear <= 2200, 400, "INVALID_ONBOARDING_INPUT");
+  return { universityId, academicYear };
+}
+
+async function schoolFor(tx: AuditTransaction, universityId: number, lock: boolean) {
+  const query = tx.select({ id: universitiesTable.id, name: universitiesTable.name, assignedStaffIds: universitiesTable.assignedStaffIds, isActive: universitiesTable.isActive })
+    .from(universitiesTable).where(eq(universitiesTable.id, universityId));
+  const [school] = await (lock ? query.for("update") : query);
+  check(school, 404, "ONBOARDING_NOT_FOUND");
+  return school;
+}
+
+function authorizeStaff(req: Request, school: School, managerOnly: boolean) {
+  const actor = req.user;
+  check(actor?.isActive, 403, "ONBOARDING_FORBIDDEN");
+  const manager = MANAGER_ROLES.some(role => role === actor.role);
+  const staff = STAFF_ROLES.some(role => role === actor.role) && Array.isArray(school.assignedStaffIds) && school.assignedStaffIds.includes(actor.id);
+  check(manager || (!managerOnly && staff), 403, "ONBOARDING_FORBIDDEN");
+  return { actor, manager };
+}
+
+async function loadFields(tx: AuditTransaction, universityId: number, academicYear: number, lockKeys?: Iterable<string>): Promise<Field[]> {
+  const keys = lockKeys ? [...lockKeys] : undefined;
+  const periodIds = keys?.filter(key => key.startsWith("deadline:")).map(key => Number(key.split(":")[1]));
+  const programIds = keys?.filter(key => !key.startsWith("deadline:")).map(key => Number(key.split(":")[1]));
+  const programQuery = tx.select({ id: programsTable.id, name: programsTable.name, degree: programsTable.degree, language: programsTable.language, currency: programsTable.currency,
+    tuitionFee: programsTable.tuitionFee, discountedFee: programsTable.discountedFee, applicationFee: programsTable.applicationFee, refundProcess: programsTable.refundProcess,
+    sourceMetadata: programsTable.sourceMetadata }).from(programsTable).where(and(eq(programsTable.universityId, universityId), eq(programsTable.isActive, true), programIds ? inArray(programsTable.id, programIds) : undefined)).orderBy(asc(programsTable.id)).limit(1201);
+  const calendarQuery = tx.select().from(universityApplicationPeriodsTable).where(and(eq(universityApplicationPeriodsTable.universityId, universityId), eq(universityApplicationPeriodsTable.academicYear, academicYear), eq(universityApplicationPeriodsTable.isActive, true), periodIds ? inArray(universityApplicationPeriodsTable.id, periodIds) : undefined)).orderBy(asc(universityApplicationPeriodsTable.id)).limit(101);
+  const programs = await (keys ? programQuery.for("update") : programQuery);
+  const periods = await (keys ? calendarQuery.for("update") : calendarQuery);
+  check(programs.length <= 1200 && periods.length <= 100, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+  const deadlineFields: Field[] = periods.map(period => ({ key: `deadline:${period.id}`, type: "deadline", id: period.id, scope: `${period.termName} ${period.academicYear}${period.campusName ? ` · ${period.campusName}` : ""}`, current: period.applicationDeadlineAt, currency: null, boundary: period.applicationsOpenAt, source: period.sourceUrl, timezone: period.sourceTimezone }));
+  const programFields = programs.flatMap(program => (["tuitionFee", "discountedFee", "applicationFee", "refundProcess"] as const).map((type): Field => ({
+    key: `${type}:${program.id}`, type, id: program.id, scope: [program.name, program.degree, program.language].filter(Boolean).join(" · "),
+    current: program[type] == null || program[type] === "" ? null : String(program[type]), currency: normalizeCatalogCurrency(program.currency),
+    boundary: type === "discountedFee" && program.tuitionFee != null ? String(program.tuitionFee) : null,
+    source: program.sourceMetadata?.[type]?.sourceUrl || program.sourceMetadata?.[type]?.sourceName || null,
+  })));
+  return [...deadlineFields, ...programFields];
+}
+
+async function staffContext(tx: AuditTransaction, req: Request, managerOnly: boolean, write: boolean) {
+  const ids = recordIds(req);
+  const school = await schoolFor(tx, ids.universityId, write);
+  const { actor, manager } = authorizeStaff(req, school, managerOnly);
+  const condition = and(eq(universityOnboardingTable.universityId, ids.universityId), eq(universityOnboardingTable.academicYear, ids.academicYear));
+  const query = tx.select().from(universityOnboardingTable).where(condition);
+  const [row] = await (write ? query.for("update") : query);
+  return { ...ids, school, actor, manager, row };
+}
+
+async function partnerContext(tx: AuditTransaction, req: Request, write: boolean) {
+  const hash = hashOnboardingToken(req.get("X-University-Onboarding-Token"));
+  check(hash, 404, "ONBOARDING_LINK_UNAVAILABLE");
+  if (write) check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
+  const query = tx.select().from(universityOnboardingTable).where(and(eq(universityOnboardingTable.tokenHash, hash), gt(universityOnboardingTable.expiresAt, new Date())));
+  const [row] = await (write ? query.for("update") : query);
+  check(row && !row.publishedAt, 404, "ONBOARDING_LINK_UNAVAILABLE");
+  const school = await schoolFor(tx, row.universityId, false);
+  check(school.isActive, 404, "ONBOARDING_LINK_UNAVAILABLE");
+  return { row, school };
+}
+
+async function persist(tx: AuditTransaction, row: Row, patch: Partial<Row>) {
+  const [saved] = await tx.update(universityOnboardingTable).set({ ...patch, revision: row.revision + 1, updatedAt: new Date() }).where(eq(universityOnboardingTable.id, row.id)).returning();
+  return saved!;
+}
+
+function checkRevision(row: Row | undefined, revision: number) {
+  check((row?.revision || 0) === revision, 409, "ONBOARDING_CHANGED");
+  check(!row?.publishedAt, 409, "ONBOARDING_ALREADY_PUBLISHED");
+}
+
+function updatedEntry(field: Field, answer: Answer, previous: UniversityOnboardingEntry | undefined, actorId: number | null, draft: boolean): UniversityOnboardingEntry {
+  const value = parseOnboardingValue(field, answer.value);
+  check(value !== null && (validOnboardingSource(answer.source) || (draft && !answer.source)), 422, "ONBOARDING_INVALID_VALUE");
+  return { value, source: answer.source, baseline: fieldRevision(field), actor: actorId === null ? "partner" : "staff", actorId, draft, document: previous?.document };
+}
+
+async function audit(tx: AuditTransaction, actorId: number | null, schoolId: number, action: string, count: number) {
+  await writeAuditInTransaction(tx, actorId, action, "university_onboarding", schoolId, { count });
+}
+
+router.get(protectedPath, endpoint(async (req, res) => {
+  const result = await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, false, false);
+    const fields = await loadFields(tx, ctx.universityId, ctx.academicYear);
+    return { university: { id: ctx.school.id, name: ctx.school.name }, academicYear: ctx.academicYear, canManage: ctx.manager,
+      revision: ctx.row?.revision || 0, fields: fields.map(field => {
+        const entry = ctx.row?.entries[field.key];
+        const projected = projectOnboardingField(field, entry);
+        const canApprove = projected.status === "pending" && entry?.actorId !== ctx.actor.id && (field.type !== "deadline" || entry?.source.startsWith("https://"));
+        return { ...projected, status: ctx.row?.publishedAt && entry?.decision ? "approved" : projected.status, canApprove };
+      }),
+      requested: ctx.row?.requestedFields || [], activeLink: !!ctx.row?.tokenHash && (ctx.row.expiresAt?.getTime() || 0) > Date.now(),
+      expiresAt: ctx.row?.expiresAt, submittedAt: ctx.row?.submittedAt, publishedAt: ctx.row?.publishedAt };
+  });
+  res.json(result);
+}));
+
+router.post(`${protectedPath}/request`, endpoint(async (req, res) => {
+  const input = z.object({ revision: version, fields: z.array(validKey).min(1).max(ONBOARDING_MAX_REQUEST_FIELDS) }).strict().parse(req.body);
+  const result = await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, true, true);
+    checkRevision(ctx.row, input.revision);
+    check(ctx.school.isActive, 409, "ONBOARDING_LINK_UNAVAILABLE");
+    const fields = await loadFields(tx, ctx.universityId, ctx.academicYear);
+    const keys = [...new Set(input.fields)];
+    check(keys.every(key => {
+      const entry = ctx.row?.entries[key];
+      return fields.some(field => field.key === key) && (!entry || entry.actor === "partner" && entry.draft);
+    }), 409, "ONBOARDING_FIELD_UNAVAILABLE");
+    const invite = issueOnboardingToken();
+    const patch = { requestedFields: keys, tokenHash: invite.hash, expiresAt: invite.expiresAt, submittedAt: null };
+    if (ctx.row) await persist(tx, ctx.row, patch);
+    else await tx.insert(universityOnboardingTable).values({ universityId: ctx.universityId, academicYear: ctx.academicYear, ...patch });
+    await audit(tx, ctx.actor.id, ctx.universityId, "university_onboarding_request_created", keys.length);
+    return { token: invite.token, expiresAt: invite.expiresAt };
+  });
+  res.status(201).json(result);
+}));
+
+router.post(`${protectedPath}/revoke`, endpoint(async (req, res) => {
+  const { revision } = z.object({ revision: version }).strict().parse(req.body);
+  await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, true, true);
+    checkRevision(ctx.row, revision);
+    check(ctx.row?.tokenHash, 409, "ONBOARDING_LINK_UNAVAILABLE");
+    await persist(tx, ctx.row, { tokenHash: null, expiresAt: null });
+    await audit(tx, ctx.actor.id, ctx.universityId, "university_onboarding_request_revoked", 1);
+  });
+  res.status(204).end();
+}));
+
+router.post(`${protectedPath}/entry`, endpoint(async (req, res) => {
+  const { revision, answer } = z.object({ revision: version, answer: proposal }).strict().parse(req.body);
+  await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, false, true);
+    checkRevision(ctx.row, revision);
+    const fields = await loadFields(tx, ctx.universityId, ctx.academicYear);
+    const field = fields.find(item => item.key === answer.key);
+    check(field, 404, "ONBOARDING_FIELD_UNAVAILABLE");
+    const entries = { ...ctx.row?.entries };
+    const previous = entries[field.key];
+    check(!previous?.decision && !previous?.draft, 409, "ONBOARDING_FIELD_UNAVAILABLE");
+    entries[field.key] = updatedEntry(field, answer, previous, ctx.actor.id, false);
+    check(Object.keys(entries).length <= ONBOARDING_MAX_ENTRIES, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+    if (ctx.row) await persist(tx, ctx.row, { entries });
+    else await tx.insert(universityOnboardingTable).values({ universityId: ctx.universityId, academicYear: ctx.academicYear, entries });
+    await audit(tx, ctx.actor.id, ctx.universityId, "university_onboarding_staff_proposal", 1);
+  });
+  res.status(204).end();
+}));
+
+router.post(`${protectedPath}/decision`, endpoint(async (req, res) => {
+  const input = z.object({ revision: version, fields: z.array(validKey).min(1).max(ONBOARDING_MAX_ENTRIES), decision: z.enum(["approve", "keep"]) }).strict().parse(req.body);
+  await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, true, true);
+    checkRevision(ctx.row, input.revision);
+    check(ctx.row, 404, "ONBOARDING_NOT_FOUND");
+    const fields = await loadFields(tx, ctx.universityId, ctx.academicYear);
+    const entries = { ...ctx.row.entries };
+    const keys = [...new Set(input.fields)];
+    for (const key of keys) {
+      const field = fields.find(item => item.key === key);
+      const entry = entries[key];
+      check(field && entry && !entry.draft && entry.actorId !== ctx.actor.id, 409, "ONBOARDING_DECISION_UNAVAILABLE");
+      if (input.decision === "approve") {
+        check(entry.baseline === fieldRevision(field) && parseOnboardingValue(field, entry.value) !== null, 409, "ONBOARDING_CHANGED");
+        if (field.type === "deadline") check(/^https:\/\//i.test(entry.source) && validOnboardingSource(entry.source), 422, "ONBOARDING_DEADLINE_SOURCE_REQUIRED");
+      } else check(field.current !== null, 409, "ONBOARDING_DECISION_UNAVAILABLE");
+      entries[key] = { ...entry, baseline: fieldRevision(field), decision: input.decision, reviewerId: ctx.actor.id };
+    }
+    await persist(tx, ctx.row, { entries });
+    await audit(tx, ctx.actor.id, ctx.universityId, `university_onboarding_${input.decision}`, keys.length);
+  });
+  res.status(204).end();
+}));
+
+router.get(publicPath, endpoint(async (req, res) => {
+  const output = await db.transaction(async tx => {
+    const { row, school } = await partnerContext(tx, req, false);
+    const fields = await loadFields(tx, row.universityId, row.academicYear);
+    return { university: { name: school.name }, academicYear: row.academicYear, revision: row.revision, expiresAt: row.expiresAt, submittedAt: row.submittedAt,
+      fields: row.submittedAt ? [] : fields.filter(field => row.requestedFields.includes(field.key)).map(field => {
+        const entry = row.entries[field.key];
+        return { key: field.key, type: field.type, scope: field.scope, currency: field.currency, boundary: field.boundary, timezone: field.timezone,
+          value: entry?.draft ? entry.value : "", source: entry?.draft ? entry.source : "", document: entry?.draft ? entry.document?.name : undefined };
+      }) };
+  });
+  res.json(output);
+}));
+
+router.patch(publicPath, endpoint(async (req, res) => {
+  const input = partnerUpdate.parse(req.body);
+  const result = await db.transaction(async tx => {
+    const { row } = await partnerContext(tx, req, true);
+    checkRevision(row, input.revision);
+    check(!row.submittedAt, 409, "ONBOARDING_ALREADY_SUBMITTED");
+    const fields = await loadFields(tx, row.universityId, row.academicYear);
+    const entries = { ...row.entries };
+    for (const answer of input.answers) {
+      const field = fields.find(item => item.key === answer.key);
+      const previous = entries[answer.key];
+      check(field && row.requestedFields.includes(answer.key) && !previous?.decision && (!previous || previous.actor === "partner" && previous.draft), 409, "ONBOARDING_FIELD_UNAVAILABLE");
+      check(!previous || previous.baseline === fieldRevision(field), 409, "ONBOARDING_CHANGED");
+      entries[answer.key] = updatedEntry(field, answer, previous, null, true);
+    }
+    check(Object.keys(entries).length <= ONBOARDING_MAX_ENTRIES, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+    if (input.submit) {
+      for (const key of row.requestedFields) {
+        const field = fields.find(item => item.key === key);
+        const entry = entries[key];
+        check(field && entry?.draft && entry.baseline === fieldRevision(field) && (validOnboardingSource(entry.source) || entry.document), 422, "ONBOARDING_INCOMPLETE");
+        entries[key] = { ...entry, source: entry.source || entry.document!.name, draft: false };
+      }
+    }
+    const saved = await persist(tx, row, { entries, submittedAt: input.submit ? new Date() : null });
+    await audit(tx, null, row.universityId, input.submit ? "university_onboarding_partner_submitted" : "university_onboarding_partner_draft", input.answers.length);
+    return { revision: saved.revision, submittedAt: saved.submittedAt };
+  });
+  res.json(result);
+}));
+
+async function authorizeUpload(req: Request, res: Response, next: NextFunction) {
+  try {
+    const key = validKey.parse(req.params.field);
+    await db.transaction(async tx => {
+      const { row } = await partnerContext(tx, req, true);
+      check(!row.submittedAt && row.requestedFields.includes(key) && row.entries[key]?.draft, 409, "ONBOARDING_DOCUMENT_UNAVAILABLE");
+    });
+    next();
+  } catch (error) {
+    if (error instanceof OnboardingError) res.status(error.status).json({ code: error.code });
+    else if (error instanceof z.ZodError) res.status(400).json({ code: "INVALID_ONBOARDING_INPUT" });
+    else next(error);
+  }
+}
+
+router.put(`${publicPath}/documents/:field`, uploadLimit, authorizeUpload, raw({ type: "application/octet-stream", limit: ONBOARDING_FILE_LIMIT, inflate: false }), endpoint(async (req, res) => {
+  const key = validKey.parse(req.params.field);
+  const revision = version.parse(Number(req.get("X-Onboarding-Revision")));
+  let rawName = "";
+  try { rawName = decodeURIComponent(req.get("X-Onboarding-Filename") || ""); } catch { /* rejected below */ }
+  check(rawName && rawName.length <= titleLimit && !/[\u0000-\u001f/\\]/.test(rawName) && Buffer.isBuffer(req.body) && req.body.length > 0 && req.body.length <= ONBOARDING_FILE_LIMIT, 400, "ONBOARDING_INVALID_DOCUMENT");
+  const name = sanitizeFileName(rawName);
+  const extension = name.split(".").pop()?.toLowerCase() as keyof typeof ONBOARDING_MIMES;
+  const type = ONBOARDING_MIMES[extension];
+  check(typeof type === "string" && !(await validateUploadedFileBuffer(name, type, req.body)), 422, "ONBOARDING_INVALID_DOCUMENT");
+  let newKey: string | undefined;
+  try {
+    const saved = await db.transaction(async tx => {
+      const { row } = await partnerContext(tx, req, true);
+      checkRevision(row, revision);
+      const entry = row.entries[key];
+      check(!row.submittedAt && row.requestedFields.includes(key) && entry?.draft && entry.actor === "partner" && !entry.document, 409, "ONBOARDING_DOCUMENT_UNAVAILABLE");
+      newKey = `/objects/university-onboarding/${row.id}/${randomUUID()}`;
+      await store.overwriteObjectBuffer(newKey, req.body, type);
+      const document = { key: newKey, name, type, bytes: req.body.length };
+      const result = await persist(tx, row, { entries: { ...row.entries, [key]: { ...entry, document } } });
+      await audit(tx, null, row.universityId, "university_onboarding_document_added", 1);
+      return result;
+    });
+    res.status(201).json({ revision: saved.revision, name });
+  } catch (error) {
+    if (newKey) {
+      try { await (await store.getObjectEntityFile(newKey)).delete({ ignoreNotFound: true }); } catch { /* Private object is not accessible without its record. */ }
+    }
+    throw error;
+  }
+}));
+
+router.get(`${protectedPath}/documents/:field`, endpoint(async (req, res) => {
+  const key = validKey.parse(req.params.field);
+  const document = await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, false, false);
+    const entry = ctx.row?.entries[key];
+    check(entry && !entry.draft && entry.document, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
+    return entry.document;
+  });
+  const object = await store.getObjectEntityFile(document.key);
+  const [bytes] = await object.download();
+  check(bytes.length === document.bytes && bytes.length <= ONBOARDING_FILE_LIMIT, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
+  res.attachment(document.name).set({ "Content-Type": document.type, "X-Content-Type-Options": "nosniff" }).send(bytes);
+}));
+
+function publication(row: Row | undefined, fields: Field[]) {
+  check(row && Object.keys(row.entries).length, 409, "ONBOARDING_INCOMPLETE");
+  const required = new Set([...row.requestedFields, ...Object.keys(row.entries)]);
+  const changes = [];
+  for (const key of required) {
+    const field = fields.find(item => item.key === key);
+    const entry = row.entries[key];
+    check(field && entry?.decision && !entry.draft && entry.baseline === fieldRevision(field), 409, "ONBOARDING_INCOMPLETE");
+    if (entry.decision === "approve") changes.push({ field, entry });
+  }
+  return changes;
+}
+
+router.post(`${protectedPath}/publish`, endpoint(async (req, res) => {
+  const { revision } = z.object({ revision: version }).strict().parse(req.body);
+  await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, true, true);
+    checkRevision(ctx.row, revision);
+    check(ctx.row, 404, "ONBOARDING_NOT_FOUND");
+    const fields = await loadFields(tx, ctx.universityId, ctx.academicYear, new Set([...ctx.row.requestedFields, ...Object.keys(ctx.row.entries)]));
+    const changes = publication(ctx.row, fields);
+    for (const field of fields.filter(field => field.type === "discountedFee")) {
+      const discount = changes.find(change => change.field.key === field.key)?.entry.value ?? field.current;
+      const tuition = changes.find(change => change.field.key === `tuitionFee:${field.id}`)?.entry.value ?? field.boundary;
+      check(discount === null || discount === "none" || tuition !== null && Number(discount) <= Number(tuition), 409, "ONBOARDING_INVALID_VALUE");
+    }
+    for (const { field, entry } of changes) {
+      const parsed = parseOnboardingValue(field, entry.value);
+      check(parsed !== null, 422, "ONBOARDING_INVALID_VALUE");
+      const now = new Date();
+      if (field.type === "deadline") {
+        check(/^https:\/\//i.test(entry.source) && validOnboardingSource(entry.source), 422, "ONBOARDING_DEADLINE_SOURCE_REQUIRED");
+        await tx.update(universityApplicationPeriodsTable).set({ applicationDeadlineAt: parsed, sourceUrl: entry.source, verifiedAt: now, updatedById: ctx.actor.id })
+          .where(and(eq(universityApplicationPeriodsTable.id, field.id), eq(universityApplicationPeriodsTable.universityId, ctx.universityId)));
+      } else {
+        const value = field.type === "refundProcess" ? parsed : parsed === "none" ? null : Number(parsed);
+        const condition = and(eq(programsTable.id, field.id), eq(programsTable.universityId, ctx.universityId));
+        const [program] = await tx.select({ sourceMetadata: programsTable.sourceMetadata }).from(programsTable).where(condition);
+        check(program, 409, "ONBOARDING_CHANGED");
+        const source = entry.source.startsWith("https://") ? { sourceUrl: entry.source } : { sourceName: entry.source.slice(0, 160) };
+        await tx.update(programsTable).set({ [field.type]: value, sourceMetadata: { ...program.sourceMetadata, [field.type]: { ...source, verifiedAt: now.toISOString() } } }).where(condition);
+      }
+    }
+    await persist(tx, ctx.row, { publishedAt: new Date(), tokenHash: null, expiresAt: null });
+    await audit(tx, ctx.actor.id, ctx.universityId, "university_onboarding_published", changes.length);
+  });
+  invalidatePublicCatalogRenderCache();
+  invalidatePublicWebDiscoveryCache();
+  res.status(204).end();
+}));
+
+router.get(`${protectedPath}/excel`, endpoint(async (req, res) => {
+  const report = await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, true, false);
+    const fields = await loadFields(tx, ctx.universityId, ctx.academicYear);
+    // A published package is exported from catalogue values instead of applying an old revision again.
+    const changes = ctx.row?.publishedAt ? [] : publication(ctx.row, fields);
+    const programs = await tx.select({ name: programsTable.name, degree: programsTable.degree, language: programsTable.language, currency: programsTable.currency,
+      tuitionFee: programsTable.tuitionFee, discountedFee: programsTable.discountedFee, applicationFee: programsTable.applicationFee, refundProcess: programsTable.refundProcess, id: programsTable.id })
+      .from(programsTable).where(and(eq(programsTable.universityId, ctx.universityId), eq(programsTable.isActive, true))).orderBy(asc(programsTable.id));
+    const rows = programs.map(({ id, ...program }) => {
+      for (const { field, entry } of changes) {
+        if (field.type === "deadline" || field.id !== id) continue;
+        if (field.type === "refundProcess") program.refundProcess = entry.value;
+        else program[field.type] = entry.value === "none" ? null : Number(entry.value);
+      }
+      return { universityId: ctx.universityId, ...program };
+    });
+    const calendar = fields.filter(field => field.type === "deadline").map(field => {
+      const entry = changes.find(change => change.field.key === field.key)?.entry;
+      return { period: field.scope, opens: field.boundary, deadline: entry?.value || field.current, source: entry?.source || field.source };
+    });
+    return { rows, calendar };
+  });
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(report.rows), "Programs");
+  XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(report.calendar), "Intake Calendar");
+  res.attachment(`University-${recordIds(req).universityId}-Onboarding.xlsx`).type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    .send(Buffer.from(XLSX.write(book, { type: "buffer", bookType: "xlsx" })));
+}));
+
+export default router;

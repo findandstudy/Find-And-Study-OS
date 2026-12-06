@@ -26,6 +26,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { ColumnHeader } from "@/components/ui/column-header";
 import { TableScrollArea } from "@/components/ui/table";
 import { apiFetch } from "@/lib/apiFetch";
+import { UniversityOnboarding } from "@/components/catalog/UniversityOnboarding";
 import { uploadAndFinalizeObject } from "@/lib/finalizeObjectUpload";
 import { useDocumentTypeCatalog, useResolveDocMeta } from "@/lib/programDocTypes";
 import { cn } from "@/lib/utils";
@@ -1531,6 +1532,8 @@ function UniversitiesTab() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const { user } = useAuth();
+  const { season } = useSeason();
+  const [onboardingId, setOnboardingId] = useState<number | null>(null);
   const isSuperAdmin = user?.role === "super_admin";
   const canChangeUniversityStatus = ["super_admin", "admin", "manager"].includes(user?.role ?? "");
   const [universityStatusBusy, setUniversityStatusBusy] = useState(false);
@@ -1843,6 +1846,8 @@ function UniversitiesTab() {
     { name: "King's College London", country: "United Kingdom", city: "London", website: "https://www.kcl.ac.uk", description: "Russell Group university", ranking: 35, universityType: "Private", taxType: "VAT", taxPercent: 20, qsRanking: 40, timesRanking: 35, shanghaiRanking: 47, cwtsLeidenRanking: 55, address: "Strand, London WC2R 2LS, UK", logoUrl: "", onlinePaymentUrl: "https://pay.kcl.ac.uk", cricosLink: "", documentsLink: "https://docs.kcl.ac.uk", currentFeeListLink: "https://www.kcl.ac.uk/study/fees", initialDepositOptions: "Credit Card, Bank Transfer", admissionProcess: "UCAS application required", contactPersonName: "James Smith", contactPersonPhone: "+44 20 7836 5454", contactPersonEmail: "admissions@kcl.ac.uk", status: "open", isActive: "Yes" },
   ];
 
+  if (onboardingId != null) return <UniversityOnboarding universityId={onboardingId} year={String(season)} onBack={() => setOnboardingId(null)} />;
+
   return (
     <>
     <div className="space-y-4">
@@ -1945,6 +1950,7 @@ function UniversitiesTab() {
                 </td>
                 <td className="px-4 py-2.5">
                   <div className="flex gap-1 justify-end">
+                    <Button size="sm" variant="outline" onClick={() => setOnboardingId(u.id)}>{t("universityOnboarding.title")}</Button>
                     <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEditUniversity(u.id)}><Pencil className="h-3.5 w-3.5" /></Button>
                     <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" onClick={() => setDelId(u.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
                   </div>

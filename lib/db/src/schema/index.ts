@@ -81,3 +81,4 @@ export * from "./applicationCreationRequests";
 export * from "./documentProfileReviews";
 export * from "./applicationEligibilityReceipts";
 export * from "./applicationAlternativeDecisions";
+export * from "./universityOnboarding";

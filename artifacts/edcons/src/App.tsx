@@ -149,6 +149,8 @@ const AdminPortalAutomation = lazyRetry(() => import("@/pages/admin/PortalAutoma
 const AdminAiAgent = lazyRetry(() => import("@/pages/admin/AiAgent"));
 const AdminPortalCredentials = lazyRetry(() => import("@/pages/admin/PortalCredentials"));
 const PublicSignFlow = lazyRetry(() => import("@/pages/sign/SignFlow"));
+const UniversityPartnerForm = lazyRetry(() => import("@/components/catalog/UniversityOnboarding").then(module => ({ default: module.UniversityPartnerForm })));
+const UniversityOnboarding = lazyRetry(() => import("@/components/catalog/UniversityOnboarding").then(module => ({ default: module.UniversityOnboarding })));
 
 const WebsitePages = lazyRetry(() => import("@/pages/admin/website/Pages"));
 const WebsiteGlobalComponents = lazyRetry(() => import("@/pages/admin/website/GlobalComponents"));
@@ -382,6 +384,9 @@ function StaffAdminShell() {
           </Route>
           <Route path="/admin/catalog">
             <ProtectedRoute allowedRoles={ADMIN_ROLES}><AdminCatalog /></ProtectedRoute>
+          </Route>
+          <Route path="/staff/university-onboarding/:id/:year">
+            {(params) => <ProtectedRoute allowedRoles={STAFF_ROLES}><UniversityOnboarding universityId={Number(params.id)} year={params.year} onBack={() => window.history.back()} /></ProtectedRoute>}
           </Route>
           {(window.location.origin === "https://staging.findandstudy.com" || import.meta.env.DEV) && (
             <Route path="/admin/visa-preparation">
@@ -690,6 +695,10 @@ function Router() {
   // All hooks MUST be declared above any conditional return so hook order stays
   // stable across navigations between /sign/* and other branches.
   const prevBranch = useRef<string | null>(null);
+
+  if (location === "/university-onboarding") {
+    return <ErrorBoundary><Suspense fallback={<PageLoader />}><UniversityPartnerForm /></Suspense></ErrorBoundary>;
+  }
 
   if (isPublicSignPath) {
     const token = location.slice("/sign/".length).split("/")[0] || "";
