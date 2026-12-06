@@ -1,25 +1,62 @@
-import { ChevronDown } from "lucide-react";
-import { useId } from "react";
+import { Check, ChevronDown, Flag } from "lucide-react";
+import { useId, useState } from "react";
 import { useI18n } from "@/hooks/use-i18n";
 import type { useApplicantNationality } from "@/hooks/use-applicant-nationality";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 
-export function ApplicantNationalityFilter({ value }: { value: ReturnType<typeof useApplicantNationality> }) {
+export function ApplicantNationalityFilter({ value, appearance = "panel" }: {
+  value: ReturnType<typeof useApplicantNationality>;
+  appearance?: "panel" | "public";
+}) {
   const id = useId();
   const { t } = useI18n();
+  const [open, setOpen] = useState(false);
   const known = ["student", "lead"].includes(value.context.data?.source ?? "");
+  const disabled = !value.context.isSuccess || known;
   const descriptionId = `${id}-description`;
-  return <div className="space-y-1 min-w-0" data-applicant-nationality>
-    <label htmlFor={id} className="text-xs font-medium leading-none text-muted-foreground">{t("applicantSearch.nationality")} <span aria-hidden="true" className="text-destructive">*</span></label>
-    <div className="relative">
-    <select id={id} aria-describedby={descriptionId} required value={value.code} onChange={event => value.setDeclaration(event.target.value)}
-      disabled={!value.context.isSuccess || known}
-      className={`flex h-9 w-full min-w-0 appearance-none rounded-lg border ps-3 pe-8 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70 ${value.code ? "border-primary/30 bg-primary/10 text-primary font-medium" : "border-input bg-background text-muted-foreground hover:bg-accent/50"}`}>
-      <option value="">{t("applicantSearch.allNationalities")}</option>
-      {value.context.data?.countries.map(country => <option key={country.code} value={country.code}>{country.name}</option>)}
-    </select>
-    <ChevronDown aria-hidden="true" className="pointer-events-none absolute end-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 opacity-50" />
-    </div>
-    <p id={descriptionId} className={value.context.isError || known ? "text-[11px] text-muted-foreground" : "sr-only"} role="status">{t(value.context.isError ? "applicantSearch.error" : ["student", "lead"].includes(value.context.data?.source ?? "") ? (value.context.data?.source === "lead" ? "applicantSearch.record" : "applicantSearch.profile") : "applicantSearch.explanation")}</p>
+  const selected = value.context.data?.countries.find(country => country.code === value.code);
+  const choose = (code: string) => {
+    // A stale open menu must never override a subsequently resolved profile.
+    if (!disabled) value.setDeclaration(code);
+    setOpen(false);
+  };
+  return <div className="space-y-1.5 min-w-0" data-applicant-nationality>
+    <label id={`${id}-label`} htmlFor={id} className={appearance === "public"
+      ? "text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"
+      : "text-xs font-medium leading-none text-muted-foreground flex items-center gap-1.5"}>
+      <Flag aria-hidden="true" className="w-3 h-3 shrink-0" />
+      {t("applicantSearch.nationality")} <span aria-hidden="true" className="text-destructive">*</span>
+    </label>
+    <Popover open={open && !disabled} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button id={id} type="button" role="combobox" aria-required="true" aria-expanded={open && !disabled}
+          aria-labelledby={`${id}-label`} aria-describedby={descriptionId} disabled={disabled}
+          className={`flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70 ${value.code ? "border-primary/30 bg-primary/10 text-primary font-medium hover:bg-primary/15" : "border-input bg-background text-muted-foreground hover:bg-accent/50"}`}>
+          <span className="truncate text-start">{selected?.name ?? (value.code || t("applicantSearch.allNationalities"))}</span>
+          <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" collisionPadding={12} className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-24px)] overflow-hidden rounded-lg border-border bg-popover p-0 shadow-lg" data-nationality-menu>
+        <Command>
+          <CommandInput aria-label={t("applicantSearch.nationality")} placeholder={t("common.search")} className="h-9 text-sm" />
+          <CommandList className="max-h-[min(18rem,calc(var(--radix-popover-content-available-height)-3rem))]">
+            <CommandEmpty>{t("programs.noResults")}</CommandEmpty>
+            <CommandGroup>
+              <CommandItem value="__clear_nationality__" keywords={[t("applicantSearch.allNationalities")]} onSelect={() => choose("")} className="cursor-pointer gap-2 px-2.5 py-1.5 text-sm">
+                <Check aria-hidden="true" className={!value.code ? "text-primary" : "opacity-0"} />
+                {t("applicantSearch.allNationalities")}
+              </CommandItem>
+              {value.context.data?.countries.map(country => <CommandItem key={country.code} value={country.code} keywords={[country.name]} onSelect={() => choose(country.code)} className="cursor-pointer gap-2 px-2.5 py-1.5 text-sm">
+                <Check aria-hidden="true" className={country.code === value.code ? "text-primary" : "opacity-0"} />
+                <span className="min-w-0 break-words">{country.name}</span>
+              </CommandItem>)}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+    <p id={descriptionId} className={value.context.isError || known ? "text-[11px] text-muted-foreground" : "sr-only"} role="status">{t(value.context.isError ? "applicantSearch.error" : known ? (value.context.data?.source === "lead" ? "applicantSearch.record" : "applicantSearch.profile") : "applicantSearch.explanation")}</p>
     {value.context.isError && <button type="button" onClick={() => void value.context.refetch()} className="text-sm text-primary underline">{t("common.retry")}</button>}
   </div>;
 }

@@ -56,19 +56,41 @@ try {
       await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     });
     await page.goto(base + (role ? `/${role === "super_admin" ? "staff" : role}/course-finder?enrollmentFee=with` : `/${locale}/programs?enrollmentFee=with`));
-    const nationality = page.locator("[data-applicant-nationality] select");
+    const nationality = page.locator("[data-applicant-nationality] button[role=combobox]");
+    const menu=page.locator("[data-nationality-menu]");
+    async function chooseNationality(code) {
+      await nationality.click();
+      await page.waitForFunction(()=>{const m=document.querySelector("[data-nationality-menu]");return m&&getComputedStyle(m).opacity==="1"&&m.getAnimations().every(a=>a.playState==="finished")});
+      await page.screenshot({path:`/tmp/course-finder-nationality-browser/menu-${role ?? "public"}-${locale}-${width}.png`});
+      const input=menu.locator("input");
+      await input.fill(code ? "Paki" : "");
+      if(code) assert.equal(await menu.locator("[cmdk-item]").count(),1,"search filters the system catalog");
+      const box=await menu.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width+1,"menu stays inside viewport");
+      if(code) await input.press("Enter");
+      else await menu.locator('[cmdk-item][data-value="__clear_nationality__"]').click();
+      await menu.waitFor({state:"hidden"});
+    }
     await nationality.waitFor();
     assert.equal(await page.getByText("Any enrolment fee",{exact:true}).count(),0,"removed filter is absent");
-    if(locale==="en"&&!known) assert.equal(await nationality.locator('option[value=""]').textContent(),"All Nationalities");
-    assert.equal(await page.locator('[data-applicant-nationality] label span').evaluate(element=>element.classList.contains("text-destructive")),true,"required asterisk must use the red design token");
-    assert.deepEqual(await nationality.locator("option").evaluateAll(items => items.map(item => item.value)), ["", "PK", "TR"], "choices must match the system applicant-context catalog exactly");
+    if(locale==="en"&&!known) assert.equal(await nationality.textContent(),"All Nationalities");
+    assert.equal(await page.locator('[data-applicant-nationality] label .text-destructive').evaluate(element=>element.classList.contains("text-destructive")),true,"required asterisk must use the red design token");
+    assert.equal(await page.locator("[data-applicant-nationality] label svg").count(),1,"nationality label has an icon");
+    if(!known) {
+      await nationality.click();
+      assert.deepEqual(await menu.locator("[cmdk-item]").evaluateAll(items=>items.map(item=>item.dataset.value)),["__clear_nationality__","PK","TR"],"choices exactly match the system catalog");
+      await menu.locator("input").fill("zzzz-nothing");
+      assert.equal(await menu.locator("[cmdk-empty]").isVisible(),true,"empty search state");
+      await menu.locator("input").press("Escape");
+      await menu.waitFor({state:"hidden"});
+      assert.equal(await nationality.evaluate(element=>document.activeElement===element),true,"Escape restores trigger focus");
+    }
     assert.equal(await nationality.evaluate(element => {
       const field = element.closest("[data-applicant-nationality]");
       return field?.parentElement?.classList.contains("grid") && field.parentElement.firstElementChild === field;
     }), true, "nationality must be the first field inside the shared filter grid");
 
-    if (known) { await page.waitForFunction(() => document.querySelector("[data-applicant-nationality] select")?.value === "PK"); assert.equal(await nationality.isDisabled(), true); }
-    else { assert.equal(reads.length, 0, "no applicant search before nationality"); await nationality.selectOption("PK"); }
+    if (known) { await page.waitForFunction(() => document.querySelector("[data-applicant-nationality] button[role=combobox]")?.textContent.includes("Pakistan")); assert.equal(await nationality.isDisabled(), true); }
+    else { assert.equal(reads.length, 0, "no applicant search before nationality"); await chooseNationality("PK"); }
     await page.getByText(program.name, { exact: true }).first().waitFor();
     assert.ok(reads.length > 0);
     if (role && width >= 1024) {
@@ -81,9 +103,9 @@ try {
     }
 
     if (!known) {
-      await nationality.selectOption("");
+      await chooseNationality("");
       await page.waitForFunction(() => !document.body.textContent.includes("TEST Nationality Engineering"));
-      await nationality.selectOption("PK");
+      await chooseNationality("PK");
       await page.getByText(program.name, { exact: true }).first().waitFor();
     }
     assert.deepEqual(errors, []); assert.deepEqual(writes, []);
