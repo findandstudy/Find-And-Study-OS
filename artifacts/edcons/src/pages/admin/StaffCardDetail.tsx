@@ -1,4 +1,6 @@
 import { Table } from "@/components/ui/table";
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useEffect, useMemo, useState, useCallback } from "react";
@@ -26,7 +28,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useI18n } from "@/hooks/use-i18n";
 import StaffQualityTab from "@/components/quality/StaffQualityTab";
 import {
-  ArrowLeft, Trash2, Plus, Upload, Download, Loader2, FileText, BadgeCheck, AlertTriangle,
+  ArrowLeft, Trash2, Plus, Upload, Download, Loader2, FileText, BadgeCheck, AlertTriangle, Eye,
   Search, ArrowUpDown, ArrowUp, ArrowDown, Clock, Activity, Monitor, Pause, BarChart3, TrendingUp,
 } from "lucide-react";
 import { formatDuration } from "@/lib/formatDuration";
@@ -608,10 +610,15 @@ function AgentsTab({ assignedAgents, userId, onSaved }: { assignedAgents: any[];
                 <td className="p-3 text-muted-foreground">{a.email || "—"}</td>
                 <td className="p-3">{a.isPrimary && <Badge>{t("staffCards.agents.primary")}</Badge>}</td>
                 <td className="p-3 text-right">
-                  <div className="inline-flex items-center gap-2">
-                    <Link href={`/admin/agents/${a.id}`}><Button size="sm" variant="outline">{t("common.open")}</Button></Link>
-                    <Button variant="ghost" size="icon" onClick={() => remove(a.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                  </div>
+                  <TableRowActions recordLabel={displayName(a)}>
+                    <DropdownMenuItem asChild>
+                      <Link href={`/admin/agents/${a.id}`}><Eye /> {t("common.open")}</Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => remove(a.id)}>
+                      <Trash2 /> {t("common.remove")}
+                    </DropdownMenuItem>
+                  </TableRowActions>
                 </td>
               </tr>
             ))}
@@ -724,10 +731,15 @@ function StudentsTab({ assignedStudents, userId, onSaved }: { assignedStudents: 
                 <td className="p-3">{s.status ? <Badge variant="outline" className="capitalize">{s.status}</Badge> : "—"}</td>
                 <td className="p-3 text-muted-foreground">{s.season || "—"}</td>
                 <td className="p-3 text-right">
-                  <div className="inline-flex items-center gap-2">
-                    <Link href={`/staff/students/${s.id}`}><Button size="sm" variant="outline">{t("common.open")}</Button></Link>
-                    <Button variant="ghost" size="icon" onClick={() => remove(s.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                  </div>
+                  <TableRowActions recordLabel={displayName(s)}>
+                    <DropdownMenuItem asChild>
+                      <Link href={`/staff/students/${s.id}`}><Eye /> {t("common.open")}</Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => remove(s.id)}>
+                      <Trash2 /> {t("common.remove")}
+                    </DropdownMenuItem>
+                  </TableRowActions>
                 </td>
               </tr>
             ))}
@@ -1077,7 +1089,13 @@ function SalaryTab({ payments, totals, userId, onSaved }: { payments: any[]; tot
                   </Select>
                 </td>
                 <td className="p-3 text-muted-foreground">{p.notes || "—"}</td>
-                <td className="p-3 text-right"><Button variant="ghost" size="icon" onClick={() => remove(p.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button></td>
+                <td className="p-3 text-right">
+                  <TableRowActions recordLabel={`${p.amount} ${p.currency}`}>
+                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => remove(p.id)}>
+                      <Trash2 /> {t("common.delete")}
+                    </DropdownMenuItem>
+                  </TableRowActions>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -1189,7 +1207,13 @@ function CommissionsTab({ commissions, totals, userId, onSaved }: { commissions:
                   </Select>
                 </td>
                 <td className="p-3 text-muted-foreground">{c.notes || "—"}</td>
-                <td className="p-3 text-right"><Button variant="ghost" size="icon" onClick={() => remove(c.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button></td>
+                <td className="p-3 text-right">
+                  <TableRowActions recordLabel={`${c.amount} ${c.currency}`}>
+                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => remove(c.id)}>
+                      <Trash2 /> {t("common.delete")}
+                    </DropdownMenuItem>
+                  </TableRowActions>
+                </td>
               </tr>
             ))}
           </tbody>

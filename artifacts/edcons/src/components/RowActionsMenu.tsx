@@ -1,9 +1,9 @@
+import { TableRowActions } from "@/components/TableRowActions";
 import { clearAuthCache } from "@/lib/auth-cache";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
 import { useState } from "react";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenuItem, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  MoreHorizontal, Pencil, Trash2, UserPlus, Building2, Unlink, LogIn, Loader2, Search, Eye, KeyRound, EyeOff,
+  Pencil, Trash2, UserPlus, Building2, Unlink, LogIn, Loader2, Search, Eye, KeyRound, EyeOff,
 } from "lucide-react";
 import { Label } from "@/components/ui/label";
 
@@ -102,59 +102,52 @@ export function RowActionsMenu({
 
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
-            <MoreHorizontal className="w-4 h-4" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48">
-          <DropdownMenuItem onClick={onEdit}>
-            <Pencil className="w-3.5 h-3.5 mr-2" /> {translateUi(uiLanguage, "Edit")} </DropdownMenuItem>
+      <TableRowActions recordLabel={entityName}>
+        <DropdownMenuItem onClick={onEdit}>
+          <Pencil className="w-3.5 h-3.5 mr-2" /> {translateUi(uiLanguage, "Edit")} </DropdownMenuItem>
 
-          {onAssign && staffUsersList && (currentAssignedToId ? (canReassign || currentAssignedToId === currentUserId) : canAssign) && (
-            <DropdownMenuItem onClick={() => setAssignOpen(true)}>
-              <UserPlus className="w-3.5 h-3.5 mr-2" />
-              {assignedName ? translateUi(uiLanguage, "Reassign ({value0})", undefined, { value0: String(assignedName) }) : translateUi(uiLanguage, "Assign Staff")}
-            </DropdownMenuItem>
-          )}
+        {onAssign && staffUsersList && (currentAssignedToId ? (canReassign || currentAssignedToId === currentUserId) : canAssign) && (
+          <DropdownMenuItem onClick={() => setAssignOpen(true)}>
+            <UserPlus className="w-3.5 h-3.5 mr-2" />
+            {assignedName ? translateUi(uiLanguage, "Reassign ({value0})", undefined, { value0: String(assignedName) }) : translateUi(uiLanguage, "Assign Staff")}
+          </DropdownMenuItem>
+        )}
 
-          <DropdownMenuSeparator />
+        <DropdownMenuSeparator />
 
-          {!currentAgentId ? (
+        {!currentAgentId ? (
+          <DropdownMenuItem onClick={() => setLinkAgentOpen(true)}>
+            <Building2 className="w-3.5 h-3.5 mr-2" /> {translateUi(uiLanguage, "Link to Agent")} </DropdownMenuItem>
+        ) : (
+          <>
             <DropdownMenuItem onClick={() => setLinkAgentOpen(true)}>
-              <Building2 className="w-3.5 h-3.5 mr-2" /> {translateUi(uiLanguage, "Link to Agent")} </DropdownMenuItem>
-          ) : (
-            <>
-              <DropdownMenuItem onClick={() => setLinkAgentOpen(true)}>
-                <Building2 className="w-3.5 h-3.5 mr-2" /> {translateUi(uiLanguage, "Change Agent")} </DropdownMenuItem>
-              <DropdownMenuItem onClick={handleUnlinkAgent} className="text-amber-600 focus:text-amber-600">
-                <Unlink className="w-3.5 h-3.5 mr-2" /> {translateUi(uiLanguage, "Unlink Agent")} {currentAgentName && <span className="ml-auto text-[10px] text-muted-foreground truncate max-w-[80px]">{currentAgentName}</span>}
-              </DropdownMenuItem>
-            </>
-          )}
+              <Building2 className="w-3.5 h-3.5 mr-2" /> {translateUi(uiLanguage, "Change Agent")} </DropdownMenuItem>
+            <DropdownMenuItem onClick={handleUnlinkAgent} className="text-amber-600 focus:text-amber-600">
+              <Unlink className="w-3.5 h-3.5 mr-2" /> {translateUi(uiLanguage, "Unlink Agent")} {currentAgentName && <span className="ml-auto text-[10px] text-muted-foreground truncate max-w-[80px]">{currentAgentName}</span>}
+            </DropdownMenuItem>
+          </>
+        )}
 
-          {entityType === "student" && isAdmin && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => setSetPasswordOpen(true)}>
-                <KeyRound className="w-3.5 h-3.5 mr-2" /> {translateUi(uiLanguage, "Set Password")} </DropdownMenuItem>
-              {userId && (
-                <DropdownMenuItem onClick={handleImpersonate} disabled={impersonating}>
-                  <LogIn className="w-3.5 h-3.5 mr-2" /> {translateUi(uiLanguage, "Login as Student")} </DropdownMenuItem>
-              )}
-            </>
-          )}
+        {entityType === "student" && isAdmin && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => setSetPasswordOpen(true)}>
+              <KeyRound className="w-3.5 h-3.5 mr-2" /> {translateUi(uiLanguage, "Set Password")} </DropdownMenuItem>
+            {userId && (
+              <DropdownMenuItem onClick={handleImpersonate} disabled={impersonating}>
+                <LogIn className="w-3.5 h-3.5 mr-2" /> {translateUi(uiLanguage, "Login as Student")} </DropdownMenuItem>
+            )}
+          </>
+        )}
 
-          {onDelete && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={onDelete} className="text-destructive focus:text-destructive">
-                <Trash2 className="w-3.5 h-3.5 mr-2" /><UiText text={"Delete"} /></DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+        {onDelete && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={onDelete} className="text-destructive focus:text-destructive">
+              <Trash2 className="w-3.5 h-3.5 mr-2" /><UiText text={"Delete"} /></DropdownMenuItem>
+          </>
+        )}
+      </TableRowActions>
 
       <LinkAgentDialog
         open={linkAgentOpen}

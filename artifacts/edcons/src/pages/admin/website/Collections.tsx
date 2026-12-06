@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { AdminPageDescription, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState } from "react";
@@ -86,10 +88,13 @@ function CollectionTable<T extends CollectionItem>({ items, columns, onEdit, onD
                   </td>
                 ))}
                 <td className="py-3 px-4 text-right">
-                  <div className="flex gap-1 justify-end">
-                    <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => onEdit(item)}><Edit className="w-3.5 h-3.5" /></Button>
-                    <Button size="icon" variant="ghost" className="w-7 h-7 text-destructive" onClick={() => { if (confirm("Delete this item?")) onDelete(item.id); }}><Trash2 className="w-3.5 h-3.5" /></Button>
-                  </div>
+                  <TableRowActions recordLabel={String(item.id)}>
+                    <DropdownMenuItem onSelect={() => onEdit(item)}><Edit /> {translateUi(uiLanguage, "Edit")}</DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => { if (confirm("Delete this item?")) onDelete(item.id); }}>
+                      <Trash2 /> {translateUi(uiLanguage, "Delete")}
+                    </DropdownMenuItem>
+                  </TableRowActions>
                 </td>
               </tr>
             ))}

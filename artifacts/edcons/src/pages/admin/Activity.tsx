@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { formatTimeAgo } from "@/lib/i18n/index";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -836,10 +838,12 @@ function OverviewPage({ staffId, setStaffId, staffList }: StaffFilterProps) {
                   <td className="px-4 py-3 text-sm font-mono text-muted-foreground">{formatDuration(u.idleDuration)}</td>
                   <td className="px-4 py-3 text-xs text-muted-foreground">{fmtTime(u.firstLogin)}</td>
                   <td className="px-4 py-3 text-xs text-muted-foreground">{timeAgo(u.lastSeen, lang)}</td>
-                  <td className="px-4 py-3">
-                    <Button size="sm" variant="ghost" className="h-7 text-xs rounded-lg gap-1">
-                      <Eye className="w-3.5 h-3.5" /> {t("adminActivity.details")}
-                    </Button>
+                  <td className="px-4 py-3 text-end">
+                    <TableRowActions recordLabel={[u.firstName, u.lastName].filter(Boolean).join(" ")}>
+                      <DropdownMenuItem onSelect={() => setLocation("/admin/activity/" + u.userId)}>
+                        <Eye /> {t("adminActivity.details")}
+                      </DropdownMenuItem>
+                    </TableRowActions>
                   </td>
                 </tr>
               ))}

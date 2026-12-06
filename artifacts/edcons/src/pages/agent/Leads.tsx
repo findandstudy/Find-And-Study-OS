@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ColumnHeader } from "@/components/ui/column-header";
 import { BulkSelectionBar } from "@/components/BulkActionBar";
 import { StudentListPhotoAvatar } from "@/components/StudentListPhotoAvatar";
@@ -1215,22 +1217,12 @@ export default function AgentLeadsPage() {
                         {formatDate(lead.createdAt, uiLanguage)}
                       </TableCell>
                       <TableCell className="text-right" onClick={e => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            onClick={() => setEditLead(lead)}
-                            className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-                            title={translateUi(uiLanguage, "Edit lead")}
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => { setSelectedIds(new Set([lead.id])); setDeleteOpen(true); }}
-                            className="p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
-                            title={translateUi(uiLanguage, "Delete lead")}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        <TableRowActions recordLabel={[lead.firstName, lead.lastName].filter(Boolean).join(" ")}>
+                          <DropdownMenuItem onSelect={() => setEditLead(lead)}><Pencil /> {translateUi(uiLanguage, "Edit lead")}</DropdownMenuItem>
+                          <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => { setSelectedIds(new Set([lead.id])); setDeleteOpen(true); }}>
+                            <Trash2 /> {translateUi(uiLanguage, "Delete lead")}
+                          </DropdownMenuItem>
+                        </TableRowActions>
                       </TableCell>
                     </TableRow>
                   ))}

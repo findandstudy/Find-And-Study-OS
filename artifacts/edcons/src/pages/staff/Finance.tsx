@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { commissionNetByCurrency, compareCurrencyAmounts, type CurrencyAmounts } from "@workspace/api-zod";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -1194,14 +1196,12 @@ function TransactionModal({
   );
 }
 
-function TransactionHistory({ commissionId }: { commissionId: number }) {
+function TransactionHistory({ commissionId, onClose }: { commissionId: number; onClose: () => void }) {
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
   const { data, isLoading } = useQuery({
     queryKey: ["financial-transactions", commissionId],
     queryFn: () => customFetch<any>(`${BASE}/api/financial-transactions?commissionId=${commissionId}`),
-    enabled: open,
   });
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -1218,58 +1218,51 @@ function TransactionHistory({ commissionId }: { commissionId: number }) {
   }
 
   return (
-    <>
-    <>
-      <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => setOpen(true)} title={translateUi(uiLanguage, "View transactions")}>
-        <Eye className="w-3.5 h-3.5" />
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{t("financePage.transactionHistory")}</DialogTitle>
-          </DialogHeader>
-          {isLoading ? (
-            <div className="text-center py-8"><Loader2 className="w-5 h-5 animate-spin mx-auto" /></div>
-          ) : transactions.length === 0 ? (
-            <p className="text-sm text-slate-400 text-center py-8">{t("financePage.noTransactionsYet")}</p>
-          ) : (
-            <div className="space-y-2">
-              {transactions.map((tx: any) => (
-                <div key={tx.id} className="flex items-start gap-3 p-3 rounded-lg border border-slate-100 bg-slate-50 dark:border-slate-700/50 dark:bg-slate-800/50">
-                  <div className={`p-1.5 rounded ${tx.type === "collection" ? "bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-300" : tx.type === "sub_agent_payment" ? "bg-purple-100 text-purple-600 dark:bg-purple-900/40 dark:text-purple-300" : "bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300"}`}>
-                    {tx.type === "collection" ? <Landmark className="w-3.5 h-3.5" /> : <CreditCard className="w-3.5 h-3.5" />}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-sm text-slate-800">{fmt(tx.amount, tx.currency)}</span>
-                      <span className="text-xs text-slate-400">{tx.transactionDate}</span>
-                    </div>
-                    <p className="text-xs text-slate-500">
-                      {tx.type === "collection" ? t("financePage.recordCollection") : tx.type === "sub_agent_payment" ? `${t("financePage.recordSubAgentPayment")}${tx.agentName ? ` — ${tx.agentName}` : ""}` : `${t("financePage.recordAgentPayment")}${tx.agentName ? ` — ${tx.agentName}` : ""}`}
-                    </p>
-                    {tx.reference && <p className="text-xs text-slate-400">{translateUi(uiLanguage, "Ref:")} {tx.reference}</p>}
-                    {tx.fileName && (
-                      <a
-                        href={tx.fileUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline mt-0.5"
-                      >
-                        <FileText className="w-3 h-3" /> {tx.fileName}
-                      </a>
-                    )}
-                  </div>
-                  <Button size="icon" variant="ghost" className="h-6 w-6 text-rose-400 hover:text-rose-600" onClick={() => deleteTx(tx.id)}>
-                    <Trash2 className="w-3 h-3" />
-                  </Button>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{t("financePage.transactionHistory")}</DialogTitle>
+        </DialogHeader>
+        {isLoading ? (
+          <div className="text-center py-8"><Loader2 className="w-5 h-5 animate-spin mx-auto" /></div>
+        ) : transactions.length === 0 ? (
+          <p className="text-sm text-slate-400 text-center py-8">{t("financePage.noTransactionsYet")}</p>
+        ) : (
+          <div className="space-y-2">
+            {transactions.map((tx: any) => (
+              <div key={tx.id} className="flex items-start gap-3 p-3 rounded-lg border border-slate-100 bg-slate-50 dark:border-slate-700/50 dark:bg-slate-800/50">
+                <div className={`p-1.5 rounded ${tx.type === "collection" ? "bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-300" : tx.type === "sub_agent_payment" ? "bg-purple-100 text-purple-600 dark:bg-purple-900/40 dark:text-purple-300" : "bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300"}`}>
+                  {tx.type === "collection" ? <Landmark className="w-3.5 h-3.5" /> : <CreditCard className="w-3.5 h-3.5" />}
                 </div>
-              ))}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-    </>
-    </>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-sm text-slate-800">{fmt(tx.amount, tx.currency)}</span>
+                    <span className="text-xs text-slate-400">{tx.transactionDate}</span>
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    {tx.type === "collection" ? t("financePage.recordCollection") : tx.type === "sub_agent_payment" ? `${t("financePage.recordSubAgentPayment")}${tx.agentName ? ` — ${tx.agentName}` : ""}` : `${t("financePage.recordAgentPayment")}${tx.agentName ? ` — ${tx.agentName}` : ""}`}
+                  </p>
+                  {tx.reference && <p className="text-xs text-slate-400">{translateUi(uiLanguage, "Ref:")} {tx.reference}</p>}
+                  {tx.fileName && (
+                    <a
+                      href={tx.fileUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline mt-0.5"
+                    >
+                      <FileText className="w-3 h-3" /> {tx.fileName}
+                    </a>
+                  )}
+                </div>
+                <Button size="icon" variant="ghost" className="h-6 w-6 text-rose-400 hover:text-rose-600" onClick={() => deleteTx(tx.id)}>
+                  <Trash2 className="w-3 h-3" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1913,6 +1906,7 @@ export default function FinancePage() {
 
   const [commModal, setCommModal] = useState<{ open: boolean; id?: number; initial?: CommissionForm }>({ open: false });
   const [feeModal, setFeeModal] = useState<{ open: boolean; id?: number; initial?: ServiceFeeForm }>({ open: false });
+  const [transactionHistoryId, setTransactionHistoryId] = useState<number | null>(null);
   const [txModal, setTxModal] = useState<{
     open: boolean; type: "collection" | "agent_payment" | "sub_agent_payment";
     commissionId?: number; commissionLabel?: string;
@@ -2768,48 +2762,37 @@ export default function FinancePage() {
                             <Badge className={`text-xs border ${status.color}`}>{t(`financePage.${status.label}`)}</Badge>
                           </td>
                           <td className="px-4 py-3 text-right">
-                            <div className="flex items-center justify-end gap-1">
+                            <TableRowActions recordLabel={c.studentName}>
                               {c.status !== "potential" && uCollected < uAmt && (
-                                <Button
-                                  size="sm" variant="outline"
-                                  className="text-xs h-7"
-                                  onClick={() => setTxModal({
+                                <DropdownMenuItem
+                                  onSelect={() => setTxModal({
                                     open: true, type: "collection",
                                     commissionId: c.id,
                                     commissionLabel: `${c.studentName || "—"} — ${c.universityName || "—"}`,
-                                  })}
-                                >
-                                  <Landmark className="w-3 h-3 mr-1" /> {translateUi(uiLanguage, "Collect")} </Button>
+                                  })}>
+                                  <Landmark className="w-3 h-3 mr-1" /> {translateUi(uiLanguage, "Collect")} </DropdownMenuItem>
                               )}
                               {c.status !== "potential" && aPaid < aAmt && (
-                                <Button
-                                  size="sm" variant="outline"
-                                  className="text-xs h-7"
-                                  onClick={() => setTxModal({
+                                <DropdownMenuItem
+                                  onSelect={() => setTxModal({
                                     open: true, type: "agent_payment",
                                     commissionId: c.id,
                                     commissionLabel: `${c.studentName || "—"} — ${c.universityName || "—"}`,
-                                  })}
-                                >
-                                  <CreditCard className="w-3 h-3 mr-1" /> {translateUi(uiLanguage, "Pay Agent")} </Button>
+                                  })}>
+                                  <CreditCard className="w-3 h-3 mr-1" /> {translateUi(uiLanguage, "Pay Agent")} </DropdownMenuItem>
                               )}
                               {c.status !== "potential" && toNum(c.subAgentCommissionAmount) > 0 && toNum(c.subAgentPaid) < toNum(c.subAgentCommissionAmount) && (
-                                <Button
-                                  size="sm" variant="outline"
-                                  className="text-xs h-7"
-                                  onClick={() => setTxModal({
+                                <DropdownMenuItem
+                                  onSelect={() => setTxModal({
                                     open: true, type: "sub_agent_payment",
                                     commissionId: c.id,
                                     commissionLabel: `${c.studentName || "—"} — ${c.universityName || "—"}`,
-                                  })}
-                                >
-                                  <CreditCard className="w-3 h-3 mr-1" /> {translateUi(uiLanguage, "Pay Sub Agent")} </Button>
+                                  })}>
+                                  <CreditCard className="w-3 h-3 mr-1" /> {translateUi(uiLanguage, "Pay Sub Agent")} </DropdownMenuItem>
                               )}
-                              <TransactionHistory commissionId={c.id} />
-                              <Button
-                                size="icon" variant="ghost"
-                                className="h-7 w-7"
-                                onClick={() => setCommModal({
+                              <DropdownMenuItem onSelect={() => setTransactionHistoryId(c.id)}><Eye /> {t("financePage.transactionHistory")}</DropdownMenuItem>
+                              <DropdownMenuItem
+                                onSelect={() => setCommModal({
                                   open: true, id: c.id,
                                   initial: {
                                     studentName: c.studentName || "",
@@ -2836,19 +2819,12 @@ export default function FinancePage() {
                                     staffCommissionAmount: c.staffCommissionAmount || "",
                                     staffCommissionCurrency: c.staffCommissionCurrency || c.currency || "USD",
                                   },
-                                })}
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </Button>
-                              <Button
-                                size="icon" variant="ghost"
-                                className="h-7 w-7 text-rose-500 hover:text-rose-700 hover:bg-rose-50"
-                                onClick={() => deleteCommission(c.id)}
-                                disabled={deleting === c.id}
-                              >
-                                {deleting === c.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                              </Button>
-                            </div>
+                                })}><Pencil /> {t("common.edit")}</DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem className="text-destructive focus:text-destructive"
+                                onSelect={() => deleteCommission(c.id)}
+                                disabled={deleting === c.id}>{deleting === c.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />} {t("common.delete")}</DropdownMenuItem>
+                            </TableRowActions>
                           </td>
                         </tr>
                       );
@@ -3524,11 +3500,9 @@ export default function FinancePage() {
                             </div>
                           </td>
                           <td className="px-4 py-3 text-right">
-                            <div className="flex items-center justify-end gap-1">
-                              <Button
-                                size="icon" variant="ghost"
-                                className="h-7 w-7"
-                                onClick={() => setFeeModal({
+                            <TableRowActions recordLabel={f.studentName}>
+                              <DropdownMenuItem
+                                onSelect={() => setFeeModal({
                                   open: true, id: f.id,
                                   initial: {
                                     studentId: f.studentId ? String(f.studentId) : "",
@@ -3548,19 +3522,12 @@ export default function FinancePage() {
                                     secondInstallmentPaidAt: f.secondInstallmentPaidAt || "",
                                     notes: f.notes || "",
                                   },
-                                })}
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </Button>
-                              <Button
-                                size="icon" variant="ghost"
-                                className="h-7 w-7 text-rose-500 hover:text-rose-700 hover:bg-rose-50"
-                                onClick={() => deleteServiceFee(f.id)}
-                                disabled={deleting === f.id}
-                              >
-                                {deleting === f.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                              </Button>
-                            </div>
+                                })}><Pencil /> {t("common.edit")}</DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem className="text-destructive focus:text-destructive"
+                                onSelect={() => deleteServiceFee(f.id)}
+                                disabled={deleting === f.id}>{deleting === f.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />} {t("common.delete")}</DropdownMenuItem>
+                            </TableRowActions>
                           </td>
                         </tr>
                       );
@@ -3787,6 +3754,9 @@ export default function FinancePage() {
           initial={feeModal.initial}
           editId={feeModal.id}
         />
+      )}
+      {transactionHistoryId !== null && (
+        <TransactionHistory key={transactionHistoryId} commissionId={transactionHistoryId} onClose={() => setTransactionHistoryId(null)} />
       )}
       {txModal.open && (
         <TransactionModal

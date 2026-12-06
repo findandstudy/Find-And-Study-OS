@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import {
   VisaBulkToolbar,
   VisaSelectAll,
@@ -180,12 +182,14 @@ function VisaReleaseActions<T>({
   current,
   busy,
   release,
+  inMenu = false,
 }: {
   kind: VisaRecordKind;
   code: string;
   record: VisaRecord<T>;
   current: VisaCatalogResponse;
   busy: boolean;
+  inMenu?: boolean;
   release: (
     kind: VisaRecordKind,
     code: string,
@@ -195,6 +199,18 @@ function VisaReleaseActions<T>({
   const { t } = useI18n();
   if (!current.canPublish) return null;
   const madeDraft = record.draft?.editors.includes(current.actorId);
+  if (inMenu) {
+    return <>
+      {record.draft && (
+        <DropdownMenuItem disabled={busy || madeDraft} onSelect={() => release(kind, code, "publish")}>
+          {madeDraft ? t("visaPreparation.independentReviewer") : t("visaPreparation.publish")}
+        </DropdownMenuItem>
+      )}
+      {record.activeVersion && (
+        <DropdownMenuItem disabled={busy} onSelect={() => release(kind, code, "archive")}>{t("tasks.archive")}</DropdownMenuItem>
+      )}
+    </>;
+  }
   return (
     <>
       {record.draft &&
@@ -936,21 +952,10 @@ export default function VisaPreparation() {
                                     <VisaHistory record={record} />
                                   </TableCell>
                                   <TableCell>
-                                    <div className="flex flex-wrap gap-1.5">
-                                      <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="ghost"
-                                        onClick={() =>
-                                          open({
-                                            kind: "routes",
-                                            record: route,
-                                          })
-                                        }
-                                      >
-                                        {t("common.edit")}
-                                      </Button>
+                                    <TableRowActions recordLabel={route.name} disabled={busy}>
+                                      <DropdownMenuItem onSelect={() => open({ kind: "routes", record: route })}>{t("common.edit")}</DropdownMenuItem>
                                       <VisaReleaseActions
+                                        inMenu
                                         kind="routes"
                                         code={route.code}
                                         record={record}
@@ -958,7 +963,7 @@ export default function VisaPreparation() {
                                         busy={busy}
                                         release={release}
                                       />
-                                    </div>
+                                    </TableRowActions>
                                   </TableCell>
                                 </TableRow>
                               );
@@ -1089,20 +1094,10 @@ export default function VisaPreparation() {
                                     <VisaHistory record={record} />
                                   </TableCell>
                                   <TableCell>
-                                    <div className="flex flex-wrap gap-1.5">
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        onClick={() =>
-                                          open({
-                                            kind: "sources",
-                                            record: source,
-                                          })
-                                        }
-                                      >
-                                        {t("common.edit")}
-                                      </Button>
+                                    <TableRowActions recordLabel={source.institution} disabled={busy}>
+                                      <DropdownMenuItem onSelect={() => open({ kind: "sources", record: source })}>{t("common.edit")}</DropdownMenuItem>
                                       <VisaReleaseActions
+                                        inMenu
                                         kind="sources"
                                         code={source.code}
                                         record={record}
@@ -1110,7 +1105,7 @@ export default function VisaPreparation() {
                                         busy={busy}
                                         release={release}
                                       />
-                                    </div>
+                                    </TableRowActions>
                                   </TableCell>
                                 </TableRow>
                               );

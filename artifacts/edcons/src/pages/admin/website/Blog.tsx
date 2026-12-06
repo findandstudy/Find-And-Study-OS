@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { blogArticleStructuredData, blogCategoryPath, blogCategoryTrail, blogEditorialSchema, readBlogEditorial, type BlogEditorial } from "@workspace/api-zod";
 import { BlogEditorialFields } from "@/components/BlogEditorialFields";
 import { useI18n } from "@/hooks/use-i18n";
@@ -680,22 +682,31 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
                           {p.publishedAt ? new Date(p.publishedAt).toLocaleDateString() : new Date(p.createdAt).toLocaleDateString()}
                         </td>
                         <td className="py-3 px-4 text-right">
-                          <div className="flex gap-1 justify-end">
-                            <Button size="icon" variant="ghost" className="w-7 h-7" title={translateUi(uiLanguage, "Edit")} onClick={() => openEditPost(p)}><Edit className="w-3.5 h-3.5" /></Button>
-                            {p.status === "published" && <Button asChild size="icon" variant="ghost" className="w-7 h-7" title={translateUi(uiLanguage, "Open public article")}><a href={`/${p.locale}/guides/${p.slug}-${p.id}`} target="_blank" rel="noopener noreferrer"><ExternalLink className="w-3.5 h-3.5" /></a></Button>}
-                            {p.status !== "archived" && (
-                              <Button size="icon" variant="ghost" className="w-7 h-7" title={p.status === "published" ? "Unpublish" : "Publish"}
-                                onClick={() => publishMut.mutate({ id: p.id, action: p.status === "published" ? "unpublish" : "publish" })}>
-                                {p.status === "published" ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                              </Button>
+                          <TableRowActions recordLabel={p.title}>
+                            <DropdownMenuItem onSelect={() => openEditPost(p)}><Edit /> {translateUi(uiLanguage, "Edit")}</DropdownMenuItem>
+                            {p.status === "published" && (
+                              <DropdownMenuItem asChild>
+                                <a href={"/" + p.locale + "/guides/" + p.slug + "-" + p.id} target="_blank" rel="noopener noreferrer">
+                                  <ExternalLink /> {translateUi(uiLanguage, "Open public article")}
+                                </a>
+                              </DropdownMenuItem>
                             )}
                             {p.status !== "archived" && (
-                              <Button size="icon" variant="ghost" className="w-7 h-7" title={translateUi(uiLanguage, "Archive")} onClick={() => { if (confirm("Archive this post?")) archiveMut.mutate(p.id); }}>
-                                <Archive className="w-3.5 h-3.5" />
-                              </Button>
+                              <>
+                                <DropdownMenuItem onSelect={() => publishMut.mutate({ id: p.id, action: p.status === "published" ? "unpublish" : "publish" })}>
+                                  {p.status === "published" ? <EyeOff /> : <Eye />}
+                                  {p.status === "published" ? translateUi(uiLanguage, "Unpublish") : translateUi(uiLanguage, "Publish")}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => { if (confirm("Archive this post?")) archiveMut.mutate(p.id); }}>
+                                  <Archive /> {translateUi(uiLanguage, "Archive")}
+                                </DropdownMenuItem>
+                              </>
                             )}
-                            <Button size="icon" variant="ghost" className="w-7 h-7 text-destructive" title={translateUi(uiLanguage, "Delete")} onClick={() => { if (confirm("Delete this post?")) deleteMut.mutate(p.id); }}><Trash2 className="w-3.5 h-3.5" /></Button>
-                          </div>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => { if (confirm("Delete this post?")) deleteMut.mutate(p.id); }}>
+                              <Trash2 /> {translateUi(uiLanguage, "Delete")}
+                            </DropdownMenuItem>
+                          </TableRowActions>
                         </td>
                       </tr>
                     ))}

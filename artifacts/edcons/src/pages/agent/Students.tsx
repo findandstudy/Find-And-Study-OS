@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ColumnHeader } from "@/components/ui/column-header";
 import { BulkSelectionBar } from "@/components/BulkActionBar";
 import { useDocumentAiDisclosure } from "@/components/DocumentAiDisclosure";
@@ -1922,12 +1924,12 @@ export default function AgentStudentsPage() {
                       </TableCell>
                       <TableCell className="text-muted-foreground text-xs cursor-pointer" onClick={() => setLocation(`/agent/students/${student.id}`)}>{formatDate(student.createdAt)}</TableCell>
                       <TableCell className="text-right" onClick={e => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1">
-                          <button onClick={() => setEditStudent(student)} className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors" title={translateUi(uiLanguage, "Edit")}><Pencil className="w-3.5 h-3.5" /></button>
+                        <TableRowActions recordLabel={[student.firstName, student.lastName].filter(Boolean).join(" ")}>
+                          <DropdownMenuItem onSelect={() => setEditStudent(student)}><Pencil /> {translateUi(uiLanguage, "Edit")}</DropdownMenuItem>
                           {canTransfer && (
-                            <button onClick={() => setTransferStudent(student)} className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors" title={t("agentStudents.transfer.title")}><ArrowRightLeft className="w-3.5 h-3.5" /></button>
+                            <DropdownMenuItem onSelect={() => setTransferStudent(student)}><ArrowRightLeft /> {t("agentStudents.transfer.title")}</DropdownMenuItem>
                           )}
-                        </div>
+                        </TableRowActions>
                       </TableCell>
                     </TableRow>
                   ))}

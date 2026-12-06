@@ -1,3 +1,4 @@
+import { TableRowActions } from "@/components/TableRowActions";
 import { BulkSelectionBar } from "@/components/BulkActionBar";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
@@ -15,14 +16,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { PhoneCodePicker } from "@/components/ui/phone-code-picker";
 import { Checkbox, RowSelectionCheckbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { useToast } from "@/hooks/use-toast";
 import { TablePagination, useTablePagination } from "@/components/TablePagination";
 import {
   Users, Plus, Search, Edit, Trash2, X, Loader2, Save,
   Building2, Mail, Phone, MapPin, Upload, Eye, EyeOff,
   ChevronLeft, ChevronRight, UserPlus, Network,
-  MoreHorizontal, KeyRound, LogIn, Power, ShieldCheck, ShieldOff,
+  KeyRound, LogIn, Power, ShieldCheck, ShieldOff,
   ArrowUpDown, ArrowUp, ArrowDown, ClipboardCheck,
 } from "lucide-react";
 import { useLocation } from "wouter";
@@ -950,43 +951,34 @@ export default function AgentsPage() {
                 </td>
                 {isManager && (
                   <td className="py-3 px-3 text-right">
-                    <div className="flex gap-1 justify-end">
-                      <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => openEdit(a)}>
-                        <Edit className="w-3.5 h-3.5" />
-                      </Button>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button size="icon" variant="ghost" className="w-7 h-7">
-                            <MoreHorizontal className="w-3.5 h-3.5" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-52">
-                          <DropdownMenuItem onClick={() => { setPasswordDialog({ agentId: a.id, agentName: `${a.firstName} ${a.lastName}` }); setNewPassword(""); }}>
-                            <KeyRound className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Set Password")} </DropdownMenuItem>
-                          <DropdownMenuItem
-                            disabled={resendingCredentials.has(a.id)}
-                            onClick={() => handleResendCredentials(a)}
-                          >
-                            <Mail className="w-4 h-4 mr-2" />
-                            {resendingCredentials.has(a.id) ? "..." : t("staffAgents.resendCredentials")}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => handleImpersonate(a)}>
-                            <LogIn className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Login as")} {a.firstName} {a.lastName}
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem onClick={() => handleToggleStatus(a)}>
-                            {a.status === "active" ? (
-                              <><ShieldOff className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Deactivate")}</>
-                            ) : (
-                              <><ShieldCheck className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Activate")}</>
-                            )}
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => handleDelete(a.id)}>
-                            <Trash2 className="w-4 h-4 mr-2" /><UiText text={"Delete"} /></DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
+                    <TableRowActions recordLabel={`${a.firstName || ""} ${a.lastName || ""}`.trim()}>
+                      <DropdownMenuItem onSelect={() => openEdit(a)}>
+                        <Edit className="size-4" /> {t("common.edit")}
+                      </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => { setPasswordDialog({ agentId: a.id, agentName: `${a.firstName} ${a.lastName}` }); setNewPassword(""); }}>
+                      <KeyRound className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Set Password")} </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={resendingCredentials.has(a.id)}
+                      onClick={() => handleResendCredentials(a)}
+                    >
+                      <Mail className="w-4 h-4 mr-2" />
+                      {resendingCredentials.has(a.id) ? "..." : t("staffAgents.resendCredentials")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => handleImpersonate(a)}>
+                      <LogIn className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Login as")} {a.firstName} {a.lastName}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => handleToggleStatus(a)}>
+                      {a.status === "active" ? (
+                        <><ShieldOff className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Deactivate")}</>
+                      ) : (
+                        <><ShieldCheck className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Activate")}</>
+                      )}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => handleDelete(a.id)}>
+                      <Trash2 className="w-4 h-4 mr-2" /><UiText text={"Delete"} /></DropdownMenuItem>
+                    </TableRowActions>
                   </td>
                 )}
               </tr>

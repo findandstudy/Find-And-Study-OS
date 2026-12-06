@@ -1,4 +1,6 @@
 import { BulkSelectionBar } from "@/components/BulkActionBar";
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
@@ -631,26 +633,21 @@ export default function FollowUpsPanel() {
                           {item.completed ? t("followUps.completed") : overdue ? t("followUps.overdue") : t("followUps.pending")}
                         </Badge>
                       </TableCell>
-                      <TableCell>
-                        <div className="flex justify-end gap-1">
+                      <TableCell className="text-right">
+                        <TableRowActions recordLabel={item.title}>
                           {href && (
-                            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setLocation(href)} title={t("followUps.openRecord")}>
-                              <ExternalLink className="w-4 h-4" />
-                            </Button>
+                            <DropdownMenuItem onSelect={() => setLocation(href)}>
+                              <ExternalLink /> {t("followUps.openRecord")}
+                            </DropdownMenuItem>
                           )}
-                          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEdit(item)} title={t("followUps.edit")}>
-                            <Pencil className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8"
-                            onClick={() => void updateFollowUp(item, { completed: !item.completed })}
-                            title={item.completed ? t("followUps.reopen") : t("followUps.complete")}
-                          >
-                            {item.completed ? <RotateCcw className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
-                          </Button>
-                        </div>
+                          <DropdownMenuItem onSelect={() => openEdit(item)}>
+                            <Pencil /> {t("followUps.edit")}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void updateFollowUp(item, { completed: !item.completed })}>
+                            {item.completed ? <RotateCcw /> : <CheckCircle2 />}
+                            {item.completed ? t("followUps.reopen") : t("followUps.complete")}
+                          </DropdownMenuItem>
+                        </TableRowActions>
                       </TableCell>
                     </TableRow>
                   );

@@ -1,4 +1,6 @@
 import { ColumnHeader } from "@/components/ui/column-header";
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Table } from "@/components/ui/table";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { useEffect, useState } from "react";
@@ -7,8 +9,7 @@ import { customFetch } from "@workspace/api-client-react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Search, IdCard, MapPin, Loader2 } from "lucide-react";
+import { Eye, Search, IdCard, MapPin, Loader2 } from "lucide-react";
 import { useI18n } from "@/hooks/use-i18n";
 
 type StaffRow = {
@@ -117,9 +118,11 @@ export default function StaffCardsPage() {
                     </Badge>
                   </td>
                   <td className="p-3 text-right">
-                    <Link href={`/admin/staff-cards/${r.id}`}>
-                      <Button size="sm" variant="outline">{t("staffCards.openCard")}</Button>
-                    </Link>
+                    <TableRowActions recordLabel={[r.firstName, r.lastName].filter(Boolean).join(" ") || r.email || undefined}>
+                      <DropdownMenuItem asChild>
+                        <Link href={`/admin/staff-cards/${r.id}`}><Eye /> {t("staffCards.openCard")}</Link>
+                      </DropdownMenuItem>
+                    </TableRowActions>
                   </td>
                 </tr>
               ))}

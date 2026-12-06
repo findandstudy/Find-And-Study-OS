@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { BulkMessageDialog } from "@/components/BulkMessageDialog";
 import { MultiSelectFilter } from "@/components/admin/MultiSelectFilter";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
@@ -76,6 +78,11 @@ import {
   List,
   Settings2,
   Eye,
+  Pencil,
+  UserPlus,
+  ArrowRightLeft,
+  MessageCircle,
+  Trash2,
   MessageSquare,
   ArrowUp,
   ArrowDown,
@@ -104,7 +111,19 @@ type PipelineBulkAction =
 type PipelineSelection = {
   boardId: string;
   cards: { id: string; revision: number }[];
+  singleRow?: true;
 };
+
+type RowChange = {
+  kind: "assign" | "move";
+  boardId: string;
+  row: Row<Card>;
+  value: string;
+};
+
+function rowChangeValue(row: Row<Card>, kind: RowChange["kind"]) {
+  return kind === "move" ? row.document.stageId : String(row.document.assigneeId ?? "none");
+}
 
 const BULK_LIMIT = 200;
 
@@ -371,7 +390,12 @@ export default function WorkPipelines() {
   const [selection, setSelection] = useState<{ boardId: string; ids: Set<string> }>({ boardId: "", ids: new Set() });
   const [messageDraft, setMessageDraft] = useState<PipelineSelection | null>(null);
   const [deleteDraft, setDeleteDraft] = useState<PipelineSelection | null>(null);
+  const [rowChange, setRowChange] = useState<RowChange | null>(null);
   const canSelect = Boolean(b && !b.archived);
+  const activeRowChange = canSelect && rowChange?.boardId === b?.id ? rowChange : null;
+  const cardViewOnly = Boolean(b?.archived || m.cardViewOnly);
+  const assignLabel = translateUi(uiLanguage, "Assign Staff");
+  const moveLabel = m.t("workPipelines.moveStage");
   const selectedIds = selection.boardId === m.selected ? selection.ids : null;
   const selectedRows = canSelect ? rows.filter((r) => selectedIds?.has(r.document.id)) : [];
   const selectedCount = selectedRows.length;
@@ -430,6 +454,7 @@ export default function WorkPipelines() {
   const selectBoard = (id: string) => {
     setDeleteDraft(null);
     setMessageDraft(null);
+    setRowChange(null);
     setSelection({ boardId: id, ids: new Set() });
     m.choose(id);
     setStageFilter([]);
@@ -469,7 +494,29 @@ export default function WorkPipelines() {
         throw error;
       }
       setDeleteDraft(null);
-      clearSelection();
+      if (!snapshot.singleRow) clearSelection();
+      await m.refresh();
+      toast({ title: m.t("common.saved") });
+    });
+  };
+  const singleRecord = (row: Row<Card>): PipelineSelection => ({
+    boardId: m.selected,
+    cards: [{ id: row.document.id, revision: row.revision }],
+    singleRow: true,
+  });
+  const openRowChange = (row: Row<Card>, kind: RowChange["kind"]) => {
+    if (!b || b.archived || m.busy) return;
+    m.setError("");
+    setRowChange({ kind, boardId: b.id, row, value: rowChangeValue(row, kind) });
+  };
+  const saveRowChange = () => {
+    if (!activeRowChange || m.busy) return;
+    const { boardId, row, kind, value } = activeRowChange;
+    if (value === rowChangeValue(row, kind)) return;
+    const patch = kind === "move" ? { stageId: value } : { assigneeId: value === "none" ? null : Number(value) };
+    void m.run(async () => {
+      await request("/" + boardId + "/cards/" + row.document.id, "PATCH", { patch, revision: row.revision });
+      setRowChange(null);
       await m.refresh();
       toast({ title: m.t("common.saved") });
     });
@@ -504,7 +551,7 @@ export default function WorkPipelines() {
       className="flex h-[calc(100dvh-8rem)] min-h-0 w-full min-w-0 flex-col"
       dir={m.isRTL ? "rtl" : "ltr"}
     >
-      <BulkMessageDialog key={m.user?.id ?? "anonymous"} open={Boolean(messageDraft && messageDraft.boardId === m.selected)} onOpenChange={open=>{if(!open)setMessageDraft(null);}} entityType="work" entityIds={[]} workSelection={messageDraft ?? undefined} onCreated={clearSelection} />
+      <BulkMessageDialog key={m.user?.id ?? "anonymous"} open={Boolean(messageDraft && messageDraft.boardId === m.selected)} onOpenChange={open=>{if(!open)setMessageDraft(null);}} entityType="work" entityIds={[]} workSelection={messageDraft ?? undefined} onCreated={() => { if (!messageDraft?.singleRow) clearSelection(); }} />
       <AdminPageHeader className="mb-4 shrink-0 min-w-0">
         <div>
           <AdminPageTitle>
@@ -646,7 +693,7 @@ export default function WorkPipelines() {
           )}
         </AdminPageActions>
       )}
-      {error && !m.boardDraft && !m.cardDraft && !deleteDraft && notice(error)}
+      {error && !m.boardDraft && !m.cardDraft && !deleteDraft && !activeRowChange && notice(error)}
       {b?.archived && (
         <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <p>{l.archivedHelp}</p>
@@ -753,7 +800,7 @@ export default function WorkPipelines() {
                     type: "multi-select", value: assignment, options: [{ value: "none", label: l.none }, ...people.map(person => ({ value: String(person.id), label: person.name }))],
                     onChange: values => { clearSelection(); setAssignment(values); },
                   }} />
-                  <TableHead>{m.t("common.actions")}</TableHead>
+                  <TableHead className="text-end">{m.t("common.actions")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -797,15 +844,43 @@ export default function WorkPipelines() {
                             : "—"}
                     </TableCell>
                     <TableCell>{m.person(r.document.assigneeId)}</TableCell>
-                    <TableCell>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => m.editCard(r)}
-                      >
-                        <Eye className="w-3 h-3 me-1" />
-                        {l.view}
-                      </Button>
+                    <TableCell className="text-end">
+                      <TableRowActions recordLabel={r.document.title} disabled={m.busy}>
+                        <DropdownMenuItem onSelect={() => m.editCard(r, true)}>
+                          <Eye /> {l.view}
+                        </DropdownMenuItem>
+                        {canSelect && (
+                          <>
+                            <DropdownMenuItem onSelect={() => m.editCard(r)}>
+                              <Pencil /> {m.t("common.edit")}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => openRowChange(r, "assign")}>
+                              <UserPlus /> {assignLabel}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem disabled={b.stages.length < 2} onSelect={() => openRowChange(r, "move")}>
+                              <ArrowRightLeft /> {moveLabel}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => setMessageDraft(singleRecord(r))}>
+                              <MessageCircle /> {translateUi(uiLanguage, "Send Template")}
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                        {r.document.source?.conversationId && (
+                          <DropdownMenuItem asChild>
+                            <a href={"/staff/messages?conversation=" + r.document.source.conversationId}>
+                              <MessageSquare /> {l.inbox}
+                            </a>
+                          </DropdownMenuItem>
+                        )}
+                        {canSelect && m.options.data?.canManage && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDeleteDraft(singleRecord(r))}>
+                              <Trash2 /> {m.t("common.delete")}
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                      </TableRowActions>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -829,10 +904,44 @@ export default function WorkPipelines() {
           {l.more}
         </Button>
       )}
-      <AlertDialog open={Boolean(deleteDraft)} onOpenChange={(open) => { if (!open && !m.busy) setDeleteDraft(null); }}>
+      <Dialog open={Boolean(activeRowChange)} onOpenChange={open => { if (!open && !m.busy) setRowChange(null); }}>
+        <DialogContent className="sm:max-w-sm" closeLabel={m.t("common.close")}>
+          {activeRowChange && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{activeRowChange.kind === "move" ? moveLabel : assignLabel}</DialogTitle>
+              </DialogHeader>
+              <p className="break-words text-sm text-muted-foreground">{activeRowChange.row.document.title}</p>
+              {m.error && <p role="alert" className="text-sm text-destructive">{m.error}</p>}
+              <form onSubmit={event => { event.preventDefault(); saveRowChange(); }} className="space-y-4">
+                <Select value={activeRowChange.value} disabled={m.busy} onValueChange={value => setRowChange({ ...activeRowChange, value })}>
+                  <SelectTrigger aria-label={activeRowChange.kind === "move" ? l.stage : l.assignee}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {activeRowChange.kind === "move" ? b?.stages.map(stage => (
+                      <SelectItem key={stage.id} value={stage.id}>{stage.name}</SelectItem>
+                    )) : (
+                      <>
+                        <SelectItem value="none">{l.none}</SelectItem>
+                        {people.map(person => <SelectItem key={person.id} value={String(person.id)}>{person.name}</SelectItem>)}
+                      </>
+                    )}
+                  </SelectContent>
+                </Select>
+                <DialogFooter>
+                  <Button type="button" variant="outline" disabled={m.busy} onClick={() => setRowChange(null)}>{l.cancel}</Button>
+                  <Button type="submit" disabled={m.busy || activeRowChange.value === rowChangeValue(activeRowChange.row, activeRowChange.kind)}>{l.save}</Button>
+                </DialogFooter>
+              </form>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+      <AlertDialog open={Boolean(deleteDraft?.boardId === m.selected && canSelect)} onOpenChange={(open) => { if (!open && !m.busy) setDeleteDraft(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{m.t("common.deleteSelected", { n: deleteDraft?.cards.length ?? 0 })}</AlertDialogTitle>
+            <AlertDialogTitle>{deleteDraft?.singleRow ? m.t("common.delete") : m.t("common.deleteSelected", { n: deleteDraft?.cards.length ?? 0 })}</AlertDialogTitle>
             <AlertDialogDescription>{m.t("workPipelines.deleteRecordsHelp")}</AlertDialogDescription>
           </AlertDialogHeader>
           {m.error && notice(m.error)}
@@ -1177,7 +1286,7 @@ export default function WorkPipelines() {
         >
           <DialogHeader className="text-start sm:text-start">
             <DialogTitle>
-              {b?.archived ? m.cardDraft?.document.title : m.cardDraft?.revision ? l.editRecord : l.addRecord}
+              {cardViewOnly ? m.cardDraft?.document.title : m.cardDraft?.revision ? l.editRecord : l.addRecord}
             </DialogTitle>
           </DialogHeader>
           {m.cardDraft && b && (
@@ -1189,7 +1298,7 @@ export default function WorkPipelines() {
               className="space-y-4"
             >
               {m.error && notice(m.error)}
-              <fieldset disabled={b.archived || m.busy} className="min-w-0 space-y-4">
+              <fieldset disabled={cardViewOnly || m.busy} className="min-w-0 space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="record-name">{l.recordName}</Label>
                   <Input
@@ -1216,7 +1325,7 @@ export default function WorkPipelines() {
                     <PhoneInput
                       id="record-phone"
                       name="phone"
-                      disabled={m.busy}
+                      disabled={cardViewOnly || m.busy}
                       value={m.cardDraft.document.phone}
                       onChange={(phone) => m.cardEdit({ phone })}
                     />
@@ -1285,7 +1394,7 @@ export default function WorkPipelines() {
                   lang={m.lang}
                   person={m.person}
                   busy={m.busy}
-                  disabled={b.archived}
+                  disabled={cardViewOnly}
                   people={(m.options.data?.people ?? []).filter(
                     (p) => p.id === b.createdBy || b.memberIds.includes(p.id),
                   )}
@@ -1300,15 +1409,13 @@ export default function WorkPipelines() {
                   disabled={m.busy}
                   onClick={() => m.setCardDraft(null)}
                 >
-                  {l.cancel}
+                  {cardViewOnly ? m.t("common.close") : l.cancel}
                 </Button>
-                <Button
-                  type="submit"
-                  className="rounded-full"
-                  disabled={m.busy || b.archived}
-                >
-                  {m.busy ? l.loading : l.save}
-                </Button>
+                {!cardViewOnly && (
+                  <Button type="submit" className="rounded-full" disabled={m.busy}>
+                    {m.busy ? l.loading : l.save}
+                  </Button>
+                )}
               </DialogFooter>
             </form>
           )}

@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
 import { ColumnHeader } from "@/components/ui/column-header";
 import { BulkSelectionBar } from "@/components/BulkActionBar";
@@ -462,13 +464,22 @@ export default function ContractTemplatesPage() {
                       {!tpl.isActive && <Badge variant="secondary">{t("contractTemplates.statusInactive")}</Badge>}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-right space-x-2">
-                    <Button size="sm" variant="outline" title={previewLabel} aria-label={`${previewLabel}: ${tpl.name}`} onClick={() => setPreviewTemplate(tpl)}><Eye className="w-4 h-4" /></Button>
-                    <Button size="sm" variant="ghost" onClick={() => openEdit(tpl)}><Edit className="w-4 h-4" /></Button>
-                    {tpl.publicationStatus === "draft" && <Button size="sm" variant="outline" title={translateUi(uiLanguage, "Submit for review")} onClick={() => workflowAction(tpl, "submit-review")}><Send className="w-4 h-4" /></Button>}
-                    {(["draft", "review_pending"] as const).includes(tpl.publicationStatus as any) && <Button size="sm" variant="outline" title={translateUi(uiLanguage, "Publish")} onClick={() => workflowAction(tpl, "publish")}><CheckCircle2 className="w-4 h-4 mr-2" />{translateUi(uiLanguage, "Publish")}</Button>}
-                    {tpl.publicationStatus === "published" && <Button size="sm" variant="outline" title={translateUi(uiLanguage, "Create new version")} onClick={() => workflowAction(tpl, "new-version")}><Copy className="w-4 h-4" /></Button>}
-                    <Button size="sm" variant="ghost" onClick={() => remove(tpl.id)}><Trash2 className="w-4 h-4 text-red-500" /></Button>
+                  <td className="px-4 py-3 text-right">
+                    <TableRowActions recordLabel={tpl.name}>
+                      <DropdownMenuItem onSelect={() => setPreviewTemplate(tpl)}><Eye /> {previewLabel}</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => openEdit(tpl)}><Edit /> {t("common.edit")}</DropdownMenuItem>
+                      {tpl.publicationStatus === "draft" && (
+                        <DropdownMenuItem onSelect={() => workflowAction(tpl, "submit-review")}><Send /> {translateUi(uiLanguage, "Submit for review")}</DropdownMenuItem>
+                      )}
+                      {(["draft", "review_pending"] as const).includes(tpl.publicationStatus as any) && (
+                        <DropdownMenuItem onSelect={() => workflowAction(tpl, "publish")}><CheckCircle2 /> {translateUi(uiLanguage, "Publish")}</DropdownMenuItem>
+                      )}
+                      {tpl.publicationStatus === "published" && (
+                        <DropdownMenuItem onSelect={() => workflowAction(tpl, "new-version")}><Copy /> {translateUi(uiLanguage, "Create new version")}</DropdownMenuItem>
+                      )}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => remove(tpl.id)}><Trash2 /> {t("common.delete")}</DropdownMenuItem>
+                    </TableRowActions>
                   </td>
                 </tr>
               ))}

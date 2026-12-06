@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { ColumnHeader } from "@/components/ui/column-header";
 import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
 import { BulkSelectionBar } from "@/components/BulkActionBar";
@@ -440,26 +442,32 @@ export default function ContractsPage() {
                       <td className="px-4 py-3"><Badge variant={STATUS_LABELS[s.status]?.tone}>{STATUS_LABELS[s.status]?.label || s.status}</Badge></td>
                       <td className="px-4 py-3 text-xs text-muted-foreground">{s.openedAt ? fmtDateTime(s.openedAt) : "-"}</td>
                       <td className="px-4 py-3 text-xs text-muted-foreground">{fmtDateTime(s.expiresAt)}</td>
-                      <td className="px-4 py-3 text-right space-x-1">
-                        {s.status !== "signed" && s.status !== "revoked" && (
-                          <>
-                            <Button size="sm" variant="ghost" title={t("contracts.actionResend")} onClick={() => resend(s.id)}><RotateCw className="w-4 h-4" /></Button>
-                            <Button size="sm" variant="ghost" title={t("contracts.actionRevoke")} onClick={() => revoke(s.id)}><Ban className="w-4 h-4 text-red-500" /></Button>
-                          </>
-                        )}
-                        {s.isPrimaryOnboarding && (s.status === "expired" || s.status === "revoked") && s.agentId && (
-                          <Button size="sm" variant="outline" title={t("contracts.actionResendOnboarding")} onClick={() => resendOnboarding(s.agentId!)}>
-                            <RotateCw className="w-3.5 h-3.5 mr-1" /> {t("contracts.resendOnboardingShort")}
-                          </Button>
-                        )}
-                        <Button
-                          size="sm" variant="ghost"
-                          title={canDelete ? t("common.delete") : t("contracts.cannotDeleteSigned")}
-                          onClick={() => deleteSession(s.id)}
-                          disabled={!canDelete}
-                        >
-                          <Trash2 className={`w-4 h-4 ${canDelete ? "text-red-500" : "text-muted-foreground"}`} />
-                        </Button>
+                      <td className="px-4 py-3 text-right">
+                        <TableRowActions recordLabel={s.signerName || s.signerEmail}>
+                          {canDelete && (
+                            <>
+                              <DropdownMenuItem onSelect={() => resend(s.id)}>
+                                <RotateCw /> {t("contracts.actionResend")}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => revoke(s.id)}>
+                                <Ban /> {t("contracts.actionRevoke")}
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                          {s.isPrimaryOnboarding && (s.status === "expired" || s.status === "revoked") && s.agentId && (
+                            <DropdownMenuItem onSelect={() => resendOnboarding(s.agentId!)}>
+                              <RotateCw /> {t("contracts.actionResendOnboarding")}
+                            </DropdownMenuItem>
+                          )}
+                          {canDelete && <DropdownMenuSeparator />}
+                          <DropdownMenuItem
+                            className="text-destructive focus:text-destructive"
+                            disabled={!canDelete}
+                            onSelect={() => deleteSession(s.id)}
+                          >
+                            <Trash2 /> {canDelete ? t("common.delete") : t("contracts.cannotDeleteSigned")}
+                          </DropdownMenuItem>
+                        </TableRowActions>
                       </td>
                     </tr>
                   );
@@ -495,30 +503,18 @@ export default function ContractsPage() {
                   <td className="px-4 py-3 text-xs text-muted-foreground">{fmtDate(c.signedAt)}</td>
                   <td className="px-4 py-3 text-xs font-mono text-muted-foreground">{c.evidenceHash ? c.evidenceHash.slice(0, 16) + "…" : "—"}</td>
                   <td className="px-4 py-3 text-right">
-                    {!c.pdfObjectKey && !c.evidenceHash && <Button
-                      size="sm"
-                      variant="ghost"
-                      title={t("signedContract.regenerate")}
-                      aria-label={t("signedContract.regenerate")}
-                      disabled={regeneratingId === c.id}
-                      onClick={() => regeneratePdf(c.id)}
-                    >
-                      {regeneratingId === c.id
-                        ? <Loader2 className="w-4 h-4 animate-spin" />
-                        : <RotateCw className="w-4 h-4" />}
-                    </Button>}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      title={t("signedContract.download")}
-                      aria-label={t("signedContract.download")}
-                      disabled={downloadingId === c.id}
-                      onClick={() => downloadSignedPdf(c.id)}
-                    >
-                      {downloadingId === c.id
-                        ? <Loader2 className="w-4 h-4 animate-spin" />
-                        : <Download className="w-4 h-4" />}
-                    </Button>
+                    <TableRowActions recordLabel={c.signerName || c.signerEmail}>
+                      {!c.pdfObjectKey && !c.evidenceHash && (
+                        <DropdownMenuItem disabled={regeneratingId === c.id} onSelect={() => regeneratePdf(c.id)}>
+                          {regeneratingId === c.id ? <Loader2 className="animate-spin" /> : <RotateCw />}
+                          {t("signedContract.regenerate")}
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem disabled={downloadingId === c.id} onSelect={() => downloadSignedPdf(c.id)}>
+                        {downloadingId === c.id ? <Loader2 className="animate-spin" /> : <Download />}
+                        {t("signedContract.download")}
+                      </DropdownMenuItem>
+                    </TableRowActions>
                   </td>
                 </tr>
               ))}

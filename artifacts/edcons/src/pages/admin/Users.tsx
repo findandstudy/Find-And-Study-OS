@@ -1,3 +1,4 @@
+import { TableRowActions } from "@/components/TableRowActions";
 import { clearAuthCache } from "@/lib/auth-cache";
 import { AdminPageHeader, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
@@ -17,11 +18,9 @@ import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  Search, Users, UserPlus, Shield, MoreHorizontal, Mail, Edit2,
+  Search, Users, UserPlus, Shield, Mail, Edit2,
   Plus, Trash2, ChevronDown, ChevronRight, Check, X, Eye, Lock,
   Settings2, ShieldCheck, KeyRound, LogIn, ShieldOff, Loader2,
   Phone, IdCard, Camera
@@ -589,45 +588,33 @@ function UsersTab() {
                         {user.isActive ? translateUi(uiLanguage, "Active") : translateUi(uiLanguage, "Inactive")}
                       </Badge>
                     </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-1">
-                        <Button size="icon" variant="ghost" className="w-8 h-8 rounded-lg hover:bg-primary/10 hover:text-primary"
-                          onClick={() => openEditDialog(user)}>
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </Button>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button size="icon" variant="ghost" className="w-8 h-8 rounded-lg">
-                              <MoreHorizontal className="w-3.5 h-3.5" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-56">
-                            <DropdownMenuItem onClick={() => { setPasswordDialog({ userId: user.id, userName: `${user.firstName} ${user.lastName}` }); setNewPassword(""); }}>
-                              <KeyRound className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Set Password")} </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => handleImpersonate(user)}>
-                              <LogIn className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Login as")} {user.firstName}
-                            </DropdownMenuItem>
-                            {["super_admin", "admin", "manager", "staff", "consultant", "editor", "accountant"].includes(user.role) && (
-                              <DropdownMenuItem asChild>
-                                <Link href={`/admin/staff-cards/${user.id}`} className="cursor-pointer">
-                                  <IdCard className="w-4 h-4 mr-2" /> {t("staffCards.openInUsers")}
-                                </Link>
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => handleToggleStatus(user)}>
-                              {user.isActive ? (
-                                <><ShieldOff className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Deactivate")}</>
-                              ) : (
-                                <><ShieldCheck className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Activate")}</>
-                              )}
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => handleDelete(user.id)}>
-                              <Trash2 className="w-4 h-4 mr-2" /><UiText text={"Delete"} /></DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
+                    <td className="px-6 py-4 text-end">
+                      <TableRowActions recordLabel={[user.firstName, user.lastName].filter(Boolean).join(" ") || user.email}>
+                        <DropdownMenuItem onSelect={() => openEditDialog(user)}><Edit2 /> {t("common.edit")}</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => { setPasswordDialog({ userId: user.id, userName: `${user.firstName} ${user.lastName}` }); setNewPassword(""); }}>
+                          <KeyRound className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Set Password")} </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handleImpersonate(user)}>
+                          <LogIn className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Login as")} {user.firstName}
+                        </DropdownMenuItem>
+                        {["super_admin", "admin", "manager", "staff", "consultant", "editor", "accountant"].includes(user.role) && (
+                          <DropdownMenuItem asChild>
+                            <Link href={`/admin/staff-cards/${user.id}`} className="cursor-pointer">
+                              <IdCard className="w-4 h-4 mr-2" /> {t("staffCards.openInUsers")}
+                            </Link>
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onClick={() => handleToggleStatus(user)}>
+                          {user.isActive ? (
+                            <><ShieldOff className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Deactivate")}</>
+                          ) : (
+                            <><ShieldCheck className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Activate")}</>
+                          )}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => handleDelete(user.id)}>
+                          <Trash2 className="w-4 h-4 mr-2" /><UiText text={"Delete"} /></DropdownMenuItem>
+                      </TableRowActions>
                     </td>
                   </tr>
                 );

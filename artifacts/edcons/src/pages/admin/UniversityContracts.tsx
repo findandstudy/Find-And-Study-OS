@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { customFetch } from "@workspace/api-client-react";
@@ -642,9 +644,12 @@ export default function UniversityContractsPage({ openId }: Props = {}) {
                           </Button>
                         ) : <span className="text-muted-foreground">-</span>}
                       </td>
-                      <td className="px-4 py-3 text-right space-x-1">
-                        <Button variant="ghost" size="sm" onClick={() => openEdit(c)}><Edit className="w-4 h-4" /></Button>
-                        <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(c)}><Trash2 className="w-4 h-4 text-red-600" /></Button>
+                      <td className="px-4 py-3 text-right">
+                        <TableRowActions recordLabel={c.universityName}>
+                          <DropdownMenuItem onSelect={() => openEdit(c)}><Edit /> {t("common.edit")}</DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setConfirmDelete(c)}><Trash2 /> {t("common.delete")}</DropdownMenuItem>
+                        </TableRowActions>
                       </td>
                     </tr>
                   );

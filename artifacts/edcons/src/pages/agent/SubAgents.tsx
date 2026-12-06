@@ -1,3 +1,4 @@
+import { TableRowActions } from "@/components/TableRowActions";
 import { clearAuthCache } from "@/lib/auth-cache";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useRef } from "react";
@@ -20,12 +21,9 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  } from "@/components/ui/dropdown-menu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,7 +38,6 @@ import {
   Users,
   Plus,
   Search,
-  MoreHorizontal,
   Edit,
   Trash2,
   KeyRound,
@@ -497,37 +494,30 @@ export default function AgentSubAgents() {
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon" className="h-8 w-8">
-                                <MoreHorizontal className="w-4 h-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-48">
-                              {sa.email && (
-                                <DropdownMenuItem onClick={() => handleLoginAs(sa)}>
-                                  <LogIn className="w-4 h-4 mr-2" /> {t("subAgentsPage.loginAs")}
-                                </DropdownMenuItem>
+                          <TableRowActions recordLabel={[sa.firstName, sa.lastName].filter(Boolean).join(" ")}>
+                            {sa.email && (
+                              <DropdownMenuItem onClick={() => handleLoginAs(sa)}>
+                                <LogIn className="w-4 h-4 mr-2" /> {t("subAgentsPage.loginAs")}
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuItem onClick={() => openEdit(sa)}>
+                              <Edit className="w-4 h-4 mr-2" /> {t("subAgentsPage.editDetails")}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => openPassword(sa)}>
+                              <KeyRound className="w-4 h-4 mr-2" /> {t("subAgentsPage.setPassword")}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => handleToggleStatus(sa)}>
+                              {sa.status === "active" ? (
+                                <><UserX className="w-4 h-4 mr-2" /> {t("subAgentsPage.deactivate")}</>
+                              ) : (
+                                <><UserCheck className="w-4 h-4 mr-2" /> {t("subAgentsPage.activate")}</>
                               )}
-                              <DropdownMenuItem onClick={() => openEdit(sa)}>
-                                <Edit className="w-4 h-4 mr-2" /> {t("subAgentsPage.editDetails")}
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => openPassword(sa)}>
-                                <KeyRound className="w-4 h-4 mr-2" /> {t("subAgentsPage.setPassword")}
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => handleToggleStatus(sa)}>
-                                {sa.status === "active" ? (
-                                  <><UserX className="w-4 h-4 mr-2" /> {t("subAgentsPage.deactivate")}</>
-                                ) : (
-                                  <><UserCheck className="w-4 h-4 mr-2" /> {t("subAgentsPage.activate")}</>
-                                )}
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem onClick={() => openDelete(sa)} className="text-destructive focus:text-destructive">
-                                <Trash2 className="w-4 h-4 mr-2" /> {t("common.delete")}
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onClick={() => openDelete(sa)} className="text-destructive focus:text-destructive">
+                              <Trash2 className="w-4 h-4 mr-2" /> {t("common.delete")}
+                            </DropdownMenuItem>
+                          </TableRowActions>
                         </td>
                       </tr>
                     ))}

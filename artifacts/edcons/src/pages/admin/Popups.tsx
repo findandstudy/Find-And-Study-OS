@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { ColumnHeader } from "@/components/ui/column-header";
 import { Table } from "@/components/ui/table";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
@@ -270,22 +272,15 @@ export default function PopupsPage() {
                     {formatDate(p.createdAt)}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <div className="flex items-center justify-end gap-1">
-                      <Button
-                        size="icon" variant="ghost" className="h-7 w-7"
-                        onClick={() => openEdit(p)}
-                        data-testid={`button-edit-${p.id}`}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </Button>
-                      <Button
-                        size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
-                        onClick={() => confirmDelete(p)}
-                        data-testid={`button-delete-${p.id}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
+                    <TableRowActions recordLabel={p.title}>
+                      <DropdownMenuItem onSelect={() => openEdit(p)} data-testid={'button-edit-' + p.id}>
+                        <Pencil /> {translateUi(uiLanguage, "Edit")}
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => confirmDelete(p)} data-testid={'button-delete-' + p.id}>
+                        <Trash2 /> {translateUi(uiLanguage, "Delete")}
+                      </DropdownMenuItem>
+                    </TableRowActions>
                   </td>
                 </tr>
               ))}

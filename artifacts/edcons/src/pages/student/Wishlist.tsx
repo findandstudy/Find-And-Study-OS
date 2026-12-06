@@ -1,3 +1,4 @@
+import { TableRowActions } from "@/components/TableRowActions";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
@@ -8,7 +9,6 @@ import {
   ExternalLink,
   LayoutGrid,
   List,
-  MoreHorizontal,
   ArrowUp,
   ArrowDown,
   Download,
@@ -30,9 +30,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
@@ -359,7 +356,7 @@ export function StudentWishlistContent({ userId, currentUser }: { userId: number
       if (actor.current === owner) setPdfBusy(false);
     }
   };
-  const actions = (p: WishlistProgram) => {
+  const actions = (p: WishlistProgram, applicationProgram?: Program) => {
     const ids = filterWishlist(
         programs,
         search,
@@ -371,43 +368,37 @@ export function StudentWishlistContent({ userId, currentUser }: { userId: number
       ).map((row) => row.id),
       index = ids.indexOf(p.id);
     return (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            disabled={busy}
-            aria-label={`${t("common.actions")}: ${p.name}`}
-          >
-            <MoreHorizontal className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={() => details(p)}>
-            <ExternalLink className="me-2 size-4" />
-            {t("studentWishlist.viewDetails")}
-          </DropdownMenuItem>
-          <DropdownMenuItem disabled={index <= 0} onClick={() => move(p, -1)}>
-            <ArrowUp className="me-2 size-4" />
-            {t("columnSettings.moveUp")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={index < 0 || index === ids.length - 1}
-            onClick={() => move(p, 1)}
-          >
-            <ArrowDown className="me-2 size-4" />
-            {t("columnSettings.moveDown")}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            className="text-destructive"
-            onClick={() => setRemovePlan([p])}
-          >
-            <Trash2 className="me-2 size-4" />
-            {t("studentWishlist.removeFromWishlist")}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <TableRowActions recordLabel={p.name} disabled={busy}>
+        {applicationProgram && (
+          <>
+            <DropdownMenuItem onSelect={() => setInfoProgram(applicationProgram)}><Info /> {translateUi(lang, "Details")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setApplyProgram(applicationProgram)}><Send /> {t("courseFinderPage.apply")}</DropdownMenuItem>
+          </>
+        )}
+        <DropdownMenuItem onClick={() => details(p)}>
+          <ExternalLink className="me-2 size-4" />
+          {t("studentWishlist.viewDetails")}
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={index <= 0} onClick={() => move(p, -1)}>
+          <ArrowUp className="me-2 size-4" />
+          {t("columnSettings.moveUp")}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={index < 0 || index === ids.length - 1}
+          onClick={() => move(p, 1)}
+        >
+          <ArrowDown className="me-2 size-4" />
+          {t("columnSettings.moveDown")}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          className="text-destructive"
+          onClick={() => setRemovePlan([p])}
+        >
+          <Trash2 className="me-2 size-4" />
+          {t("studentWishlist.removeFromWishlist")}
+        </DropdownMenuItem>
+      </TableRowActions>
     );
   };
   const picker = (p: WishlistProgram) => (
@@ -653,11 +644,7 @@ export function StudentWishlistContent({ userId, currentUser }: { userId: number
                     </TableCell>
                     <TableCell className="p-3"><div className="flex flex-wrap gap-1">{p.intakes ? p.intakes.split(",").map(value => <Badge key={value} variant="outline" className="rounded-full text-[10px]">{value.trim()}</Badge>) : "—"}</div></TableCell>
                     <TableCell className="p-3">{p.universityStatus ? <span className="flex items-center gap-1.5 text-[11px]"><span className={`size-2 rounded-full ${p.universityStatus === "open" ? "bg-emerald-500" : "bg-amber-500"}`} />{p.universityStatus === "open" ? translateUi(lang, "Open") : translateUi(lang, "Closed")}</span> : "—"}</TableCell>
-                    <TableCell className="p-3"><div className="flex items-center justify-center gap-1">
-                      <Button variant="ghost" size="icon" aria-label={`${t("studentWishlist.viewDetails")}: ${p.name}`} onClick={() => setInfoProgram(p)}><Info className="size-3.5" /></Button>
-                      <Button variant="ghost" size="icon" aria-label={`${t("courseFinderPage.apply")}: ${p.name}`} onClick={() => setApplyProgram(p)}><Send className="size-3.5 text-primary" /></Button>
-                      {actions(p)}
-                    </div></TableCell>
+                    <TableCell className="p-3 text-end">{actions(p, p)}</TableCell>
                   </TableRow>)}
                 </TableBody>
               </Table>

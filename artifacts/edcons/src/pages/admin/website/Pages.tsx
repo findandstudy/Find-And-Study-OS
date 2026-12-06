@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -174,11 +176,23 @@ export default function WebsitePages() {
     anchor.click();
     URL.revokeObjectURL(href);
   };
-  const CmsActions = ({ page }: { page: WebsitePage }) => <div className="flex flex-wrap justify-end gap-1.5">
-    <Button size="sm" onClick={() => requestLeave(() => setLocation(`/admin/website/pages/${page.id}/edit`))} aria-label={copy(`Edit ${page.title}`, `${page.title} sayfasını düzenle`)}><Edit className="me-1 h-4 w-4" />{copy("Edit page", "Düzenle")}</Button>
-    {page.template === "blog" && <Button size="sm" variant="secondary" onClick={() => requestLeave(() => setArea("blog"))}><FileText className="me-1 h-4 w-4" />{copy("Manage posts", "Yazıları yönet")}</Button>}
-    {canOpenManagedPage(page) ? <Button asChild size="sm" variant="outline"><a href={managedPagePublicPath(page)} target="_blank" rel="noopener noreferrer" aria-label={copy(`Open ${page.title} in a new tab`, `${page.title} sayfasını yeni sekmede aç`)}><ExternalLink className="me-1 h-4 w-4" />{copy("Open", "Aç")}</a></Button> : <Button size="sm" variant="outline" disabled title={copy("Publish this custom page before opening its public route.", "Bu özel sayfanın public adresini açmak için önce yayınlayın.")}><ExternalLink className="me-1 h-4 w-4" />{copy("Not public", "Public değil")}</Button>}
-  </div>;
+  const CmsActions = ({ page }: { page: WebsitePage }) => (
+    <TableRowActions recordLabel={page.title}>
+      <DropdownMenuItem onSelect={() => requestLeave(() => setLocation('/admin/website/pages/' + page.id + '/edit'))}>
+        <Edit /> {copy("Edit page", "Düzenle")}
+      </DropdownMenuItem>
+      {page.template === "blog" && (
+        <DropdownMenuItem onSelect={() => requestLeave(() => setArea("blog"))}><FileText /> {copy("Manage posts", "Yazıları yönet")}</DropdownMenuItem>
+      )}
+      {canOpenManagedPage(page) ? (
+        <DropdownMenuItem asChild>
+          <a href={managedPagePublicPath(page)} target="_blank" rel="noopener noreferrer"><ExternalLink /> {copy("Open", "Aç")}</a>
+        </DropdownMenuItem>
+      ) : (
+        <DropdownMenuItem disabled><ExternalLink /> {copy("Not public", "Public değil")}</DropdownMenuItem>
+      )}
+    </TableRowActions>
+  );
 
   return (
       <div className="min-w-0 w-full space-y-5 overflow-x-clip">

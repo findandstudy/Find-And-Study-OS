@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { preserveEmbedPipeline } from "@/lib/embedWidgetConfiguration";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
@@ -117,6 +119,7 @@ export default function Embeds() {
   const [editWidget, setEditWidget] = useState<Widget | null>(null);
   const [codeDialog, setCodeDialog] = useState<Widget | null>(null);
   const [viewWidget, setViewWidget] = useState<Widget | null>(null);
+  const [deleteWidget, setDeleteWidget] = useState<Widget | null>(null);
   const [subTab, setSubTab] = useState<string>("submissions");
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [search, setSearch] = useState("");
@@ -389,21 +392,19 @@ export default function Embeds() {
                             </Badge>
                           </TableCell>
                           <TableCell className="text-right">
-                            <div className="flex justify-end gap-1">
-                              <Button size="icon" variant="ghost" title={translateUi(uiLanguage, "View submissions")}
-                                onClick={() => { setViewWidget(w); setSubPage(1); }}>
-                                <Eye className="w-4 h-4" />
-                              </Button>
-                              <Button size="icon" variant="ghost" title={translateUi(uiLanguage, "Embed code")}
-                                onClick={() => setCodeDialog(w)}>
-                                <Code2 className="w-4 h-4" />
-                              </Button>
-                              <Button size="icon" variant="ghost" title={translateUi(uiLanguage, "Edit")}
-                                onClick={() => { setEditWidget(w); setDialogOpen(true); }}>
-                                <Edit2 className="w-4 h-4" />
-                              </Button>
-                              <DeleteWidgetBtn id={w.id} name={w.name} onDone={() => qc.invalidateQueries({ queryKey: ["embed-widgets"] })} />
-                            </div>
+                            <TableRowActions recordLabel={w.name}>
+                              <DropdownMenuItem onSelect={() => { setViewWidget(w); setSubPage(1); }}>
+                                <Eye /> {translateUi(uiLanguage, "View submissions")}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => setCodeDialog(w)}><Code2 /> {translateUi(uiLanguage, "Embed code")}</DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => { setEditWidget(w); setDialogOpen(true); }}>
+                                <Edit2 /> {translateUi(uiLanguage, "Edit")}
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDeleteWidget(w)}>
+                                <Trash2 /> {translateUi(uiLanguage, "Delete")}
+                              </DropdownMenuItem>
+                            </TableRowActions>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -428,6 +429,15 @@ export default function Embeds() {
           </Card>
         )}
 
+        {deleteWidget && (
+          <DeleteWidgetDialog
+            key={deleteWidget.id}
+            id={deleteWidget.id}
+            name={deleteWidget.name}
+            onClose={() => setDeleteWidget(null)}
+            onDone={() => qc.invalidateQueries({ queryKey: ["embed-widgets"] })}
+          />
+        )}
         <WidgetFormDialog
           open={dialogOpen}
           onClose={() => { setDialogOpen(false); setEditWidget(null); }}
@@ -1540,34 +1550,28 @@ curl "${programsEndpoint}?country=Turkey&level=Bachelor&language=English&page=1&
   );
 }
 
-function DeleteWidgetBtn({ id, name, onDone }: { id: number; name: string; onDone: () => void }) {
+function DeleteWidgetDialog({ id, name, onClose, onDone }: { id: number; name: string; onClose: () => void; onDone: () => void }) {
   const { lang: uiLanguage } = useUiLanguage();
-  const [open, setOpen] = useState(false);
   const { toast } = useToast();
   const del = useMutation({
     mutationFn: () => customFetch(`${API_BASE}/embed/widgets/${id}`, { method: "DELETE" }),
-    onSuccess: () => { toast({ title: translateUi(uiLanguage, "Widget deleted") }); onDone(); setOpen(false); },
+    onSuccess: () => { toast({ title: translateUi(uiLanguage, "Widget deleted") }); onDone(); onClose(); },
     onError: () => toast({ title: translateUi(uiLanguage, "Failed to delete"), variant: "destructive" }),
   });
   return (
-    <>
-      <Button size="icon" variant="ghost" title={translateUi(uiLanguage, "Delete")} onClick={() => setOpen(true)}>
-        <Trash2 className="w-4 h-4 text-destructive" />
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open onOpenChange={open => { if (!open && !del.isPending) onClose(); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{translateUi(uiLanguage, "Delete Widget")}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground"> {translateUi(uiLanguage, "Are you sure you want to delete")} <strong>{name}</strong>{translateUi(uiLanguage, "? This cannot be undone.")} </p>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>{translateUi(uiLanguage, "Cancel")}</Button>
+            <Button variant="outline" onClick={onClose} disabled={del.isPending}>{translateUi(uiLanguage, "Cancel")}</Button>
             <Button variant="destructive" onClick={() => del.mutate()} disabled={del.isPending}>
               {del.isPending ? translateUi(uiLanguage, "Deleting...") : translateUi(uiLanguage, "Delete")}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
   );
 }

@@ -1,3 +1,4 @@
+import { TableRowActions } from "@/components/TableRowActions";
 import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { FormEvent, useEffect, useMemo, useState } from "react";
@@ -15,7 +16,6 @@ import {
   Languages,
   LayoutGrid,
   List,
-  MoreHorizontal,
   Pencil,
   RefreshCw,
   Search,
@@ -34,12 +34,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  } from "@/components/ui/dropdown-menu";
 import { useI18n } from "@/hooks/use-i18n";
 import { useToast } from "@/hooks/use-toast";
 import { LANGUAGE_META, SUPPORTED_LANGUAGES } from "@/lib/i18n";
@@ -490,143 +487,99 @@ export default function CatalogPagesInventory() {
             ? "Sayfayı oluştur"
             : "Create page";
   const Actions = ({ item }: { item: Item }) => (
-    <div className="flex min-w-[238px] items-center gap-1.5">
-      <Button
-        className="min-w-0 flex-1"
-        variant="default"
-        size="sm"
-        aria-label={`${item.title} ${primaryActionLabel(item)}`}
-        onClick={() => edit(item)}
-      >
-        <Pencil className="me-1.5 h-4 w-4 shrink-0" />
-        <span className="truncate">{primaryActionLabel(item)}</span>
-      </Button>
-      {item.visible && item.canonicalPath ? (
-        <Button
-          asChild
-          variant="outline"
-          size="icon"
-          className="h-9 w-9 shrink-0"
-        >
-          <a
-            href={item.canonicalPath}
-            aria-label={`${item.title} ${tr ? "canlı sayfayı aç" : "open public page"}`}
-            title={tr ? "Sayfayı aç" : "Open page"}
-          >
-            <ExternalLink className="h-4 w-4" />
-          </a>
-        </Button>
-      ) : (
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-9 w-9 shrink-0"
-          disabled
-          title={tr ? "Public rota görünür değil" : "Public route is hidden"}
-        >
-          <ExternalLink className="h-4 w-4" />
-        </Button>
+    <TableRowActions recordLabel={item.title}>
+      <DropdownMenuItem onSelect={() => edit(item)}><Pencil /> {primaryActionLabel(item)}</DropdownMenuItem>
+      {item.visible && item.canonicalPath && (
+        <DropdownMenuItem asChild>
+          <a href={item.canonicalPath}><ExternalLink /> {tr ? "Sayfayı aç" : "Open page"}</a>
+        </DropdownMenuItem>
       )}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-9 w-9 shrink-0"
-            aria-label={`${item.title} ${tr ? "diğer işlemler" : "more actions"}`}
+      <DropdownMenuItem asChild>
+        <a
+          href={item.sourceEditPath}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <Database className="me-2 h-4 w-4" />
+          {tr ? translateUi(uiLanguage, "Katalog kaydını düzenle") : translateUi(uiLanguage, "Edit catalogue record")}
+        </a>
+      </DropdownMenuItem>
+      {item.visible && item.canonicalPath && (
+        <DropdownMenuItem asChild>
+          <a
+            href={`${item.canonicalPath}${item.canonicalPath.includes("?") ? "&" : "?"}templatePreview=1`}
           >
-            <MoreHorizontal className="h-4 w-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-60">
-          <DropdownMenuItem asChild>
-            <a
-              href={item.sourceEditPath}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <Database className="me-2 h-4 w-4" />
-              {tr ? translateUi(uiLanguage, "Katalog kaydını düzenle") : translateUi(uiLanguage, "Edit catalogue record")}
-            </a>
-          </DropdownMenuItem>
-          {item.visible && item.canonicalPath && (
-            <DropdownMenuItem asChild>
-              <a
-                href={`${item.canonicalPath}${item.canonicalPath.includes("?") ? "&" : "?"}templatePreview=1`}
-              >
-                <LayoutGrid className="me-2 h-4 w-4" />
-                {tr ? translateUi(uiLanguage, "Şablon önizlemesi") : translateUi(uiLanguage, "Template preview")}
-              </a>
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuSeparator />
-          {item.locale === "en" ? (
-            <DropdownMenuItem
-              disabled={reapply.isPending}
-              onSelect={() =>
-                reapply.mutate({
-                  sourceIds: [item.sourceId],
-                  locales: [item.locale],
-                  mode: "regenerate",
-                })
-              }
-            >
-              <RefreshCw
-                className={`me-2 h-4 w-4 ${reapply.isPending ? "animate-spin" : ""}`}
-              />
-              {tr
-                ? translateUi(uiLanguage, "İçerik + SEO + görsel taslağı üret")
-                : translateUi(uiLanguage, "Generate content + SEO + image draft")}
-            </DropdownMenuItem>
-          ) : (
-            <DropdownMenuItem
-              disabled={enqueue.isPending}
-              onSelect={() => {
-                if (
-                  window.confirm(
-                    tr
-                      ? `${item.locale.toUpperCase()} çeviri taslağı güncel İngilizce section ve SEO alanlarından yeniden oluşturulsun mu? Canlı sayfa inceleme ve yayınlama yapılana kadar değişmez.`
-                      : `Regenerate the ${item.locale.toUpperCase()} translation draft from the current English sections and SEO? The live page will not change until review and publication.`,
-                  )
-                )
-                  enqueue.mutate({
-                    sourceIds: [item.sourceId],
-                    locales: [item.locale],
-                  });
-              }}
-            >
-              <Languages className="me-2 h-4 w-4" />
-              {tr
-                ? translateUi(uiLanguage, "{value0} section + SEO çevirisi", undefined, { value0: String(item.locale.toUpperCase()) })
-                : translateUi(uiLanguage, "Translate {value0} sections + SEO", undefined, { value0: String(item.locale.toUpperCase()) })}
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem
-            disabled={enqueue.isPending}
-            onSelect={() => {
-              if (
-                window.confirm(
-                  tr
-                    ? "Tüm dil taslakları güncel İngilizce section ve SEO alanlarından yeniden oluşturulsun mu? Canlı sayfalar inceleme ve yayınlama yapılana kadar değişmez."
-                    : "Regenerate every language draft from the current English sections and SEO? Live pages will not change until review and publication.",
-                )
+            <LayoutGrid className="me-2 h-4 w-4" />
+            {tr ? translateUi(uiLanguage, "Şablon önizlemesi") : translateUi(uiLanguage, "Template preview")}
+          </a>
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuSeparator />
+      {item.locale === "en" ? (
+        <DropdownMenuItem
+          disabled={reapply.isPending}
+          onSelect={() =>
+            reapply.mutate({
+              sourceIds: [item.sourceId],
+              locales: [item.locale],
+              mode: "regenerate",
+            })
+          }
+        >
+          <RefreshCw
+            className={`me-2 h-4 w-4 ${reapply.isPending ? "animate-spin" : ""}`}
+          />
+          {tr
+            ? translateUi(uiLanguage, "İçerik + SEO + görsel taslağı üret")
+            : translateUi(uiLanguage, "Generate content + SEO + image draft")}
+        </DropdownMenuItem>
+      ) : (
+        <DropdownMenuItem
+          disabled={enqueue.isPending}
+          onSelect={() => {
+            if (
+              window.confirm(
+                tr
+                  ? `${item.locale.toUpperCase()} çeviri taslağı güncel İngilizce section ve SEO alanlarından yeniden oluşturulsun mu? Canlı sayfa inceleme ve yayınlama yapılana kadar değişmez.`
+                  : `Regenerate the ${item.locale.toUpperCase()} translation draft from the current English sections and SEO? The live page will not change until review and publication.`,
               )
-                enqueue.mutate({
-                  sourceIds: [item.sourceId],
-                  locales: SUPPORTED_LANGUAGES.filter(
-                    (value) => value !== "en",
-                  ),
-                });
-            }}
-          >
-            <Languages className="me-2 h-4 w-4" />
-            {tr
-              ? translateUi(uiLanguage, "Tüm dillerde section + SEO")
-              : translateUi(uiLanguage, "Translate sections + SEO to all languages")}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+            )
+              enqueue.mutate({
+                sourceIds: [item.sourceId],
+                locales: [item.locale],
+              });
+          }}
+        >
+          <Languages className="me-2 h-4 w-4" />
+          {tr
+            ? translateUi(uiLanguage, "{value0} section + SEO çevirisi", undefined, { value0: String(item.locale.toUpperCase()) })
+            : translateUi(uiLanguage, "Translate {value0} sections + SEO", undefined, { value0: String(item.locale.toUpperCase()) })}
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem
+        disabled={enqueue.isPending}
+        onSelect={() => {
+          if (
+            window.confirm(
+              tr
+                ? "Tüm dil taslakları güncel İngilizce section ve SEO alanlarından yeniden oluşturulsun mu? Canlı sayfalar inceleme ve yayınlama yapılana kadar değişmez."
+                : "Regenerate every language draft from the current English sections and SEO? Live pages will not change until review and publication.",
+            )
+          )
+            enqueue.mutate({
+              sourceIds: [item.sourceId],
+              locales: SUPPORTED_LANGUAGES.filter(
+                (value) => value !== "en",
+              ),
+            });
+        }}
+      >
+        <Languages className="me-2 h-4 w-4" />
+        {tr
+          ? translateUi(uiLanguage, "Tüm dillerde section + SEO")
+          : translateUi(uiLanguage, "Translate sections + SEO to all languages")}
+      </DropdownMenuItem>
+    </TableRowActions>
   );
 
   const issueCount = rows.filter((item) => item.issues.length).length;

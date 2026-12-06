@@ -24,6 +24,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { PhoneField, isPhoneFieldValid, toPhoneFieldValue } from "@/components/ui/phone-field";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useDocumentPreview } from "@/components/DocumentPreviewDialog";
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { getPreviewKind, type PreviewTarget } from "@/components/documentPreview";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -1494,27 +1496,23 @@ function LeadDocumentsTab({ docs, firstName, lastName }: {
                 <td className="px-4 py-3 text-muted-foreground">{LEAD_DOC_TYPE_LABELS[doc.type] || doc.type}</td>
                 <td className="px-4 py-3 text-muted-foreground">{formatBytes(doc.sizeBytes)}</td>
                 <td className="px-4 py-3 text-muted-foreground">{formatDate(doc.createdAt, lang, "dateShort")}</td>
-                <td className="px-4 py-3">
-                  <div className="flex items-center justify-end gap-2">
-                    {previewTarget && (
-                      <a
-                        {...getTriggerProps(previewTarget)}
-                        className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 font-medium"
-                        data-testid={`lead-doc-preview-${doc.id}`}
-                      >
-                        <Eye className="w-3.5 h-3.5" /> {t("leadDetailPage.preview")}
-                      </a>
-                    )}
-                    {canPreview && (
-                      <button
-                        onClick={() => downloadLeadDoc(doc, firstName, lastName)}
-                        className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 font-medium"
-                        data-testid={`lead-doc-download-${doc.id}`}
-                      >
-                        <Download className="w-3.5 h-3.5" /> {t("leadDetailPage.download")}
-                      </button>
-                    )}
-                  </div>
+                <td className="px-4 py-3 text-right">
+                  {(previewTarget || canPreview) && (
+                    <TableRowActions recordLabel={doc.name}>
+                      {previewTarget && (
+                        <DropdownMenuItem asChild>
+                          <a {...getTriggerProps(previewTarget)} data-testid={`lead-doc-preview-${doc.id}`}>
+                            <Eye /> {t("leadDetailPage.preview")}
+                          </a>
+                        </DropdownMenuItem>
+                      )}
+                      {canPreview && (
+                        <DropdownMenuItem onSelect={() => downloadLeadDoc(doc, firstName, lastName)} data-testid={`lead-doc-download-${doc.id}`}>
+                          <Download /> {t("leadDetailPage.download")}
+                        </DropdownMenuItem>
+                      )}
+                    </TableRowActions>
+                  )}
                 </td>
               </tr>
             );

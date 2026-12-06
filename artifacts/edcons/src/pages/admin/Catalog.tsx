@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { GradeValueInput } from "@/components/GpaInput";
 import { GradeCatalogPanel } from "@/components/GradeCatalogPanel";
 import { ExamPairInput } from "@/components/ExamScoreInput";
@@ -987,11 +989,12 @@ function CountriesTab() {
                 <td className="px-4 py-2.5">
                   <Badge variant={c.isActive ? "default" : "secondary"} className="text-xs">{c.isActive ? t("common.active") : t("common.inactive")}</Badge>
                 </td>
-                <td className="px-4 py-2.5">
-                  <div className="flex gap-1 justify-end">
-                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setForm(c)}><Pencil className="h-3.5 w-3.5" /></Button>
-                    <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" onClick={() => setDelId(c.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                  </div>
+                <td className="px-4 py-2.5 text-end">
+                  <TableRowActions recordLabel={c.name}>
+                    <DropdownMenuItem onSelect={() => setForm(c)}><Pencil /> {t("common.edit")}</DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDelId(c.id)}><Trash2 /> {t("common.delete")}</DropdownMenuItem>
+                  </TableRowActions>
                 </td>
               </tr>
             ))}
@@ -1398,11 +1401,12 @@ function CitiesTab() {
                 <td className="px-4 py-2.5">
                   <Badge variant={c.isActive ? "default" : "secondary"} className="text-xs">{c.isActive ? t("common.active") : t("common.inactive")}</Badge>
                 </td>
-                <td className="px-4 py-2.5">
-                  <div className="flex gap-1 justify-end">
-                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => void openCity(c)}><Pencil className="h-3.5 w-3.5" /></Button>
-                    <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" onClick={() => setDelId(c.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                  </div>
+                <td className="px-4 py-2.5 text-end">
+                  <TableRowActions recordLabel={c.name}>
+                    <DropdownMenuItem onSelect={() => void openCity(c)}><Pencil /> {t("common.edit")}</DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDelId(c.id)}><Trash2 /> {t("common.delete")}</DropdownMenuItem>
+                  </TableRowActions>
                 </td>
               </tr>
             ))}
@@ -1952,12 +1956,13 @@ function UniversitiesTab() {
                     {!u.isActive && <Badge variant="outline" className="text-xs w-fit text-muted-foreground">{t("common.inactive")}</Badge>}
                   </div>
                 </td>
-                <td className="px-4 py-2.5">
-                  <div className="flex gap-1 justify-end">
-                    <Button size="sm" variant="outline" onClick={() => setOnboardingId(u.id)}>{t("universityOnboarding.title")}</Button>
-                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEditUniversity(u.id)}><Pencil className="h-3.5 w-3.5" /></Button>
-                    <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" onClick={() => setDelId(u.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                  </div>
+                <td className="px-4 py-2.5 text-end">
+                  <TableRowActions recordLabel={u.name}>
+                    <DropdownMenuItem onSelect={() => setOnboardingId(u.id)}><FileText /> {t("universityOnboarding.title")}</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => openEditUniversity(u.id)}><Pencil /> {t("common.edit")}</DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDelId(u.id)}><Trash2 /> {t("common.delete")}</DropdownMenuItem>
+                  </TableRowActions>
                 </td>
               </tr>
             ))}
@@ -3084,11 +3089,12 @@ function ProgramsTab() {
                     {p.isActive ? t("common.active") : t("common.inactive")}
                   </Badge>
                 </td>
-                <td className="px-4 py-2.5">
-                  <div className="flex gap-1 justify-end">
-                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setForm(p)}><Pencil className="h-3.5 w-3.5" /></Button>
-                    <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" onClick={() => setDelId(p.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                  </div>
+                <td className="px-4 py-2.5 text-end">
+                  <TableRowActions recordLabel={p.name}>
+                    <DropdownMenuItem onSelect={() => setForm(p)}><Pencil /> {t("common.edit")}</DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDelId(p.id)}><Trash2 /> {t("common.delete")}</DropdownMenuItem>
+                  </TableRowActions>
                 </td>
               </tr>
             ))}

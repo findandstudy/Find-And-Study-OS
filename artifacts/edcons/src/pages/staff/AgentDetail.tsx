@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
 import { useState } from "react";
 import { useRoute, useLocation } from "wouter";
@@ -165,7 +167,7 @@ export default function AgentDetailPage() {
                           <TableHead>{t("staffAgentDetail.colSource")}</TableHead>
                           <TableHead>{t("staffAgentDetail.colStage")}</TableHead>
                           <TableHead>{t("staffAgentDetail.colProgram")}</TableHead>
-                          <TableHead>{t("common.actions")}</TableHead>
+                          <TableHead className="text-end">{t("common.actions")}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -177,7 +179,13 @@ export default function AgentDetailPage() {
                             <TableCell><Badge variant="outline" className="text-xs">{l.source || "-"}</Badge></TableCell>
                             <TableCell><Badge variant="secondary" className="text-xs">{l.stage || "-"}</Badge></TableCell>
                             <TableCell className="max-w-[250px] text-muted-foreground"><span className="line-clamp-2" title={l.interestedProgram || ""}>{l.interestedProgram || "-"}</span></TableCell>
-                            <TableCell><Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); setLocation(`/staff/leads/${l.id}`); }}>{t("staffAgentDetail.view")}</Button></TableCell>
+                            <TableCell className="text-end">
+                              <TableRowActions recordLabel={[l.firstName, l.lastName].filter(Boolean).join(" ")}>
+                                <DropdownMenuItem onSelect={() => setLocation("/staff/leads/" + l.id)}>
+                                  {t("staffAgentDetail.view")}
+                                </DropdownMenuItem>
+                              </TableRowActions>
+                            </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -202,7 +210,7 @@ export default function AgentDetailPage() {
                           <TableHead>{t("staffAgentDetail.colPhone")}</TableHead>
                           <TableHead>{t("staffAgentDetail.colNationality")}</TableHead>
                           <TableHead>{t("staffAgentDetail.colStage")}</TableHead>
-                          <TableHead>{t("common.actions")}</TableHead>
+                          <TableHead className="text-end">{t("common.actions")}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -213,7 +221,13 @@ export default function AgentDetailPage() {
                             <TableCell className="text-muted-foreground">{s.phone || "-"}</TableCell>
                             <TableCell><Badge variant="outline" className="text-xs">{s.nationality || "-"}</Badge></TableCell>
                             <TableCell><Badge variant="secondary" className="text-xs">{s.stage || "-"}</Badge></TableCell>
-                            <TableCell><Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); setLocation(`/staff/students/${s.id}`); }}>{t("staffAgentDetail.view")}</Button></TableCell>
+                            <TableCell className="text-end">
+                              <TableRowActions recordLabel={[s.firstName, s.lastName].filter(Boolean).join(" ")}>
+                                <DropdownMenuItem onSelect={() => setLocation("/staff/students/" + s.id)}>
+                                  {t("staffAgentDetail.view")}
+                                </DropdownMenuItem>
+                              </TableRowActions>
+                            </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -238,7 +252,7 @@ export default function AgentDetailPage() {
                           <TableHead>{t("staffAgentDetail.colProgram")}</TableHead>
                           <TableHead>{t("staffAgentDetail.colStage")}</TableHead>
                           <TableHead>{t("staffAgentDetail.colCountry")}</TableHead>
-                          <TableHead>{t("common.actions")}</TableHead>
+                          <TableHead className="text-end">{t("common.actions")}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -249,7 +263,13 @@ export default function AgentDetailPage() {
                             <TableCell className="text-muted-foreground max-w-[250px]"><span className="line-clamp-2" title={a.programName || ""}>{a.programName || "-"}</span></TableCell>
                             <TableCell><Badge variant="secondary" className="text-xs">{a.stage || "-"}</Badge></TableCell>
                             <TableCell>{a.country || "-"}</TableCell>
-                            <TableCell><Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); setLocation(`/staff/applications/${a.id}`); }}>{t("staffAgentDetail.view")}</Button></TableCell>
+                            <TableCell className="text-end">
+                              <TableRowActions recordLabel={[a.studentFirstName, a.studentLastName].filter(Boolean).join(" ")}>
+                                <DropdownMenuItem onSelect={() => setLocation("/staff/applications/" + a.id)}>
+                                  {t("staffAgentDetail.view")}
+                                </DropdownMenuItem>
+                              </TableRowActions>
+                            </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>

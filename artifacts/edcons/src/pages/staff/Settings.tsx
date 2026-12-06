@@ -1,3 +1,4 @@
+import { TableRowActions } from "@/components/TableRowActions";
 import { AccountPasswordForm } from "@/components/AccountPasswordForm";
 import { Table } from "@/components/ui/table";
 import { AdminPageDescription, AdminPageTitle } from "@/components/layout/AdminPage";
@@ -39,6 +40,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { NotificationRulesManager } from "@/components/NotificationRulesManager";
@@ -2141,23 +2143,22 @@ function WebToLeadTab() {
                       </Badge>
                     </td>
                     <td className="px-4 py-2.5">
-                      <div className="flex items-center justify-end gap-1">
-                        <Button size="sm" variant="ghost" onClick={() => setCodeFor(w)} title={t("websiteForms.copyCode")}>
-                          <Code className="w-3.5 h-3.5" />
-                        </Button>
-                        {isAdmin && (
-                          <>
-                            <Button size="sm" variant="ghost" onClick={() => setEditing(w)} title={t("common.edit")}>
-                              <Pencil className="w-3.5 h-3.5" />
-                            </Button>
-                            <Button size="sm" variant="ghost" onClick={() => toggleActive(w)} title={w.isActive ? t("websiteForms.disable") : t("websiteForms.enable")}>
-                              {w.isActive ? <PowerOff className="w-3.5 h-3.5" /> : <Power className="w-3.5 h-3.5" />}
-                            </Button>
-                            <Button size="sm" variant="ghost" onClick={() => deleteWidget(w.id)} title={t("common.delete")}>
-                              <Trash2 className="w-3.5 h-3.5 text-red-500" />
-                            </Button>
-                          </>
-                        )}
+                      <div className="text-end">
+                        <TableRowActions recordLabel={w.name}>
+                          <DropdownMenuItem onSelect={() => setCodeFor(w)}><Code /> {t("websiteForms.copyCode")}</DropdownMenuItem>
+                          {isAdmin && (
+                            <>
+                              <DropdownMenuItem onSelect={() => setEditing(w)}><Pencil /> {t("common.edit")}</DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => toggleActive(w)}>
+                                {w.isActive ? <PowerOff /> : <Power />} {w.isActive ? t("websiteForms.disable") : t("websiteForms.enable")}
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => deleteWidget(w.id)}>
+                                <Trash2 /> {t("common.delete")}
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </TableRowActions>
                       </div>
                     </td>
                   </tr>

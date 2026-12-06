@@ -1,3 +1,4 @@
+import { TableRowActions } from "@/components/TableRowActions";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
@@ -19,12 +20,9 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  } from "@/components/ui/dropdown-menu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,7 +37,6 @@ import {
   Users,
   Plus,
   Search,
-  MoreHorizontal,
   Edit,
   Trash2,
   KeyRound,
@@ -240,29 +237,22 @@ export default function AgentTeam() {
                           )}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon" className="h-8 w-8">
-                                <MoreHorizontal className="w-4 h-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem onClick={() => { setSelectedStaff(s); setShowEdit(true); }}>
-                                <Edit className="w-4 h-4 mr-2" /> {t("common.edit")}
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => { setSelectedStaff(s); setShowPassword(true); }}>
-                                <KeyRound className="w-4 h-4 mr-2" /> {t("teamPage.setPassword")}
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => handleToggleStatus(s)}>
-                                {s.isActive ? <UserX className="w-4 h-4 mr-2" /> : <UserCheck className="w-4 h-4 mr-2" />}
-                                {s.isActive ? t("teamPage.deactivate") : t("teamPage.activate")}
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem onClick={() => { setSelectedStaff(s); setShowDelete(true); }} className="text-destructive">
-                                <Trash2 className="w-4 h-4 mr-2" /> {t("common.delete")}
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                          <TableRowActions recordLabel={[s.firstName, s.lastName].filter(Boolean).join(" ")}>
+                            <DropdownMenuItem onClick={() => { setSelectedStaff(s); setShowEdit(true); }}>
+                              <Edit className="w-4 h-4 mr-2" /> {t("common.edit")}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => { setSelectedStaff(s); setShowPassword(true); }}>
+                              <KeyRound className="w-4 h-4 mr-2" /> {t("teamPage.setPassword")}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => handleToggleStatus(s)}>
+                              {s.isActive ? <UserX className="w-4 h-4 mr-2" /> : <UserCheck className="w-4 h-4 mr-2" />}
+                              {s.isActive ? t("teamPage.deactivate") : t("teamPage.activate")}
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onClick={() => { setSelectedStaff(s); setShowDelete(true); }} className="text-destructive">
+                              <Trash2 className="w-4 h-4 mr-2" /> {t("common.delete")}
+                            </DropdownMenuItem>
+                          </TableRowActions>
                         </td>
                       </tr>
                     );

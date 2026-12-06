@@ -146,6 +146,7 @@ export function useWorkPipelines() {
     [busy, setBusy] = useState(false),
     [boardDraft, setBoardDraft] = useState<Row<Board> | null>(null),
     [cardDraft, setCardDraft] = useState<Row<Card> | null>(null),
+    [cardViewOnly, setCardViewOnly] = useState(false),
     [note, setNote] = useState("");
   const feature = useQuery({
     queryKey: ["work-pipeline-feature", user?.id],
@@ -268,6 +269,7 @@ export function useWorkPipelines() {
     if (!b) return;
     setError("");
     setNote("");
+    setCardViewOnly(false);
     setCardDraft({
       revision: 0,
       document: {
@@ -288,9 +290,10 @@ export function useWorkPipelines() {
       },
     });
   };
-  const editCard = (r: Row<Card>) => {
+  const editCard = (r: Row<Card>, viewOnly = false) => {
     setError("");
     setNote("");
+    setCardViewOnly(viewOnly);
     setCardDraft(structuredClone(r));
   };
   const move = (r: Row<Card>, stageId: string) =>
@@ -315,7 +318,7 @@ export function useWorkPipelines() {
     });
   const saveCard = () =>
     run(async () => {
-      if (!cardDraft) return;
+      if (!cardDraft || !b || b.archived || cardViewOnly) return;
       await request(
         `/${selected}/cards${cardDraft.revision ? `/${cardDraft.document.id}` : ""}`,
         cardDraft.revision ? "PUT" : "POST",
@@ -329,7 +332,7 @@ export function useWorkPipelines() {
       await refresh();
     });
   const saveActivity = async (activity: unknown) => {
-    if (!cardDraft || busy) return false;
+    if (!cardDraft || !b || b.archived || cardViewOnly || busy) return false;
     setBusy(true);
     setError("");
     try {
@@ -368,7 +371,10 @@ export function useWorkPipelines() {
     let disposed = false;
     request<Row<Card>>("/" + selected + "/cards/" + encodeURIComponent(id))
       .then((r) => {
-        if (!disposed) setCardDraft(r);
+        if (!disposed) {
+          setCardViewOnly(false);
+          setCardDraft(r);
+        }
       })
       .catch((e) => {
         if (!disposed) setError(workPipelineError(e, t));
@@ -405,6 +411,7 @@ export function useWorkPipelines() {
     boardDraft,
     setBoardDraft,
     cardDraft,
+    cardViewOnly,
     setCardDraft,
     note,
     setNote,

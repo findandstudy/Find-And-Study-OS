@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ApplicantNationalityFilter } from "@/components/ApplicantNationalityFilter";
 import { useApplicantNationality } from "@/hooks/use-applicant-nationality";
 import { ApplicationReviewNotice } from "@/components/ApplicationReviewNotice";
@@ -1503,31 +1505,16 @@ function ProgramListViewBody({ programs, loading, wishlistIds, selectedIds, show
                     )}
                   </td>
                   <td className="p-3">
-                    <div className="flex items-center justify-center gap-1">
+                    <TableRowActions recordLabel={p.name}>
+                      <DropdownMenuItem onSelect={() => onInfo(p)}><Info /> {translateUi(uiLanguage, "Details")}</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => onApply(p)}><Send /> {translateUi(uiLanguage, "Apply")}</DropdownMenuItem>
                       {showWishlist && (
-                        <button
-                          onClick={() => onToggleWishlist(p.id)}
-                          className="p-1.5 rounded-lg hover:bg-muted/80 transition-colors"
-                          title={isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
-                        >
-                          <Heart className={`w-3.5 h-3.5 ${isWishlisted ? "fill-red-500 text-red-500" : "text-muted-foreground"}`} />
-                        </button>
+                        <DropdownMenuItem onSelect={() => onToggleWishlist(p.id)}>
+                          <Heart className={isWishlisted ? "fill-red-500 text-red-500" : ""} />
+                          {isWishlisted ? translateUi(uiLanguage, "Remove from wishlist") : translateUi(uiLanguage, "Add to wishlist")}
+                        </DropdownMenuItem>
                       )}
-                      <button
-                        onClick={() => onInfo(p)}
-                        className="p-1.5 rounded-lg hover:bg-muted/80 transition-colors"
-                        title={translateUi(uiLanguage, "Details")}
-                      >
-                        <Info className="w-3.5 h-3.5 text-muted-foreground" />
-                      </button>
-                      <button
-                        onClick={() => onApply(p)}
-                        className="p-1.5 rounded-lg hover:bg-primary/10 transition-colors"
-                        title={translateUi(uiLanguage, "Apply")}
-                      >
-                        <Send className="w-3.5 h-3.5 text-primary" />
-                      </button>
-                    </div>
+                    </TableRowActions>
                   </td>
                 </tr>
               );

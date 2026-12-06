@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -249,15 +251,11 @@ export function ApiTokensManager({ embedded = false }: { embedded?: boolean } = 
                         </TableCell>
                         <TableCell className="text-end">
                           {status === "active" && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setRevokeTarget(tok)}
-                              data-testid={`button-revoke-${tok.id}`}
-                            >
-                              <Trash2 className="h-4 w-4 me-1.5" />
-                              {t("apiTokens.revoke")}
-                            </Button>
+                            <TableRowActions recordLabel={tok.name}>
+                              <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setRevokeTarget(tok)} data-testid={'button-revoke-' + tok.id}>
+                                <Trash2 /> {t("apiTokens.revoke")}
+                              </DropdownMenuItem>
+                            </TableRowActions>
                           )}
                         </TableCell>
                       </TableRow>

@@ -1,4 +1,6 @@
 import { BulkSelectionBar } from "@/components/BulkActionBar";
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { AdminPageDescription, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
@@ -1286,76 +1288,39 @@ function TasksTabContent() {
                           )}
                         </TableCell>
                         <TableCell className="text-right" onClick={e => e.stopPropagation()}>
-                          <div className="flex items-center justify-end gap-1">
-                            {!showArchived ? (
-                              <>
-                                {next && canManage && (
-                                  <Button
-                                    type="button"
-                                    size="icon"
-                                    variant="ghost"
-                                    className="h-7 w-7"
-                                    title={t(`tasks.advanceTo.${next}`)}
-                                    onClick={() => advanceStatus(task)}
-                                    data-testid={`button-row-advance-${task.id}`}
-                                  >
-                                    <ArrowRight className="w-3.5 h-3.5" />
-                                  </Button>
-                                )}
-                                <Button
-                                  type="button"
-                                  size="icon"
-                                  variant="ghost"
-                                  className="h-7 w-7"
-                                  title={t("tasks.viewNotes")}
-                                  onClick={() => setNotesTask(task)}
-                                  data-testid={`button-row-notes-${task.id}`}
-                                >
-                                  <MessageSquarePlus className="w-3.5 h-3.5" />
-                                </Button>
-                                {canEditThis && (
-                                  <Button
-                                    type="button"
-                                    size="icon"
-                                    variant="ghost"
-                                    className="h-7 w-7"
-                                    title={t("tasks.edit")}
-                                    onClick={() => openEdit(task)}
-                                    data-testid={`button-row-edit-${task.id}`}
-                                  >
-                                    <Pencil className="w-3.5 h-3.5" />
-                                  </Button>
-                                )}
-                                {isAdmin && (
-                                  <Button
-                                    type="button"
-                                    size="icon"
-                                    variant="ghost"
-                                    className="h-7 w-7 text-destructive hover:text-destructive"
-                                    title={t("tasks.archive")}
-                                    onClick={() => archiveTask(task)}
-                                    data-testid={`button-row-archive-${task.id}`}
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </Button>
-                                )}
-                              </>
-                            ) : (
-                              isAdmin && (
-                                <Button
-                                  type="button"
-                                  size="icon"
-                                  variant="ghost"
-                                  className="h-7 w-7"
-                                  title={t("tasks.restore")}
-                                  onClick={() => restoreTask(task)}
-                                  data-testid={`button-row-restore-${task.id}`}
-                                >
-                                  <RotateCcw className="w-3.5 h-3.5" />
-                                </Button>
-                              )
-                            )}
-                          </div>
+                          {(!showArchived || isAdmin) && (
+                            <TableRowActions recordLabel={task.title}>
+                              {showArchived ? (
+                                <DropdownMenuItem onSelect={() => restoreTask(task)} data-testid={`button-row-restore-${task.id}`}>
+                                  <RotateCcw /> {t("tasks.restore")}
+                                </DropdownMenuItem>
+                              ) : (
+                                <>
+                                  {next && canManage && (
+                                    <DropdownMenuItem onSelect={() => advanceStatus(task)} data-testid={`button-row-advance-${task.id}`}>
+                                      <ArrowRight /> {t(`tasks.advanceTo.${next}`)}
+                                    </DropdownMenuItem>
+                                  )}
+                                  <DropdownMenuItem onSelect={() => setNotesTask(task)} data-testid={`button-row-notes-${task.id}`}>
+                                    <MessageSquarePlus /> {t("tasks.viewNotes")}
+                                  </DropdownMenuItem>
+                                  {canEditThis && (
+                                    <DropdownMenuItem onSelect={() => openEdit(task)} data-testid={`button-row-edit-${task.id}`}>
+                                      <Pencil /> {t("tasks.edit")}
+                                    </DropdownMenuItem>
+                                  )}
+                                  {isAdmin && (
+                                    <>
+                                      <DropdownMenuSeparator />
+                                      <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => archiveTask(task)} data-testid={`button-row-archive-${task.id}`}>
+                                        <Trash2 /> {t("tasks.archive")}
+                                      </DropdownMenuItem>
+                                    </>
+                                  )}
+                                </>
+                              )}
+                            </TableRowActions>
+                          )}
                         </TableCell>
                       </TableRow>
                     );

@@ -1,3 +1,5 @@
+import { TableRowActions } from "@/components/TableRowActions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { ColumnHeader } from "@/components/ui/column-header";
 import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
 import { BulkSelectionBar } from "@/components/BulkActionBar";
@@ -302,20 +304,21 @@ export default function SelfFillLinksPage() {
                     <div>{s.lastReminderAt ? translateUi(uiLanguage, "Reminder {value0}", undefined, { value0: String(formatDateTime(lang, s.lastReminderAt)) }) : s.lastSentAt ? formatDateTime(lang, s.lastSentAt) : translateUi(uiLanguage, "Not sent")}</div>
                   </td>
                   <td className="px-4 py-3 text-xs text-muted-foreground">{formatDateTime(lang, s.expiresAt)}</td>
-                  <td className="px-4 py-3 text-right space-x-1">
-                    {s.status !== "signed" && s.status !== "revoked" && (
-                      <>
-                        <Button size="sm" variant="ghost" title={t("selfFill.actions.resend")} onClick={() => resend(s.id)}><RotateCw className="w-4 h-4" /></Button>
-                        <Button size="sm" variant="ghost" title={translateUi(uiLanguage, "Send reminder")} onClick={() => remind(s.id)}><BellRing className="w-4 h-4" /></Button>
-                        <Button size="sm" variant="ghost" title={t("selfFill.actions.revoke")} onClick={() => revoke(s.id)}><Ban className="w-4 h-4 text-red-500" /></Button>
-                      </>
-                    )}
-                    <Button size="sm" variant="ghost" title={t("common.edit")} onClick={() => openEdit(s)} disabled={s.status === "signed"}>
-                      <Pencil className="w-4 h-4" />
-                    </Button>
-                    <Button size="sm" variant="ghost" title={t("common.delete")} onClick={() => deleteSession(s.id)} disabled={s.status === "signed"}>
-                      <Trash2 className={`w-4 h-4 ${s.status !== "signed" ? "text-red-500" : "text-muted-foreground"}`} />
-                    </Button>
+                  <td className="px-4 py-3 text-right">
+                    <TableRowActions recordLabel={s.signerName || s.signerEmail}>
+                      {s.status !== "signed" && s.status !== "revoked" && (
+                        <>
+                          <DropdownMenuItem onSelect={() => resend(s.id)}><RotateCw /> {t("selfFill.actions.resend")}</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => remind(s.id)}><BellRing /> {translateUi(uiLanguage, "Send reminder")}</DropdownMenuItem>
+                          <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => revoke(s.id)}><Ban /> {t("selfFill.actions.revoke")}</DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                        </>
+                      )}
+                      <DropdownMenuItem onSelect={() => openEdit(s)} disabled={s.status === "signed"}><Pencil /> {t("common.edit")}</DropdownMenuItem>
+                      <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => deleteSession(s.id)} disabled={s.status === "signed"}>
+                        <Trash2 /> {t("common.delete")}
+                      </DropdownMenuItem>
+                    </TableRowActions>
                   </td>
                 </tr>
               ))}
