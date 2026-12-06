@@ -58,9 +58,24 @@ try {
     await page.goto(base + (role ? `/${role === "super_admin" ? "staff" : role}/course-finder?enrollmentFee=with` : `/${locale}/programs?enrollmentFee=with`));
     const nationality = page.locator("[data-applicant-nationality] button[role=combobox]");
     const menu=page.locator("[data-nationality-menu]");
+    async function checkMenuAppearance() {
+      const appearance=await menu.evaluate(m=>{
+        const input=m.querySelector("input"), item=m.querySelector('[cmdk-item][data-selected="true"]');
+        const style=getComputedStyle(input), row=item&&getComputedStyle(item);
+        return {rootFontSize:parseFloat(getComputedStyle(document.documentElement).fontSize),outline:style.outlineStyle,focusRing:style.boxShadow,fontSize:style.fontSize,inputHeight:input.getBoundingClientRect().height,
+          rowBackground:row?.backgroundColor,rowFont:row?.fontSize,emptyHasTick:!!m.querySelector('[data-value="__clear_nationality__"] svg')};
+      });
+      assert.equal(appearance.outline,"none","one thin search focus ring, no second outline");
+      assert.notEqual(appearance.focusRing,"none","keyboard focus remains visible with a thin ring");
+      assert.equal(parseFloat(appearance.fontSize),appearance.rootFontSize*.75);assert.equal(appearance.inputHeight,appearance.rootFontSize*1.75);
+      assert.equal(parseFloat(appearance.rowFont),appearance.rootFontSize*.75);
+      assert.ok(/(?:, | \/ )0\.1\)$/.test(appearance.rowBackground),"keyboard row uses pale primary tint, not solid blue");
+      assert.equal(appearance.emptyHasTick,false,"empty nationality is never marked as selected");
+    }
     async function chooseNationality(code) {
       await nationality.click();
       await page.waitForFunction(()=>{const m=document.querySelector("[data-nationality-menu]");return m&&getComputedStyle(m).opacity==="1"&&m.getAnimations().every(a=>a.playState==="finished")});
+      await checkMenuAppearance();
       await page.screenshot({path:`/tmp/course-finder-nationality-browser/menu-${role ?? "public"}-${locale}-${width}.png`});
       const input=menu.locator("input");
       await input.fill(code ? "Paki" : "");
@@ -76,7 +91,12 @@ try {
     assert.equal(await page.locator('[data-applicant-nationality] label .text-destructive').evaluate(element=>element.classList.contains("text-destructive")),true,"required asterisk must use the red design token");
     assert.equal(await page.locator("[data-applicant-nationality] label svg").count(),1,"nationality label has an icon");
     if(!known) {
+      const closedBackground=await nationality.evaluate(e=>getComputedStyle(e).backgroundColor);
       await nationality.click();
+      await page.mouse.move(0,0);
+      await page.waitForFunction(()=>{const m=document.querySelector("[data-nationality-menu]");return m&&m.getAnimations().every(a=>a.playState==="finished")});
+      assert.equal(await nationality.evaluate(e=>getComputedStyle(e).backgroundColor),closedBackground,"opening alone does not create selected trigger color");
+      await checkMenuAppearance();
       assert.deepEqual(await menu.locator("[cmdk-item]").evaluateAll(items=>items.map(item=>item.dataset.value)),["__clear_nationality__","PK","TR"],"choices exactly match the system catalog");
       await menu.locator("input").fill("zzzz-nothing");
       assert.equal(await menu.locator("[cmdk-empty]").isVisible(),true,"empty search state");
