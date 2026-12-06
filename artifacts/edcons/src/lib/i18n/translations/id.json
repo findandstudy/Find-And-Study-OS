@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "Anda dapat menyimpan draf dan kembali ke formulir ini dengan tautan yang sama.",
+    "partnerProgress": "{count} dari {total} jawaban sudah dimulai",
+    "partnerPdfTitle": "Bagaimana PDF Anda membantu",
+    "partnerPdfHint": "Masukkan jawaban dan lampirkan PDF pada pertanyaan yang relevan. Jika pembacaan dokumen tersedia, tim kami dapat menggunakan AI selama peninjauan untuk mengambil saran jawaban dari PDF.",
     "title": "Orientasi universitas",
     "deadline": "Batas pendaftaran",
     "draft": "Draf",

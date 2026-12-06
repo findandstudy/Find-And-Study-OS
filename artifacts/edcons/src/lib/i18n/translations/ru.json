@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "Можно сохранить черновик и вернуться к форме по той же ссылке.",
+    "partnerProgress": "Начато {count} из {total} ответов",
+    "partnerPdfTitle": "Как ваш PDF помогает при проверке",
+    "partnerPdfHint": "Введите ответы и прикрепите PDF к соответствующему вопросу. Если чтение документов доступно, при проверке наша команда может использовать ИИ для извлечения вариантов ответа из PDF.",
     "title": "Подключение университета",
     "deadline": "Срок подачи заявления",
     "draft": "Черновик",

@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "Pode guardar um rascunho e voltar a este formulário pelo mesmo link.",
+    "partnerProgress": "{count} de {total} respostas iniciadas",
+    "partnerPdfTitle": "Como o seu PDF ajuda na revisão",
+    "partnerPdfHint": "Preencha as respostas e anexe o PDF à pergunta correspondente. Se a leitura de documentos estiver disponível, a nossa equipa pode usar IA durante a revisão para extrair sugestões de resposta do PDF.",
     "title": "Integração de universidades",
     "deadline": "Prazo de candidatura",
     "draft": "Rascunho",

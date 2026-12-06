@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "Метавонед пешнависро захира карда, бо ҳамин пайванд ба варақа баргардед.",
+    "partnerProgress": "Аз {total} ҷавоб {count} ҷавоб оғоз шудааст",
+    "partnerPdfTitle": "PDF-и шумо ба баррасӣ чӣ гуна кӯмак мекунад",
+    "partnerPdfHint": "Ҷавобҳоро ворид карда, PDF-и дахлдорро ба савол замима кунед. Агар хондани ҳуҷҷатҳо дастрас бошад, дастаи мо метавонад ҳангоми баррасӣ бо зеҳни сунъӣ аз PDF ҷавобҳои пешниҳодӣ барорад.",
     "title": "Ҳамроҳ кардани донишгоҳ",
     "deadline": "Муҳлати ниҳоии дархост",
     "draft": "Пешнавис",

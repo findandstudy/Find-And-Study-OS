@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "मस्यौदा सुरक्षित राखेर सोही लिङ्कबाट पछि यो फाराममा फर्कन सक्नुहुन्छ।",
+    "partnerProgress": "{total} मध्ये {count} उत्तर सुरु भएका छन्",
+    "partnerPdfTitle": "तपाईंको PDF कसरी उपयोगी हुन्छ",
+    "partnerPdfHint": "उत्तर प्रविष्ट गर्नुहोस् र सम्बन्धित प्रश्नमा सहायक PDF संलग्न गर्नुहोस्। कागजात पढ्ने सुविधा उपलब्ध भएमा हाम्रो टोलीले समीक्षाको क्रममा AI प्रयोग गरी PDF बाट सम्भावित उत्तर निकाल्न सक्छ।",
     "title": "विश्वविद्यालय आबद्धता",
     "deadline": "आवेदनको अन्तिम मिति",
     "draft": "मस्यौदा",

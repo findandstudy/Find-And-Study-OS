@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "您可以保存草稿，并使用同一链接返回此表单。",
+    "partnerProgress": "已开始填写 {count}/{total} 个答案",
+    "partnerPdfTitle": "PDF 如何帮助审核",
+    "partnerPdfHint": "请填写答案，并为相关问题附上支持性 PDF。文档读取功能可用时，我们的团队可在审核期间使用 AI 从 PDF 中提取建议答案。",
     "title": "院校入驻",
     "deadline": "申请截止日期",
     "draft": "草稿",

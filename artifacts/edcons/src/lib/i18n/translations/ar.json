@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "يمكنك حفظ مسودة والعودة إلى هذا النموذج من الرابط نفسه.",
+    "partnerProgress": "تم بدء {count} من أصل {total} إجابة",
+    "partnerPdfTitle": "كيف يساعد ملف PDF في المراجعة",
+    "partnerPdfHint": "أدخل إجاباتك وأرفق ملف PDF الداعم بالسؤال المعني. عند توفر قراءة المستندات، يمكن لفريقنا استخدام الذكاء الاصطناعي أثناء المراجعة لاستخراج إجابات مقترحة من الملف.",
     "title": "تهيئة الجامعة",
     "deadline": "الموعد النهائي للتقديم",
     "draft": "مسودة",

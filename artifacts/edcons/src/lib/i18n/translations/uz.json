@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "Qoralamani saqlab, shu havola orqali formaga keyinroq qaytishingiz mumkin.",
+    "partnerProgress": "{total} ta javobdan {count} tasi boshlandi",
+    "partnerPdfTitle": "PDF faylingiz tekshiruvga qanday yordam beradi",
+    "partnerPdfHint": "Javoblaringizni kiriting va tegishli savolga PDF faylini biriktiring. Hujjatni o‘qish mavjud bo‘lsa, jamoamiz tekshiruv paytida AI yordamida PDF faylidan taklif etilgan javoblarni ajratib olishi mumkin.",
     "title": "Universitetni ulash",
     "deadline": "Ariza topshirishning oxirgi kuni",
     "draft": "Qoralama",

@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, FileSpreadsheet, GraduationCap, Link2, Upload } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CircleCheck, FileSpreadsheet, FileText, GraduationCap, Link2, Save, Sparkles, Upload } from "lucide-react";
 import { apiFetch } from "@/lib/apiFetch";
 import { useI18n } from "@/hooks/use-i18n";
 import { Button } from "@/components/ui/button";
@@ -333,6 +333,10 @@ export function UniversityPartnerForm() {
   const savedAnswers = useRef(new Map<string, Answer>());
   const fileInputs = useRef<Record<string, HTMLInputElement | null>>({});
   const data = query.data;
+  const received = submitted || Boolean(data?.submittedAt);
+  const total = data?.fields.length ?? 0;
+  const started = data?.fields.filter(field => (draft[field.key]?.value ?? field.value).trim()).length ?? 0;
+  const progressLabel = t("universityOnboarding.partnerProgress", { count: started, total });
 
   function selectFile(key: string, selection: FileList | null) {
     const file = selection?.[0];
@@ -377,35 +381,130 @@ export function UniversityPartnerForm() {
     finally { setBusy(false); }
   }
 
-  return <div className="min-h-screen bg-slate-50 text-foreground">
-    <header className="border-b bg-white"><div className="mx-auto flex max-w-6xl items-center px-4 py-3">{logoUnavailable ? <span className="flex h-10 items-center gap-2 font-semibold text-primary"><GraduationCap className="size-5" />Find &amp; Study</span> : <img src="/api/settings/branding/logo?variant=header" alt="Find & Study" onError={() => setLogoUnavailable(true)} className="h-10 max-w-44 object-contain" />}</div></header>
-    <main className="mx-auto max-w-[855px] space-y-4 px-4 py-6 sm:py-8">
-      {query.isLoading ? <p role="status">{t("common.loading")}</p> : !data || query.isError ? <Card className="p-5"><p role="alert">{query.isError ? problem(query.error, t) : t("universityOnboarding.linkUnavailable")}</p></Card>
-        : <><header className="rounded-2xl border border-blue-100 bg-gradient-to-br from-white to-blue-50 p-5 shadow-sm sm:p-6"><p className="text-sm font-semibold text-primary">{data.university.name} · {data.academicYear}–{data.academicYear + 1}</p><h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-4xl">{submitted || data.submittedAt ? t("universityOnboarding.received") : t("universityOnboarding.openQuestions", { count: data.fields.length })}</h1>{!submitted && !data.submittedAt && <p className="mt-2 text-sm text-muted-foreground">{t("universityOnboarding.partnerHint")}</p>}</header>
-        {!submitted && !data.submittedAt && <form className="space-y-4" onSubmit={event => void save(event, true)}>
-          {data.fields.slice(page * perPage, (page + 1) * perPage).map(field => {
-            const answer = draft[field.key] || { key: field.key, value: field.value, source: field.source };
-            const savedName = savedDocuments[field.key] || field.document;
-            const fileName = files[field.key]?.name || savedName;
-            return <Card key={field.key} className="rounded-2xl p-4 sm:p-5"><div className="mb-4 flex items-start gap-3"><div className="rounded-lg bg-blue-50 p-2 text-primary">{field.type === "deadline" ? <Check className="size-4" /> : <GraduationCap className="size-4" />}</div><div><h2 className="font-semibold">{t(fieldLabel[field.type])}</h2><p className="text-sm text-muted-foreground">{field.scope}</p></div></div>
-              <AnswerFields field={field} value={answer} onChange={value => setDraft(current => ({ ...current, [field.key]: value }))} t={t} choices={data.choices} sourceOptional />
-              <div className={`mt-4 flex flex-wrap items-center gap-3 rounded-xl border px-3 py-2.5 ${fileName ? "border-emerald-200 bg-emerald-50" : `border-dashed border-blue-200 ${drag === field.key ? "bg-blue-100" : "bg-blue-50/40"}`}`} onDragOver={e => { if (!savedName) { e.preventDefault(); setDrag(field.key); } }} onDragLeave={() => setDrag("")} onDrop={e => { e.preventDefault(); setDrag(""); if (!savedName) selectFile(field.key, e.dataTransfer.files); }}>
-                <Upload className="size-4 text-primary" /><div className="min-w-0 flex-1 break-all text-xs font-medium">{fileName || t("universityOnboarding.sourceDocument")}<span className="block text-muted-foreground">PDF · XLSX · DOCX · 5 MB</span></div>
-                {!savedName && <><input type="file" className="sr-only" tabIndex={-1} aria-label={t("universityOnboarding.sourceDocument")} accept=".pdf,.xlsx,.docx" ref={node => { fileInputs.current[field.key] = node; }} onChange={e => { selectFile(field.key, e.target.files); e.target.value = ""; }} /><Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => fileInputs.current[field.key]?.click()}>{t("common.upload")}</Button></>}
-                {files[field.key] && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setFiles(current => { const next = { ...current }; delete next[field.key]; return next; })}>{t("common.remove")}</Button>}
+  return (
+    <div className="min-h-screen bg-[#f2f5fa] text-foreground dark:bg-background">
+      <header className="border-b bg-card">
+        <div className="mx-auto flex max-w-[960px] items-center px-4 py-4 sm:px-6">
+          {logoUnavailable ? (
+            <span className="flex h-10 items-center gap-2 font-semibold text-primary">
+              <GraduationCap aria-hidden="true" className="size-5" /> Find &amp; Study
+            </span>
+          ) : (
+            <img src="/api/settings/branding/logo?variant=header" alt="Find & Study" onError={() => setLogoUnavailable(true)} className="h-10 max-w-44 object-contain object-start" />
+          )}
+        </div>
+      </header>
+      <main className="mx-auto max-w-[960px] space-y-5 px-4 pb-10 pt-6 sm:px-6 sm:pt-8">
+        {query.isLoading ? (
+          <p role="status">{t("common.loading")}</p>
+        ) : !data || query.isError ? (
+          <Card className="p-5"><p role="alert">{query.isError ? problem(query.error, t) : t("universityOnboarding.linkUnavailable")}</p></Card>
+        ) : received ? (
+          <Card className="rounded-3xl px-5 py-10 text-center shadow-sm sm:px-10 sm:py-14">
+            <CircleCheck aria-hidden="true" className="mx-auto mb-4 size-11 text-emerald-600 dark:text-emerald-400" />
+            <p className="text-sm font-semibold text-muted-foreground">{data.university.name} · {data.academicYear}–{data.academicYear + 1}</p>
+            <h1 className="mt-2 text-pretty text-2xl font-bold tracking-tight sm:text-3xl">{t("universityOnboarding.received")}</h1>
+            <p className="mt-3 text-muted-foreground">{t("universityOnboarding.partnerHint")}</p>
+          </Card>
+        ) : (
+          <>
+            <header className="rounded-3xl bg-gradient-to-br from-[#102856] to-[#204d99] p-5 text-white shadow-sm sm:p-8">
+              <div className="flex items-start gap-3 text-sm font-medium text-blue-100 sm:gap-4">
+                <GraduationCap aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+                <p>{data.university.name} · {data.academicYear}–{data.academicYear + 1}</p>
               </div>
-            </Card>;
-          })}
-          {feedback && <p role="status" className="text-sm text-emerald-700">{feedback}</p>}{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {data.fields.length > perPage && <nav className="flex items-center gap-2" aria-label={t("a11y.pagination")}>
-              <Button type="button" variant="outline" size="sm" disabled={busy || page === 0} onClick={() => setPage(current => current - 1)}>{t("common.previous")}</Button>
-              <span className="text-sm text-muted-foreground" aria-live="polite">{page + 1} / {Math.ceil(data.fields.length / perPage)}</span>
-              <Button type="button" variant="outline" size="sm" disabled={busy || (page + 1) * perPage >= data.fields.length} onClick={() => setPage(current => current + 1)}>{t("common.next")}</Button>
-            </nav>}
-            <div className="ms-auto flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy} onClick={() => void save(null, false)}>{t("universityOnboarding.saveDraft")}</Button><Button type="submit" disabled={busy}>{t("common.submit")}</Button></div>
-          </div>
-        </form>}</>}
-    </main>
-  </div>;
+              <h1 className="mt-3 text-pretty text-3xl font-bold leading-tight tracking-tight sm:text-4xl">{t("universityOnboarding.openQuestions", { count: total })}</h1>
+              <p className="mt-3 max-w-xl text-sm leading-relaxed text-blue-50 sm:text-base">{t("universityOnboarding.partnerResume")}</p>
+              {total > 0 && (
+                <div className="mt-5 max-w-sm space-y-2">
+                  <p className="text-sm font-medium text-blue-50" aria-live="polite">{progressLabel}</p>
+                  <progress className="block h-1.5 w-full overflow-hidden rounded-full accent-sky-200 [&::-webkit-progress-bar]:bg-white/25 [&::-webkit-progress-value]:bg-sky-200" value={started} max={total} aria-label={progressLabel} />
+                </div>
+              )}
+            </header>
+
+            <aside className="flex items-start gap-3 rounded-2xl border border-blue-200 bg-card p-4 shadow-sm dark:border-blue-900 sm:gap-4 sm:p-5">
+              <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200">
+                <Sparkles aria-hidden="true" className="size-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold">{t("universityOnboarding.partnerPdfTitle")}</h2>
+                <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">{t("universityOnboarding.partnerPdfHint")}</p>
+              </div>
+            </aside>
+
+            <form className="space-y-4" onSubmit={event => void save(event, true)}>
+              {data.fields.slice(page * perPage, (page + 1) * perPage).map(field => {
+                const answer = draft[field.key] ?? { key: field.key, value: field.value, source: field.source };
+                const savedName = savedDocuments[field.key] || field.document;
+                const fileName = files[field.key]?.name || savedName;
+                const canAttach = !savedName && !busy;
+                const attachmentStyle = fileName
+                  ? "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/40"
+                  : "border-dashed border-blue-200 dark:border-blue-900 " + (drag === field.key ? "bg-blue-100 dark:bg-blue-950" : "bg-slate-50 dark:bg-muted/30");
+
+                return (
+                  <Card key={field.key} data-testid="partner-question" className="min-w-0 rounded-2xl p-4 shadow-sm sm:p-6">
+                    <div className="mb-5 border-b pb-4">
+                      <h2 className="text-lg font-semibold leading-snug sm:text-xl">{t(fieldLabel[field.type])}</h2>
+                      <p className="mt-1 break-words text-sm text-muted-foreground">{field.scope}</p>
+                    </div>
+                    <AnswerFields field={field} value={answer} onChange={value => setDraft(current => ({ ...current, [field.key]: value }))} t={t} choices={data.choices} sourceOptional />
+                    <div
+                      className={"mt-5 flex flex-wrap items-center gap-3 rounded-xl border p-3 sm:px-4 " + attachmentStyle}
+                      onDragOver={event => {
+                        if (canAttach) {
+                          event.preventDefault();
+                          setDrag(field.key);
+                        }
+                      }}
+                      onDragLeave={() => setDrag("")}
+                      onDrop={event => {
+                        event.preventDefault();
+                        setDrag("");
+                        if (canAttach) selectFile(field.key, event.dataTransfer.files);
+                      }}
+                    >
+                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-card text-primary">
+                        {fileName ? <FileText aria-hidden="true" className="size-4" /> : <Upload aria-hidden="true" className="size-4" />}
+                      </span>
+                      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                        <p className="text-sm font-medium">{t("universityOnboarding.sourceDocument")}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">{fileName || "PDF · XLSX · DOCX · 5 MB"}</p>
+                      </div>
+                      {!savedName && (
+                        <>
+                          <input type="file" className="sr-only" tabIndex={-1} aria-label={t("universityOnboarding.sourceDocument")} accept=".pdf,.xlsx,.docx" ref={node => { fileInputs.current[field.key] = node; }} onChange={event => { selectFile(field.key, event.target.files); event.target.value = ""; }} />
+                          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => fileInputs.current[field.key]?.click()}>{t("common.upload")}</Button>
+                        </>
+                      )}
+                      {files[field.key] && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setFiles(current => { const next = { ...current }; delete next[field.key]; return next; })}>{t("common.remove")}</Button>}
+                    </div>
+                  </Card>
+                );
+              })}
+
+              <footer className="space-y-3 rounded-2xl border bg-card p-3 shadow-sm sm:p-4">
+                {feedback && <p role="status" className="text-sm font-medium text-emerald-700 dark:text-emerald-400">{feedback}</p>}
+                {error && <p role="alert" className="text-sm font-medium text-destructive">{error}</p>}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  {total > perPage && (
+                    <nav className="flex items-center gap-2" aria-label={t("a11y.pagination")}>
+                      <Button type="button" variant="outline" size="sm" disabled={busy || page === 0} onClick={() => setPage(current => current - 1)}>{t("common.previous")}</Button>
+                      <span className="text-sm text-muted-foreground" aria-live="polite">{page + 1} / {Math.ceil(total / perPage)}</span>
+                      <Button type="button" variant="outline" size="sm" disabled={busy || (page + 1) * perPage >= total} onClick={() => setPage(current => current + 1)}>{t("common.next")}</Button>
+                    </nav>
+                  )}
+                  <div className="ms-auto flex flex-wrap justify-end gap-2">
+                    <Button type="button" variant="outline" disabled={busy} onClick={() => void save(null, false)}><Save aria-hidden="true" className="size-4" />{t("universityOnboarding.saveDraft")}</Button>
+                    <Button type="submit" disabled={busy}>{t("common.submit")}<ArrowRight aria-hidden="true" className="size-4 rtl:rotate-180" /></Button>
+                  </div>
+                </div>
+              </footer>
+            </form>
+          </>
+        )}
+      </main>
+    </div>
+  );
 }

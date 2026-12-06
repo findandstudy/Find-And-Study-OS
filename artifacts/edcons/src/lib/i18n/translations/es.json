@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "Puedes guardar un borrador y volver a este formulario con el mismo enlace.",
+    "partnerProgress": "{count} de {total} respuestas iniciadas",
+    "partnerPdfTitle": "Cómo ayuda tu PDF",
+    "partnerPdfHint": "Introduce tus respuestas y adjunta el PDF a la pregunta correspondiente. Si la lectura de documentos está disponible, nuestro equipo puede usar IA durante la revisión para extraer propuestas de respuesta del PDF.",
     "title": "Incorporación",
     "deadline": "Fecha límite de solicitud",
     "draft": "Borrador",

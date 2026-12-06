@@ -12,6 +12,10 @@
     "changed": "Belge veya doğrulama değişti. Güncel sürümü inceleyin."
   },
   "universityOnboarding": {
+    "partnerResume": "Taslağı kaydedip aynı bağlantıdan forma daha sonra dönebilirsiniz.",
+    "partnerProgress": "{total} yanıttan {count} tanesine başlandı",
+    "partnerPdfTitle": "Yapay zekâ destekli PDF incelemesi",
+    "partnerPdfHint": "Yanıtlarınızı girin ve ilgili soruya destekleyici PDF’yi ekleyin. Belge okuma açık olduğunda ekibimiz inceleme sırasında PDF’den yapay zekâ ile yanıt önerileri çıkarabilir.",
     "title": "Onboarding",
     "deadline": "Son başvuru tarihi",
     "draft": "Taslak",

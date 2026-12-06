@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "Долбоорду сактап, ушул эле шилтеме менен формага кайра кайрыла аласыз.",
+    "partnerProgress": "{total} жооптун {count} жообу башталды",
+    "partnerPdfTitle": "PDF файлыңыз текшерүүгө кантип жардам берет",
+    "partnerPdfHint": "Жоопторду киргизип, тиешелүү суроого PDF тиркеңиз. Документтерди окуу жеткиликтүү болсо, текшерүүдө командабыз ЖИ аркылуу PDFтен сунушталган жоопторду чыгара алат.",
     "title": "Университетти кошуу",
     "deadline": "Арыз берүүнүн акыркы күнү",
     "draft": "Долбоор",

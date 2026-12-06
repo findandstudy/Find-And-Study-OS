@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "आप मसौदा सहेजकर इसी लिंक से बाद में इस फ़ॉर्म पर लौट सकते हैं।",
+    "partnerProgress": "{total} में से {count} उत्तर शुरू किए गए",
+    "partnerPdfTitle": "आपकी PDF कैसे मदद करती है",
+    "partnerPdfHint": "अपने उत्तर दर्ज करें और संबंधित प्रश्न के साथ सहायक PDF जोड़ें। दस्तावेज़ पढ़ने की सुविधा उपलब्ध होने पर हमारी टीम समीक्षा के दौरान AI से PDF के आधार पर सुझाए गए उत्तर निकाल सकती है।",
     "title": "विश्वविद्यालय ऑनबोर्डिंग",
     "deadline": "आवेदन की अंतिम तिथि",
     "draft": "मसौदा",

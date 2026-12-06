@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "Можна зберегти чернетку й повернутися до форми за тим самим посиланням.",
+    "partnerProgress": "Розпочато {count} із {total} відповідей",
+    "partnerPdfTitle": "Як ваш PDF допомагає під час перевірки",
+    "partnerPdfHint": "Введіть відповіді й додайте PDF до відповідного запитання. Якщо читання документів доступне, наша команда під час перевірки може використати ШІ, щоб отримати варіанти відповіді з PDF.",
     "title": "Підключення університету",
     "deadline": "Кінцевий строк подання заяв",
     "draft": "Чернетка",

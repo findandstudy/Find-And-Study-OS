@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "Garalamany saklap, şol bir baglanyşyk arkaly forma gaýdyp bilersiňiz.",
+    "partnerProgress": "{total} jogabyň {count} sanysy başlandy",
+    "partnerPdfTitle": "PDF faýlyňyz barlaga nähili kömek edýär",
+    "partnerPdfHint": "Jogaplaryňyzy giriziň we degişli soraga PDF faýlyny goşuň. Resminamalary okamak elýeterli bolsa, toparymyz barlag wagtynda emeli aň arkaly PDF-den jogap tekliplerini çykaryp biler.",
     "title": "Uniwersiteti goşmak",
     "deadline": "Arza tabşyrmagyň soňky güni",
     "draft": "Garalama",

@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "Vous pouvez enregistrer un brouillon et revenir à ce formulaire avec le même lien.",
+    "partnerProgress": "{count} réponses commencées sur {total}",
+    "partnerPdfTitle": "En quoi votre PDF aide à la vérification",
+    "partnerPdfHint": "Saisissez vos réponses et joignez le PDF à la question concernée. Si la lecture des documents est disponible, notre équipe peut utiliser l’IA pour extraire des réponses suggérées du PDF pendant la vérification.",
     "title": "Intégration",
     "deadline": "Date limite de candidature",
     "draft": "Brouillon",

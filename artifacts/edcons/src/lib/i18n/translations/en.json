@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "You can save a draft and return to this form using the same link.",
+    "partnerProgress": "{count} of {total} answers started",
+    "partnerPdfTitle": "AI-assisted PDF review",
+    "partnerPdfHint": "Enter your answers and attach the relevant PDF to the question it supports. During review, our team can use AI to extract suggested answers from the PDF when document reading is available.",
     "title": "Onboarding",
     "deadline": "Application deadline",
     "draft": "Draft",

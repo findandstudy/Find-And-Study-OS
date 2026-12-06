@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "می‌توانید پیش‌نویس را ذخیره کنید و با همین پیوند به فرم برگردید.",
+    "partnerProgress": "{count} از {total} پاسخ آغاز شده است",
+    "partnerPdfTitle": "فایل PDF شما چگونه کمک می‌کند",
+    "partnerPdfHint": "پاسخ‌ها را وارد کنید و PDF مرتبط را به پرسش مربوط پیوست کنید. اگر خواندن اسناد فعال باشد، تیم ما می‌تواند هنگام بررسی با هوش مصنوعی پاسخ‌های پیشنهادی را از PDF استخراج کند.",
     "title": "آماده‌سازی دانشگاه",
     "deadline": "مهلت درخواست",
     "draft": "پیش‌نویس",

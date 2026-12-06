@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "খসড়া সংরক্ষণ করে একই লিংক থেকে পরে এই ফর্মে ফিরতে পারেন।",
+    "partnerProgress": "{total}টির মধ্যে {count}টি উত্তরের কাজ শুরু হয়েছে",
+    "partnerPdfTitle": "আপনার PDF কীভাবে কাজে লাগে",
+    "partnerPdfHint": "উত্তর লিখুন এবং সংশ্লিষ্ট প্রশ্নে সহায়ক PDF সংযুক্ত করুন। নথি পাঠের সুবিধা চালু থাকলে পর্যালোচনার সময় আমাদের দল AI দিয়ে PDF থেকে সম্ভাব্য উত্তর বের করতে পারে।",
     "title": "বিশ্ববিদ্যালয় অন্তর্ভুক্তি",
     "deadline": "আবেদনের শেষ তারিখ",
     "draft": "খসড়া",

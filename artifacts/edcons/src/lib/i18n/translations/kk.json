@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "Нобайды сақтап, осы сілтеме арқылы формаға кейін орала аласыз.",
+    "partnerProgress": "{total} жауаптың {count} жауабы басталды",
+    "partnerPdfTitle": "PDF файлыңыз тексеруге қалай көмектеседі",
+    "partnerPdfHint": "Жауаптарыңызды енгізіп, қатысты сұраққа PDF файлын тіркеңіз. Құжаттарды оқу қолжетімді болса, тексеру кезінде команда PDF-тен ықтимал жауаптарды ЖИ арқылы шығара алады.",
     "title": "Университетті қосу",
     "deadline": "Өтініш берудің соңғы күні",
     "draft": "Нобай",

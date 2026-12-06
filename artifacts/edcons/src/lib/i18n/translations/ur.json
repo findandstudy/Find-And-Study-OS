@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "آپ مسودہ محفوظ کر کے اسی لنک سے بعد میں اس فارم پر واپس آ سکتے ہیں۔",
+    "partnerProgress": "{total} میں سے {count} جوابات شروع ہوئے ہیں",
+    "partnerPdfTitle": "آپ کی PDF جائزے میں کیسے مدد کرتی ہے",
+    "partnerPdfHint": "اپنے جوابات درج کریں اور متعلقہ سوال کے ساتھ معاون PDF لگائیں۔ دستاویز پڑھنے کی سہولت دستیاب ہو تو ہماری ٹیم جائزے کے دوران AI سے PDF میں سے مجوزہ جوابات نکال سکتی ہے۔",
     "title": "جامعہ کی شمولیت",
     "deadline": "درخواست کی آخری تاریخ",
     "draft": "مسودہ",

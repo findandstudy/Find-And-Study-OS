@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "Puoi salvare una bozza e tornare a questo modulo con lo stesso link.",
+    "partnerProgress": "{count} risposte avviate su {total}",
+    "partnerPdfTitle": "Come aiuta il tuo PDF",
+    "partnerPdfHint": "Inserisci le risposte e allega il PDF alla relativa domanda. Se la lettura dei documenti è disponibile, durante la revisione il nostro team può usare l’IA per estrarre dal PDF delle risposte suggerite.",
     "title": "Inserimento università",
     "deadline": "Scadenza per le domande",
     "draft": "Bozza",

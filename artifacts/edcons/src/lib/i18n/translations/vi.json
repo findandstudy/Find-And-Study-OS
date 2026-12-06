@@ -12,6 +12,10 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "partnerResume": "Bạn có thể lưu bản nháp và quay lại biểu mẫu bằng cùng đường liên kết.",
+    "partnerProgress": "Đã bắt đầu {count} trên {total} câu trả lời",
+    "partnerPdfTitle": "Tệp PDF giúp gì cho việc xem xét",
+    "partnerPdfHint": "Hãy nhập câu trả lời và đính kèm tệp PDF vào câu hỏi liên quan. Khi tính năng đọc tài liệu khả dụng, đội ngũ của chúng tôi có thể dùng AI để trích xuất các câu trả lời gợi ý từ PDF trong quá trình xem xét.",
     "title": "Thiết lập trường đại học",
     "deadline": "Hạn nộp hồ sơ",
     "draft": "Bản nháp",
