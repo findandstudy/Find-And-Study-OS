@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from "react";
+import { useId, useState, useRef, useEffect, useLayoutEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, X, Check } from "lucide-react";
 
@@ -32,7 +32,8 @@ export function MultiSelectFilter({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [openUp, setOpenUp] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
+  const menuId = useId();
   // The element we portal into: the Radix dialog content (keeps FocusScope
   // happy and pointer-events working) or document.body for standalone usage.
   const [portalTarget, setPortalTarget] = useState<Element | null>(null);
@@ -76,8 +77,16 @@ export function MultiSelectFilter({
     function update() {
       if (!ref.current) return;
       const rect = ref.current.getBoundingClientRect();
-      const spaceBelow = window.innerHeight - rect.bottom;
-      const up = dropDirection === "up" || (dropDirection === "auto" && spaceBelow < 300);
+      const viewport = window.visualViewport;
+      const viewportTop = viewport?.offsetTop ?? 0;
+      const viewportLeft = viewport?.offsetLeft ?? 0;
+      const viewportHeight = viewport?.height ?? window.innerHeight;
+      const viewportWidth = viewport?.width ?? window.innerWidth;
+      const bottom = viewportTop + viewportHeight - 8;
+      const start = viewportTop + 8;
+      const spaceBelow = bottom - rect.bottom - 4;
+      const spaceAbove = rect.top - 4 - start;
+      const up = dropDirection === "up" || (dropDirection === "auto" && spaceBelow < 300 && spaceAbove > spaceBelow);
       setOpenUp(prev => (prev === up ? prev : up));
       // We portal INTO the Radix dialog content when inside a dialog. That
       // element uses translate(-50%,-50%) for centering, and a transformed
@@ -91,27 +100,49 @@ export function MultiSelectFilter({
           : null;
       const originTop = host ? host.top : 0;
       const originLeft = host ? host.left : 0;
-      const top = (up ? rect.top : rect.bottom) - originTop;
-      const left = rect.left - originLeft;
-      const width = rect.width;
+      const anchor = Math.max(start, Math.min(bottom, up ? rect.top - 4 : rect.bottom + 4));
+      const top = anchor - originTop;
+      const width = Math.min(Math.max(rect.width, 180), viewportWidth - 16);
+      const alignedLeft = getComputedStyle(ref.current).direction === "rtl" ? rect.right - width : rect.left;
+      const left = Math.max(viewportLeft + 8, Math.min(alignedLeft, viewportLeft + viewportWidth - width - 8)) - originLeft;
+      const maxHeight = Math.max(0, up ? anchor - start : bottom - anchor);
       setPos(prev =>
-        prev && prev.top === top && prev.left === left && prev.width === width
+        prev && prev.top === top && prev.left === left && prev.width === width && prev.maxHeight === maxHeight
           ? prev
-          : { top, left, width },
+          : { top, left, width, maxHeight },
       );
     }
     update();
     window.addEventListener("scroll", update, true);
     window.addEventListener("resize", update);
+    window.visualViewport?.addEventListener("resize", update);
+    window.visualViewport?.addEventListener("scroll", update);
     return () => {
       window.removeEventListener("scroll", update, true);
       window.removeEventListener("resize", update);
+      window.visualViewport?.removeEventListener("resize", update);
+      window.visualViewport?.removeEventListener("scroll", update);
     };
   }, [open, dropDirection, portalTarget]);
 
   // Reset search when closed.
   useEffect(() => {
     if (!open) setSearch("");
+  }, [open]);
+
+  // Radix listens for Escape on document in capture phase. Consume it before
+  // that listener only while this menu owns focus, so it closes the filter
+  // without dismissing the enclosing edit dialog or discarding its form.
+  useEffect(() => {
+    if (!open) return;
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !(event.target instanceof Node)) return;
+      if (!popRef.current?.contains(event.target) && !ref.current?.contains(event.target)) return;
+      event.preventDefault(); event.stopPropagation(); setOpen(false);
+      ref.current?.querySelector("button")?.focus({ preventScroll: true });
+    }
+    window.addEventListener("keydown", handleEscape, true);
+    return () => window.removeEventListener("keydown", handleEscape, true);
   }, [open]);
 
   // Focus the search input each time the dropdown opens (ref + setTimeout so it
@@ -124,8 +155,10 @@ export function MultiSelectFilter({
     return undefined;
   }, [open, searchable, options.length]);
 
-  const filtered = search
-    ? options.filter(o => o.label.toLowerCase().includes(search.toLowerCase()))
+  const foldSearch = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/ı/g, "i");
+  const query = foldSearch(search.trim());
+  const filtered = query
+    ? options.filter(o => foldSearch(o.label).includes(query))
     : options;
 
   const toggle = (val: string) => {
@@ -145,6 +178,8 @@ export function MultiSelectFilter({
     <div ref={ref} className={`relative ${className}`}>
       <button
         type="button"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
         onClick={() => setOpen(!open)}
         className={`flex items-center justify-between w-full h-9 px-3 rounded-lg border text-sm transition-colors ${
           values.length > 0
@@ -177,31 +212,40 @@ export function MultiSelectFilter({
       {open && pos && portalTarget && createPortal(
         <div
           ref={popRef}
+          id={menuId}
+          data-multi-select-menu
+          onKeyDown={event => {
+            if (event.key === "Escape") {
+              event.preventDefault(); event.stopPropagation(); setOpen(false);
+              ref.current?.querySelector("button")?.focus({ preventScroll: true });
+            } else if (event.key === "Tab") setOpen(false);
+          }}
           onClick={event => event.stopPropagation()}
           style={{
             position: "fixed",
-            top: openUp ? pos.top - 4 : pos.top + 4,
+            top: pos.top,
             left: pos.left,
-            width: Math.max(pos.width, 180),
+            width: pos.width,
+            maxHeight: pos.maxHeight,
             transform: openUp ? "translateY(-100%)" : "translateY(0)",
             pointerEvents: "auto",
             zIndex: 9999,
           }}
-          className="bg-popover border border-border rounded-lg shadow-lg overflow-hidden animate-in fade-in-0 zoom-in-95"
+          className="flex flex-col bg-popover border border-border rounded-lg shadow-lg overflow-hidden animate-in fade-in-0"
         >
           {searchable && options.length > 6 && (
-            <div className="p-2 border-b border-border">
+            <div className="shrink-0 p-2 border-b border-border">
               <input
                 ref={searchRef}
                 type="text"
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 placeholder={searchPlaceholder}
-                className="w-full h-7 px-2 text-xs rounded border border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring"
+                className="w-full h-7 px-2 text-xs rounded border border-input bg-background focus:!outline-none focus:ring-1 focus:ring-ring"
               />
             </div>
           )}
-          <div className="max-h-56 overflow-y-auto p-1">
+          <div className="min-h-0 max-h-56 overflow-y-auto p-1">
             {filtered.length === 0 ? (
               <div className="px-3 py-2 text-xs text-muted-foreground text-center">{noResultsText}</div>
             ) : (
@@ -229,7 +273,7 @@ export function MultiSelectFilter({
             )}
           </div>
           {values.length > 0 && (
-            <div className="border-t border-border p-1">
+            <div className="shrink-0 border-t border-border p-1">
               <button
                 type="button"
                 onClick={() => { onChange([]); setOpen(false); }}
