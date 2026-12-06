@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "Universitet shaklidan olingan hujjatlar",
+    "setupNoDocuments": "Yuklangan hujjatlar shu yerda ko‘rinadi.",
+    "setupAiFields": "Ushbu PDF faylida tekshirish uchun 12 tagacha maydonni toping va tanlang.",
+    "setupAiAdded": "Ko‘rib chiqish navbatiga {count} ta taklif qo‘shildi.",
+    "setupReviewOnly": "Bu sinov qoralamasini ko‘rib chiqish va tasdiqlash mumkin.",
     "partnerTitle": "Universitet ma’lumotlari shakli",
     "partnerIntro": "Mavjud hujjatlaringizni ulashing va katalog uchun kerakli ma’lumotlarni tasdiqlang.",
     "partnerYear": "{year} o‘quv yili",

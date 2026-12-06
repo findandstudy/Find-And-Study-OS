@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "Университет формасынан келген документтер",
+    "setupNoDocuments": "Жүктөлгөн документтер бул жерде көрүнөт.",
+    "setupAiFields": "Бул PDF файлынан текшериле турган 12ге чейин талааны таап, тандаңыз.",
+    "setupAiAdded": "Карап чыгуу кезегине {count} сунуш кошулду.",
+    "setupReviewOnly": "Бул сыноо долбоорун карап чыгып, бекитүүгө болот.",
     "partnerTitle": "Университет тууралуу маалымат формасы",
     "partnerIntro": "Колдонуп жүргөн документтериңизди бөлүшүп, каталог үчүн керектүү маалыматты ырастап коюңуз.",
     "partnerYear": "{year} окуу жылы",

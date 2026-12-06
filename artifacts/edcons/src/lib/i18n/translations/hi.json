@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "विश्वविद्यालय फ़ॉर्म से मिले दस्तावेज़",
+    "setupNoDocuments": "अपलोड किए गए दस्तावेज़ यहाँ दिखेंगे।",
+    "setupAiFields": "इस PDF में जाँचने के लिए अधिकतम 12 फ़ील्ड खोजें और चुनें।",
+    "setupAiAdded": "समीक्षा सूची में {count} सुझाव जोड़े गए।",
+    "setupReviewOnly": "इस परीक्षण मसौदे में समीक्षा और अनुमोदन किया जा सकता है।",
     "partnerTitle": "विश्वविद्यालय जानकारी फ़ॉर्म",
     "partnerIntro": "अपने मौजूदा दस्तावेज़ साझा करें और कैटलॉग के लिए ज़रूरी जानकारी की पुष्टि करें।",
     "partnerYear": "शैक्षणिक वर्ष {year}",

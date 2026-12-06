@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "Dokumen dari formulir universitas",
+    "setupNoDocuments": "Dokumen yang diunggah akan muncul di sini.",
+    "setupAiFields": "Cari dan pilih hingga 12 kolom untuk diperiksa dalam PDF ini.",
+    "setupAiAdded": "{count} saran ditambahkan ke antrean peninjauan.",
+    "setupReviewOnly": "Draf uji coba ini mendukung peninjauan dan persetujuan saja.",
     "partnerTitle": "Formulir informasi universitas",
     "partnerIntro": "Bagikan dokumen yang sudah Anda gunakan dan konfirmasikan informasi untuk katalog Anda.",
     "partnerYear": "Tahun akademik {year}",

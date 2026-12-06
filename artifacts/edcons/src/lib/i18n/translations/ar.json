@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "مستندات من نموذج الجامعة",
+    "setupNoDocuments": "ستظهر المستندات المرفوعة هنا.",
+    "setupAiFields": "ابحث عن ما يصل إلى 12 حقلًا في ملف PDF هذا وحددها.",
+    "setupAiAdded": "أضيفت {count} مقترحات إلى قائمة المراجعة.",
+    "setupReviewOnly": "مسودة الاختبار هذه مخصصة للمراجعة والموافقة.",
     "partnerTitle": "نموذج معلومات الجامعة",
     "partnerIntro": "شارك مستنداتك الحالية وأكّد المعلومات اللازمة لدليل برامجك.",
     "partnerYear": "العام الأكاديمي {year}",

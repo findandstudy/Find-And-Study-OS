@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "বিশ্ববিদ্যালয়ের ফর্ম থেকে পাওয়া নথি",
+    "setupNoDocuments": "আপলোড করা নথি এখানে দেখা যাবে।",
+    "setupAiFields": "এই PDF-এ যাচাই করার জন্য সর্বোচ্চ ১২টি ক্ষেত্র খুঁজে নির্বাচন করুন।",
+    "setupAiAdded": "পর্যালোচনার তালিকায় {count}টি প্রস্তাব যোগ হয়েছে।",
+    "setupReviewOnly": "এই পরীক্ষামূলক খসড়ায় পর্যালোচনা ও অনুমোদন করা যায়।",
     "partnerTitle": "বিশ্ববিদ্যালয়ের তথ্য ফর্ম",
     "partnerIntro": "আপনার বিদ্যমান নথি শেয়ার করুন এবং ক্যাটালগের জন্য প্রয়োজনীয় তথ্য নিশ্চিত করুন।",
     "partnerYear": "শিক্ষাবর্ষ {year}",

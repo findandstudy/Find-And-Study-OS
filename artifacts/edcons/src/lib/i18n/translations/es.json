@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "Documentos del formulario universitario",
+    "setupNoDocuments": "Los documentos cargados aparecerán aquí.",
+    "setupAiFields": "Busca y selecciona hasta 12 campos para comprobar en este PDF.",
+    "setupAiAdded": "Se añadieron {count} propuestas a la cola de revisión.",
+    "setupReviewOnly": "Este borrador de pruebas admite solo la revisión y la aprobación.",
     "partnerTitle": "Incorporación de universidades",
     "partnerIntro": "Comparte los documentos que ya utilizas y confirma la información necesaria para tu catálogo.",
     "partnerYear": "Año académico {year}",

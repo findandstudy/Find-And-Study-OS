@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "یونیورسٹی کے فارم سے موصولہ دستاویزات",
+    "setupNoDocuments": "اپ لوڈ کردہ دستاویزات یہاں دکھائی دیں گی۔",
+    "setupAiFields": "اس PDF میں جانچنے کے لیے زیادہ سے زیادہ 12 خانے تلاش کر کے منتخب کریں۔",
+    "setupAiAdded": "جائزے کی فہرست میں {count} تجاویز شامل کی گئیں۔",
+    "setupReviewOnly": "اس آزمائشی مسودے کا جائزہ لیا اور اسے منظور کیا جا سکتا ہے۔",
     "partnerTitle": "جامعہ کی معلومات کا فارم",
     "partnerIntro": "اپنی موجودہ دستاویزات فراہم کریں اور کیٹلاگ کے لیے ضروری معلومات کی تصدیق کریں۔",
     "partnerYear": "تعلیمی سال {year}",

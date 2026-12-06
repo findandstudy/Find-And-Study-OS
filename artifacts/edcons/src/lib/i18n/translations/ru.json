@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "Документы из формы университета",
+    "setupNoDocuments": "Загруженные документы появятся здесь.",
+    "setupAiFields": "Найдите и выберите до 12 полей для проверки в этом PDF.",
+    "setupAiAdded": "В очередь на проверку добавлено предложений: {count}.",
+    "setupReviewOnly": "Этот тестовый черновик можно проверить и одобрить.",
     "partnerTitle": "Форма сведений об университете",
     "partnerIntro": "Поделитесь готовыми документами и подтвердите сведения, необходимые для каталога.",
     "partnerYear": "Учебный год {year}",

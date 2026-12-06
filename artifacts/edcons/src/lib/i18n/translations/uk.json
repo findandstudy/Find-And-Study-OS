@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "Документи з форми університету",
+    "setupNoDocuments": "Завантажені документи з’являться тут.",
+    "setupAiFields": "Знайдіть і виберіть до 12 полів для перевірки в цьому PDF.",
+    "setupAiAdded": "До черги на перевірку додано пропозицій: {count}.",
+    "setupReviewOnly": "Цю тестову чернетку можна перевірити й затвердити.",
     "partnerTitle": "Форма відомостей про університет",
     "partnerIntro": "Поділіться наявними документами та підтвердьте відомості, потрібні для каталогу.",
     "partnerYear": "Навчальний рік {year}",

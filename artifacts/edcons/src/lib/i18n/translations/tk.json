@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "Uniwersitetiň formasyndan gelen resminamalar",
+    "setupNoDocuments": "Ýüklenen resminamalar şu ýerde görkeziler.",
+    "setupAiFields": "Bu PDF-de barlamak üçin 12-ä çenli meýdançany tapyň we saýlaň.",
+    "setupAiAdded": "Syn sanawyna {count} teklip goşuldy.",
+    "setupReviewOnly": "Bu synag taslamasyny gözden geçirip we tassyklap bolýar.",
     "partnerTitle": "Uniwersitet maglumat formasy",
     "partnerIntro": "Bar bolan resminamalaryňyzy paýlaşyň we katalog üçin zerur maglumatlary tassyklaň.",
     "partnerYear": "{year} okuw ýyly",

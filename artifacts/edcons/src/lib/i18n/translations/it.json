@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "Documenti dal modulo dell’università",
+    "setupNoDocuments": "I documenti caricati appariranno qui.",
+    "setupAiFields": "Cerca e seleziona fino a 12 campi da verificare in questo PDF.",
+    "setupAiAdded": "{count} proposte aggiunte alla coda di revisione.",
+    "setupReviewOnly": "Questa bozza di prova consente soltanto la revisione e l’approvazione.",
     "partnerTitle": "Registrazione delle università partner",
     "partnerIntro": "Condividi i documenti che già utilizzi e conferma le informazioni necessarie per il tuo catalogo.",
     "partnerYear": "Anno accademico {year}",

@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "مدارک فرم دانشگاه",
+    "setupNoDocuments": "مدارک بارگذاری‌شده اینجا نمایش داده می‌شوند.",
+    "setupAiFields": "حداکثر ۱۲ فیلد را برای بررسی در این PDF پیدا و انتخاب کنید.",
+    "setupAiAdded": "{count} پیشنهاد به فهرست بررسی اضافه شد.",
+    "setupReviewOnly": "این پیش‌نویس آزمایشی برای بررسی و تأیید است.",
     "partnerTitle": "فرم اطلاعات دانشگاه",
     "partnerIntro": "مدارک موجود را به اشتراک بگذارید و اطلاعات لازم برای کاتالوگ را تأیید کنید.",
     "partnerYear": "سال تحصیلی {year}",

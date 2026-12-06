@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "Университет формасынан келген құжаттар",
+    "setupNoDocuments": "Жүктелген құжаттар осы жерде көрінеді.",
+    "setupAiFields": "Осы PDF файлында тексерілетін 12 өріске дейін тауып, таңдаңыз.",
+    "setupAiAdded": "Қарау кезегіне {count} ұсыныс қосылды.",
+    "setupReviewOnly": "Бұл сынақ нұсқасында қарау мен бекіту қолжетімді.",
     "partnerTitle": "Университет туралы ақпарат нысаны",
     "partnerIntro": "Бар құжаттарыңызды бөлісіп, каталог үшін қажетті ақпаратты растаңыз.",
     "partnerYear": "{year} оқу жылы",

@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "Documents du formulaire de l’université",
+    "setupNoDocuments": "Les documents importés apparaîtront ici.",
+    "setupAiFields": "Recherchez et sélectionnez jusqu’à 12 champs à vérifier dans ce PDF.",
+    "setupAiAdded": "{count} suggestions ont été ajoutées à la file de vérification.",
+    "setupReviewOnly": "Ce brouillon de test permet la vérification et l’approbation.",
     "partnerTitle": "Accueil des universités partenaires",
     "partnerIntro": "Partagez vos documents existants et confirmez les informations nécessaires à votre catalogue.",
     "partnerYear": "Année universitaire {year}",

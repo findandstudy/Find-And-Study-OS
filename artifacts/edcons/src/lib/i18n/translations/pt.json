@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "Documentos do formulário da universidade",
+    "setupNoDocuments": "Os documentos carregados aparecerão aqui.",
+    "setupAiFields": "Pesquise e selecione até 12 campos para verificar neste PDF.",
+    "setupAiAdded": "Foram adicionadas {count} sugestões à fila de revisão.",
+    "setupReviewOnly": "Este rascunho de teste permite a revisão e a aprovação.",
     "partnerTitle": "Cadastro da universidade parceira",
     "partnerIntro": "Compartilhe os documentos que já usa e confirme as informações necessárias para o seu catálogo.",
     "partnerYear": "Ano letivo {year}",

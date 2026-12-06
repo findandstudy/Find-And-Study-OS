@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "Ҳуҷҷатҳои аз варақаи донишгоҳ гирифташуда",
+    "setupNoDocuments": "Ҳуҷҷатҳои боршуда дар ин ҷо намоиш дода мешаванд.",
+    "setupAiFields": "Барои санҷиш дар ин PDF то 12 майдонро пайдо ва интихоб кунед.",
+    "setupAiAdded": "Ба навбати баррасӣ {count} пешниҳод илова шуд.",
+    "setupReviewOnly": "Дар ин пешнависи озмоишӣ баррасӣ ва тасдиқ дастрасанд.",
     "partnerTitle": "Варақаи маълумоти донишгоҳ",
     "partnerIntro": "Ҳуҷҷатҳои мавҷударо пешниҳод кунед ва маълумоти барои феҳрист зарурро тасдиқ намоед.",
     "partnerYear": "Соли таҳсили {year}",

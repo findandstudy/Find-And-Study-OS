@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "Tài liệu từ biểu mẫu của trường đại học",
+    "setupNoDocuments": "Tài liệu đã tải lên sẽ xuất hiện tại đây.",
+    "setupAiFields": "Tìm và chọn tối đa 12 trường để kiểm tra trong tệp PDF này.",
+    "setupAiAdded": "Đã thêm {count} đề xuất vào hàng đợi xét duyệt.",
+    "setupReviewOnly": "Bản nháp thử nghiệm này hỗ trợ xem xét và phê duyệt.",
     "partnerTitle": "Biểu mẫu thông tin trường đại học",
     "partnerIntro": "Chia sẻ tài liệu hiện có và xác nhận thông tin cần thiết cho danh mục chương trình.",
     "partnerYear": "Năm học {year}",

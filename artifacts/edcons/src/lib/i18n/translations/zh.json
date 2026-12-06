@@ -12,6 +12,11 @@
     "changed": "The report or verification has changed. Review the latest version."
   },
   "universityOnboarding": {
+    "setupDocuments": "大学表单提交的文件",
+    "setupNoDocuments": "上传的文件将显示在这里。",
+    "setupAiFields": "搜索并选择最多 12 个要在此 PDF 中核对的字段。",
+    "setupAiAdded": "已将 {count} 条建议加入审核队列。",
+    "setupReviewOnly": "此测试草稿可供审核和批准。",
     "partnerTitle": "院校信息表",
     "partnerIntro": "请分享已有文件，并确认课程目录所需的信息。",
     "partnerYear": "{year} 学年",
