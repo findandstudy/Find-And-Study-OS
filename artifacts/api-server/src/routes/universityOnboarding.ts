@@ -20,7 +20,7 @@ import { writeAuditInTransaction, type AuditTransaction } from "../lib/transacti
 import { invalidatePublicCatalogRenderCache } from "../lib/publicCatalogRenderReadModel";
 import { invalidatePublicWebDiscoveryCache } from "../lib/publicWebDiscoveryReadModel";
 import { appendOnboardingWorkbook, readOnboardingWorkbook } from "../lib/universityOnboardingWorkbook";
-import { setupDocumentId, setupDocumentLimit, setupDocumentPrefix, setupPreviewDraft, setupPreviewEnabled, setupPreviewEntryKey, setupPreviewSchool, setupPreviewVersion } from "../lib/universitySetupPreview";
+import { isSetupPreviewMetadataKey, setupDocumentId, setupDocumentLimit, setupDocumentPrefix, setupPreviewDraft, setupPreviewEnabled, setupPreviewEntryKey, setupPreviewSchool, setupPreviewSchoolId, setupPreviewVersion } from "../lib/universitySetupPreview";
 import { assertDocumentAiActorCurrent, documentAiRequestSignal, executeDocumentAi, loadDocumentAiApiKey, resolveDocumentAiPlan } from "../lib/documentAiRuntime";
 import { documentAiScheduler } from "../lib/aiLaneScheduler";
 import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
@@ -240,9 +240,11 @@ router.get(protectedPath, endpoint(async (req, res) => {
   const result = await db.transaction(async tx => {
     const ctx = await staffContext(tx, req, false, false);
     const fields = await loadFields(tx, ctx.universityId, ctx.academicYear);
-    const isSetup = setupPreviewEnabled() && ctx.school.name === setupPreviewSchool && !!ctx.row?.entries[setupPreviewEntryKey];
+    const isSetup = !!ctx.row?.entries[setupPreviewEntryKey];
+    const setupAllowed = ctx.row && isSetup && canPublishSetup(ctx.row, ctx.school);
     return { university: { id: ctx.school.id, name: ctx.school.name }, academicYear: ctx.academicYear, canManage: ctx.manager,
-      setupDocuments: isSetup && ctx.row ? setupDocuments(ctx.row) : null,
+      canPublish: ctx.manager && (!isSetup || !!setupAllowed),
+      setupDocuments: isSetup ? ctx.row && setupAllowed ? setupDocuments(ctx.row) : [] : null,
       choices: { ...publicChoices(fields), ...(ctx.manager ? { contracts: fields.find(field => field.options)?.options?.contracts } : {}) },
       revision: ctx.row?.revision || 0, fields: fields.filter(field => ctx.manager || field.type !== "commission").map(field => {
         const entry = ctx.row?.entries[field.key];
@@ -315,6 +317,13 @@ function setupPreviewEntry(row: Row, school: School) {
   check(school.name === setupPreviewSchool && !row.requestedFields.length && entry?.baseline === setupPreviewVersion &&
     entry.draft === true && !row.submittedAt, 404, "ONBOARDING_LINK_UNAVAILABLE");
   return entry;
+}
+
+function canPublishSetup(row: Row, school: School) {
+  const entry = row.entries[setupPreviewEntryKey];
+  return setupPreviewEnabled() && school.isActive && school.id === setupPreviewSchoolId &&
+    school.id === row.universityId && school.name === setupPreviewSchool && row.requestedFields.length === 0 &&
+    entry?.baseline === setupPreviewVersion && entry.draft === true && !row.submittedAt;
 }
 
 function setupDocuments(row: Row) {
@@ -805,15 +814,22 @@ router.get(`${protectedPath}/documents/:field`, endpoint(async (req, res) => {
   res.attachment(document.name).set({ "Content-Type": document.type, "X-Content-Type-Options": "nosniff" }).send(bytes);
 }));
 
-function publication(row: Row | undefined, fields: Field[]) {
-  check(row && Object.keys(row.entries).length, 409, "ONBOARDING_INCOMPLETE");
-  const required = new Set([...row.requestedFields, ...Object.keys(row.entries)]);
+function publicationKeys(row: Row) {
+  const setup = !!row.entries[setupPreviewEntryKey];
+  const entries = Object.keys(row.entries).filter(key => !setup || !isSetupPreviewMetadataKey(key));
+  return new Set([...row.requestedFields, ...entries]);
+}
+
+function publication(row: Row | undefined, fields: Field[], required = row ? publicationKeys(row) : undefined) {
+  check(row && required?.size, 409, "ONBOARDING_INCOMPLETE");
+  const setup = !!row.entries[setupPreviewEntryKey];
   const fieldsByKey = new Map(fields.map(field => [field.key, field]));
   const changes = [];
   for (const key of required) {
     const field = fieldsByKey.get(key);
     const entry = row.entries[key];
     check(field && entry?.decision && !entry.draft && entry.baseline === fieldRevision(field), 409, "ONBOARDING_INCOMPLETE");
+    if (setup) check(entry.reviewerId && entry.reviewerId !== entry.actorId, 409, "ONBOARDING_DECISION_UNAVAILABLE");
     if (entry.decision === "approve") changes.push({ field, entry });
   }
   return changes;
@@ -825,9 +841,13 @@ router.post(`${protectedPath}/publish`, endpoint(async (req, res) => {
     const ctx = await staffContext(tx, req, true, true);
     checkRevision(ctx.row, revision);
     check(ctx.row, 404, "ONBOARDING_NOT_FOUND");
-    check(!ctx.row.entries[setupPreviewEntryKey], 409, "ONBOARDING_INCOMPLETE");
-    const fields = await loadFields(tx, ctx.universityId, ctx.academicYear, new Set([...ctx.row.requestedFields, ...Object.keys(ctx.row.entries)]));
-    const changes = publication(ctx.row, fields);
+    const setup = !!ctx.row.entries[setupPreviewEntryKey];
+    if (setup) check(canPublishSetup(ctx.row, ctx.school), 403, "ONBOARDING_FORBIDDEN");
+    const keys = publicationKeys(ctx.row);
+    check(keys.size, 409, "ONBOARDING_INCOMPLETE");
+    const fields = await loadFields(tx, ctx.universityId, ctx.academicYear, keys);
+    const changes = publication(ctx.row, fields, keys);
+    if (setup) check(changes.length, 409, "ONBOARDING_INCOMPLETE");
     const changesByKey = new Map(changes.map(change => [change.field.key, change.entry]));
     for (const field of fields.filter(field => field.type === "discountedFee")) {
       const discount = changesByKey.get(field.key)?.value ?? field.current;

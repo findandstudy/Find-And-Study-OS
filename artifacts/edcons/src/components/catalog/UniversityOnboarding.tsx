@@ -16,11 +16,11 @@ import { OnboardingRuleInputs, ruleSummary, type RuleKind, type OnboardingChoice
 type FieldKind = "deadline" | "tuitionFee" | "discountedFee" | "applicationFee" | "refundProcess" | RuleKind;
 type Status = "draft" | "pending" | "conflict" | "approved" | "missing" | "confirmed";
 type BaseField = { key: string; type: FieldKind; scope: string; currency: string | null; boundary: string | null; timezone?: string };
-type InternalField = BaseField & { current: string | null; source: string | null; status: Status; canApprove: boolean; proposal: null | { value: string; source: string; actor: "staff" | "partner"; document: null | { name: string; page?: number } } };
+type InternalField = BaseField & { current: string | null; source: string | null; status: Status; canApprove: boolean; proposal: null | { value: string; source: string; actor: "staff" | "partner"; decision?: "approve" | "keep"; document: null | { name: string; page?: number } } };
 type SetupDocument = { id: string; name: string; type: string; size: number };
 type Answer = { key: string; value: string; source: string };
 type PublicField = BaseField & Answer & { document?: string };
-type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null };
+type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; canPublish?: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null };
 type PublicData = { university: { name: string }; academicYear: number; revision: number; expiresAt: string; submittedAt: string | null; fields: PublicField[]; choices: OnboardingChoices };
 type WorkbookPreview = { revision: number; changes: { key: string; scope: string; current: string | null; answer: Answer }[] };
 type AiPolicy = { hash: string; providers: { provider: string; model: string }[] };
@@ -119,6 +119,7 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
   const path = `/api/universities/${universityId}/onboarding/${year}`;
   const query = useQuery({ queryKey, queryFn: async () => result<InternalData>(await apiFetch(path)), refetchOnWindowFocus: false });
   const [modal, setModal] = useState<"request" | "publish" | "excel" | "import" | null>(null);
+  const [publishRevision, setPublishRevision] = useState<number>();
   const [chosen, setChosen] = useState<string[]>([]);
   const [requestSearch, setRequestSearch] = useState("");
   const [requestPage, setRequestPage] = useState(0);
@@ -153,6 +154,9 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
   const conflicts = fields.filter(field => field.status === "conflict").length;
   const packageFields = fields.filter(field => field.proposal || data?.requested.includes(field.key));
   const publishable = packageFields.length > 0 && packageFields.every(field => field.status === "approved");
+  const approvedChanges = packageFields.filter(field => field.status === "approved" && field.proposal?.decision === "approve");
+  const canConfirmPublication = (data?.canPublish ?? data?.setupDocuments == null) && publishable &&
+    (data?.setupDocuments == null || approvedChanges.length > 0) && !data?.publishedAt;
   const selected = fields.find(field => field.key === selection);
   const view = fields.filter(field => (filter === "all" || field.status === filter) && (!search || `${field.scope} ${t(fieldLabel[field.type])}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())));
   const readableInvitation = invitation && new URL(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/university-onboarding#${invitation}`, window.location.origin).toString();
@@ -259,7 +263,7 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
         {data.setupDocuments.map(document =>
           <div key={document.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm">
             <a className="min-w-0 break-all text-primary underline" href={`${path}/setup-preview/documents/${encodeURIComponent(document.id)}`}>{document.name}</a>
-            {data.canManage && document.type === "application/pdf" && <Button size="sm" variant="outline" disabled={busy} onClick={() => {
+            {data.canManage && !data.publishedAt && document.type === "application/pdf" && <Button size="sm" variant="outline" disabled={busy} onClick={() => {
               setSetupAI({ document, fields: [] }); setSetupSearch(""); setSetupResult(undefined); setError("");
             }}><Sparkles className="size-4" />{t("universityOnboarding.aiRead")}</Button>}
           </div>)}
@@ -285,7 +289,20 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
         </div>
         {view.length > perPage && <div className="mt-3 flex items-center justify-end gap-2"><Button size="sm" variant="outline" disabled={!page} onClick={() => setPage(page - 1)}>{t("common.previous")}</Button><span className="text-xs tabular-nums">{page + 1} / {Math.ceil(view.length / perPage)}</span><Button size="sm" variant="outline" disabled={(page + 1) * perPage >= view.length} onClick={() => setPage(page + 1)}>{t("common.next")}</Button></div>}
       </Card>
-      {data.canManage && <Card className="flex flex-wrap items-center justify-between gap-3 p-4"><div><h3 className="font-semibold">{t("universityOnboarding.publication")}</h3><p className="text-sm text-muted-foreground">{data.setupDocuments ? t("universityOnboarding.setupReviewOnly") : data.publishedAt ? new Date(data.publishedAt).toLocaleString() : publishable ? t("common.approved") : t("universityOnboarding.incomplete")}</p></div><div className="flex flex-wrap gap-2">{data.activeLink && <Button variant="outline" disabled={busy} onClick={() => void mutate("revoke", {}, () => setInvitation(""))}>{t("universityOnboarding.revoke")}</Button>}{!data.setupDocuments && <Button disabled={!publishable || busy || !!data.publishedAt} onClick={() => setModal("publish")}>{t("universityOnboarding.publish")}</Button>}</div></Card>}
+      {data.canManage && <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <div>
+          <h3 className="font-semibold">{t("universityOnboarding.publication")}</h3>
+          <p className="text-sm text-muted-foreground">{data.publishedAt ? new Date(data.publishedAt).toLocaleString() : canConfirmPublication ? t("common.approved") : t("universityOnboarding.incomplete")}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {data.activeLink && <Button variant="outline" disabled={busy} onClick={() => void mutate("revoke", {}, () => setInvitation(""))}>{t("universityOnboarding.revoke")}</Button>}
+          <Button disabled={!canConfirmPublication || busy} onClick={() => {
+            setError("");
+            setPublishRevision(data.revision);
+            setModal("publish");
+          }}>{t("universityOnboarding.publish")}</Button>
+        </div>
+      </Card>}
       <Dialog open={!!setupAI} onOpenChange={open => { if (!open && !busy) { setSetupAI(undefined); setError(""); } }}>
         {setupAI && <DialogContent className="max-h-[90vh] overflow-auto">
           <DialogHeader><DialogTitle>{t("universityOnboarding.aiRead")}</DialogTitle><p className="break-all text-sm text-muted-foreground">{setupAI.document.name}</p></DialogHeader>
@@ -351,7 +368,16 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
             <DialogFooter><Button disabled={busy || !chosen.length} onClick={() => void mutate<{ token: string }>("request", { fields: chosen }, payload => setInvitation(payload.token))}>{t("common.create")}</Button></DialogFooter>
           </>)}
           {modal === "excel" && <><div className="max-h-64 space-y-2 overflow-auto">{packageFields.filter(field => field.status === "approved").map(field => <div key={field.key} className="rounded border p-2 text-sm">{field.scope} · {t(fieldLabel[field.type])}<p className="break-words text-muted-foreground">{displayValue(field.proposal?.value, field, t, data.choices)}</p></div>)}</div><DialogFooter><Button disabled={!publishable && !data.publishedAt} onClick={() => void download()}>{t("common.download")}</Button></DialogFooter></>}
-          {modal === "publish" && <><p className="text-sm text-muted-foreground">{t("universityOnboarding.publishConfirm")}</p><DialogFooter><Button disabled={busy || !publishable} onClick={() => void mutate("publish", {}, () => setModal(null))}>{t("common.confirm")}</Button></DialogFooter></>}
+          {modal === "publish" && <>
+            <p className="text-sm text-muted-foreground">{t("universityOnboarding.publishConfirm")}</p>
+            {publishRevision === data.revision ? <ul className="max-h-64 space-y-2 overflow-auto">
+              {approvedChanges.map(field => <li key={field.key} className="rounded-md border p-2 text-sm">
+                <strong>{t(fieldLabel[field.type])} · {field.scope}</strong>
+                <p className="break-words">{displayValue(field.current, field, t, data.choices)} → {displayValue(field.proposal?.value, field, t, data.choices)}</p>
+              </li>)}
+            </ul> : <p role="alert" className="text-sm text-destructive">{t("universityOnboarding.changed")}</p>}
+            <DialogFooter><Button disabled={busy || !canConfirmPublication || publishRevision !== data.revision} onClick={() => void mutate("publish", {}, () => setModal(null))}>{t("common.confirm")}</Button></DialogFooter>
+          </>}
           {modal === "import" && <>
             <p className="text-sm text-muted-foreground">{t("universityOnboarding.workbookHint")}</p>
             <Button type="button" variant="outline" disabled={busy || !view.length || !!data.publishedAt} onClick={() => void download(view.slice(page * perPage, (page + 1) * perPage).map(field => field.key))}><FileSpreadsheet className="size-4" />{t("universityOnboarding.workbookTemplate")}</Button>
