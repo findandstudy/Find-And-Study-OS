@@ -251,6 +251,13 @@ function approvedSender(): Row {
       verified: true, createdById: 1, lastChangedById: 1, approvedById: 2 } } };
 }
 
+test("work Email without a current scoped campaign never reaches SMTP, even with an approved sender", async () => {
+  senderRecord = approvedSender();
+  assert.equal(await email.sendEmail(recipient, fixtureContent, { senderAccountId: 2, senderRevision: 1, idempotencyKey: "work-email:42" }), false);
+  assert.equal(rows[0].delivery_error_code, "WORK_EMAIL_SCOPE_CHANGED");
+  assert.equal(sends.length, 0);
+});
+
 test("unchanged approved pinned sender survives last-boundary verification", async () => {
   senderRecord = approvedSender();
   assert.equal(await email.sendEmail(recipient, fixtureContent, { senderAccountId: 2, senderRevision: 1 }), true);

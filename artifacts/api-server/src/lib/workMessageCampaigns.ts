@@ -54,7 +54,7 @@ const snapshotSchema = z
   })
   .strict();
 
-async function actorCurrent(c: PoolClient, actor: WorkActor) {
+export async function actorCurrent(c: PoolClient, actor: WorkActor) {
   const r = await c.query(
     "SELECT id,role FROM users WHERE id=$1 AND is_active=true AND deleted_at IS NULL",
     [actor.id],
@@ -66,7 +66,7 @@ async function actorCurrent(c: PoolClient, actor: WorkActor) {
   )
     throw new WorkError(403, "Internal active team membership required");
 }
-async function audience(
+export async function audience(
   c: PoolClient,
   tenant: string,
   actor: WorkActor,

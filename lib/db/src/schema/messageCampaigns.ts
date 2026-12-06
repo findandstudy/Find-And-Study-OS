@@ -18,6 +18,7 @@ import {
   messageTemplatesTable,
 } from "./messages";
 import { channelAccountsTable } from "./inbox";
+import { emailQueueTable } from "./emailQueue";
 
 /**
  * Outbound CRM campaigns are deliberately separate from `broadcasts`.
@@ -93,6 +94,8 @@ export const messageCampaignRecipientsTable = pgTable("message_campaign_recipien
   applicationId: integer("application_id").references(() => applicationsTable.id, { onDelete: "set null" }),
   displayName: text("display_name"),
   phoneE164: text("phone_e164"),
+  emailAddress: text("email_address"),
+  emailQueueId: integer("email_queue_id").references(() => emailQueueTable.id, { onDelete: "restrict" }),
   status: text("status").notNull().default("queued"),
   attempts: integer("attempts").notNull().default(0),
   lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
@@ -111,6 +114,7 @@ export const messageCampaignRecipientsTable = pgTable("message_campaign_recipien
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 }, (table) => [
   uniqueIndex("message_campaign_recipients_campaign_key_uidx").on(table.campaignId, table.recipientKey),
+  uniqueIndex("message_campaign_recipients_email_queue_uidx").on(table.emailQueueId),
   index("message_campaign_recipients_claim_idx").on(table.status, table.nextAttemptAt, table.id),
   index("message_campaign_recipients_campaign_status_idx").on(table.campaignId, table.status),
 ]);

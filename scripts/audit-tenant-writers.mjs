@@ -17,7 +17,7 @@ const surfacePatterns = [
   {
     // Work contacts use tenant/board/card UUID references, not CRM numeric IDs.
     kind: "durable_work_message_campaign",
-    expression: /\b(?:createWorkMessageCampaign|sendWorkCampaignRecipient)\s*\(/g,
+    expression: /\b(?:createWorkMessageCampaign|sendWorkCampaignRecipient|createWorkEmailCampaign)\s*\(/g,
   },
   {
     // Provider wrappers and injected transports still cross an external-data boundary.

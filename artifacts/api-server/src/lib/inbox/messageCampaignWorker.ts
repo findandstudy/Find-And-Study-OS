@@ -89,7 +89,7 @@ async function claimRecipient(): Promise<ClaimedRecipient | null> {
          JOIN message_campaigns c ON c.id = r.campaign_id
         WHERE r.status IN ('queued', 'retrying')
           AND COALESCE(r.next_attempt_at, c.scheduled_at) <= now()
-          AND c.status IN ('queued', 'running')
+          AND c.status IN ('queued', 'running') AND c.channel='whatsapp'
         ORDER BY COALESCE(r.next_attempt_at, c.scheduled_at), r.id
         FOR UPDATE SKIP LOCKED
         LIMIT 1

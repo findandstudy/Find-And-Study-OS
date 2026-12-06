@@ -4887,6 +4887,7 @@ function BroadcastTab() {
                         <p className="truncate text-sm font-semibold text-foreground">{campaign.name}</p>
                         <Badge className={`border-0 text-[10px] ${campaignStatusClass(campaign.status)}`}>{campaign.status}</Badge>
                         <Badge variant="outline" className="text-[10px] capitalize">{campaign.sourceEntityType}</Badge>
+                        <Badge variant="outline" className="text-[10px]">{campaign.channel === "email" ? "Email" : "WhatsApp"}</Badge>
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground"> {translateUi(uiLanguage, "Template:")} {campaign.externalTemplateName || campaign.templateName} {translateUi(uiLanguage, "· Created")} {new Date(campaign.createdAt).toLocaleString()}
                       </p>
@@ -4908,7 +4909,7 @@ function BroadcastTab() {
                           : <Eye className="mr-2 h-3.5 w-3.5" />}
                         {expandedCampaignId === campaign.id ? translateUi(uiLanguage, "Hide recipients") : translateUi(uiLanguage, "View recipients")}
                       </Button>
-                      {Number(campaign.failedCount || 0) > 0 && (
+                      {campaign.channel !== "email" && Number(campaign.failedCount || 0) > 0 && (
                         <Button variant="outline" size="sm" onClick={() => void retryFailedCampaign(campaign.id)} disabled={retryingCampaignId === campaign.id}>
                           {retryingCampaignId === campaign.id ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-2 h-3.5 w-3.5" />} {translateUi(uiLanguage, "Retry safe failures")} </Button>
                       )}
@@ -4927,7 +4928,7 @@ function BroadcastTab() {
                             <div key={recipient.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 py-3 text-xs sm:grid-cols-[minmax(0,1fr)_120px_100px]">
                               <div className="min-w-0">
                                 <p className="truncate font-medium text-foreground">{recipient.displayName || `${recipient.entityType} #${recipient.entityId}`}</p>
-                                <p className="mt-0.5 text-muted-foreground">{maskCampaignPhone(recipient.phoneE164)}</p>
+                                <p className="mt-0.5 text-muted-foreground">{recipient.emailAddress ? String(recipient.emailAddress).replace(/^(.).+(@.+)$/, "$1***$2") : maskCampaignPhone(recipient.phoneE164)}</p>
                                 {recipient.errorDetail && <p className="mt-1 text-destructive">{recipient.errorDetail}</p>}
                               </div>
                               <span className="hidden self-start text-muted-foreground sm:block">{translateUi(uiLanguage, "Attempt")} {recipient.attempts || 0}/3</span>

@@ -126,6 +126,8 @@ try {
     ["tr", 390],
     ["ar", 390],
   ]) {
+    const dict=JSON.parse(await readFile(new URL(`../src/lib/i18n/translations/${lang}.json`,import.meta.url),"utf8"));
+    const ui=(en,tr)=>{let h=2166136261;for(let i=0;i<en.length;i++)h=Math.imul(h^en.charCodeAt(i),16777619);return dict.uiText?.[`s${(h>>>0).toString(16)}`] ?? (lang==="tr"&&tr?tr:en);};
     const page = await browser.newPage({ viewport: { width, height: 1000 } });
     page.setDefaultTimeout(12000);
     const errors = [],
@@ -182,7 +184,38 @@ try {
           items: cards,
           nextOffset: null,
         };
+      else if (p === `/api/work-pipelines/${boardId}/email-campaign-options`)
+        body = {
+          templates: [
+            {
+              id: 101,
+              name: "SYNTHETIC approved Email",
+              version: 1,
+              subject: "Hello {{firstName}}",
+              language: "en",
+            },
+          ],
+          accounts: [
+            {
+              id: 901,
+              revision: 3,
+              displayName: "SYNTHETIC verified sender",
+              fromEmail: "sender@example.test",
+            },
+          ],
+          deliveryEnabled: false,
+        };
       else if (
+        p === `/api/work-pipelines/${boardId}/email-campaigns` &&
+        m === "POST"
+      ) {
+        writes.push({ p, body: req.postDataJSON() });
+        body = {
+          data: { id: 2, name: "SYNTHETIC Email" },
+          summary: { total: 2, queued: 1, skipped: 1 },
+          deliveryEnabled: false,
+        };
+      } else if (
         p === `/api/work-pipelines/${boardId}/message-campaigns` &&
         m === "POST"
       ) {
@@ -348,6 +381,19 @@ try {
     await page.screenshot({
       path: `/tmp/pipeline-template-browser/pipeline-${lang}-${width}.png`,
     });
+    {
+      await page.getByRole("checkbox").first().check();
+      await page.getByRole("button",{name:ui("Send Template"),exact:true}).click();
+      await page.getByRole("dialog").getByRole("button",{name:"Email",exact:true}).click();
+      const emailDialog=page.getByRole("dialog");
+      await emailDialog.locator("#work-email-sender").selectOption("901");
+      await emailDialog.locator("#work-email-version").selectOption("101");
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${lang} email overflow`);
+      await page.screenshot({path:`/tmp/pipeline-template-browser/email-${lang}-${width}.png`});
+      await emailDialog.getByRole("button",{name:ui("Queue Email campaign","E-posta kampanyasını kuyruğa al"),exact:true}).click();
+      const emailWrite=writes.find(x=>x.p.endsWith("/email-campaigns"));assert.equal(emailWrite.body.senderRevision,3);assert.equal(emailWrite.body.templateVersionId,101);assert.equal(emailWrite.body.cards.length,2);assert.equal(emailWrite.body.entityIds,undefined);
+      await emailDialog.getByRole("button",{name:ui("Close","Kapat"),exact:true}).first().click();await emailDialog.waitFor({state:"hidden"});
+    }
     await page.goto(base + "/staff/messages?tab=templates");
     const library = page.getByTestId("email-template-library");
     await library.waitFor();
@@ -439,7 +485,7 @@ try {
     assert.deepEqual(errors, []);
     assert.equal(
       writes.length,
-      lang === "en" ? 3 : 0,
+      lang === "en" ? 4 : 1,
       "no unintended mutations",
     );
     passed++;
