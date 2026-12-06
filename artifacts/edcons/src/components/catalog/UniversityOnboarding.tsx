@@ -5,6 +5,7 @@ import { apiFetch } from "@/lib/apiFetch";
 import { useI18n } from "@/hooks/use-i18n";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Checkbox, pageSelectionState } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,6 +32,25 @@ const statusLabel: Record<Status, string> = { draft: "universityOnboarding.draft
 const statusClass: Record<Status, string> = { draft: "", pending: "border-amber-100 bg-amber-50 text-amber-900", conflict: "border-rose-100 bg-rose-50 text-rose-800", approved: "border-emerald-100 bg-emerald-50 text-emerald-800", missing: "", confirmed: "border-emerald-100 bg-emerald-50 text-emerald-800" };
 const requestPath = "/api/public/university-onboarding";
 const perPage = 20;
+
+function* answerBatches(answers: Answer[]) {
+  const encoder = new TextEncoder();
+  // Leave room for the revision and JSON envelope under the API's 1 MiB body limit.
+  const maxBytes = 768 * 1024;
+  let batch: Answer[] = [];
+  let bytes = 0;
+  for (const answer of answers) {
+    const size = encoder.encode(JSON.stringify(answer)).byteLength + 1;
+    if (batch.length && bytes + size > maxBytes) {
+      yield batch;
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(answer);
+    bytes += size;
+  }
+  if (batch.length) yield batch;
+}
 
 class RequestError extends Error {
   constructor(readonly code: string) { super(code); }
@@ -118,7 +138,11 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
   const pending = fields.filter(field => field.status === "pending");
   const approvable = pending.filter(field => field.canApprove);
   const requestable = fields.filter(field => field.type !== "commission" && (!field.proposal || field.status === "draft" && field.proposal.actor === "partner"));
-  const requestResults = requestable.filter(field => !requestSearch || `${field.scope} ${t(fieldLabel[field.type])}`.toLocaleLowerCase().includes(requestSearch.toLocaleLowerCase()));
+  const requestTerm = requestSearch.trim().toLocaleLowerCase();
+  const requestResults = requestable.filter(field => !requestTerm || `${field.scope} ${t(fieldLabel[field.type])}`.toLocaleLowerCase().includes(requestTerm));
+  const requestResultKeys = new Set(requestResults.map(field => field.key));
+  const chosenKeys = new Set(chosen);
+  const requestSelection = pageSelectionState([...requestResultKeys], key => chosenKeys.has(key));
   const missing = fields.filter(field => field.status === "missing").length;
   const conflicts = fields.filter(field => field.status === "conflict").length;
   const packageFields = fields.filter(field => field.proposal || data?.requested.includes(field.key));
@@ -192,7 +216,8 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
     setError("");
     setRequestSearch("");
     setRequestPage(0);
-    setChosen((data?.requested ?? []).filter(key => requestable.some(field => field.key === key)));
+    const available = new Set(requestable.map(field => field.key));
+    setChosen((data?.requested ?? []).filter(key => available.has(key)));
     setModal("request");
   }
 
@@ -250,7 +275,19 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
           {modal === "request" && (invitation ? <div className="space-y-3"><Input aria-label={t("universityOnboarding.request")} readOnly value={readableInvitation} onFocus={e => e.target.select()} /><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => { void navigator.clipboard.writeText(readableInvitation).catch(() => setError(t("common.error"))); }}>{t("common.copy")}</Button><Button asChild><a href={readableInvitation} target="_blank" rel="noreferrer">{t("common.preview")}</a></Button></div></div> : <>
             <p className="text-sm text-muted-foreground">{t("universityOnboarding.requestHint")}</p>
             <Input aria-label={t("common.search")} placeholder={t("common.searchPlaceholder")} value={requestSearch} onChange={e => { setRequestSearch(e.target.value); setRequestPage(0); }} />
-            <div className="max-h-64 space-y-1 overflow-auto">{requestResults.slice(requestPage * perPage, (requestPage + 1) * perPage).map(field => <label key={field.key} className="flex items-start gap-2 rounded-md border p-2 text-sm"><input type="checkbox" checked={chosen.includes(field.key)} disabled={chosen.length >= 24 && !chosen.includes(field.key)} onChange={e => setChosen(current => e.target.checked ? [...current, field.key] : current.filter(key => key !== field.key))} /><span>{t(fieldLabel[field.type])} · {field.scope}</span></label>)}</div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="university-request-select-all" className="flex items-center gap-2 text-sm font-medium">
+                <Checkbox id="university-request-select-all" checked={requestSelection} disabled={!requestResultKeys.size} onCheckedChange={checked => {
+                  setChosen(current => checked ? [...new Set([...current, ...requestResultKeys])] : current.filter(key => !requestResultKeys.has(key)));
+                }} />
+                {t("catalogPage.selectAllItems", { n: requestResultKeys.size })}
+              </label>
+              {chosen.length > 0 && <Button type="button" variant="ghost" size="sm" onClick={() => setChosen([])}>{t("catalogPage.clearSelection")}</Button>}
+            </div>
+            <div className="max-h-64 space-y-1 overflow-auto">{requestResults.slice(requestPage * perPage, (requestPage + 1) * perPage).map(field => <label key={field.key} className="flex items-start gap-2 rounded-md border p-2 text-sm"><input type="checkbox" checked={chosenKeys.has(field.key)} onChange={e => {
+              const checked = e.target.checked;
+              setChosen(current => checked ? [...new Set([...current, field.key])] : current.filter(key => key !== field.key));
+            }} /><span>{t(fieldLabel[field.type])} · {field.scope}</span></label>)}</div>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{t("common.selectedCount", { n: chosen.length })}</span>{requestResults.length > perPage && <div className="flex gap-2"><Button variant="outline" size="sm" disabled={!requestPage} onClick={() => setRequestPage(requestPage - 1)}>{t("common.previous")}</Button><Button variant="outline" size="sm" disabled={(requestPage + 1) * perPage >= requestResults.length} onClick={() => setRequestPage(requestPage + 1)}>{t("common.next")}</Button></div>}</div>
             <DialogFooter><Button disabled={busy || !chosen.length} onClick={() => void mutate<{ token: string }>("request", { fields: chosen }, payload => setInvitation(payload.token))}>{t("common.create")}</Button></DialogFooter>
           </>)}
@@ -287,11 +324,13 @@ export function UniversityPartnerForm() {
   const [savedDocuments, setSavedDocuments] = useState<Record<string, string>>({});
   const [drag, setDrag] = useState("");
   const [revision, setRevision] = useState<number>();
+  const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [logoUnavailable, setLogoUnavailable] = useState(false);
+  const savedAnswers = useRef(new Map<string, Answer>());
   const fileInputs = useRef<Record<string, HTMLInputElement | null>>({});
   const data = query.data;
 
@@ -310,15 +349,20 @@ export function UniversityPartnerForm() {
     setError("");
     setFeedback("");
     let activeRevision = revision ?? data.revision;
-    const answers = data.fields.map(field => draft[field.key] || { key: field.key, value: field.value, source: field.source }).filter(answer => answer.value !== "");
+    const fieldsByKey = new Map(data.fields.map(field => [field.key, field]));
+    const answers = Object.values(draft).filter(answer => {
+      const saved = savedAnswers.current.get(answer.key) ?? fieldsByKey.get(answer.key);
+      return saved && answer.value !== "" && (answer.value !== saved.value || answer.source !== saved.source);
+    });
     try {
       const patch = async (send: boolean, payload: Answer[]) => result<{ revision: number }>(await fetch(requestPath, { method: "PATCH", headers: { ...headers, "Content-Type": "application/json" }, credentials: "omit", body: JSON.stringify({ revision: activeRevision, answers: payload, submit: send }) }));
-      if (answers.length) {
-        activeRevision = (await patch(false, answers)).revision;
+      for (const batch of answerBatches(answers)) {
+        activeRevision = (await patch(false, batch)).revision;
+        for (const answer of batch) savedAnswers.current.set(answer.key, answer);
         setRevision(activeRevision);
       }
       for (const [key, file] of Object.entries(files)) {
-        if (!answers.some(answer => answer.key === key)) { setError(t("universityOnboarding.incomplete")); return; }
+        if (!(draft[key] ?? fieldsByKey.get(key))?.value) { setError(t("universityOnboarding.incomplete")); return; }
         const uploaded = await result<{ revision: number; name: string }>(await fetch(`${requestPath}/documents/${encodeURIComponent(key)}`, {
           method: "PUT", credentials: "omit", headers: { ...headers, "Content-Type": "application/octet-stream", "X-Onboarding-Revision": String(activeRevision), "X-Onboarding-Filename": encodeURIComponent(file.name) }, body: file,
         }));
@@ -339,7 +383,7 @@ export function UniversityPartnerForm() {
       {query.isLoading ? <p role="status">{t("common.loading")}</p> : !data || query.isError ? <Card className="p-5"><p role="alert">{query.isError ? problem(query.error, t) : t("universityOnboarding.linkUnavailable")}</p></Card>
         : <><header className="rounded-2xl border border-blue-100 bg-gradient-to-br from-white to-blue-50 p-5 shadow-sm sm:p-6"><p className="text-sm font-semibold text-primary">{data.university.name} · {data.academicYear}–{data.academicYear + 1}</p><h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-4xl">{submitted || data.submittedAt ? t("universityOnboarding.received") : t("universityOnboarding.openQuestions", { count: data.fields.length })}</h1>{!submitted && !data.submittedAt && <p className="mt-2 text-sm text-muted-foreground">{t("universityOnboarding.partnerHint")}</p>}</header>
         {!submitted && !data.submittedAt && <form className="space-y-4" onSubmit={event => void save(event, true)}>
-          {data.fields.map(field => {
+          {data.fields.slice(page * perPage, (page + 1) * perPage).map(field => {
             const answer = draft[field.key] || { key: field.key, value: field.value, source: field.source };
             const savedName = savedDocuments[field.key] || field.document;
             const fileName = files[field.key]?.name || savedName;
@@ -353,7 +397,14 @@ export function UniversityPartnerForm() {
             </Card>;
           })}
           {feedback && <p role="status" className="text-sm text-emerald-700">{feedback}</p>}{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={busy} onClick={() => void save(null, false)}>{t("universityOnboarding.saveDraft")}</Button><Button type="submit" disabled={busy}>{t("common.submit")}</Button></div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {data.fields.length > perPage && <nav className="flex items-center gap-2" aria-label={t("a11y.pagination")}>
+              <Button type="button" variant="outline" size="sm" disabled={busy || page === 0} onClick={() => setPage(current => current - 1)}>{t("common.previous")}</Button>
+              <span className="text-sm text-muted-foreground" aria-live="polite">{page + 1} / {Math.ceil(data.fields.length / perPage)}</span>
+              <Button type="button" variant="outline" size="sm" disabled={busy || (page + 1) * perPage >= data.fields.length} onClick={() => setPage(current => current + 1)}>{t("common.next")}</Button>
+            </nav>}
+            <div className="ms-auto flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy} onClick={() => void save(null, false)}>{t("universityOnboarding.saveDraft")}</Button><Button type="submit" disabled={busy}>{t("common.submit")}</Button></div>
+          </div>
         </form>}</>}
     </main>
   </div>;

@@ -126,6 +126,30 @@ try {
   assert.equal((await db.select().from(programsTable).where(eq(programsTable.id, unrelated.id)))[0].tuitionFee, 2000);
   assert.ok((await state()).publishedAt);
   await expect(await send(publicPath, "GET", undefined, { token }), 404, "publication closes external request access");
+
+  const [largeUniversity] = await db.insert(universitiesTable).values({ name: `Bulk onboarding ${tag}`, country: "Türkiye" }).returning();
+  const largePrograms = await db.insert(programsTable).values(Array.from({ length: 22 }, (_, index) => ({
+    universityId: largeUniversity.id, name: `Synthetic Bulk Programme ${index + 1}`, currency: "EUR", tuitionFee: 5000,
+  }))).returning({ id: programsTable.id });
+  const largePath = `/api/universities/${largeUniversity.id}/onboarding/2027`;
+  const source = "Synthetic fee schedule";
+  const largeAnswers = largePrograms.flatMap(({ id }) => [
+    { key: `tuitionFee:${id}`, value: "5100", source },
+    { key: `discountedFee:${id}`, value: "none", source },
+    { key: `applicationFee:${id}`, value: "0", source },
+    { key: `refundProcess:${id}`, value: "Request a refund through the university before registration.", source },
+  ]);
+  const largeFields = largeAnswers.map(answer => answer.key);
+  const largeInvite = await expect(await send(`${largePath}/request`, "POST", { revision: 0, fields: largeFields }, { session: admin }), 201, "manager can request more than 80 fields in one link");
+  const { token: largeToken } = await largeInvite.json();
+  const largeView = await expect(await send(publicPath, "GET", undefined, { token: largeToken }), 200, "large form opens anonymously with the scoped link");
+  const largeForm = await largeView.json() as { revision: number; fields: { key: string }[] };
+  assert.deepEqual(largeForm.fields.map(field => field.key).sort(), [...largeFields].sort());
+  const largeSave = await expect(await send(publicPath, "PATCH", { revision: largeForm.revision, answers: largeAnswers, submit: false }, { token: largeToken }), 200, "large form saves all its answers");
+  const { revision: largeDraftRevision } = await largeSave.json();
+  const largeSubmit = await expect(await send(publicPath, "PATCH", { revision: largeDraftRevision, answers: [], submit: true }, { token: largeToken }), 200, "large form submits as one package");
+  const { revision: largeSubmittedRevision } = await largeSubmit.json();
+  await expect(await send(`${largePath}/decision`, "POST", { revision: largeSubmittedRevision, fields: largeFields, decision: "approve" }, { session: admin }), 204, "all approved fields fit in one review action");
   assert.equal((await db.select().from(auditLogsTable).where(and(eq(auditLogsTable.resourceId, university.id), eq(auditLogsTable.action, "university_onboarding_published")))).length, 1);
 
   const reviewer = await actor("super_admin");

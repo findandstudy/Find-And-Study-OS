@@ -24,7 +24,7 @@ import { assertDocumentAiActorCurrent, documentAiRequestSignal, executeDocumentA
 import { documentAiScheduler } from "../lib/aiLaneScheduler";
 import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
 import { loadDocumentBytes } from "../lib/documentBytes";
-import { academicValue, commissionValue, effectiveOnboardingCommission, fieldRevision, hashOnboardingToken, issueOnboardingToken, nationalityValue, ONBOARDING_FILE_LIMIT, ONBOARDING_MAX_ENTRIES, ONBOARDING_MAX_REQUEST_FIELDS, ONBOARDING_MIMES, onboardingAiSuggestion, onboardingPdfBlocks, onboardingFieldKey as validKey, officialOnboardingSource, parseOnboardingValue, programFeeFields, projectOnboardingField, requiresVerifiedSource, satValue, validOnboardingSource, type Field, type OnboardingChoices } from "../lib/universityOnboarding";
+import { academicValue, commissionValue, effectiveOnboardingCommission, fieldRevision, hashOnboardingToken, issueOnboardingToken, nationalityValue, ONBOARDING_FILE_LIMIT, ONBOARDING_MAX_ENTRIES, ONBOARDING_MAX_PERIODS, ONBOARDING_MAX_PROGRAMS, ONBOARDING_MAX_REQUEST_FIELDS, ONBOARDING_MAX_WORKBOOK_FIELDS, ONBOARDING_MIMES, onboardingAiSuggestion, onboardingPdfBlocks, onboardingFieldKey as validKey, officialOnboardingSource, parseOnboardingValue, programFeeFields, projectOnboardingField, requiresVerifiedSource, satValue, validOnboardingSource, type Field, type OnboardingChoices } from "../lib/universityOnboarding";
 
 const router = Router();
 const store = new ObjectStorageService();
@@ -112,11 +112,11 @@ async function loadFields(tx: AuditTransaction, universityId: number, academicYe
     minGradeValue: programsTable.minGradeValue, languageRequirements: programsTable.languageRequirements, conditionalAdmission: programsTable.conditionalAdmission,
     admissionSourceUrl: programsTable.admissionSourceUrl, admissionVerifiedAt: programsTable.admissionVerifiedAt, admissionValidUntil: programsTable.admissionValidUntil,
     satRequirement: programsTable.satRequirement, commissionRate: programsTable.commissionRate }).from(programsTable)
-    .where(and(eq(programsTable.universityId, universityId), eq(programsTable.isActive, true), programIds ? inArray(programsTable.id, programIds) : undefined)).orderBy(asc(programsTable.id)).limit(1201);
-  const calendarQuery = tx.select().from(universityApplicationPeriodsTable).where(and(eq(universityApplicationPeriodsTable.universityId, universityId), eq(universityApplicationPeriodsTable.academicYear, academicYear), eq(universityApplicationPeriodsTable.isActive, true), periodIds ? inArray(universityApplicationPeriodsTable.id, periodIds) : undefined)).orderBy(asc(universityApplicationPeriodsTable.id)).limit(101);
+    .where(and(eq(programsTable.universityId, universityId), eq(programsTable.isActive, true), programIds ? inArray(programsTable.id, programIds) : undefined)).orderBy(asc(programsTable.id)).limit(ONBOARDING_MAX_PROGRAMS + 1);
+  const calendarQuery = tx.select().from(universityApplicationPeriodsTable).where(and(eq(universityApplicationPeriodsTable.universityId, universityId), eq(universityApplicationPeriodsTable.academicYear, academicYear), eq(universityApplicationPeriodsTable.isActive, true), periodIds ? inArray(universityApplicationPeriodsTable.id, periodIds) : undefined)).orderBy(asc(universityApplicationPeriodsTable.id)).limit(ONBOARDING_MAX_PERIODS + 1);
   const programs = await (keys ? programQuery.for("update") : programQuery);
   const periods = await (keys ? calendarQuery.for("update") : calendarQuery);
-  check(programs.length <= 1200 && periods.length <= 100, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+  check(programs.length <= ONBOARDING_MAX_PROGRAMS && periods.length <= ONBOARDING_MAX_PERIODS, 409, "ONBOARDING_SCOPE_TOO_LARGE");
   const deadlineFields: Field[] = periods.map(period => ({ key: `deadline:${period.id}`, type: "deadline", id: period.id, scope: `${period.termName} ${period.academicYear}${period.campusName ? ` · ${period.campusName}` : ""}`, current: period.applicationDeadlineAt, currency: null, boundary: period.applicationsOpenAt, source: period.sourceUrl, timezone: period.sourceTimezone }));
   const programFields = programs.flatMap(program => programFeeFields.map((type): Field => ({
     key: `${type}:${program.id}`, type, id: program.id, scope: [program.name, program.degree, program.language].filter(Boolean).join(" · "),
@@ -257,11 +257,13 @@ router.post(`${protectedPath}/request`, endpoint(async (req, res) => {
     checkRevision(ctx.row, input.revision);
     check(ctx.school.isActive, 409, "ONBOARDING_LINK_UNAVAILABLE");
     const fields = await loadFields(tx, ctx.universityId, ctx.academicYear);
+    const requestable = new Set(fields.filter(field => field.type !== "commission").map(field => field.key));
     const keys = [...new Set(input.fields)];
     check(keys.every(key => {
       const entry = ctx.row?.entries[key];
-      return fields.some(field => field.key === key && field.type !== "commission") && (!entry || entry.actor === "partner" && entry.draft);
+      return requestable.has(key) && (!entry || entry.actor === "partner" && entry.draft);
     }), 409, "ONBOARDING_FIELD_UNAVAILABLE");
+    check(new Set([...Object.keys(ctx.row?.entries ?? {}), ...keys]).size <= ONBOARDING_MAX_ENTRIES, 409, "ONBOARDING_SCOPE_TOO_LARGE");
     const invite = issueOnboardingToken();
     const patch = { requestedFields: keys, tokenHash: invite.hash, expiresAt: invite.expiresAt, submittedAt: null };
     if (ctx.row) await persist(tx, ctx.row, patch);
@@ -317,7 +319,7 @@ router.post(`${protectedPath}/excel-import-preview`, workbookLimit, async (req, 
   check(Buffer.isBuffer(req.body) && req.body.length > 0 && req.body.length <= ONBOARDING_FILE_LIMIT &&
     !(await validateUploadedFileBuffer("onboarding.xlsx", ONBOARDING_MIMES.xlsx, req.body)), 422, "ONBOARDING_WORKBOOK_INVALID");
   let input: ReturnType<typeof readOnboardingWorkbook>;
-  try { input = readOnboardingWorkbook(req.body, ONBOARDING_MAX_ENTRIES); } catch { throw new OnboardingError(422, "ONBOARDING_WORKBOOK_INVALID"); }
+  try { input = readOnboardingWorkbook(req.body, ONBOARDING_MAX_WORKBOOK_FIELDS); } catch { throw new OnboardingError(422, "ONBOARDING_WORKBOOK_INVALID"); }
   const result = await db.transaction(async tx => {
     const ctx = await staffContext(tx, req, true, false);
     check(ctx.universityId === input.universityId && ctx.academicYear === input.academicYear, 409, "ONBOARDING_WORKBOOK_SCOPE");
@@ -348,7 +350,7 @@ async function proposedWorkbookChanges(tx: AuditTransaction, ctx: Awaited<Return
 }
 
 router.post(`${protectedPath}/excel-import`, workbookLimit, endpoint(async (req, res) => {
-  const { revision, answers } = z.object({ revision: version, answers: z.array(proposal).min(1).max(ONBOARDING_MAX_ENTRIES) }).strict().parse(req.body);
+  const { revision, answers } = z.object({ revision: version, answers: z.array(proposal).min(1).max(ONBOARDING_MAX_WORKBOOK_FIELDS) }).strict().parse(req.body);
   await db.transaction(async tx => {
     const ctx = await staffContext(tx, req, true, true);
     checkRevision(ctx.row, revision);
@@ -423,10 +425,11 @@ router.post(`${protectedPath}/decision`, endpoint(async (req, res) => {
     checkRevision(ctx.row, input.revision);
     check(ctx.row, 404, "ONBOARDING_NOT_FOUND");
     const fields = await loadFields(tx, ctx.universityId, ctx.academicYear);
+    const fieldsByKey = new Map(fields.map(field => [field.key, field]));
     const entries = { ...ctx.row.entries };
     const keys = [...new Set(input.fields)];
     for (const key of keys) {
-      const field = fields.find(item => item.key === key);
+      const field = fieldsByKey.get(key);
       const entry = entries[key];
       check(field && entry && !entry.draft && entry.actorId !== ctx.actor.id, 409, "ONBOARDING_DECISION_UNAVAILABLE");
       if (input.decision === "approve") {
@@ -445,8 +448,9 @@ router.get(publicPath, endpoint(async (req, res) => {
   const output = await db.transaction(async tx => {
     const { row, school } = await partnerContext(tx, req, false);
     const fields = await loadFields(tx, row.universityId, row.academicYear);
+    const requested = new Set(row.requestedFields);
     return { university: { name: school.name }, academicYear: row.academicYear, revision: row.revision, expiresAt: row.expiresAt, submittedAt: row.submittedAt, choices: publicChoices(fields),
-      fields: row.submittedAt ? [] : fields.filter(field => field.type !== "commission" && row.requestedFields.includes(field.key)).map(field => {
+      fields: row.submittedAt ? [] : fields.filter(field => field.type !== "commission" && requested.has(field.key)).map(field => {
         const entry = row.entries[field.key];
         return { key: field.key, type: field.type, scope: field.scope, currency: field.currency, boundary: field.boundary, timezone: field.timezone,
           value: entry?.draft ? entry.value : "", source: entry?.draft ? entry.source : "", document: entry?.draft ? entry.document?.name : undefined };
@@ -462,18 +466,20 @@ router.patch(publicPath, endpoint(async (req, res) => {
     checkRevision(row, input.revision);
     check(!row.submittedAt, 409, "ONBOARDING_ALREADY_SUBMITTED");
     const fields = await loadFields(tx, row.universityId, row.academicYear);
+    const fieldsByKey = new Map(fields.map(field => [field.key, field]));
+    const requested = new Set(row.requestedFields);
     const entries = { ...row.entries };
     for (const answer of input.answers) {
-      const field = fields.find(item => item.key === answer.key);
+      const field = fieldsByKey.get(answer.key);
       const previous = entries[answer.key];
-      check(field && field.type !== "commission" && row.requestedFields.includes(answer.key) && !previous?.decision && (!previous || previous.actor === "partner" && previous.draft), 409, "ONBOARDING_FIELD_UNAVAILABLE");
+      check(field && field.type !== "commission" && requested.has(answer.key) && !previous?.decision && (!previous || previous.actor === "partner" && previous.draft), 409, "ONBOARDING_FIELD_UNAVAILABLE");
       check(!previous || previous.baseline === fieldRevision(field), 409, "ONBOARDING_CHANGED");
       entries[answer.key] = updatedEntry(field, answer, previous, null, true);
     }
     check(Object.keys(entries).length <= ONBOARDING_MAX_ENTRIES, 409, "ONBOARDING_SCOPE_TOO_LARGE");
     if (input.submit) {
       for (const key of row.requestedFields) {
-        const field = fields.find(item => item.key === key);
+        const field = fieldsByKey.get(key);
         const entry = entries[key];
         check(field && entry?.draft && entry.baseline === fieldRevision(field) && (validOnboardingSource(entry.source) || entry.document), 422, "ONBOARDING_INCOMPLETE");
         check(verifiedEntry(field, entry), 422, "ONBOARDING_DEADLINE_SOURCE_REQUIRED");
@@ -553,9 +559,10 @@ router.get(`${protectedPath}/documents/:field`, endpoint(async (req, res) => {
 function publication(row: Row | undefined, fields: Field[]) {
   check(row && Object.keys(row.entries).length, 409, "ONBOARDING_INCOMPLETE");
   const required = new Set([...row.requestedFields, ...Object.keys(row.entries)]);
+  const fieldsByKey = new Map(fields.map(field => [field.key, field]));
   const changes = [];
   for (const key of required) {
-    const field = fields.find(item => item.key === key);
+    const field = fieldsByKey.get(key);
     const entry = row.entries[key];
     check(field && entry?.decision && !entry.draft && entry.baseline === fieldRevision(field), 409, "ONBOARDING_INCOMPLETE");
     if (entry.decision === "approve") changes.push({ field, entry });
@@ -571,9 +578,10 @@ router.post(`${protectedPath}/publish`, endpoint(async (req, res) => {
     check(ctx.row, 404, "ONBOARDING_NOT_FOUND");
     const fields = await loadFields(tx, ctx.universityId, ctx.academicYear, new Set([...ctx.row.requestedFields, ...Object.keys(ctx.row.entries)]));
     const changes = publication(ctx.row, fields);
+    const changesByKey = new Map(changes.map(change => [change.field.key, change.entry]));
     for (const field of fields.filter(field => field.type === "discountedFee")) {
-      const discount = changes.find(change => change.field.key === field.key)?.entry.value ?? field.current;
-      const tuition = changes.find(change => change.field.key === `tuitionFee:${field.id}`)?.entry.value ?? field.boundary;
+      const discount = changesByKey.get(field.key)?.value ?? field.current;
+      const tuition = changesByKey.get(`tuitionFee:${field.id}`)?.value ?? field.boundary;
       check(discount === null || discount === "none" || tuition !== null && Number(discount) <= Number(tuition), 409, "ONBOARDING_INVALID_VALUE");
     }
     for (const { field, entry } of changes) {
@@ -632,7 +640,7 @@ function sendWorkbook(res: Response, book: XLSX.WorkBook, universityId: number) 
 
 router.get(`${protectedPath}/excel-workbook`, workbookLimit, endpoint(async (req, res) => {
   const raw = typeof req.query.fields === "string" ? req.query.fields.split(",") : [];
-  const keys = z.array(validKey).min(1).max(ONBOARDING_MAX_ENTRIES).parse(raw);
+  const keys = z.array(validKey).min(1).max(ONBOARDING_MAX_WORKBOOK_FIELDS).parse(raw);
   const book = await db.transaction(async tx => {
     const ctx = await staffContext(tx, req, true, false);
     const fields = (await loadFields(tx, ctx.universityId, ctx.academicYear)).filter(field => keys.includes(field.key));

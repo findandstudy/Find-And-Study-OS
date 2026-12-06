@@ -6,8 +6,9 @@ import { gradeRule, validGpa } from "@workspace/api-zod/grades";
 import type { DocumentAiBlock } from "./documentAiTransport";
 
 export const ONBOARDING_FILE_LIMIT = 5 * 1024 * 1024;
-export const ONBOARDING_MAX_REQUEST_FIELDS = 24;
-export const ONBOARDING_MAX_ENTRIES = 80;
+export const ONBOARDING_MAX_PROGRAMS = 1200;
+export const ONBOARDING_MAX_PERIODS = 100;
+export const ONBOARDING_MAX_WORKBOOK_FIELDS = 80;
 export const ONBOARDING_MIMES = {
   pdf: "application/pdf",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -17,6 +18,9 @@ export const ONBOARDING_MIMES = {
 export const FIELDS = ["deadline", "tuitionFee", "discountedFee", "applicationFee", "refundProcess", "academicAdmission", "sat", "nationalityExclusions", "commission"] as const;
 export const onboardingFieldKey = z.string().regex(new RegExp(`^(${FIELDS.join("|")}):[1-9]\\d{0,9}$`));
 export const programFeeFields = ["tuitionFee", "discountedFee", "applicationFee", "refundProcess"] as const;
+// Each active programme exposes fees, academic admission and SAT. Only staff can add commission.
+export const ONBOARDING_MAX_REQUEST_FIELDS = ONBOARDING_MAX_PERIODS + 1 + ONBOARDING_MAX_PROGRAMS * (programFeeFields.length + 2);
+export const ONBOARDING_MAX_ENTRIES = ONBOARDING_MAX_REQUEST_FIELDS + ONBOARDING_MAX_PROGRAMS;
 export type FieldType = typeof FIELDS[number];
 export type Field = {
   key: string;
