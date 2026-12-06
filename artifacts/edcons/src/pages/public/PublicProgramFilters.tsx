@@ -67,7 +67,7 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
       <div id={panelId} className="pt-5 space-y-4">
         <div className="h-px bg-gradient-to-r from-transparent via-border/60 to-transparent" />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3">
-          {applicantNationality && <ApplicantNationalityFilter value={applicantNationality} />}
+          {applicantNationality && <ApplicantNationalityFilter value={applicantNationality} appearance="public" />}
           {locationControls.filter(item => !locked.has(item.key)).map(control)}
           {programControls.map(control)}
           <div className="space-y-1.5 min-w-0">
