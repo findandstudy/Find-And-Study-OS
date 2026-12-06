@@ -1,3 +1,4 @@
+import { ColumnHeader } from "@/components/ui/column-header";
 import { Table } from "@/components/ui/table";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { useEffect, useState } from "react";
@@ -27,6 +28,8 @@ export default function StaffCardsPage() {
   const { t } = useI18n();
   const [rows, setRows] = useState<StaffRow[]>([]);
   const [search, setSearch] = useState("");
+  const [roles, setRoles] = useState<string[]>([]);
+  const [statusFilter, setStatusFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,6 +44,9 @@ export default function StaffCardsPage() {
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [search]);
+
+  const visibleRows = rows.filter(row => (!roles.length || roles.includes(row.role)) &&
+    (statusFilter === "all" || row.isActive === (statusFilter === "active")));
 
   return (
     <div className="space-y-6">
@@ -79,15 +85,22 @@ export default function StaffCardsPage() {
               <tr>
                 <th className="p-3">{t("staffCards.col.name")}</th>
                 <th className="p-3">{t("staffCards.col.email")}</th>
-                <th className="p-3">{t("staffCards.col.role")}</th>
+                <ColumnHeader asTh label={t("staffCards.col.role")} filter={{
+                  type: "multi-select", value: roles, onChange: setRoles,
+                  options: Array.from(new Set(rows.map(row => row.role))).sort().map(value => ({ value, label: value })),
+                }} />
                 <th className="p-3">{t("staffCards.col.location")}</th>
                 <th className="p-3">{t("staffCards.col.timezone")}</th>
-                <th className="p-3">{t("staffCards.col.status")}</th>
+                <ColumnHeader asTh label={t("staffCards.col.status")} filter={{
+                  type: "select", value: statusFilter, onChange: setStatusFilter,
+                  options: [{ value: "active", label: t("staffCards.active") }, { value: "inactive", label: t("staffCards.inactive") }],
+                }} />
                 <th className="p-3 text-right">{t("staffCards.col.actions")}</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {visibleRows.length === 0 && <tr><td colSpan={7} className="py-12 text-center text-muted-foreground">{t("common.noResults")}</td></tr>}
+              {visibleRows.map((r) => (
                 <tr key={r.id} className="border-t hover:bg-muted/20">
                   <td className="p-3 font-medium">{[r.firstName, r.lastName].filter(Boolean).join(" ") || "—"}</td>
                   <td className="p-3 text-muted-foreground">{r.email}</td>

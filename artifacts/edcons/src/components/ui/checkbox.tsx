@@ -1,6 +1,6 @@
 import * as React from "react"
 import * as CheckboxPrimitive from "@radix-ui/react-checkbox"
-import { Check } from "lucide-react"
+import { Check, Minus } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
@@ -19,10 +19,21 @@ const Checkbox = React.forwardRef<
     <CheckboxPrimitive.Indicator
       className={cn("grid place-content-center text-current")}
     >
-      <Check className="h-4 w-4" />
+      {props.checked === "indeterminate" ? <Minus className="h-3.5 w-3.5" /> : <Check className="h-4 w-4" />}
     </CheckboxPrimitive.Indicator>
   </CheckboxPrimitive.Root>
 ))
 Checkbox.displayName = CheckboxPrimitive.Root.displayName
 
-export { Checkbox }
+function RowSelectionCheckbox({ className, ...props }: React.ComponentPropsWithoutRef<typeof Checkbox>) {
+  return <Checkbox className={cn("rounded-full", className)} {...props} />
+}
+
+function pageSelectionState<T>(visibleIds: readonly T[], isSelected: (id: T) => boolean): boolean | "indeterminate" {
+  if (visibleIds.length === 0) return false
+  let selected = 0
+  for (const id of visibleIds) if (isSelected(id)) selected++
+  return selected === visibleIds.length ? true : selected > 0 ? "indeterminate" : false
+}
+
+export { Checkbox, RowSelectionCheckbox, pageSelectionState }

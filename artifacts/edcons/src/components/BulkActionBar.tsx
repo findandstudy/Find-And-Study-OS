@@ -1,5 +1,5 @@
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useI18n } from "@/hooks/use-i18n";
 import { Button } from "@/components/ui/button";
 import { Trash2, UserPlus, ArrowRightLeft, MessageCircle } from "lucide-react";
@@ -35,6 +35,20 @@ interface BulkActionBarProps {
   disabled?: boolean;
 }
 
+export function BulkSelectionBar({ count, children }: { count: number; children: ReactNode }) {
+  const { t, lang } = useI18n();
+  if (!count) return null;
+
+  return (
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2" data-testid="bulk-selection-actions">
+      <span className="me-1 text-sm font-medium text-muted-foreground" role="status">
+        {t("common.selectedCount", { n: new Intl.NumberFormat(lang).format(count) })}
+      </span>
+      {children}
+    </div>
+  );
+}
+
 export function BulkActionBar({
   selectedCount,
   onDelete,
@@ -50,17 +64,13 @@ export function BulkActionBar({
   disabled = false,
 }: BulkActionBarProps) {
   const { lang: uiLanguage } = useUiLanguage();
-  const { t, lang } = useI18n();
   const [assignOpen, setAssignOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
 
   if (selectedCount === 0) return null;
 
   return (
-    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-      <span className="me-1 text-sm font-medium text-muted-foreground" aria-live="polite">
-        {t("common.selectedCount", { n: new Intl.NumberFormat(lang).format(selectedCount) })}
-      </span>
+    <BulkSelectionBar count={selectedCount}>
 
       {onDelete && (
         <Button variant="destructive" size="sm" className="rounded-full h-8 gap-1.5" onClick={onDelete} disabled={disabled}>
@@ -126,6 +136,6 @@ export function BulkActionBar({
           </PopoverContent>
         </Popover>
       )}
-    </div>
+    </BulkSelectionBar>
   );
 }

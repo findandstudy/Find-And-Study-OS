@@ -10,7 +10,8 @@ import { WorkPipelineExcel } from "./WorkPipelineExcel";
 import { WorkPipelinePicker } from "./WorkPipelinePicker";
 import { useRef, useState } from "react";
 import { BulkActionBar } from "@/components/BulkActionBar";
-import { Checkbox } from "@/components/ui/checkbox";
+import { ColumnHeader } from "@/components/ui/column-header";
+import { RowSelectionCheckbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -154,7 +155,7 @@ function ContactCard({
       >
         <div className="flex items-start gap-2 mb-2">
           {selectable && (
-            <Checkbox
+            <RowSelectionCheckbox
               className="mt-2"
               aria-label={m.t("agentStudents.selectRow") + " " + c.title}
               checked={selected}
@@ -631,14 +632,8 @@ export default function WorkPipelines() {
           </Popover>
         )}
       </div>
-      {canSelect && (selectedCount > 0 || (m.view === "board" && rows.length > 0)) && (
+      {canSelect && selectedCount > 0 && (
         <AdminPageActions className="mb-3 shrink-0" data-testid="work-pipeline-selection">
-          {m.view === "board" && (
-            <label className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
-              <Checkbox checked={selectAllState} onCheckedChange={toggleAll} disabled={m.busy} />
-              {m.t("common.selectAll")}
-            </label>
-          )}
           {selectedCount > 0 && (
             <Button variant="ghost" size="sm" disabled={m.busy} onClick={clearSelection}>
               {m.t("agentStudents.clearSelection")}
@@ -738,7 +733,7 @@ export default function WorkPipelines() {
                 <TableRow className="bg-muted/50">
                   {canSelect && (
                     <TableHead className="w-10">
-                      <Checkbox
+                      <RowSelectionCheckbox
                         aria-label={m.t("common.selectAll")}
                         checked={selectAllState}
                         disabled={m.busy || !rows.length}
@@ -746,17 +741,19 @@ export default function WorkPipelines() {
                       />
                     </TableHead>
                   )}
-                  {[
-                    l.name,
-                    l.email,
-                    l.phone,
-                    l.stage,
-                    l.source,
-                    l.assignee,
-                    l.manage,
-                  ].map((h) => (
-                    <TableHead key={h}>{h}</TableHead>
-                  ))}
+                  <TableHead>{l.name}</TableHead>
+                  <TableHead>{l.email}</TableHead>
+                  <TableHead>{l.phone}</TableHead>
+                  <ColumnHeader label={l.stage} filter={{
+                    type: "multi-select", value: stageFilter, options: b.stages.map(stage => ({ value: stage.id, label: stage.name })),
+                    onChange: values => { clearSelection(); setStageFilter(values); },
+                  }} />
+                  <TableHead>{l.source}</TableHead>
+                  <ColumnHeader label={l.assignee} filter={{
+                    type: "multi-select", value: assignment, options: [{ value: "none", label: l.none }, ...people.map(person => ({ value: String(person.id), label: person.name }))],
+                    onChange: values => { clearSelection(); setAssignment(values); },
+                  }} />
+                  <TableHead>{m.t("common.actions")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -764,7 +761,7 @@ export default function WorkPipelines() {
                   <TableRow key={r.document.id} data-state={selectedIds?.has(r.document.id) ? "selected" : undefined}>
                     {canSelect && (
                       <TableCell>
-                        <Checkbox
+                        <RowSelectionCheckbox
                           aria-label={m.t("agentStudents.selectRow") + " " + r.document.title}
                           checked={selectedIds?.has(r.document.id) ?? false}
                           disabled={m.busy || (atLimit && !selectedIds?.has(r.document.id))}

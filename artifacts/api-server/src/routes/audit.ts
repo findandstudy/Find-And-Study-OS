@@ -329,7 +329,7 @@ router.get("/audit/dashboard", requireAuth, requireRole(...STAFF_ROLES, ...AGENT
 
 router.get("/audit", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const user = req.user!;
-  const { search, resource, resourceId, page = "1", limit = "50" } = req.query as Record<string, string>;
+  const { search, resource, resourceId, actionName, resourceName, page = "1", limit = "50" } = req.query as Record<string, string>;
   const pageNum = Math.max(1, parseInt(page, 10));
   const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
   const offset = (pageNum - 1) * limitNum;
@@ -338,6 +338,12 @@ router.get("/audit", requireAuth, requireRole(...MANAGER_ROLES), async (req, res
 
   // Resource-scoped audit log access is admin-only (super_admin / admin).
   const isStrictAdmin = user.role === "super_admin" || user.role === "admin";
+  if (typeof actionName === "string" && actionName.trim()) {
+    conditions.push(eq(auditLogsTable.action, actionName.trim().toLowerCase().replace(/ +/g, "_").slice(0, 120)));
+  }
+  if (typeof resourceName === "string" && resourceName.trim()) {
+    conditions.push(eq(auditLogsTable.resource, resourceName.trim().toLowerCase().slice(0, 120)));
+  }
   if (resource && resourceId) {
     if (!isStrictAdmin) {
       res.status(403).json({ error: "Forbidden" });

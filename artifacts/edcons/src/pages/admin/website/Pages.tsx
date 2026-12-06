@@ -1,3 +1,4 @@
+import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -133,7 +134,6 @@ export default function WebsitePages() {
   const cmsTemplates = Array.from(new Set(cmsPages.map(page => page.template).filter(Boolean))).sort();
   const cmsTotalPages = Math.max(1, Math.ceil(filtered.length / cmsPageSize));
   const pagedCmsPages = filtered.slice((cmsPage - 1) * cmsPageSize, cmsPage * cmsPageSize);
-  const allFilteredSelected = pagedCmsPages.length > 0 && pagedCmsPages.every(page => selectedCmsPages.includes(page.id));
   useEffect(() => { setCmsPage(1); setSelectedCmsPages([]); }, [searchTerm, statusFilter, localeFilter, templateFilter, cmsSort, cmsPageSize]);
   useEffect(() => { if (cmsPage > cmsTotalPages) setCmsPage(cmsTotalPages); }, [cmsPage, cmsTotalPages]);
   const clearCmsFilters = () => {
@@ -337,7 +337,7 @@ export default function WebsitePages() {
               const badge = STATUS_BADGE[page.status] || STATUS_BADGE.draft;
               const icon = TEMPLATE_ICONS[page.template] || "📄";
               return <article key={page.id} className="flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-sm transition-colors hover:border-primary/40 sm:flex-row sm:items-center">
-                <input type="checkbox" className="h-4 w-4 shrink-0" aria-label={copy(`Select ${page.title}`, `${page.title} sayfasını seç`)} checked={selectedCmsPages.includes(page.id)} onChange={event => setSelectedCmsPages(event.target.checked ? [...selectedCmsPages, page.id] : selectedCmsPages.filter(id => id !== page.id))} />
+                <RowSelectionCheckbox className="h-4 w-4 shrink-0" aria-label={copy(`Select ${page.title}`, `${page.title} sayfasını seç`)} checked={selectedCmsPages.includes(page.id)} onCheckedChange={checked => setSelectedCmsPages(checked === true ? [...selectedCmsPages, page.id] : selectedCmsPages.filter(id => id !== page.id))} />
                 <div aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-lg">{icon}</div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{page.title}</h3><Badge variant={badge.variant} className="text-xs">{page.status === "published" ? <Eye className="me-1 h-3 w-3" /> : <EyeOff className="me-1 h-3 w-3" />}{copy(...badge.label)}</Badge></div>
@@ -352,7 +352,7 @@ export default function WebsitePages() {
             <table className="w-full min-w-[720px] text-sm 2xl:min-w-[900px]">
               <thead className="bg-muted/50 text-start">
                 <tr>
-                  <th className="w-12 p-3"><input type="checkbox" aria-label={copy("Select all pages on this result page", "Bu sonuç sayfasındaki tüm sayfaları seç")} checked={allFilteredSelected} onChange={event => setSelectedCmsPages(event.target.checked ? Array.from(new Set([...selectedCmsPages, ...pagedCmsPages.map(page => page.id)])) : selectedCmsPages.filter(id => !pagedCmsPages.some(page => page.id === id)))} /></th>
+                  <th className="w-12 p-3"><RowSelectionCheckbox aria-label={copy("Select all pages on this result page", "Bu sonuç sayfasındaki tüm sayfaları seç")} checked={pageSelectionState(pagedCmsPages.map(page => page.id), id => selectedCmsPages.includes(id))} onCheckedChange={checked => setSelectedCmsPages(checked === true ? Array.from(new Set([...selectedCmsPages, ...pagedCmsPages.map(page => page.id)])) : selectedCmsPages.filter(id => !pagedCmsPages.some(page => page.id === id)))} /></th>
                   <th className="sticky start-0 z-20 min-w-[230px] border-e bg-muted p-3 text-start shadow-sm 2xl:min-w-[250px]">{copy("Actions", "İşlemler")}</th>
                   <th className="p-3 text-start">{copy("Page", "Sayfa")}</th>
                   <th className="p-3 text-start">{copy("Status", "Durum")}</th>
@@ -366,7 +366,7 @@ export default function WebsitePages() {
                   const badge = STATUS_BADGE[page.status] || STATUS_BADGE.draft;
                   const icon = TEMPLATE_ICONS[page.template] || "📄";
                   return <tr key={page.id} className="hover:bg-muted/20">
-                    <td className="p-3"><input type="checkbox" aria-label={copy(`Select ${page.title}`, `${page.title} sayfasını seç`)} checked={selectedCmsPages.includes(page.id)} onChange={event => setSelectedCmsPages(event.target.checked ? [...selectedCmsPages, page.id] : selectedCmsPages.filter(id => id !== page.id))} /></td>
+                    <td className="p-3"><RowSelectionCheckbox aria-label={copy(`Select ${page.title}`, `${page.title} sayfasını seç`)} checked={selectedCmsPages.includes(page.id)} onCheckedChange={checked => setSelectedCmsPages(checked === true ? [...selectedCmsPages, page.id] : selectedCmsPages.filter(id => id !== page.id))} /></td>
                     <td className="sticky start-0 z-10 min-w-[230px] border-e bg-card p-3 shadow-sm 2xl:min-w-[250px]"><CmsActions page={page} /></td>
                     <td className="p-3"><div className="flex items-start gap-3"><span aria-hidden className="text-lg">{icon}</span><div><div className="font-medium">{page.title}</div><div className="max-w-[340px] break-all text-xs text-muted-foreground" dir="ltr">{managedPagePublicPath(page)}</div>{isSystemManagedPage(page) && <div className="text-xs text-muted-foreground">{copy("Live system route", "Canlı sistem rotası")}</div>}</div></div></td>
                     <td className="p-3"><Badge variant={badge.variant} className="text-xs">{page.status === "published" ? <Eye className="w-3 h-3 me-1" /> : <EyeOff className="w-3 h-3 me-1" />}{copy(...badge.label)}</Badge></td>

@@ -2124,7 +2124,7 @@ function WebToLeadTab() {
                   <th className="px-4 py-2.5 font-semibold">{t("websiteForms.slug")}</th>
                   <th className="px-4 py-2.5 font-semibold">{t("websiteForms.colAllowedDomains")}</th>
                   <th className="px-4 py-2.5 font-semibold">{t("common.status")}</th>
-                  <th className="px-4 py-2.5"></th>
+                  <th scope="col" className="px-4 py-2.5 text-end font-semibold">{t("common.actions")}</th>
                 </tr>
               </thead>
               <tbody>

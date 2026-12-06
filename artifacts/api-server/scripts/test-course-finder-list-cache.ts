@@ -33,6 +33,14 @@ test("list cache key keeps pagination and sort isolated", () => {
   assert.notEqual(base, courseFinderListCacheKey({ page: "1", limit: "24", enrollmentFee: "with" }));
 });
 
+test("list cache isolates intake and university-status filters", () => {
+  const open = courseFinderListCacheKey({ intake: "September", universityStatus: "open" });
+  const closed = courseFinderListCacheKey({ intake: "September", universityStatus: "closed" });
+  assert.notEqual(open, closed);
+  assert.notEqual(open, courseFinderListCacheKey({ intake: "September" }));
+  assert.notEqual(open, courseFinderListCacheKey({ intake: "February", universityStatus: "open" }));
+});
+
 test("list cache keeps each private-field permission set isolated", () => {
   const publicShape = courseFinderVisibilityCacheKey({
     contacts: false,

@@ -24,7 +24,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { MultiSelectFilter, type MultiSelectOption } from "@/components/admin/MultiSelectFilter";
-import { Checkbox } from "@/components/ui/checkbox";
+import { RowSelectionCheckbox } from "@/components/ui/checkbox";
 import { PortalSortControl, type PortalSortDir } from "@/components/admin/PortalSortControl";
 import { PortalReadinessInlineWarning } from "@/components/PortalReadinessBadge";
 import {
@@ -319,7 +319,7 @@ function SubmissionRow({
     <Card className={cn("rounded-xl", selected && "ring-1 ring-primary")}>
       <CardContent className="p-4">
         <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
-          <Checkbox
+          <RowSelectionCheckbox
             checked={selected}
             onCheckedChange={() => onToggleSelect(sub.id)}
             disabled={bulkBusy}
@@ -1092,7 +1092,7 @@ export default function PortalSubmissionsTab() {
       {subs.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Checkbox
+            <RowSelectionCheckbox
               checked={allOnPageSelected ? true : someOnPageSelected ? "indeterminate" : false}
               onCheckedChange={toggleSelectAllOnPage}
               disabled={bulkBusy}

@@ -886,7 +886,7 @@ async function loadTranslationSummaries(programIds: number[]): Promise<Map<numbe
 }
 
 router.get("/programs", async (req, res): Promise<void> => {
-  const { universityId, language, search, name, degree, field, page = "1", limit = "20" } = req.query as Record<string, string>;
+  const { universityId, language, search, name, degree, field, status, page = "1", limit = "20" } = req.query as Record<string, string>;
   const locale = normalizeProgramLocale(req.query.locale);
   const localized = locale !== "en";
   const safeInt = (v: string, fallback: number) => /^\d+$/.test(v) ? parseInt(v, 10) : fallback;
@@ -905,6 +905,7 @@ router.get("/programs", async (req, res): Promise<void> => {
     : ilike(programsTable.name, `%${name}%`));
   if (degree) conditions.push(ilike(programsTable.degree, degree));
   if (field) conditions.push(ilike(programsTable.field, field));
+  if (status === "active" || status === "inactive") conditions.push(eq(programsTable.isActive, status === "active"));
   const where = conditions.length > 0 ? and(...conditions) : undefined;
 
   const translationJoin = and(

@@ -616,7 +616,7 @@ export function StudentWishlistContent({ userId, currentUser }: { userId: number
               <Table className="min-w-[1100px] text-sm">
                 <TableHeader className="bg-muted/30">
                   <TableRow>
-                    <TableHead className="w-10" />
+                    <TableHead className="w-10 text-end">{t("common.actions")}</TableHead>
                     <TableHead className="min-w-[250px]">{t("nav.programs")}</TableHead>
                     <TableHead className="min-w-[160px]">{t("common.university")}</TableHead>
                     <TableHead>{t("courseFinderPage.degree")}</TableHead>

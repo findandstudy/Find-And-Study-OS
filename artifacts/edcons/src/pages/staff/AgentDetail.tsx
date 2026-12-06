@@ -165,7 +165,7 @@ export default function AgentDetailPage() {
                           <TableHead>{t("staffAgentDetail.colSource")}</TableHead>
                           <TableHead>{t("staffAgentDetail.colStage")}</TableHead>
                           <TableHead>{t("staffAgentDetail.colProgram")}</TableHead>
-                          <TableHead></TableHead>
+                          <TableHead>{t("common.actions")}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -202,7 +202,7 @@ export default function AgentDetailPage() {
                           <TableHead>{t("staffAgentDetail.colPhone")}</TableHead>
                           <TableHead>{t("staffAgentDetail.colNationality")}</TableHead>
                           <TableHead>{t("staffAgentDetail.colStage")}</TableHead>
-                          <TableHead></TableHead>
+                          <TableHead>{t("common.actions")}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -238,7 +238,7 @@ export default function AgentDetailPage() {
                           <TableHead>{t("staffAgentDetail.colProgram")}</TableHead>
                           <TableHead>{t("staffAgentDetail.colStage")}</TableHead>
                           <TableHead>{t("staffAgentDetail.colCountry")}</TableHead>
-                          <TableHead></TableHead>
+                          <TableHead>{t("common.actions")}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>

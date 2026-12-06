@@ -6,7 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { TableHead } from "@/components/ui/table";
+import { useI18n } from "@/hooks/use-i18n";
 import { cn } from "@/lib/utils";
 
 export type ColumnSortDir = "asc" | "desc";
@@ -20,6 +22,14 @@ export type ColumnFilterConfig =
       onChange: (v: string) => void;
       placeholder?: string;
       label?: string;
+    }
+  | {
+      type: "multi-select";
+      value: string[];
+      onChange: (v: string[]) => void;
+      options: ColumnFilterOption[];
+      label?: string;
+      placeholder?: string;
     }
   | {
       type: "select";
@@ -49,7 +59,7 @@ export interface ColumnHeaderProps<TKey extends string = string> {
   align?: "left" | "right" | "center";
   sort?: {
     sortKey: TKey;
-    current: { key: TKey; dir: ColumnSortDir };
+    current: { key: TKey; dir: ColumnSortDir } | null;
     onSort: (k: TKey) => void;
   };
   filter?: ColumnFilterConfig;
@@ -64,6 +74,7 @@ function isFilterActive(f: ColumnFilterConfig | undefined): boolean {
   if (f.type === "text") return f.value.trim().length > 0;
   if (f.type === "select") return f.value !== (f.allValue ?? "all");
   if (f.type === "searchable-select") return f.value !== (f.allValue ?? "all");
+  if (f.type === "multi-select") return f.value.length > 0;
   return false;
 }
 
@@ -124,6 +135,31 @@ function SearchableSelectFilter({
   );
 }
 
+function MultiColumnFilter({ filter }: { filter: Extract<ColumnFilterConfig, { type: "multi-select" }> }) {
+  const { t } = useI18n();
+  const [search, setSearch] = React.useState("");
+  const fold = (text: string) => text.toLocaleLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/ı/g, "i");
+  const query = fold(search.trim());
+  const selected = new Set(filter.value);
+  const options = filter.options.filter(option => fold(option.label).includes(query));
+  const searchLabel = filter.placeholder || t("common.search");
+
+  return (
+    <div className="space-y-2">
+      <Input autoFocus aria-label={searchLabel} placeholder={searchLabel} value={search} onChange={event => setSearch(event.target.value)} className="h-8" />
+      <div className="max-h-52 overflow-y-auto overscroll-contain">
+        {options.map(({ label, value }) => (
+          <label key={value} className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1.5 text-sm hover:bg-muted">
+            <Checkbox checked={selected.has(value)} onCheckedChange={checked => filter.onChange(checked ? [...filter.value, value] : filter.value.filter(item => item !== value))} />
+            <span>{label}</span>
+          </label>
+        ))}
+        {options.length === 0 && <p className="p-2 text-sm text-muted-foreground">{t("common.noResults")}</p>}
+      </div>
+    </div>
+  );
+}
+
 function FilterControl({ filter, onClose }: { filter: ColumnFilterConfig; onClose: () => void }) {
   const { lang: uiLanguage } = useUiLanguage();
   const active = isFilterActive(filter);
@@ -140,7 +176,8 @@ function FilterControl({ filter, onClose }: { filter: ColumnFilterConfig; onClos
             size="sm"
             className="h-6 px-2 text-xs text-muted-foreground"
             onClick={() => {
-              if (filter.type === "text") filter.onChange("");
+              if (filter.type === "multi-select") filter.onChange([]);
+              else if (filter.type === "text") filter.onChange("");
               else filter.onChange(allValue);
             }}
           >
@@ -159,6 +196,8 @@ function FilterControl({ filter, onClose }: { filter: ColumnFilterConfig; onClos
             if (e.key === "Enter") onClose();
           }}
         />
+      ) : filter.type === "multi-select" ? (
+        <MultiColumnFilter filter={filter} />
       ) : filter.type === "searchable-select" ? (
         <SearchableSelectFilter filter={filter} />
       ) : (
@@ -187,9 +226,10 @@ function FilterControl({ filter, onClose }: { filter: ColumnFilterConfig; onClos
 
 export function ColumnHeader<TKey extends string = string>(props: ColumnHeaderProps<TKey>) {
   const { lang: uiLanguage } = useUiLanguage();
+  const { t } = useI18n();
   const { label, className, align = "left", sort, filter, asTh, innerClassName } = props;
   const [open, setOpen] = React.useState(false);
-  const sortActive = sort && sort.current.key === sort.sortKey;
+  const sortDirection = sort?.current?.key === sort?.sortKey ? sort?.current?.dir : undefined;
   const filterActive = isFilterActive(filter);
   const justify = align === "right" ? "justify-end" : align === "center" ? "justify-center" : "justify-start";
 
@@ -197,17 +237,18 @@ export function ColumnHeader<TKey extends string = string>(props: ColumnHeaderPr
     <button
       type="button"
       title={translateUi(uiLanguage, "Sort")}
+      aria-label={`${translateUi(uiLanguage, "Sort")} · ${label}`}
       className={cn(
         "inline-flex items-center justify-center text-muted-foreground/60 hover:text-foreground transition-colors",
-        sortActive && "text-foreground",
+        sortDirection && "text-foreground",
       )}
       onClick={(e) => {
         e.stopPropagation();
         sort.onSort(sort.sortKey);
       }}
     >
-      {sortActive ? (
-        sort.current.dir === "asc" ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />
+      {sortDirection ? (
+        sortDirection === "asc" ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />
       ) : (
         <ArrowUpDown className="w-3.5 h-3.5" />
       )}
@@ -219,7 +260,8 @@ export function ColumnHeader<TKey extends string = string>(props: ColumnHeaderPr
       <PopoverTrigger asChild>
         <button
           type="button"
-          title={filterActive ? "Filter active — click to edit" : "Filter"}
+          title={t("common.filter")}
+          aria-label={`${t("common.filter")} · ${label}`}
           className={cn(
             "relative inline-flex items-center justify-center transition-colors",
             filterActive ? "text-primary" : "text-muted-foreground/60 hover:text-foreground",
@@ -233,8 +275,9 @@ export function ColumnHeader<TKey extends string = string>(props: ColumnHeaderPr
         </button>
       </PopoverTrigger>
       <PopoverContent
+        aria-label={filter.label || label}
         align={align === "right" ? "end" : align === "center" ? "center" : "start"}
-        className="w-64 p-3"
+        className="w-64 max-w-[calc(100vw-1rem)] p-3"
         onClick={(e) => e.stopPropagation()}
         onInteractOutside={(e) => {
           const target = (e.detail as { originalEvent?: Event } | undefined)
@@ -249,7 +292,7 @@ export function ColumnHeader<TKey extends string = string>(props: ColumnHeaderPr
           }
         }}
       >
-        <FilterControl filter={filter} onClose={() => setOpen(false)} />
+        <FilterControl filter={{ ...filter, label: filter.label || label }} onClose={() => setOpen(false)} />
       </PopoverContent>
     </Popover>
   ) : null;
@@ -266,14 +309,14 @@ export function ColumnHeader<TKey extends string = string>(props: ColumnHeaderPr
 
   if (asTh) {
     return (
-      <th className={cn("py-3 px-3 font-semibold text-muted-foreground", className)}>
+      <th scope="col" aria-sort={sortDirection ? (sortDirection === "asc" ? "ascending" : "descending") : undefined} className={cn("py-3 px-3 font-semibold text-muted-foreground", className)}>
         {content}
       </th>
     );
   }
 
   return (
-    <TableHead className={cn("hover:bg-muted/50 transition-colors", className)}>
+    <TableHead scope="col" aria-sort={sortDirection ? (sortDirection === "asc" ? "ascending" : "descending") : undefined} className={cn("hover:bg-muted/50 transition-colors", className)}>
       {content}
     </TableHead>
   );

@@ -8,6 +8,7 @@ const COURSE_FINDER_LIST_KEYS = [
   "language",
   "field",
   "intake",
+  "universityStatus",
   "feeMin",
   "feeMax",
   "enrollmentFee",

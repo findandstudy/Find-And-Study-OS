@@ -1,3 +1,4 @@
+import { ColumnHeader } from "@/components/ui/column-header";
 import { Table } from "@/components/ui/table";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
@@ -82,6 +83,11 @@ export default function PopupsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const [audiences, setAudiences] = useState<string[]>([]);
+  const [frequencies, setFrequencies] = useState<string[]>([]);
+  const [statuses, setStatuses] = useState<string[]>([]);
+  const hasColumnFilters = audiences.length > 0 || frequencies.length > 0 || statuses.length > 0;
+  const clearColumnFilters = () => { setAudiences([]); setFrequencies([]); setStatuses([]); };
   const [editing, setEditing] = useState<Popup | null>(null);
   const [showDialog, setShowDialog] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Popup | null>(null);
@@ -104,11 +110,13 @@ export default function PopupsPage() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return items;
     return items.filter(p =>
-      p.title.toLowerCase().includes(q) || p.content.toLowerCase().includes(q)
+      (!q || p.title.toLowerCase().includes(q) || p.content.toLowerCase().includes(q)) &&
+      (!audiences.length || audiences.includes(p.targetAudience)) &&
+      (!frequencies.length || frequencies.includes(p.frequency)) &&
+      (!statuses.length || statuses.includes(p.status))
     );
-  }, [items, search]);
+  }, [items, search, audiences, frequencies, statuses]);
 
   function openCreate() {
     setEditing(null);
@@ -167,11 +175,15 @@ export default function PopupsPage() {
         />
       </div>
 
+      {hasColumnFilters && <Button type="button" variant="ghost" size="sm" className="mb-3 rounded-full" onClick={clearColumnFilters}>
+        {translateUi(uiLanguage, "Clear Filters")}
+      </Button>}
+
       {isLoading ? (
         <div className="flex items-center justify-center py-20 text-muted-foreground">
           <Loader2 className="w-5 h-5 animate-spin" />
         </div>
-      ) : filtered.length === 0 ? (
+      ) : items.length === 0 ? (
         <Card>
           <CardContent className="py-16 text-center">
             <Bell className="w-10 h-10 mx-auto mb-3 text-muted-foreground/40" />
@@ -183,19 +195,29 @@ export default function PopupsPage() {
         </Card>
       ) : (
         <div className="rounded-lg border overflow-hidden bg-card">
-          <Table>
+          <Table className="min-w-[46rem]">
             <thead>
               <tr className="border-b bg-muted/40">
                 <th className="px-4 py-3 text-left font-semibold text-muted-foreground">{translateUi(uiLanguage, "Title / Content")}</th>
-                <th className="px-4 py-3 text-left font-semibold text-muted-foreground hidden md:table-cell">{translateUi(uiLanguage, "Audience")}</th>
-                <th className="px-4 py-3 text-left font-semibold text-muted-foreground hidden md:table-cell">{translateUi(uiLanguage, "Frequency")}</th>
-                <th className="px-4 py-3 text-left font-semibold text-muted-foreground hidden lg:table-cell">{translateUi(uiLanguage, "Status")}</th>
-                <th className="px-4 py-3 text-left font-semibold text-muted-foreground hidden lg:table-cell">{translateUi(uiLanguage, "Date Range")}</th>
-                <th className="px-4 py-3 text-left font-semibold text-muted-foreground hidden xl:table-cell">{translateUi(uiLanguage, "Created")}</th>
+                <ColumnHeader asTh className="px-4" label={translateUi(uiLanguage, "Audience")} filter={{
+                  type: "multi-select", value: audiences, onChange: setAudiences,
+                  options: Object.keys(AUDIENCE_COLORS).map(value => ({ value, label: t("popups.audience." + value) })),
+                }} />
+                <ColumnHeader asTh className="px-4" label={translateUi(uiLanguage, "Frequency")} filter={{
+                  type: "multi-select", value: frequencies, onChange: setFrequencies,
+                  options: Object.keys(FREQ_COLORS).map(value => ({ value, label: t("popups.frequency." + value) })),
+                }} />
+                <ColumnHeader asTh className="px-4" label={translateUi(uiLanguage, "Status")} filter={{
+                  type: "multi-select", value: statuses, onChange: setStatuses,
+                  options: Object.keys(STATUS_COLORS).map(value => ({ value, label: t("popups.status." + value) })),
+                }} />
+                <th className="px-4 py-3 text-left font-semibold text-muted-foreground">{translateUi(uiLanguage, "Date Range")}</th>
+                <th className="px-4 py-3 text-left font-semibold text-muted-foreground">{translateUi(uiLanguage, "Created")}</th>
                 <th className="px-4 py-3 text-right font-semibold text-muted-foreground">{translateUi(uiLanguage, "Actions")}</th>
               </tr>
             </thead>
             <tbody>
+              {filtered.length === 0 && <tr><td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">{t("common.noResults")}</td></tr>}
               {filtered.map((p, i) => (
                 <tr
                   key={p.id}
@@ -214,7 +236,7 @@ export default function PopupsPage() {
                         <ExternalLink className="w-3 h-3" /> {translateUi(uiLanguage, "Link")} </span>
                     )}
                   </td>
-                  <td className="px-4 py-3 hidden md:table-cell">
+                  <td className="px-4 py-3">
                     <Badge variant="outline" className={`text-[10px] ${AUDIENCE_COLORS[p.targetAudience] || ""}`}>
                       {t(`popups.audience.${p.targetAudience}`)}
                     </Badge>
@@ -224,17 +246,17 @@ export default function PopupsPage() {
                       </p>
                     )}
                   </td>
-                  <td className="px-4 py-3 hidden md:table-cell">
+                  <td className="px-4 py-3">
                     <Badge variant="outline" className={`text-[10px] ${FREQ_COLORS[p.frequency] || ""}`}>
                       {t(`popups.frequency.${p.frequency}`)}
                     </Badge>
                   </td>
-                  <td className="px-4 py-3 hidden lg:table-cell">
+                  <td className="px-4 py-3">
                     <Badge variant="outline" className={`text-[10px] ${STATUS_COLORS[p.status] || ""}`}>
                       {t(`popups.status.${p.status}`)}
                     </Badge>
                   </td>
-                  <td className="px-4 py-3 hidden lg:table-cell text-xs text-muted-foreground">
+                  <td className="px-4 py-3 text-xs text-muted-foreground">
                     {p.startsAt || p.expiresAt ? (
                       <span className="flex items-center gap-1">
                         <Calendar className="w-3 h-3" />
@@ -244,7 +266,7 @@ export default function PopupsPage() {
                       <span className="text-muted-foreground/50">{translateUi(uiLanguage, "Always")}</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 hidden xl:table-cell text-xs text-muted-foreground">
+                  <td className="px-4 py-3 text-xs text-muted-foreground">
                     {formatDate(p.createdAt)}
                   </td>
                   <td className="px-4 py-3 text-right">

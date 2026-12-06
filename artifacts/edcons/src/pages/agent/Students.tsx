@@ -1,3 +1,5 @@
+import { ColumnHeader } from "@/components/ui/column-header";
+import { BulkSelectionBar } from "@/components/BulkActionBar";
 import { useDocumentAiDisclosure } from "@/components/DocumentAiDisclosure";
 import { GpaPairInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
@@ -15,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
+import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PhoneCodePicker } from "@/components/ui/phone-code-picker";
@@ -26,7 +28,7 @@ import {
   Search, Plus, FileText, FileUp, Sparkles, ChevronLeft,
   User, GraduationCap, X, CheckCircle2, AlertCircle,
   Users, Loader2, LayoutGrid, List, Eye,
-  ArrowUpDown, ArrowUp, ArrowDown, Trash2, Pencil,
+  Trash2, Pencil,
   Filter, UserCheck, UserX, UserMinus, UserPlus,
   Trophy, XCircle, Download, ArrowRightLeft,
 } from "lucide-react";
@@ -1106,23 +1108,6 @@ const VIEW_KEY_STU = "edcons_students_view";
 type StuSortKey = "name" | "email" | "nationality" | "status" | "passport" | "date";
 type StuSortDir = "asc" | "desc";
 
-function StuSortHeader({ label, sortKey, currentSort, onSort }: {
-  label: string; sortKey: StuSortKey; currentSort: { key: StuSortKey; dir: StuSortDir }; onSort: (k: StuSortKey) => void;
-}) {
-  const { lang: uiLanguage } = useUiLanguage();
-  const active = currentSort.key === sortKey;
-  return (
-    <>
-    <TableHead className="cursor-pointer select-none hover:bg-muted/50 transition-colors" onClick={() => onSort(sortKey)}>
-      <div className="flex items-center gap-1">
-        {label}
-        {active ? (currentSort.dir === "asc" ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />) : <ArrowUpDown className="w-3 h-3 text-muted-foreground/50" />}
-      </div>
-    </TableHead>
-    </>
-  );
-}
-
 type StuColVariant = "won" | "lost" | undefined;
 
 function StudentAvatar({ student, size = "sm" }: { student: any; size?: "sm" | "md" }) {
@@ -1878,13 +1863,12 @@ export default function AgentStudentsPage() {
           <div className="flex-1 flex flex-col overflow-hidden bg-card rounded-2xl border">
             {selectedIds.size > 0 && (
               <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b bg-primary/5 shrink-0">
-                <span className="text-sm font-medium text-foreground">{t("agentStudents.selectedCount", { count: selectedIds.size })}</span>
-                <div className="flex items-center gap-2">
+                <BulkSelectionBar count={selectedIds.size}>
                   <Button size="sm" variant="outline" className="gap-2" onClick={() => handleExport("selected")}>
                     <Download className="w-3.5 h-3.5" /> {t("agentStudents.export.exportSelected")}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>{t("agentStudents.clearSelection")}</Button>
-                </div>
+                </BulkSelectionBar>
               </div>
             )}
             <div className="flex-1 overflow-auto">
@@ -1892,18 +1876,18 @@ export default function AgentStudentsPage() {
                 <TableHeader>
                   <TableRow className="bg-muted/50">
                     <TableHead className="w-10">
-                      <Checkbox
-                        checked={allPageSelected}
+                      <RowSelectionCheckbox
+                        checked={pageSelectionState([...pagedIds], id => selectedIds.has(id))}
                         onCheckedChange={toggleSelectAll}
                         aria-label={t("agentStudents.selectAll")}
                       />
                     </TableHead>
-                    <StuSortHeader label={translateUi(uiLanguage, "Name")} sortKey="name" currentSort={sort} onSort={handleSort} />
-                    <StuSortHeader label={translateUi(uiLanguage, "Email")} sortKey="email" currentSort={sort} onSort={handleSort} />
-                    <StuSortHeader label={translateUi(uiLanguage, "Nationality")} sortKey="nationality" currentSort={sort} onSort={handleSort} />
-                    <StuSortHeader label={translateUi(uiLanguage, "Passport")} sortKey="passport" currentSort={sort} onSort={handleSort} />
-                    <StuSortHeader label={translateUi(uiLanguage, "Status")} sortKey="status" currentSort={sort} onSort={handleSort} />
-                    <StuSortHeader label={translateUi(uiLanguage, "Joined")} sortKey="date" currentSort={sort} onSort={handleSort} />
+                    <ColumnHeader label={translateUi(uiLanguage, "Name")} sort={{ sortKey: "name", current: sort, onSort: handleSort }} />
+                    <ColumnHeader label={translateUi(uiLanguage, "Email")} sort={{ sortKey: "email", current: sort, onSort: handleSort }} />
+                    <ColumnHeader label={translateUi(uiLanguage, "Nationality")} sort={{ sortKey: "nationality", current: sort, onSort: handleSort }} filter={{ type: "searchable-select", value: filters.nationality, onChange: nationality => setFilters(previous => ({ ...previous, nationality })), options: nationalityOptions.map(name => ({ value: name, label: name })) }} />
+                    <ColumnHeader label={translateUi(uiLanguage, "Passport")} sort={{ sortKey: "passport", current: sort, onSort: handleSort }} />
+                    <ColumnHeader label={translateUi(uiLanguage, "Status")} sort={{ sortKey: "status", current: sort, onSort: handleSort }} filter={{ type: "searchable-select", value: filters.status, onChange: status => setFilters(previous => ({ ...previous, status })), options: pipelineStages.map(stage => ({ value: stage.key, label: stage.label })) }} />
+                    <ColumnHeader label={translateUi(uiLanguage, "Joined")} sort={{ sortKey: "date", current: sort, onSort: handleSort }} />
                     <TableHead className="w-20 text-right">{translateUi(uiLanguage, "Actions")}</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -1915,7 +1899,7 @@ export default function AgentStudentsPage() {
                   ) : pagedStudents.map((student: any) => (
                     <TableRow key={student.id} className={cn("cursor-pointer hover:bg-muted/30 transition-colors", selectedIds.has(student.id) && "bg-primary/5")}>
                       <TableCell onClick={e => e.stopPropagation()}>
-                        <Checkbox
+                        <RowSelectionCheckbox
                           checked={selectedIds.has(student.id)}
                           onCheckedChange={() => toggleSelect(student.id)}
                           aria-label={t("agentStudents.selectRow")}

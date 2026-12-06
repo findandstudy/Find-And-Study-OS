@@ -1,3 +1,4 @@
+import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1228,15 +1229,14 @@ export default function CatalogPagesInventory() {
                   <thead>
                     <tr className="border-b bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
                       <th className="w-12 p-3">
-                        <input
-                          type="checkbox"
+                        <RowSelectionCheckbox
                           aria-label={
                             tr
                               ? "Bu sayfadakilerin tümünü seç"
                               : "Select all on this page"
                           }
-                          checked={allSelected}
-                          onChange={() =>
+                          checked={pageSelectionState(rows.map(row => row.sourceId), id => selected.includes(id))}
+                          onCheckedChange={() =>
                             setSelected(
                               allSelected
                                 ? []
@@ -1272,11 +1272,10 @@ export default function CatalogPagesInventory() {
                         className="group align-middle transition-colors hover:bg-primary/[0.035]"
                       >
                         <td className="p-3 align-top">
-                          <input
-                            type="checkbox"
+                          <RowSelectionCheckbox
                             aria-label={`${item.title} ${tr ? "seç" : "select"}`}
                             checked={selected.includes(item.sourceId)}
-                            onChange={() => toggle(item.sourceId)}
+                            onCheckedChange={() => toggle(item.sourceId)}
                           />
                         </td>
                         <td className="p-3.5 align-top 2xl:sticky 2xl:start-0 2xl:z-10 2xl:border-e 2xl:bg-background 2xl:shadow-[4px_0_12px_-8px_rgba(15,23,42,0.45)] 2xl:group-hover:bg-[#f8faff] dark:2xl:group-hover:bg-[#111827]">
@@ -1367,12 +1366,11 @@ export default function CatalogPagesInventory() {
                     className="min-w-0 rounded-2xl border bg-background p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md"
                   >
                     <div className="flex min-w-0 flex-wrap items-start gap-3">
-                      <input
-                        type="checkbox"
+                      <RowSelectionCheckbox
                         className="mt-3"
                         aria-label={`${item.title} ${tr ? "seç" : "select"}`}
                         checked={selected.includes(item.sourceId)}
-                        onChange={() => toggle(item.sourceId)}
+                        onCheckedChange={() => toggle(item.sourceId)}
                       />
                       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                         <FileText className="h-5 w-5" />

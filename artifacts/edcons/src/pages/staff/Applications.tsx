@@ -20,7 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { CountryFlag } from "@/components/CountryFlag";
 import { OriginBadge } from "@/components/OriginBadge";
-import { Checkbox } from "@/components/ui/checkbox";
+import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
 import { ColumnHeader } from "@/components/ui/column-header";
 import { ColumnSettingsMenu } from "@/components/ColumnSettingsMenu";
 import { useTablePrefs, usePersistedFilterValue } from "@/hooks/use-table-prefs";
@@ -2657,7 +2657,7 @@ export default function ApplicationsPage() {
                   <Table>
                     <TableHeader>
                       <TableRow className="bg-muted/50">
-                        <TableHead className="w-10"><Checkbox checked={allPageSelected} onCheckedChange={toggleSelectAll} /></TableHead>
+                        <TableHead className="w-10"><RowSelectionCheckbox aria-label={t("common.selectAll")} checked={pageSelectionState(pagedApps.map(row => row.id), id => selectedIds.has(id))} onCheckedChange={toggleSelectAll} /></TableHead>
                         {visibleAppCols.map((id) => renderHeaderCell(id as AppColId))}
                         <TableHead className="w-20 text-right">{translateUi(uiLanguage, "Actions")}</TableHead>
                       </TableRow>
@@ -2677,7 +2677,7 @@ export default function ApplicationsPage() {
                             key={app.id}
                             className={`hover:bg-muted/30 transition-colors cursor-pointer ${selectedIds.has(app.id) ? "bg-primary/5" : ""}`}
                           >
-                            <TableCell onClick={e => e.stopPropagation()}><Checkbox checked={selectedIds.has(app.id)} onCheckedChange={() => toggleSelect(app.id)} /></TableCell>
+                            <TableCell onClick={e => e.stopPropagation()}><RowSelectionCheckbox aria-label={t("agentStudents.selectRow") + " " + [app.studentFirstName, app.studentLastName].filter(Boolean).join(" ")} checked={selectedIds.has(app.id)} onCheckedChange={() => toggleSelect(app.id)} /></TableCell>
                             {visibleAppCols.map((id) => renderBodyCell(id as AppColId, app, stageLabel, stageColor, levelLabel))}
                             <TableCell className="text-right" onClick={e => e.stopPropagation()}>
                               <RowActionsMenu

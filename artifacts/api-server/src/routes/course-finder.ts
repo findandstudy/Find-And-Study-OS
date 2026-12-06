@@ -13,7 +13,7 @@ import { readPublicCatalogPrices } from "../lib/publicCatalogPriceReadModel";
 import { programWithCurrentPublicFees, projectPublicTuition } from "../lib/publicCatalogTuition";
 import { getPublicCatalogCacheGeneration, invalidatePublicCatalogRenderCache } from "../lib/publicCatalogRenderReadModel";
 import { db, programsTable, programTranslationsTable, universitiesTable, countriesTable, wishlistsTable, applicationsTable, commissionsTable, serviceFeesTable, studentsTable, pipelineStagesTable, settingsTable, documentsTable, auditLogsTable, catalogOptionsTable, applicationCreationRequestsTable, agentsTable } from "@workspace/db";
-import { eq, ilike, sql, and, inArray, isNull, desc, or } from "drizzle-orm";
+import { eq, ne, ilike, sql, and, inArray, isNull, desc, or } from "drizzle-orm";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { STAFF_ROLES, AGENT_ROLES, ADMIN_ROLES, isAgentRole } from "../lib/roles";
 import { usersTable } from "@workspace/db";
@@ -191,7 +191,7 @@ router.get("/course-finder", async (req, res): Promise<void> => {
     res.status(400).json({ error: "INVALID_DETAIL_UNIVERSITY_CONTEXT" }); return;
   }
   const detailScope = await detailReadScope(req.query);
-  const { country, city, universityType, universityId, programId, level, language, locale, field, search, intake, feeMin, feeMax, enrollmentFee, sort, page = "1", limit = "24" } = req.query as Record<string, string>;
+  const { country, city, universityType, universityId, programId, level, language, locale, field, search, intake, universityStatus, feeMin, feeMax, enrollmentFee, sort, page = "1", limit = "24" } = req.query as Record<string, string>;
   // Country and city detail templates also request scope=public. They need the
   // same verified/legacy public tuition projection as a university detail,
   // without inheriting any staff-only fee or contact visibility.
@@ -207,6 +207,8 @@ router.get("/course-finder", async (req, res): Promise<void> => {
   const limitNum = detailScope ? Math.min(pagination.limit, 64) : pagination.limit;
   const offset = detailScope ? (pageNum - 1) * limitNum : pagination.offset;
 
+  const intakeSearch = typeof intake === "string" ? intake.trim().slice(0, 300) : "";
+  const statusFilter = universityStatus === "open" || universityStatus === "closed" ? universityStatus : undefined;
   const conditions = [eq(programsTable.isActive, true)];
   if (nationalityScope?.condition) conditions.push(nationalityScope.condition);
   const publicPolicy = await resolveCourseFinderPolicy(req);
@@ -253,7 +255,14 @@ router.get("/course-finder", async (req, res): Promise<void> => {
     if (vals.length === 1) conditions.push(ilike(programsTable.field, vals[0]));
     else if (vals.length > 1) conditions.push(or(...vals.map(v => ilike(programsTable.field, v)))!);
   }
-  if (intake) conditions.push(ilike(programsTable.intakes, `%${escapeLikePattern(intake)}%`));
+  if (intakeSearch) {
+    const pattern = "%" + escapeLikePattern(intakeSearch) + "%";
+    conditions.push(ilike(sql<string>`COALESCE(${programTranslationsTable.intakes}, ${programsTable.intakes})`, pattern));
+  }
+  if (statusFilter) {
+    const status = sql<string>`lower(COALESCE(${universitiesTable.status}, ''))`;
+    conditions.push(statusFilter === "open" ? eq(status, "open") : ne(status, "open"));
+  }
   const feeMinNum = parseNonNegativeInt(feeMin);
   if (feeMinNum !== null) conditions.push(sql`COALESCE(${programsTable.discountedFee}, ${programsTable.tuitionFee}) >= ${feeMinNum}`);
   const feeMaxNum = parseNonNegativeInt(feeMax);
@@ -307,7 +316,8 @@ router.get("/course-finder", async (req, res): Promise<void> => {
     level,
     language,
     field,
-    intake,
+    intake: intakeSearch,
+    universityStatus: statusFilter,
     feeMin,
     feeMax,
     enrollmentFee,

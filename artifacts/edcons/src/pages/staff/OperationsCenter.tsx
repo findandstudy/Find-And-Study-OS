@@ -848,7 +848,7 @@ export default function OperationsCenter() {
                         <th className="px-3 py-2.5">
                           {tr ? translateUi(uiLanguage, "Güncellendi") : translateUi(uiLanguage, "Updated")}
                         </th>
-                        <th />
+                        <th scope="col" className="text-end">{translateUi(uiLanguage, "Actions")}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
@@ -985,7 +985,7 @@ export default function OperationsCenter() {
                           </th>
                           <th className="px-3 py-2.5">{translateUi(uiLanguage, "Config")}</th>
                           <th className="px-3 py-2.5">{translateUi(uiLanguage, "Health")}</th>
-                          <th />
+                          <th scope="col" className="text-end">{translateUi(uiLanguage, "Actions")}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y">

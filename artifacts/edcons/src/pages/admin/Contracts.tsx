@@ -1,3 +1,6 @@
+import { ColumnHeader } from "@/components/ui/column-header";
+import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
+import { BulkSelectionBar } from "@/components/BulkActionBar";
 import { Table } from "@/components/ui/table";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -128,6 +131,7 @@ export default function ContractsPage() {
 
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [sessionStatuses, setSessionStatuses] = useState<string[]>([]);
 
   type SortDir = "asc" | "desc";
   type SortState = { key: string; dir: SortDir } | null;
@@ -290,7 +294,7 @@ export default function ContractsPage() {
   }
 
   function toggleAll() {
-    const deletable = sessions.filter(s => s.status !== "signed" && s.status !== "revoked").map(s => s.id);
+    const deletable = deletableSessions.map(s => s.id);
     if (deletable.every(id => selected.has(id)) && deletable.length > 0) {
       setSelected(new Set());
     } else {
@@ -312,11 +316,11 @@ export default function ContractsPage() {
     await load();
   }
 
-  const deletableSessions = sessions.filter(s => s.status !== "signed" && s.status !== "revoked");
-  const allDeletableSelected = deletableSessions.length > 0 && deletableSessions.every(s => selected.has(s.id));
+  const visibleSessions = useMemo(() => sessions.filter(session => !sessionStatuses.length || sessionStatuses.includes(session.status)), [sessions, sessionStatuses]);
+  const deletableSessions = visibleSessions.filter(s => s.status !== "signed" && s.status !== "revoked");
 
   const sortedSessions = useMemo(() => {
-    if (!sessionSort) return sessions;
+    if (!sessionSort) return visibleSessions;
     const getVal = (s: Session): string | number | null => {
       switch (sessionSort.key) {
         case "signer": return (s.signerName || s.signerEmail || "").toLowerCase();
@@ -327,8 +331,8 @@ export default function ContractsPage() {
         default: return null;
       }
     };
-    return sortByDir(sessions, getVal, sessionSort.dir);
-  }, [sessions, sessionSort]);
+    return sortByDir(visibleSessions, getVal, sessionSort.dir);
+  }, [visibleSessions, sessionSort]);
 
   const sortedSigned = useMemo(() => {
     if (!signedSort) return signed;
@@ -377,13 +381,12 @@ export default function ContractsPage() {
       </div>
 
       {tab === "sessions" && selected.size > 0 && (
-        <div className="flex items-center gap-3 px-4 py-2 bg-muted/60 rounded-lg border">
-          <span className="text-sm font-medium">{t("common.selectedCount", { n: selected.size })}</span>
+        <BulkSelectionBar count={selected.size}>
           <Button size="sm" variant="destructive" onClick={bulkDelete} disabled={bulkDeleting}>
             {bulkDeleting ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <Trash2 className="w-3.5 h-3.5 mr-1" />}
             {t("common.deleteSelected", { n: selected.size })}
           </Button>
-        </div>
+        </BulkSelectionBar>
       )}
 
       <Card className="p-0 overflow-hidden">
@@ -397,24 +400,31 @@ export default function ContractsPage() {
               <thead className="bg-muted/40">
                 <tr>
                   <th className="px-4 py-3 w-10">
-                    <input type="checkbox" checked={allDeletableSelected} onChange={toggleAll} className="cursor-pointer" title={t("common.selectAll")} />
+                    <RowSelectionCheckbox checked={pageSelectionState(deletableSessions.map(row => row.id), id => selected.has(id))} disabled={!deletableSessions.length} onCheckedChange={toggleAll} aria-label={t("common.selectAll")} />
                   </th>
                   {sortTh(t("contracts.colSigner"), "signer", sessionSort, setSessionSort)}
                   {sortTh("Association", "association", sessionSort, setSessionSort)}
-                  {sortTh(t("contracts.colStatus"), "status", sessionSort, setSessionSort)}
+                  <ColumnHeader asTh className="px-4" label={t("contracts.colStatus")} sort={{
+                    sortKey: "status", current: sessionSort, onSort: key => setSessionSort(nextSort(sessionSort, key)),
+                  }} filter={{
+                    type: "multi-select", value: sessionStatuses,
+                    options: Object.entries(STATUS_LABELS).map(([value, item]) => ({ value, label: item.label })),
+                    onChange: values => { setSessionStatuses(values); setSelected(new Set()); },
+                  }} />
                   {sortTh(t("contracts.colOpened"), "opened", sessionSort, setSessionSort)}
                   {sortTh(t("contracts.colExpires"), "expires", sessionSort, setSessionSort)}
                   <th className="text-right px-4 py-3">{t("contracts.colActions")}</th>
                 </tr>
               </thead>
               <tbody>
+                {sortedSessions.length === 0 && <tr><td colSpan={7} className="py-12 text-center text-muted-foreground">{t("common.noResults")}</td></tr>}
                 {sortedSessions.map(s => {
                   const canDelete = s.status !== "signed" && s.status !== "revoked";
                   return (
                     <tr key={s.id} className="border-t">
                       <td className="px-4 py-3">
                         {canDelete ? (
-                          <input type="checkbox" checked={selected.has(s.id)} onChange={() => toggleSelect(s.id)} className="cursor-pointer" />
+                          <RowSelectionCheckbox checked={selected.has(s.id)} onCheckedChange={() => toggleSelect(s.id)} aria-label={t("agentStudents.selectRow") + " " + s.id} />
                         ) : null}
                       </td>
                       <td className="px-4 py-3">

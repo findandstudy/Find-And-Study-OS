@@ -1,6 +1,7 @@
 import { clearAuthCache } from "@/lib/auth-cache";
 import { AdminPageHeader, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
+import { ColumnHeader } from "@/components/ui/column-header";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { customFetch, useListUsers, type UserDirectoryEntry } from "@workspace/api-client-react";
 import { uploadAndFinalizeObject } from "@/lib/finalizeObjectUpload";
@@ -23,7 +24,7 @@ import {
   Search, Users, UserPlus, Shield, MoreHorizontal, Mail, Edit2,
   Plus, Trash2, ChevronDown, ChevronRight, Check, X, Eye, Lock,
   Settings2, ShieldCheck, KeyRound, LogIn, ShieldOff, Loader2,
-  ArrowUpDown, ArrowUp, ArrowDown, Phone, IdCard, Camera
+  Phone, IdCard, Camera
 } from "lucide-react";
 import { Link } from "wouter";
 import { CountryFlag } from "@/components/CountryFlag";
@@ -151,26 +152,12 @@ const OVERRIDE_PERMISSION_KEYS: { key: string; label: string }[] = [
 type UserSortKey = "user" | "email" | "role" | "status";
 type SortDir = "asc" | "desc";
 
-function UserSortHeader({ label, sortKey, currentSort, onSort }: {
-  label: string; sortKey: UserSortKey; currentSort: { key: UserSortKey; dir: SortDir }; onSort: (k: UserSortKey) => void;
-}) {
-  const { lang: uiLanguage } = useUiLanguage();
-  const active = currentSort.key === sortKey;
-  return (
-    <th className="px-6 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider cursor-pointer select-none hover:bg-muted/50 transition-colors"
-      onClick={() => onSort(sortKey)}>
-      <div className="flex items-center gap-1.5">
-        {label}
-        {active ? (currentSort.dir === "asc" ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />) : <ArrowUpDown className="w-3 h-3 text-muted-foreground/50" />}
-      </div>
-    </th>
-  );
-}
-
 function UsersTab() {
   const { lang: uiLanguage } = useUiLanguage();
   const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState<(typeof ROLE_FILTERS)[number]>("all");
+  const [branchFilters, setBranchFilters] = useState<string[]>([]);
+  const [statusFilters, setStatusFilters] = useState<string[]>([]);
+  const [roleFilters, setRoleFilters] = useState<string[]>([]);
   const [sort, setSort] = useState<{ key: UserSortKey; dir: SortDir }>({ key: "user", dir: "asc" });
   const { data: usersResp, isLoading, refetch } = useListUsers(
     { limit: 500, roles: "super_admin,admin,manager,staff,consultant,accountant,editor,agent,sub_agent,agent_staff,pending" },
@@ -229,11 +216,17 @@ function UsersTab() {
 
   const searchTerm = search.trim().toLowerCase();
   const nonStudentUsers = users.filter((u) => u.role !== "student");
+  const roleOptions = [...new Set([...ROLE_FILTERS.slice(1), ...nonStudentUsers.map(directoryRole)])].map(value => {
+    const labelKey = value === "sub_agent_staff" ? SUB_AGENT_STAFF_LABEL : ROLE_LABEL_KEYS[value];
+    return { value, label: labelKey ? t(labelKey) : value.replace(/_/g, " ") };
+  });
   const filtered = nonStudentUsers.filter((u) => {
     const fullName = `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim().toLowerCase();
     const matchSearch = !searchTerm || fullName.includes(searchTerm) || (u.email ?? "").toLowerCase().includes(searchTerm);
-    const matchRole = roleFilter === "all" || directoryRole(u) === roleFilter;
-    return matchSearch && matchRole;
+    const matchRole = !roleFilters.length || roleFilters.includes(directoryRole(u));
+    return matchSearch && matchRole &&
+      (!branchFilters.length || branchFilters.includes(String(u.branchId ?? "none"))) &&
+      (!statusFilters.length || statusFilters.includes((u.isActive ?? true) ? "active" : "inactive"));
   }).sort((a, b) => {
     const dir = sort.dir === "asc" ? 1 : -1;
     switch (sort.key) {
@@ -473,11 +466,11 @@ function UsersTab() {
         </div>
         <div role="group" aria-label={translateUi(uiLanguage, "Role")} className="flex min-w-0 max-w-full flex-wrap gap-2">
           {ROLE_FILTERS.map(filter => {
-            const selected = roleFilter === filter;
+            const selected = filter === "all" ? roleFilters.length === 0 : roleFilters.length === 1 && roleFilters[0] === filter;
             const labelKey = filter === "sub_agent_staff" ? SUB_AGENT_STAFF_LABEL : ROLE_LABEL_KEYS[filter];
             return (
               <button key={filter} type="button" aria-pressed={selected} onClick={() => {
-                setRoleFilter(filter);
+                setRoleFilters(filter === "all" ? [] : [filter]);
                 pg.setPage(1);
               }} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${selected ? "bg-primary text-primary-foreground shadow-sm" : "bg-secondary hover:bg-secondary/80"}`}>
                 {filter === "all" ? translateUi(uiLanguage, "All") : t(labelKey)}
@@ -511,11 +504,17 @@ function UsersTab() {
           <table className="w-full">
             <thead>
               <tr className="bg-secondary/50 text-left">
-                <UserSortHeader label={translateUi(uiLanguage, "User")} sortKey="user" currentSort={sort} onSort={handleSort} />
-                <UserSortHeader label={translateUi(uiLanguage, "Email")} sortKey="email" currentSort={sort} onSort={handleSort} />
-                <UserSortHeader label={translateUi(uiLanguage, "Role")} sortKey="role" currentSort={sort} onSort={handleSort} />
-                <th className="px-6 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider">{translateUi(uiLanguage, "Branch")}</th>
-                <UserSortHeader label={translateUi(uiLanguage, "Status")} sortKey="status" currentSort={sort} onSort={handleSort} />
+                <ColumnHeader asTh className="px-6 py-4 text-xs font-bold uppercase tracking-wider" label={translateUi(uiLanguage, "User")} sort={{ sortKey: "user", current: sort, onSort: handleSort }} />
+                <ColumnHeader asTh className="px-6 py-4 text-xs font-bold uppercase tracking-wider" label={translateUi(uiLanguage, "Email")} sort={{ sortKey: "email", current: sort, onSort: handleSort }} />
+                <ColumnHeader asTh className="px-6 py-4 text-xs font-bold uppercase tracking-wider" label={translateUi(uiLanguage, "Role")} sort={{ sortKey: "role", current: sort, onSort: handleSort }} filter={{ type: "multi-select", value: roleFilters, options: roleOptions, onChange: values => { setRoleFilters(values); pg.setPage(1); } }} />
+                <ColumnHeader asTh className="px-6 py-4 text-xs font-bold uppercase tracking-wider" label={translateUi(uiLanguage, "Branch")} filter={{
+                  type: "multi-select", value: branchFilters, options: [
+                    { value: "none", label: translateUi(uiLanguage, "No branch") }, ...branches.map(branch => ({ value: String(branch.id), label: branch.name })),
+                  ], onChange: values => { setBranchFilters(values); pg.setPage(1); },
+                }} />
+                <ColumnHeader asTh className="px-6 py-4 text-xs font-bold uppercase tracking-wider" label={translateUi(uiLanguage, "Status")} sort={{ sortKey: "status", current: sort, onSort: handleSort }} filter={{ type: "multi-select", value: statusFilters, options: [
+                    { value: "active", label: t("common.active") }, { value: "inactive", label: t("common.inactive") },
+                  ], onChange: values => { setStatusFilters(values); pg.setPage(1); } }} />
                 <th className="px-6 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider">{translateUi(uiLanguage, "Actions")}</th>
               </tr>
             </thead>

@@ -1,3 +1,5 @@
+import { ColumnHeader } from "@/components/ui/column-header";
+import { BulkSelectionBar } from "@/components/BulkActionBar";
 import { StudentListPhotoAvatar } from "@/components/StudentListPhotoAvatar";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
 import React, { useState, useEffect, useMemo, useRef } from "react";
@@ -10,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import {
   Plus, Search, Filter, Eye, TrendingUp, X,
   ChevronDown, GripVertical, Check, Trophy, XCircle, LayoutGrid, List,
-  ArrowUpDown, ArrowUp, ArrowDown, Trash2, Pencil, Download,
+  Trash2, Pencil, Download,
 } from "lucide-react";
 import { TablePagination, useTablePagination } from "@/components/TablePagination";
 import { Input } from "@/components/ui/input";
@@ -22,7 +24,7 @@ import { PhoneCodePicker } from "@/components/ui/phone-code-picker";
 import { Badge } from "@/components/ui/badge";
 import { CountryFlag } from "@/components/CountryFlag";
 import { useCountrySearch } from "@/hooks/use-countries";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Checkbox, RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
@@ -657,32 +659,6 @@ function DeleteConfirmDialog({ open, onClose, count, onConfirm, isPending }: {
 type SortKey = "name" | "email" | "status" | "source" | "program" | "country" | "value" | "date";
 type SortDir = "asc" | "desc";
 
-function SortHeader({ label, sortKey, currentSort, onSort }: {
-  label: string; sortKey: SortKey;
-  currentSort: { key: SortKey; dir: SortDir };
-  onSort: (key: SortKey) => void;
-}) {
-  const { lang: uiLanguage } = useUiLanguage();
-  const active = currentSort.key === sortKey;
-  return (
-    <>
-    <TableHead
-      className="cursor-pointer select-none hover:bg-muted/50 transition-colors"
-      onClick={() => onSort(sortKey)}
-    >
-      <div className="flex items-center gap-1">
-        {label}
-        {active ? (
-          currentSort.dir === "asc" ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />
-        ) : (
-          <ArrowUpDown className="w-3 h-3 text-muted-foreground/50" />
-        )}
-      </div>
-    </TableHead>
-    </>
-  );
-}
-
 /* ── PHONE CODES ─────────────────────────────────────────── */
 const PHONE_CODES = [
   { code: "+90", country: "TR" },
@@ -1072,18 +1048,15 @@ export default function AgentLeadsPage() {
               </button>
             </div>
 
-            {selectedIds.size > 0 && (
+            <BulkSelectionBar count={selectedIds.size}>
               <Button variant="outline" size="sm" className="rounded-full gap-1.5" onClick={() => handleExport("selected")}>
                 <Download className="w-4 h-4" />
                 {t("agentLeads.export.exportSelected")}
               </Button>
-            )}
-
-            {selectedIds.size > 0 && (
               <Button variant="destructive" size="sm" className="rounded-full" onClick={() => setDeleteOpen(true)}>
                 <Trash2 className="w-4 h-4 mr-1" /> {translateUi(uiLanguage, "Delete (")}{selectedIds.size})
               </Button>
-            )}
+            </BulkSelectionBar>
 
             <Button className="rounded-full shadow-lg shadow-primary/20" onClick={() => setCreateOpen(true)}>
               <Plus className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Add Lead")} </Button>
@@ -1153,21 +1126,21 @@ export default function AgentLeadsPage() {
                 <TableHeader>
                   <TableRow className="bg-muted/50">
                     <TableHead className="w-10">
-                      <Checkbox
-                        checked={allPageSelected}
+                      <RowSelectionCheckbox
+                        checked={pageSelectionState([...pagedIds], id => selectedIds.has(id))}
                         onCheckedChange={toggleSelectAll}
                       />
                     </TableHead>
-                    <SortHeader label={translateUi(uiLanguage, "Name")} sortKey="name" currentSort={sort} onSort={handleSort} />
-                    <SortHeader label={translateUi(uiLanguage, "Email")} sortKey="email" currentSort={sort} onSort={handleSort} />
-                    <SortHeader label={translateUi(uiLanguage, "Status")} sortKey="status" currentSort={sort} onSort={handleSort} />
-                    <SortHeader label={translateUi(uiLanguage, "Source")} sortKey="source" currentSort={sort} onSort={handleSort} />
-                    <SortHeader label={translateUi(uiLanguage, "Program")} sortKey="program" currentSort={sort} onSort={handleSort} />
-                    <SortHeader label={translateUi(uiLanguage, "Country")} sortKey="country" currentSort={sort} onSort={handleSort} />
+                    <ColumnHeader label={translateUi(uiLanguage, "Name")} sort={{ sortKey: "name", current: sort, onSort: handleSort }} />
+                    <ColumnHeader label={translateUi(uiLanguage, "Email")} sort={{ sortKey: "email", current: sort, onSort: handleSort }} />
+                    <ColumnHeader label={translateUi(uiLanguage, "Status")} sort={{ sortKey: "status", current: sort, onSort: handleSort }} filter={{ type: "searchable-select", value: filters.status, onChange: status => setFilters(previous => ({ ...previous, status })), options: columns.map(({ id, title }) => ({ value: id, label: title })) }} />
+                    <ColumnHeader label={translateUi(uiLanguage, "Source")} sort={{ sortKey: "source", current: sort, onSort: handleSort }} filter={{ type: "searchable-select", value: filters.source, onChange: source => setFilters(previous => ({ ...previous, source })), options: sourceOptions }} />
+                    <ColumnHeader label={translateUi(uiLanguage, "Program")} sort={{ sortKey: "program", current: sort, onSort: handleSort }} />
+                    <ColumnHeader label={translateUi(uiLanguage, "Country")} sort={{ sortKey: "country", current: sort, onSort: handleSort }} />
                     {canSeeRevenue && (
-                      <SortHeader label={translateUi(uiLanguage, "Value")} sortKey="value" currentSort={sort} onSort={handleSort} />
+                      <ColumnHeader label={translateUi(uiLanguage, "Value")} sort={{ sortKey: "value", current: sort, onSort: handleSort }} />
                     )}
-                    <SortHeader label={translateUi(uiLanguage, "Created")} sortKey="date" currentSort={sort} onSort={handleSort} />
+                    <ColumnHeader label={translateUi(uiLanguage, "Created")} sort={{ sortKey: "date", current: sort, onSort: handleSort }} />
                     <TableHead className="w-20 text-right">{translateUi(uiLanguage, "Actions")}</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -1186,7 +1159,7 @@ export default function AgentLeadsPage() {
                       className={`cursor-pointer hover:bg-muted/30 transition-colors ${selectedIds.has(lead.id) ? "bg-primary/5" : ""}`}
                     >
                       <TableCell onClick={e => e.stopPropagation()}>
-                        <Checkbox
+                        <RowSelectionCheckbox
                           checked={selectedIds.has(lead.id)}
                           onCheckedChange={() => toggleSelect(lead.id)}
                         />

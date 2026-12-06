@@ -1,3 +1,6 @@
+import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
+import { ColumnHeader } from "@/components/ui/column-header";
+import { BulkSelectionBar } from "@/components/BulkActionBar";
 import { Table } from "@/components/ui/table";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -178,6 +181,8 @@ export default function ContractTemplatesPage() {
 
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [statusFilters, setStatusFilters] = useState<string[]>([]);
+  const [languageFilters, setLanguageFilters] = useState<string[]>([]);
 
   async function load() {
     setLoading(true);
@@ -342,10 +347,10 @@ export default function ContractTemplatesPage() {
   }
 
   function toggleAll() {
-    if (rows.every(r => selected.has(r.id)) && rows.length > 0) {
+    if (pageSelectionState(visibleTemplates.map(template => template.id), id => selected.has(id)) === true) {
       setSelected(new Set());
     } else {
-      setSelected(new Set(rows.map(r => r.id)));
+      setSelected(new Set(visibleTemplates.map(template => template.id)));
     }
   }
 
@@ -363,7 +368,10 @@ export default function ContractTemplatesPage() {
     await load();
   }
 
-  const allSelected = rows.length > 0 && rows.every(r => selected.has(r.id));
+  const visibleTemplates = rows.filter(template =>
+    (!languageFilters.length || languageFilters.includes(template.language)) &&
+    (!statusFilters.length || statusFilters.includes(template.publicationStatus)));
+  const publicationLabel = (status: string) => status === "review_pending" ? translateUi(uiLanguage, "In review") : status;
   const editingPublished = editing?.publicationStatus === "published";
   const selectedBrand = form.brandProfileId
     ? brands.find(brand => brand.id === form.brandProfileId) || null
@@ -388,13 +396,12 @@ export default function ContractTemplatesPage() {
       </AdminPageHeader>
 
       {selected.size > 0 && (
-        <div className="flex items-center gap-3 px-4 py-2 bg-muted/60 rounded-lg border">
-          <span className="text-sm font-medium">{t("common.selectedCount", { n: selected.size })}</span>
+        <BulkSelectionBar count={selected.size}>
           <Button size="sm" variant="destructive" onClick={bulkDelete} disabled={bulkDeleting}>
             {bulkDeleting ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <Trash2 className="w-3.5 h-3.5 mr-1" />}
             {t("common.deleteSelected", { n: selected.size })}
           </Button>
-        </div>
+        </BulkSelectionBar>
       )}
 
       <Card className="p-0 overflow-hidden">
@@ -407,21 +414,30 @@ export default function ContractTemplatesPage() {
             <thead className="bg-muted/40">
               <tr>
                 <th className="px-4 py-3 w-10">
-                  <input type="checkbox" checked={allSelected} onChange={toggleAll} className="cursor-pointer" title={t("common.selectAll")} />
+                  <RowSelectionCheckbox checked={pageSelectionState(visibleTemplates.map(row => row.id), id => selected.has(id))} disabled={!visibleTemplates.length} onCheckedChange={toggleAll} aria-label={t("common.selectAll")} />
                 </th>
                 <th className="text-left px-4 py-3 font-medium">{t("contractTemplates.colName")}</th>
-                <th className="text-left px-4 py-3 font-medium">{t("contractTemplates.colLanguage")}</th>
+                <ColumnHeader asTh className="px-4" label={t("contractTemplates.colLanguage")} filter={{
+                  type: "multi-select", value: languageFilters,
+                  options: Array.from(new Set(rows.map(template => template.language))).sort().map(value => ({ value, label: value.toUpperCase() })),
+                  onChange: values => { setLanguageFilters(values); setSelected(new Set()); },
+                }} />
                 <th className="text-left px-4 py-3 font-medium">{t("contractTemplates.colType")}</th>
                 <th className="text-left px-4 py-3 font-medium">{t("contractTemplates.colVersion")}</th>
-                <th className="text-left px-4 py-3 font-medium">{t("contractTemplates.colStatus")}</th>
+                <ColumnHeader asTh className="px-4" label={t("contractTemplates.colStatus")} filter={{
+                  type: "multi-select", value: statusFilters,
+                  options: Array.from(new Set(rows.map(template => template.publicationStatus))).sort().map(value => ({ value, label: publicationLabel(value) })),
+                  onChange: values => { setStatusFilters(values); setSelected(new Set()); },
+                }} />
                 <th className="text-right px-4 py-3 font-medium">{t("contractTemplates.colActions")}</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map(tpl => (
+              {visibleTemplates.length === 0 && <tr><td colSpan={7} className="py-12 text-center text-muted-foreground">{t("common.noResults")}</td></tr>}
+              {visibleTemplates.map(tpl => (
                 <tr key={tpl.id} className="border-t">
                   <td className="px-4 py-3">
-                    <input type="checkbox" checked={selected.has(tpl.id)} onChange={() => toggleSelect(tpl.id)} className="cursor-pointer" />
+                    <RowSelectionCheckbox checked={selected.has(tpl.id)} onCheckedChange={() => toggleSelect(tpl.id)} aria-label={t("agentStudents.selectRow") + " " + tpl.name} />
                   </td>
                   <td className="px-4 py-3 font-medium">{tpl.name}</td>
                   <td className="px-4 py-3 uppercase">{tpl.language}</td>
@@ -430,7 +446,7 @@ export default function ContractTemplatesPage() {
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2 flex-wrap">
                       <Badge variant={tpl.publicationStatus === "published" ? "default" : tpl.publicationStatus === "review_pending" ? "secondary" : "outline"}>
-                        {tpl.publicationStatus === "review_pending" ? translateUi(uiLanguage, "In review") : tpl.publicationStatus}
+                        {publicationLabel(tpl.publicationStatus)}
                       </Badge>
                       {tpl.signingPageConfig?.requireEmailVerification === false ? (
                         <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">

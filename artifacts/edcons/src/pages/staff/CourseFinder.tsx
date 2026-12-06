@@ -16,6 +16,8 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MultiSelectFilter } from "@/components/ui/multi-select-filter";
+import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
+import { BulkSelectionBar } from "@/components/BulkActionBar";
 import { ColumnHeader } from "@/components/ui/column-header";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
@@ -26,7 +28,7 @@ import {
   Languages, DollarSign, BookOpen, Building2, MapPin,
   ChevronLeft, ChevronRight, X, FileText, ExternalLink,
   Mail, Phone, User, Award, Calendar, Check, Loader2, UserSearch,
-  Download, CheckSquare, Square, FileDown, LayoutGrid, List, ArrowUpDown,
+  Download, FileDown, LayoutGrid, List, ArrowUpDown,
   ArrowUp, ArrowDown, CheckCircle2, AlertCircle, Upload, UserPlus, Shield,
   Camera,
 } from "lucide-react";
@@ -258,10 +260,10 @@ export default function CourseFinder() {
   const [viewMode, setViewMode] = useState<"grid" | "list">(getInitialCourseFinderViewMode);
   const [sortField, setSortField] = useState<string>("");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
-  // Column-header level filters that aren't represented in the server-side
-  // `filters` state (intakes substring + university open/closed status).
+  // Column filters use the same server query as the results and exports.
   const [colIntakes, setColIntakes] = useState<string>("");
   const [colStatus, setColStatus] = useState<string>("all");
+  const debouncedIntake = useDebouncedValue(colIntakes.trim(), 300);
   const showCommission = user && (SHOW_COMMISSION_ROLES.includes(user.role) || (user.role === "agent_staff" && hasAgentStaffPermission("view_commission_amount")));
   const canViewServiceFee = user && (SHOW_COMMISSION_ROLES.includes(user.role) || (user.role === "agent_staff" && hasAgentStaffPermission("view_service_fee")));
   const isAgent = user && ["agent", "sub_agent"].includes(user.role);
@@ -376,11 +378,16 @@ export default function CourseFinder() {
     p.set("locale", lang);
     p.set("page", String(targetPage));
     p.set("limit", "24");
+    if (debouncedIntake) p.set("intake", debouncedIntake);
+    if (colStatus !== "all") p.set("universityStatus", colStatus);
     if (sortField === "tuition") p.set("sort", sortDir === "asc" ? "price_asc" : "price_desc");
     return p.toString();
-  }, [filterParams, lang, sortField, sortDir]);
+  }, [filterParams, lang, sortField, sortDir, debouncedIntake, colStatus]);
 
   const queryParams = useMemo(() => buildQueryParams(page), [buildQueryParams, page]);
+  const currentSelectionQuery = useRef(queryParams);
+  currentSelectionQuery.current = queryParams;
+  const [selectingResults, setSelectingResults] = useState(false);
 
   const {
     data,
@@ -463,20 +470,8 @@ export default function CourseFinder() {
   }
 
   function buildProposalSelectionParams(): URLSearchParams {
-    const allParams = new URLSearchParams(applicantNationality.params);
-    allParams.set("page", "1");
+    const allParams = new URLSearchParams(buildQueryParams(1));
     allParams.set("limit", "500");
-    allParams.set("locale", lang);
-    if (filters.country.length) allParams.set("country", filters.country.join(","));
-    if (filters.city.length) allParams.set("city", filters.city.join(","));
-    if (filters.universityType.length) allParams.set("universityType", filters.universityType.join(","));
-    if (filters.universityId.length) allParams.set("universityId", filters.universityId.join(","));
-    if (filters.level.length) allParams.set("level", filters.level.join(","));
-    if (filters.language.length) allParams.set("language", filters.language.join(","));
-    if (filters.field.length) allParams.set("field", filters.field.join(","));
-    if (filters.search) allParams.set("search", filters.search);
-    if (filters.feeMin) allParams.set("feeMin", filters.feeMin);
-    if (filters.feeMax) allParams.set("feeMax", filters.feeMax);
     return allParams;
   }
 
@@ -519,19 +514,33 @@ export default function CourseFinder() {
     return selected;
   }
 
-  async function toggleSelectAll() {
+  function togglePageSelection() {
     setPdfMarkup(0);
-    if (selectedIds.size > 0) {
-      setSelectedIds(new Set());
-    } else {
-      try {
-        const allData = await apiFetch(
-          `${BASE_URL}/api/course-finder?${buildProposalSelectionParams().toString()}`,
-        ) as { data: Program[] };
-        setSelectedIds(new Set(allData.data.map(p => p.id)));
-      } catch {
-        setSelectedIds(new Set(programs.map(p => p.id)));
+    setSelectedIds(previous => {
+      const ids = programs.map(program => program.id);
+      const allSelected = pageSelectionState(ids, id => previous.has(id)) === true;
+      const next = new Set(previous);
+      for (const id of ids) {
+        if (allSelected) next.delete(id);
+        else next.add(id);
       }
+      return next;
+    });
+  }
+
+  async function selectMatchingResults() {
+    const originalQuery = queryParams;
+    setSelectingResults(true);
+    try {
+      const result = await apiFetch(`${BASE_URL}/api/course-finder?${buildProposalSelectionParams().toString()}`) as CourseFinderPage;
+      if (originalQuery === currentSelectionQuery.current) {
+        setPdfMarkup(0);
+        setSelectedIds(new Set(result.data.map(program => program.id)));
+      }
+    } catch {
+      if (originalQuery === currentSelectionQuery.current) toast({ title: t("common.error"), variant: "destructive" });
+    } finally {
+      setSelectingResults(false);
     }
   }
 
@@ -696,13 +705,15 @@ export default function CourseFinder() {
   }
 
   function clearFilters() {
+    setColIntakes("");
+    setColStatus("all");
     setFilters({ country: [], city: [], universityType: [], universityId: [], level: [], language: [], field: [], search: "", feeMin: "", feeMax: "" });
     setPage(1);
     setSelectedIds(new Set());
     setPdfMarkup(0);
   }
 
-  const hasActiveFilters = filters.country.length || filters.city.length || filters.universityType.length || filters.universityId.length || filters.level.length || filters.language.length || filters.field.length || filters.search || filters.feeMin || filters.feeMax;
+  const hasActiveFilters = filters.country.length || filters.city.length || filters.universityType.length || filters.universityId.length || filters.level.length || filters.language.length || filters.field.length || filters.search || filters.feeMin || filters.feeMax || colIntakes.trim() || colStatus !== "all";
 
   function handleSort(field: string) {
     if (sortField === field) {
@@ -743,43 +754,13 @@ export default function CourseFinder() {
     return sorted;
   }, [programs, sortField, sortDir]);
 
-  // Apply column-header level filters (intakes substring, university status)
-  // on top of the server-filtered + locally sorted list.
-  const displayedPrograms = useMemo(() => {
-    const q = colIntakes.trim().toLowerCase();
-    return sortedPrograms.filter(p => {
-      if (q) {
-        const v = (p.intakes || "").toLowerCase();
-        if (!v.includes(q)) return false;
-      }
-      if (colStatus !== "all") {
-        const s = (p.universityStatus || "").toLowerCase();
-        if (colStatus === "open" && s !== "open") return false;
-        if (colStatus === "closed" && s === "open") return false;
-      }
-      return true;
-    });
-  }, [sortedPrograms, colIntakes, colStatus]);
-
   async function exportToExcel() {
     const excelImport = import("xlsx");
     let exportPrograms = sortedPrograms;
     const total = meta?.total ?? 0;
     if (total > programs.length) {
       try {
-        const allParams = new URLSearchParams(applicantNationality.params);
-        allParams.set("page", "1");
-        allParams.set("limit", "1000");
-        if (filters.country.length) allParams.set("country", filters.country.join(","));
-        if (filters.city.length) allParams.set("city", filters.city.join(","));
-        if (filters.universityType.length) allParams.set("universityType", filters.universityType.join(","));
-        if (filters.universityId.length) allParams.set("universityId", filters.universityId.join(","));
-        if (filters.level.length) allParams.set("level", filters.level.join(","));
-        if (filters.language.length) allParams.set("language", filters.language.join(","));
-        if (filters.field.length) allParams.set("field", filters.field.join(","));
-        if (filters.search) allParams.set("search", filters.search);
-        if (filters.feeMin) allParams.set("feeMin", filters.feeMin);
-        if (filters.feeMax) allParams.set("feeMax", filters.feeMax);
+        const allParams = buildProposalSelectionParams();
         const allData = await apiFetch(`${BASE_URL}/api/course-finder?${allParams.toString()}`) as { data: Program[] };
         exportPrograms = allData.data;
       } catch {}
@@ -994,19 +975,18 @@ export default function CourseFinder() {
                   "flex flex-wrap items-center gap-2",
                   selectedIds.size > 0 && "rounded-xl border border-primary/20 bg-primary/[0.04] px-2 py-1.5",
                 )}>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={toggleSelectAll}
-                    className="h-8 text-xs gap-1.5"
-                  >
-                    {selectedIds.size > 0 ? (
-                      <CheckSquare className="w-3.5 h-3.5 text-primary" />
-                    ) : (
-                      <Square className="w-3.5 h-3.5" />
-                    )}
-                    {selectedIds.size > 0 ? translateUi(uiLanguage, "Deselect All") : translateUi(uiLanguage, "Select All")}
-                  </Button>
+                  {(viewMode === "grid" || selectedIds.size > 0) && !!meta?.total && selectedIds.size < Math.min(meta.total, 500) && (
+                    <Button variant="ghost" size="sm" onClick={() => void selectMatchingResults()}
+                      disabled={selectingResults || isFetching} className="h-8 rounded-full text-xs">
+                      {t("catalogPage.selectAllItems", { n: Math.min(meta.total, 500) })}
+                    </Button>
+                  )}
+                  <BulkSelectionBar count={selectedIds.size}>
+                    <Button variant="ghost" size="sm" className="h-8 rounded-full" onClick={() => {
+                      setSelectedIds(new Set());
+                      setPdfMarkup(0);
+                    }}>{t("agentStudents.clearSelection")}</Button>
+                  </BulkSelectionBar>
                   {selectedIds.size > 0 && (
                     <>
                       {canUsePdfMarkup && !effectiveForceHideServiceFee && !hideServiceFee && (
@@ -1095,8 +1075,7 @@ export default function CourseFinder() {
           </div>
         </div>
 
-        {!applicantNationality.ready ? <div role="status" className="rounded-2xl border bg-card p-8 text-center text-muted-foreground">{t("applicantSearch.explanation")}</div> : isPending ? (
-          viewMode === "grid" ? (
+        {!applicantNationality.ready ? <div role="status" className="rounded-2xl border bg-card p-8 text-center text-muted-foreground">{t("applicantSearch.explanation")}</div> : isPending && viewMode === "grid" ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {Array.from({ length: 6 }).map((_, i) => (
                 <div key={i} className="bg-card border rounded-2xl p-5 animate-pulse space-y-4">
@@ -1112,17 +1091,6 @@ export default function CourseFinder() {
                 </div>
               ))}
             </div>
-          ) : (
-            <div className="bg-card border rounded-2xl overflow-hidden">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="flex items-center gap-4 p-4 border-b animate-pulse">
-                  <div className="w-10 h-10 bg-muted rounded-lg" />
-                  <div className="flex-1 space-y-2"><div className="h-4 bg-muted rounded w-1/3" /><div className="h-3 bg-muted rounded w-1/4" /></div>
-                  <div className="h-4 bg-muted rounded w-20" />
-                </div>
-              ))}
-            </div>
-          )
         ) : isError ? (
           <div className="rounded-2xl border border-destructive/30 bg-destructive/5 px-6 py-12 text-center" role="alert">
             <AlertCircle className="mx-auto mb-3 h-10 w-10 text-destructive" />
@@ -1132,7 +1100,7 @@ export default function CourseFinder() {
               {t("common.retry")}
             </Button>
           </div>
-        ) : programs.length === 0 ? (
+        ) : programs.length === 0 && viewMode === "grid" ? (
           <div className="text-center py-16 text-muted-foreground">
             <BookOpen className="w-12 h-12 mx-auto mb-3 opacity-50" />
             <p className="text-lg font-medium">{translateUi(uiLanguage, "No programs found")}</p>
@@ -1160,7 +1128,8 @@ export default function CourseFinder() {
           </div>
         ) : (
           <ProgramListView
-            programs={displayedPrograms}
+            programs={sortedPrograms}
+            loading={isPending}
             wishlistIds={wishlistIds}
             selectedIds={selectedIds}
             showCommission={!!showCommission}
@@ -1171,6 +1140,7 @@ export default function CourseFinder() {
             sortDir={sortDir}
             onSort={handleSort}
             onToggleSelect={toggleSelect}
+            onTogglePageSelection={togglePageSelection}
             onToggleWishlist={toggleWishlist}
             onInfo={setSelectedProgram}
             onApply={setApplyProgram}
@@ -1179,10 +1149,10 @@ export default function CourseFinder() {
             filters={filters}
             setFilters={setFilters}
             colIntakes={colIntakes}
-            setColIntakes={setColIntakes}
+            setColIntakes={(value: string) => { setColIntakes(value); setPage(1); setSelectedIds(new Set()); setPdfMarkup(0); }}
             colStatus={colStatus}
-            setColStatus={setColStatus}
-            onResetPage={() => { setPage(1); setSelectedIds(new Set()); }}
+            setColStatus={(value: string) => { setColStatus(value); setPage(1); setSelectedIds(new Set()); setPdfMarkup(0); }}
+            onResetPage={() => { setPage(1); setSelectedIds(new Set()); setPdfMarkup(0); }}
           />
         )}
 
@@ -1253,28 +1223,10 @@ export default function CourseFinder() {
   );
 }
 
-function SortHeader({ label, field, sortField, sortDir, onSort }: {
-  label: string; field: string; sortField: string; sortDir: "asc" | "desc"; onSort: (f: string) => void;
-}) {
-  const { lang: uiLanguage } = useUiLanguage();
-  const active = sortField === field;
-  return (
-    <>
-    <button onClick={() => onSort(field)} className="flex items-center gap-1 hover:text-foreground transition-colors group">
-      <span>{label}</span>
-      {active ? (
-        sortDir === "asc" ? <ArrowUp className="w-3 h-3 text-primary" /> : <ArrowDown className="w-3 h-3 text-primary" />
-      ) : (
-        <ArrowUpDown className="w-3 h-3 opacity-0 group-hover:opacity-50 transition-opacity" />
-      )}
-    </button>
-    </>
-  );
-}
-
 function ProgramListView(props: any) { const { t } = useI18n(); return <ProgramListViewBody {...props} t={t} />; }
-function ProgramListViewBody({ programs, wishlistIds, selectedIds, showCommission, showServiceFee, agentShareRate, showWishlist = true, sortField, sortDir, onSort, onToggleSelect, onToggleWishlist, onInfo, onApply, onUniversityClick, filterOptions, filters, setFilters, colIntakes, setColIntakes, colStatus, setColStatus, onResetPage, t }: {
+function ProgramListViewBody({ programs, loading, wishlistIds, selectedIds, showCommission, showServiceFee, agentShareRate, showWishlist = true, sortField, sortDir, onSort, onToggleSelect, onTogglePageSelection, onToggleWishlist, onInfo, onApply, onUniversityClick, filterOptions, filters, setFilters, colIntakes, setColIntakes, colStatus, setColStatus, onResetPage, t }: {
   programs: Program[];
+  loading: boolean;
   wishlistIds: number[];
   selectedIds: Set<number>;
   showCommission: boolean;
@@ -1285,6 +1237,7 @@ function ProgramListViewBody({ programs, wishlistIds, selectedIds, showCommissio
   sortDir: "asc" | "desc";
   onSort: (field: string) => void;
   onToggleSelect: (id: number) => void;
+  onTogglePageSelection: () => void;
   onToggleWishlist: (id: number) => void;
   onInfo: (p: Program) => void;
   onApply: (p: Program) => void;
@@ -1300,9 +1253,8 @@ function ProgramListViewBody({ programs, wishlistIds, selectedIds, showCommissio
   t: (k: string) => string;
 }) {
   const { lang: uiLanguage } = useUiLanguage();
-  // Convert ColumnHeader's single-select API to the array-based server filters.
-  const setSingle = (key: keyof Filters, v: string) => {
-    setFilters(prev => ({ ...prev, [key]: v ? [v] : [] } as Filters));
+  const setColumnFilter = (key: "universityId" | "level" | "country" | "language", value: string[]) => {
+    setFilters(prev => ({ ...prev, [key]: value }));
     onResetPage();
   };
   const currentSort = { key: sortField, dir: sortDir };
@@ -1315,21 +1267,22 @@ function ProgramListViewBody({ programs, wishlistIds, selectedIds, showCommissio
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/30 text-xs text-muted-foreground font-medium">
-              <th className="p-3 w-10"></th>
-              <th className="p-3 text-left min-w-[250px]">
-                <SortHeader label={translateUi(uiLanguage, "Program")} field="name" sortField={sortField} sortDir={sortDir} onSort={onSort} />
+              <th scope="col" className="p-3 w-10">
+                <RowSelectionCheckbox aria-label={t("common.selectAll")}
+                  checked={pageSelectionState(programs.map(program => program.id), id => selectedIds.has(id))}
+                  onCheckedChange={onTogglePageSelection} disabled={!programs.length} />
               </th>
+              <ColumnHeader asTh label={translateUi(uiLanguage, "Program")} className="min-w-[250px]" sort={sortFor("name")} />
               <ColumnHeader
                 asTh
                 label={translateUi(uiLanguage, "University")}
                 className="text-left min-w-[160px]"
                 sort={sortFor("university")}
                 filter={{
-                  type: "select",
-                  value: filters.universityId[0] ?? "all",
-                  onChange: v => setSingle("universityId", v === "all" ? "" : v),
+                  type: "multi-select",
+                  value: filters.universityId,
+                  onChange: values => setColumnFilter("universityId", values),
                   options: (filterOptions?.universities ?? []).map(u => ({ value: String(u.id), label: u.name })),
-                  label: "University",
                 }}
               />
               <ColumnHeader
@@ -1338,11 +1291,10 @@ function ProgramListViewBody({ programs, wishlistIds, selectedIds, showCommissio
                 className="text-left"
                 sort={sortFor("degree")}
                 filter={{
-                  type: "select",
-                  value: filters.level[0] ?? "all",
-                  onChange: v => setSingle("level", v === "all" ? "" : v),
+                  type: "multi-select",
+                  value: filters.level,
+                  onChange: values => setColumnFilter("level", values),
                   options: (filterOptions?.degrees ?? []).map(d => ({ value: d, label: d })),
-                  label: "Degree",
                 }}
               />
               <ColumnHeader
@@ -1351,11 +1303,10 @@ function ProgramListViewBody({ programs, wishlistIds, selectedIds, showCommissio
                 className="text-left"
                 sort={sortFor("country")}
                 filter={{
-                  type: "select",
-                  value: filters.country[0] ?? "all",
-                  onChange: v => setSingle("country", v === "all" ? "" : v),
+                  type: "multi-select",
+                  value: filters.country,
+                  onChange: values => setColumnFilter("country", values),
                   options: (filterOptions?.countries ?? []).map(c => ({ value: c, label: c })),
-                  label: "Country",
                 }}
               />
               <ColumnHeader
@@ -1364,11 +1315,10 @@ function ProgramListViewBody({ programs, wishlistIds, selectedIds, showCommissio
                 className="text-left"
                 sort={sortFor("language")}
                 filter={{
-                  type: "select",
-                  value: filters.language[0] ?? "all",
-                  onChange: v => setSingle("language", v === "all" ? "" : v),
+                  type: "multi-select",
+                  value: filters.language,
+                  onChange: values => setColumnFilter("language", values),
                   options: (filterOptions?.languages ?? []).map(l => ({ value: l, label: l })),
-                  label: "Language",
                 }}
               />
               <ColumnHeader
@@ -1398,7 +1348,6 @@ function ProgramListViewBody({ programs, wishlistIds, selectedIds, showCommissio
                   value: colIntakes,
                   onChange: setColIntakes,
                   placeholder: t("courseFinderPage.intakesPlaceholder"),
-                  label: "Intake contains",
                 }}
               />
               <ColumnHeader
@@ -1411,16 +1360,20 @@ function ProgramListViewBody({ programs, wishlistIds, selectedIds, showCommissio
                   value: colStatus,
                   onChange: setColStatus,
                   options: [
-                    { value: "open", label: "Open" },
-                    { value: "closed", label: "Closed" },
+                    { value: "open", label: translateUi(uiLanguage, "Open") },
+                    { value: "closed", label: translateUi(uiLanguage, "Closed") },
                   ],
-                  label: "University status",
                 }}
               />
               <th className="p-3 text-center w-[120px]">{t("courseFinderPage.actions")}</th>
             </tr>
           </thead>
           <tbody>
+            {programs.length === 0 && (
+              <tr><td colSpan={showCommission || showServiceFee ? 11 : 10} className="px-4 py-12 text-center text-muted-foreground">
+                <span role="status">{t(loading ? "common.loading" : "common.noResults")}</span>
+              </td></tr>
+            )}
             {programs.map(p => {
               const hasDiscount = p.discountedFee != null && p.tuitionFee != null && p.discountedFee < p.tuitionFee;
               const commissionAmount = calcCommissionAmount(p, agentShareRate);
@@ -1434,13 +1387,7 @@ function ProgramListViewBody({ programs, wishlistIds, selectedIds, showCommissio
                   className={`border-b last:border-b-0 hover:bg-muted/20 transition-colors ${isSelected ? "bg-primary/5" : ""}`}
                 >
                   <td className="p-3">
-                    <button onClick={() => onToggleSelect(p.id)} className="p-0.5 rounded hover:bg-muted/80">
-                      {isSelected ? (
-                        <CheckSquare className="w-4 h-4 text-primary" />
-                      ) : (
-                        <Square className="w-4 h-4 text-muted-foreground/40" />
-                      )}
-                    </button>
+                    <RowSelectionCheckbox checked={isSelected} aria-label={t("agentStudents.selectRow") + " " + p.name} onCheckedChange={() => onToggleSelect(p.id)} />
                   </td>
                   <td className="p-3">
                     <div className="flex items-center gap-2.5">
@@ -1626,9 +1573,7 @@ function ProgramCardBody({ program: p, isWishlisted, onToggleWishlist, onInfo, o
       {/* ── Banner (white) ── */}
       <div className="flex items-center gap-2.5 px-3 py-3 border-b border-border/50 bg-card">
         {/* Select */}
-        <button onClick={onToggleSelect} aria-label={selectionLabel} aria-pressed={isSelected} className="shrink-0 p-0.5 rounded hover:bg-muted/80 transition-colors" title={isSelected ? "Deselect" : "Select for proposal"}>
-          {isSelected ? <CheckSquare className="w-4 h-4 text-primary" /> : <Square className="w-4 h-4 text-muted-foreground/30 group-hover:text-muted-foreground" />}
-        </button>
+        <RowSelectionCheckbox checked={isSelected} onCheckedChange={onToggleSelect} aria-label={selectionLabel} />
         {/* Logo */}
         {websiteUrl ? (
           <a href={websiteUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}

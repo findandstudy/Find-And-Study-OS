@@ -18,11 +18,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Globe, Building2, GraduationCap, BookOpen, Plus, Upload, Download, Search, Pencil, Trash2, ChevronLeft, ChevronRight, AlertTriangle, ImageIcon, Lock, ExternalLink, ChevronsUpDown, ChevronUp, ChevronDown, Settings2, Loader2, Check, X, FileText, FileDown, Save, GripVertical, ArrowUp, ArrowDown, Eye, Languages, RefreshCw } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Checkbox, RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { CountryFlag, countryNameToIso } from "@/components/CountryFlag";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { BulkSelectionBar } from "@/components/BulkActionBar";
 import { ColumnHeader } from "@/components/ui/column-header";
 import { TableScrollArea } from "@/components/ui/table";
 import { apiFetch } from "@/lib/apiFetch";
@@ -882,7 +883,10 @@ function CountriesTab() {
 
   const total = data?.meta?.total ?? 0;
   const allMatchingSelected = total > 0 && selected.size >= total;
+  const selectionScope = useRef("");
+  selectionScope.current = JSON.stringify([page, search, fName, fCode, fStatus]);
   async function selectAllMatching() {
+    const scope = selectionScope.current;
     setSelectingAll(true);
     try {
       const params = new URLSearchParams({ limit: "5000" });
@@ -891,7 +895,7 @@ function CountriesTab() {
       if (dfCode) params.set("code", dfCode);
       if (fStatus) params.set("status", fStatus);
       const ids = await fetchAllIds(`/api/countries?${params.toString()}`);
-      setSelected(new Set(ids));
+      if (scope === selectionScope.current) setSelected(new Set(ids));
     } catch {} finally { setSelectingAll(false); }
   }
   async function runExport(onlySelected: boolean) {
@@ -933,16 +937,14 @@ function CountriesTab() {
           <Search className="absolute start-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
           <Input placeholder={t("catalogPage.searchCountries")} className="ps-8" value={search} onChange={e => { setSearch(e.target.value); setPage(1); setSelected(new Set()); }} />
         </div>
-        {selected.size > 0 && (
-          <Button variant="destructive" size="sm" onClick={() => setBulkDelOpen(true)}>
+        <BulkSelectionBar count={selected.size}>
+          <Button variant="destructive" size="sm" className="h-8 rounded-full gap-1.5" onClick={() => setBulkDelOpen(true)}>
             <Trash2 className="h-4 w-4 mr-2" />{t("catalogPage.deleteSelected", { n: selected.size })}
           </Button>
-        )}
-        {selected.size > 0 && (
-          <Button variant="outline" size="sm" onClick={() => runExport(true)}>
+          <Button variant="outline" size="sm" className="h-8 rounded-full gap-1.5" onClick={() => runExport(true)}>
             <Download className="h-4 w-4 mr-2" />{t("catalogPage.exportSelected", { n: selected.size })}
           </Button>
-        )}
+        </BulkSelectionBar>
         <Button variant="outline" onClick={() => setBulkOpen(true)}><Upload className="h-4 w-4 mr-2" />{t("catalogPage.importExcel")}</Button>
         <Button variant="outline" onClick={() => runExport(false)}><Download className="h-4 w-4 mr-2" />{t("catalogPage.exportExcel")}</Button>
         <Button onClick={() => setForm({ isActive: true })}><Plus className="h-4 w-4 mr-2" />{t("catalogPage.addCountry")}</Button>
@@ -953,21 +955,21 @@ function CountriesTab() {
           <thead className="bg-muted/50">
             <tr>
               <th className="px-4 py-2 w-8">
-                <input type="checkbox" checked={allSelected} onChange={toggleAll} className="rounded cursor-pointer" />
+                <RowSelectionCheckbox aria-label={t("common.selectAll")} checked={pageSelectionState(sorted.map(row => row.id), id => selected.has(id))} disabled={!sorted.length || selectingAll} onCheckedChange={toggleAll} />
               </th>
               <ColumnHeader asTh label={t("catalogPage.country")}
                 sort={{ sortKey: "name", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
-                filter={{ type: "text", value: fName, onChange: v => { setFName(v); setPage(1); }, placeholder: t("catalogPage.filterByName"), label: t("catalogPage.country") }} />
+                filter={{ type: "text", value: fName, onChange: v => { setFName(v); setPage(1); setSelected(new Set()); }, placeholder: t("catalogPage.filterByName"), label: t("catalogPage.country") }} />
               <ColumnHeader asTh label={t("catalogPage.code")}
                 sort={{ sortKey: "code", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
-                filter={{ type: "text", value: fCode, onChange: v => { setFCode(v.toUpperCase()); setPage(1); }, placeholder: t("catalogPage.codePlaceholder"), label: t("catalogPage.isoCode") }} />
+                filter={{ type: "text", value: fCode, onChange: v => { setFCode(v.toUpperCase()); setPage(1); setSelected(new Set()); }, placeholder: t("catalogPage.codePlaceholder"), label: t("catalogPage.isoCode") }} />
               <ColumnHeader asTh label={t("catalogPage.dialCode")}
                 sort={{ sortKey: "dialCode", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }} />
               <ColumnHeader asTh label={t("common.status")}
                 sort={{ sortKey: "status", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
-                filter={{ type: "select", value: fStatus || "all", onChange: v => { setFStatus(v === "all" ? "" : v); setPage(1); },
+                filter={{ type: "select", value: fStatus || "all", onChange: v => { setFStatus(v === "all" ? "" : v); setPage(1); setSelected(new Set()); },
                   options: [{ value: "active", label: t("common.active") }, { value: "inactive", label: t("common.inactive") }], allLabel: t("common.all"), label: t("common.status") }} />
-              <th className="w-20 px-4 py-2" />
+              <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-muted-foreground">{t("common.actions")}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -977,7 +979,7 @@ function CountriesTab() {
             {sorted.map(c => (
               <tr key={c.id} className={`hover:bg-muted/20 transition-colors ${selected.has(c.id) ? "bg-primary/5" : ""}`}>
                 <td className="px-4 py-2.5">
-                  <input type="checkbox" checked={selected.has(c.id)} onChange={() => toggleOne(c.id)} className="rounded cursor-pointer" />
+                  <RowSelectionCheckbox aria-label={t("agentStudents.selectRow") + " " + c.name} checked={selected.has(c.id)} onCheckedChange={() => toggleOne(c.id)} />
                 </td>
                 <td className="px-4 py-2.5 font-medium"><span className="inline-flex items-center gap-1.5">{c.code ? <CountryFlag code={c.code} size="md" /> : null}{c.name}</span></td>
                 <td className="px-4 py-2.5 text-muted-foreground font-mono">{c.code}</td>
@@ -1253,7 +1255,10 @@ function CitiesTab() {
 
   const total = data?.meta?.total ?? 0;
   const allMatchingSelected = total > 0 && selected.size >= total;
+  const selectionScope = useRef("");
+  selectionScope.current = JSON.stringify([page, search, filterCountry, fName, fStatus]);
   async function selectAllMatching() {
+    const scope = selectionScope.current;
     setSelectingAll(true);
     try {
       const params = new URLSearchParams({ limit: "5000" });
@@ -1262,7 +1267,7 @@ function CitiesTab() {
       if (filterCountry !== "all") params.set("countryId", filterCountry);
       if (fStatus) params.set("status", fStatus);
       const ids = await fetchAllIds(`/api/cities?${params.toString()}`);
-      setSelected(new Set(ids));
+      if (scope === selectionScope.current) setSelected(new Set(ids));
     } catch {} finally { setSelectingAll(false); }
   }
   async function runExport(onlySelected: boolean) {
@@ -1344,16 +1349,14 @@ function CitiesTab() {
             })),
           ]}
         />
-        {selected.size > 0 && (
-          <Button variant="destructive" size="sm" onClick={() => setBulkDelOpen(true)}>
+        <BulkSelectionBar count={selected.size}>
+          <Button variant="destructive" size="sm" className="h-8 rounded-full gap-1.5" onClick={() => setBulkDelOpen(true)}>
             <Trash2 className="h-4 w-4 mr-2" />{t("catalogPage.deleteSelected", { n: selected.size })}
           </Button>
-        )}
-        {selected.size > 0 && (
-          <Button variant="outline" size="sm" onClick={() => runExport(true)}>
+          <Button variant="outline" size="sm" className="h-8 rounded-full gap-1.5" onClick={() => runExport(true)}>
             <Download className="h-4 w-4 mr-2" />{t("catalogPage.exportSelected", { n: selected.size })}
           </Button>
-        )}
+        </BulkSelectionBar>
         <Button variant="outline" onClick={() => setBulkOpen(true)}><Upload className="h-4 w-4 mr-2" />{t("catalogPage.importExcel")}</Button>
         <Button variant="outline" onClick={() => setCoordinateBulkOpen(true)}><Globe className="h-4 w-4 mr-2" />{t("catalogPage.importCoordinates")}</Button>
         <Button variant="outline" onClick={() => runExport(false)}><Download className="h-4 w-4 mr-2" />{t("catalogPage.exportExcel")}</Button>
@@ -1365,20 +1368,20 @@ function CitiesTab() {
           <thead className="bg-muted/50">
             <tr>
               <th className="px-4 py-2 w-8">
-                <input type="checkbox" checked={allSelected} onChange={toggleAll} className="rounded cursor-pointer" />
+                <RowSelectionCheckbox aria-label={t("common.selectAll")} checked={pageSelectionState(sorted.map(row => row.id), id => selected.has(id))} disabled={!sorted.length || selectingAll} onCheckedChange={toggleAll} />
               </th>
               <ColumnHeader asTh label={t("catalogPage.city")}
                 sort={{ sortKey: "name", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
-                filter={{ type: "text", value: fName, onChange: v => { setFName(v); setPage(1); }, placeholder: t("catalogPage.filterByName"), label: t("catalogPage.city") }} />
+                filter={{ type: "text", value: fName, onChange: v => { setFName(v); setPage(1); setSelected(new Set()); }, placeholder: t("catalogPage.filterByName"), label: t("catalogPage.city") }} />
               <ColumnHeader asTh label={t("catalogPage.country")}
                 sort={{ sortKey: "country", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
                 filter={{ type: "select", value: filterCountry, onChange: v => { setFilterCountry(v); setPage(1); setSelected(new Set()); },
                   options: countries.map(c => ({ value: String(c.id), label: c.name })), allLabel: t("catalogPage.allCountries"), allValue: "all", label: t("catalogPage.country") }} />
               <ColumnHeader asTh label={t("common.status")}
                 sort={{ sortKey: "status", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
-                filter={{ type: "select", value: fStatus || "all", onChange: v => { setFStatus(v === "all" ? "" : v); setPage(1); },
+                filter={{ type: "select", value: fStatus || "all", onChange: v => { setFStatus(v === "all" ? "" : v); setPage(1); setSelected(new Set()); },
                   options: [{ value: "active", label: t("common.active") }, { value: "inactive", label: t("common.inactive") }], allLabel: t("common.all"), label: t("common.status") }} />
-              <th className="w-20 px-4 py-2" />
+              <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-muted-foreground">{t("common.actions")}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -1388,7 +1391,7 @@ function CitiesTab() {
             {sorted.map(c => (
               <tr key={c.id} className={`hover:bg-muted/20 transition-colors ${selected.has(c.id) ? "bg-primary/5" : ""}`}>
                 <td className="px-4 py-2.5">
-                  <input type="checkbox" checked={selected.has(c.id)} onChange={() => toggleOne(c.id)} className="rounded cursor-pointer" />
+                  <RowSelectionCheckbox aria-label={t("agentStudents.selectRow") + " " + c.name} checked={selected.has(c.id)} onCheckedChange={() => toggleOne(c.id)} />
                 </td>
                 <td className="px-4 py-2.5 font-medium">{c.name}</td>
                 <td className="px-4 py-2.5 text-muted-foreground"><span className="inline-flex items-center gap-1.5">{countryMap[c.countryId]?.code ? <CountryFlag code={countryMap[c.countryId].code} size="sm" /> : null}{countryMap[c.countryId]?.name ?? c.countryId}</span></td>
@@ -1644,7 +1647,10 @@ function UniversitiesTab() {
 
   const total = data?.meta?.total ?? 0;
   const allMatchingSelected = total > 0 && selected.size >= total;
+  const selectionScope = useRef("");
+  selectionScope.current = JSON.stringify([page, search, fName, fCountry, fCity, fType, fQs, fStatus]);
   async function selectAllMatching() {
+    const scope = selectionScope.current;
     setSelectingAll(true);
     try {
       const params = new URLSearchParams({ limit: "5000", summary: "1" });
@@ -1656,7 +1662,7 @@ function UniversitiesTab() {
       if (dfQs) params.set("qs", dfQs);
       if (fStatus) params.set("status", fStatus);
       const ids = await fetchAllIds(`/api/universities?${params.toString()}`);
-      setSelected(new Set(ids));
+      if (scope === selectionScope.current) setSelected(new Set(ids));
     } catch {} finally { setSelectingAll(false); }
   }
   async function runExport(onlySelected: boolean) {
@@ -1860,16 +1866,14 @@ function UniversitiesTab() {
           <Button variant="outline" size="sm" disabled={universityStatusBusy || selected.size > 5000} onClick={() => void changeUniversityStatus(true)} data-testid="university-bulk-activate"><Check className="h-4 w-4 me-2" />{t("common.active")} ({selected.size})</Button>
           <Button variant="outline" size="sm" disabled={universityStatusBusy || selected.size > 5000} onClick={() => void changeUniversityStatus(false)} data-testid="university-bulk-deactivate"><X className="h-4 w-4 me-2" />{t("common.inactive")} ({selected.size})</Button>
         </>}
-        {selected.size > 0 && (
-          <Button variant="destructive" size="sm" onClick={() => setBulkDelOpen(true)}>
+        <BulkSelectionBar count={selected.size}>
+          <Button variant="destructive" size="sm" className="h-8 rounded-full gap-1.5" onClick={() => setBulkDelOpen(true)}>
             <Trash2 className="h-4 w-4 mr-2" />{t("catalogPage.deleteSelected", { n: selected.size })}
           </Button>
-        )}
-        {selected.size > 0 && (
-          <Button variant="outline" size="sm" onClick={() => runExport(true)}>
+          <Button variant="outline" size="sm" className="h-8 rounded-full gap-1.5" onClick={() => runExport(true)}>
             <Download className="h-4 w-4 mr-2" />{t("catalogPage.exportSelected", { n: selected.size })}
           </Button>
-        )}
+        </BulkSelectionBar>
         <Button variant="outline" onClick={() => setBulkOpen(true)}><Upload className="h-4 w-4 mr-2" />{t("catalogPage.importExcel")}</Button>
         <Button variant="outline" onClick={() => runExport(false)}><Download className="h-4 w-4 mr-2" />{t("catalogPage.exportExcel")}</Button>
         <Button onClick={() => { setForm({ isActive: true, status: "open", applicationPeriods: [] }); setSelCountryId(null); }}><Plus className="h-4 w-4 mr-2" />{t("catalogPage.addUniversity")}</Button>
@@ -1880,31 +1884,31 @@ function UniversitiesTab() {
           <thead className="bg-muted/50">
             <tr>
               <th className="px-4 py-2 w-8">
-                <input type="checkbox" checked={allSelected} onChange={toggleAll} className="rounded cursor-pointer" />
+                <RowSelectionCheckbox aria-label={t("common.selectAll")} checked={pageSelectionState(sorted.map(row => row.id), id => selected.has(id))} disabled={!sorted.length || selectingAll} onCheckedChange={toggleAll} />
               </th>
               <ColumnHeader asTh label={t("catalogPage.university")}
                 sort={{ sortKey: "name", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
-                filter={{ type: "text", value: fName, onChange: v => { setFName(v); setPage(1); }, placeholder: t("catalogPage.filterByName"), label: t("catalogPage.university") }} />
+                filter={{ type: "text", value: fName, onChange: v => { setFName(v); setPage(1); setSelected(new Set()); }, placeholder: t("catalogPage.filterByName"), label: t("catalogPage.university") }} />
               <ColumnHeader asTh label={t("catalogPage.country")}
                 sort={{ sortKey: "country", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
-                filter={{ type: "searchable-select", value: fCountry || "all", onChange: v => { setFCountry(v === "all" ? "" : v); setPage(1); },
+                filter={{ type: "searchable-select", value: fCountry || "all", onChange: v => { setFCountry(v === "all" ? "" : v); setPage(1); setSelected(new Set()); },
                   options: uniCountries.map(c => ({ value: c, label: c })), allLabel: t("catalogPage.allCountries"), allValue: "all", label: t("catalogPage.country"), placeholder: t("catalogPage.filterByName") }} />
               <ColumnHeader asTh label={t("catalogPage.city")}
                 sort={{ sortKey: "city", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
-                filter={{ type: "searchable-select", value: fCity || "all", onChange: v => { setFCity(v === "all" ? "" : v); setPage(1); },
+                filter={{ type: "searchable-select", value: fCity || "all", onChange: v => { setFCity(v === "all" ? "" : v); setPage(1); setSelected(new Set()); },
                   options: uniCities.map(c => ({ value: c, label: c })), allLabel: t("catalogPage.allCities"), allValue: "all", label: t("catalogPage.city"), placeholder: t("catalogPage.filterByCity") }} />
               <ColumnHeader asTh label={t("catalogPage.type")}
                 sort={{ sortKey: "type", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
-                filter={{ type: "select", value: fType || "all", onChange: v => { setFType(v === "all" ? "" : v); setPage(1); },
+                filter={{ type: "select", value: fType || "all", onChange: v => { setFType(v === "all" ? "" : v); setPage(1); setSelected(new Set()); },
                   options: uniTypeOpts.map((ut: string) => ({ value: ut, label: ut.charAt(0).toUpperCase() + ut.slice(1) })), allLabel: t("catalogPage.allTypes"), label: t("catalogPage.type") }} />
               <ColumnHeader asTh label={t("catalogPage.qs")}
                 sort={{ sortKey: "qs", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
-                filter={{ type: "text", value: fQs, onChange: v => { setFQs(v.replace(/[^\d]/g, "")); setPage(1); }, placeholder: t("catalogPage.exactQsRank"), label: t("catalogPage.qsRanking") }} />
+                filter={{ type: "text", value: fQs, onChange: v => { setFQs(v.replace(/[^\d]/g, "")); setPage(1); setSelected(new Set()); }, placeholder: t("catalogPage.exactQsRank"), label: t("catalogPage.qsRanking") }} />
               <ColumnHeader asTh label={t("common.status")}
                 sort={{ sortKey: "status", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
-                filter={{ type: "select", value: fStatus || "all", onChange: v => { setFStatus(v === "all" ? "" : v); setPage(1); },
+                filter={{ type: "select", value: fStatus || "all", onChange: v => { setFStatus(v === "all" ? "" : v); setPage(1); setSelected(new Set()); },
                   options: [{ value: "open", label: t("catalogPage.open") }, { value: "closed", label: t("catalogPage.closed") }], allLabel: t("common.all"), label: t("common.status") }} />
-              <th className="w-20 px-4 py-2" />
+              <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-muted-foreground">{t("common.actions")}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -1914,7 +1918,7 @@ function UniversitiesTab() {
             {sorted.map(u => (
               <tr key={u.id} className={`hover:bg-muted/20 transition-colors ${selected.has(u.id) ? "bg-primary/5" : ""}`}>
                 <td className="px-4 py-2.5">
-                  <input type="checkbox" checked={selected.has(u.id)} onChange={() => toggleOne(u.id)} className="rounded cursor-pointer" />
+                  <RowSelectionCheckbox aria-label={t("agentStudents.selectRow") + " " + u.name} checked={selected.has(u.id)} onCheckedChange={() => toggleOne(u.id)} />
                 </td>
                 <td className="px-4 py-2.5">
                   <div className="flex items-center gap-2">
@@ -2386,6 +2390,7 @@ function ProgramsTab() {
   const [fDegree, setFDegree] = useState("");
   const [fLanguage, setFLanguage] = useState("");
   const [fField, setFField] = useState("");
+  const [fStatus, setFStatus] = useState("all");
   const dfName = useDebounce(fName);
 
   function programFilterParams(pageValue?: number, limitValue?: number) {
@@ -2398,11 +2403,12 @@ function ProgramsTab() {
     if (fDegree) params.set("degree", fDegree);
     if (fLanguage) params.set("language", fLanguage);
     if (fField) params.set("field", fField);
+    if (fStatus !== "all") params.set("status", fStatus);
     return params;
   }
 
   const { data } = useQuery({
-    queryKey: ["programs", page, dSearch, filterUni, dfName, fDegree, fLanguage, fField],
+    queryKey: ["programs", page, dSearch, filterUni, dfName, fDegree, fLanguage, fField, fStatus],
     queryFn: () => {
       const params = programFilterParams(page, 30);
       return api(`/api/programs?${params.toString()}`);
@@ -2518,12 +2524,15 @@ function ProgramsTab() {
 
   const total = data?.meta?.total ?? 0;
   const allMatchingSelected = total > 0 && selected.size >= total;
+  const selectionScope = useRef("");
+  selectionScope.current = JSON.stringify([page, search, filterUni, fName, fDegree, fLanguage, fField, fStatus]);
   async function selectAllMatching() {
+    const scope = selectionScope.current;
     setSelectingAll(true);
     try {
       const params = programFilterParams(undefined, 100);
       const ids = await fetchAllIds(`/api/programs?${params.toString()}`);
-      setSelected(new Set(ids));
+      if (scope === selectionScope.current) setSelected(new Set(ids));
     } catch {} finally { setSelectingAll(false); }
   }
   async function runExport(onlySelected: boolean) {
@@ -2927,7 +2936,7 @@ function ProgramsTab() {
             ...activeOpts("language").map(language => ({ value: language, label: language })),
           ]}
         />
-        {selected.size > 0 && (
+        <BulkSelectionBar count={selected.size}>
           <Button
             variant="outline"
             size="sm"
@@ -2940,8 +2949,6 @@ function ProgramsTab() {
               : <Check className="h-4 w-4 mr-2" />}
             {t("common.active")} ({selected.size})
           </Button>
-        )}
-        {selected.size > 0 && (
           <Button
             variant="outline"
             size="sm"
@@ -2954,25 +2961,19 @@ function ProgramsTab() {
               : <X className="h-4 w-4 mr-2" />}
             {t("common.inactive")} ({selected.size})
           </Button>
-        )}
-        {selected.size > 0 && (
-          <Button variant="destructive" size="sm" onClick={() => setBulkDelOpen(true)}>
+          <Button variant="destructive" size="sm" className="h-8 rounded-full gap-1.5" onClick={() => setBulkDelOpen(true)}>
             <Trash2 className="h-4 w-4 mr-2" />{t("catalogPage.deleteSelected", { n: selected.size })}
           </Button>
-        )}
-        {selected.size > 0 && (
-          <Button variant="outline" size="sm" onClick={() => runExport(true)}>
+          <Button variant="outline" size="sm" className="h-8 rounded-full gap-1.5" onClick={() => runExport(true)}>
             <Download className="h-4 w-4 mr-2" />{t("catalogPage.exportSelected", { n: selected.size })}
           </Button>
-        )}
-        {selected.size > 0 && (
-          <Button variant="outline" size="sm" onClick={() => runProposalPdf(true)} disabled={generatingPdf !== null}>
+          <Button variant="outline" size="sm" className="h-8 rounded-full gap-1.5" onClick={() => runProposalPdf(true)} disabled={generatingPdf !== null}>
             {generatingPdf === "selected"
               ? <Loader2 className="h-4 w-4 mr-2 animate-spin" />
               : <FileDown className="h-4 w-4 mr-2" />}
             {t("catalogPage.downloadSelectedProposalPdf", { n: selected.size })}
           </Button>
-        )}
+        </BulkSelectionBar>
         <Button variant="destructive" size="sm" className="gap-1.5" onClick={() => setDelAllOpen(true)}>
           <Trash2 className="h-4 w-4" />{t("catalogPage.deleteAll")}
         </Button>
@@ -3002,7 +3003,7 @@ function ProgramsTab() {
           <thead className="bg-muted/50">
             <tr>
               <th className="px-4 py-2 w-8">
-                <input type="checkbox" checked={allSelected} onChange={toggleAll} className="rounded cursor-pointer" />
+                <RowSelectionCheckbox aria-label={t("common.selectAll")} checked={pageSelectionState(sorted.map(row => row.id), id => selected.has(id))} disabled={!sorted.length || selectingAll} onCheckedChange={toggleAll} />
               </th>
               <ColumnHeader asTh label={t("catalogPage.program")}
                 sort={{ sortKey: "name", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
@@ -3022,8 +3023,10 @@ function ProgramsTab() {
               <SortTh label={t("common.fee")} col="fee" sort={sort} onSort={handleSort} />
               <SortTh label={t("catalogPage.commission")} col="commission" sort={sort} onSort={handleSort} />
               <th className="px-4 py-2 text-xs font-medium text-left">{t("catalogPage.quota")}</th>
-              <th className="px-4 py-2 text-xs font-medium text-left">{t("common.status")}</th>
-              <th className="w-20 px-4 py-2" />
+              <ColumnHeader asTh label={t("common.status")}
+                filter={{ type: "select", value: fStatus, onChange: value => { setFStatus(value); setPage(1); setSelected(new Set()); },
+                  options: [{ value: "active", label: t("common.active") }, { value: "inactive", label: t("common.inactive") }], allLabel: t("common.all") }} />
+              <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-muted-foreground">{t("common.actions")}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -3033,7 +3036,7 @@ function ProgramsTab() {
             {sorted.map(p => (
               <tr key={p.id} className={`hover:bg-muted/20 transition-colors ${selected.has(p.id) ? "bg-primary/5" : ""}`}>
                 <td className="px-4 py-2.5">
-                  <input type="checkbox" checked={selected.has(p.id)} onChange={() => toggleOne(p.id)} className="rounded cursor-pointer" />
+                  <RowSelectionCheckbox aria-label={t("agentStudents.selectRow") + " " + p.name} checked={selected.has(p.id)} onCheckedChange={() => toggleOne(p.id)} />
                 </td>
                 <td className="px-4 py-2.5">
                   <div className="flex items-center gap-2">

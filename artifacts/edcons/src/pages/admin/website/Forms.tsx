@@ -20,7 +20,7 @@ import {
   ChevronUp, ChevronDown, Eye, EyeOff, Inbox, ExternalLink, Copy,
   Settings2, MailOpen,
 } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
+import { RowSelectionCheckbox } from "@/components/ui/checkbox";
 import { ExportImportToolbar } from "@/components/admin/ExportImportToolbar";
 
 interface WebsiteForm {
@@ -348,7 +348,7 @@ export default function WebsiteForms() {
                   <Card key={form.id} className="p-5 hover:shadow-md transition-shadow cursor-pointer" onClick={() => { setSelectedForm(form); setActiveTab("fields"); }}>
                     <div className="flex items-start justify-between">
                       <div className="flex items-start gap-3">
-                        <Checkbox
+                        <RowSelectionCheckbox
                           checked={selectedFormIds.includes(form.id)}
                           onCheckedChange={() => toggleFormSelect(form.id)}
                           onClick={(e) => e.stopPropagation()}

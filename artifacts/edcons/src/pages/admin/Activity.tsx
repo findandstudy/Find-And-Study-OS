@@ -807,7 +807,7 @@ function OverviewPage({ staffId, setStaffId, staffList }: StaffFilterProps) {
                 <SortTh label={t("adminActivity.colIdleTime")} sortKey="idleDuration" />
                 <SortTh label={t("adminActivity.colFirstLogin")} sortKey="firstLogin" />
                 <SortTh label={t("adminActivity.colLastSeen")} sortKey="lastSeen" />
-                <th className="px-4 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider" />
+                <th scope="col" className="px-4 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">{t("common.actions")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">

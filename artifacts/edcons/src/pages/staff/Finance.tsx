@@ -19,7 +19,8 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Checkbox, RowSelectionCheckbox } from "@/components/ui/checkbox";
+import { BulkSelectionBar } from "@/components/BulkActionBar";
 import { ColumnHeader } from "@/components/ui/column-header";
 import { TableScrollArea } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
@@ -2498,23 +2499,19 @@ export default function FinancePage() {
               </div>
             </div>
 
-            {commSelected.size > 0 && (
-              <div className="flex flex-wrap items-center gap-3 px-4 py-3 bg-destructive/5 border border-destructive/20 rounded-xl">
-                <span className="text-sm font-medium text-foreground">
-                  {commSelected.size} {translateUi(uiLanguage, "commission")}{commSelected.size > 1 ? "s" : ""} {translateUi(uiLanguage, "selected")} </span>
+            <BulkSelectionBar count={commSelected.size}>
                 <Button
                   variant="destructive"
                   size="sm"
                   onClick={bulkDeleteCommissions}
                   disabled={bulkDeleting}
-                  className="ml-auto"
+                  className="h-8 rounded-full gap-1.5"
                 >
                   <Trash2 className="w-4 h-4 mr-1.5" />
                   {bulkDeleting ? translateUi(uiLanguage, "Deleting...") : translateUi(uiLanguage, "Delete Selected ({value0})", undefined, { value0: String(commSelected.size) })}
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => setCommSelected(new Set())}> {translateUi(uiLanguage, "Clear Selection")} </Button>
-              </div>
-            )}
+            </BulkSelectionBar>
 
             {commLoading ? (
               <div className="text-center py-12 text-slate-400">
@@ -2530,7 +2527,7 @@ export default function FinancePage() {
                   <thead className="bg-slate-50 border-b border-slate-200">
                     <tr>
                       <th className="px-3 py-3 w-[40px]">
-                        <Checkbox
+                        <RowSelectionCheckbox
                           checked={pagedCommissions.length > 0 && pagedCommissions.every((c: any) => commSelected.has(c.id)) ? true : pagedCommissions.some((c: any) => commSelected.has(c.id)) ? ("indeterminate" as any) : false}
                           onCheckedChange={() => toggleCommSelectAll(pagedCommissions.map((c: any) => c.id))}
                           aria-label={translateUi(uiLanguage, "Select all")}
@@ -2702,7 +2699,7 @@ export default function FinancePage() {
                       return (
                         <tr key={c.id} className={`hover:bg-slate-50 transition-colors ${commSelected.has(c.id) ? "bg-blue-50/50" : ""}`}>
                           <td className="px-3 py-3">
-                            <Checkbox
+                            <RowSelectionCheckbox
                               checked={commSelected.has(c.id)}
                               onCheckedChange={() => toggleCommSelect(c.id)}
                               aria-label={translateUi(uiLanguage, "Select {value0}", undefined, { value0: String(c.studentName) })}
@@ -2922,23 +2919,19 @@ export default function FinancePage() {
                 {t("financePage.exportExcel")}
               </Button>
             </div>
-            {uniSelected.size > 0 && (
-              <div className="flex flex-wrap items-center gap-3 px-4 py-3 bg-destructive/5 border border-destructive/20 rounded-xl">
-                <span className="text-sm font-medium text-foreground">
-                  {uniSelected.size} {translateUi(uiLanguage, "universit")}{uniSelected.size > 1 ? translateUi(uiLanguage, "ies") : "y"} {translateUi(uiLanguage, "selected")} </span>
+            <BulkSelectionBar count={uniSelected.size}>
                 <Button
                   variant="destructive"
                   size="sm"
                   onClick={bulkDeleteUniversities}
                   disabled={uniBulkDeleting}
-                  className="ml-auto"
+                  className="h-8 rounded-full gap-1.5"
                 >
                   <Trash2 className="w-4 h-4 mr-1.5" />
                   {uniBulkDeleting ? translateUi(uiLanguage, "Deleting...") : translateUi(uiLanguage, "Delete All Commissions ({value0})", undefined, { value0: String(uniSelected.size) })}
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => setUniSelected(new Set())}> {translateUi(uiLanguage, "Clear Selection")} </Button>
-              </div>
-            )}
+            </BulkSelectionBar>
             {uniBreakdown.length === 0 ? (
               <div className="text-center py-12 text-slate-400">
                 <Building2 className="w-10 h-10 mx-auto mb-2 opacity-30" /> {translateUi(uiLanguage, "No university data for")} {season}
@@ -2976,7 +2969,7 @@ export default function FinancePage() {
                     <thead className="bg-slate-50 border-b border-slate-200">
                       <tr>
                         <th className="px-3 py-3 w-[40px]">
-                          <Checkbox
+                          <RowSelectionCheckbox
                             checked={sortedUniBreakdown.length > 0 && sortedUniBreakdown.every((u: any) => uniSelected.has(u.universityName)) ? true : sortedUniBreakdown.some((u: any) => uniSelected.has(u.universityName)) ? ("indeterminate" as any) : false}
                             onCheckedChange={() => toggleUniSelectAll(sortedUniBreakdown.map((u: any) => u.universityName))}
                             aria-label={translateUi(uiLanguage, "Select all")}
@@ -3060,7 +3053,7 @@ export default function FinancePage() {
                           <Fragment key={universityKey}>
                           <tr className={`hover:bg-slate-50 transition-colors ${uniSelected.has(u.universityName) ? "bg-blue-50/50" : ""}`}>
                             <td className="px-3 py-3">
-                              <Checkbox
+                              <RowSelectionCheckbox
                                 checked={uniSelected.has(u.universityName)}
                                 onCheckedChange={() => toggleUniSelect(u.universityName)}
                                 aria-label={translateUi(uiLanguage, "Select {value0}", undefined, { value0: String(u.universityName) })}
@@ -3253,23 +3246,19 @@ export default function FinancePage() {
               </div>
             </div>
 
-            {feeSelected.size > 0 && (
-              <div className="flex flex-wrap items-center gap-3 px-4 py-3 bg-destructive/5 border border-destructive/20 rounded-xl">
-                <span className="text-sm font-medium text-foreground">
-                  {feeSelected.size} {translateUi(uiLanguage, "service fee")}{feeSelected.size > 1 ? "s" : ""} {translateUi(uiLanguage, "selected")} </span>
+            <BulkSelectionBar count={feeSelected.size}>
                 <Button
                   variant="destructive"
                   size="sm"
                   onClick={bulkDeleteServiceFees}
                   disabled={feeBulkDeleting}
-                  className="ml-auto"
+                  className="h-8 rounded-full gap-1.5"
                 >
                   <Trash2 className="w-4 h-4 mr-1.5" />
                   {feeBulkDeleting ? translateUi(uiLanguage, "Deleting...") : translateUi(uiLanguage, "Delete Selected ({value0})", undefined, { value0: String(feeSelected.size) })}
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => setFeeSelected(new Set())}> {translateUi(uiLanguage, "Clear Selection")} </Button>
-              </div>
-            )}
+            </BulkSelectionBar>
 
             {feeLoading ? (
               <div className="text-center py-12 text-slate-400">
@@ -3285,7 +3274,7 @@ export default function FinancePage() {
                   <thead className="bg-slate-50 border-b border-slate-200">
                     <tr>
                       <th className="px-3 py-3 w-[40px]">
-                        <Checkbox
+                        <RowSelectionCheckbox
                           checked={pagedFees.length > 0 && pagedFees.every((f: any) => feeSelected.has(f.id)) ? true : pagedFees.some((f: any) => feeSelected.has(f.id)) ? ("indeterminate" as any) : false}
                           onCheckedChange={() => toggleFeeSelectAll(pagedFees.map((f: any) => f.id))}
                           aria-label={translateUi(uiLanguage, "Select all")}
@@ -3473,7 +3462,7 @@ export default function FinancePage() {
                       return (
                         <tr key={f.id} className={`hover:bg-slate-50 transition-colors ${feeSelected.has(f.id) ? "bg-blue-50/50" : ""}`}>
                           <td className="px-3 py-3">
-                            <Checkbox
+                            <RowSelectionCheckbox
                               checked={feeSelected.has(f.id)}
                               onCheckedChange={() => toggleFeeSelect(f.id)}
                               aria-label={translateUi(uiLanguage, "Select {value0}", undefined, { value0: String(f.studentName) })}

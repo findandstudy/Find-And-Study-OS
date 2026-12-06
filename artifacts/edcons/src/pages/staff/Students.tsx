@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
+import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
 import { ColumnHeader } from "@/components/ui/column-header";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -1673,7 +1673,7 @@ export default function StudentsPage() {
               <Table>
                 <TableHeader>
                   <TableRow className="bg-muted/50">
-                    <TableHead className="w-10"><Checkbox checked={allPageSelected} onCheckedChange={toggleSelectAll} /></TableHead>
+                    <TableHead className="w-10"><RowSelectionCheckbox aria-label={t("common.selectAll")} checked={pageSelectionState(pagedStudents.map(row => row.id), id => selectedIds.has(id))} onCheckedChange={toggleSelectAll} /></TableHead>
                     <ColumnHeader
                       label={t("studentsPage.name")}
                       sort={{ sortKey: "name", current: sort, onSort: handleSort }}
@@ -1743,7 +1743,7 @@ export default function StudentsPage() {
                     <TableRow><TableCell colSpan={9} className="text-center py-12 text-muted-foreground">{t("studentsPage.noStudentsFound")}</TableCell></TableRow>
                   ) : pagedStudents.map((student: any) => (
                     <TableRow key={student.id} className={`cursor-pointer hover:bg-muted/30 transition-colors ${selectedIds.has(student.id) ? "bg-primary/5" : ""}`}>
-                      <TableCell onClick={e => e.stopPropagation()}><Checkbox checked={selectedIds.has(student.id)} onCheckedChange={() => toggleSelect(student.id)} /></TableCell>
+                      <TableCell onClick={e => e.stopPropagation()}><RowSelectionCheckbox aria-label={t("agentStudents.selectRow") + " " + [student.firstName, student.lastName].filter(Boolean).join(" ")} checked={selectedIds.has(student.id)} onCheckedChange={() => toggleSelect(student.id)} /></TableCell>
                       <LinkedTableCell
                         href={`/staff/students/${student.id}`}
                         linkLabel={`Open ${student.firstName} ${student.lastName}`}

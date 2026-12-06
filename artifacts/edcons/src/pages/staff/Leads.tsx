@@ -36,7 +36,7 @@ import { CountryFlag } from "@/components/CountryFlag";
 import { useCountrySearch } from "@/hooks/use-countries";
 import { useStudyLevels } from "@/hooks/useStudyLevels";
 import { OriginBadge } from "@/components/OriginBadge";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Checkbox, RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
 import { ColumnHeader } from "@/components/ui/column-header";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -1891,8 +1891,7 @@ export default function LeadsPage() {
                 <TableHeader>
                   <TableRow className="bg-muted/50">
                     <TableHead className="w-10">
-                      <Checkbox
-                        checked={allPageSelected}
+                      <RowSelectionCheckbox aria-label={t("common.selectAll")} checked={pageSelectionState(pagedLeads.map(row => row.id), id => selectedIds.has(id))}
                         onCheckedChange={toggleSelectAll}
                       />
                     </TableHead>
@@ -1985,8 +1984,7 @@ export default function LeadsPage() {
                       className={`cursor-pointer hover:bg-muted/30 transition-colors ${selectedIds.has(lead.id) ? "bg-primary/5" : ""}`}
                     >
                       <TableCell onClick={e => e.stopPropagation()}>
-                        <Checkbox
-                          checked={selectedIds.has(lead.id)}
+                        <RowSelectionCheckbox aria-label={t("agentStudents.selectRow") + " " + [lead.firstName, lead.lastName].filter(Boolean).join(" ")} checked={selectedIds.has(lead.id)}
                           onCheckedChange={() => toggleSelect(lead.id)}
                         />
                       </TableCell>

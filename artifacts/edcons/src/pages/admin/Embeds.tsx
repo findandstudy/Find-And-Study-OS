@@ -28,7 +28,9 @@ import {
   Plus, Copy, Trash2, Edit2, Eye, Code2, ExternalLink, Globe, ChevronLeft, ChevronRight, FileText, Bot, ShieldCheck, Upload, Loader2, X, Search, ListFilter, ArrowUpDown, RotateCcw
 } from "lucide-react";
 import { useI18n } from "@/hooks/use-i18n";
-import { Checkbox } from "@/components/ui/checkbox";
+import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
+import { BulkSelectionBar } from "@/components/BulkActionBar";
+import { ColumnHeader } from "@/components/ui/column-header";
 import { ExportImportToolbar } from "@/components/admin/ExportImportToolbar";
 import { MultiSelectFilter } from "@/components/admin/MultiSelectFilter";
 
@@ -119,14 +121,36 @@ export default function Embeds() {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
-  const [modeFilter, setModeFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [modeFilter, updateModeFilter] = useState("all");
+  const [statusFilter, updateStatusFilter] = useState("all");
   const [sort, setSort] = useState("createdAt-desc");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [dialogInitialMode, setDialogInitialMode] = useState("combined");
 
   const [sortBy, sortDir] = sort.split("-");
+  const modeOptions = [
+    { value: "lead_form", label: t("adminEmbeds.modeLeadForm") },
+    { value: "ai_chatbot", label: t("adminEmbeds.modeAiChatbot") },
+    { value: "combined", label: t("adminEmbeds.modeCombined") },
+    { value: "course_finder", label: t("adminEmbeds.modeCourseFinder") },
+    { value: "application_only", label: t("adminEmbeds.modeApplication") },
+  ];
+  const statusOptions = [
+    { value: "active", label: t("common.active") }, { value: "inactive", label: t("common.inactive") },
+  ];
   const activeFilterCount = Number(modeFilter !== "all") + Number(statusFilter !== "all");
+
+  function setModeFilter(value: string) {
+    updateModeFilter(value);
+    setPage(1);
+    setSelectedIds([]);
+  }
+
+  function setStatusFilter(value: string) {
+    updateStatusFilter(value);
+    setPage(1);
+    setSelectedIds([]);
+  }
 
   function toggleSelect(id: number) {
     setSelectedIds((cur) => cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
@@ -139,6 +163,7 @@ export default function Embeds() {
 
   const { data: widgetsRes, isLoading } = useQuery({
     queryKey: ["embed-widgets", page, deferredSearch, modeFilter, statusFilter, sort],
+    placeholderData: undefined,
     queryFn: () => {
       const params = new URLSearchParams({
         page: String(page),
@@ -153,7 +178,7 @@ export default function Embeds() {
     },
   });
 
-  const widgets = widgetsRes?.data || [];
+  const widgets: Widget[] = widgetsRes?.data || [];
   const meta = widgetsRes?.meta || { total: 0, page: 1, totalPages: 1 };
 
   const { data: subsRes } = useQuery({
@@ -208,7 +233,7 @@ export default function Embeds() {
                     <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                     <Input
                       value={search}
-                      onChange={(event) => setSearch(event.target.value)}
+                      onChange={(event) => { setSearch(event.target.value); setPage(1); setSelectedIds([]); }}
                       placeholder={t("adminEmbeds.searchPlaceholder")}
                       className="pl-9"
                     />
@@ -245,11 +270,7 @@ export default function Embeds() {
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="all">{t("adminEmbeds.allModes")}</SelectItem>
-                          <SelectItem value="lead_form">{t("adminEmbeds.modeLeadForm")}</SelectItem>
-                          <SelectItem value="ai_chatbot">{t("adminEmbeds.modeAiChatbot")}</SelectItem>
-                          <SelectItem value="combined">{t("adminEmbeds.modeCombined")}</SelectItem>
-                          <SelectItem value="course_finder">{t("adminEmbeds.modeCourseFinder")}</SelectItem>
-                          <SelectItem value="application_only">{t("adminEmbeds.modeApplication")}</SelectItem>
+                          {modeOptions.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
                         </SelectContent>
                       </Select>
                     </div>
@@ -259,8 +280,7 @@ export default function Embeds() {
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="all">{t("adminEmbeds.allStatuses")}</SelectItem>
-                          <SelectItem value="active">{t("common.active")}</SelectItem>
-                          <SelectItem value="inactive">{t("common.inactive")}</SelectItem>
+                          {statusOptions.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
                         </SelectContent>
                       </Select>
                     </div>
@@ -277,15 +297,14 @@ export default function Embeds() {
                 )}
               </div>
 
+              <BulkSelectionBar count={selectedIds.length}>
+                <Button type="button" variant="ghost" size="sm" className="h-8 rounded-full" onClick={() => setSelectedIds([])}>
+                  {t("agentStudents.clearSelection")}
+                </Button>
+              </BulkSelectionBar>
               {isLoading ? (
                 <div className="flex justify-center py-12">
                   <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full" />
-                </div>
-              ) : widgets.length === 0 ? (
-                <div className="text-center py-12 text-muted-foreground">
-                  <Code2 className="w-12 h-12 mx-auto mb-3 opacity-30" />
-                  <p className="font-medium">{translateUi(uiLanguage, "No widgets yet")}</p>
-                  <p className="text-sm">{translateUi(uiLanguage, "Create your first embeddable widget to get started")}</p>
                 </div>
               ) : (
                 <>
@@ -293,27 +312,39 @@ export default function Embeds() {
                     <TableHeader>
                       <TableRow>
                         <TableHead className="w-8">
-                          <Checkbox
-                            checked={widgets.length > 0 && widgets.every((w: Widget) => selectedIds.includes(w.id))}
-                            onCheckedChange={(c) => setSelectedIds(c ? widgets.map((w: Widget) => w.id) : [])}
+                          <RowSelectionCheckbox
+                            checked={pageSelectionState(widgets.map((widget: Widget) => widget.id), id => selectedIds.includes(id))}
+                            disabled={!widgets.length}
+                            onCheckedChange={checked => setSelectedIds(previous => {
+                              const onPage = new Set<number>(widgets.map((widget: Widget) => widget.id));
+                              const next = previous.filter(id => !onPage.has(id));
+                              return checked === true ? [...next, ...onPage] : next;
+                            })}
                             aria-label={translateUi(uiLanguage, "Select all")}
                             data-testid="checkbox-select-all"
                           />
                         </TableHead>
                         <TableHead>{translateUi(uiLanguage, "Name")}</TableHead>
                         <TableHead>{translateUi(uiLanguage, "Slug")}</TableHead>
-                        <TableHead>{translateUi(uiLanguage, "Mode")}</TableHead>
+                        <ColumnHeader label={translateUi(uiLanguage, "Mode")} filter={{
+                          type: "select", value: modeFilter, onChange: setModeFilter, options: modeOptions, allLabel: t("adminEmbeds.allModes"),
+                        }} />
                         <TableHead>{translateUi(uiLanguage, "Preset Filters")}</TableHead>
                         <TableHead>{translateUi(uiLanguage, "Domains")}</TableHead>
-                        <TableHead>{translateUi(uiLanguage, "Status")}</TableHead>
+                        <ColumnHeader label={t("common.status")} filter={{
+                          type: "select", value: statusFilter, onChange: setStatusFilter, options: statusOptions, allLabel: t("adminEmbeds.allStatuses"),
+                        }} />
                         <TableHead className="text-right">{translateUi(uiLanguage, "Actions")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
+                      {widgets.length === 0 && <TableRow><TableCell colSpan={8} className="py-12 text-center text-muted-foreground">
+                        {activeFilterCount || deferredSearch ? t("common.noResults") : translateUi(uiLanguage, "No widgets yet")}
+                      </TableCell></TableRow>}
                       {widgets.map((w: Widget) => (
                         <TableRow key={w.id}>
                           <TableCell>
-                            <Checkbox
+                            <RowSelectionCheckbox
                               checked={selectedIds.includes(w.id)}
                               onCheckedChange={() => toggleSelect(w.id)}
                               aria-label={translateUi(uiLanguage, "Select {value0}", undefined, { value0: String(w.name) })}

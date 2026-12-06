@@ -1,3 +1,5 @@
+import { ColumnHeader } from "@/components/ui/column-header";
+import { useDebouncedValue } from "@/hooks/use-countries";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { useState } from "react";
 import { customFetch } from "@workspace/api-client-react";
@@ -58,20 +60,26 @@ export default function AdminAuditLog() {
   const { t, lang } = useI18n();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [action, setAction] = useState("");
+  const [resource, setResource] = useState("");
+  const actionQuery = useDebouncedValue(action.trim(), 250);
+  const resourceQuery = useDebouncedValue(resource.trim(), 250);
   const limit = 25;
 
   const { data, isLoading } = useQuery({
-    queryKey: ["audit-logs", page, search],
+    queryKey: ["audit-logs", page, search, actionQuery, resourceQuery],
     queryFn: async () => {
       const params = new URLSearchParams({ page: String(page), limit: String(limit) });
       if (search) params.set("search", search);
+      if (actionQuery) params.set("actionName", actionQuery);
+      if (resourceQuery) params.set("resourceName", resourceQuery);
       const res: any = await customFetch(`/api/audit?${params.toString()}`);
       return res;
     },
   });
 
   const logs: any[] = data?.data || data || [];
-  const total: number = data?.meta?.total || logs.length;
+  const total: number = data?.meta?.total ?? logs.length;
 
   return (
       <div className="space-y-6">
@@ -108,8 +116,8 @@ export default function AdminAuditLog() {
                 <tr className="bg-secondary/50 text-left">
                   <th className="px-5 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider">{t("adminAudit.colWhen")}</th>
                   <th className="px-5 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider">{t("adminAudit.colUser")}</th>
-                  <th className="px-5 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider">{t("adminAudit.colAction")}</th>
-                  <th className="px-5 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider">{t("adminAudit.colResource")}</th>
+                  <ColumnHeader asTh className="px-5 py-4 text-xs font-bold uppercase tracking-wider" label={t("adminAudit.colAction")} filter={{ type: "text", value: action, onChange: value => { setAction(value); setPage(1); } }} />
+                  <ColumnHeader asTh className="px-5 py-4 text-xs font-bold uppercase tracking-wider" label={t("adminAudit.colResource")} filter={{ type: "text", value: resource, onChange: value => { setResource(value); setPage(1); } }} />
                   <th className="px-5 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider">{t("adminAudit.colDetails")}</th>
                   <th className="px-5 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider">{t("adminAudit.colIp")}</th>
                 </tr>

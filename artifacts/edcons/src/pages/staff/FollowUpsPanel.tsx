@@ -1,3 +1,4 @@
+import { BulkSelectionBar } from "@/components/BulkActionBar";
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
@@ -9,7 +10,7 @@ import { useToast } from "@/hooks/use-toast";
 import { invalidateFollowUpWorkspaceQueries } from "@/lib/workspaceQueryInvalidation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { RowSelectionCheckbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -535,8 +536,7 @@ export default function FollowUpsPanel() {
 
       {selectedIds.size > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 px-3 py-2" data-testid="follow-up-bulk-toolbar">
-          <span className="text-sm">{t("followUps.selected", { count: selectedIds.size })}</span>
-          <div className="flex flex-wrap items-center gap-2">
+          <BulkSelectionBar count={selectedIds.size}>
             <Button size="sm" disabled={bulkSaving} onClick={() => void bulkUpdate({ completed: true })}>
               <Check className="w-4 h-4 mr-1.5" /> {t("followUps.completeSelected")}
             </Button>
@@ -559,7 +559,7 @@ export default function FollowUpsPanel() {
                 </Button>
               </>
             )}
-          </div>
+          </BulkSelectionBar>
         </div>
       )}
 
@@ -580,7 +580,7 @@ export default function FollowUpsPanel() {
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-10">
-                    <Checkbox
+                    <RowSelectionCheckbox
                       checked={allSelected ? true : someSelected ? "indeterminate" : false}
                       onCheckedChange={value => setSelectedIds(value === true ? new Set(items.map(item => item.id)) : new Set())}
                       aria-label={t("followUps.selectAll")}
@@ -602,7 +602,7 @@ export default function FollowUpsPanel() {
                   return (
                     <TableRow key={item.id} className={overdue ? "bg-red-50/50 dark:bg-red-950/10" : ""} data-testid={`follow-up-row-${item.id}`}>
                       <TableCell>
-                        <Checkbox checked={selectedIds.has(item.id)} onCheckedChange={value => toggleSelection(item.id, value === true)} />
+                        <RowSelectionCheckbox checked={selectedIds.has(item.id)} onCheckedChange={value => toggleSelection(item.id, value === true)} />
                       </TableCell>
                       <TableCell className="min-w-64">
                         <button type="button" className="text-left" onClick={() => openEdit(item)}>

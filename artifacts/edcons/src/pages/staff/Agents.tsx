@@ -1,3 +1,4 @@
+import { BulkSelectionBar } from "@/components/BulkActionBar";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -12,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PhoneCodePicker } from "@/components/ui/phone-code-picker";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Checkbox, RowSelectionCheckbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useToast } from "@/hooks/use-toast";
@@ -759,7 +760,7 @@ export default function AgentsPage() {
       <div className="overflow-x-auto">
         {isManager && someChecked && (
           <div className="flex items-center gap-3 mb-3 p-3 rounded-xl bg-primary/5 border border-primary/20 flex-wrap">
-            <span className="text-sm font-medium text-foreground">{selected.size} {translateUi(uiLanguage, "selected")}</span>
+            <BulkSelectionBar count={selected.size}>
             <Select onValueChange={v => handleBulkAssignStaff(selected, v === "none" ? null : Number(v))}>
               <SelectTrigger className="h-8 text-xs w-[180px] rounded-lg">
                 <UserPlus className="w-3.5 h-3.5 mr-1.5" />
@@ -777,6 +778,7 @@ export default function AgentsPage() {
             <Button size="sm" variant="destructive" className="rounded-lg gap-1.5 h-8" onClick={() => handleBulkDelete(selected)}>
               <Trash2 className="w-3.5 h-3.5" /> {translateUi(uiLanguage, "Delete Selected")} </Button>
             <Button size="sm" variant="outline" className="rounded-lg h-8" onClick={() => setSelected(new Set())}> {translateUi(uiLanguage, "Clear Selection")} </Button>
+            </BulkSelectionBar>
           </div>
         )}
         <table className="w-full text-sm">
@@ -784,7 +786,7 @@ export default function AgentsPage() {
             <tr className="border-b border-border/50 text-left">
               {isManager && (
                 <th className="py-3 px-3 w-10">
-                  <Checkbox checked={allChecked} onCheckedChange={() => toggleSelectAll(filteredData, selected, setSelected)} />
+                  <RowSelectionCheckbox checked={allChecked ? true : filteredData.some(row => selected.has(row.id)) ? "indeterminate" : false} aria-label={t("agentStudents.selectAll")} onCheckedChange={() => toggleSelectAll(filteredData, selected, setSelected)} />
                 </th>
               )}
               <ColumnHeader
@@ -846,7 +848,7 @@ export default function AgentsPage() {
               <tr key={a.id} className={`border-b border-border/30 hover:bg-secondary/30 transition-colors ${selected.has(a.id) ? "bg-primary/5" : ""}`}>
                 {isManager && (
                   <td className="py-3 px-3">
-                    <Checkbox checked={selected.has(a.id)} onCheckedChange={() => toggleSelect(a.id, selected, setSelected)} />
+                    <RowSelectionCheckbox checked={selected.has(a.id)} onCheckedChange={() => toggleSelect(a.id, selected, setSelected)} />
                   </td>
                 )}
                 <td className="py-3 px-3">
@@ -1346,7 +1348,7 @@ export default function AgentsPage() {
                       const overridden = Object.prototype.hasOwnProperty.call(form.featureOverrides, option.key);
                       return (
                         <label key={option.key} className="flex items-center gap-2 rounded-lg border px-3 py-2 cursor-pointer hover:bg-secondary/30">
-                          <Checkbox
+                          <RowSelectionCheckbox
                             checked={checked}
                             onCheckedChange={value => setForm(f => ({
                               ...f,
@@ -1449,7 +1451,7 @@ export default function AgentsPage() {
                         const isPrimary = entry?.isPrimary || false;
                         return (
                           <div key={s.id} className="flex items-center gap-2 px-2 py-1.5 hover:bg-primary/10 rounded-md">
-                            <Checkbox
+                            <RowSelectionCheckbox
                               checked={checked}
                               onCheckedChange={v => {
                                 setForm(f => {

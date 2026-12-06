@@ -95,7 +95,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { Checkbox } from "@/components/ui/checkbox";
+import { RowSelectionCheckbox } from "@/components/ui/checkbox";
 import { PortalSortControl, type PortalSortDir } from "@/components/admin/PortalSortControl";
 import { cn } from "@/lib/utils";
 
@@ -870,7 +870,7 @@ function UniversityRow({ uni, onToggle, onToggleAutoProcess, onSetFanOutMode, on
     <Card className={cn("rounded-xl overflow-hidden", selected && "ring-1 ring-primary")}>
       <CardContent className="p-4">
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-          <Checkbox
+          <RowSelectionCheckbox
             checked={selected}
             onCheckedChange={() => onToggleSelect(uni.id)}
             disabled={bulkBusy}
@@ -1552,7 +1552,7 @@ export default function PortalUniversitiesTab() {
       {!loading && !loadError && unis.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Checkbox
+            <RowSelectionCheckbox
               checked={allSelected ? true : someSelected ? "indeterminate" : false}
               onCheckedChange={toggleSelectAll}
               disabled={bulkBusy}

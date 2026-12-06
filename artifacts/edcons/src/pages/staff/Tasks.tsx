@@ -1,3 +1,4 @@
+import { BulkSelectionBar } from "@/components/BulkActionBar";
 import { AdminPageDescription, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
@@ -22,7 +23,7 @@ import {
   Table, TableHeader, TableBody, TableHead, TableRow, TableCell,
 } from "@/components/ui/table";
 import { ColumnHeader } from "@/components/ui/column-header";
-import { Checkbox } from "@/components/ui/checkbox";
+import { RowSelectionCheckbox } from "@/components/ui/checkbox";
 import FollowUpsPanel from "./FollowUpsPanel";
 
 import { ADMIN_ROLES as _ADMIN_ROLES } from "@workspace/roles";
@@ -922,15 +923,14 @@ function TasksTabContent() {
         {isAdmin && !showArchived && !loading && totalCount > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 px-3 py-2" data-testid="task-bulk-toolbar">
             <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
-              <Checkbox
+              <RowSelectionCheckbox
                 checked={allVisibleSelected ? true : someVisibleSelected ? "indeterminate" : false}
                 onCheckedChange={value => toggleVisibleSelection(value === true)}
                 aria-label={translateUi(uiLanguage, "Select all filtered tasks")}
                 data-testid="checkbox-select-all-tasks"
               /> {translateUi(uiLanguage, "Select all filtered (")}{visibleCount})
             </label>
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-muted-foreground">{selectedIds.size} {translateUi(uiLanguage, "selected")}</span>
+            <BulkSelectionBar count={selectedIds.size}>
               <Button
                 type="button"
                 variant="destructive"
@@ -942,7 +942,7 @@ function TasksTabContent() {
                 <Trash2 className="w-4 h-4 mr-1.5" />
                 {bulkArchiving ? translateUi(uiLanguage, "Archiving...") : translateUi(uiLanguage, "Archive selected")}
               </Button>
-            </div>
+            </BulkSelectionBar>
           </div>
         )}
 
@@ -1018,7 +1018,7 @@ function TasksTabContent() {
                         >
                           <div className="flex items-start gap-2">
                             {isAdmin && !showArchived && (
-                              <Checkbox
+                              <RowSelectionCheckbox
                                 checked={selectedIds.has(task.id)}
                                 onCheckedChange={value => toggleTaskSelection(task.id, value === true)}
                                 onClick={event => event.stopPropagation()}
@@ -1185,7 +1185,7 @@ function TasksTabContent() {
                   <TableRow className="bg-muted/50">
                     {isAdmin && !showArchived && (
                       <TableHead className="w-10">
-                        <Checkbox
+                        <RowSelectionCheckbox
                           checked={allVisibleSelected ? true : someVisibleSelected ? "indeterminate" : false}
                           onCheckedChange={value => toggleVisibleSelection(value === true)}
                           aria-label={translateUi(uiLanguage, "Select all filtered tasks")}
@@ -1230,7 +1230,7 @@ function TasksTabContent() {
                       >
                         {isAdmin && !showArchived && (
                           <TableCell onClick={event => event.stopPropagation()}>
-                            <Checkbox
+                            <RowSelectionCheckbox
                               checked={selectedIds.has(task.id)}
                               onCheckedChange={value => toggleTaskSelection(task.id, value === true)}
                               aria-label={translateUi(uiLanguage, "Select {value0}", undefined, { value0: String(task.title) })}

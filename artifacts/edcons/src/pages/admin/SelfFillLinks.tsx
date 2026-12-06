@@ -1,3 +1,6 @@
+import { ColumnHeader } from "@/components/ui/column-header";
+import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
+import { BulkSelectionBar } from "@/components/BulkActionBar";
 import { Table } from "@/components/ui/table";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -92,6 +95,7 @@ export default function SelfFillLinksPage() {
 
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [statuses, setStatuses] = useState<string[]>([]);
 
   async function load() {
     setLoading(true);
@@ -208,11 +212,11 @@ export default function SelfFillLinksPage() {
   }
 
   function toggleAll() {
-    const deletable = rows.filter(r => r.status !== "signed").map(r => r.id);
-    if (deletable.every(id => selected.has(id)) && deletable.length > 0) {
+    const deletableIds = deletable.map(r => r.id);
+    if (deletableIds.every(id => selected.has(id)) && deletableIds.length > 0) {
       setSelected(new Set());
     } else {
-      setSelected(new Set(deletable));
+      setSelected(new Set(deletableIds));
     }
   }
 
@@ -230,8 +234,8 @@ export default function SelfFillLinksPage() {
     await load();
   }
 
-  const deletable = rows.filter(r => r.status !== "signed");
-  const allDeletableSelected = deletable.length > 0 && deletable.every(r => selected.has(r.id));
+  const visibleRows = rows.filter(row => !statuses.length || statuses.includes(row.status));
+  const deletable = visibleRows.filter(r => r.status !== "signed");
 
   return (
     <div className="space-y-6">
@@ -244,13 +248,12 @@ export default function SelfFillLinksPage() {
       </AdminPageHeader>
 
       {selected.size > 0 && (
-        <div className="flex items-center gap-3 px-4 py-2 bg-muted/60 rounded-lg border">
-          <span className="text-sm font-medium">{t("common.selectedCount", { n: selected.size })}</span>
+        <BulkSelectionBar count={selected.size}>
           <Button size="sm" variant="destructive" onClick={bulkDelete} disabled={bulkDeleting}>
             {bulkDeleting ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <Trash2 className="w-3.5 h-3.5 mr-1" />}
             {t("common.deleteSelected", { n: selected.size })}
           </Button>
-        </div>
+        </BulkSelectionBar>
       )}
 
       <Card className="p-0 overflow-hidden">
@@ -263,22 +266,27 @@ export default function SelfFillLinksPage() {
             <thead className="bg-muted/40">
               <tr>
                 <th className="px-4 py-3 w-10">
-                  <input type="checkbox" checked={allDeletableSelected} onChange={toggleAll} className="cursor-pointer" title={t("common.selectAll")} />
+                  <RowSelectionCheckbox checked={pageSelectionState(deletable.map(row => row.id), id => selected.has(id))} disabled={!deletable.length} onCheckedChange={toggleAll} aria-label={t("common.selectAll")} />
                 </th>
                 <th className="text-left px-4 py-3">{t("selfFill.columns.signer")}</th>
                 <th className="text-left px-4 py-3">{translateUi(uiLanguage, "Association")}</th>
-                <th className="text-left px-4 py-3">{t("common.status")}</th>
+                <ColumnHeader asTh className="px-4" label={t("common.status")} filter={{
+                  type: "multi-select", value: statuses,
+                  options: Object.keys(STATUS_TONE).map(value => ({ value, label: t("selfFill.status." + value) })),
+                  onChange: values => { setStatuses(values); setSelected(new Set()); },
+                }} />
                 <th className="text-left px-4 py-3">{translateUi(uiLanguage, "Delivery")}</th>
                 <th className="text-left px-4 py-3">{t("selfFill.columns.expires")}</th>
                 <th className="text-right px-4 py-3">{t("common.actions")}</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map(s => (
+              {visibleRows.length === 0 && <tr><td colSpan={7} className="py-12 text-center text-muted-foreground">{t("common.noResults")}</td></tr>}
+              {visibleRows.map(s => (
                 <tr key={s.id} className="border-t">
                   <td className="px-4 py-3">
                     {s.status !== "signed" ? (
-                      <input type="checkbox" checked={selected.has(s.id)} onChange={() => toggleSelect(s.id)} className="cursor-pointer" />
+                      <RowSelectionCheckbox checked={selected.has(s.id)} onCheckedChange={() => toggleSelect(s.id)} aria-label={t("agentStudents.selectRow") + " " + s.id} />
                     ) : null}
                   </td>
                   <td className="px-4 py-3">
