@@ -1,9 +1,10 @@
 import { Check, ChevronDown, Flag } from "lucide-react";
 import { useId, useState } from "react";
+import { Command as CommandPrimitive } from "cmdk";
 import { useI18n } from "@/hooks/use-i18n";
 import type { useApplicantNationality } from "@/hooks/use-applicant-nationality";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList } from "@/components/ui/command";
 
 export function ApplicantNationalityFilter({ value, appearance = "panel" }: {
   value: ReturnType<typeof useApplicantNationality>;
@@ -31,7 +32,7 @@ export function ApplicantNationalityFilter({ value, appearance = "panel" }: {
     <Popover open={open && !disabled} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button id={id} type="button" role="combobox" aria-required="true" aria-expanded={open && !disabled}
-          aria-labelledby={`${id}-label`} aria-describedby={descriptionId} disabled={disabled}
+          aria-labelledby={`${id}-label`} aria-describedby={descriptionId} disabled={disabled} data-has-value={Boolean(value.code)}
           className={`flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70 ${value.code ? "border-primary/30 bg-primary/10 text-primary font-medium hover:bg-primary/15" : "border-input bg-background text-muted-foreground hover:bg-accent/50"}`}>
           <span className="truncate text-start">{selected?.name ?? (value.code || t("applicantSearch.allNationalities"))}</span>
           <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
@@ -39,16 +40,23 @@ export function ApplicantNationalityFilter({ value, appearance = "panel" }: {
       </PopoverTrigger>
       <PopoverContent align="start" collisionPadding={12} className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-24px)] overflow-hidden rounded-lg border-border bg-popover p-0 shadow-lg" data-nationality-menu>
         <Command>
-          <CommandInput aria-label={t("applicantSearch.nationality")} placeholder={t("common.search")} className="h-9 text-sm" />
-          <CommandList className="max-h-[min(18rem,calc(var(--radix-popover-content-available-height)-3rem))]">
-            <CommandEmpty>{t("programs.noResults")}</CommandEmpty>
+          <div className="p-2 border-b border-border">
+            <CommandPrimitive.Input aria-label={t("applicantSearch.nationality")} placeholder={t("common.search")}
+              className="w-full h-7 px-2 text-xs rounded border border-input bg-background focus:!outline-none focus:ring-1 focus:ring-ring" />
+          </div>
+          <CommandList className="max-h-[min(14rem,calc(var(--radix-popover-content-available-height)-3rem))]">
+            <CommandEmpty className="px-3 py-2 text-xs text-muted-foreground text-center">{t("programs.noResults")}</CommandEmpty>
             <CommandGroup>
-              <CommandItem value="__clear_nationality__" keywords={[t("applicantSearch.allNationalities")]} onSelect={() => choose("")} className="cursor-pointer gap-2 px-2.5 py-1.5 text-sm">
-                <Check aria-hidden="true" className={!value.code ? "text-primary" : "opacity-0"} />
+              <CommandItem value="__clear_nationality__" keywords={[t("applicantSearch.allNationalities")]} onSelect={() => choose("")}
+                className="cursor-pointer gap-2 rounded-md px-2.5 py-1.5 text-xs text-foreground data-[selected=true]:bg-primary/10 data-[selected=true]:text-foreground">
+                <span aria-hidden="true" className="w-3.5 h-3.5 rounded border border-muted-foreground/40 shrink-0" />
                 {t("applicantSearch.allNationalities")}
               </CommandItem>
-              {value.context.data?.countries.map(country => <CommandItem key={country.code} value={country.code} keywords={[country.name]} onSelect={() => choose(country.code)} className="cursor-pointer gap-2 px-2.5 py-1.5 text-sm">
-                <Check aria-hidden="true" className={country.code === value.code ? "text-primary" : "opacity-0"} />
+              {value.context.data?.countries.map(country => <CommandItem key={country.code} value={country.code} keywords={[country.name]} onSelect={() => choose(country.code)}
+                className={`cursor-pointer gap-2 rounded-md px-2.5 py-1.5 text-xs data-[selected=true]:bg-primary/10 ${country.code === value.code ? "bg-primary/10 text-primary font-medium data-[selected=true]:text-primary" : "text-foreground data-[selected=true]:text-foreground"}`}>
+                <span aria-hidden="true" className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${country.code === value.code ? "bg-primary border-primary" : "border-muted-foreground/40"}`}>
+                  {country.code === value.code && <Check className="!w-2.5 !h-2.5 text-primary-foreground" />}
+                </span>
                 <span className="min-w-0 break-words">{country.name}</span>
               </CommandItem>)}
             </CommandGroup>

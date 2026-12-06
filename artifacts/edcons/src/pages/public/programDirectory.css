@@ -7,6 +7,8 @@
 .programs-directory .public-program-filters input:focus{background:#fff;border-color:#2563eb}
 .programs-directory .public-program-filters button[aria-expanded]{border-color:#dce3ee;background:#f8faff;color:#24344b;box-shadow:none}
 .programs-directory .public-program-filters button[aria-expanded=true]{background:#2563eb;color:#fff;border-color:#2563eb}
+.programs-directory .public-program-filters [data-applicant-nationality] button[aria-expanded]{background:#f8faff;color:#24344b;border-color:#dce3ee}
+.programs-directory .public-program-filters [data-applicant-nationality] button[data-has-value=true]{background:hsl(var(--primary)/.1);color:hsl(var(--primary));border-color:hsl(var(--primary)/.3)}
 .programs-results-summary{display:flex;align-items:center;justify-content:space-between;margin:0 0 20px;padding:0 2px;gap:16px}
 .programs-results-summary p{font-size:14px;font-weight:600;color:#475467}
 .programs-results-summary>div>div{width:34px;height:34px;border-radius:10px;background:#e5edff;color:#2563eb}
