@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { Script } from "node:vm";
 import { randomUUID, createHmac } from "node:crypto";
 import { once } from "node:events";
@@ -124,6 +125,32 @@ try {
   check("same-origin staff preview preserves the widget preset scope", [x.status, x.body.meta?.total], [200, 5]);
   x = await get(embed + "/filters?catalogue=1&panelPreview=1", previewAdmin.cookie, previewHeaders);
   check("staff preview can read the same search facets", [x.status, x.body.universities?.some((u: any) => u.id === ids.reject)], [200, true]);
+  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE) {
+    const { chromium } = await import("playwright-core");
+    const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE, headless: true });
+    try {
+      const context = await browser.newContext();
+      await context.addCookies([{ name: "sid", value: previewAdmin.cookie.slice("sid=".length), url: origin }]);
+      await context.route("**/*", route => {
+        if (new URL(route.request().url()).origin !== origin) return route.abort();
+        return route.continue();
+      });
+      const page = await context.newPage();
+      const writes: string[] = [];
+      page.on("request", request => {
+        if (request.method() !== "GET") writes.push(request.method());
+      });
+      await page.goto(origin + previewPath);
+      const search = page.getByPlaceholder("Search programs...");
+      await page.getByText("5 programs found", { exact: true }).waitFor();
+      assert.equal(await page.getByRole("button", { name: /Apply Now/ }).first().isEnabled(), false);
+      await search.fill("no-such-synthetic-preview-programme");
+      await page.getByText("No programs match your search criteria", { exact: true }).waitFor();
+      check("real browser preview searches the restricted catalogue without sending forms", writes, []);
+    } finally {
+      await browser.close();
+    }
+  }
   x = await get(embed + "/programs?nationalityCode=PK"); check("embed search token gate retained", x.status, 403);
   x = await get(embed + "/programs?catalogue=1"); check("embed catalogue also requires a token", x.status, 403);
   x = await get(embed + `/programs?t=${token}`); check("embed search must declare catalogue or applicant nationality", x.status, 422);
@@ -145,24 +172,25 @@ try {
   const htmlResponse = await fetch(origin + embed + `/widget?t=${token}`);
   check("actual widget renders", htmlResponse.status, 200);
   const html = await htmlResponse.text();
-  await writeFile("/tmp/nationality-search-widget.html", html);
+  const fixtures = process.env.NATIONALITY_FIXTURE_DIR ?? "/tmp";
+  await writeFile(join(fixtures, "nationality-search-widget.html"), html);
   for (const script of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(script[1]);
   check("generated widget has first nationality control", html.includes('id="ew-f-nationality"') && html.includes("NS.nationality"), true);
   const catalogResponse = await get("/api/course-finder/applicant-context");
-  await writeFile("/tmp/nationality-search-catalog.json", JSON.stringify(catalogResponse.body.countries));
+  await writeFile(join(fixtures, "nationality-search-catalog.json"), JSON.stringify(catalogResponse.body.countries));
   for (const mode of ["course_finder", "combined", "lead_form", "application_only"] as const) {
     await db.update(embedWidgetsTable).set({ mode }).where(eq(embedWidgetsTable.id, widget.id));
     const response = await fetch(origin + embed + `/widget?t=${token}`);
     check(`${mode} generated successfully`, response.status, 200);
     const generated = await response.text();
     for (const script of generated.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(script[1]);
-    await writeFile(`/tmp/nationality-search-widget-${mode}.html`, generated);
+    await writeFile(join(fixtures, `nationality-search-widget-${mode}.html`), generated);
     if(mode === "course_finder" || mode === "combined") {
       const arabic = await fetch(origin + embed + `/widget?t=${token}&lang=ar`);
       check(`${mode} Arabic generated successfully`, arabic.status, 200);
       const arabicHtml = await arabic.text();
       for (const script of arabicHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(script[1]);
-      await writeFile(`/tmp/nationality-search-widget-${mode}-ar.html`, arabicHtml);
+      await writeFile(join(fixtures, `nationality-search-widget-${mode}-ar.html`), arabicHtml);
     }
   }
   console.log(JSON.stringify({ passed: checks.length, checks, externalRequests: 0 }));
