@@ -1,6 +1,7 @@
 import { db, channelAccountsTable } from "@workspace/db";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { getZernioApiKey } from "./zernioSend";
+import { CRM_UAT_WHATSAPP_ACCOUNT, CRM_UAT_WHATSAPP_TEMPLATE } from "./crmCampaignUat";
 
 /**
  * Zernio WhatsApp Template Management proxy.
@@ -170,6 +171,7 @@ export interface ZernioTemplateListOutcome {
 }
 
 export async function listZernioWhatsAppTemplates(externalAccountId: string): Promise<ZernioTemplateListOutcome> {
+  if (externalAccountId === CRM_UAT_WHATSAPP_ACCOUNT) return { ok: false, templates: [], error: "crm_uat_no_provider" };
   const apiKey = await getZernioApiKey();
   if (!apiKey) return { ok: false, templates: [], error: "zernio_api_key_not_configured" };
 
@@ -206,6 +208,9 @@ export async function resolveApprovedZernioTemplate(params: {
   templateName: string;
   preferredLanguage?: string | null;
 }): Promise<ZernioTemplateAvailabilityOutcome> {
+  if (params.externalAccountId === CRM_UAT_WHATSAPP_ACCOUNT || params.templateName === CRM_UAT_WHATSAPP_TEMPLATE) {
+    return { ok: false, reason: "not_approved" };
+  }
   const outcome = await listZernioWhatsAppTemplates(params.externalAccountId);
   if (!outcome.ok) {
     return {

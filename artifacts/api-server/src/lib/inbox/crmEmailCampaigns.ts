@@ -7,6 +7,7 @@ import {
 } from "../workEmailCampaigns";
 import { EmailLibraryError, extractEmailVariables } from "../notifications/emailTemplateLibrary";
 import { WorkError } from "../workPipelines";
+import { crmCampaignUatEnabled, isCrmCampaignUatRecipient } from "./crmCampaignUat";
 import {
   campaignRecordId, CrmCampaignError, crmCampaignEntityType, loadCrmCampaignAudience,
   type CrmCampaignRecipient,
@@ -53,7 +54,10 @@ export async function createCrmEmailCampaign(actor: { id: number; role: string }
       };
     }
 
-    const version = await approvedCampaignEmailBinding(c, templateVersionId, senderAccountId, senderRevision);
+    const version = await approvedCampaignEmailBinding(c, templateVersionId, senderAccountId, senderRevision, crmCampaignUatEnabled());
+    if (version.isUat && !audience.every(isCrmCampaignUatRecipient)) {
+      throw new CrmCampaignError(409, "campaign_uat_requires_test_recipients");
+    }
     const render = await prepareWorkEmailRenderer(version);
     const keys = extractEmailVariables(version.subject, version.content);
     const emails = audience.map(recipient => campaignEmailMailbox(recipient.email));

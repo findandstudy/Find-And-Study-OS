@@ -1,6 +1,7 @@
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { workConversationState, assignWorkConversation } from "../lib/workPipelineInbox";
 import { WorkError } from "../lib/workPipelines";
+import { CRM_UAT_WHATSAPP_ACCOUNT, crmCampaignUatEnabled } from "../lib/inbox/crmCampaignUat";
 import { Router, raw, type IRouter, type Request, type Response as ExpressResponse } from "express";
 import {
   db,
@@ -174,7 +175,7 @@ router.get(
   "/inbox/whatsapp-accounts",
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
-  async (_req, res): Promise<void> => {
+  async (req, res): Promise<void> => {
     const accounts = await db.select({
       id: channelAccountsTable.id,
       displayName: channelAccountsTable.displayName,
@@ -186,7 +187,9 @@ router.get(
       eq(channelAccountsTable.provider, "zernio"),
       eq(channelAccountsTable.isActive, true),
     )).orderBy(desc(channelAccountsTable.isDefault), asc(channelAccountsTable.displayName));
-    res.json({ accounts });
+    const showUat = req.query.campaign === "crm" && crmCampaignUatEnabled();
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json({ accounts: accounts.filter(account => showUat || account.externalAccountId !== CRM_UAT_WHATSAPP_ACCOUNT) });
   },
 );
 const inboxMediaStorage = new ObjectStorageService();

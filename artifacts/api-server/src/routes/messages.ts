@@ -1,6 +1,7 @@
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { requireEmailAutomationHuman } from "../lib/notifications/emailAutomationPolicy";
 import { getVisibleBranchIds } from "../lib/branchScope";
+import { CRM_UAT_EMAIL_TEMPLATE, CRM_UAT_WHATSAPP_TEMPLATE, crmCampaignUatEnabled } from "../lib/inbox/crmCampaignUat";
 import { Router, type IRouter } from "express";
 import {
   db,
@@ -1506,6 +1507,10 @@ router.get(
 router.get("/message-templates", requireAuth, requireRole(...ADMIN_ROLES, ...STAFF_ROLES), async (req, res): Promise<void> => {
   const { category, channel, language, activeOnly } = req.query as Record<string, string>;
   const conditions: any[] = [];
+  if (req.query.campaign !== "crm" || !crmCampaignUatEnabled()) {
+    conditions.push(sql`${messageTemplatesTable.externalTemplateName} IS DISTINCT FROM ${CRM_UAT_WHATSAPP_TEMPLATE}
+      AND ${messageTemplatesTable.externalTemplateName} IS DISTINCT FROM ${CRM_UAT_EMAIL_TEMPLATE}`);
+  }
   if (category) conditions.push(eq(messageTemplatesTable.category, category));
   if (channel && channel !== "all") conditions.push(
     or(eq(messageTemplatesTable.channel, channel), eq(messageTemplatesTable.channel, "all"))

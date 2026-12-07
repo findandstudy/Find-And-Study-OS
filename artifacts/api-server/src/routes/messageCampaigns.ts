@@ -22,6 +22,9 @@ import { createCrmEmailCampaign } from "../lib/inbox/crmEmailCampaigns";
 import { approvedCampaignEmailOptions } from "../lib/workEmailCampaigns";
 import { WorkError } from "../lib/workPipelines";
 import { resolveApprovedZernioTemplate } from "../lib/inbox/zernioTemplates";
+import {
+  CRM_UAT_WHATSAPP_ACCOUNT, CRM_UAT_WHATSAPP_TEMPLATE, crmCampaignUatEnabled, isCrmCampaignUatRecipient,
+} from "../lib/inbox/crmCampaignUat";
 
 const router: IRouter = Router();
 
@@ -105,7 +108,7 @@ router.get("/message-campaigns/email/options/:entityType", requireAuth, requireR
     await requireCampaignSession(req);
     const kind = crmCampaignEntityType.parse(req.params.entityType);
     await requireCrmCampaignActor(req.user!, kind);
-    res.json(await approvedCampaignEmailOptions(pool));
+    res.json(await approvedCampaignEmailOptions(pool, crmCampaignUatEnabled()));
   } catch (error) {
     campaignRequestError(error, res);
   }
@@ -195,18 +198,28 @@ router.post(
       res.status(400).json({ error: "whatsapp_account_not_available" });
       return;
     }
-    const availability = await resolveApprovedZernioTemplate({
-      externalAccountId: account.externalAccountId,
-      templateName: template.externalTemplateName,
-      preferredLanguage: template.language,
-    });
-    if (!availability.ok) {
-      res.status(availability.reason === "provider_unavailable" ? 502 : 409).json({
-        error: availability.reason === "provider_unavailable"
-          ? "template_availability_check_failed"
-          : "template_not_approved_for_whatsapp_account",
+    if (account.externalAccountId === CRM_UAT_WHATSAPP_ACCOUNT || template.externalTemplateName === CRM_UAT_WHATSAPP_TEMPLATE) {
+      if (!crmCampaignUatEnabled() || !requestId ||
+          account.externalAccountId !== CRM_UAT_WHATSAPP_ACCOUNT ||
+          template.externalTemplateName !== CRM_UAT_WHATSAPP_TEMPLATE ||
+          !audience.every(isCrmCampaignUatRecipient)) {
+        res.status(409).json({ error: "campaign_uat_requires_test_account_template_and_recipients" });
+        return;
+      }
+    } else {
+      const availability = await resolveApprovedZernioTemplate({
+        externalAccountId: account.externalAccountId,
+        templateName: template.externalTemplateName,
+        preferredLanguage: template.language,
       });
-      return;
+      if (!availability.ok) {
+        res.status(availability.reason === "provider_unavailable" ? 502 : 409).json({
+          error: availability.reason === "provider_unavailable"
+            ? "template_availability_check_failed"
+            : "template_not_approved_for_whatsapp_account",
+        });
+        return;
+      }
     }
 
     const blocked = await blockedCampaignPhones(audience.flatMap(row => row.phone ? [row.phone] : []));

@@ -21,6 +21,7 @@ import {
   renderEmailVersionFields,
 } from "./notifications/emailTemplateLibrary";
 import { sanitizeContractTemplateHtml } from "./contractHtmlSanitizer";
+import { CRM_UAT_EMAIL_ACCOUNT, CRM_UAT_EMAIL_FROM, CRM_UAT_EMAIL_TEMPLATE } from "./inbox/crmCampaignUat";
 
 /** The static branded shell is sanitized once per batch. Each recipient body is
  * still sanitized AFTER escaped variable substitution, including URL checks.
@@ -82,11 +83,12 @@ export async function approvedCampaignEmailBinding(
   versionId: number,
   senderId: number,
   revision: number,
+  allowUat = false,
 ) {
   const {
     rows: [v],
   } = await c.query(
-    `SELECT v.*,t.name FROM message_template_email_versions v JOIN message_templates t ON t.id=v.template_id
+    `SELECT v.*,t.name,t.external_template_name FROM message_template_email_versions v JOIN message_templates t ON t.id=v.template_id
     WHERE v.id=$1 AND v.status='approved' AND v.approved_by_id IS NOT NULL AND v.approved_by_id<>v.created_by_id AND v.approved_at IS NOT NULL
       AND t.is_active=true AND t.channel IN ('email','all') FOR SHARE OF v,t`,
     [versionId],
@@ -94,21 +96,24 @@ export async function approvedCampaignEmailBinding(
   const {
     rows: [s],
   } = await c.query(
-    "SELECT id,metadata FROM channel_accounts WHERE id=$1 AND channel='email' AND provider='smtp' AND is_active=true AND status='active' FOR SHARE",
+    "SELECT id,metadata,external_account_id FROM channel_accounts WHERE id=$1 AND channel='email' AND provider='smtp' AND is_active=true AND status='active' FOR SHARE",
     [senderId],
   );
   const meta = emailSenderMetadata(s?.metadata);
+  const uatSender = s?.external_account_id === CRM_UAT_EMAIL_ACCOUNT;
+  const uatTemplate = v?.external_template_name === CRM_UAT_EMAIL_TEMPLATE;
+  const isUat = uatSender && uatTemplate && allowUat && meta?.fromEmail === CRM_UAT_EMAIL_FROM;
   if (
     !v ||
     !meta?.verified ||
     meta.revision !== revision ||
-    !(await resolveEmailSenderAccount(senderId, revision))
+    ((uatSender || uatTemplate) ? !isUat : !(await resolveEmailSenderAccount(senderId, revision)))
   )
     throw new WorkError(
       409,
       "Approved email template and verified sender revision required",
     );
-  return v;
+  return { ...v, isUat };
 }
 function variables(card: WorkCard, board: any) {
   const name = card.contactName || card.title;
@@ -136,18 +141,23 @@ async function rendered(v: any, card: WorkCard, board: any, prepared?:Awaited<Re
 }
 
 /** Return only approved versions and credential-free sender projections. */
-export async function approvedCampaignEmailOptions(c: Pick<PoolClient, "query">) {
+export async function approvedCampaignEmailOptions(c: Pick<PoolClient, "query">, allowUat = false) {
   const versions =
     await c.query(`SELECT v.id,v.template_id AS "templateId",t.name,v.version,v.subject,v.language FROM message_template_email_versions v
     JOIN message_templates t ON t.id=v.template_id WHERE v.status='approved' AND v.approved_by_id<>v.created_by_id AND v.approved_at IS NOT NULL
-    AND t.is_active=true AND t.channel IN ('email','all') ORDER BY t.name,v.version DESC LIMIT 500`);
+    AND t.is_active=true AND t.channel IN ('email','all')
+    AND ($1 OR t.external_template_name IS DISTINCT FROM $2)
+    ORDER BY t.name,v.version DESC LIMIT 500`, [allowUat, CRM_UAT_EMAIL_TEMPLATE]);
   const senders = await c.query(
-    "SELECT id,display_name,metadata FROM channel_accounts WHERE channel='email' AND provider='smtp' AND is_active=true AND status='active' ORDER BY id LIMIT 100",
+    "SELECT id,display_name,metadata,external_account_id FROM channel_accounts WHERE channel='email' AND provider='smtp' AND is_active=true AND status='active' ORDER BY id LIMIT 100",
   );
   const accounts = [];
   for (const s of senders.rows) {
     const m = emailSenderMetadata(s.metadata);
-    if (m?.verified && (await resolveEmailSenderAccount(s.id, m.revision)))
+    const available = m?.verified && (s.external_account_id === CRM_UAT_EMAIL_ACCOUNT
+      ? allowUat && m.fromEmail === CRM_UAT_EMAIL_FROM
+      : await resolveEmailSenderAccount(s.id, m.revision));
+    if (available)
       accounts.push({
         id: s.id,
         displayName: s.display_name,

@@ -6,6 +6,7 @@ import { emailDeliveryAllowed, isEmailMailbox } from "../emailDeliveryPolicy";
 import { EmailLibraryError, positiveEmailId } from "./emailTemplateLibrary";
 import { legacySmtpSnapshot } from "./legacySmtpSender";
 import { smtpConnectionErrorCode, smtpConnectionTestAllowed } from "../smtpConnectionPolicy";
+import { CRM_UAT_EMAIL_ACCOUNT } from "../inbox/crmCampaignUat";
 
 export type EmailSenderMetadata = {
   revision: number; fromEmail: string; fromName: string; replyTo: string;
@@ -93,7 +94,7 @@ export function safeEmailSender(row: ChannelAccount) {
 }
 
 export function resolveEmailSenderRow(row: ChannelAccount | undefined, revision: number): ResolvedEmailSender | null {
-  if (!row || row.channel !== "email" || row.provider !== "smtp" || !row.isActive || row.status !== "active") return null;
+  if (!row || row.externalAccountId === CRM_UAT_EMAIL_ACCOUNT || row.channel !== "email" || row.provider !== "smtp" || !row.isActive || row.status !== "active") return null;
   const meta = emailSenderMetadata(row.metadata);
   if (!meta?.verified || meta.revision !== revision) return null;
   try {
@@ -106,7 +107,7 @@ export function resolveEmailSenderRow(row: ChannelAccount | undefined, revision:
 export async function resolveEmailSenderAccount(id: number, revision: number): Promise<ResolvedEmailSender | null> {
   positiveEmailId(id); positiveEmailId(revision);
   const [row] = await db.select().from(channelAccountsTable).where(and(eq(channelAccountsTable.id, id), eq(channelAccountsTable.channel, "email"), eq(channelAccountsTable.provider, "smtp"))).limit(1);
-  if (!row) return null;
+  if (!row || row.externalAccountId === CRM_UAT_EMAIL_ACCOUNT) return null;
   if (!emailSenderMetadata(row.metadata)?.sourceIntegrationKey) return resolveEmailSenderRow(row, revision);
   const meta = emailSenderMetadata(row.metadata);
   if (!meta?.verified || meta.revision !== revision || !row.isActive || row.status !== "active") return null;

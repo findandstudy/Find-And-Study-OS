@@ -8,6 +8,7 @@ import {
 } from "./mediaSource";
 import { isLiveIntegrationsEnabled } from "./liveMode";
 import { safeOutboundRequest } from "../safeOutboundRequest";
+import { CRM_UAT_WHATSAPP_ACCOUNT, CRM_UAT_WHATSAPP_TEMPLATE } from "./crmCampaignUat";
 
 /**
  * Single source of truth for Zernio outbound sends.
@@ -108,7 +109,7 @@ export function __setZernioAccountSendableOverrideForTests(
 }
 
 export async function isZernioAccountSendable(externalAccountId: string): Promise<boolean> {
-  if (!externalAccountId) return false;
+  if (!externalAccountId || externalAccountId === CRM_UAT_WHATSAPP_ACCOUNT) return false;
   if (__zernioAccountSendableOverride) return __zernioAccountSendableOverride(externalAccountId);
   const accounts = await db.select({ isActive: channelAccountsTable.isActive })
     .from(channelAccountsTable)
@@ -426,6 +427,9 @@ function humanizeZernioTemplateError(raw: string, providerMessage = ""): string 
  * counts as delivered — `{ sent: 0, failed: 1 }` is a failure.
  */
 export async function sendZernioTemplate(params: ZernioTemplateSendParams): Promise<ZernioTemplateSendOutcome> {
+  if (params.externalAccountId === CRM_UAT_WHATSAPP_ACCOUNT || params.templateName === CRM_UAT_WHATSAPP_TEMPLATE) {
+    return { ok: false, error: "crm_uat_no_delivery" };
+  }
   if ((process.env.ALLOW_LIVE_INTEGRATIONS !== undefined && process.env.ALLOW_LIVE_INTEGRATIONS !== "true") || !isLiveIntegrationsEnabled()) {
     return {
       ok: true,

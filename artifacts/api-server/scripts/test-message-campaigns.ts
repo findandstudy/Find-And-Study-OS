@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { crmCampaignUatEnabled, isCrmCampaignUatRecipient } from "../src/lib/inbox/crmCampaignUat";
 
 function source(relativePath: string): string {
   return readFileSync(new URL(relativePath, import.meta.url), "utf8");
@@ -95,4 +96,24 @@ test("internal announcements remain separate from tracked CRM campaigns", () => 
   assert.match(messagesUi, /CRM Campaigns/);
   assert.match(messagesUi, /\/api\/message-campaigns/);
   assert.match(messagesUi, /Recipient history/);
+});
+
+test("campaign UAT requires an explicit staging release, all delivery locks and reserved test recipients", () => {
+  const flags = {
+    CRM_CAMPAIGN_UAT_ENABLED: "true",
+    APP_BASE_URL: "https://staging.findandstudy.com",
+    RELEASE_ID: "staging-20261207T202540Z-d9f73868ee6b",
+    ALLOW_LIVE_INTEGRATIONS: "false",
+    EMAIL_DELIVERY_DISABLED: "true",
+    BACKGROUND_JOBS_ENABLED: "false",
+  };
+  assert.equal(crmCampaignUatEnabled(flags), true);
+  for (const key of Object.keys(flags)) {
+    assert.equal(crmCampaignUatEnabled({ ...flags, [key]: undefined }), false, key);
+  }
+  assert.equal(crmCampaignUatEnabled({ ...flags, APP_BASE_URL: "https://apply.findandstudy.com" }), false);
+  const synthetic = { email: "crm-uat-student@example.invalid", phone: "+12025550192" };
+  assert.equal(isCrmCampaignUatRecipient(synthetic), true);
+  assert.equal(isCrmCampaignUatRecipient({ ...synthetic, email: "unrelated@example.invalid" }), false);
+  assert.equal(isCrmCampaignUatRecipient({ ...synthetic, phone: "+12025550292" }), false);
 });
