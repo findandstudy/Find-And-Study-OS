@@ -46,10 +46,20 @@ test("AI cannot submit programme rows, unsupported fields or nonexistent PDF evi
   const field = { field: "refunds", value: "Full refund after visa refusal", location: "Page 2" };
   assert.deepEqual(parsePartnerIntakeResult(JSON.stringify({ findings: [field] }), 2), [field]);
   assert.throws(() => parsePartnerIntakeResult(JSON.stringify({ findings: [field] }), 1));
-  assert.throws(() => parsePartnerIntakeResult(JSON.stringify({ findings: [field, field] }), 2));
   assert.throws(() => parsePartnerIntakeResult(JSON.stringify({ findings: [{ ...field, field: "programs" }] }), 2));
   assert.equal(sameIntakeFinding("EUR  500", "eur 500"), true);
   assert.equal(sameIntakeFinding("EUR 500", "USD 500"), false);
   assert.equal(buildPartnerIntakeBlocks("image/jpeg", Buffer.from("image"))[1].type, "image");
   assert.equal(buildPartnerIntakeBlocks("application/pdf", Buffer.from("pdf"))[1].type, "document");
+});
+
+test("PDF page prefixes and repeated calendar entries do not discard other document findings", () => {
+  const autumn = { field: "calendar", value: "Autumn 2029: 12 July 2029", location: "PDF page 1" };
+  const spring = { field: "calendar", value: "Spring 2030: 5 January 2030", location: "Page 1" };
+  const fee = { field: "applicationFee", value: "EUR 50", location: "PDF page 2" };
+  const findings = [autumn, { ...autumn, location: "Page 1" }, spring, fee];
+  assert.deepEqual(parsePartnerIntakeResult(JSON.stringify({ findings }), 2), [
+    { ...autumn, location: "Page 1" }, spring, { ...fee, location: "Page 2" },
+  ]);
+  assert.throws(() => parsePartnerIntakeResult(JSON.stringify({ findings }), 1));
 });
