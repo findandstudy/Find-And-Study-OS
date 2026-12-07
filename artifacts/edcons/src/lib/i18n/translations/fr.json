@@ -12070,6 +12070,8 @@
     "reviewDescription": "Certaines conditions nécessitent un examen par un conseiller. Il ne s’agit pas d’une décision d’admission."
   },
   "applicantSearch": {
+    "nationalityNotSet": "Nationalité non renseignée",
+    "catalogueHint": "Le catalogue général est affiché. Sélectionnez la nationalité du candidat pour appliquer les règles d’admission.",
     "nationality": "Nationalité",
     "choose": "Choisir la nationalité",
     "explanation": "Sélectionnez d’abord la nationalité du candidat. Les conditions non vérifiées nécessitent un examen.",

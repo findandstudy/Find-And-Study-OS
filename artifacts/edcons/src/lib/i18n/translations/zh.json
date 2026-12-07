@@ -12070,6 +12070,8 @@
     "reviewDescription": "部分要求需要顾问审核。这并非录取决定。"
   },
   "applicantSearch": {
+    "nationalityNotSet": "未指定国籍",
+    "catalogueHint": "当前显示完整目录。请选择申请人的国籍以应用录取规则。",
     "nationality": "国籍",
     "choose": "选择国籍",
     "explanation": "请先选择申请人的国籍。未经核实的录取条件需要审核。",

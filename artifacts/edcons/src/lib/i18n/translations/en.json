@@ -12070,6 +12070,8 @@
     "reviewDescription": "Some requirements need an adviser’s review. This is not an admission decision."
   },
   "applicantSearch": {
+    "nationalityNotSet": "Nationality not set",
+    "catalogueHint": "Browsing the general catalogue. Choose the applicant’s nationality to apply admission rules.",
     "nationality": "Nationality",
     "choose": "Choose nationality",
     "explanation": "Select the applicant’s nationality first. Unverified acceptance requires review.",

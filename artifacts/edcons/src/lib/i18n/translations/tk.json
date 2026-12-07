@@ -12070,6 +12070,8 @@
     "reviewDescription": "Käbir talaplar geňeşçi tarapyndan barlanmaly. Bu okuwa kabul etmek karary däldir."
   },
   "applicantSearch": {
+    "nationalityNotSet": "Raýatlyk görkezilmedi",
+    "catalogueHint": "Umumy katalog görkezilýär. Kabul ediş düzgünlerini ulanmak üçin dalaşgäriň raýatlygyny saýlaň.",
     "nationality": "Raýatlyk",
     "choose": "Raýatlygy saýlaň",
     "explanation": "Ilki ýüz tutýanyň raýatlygyny saýlaň. Tassyklanmadyk şertler barlagy talap edýär.",

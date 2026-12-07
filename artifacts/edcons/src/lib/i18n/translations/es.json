@@ -12070,6 +12070,8 @@
     "reviewDescription": "Algunos requisitos necesitan la revisión de un asesor. Esto no es una decisión de admisión."
   },
   "applicantSearch": {
+    "nationalityNotSet": "Nacionalidad sin indicar",
+    "catalogueHint": "Se muestra el catálogo general. Selecciona la nacionalidad del solicitante para aplicar los requisitos de admisión.",
     "nationality": "Nacionalidad",
     "choose": "Elegir nacionalidad",
     "explanation": "Seleccione primero la nacionalidad del solicitante. Las condiciones no verificadas requieren revisión.",

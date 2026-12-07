@@ -22,9 +22,11 @@ const browser = await chromium.launch({ headless: true, executablePath: process.
 await mkdir("/tmp/course-finder-nationality-browser", { recursive: true });
 const countries = [{ code: "PK", name: "Pakistan" }, { code: "TR", name: "Türkiye" }];
 const program = { id: 101, name: "TEST Nationality Engineering", universityId: 201, universityName: "TEST Nationality University", country: "Türkiye", city: "Istanbul", degree: "Bachelor", language: "English", duration: "4 Years", tuitionFee: 10000, discountedFee: null, currency: "USD", feeType: "Per Year", universityType: "Private", universityStatus: "open", scholarship: 0, intakes: "September", tuition: { status: "unverified", amount: null, currency: null } };
+const catalogueOnlyProgram = { ...program, id: 102, name: "TEST General Catalogue Programme" };
 const facets = { countries: ["Türkiye"], cities: ["Istanbul"], universityTypes: ["Private"], universities: [{ id: 201, name: program.universityName }], degrees: ["Bachelor"], languages: ["English"], fields: [], feeRange: { min: 10000, max: 10000 } };
 try {
   for (const [role, locale, width, known] of [[null, "en", 1440, false], [null, "tr", 390, false], ["student", "tr", 390, true], ["agent", "ar", 390, false], ["staff", "en", 1440, false], ["super_admin", "en", 1440, false]]) {
+    const canBrowse = !!role && role !== "student";
     const page = await browser.newPage({ viewport: { width, height: 950 } });
     const errors = [], writes = [], reads = [];
     page.setDefaultTimeout(15000);
@@ -42,9 +44,14 @@ try {
       else if (url.pathname === "/api/course-finder" || url.pathname === "/api/course-finder/filters") {
         assert.equal(url.searchParams.has("enrollmentFee"),false,"removed filter must not survive in outgoing search or facet queries");
         reads.push(url.searchParams);
-        assert.equal(url.searchParams.get("applicationSearch"), "1");
-        assert.equal(url.searchParams.get("nationalityCode"), "PK");
-        body = url.pathname.endsWith("/filters") ? facets : { data: [program], meta: { total: 1, page: 1, limit: 24, totalPages: 1 } };
+        const applicantSearch = url.searchParams.get("applicationSearch") === "1";
+        if (applicantSearch) assert.equal(url.searchParams.get("nationalityCode"), "PK");
+        else {
+          assert.ok(canBrowse, "only advisor surfaces browse with no nationality");
+          for (const key of ["applicationSearch", "nationalityCode", "studentId", "leadId"]) assert.equal(url.searchParams.has(key), false);
+        }
+        const programs = applicantSearch ? [program] : [program, catalogueOnlyProgram];
+        body = url.pathname.endsWith("/filters") ? facets : { data: programs, meta: { total: programs.length, page: 1, limit: 24, totalPages: 1 } };
       } else if (url.pathname === "/api/students/me") body = { id: 999, userId: 987654, firstName: "SYNTHETIC", lastName: "NATIONALITY", nationality: "Pakistani" };
       else if (url.pathname === "/api/settings/available-years") body = { years: [2026] };
       else if (url.pathname === "/api/notification-preferences") body = { preferences: { popup: false } };
@@ -87,8 +94,9 @@ try {
     }
     await nationality.waitFor();
     assert.equal(await page.getByText("Any enrolment fee",{exact:true}).count(),0,"removed filter is absent");
-    if(locale==="en"&&!known) assert.equal(await nationality.textContent(),"All Nationalities");
-    assert.equal(await page.locator('[data-applicant-nationality] label .text-destructive').evaluate(element=>element.classList.contains("text-destructive")),true,"required asterisk must use the red design token");
+    if(locale==="en"&&!known) assert.equal(await nationality.textContent(),canBrowse ? "Nationality not set" : "All Nationalities");
+    assert.equal(await nationality.getAttribute("aria-required"), String(!canBrowse));
+    assert.equal(await page.locator('[data-applicant-nationality] label .text-destructive').count(), canBrowse ? 0 : 1);
     assert.equal(await page.locator("[data-applicant-nationality] label svg").count(),1,"nationality label has an icon");
     if(!known) {
       const closedBackground=await nationality.evaluate(e=>getComputedStyle(e).backgroundColor);
@@ -111,7 +119,15 @@ try {
     }), true, "nationality must be the first field inside the shared filter grid");
 
     if (known) { await page.waitForFunction(() => document.querySelector("[data-applicant-nationality] button[role=combobox]")?.textContent.includes("Pakistan")); assert.equal(await nationality.isDisabled(), true); }
-    else { assert.equal(reads.length, 0, "no applicant search before nationality"); await chooseNationality("PK"); }
+    else {
+      if (canBrowse) {
+        await page.getByText(catalogueOnlyProgram.name, { exact: true }).first().waitFor();
+        assert.ok(reads.length > 0 && reads.every(params => !params.has("applicationSearch")));
+      } else assert.equal(reads.length, 0, "public search still waits for nationality");
+      await chooseNationality("PK");
+      await page.getByText(catalogueOnlyProgram.name, { exact: true }).first().waitFor({ state: "hidden" });
+      assert.ok(reads.some(params => params.get("applicationSearch") === "1"));
+    }
     await page.getByText(program.name, { exact: true }).first().waitFor();
     assert.ok(reads.length > 0);
     if (role && width >= 1024) {
@@ -125,14 +141,15 @@ try {
 
     if (!known) {
       await chooseNationality("");
-      await page.waitForFunction(() => !document.body.textContent.includes("TEST Nationality Engineering"));
+      if (canBrowse) await page.getByText(catalogueOnlyProgram.name, { exact: true }).first().waitFor();
+      else await page.waitForFunction(() => !document.body.textContent.includes("TEST Nationality Engineering"));
       await chooseNationality("PK");
       await page.getByText(program.name, { exact: true }).first().waitFor();
     }
     assert.deepEqual(errors, []); assert.deepEqual(writes, []);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${role ?? "public"} overflow`);
     await page.screenshot({ path: `/tmp/course-finder-nationality-browser/${role ?? "public"}-${locale}-${width}.png`, fullPage: true });
-    console.log(JSON.stringify({ role: role ?? "public", locale, width, mandatoryNationality: true, knownNationalityReused: known, businessWrites: 0, errors }));
+    console.log(JSON.stringify({ role: role ?? "public", locale, width, catalogueWithoutNationality: canBrowse, knownNationalityReused: known, businessWrites: 0, errors }));
     await page.close();
   }
   // HTML is produced by the real widget route in the guarded PostgreSQL suite,

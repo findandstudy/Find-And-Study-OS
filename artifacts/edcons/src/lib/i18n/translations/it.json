@@ -12070,6 +12070,8 @@
     "reviewDescription": "Alcuni requisiti richiedono la verifica di un consulente. Questa non è una decisione di ammissione."
   },
   "applicantSearch": {
+    "nationalityNotSet": "Nazionalità non indicata",
+    "catalogueHint": "È visualizzato il catalogo generale. Seleziona la nazionalità del candidato per applicare le regole di ammissione.",
     "nationality": "Nazionalità",
     "choose": "Seleziona nazionalità",
     "explanation": "Seleziona prima la nazionalità del candidato. Le condizioni non verificate richiedono una revisione.",

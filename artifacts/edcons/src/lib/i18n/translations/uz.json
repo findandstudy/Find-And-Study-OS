@@ -12070,6 +12070,8 @@
     "reviewDescription": "Ayrim talablarni maslahatchi tekshirishi kerak. Bu o‘qishga qabul qilish qarori emas."
   },
   "applicantSearch": {
+    "nationalityNotSet": "Fuqarolik ko‘rsatilmagan",
+    "catalogueHint": "Umumiy katalog ko‘rsatilmoqda. Qabul qoidalarini qo‘llash uchun abituriyent fuqaroligini tanlang.",
     "nationality": "Fuqarolik",
     "choose": "Fuqarolikni tanlang",
     "explanation": "Avval ariza beruvchining fuqaroligini tanlang. Tasdiqlanmagan shartlar tekshiruvni talab qiladi.",

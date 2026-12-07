@@ -12070,6 +12070,8 @@
     "reviewDescription": "Bazı koşullar danışman incelemesi gerektiriyor. Bu bir kabul kararı değildir."
   },
   "applicantSearch": {
+    "nationalityNotSet": "Uyruk belirtilmedi",
+    "catalogueHint": "Genel katalog gösteriliyor. Kabul kurallarını uygulamak için adayın uyruğunu seçin.",
     "nationality": "Uyruk",
     "choose": "Uyruk seçin",
     "explanation": "Önce başvuranın uyruğunu seçin. Doğrulanmamış kabul koşulları inceleme gerektirir.",

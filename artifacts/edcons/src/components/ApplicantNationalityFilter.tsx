@@ -6,9 +6,10 @@ import type { useApplicantNationality } from "@/hooks/use-applicant-nationality"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList } from "@/components/ui/command";
 
-export function ApplicantNationalityFilter({ value, appearance = "panel", triggerRef }: {
+export function ApplicantNationalityFilter({ value, appearance = "panel", allowCatalogueBrowsing = false, triggerRef }: {
   value: ReturnType<typeof useApplicantNationality>;
   appearance?: "panel" | "public";
+  allowCatalogueBrowsing?: boolean;
   triggerRef?: Ref<HTMLButtonElement>;
 }) {
   const id = useId();
@@ -18,6 +19,7 @@ export function ApplicantNationalityFilter({ value, appearance = "panel", trigge
   const disabled = !value.context.isSuccess || known;
   const descriptionId = `${id}-description`;
   const selected = value.context.data?.countries.find(country => country.code === value.code);
+  const emptyLabel = t(allowCatalogueBrowsing ? "applicantSearch.nationalityNotSet" : "applicantSearch.allNationalities");
   const choose = (code: string) => {
     // A stale open menu must never override a subsequently resolved profile.
     if (!disabled) value.setDeclaration(code);
@@ -28,14 +30,15 @@ export function ApplicantNationalityFilter({ value, appearance = "panel", trigge
       ? "text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"
       : "text-xs font-medium leading-none text-muted-foreground flex items-center gap-1.5"}>
       <Flag aria-hidden="true" className="w-3 h-3 shrink-0" />
-      {t("applicantSearch.nationality")} <span aria-hidden="true" className="text-destructive">*</span>
+      {t("applicantSearch.nationality")}
+      {!allowCatalogueBrowsing && <span aria-hidden="true" className="text-destructive">*</span>}
     </label>
     <Popover open={open && !disabled} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button ref={triggerRef} id={id} type="button" role="combobox" aria-required="true" aria-expanded={open && !disabled}
+        <button ref={triggerRef} id={id} type="button" role="combobox" aria-required={!allowCatalogueBrowsing} aria-expanded={open && !disabled}
           aria-labelledby={`${id}-label`} aria-describedby={descriptionId} disabled={disabled} data-has-value={Boolean(value.code)}
           className={`flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70 ${value.code ? "border-primary/30 bg-primary/10 text-primary font-medium hover:bg-primary/15" : "border-input bg-background text-muted-foreground hover:bg-accent/50"}`}>
-          <span className="truncate text-start">{selected?.name ?? (value.code || t("applicantSearch.allNationalities"))}</span>
+          <span className="truncate text-start">{selected?.name ?? (value.code || emptyLabel)}</span>
           <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
         </button>
       </PopoverTrigger>
@@ -48,10 +51,10 @@ export function ApplicantNationalityFilter({ value, appearance = "panel", trigge
           <CommandList className="max-h-[min(14rem,calc(var(--radix-popover-content-available-height)-3rem))]">
             <CommandEmpty className="px-3 py-2 text-xs text-muted-foreground text-center">{t("programs.noResults")}</CommandEmpty>
             <CommandGroup>
-              <CommandItem value="__clear_nationality__" keywords={[t("applicantSearch.allNationalities")]} onSelect={() => choose("")}
+              <CommandItem value="__clear_nationality__" keywords={[emptyLabel]} onSelect={() => choose("")}
                 className="cursor-pointer gap-2 rounded-md px-2.5 py-1.5 text-xs text-foreground data-[selected=true]:bg-primary/10 data-[selected=true]:text-foreground">
                 <span aria-hidden="true" className="w-3.5 h-3.5 rounded border border-muted-foreground/40 shrink-0" />
-                {t("applicantSearch.allNationalities")}
+                {emptyLabel}
               </CommandItem>
               {value.context.data?.countries.map(country => <CommandItem key={country.code} value={country.code} keywords={[country.name]} onSelect={() => choose(country.code)}
                 className={`cursor-pointer gap-2 rounded-md px-2.5 py-1.5 text-xs data-[selected=true]:bg-primary/10 ${country.code === value.code ? "bg-primary/10 text-primary font-medium data-[selected=true]:text-primary" : "text-foreground data-[selected=true]:text-foreground"}`}>
@@ -65,7 +68,7 @@ export function ApplicantNationalityFilter({ value, appearance = "panel", trigge
         </Command>
       </PopoverContent>
     </Popover>
-    <p id={descriptionId} className={value.context.isError || known ? "text-[11px] text-muted-foreground" : "sr-only"} role={value.context.isError ? "status" : undefined}>{t(value.context.isError ? "applicantSearch.error" : known ? (value.context.data?.source === "lead" ? "applicantSearch.record" : "applicantSearch.profile") : "applicantSearch.explanation")}</p>
+    <p id={descriptionId} className={value.context.isError || known ? "text-[11px] text-muted-foreground" : "sr-only"} role={value.context.isError ? "status" : undefined}>{t(value.context.isError ? "applicantSearch.error" : known ? (value.context.data?.source === "lead" ? "applicantSearch.record" : "applicantSearch.profile") : allowCatalogueBrowsing ? "applicantSearch.catalogueHint" : "applicantSearch.explanation")}</p>
     {value.context.isError && <button type="button" onClick={() => void value.context.refetch()} className="text-sm text-primary underline">{t("common.retry")}</button>}
   </div>;
 }

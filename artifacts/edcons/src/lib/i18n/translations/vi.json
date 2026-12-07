@@ -12070,6 +12070,8 @@
     "reviewDescription": "Một số yêu cầu cần được cố vấn xem xét. Đây không phải quyết định tuyển sinh."
   },
   "applicantSearch": {
+    "nationalityNotSet": "Chưa chọn quốc tịch",
+    "catalogueHint": "Đang hiển thị danh mục chung. Chọn quốc tịch của ứng viên để áp dụng quy định tuyển sinh.",
     "nationality": "Quốc tịch",
     "choose": "Chọn quốc tịch",
     "explanation": "Chọn quốc tịch của người nộp đơn trước. Điều kiện chưa xác minh cần được xem xét.",

@@ -12070,6 +12070,8 @@
     "reviewDescription": "Alguns requisitos precisam da análise de um consultor. Isto não é uma decisão de admissão."
   },
   "applicantSearch": {
+    "nationalityNotSet": "Nacionalidade não indicada",
+    "catalogueHint": "O catálogo geral está a ser mostrado. Selecione a nacionalidade do candidato para aplicar as regras de admissão.",
     "nationality": "Nacionalidade",
     "choose": "Escolher nacionalidade",
     "explanation": "Selecione primeiro a nacionalidade do candidato. Condições não verificadas exigem revisão.",

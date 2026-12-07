@@ -12071,6 +12071,8 @@
     "reviewDescription": "Beberapa persyaratan perlu ditinjau oleh penasihat. Ini bukan keputusan penerimaan."
   },
   "applicantSearch": {
+    "nationalityNotSet": "Kewarganegaraan belum dipilih",
+    "catalogueHint": "Katalog umum ditampilkan. Pilih kewarganegaraan pemohon untuk menerapkan ketentuan penerimaan.",
     "nationality": "Kewarganegaraan",
     "choose": "Pilih kewarganegaraan",
     "explanation": "Pilih kewarganegaraan pemohon terlebih dahulu. Ketentuan yang belum diverifikasi perlu ditinjau.",

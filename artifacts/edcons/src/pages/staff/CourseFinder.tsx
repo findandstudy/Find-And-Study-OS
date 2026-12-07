@@ -275,6 +275,12 @@ export default function CourseFinder() {
   // parent's "hide service fee" simply by viewing through a staff account.
   const isAgentSide = user && ["agent", "sub_agent", "agent_staff"].includes(user.role);
   const isStudent = user?.role === "student";
+  const allowCatalogueBrowsing = Boolean(user && !isStudent);
+  const isCatalogueBrowse = allowCatalogueBrowsing && applicantNationality.context.isSuccess && !applicantNationality.ready;
+  const canLoadPrograms = applicantNationality.ready || isCatalogueBrowse;
+  // A general catalogue read carries no applicant or eligibility parameters.
+  // The application command independently checks the selected student's record.
+  const nationalitySearchParams = applicantNationality.ready ? applicantNationality.params : "";
   const showWishlist = isStudent || !user;
   const canUsePdfMarkup = user && ["super_admin", "admin", "manager", "agent", "sub_agent"].includes(user.role);
   const canUseNegativeMarkup = user && ["super_admin", "admin", "manager"].includes(user.role);
@@ -292,8 +298,8 @@ export default function CourseFinder() {
     const params = new URLSearchParams(window.location.search);
     const pid = params.get("programId");
     const controller = new AbortController();
-    if (pid && /^[1-9][0-9]{0,9}$/.test(pid) && applicantNationality.ready) {
-      const context = new URLSearchParams(applicantNationality.params);
+    if (pid && /^[1-9][0-9]{0,9}$/.test(pid) && canLoadPrograms) {
+      const context = new URLSearchParams(nationalitySearchParams);
       context.set("programId", pid); context.set("limit", "1"); context.set("locale", lang);
       apiFetch(`${BASE_URL}/api/course-finder?${context}`, { signal: controller.signal })
         .then((res: any) => {
@@ -304,13 +310,13 @@ export default function CourseFinder() {
         .catch(() => {});
     }
     return () => controller.abort();
-  }, [lang, applicantNationality.ready, applicantNationality.params]);
+  }, [lang, canLoadPrograms, nationalitySearchParams]);
 
   // Build a query string of just the active filter selections — used both
   // for the program list and (now) for the cascading /filters endpoint so
   // each dropdown narrows itself based on the other selected facets.
   const filterParams = useMemo(() => {
-    const p = new URLSearchParams(applicantNationality.params);
+    const p = new URLSearchParams(nationalitySearchParams);
     if (filters.country.length) p.set("country", filters.country.join(","));
     if (filters.city.length) p.set("city", filters.city.join(","));
     if (filters.universityType.length) p.set("universityType", filters.universityType.join(","));
@@ -322,11 +328,11 @@ export default function CourseFinder() {
     if (debouncedFeeMin) p.set("feeMin", debouncedFeeMin);
     if (debouncedFeeMax) p.set("feeMax", debouncedFeeMax);
     return p.toString();
-  }, [filters, debouncedSearch, debouncedFeeMin, debouncedFeeMax, applicantNationality.params]);
+  }, [filters, debouncedSearch, debouncedFeeMin, debouncedFeeMax, nationalitySearchParams]);
 
   const { data: filterOptions } = useQuery<FilterOptions>({
     queryKey: ["course-finder-filters", filterParams],
-    enabled: applicantNationality.ready,
+    enabled: canLoadPrograms,
     retry: false, // The transport owns the bounded retry/deadline budget.
     queryFn: ({ signal }) => apiFetch(
       `${BASE_URL}/api/course-finder/filters${filterParams ? `?${filterParams}` : ""}`,
@@ -400,7 +406,7 @@ export default function CourseFinder() {
     refetch,
   } = useQuery<CourseFinderPage>({
     queryKey: ["course-finder", queryParams],
-    enabled: applicantNationality.ready,
+    enabled: canLoadPrograms,
     retry: false,
     queryFn: ({ signal }) => apiFetch(`${BASE_URL}/api/course-finder?${queryParams}`, { signal }),
     staleTime: 60_000,
@@ -411,9 +417,9 @@ export default function CourseFinder() {
     placeholderData: undefined,
   });
 
-  const isPending = applicantNationality.ready && programsPending;
-  const programs = applicantNationality.ready ? data?.data ?? [] : [];
-  const meta = applicantNationality.ready ? data?.meta : undefined;
+  const isPending = canLoadPrograms && programsPending;
+  const programs = canLoadPrograms ? data?.data ?? [] : [];
+  const meta = canLoadPrograms ? data?.meta : undefined;
 
   // Prepare only the next page after the current page has settled. This keeps
   // the initial request small while making the common next-page action feel
@@ -485,7 +491,7 @@ export default function CourseFinder() {
       if (
         typeof cachedParams !== "string" ||
         new URLSearchParams(cachedParams).get("locale") !== lang ||
-        ["applicationSearch", "nationalityCode", "studentId", "leadId"].some(key => new URLSearchParams(cachedParams).get(key) !== new URLSearchParams(applicantNationality.params).get(key))
+        ["applicationSearch", "nationalityCode", "studentId", "leadId"].some(key => new URLSearchParams(cachedParams).get(key) !== new URLSearchParams(nationalitySearchParams).get(key))
       ) {
         continue;
       }
@@ -588,6 +594,7 @@ export default function CourseFinder() {
     : null;
 
   async function handleOpenPdfMarkup() {
+    if (!applicantNationality.ready) return;
     setPreparingPdfMarkup(true);
     try {
       const selected = await loadSelectedPrograms();
@@ -607,6 +614,7 @@ export default function CourseFinder() {
   }
 
   async function handleGeneratePdf() {
+    if (!applicantNationality.ready) return;
     if (selectedIds.size === 0) {
       toast({ title: t("courseFinderPage.noProgramsSelected"), description: t("courseFinderPage.noProgramsSelectedDesc"), variant: "destructive" });
       return;
@@ -698,7 +706,8 @@ export default function CourseFinder() {
 
   useEffect(() => {
     setSelectedIds(new Set()); setPage(1); setPdfMarkup(0);
-  }, [applicantNationality.params]);
+    setSelectedProgram(null); setSelectedUniversity(null); setMarkupModalOpen(false);
+  }, [nationalitySearchParams]);
 
   function handleFilterChange(key: keyof Filters, value: any) {
     setFilters(prev => ({ ...prev, [key]: value }));
@@ -821,7 +830,7 @@ export default function CourseFinder() {
           </div>
 
           <div className="grid grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-            <ApplicantNationalityFilter value={applicantNationality} triggerRef={nationalityTrigger} />
+            <ApplicantNationalityFilter value={applicantNationality} allowCatalogueBrowsing={allowCatalogueBrowsing} triggerRef={nationalityTrigger} />
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">{t("courseFinderPage.country")}</Label>
               <MultiSelectFilter
@@ -990,7 +999,7 @@ export default function CourseFinder() {
                       setPdfMarkup(0);
                     }}>{t("agentStudents.clearSelection")}</Button>
                   </BulkSelectionBar>
-                  {selectedIds.size > 0 && (
+                  {selectedIds.size > 0 && applicantNationality.ready && (
                     <>
                       {canUsePdfMarkup && !effectiveForceHideServiceFee && !hideServiceFee && (
                         <Button
@@ -1078,7 +1087,16 @@ export default function CourseFinder() {
           </div>
         </div>
 
-        {!applicantNationality.ready ? (
+        {isCatalogueBrowse && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 px-4 py-2.5">
+            <p className="text-sm text-muted-foreground" role="status">{t("applicantSearch.catalogueHint")}</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => {
+              nationalityTrigger.current?.focus();
+              nationalityTrigger.current?.click();
+            }}>{t("applicantSearch.choose")}</Button>
+          </div>
+        )}
+        {!canLoadPrograms ? (
           <div className="rounded-2xl border bg-card p-8 text-center">
             <p role="status" className="text-sm text-muted-foreground">
               {t(applicantNationality.context.isError ? "applicantSearch.error" : applicantNationality.context.isPending ? "common.loading" : "applicantSearch.explanation")}
@@ -1219,7 +1237,7 @@ export default function CourseFinder() {
         showCommission={!!showCommission}
       />}
 
-      {canUsePdfMarkup && !effectiveForceHideServiceFee && markupModalOpen && (
+      {applicantNationality.ready && canUsePdfMarkup && !effectiveForceHideServiceFee && markupModalOpen && (
         <Suspense fallback={null}>
           <LazyPdfMarkupModal
             open={markupModalOpen}

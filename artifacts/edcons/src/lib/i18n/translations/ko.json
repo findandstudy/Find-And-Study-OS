@@ -12070,6 +12070,8 @@
     "reviewDescription": "일부 요건은 상담사의 검토가 필요합니다. 이는 입학 결정이 아닙니다."
   },
   "applicantSearch": {
+    "nationalityNotSet": "국적 미지정",
+    "catalogueHint": "전체 카탈로그를 보고 있습니다. 입학 규정을 적용하려면 지원자의 국적을 선택하세요.",
     "nationality": "국적",
     "choose": "국적 선택",
     "explanation": "먼저 지원자의 국적을 선택하세요. 확인되지 않은 입학 조건은 검토가 필요합니다.",
