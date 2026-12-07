@@ -40,6 +40,7 @@ export function PartnerDocumentIntake() {
   const [policy, setPolicy] = useState<Policy>();
   const [dragging, setDragging] = useState(false);
   const [showDone, setShowDone] = useState(false);
+  const [manualReview, setManualReview] = useState(false);
   const filePicker = useRef<HTMLInputElement>(null);
   const checklist = useRef<HTMLElement>(null);
   const currentAction = useRef(false);
@@ -80,6 +81,8 @@ export function PartnerDocumentIntake() {
   const pending = documents.filter(file => file.state !== "read");
   const currentYear = data?.academicYear;
   const sent = Boolean(data?.submittedAt);
+  const reviewVisible = sent || manualReview || completed.length > 0 || (documents.length > 0 &&
+    (!data?.aiEnabled || documents.every(document => document.state !== "uploaded")));
   const failLabel = (code: string) => {
     if (code === "ONBOARDING_LINK_UNAVAILABLE" || code === "ONBOARDING_NOT_FOUND") return t("This invitation has expired or is unavailable.", "Bu bağlantının süresi dolmuş veya bağlantı geçersiz.");
     if (code === "ONBOARDING_DOCUMENT_LIMIT") return t("The document limit has been reached.", "Belge sınırına ulaşıldı.");
@@ -155,7 +158,8 @@ export function PartnerDocumentIntake() {
         setPolicy(undefined);
         setData(await request<Intake>());
       }
-      checklist.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+      setManualReview(true);
+      requestAnimationFrame(() => checklist.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
       setMessage(readCount + t(" files read. Check the remaining items below.", " belge okundu. Aşağıdaki açık maddeleri inceleyin."));
     });
   }
@@ -272,11 +276,16 @@ export function PartnerDocumentIntake() {
             <h2 className="flex items-center gap-2 text-base font-semibold"><ClipboardCheck className="size-4 text-primary" />{t("Admissions checklist", "Başvuru kontrol listesi")}</h2>
             <p className="text-3xl font-semibold tabular-nums">{completed.length}<span className="text-sm font-normal text-muted-foreground"> / {partnerIntakeFields.length}</span></p>
             <progress className="h-2 w-full accent-emerald-600" aria-label={t("Completed items", "Tamamlanan maddeler")} value={completed.length} max={partnerIntakeFields.length} />
-            <p className="text-sm text-muted-foreground">{toDo.length}{t(" items to complete or check.", " madde yanıt veya kontrol bekliyor.")}</p>
-            <Button type="button" variant="outline" className="w-full" onClick={() => checklist.current?.scrollIntoView({ block: "start", behavior: "smooth" })}>{t("See checklist", "Kontrol listesini gör")} <ArrowDown className="size-4" /></Button>
+            <p className="text-sm text-muted-foreground">{reviewVisible ? toDo.length + t(" items to complete or check.", " madde yanıt veya kontrol bekliyor.") :
+              documents.length ? t("Read the documents to see what is missing.", "Eksikleri görmek için belgeleri okutun.") :
+                t("The checklist will appear here after you add documents.", "Belgeleri ekledikten sonra kontrol listesi burada görünecek.")}</p>
+            {documents.length > 0 && <Button type="button" variant="outline" className="w-full" disabled={Boolean(busy)} onClick={() => {
+              if (!reviewVisible) setManualReview(true);
+              requestAnimationFrame(() => checklist.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+            }}>{reviewVisible ? t("See checklist", "Kontrol listesini gör") : t("Enter answers manually", "Bilgileri elle tamamla")} <ArrowDown className="size-4" /></Button>}
           </aside>
         </div>
-        <section ref={checklist} className="scroll-mt-4 rounded-2xl border bg-card p-5 sm:p-7">
+        {reviewVisible && <section ref={checklist} className="scroll-mt-4 rounded-2xl border bg-card p-5 sm:p-7">
           <h2 className="flex items-center gap-2 text-xl font-semibold"><CalendarDays className="size-5 text-primary" />{t("General admissions information", "Genel başvuru bilgileri")}</h2>
           <p className="mb-5 mt-2 text-sm text-muted-foreground">{t("Answer once for the university. If a rule varies, note the study level, department or semester in the same answer.", "Üniversite için bir kez yanıtlayın. Kural değişiyorsa eğitim seviyesini, alanı veya dönemi aynı yanıtta belirtin.")}</p>
           {toDo.length > 0 && <div className="grid gap-3 lg:grid-cols-2">{toDo.map(field => fieldCard(field, true))}</div>}
@@ -292,7 +301,7 @@ export function PartnerDocumentIntake() {
             <Button variant="outline" disabled={Boolean(busy)} onClick={() => save(false)}>{t("Save draft", "Taslağı kaydet")}</Button>
             <Button disabled={Boolean(busy) || Boolean(toDo.length) || !documents.length} onClick={() => save(true)}>{t("Send to Find & Study", "Find & Study’ye gönder")}<ArrowRight className="size-4 rtl:rotate-180" /></Button>
           </div>}
-        </section>
+        </section>}
       </>}
     </main>
   </div>;

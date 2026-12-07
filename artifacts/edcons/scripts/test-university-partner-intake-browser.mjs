@@ -67,6 +67,7 @@ try {
     });
     await page.goto(origin + "/university-onboarding?mode=documents&lang=" + locale + "#" + token);
     await page.getByText("Synthetic University", { exact: false }).waitFor();
+    assert.equal(await page.locator("#intake-ageLimit").count(),0,"initial screen starts with documents");
     await page.locator("input[type=file]").setInputFiles(["pdf", "docx", "xlsx", "pptx", "jpeg"].map(extension =>
       ({ name: "Admission." + extension, mimeType: "application/octet-stream", buffer: Buffer.from("fixture") })));
     await page.getByText("Admission.jpeg", { exact: true }).waitFor();
