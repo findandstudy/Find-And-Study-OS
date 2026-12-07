@@ -1,3 +1,5 @@
+import { partnerIntakeFields, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
+import { PartnerDocumentIntake, partnerIntakeFieldTitle } from "./PartnerDocumentIntake";
 import { useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Banknote, Check, CircleCheck, ClipboardCheck, FileSpreadsheet, FileText, GraduationCap, Link2, Save, Sparkles, Upload } from "lucide-react";
@@ -20,7 +22,7 @@ type InternalField = BaseField & { current: string | null; source: string | null
 type SetupDocument = { id: string; name: string; type: string; size: number };
 type Answer = { key: string; value: string; source: string };
 type PublicField = BaseField & Answer & { document?: string };
-type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; canPublish?: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null };
+type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; canPublish?: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null; canCollectPartnerDocuments?: boolean; partnerIntake?: PartnerIntakeView | null };
 type PublicData = { university: { name: string }; academicYear: number; revision: number; expiresAt: string; submittedAt: string | null; fields: PublicField[]; choices: OnboardingChoices };
 type WorkbookPreview = { revision: number; changes: { key: string; scope: string; current: string | null; answer: Answer }[] };
 type AiPolicy = { hash: string; providers: { provider: string; model: string }[] };
@@ -113,7 +115,7 @@ function AnswerFields({ field, value, onChange, t, choices, sourceOptional = fal
 }
 
 export function UniversityOnboarding({ universityId, year, onBack }: { universityId: number; year: string; onBack: () => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const queryClient = useQueryClient();
   const queryKey = ["university-onboarding", universityId, year];
   const path = `/api/universities/${universityId}/onboarding/${year}`;
@@ -129,6 +131,7 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
   const [selection, setSelection] = useState<string>();
   const [draft, setDraft] = useState<Answer>();
   const [invitation, setInvitation] = useState("");
+  const [partnerInvitation, setPartnerInvitation] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [workbook, setWorkbook] = useState<WorkbookPreview>();
@@ -160,6 +163,9 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
   const selected = fields.find(field => field.key === selection);
   const view = fields.filter(field => (filter === "all" || field.status === filter) && (!search || `${field.scope} ${t(fieldLabel[field.type])}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())));
   const readableInvitation = invitation && new URL(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/university-onboarding#${invitation}`, window.location.origin).toString();
+  const bulkPath = new URL(import.meta.env.BASE_URL.replace(/\/$/, "") + "/university-onboarding", window.location.origin);
+  bulkPath.searchParams.set("mode", "documents");
+  bulkPath.hash = partnerInvitation;
   const teamLink = new URL(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/staff/university-onboarding/${universityId}/${year}`, window.location.origin).toString();
 
   async function mutate<T = void>(operation: string, body: object, finish?: (payload: T) => void) {
@@ -254,9 +260,37 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
     {query.isPending ? <p role="status">{t("common.loading")}</p> : query.isError || !data ? <p role="alert" className="text-destructive">{problem(query.error, t)}</p> : <>
       <Card className="flex flex-wrap items-start justify-between gap-4 p-4">
         <div className="flex items-start gap-3"><div className="rounded-lg bg-primary/10 p-2 text-primary"><GraduationCap className="size-5" /></div><div><h3 className="text-lg font-semibold">{data.university.name}</h3><p className="text-sm text-muted-foreground">{t("universityOnboarding.title")} · {data.academicYear}–{data.academicYear + 1}</p></div></div>
-        {data.canManage && <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => { void navigator.clipboard.writeText(teamLink).catch(() => setError(t("common.error"))); }}>{t("dashboard.work")} · {t("common.copy")}</Button>{!data.setupDocuments && <><Button variant="outline" onClick={() => setModal("excel")}><FileSpreadsheet className="size-4" />{t("universityOnboarding.excelPreview")}</Button><Button variant="outline" onClick={() => { setError(""); setWorkbook(undefined); setModal("import"); }}>{t("universityOnboarding.workbookImport")}</Button><Button onClick={openRequest} disabled={!!data.publishedAt || requestable.length === 0}><Link2 className="size-4" />{t("universityOnboarding.request")}</Button></>}</div>}
+        {data.canManage && <div className="flex flex-wrap gap-2">{data.canCollectPartnerDocuments && <Button disabled={busy || data.activeLink} onClick={() => void mutate<{ token: string }>("partner-intake/request", {}, response => setPartnerInvitation(response.token))}><Upload className="size-4" />{lang === "tr" ? "Belge toplama bağlantısı" : "Document collection link"}</Button>}<Button variant="outline" onClick={() => { void navigator.clipboard.writeText(teamLink).catch(() => setError(t("common.error"))); }}>{t("dashboard.work")} · {t("common.copy")}</Button>{!data.setupDocuments && <><Button variant="outline" onClick={() => setModal("excel")}><FileSpreadsheet className="size-4" />{t("universityOnboarding.excelPreview")}</Button><Button variant="outline" onClick={() => { setError(""); setWorkbook(undefined); setModal("import"); }}>{t("universityOnboarding.workbookImport")}</Button><Button onClick={openRequest} disabled={!!data.partnerIntake || !!data.publishedAt || requestable.length === 0}><Link2 className="size-4" />{t("universityOnboarding.request")}</Button></>}</div>}
       </Card>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {!!partnerInvitation && <Card className="space-y-3 p-4">
+        <Label htmlFor="partner-document-invitation">{lang === "tr" ? "Üniversitenin belge yükleme bağlantısı" : "University document upload link"}</Label>
+        <Input id="partner-document-invitation" readOnly value={bulkPath.toString()} onFocus={event => event.target.select()} />
+        <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void navigator.clipboard.writeText(bulkPath.toString()).catch(() => setError(t("common.error")))}>{t("common.copy")}</Button>
+          <Button variant="outline" asChild><a href={bulkPath.toString()} target="_blank" rel="noreferrer">{t("common.preview")}</a></Button></div>
+      </Card>}
+      {data.partnerIntake && <Card className="space-y-3 p-4">
+        <h3 className="font-semibold">{lang === "tr" ? "Üniversitenin gönderdiği belgeler ve genel koşullar" : "University documents and general admissions information"}</h3>
+        <p className="text-sm text-muted-foreground">{data.partnerIntake.submittedAt ? t("universityOnboarding.received") : t("universityOnboarding.draft")}</p>
+        <ul className="flex flex-wrap gap-2">{data.partnerIntake.documents.map(document => <li key={document.id}>
+          <a className="inline-flex max-w-full items-center gap-1 break-all rounded-lg border px-3 py-2 text-sm text-primary underline" href={path + "/partner-intake/documents/" + encodeURIComponent(document.id)}>
+            <FileText className="size-4 shrink-0" />{document.name}
+          </a>
+        </li>)}</ul>
+        <dl className="grid gap-3 md:grid-cols-2">{partnerIntakeFields.map(field => {
+          const answer = data.partnerIntake?.answers[field];
+          const findings = data.partnerIntake?.findings[field] ?? [];
+          if (!answer && !findings.length) return null;
+          return <div key={field} className="min-w-0 space-y-2 rounded-lg border p-3 text-sm">
+            <dt className="font-semibold">{partnerIntakeFieldTitle(field, lang === "tr")}</dt>
+            {answer && <dd className="whitespace-pre-wrap break-words">{answer}</dd>}
+            {findings.map(item => <dd key={item.documentId} className="border-s-2 ps-2 text-muted-foreground">
+              <span className="whitespace-pre-wrap break-words">{item.value}</span>
+              <span className="block text-xs">{data.partnerIntake?.documents.find(file => file.id === item.documentId)?.name} · {item.location}</span>
+            </dd>)}
+          </div>;
+        })}</dl>
+      </Card>}
       {data.setupDocuments && <Card className="space-y-3 p-4">
         <h3 className="font-semibold">{t("universityOnboarding.setupDocuments")}</h3>
         {!data.setupDocuments.length && <p className="text-sm text-muted-foreground">{t("universityOnboarding.setupNoDocuments")}</p>}
@@ -295,7 +329,7 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
           <p className="text-sm text-muted-foreground">{data.publishedAt ? new Date(data.publishedAt).toLocaleString() : canConfirmPublication ? t("common.approved") : t("universityOnboarding.incomplete")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {data.activeLink && <Button variant="outline" disabled={busy} onClick={() => void mutate("revoke", {}, () => setInvitation(""))}>{t("universityOnboarding.revoke")}</Button>}
+          {data.activeLink && <Button variant="outline" disabled={busy} onClick={() => void mutate("revoke", {}, () => { setInvitation(""); setPartnerInvitation(""); })}>{t("universityOnboarding.revoke")}</Button>}
           <Button disabled={!canConfirmPublication || busy} onClick={() => {
             setError("");
             setPublishRevision(data.revision);
@@ -410,6 +444,10 @@ const isAdmissionQuestion = (field: PublicField) => field.type === "academicAdmi
 const isFeeQuestion = (field: PublicField) => field.type === "tuitionFee" || field.type === "discountedFee" || field.type === "applicationFee";
 
 export function UniversityPartnerForm() {
+  return new URLSearchParams(window.location.search).get("mode") === "documents" ? <PartnerDocumentIntake /> : <UniversityQuestionForm />;
+}
+
+function UniversityQuestionForm() {
   const { t } = useI18n();
   const [token] = useState(() => location.hash.slice(1));
   const headers = { "X-University-Onboarding-Token": token };

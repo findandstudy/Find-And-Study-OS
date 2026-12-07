@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { and, eq } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
 import XLSX from "xlsx";
+import { partnerIntakeFields } from "@workspace/api-zod/university-partner-intake";
 import { EXAM_DEFAULTS } from "@workspace/api-zod/exams";
 import { GRADE_DEFAULTS } from "@workspace/api-zod/grades";
 import { evaluateProgramEligibility } from "../src/lib/programEligibility";
@@ -146,8 +147,10 @@ try {
     assert.deepEqual(payload.input[0].content[1], { type: "input_file", filename: "student-document.pdf",
       file_data: `data:application/pdf;base64,${Buffer.from(file).toString("base64")}` });
     providerCalls++;
+    const bulk = payload.input[0].content[0].text.includes("GENERAL university admissions rules");
+    const value = bulk ? { findings: [{ field: "languageScores", value: "IELTS Academic 6.5", location: "Page 1" }] } : { value: "4300", page: 1 };
     return Response.json({ status: "completed", output: [{ type: "message", role: "assistant",
-      content: [{ type: "output_text", text: JSON.stringify({ value: "4300", page: 1 }) }] }] });
+      content: [{ type: "output_text", text: JSON.stringify(value) }] }] });
   };
   try {
     Object.assign(process.env, testEnv);
@@ -170,6 +173,55 @@ try {
     assert.deepEqual(await result.json(), { value: "4300", page: 1, document: "test-fees.pdf" });
     assert.equal(providerCalls, 1);
     assert.deepEqual(await state(), before, "AI extraction does not save, approve or publish a proposal");
+    const bulk = publicPath + "/partner-intake";
+    const bulkAdmin = "/api/universities/" + other.id + "/onboarding/2028/partner-intake";
+    await expect(await send(bulkAdmin + "/request", "POST", { revision: 0 }, { session: outsider }), 403, "unassigned staff cannot open bulk intake");
+    const invite = await expect(await send(bulkAdmin + "/request", "POST", { revision: 0 }, { session: admin }), 201, "manager creates document-first invitation");
+    const bulkToken = (await invite.json()).token;
+    const auth = { token: bulkToken };
+    const intakeState = async () => (await expect(await send(bulk, "GET", undefined, auth), 200, "partner can load scoped draft")).json();
+    await expect(await send(publicPath, "GET", undefined, auth), 404, "document-first token cannot open legacy questions");
+    await expect(await send(bulk, "GET", undefined, { token }), 404, "legacy token cannot open document-first intake");
+    const uploadBulk = (revision: number, bytes = file, name = "test-admissions.pdf") => fetch(origin + bulk + "/documents", {
+      method: "PUT", headers: { Origin: origin, "Content-Type": "application/octet-stream", "X-University-Onboarding-Token": bulkToken,
+        "X-Onboarding-Revision": String(revision), "X-Onboarding-Filename": name }, body: Uint8Array.from(bytes).buffer,
+    });
+    const original = await intakeState();
+    assert.deepEqual(original.documents, []);
+    await expect(await uploadBulk(original.revision, file, "fake.xlsx"), 422, "mismatched Office payload rejected");
+    const upload = await expect(await uploadBulk(original.revision), 201, "partner attaches PDF before answering any field");
+    const uploadedRevision = (await upload.json()).revision;
+    await expect(await uploadBulk(original.revision), 409, "stale upload cannot replace a current draft");
+    await expect(await uploadBulk(uploadedRevision), 200, "re-uploading identical bytes is idempotent");
+    const uploaded = await intakeState();
+    const [document] = uploaded.documents;
+    assert.equal(uploaded.documents.length, 1);
+    assert.equal(document.state, "uploaded");
+    assert.equal("key" in document, false);
+    const read = bulk + "/documents/" + document.id + "/read";
+    await expect(await send(read, "POST", { revision: uploaded.revision, policyHash: "0".repeat(64) }, auth), 403, "AI reading needs scoped disclosure");
+    const disclosure = await expect(await send(bulk + "/ai/disclosure", "GET", undefined, auth), 200, "partner sees primary AI provider before sending");
+    const readPolicy = await disclosure.json();
+    assert.deepEqual([readPolicy.provider, readPolicy.model], ["openai", "onboarding-fixture"]);
+    const readInput = { revision: uploaded.revision, policyHash: readPolicy.hash };
+    const analysis = await expect(await send(read, "POST", readInput, auth), 200, "AI places structured source-backed finding in the checklist");
+    const readRevision = (await analysis.json()).revision;
+    assert.equal(providerCalls, 2);
+    await expect(await send(read, "POST", { ...readInput, revision: readRevision }, auth), 200, "reading the same completed file does not resend it");
+    assert.equal(providerCalls, 2);
+    const parsed = await intakeState();
+    assert.deepEqual(parsed.findings.languageScores, [{ value: "IELTS Academic 6.5", documentId: document.id, location: "Page 1" }]);
+    await expect(await send(bulk, "PATCH", { revision: parsed.revision, answers: {}, submit: true }, auth), 422, "incomplete university-wide checklist cannot submit");
+    const answers = Object.fromEntries(partnerIntakeFields.filter(field => field !== "languageScores").map(field => [field, "Synthetic university-wide " + field]));
+    await expect(await send(bulk, "PATCH", { revision: parsed.revision, answers, submit: true }, auth), 200, "complete university package submits without any individual programme rows");
+    const staffReview = await expect(await send(bulkAdmin.replace(/\/partner-intake$/, ""), "GET", undefined, { session: admin }), 200, "staff can review the university package");
+    const overview = await staffReview.json();
+    assert.ok(overview.partnerIntake.submittedAt);
+    assert.equal(overview.partnerIntake.answers.process, "Synthetic university-wide process");
+    await expect(await send(bulkAdmin + "/documents/" + document.id, "GET", undefined, { session: outsider }), 403, "unassigned staff cannot download bulk evidence");
+    await expect(await send(bulkAdmin + "/documents/" + document.id, "GET", undefined, { session: admin }), 200, "manager can download submitted evidence");
+    assert.equal((await db.select().from(programsTable).where(eq(programsTable.id, unrelated.id)))[0].tuitionFee, 2000);
+
   } finally {
     globalThis.fetch = originalFetch;
     for (const [key, value] of Object.entries(previousAiEnv)) {
