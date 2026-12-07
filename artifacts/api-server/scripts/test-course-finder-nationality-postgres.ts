@@ -109,7 +109,12 @@ try {
   const token = payload + "." + createHmac("sha256", getEmbedSigningSecret()).update(payload).digest("base64url");
   const embed = `/api/public/embed/${widget.slug}`;
   x = await get(embed + "/programs?nationalityCode=PK"); check("embed search token gate retained", x.status, 403);
-  x = await get(embed + `/programs?t=${token}`); check("embed mandatory nationality cannot be omitted", x.status, 422);
+  x = await get(embed + "/programs?catalogue=1"); check("embed catalogue also requires a token", x.status, 403);
+  x = await get(embed + `/programs?t=${token}`); check("embed search must declare catalogue or applicant nationality", x.status, 422);
+  x = await get(embed + `/programs?t=${token}&catalogue=1`); check("embed catalogue is available within widget presets", [x.status, x.body.meta?.total], [200, 5]);
+  x = await get(embed + `/filters?t=${token}&catalogue=1`); check("embed catalogue facets include unfiltered widget programmes", [x.status, x.body.universities?.some((u: any) => u.id === ids.reject)], [200, true]);
+  x = await get(embed + `/programs?t=${token}&catalogue=1&applicationSearch=1`); check("ambiguous embed catalogue mode is rejected", x.status, 400);
+  x = await get(embed + `/filters?t=${token}&catalogue=1&nationalityCode=PK`); check("embed catalogue mode rejects a simultaneous nationality", x.status, 400);
   x = await get(embed + `/programs?t=${token}&nationalityCode=PK`); check("embed search shares current exclusion", [x.status, x.body.meta.total], [200, 4]);
   x = await get(embed + `/filters?t=${token}&nationalityCode=PK`); check("embed facets share current exclusion", x.body.universities.some((u: any) => u.id === ids.reject), false);
   x = await get(embed + `/applicant-context?t=${token}&studentId=${owned.id}`); check("embed cannot select arbitrary student context", x.status, 400);
@@ -117,14 +122,16 @@ try {
   const documentSession = createEmbedLeadDocumentSessionToken(getEmbedSigningSecret(), widget.slug, lead.id);
   x = await get(embed + `/applicant-context?t=${token}`, undefined, { "x-embed-document-session": documentSession }); check("signed widget lead nationality reused", [x.status, x.body.nationalityCode, x.body.source], [200, "PK", "lead"]);
   x = await get(embed + `/programs?t=${token}&nationalityCode=TR`, undefined, { "x-embed-document-session": documentSession }); check("widget declaration cannot override signed lead", x.body.data.some((p: any) => p.universityId === ids.reject), false);
+  x = await get(embed + `/programs?t=${token}&catalogue=1`, undefined, { "x-embed-document-session": documentSession }); check("catalogue cannot broaden a verified lead search", [x.status, x.body.meta?.total], [200, 4]);
   await db.update(leadsTable).set({ source: "different-source" }).where(eq(leadsTable.id, lead.id));
   x = await get(embed + `/applicant-context?t=${token}`, undefined, { "x-embed-document-session": documentSession }); check("signed session still binds current widget source", x.status, 403);
+  x = await get(embed + `/programs?t=${token}&catalogue=1`, undefined, { "x-embed-document-session": documentSession }); check("catalogue still rejects stale lead bindings", x.status, 403);
   const htmlResponse = await fetch(origin + embed + `/widget?t=${token}`);
   check("actual widget renders", htmlResponse.status, 200);
   const html = await htmlResponse.text();
   await writeFile("/tmp/nationality-search-widget.html", html);
   for (const script of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(script[1]);
-  check("generated widget has mandatory first nationality control", html.includes('id="ew-f-nationality"') && html.includes("NS.nationality"), true);
+  check("generated widget has first nationality control", html.includes('id="ew-f-nationality"') && html.includes("NS.nationality"), true);
   const catalogResponse = await get("/api/course-finder/applicant-context");
   await writeFile("/tmp/nationality-search-catalog.json", JSON.stringify(catalogResponse.body.countries));
   for (const mode of ["course_finder", "combined", "lead_form", "application_only"] as const) {

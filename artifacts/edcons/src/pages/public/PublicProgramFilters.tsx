@@ -1,8 +1,9 @@
 import { ApplicantNationalityFilter } from "@/components/ApplicantNationalityFilter";
 import type { useApplicantNationality } from "@/hooks/use-applicant-nationality";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Search, SlidersHorizontal, ChevronUp, ChevronDown, Globe2, MapPin, Building2, GraduationCap, BookOpen, Languages, Award, DollarSign, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { MultiSelectFilter } from "@/components/ui/multi-select-filter";
 import { useI18n } from "@/hooks/use-i18n";
 
@@ -29,6 +30,15 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
 }) {
   const { t } = useI18n();
   const [showFilters, setShowFilters] = useState(Boolean(applicantNationality && !applicantNationality.ready));
+  const [openNationality, setOpenNationality] = useState(false);
+  const nationalityTrigger = useRef<HTMLButtonElement>(null);
+  const isCatalogueBrowse = applicantNationality?.context.isSuccess && !applicantNationality.ready;
+  useEffect(() => {
+    if (!openNationality || !showFilters) return;
+    nationalityTrigger.current?.focus();
+    nationalityTrigger.current?.click();
+    setOpenNationality(false);
+  }, [openNationality, showFilters]);
   const panelId = useId();
   const locked = new Set<MultiKey>(universityLocked ? ["country", "city", "universityType", "universityId"] : lockedLocationKeys);
   const allKeys: Array<keyof PublicProgramSelection> = ["country", "city", "universityType", "universityId", "level", "language", "field", "feeMin", "feeMax"];
@@ -67,7 +77,7 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
       <div id={panelId} className="pt-5 space-y-4">
         <div className="h-px bg-gradient-to-r from-transparent via-border/60 to-transparent" />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3">
-          {applicantNationality && <ApplicantNationalityFilter value={applicantNationality} appearance="public" />}
+          {applicantNationality && <ApplicantNationalityFilter value={applicantNationality} appearance="public" allowCatalogueBrowsing triggerRef={nationalityTrigger} />}
           {locationControls.filter(item => !locked.has(item.key)).map(control)}
           {programControls.map(control)}
           <div className="space-y-1.5 min-w-0">
@@ -85,6 +95,13 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
           <button type="button" onClick={onClear} className="inline-flex items-center gap-1.5 text-sm text-destructive/80 hover:text-destructive font-semibold transition-colors bg-destructive/5 hover:bg-destructive/10 px-3 py-1.5 rounded-lg"><X className="w-3.5 h-3.5" aria-hidden="true" />{t("programs.clearFilters")}</button>
         </div>}
       </div>
+    </div>}
+    {isCatalogueBrowse && <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/50 bg-muted/30 px-3 py-2">
+      <p role="status" className="text-sm text-muted-foreground">{t("applicantSearch.catalogueHint")}</p>
+      <Button type="button" variant="outline" size="sm" onClick={() => {
+        setShowFilters(true);
+        setOpenNationality(true);
+      }}>{t("applicantSearch.choose")}</Button>
     </div>}
   </div>;
 }

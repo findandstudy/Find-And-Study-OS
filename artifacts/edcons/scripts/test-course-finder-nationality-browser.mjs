@@ -26,7 +26,7 @@ const catalogueOnlyProgram = { ...program, id: 102, name: "TEST General Catalogu
 const facets = { countries: ["Türkiye"], cities: ["Istanbul"], universityTypes: ["Private"], universities: [{ id: 201, name: program.universityName }], degrees: ["Bachelor"], languages: ["English"], fields: [], feeRange: { min: 10000, max: 10000 } };
 try {
   for (const [role, locale, width, known] of [[null, "en", 1440, false], [null, "tr", 390, false], ["student", "tr", 390, true], ["agent", "ar", 390, false], ["staff", "en", 1440, false], ["super_admin", "en", 1440, false]]) {
-    const canBrowse = !!role && role !== "student";
+    const canBrowse = role !== "student";
     const page = await browser.newPage({ viewport: { width, height: 950 } });
     const errors = [], writes = [], reads = [];
     page.setDefaultTimeout(15000);
@@ -44,10 +44,11 @@ try {
       else if (url.pathname === "/api/course-finder" || url.pathname === "/api/course-finder/filters") {
         assert.equal(url.searchParams.has("enrollmentFee"),false,"removed filter must not survive in outgoing search or facet queries");
         reads.push(url.searchParams);
+        if (!role) assert.equal(url.searchParams.get("scope"), "public");
         const applicantSearch = url.searchParams.get("applicationSearch") === "1";
         if (applicantSearch) assert.equal(url.searchParams.get("nationalityCode"), "PK");
         else {
-          assert.ok(canBrowse, "only advisor surfaces browse with no nationality");
+          assert.ok(canBrowse, "public and advisor surfaces can browse without nationality");
           for (const key of ["applicationSearch", "nationalityCode", "studentId", "leadId"]) assert.equal(url.searchParams.has(key), false);
         }
         const programs = applicantSearch ? [program] : [program, catalogueOnlyProgram];
@@ -123,7 +124,7 @@ try {
       if (canBrowse) {
         await page.getByText(catalogueOnlyProgram.name, { exact: true }).first().waitFor();
         assert.ok(reads.length > 0 && reads.every(params => !params.has("applicationSearch")));
-      } else assert.equal(reads.length, 0, "public search still waits for nationality");
+      } else assert.equal(reads.length, 0, "student search still waits for nationality");
       await chooseNationality("PK");
       await page.getByText(catalogueOnlyProgram.name, { exact: true }).first().waitFor({ state: "hidden" });
       assert.ok(reads.some(params => params.get("applicationSearch") === "1"));
@@ -174,8 +175,18 @@ try {
       if(url.pathname.endsWith("/config"))body={mode,presetFilters:{},lockedFilters:[],hiddenFilters:[]};
       else if(url.pathname.endsWith("/applicant-context"))body={schemaVersion:1,authorizationEffect:"NONE",countries:widgetCountries,nationalityCode:known?"PK":null,source:known?"student":"missing"};
       else if(url.pathname.endsWith("/programs")||url.pathname.endsWith("/filters")) {
-        searches.push(url.searchParams);assert.equal(url.searchParams.get("nationalityCode"),"PK");
-        body=url.pathname.endsWith("/filters")?facets:{data:[program],meta:{total:1,page:1,totalPages:1}};
+        searches.push(url.searchParams);
+        const catalogue = url.searchParams.get("catalogue") === "1";
+        if (catalogue) {
+          assert.equal(known, false);
+          assert.equal(url.searchParams.has("applicationSearch"), false);
+          assert.equal(url.searchParams.has("nationalityCode"), false);
+        } else {
+          assert.equal(url.searchParams.get("applicationSearch"), "1");
+          assert.equal(url.searchParams.get("nationalityCode"), "PK");
+        }
+        const data = catalogue ? [program, catalogueOnlyProgram] : [program];
+        body = url.pathname.endsWith("/filters") ? facets : {data,meta:{total:data.length,page:1,totalPages:1}};
       } else {await route.abort();return;}
       assert.equal(route.request().method(),"GET");assert.equal(url.searchParams.get("t"),"TEST_ONLY","widget access-token transport is preserved");
       await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(body)});
@@ -188,9 +199,14 @@ try {
     if(known) {
       assert.equal(await trigger.isDisabled(),true);await frame.getByText(program.name,{exact:true}).first().waitFor();assert.equal(await menu.isHidden(),true);
     } else {
-      assert.equal(searches.length,0);const emptyLabel=await trigger.innerText();
+      await frame.getByText(catalogueOnlyProgram.name, {exact:true}).first().waitFor();
+      assert.ok(searches.length > 0 && searches.every(params => params.get("catalogue") === "1"));
+      assert.equal(await trigger.getAttribute("aria-required"), "false");
+      const initialReads = searches.length;
+      const emptyLabel = await trigger.innerText();
+      assert.equal(emptyLabel, locale === "ar" ? "الجنسية غير محددة" : "Nationality not set");
       const closedBg=await trigger.evaluate(e=>getComputedStyle(e).backgroundColor);
-      await trigger.click();await menu.waitFor({state:"visible"});
+      await frame.locator("#ew-choose-nationality").click();await menu.waitFor({state:"visible"});
       assert.equal(await trigger.evaluate(e=>getComputedStyle(e).backgroundColor),closedBg);
       assert.equal(await frame.locator('.ew-nationality-option').count(),widgetCountries.length+1);
       assert.equal(await frame.locator('.ew-nationality-option[aria-selected=true]').count(),0,"empty selection has no selected row");
@@ -198,16 +214,21 @@ try {
       assert.equal(await frame.locator('img[src="/xss-probe"]').count(),0);
       const appearance=await input.evaluate(e=>({outline:getComputedStyle(e).outlineStyle,height:e.getBoundingClientRect().height,shadow:getComputedStyle(e).boxShadow}));
       assert.equal(appearance.outline,"none");assert.equal(appearance.height,28);assert.notEqual(appearance.shadow,"none");
-      await input.fill("zzzz-no-result");assert.equal(await frame.locator('.ew-nationality-empty').isVisible(),true);assert.equal(searches.length,0,"search does not issue program or provider requests");
+      await input.fill("zzzz-no-result");assert.equal(await frame.locator('.ew-nationality-empty').isVisible(),true);assert.equal(searches.length,initialReads,"search does not issue program or provider requests");
       await input.press("Escape");assert.equal(await menu.isHidden(),true);assert.equal(await trigger.evaluate(e=>document.activeElement===e),true);
       await trigger.press("ArrowDown");await menu.waitFor({state:"visible"});await input.fill("PK");assert.equal(await frame.locator('.ew-nationality-option').count(),1);
       await input.press("ArrowDown");await input.press("ArrowUp");
       const box=await menu.evaluate(e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:innerWidth,height:innerHeight}});
       assert.ok(box.left>=0&&box.right<=box.width+1&&box.top>=0&&box.bottom<=box.height+1,"iframe menu is not clipped");
-      await input.press("Enter");await frame.getByText(program.name,{exact:true}).first().waitFor();assert.ok(searches.length>0);
+      await input.press("Enter");await frame.getByText(program.name,{exact:true}).first().waitFor();
+      await frame.getByText(catalogueOnlyProgram.name,{exact:true}).first().waitFor({state:"hidden"});
+      assert.ok(searches.some(params => params.get("applicationSearch") === "1"));
+      assert.equal(await frame.locator("#ew-choose-nationality").count(),0);
       await trigger.click();await input.fill("PK");assert.equal(await frame.locator('.ew-nationality-option[aria-selected=true] .ew-nationality-marker svg').count(),1,"only a real selected country is ticked");
       await page.screenshot({path:`/tmp/course-finder-nationality-browser/widget-${mode}-${locale}-${width}-selected.png`,fullPage:true});
-      await input.fill(emptyLabel);await input.press("Enter");await frame.locator('.ew-empty').waitFor();assert.equal(await frame.getByText(program.name,{exact:true}).count(),0,"clearing restores mandatory nationality gate");
+      await input.fill(emptyLabel);await input.press("Enter");
+      await frame.getByText(catalogueOnlyProgram.name,{exact:true}).first().waitFor();
+      assert.equal(await frame.locator("#ew-choose-nationality").isVisible(),true);
       await trigger.click();await frame.locator('#ew-app').click({position:{x:2,y:2}});assert.equal(await menu.isHidden(),true,"outside click closes menu");
       await trigger.click();await input.press("Tab");assert.equal(await menu.isHidden(),true,"keyboard focus is not trapped");
     }

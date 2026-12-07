@@ -6,7 +6,9 @@ const copy = {
     "profile": "مأخوذة من ملف الطالب. يمكن تغيير الجنسية في ملفي.",
     "error": "تعذر تحميل بيانات المتقدم.",
     "record": "تُستخدم الجنسية المسجلة في بيانات العميل المحتمل.",
-    "allNationalities": "جميع الجنسيات"
+    "allNationalities": "جميع الجنسيات",
+    "nationalityNotSet": "الجنسية غير محددة",
+    "catalogueHint": "يُعرض الكتالوج العام. اختر جنسية المتقدم لتطبيق قواعد القبول."
   },
   "bn": {
     "nationality": "জাতীয়তা",
@@ -15,7 +17,9 @@ const copy = {
     "profile": "শিক্ষার্থীর প্রোফাইল থেকে নেওয়া। আমার প্রোফাইলে জাতীয়তা পরিবর্তন করুন।",
     "error": "আবেদনকারীর তথ্য লোড করা যায়নি।",
     "record": "যোগাযোগের রেকর্ডের জাতীয়তা ব্যবহার করা হচ্ছে।",
-    "allNationalities": "সকল জাতীয়তা"
+    "allNationalities": "সকল জাতীয়তা",
+    "nationalityNotSet": "জাতীয়তা নির্ধারিত নয়",
+    "catalogueHint": "সাধারণ ক্যাটালগ দেখানো হচ্ছে। ভর্তির নিয়ম প্রয়োগ করতে আবেদনকারীর জাতীয়তা বেছে নিন।"
   },
   "en": {
     "nationality": "Nationality",
@@ -24,7 +28,9 @@ const copy = {
     "profile": "Taken from the student profile. Change nationality in My Profile.",
     "error": "Applicant context could not be loaded.",
     "record": "Using nationality from the lead record.",
-    "allNationalities": "All Nationalities"
+    "allNationalities": "All Nationalities",
+    "nationalityNotSet": "Nationality not set",
+    "catalogueHint": "Browsing the general catalogue. Choose the applicant’s nationality to apply admission rules."
   },
   "es": {
     "nationality": "Nacionalidad",
@@ -33,7 +39,9 @@ const copy = {
     "profile": "Del perfil del estudiante. Cambie la nacionalidad en Mi perfil.",
     "error": "No se pudo cargar el contexto del solicitante.",
     "record": "Se utiliza la nacionalidad del registro del contacto.",
-    "allNationalities": "Todas las nacionalidades"
+    "allNationalities": "Todas las nacionalidades",
+    "nationalityNotSet": "Nacionalidad sin indicar",
+    "catalogueHint": "Se muestra el catálogo general. Selecciona la nacionalidad del solicitante para aplicar los requisitos de admisión."
   },
   "fa": {
     "nationality": "ملیت",
@@ -42,7 +50,9 @@ const copy = {
     "profile": "از نمایه دانشجو گرفته شده است. ملیت را در نمایه من تغییر دهید.",
     "error": "اطلاعات متقاضی بارگیری نشد.",
     "record": "ملیت ثبت‌شده در پرونده مخاطب استفاده می‌شود.",
-    "allNationalities": "همه ملیت‌ها"
+    "allNationalities": "همه ملیت‌ها",
+    "nationalityNotSet": "ملیت مشخص نشده",
+    "catalogueHint": "فهرست عمومی نمایش داده می‌شود. برای اعمال شرایط پذیرش، ملیت متقاضی را انتخاب کنید."
   },
   "fr": {
     "nationality": "Nationalité",
@@ -51,7 +61,9 @@ const copy = {
     "profile": "Issue du profil étudiant. Modifiez la nationalité dans Mon profil.",
     "error": "Impossible de charger les informations du candidat.",
     "record": "La nationalité du dossier prospect est utilisée.",
-    "allNationalities": "Toutes les nationalités"
+    "allNationalities": "Toutes les nationalités",
+    "nationalityNotSet": "Nationalité non renseignée",
+    "catalogueHint": "Le catalogue général est affiché. Sélectionnez la nationalité du candidat pour appliquer les règles d’admission."
   },
   "hi": {
     "nationality": "राष्ट्रीयता",
@@ -60,7 +72,9 @@ const copy = {
     "profile": "छात्र प्रोफ़ाइल से लिया गया। मेरी प्रोफ़ाइल में राष्ट्रीयता बदलें।",
     "error": "आवेदक की जानकारी लोड नहीं हो सकी।",
     "record": "संपर्क रिकॉर्ड की राष्ट्रीयता उपयोग की जा रही है।",
-    "allNationalities": "सभी राष्ट्रीयताएँ"
+    "allNationalities": "सभी राष्ट्रीयताएँ",
+    "nationalityNotSet": "राष्ट्रीयता दर्ज नहीं है",
+    "catalogueHint": "सामान्य कैटलॉग दिखाया जा रहा है। प्रवेश नियम लागू करने के लिए आवेदक की राष्ट्रीयता चुनें।"
   },
   "id": {
     "nationality": "Kewarganegaraan",
@@ -69,7 +83,9 @@ const copy = {
     "profile": "Dari profil siswa. Ubah kewarganegaraan di Profil Saya.",
     "error": "Data pemohon tidak dapat dimuat.",
     "record": "Menggunakan kewarganegaraan dari catatan calon siswa.",
-    "allNationalities": "Semua kewarganegaraan"
+    "allNationalities": "Semua kewarganegaraan",
+    "nationalityNotSet": "Kewarganegaraan belum dipilih",
+    "catalogueHint": "Katalog umum ditampilkan. Pilih kewarganegaraan pemohon untuk menerapkan ketentuan penerimaan."
   },
   "it": {
     "nationality": "Nazionalità",
@@ -78,7 +94,9 @@ const copy = {
     "profile": "Dal profilo dello studente. Modifica la nazionalità in Il mio profilo.",
     "error": "Impossibile caricare i dati del candidato.",
     "record": "Viene usata la nazionalità del contatto.",
-    "allNationalities": "Tutte le nazionalità"
+    "allNationalities": "Tutte le nazionalità",
+    "nationalityNotSet": "Nazionalità non indicata",
+    "catalogueHint": "È visualizzato il catalogo generale. Seleziona la nazionalità del candidato per applicare le regole di ammissione."
   },
   "kk": {
     "nationality": "Азаматтық",
@@ -87,7 +105,9 @@ const copy = {
     "profile": "Студент профилінен алынды. Азаматтықты Менің профилім бөлімінде өзгертіңіз.",
     "error": "Өтініш берушінің ақпараты жүктелмеді.",
     "record": "Лид жазбасындағы азаматтық қолданылады.",
-    "allNationalities": "Барлық азаматтықтар"
+    "allNationalities": "Барлық азаматтықтар",
+    "nationalityNotSet": "Азаматтығы көрсетілмеген",
+    "catalogueHint": "Жалпы каталог көрсетілуде. Қабылдау ережелерін қолдану үшін талапкердің азаматтығын таңдаңыз."
   },
   "ko": {
     "nationality": "국적",
@@ -96,7 +116,9 @@ const copy = {
     "profile": "학생 프로필에서 가져왔습니다. 내 프로필에서 국적을 변경하세요.",
     "error": "지원자 정보를 불러올 수 없습니다.",
     "record": "잠재 고객 기록의 국적을 사용합니다.",
-    "allNationalities": "모든 국적"
+    "allNationalities": "모든 국적",
+    "nationalityNotSet": "국적 미지정",
+    "catalogueHint": "전체 카탈로그를 보고 있습니다. 입학 규정을 적용하려면 지원자의 국적을 선택하세요."
   },
   "ky": {
     "nationality": "Жарандык",
@@ -105,7 +127,9 @@ const copy = {
     "profile": "Студенттин профилинен алынды. Жарандыкты Менин профилим бөлүмүндө өзгөртүңүз.",
     "error": "Арыз ээсинин маалыматы жүктөлгөн жок.",
     "record": "Лид жазуусундагы жарандык колдонулат.",
-    "allNationalities": "Бардык жарандыктар"
+    "allNationalities": "Бардык жарандыктар",
+    "nationalityNotSet": "Жарандыгы көрсөтүлгөн эмес",
+    "catalogueHint": "Жалпы каталог көрсөтүлүүдө. Кабыл алуу эрежелерин колдонуу үчүн талапкердин жарандыгын тандаңыз."
   },
   "ne": {
     "nationality": "राष्ट्रियता",
@@ -114,7 +138,9 @@ const copy = {
     "profile": "विद्यार्थी प्रोफाइलबाट लिइएको। मेरो प्रोफाइलमा राष्ट्रियता परिवर्तन गर्नुहोस्।",
     "error": "आवेदकको जानकारी लोड भएन।",
     "record": "सम्पर्क रेकर्डको राष्ट्रियता प्रयोग भइरहेको छ।",
-    "allNationalities": "सबै राष्ट्रियता"
+    "allNationalities": "सबै राष्ट्रियता",
+    "nationalityNotSet": "राष्ट्रियता तोकिएको छैन",
+    "catalogueHint": "सामान्य सूची देखाइएको छ। भर्नाका नियम लागू गर्न आवेदकको राष्ट्रियता छान्नुहोस्।"
   },
   "pt": {
     "nationality": "Nacionalidade",
@@ -123,7 +149,9 @@ const copy = {
     "profile": "Do perfil do estudante. Altere a nacionalidade em Meu perfil.",
     "error": "Não foi possível carregar os dados do candidato.",
     "record": "É utilizada a nacionalidade do registro do contato.",
-    "allNationalities": "Todas as nacionalidades"
+    "allNationalities": "Todas as nacionalidades",
+    "nationalityNotSet": "Nacionalidade não indicada",
+    "catalogueHint": "O catálogo geral está a ser mostrado. Selecione a nacionalidade do candidato para aplicar as regras de admissão."
   },
   "ru": {
     "nationality": "Гражданство",
@@ -132,7 +160,9 @@ const copy = {
     "profile": "Из профиля студента. Изменить гражданство можно в разделе «Мой профиль».",
     "error": "Не удалось загрузить данные заявителя.",
     "record": "Используется гражданство из записи лида.",
-    "allNationalities": "Все гражданства"
+    "allNationalities": "Все гражданства",
+    "nationalityNotSet": "Гражданство не указано",
+    "catalogueHint": "Показан общий каталог. Выберите гражданство абитуриента, чтобы применить правила приёма."
   },
   "tg": {
     "nationality": "Шаҳрвандӣ",
@@ -141,7 +171,9 @@ const copy = {
     "profile": "Аз профили донишҷӯ гирифта шудааст. Шаҳрвандиро дар Профили ман тағйир диҳед.",
     "error": "Маълумоти довталаб бор нашуд.",
     "record": "Шаҳрвандӣ аз сабти лид истифода мешавад.",
-    "allNationalities": "Ҳамаи шаҳрвандӣ"
+    "allNationalities": "Ҳамаи шаҳрвандӣ",
+    "nationalityNotSet": "Шаҳрвандӣ нишон дода нашудааст",
+    "catalogueHint": "Феҳристи умумӣ нишон дода мешавад. Барои татбиқи қоидаҳои қабул шаҳрвандии довталабро интихоб кунед."
   },
   "tk": {
     "nationality": "Raýatlyk",
@@ -150,7 +182,9 @@ const copy = {
     "profile": "Talybyň profilinden alyndy. Raýatlygy Meniň profilim bölüminde üýtgediň.",
     "error": "Ýüz tutýanyň maglumatlary ýüklenmedi.",
     "record": "Lid ýazgysyndaky raýatlyk ulanylýar.",
-    "allNationalities": "Ähli raýatlyklar"
+    "allNationalities": "Ähli raýatlyklar",
+    "nationalityNotSet": "Raýatlyk görkezilmedi",
+    "catalogueHint": "Umumy katalog görkezilýär. Kabul ediş düzgünlerini ulanmak üçin dalaşgäriň raýatlygyny saýlaň."
   },
   "tr": {
     "nationality": "Uyruk",
@@ -159,7 +193,9 @@ const copy = {
     "profile": "Öğrenci profilinden alındı. Uyruğu My Profile bölümünden değiştirebilirsiniz.",
     "error": "Başvuran bilgisi yüklenemedi.",
     "record": "Lead kaydındaki uyruk kullanılıyor.",
-    "allNationalities": "Tüm Uyruklar"
+    "allNationalities": "Tüm Uyruklar",
+    "nationalityNotSet": "Uyruk belirtilmedi",
+    "catalogueHint": "Genel katalog gösteriliyor. Kabul kurallarını uygulamak için adayın uyruğunu seçin."
   },
   "uk": {
     "nationality": "Громадянство",
@@ -168,7 +204,9 @@ const copy = {
     "profile": "З профілю студента. Змінити громадянство можна в розділі «Мій профіль».",
     "error": "Не вдалося завантажити дані заявника.",
     "record": "Використовується громадянство із запису ліда.",
-    "allNationalities": "Усі громадянства"
+    "allNationalities": "Усі громадянства",
+    "nationalityNotSet": "Громадянство не вказано",
+    "catalogueHint": "Показано загальний каталог. Оберіть громадянство вступника, щоб застосувати правила прийому."
   },
   "ur": {
     "nationality": "قومیت",
@@ -177,7 +215,9 @@ const copy = {
     "profile": "طالب علم کے پروفائل سے لیا گیا۔ قومیت میرا پروفائل میں تبدیل کریں۔",
     "error": "درخواست گزار کی معلومات لوڈ نہیں ہو سکیں۔",
     "record": "ممکنہ طالب علم کے ریکارڈ کی قومیت استعمال ہو رہی ہے۔",
-    "allNationalities": "تمام قومیتیں"
+    "allNationalities": "تمام قومیتیں",
+    "nationalityNotSet": "قومیت درج نہیں ہے",
+    "catalogueHint": "عمومی کیٹلاگ دکھایا جا رہا ہے۔ داخلے کے قواعد لاگو کرنے کے لیے درخواست دہندہ کی قومیت منتخب کریں۔"
   },
   "uz": {
     "nationality": "Fuqarolik",
@@ -186,7 +226,9 @@ const copy = {
     "profile": "Talaba profilidan olingan. Fuqarolikni Mening profilim bo‘limida o‘zgartiring.",
     "error": "Ariza beruvchi ma’lumotlari yuklanmadi.",
     "record": "Lid yozuvidagi fuqarolik ishlatilmoqda.",
-    "allNationalities": "Barcha fuqaroliklar"
+    "allNationalities": "Barcha fuqaroliklar",
+    "nationalityNotSet": "Fuqarolik ko‘rsatilmagan",
+    "catalogueHint": "Umumiy katalog ko‘rsatilmoqda. Qabul qoidalarini qo‘llash uchun abituriyent fuqaroligini tanlang."
   },
   "vi": {
     "nationality": "Quốc tịch",
@@ -195,7 +237,9 @@ const copy = {
     "profile": "Lấy từ hồ sơ học sinh. Đổi quốc tịch trong Hồ sơ của tôi.",
     "error": "Không thể tải thông tin người nộp đơn.",
     "record": "Sử dụng quốc tịch từ hồ sơ khách hàng tiềm năng.",
-    "allNationalities": "Tất cả quốc tịch"
+    "allNationalities": "Tất cả quốc tịch",
+    "nationalityNotSet": "Chưa chọn quốc tịch",
+    "catalogueHint": "Đang hiển thị danh mục chung. Chọn quốc tịch của ứng viên để áp dụng quy định tuyển sinh."
   },
   "zh": {
     "nationality": "国籍",
@@ -204,7 +248,9 @@ const copy = {
     "profile": "来自学生档案。请在“我的档案”中修改国籍。",
     "error": "无法加载申请人信息。",
     "record": "使用线索记录中的国籍。",
-    "allNationalities": "所有国籍"
+    "allNationalities": "所有国籍",
+    "nationalityNotSet": "未指定国籍",
+    "catalogueHint": "当前显示完整目录。请选择申请人的国籍以应用录取规则。"
   }
 };
 export function applicantSearchCopy(locale: string) { return Object.hasOwn(copy, locale) ? copy[locale as keyof typeof copy] : copy.en; }

@@ -1505,6 +1505,19 @@ async function embedApplicantContext(req: import("express").Request, slug: strin
   return { ...context, nationalityCode: known ?? context.nationalityCode, source: known ? "lead" as const : context.source };
 }
 
+async function embedNationalityScope(req: import("express").Request, widget: typeof embedWidgetsTable.$inferSelect) {
+  const catalogue = req.query.catalogue;
+  if (catalogue !== undefined && (
+    catalogue !== "1" || !["course_finder", "combined"].includes(widget.mode) ||
+    req.query.applicationSearch !== undefined || req.query.nationalityCode !== undefined
+  )) throw new NationalitySearchError(400, "INVALID_APPLICATION_SEARCH_MODE");
+  const context = await embedApplicantContext(req, widget.slug);
+  // Explicit informational reads keep the widget scope. A verified applicant
+  // on this request always retains their nationality restrictions.
+  if (catalogue === "1" && !context.nationalityCode) return null;
+  return courseFinderNationalityScope(req, true, context);
+}
+
 router.get("/public/embed/:slug/applicant-context", async (req, res): Promise<void> => {
   const slug = String(req.params.slug);
   const [widget] = await db.select().from(embedWidgetsTable).where(and(eq(embedWidgetsTable.slug, slug), eq(embedWidgetsTable.isActive, true)));
@@ -1540,7 +1553,7 @@ router.get("/public/embed/:slug/programs", async (req, res): Promise<void> => {
   const offset = (pageNum - 1) * limitNum;
 
   let nationalityScope: Awaited<ReturnType<typeof courseFinderNationalityScope>>;
-  try { nationalityScope = await courseFinderNationalityScope(req, true, await embedApplicantContext(req, slug)); }
+  try { nationalityScope = await embedNationalityScope(req, widget); }
   catch (error) {
     if (error instanceof NationalitySearchError) { res.status(error.status).json({ error: error.code }); return; }
     res.status(500).json({ error: "APPLICANT_CONTEXT_UNAVAILABLE" }); return;
@@ -1667,7 +1680,7 @@ router.get("/public/embed/:slug/filters", async (req, res): Promise<void> => {
     const presetFilters = (widget.presetFilters || {}) as Record<string, any>;
     const universityScope = resolveEmbedUniversityScope(presetFilters);
     const userParams = req.query as Record<string, string | undefined>;
-    const nationalityScope = await courseFinderNationalityScope(req, true, await embedApplicantContext(req, slug));
+    const nationalityScope = await embedNationalityScope(req, widget);
     const join = eq(programsTable.universityId, universitiesTable.id);
 
     type FacetKey = "country" | "city" | "universityType" | "universityId" | "level" | "language" | "field" | "fee";
@@ -4266,6 +4279,8 @@ body{font-family:${fontFamily};background:transparent;color:#1f2937;line-height:
 .ew-nationality-empty{padding:8px 12px;text-align:center;color:#64748b;font-size:12px}
 
 .ew-results-info{font-size:0.875rem;color:#64748b;margin-bottom:12px}
+.ew-catalogue-hint{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:0 0 12px;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;color:#475569;font-size:12px}
+.ew-catalogue-hint button{padding:4px 8px;font-size:12px}
 .ew-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:20px;margin-bottom:20px}
 .ew-card{border:1px solid rgba(226,232,240,.7);border-radius:16px;background:#fff;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 1px 3px rgba(0,0,0,.04);transition:box-shadow .25s,transform .25s,border-color .25s}
 .ew-card:hover{box-shadow:0 12px 28px rgba(37,99,235,.10);transform:translateY(-4px);border-color:rgba(37,99,235,.25)}
@@ -4500,7 +4515,7 @@ var TOKEN=(typeof URLSearchParams!=='undefined'?(new URLSearchParams(window.loca
 // Append token to API call URLs so the server can verify access without relying
 // on Origin/Referer headers (which reflect the iframe's own api-server origin).
 function addToken(u){if(!TOKEN)return u;var sep=u.indexOf('?')>=0?'&':'?';return u+sep+'t='+encodeURIComponent(TOKEN);}
-var config=null, filters=null, programs=[], meta={}, currentPage=1;
+var config=null, filters={}, programs=[], meta={}, currentPage=1, programmesFailed=false;
 var applicantContext={countries:[],nationalityCode:null,source:'missing'}, applicantNationality='', searchRevision=0;
 var NS=${JSON.stringify(applicantSearchCopy(locale)).replace(/</g, "\\u003c")};
 function nationalityFormDefaults(){var country=(applicantContext.countries||[]).find(function(c){return c.code===applicantNationality;});return country?{nationality:country.name}:{};}
@@ -5125,8 +5140,10 @@ function init(){
 
 function buildUserFilterParams(){
   var params=new URLSearchParams();
-  params.set("applicationSearch","1");
-  if(applicantNationality)params.set("nationalityCode",applicantNationality);
+  if(applicantNationality){
+    params.set("applicationSearch","1");
+    params.set("nationalityCode",applicantNationality);
+  }else params.set("catalogue","1");
   var pf=config.presetFilters||{};
   Object.keys(userFilters).forEach(function(k){
     if(!pf[k]&&userFilters[k]) params.set(k,userFilters[k]);
@@ -5167,14 +5184,28 @@ function pruneStaleSelections(){
 function loadPrograms(){
   var revision=++searchRevision;
   if(MODE==='lead_form'||MODE==='application_only'){render(false);return;}
-  if((MODE==='combined'||MODE==='course_finder')&&!applicantNationality){programs=[];meta={total:0};filters={};render(false);return;}
   var params=buildUserFilterParams();
   params.set('page',currentPage);
   params.set('limit','12');
 
+  programmesFailed=false;
+  function fetchProgramPage(query){
+    return fetchJSON(API+'/programs?'+query.toString()).then(function(res){
+      if(revision!==searchRevision)return;
+      programmesFailed=false;
+      programs=res.data;
+      meta=res.meta;
+    }).catch(function(){
+      if(revision!==searchRevision)return;
+      programmesFailed=true;
+      programs=[];
+      meta={};
+    });
+  }
+
   render(true);
   Promise.all([
-    fetchJSON(API+'/programs?'+params.toString()).then(function(res){if(revision===searchRevision){programs=res.data;meta=res.meta;}}).catch(function(){}),
+    fetchProgramPage(params),
     loadFilters(revision)
   ]).then(function(results){
     if(revision!==searchRevision||!results[1])return;
@@ -5184,7 +5215,7 @@ function loadPrograms(){
     var retryParams=buildUserFilterParams();
     retryParams.set('page',currentPage);
     retryParams.set('limit','12');
-    return fetchJSON(API+'/programs?'+retryParams.toString()).then(function(res){if(revision===searchRevision){programs=res.data;meta=res.meta;}}).catch(function(){});
+    return fetchProgramPage(retryParams);
   }).then(function(){
     if(revision===searchRevision)render(false);
   });
@@ -5196,10 +5227,13 @@ function render(loading){
 
   if(MODE!=='application_only'&&MODE!=='lead_form'){
     html+=renderFilters();
+    if(!applicantNationality)html+='<div class="ew-catalogue-hint"><span role="status">'+esc(NS.catalogueHint)+'</span><button type="button" class="ew-btn-back" id="ew-choose-nationality">'+esc(NS.choose)+'</button></div>';
     if(loading){
       html+='<div class="ew-skeleton">';
       for(var i=0;i<6;i++)html+='<div class="ew-skeleton-card"></div>';
       html+='</div>';
+    } else if(programmesFailed){
+      html+='<div class="ew-empty"><p role="alert">Unable to load programs</p><button type="button" class="ew-btn-back" id="ew-retry-programs">Retry</button></div>';
     } else {
       html+='<div class="ew-results-info">'+meta.total+' program'+(meta.total!==1?'s':'')+' found</div>';
       if(programs.length===0){
@@ -5231,10 +5265,10 @@ function renderFilters(){
   var h='<div class="ew-filters">';
   var nationalityLocked=applicantContext.source==='student'||applicantContext.source==='lead';
   var nationalityChoice=(applicantContext.countries||[]).find(function(c){return c.code===applicantNationality;});
-  h+='<div class="ew-filter-group" data-applicant-nationality><label class="ew-nationality-label" id="ew-nationality-label" for="ew-f-nationality"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22V3m0 1c5-4 11 4 16 0v12c-5 4-11-4-16 0"/></svg>'+esc(NS.nationality)+' <span aria-hidden="true" style="color:#ef172f">*</span></label>';
-  h+='<div class="ew-nationality-control"><button type="button" id="ew-f-nationality" class="ew-nationality-trigger" role="combobox" aria-required="true" aria-expanded="false" aria-controls="ew-nationality-options" aria-labelledby="ew-nationality-label" aria-describedby="ew-nationality-description" data-has-value="'+(!!applicantNationality)+'"'+(nationalityLocked?' disabled':'')+'><span>'+esc(nationalityChoice?nationalityChoice.name:NS.allNationalities)+'</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button>';
+  h+='<div class="ew-filter-group" data-applicant-nationality><label class="ew-nationality-label" id="ew-nationality-label" for="ew-f-nationality"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22V3m0 1c5-4 11 4 16 0v12c-5 4-11-4-16 0"/></svg>'+esc(NS.nationality)+'</label>';
+  h+='<div class="ew-nationality-control"><button type="button" id="ew-f-nationality" class="ew-nationality-trigger" role="combobox" aria-required="false" aria-expanded="false" aria-controls="ew-nationality-options" aria-labelledby="ew-nationality-label" aria-describedby="ew-nationality-description" data-has-value="'+(!!applicantNationality)+'"'+(nationalityLocked?' disabled':'')+'><span>'+esc(nationalityChoice?nationalityChoice.name:NS.nationalityNotSet)+'</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button>';
   h+='<div class="ew-nationality-menu" id="ew-nationality-menu" hidden><div class="ew-nationality-search-wrap"><input type="text" id="ew-nationality-search" class="ew-nationality-search" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="ew-nationality-options" aria-labelledby="ew-nationality-label" autocomplete="off"></div><div id="ew-nationality-options" class="ew-nationality-options" role="listbox" aria-labelledby="ew-nationality-label"></div></div></div>';
-  h+='<small id="ew-nationality-description"'+(nationalityLocked?'':' style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0"')+'>'+esc(applicantContext.source==='student'?NS.profile:applicantContext.source==='lead'?NS.record:NS.explanation)+'</small></div>';
+  h+='<small id="ew-nationality-description"'+(nationalityLocked?'':' style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0"')+'>'+esc(applicantContext.source==='student'?NS.profile:applicantContext.source==='lead'?NS.record:NS.catalogueHint)+'</small></div>';
 
   h+='<div class="ew-filter-group" style="min-width:200px"><label>Search</label><input type="text" id="ew-search" placeholder="Search programs..." value="'+esc(userFilters.search||'')+'"></div>';
 
@@ -6632,7 +6666,7 @@ function bindNationalityFilter(){
   }
   function update(){
     var query=fold(input.value.trim());
-    choices=[{code:'',name:NS.allNationalities}].concat(applicantContext.countries||[]).filter(function(c){return !query||fold(c.name).includes(query)||fold(c.code).includes(query);});
+    choices=[{code:'',name:NS.nationalityNotSet}].concat(applicantContext.countries||[]).filter(function(c){return !query||fold(c.name).includes(query)||fold(c.code).includes(query);});
     list.innerHTML=choices.map(function(c,i){
       var selected=!!c.code&&c.code===applicantNationality;
       return '<button type="button" tabindex="-1" role="option" id="ew-nationality-option-'+i+'" class="ew-nationality-option" data-nationality-index="'+i+'" aria-selected="'+selected+'"><span class="ew-nationality-marker" aria-hidden="true">'+(selected?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 12 4 4 10-10"/></svg>':'')+'</span><span>'+esc(c.name)+'</span></button>';
@@ -6663,6 +6697,14 @@ window.addEventListener('resize',ewPositionNationalityMenu);
 
 function bindEvents(){
   bindNationalityFilter();
+  var retryPrograms=$('#ew-retry-programs');
+  if(retryPrograms)retryPrograms.addEventListener('click',loadPrograms);
+  var chooseNationality=$('#ew-choose-nationality');
+  if(chooseNationality)chooseNationality.addEventListener('click',function(event){
+    event.stopPropagation();
+    var trigger=$('#ew-f-nationality');
+    if(trigger){trigger.focus();trigger.click();}
+  });
   if(!formOpen)ewBindProviderDisclosure(null);
   var searchInput=$('#ew-search');
   if(searchInput){
