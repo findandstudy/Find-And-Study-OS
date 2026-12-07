@@ -22,6 +22,10 @@ import {
 import { LeadDetailSidebar } from "@/components/inbox/LeadDetailSidebar";
 import { AiSummaryCard } from "@/components/inbox/AiSummaryCard";
 import {
+  requestStaffReplyReview, StaffInboxDraftTools, StaffInboxReviewNotice, StaffInboxSnoozeControl,
+  useStaffInboxDetails, type StaffInboxFeatures, type StaffReplyReview,
+} from "@/components/inbox/StaffInboxAssist";
+import {
   ChatNoteTaskTabs,
   type ComposeTab,
   type TaskDraft,
@@ -323,6 +327,7 @@ interface InboxConversation {
   lastMessageAt: string | null;
   lastMessagePreview: string | null;
   lastInboundAt: string | null;
+  staffWaitingSince?: string | null;
   botEnabled?: boolean;
   needsHuman?: boolean;
   externalContact: {
@@ -533,6 +538,11 @@ function InboxTab() {
   const [filterAccountId, setFilterAccountId] = useState("");
   const [assignmentMode, setAssignmentMode] = useState<"all" | "mine" | "unassigned">("all");
   const [providerBlockEnabled, setProviderBlockEnabled] = useState(false);
+  const [staffInboxFeatures, setStaffInboxFeatures] = useState<StaffInboxFeatures>();
+  const [snoozedOnly, setSnoozedOnly] = useState(false);
+  const [nextWakeAt, setNextWakeAt] = useState<string | null>(null);
+  const [staffAssistRefresh, setStaffAssistRefresh] = useState(0);
+  const showSnoozed = Boolean(staffInboxFeatures?.snooze) && tab !== "archived" && snoozedOnly;
   useEffect(() => {
     // Preserve old pinned "mine/unassigned" preferences in the new person filter.
     if (tab === "mine" || tab === "unassigned") { setAssignmentMode(tab); setAssignedStaffId(null); setTab("all"); }
@@ -541,7 +551,11 @@ function InboxTab() {
   const [filterAccountsFailed, setFilterAccountsFailed] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    void customFetch("/api/inbox/filter-accounts", { signal: controller.signal }).then((value: any) => { setFilterAccounts(value.accounts ?? []); setProviderBlockEnabled(value.providerBlockEnabled === true); }).catch(() => { if (!controller.signal.aborted) setFilterAccountsFailed(true); });
+    void customFetch("/api/inbox/filter-accounts", { signal: controller.signal }).then((value: any) => {
+      setFilterAccounts(value.accounts ?? []);
+      setProviderBlockEnabled(value.providerBlockEnabled === true);
+      setStaffInboxFeatures(value.staffInboxFeatures);
+    }).catch(() => { if (!controller.signal.aborted) setFilterAccountsFailed(true); });
     return () => controller.abort();
   }, []);
   const [inboxStaff, setInboxStaff] = useState<InboxStaffOption[]>([]);
@@ -556,8 +570,15 @@ function InboxTab() {
   const inboxRequestSequenceRef = useRef(0);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [detail, setDetail] = useState<InboxConversationDetailResponse | null>(null);
+  const staffAssist = useStaffInboxDetails(selectedId, staffInboxFeatures,
+    String(staffAssistRefresh) + ":" + (staffInboxFeatures?.snooze ? detail?.messages.at(-1)?.id ?? "" : ""));
   const detailRequestSequenceRef = useRef(0);
   const [reply, setReply] = useState("");
+  const [replyReview, setReplyReview] = useState<{ id: number; text: string; result: StaffReplyReview } | null>(null);
+  const activeReplyReview = replyReview?.id === selectedId && replyReview.text === reply.trim() ? replyReview.result : null;
+  const sendLock = useRef(false);
+  const replyReviewRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => replyReviewRequest.current?.abort(), [selectedId]);
   const [sending, setSending] = useState(false);
   const [blockingContact, setBlockingContact] = useState(false);
   const [composeTab, setComposeTab] = useState<ComposeTab>("chat");
@@ -620,6 +641,7 @@ function InboxTab() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragCounterRef = useRef(0);
   const [replyToMsg, setReplyToMsg] = useState<{ id: number; snippet: string; senderName: string } | null>(null);
+  const composer = useRef({ selectedId, reply, pendingFiles, replyToMsg, blocked: false, windowClosed: false });
   const [emojiPaletteFor, setEmojiPaletteFor] = useState<number | null>(null);
   const [hoveredMsgId, setHoveredMsgId] = useState<number | null>(null);
   const emojiPaletteRef = useRef<HTMLDivElement>(null);
@@ -703,9 +725,13 @@ function InboxTab() {
     if (files.length > 0) addPendingFiles(files);
   }
   // Sort order for the conversation list — persisted per user preference.
-  const [sortOrder, setSortOrder] = useState<"desc" | "asc">(() => {
-    try { return localStorage.getItem("inbox_sort_order") === "asc" ? "asc" : "desc"; } catch { return "desc"; }
+  const [sortOrder, setSortOrder] = useState<"desc" | "asc" | "waiting">(() => {
+    try {
+      const stored = localStorage.getItem("inbox_sort_order");
+      return stored === "asc" || stored === "waiting" ? stored : "desc";
+    } catch { return "desc"; }
   });
+  const activeSortOrder = sortOrder === "waiting" && !staffInboxFeatures?.waiting ? "desc" : sortOrder;
   // Test/junk conversations hidden by default; toggle reveals them for cleanup.
   const [showTests, setShowTests] = useState<boolean>(() => {
     try { return localStorage.getItem("inbox_show_tests") === "true"; } catch { return false; }
@@ -803,9 +829,11 @@ function InboxTab() {
   const fetchInbox = useCallback(async (options?: { background?: boolean; append?: boolean }) => {
     const background = options?.background === true;
     const append = options?.append === true;
+    const replaceBackgroundPage = showSnoozed || activeSortOrder === "waiting"
+      || (staffInboxFeatures?.waiting && (tab === "unanswered" || tab === "awaiting"));
     if (background && inboxAppendInFlightRef.current) return;
     const requestSequence = ++inboxRequestSequenceRef.current;
-    const filterKey = JSON.stringify([tab, channel, sortOrder, showTests, debouncedInboxSearch, assignedStaffId, filterAccountId, assignmentMode]);
+    const filterKey = JSON.stringify([tab, channel, activeSortOrder, showTests, debouncedInboxSearch, assignedStaffId, filterAccountId, assignmentMode, showSnoozed]);
     const queryChanged = inboxFilterKeyRef.current !== filterKey;
     if (queryChanged) {
       inboxFilterKeyRef.current = filterKey;
@@ -824,21 +852,22 @@ function InboxTab() {
       setLoading(true);
     }
     try {
-      const params = inboxListFilters({ tab, channel, order: sortOrder, showTests, search: debouncedInboxSearch, assignedToId: assignedStaffId, channelAccountId: filterAccountId, cursor, assignment: assignmentMode });
+      const params = inboxListFilters({ tab, channel, order: activeSortOrder, showTests, search: debouncedInboxSearch, assignedToId: assignedStaffId, channelAccountId: filterAccountId, cursor, assignment: assignmentMode, snoozed: showSnoozed });
       const url = "/api/inbox/conversations?" + params.toString();
       const res: any = await customFetch(url);
       if (requestSequence === inboxRequestSequenceRef.current) {
+        if (!append) setNextWakeAt(typeof res?.nextWakeAt === "string" ? res.nextWakeAt : null);
         const incoming = Array.isArray(res?.data) ? res.data : [];
         const responseCursor = typeof res?.nextCursor === "string" ? res.nextCursor : null;
         // A background refresh replaces only the newest page. Preserve the
         // cursor for already loaded older pages, otherwise “load more” would
         // request page two again after every live update.
         const hadOlderPages = inboxCursorRef.current !== null;
-        if (!background || queryChanged || !hadOlderPages) {
+        if (!background || queryChanged || !hadOlderPages || replaceBackgroundPage) {
           inboxCursorRef.current = responseCursor;
         }
         setHasMoreConversations((previous) =>
-          background && !queryChanged
+          background && !queryChanged && !replaceBackgroundPage
             ? Boolean(previous || res?.hasMore || inboxCursorRef.current)
             : Boolean(res?.hasMore && inboxCursorRef.current),
         );
@@ -847,7 +876,7 @@ function InboxTab() {
             const seen = new Set(previous.map((conversation) => conversation.id));
             return [...previous, ...incoming.filter((conversation: InboxConversation) => !seen.has(conversation.id))];
           });
-        } else if (background && !queryChanged) {
+        } else if (background && !queryChanged && !replaceBackgroundPage) {
           setConvs((previous) => {
             const fresh = new Map<number, InboxConversation>(incoming.map((conversation: InboxConversation) => [conversation.id, conversation] as const));
             const merged = previous.map((conversation) => fresh.get(conversation.id) ?? conversation);
@@ -871,7 +900,7 @@ function InboxTab() {
         setLoadingMoreConversations(false);
       }
     }
-  }, [tab, channel, sortOrder, showTests, debouncedInboxSearch, assignedStaffId, filterAccountId, assignmentMode]);
+  }, [tab, channel, activeSortOrder, showTests, debouncedInboxSearch, assignedStaffId, filterAccountId, assignmentMode, showSnoozed, staffInboxFeatures?.waiting]);
 
   const loadMoreConversations = useCallback(() => {
     if (!hasMoreConversations || loadingMoreConversations) return;
@@ -879,6 +908,21 @@ function InboxTab() {
   }, [fetchInbox, hasMoreConversations, loadingMoreConversations]);
 
   useEffect(() => { fetchInbox(); }, [fetchInbox]);
+  useEffect(() => {
+    if (!staffInboxFeatures?.snooze || !nextWakeAt) return;
+    const scheduled = Date.parse(nextWakeAt);
+    if (!Number.isFinite(scheduled)) return;
+    let timer: number;
+    const wait = () => {
+      timer = window.setTimeout(() => {
+        if (scheduled > Date.now()) { wait(); return; }
+        void fetchInbox();
+        setStaffAssistRefresh(value => value + 1);
+      }, Math.max(350, Math.min(scheduled - Date.now() + 250, 2_147_000_000)));
+    };
+    wait();
+    return () => window.clearTimeout(timer);
+  }, [staffInboxFeatures?.snooze, nextWakeAt, fetchInbox]);
 
   const fetchDetail = useCallback(async (id: number) => {
     const requestSequence = ++detailRequestSequenceRef.current;
@@ -937,6 +981,8 @@ function InboxTab() {
     // note/task/reply doesn't leak across tickets.
     setComposeTab("chat");
     setReply("");
+    setReplyReview(null);
+    setReplyToMsg(null);
     setNoteDraft("");
     setTaskDraft({ title: "", scheduledAt: "", notes: "" });
     setPendingFiles([]);
@@ -1459,39 +1505,63 @@ function InboxTab() {
     }
   }
 
-  async function sendReply() {
-    if (!selectedId || contactBlocked || (!reply.trim() && pendingFiles.length === 0)) return;
+  async function sendReply(skipReview = false) {
+    const text = reply.trim();
+    if (!selectedId || detail?.conversation.id !== selectedId || contactBlocked || metaReplyWindowClosed
+      || voiceRecorder.isRecording || sendLock.current || (!text && pendingFiles.length === 0)
+      || (!skipReview && activeReplyReview)) return;
+    const conversationId = selectedId;
+    const isCurrent = () => composer.current.selectedId === conversationId && composer.current.reply.trim() === text
+      && composer.current.pendingFiles === pendingFiles && composer.current.replyToMsg === replyToMsg
+      && !composer.current.blocked && !composer.current.windowClosed;
+    sendLock.current = true;
+    setReplyReview(null);
     setSending(true);
-    setUploading(true);
     try {
+      if (!skipReview && staffAssist?.review && text && text.length <= 2200 && pendingFiles.length === 0) {
+        const controller = new AbortController();
+        replyReviewRequest.current = controller;
+        const review = await requestStaffReplyReview(conversationId, text, controller.signal);
+        replyReviewRequest.current = null;
+        if (controller.signal.aborted || !isCurrent()) return;
+        if (review && (review.unanswered.length || review.correction)) {
+          setReplyReview({ id: conversationId, text, result: review });
+          return;
+        }
+      }
+      setUploading(pendingFiles.length > 0);
       const attachments: Array<{ url: string; type: string; name: string; voiceNote?: boolean }> = [];
       for (const file of pendingFiles) {
         const r = await uploadFileForInbox(file);
-        if (!r) { setSending(false); setUploading(false); return; }
+        if (!r || !isCurrent()) return;
         attachments.push(r);
       }
       setUploading(false);
-      const res: any = await customFetch(`/api/inbox/conversations/${selectedId}/messages`, {
+      const res: any = await customFetch(`/api/inbox/conversations/${conversationId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          content: reply.trim(),
+          content: text,
           ...(attachments.length > 0 ? { attachments } : {}),
           ...(replyToMsg ? { replyToMessageId: replyToMsg.id } : {}),
         }),
       });
       if (res?.simulated) toast({ title: t("messagesPage.sentSimulated"), description: t("messagesPage.outboundSimulated") });
       else toast({ title: t("messagesPage.sent") });
-      setReply("");
-      setPendingFiles([]);
-      setReplyToMsg(null);
+      if (isCurrent()) {
+        setReply("");
+        setPendingFiles([]);
+        setReplyToMsg(null);
+      }
       // Optimistic: the newest message is now outbound, so the orange
       // "awaiting reply" dot clears immediately without waiting for a refetch.
-      setConvs(prev => prev.map(c => c.id === selectedId ? { ...c, awaitingReply: false } : c));
-      fetchDetail(selectedId);
+      setConvs(prev => prev.map(c => c.id === conversationId ? {
+        ...c, awaitingReply: false, staffWaitingSince: res?.simulated ? c.staffWaitingSince : null,
+      } : c));
+      if (composer.current.selectedId === conversationId) fetchDetail(conversationId);
     } catch (err: any) {
       const body = err?.body ?? err?.data;
-      if (body?.error === "outside_24h_window") {
+      if (body?.error === "outside_24h_window" && composer.current.selectedId === conversationId) {
         toast({ title: t("messagesPage.outsideWindow"), description: t("messagesPage.useTemplateInstead"), variant: "destructive" });
         await openTemplateDialog();
       } else if (body?.error === "template_variables_missing") {
@@ -1504,6 +1574,7 @@ function InboxTab() {
         toast({ title: body?.error || translateUi(uiLanguage, "Failed to send"), variant: "destructive" });
       }
     } finally {
+      sendLock.current = false;
       setSending(false);
       setUploading(false);
     }
@@ -2112,6 +2183,7 @@ function InboxTab() {
   );
   const ext = detail?.externalContact;
   const contactBlocked = Boolean((ext as any)?.isBlocked);
+  composer.current = { selectedId, reply, pendingFiles, replyToMsg, blocked: contactBlocked, windowClosed: metaReplyWindowClosed };
   const linked = ext && (ext.leadId || ext.studentId || ext.agentId);
   // Student wins over lead (converted leads have both leadId and studentId set).
   const linkedLabel = ext?.studentId ? "Student" : ext?.leadId ? "Lead" : ext?.agentId ? "Agent" : null;
@@ -2119,6 +2191,9 @@ function InboxTab() {
     ext?.studentId ? `/staff/students/${ext.studentId}` :
     ext?.leadId ? `/staff/leads/${ext.leadId}` :
     ext?.agentId ? `/staff/agents/${ext.agentId}` : null;
+  const staffInboxCopy = (en: string, turkish: string) => translateUi(uiLanguage, en, turkish);
+  const waitMinutesFormatter = useMemo(() => new Intl.NumberFormat(uiLanguage, { style: "unit", unit: "minute", unitDisplay: "narrow" }), [uiLanguage]);
+  const waitHoursFormatter = useMemo(() => new Intl.NumberFormat(uiLanguage, { style: "unit", unit: "hour", unitDisplay: "narrow" }), [uiLanguage]);
 
   return (
     <>
@@ -2360,13 +2435,19 @@ function InboxTab() {
                 variant="ghost"
                 size="sm"
                 className="h-7 px-2 text-xs gap-1 text-muted-foreground"
-                onClick={() => setSortOrder((o) => (o === "desc" ? "asc" : "desc"))}
+                onClick={() => setSortOrder(activeSortOrder === "desc" ? "asc" : activeSortOrder === "asc" && staffInboxFeatures?.waiting ? "waiting" : "desc")}
                 title={t("inbox.sort.toggle")}
                 data-testid="button-inbox-sort"
               >
                 <ArrowUpDown className="w-3.5 h-3.5" />
-                {sortOrder === "desc" ? t("inbox.sort.newestFirst") : t("inbox.sort.oldestFirst")}
+                {activeSortOrder === "waiting" ? staffInboxCopy("Longest waiting", "En uzun bekleyen") : activeSortOrder === "desc" ? t("inbox.sort.newestFirst") : t("inbox.sort.oldestFirst")}
               </Button>
+              {staffInboxFeatures?.snooze && tab !== "archived" && (
+                <Button type="button" size="sm" variant={showSnoozed ? "secondary" : "ghost"} aria-pressed={showSnoozed}
+                  className="h-7 gap-1 px-2 text-xs" onClick={() => setSnoozedOnly(value => !value)}>
+                  <Clock className="h-3.5 w-3.5" />{staffInboxCopy("Snoozed", "Ertelenenler")}
+                </Button>
+              )}
               {["super_admin", "admin"].includes(user?.role || "") && (
               <Button
                 variant="ghost"
@@ -2471,6 +2552,13 @@ function InboxTab() {
               const unreadCount = c.unreadCount ?? 0;
               const isUnread = unreadCount > 0;
               const displayName = c.externalContact?.displayName || c.title || "(unknown)";
+              const waited = c.staffWaitingSince ? Math.max(0, now - Date.parse(c.staffWaitingSince)) : NaN;
+              const oldWait = waited >= 12 * 60 * 60_000;
+              const waitLabel = Number.isFinite(waited)
+                ? waited >= 60 * 60_000
+                  ? waitHoursFormatter.format(Math.floor(waited / (60 * 60_000)))
+                  : waitMinutesFormatter.format(Math.floor(waited / 60_000))
+                : null;
               return (
                 <div
                   key={c.id}
@@ -2489,6 +2577,7 @@ function InboxTab() {
                           : "border-border/30 border-l-4 border-l-transparent hover:bg-secondary/50"
                   }`}
                 >
+                  {oldWait && <span aria-hidden="true" className="absolute inset-y-0 start-0 w-0.5 bg-destructive" />}
                   {selectMode && (
                     <input
                       type="checkbox"
@@ -2536,9 +2625,13 @@ function InboxTab() {
                       <p className={`min-w-0 flex-1 truncate text-xs ${isUnread ? "text-foreground font-bold" : "text-muted-foreground"}`}>{c.lastMessagePreview || "—"}</p>
                     </div>
                   </div>
-                  {!selectMode && (c.awaitingReply || isUnread) && (
+                  {!selectMode && (c.awaitingReply || isUnread || waitLabel) && (
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {c.awaitingReply && (
+                      {waitLabel && (
+                        <span data-testid="staff-inbox-wait-duration" data-overdue={oldWait} className={cn("text-[10px] tabular-nums", oldWait ? "font-semibold text-destructive" : "text-muted-foreground")}
+                          title={staffInboxCopy("Waiting for a staff reply", "Personel yanıtı bekliyor")}>{waitLabel}</span>
+                      )}
+                      {!waitLabel && c.awaitingReply && (
                         <span
                           className="w-2 h-2 rounded-full bg-orange-500 shrink-0"
                           title={t("inbox.tabs.awaiting")}
@@ -2683,6 +2776,13 @@ function InboxTab() {
                   </div>
                 </div>
                 <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
+                  {staffAssist?.snooze && selectedId === conv.id && (
+                    <StaffInboxSnoozeControl key={conv.id} id={conv.id} state={staffAssist.snooze} onChanged={() => {
+                      setStaffAssistRefresh(value => value + 1);
+                      void fetchDetail(conv.id);
+                      void fetchInbox();
+                    }} />
+                  )}
                   {conv.needsHuman && (
                     <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
                       <AlertTriangle className="w-3 h-3" /> {t("messagesPage.needsHuman")}
@@ -3165,6 +3265,19 @@ function InboxTab() {
                 onTabChange={setComposeTab}
                 chatSlot={
                   <div className="flex flex-col gap-2 p-2.5 sm:p-3">
+                    {selectedId != null && selectedId === conv.id && staffAssist && (
+                      <StaffInboxDraftTools key={selectedId} id={selectedId} details={staffAssist} reply={reply}
+                        onDraft={(value) => { setReply(value); setReplyReview(null); }}
+                        blocked={contactBlocked} windowClosed={metaReplyWindowClosed}
+                        busy={sending || uploading || voiceRecorder.isRecording}
+                        onTemplate={conv.channel === "whatsapp" ? openTemplateDialog : undefined} />
+                    )}
+                    {activeReplyReview && (
+                      <StaffInboxReviewNotice review={activeReplyReview}
+                        onEdit={() => setReplyReview(null)}
+                        onUseCorrection={(text) => { setReply(text); setReplyReview(null); }}
+                        onSend={() => void sendReply(true)} />
+                    )}
                     {replyToMsg && (
                       <div className="flex items-center gap-2 rounded-lg bg-muted/60 border border-border px-2.5 py-1.5 text-xs">
                         <CornerUpLeft className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
@@ -3242,7 +3355,7 @@ function InboxTab() {
                         <Textarea
                           value={reply}
                           disabled={contactBlocked}
-                          onChange={(e) => setReply(e.target.value)}
+                          onChange={(e) => { setReply(e.target.value); setReplyReview(null); }}
                           onPaste={(e) => {
                             const pastedFiles = Array.from(e.clipboardData.items)
                               .filter((item) => item.kind === "file")
@@ -3254,6 +3367,7 @@ function InboxTab() {
                             }
                           }}
                           onKeyDown={(e) => {
+                            if (e.nativeEvent.isComposing) return;
                             if (slashQuery !== null && slashTemplates.length > 0) {
                               if (e.key === "ArrowDown") {
                                 e.preventDefault();
@@ -3319,8 +3433,8 @@ function InboxTab() {
                       </div>
                       <Button
                         size="sm"
-                        onClick={sendReply}
-                        disabled={contactBlocked || sending || uploading || voiceRecorder.isRecording || (reply.trim() === "" && pendingFiles.length === 0) || metaReplyWindowClosed}
+                        onClick={() => void sendReply()}
+                        disabled={contactBlocked || sending || uploading || voiceRecorder.isRecording || Boolean(activeReplyReview) || (reply.trim() === "" && pendingFiles.length === 0) || metaReplyWindowClosed}
                         className="h-9 shrink-0 gap-1 px-3"
                       >
                         {(sending || uploading) ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
@@ -3367,6 +3481,7 @@ function InboxTab() {
           >
             {detail.workPipeline?.linked ? <WorkPipelineInboxSidebar key={selectedId} state={detail.workPipeline} onUpdated={() => { if (selectedId) { void fetchDetail(selectedId); void fetchInbox(); } }} /> : <LeadDetailSidebar
               detail={detail}
+              staffAssistDetails={staffAssist}
               conversationId={selectedId}
               documentLevel={
                 assignDocLevels[selectedId] ??
@@ -3398,6 +3513,7 @@ function InboxTab() {
             <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
               {detail.workPipeline?.linked ? <WorkPipelineInboxSidebar key={selectedId} state={detail.workPipeline} onUpdated={() => { if (selectedId) { void fetchDetail(selectedId); void fetchInbox(); } }} /> : <LeadDetailSidebar
                 detail={detail}
+                staffAssistDetails={staffAssist}
                 conversationId={selectedId}
                 documentLevel={
                   (selectedId ? assignDocLevels[selectedId] : null) ??

@@ -1184,6 +1184,13 @@
       "when": 1796688000000,
       "tag": "0168_crm_message_campaigns",
       "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1796688000001,
+      "tag": "0169_staff_inbox_snoozes",
+      "breakpoints": true
     }
   ]
 }

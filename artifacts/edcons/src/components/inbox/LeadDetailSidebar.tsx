@@ -26,11 +26,13 @@ import { InboxStudentTab } from "./InboxStudentTab";
 import type { SubmitReadyData } from "./InboxStudentTab";
 import { InboxApplicationTab } from "./InboxApplicationTab";
 import { InboxSubmitTab } from "./InboxSubmitTab";
+import { StaffInboxRecordDetails, type StaffInboxDetails } from "./StaffInboxAssist";
 
 const BASE_URL = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
 
 interface LeadDetailSidebarProps {
   detail: InboxConversationDetailResponse;
+  staffAssistDetails?: StaffInboxDetails | null;
   conversationId?: number | null;
   documentLevel?: string | null;
   onDocumentLevelChange?: (level: string) => void;
@@ -162,6 +164,7 @@ const EMAIL_RE = /[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/;
 
 export function LeadDetailSidebar({
   detail,
+  staffAssistDetails,
   conversationId,
   documentLevel,
   onDocumentLevelChange,
@@ -907,6 +910,8 @@ export function LeadDetailSidebar({
             )}
           </div>
         )}
+
+        {staffAssistDetails && <StaffInboxRecordDetails data={staffAssistDetails} />}
 
         {/* CTA */}
         <div className="pt-3 border-t">

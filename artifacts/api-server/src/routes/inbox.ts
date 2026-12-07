@@ -65,6 +65,19 @@ import {
   persistAttachmentMeta,
 } from "../lib/inbox/attachmentNames";
 import { getChainOwner, syncConversationOwner, loadLink } from "../lib/inbox/assignmentSync";
+import { getSession, getSessionId } from "../lib/replitAuth";
+import { assertCanAccessStudent } from "../lib/studentAccess";
+import { getVisibleBranchIds, isInBranchScope } from "../lib/branchScope";
+import { checkAndIncrementRateLimit } from "../lib/pgRateLimiter";
+import { staffInboxAiMode, staffInboxFeatures } from "../lib/inbox/staffInboxFeatures";
+import {
+  MAX_INBOX_REVIEW_CHARS,
+  readStaffMissingDocumentRequests,
+  reviewStaffInboxReply,
+  suggestStaffInboxDraft,
+} from "../lib/inbox/staffInboxAssist";
+import { readStaffInboxLeadSource, staffInboxNameDifference } from "../lib/inbox/staffInboxSource";
+import { changeStaffInboxSnooze, nextStaffInboxWake, readStaffInboxSnooze, staffInboxSnoozedUntilSql, staffInboxSnoozeInput } from "../lib/inbox/staffInboxSnooze";
 import {
   findApprovedZernioTemplate,
   listZernioWhatsAppTemplates,
@@ -156,6 +169,7 @@ import {
   inboxIsStarredSql,
   inboxIsSubscribedSql,
   inboxOuterConversationIdSql,
+  inboxStaffWaitingSinceSql,
   inboxUnreadCountSql,
   manualUnreadLastReadAt,
 } from "../lib/inboxConversationIndicators";
@@ -168,7 +182,8 @@ router.get("/inbox/filter-accounts", requireAuth, requireRole(...STAFF_ROLES, ..
     displayName: channelAccountsTable.displayName, isActive: channelAccountsTable.isActive })
     .from(channelAccountsTable).orderBy(asc(channelAccountsTable.channel), asc(channelAccountsTable.displayName));
   res.setHeader("Cache-Control", "private, no-store");
-  res.json({ accounts, providerBlockEnabled: process.env.INBOX_PROVIDER_BLOCK_ENABLED === "true" && isLiveIntegrationsEnabled() });
+  res.json({ accounts, providerBlockEnabled: process.env.INBOX_PROVIDER_BLOCK_ENABLED === "true" && isLiveIntegrationsEnabled(),
+    staffInboxFeatures: staffInboxFeatures() });
 });
 
 router.get(
@@ -212,6 +227,8 @@ function encodeInboxCursor(at: Date | null, id: number): string | null {
   if (!at || !Number.isInteger(id) || id <= 0) return null;
   return Buffer.from(JSON.stringify({ at: at.toISOString(), id }), "utf8").toString("base64url");
 }
+
+const NO_INBOX_WAIT = new Date("9999-12-31T00:00:00.000Z");
 
 function requestedAiBotId(req: Request): number | null {
   const rawValue = req.body?.aiBotId ?? req.query.aiBotId;
@@ -559,6 +576,172 @@ async function isConversationEntityBlocked(
   }
   return false;
 }
+
+async function loadStaffAssistScope(req: Request, id: number) {
+  const actor = req.user!;
+  const sid = getSessionId(req);
+  const session = sid ? await getSession(sid) : null;
+  if (!session || session.originalSid || session.user.id !== actor.id) return null;
+
+  const [record] = await db.select({
+    channel: conversationsTable.channel,
+    lastInboundAt: conversationsTable.lastInboundAt,
+    archived: conversationsTable.isArchived,
+    aiBotId: conversationsTable.aiBotId,
+    assignedTo: inboxEffectiveAssignedToSql(),
+    contactName: externalContactsTable.displayName,
+    email: externalContactsTable.email,
+    blocked: externalContactsTable.isBlocked,
+  }).from(conversationsTable).leftJoin(externalContactsTable, eq(externalContactsTable.id, conversationsTable.externalContactId))
+    .where(eq(conversationsTable.id, id));
+  if (!record || record.channel === "internal") return null;
+  if (!ADMIN_ROLES.includes(actor.role) && record.assignedTo !== actor.id) return null;
+
+  // Both pipeline visibility and the linked CRM profile must authorize this
+  // feature before any transcript or application evidence is loaded.
+  await workConversationState(actor, id);
+  const link = await loadConversationLink(id);
+  if (!link) return null;
+  const access = link.studentId ? await assertCanAccessStudent(req, link.studentId) : null;
+  if (access && (!access.ok || isAgentSourcedAndBlockedForStaff(actor, access.student.agentId))) return null;
+  const [lead] = link.leadId
+    ? await db.select({
+      id: leadsTable.id, agentId: leadsTable.agentId, branchId: leadsTable.branchId,
+      convertedStudentId: leadsTable.convertedStudentId,
+      status: leadsTable.status, source: leadsTable.source, sourcePageUrl: leadsTable.sourcePageUrl,
+      createdAt: leadsTable.createdAt, interestedProgram: leadsTable.interestedProgram,
+      utmSource: leadsTable.utmSource, utmMedium: leadsTable.utmMedium, utmCampaign: leadsTable.utmCampaign,
+      utmTerm: leadsTable.utmTerm, utmContent: leadsTable.utmContent,
+    }).from(leadsTable).where(and(eq(leadsTable.id, link.leadId), isNull(leadsTable.deletedAt))) : [];
+  if (lead && (
+    isAgentSourcedAndBlockedForStaff(actor, lead.agentId)
+    || (!ADMIN_ROLES.includes(actor.role) && !await isInBranchScope(actor.id, actor.role, lead.branchId, actor))
+    || (lead.convertedStudentId && access?.ok && lead.convertedStudentId !== access.student.id)
+  )) return null;
+  return { record, lead: lead ?? null, student: access?.ok ? access.student : null };
+}
+
+function staffAssistApplicationBranches(actor: NonNullable<Request["user"]>) {
+  return actor.role === "super_admin" || actor.role === "admin"
+    ? Promise.resolve(null) : getVisibleBranchIds(actor.id, actor.role, actor);
+}
+
+function staffAssistId(raw: unknown): number | null {
+  const value = typeof raw === "string" && /^\d{1,10}$/.test(raw) ? Number(raw) : 0;
+  return value > 0 && value <= 2147483647 ? value : null;
+}
+
+const staffAssistRoles = [...new Set([...STAFF_ROLES, ...ADMIN_ROLES])];
+
+router.get("/inbox/conversations/:id/staff-assist", requireAuth, requireRole(...staffAssistRoles), async (req, res, next) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  const id = staffAssistId(req.params.id);
+  const features = staffInboxFeatures();
+  if (!id || ![features.draft, features.coverage, features.proofreading, features.documents, features.source, features.identityReview, features.snooze].some(Boolean)) {
+    res.status(404).json({ error: "staff_assist_unavailable" }); return;
+  }
+  try {
+    const scope = await loadStaffAssistScope(req, id);
+    if (!scope) { res.status(404).json({ error: "staff_assist_unavailable" }); return; }
+    const { record, lead, student } = scope;
+    const usable = !record.blocked && !record.archived;
+    const ai = usable && staffInboxAiMode(record.email) !== "off";
+    const [requests, source, snooze] = await Promise.all([
+      features.documents && usable && student
+        ? staffAssistApplicationBranches(req.user!).then(branches => readStaffMissingDocumentRequests(student.id, branches)) : null,
+      features.source && lead ? readStaffInboxLeadSource(lead) : null,
+      features.snooze && !record.archived ? readStaffInboxSnooze(req.user!.id, id) : null,
+    ]);
+    res.json({
+      draft: ai && features.draft,
+      review: ai && (features.coverage || features.proofreading),
+      requests,
+      source,
+      snooze,
+      identity: features.identityReview && (student || lead) ? {
+        nameDifference: student
+          ? staffInboxNameDifference([student.firstName, student.lastName].filter(Boolean).join(" "), record.contactName)
+          : null,
+        leadStage: lead?.status ?? null,
+        studentStage: student?.status ?? null,
+      } : null,
+    });
+  } catch (error) {
+    if (error instanceof WorkError) { res.status(error.status).json({ error: "staff_assist_unavailable" }); return; }
+    next(error);
+  }
+});
+
+const staffAssistInput = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("draft") }).strict(),
+  z.object({ action: z.literal("review"), reply: z.string().trim().min(1).max(MAX_INBOX_REVIEW_CHARS) }).strict(),
+]);
+
+router.post("/inbox/conversations/:id/staff-assist", requireAuth, requireRole(...staffAssistRoles), async (req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  const id = staffAssistId(req.params.id);
+  const features = staffInboxFeatures();
+  const parsed = staffAssistInput.safeParse(req.body);
+  if (!id || !parsed.success) { res.status(400).json({ error: "staff_assist_invalid" }); return; }
+  const input = parsed.data;
+  const drafting = input.action === "draft";
+  if (drafting ? !features.draft : !features.coverage && !features.proofreading) {
+    res.status(404).json({ error: "staff_assist_unavailable" }); return;
+  }
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  res.once("close", stop);
+  try {
+    const scope = await loadStaffAssistScope(req, id);
+    if (!scope || scope.record.blocked || scope.record.archived) {
+      res.status(404).json({ error: "staff_assist_unavailable" }); return;
+    }
+    const mode = staffInboxAiMode(scope.record.email);
+    if (mode === "off") { res.status(404).json({ error: "staff_assist_unavailable" }); return; }
+    if (CHANNELS_WITH_24H_WINDOW.has(scope.record.channel) && !isWithin24hWindow(scope.record.lastInboundAt)) {
+      res.status(409).json({ error: "outside_24h_window" }); return;
+    }
+    if (!await checkAndIncrementRateLimit("staff-inbox:" + input.action + ":" + req.user!.id, drafting ? 8 : 30, 60_000)) {
+      res.status(429).json({ error: "staff_assist_rate_limit" }); return;
+    }
+    const result = input.action === "draft" ? await suggestStaffInboxDraft({
+      conversationId: id, studentId: scope.student?.id ?? null, aiBotId: scope.record.aiBotId,
+      studentStatus: scope.student?.status ?? null, programInterest: scope.lead?.interestedProgram ?? null,
+      branchIds: await staffAssistApplicationBranches(req.user!),
+      embedded: scope.record.channel === "web_chat" || scope.record.channel === "web_form",
+      mode, signal: controller.signal,
+    }) : await reviewStaffInboxReply({
+      conversationId: id, reply: input.reply, coverage: features.coverage, proofreading: features.proofreading,
+      mode, signal: controller.signal,
+    });
+    if (!controller.signal.aborted) res.json(result);
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    if (error instanceof WorkError) { res.status(error.status).json({ error: "staff_assist_unavailable" }); return; }
+    // Provider errors and payloads may contain student data. Expose only a stable fallback code.
+    res.status(503).json({ error: "staff_assist_unavailable" });
+  } finally {
+    res.off("close", stop);
+  }
+});
+
+router.post("/inbox/conversations/:id/staff-snooze", requireAuth, requireRole(...staffAssistRoles), async (req, res, next) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  if (!staffInboxFeatures().snooze) { res.status(404).json({ error: "staff_snooze_unavailable" }); return; }
+  const id = staffAssistId(req.params.id);
+  const input = staffInboxSnoozeInput.safeParse(req.body);
+  if (!id || !input.success) { res.status(400).json({ error: "staff_snooze_invalid" }); return; }
+  try {
+    const scope = await loadStaffAssistScope(req, id);
+    if (!scope || scope.record.archived) { res.status(404).json({ error: "staff_snooze_unavailable" }); return; }
+    const outcome = await changeStaffInboxSnooze(req.user!.id, id, input.data);
+    if (!outcome) { res.status(409).json({ error: "staff_snooze_conflict" }); return; }
+    res.json(outcome);
+  } catch (error) {
+    if (error instanceof WorkError) { res.status(error.status).json({ error: "staff_snooze_unavailable" }); return; }
+    next(error);
+  }
+});
 
 router.get("/inbox/live-mode", requireAuth, async (_req, res): Promise<void> => {
   res.json({ live: isLiveIntegrationsEnabled() });
@@ -955,7 +1138,11 @@ router.get(
     const userId = req.user!.id;
     const tab = String(req.query.tab || "mine"); // mine | unassigned | unmatched | all | archived
     const channel = req.query.channel ? String(req.query.channel) : null;
-    const order = String(req.query.order || "desc") === "asc" ? "asc" : "desc";
+    const { waiting: waitingEnabled, snooze: snoozeEnabled } = staffInboxFeatures();
+    const waitingSince = inboxStaffWaitingSinceSql();
+    const snoozedUntil = staffInboxSnoozedUntilSql(userId);
+    const waitingOrder = waitingEnabled && req.query.order === "waiting";
+    const order = waitingOrder || req.query.order === "asc" ? "asc" : "desc";
     const showTests = String(req.query.showTests || "") === "true";
     const search = String(req.query.search || "").trim().slice(0, 120);
     const assignedToRaw = req.query.assignedToId == null ? "" : String(req.query.assignedToId).trim();
@@ -987,6 +1174,9 @@ router.get(
         ? eq(conversationsTable.isArchived, true)
         : eq(conversationsTable.isArchived, false),
     ];
+    if (snoozeEnabled && tab !== "archived") {
+      where.push(req.query.snoozed === "true" ? sql`${snoozedUntil} IS NOT NULL` : sql`${snoozedUntil} IS NULL`);
+    }
     const effectiveAssignedTo = inboxEffectiveAssignedToSql();
     if (assignment === "mine") where.push(sql`${effectiveAssignedTo} = ${userId}`);
     if (assignment === "unassigned") where.push(sql`${effectiveAssignedTo} IS NULL`);
@@ -994,7 +1184,9 @@ router.get(
     // Use the same timestamp expression for ordering and the keyset cursor so
     // rows with no last message remain reachable and new inbound messages never
     // cause page skips/duplicates.
-    const feedTimestamp = sql`COALESCE(${conversationsTable.lastMessageAt}, ${conversationsTable.createdAt})`;
+    const feedTimestamp = waitingOrder
+      ? sql`COALESCE(${waitingSince}, ${NO_INBOX_WAIT.toISOString()}::timestamptz)`
+      : sql`COALESCE(${conversationsTable.lastMessageAt}, ${conversationsTable.createdAt})`;
     if (cursor) {
       if (order === "asc") {
         where.push(sql`(${feedTimestamp} > ${cursor.at} OR (${feedTimestamp} = ${cursor.at} AND ${conversationsTable.id} > ${cursor.id}))`);
@@ -1052,8 +1244,8 @@ router.get(
     else if (tab === "unmatched") where.push(eq(conversationsTable.unmatched, true));
     else if (tab === "unanswered") {
       where.push(eq(conversationsTable.status, "open"));
-      where.push(isNotNull(conversationsTable.lastInboundAt));
-      where.push(sql`NOT EXISTS (
+      if (waitingEnabled) where.push(sql`${waitingSince} IS NOT NULL`);
+      else where.push(isNotNull(conversationsTable.lastInboundAt), sql`NOT EXISTS (
         SELECT 1 FROM messages m
         WHERE m.conversation_id = ${inboxOuterConversationIdSql}
         AND m.direction IN ('outbound', 'internal')
@@ -1084,8 +1276,8 @@ router.get(
       )`);
     } else if (tab === "awaiting") {
       // Last message is inbound → the contact is waiting on a staff reply.
-      where.push(isNotNull(conversationsTable.lastInboundAt));
-      where.push(sql`NOT EXISTS (
+      if (waitingEnabled) where.push(sql`${waitingSince} IS NOT NULL`);
+      else where.push(isNotNull(conversationsTable.lastInboundAt), sql`NOT EXISTS (
         SELECT 1 FROM messages m
         WHERE m.conversation_id = ${inboxOuterConversationIdSql}
         AND m.direction IN ('outbound', 'internal')
@@ -1120,6 +1312,8 @@ router.get(
         // messages table — e.g. backfilled/imported rows). Orange dot shows
         // iff the newest message in the conversation is inbound.
         awaitingReply: inboxAwaitingReplySql(),
+        staffWaitingSince: waitingEnabled ? waitingSince : sql<null>`NULL`,
+        staffSnoozedUntil: snoozeEnabled ? snoozedUntil : sql<null>`NULL`,
       })
       .from(conversationsTable)
       .where(and(...where))
@@ -1136,7 +1330,7 @@ router.get(
     const pageRows = hasMore ? rows.slice(0, listLimit) : rows;
     const nextRow = pageRows[pageRows.length - 1];
     const nextCursor = hasMore && nextRow
-      ? encodeInboxCursor(nextRow.lastMessageAt ?? nextRow.createdAt, nextRow.id)
+      ? encodeInboxCursor(waitingOrder ? nextRow.staffWaitingSince ?? NO_INBOX_WAIT : nextRow.lastMessageAt ?? nextRow.createdAt, nextRow.id)
       : null;
 
     const externalIds = [...new Set(pageRows.map((r) => r.externalContactId).filter((x): x is number => !!x))];
@@ -1160,7 +1354,7 @@ router.get(
 
     // These three enrichment reads are independent. Running them in parallel
     // removes two avoidable database round trips from the inbox critical path.
-    const [contacts, users, accounts] = await Promise.all([
+    const [contacts, users, accounts, nextWakeAt] = await Promise.all([
       externalIds.length > 0
         ? db
         .select()
@@ -1186,6 +1380,7 @@ router.get(
         .from(channelAccountsTable)
         .where(inArray(channelAccountsTable.id, channelAccountIds))
         : Promise.resolve([] as ChannelAccountSummary[]),
+      snoozeEnabled ? nextStaffInboxWake(userId) : null,
     ]);
 
     const contactsMap = new Map<number, ExternalContact>();
@@ -1202,7 +1397,7 @@ router.get(
       channelAccount: r.channelAccountId ? channelAccountsMap.get(r.channelAccountId) ?? null : null,
     }));
 
-    res.json({ data, nextCursor, hasMore });
+    res.json({ data, nextCursor, hasMore, ...(snoozeEnabled ? { nextWakeAt } : {}) });
   },
 );
 

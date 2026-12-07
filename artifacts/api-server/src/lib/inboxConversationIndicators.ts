@@ -84,6 +84,22 @@ export function inboxAwaitingReplySql() {
   )`.as("awaiting_reply");
 }
 
+/** Latest inbound, unless a successful human reply superseded it. */
+export function inboxStaffWaitingSinceSql() {
+  return sql<Date | null>`(
+    SELECT CASE WHEN m.direction = 'inbound' THEN m.created_at ELSE NULL END
+    FROM messages m
+    WHERE m.conversation_id = ${inboxOuterConversationIdSql}
+      AND (m.direction = 'inbound' OR (
+        m.direction = 'outbound' AND m.sender_id IS NOT NULL
+        AND m.status IN ('sent', 'delivered', 'read')
+        AND coalesce(m.metadata->>'simulated', 'false') <> 'true'
+      ))
+    ORDER BY m.created_at DESC, m.id DESC
+    LIMIT 1
+  )`.mapWith(value => value == null ? null : new Date(value));
+}
+
 /**
  * Moves a participant read cursor immediately before the newest inbound
  * message. This makes exactly the latest inbound message unread in the common

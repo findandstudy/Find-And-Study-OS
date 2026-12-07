@@ -93,6 +93,7 @@ export async function retrieveKnowledgeChunks(
     sourceTypes?: readonly RetrievalSourceType[];
     academyCountryCode?: string;
     aiBotId?: number | null;
+    lexicalOnly?: boolean;
   } = {},
 ): Promise<RetrievedChunk[]> {
   const trimmed = query.trim();
@@ -132,7 +133,7 @@ export async function retrieveKnowledgeChunks(
     // Embed the query, brute-force cosine against all active chunks, keep
     // the top TOP_K results under MAX_DISTANCE.
     let vectorScored: RetrievedChunk[] = [];
-    try {
+    if (!options.lexicalOnly) try {
       const embedding = await embedQuery(trimmed);
       const rows = await db
         .select({
