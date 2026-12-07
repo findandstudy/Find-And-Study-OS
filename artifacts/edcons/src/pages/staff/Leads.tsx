@@ -1712,14 +1712,6 @@ export default function LeadsPage() {
     );
   }
 
-  if (isLoading) {
-    return (
-      <>
-        <TableSkeleton />
-      </>
-    );
-  }
-
   return (
     <>
       <div className="h-[calc(100vh-8rem)] flex flex-col">
@@ -1799,7 +1791,7 @@ export default function LeadsPage() {
         </AdminPageHeader>
 
         {/* ── Pipeline board ─────────────────────────────────── */}
-        {viewMode === "pipeline" && (
+        {viewMode === "pipeline" && (isLoading ? <TableSkeleton /> : (
           <div className="flex-1 overflow-x-auto overflow-y-hidden pb-4">
             <div className="flex gap-5 h-full min-w-max px-1">
               <DndContext
@@ -1864,7 +1856,7 @@ export default function LeadsPage() {
               </DndContext>
             </div>
           </div>
-        )}
+        ))}
 
         {/* ── List view ──────────────────────────────────────── */}
         {viewMode === "list" && (

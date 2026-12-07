@@ -1556,14 +1556,6 @@ export default function StudentsPage() {
     return `${String(dt.getDate()).padStart(2, "0")}.${String(dt.getMonth() + 1).padStart(2, "0")}.${dt.getFullYear()}`;
   }
 
-  if (isLoading) {
-    return (
-      <>
-        <TableSkeleton />
-      </>
-    );
-  }
-
   return (
     <>
       <div className="h-[calc(100vh-8rem)] flex flex-col">
@@ -1617,7 +1609,7 @@ export default function StudentsPage() {
           </AdminPageActions>
         </AdminPageHeader>
 
-        {viewMode === "pipeline" && (
+        {viewMode === "pipeline" && (isLoading ? <TableSkeleton /> : (
           <div className="flex-1 overflow-x-auto overflow-y-hidden pb-4">
             <div className="flex gap-5 h-full min-w-max px-1">
               <DndContext
@@ -1648,7 +1640,7 @@ export default function StudentsPage() {
               </DndContext>
             </div>
           </div>
-        )}
+        ))}
 
         {viewMode === "list" && (
           <div className="flex-1 flex flex-col overflow-hidden bg-card rounded-2xl border">
