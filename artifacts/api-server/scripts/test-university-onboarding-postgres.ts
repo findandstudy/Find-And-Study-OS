@@ -152,7 +152,7 @@ try {
       file_data: `data:application/pdf;base64,${Buffer.from(file).toString("base64")}` });
     providerCalls++;
     const bulk = payload.input[0].content[0].text.includes("GENERAL university admissions rules");
-    const value = mapping ? { columns: [{ sheet: 0, column: 4, field: "tuitionFee" }] } :
+    const value = mapping ? { columns: [] } :
       bulk ? { findings: [{ field: "languageScores", value: "IELTS Academic 6.5", location: "Page 1" }] } : { value: "4300", page: 1 };
     return Response.json({ status: "completed", output: [{ type: "message", role: "assistant",
       content: [{ type: "output_text", text: JSON.stringify(value) }] }] });
@@ -214,7 +214,7 @@ try {
     assert.equal(providerCalls, 2);
     await expect(await send(read, "POST", { ...readInput, revision: readRevision }, auth), 200, "reading the same completed file does not resend it");
     assert.equal(providerCalls, 2);
-    const sheet = new TextEncoder().encode("Program,Degree,Language,Currency,Annual Charge\nSynthetic Engineering,Bachelor,English,EUR,4200\nSynthetic Business,Master,English,EUR,4800\n");
+    const sheet = new TextEncoder().encode("Program,Degree,Language,Currency,Annual Charge,Unspecified extra cost\nSynthetic Engineering,Bachelor,English,EUR,4200,\nSynthetic Business,Master,English,EUR,4800,\nSynthetic Design,Master,English,,0,\nSynthetic Music,Bachelor,English,EUR,5100,100\n");
     await expect(await uploadBulk(readRevision, sheet, "programmes.csv", "programs"), 201, "CSV can be uploaded to the programme list");
     const withProgramme = await intakeState();
     const [programme] = withProgramme.documents.filter((entry: { kind: string }) => entry.kind === "programs");
@@ -225,14 +225,18 @@ try {
     await expect(await send(bulk + "/documents/" + photo.id + "/read", "POST", readInput, auth), 422, "gallery media does not reach the AI provider");
     await expect(await send(bulk + "/documents/" + programme.id + "/read", "POST", readInput, auth), 200, "AI maps unknown workbook columns and values remain from the file");
     const parsed = await intakeState();
-    assert.equal(parsed.programs.length, 2);
-    assert.deepEqual(parsed.programs.map((entry: { values: { tuitionFee: string } }) => entry.values.tuitionFee), ["4200", "4800"]);
+    assert.equal(parsed.programs.length, 4);
+    assert.deepEqual(parsed.programs.map((entry: { values: { tuitionFee: string } }) => entry.values.tuitionFee), ["4200", "4800", "0", "5100"]);
+    assert.equal(parsed.programs[0].values.feeType, "per year");
+    assert.deepEqual(parsed.programs[2].issues, ["currency"]);
+    assert.deepEqual(parsed.programs[3].issues, ["unmapped"]);
+    assert.deepEqual(parsed.programs[3].unmappedColumns, ["Unspecified extra cost"]);
     assert.deepEqual(parsed.findings.languageScores, [{ value: "IELTS Academic 6.5", documentId: document.id }]);
     await expect(await send(bulk, "PATCH", { revision: parsed.revision, answers: {}, submit: true }, auth), 422, "incomplete university-wide checklist cannot submit");
     const answers = Object.fromEntries(partnerIntakeFields.map(field => [field, "Synthetic university-wide " + field]));
     const progress = { ...initialPartnerIntakeProgress, step: "review", documentsReady: true, programsReviewed: true,
       mediaLinks: [{ kind: "video", title: "Test tour", url: "https://example.invalid/tour" }],
-      exceptions: [{ field: "calendar", value: "Starts in October", programIds: parsed.programs.map((entry: { id: string }) => entry.id) }] };
+      exceptions: [{ field: "calendar", value: "Starts in October", programIds: parsed.programs.slice(0, 2).map((entry: { id: string }) => entry.id) }] };
     await expect(await send(bulk, "PATCH", { revision: parsed.revision, answers: { ...answers, languageScores: undefined }, progress, submit: true }, auth), 422, "AI suggestions do not count as partner confirmation");
     await expect(await send(bulk, "PATCH", { revision: parsed.revision, answers, progress, submit: true }, auth), 200, "complete university package submits for review");
     assert.deepEqual((await intakeState()).answers, {}, "submitted public link only returns a receipt");
@@ -240,6 +244,10 @@ try {
     const staffReview = await expect(await send(bulkAdmin.replace(/\/partner-intake$/, ""), "GET", undefined, { session: admin }), 200, "staff can review the university package");
     const overview = await staffReview.json();
     assert.ok(overview.partnerIntake.submittedAt);
+    const periods = "/api/universities/" + other.id + "/onboarding-periods";
+    await expect(await send(periods, "GET", undefined, { session: outsider }), 403, "academic periods require access to the university");
+    const pendingPeriods = await expect(await send(periods, "GET", undefined, { session: admin }), 200, "admin can discover the period awaiting review");
+    assert.deepEqual(await pendingPeriods.json(), [{ year: 2028, pending: true }]);
     assert.equal(overview.partnerIntake.answers.process, "Synthetic university-wide process");
     assert.equal(overview.partnerIntake.progress.exceptions[0].programIds.length, 2);
     await expect(await send(bulkAdmin + "/excel", "GET", undefined, { session: admin }), 409, "unapproved package cannot be exported for import");
@@ -254,6 +262,12 @@ try {
     assert.deepEqual(workbook.SheetNames, ["Programs", "Admissions", "Program review", "Exceptions", "Media"]);
     const programmeRows = XLSX.utils.sheet_to_json(workbook.Sheets.Programs);
     assert.equal(programmeRows.length, 2);
+    assert.deepEqual(programmeRows.map(row => (row as { tuitionFee: string }).tuitionFee), ["4200", "4800"]);
+    const rejectedRows = XLSX.utils.sheet_to_json<{ issues: string; unmappedColumns: string }>(workbook.Sheets["Program review"]);
+    assert.deepEqual(rejectedRows.map(row => row.issues), ["currency", "unmapped"]);
+    assert.equal(rejectedRows[1].unmappedColumns, "Unspecified extra cost");
+    const approvedPeriods = await expect(await send(periods, "GET", undefined, { session: admin }), 200, "approved package leaves the review queue");
+    assert.deepEqual(await approvedPeriods.json(), [{ year: 2028, pending: false }]);
     await expect(await send(bulkAdmin + "/publish", "POST", { revision: overview.revision + 1 }, { session: admin }), 204, "explicit publication applies mapped university fields");
     assert.equal((await currentUniversity()).admissionProcess, answers.process);
     assert.ok((await intakeState()).submittedAt, "receipt remains accessible after publication");

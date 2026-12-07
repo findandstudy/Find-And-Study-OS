@@ -81,6 +81,13 @@ try {
     });
     await page.goto(origin + "/university-onboarding?mode=documents&lang=" + locale + "#" + token);
     await page.getByText("Synthetic University", { exact: false }).waitFor();
+    if (tr) {
+      await page.getByRole("button", { name: "English", exact: true }).click();
+      await page.getByRole("button", { name: "Türkçe", exact: true }).click();
+      assert.equal(new URL(page.url()).searchParams.get("lang"), "tr");
+      await page.reload();
+      await page.getByRole("heading", { name: "Başvuru bilgilerinizi paylaşın" }).waitFor();
+    }
     assert.equal(await page.locator("#intake-ageLimit").count(), 0);
     assert.equal(await page.locator("aside").evaluate(element => getComputedStyle(element).position), "sticky");
     await page.getByLabel(tr ? "Başvuru belgeleri" : "Admissions documents", { exact: true }).setInputFiles(["pdf", "docx", "xlsx", "pptx", "jpeg"].map(extension =>

@@ -37,6 +37,7 @@ import {
 } from "@workspace/db";
 import { eq, ilike, sql, and, or, asc, desc, inArray, isNotNull, isNull } from "drizzle-orm";
 import { requireAuth, requireRole, logAudit } from "../lib/auth";
+import { getSession, getSessionId } from "../lib/replitAuth";
 import { ADMIN_ROLES, STAFF_ROLES } from "../lib/roles";
 import rateLimit from "express-rate-limit";
 import {
@@ -330,6 +331,25 @@ function checkEmbedAccess(widget: any, token: string | undefined): boolean {
   const domains = widget.allowedDomains as string[];
   if (!domains || domains.length === 0) return true;
   return verifyEmbedToken(token, String(widget.slug));
+}
+
+async function hasEmbedPreviewSession(req: express.Request) {
+  if (!req.user?.isActive || req.apiTokenAuth || !STAFF_ROLES.some(role => role === req.user?.role)) return false;
+  const sid = getSessionId(req);
+  const session = sid ? await getSession(sid) : null;
+  return !!session && session.user.id === req.user.id && !session.originalSid;
+}
+
+async function allowEmbedRead(req: express.Request, res: express.Response, widget: typeof embedWidgetsTable.$inferSelect) {
+  if (req.query.panelPreview === "1") {
+    res.removeHeader("Access-Control-Allow-Origin");
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+    res.setHeader("Cache-Control", "private, no-store");
+    return req.get("sec-fetch-site") === "same-origin" && hasEmbedPreviewSession(req);
+  }
+  if (!checkEmbedAccess(widget, req.query.t as string | undefined)) return false;
+  setEmbedCors(res, widget, req.headers.origin);
+  return true;
 }
 
 type PreparedEmbedDocument = {
@@ -1470,12 +1490,10 @@ router.get("/public/embed/:slug/config", async (req, res): Promise<void> => {
   const [widget] = await db.select().from(embedWidgetsTable).where(and(eq(embedWidgetsTable.slug, slug), eq(embedWidgetsTable.isActive, true)));
   if (!widget) { res.status(404).json({ error: "Widget not found" }); return; }
 
-  const origin = req.headers.origin as string | undefined;
-  if (!checkEmbedAccess(widget, req.query.t as string | undefined)) {
+  if (!(await allowEmbedRead(req, res, widget))) {
     res.status(403).json({ error: "Invalid or expired embed token" });
     return;
   }
-  setEmbedCors(res, widget, origin);
 
   res.json({
     id: widget.id,
@@ -1522,8 +1540,7 @@ router.get("/public/embed/:slug/applicant-context", async (req, res): Promise<vo
   const slug = String(req.params.slug);
   const [widget] = await db.select().from(embedWidgetsTable).where(and(eq(embedWidgetsTable.slug, slug), eq(embedWidgetsTable.isActive, true)));
   if (!widget) { res.status(404).json({ error: "Widget not found" }); return; }
-  if (!checkEmbedAccess(widget, req.query.t as string | undefined)) { res.status(403).json({ error: "Invalid or expired embed token" }); return; }
-  setEmbedCors(res, widget, req.headers.origin);
+  if (!(await allowEmbedRead(req, res, widget))) { res.status(403).json({ error: "Invalid or expired embed token" }); return; }
   res.setHeader("Cache-Control", "private, no-store");
   try { res.json(await embedApplicantContext(req, slug)); }
   catch (error) {
@@ -1537,12 +1554,10 @@ router.get("/public/embed/:slug/programs", async (req, res): Promise<void> => {
   const [widget] = await db.select().from(embedWidgetsTable).where(and(eq(embedWidgetsTable.slug, slug), eq(embedWidgetsTable.isActive, true)));
   if (!widget) { res.status(404).json({ error: "Widget not found" }); return; }
 
-  const origin = req.headers.origin as string | undefined;
-  if (!checkEmbedAccess(widget, req.query.t as string | undefined)) {
+  if (!(await allowEmbedRead(req, res, widget))) {
     res.status(403).json({ error: "Invalid or expired embed token" });
     return;
   }
-  setEmbedCors(res, widget, origin);
 
   const presetFilters = (widget.presetFilters || {}) as Record<string, any>;
   const lockedFilters = (widget.lockedFilters || []) as string[];
@@ -1668,14 +1683,11 @@ router.get("/public/embed/:slug/filters", async (req, res): Promise<void> => {
     const [widget] = await db.select().from(embedWidgetsTable).where(and(eq(embedWidgetsTable.slug, slug), eq(embedWidgetsTable.isActive, true)));
     if (!widget) { res.status(404).json({ error: "Widget not found" }); return; }
 
-    // SECURITY: apply the same HMAC token gate that lead/apply/config/programs
-    // enforce. Without this check /filters was reachable from any origin.
-    const origin = req.headers.origin as string | undefined;
-    if (!checkEmbedAccess(widget, req.query.t as string | undefined)) {
+    // These reads accept a public widget token or a same-origin staff preview.
+    if (!(await allowEmbedRead(req, res, widget))) {
       res.status(403).json({ error: "Invalid or expired embed token" });
       return;
     }
-    setEmbedCors(res, widget, origin);
 
     const presetFilters = (widget.presetFilters || {}) as Record<string, any>;
     const universityScope = resolveEmbedUniversityScope(presetFilters);
@@ -3375,18 +3387,46 @@ router.post(
   },
 );
 
+router.get("/embed/widgets/:id/preview", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+  if (!await hasEmbedPreviewSession(req)) { res.status(403).send("Widget preview requires a staff session"); return; }
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) { res.status(404).send("Widget not found"); return; }
+  const [widget] = await db.select().from(embedWidgetsTable).where(eq(embedWidgetsTable.id, id));
+  if (!widget) { res.status(404).send("Widget not found"); return; }
+  res.set({ "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow" });
+  if (!widget.isActive) {
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.status(409).send(req.query.lang === "tr" ? "Önizleme için widget’ı etkinleştirin." : "Activate the widget to preview it.");
+    return;
+  }
+  await renderEmbedWidget(req, res, widget, true);
+});
+
 router.get("/public/embed/:slug/widget", async (req, res): Promise<void> => {
   const slug = String(req.params.slug);
   const [widget] = await db.select().from(embedWidgetsTable).where(and(eq(embedWidgetsTable.slug, slug), eq(embedWidgetsTable.isActive, true)));
   if (!widget) { res.status(404).send("Widget not found"); return; }
+  await renderEmbedWidget(req, res, widget);
+});
 
-  // The widget HTML shell is served openly so the iframe renders the widget's
-  // own "Unable to load widget" state when the token is missing or invalid,
-  // rather than a bare browser 403 page.  All actual data (config, programs,
-  // apply) is gated by checkEmbedAccess() on the respective JSON endpoints
-  // and requires a valid HMAC session token (obtained via /token with the widget
-  // API key header — see the backend-mediated token issuance endpoint).
-  const baseUrl = getBaseUrl(req);
+function sendEmbedWidget(res: express.Response, html: string, preview: boolean, chat = false) {
+  if (preview) {
+    const nonce = crypto.randomBytes(16).toString("base64");
+    res.setHeader("Content-Security-Policy", [
+      "default-src 'none'", "script-src 'nonce-" + nonce + "'", "style-src 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src https://fonts.gstatic.com", "img-src 'self' data: https:", chat ? "connect-src 'none'" : "connect-src 'self'",
+      "form-action 'none'", "frame-ancestors 'none'", "base-uri 'none'",
+    ].join("; "));
+    html = html.replace(/<script>/g, '<script nonce="' + nonce + '">');
+  }
+  res.setHeader("Content-Type", "text/html");
+  res.setHeader("Cache-Control", preview ? "private, no-store" : "no-cache, no-store, must-revalidate");
+  res.send(html);
+}
+
+async function renderEmbedWidget(req: express.Request, res: express.Response, widget: typeof embedWidgetsTable.$inferSelect, preview = false): Promise<void> {
+  const slug = widget.slug;
+  const baseUrl = preview ? "" : getBaseUrl(req);
   // Source phone dial codes from the active country catalog so the AI chatbot
   // and the application widgets use one centrally managed picker.
   const dialRows = await db
@@ -3438,6 +3478,7 @@ router.get("/public/embed/:slug/widget", async (req, res): Promise<void> => {
       university,
       chatLocale,
       dialCodes,
+      preview,
     );
     chatHtml = chatHtml.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
     try {
@@ -3450,9 +3491,7 @@ router.get("/public/embed/:slug/widget", async (req, res): Promise<void> => {
       res.status(500).send("Chat widget is temporarily unavailable");
       return;
     }
-    res.setHeader("Content-Type", "text/html");
-    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-    res.send(chatHtml);
+    sendEmbedWidget(res, chatHtml, preview, true);
     return;
   }
   const docMeta = await loadDocCatalogForEmbed();
@@ -3461,7 +3500,7 @@ router.get("/public/embed/:slug/widget", async (req, res): Promise<void> => {
     localeFromPublicUrl(req.headers.referer),
     req.headers["accept-language"],
   );
-  let html = generateWidgetHTML(slug, baseUrl, widget, docMeta, dialCodes, widgetLocale);
+  let html = generateWidgetHTML(slug, baseUrl, widget, docMeta, dialCodes, widgetLocale, preview);
     // SAFETY GUARD (widget fragility): strip control chars the HTML parser rewrites, which
     // can corrupt the inline widget <script> - a stray NUL (U+0000) becomes U+FFFD and yields
     // a "Range out of order in character class" SyntaxError that blanks the whole widget.
@@ -3474,12 +3513,8 @@ router.get("/public/embed/:slug/widget", async (req, res): Promise<void> => {
     } catch (_e) {
       console.error("[EMBED WIDGET] inline script INVALID JS after generation - widget would render blank:", (_e as Error).message);
     }
-  res.setHeader("Content-Type", "text/html");
-  // No-cache so widget fixes propagate instantly (no stale/broken version served
-  // from browser or CDN cache for up to an hour).
-  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-  res.send(html);
-});
+  sendEmbedWidget(res, html, preview);
+}
 
 // Doc-catalog loader/invalidator now lives in `src/lib/docCatalog.ts` so
 // both the embed widget (this file) and the bulk-program Excel importer
@@ -3740,6 +3775,7 @@ export function generateChatbotWidgetHTML(
   university: { id: number; name: string; logoUrl: string | null },
   locale: EmbedChatLocale = "en",
   dialCodes: [string, string, string][] = [],
+  preview = false,
 ): string {
   const theme = sanitizeTheme(widget.theme);
   const copy = getEmbedChatCopy(locale);
@@ -3752,6 +3788,7 @@ export function generateChatbotWidgetHTML(
   const safeConfig = JSON.stringify({
     slug,
     baseUrl,
+    preview,
     universityName: university.name,
     assistantName,
     logoUrl,
@@ -3935,7 +3972,7 @@ export function generateChatbotWidgetHTML(
     var cfg=${safeConfig};
     var accessToken=new URLSearchParams(location.search).get('t')||'';
     var storageKey='edcons-chat-session:'+cfg.slug;
-    var sessionToken=sessionStorage.getItem(storageKey)||'';
+    var sessionToken=cfg.preview?'':sessionStorage.getItem(storageKey)||'';
     var panel=document.getElementById('panel');
     var launcher=document.getElementById('launcher');
     var lead=document.getElementById('lead');
@@ -4117,8 +4154,17 @@ export function generateChatbotWidgetHTML(
       if(!response.ok)throw new Error(data.error||cfg.copy.genericError);
       return data;
     }
+    if(cfg.preview){
+      document.getElementById('leadForm').inert=true;
+      var notice=document.createElement('p');
+      notice.style.cssText='padding:12px;font-size:14px;font-family:system-ui';
+      notice.setAttribute('role','status');
+      notice.textContent=cfg.locale==='tr'?'Salt okunur önizleme. Mesaj gönderimi kapalı.':'Read-only preview. Messaging is disabled.';
+      document.body.prepend(notice);
+    }
     document.getElementById('leadForm').onsubmit=async function(e){
       e.preventDefault();
+      if(cfg.preview)return;
       var form=e.currentTarget;var button=form.querySelector('button[type=submit]');
       var error=document.getElementById('formError');error.style.display='none';button.disabled=true;
       try{
@@ -4230,7 +4276,7 @@ export function generateChatbotWidgetHTML(
 </html>`;
 }
 
-function generateWidgetHTML(slug: string, baseUrl: string, widget: any, docMeta: Record<string, DocCatalogEntry>, dialCodes: [string, string, string][] = [], locale: EmbedChatLocale = "en"): string {
+function generateWidgetHTML(slug: string, baseUrl: string, widget: any, docMeta: Record<string, DocCatalogEntry>, dialCodes: [string, string, string][] = [], locale: EmbedChatLocale = "en", preview = false): string {
   const theme = sanitizeTheme(widget.theme);
   const primaryColor = theme.primaryColor || "#2563eb";
   const secondaryColor = theme.secondaryColor || "#1e40af";
@@ -4502,19 +4548,26 @@ body{font-family:${fontFamily};background:transparent;color:#1f2937;line-height:
 </style>
 </head>
 <body>
+${preview ? '<aside role="status" style="max-width:1200px;margin:12px auto 0;padding:10px 16px;background:#eff6ff;color:#1e3a8a;border-radius:8px">' +
+  (locale === "tr" ? "Salt okunur önizleme. Başvuru ve form gönderimi kapalı." : "Read-only preview. Applications and form submissions are disabled.") + '</aside>' : ''}
 <div class="ew-root" id="ew-app"></div>
 <script>
 (function(){
 var API='${baseUrl}/api/public/embed/${slug}';
 var SLUG='${slug}';
 var MODE='${safeMode}';
+var PREVIEW=${preview};
+var fetch=function(url,options){
+  if(PREVIEW&&options&&options.method&&options.method.toUpperCase()!=='GET')return Promise.reject(new Error('Read-only preview'));
+  return window.fetch(url,options);
+};
 var LC=${JSON.stringify(leadCopy).replace(/<\//g, "<\\/").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029")};
 // Read the HMAC token the loader script placed in the iframe URL (?t=...).
 // The token is required by restricted widgets; for open widgets it is ignored.
 var TOKEN=(typeof URLSearchParams!=='undefined'?(new URLSearchParams(window.location.search)).get('t')||'':'');
 // Append token to API call URLs so the server can verify access without relying
 // on Origin/Referer headers (which reflect the iframe's own api-server origin).
-function addToken(u){if(!TOKEN)return u;var sep=u.indexOf('?')>=0?'&':'?';return u+sep+'t='+encodeURIComponent(TOKEN);}
+function addToken(u){var sep=u.indexOf('?')>=0?'&':'?';if(PREVIEW)return u+sep+'panelPreview=1';return TOKEN?u+sep+'t='+encodeURIComponent(TOKEN):u;}
 var config=null, filters={}, programs=[], meta={}, currentPage=1, programmesFailed=false;
 var applicantContext={countries:[],nationalityCode:null,source:'missing'}, applicantNationality='', searchRevision=0;
 var NS=${JSON.stringify(applicantSearchCopy(locale)).replace(/</g, "\\u003c")};
@@ -5248,7 +5301,7 @@ function render(loading){
   }
 
   if(MODE==='application_only'||MODE==='lead_form'){
-    html+=renderFormInline();
+    html+=PREVIEW?'<div inert>'+renderFormInline()+'</div>':renderFormInline();
   }
 
   app.innerHTML=html;
@@ -5384,7 +5437,7 @@ function renderCard(p){
   /* Actions */
   h+='<div class="ew-card-actions">';
   h+='<button type="button" class="ew-btn-info" aria-label="Details" data-info="'+p.id+'">'+ICON_INFO+'</button>';
-  h+='<button type="button" class="ew-btn" data-apply="'+p.id+'">Apply Now \u2192</button>';
+  h+='<button type="button" class="ew-btn" data-apply="'+p.id+'"'+(PREVIEW?' disabled':'')+'>Apply Now \u2192</button>';
   h+='</div>';
 
   h+='</div></div>';
@@ -5853,7 +5906,7 @@ function renderDetailContent(p){
     h+='<a class="ew-detail-link" href="'+esc(p.universityWebsite)+'" target="_blank" rel="noopener noreferrer">'+ICON_INFO+'Visit university website</a>';
   }
 
-  h+='<div style="margin-top:18px;display:flex;gap:8px"><button type="button" class="ew-btn-back" id="ew-detail-close-btn">Close</button><button type="button" class="ew-btn" id="ew-detail-apply" data-apply="'+p.id+'">Apply Now</button></div>';
+  h+='<div style="margin-top:18px;display:flex;gap:8px"><button type="button" class="ew-btn-back" id="ew-detail-close-btn">Close</button><button type="button" class="ew-btn" id="ew-detail-apply" data-apply="'+p.id+'"'+(PREVIEW?' disabled':'')+'>Apply Now</button></div>';
 
   return h;
 }

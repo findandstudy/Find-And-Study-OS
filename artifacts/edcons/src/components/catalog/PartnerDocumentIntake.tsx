@@ -41,6 +41,12 @@ export function partnerIntakeFieldTitle(field: PartnerIntakeField, tr: boolean) 
 
 export function PartnerDocumentIntake() {
   const [tr, setTurkish] = useState(() => new URLSearchParams(window.location.search).get("lang") === "tr");
+  function selectLanguage(turkish: boolean) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("lang", turkish ? "tr" : "en");
+    window.history.replaceState(window.history.state, "", url);
+    setTurkish(turkish);
+  }
   const t = (en: string, turkish: string) => tr ? turkish : en;
   const { data, answers, edits, setEdits, progress, setProgress, busy, reading, error, readError, message, confirmed, hasDocuments, ready,
     upload, remove, confirm, save, loadMedia, startReading } = usePartnerIntake(t);
@@ -174,8 +180,8 @@ export function PartnerDocumentIntake() {
       <div className="flex flex-wrap items-center gap-3">
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><LockKeyhole className="size-3.5" />{t("Private university invitation", "Üniversiteye özel bağlantı")}</span>
         <div className="flex gap-1" role="group" aria-label={t("Page language", "Sayfa dili")}>
-          <Button size="sm" variant={tr ? "ghost" : "outline"} aria-pressed={!tr} lang="en" onClick={() => setTurkish(false)}>English</Button>
-          <Button size="sm" variant={tr ? "outline" : "ghost"} aria-pressed={tr} lang="tr" onClick={() => setTurkish(true)}>Türkçe</Button>
+          <Button size="sm" variant={tr ? "ghost" : "outline"} aria-pressed={!tr} lang="en" onClick={() => selectLanguage(false)}>English</Button>
+          <Button size="sm" variant={tr ? "outline" : "ghost"} aria-pressed={tr} lang="tr" onClick={() => selectLanguage(true)}>Türkçe</Button>
         </div>
       </div>
     </div></header>

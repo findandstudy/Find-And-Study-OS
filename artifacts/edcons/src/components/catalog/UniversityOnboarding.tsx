@@ -1,6 +1,7 @@
 import { partnerIntakeFields, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
 import { PartnerDocumentIntake, partnerIntakeFieldTitle } from "./PartnerDocumentIntake";
-import { useRef, useState, type FormEvent } from "react";
+import { partnerProgramWarnings } from "./PartnerIntakeExtras";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Banknote, Check, CircleCheck, ClipboardCheck, FileSpreadsheet, FileText, GraduationCap, Link2, Save, Sparkles, Upload } from "lucide-react";
 import { apiFetch } from "@/lib/apiFetch";
@@ -114,12 +115,46 @@ function AnswerFields({ field, value, onChange, t, choices, sourceOptional = fal
   </div>;
 }
 
-export function UniversityOnboarding({ universityId, year, onBack }: { universityId: number; year: string; onBack: () => void }) {
+type OnboardingScreenProps = { universityId: number; year: string; onBack: () => void; preferPending?: boolean };
+type OnboardingPeriod = { year: number; pending: boolean };
+
+export function UniversityOnboarding({ universityId, year, onBack, preferPending }: OnboardingScreenProps) {
+  const { lang } = useI18n();
+  const [selectedYear, setSelectedYear] = useState<string>();
+  const periodsQuery = useQuery({
+    queryKey: ["university-onboarding-periods", universityId],
+    queryFn: async () => result<OnboardingPeriod[]>(await apiFetch("/api/universities/" + universityId + "/onboarding-periods", { cache: "no-store" })),
+    staleTime: 0, refetchOnWindowFocus: true, retry: false,
+  });
+  const periods = periodsQuery.data ?? [];
+  const [openedYear, setOpenedYear] = useState<string>();
+  const firstYear = (preferPending ? periods.find(period => period.pending)?.year.toString() : undefined) ?? year;
+  const activeYear = selectedYear ?? openedYear ?? firstYear;
+  useEffect(() => {
+    if (periodsQuery.isFetchedAfterMount) setOpenedYear(previous => previous ?? firstYear);
+  }, [firstYear, periodsQuery.isFetchedAfterMount]);
+  const years = [...new Set([Number(year), ...periods.map(period => period.year)])].sort((a, b) => b - a);
+  if (preferPending && !periodsQuery.isFetchedAfterMount) return <p role="status">{lang === "tr" ? "Dönemler yükleniyor…" : "Loading periods…"}</p>;
+  return <OnboardingReview key={universityId + ":" + activeYear} universityId={universityId} year={activeYear} onBack={onBack}
+    periodControl={<label className="flex flex-wrap items-center gap-2 text-sm font-medium">
+      {lang === "tr" ? "Akademik dönem" : "Academic year"}
+      <select className="h-9 rounded-md border bg-background px-2 font-normal" value={activeYear} onChange={event => setSelectedYear(event.target.value)}>
+        {years.map(option => <option key={option} value={option}>{option}–{option + 1}
+          {periods.some(period => period.year === option && period.pending) ? (lang === "tr" ? " · İnceleme bekliyor" : " · Awaiting review") : ""}</option>)}
+      </select>
+    </label>} />;
+}
+
+function OnboardingReview({ universityId, year, onBack, periodControl }: OnboardingScreenProps & { periodControl: ReactNode }) {
   const { t, lang } = useI18n();
   const queryClient = useQueryClient();
   const queryKey = ["university-onboarding", universityId, year];
   const path = `/api/universities/${universityId}/onboarding/${year}`;
-  const query = useQuery({ queryKey, queryFn: async () => result<InternalData>(await apiFetch(path)), refetchOnWindowFocus: false });
+  const query = useQuery({
+    queryKey, queryFn: async () => result<InternalData>(await apiFetch(path, { cache: "no-store" })),
+    staleTime: 0, refetchOnMount: "always", refetchOnWindowFocus: true,
+    refetchInterval: current => current.state.data?.partnerIntake && !current.state.data.partnerIntake.submittedAt ? 10_000 : false,
+  });
   const [modal, setModal] = useState<"request" | "publish" | "excel" | "import" | null>(null);
   const [partnerAction, setPartnerAction] = useState<"approve" | "publish">();
   const [publishRevision, setPublishRevision] = useState<number>();
@@ -176,7 +211,8 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
     try {
       const payload = await result<T>(await apiFetch(`${path}/${operation}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, revision: data.revision }) }));
       finish?.(payload);
-      await queryClient.invalidateQueries({ queryKey });
+      await Promise.all([queryClient.invalidateQueries({ queryKey }),
+        queryClient.invalidateQueries({ queryKey: ["university-onboarding-periods", universityId] })]);
     } catch (error) { setError(problem(error, t)); }
     finally { setBusy(false); }
   }
@@ -257,7 +293,15 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
   }
 
   return <div className="space-y-4" data-testid="university-onboarding">
-    <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="size-4 rtl:rotate-180" />{t("common.universities")}</Button>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="size-4 rtl:rotate-180" />{t("common.universities")}</Button>
+      <div className="flex flex-wrap items-center gap-2">
+        {periodControl}
+        <Button variant="outline" size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}>
+          {lang === "tr" ? "Yenile" : "Refresh"}
+        </Button>
+      </div>
+    </div>
     {query.isPending ? <p role="status">{t("common.loading")}</p> : query.isError || !data ? <p role="alert" className="text-destructive">{problem(query.error, t)}</p> : <>
       <Card className="flex flex-wrap items-start justify-between gap-4 p-4">
         <div className="flex items-start gap-3"><div className="rounded-lg bg-primary/10 p-2 text-primary"><GraduationCap className="size-5" /></div><div><h3 className="text-lg font-semibold">{data.university.name}</h3><p className="text-sm text-muted-foreground">{t("universityOnboarding.title")} · {data.academicYear}–{data.academicYear + 1}</p></div></div>
@@ -305,14 +349,22 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
             </dd>)}
           </div>;
         })}</dl>
-        {!!data.partnerIntake.programs?.length && <details className="rounded-lg border p-3 text-sm">
+        {!!data.partnerIntake.programs?.length && <details open className="rounded-lg border p-3 text-sm">
           <summary className="cursor-pointer font-semibold">{data.partnerIntake.programs.length} {lang === "tr" ? "program önerisi" : "programme proposals"} · {data.partnerIntake.programs.filter(row => row.issues.length).length} {lang === "tr" ? "incelenecek" : "to review"}</summary>
           <div className="mt-2 max-h-72 space-y-2 overflow-auto">{data.partnerIntake.programs.map(row => <div className="border-b py-2" key={row.id}>
-            <p className="whitespace-pre-wrap break-words font-medium">{[row.values.name, row.values.degree, row.values.language, row.values.tuitionFee, row.values.currency].filter(Boolean).join(" · ")}</p>
-            {row.issues.length > 0 && <p className="text-amber-800 dark:text-amber-300">{lang === "tr" ? "Excel inceleme sayfasında kontrol edin." : "Check the review worksheet."}</p>}
+            <p className="whitespace-pre-wrap break-words font-medium">{[row.values.name || (lang === "tr" ? "Program adı eksik" : "Programme name missing"), row.values.degree, row.values.language].filter(Boolean).join(" · ")}</p>
+            <p className="break-words text-muted-foreground">{[
+              row.values.tuitionFee !== undefined && [lang === "tr" ? "Öğrenim ücreti" : "Tuition", row.values.tuitionFee, row.values.currency, row.values.feeType].filter(Boolean).join(" · "),
+              row.values.discountedFee !== undefined && (lang === "tr" ? "İndirimli " : "Discounted ") + row.values.discountedFee,
+              row.values.applicationFee !== undefined && (lang === "tr" ? "Başvuru " : "Application ") + row.values.applicationFee,
+              row.values.enrollmentFee !== undefined && (lang === "tr" ? "Kayıt " : "Enrollment ") + row.values.enrollmentFee,
+              row.values.depositFee !== undefined && (lang === "tr" ? "Depozito " : "Deposit ") + row.values.depositFee,
+              row.values.duration, row.values.intakes,
+            ].filter(Boolean).join(" · ")}</p>
+            {row.issues.length > 0 && <p className="break-words text-amber-800 dark:text-amber-300">{partnerProgramWarnings(row, (en, tr) => lang === "tr" ? tr : en).join(" · ")}</p>}
           </div>)}</div>
         </details>}
-        {!!data.partnerIntake.progress?.exceptions.length && <details className="rounded-lg border p-3 text-sm">
+        {!!data.partnerIntake.progress?.exceptions.length && <details open className="rounded-lg border p-3 text-sm">
           <summary className="cursor-pointer font-semibold">{lang === "tr" ? "Program istisnaları" : "Programme exceptions"} · {data.partnerIntake.progress.exceptions.length}</summary>
           {data.partnerIntake.progress.exceptions.map((exception, index) => <div className="mt-2 border-t pt-2" key={index}>
             <p className="font-medium">{partnerIntakeFieldTitle(exception.field, lang === "tr")}</p>

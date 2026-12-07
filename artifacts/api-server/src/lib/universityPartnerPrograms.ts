@@ -12,6 +12,7 @@ const sheetLimit = 12;
 const numericKeys = new Set<PartnerProgramKey>(["tuitionFee", "discountedFee", "applicationFee", "enrollmentFee", "depositFee", "minGpa", "minLanguageScore"]);
 const feeKeys = ["tuitionFee", "discountedFee", "applicationFee", "enrollmentFee", "depositFee"] as const;
 const normalizedIdentity = (value: string) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+const annualTuitionHeaders = new Set(["annual charge", "annual fee", "annual tuition", "annual tuition fee", "yearly tuition", "yearly tuition fee", "tuition per year", "yıllık öğrenim ücreti", "yıllık eğitim ücreti"]);
 
 export function readPartnerCsv(bytes: Buffer) {
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -70,7 +71,8 @@ export function projectPartnerPrograms(documentId: string, sheets: ProgramSheet[
     const known = new Set<PartnerProgramKey>();
     headers.forEach((header, column) => {
       if (!header) return;
-      const normalized = Object.keys(normalizeProgramImportRow({ [header]: "fixture" }))[0];
+      const normalized = annualTuitionHeaders.has(normalizedIdentity(header)) ? "tuitionFee" :
+        Object.keys(normalizeProgramImportRow({ [header]: "fixture" }))[0];
       const field = partnerProgramKey.safeParse(normalized);
       if (!field.success || known.has(field.data)) return;
       mappings.set(column, field.data);
@@ -82,7 +84,6 @@ export function projectPartnerPrograms(documentId: string, sheets: ProgramSheet[
       known.add(mapped.field);
     }
     for (const { rowNumber, cells } of rows) {
-      if (mappings.size === 0) continue;
       const values: PartnerProgramRow["values"] = {};
       const issues = new Set<PartnerProgramRow["issues"][number]>();
       for (const [column, field] of mappings) {
@@ -99,7 +100,16 @@ export function projectPartnerPrograms(documentId: string, sheets: ProgramSheet[
           else values.currency = currency;
         } else values[field] = text.slice(0, 600);
       }
-      if (!Object.keys(values).length && !issues.size) continue;
+      const unmappedColumns = [...new Set(cells.flatMap((cell, column) => {
+        if (mappings.has(column) || !String(cell ?? "").trim()) return [];
+        return [headers[column] || "Column " + (column + 1)];
+      }))];
+      for (const title of unmappedColumns) size += title.length;
+      if (size > 320_000) throw new Error("PARTNER_PROGRAM_SHEET_LIMIT");
+      if (unmappedColumns.length) issues.add("unmapped");
+      if (values.tuitionFee === undefined) issues.add("tuition");
+      const tuitionColumn = [...mappings].find(([, field]) => field === "tuitionFee")?.[0];
+      if (!values.feeType && tuitionColumn !== undefined && annualTuitionHeaders.has(normalizedIdentity(headers[tuitionColumn]))) values.feeType = "per year";
       if (!values.name || !values.degree || !values.language) issues.add("identity");
       if (feeKeys.some(field => values[field] !== undefined) && !values.currency) issues.add("currency");
       const identity = [values.name || "", values.degree || "", values.language || ""].map(normalizedIdentity).join("\u001f");
@@ -108,7 +118,7 @@ export function projectPartnerPrograms(documentId: string, sheets: ProgramSheet[
         if (!previous.issues.includes("duplicate")) previous.issues.push("duplicate");
         issues.add("duplicate");
       }
-      const program = { id: [documentId, sheetIndex, rowNumber].join(":"), values, issues: [...issues] };
+      const program = { id: [documentId, sheetIndex, rowNumber].join(":"), values, issues: [...issues], ...(unmappedColumns.length ? { unmappedColumns } : {}) };
       identities.set(identity, program);
       programs.push(program);
     }

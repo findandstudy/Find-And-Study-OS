@@ -1877,7 +1877,7 @@ function UniversitiesTab() {
     { name: "King's College London", country: "United Kingdom", city: "London", website: "https://www.kcl.ac.uk", description: "Russell Group university", ranking: 35, universityType: "Private", taxType: "VAT", taxPercent: 20, qsRanking: 40, timesRanking: 35, shanghaiRanking: 47, cwtsLeidenRanking: 55, address: "Strand, London WC2R 2LS, UK", logoUrl: "", onlinePaymentUrl: "https://pay.kcl.ac.uk", cricosLink: "", documentsLink: "https://docs.kcl.ac.uk", currentFeeListLink: "https://www.kcl.ac.uk/study/fees", initialDepositOptions: "Credit Card, Bank Transfer", admissionProcess: "UCAS application required", contactPersonName: "James Smith", contactPersonPhone: "+44 20 7836 5454", contactPersonEmail: "admissions@kcl.ac.uk", status: "open", isActive: "Yes" },
   ];
 
-  if (onboardingId != null) return <UniversityOnboarding universityId={onboardingId} year={String(season)} onBack={() => setOnboardingId(null)} />;
+  if (onboardingId != null) return <UniversityOnboarding key={onboardingId} universityId={onboardingId} year={String(season)} preferPending onBack={() => setOnboardingId(null)} />;
 
   return (
     <>

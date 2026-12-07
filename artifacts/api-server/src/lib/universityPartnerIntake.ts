@@ -32,7 +32,12 @@ export function partnerIntakeView(entries: Entries, submittedAt: Date | null): P
     const kind = partnerDocumentKind.safeParse(entry.source.slice("partner-intake:".length));
     documents.push({ id, name: entry.document.name, bytes: entry.document.bytes, state: result?.state ?? "uploaded",
       kind: kind.success ? kind.data : "admissions" });
-    if (result?.programs) programs.push(...result.programs);
+    for (const row of result?.programs ?? []) {
+      const issues = new Set(row.issues);
+      if (row.values.tuitionFee === undefined) issues.add("tuition");
+      if (row.values.tuitionFee !== undefined && !row.values.currency) issues.add("currency");
+      programs.push({ ...row, issues: [...issues] });
+    }
     for (const { field, value } of result?.findings ?? []) {
       const list = findings[field] ??= [];
       list.push({ value, documentId: id });

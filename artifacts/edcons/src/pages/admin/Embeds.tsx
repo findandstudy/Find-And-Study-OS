@@ -1541,7 +1541,7 @@ curl "${programsEndpoint}?country=Turkey&level=Bachelor&language=English&page=1&
 
         <div className="mt-2 flex gap-2">
           <Button variant="outline" size="sm" asChild>
-            <a href={`${apiUrl}/public/embed/${widget.slug}/widget`} target="_blank" rel="noopener noreferrer">
+            <a href={`${API_BASE}/embed/widgets/${widget.id}/preview?lang=${encodeURIComponent(uiLanguage)}`} target="_blank" rel="noopener noreferrer">
               <ExternalLink className="w-3 h-3 mr-1" /> {translateUi(uiLanguage, "Preview Widget")} </a>
           </Button>
         </div>

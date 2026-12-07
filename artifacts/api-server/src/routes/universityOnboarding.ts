@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Router, raw, type Request, type Response, type NextFunction } from "express";
 import rateLimit from "express-rate-limit";
-import { and, asc, eq, gt, inArray, isNull, isNotNull, lte, gte } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, gte, sql } from "drizzle-orm";
 import { z } from "zod/v4";
 import XLSX from "xlsx";
 import { db, catalogOptionsTable, countriesTable, programsTable, universityApplicationPeriodsTable, universityContractsTable, universitiesTable, universityOnboardingTable, type UniversityOnboardingEntry } from "@workspace/db";
@@ -34,6 +34,7 @@ import { academicValue, commissionValue, effectiveOnboardingCommission, fieldRev
 
 const router = Router();
 const store = new ObjectStorageService();
+const periodsPath = "/universities/:id/onboarding-periods";
 const protectedPath = "/universities/:id/onboarding/:year";
 const publicPath = "/public/university-onboarding";
 const version = z.number().int().min(0).max(2_147_483_647);
@@ -63,7 +64,7 @@ const publicLimit = rateLimit({ windowMs, limit: 80, standardHeaders: true, lega
 const uploadLimit = rateLimit({ windowMs, limit: 12, standardHeaders: true, legacyHeaders: false,
   store: new PgRateLimitStore(windowMs, "university-onboarding-upload"), keyGenerator: getRateLimitIp });
 router.use(publicPath, privateResponse, publicLimit);
-router.use(protectedPath, privateResponse, requireAuth, async (req, res, next) => {
+router.use([protectedPath, periodsPath], privateResponse, requireAuth, async (req, res, next) => {
   const sid = getSessionId(req);
   const session = sid && !req.apiTokenAuth ? await getSession(sid) : null;
   if (!session || session.user.id !== req.user?.id || session.originalSid) {
@@ -245,6 +246,22 @@ function publicChoices(fields: Field[]) {
 async function audit(tx: AuditTransaction, actorId: number | null, schoolId: number, action: string, count: number) {
   await writeAuditInTransaction(tx, actorId, action, "university_onboarding", schoolId, { count });
 }
+
+router.get(periodsPath, endpoint(async (req, res) => {
+  const universityId = Number(req.params.id);
+  check(Number.isSafeInteger(universityId) && universityId > 0, 400, "INVALID_ONBOARDING_INPUT");
+  const periods = await db.transaction(async tx => {
+    const school = await schoolFor(tx, universityId, false);
+    authorizeStaff(req, school, false);
+    const entries = universityOnboardingTable.entries;
+    return tx.select({
+      year: universityOnboardingTable.academicYear,
+      pending: sql<boolean>`(${universityOnboardingTable.submittedAt} is not null and ${universityOnboardingTable.publishedAt} is null and ${entries} ? ${partnerIntakeKey} and coalesce(${entries}->${partnerIntakeProgressKey}->>'decision', '') <> 'approve')`,
+    }).from(universityOnboardingTable)
+      .where(eq(universityOnboardingTable.universityId, universityId)).orderBy(desc(universityOnboardingTable.academicYear));
+  });
+  res.json(periods);
+}));
 
 router.get(protectedPath, endpoint(async (req, res) => {
   const result = await db.transaction(async tx => {
@@ -562,13 +579,13 @@ router.get(protectedPath + "/partner-intake/excel", endpoint(async (req, res) =>
   const programs = view.programs ?? [];
   const byId = new Map(programs.map(program => [program.id, program.values.name || program.id]));
   const programValues = programs.filter(program => program.issues.length === 0).map(program => ({ universityId, ...program.values }));
-  XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(programValues), "Programs");
+  XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(programValues, programValues.length ? undefined : { header: ["universityId", "name", "degree", "language", "tuitionFee", "currency"] }), "Programs");
   XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(partnerIntakeFields.map(field => ({
     field, value: view.answers[field] ?? view.findings[field]?.[0]?.value ?? "",
     files: [...new Set(view.findings[field]?.map(finding => view.documents.find(file => file.id === finding.documentId)?.name).filter(Boolean))].join(", "),
   }))), "Admissions");
   XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(programs.filter(program => program.issues.length).map(program => ({
-    ...program.values, issues: program.issues.join(", "),
+    ...program.values, issues: program.issues.join(", "), unmappedColumns: program.unmappedColumns?.join(", ") ?? "",
   }))), "Program review");
   XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet((view.progress?.exceptions ?? []).flatMap(exception => exception.programIds.map(id => ({
     program: byId.get(id), field: exception.field, value: exception.value,

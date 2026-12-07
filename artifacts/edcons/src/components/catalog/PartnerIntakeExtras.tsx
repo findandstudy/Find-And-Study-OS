@@ -10,6 +10,19 @@ type Tr = (en: string, tr: string) => string;
 type Exceptions = PartnerIntakeProgress["exceptions"];
 type Media = PartnerIntakeProgress["mediaLinks"];
 
+export function partnerProgramWarnings(program: PartnerProgramRow, t: Tr) {
+  const labels = {
+    identity: t("Name, level or language missing", "Ad, seviye veya dil eksik"),
+    currency: t("Currency needs review", "Para birimi incelenmeli"),
+    amount: t("Amount needs review", "Tutar incelenmeli"),
+    duplicate: t("Possible duplicate", "Olası mükerrer"),
+    tuition: t("Tuition fee missing", "Öğrenim ücreti eksik"),
+    unmapped: t("Unmatched columns", "Eşleşmeyen sütunlar"),
+  };
+  return program.issues.map(issue => issue === "unmapped" && program.unmappedColumns?.length ?
+    labels[issue] + " · " + program.unmappedColumns.join(", ") : labels[issue]);
+}
+
 export function PartnerProgramReview({ programs, exceptions, setExceptions, fieldName, answers, t, reviewing, hasFile }: {
   programs: PartnerProgramRow[]; exceptions: Exceptions; setExceptions: (value: Exceptions) => void;
   fieldName: (field: PartnerIntakeField) => string; answers: Partial<Record<PartnerIntakeField, string>>;
@@ -22,12 +35,6 @@ export function PartnerProgramReview({ programs, exceptions, setExceptions, fiel
   const [field, setField] = useState<PartnerIntakeField>("calendar");
   const [override, setOverride] = useState("");
   const programNames = new Map(programs.map(program => [program.id, program.values.name]));
-  const issueLabels = {
-    identity: t("Name, level or language missing", "Ad, seviye veya dil eksik"),
-    currency: t("Currency needs review", "Para birimi incelenmeli"),
-    amount: t("Amount needs review", "Tutar incelenmeli"),
-    duplicate: t("Possible duplicate", "Olası mükerrer"),
-  };
   const query = search.trim().toLocaleLowerCase();
   const visible = programs.filter(program => (!onlyIssues || program.issues.length > 0) &&
     [program.values.name, program.values.degree, program.values.language].some(value => value?.toLocaleLowerCase().includes(query)));
@@ -62,7 +69,7 @@ export function PartnerProgramReview({ programs, exceptions, setExceptions, fiel
             <span className="block break-words text-sm font-medium">{program.values.name || t("Unidentified programme", "Program adı eksik")}</span>
             <span className="block break-words text-xs text-muted-foreground">{[program.values.degree, program.values.language, program.values.intakes,
               program.values.tuitionFee && [program.values.tuitionFee, program.values.currency].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}</span>
-            {program.issues.length > 0 && <span className="mt-1 block text-xs text-amber-800 dark:text-amber-300">{program.issues.map(issue => issueLabels[issue]).join(" · ")}</span>}
+            {program.issues.length > 0 && <span className="mt-1 block text-xs text-amber-800 dark:text-amber-300">{partnerProgramWarnings(program, t).join(" · ")}</span>}
           </span>
         </label>)}
         {!pageRows.length && <p className="p-3 text-sm text-muted-foreground">{t("No matching programmes", "Eşleşen program yok")}</p>}

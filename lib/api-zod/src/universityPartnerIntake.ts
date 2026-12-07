@@ -21,7 +21,8 @@ const programRowId = z.string().regex(/^[0-9a-f-]{36}:\d{1,2}:\d{1,4}$/);
 export const partnerProgramRows = z.array(z.strictObject({
   id: programRowId,
   values: z.partialRecord(partnerProgramKey, z.string().max(600)),
-  issues: z.array(z.enum(["identity", "currency", "amount", "duplicate"])).max(4),
+  issues: z.array(z.enum(["identity", "currency", "amount", "duplicate", "tuition", "unmapped"])).max(6),
+  unmappedColumns: z.array(z.string().min(1).max(120)).max(48).optional(),
 })).max(750);
 export const partnerMediaUrl = z.string().trim().max(1000).pipe(z.url({ protocol: /^https$/ }))
   .refine(input => /^https:\/\/[^\s@/\\?#]+(?:[/?#]|$)/i.test(input) && !/[\u0000-\u0020]/.test(input));
