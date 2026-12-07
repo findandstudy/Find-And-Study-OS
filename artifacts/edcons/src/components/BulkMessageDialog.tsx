@@ -58,7 +58,7 @@ interface BulkMessageDialogProps {
 type CampaignChannel = {
   id: string;
   label: string;
-  form: "whatsapp-template" | "email-template";
+  form: "whatsapp-template" | "email-template" | "setup";
   deliveryEnabled: boolean;
 };
 type CampaignChannelNav = (busy: boolean) => ReactNode;
@@ -92,7 +92,8 @@ function OpenBulkMessageDialog(props: BulkMessageDialogProps) {
     void customFetch<{ channels: CampaignChannel[] }>(url, { signal: controller.signal })
       .then(({ channels: listed }) => {
         if (!controller.signal.aborted) {
-          setChannels(listed.filter(channel => channel.form === "whatsapp-template" || channel.form === "email-template"));
+          setChannels(listed.filter(channel =>
+            channel.form === "whatsapp-template" || channel.form === "email-template" || channel.form === "setup"));
         }
       })
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
@@ -157,6 +158,27 @@ function OpenBulkMessageDialog(props: BulkMessageDialogProps) {
         renderChannels={renderChannels}
         onCreated={props.onCreated}
       />
+    );
+  }
+  if (active.form === "setup") {
+    return (
+      <Dialog open onOpenChange={props.onOpenChange}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{active.label}</DialogTitle>
+            <DialogDescription>
+              {tr(
+                "Bulk messaging is not available for this channel yet.",
+                "Bu kanal için toplu mesaj gönderimi henüz kullanılamıyor.",
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          {renderChannels(false)}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => props.onOpenChange(false)}>{tr("Close", "Kapat")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     );
   }
   return (

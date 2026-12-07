@@ -87,13 +87,14 @@ router.post("/work-pipelines/:id/message-campaigns", wrap(async (req: any, res: 
   res.status(201).json(await createWorkMessageCampaign(req.user, req.params.id, req.body));
 }));
 router.get("/work-pipelines/:id/campaign-channels", wrap(async (req: Request<{ id: string }>, res: Response) => {
+  res.setHeader("Cache-Control", "private, no-store");
   await requireWorkCampaignSession(req);
   await workTx(async (c, tenant) => {
     await actorCurrent(c, req.user!);
     const board = await readWorkBoard(c, tenant, WP_UUID.parse(req.params.id), req.user!);
     if (board.document.archived) throw new WorkError(409, "Pipeline is archived");
   });
-  res.json({ channels: listCampaignChannels() });
+  res.json({ channels: await listCampaignChannels() });
 }));
 router.get("/work-pipelines/:id/email-campaign-options",wrap(async(req:any,res:any)=>{
   await requireWorkCampaignSession(req);res.json(await workEmailOptions(req.user,req.params.id));

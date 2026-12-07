@@ -109,7 +109,7 @@ router.get("/message-campaigns/channels/:entityType", requireAuth, requireRole(.
     await requireCampaignSession(req);
     const kind = crmCampaignEntityType.parse(req.params.entityType);
     await requireCrmCampaignActor(req.user!, kind);
-    res.json({ channels: listCampaignChannels() });
+    res.json({ channels: await listCampaignChannels() });
   } catch (error) {
     campaignRequestError(error, res);
   }
