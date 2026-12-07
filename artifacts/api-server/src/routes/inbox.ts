@@ -76,7 +76,9 @@ import {
   reviewStaffInboxReply,
   suggestStaffInboxDraft,
 } from "../lib/inbox/staffInboxAssist";
-import { readStaffInboxLeadSource, staffInboxNameDifference } from "../lib/inbox/staffInboxSource";
+import { readStaffInboxLeadSource, readStaffInboxSourceBadges, staffInboxNameDifference } from "../lib/inbox/staffInboxSource";
+import { dismissStaffInboxUrgency, staffInboxUrgencySql } from "../lib/inbox/staffInboxUrgency";
+import { readStaffInboxDigest } from "../lib/inbox/staffInboxDigest";
 import { changeStaffInboxSnooze, nextStaffInboxWake, readStaffInboxSnooze, staffInboxSnoozedUntilSql, staffInboxSnoozeInput } from "../lib/inbox/staffInboxSnooze";
 import {
   findApprovedZernioTemplate,
@@ -210,22 +212,24 @@ router.get(
 const inboxMediaStorage = new ObjectStorageService();
 const webChatMediaBody = raw({ limit: WEB_CHAT_MEDIA_MAX_BYTES, type: () => true });
 /** Stable keyset cursor for the inbox conversation feed. */
-function decodeInboxCursor(raw: unknown): { at: Date; id: number } | null {
+function decodeInboxCursor(raw: unknown): { at: Date; id: number; priority: number } | null {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > 256) return null;
   try {
-    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as { at?: unknown; id?: unknown };
+    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as { at?: unknown; id?: unknown; priority?: unknown };
     const at = new Date(String(parsed.at ?? ""));
     const id = Number(parsed.id);
     if (!Number.isFinite(at.getTime()) || !Number.isInteger(id) || id <= 0) return null;
-    return { at, id };
+    const priority = parsed.priority ?? 0;
+    if (priority !== 0 && priority !== 1 && priority !== 2) return null;
+    return { at, id, priority };
   } catch {
     return null;
   }
 }
 
-function encodeInboxCursor(at: Date | null, id: number): string | null {
+function encodeInboxCursor(at: Date | null, id: number, priority = 0): string | null {
   if (!at || !Number.isInteger(id) || id <= 0) return null;
-  return Buffer.from(JSON.stringify({ at: at.toISOString(), id }), "utf8").toString("base64url");
+  return Buffer.from(JSON.stringify({ at: at.toISOString(), id, ...(priority ? { priority } : {}) }), "utf8").toString("base64url");
 }
 
 const NO_INBOX_WAIT = new Date("9999-12-31T00:00:00.000Z");
@@ -633,11 +637,41 @@ function staffAssistId(raw: unknown): number | null {
 
 const staffAssistRoles = [...new Set([...STAFF_ROLES, ...ADMIN_ROLES])];
 
+router.get("/inbox/staff-digest", requireAuth, requireRole(...staffAssistRoles), async (req, res, next) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  if (!staffInboxFeatures().digest) { res.sendStatus(404); return; }
+  try {
+    const sid = getSessionId(req);
+    const session = sid ? await getSession(sid) : null;
+    if (!session || session.originalSid || req.apiTokenAuth || session.user.id !== req.user!.id) { res.sendStatus(403); return; }
+    const digest = await readStaffInboxDigest(req.user!.id);
+    if (!digest) { res.sendStatus(404); return; }
+    res.json(digest);
+  } catch (error) { next(error); }
+});
+
+router.post("/inbox/conversations/:id/staff-urgency/dismiss", requireAuth, requireRole(...staffAssistRoles), async (req, res, next) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  if (!staffInboxFeatures().urgency) { res.sendStatus(404); return; }
+  const id = staffAssistId(req.params.id);
+  const input = z.object({ messageId: z.number().int().positive().max(2147483647) }).strict().safeParse(req.body);
+  if (!id || !input.success) { res.sendStatus(400); return; }
+  try {
+    const scope = await loadStaffAssistScope(req, id);
+    if (!scope || scope.record.archived || scope.record.blocked) { res.sendStatus(404); return; }
+    if (!await dismissStaffInboxUrgency(id, input.data.messageId, req.user!.id)) { res.sendStatus(409); return; }
+    res.json({ dismissed: true });
+  } catch (error) {
+    if (error instanceof WorkError) res.status(error.status).json({ error: "staff_urgency_unavailable" });
+    else next(error);
+  }
+});
+
 router.get("/inbox/conversations/:id/staff-assist", requireAuth, requireRole(...staffAssistRoles), async (req, res, next) => {
   res.setHeader("Cache-Control", "private, no-store");
   const id = staffAssistId(req.params.id);
   const features = staffInboxFeatures();
-  if (!id || ![features.draft, features.coverage, features.proofreading, features.documents, features.source, features.identityReview, features.snooze].some(Boolean)) {
+  if (!id || ![features.draft, features.coverage, features.proofreading, features.documents, features.source, features.identityReview, features.snooze, features.urgency].some(Boolean)) {
     res.status(404).json({ error: "staff_assist_unavailable" }); return;
   }
   try {
@@ -646,11 +680,14 @@ router.get("/inbox/conversations/:id/staff-assist", requireAuth, requireRole(...
     const { record, lead, student } = scope;
     const usable = !record.blocked && !record.archived;
     const ai = usable && staffInboxAiMode(record.email) !== "off";
-    const [requests, source, snooze] = await Promise.all([
+    const [requests, source, snooze, urgency] = await Promise.all([
       features.documents && usable && student
         ? staffAssistApplicationBranches(req.user!).then(branches => readStaffMissingDocumentRequests(student.id, branches)) : null,
       features.source && lead ? readStaffInboxLeadSource(lead) : null,
       features.snooze && !record.archived ? readStaffInboxSnooze(req.user!.id, id) : null,
+      features.urgency && usable
+        ? db.select({ value: staffInboxUrgencySql() }).from(conversationsTable).where(eq(conversationsTable.id, id))
+          .then(rows => rows[0]?.value ?? null) : null,
     ]);
     res.json({
       draft: ai && features.draft,
@@ -658,6 +695,7 @@ router.get("/inbox/conversations/:id/staff-assist", requireAuth, requireRole(...
       requests,
       source,
       snooze,
+      urgency,
       identity: features.identityReview && (student || lead) ? {
         nameDifference: student
           ? staffInboxNameDifference([student.firstName, student.lastName].filter(Boolean).join(" "), record.contactName)
@@ -1138,10 +1176,13 @@ router.get(
     const userId = req.user!.id;
     const tab = String(req.query.tab || "mine"); // mine | unassigned | unmatched | all | archived
     const channel = req.query.channel ? String(req.query.channel) : null;
-    const { waiting: waitingEnabled, snooze: snoozeEnabled } = staffInboxFeatures();
+    const { waiting: waitingEnabled, snooze: snoozeEnabled, urgency: urgencyEnabled, sourceIcons } = staffInboxFeatures();
     const waitingSince = inboxStaffWaitingSinceSql();
     const snoozedUntil = staffInboxSnoozedUntilSql(userId);
     const waitingOrder = waitingEnabled && req.query.order === "waiting";
+    const urgency = staffInboxUrgencySql();
+    const urgencyOrder = urgencyEnabled && (tab === "awaiting" || tab === "unanswered");
+    const priority = sql`coalesce((${urgency}->>'priority')::integer,0)`;
     const order = waitingOrder || req.query.order === "asc" ? "asc" : "desc";
     const showTests = String(req.query.showTests || "") === "true";
     const search = String(req.query.search || "").trim().slice(0, 120);
@@ -1188,11 +1229,10 @@ router.get(
       ? sql`COALESCE(${waitingSince}, ${NO_INBOX_WAIT.toISOString()}::timestamptz)`
       : sql`COALESCE(${conversationsTable.lastMessageAt}, ${conversationsTable.createdAt})`;
     if (cursor) {
-      if (order === "asc") {
-        where.push(sql`(${feedTimestamp} > ${cursor.at} OR (${feedTimestamp} = ${cursor.at} AND ${conversationsTable.id} > ${cursor.id}))`);
-      } else {
-        where.push(sql`(${feedTimestamp} < ${cursor.at} OR (${feedTimestamp} = ${cursor.at} AND ${conversationsTable.id} < ${cursor.id}))`);
-      }
+      const nextTime = order === "asc"
+        ? sql`(${feedTimestamp} > ${cursor.at} OR (${feedTimestamp} = ${cursor.at} AND ${conversationsTable.id} > ${cursor.id}))`
+        : sql`(${feedTimestamp} < ${cursor.at} OR (${feedTimestamp} = ${cursor.at} AND ${conversationsTable.id} < ${cursor.id}))`;
+      where.push(urgencyOrder ? sql`(${priority} < ${cursor.priority} OR (${priority} = ${cursor.priority} AND ${nextTime}))` : nextTime);
     }
 
     // Test/junk conversations are hidden by default: e2e-suite artifacts and
@@ -1314,10 +1354,12 @@ router.get(
         awaitingReply: inboxAwaitingReplySql(),
         staffWaitingSince: waitingEnabled ? waitingSince : sql<null>`NULL`,
         staffSnoozedUntil: snoozeEnabled ? snoozedUntil : sql<null>`NULL`,
+        staffUrgency: urgencyEnabled ? urgency : sql<null>`NULL`,
       })
       .from(conversationsTable)
       .where(and(...where))
       .orderBy(
+        ...(urgencyOrder ? [desc(priority)] : []),
         order === "asc"
           ? asc(feedTimestamp)
           : desc(feedTimestamp),
@@ -1330,7 +1372,8 @@ router.get(
     const pageRows = hasMore ? rows.slice(0, listLimit) : rows;
     const nextRow = pageRows[pageRows.length - 1];
     const nextCursor = hasMore && nextRow
-      ? encodeInboxCursor(waitingOrder ? nextRow.staffWaitingSince ?? NO_INBOX_WAIT : nextRow.lastMessageAt ?? nextRow.createdAt, nextRow.id)
+      ? encodeInboxCursor(waitingOrder ? nextRow.staffWaitingSince ?? NO_INBOX_WAIT : nextRow.lastMessageAt ?? nextRow.createdAt,
+        nextRow.id, urgencyOrder ? nextRow.staffUrgency?.priority : undefined)
       : null;
 
     const externalIds = [...new Set(pageRows.map((r) => r.externalContactId).filter((x): x is number => !!x))];
@@ -1389,9 +1432,26 @@ router.get(
     for (const u of users) usersMap.set(u.id, u);
     const channelAccountsMap = new Map<number, ChannelAccountSummary>();
     for (const account of accounts) channelAccountsMap.set(account.id, account);
+    const allowedSource = (row: typeof pageRows[number]) => ADMIN_ROLES.includes(req.user!.role) || row.assignedToId === userId;
+    const sourceLeadIds = sourceIcons ? [...new Set(pageRows.filter(allowedSource)
+      .map(row => row.externalContactId ? contactsMap.get(row.externalContactId)?.leadId : null)
+      .filter((id): id is number => id != null))] : [];
+    const [sourceBadges, visibleSourceBranches] = await Promise.all([
+      readStaffInboxSourceBadges(sourceLeadIds),
+      sourceLeadIds.length && req.user!.role !== "super_admin" ? getVisibleBranchIds(userId, req.user!.role, req.user!) : null,
+    ]);
+    const sourceBadgeFor = (row: typeof pageRows[number]) => {
+      if (!row.externalContactId || !allowedSource(row)) return null;
+      const leadId = contactsMap.get(row.externalContactId)?.leadId;
+      const source = leadId ? sourceBadges.get(leadId) : null;
+      if (!source || isAgentSourcedAndBlockedForStaff(req.user!, source.agentId)
+        || (source.branchId !== null && visibleSourceBranches !== null && !visibleSourceBranches.includes(source.branchId))) return null;
+      return source.badge;
+    };
 
     const data = pageRows.map((r) => ({
       ...r,
+      staffSourceBadge: sourceIcons ? sourceBadgeFor(r) : null,
       externalContact: r.externalContactId ? contactsMap.get(r.externalContactId) : null,
       assignedTo: r.assignedToId ? usersMap.get(r.assignedToId) : null,
       channelAccount: r.channelAccountId ? channelAccountsMap.get(r.channelAccountId) ?? null : null,

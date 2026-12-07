@@ -36,3 +36,10 @@ Yeni AI çağrıları yalnız özellik, konuşma kimliği, model, sonuç, süre 
 - On iki saati geçen konuşma aynı satırda işaretlenir. Erteleme başka personelin listesine uygulanmaz.
 - Yeni gelen mesaj, erteleme bitmeden konuşmayı listeye döndürür. Eski bekleme sayacı yalnız başarılı personel yanıtıyla kapanır.
 - Kaynak ve CRM karşılaştırması yalnız erişim yetkisi olan konuşmada görünür. Birleştirme önizlemesi kayıtları değiştirmez.
+
+## İkinci staging paketi
+
+- **Aciliyet.** Kaydedilmiş gelen mesaj kendi kimliğiyle bir kez sınıflandırılır. Ödeme, vize ve son tarih, şikâyet ve iptal işaretleri ayrı gösterilir. Bir hata mesajın alınmasını etkilemez. Personelin kaldırdığı işaret aynı mesaj için geri gelmez. Cevap bekleyen listelerinde öncelik, mevcut sıralamayla birlikte uygulanır.
+- **Mesai sonu özeti.** Kişisel özet, atanmış konuşmaları ve takip işlerini kullanır. Yönetici özeti yetkili ekip için kişi bazında sayıları gösterir. Son vardiya, saat dilimi, mesaisiz gün ve geceyi aşan vardiya hesaplanır. Aynı alıcı için bir yerel günde tek kayıt oluşur. Staging çalıştırması sentetik alıcıya ait bir deneme kaydı yazar.
+- **Öğrenci birleştirme.** Data Quality ekranındaki önizleme taşınacak bağlantıları gösterir. Başka bir yetkili yönetici işlemi onaylar. Başvurular, belgeler, konuşma bağlantıları, takipler ve notlar kendi kimliklerini korur. Kaynak profil arşivlenir. Onaydan önce değişen kapsam ve geri almadan önce değişen kayıtlar işlemi durdurur. Yürütme staging’de tanımlı sentetik çiftlerle sınırlıdır.
+- **Kaynak ikonu.** Sitenin mevcut favicon’u Find & Study alan adları için gösterilir. Diğer kaynaklarda aynı arayüzde yerel site ikonu ile kaynak alan adı ve varsa form adı görünür.

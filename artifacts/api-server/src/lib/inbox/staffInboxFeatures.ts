@@ -11,7 +11,17 @@ export function staffInboxFeatures(env: NodeJS.ProcessEnv = process.env) {
     snooze: env.INBOX_STAFF_SNOOZE_ENABLED === "true",
     source: env.INBOX_STAFF_SOURCE_ENABLED === "true",
     identityReview: env.INBOX_STAFF_IDENTITY_REVIEW_ENABLED === "true",
+    urgency: env.INBOX_STAFF_URGENCY_ENABLED === "true",
+    digest: env.INBOX_STAFF_DIGEST_ENABLED === "true",
+    sourceIcons: env.INBOX_STAFF_SOURCE_ICONS_ENABLED === "true",
   };
+}
+
+export const STAFF_INBOX_TEST_CONTACT = "staff-inbox-uat@example.invalid";
+export const STAFF_INBOX_TEST_DIGEST_EMAIL = "staff-inbox-digest-uat@example.invalid";
+
+export function staffInboxWorkflowUatEnabled(env: NodeJS.ProcessEnv = process.env) {
+  return env.INBOX_STAFF_WORKFLOW_UAT_ENABLED === "true" && crmCampaignUatEnabled(env);
 }
 
 export function staffInboxAiMode(email: string | null) {

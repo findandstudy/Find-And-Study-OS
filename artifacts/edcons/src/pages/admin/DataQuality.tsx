@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n } from "@/hooks/use-i18n";
 import { StudentMergePreflight } from "@/components/StudentMergePreflight";
+import { StudentMergeReviews } from "@/components/StudentMergeReviews";
 import { Badge } from "@/components/ui/badge";
 import { AlertTriangle, DatabaseZap, ExternalLink, Link2, RefreshCw, ShieldCheck } from "lucide-react";
 
@@ -86,6 +87,7 @@ export default function DataQualityPage() {
   const [applicationLinks, setApplicationLinks] = useState<ApplicationLeadResponse | null>(null);
   const [catalogConfidence, setCatalogConfidence] = useState<CatalogConfidenceResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [mergeRevision, setMergeRevision] = useState(0);
 
   async function load() {
     setLoading(true);
@@ -114,6 +116,7 @@ export default function DataQualityPage() {
         <Button variant="outline" onClick={() => void load()} disabled={loading}>
           <RefreshCw className={`w-4 h-4 mr-2 ${loading ? "animate-spin" : ""}`} /> {translateUi(uiLanguage, "Refresh")} </Button>
       </AdminPageHeader>
+      <StudentMergeReviews revision={mergeRevision} onUpdated={() => { void load(); }} />
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Card><CardContent className="pt-6"><p className="text-sm text-muted-foreground">{translateUi(uiLanguage, "Candidate groups")}</p><p className="text-3xl font-bold">{result?.summary.groups ?? "—"}</p></CardContent></Card>
@@ -188,7 +191,7 @@ export default function DataQualityPage() {
                 <div className="flex items-center gap-2"><Badge variant="outline">{row.entity}</Badge><Badge variant="secondary">{row.matchKey}</Badge><span className="font-medium">{row.recordCount} {translateUi(uiLanguage, "records")}</span></div>
                 <p className="mt-1 truncate text-sm text-muted-foreground">{translateUi(uiLanguage, "IDs:")} {row.recordIds.join(", ")}</p>
               </div>
-              <div className="flex flex-wrap items-center gap-2"><span className="max-w-xs truncate text-sm" title={row.normalizedValue}>{row.normalizedValue}</span>{row.entity==="student"&&<StudentMergePreflight candidateIds={row.recordIds}/>}</div>
+              <div className="flex flex-wrap items-center gap-2"><span className="max-w-xs truncate text-sm" title={row.normalizedValue}>{row.normalizedValue}</span>{row.entity==="student"&&<StudentMergePreflight candidateIds={row.recordIds} onRequested={() => setMergeRevision(value => value + 1)} />}</div>
             </div>
           ))}
           {!loading && (result?.data.length ?? 0) === 0 && <div className="flex items-center gap-2 py-8 justify-center text-muted-foreground"><ShieldCheck className="w-5 h-5" /> {translateUi(uiLanguage, "No duplicate candidates found.")}</div>}

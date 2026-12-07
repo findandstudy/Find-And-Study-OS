@@ -3507,6 +3507,8 @@ async function seedClaudeIntegration() {
   const stopLegacyNotificationOutbox = startLegacyNotificationOutbox();
   const { startAlternativePreparation } = await import("./lib/alternativePreparation");
   const stopAlternativePreparation = startAlternativePreparation();
+  const { startStaffInboxScheduledWork } = await import("./lib/inbox/staffInboxScheduledWork");
+  const stopStaffInboxScheduledWork = startStaffInboxScheduledWork();
 
   serveStaticFrontend();
 
@@ -3556,6 +3558,7 @@ async function seedClaudeIntegration() {
       }
     }
     stopLegacyNotificationOutbox();
+    stopStaffInboxScheduledWork();
     await stopAlternativePreparation();
     if (stopWorkPipelineReminders) await stopWorkPipelineReminders();
     try { await weatherBackgroundJobs.shutdown(); } catch {

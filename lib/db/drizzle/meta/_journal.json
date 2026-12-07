@@ -1191,6 +1191,13 @@
       "when": 1796688000001,
       "tag": "0169_staff_inbox_snoozes",
       "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1796688000002,
+      "tag": "0170_staff_inbox_workflows",
+      "breakpoints": true
     }
   ]
 }

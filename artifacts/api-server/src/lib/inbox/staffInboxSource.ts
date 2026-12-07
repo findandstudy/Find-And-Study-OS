@@ -1,5 +1,5 @@
 import { db, embedSubmissionsTable, embedWidgetsTable, leadsTable } from "@workspace/db";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { maskPii } from "./qualityScoring";
 
 function safePage(value: string | null) {
@@ -62,4 +62,31 @@ export function staffInboxNameDifference(profileName: string, contactName: strin
   if (!name || !canonical || !/\p{L}/u.test(name) || !/\p{L}/u.test(canonical)
     || normalized(name) === normalized(canonical)) return null;
   return { profileName: canonical.slice(0, 120), inboxName: name.slice(0, 120) };
+}
+
+export async function readStaffInboxSourceBadges(leadIds: number[]) {
+  if (!leadIds.length) return new Map();
+  const [leads, forms] = await Promise.all([
+    db.select({ id: leadsTable.id, page: leadsTable.sourcePageUrl, agentId: leadsTable.agentId, branchId: leadsTable.branchId })
+      .from(leadsTable).where(and(inArray(leadsTable.id, leadIds), isNull(leadsTable.deletedAt))),
+    db.selectDistinctOn([embedSubmissionsTable.leadId], {
+      id: embedSubmissionsTable.leadId, page: embedSubmissionsTable.sourcePageUrl,
+      site: embedSubmissionsTable.sourceWebsite, form: embedWidgetsTable.name,
+    }).from(embedSubmissionsTable).innerJoin(embedWidgetsTable, eq(embedWidgetsTable.id, embedSubmissionsTable.widgetId))
+      .where(inArray(embedSubmissionsTable.leadId, leadIds))
+      .orderBy(embedSubmissionsTable.leadId, asc(embedSubmissionsTable.createdAt), asc(embedSubmissionsTable.id)),
+  ]);
+  const firstForms = new Map(forms.map(row => [row.id, row]));
+  return new Map(leads.flatMap(lead => {
+    const form = firstForms.get(lead.id);
+    const declared = form?.site?.trim().toLowerCase();
+    const domain = safePage(form?.page ?? null)?.hostname ?? safePage(lead.page)?.hostname
+      ?? (declared && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(declared) ? declared : null);
+    if (!domain) return [];
+    return [[lead.id, {
+      agentId: lead.agentId, branchId: lead.branchId,
+      badge: { domain, form: form?.form ? maskPii(form.form.trim()).slice(0, 100) : null,
+        branded: domain === "findandstudy.com" || domain.endsWith(".findandstudy.com") },
+    }] as const];
+  }));
 }

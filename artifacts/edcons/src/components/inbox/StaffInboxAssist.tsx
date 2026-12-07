@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
+import type { InboxUrgency } from "./StaffInboxWorkflowControls";
 
 export interface StaffInboxFeatures {
   draft: boolean;
@@ -15,6 +16,9 @@ export interface StaffInboxFeatures {
   snooze: boolean;
   source: boolean;
   identityReview: boolean;
+  urgency: boolean;
+  digest: boolean;
+  sourceIcons: boolean;
 }
 
 interface RequestedApplication {
@@ -27,6 +31,7 @@ interface RequestedApplication {
 export interface StaffInboxDetails {
   draft: boolean;
   review: boolean;
+  urgency?: InboxUrgency | null;
   snooze: { until: string | null; lastInboundId: number } | null;
   requests: { applications: RequestedApplication[]; tooMany: boolean } | null;
   source: {
@@ -56,7 +61,7 @@ function getDetails(id: number, signal: AbortSignal) {
 
 export function useStaffInboxDetails(id: number | null, features?: StaffInboxFeatures, refresh?: string) {
   const enabled = Boolean(features &&
-    (features.draft || features.coverage || features.proofreading || features.documents || features.source || features.identityReview || features.snooze));
+    (features.draft || features.coverage || features.proofreading || features.documents || features.source || features.identityReview || features.snooze || features.urgency));
   const [details, setDetails] = useState<{ id: number; data: StaffInboxDetails } | null>(null);
   useEffect(() => {
     if (!id || !enabled) return;

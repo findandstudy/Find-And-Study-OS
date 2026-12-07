@@ -26,6 +26,10 @@ import {
   useStaffInboxDetails, type StaffInboxFeatures, type StaffReplyReview,
 } from "@/components/inbox/StaffInboxAssist";
 import {
+  StaffInboxDigestControl, StaffInboxSourceIcon, StaffInboxUrgencyNotice, staffUrgencyLabel,
+  type InboxSourceBadge, type InboxUrgency,
+} from "@/components/inbox/StaffInboxWorkflowControls";
+import {
   ChatNoteTaskTabs,
   type ComposeTab,
   type TaskDraft,
@@ -328,6 +332,8 @@ interface InboxConversation {
   lastMessagePreview: string | null;
   lastInboundAt: string | null;
   staffWaitingSince?: string | null;
+  staffUrgency?: InboxUrgency | null;
+  staffSourceBadge?: InboxSourceBadge | null;
   botEnabled?: boolean;
   needsHuman?: boolean;
   externalContact: {
@@ -830,7 +836,7 @@ function InboxTab() {
     const background = options?.background === true;
     const append = options?.append === true;
     const replaceBackgroundPage = showSnoozed || activeSortOrder === "waiting"
-      || (staffInboxFeatures?.waiting && (tab === "unanswered" || tab === "awaiting"));
+      || ((staffInboxFeatures?.waiting || staffInboxFeatures?.urgency) && (tab === "unanswered" || tab === "awaiting"));
     if (background && inboxAppendInFlightRef.current) return;
     const requestSequence = ++inboxRequestSequenceRef.current;
     const filterKey = JSON.stringify([tab, channel, activeSortOrder, showTests, debouncedInboxSearch, assignedStaffId, filterAccountId, assignmentMode, showSnoozed]);
@@ -900,7 +906,7 @@ function InboxTab() {
         setLoadingMoreConversations(false);
       }
     }
-  }, [tab, channel, activeSortOrder, showTests, debouncedInboxSearch, assignedStaffId, filterAccountId, assignmentMode, showSnoozed, staffInboxFeatures?.waiting]);
+  }, [tab, channel, activeSortOrder, showTests, debouncedInboxSearch, assignedStaffId, filterAccountId, assignmentMode, showSnoozed, staffInboxFeatures?.waiting, staffInboxFeatures?.urgency]);
 
   const loadMoreConversations = useCallback(() => {
     if (!hasMoreConversations || loadingMoreConversations) return;
@@ -2192,6 +2198,15 @@ function InboxTab() {
     ext?.leadId ? `/staff/leads/${ext.leadId}` :
     ext?.agentId ? `/staff/agents/${ext.agentId}` : null;
   const staffInboxCopy = (en: string, turkish: string) => translateUi(uiLanguage, en, turkish);
+  const selectedFeedRow = convs.find(row => row.id === selectedId);
+  const selectedUrgency = selectedFeedRow ? selectedFeedRow.staffUrgency : staffAssist?.urgency;
+  const urgencyPanel = selectedId !== null && selectedUrgency ? <StaffInboxUrgencyNotice key={selectedUrgency.messageId}
+    conversationId={selectedId} urgency={selectedUrgency} onDismissed={() => {
+      setConvs(rows => rows.map(row => row.id === selectedId && row.staffUrgency?.messageId === selectedUrgency.messageId
+        ? { ...row, staffUrgency: null } : row));
+      setStaffAssistRefresh(value => value + 1);
+      void fetchInbox();
+    }} /> : null;
   const waitMinutesFormatter = useMemo(() => new Intl.NumberFormat(uiLanguage, { style: "unit", unit: "minute", unitDisplay: "narrow" }), [uiLanguage]);
   const waitHoursFormatter = useMemo(() => new Intl.NumberFormat(uiLanguage, { style: "unit", unit: "hour", unitDisplay: "narrow" }), [uiLanguage]);
 
@@ -2219,15 +2234,17 @@ function InboxTab() {
                 </span>
               </div>
               <div className="flex items-center gap-1">
+                {staffInboxFeatures?.digest && <StaffInboxDigestControl />}
                 <Button
                   variant="ghost"
                   size="sm"
                   className="h-7 px-2 text-xs gap-1 text-green-700 hover:text-green-800 hover:bg-green-50"
                   onClick={() => setNewWaConvOpen(true)}
                   title={t("messagesPage.newConversation")}
+                  aria-label={t("messagesPage.newConversation")}
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  {t("messagesPage.newConversation")}
+                  <span className={selectedId !== null && staffInboxFeatures?.digest ? "hidden min-[1440px]:inline" : undefined}>{t("messagesPage.newConversation")}</span>
                 </Button>
                 <LiveStatusIndicator
                   status={effectiveLiveStatus}
@@ -2577,7 +2594,10 @@ function InboxTab() {
                           : "border-border/30 border-l-4 border-l-transparent hover:bg-secondary/50"
                   }`}
                 >
-                  {oldWait && <span aria-hidden="true" className="absolute inset-y-0 start-0 w-0.5 bg-destructive" />}
+                  {c.staffUrgency ? <span role="img" aria-label={staffUrgencyLabel(uiLanguage, c.staffUrgency)}
+                    title={staffUrgencyLabel(uiLanguage, c.staffUrgency)} data-testid="staff-inbox-urgency-marker"
+                    className={cn("absolute inset-y-0 start-0 w-0.5", c.staffUrgency.priority === 2 ? "bg-destructive" : "bg-orange-500")} />
+                    : oldWait && <span aria-hidden="true" className="absolute inset-y-0 start-0 w-0.5 bg-destructive" />}
                   {selectMode && (
                     <input
                       type="checkbox"
@@ -2596,6 +2616,7 @@ function InboxTab() {
                   >
                     <Icon className="w-4 h-4" />
                   </div>
+                  {c.staffSourceBadge && <StaffInboxSourceIcon source={c.staffSourceBadge} />}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -3479,6 +3500,7 @@ function InboxTab() {
             className="hidden h-full min-h-0 overflow-hidden border-l border-border/50 bg-muted/20 lg:flex lg:shrink-0 lg:flex-col"
             style={{ width: 238 }}
           >
+            {urgencyPanel}
             {detail.workPipeline?.linked ? <WorkPipelineInboxSidebar key={selectedId} state={detail.workPipeline} onUpdated={() => { if (selectedId) { void fetchDetail(selectedId); void fetchInbox(); } }} /> : <LeadDetailSidebar
               detail={detail}
               staffAssistDetails={staffAssist}
@@ -3511,6 +3533,7 @@ function InboxTab() {
               <SheetTitle className="text-sm">{t("inbox.sidebar.leadInfoTitle")}</SheetTitle>
             </SheetHeader>
             <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+              {urgencyPanel}
               {detail.workPipeline?.linked ? <WorkPipelineInboxSidebar key={selectedId} state={detail.workPipeline} onUpdated={() => { if (selectedId) { void fetchDetail(selectedId); void fetchInbox(); } }} /> : <LeadDetailSidebar
                 detail={detail}
                 staffAssistDetails={staffAssist}

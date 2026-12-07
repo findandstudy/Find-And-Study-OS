@@ -13,7 +13,7 @@ type Tx=Parameters<Parameters<typeof db.transaction>[0]>[0];
 const fail=(status:number,code:string):never=>{throw new MergePreflightError(status,code);};
 /** Narrow read-only business corridor, not a merge grant. Actor/role/session
  * locks last through the snapshot. No bearer, impersonation or role fallback. */
-export async function lockMergeReviewer(req:Request,tx:Tx,expectedActorId:number){
+export async function lockMergeReviewer(req:Request,tx:Tx,expectedActorId:number,mutation=false){
   if(!req.user || req.user.role!=="super_admin" || req.apiTokenAuth || req.headers.authorization!==undefined) return fail(403,"MERGE_PREVIEW_FORBIDDEN");
   const sid=req.cookies?.[SESSION_COOKIE];
   if(typeof sid!=="string" || !/^[a-f0-9]{64}$/.test(sid)) return fail(403,"MERGE_PREVIEW_FORBIDDEN");
@@ -29,7 +29,8 @@ export async function lockMergeReviewer(req:Request,tx:Tx,expectedActorId:number
   if(overrides!==null && (typeof overrides!=="object"||Array.isArray(overrides)||Object.keys(overrides).length>500
     ||Object.entries(overrides).some(([key,value])=>key.length>120||typeof value!=="boolean")))return fail(403,"MERGE_PREVIEW_FORBIDDEN");
   const permissions=applyPermissionOverrides(getAllPermissions(),overrides as Record<string,boolean>|null);
-  if(!["students.view","students.edit"].every(p=>permissions.has(p)))return fail(403,"MERGE_PREVIEW_FORBIDDEN");
+  const required=mutation?["students.view","students.edit","students.delete"]:["students.view","students.edit"];
+  if(!required.every(p=>permissions.has(p)))return fail(403,"MERGE_PREVIEW_FORBIDDEN");
   const [session]=await tx.select({owner:sessionsTable.userId,expire:sessionsTable.expire,subject:sql<unknown>`${sessionsTable.sess}->'user'->'id'`,
     role:sql<unknown>`${sessionsTable.sess}->'user'->'role'`,issued:sql<unknown>`${sessionsTable.sess}->'issued_at'`,
     impersonated:sql<boolean>`${sessionsTable.sess} ? 'originalSid' OR ${sessionsTable.sess} ? 'originalUser'`})
