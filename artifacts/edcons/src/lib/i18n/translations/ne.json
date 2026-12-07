@@ -374,6 +374,16 @@
     "filterByCategory": "श्रेणी अनुसार फिल्टर गर्नुहोस्"
   },
   "countries": {
+    "filterCountries": "देशहरू फिल्टर गर्नुहोस्",
+    "searchCountries": "देशहरू खोज्नुहोस्",
+    "studyOptions": "अध्ययनका विकल्पहरू",
+    "withUniversities": "विश्वविद्यालय भएका",
+    "withPrograms": "अध्ययन कार्यक्रम भएका",
+    "sortCountries": "देशहरू क्रमबद्ध गर्नुहोस्",
+    "mostUniversities": "सबैभन्दा धेरै विश्वविद्यालय भएका",
+    "mostPrograms": "सबैभन्दा धेरै अध्ययन कार्यक्रम भएका",
+    "resetFilters": "फिल्टरहरू रिसेट गर्नुहोस्",
+    "countryPages": "देशका पृष्ठहरू",
     "badge": "अध्ययन गन्तव्यहरू",
     "badgeCount": "{count} गन्तव्यहरू",
     "title": "अन्वेषण अध्ययन",

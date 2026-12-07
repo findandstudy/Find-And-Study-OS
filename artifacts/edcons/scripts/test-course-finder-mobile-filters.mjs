@@ -38,10 +38,17 @@ try{
   phase=`${role||'public'}-${locale}-${width}`;
   const page=await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true});page.setDefaultTimeout(12000);
   const errors=[],writes=[];page.on('pageerror',e=>errors.push(e.message));
+  const checkSearchRetry = !role && locale === 'en';
+  let failNextProgramSearch = checkSearchRetry;
   await page.addInitScript(lang=>localStorage.setItem('edcons_lang',lang),locale);
   await page.route('**/*',async route=>{const req=route.request(),u=new URL(req.url());if(u.origin!==base)return route.abort();if(!u.pathname.startsWith('/api/'))return route.continue();let body=[],status=200;
    if(u.pathname==='/api/auth/me'){body=role?{id:987654,role,firstName:'TEST',lastName:'MOBILE',email:'mobile-filter@findandstudy.com',language:locale,isActive:true,emailVerified:true,permissions:[]}: {error:'Unauthorized'};if(!role)status=401;}
    else if(u.pathname==='/api/course-finder/applicant-context')body={schemaVersion:1,authorizationEffect:'NONE',countries,nationalityCode:role==='student'?'PK':null,source:role==='student'?'student':'missing'};
+   else if (u.pathname === '/api/course-finder' && failNextProgramSearch) {
+    failNextProgramSearch = false;
+    status = 503;
+    body = { error: 'Synthetic catalogue error' };
+   }
    else if(u.pathname==='/api/course-finder'||u.pathname==='/api/course-finder/filters'){assert.equal(req.method(),'GET');assert.equal(u.searchParams.get('nationalityCode'),'PK');assert.equal(u.searchParams.has('enrollmentFee'),false);body=u.pathname.endsWith('/filters')?facets:{data:[program],meta:{total:1,page:1,limit:24,totalPages:1}};}
    else if(u.pathname==='/api/students/me')body={id:999,userId:987654,nationality:'Pakistan'};
    else if(u.pathname==='/api/settings/available-years')body={years:[2026]};
@@ -52,9 +59,18 @@ try{
   });
   await page.goto(base+(role?`/${role==='super_admin'?'staff':role}/course-finder`:`/${locale}/programs`));
   const nationality=page.locator('[data-applicant-nationality] button[role=combobox]');await nationality.waitFor();
+  const resultSummary = page.locator('.programs-results-summary');
+  if (!role) assert.equal(await resultSummary.count(), 0, 'before nationality the total is unknown');
   if(role&&width<480)assert.ok(await nationality.locator('span').first().evaluate(e=>e.scrollWidth<=e.clientWidth+1),'phone nationality label must be readable without truncation');
   if(role!=='student'){await nationality.click();const search=page.locator('[data-nationality-menu] input');await search.fill('Paki');await search.press('Enter');}
+  if (checkSearchRetry) {
+   const results = page.locator('.programs-directory-results');
+   await results.getByRole('alert').waitFor();
+   assert.equal(await resultSummary.count(), 0, 'a failed search has no result count');
+   await results.getByRole('button', { name: 'Retry', exact: true }).click();
+  }
   await page.getByText(program.name,{exact:true}).first().waitFor();
+  if (!role) await resultSummary.waitFor();
   const grid=page.locator('[data-applicant-nationality]').locator('..');
   // Seven ordinary filters follow the mandatory nationality field.
   for(let i=0;i<keys.length;i++){
@@ -92,10 +108,20 @@ try{
    await nationality.click();await page.locator('[data-nationality-menu] [data-value="__clear_nationality__"]').click();
    await page.waitForFunction(()=>!document.body.textContent.includes('TEST Mobile Engineering'));
    await page.locator('[data-nationality-menu]').waitFor({state:'hidden'});
-   if(!role)assert.match(await page.locator('.programs-results-summary').innerText(),/0/,'cleared applicant context cannot display the previous result count');
+   if (!role) assert.equal(await resultSummary.count(), 0, 'clearing nationality removes the old count');
   }
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
   await page.screenshot({path:`/tmp/mobile-filters/${role||'public'}-${locale}-${width}.png`,fullPage:true});
+  if (!role && ['ar', 'tr'].includes(locale)) {
+   await page.goto(base + `/${locale}/countries`);
+   const searchLabel = locale === 'ar' ? 'البحث عن الدول' : 'Ülke ara';
+   const studyLabel = locale === 'ar' ? 'خيارات الدراسة' : 'Eğitim seçenekleri';
+   const directory = page.locator('.country-directory-filters');
+   await directory.getByRole('searchbox', { name: searchLabel }).waitFor();
+   await directory.getByRole('combobox', { name: studyLabel }).selectOption('programs');
+   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+   assert.deepEqual(errors, []);
+  }
   console.log(JSON.stringify({surface:role||'public',locale,width,height,filters:7,feeBounds:true,programSearch:true,errors:0,writes:0}));await page.close();
  }
  for(const [mode,locale,width,height,scoped] of (process.env.MOBILE_FILTERS_DIALOG_ONLY||process.argv.includes('--public-only')||process.argv.includes('--panel-only')?[]:[['course_finder','en',320,740,false],['course_finder','en',667,375,false],['combined','ar',390,844,false],['course_finder','en',320,740,true]])){

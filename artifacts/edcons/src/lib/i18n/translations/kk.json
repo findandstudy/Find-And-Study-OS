@@ -374,6 +374,16 @@
     "filterByCategory": "Санат бойынша сүзу"
   },
   "countries": {
+    "filterCountries": "Елдерді сүзу",
+    "searchCountries": "Елдерді іздеу",
+    "studyOptions": "Оқу мүмкіндіктері",
+    "withUniversities": "Университеттері бар",
+    "withPrograms": "Оқу бағдарламалары бар",
+    "sortCountries": "Елдерді сұрыптау",
+    "mostUniversities": "Университеттері ең көп",
+    "mostPrograms": "Оқу бағдарламалары ең көп",
+    "resetFilters": "Сүзгілерді қалпына келтіру",
+    "countryPages": "Елдер туралы беттер",
     "badge": "Оқу бағыттары",
     "badgeCount": "{count} бағыт",
     "title": "Білім алу",

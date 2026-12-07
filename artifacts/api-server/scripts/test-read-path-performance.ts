@@ -274,7 +274,8 @@ test("request middleware emits timing headers and a PII-safe metric record", asy
 
   const app = express();
   app.use((req, res, next) => {
-    res.locals.requestId = "request-test";
+    res.locals.requestId = "external-request-id";
+    res.locals.operationalTraceId = "request-test";
     requestPerformanceMiddleware(req, res, next);
   });
   app.get("/api/test", (_req, res) => {
@@ -324,6 +325,7 @@ test("request middleware emits timing headers and a PII-safe metric record", asy
     assert.equal(metric.coalescedReadStartedCount, 0);
     assert.equal(metric.coalescedReadMergedCount, 0);
     assert.equal(String(metricLine[1]).includes("secret"), false);
+    assert.equal(String(metricLine[1]).includes("external-request-id"), false);
     const headMetricLine = records.find((entry) => {
       if (entry[0] !== "[request-performance]") return false;
       return JSON.parse(String(entry[1])).path === "/api/head-test";

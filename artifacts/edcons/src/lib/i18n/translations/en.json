@@ -374,6 +374,16 @@
     "filterByCategory": "Filter by category"
   },
   "countries": {
+    "filterCountries": "Filter countries",
+    "searchCountries": "Search countries",
+    "studyOptions": "Study options",
+    "withUniversities": "With universities",
+    "withPrograms": "With programs",
+    "sortCountries": "Sort countries",
+    "mostUniversities": "Most universities",
+    "mostPrograms": "Most programs",
+    "resetFilters": "Reset filters",
+    "countryPages": "Country pages",
     "badge": "Study Destinations",
     "badgeCount": "{count} Destinations",
     "title": "Explore Study",

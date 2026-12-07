@@ -374,6 +374,16 @@
     "filterByCategory": "فیلتر بر اساس دسته‌بندی"
   },
   "countries": {
+    "filterCountries": "فیلتر کشورها",
+    "searchCountries": "جستجوی کشورها",
+    "studyOptions": "گزینه‌های تحصیل",
+    "withUniversities": "دارای دانشگاه",
+    "withPrograms": "دارای برنامهٔ تحصیلی",
+    "sortCountries": "مرتب‌سازی کشورها",
+    "mostUniversities": "بیشترین تعداد دانشگاه",
+    "mostPrograms": "بیشترین تعداد برنامهٔ تحصیلی",
+    "resetFilters": "بازنشانی فیلترها",
+    "countryPages": "صفحه‌های کشورها",
     "badge": "مقاصد تحصیلی",
     "badgeCount": "{count} مقصد",
     "title": "کاوش در مقاصد",

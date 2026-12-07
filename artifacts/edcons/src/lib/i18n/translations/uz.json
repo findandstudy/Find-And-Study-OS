@@ -374,6 +374,16 @@
     "filterByCategory": "Toifa bo‘yicha saralash"
   },
   "countries": {
+    "filterCountries": "Mamlakatlarni filtrlash",
+    "searchCountries": "Mamlakatlarni qidirish",
+    "studyOptions": "Ta’lim imkoniyatlari",
+    "withUniversities": "Universitetlari bor",
+    "withPrograms": "Ta’lim dasturlari bor",
+    "sortCountries": "Mamlakatlarni saralash",
+    "mostUniversities": "Universitetlari eng ko‘p",
+    "mostPrograms": "Ta’lim dasturlari eng ko‘p",
+    "resetFilters": "Filtrlarni tozalash",
+    "countryPages": "Mamlakatlar sahifalari",
     "badge": "Ta’lim olish mamlakatlari",
     "badgeCount": "{count} ta mamlakat",
     "title": "Ta’lim olish uchun",

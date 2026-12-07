@@ -374,6 +374,16 @@
     "filterByCategory": "বিভাগ অনুসারে ফিল্টার করুন"
   },
   "countries": {
+    "filterCountries": "দেশ ফিল্টার করুন",
+    "searchCountries": "দেশ খুঁজুন",
+    "studyOptions": "পড়াশোনার বিকল্প",
+    "withUniversities": "বিশ্ববিদ্যালয় রয়েছে এমন",
+    "withPrograms": "শিক্ষাক্রম রয়েছে এমন",
+    "sortCountries": "দেশ সাজান",
+    "mostUniversities": "সর্বাধিক বিশ্ববিদ্যালয়",
+    "mostPrograms": "সর্বাধিক শিক্ষাক্রম",
+    "resetFilters": "ফিল্টার রিসেট করুন",
+    "countryPages": "দেশের পৃষ্ঠাগুলো",
     "badge": "অধ্যয়নের গন্তব্য",
     "badgeCount": "{count} গন্তব্যস্থল",
     "title": "অন্বেষণ অধ্যয়ন",

@@ -374,6 +374,16 @@
     "filterByCategory": "زمرے کے لحاظ سے فلٹر کریں"
   },
   "countries": {
+    "filterCountries": "ممالک فلٹر کریں",
+    "searchCountries": "ممالک تلاش کریں",
+    "studyOptions": "تعلیمی اختیارات",
+    "withUniversities": "جامعات والے ممالک",
+    "withPrograms": "تعلیمی پروگراموں والے ممالک",
+    "sortCountries": "ممالک کی ترتیب بدلیں",
+    "mostUniversities": "سب سے زیادہ جامعات",
+    "mostPrograms": "سب سے زیادہ تعلیمی پروگرام",
+    "resetFilters": "فلٹرز ری سیٹ کریں",
+    "countryPages": "ممالک کے صفحات",
     "badge": "تعلیمی مقامات",
     "badgeCount": "{count} مقامات",
     "title": "تعلیمی مقامات",

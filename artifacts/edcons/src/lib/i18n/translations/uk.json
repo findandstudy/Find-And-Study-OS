@@ -374,6 +374,16 @@
     "filterByCategory": "Фільтрувати за категорією"
   },
   "countries": {
+    "filterCountries": "Фільтрувати країни",
+    "searchCountries": "Шукати країни",
+    "studyOptions": "Варіанти навчання",
+    "withUniversities": "З університетами",
+    "withPrograms": "З програмами",
+    "sortCountries": "Сортувати країни",
+    "mostUniversities": "Найбільше університетів",
+    "mostPrograms": "Найбільше програм",
+    "resetFilters": "Скинути фільтри",
+    "countryPages": "Сторінки країн",
     "badge": "Напрямки навчання",
     "badgeCount": "{count} Напрямки",
     "title": "Досліджуйте навчання",

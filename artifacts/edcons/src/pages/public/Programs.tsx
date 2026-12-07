@@ -188,11 +188,13 @@ export default function Programs() {
   ]);
 
   const [isLoading, setIsLoading] = useState(true);
+  const [programsError, setProgramsError] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const [filters, setFilters] = useState<Filters>({ countries: [], cities: [], universityTypes: [], universities: [], degrees: [], languages: [], fields: [], feeRange: null });
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
-  const visibleTotal = applicantNationality.ready && resultContext === applicantNationality.params ? total : 0;
+  const visibleTotal = applicantNationality.ready && resultContext === applicantNationality.params && !isLoading && !programsError ? total : null;
   const [applyProgram, setApplyProgram] = useState<Program | null>(null);
   const [detailProgram, setDetailProgram] = useState<Program | null>(null);
 
@@ -266,28 +268,17 @@ export default function Programs() {
   }, [filters]);
 
   const fetchPrograms = useCallback(async (signal: AbortSignal) => {
+    setProgramsError(false);
     if (!applicantNationality.ready) { setIsLoading(false); setPrograms([]); return; }
     setIsLoading(true);
     try {
-      const params = new URLSearchParams(applicantNationality.params);
+      const params = new URLSearchParams(filterParams);
       params.set("page", String(page)); params.set("limit", String(PUBLIC_PROGRAM_PAGE_SIZE));
-      params.set("scope", "public");
       params.set("locale", lang);
-      if (debouncedSearch) params.set("search", debouncedSearch);
-      if (country.length) params.set("country", country.join(","));
-      if (city.length) params.set("city", city.join(","));
-      if (universityType.length) params.set("universityType", universityType.join(","));
-      if (universityId.length) params.set("universityId", universityId.join(","));
-      if (level.length) params.set("level", level.join(","));
-      if (language.length) params.set("language", language.join(","));
-      if (field.length) params.set("field", field.join(","));
       const requestedProgramId = initialQueryValues("programId")[0];
       if (requestedProgramId && /^\d{1,10}$/.test(requestedProgramId)) {
         params.set("programId", requestedProgramId);
       }
-      if (debouncedFeeMin) params.set("feeMin", debouncedFeeMin);
-      if (debouncedFeeMax) params.set("feeMax", debouncedFeeMax);
-
       const resp = await customFetch<{ data: Program[]; meta: { total: number; page: number; totalPages: number } }>(
         `/api/course-finder?${params.toString()}`,
         { method: "GET", signal }
@@ -303,15 +294,16 @@ export default function Programs() {
     } catch {
       if (signal.aborted) return;
       setPrograms([]);
+      setProgramsError(true);
     } finally {
       if (signal.aborted) return;
       setIsLoading(false);
       setHasLoadedInitialPrograms(true);
     }
-  }, [page, debouncedSearch, country, city, universityType, universityId, level, language, field, debouncedFeeMin, debouncedFeeMax, lang, applicantNationality.ready, applicantNationality.params]);
+  }, [page, filterParams, lang, applicantNationality.ready, applicantNationality.params]);
 
-  useEffect(() => { const abort = new AbortController(); void fetchPrograms(abort.signal); return () => abort.abort(); }, [fetchPrograms]);
-  useEffect(() => { setPage(1); setProposalPrograms(new Map()); setApplyProgram(null); }, [applicantNationality.params]);
+  useEffect(() => { const abort = new AbortController(); void fetchPrograms(abort.signal); return () => abort.abort(); }, [fetchPrograms, retryCount]);
+  useEffect(() => { setPage(1); setProposalPrograms(new Map()); setApplyProgram(null); setDetailProgram(null); }, [applicantNationality.params]);
   useEffect(() => { setPage(1); }, [debouncedSearch, country, city, universityType, universityId, level, language, field, debouncedFeeMin, debouncedFeeMax]);
 
   function clearAllFilters() {
@@ -357,7 +349,7 @@ export default function Programs() {
       </section>
       <section className="programs-directory-results" aria-busy={isLoading}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div
+          {visibleTotal !== null && <div
             className="programs-results-summary">
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -367,7 +359,7 @@ export default function Programs() {
                 {t("programs.showingResults", { count: String(visibleTotal) })}
               </p>
             </div>
-          </div>
+          </div>}
 
           {(!isLoading && programs.length > 0) || proposalPrograms.size > 0 ? (
             <div className="mb-5 flex flex-wrap justify-end">
@@ -375,7 +367,12 @@ export default function Programs() {
             </div>
           ) : null}
 
-          {!applicantNationality.ready ? <div role="status" className="rounded-2xl border bg-card p-8 text-center text-muted-foreground">{t("applicantSearch.explanation")}</div> : isLoading ? (
+          {!applicantNationality.ready ? <div role="status" className="rounded-2xl border bg-card p-8 text-center text-muted-foreground">{t("applicantSearch.explanation")}</div> : programsError ? (
+            <div className="rounded-2xl border bg-card p-8 text-center">
+              <p role="alert" className="mb-3 text-muted-foreground">{t("common.error")}</p>
+              <Button variant="outline" onClick={() => setRetryCount(count => count + 1)}>{t("common.retry")}</Button>
+            </div>
+          ) : (isLoading || resultContext !== applicantNationality.params) ? (
             <div className="programs-results-grid">
               {[...Array(6)].map((_, i) => (
                 <div key={i} className="rounded-2xl overflow-hidden border border-border/30 bg-card">
@@ -417,7 +414,7 @@ export default function Programs() {
                     else next.set(prog.id, prog);
                     return next;
                   })}
-                  onDetails={() => setDetailProgram(prog)} onApply={() => { if (applicantNationality.ready) setApplyProgram(prog); else document.querySelector<HTMLSelectElement>("[data-applicant-nationality] select")?.focus(); }} />)}
+                  onDetails={() => setDetailProgram(prog)} onApply={() => { if (applicantNationality.ready) setApplyProgram(prog); }} />)}
               </div>
 
               {totalPages > 1 && (

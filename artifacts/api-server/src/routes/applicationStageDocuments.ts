@@ -24,7 +24,6 @@ const router: IRouter = Router();
 // to ~25MB (~18MB raw file) for the upload route specifically. The global
 // parser is skipped for this path via app.ts LARGE_BODY_PATH_REGEXES.
 const stageDocsJsonParser = express.json({ limit: "25mb" });
-router.post("/applications/:id/stage-documents", stageDocsJsonParser, (_req, _res, next) => next());
 
 interface StageBehavior {
   uploadPermissionLevel: string;
@@ -120,13 +119,31 @@ router.get("/applications/:id/stage-documents", requireAuth, requireAgentStaffPe
   res.json(docs);
 });
 
-router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
-  const applicationId = parseInt(String(req.params.id), 10);
+router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffPermission("documents"), async (req, res, next): Promise<void> => {
+  const id = String(req.params.id);
+  const applicationId = Number(id);
+  if (!/^\d{1,10}$/.test(id) || applicationId < 1 || applicationId > 2_147_483_647) {
+    res.status(400).json({ error: "Invalid application ID" });
+    return;
+  }
+  if (!await verifyApplicationAccess(req, applicationId)) {
+    res.status(403).json({ error: "Access denied" });
+    return;
+  }
+  next();
+}, stageDocsJsonParser, async (req, res): Promise<void> => {
+  const applicationId = Number(req.params.id);
   const user = req.user!;
 
-  const hasAccess = await verifyApplicationAccess(req, applicationId);
-  if (!hasAccess) { res.status(403).json({ error: "Access denied" }); return; }
-
+  // An upload may take time. Recheck scope before processing its contents.
+  if (!await verifyApplicationAccess(req, applicationId)) {
+    res.status(403).json({ error: "Access denied" });
+    return;
+  }
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+    res.status(400).json({ error: "Invalid stage document body" });
+    return;
+  }
   const { stage, fileName, fileUrl, validUntil, documentNameOverride, respondingToNoteId } = req.body;
   let { fileData, mimeType, sizeBytes } = req.body;
 
@@ -186,8 +203,8 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
         mimeType,
       );
     }
-  } catch (e) {
-    console.error("[STAGE-DOC] failed to resolve student name for descriptive doc name:", e);
+  } catch {
+    console.error("[STAGE-DOC] failed to resolve student name for descriptive doc name");
   }
   // Priority: admin-configured Document Name > descriptive student name > raw upload name.
   const safeName = overrideBase
@@ -227,7 +244,7 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
         res.status(413).json({ error: err.message });
         return;
       }
-      console.error("[STAGE-DOC] processUpload failed, keeping original:", err);
+      console.error("[STAGE-DOC] processUpload failed, keeping original");
     }
   }
 
@@ -855,8 +872,8 @@ router.get("/applications/:id/stage-documents/:docId/download", requireAuth, req
         doc.mimeType,
       );
     }
-  } catch (e) {
-    console.error("[STAGE-DOC] failed to rebuild descriptive name on download:", e);
+  } catch {
+    console.error("[STAGE-DOC] failed to rebuild descriptive name on download");
   }
 
   if (doc.fileData) {

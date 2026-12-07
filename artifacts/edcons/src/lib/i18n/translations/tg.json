@@ -374,6 +374,16 @@
     "filterByCategory": "Полоиш аз рӯи гурӯҳ"
   },
   "countries": {
+    "filterCountries": "Полои кишварҳо",
+    "searchCountries": "Ҷустуҷӯи кишварҳо",
+    "studyOptions": "Имконоти таҳсил",
+    "withUniversities": "Дорои донишгоҳҳо",
+    "withPrograms": "Дорои барномаҳои таҳсилӣ",
+    "sortCountries": "Мураттабсозии кишварҳо",
+    "mostUniversities": "Аз рӯи шумораи бештари донишгоҳҳо",
+    "mostPrograms": "Аз рӯи шумораи бештари барномаҳои таҳсилӣ",
+    "resetFilters": "Бознишонии полоҳо",
+    "countryPages": "Саҳифаҳои кишварҳо",
     "badge": "Кишварҳо барои таҳсил",
     "badgeCount": "{count} кишвар барои таҳсил",
     "title": "Кишварҳоро барои таҳсил",

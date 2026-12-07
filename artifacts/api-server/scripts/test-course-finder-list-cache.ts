@@ -61,6 +61,13 @@ test("list cache keeps each private-field permission set isolated", () => {
   assert.notEqual(staffShape, financeShape);
 });
 
+test("distinct public pricing and regular list projections cannot coalesce", () => {
+  assert.notEqual(
+    courseFinderListCacheKey({ programId: "42", projection: "table" }),
+    courseFinderListCacheKey({ programId: "42", projection: "public-prices" }),
+  );
+});
+
 test("PhD spelling variants are canonicalised and remain searchable", () => {
   assert.equal(canonicalCourseFinderStudyLevel("Ph.D."), "PhD");
   assert.deepEqual(

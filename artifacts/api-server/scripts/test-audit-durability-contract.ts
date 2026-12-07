@@ -405,6 +405,10 @@ const stageDocumentDelete = stageDocuments.slice(
   stageDocuments.indexOf('router.delete("/applications/:id/stage-documents/:docId"'),
   stageDocuments.indexOf('router.get("/applications/:id/missing-doc-notes"'),
 );
+assert.equal(stageDocuments.match(/router\.post\("\/applications\/:id\/stage-documents"/g)?.length, 1,
+  "stage uploads use a single route registration");
+assert.match(stageDocumentCreate, /requireAuth, requireAgentStaffPermission\("documents"\)[\s\S]*?verifyApplicationAccess\(req, applicationId\)[\s\S]*?stageDocsJsonParser[\s\S]*?verifyApplicationAccess\(req, applicationId\)/,
+  "stage upload parsing is gated by authentication and scope, which is checked again before processing");
 assert.match(stageDocumentCreate, /await db\.transaction\(async \(tx\) =>/,
   "stage document create uses one mutation transaction");
 assert.match(stageDocumentCreate, /await tx\.insert\(applicationStageDocumentsTable\)[\s\S]*await tx\.insert\(documentsTable\)/,

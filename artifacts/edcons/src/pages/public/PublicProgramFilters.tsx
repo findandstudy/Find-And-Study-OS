@@ -25,7 +25,7 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
   onSelect: (key: MultiKey, values: string[]) => void;
   onFeeChange: (key: "feeMin" | "feeMax", value: string) => void;
   search: string; onSearchChange: (value: string) => void;
-  onClear: () => void; total: number; universityLocked?: boolean; lockedLocationKeys?: MultiKey[]; feeHint?: string;
+  onClear: () => void; total: number | null; universityLocked?: boolean; lockedLocationKeys?: MultiKey[]; feeHint?: string;
 }) {
   const { t } = useI18n();
   const [showFilters, setShowFilters] = useState(Boolean(applicantNationality && !applicantNationality.ready));
@@ -48,7 +48,7 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
   ] as const;
   const control = (item: typeof locationControls[number] | typeof programControls[number]) => <div key={item.key} className="space-y-1.5 min-w-0" role="group" aria-label={t(item.label)}>
     <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><item.Icon className="w-3 h-3" aria-hidden="true" />{t(item.label)}</span>
-    <MultiSelectFilter values={selection[item.key]} onChange={values => onSelect(item.key, values)} options={item.options} placeholder={t(item.placeholder)} searchPlaceholder={t("programs.searchPlaceholder")} noResultsText={t("programs.noResults")} clearAllText={t("programs.clearFilters")} />
+    <MultiSelectFilter values={selection[item.key]} onChange={values => onSelect(item.key, values)} options={item.options} placeholder={t(item.placeholder)} searchPlaceholder={t("common.search")} noResultsText={t("programs.noResults")} clearAllText={t("programs.clearFilters")} />
   </div>;
   return <div className="public-program-filters glass-card rounded-2xl p-6 relative z-20 shadow-lg shadow-primary/[0.03]">
     <div className="flex flex-col sm:flex-row gap-3">
@@ -81,7 +81,7 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
           </div>
         </div>
         {hasFilters && <div className="flex flex-wrap items-center justify-between gap-3 pt-3 mt-1 border-t border-border/30">
-          <div className="flex items-center gap-2"><SlidersHorizontal className="w-4 h-4 text-primary" aria-hidden="true" /><p className="text-sm text-muted-foreground">{t("programs.showingResults", { count: String(total) })}</p></div>
+          {total !== null && <div className="flex items-center gap-2"><SlidersHorizontal className="w-4 h-4 text-primary" aria-hidden="true" /><p className="text-sm text-muted-foreground">{t("programs.showingResults", { count: String(total) })}</p></div>}
           <button type="button" onClick={onClear} className="inline-flex items-center gap-1.5 text-sm text-destructive/80 hover:text-destructive font-semibold transition-colors bg-destructive/5 hover:bg-destructive/10 px-3 py-1.5 rounded-lg"><X className="w-3.5 h-3.5" aria-hidden="true" />{t("programs.clearFilters")}</button>
         </div>}
       </div>

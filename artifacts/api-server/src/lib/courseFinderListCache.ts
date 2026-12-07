@@ -1,3 +1,5 @@
+import { courseFinderParameterCacheKey } from "./courseFinderFilterCache";
+
 const COURSE_FINDER_LIST_KEYS = [
   "programId",
   "country",
@@ -16,19 +18,14 @@ const COURSE_FINDER_LIST_KEYS = [
   "sort",
   "page",
   "limit",
+  "projection",
 ] as const;
 
 /** Stable, bounded key for role-scoped Course Finder list caching. */
 export function courseFinderListCacheKey(
   params: Record<string, string | undefined>,
 ): string {
-  return COURSE_FINDER_LIST_KEYS.map((key) => [
-    key,
-    String(params[key] ?? "").trim().slice(0, 300),
-  ])
-    .filter(([, value]) => value)
-    .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
-    .join("&");
+  return courseFinderParameterCacheKey(COURSE_FINDER_LIST_KEYS, params);
 }
 
 /** Keep cached response shapes isolated across every private-field boundary. */

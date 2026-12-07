@@ -64,7 +64,7 @@ export function ApplicantNationalityFilter({ value, appearance = "panel" }: {
         </Command>
       </PopoverContent>
     </Popover>
-    <p id={descriptionId} className={value.context.isError || known ? "text-[11px] text-muted-foreground" : "sr-only"} role="status">{t(value.context.isError ? "applicantSearch.error" : known ? (value.context.data?.source === "lead" ? "applicantSearch.record" : "applicantSearch.profile") : "applicantSearch.explanation")}</p>
+    <p id={descriptionId} className={value.context.isError || known ? "text-[11px] text-muted-foreground" : "sr-only"} role={value.context.isError ? "status" : undefined}>{t(value.context.isError ? "applicantSearch.error" : known ? (value.context.data?.source === "lead" ? "applicantSearch.record" : "applicantSearch.profile") : "applicantSearch.explanation")}</p>
     {value.context.isError && <button type="button" onClick={() => void value.context.refetch()} className="text-sm text-primary underline">{t("common.retry")}</button>}
   </div>;
 }

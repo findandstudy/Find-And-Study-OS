@@ -374,6 +374,16 @@
     "filterByCategory": "श्रेणी के अनुसार फ़िल्टर करें"
   },
   "countries": {
+    "filterCountries": "देश फ़िल्टर करें",
+    "searchCountries": "देश खोजें",
+    "studyOptions": "पढ़ाई के विकल्प",
+    "withUniversities": "विश्वविद्यालयों वाले",
+    "withPrograms": "पाठ्यक्रमों वाले",
+    "sortCountries": "देशों का क्रम तय करें",
+    "mostUniversities": "सबसे अधिक विश्वविद्यालय",
+    "mostPrograms": "सबसे अधिक पाठ्यक्रम",
+    "resetFilters": "फ़िल्टर रीसेट करें",
+    "countryPages": "देशों के पेज",
     "badge": "अध्ययन गंतव्य",
     "badgeCount": "{count} गंतव्य",
     "title": "अध्ययन",

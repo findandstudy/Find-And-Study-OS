@@ -1927,6 +1927,15 @@
       "note": "Student-only self lookup and owned-document evidence; explicit expiring proposal/field consent, row locks and transactional audit bind profile/classification writes. Live AI gate, read budgets and bounded retention enforced. No grant or corridor migration; negative tests and staging-only acceptance do not authorize external rollout."
     },
     {
+      "path": "artifacts/api-server/src/routes/studentVerifiedSat.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Admissions Platform",
+      "externalPilot": "quarantine",
+      "note": "Staff permission and scoped student/document checks govern verified score updates. Legacy route stays outside external rollout."
+    },
+    {
       "path": "artifacts/api-server/src/routes/students.ts",
       "ownership": "tenant_owned",
       "enforcement": "quarantine_required",
@@ -1949,6 +1958,15 @@
       "risk": "medium",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine"
+    },
+    {
+      "path": "artifacts/api-server/src/routes/universityOnboarding.ts",
+      "ownership": "platform_global",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Catalog & Content",
+      "externalPilot": "quarantine",
+      "note": "University-scoped partner drafts and staff review feed the shared catalog. Approval and publication are separately guarded."
     },
     {
       "path": "artifacts/api-server/src/routes/universityContracts.ts",

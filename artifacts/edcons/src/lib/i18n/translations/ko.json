@@ -374,6 +374,16 @@
     "filterByCategory": "카테고리별 필터링"
   },
   "countries": {
+    "filterCountries": "국가 필터링",
+    "searchCountries": "국가 검색",
+    "studyOptions": "유학 옵션",
+    "withUniversities": "대학이 있는 국가",
+    "withPrograms": "교육과정이 있는 국가",
+    "sortCountries": "국가 정렬",
+    "mostUniversities": "대학이 많은 순",
+    "mostPrograms": "교육과정이 많은 순",
+    "resetFilters": "필터 초기화",
+    "countryPages": "국가별 페이지",
     "badge": "학습 목적지",
     "badgeCount": "{count} 목적지",
     "title": "학습 탐색",

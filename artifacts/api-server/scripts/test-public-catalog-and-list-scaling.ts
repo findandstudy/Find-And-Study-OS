@@ -22,6 +22,7 @@ const studentsRoute = read("../src/routes/students.ts");
 const applicationsRoute = read("../src/routes/applications.ts");
 const universitiesRoute = read("../src/routes/universities.ts");
 const apiApp = read("../src/app.ts");
+const operationalLog = read("../src/lib/operationalLog.ts");
 const apiIndex = read("../src/index.ts");
 const leadsPage = read("../../edcons/src/pages/staff/Leads.tsx");
 const studentsPage = read("../../edcons/src/pages/staff/Students.tsx");
@@ -33,7 +34,9 @@ const universityTypeSeed = read("../../../lib/db/drizzle/0140_catalog_university
 
 test("public catalogue uses an explicit public scope for programs and facets", () => {
   assert.match(publicPrograms, /p\.set\("scope", "public"\)/);
-  assert.match(publicPrograms, /params\.set\("scope", "public"\)/);
+  assert.match(publicPrograms, /\/api\/course-finder\/filters.*filterParams/);
+  assert.match(publicPrograms, /const params = new URLSearchParams\(filterParams\)/);
+  assert.match(publicPrograms, /\/api\/course-finder\?\$\{params\.toString\(\)\}/);
 });
 
 test("homepage university rail is a bounded public-policy projection", () => {
@@ -49,7 +52,9 @@ test("homepage university rail is a bounded public-policy projection", () => {
 
 test("anonymous course-finder requests fail closed to a private-only default", () => {
   assert.match(publicCatalogQueryPolicy, /allowedUniversityTypes = \["Private"\]/);
-  assert.match(courseFinder, /if \(!explicitlyPublic && isInternalCourseFinderRequest\(req\)\) return null/);
+  assert.match(courseFinder, /if \(!publicDetail && isInternalCourseFinderRequest\(req\)\) return null/);
+  assert.match(courseFinder, /resolveCourseFinderPolicy\(req, publicDetailRequest\)/);
+  assert.match(courseFinder, /resolveCourseFinderPolicy\(req, detailScope !== null \|\| params\.scope\?\.toLowerCase\(\) === "public"\)/);
   assert.match(courseFinder, /addPublicCatalogConditions\(conditions, publicPolicy\)/);
 });
 
@@ -230,10 +235,15 @@ test("program catalog resolves every university without paginated truncation", (
 });
 
 test("API logs slow requests without query strings or payload data", () => {
-  assert.match(apiApp, /\[slow-request\]/);
   assert.match(apiApp, /durationMs < 1_500/);
-  assert.match(apiApp, /path:\s*req\.path/);
-  assert.doesNotMatch(apiApp, /path:\s*req\.(originalUrl|url)/);
+  assert.match(apiApp, /logOperationalSlowRequest\(req\.method, res\.statusCode, durationMs\)/);
+  const logger = operationalLog.slice(
+    operationalLog.indexOf("export function logOperationalSlowRequest"),
+    operationalLog.indexOf("export function installOperationalConsoleProtection"),
+  );
+  assert.match(logger, /event: "http\.slow_request"/);
+  assert.match(logger, /traceId: context\.getStore\(\)/);
+  assert.doesNotMatch(logger, /originalUrl|requestId|\.body/);
 });
 
 test("startup enum migrations do not abort when the app role is not the enum owner", () => {

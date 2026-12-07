@@ -374,6 +374,16 @@
     "filterByCategory": "Категория боюнча чыпкалоо"
   },
   "countries": {
+    "filterCountries": "Өлкөлөрдү чыпкалоо",
+    "searchCountries": "Өлкөлөрдү издөө",
+    "studyOptions": "Окуу мүмкүнчүлүктөрү",
+    "withUniversities": "Университеттери бар",
+    "withPrograms": "Окуу программалары бар",
+    "sortCountries": "Өлкөлөрдү иреттөө",
+    "mostUniversities": "Университеттери эң көп",
+    "mostPrograms": "Окуу программалары эң көп",
+    "resetFilters": "Чыпкаларды тазалоо",
+    "countryPages": "Өлкөлөрдүн барактары",
     "badge": "Окуу үчүн өлкөлөр",
     "badgeCount": "{count} өлкө",
     "title": "Окуу үчүн өлкөлөрдү",

@@ -374,6 +374,16 @@
     "filterByCategory": "按类别筛选"
   },
   "countries": {
+    "filterCountries": "筛选国家",
+    "searchCountries": "搜索国家",
+    "studyOptions": "留学选项",
+    "withUniversities": "有大学的国家",
+    "withPrograms": "有专业的国家",
+    "sortCountries": "国家排序",
+    "mostUniversities": "大学数量最多",
+    "mostPrograms": "专业数量最多",
+    "resetFilters": "重置筛选条件",
+    "countryPages": "国家页面",
     "badge": "留学目的地",
     "badgeCount": "{count}个目的地",
     "title": "探索留学",

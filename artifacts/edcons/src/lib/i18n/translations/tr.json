@@ -374,6 +374,16 @@
     "filterByCategory": "Kategoriye göre filtrele"
   },
   "countries": {
+    "filterCountries": "Ülkeleri filtrele",
+    "searchCountries": "Ülke ara",
+    "studyOptions": "Eğitim seçenekleri",
+    "withUniversities": "Üniversitesi bulunanlar",
+    "withPrograms": "Programı bulunanlar",
+    "sortCountries": "Ülkeleri sırala",
+    "mostUniversities": "Üniversite sayısı",
+    "mostPrograms": "Program sayısı",
+    "resetFilters": "Filtreleri sıfırla",
+    "countryPages": "Ülke sayfaları",
     "badge": "Eğitim Destinasyonları",
     "badgeCount": "{count} Destinasyon",
     "title": "Eğitim",

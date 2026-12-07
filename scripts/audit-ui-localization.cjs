@@ -23,7 +23,7 @@ for (const file of fs.readdirSync(localeDir)) {
   keys(tree);
   const values=flatten(JSON.parse(source));
   for(const [key,value] of Object.entries(values)) {
-    if(/@\s*(info|action|label|title)|QDialog|KDE|KMail|KOrganizer|BelizComment|Saytcolor|KFile|KAction|KWidget/i.test(value)) artifacts.push({file,key,value,english:en[key]});
+    if(/(?:@\s*(?:info|action|label|title)|(?<![\p{L}\p{N}_])(?:QDialog|KDE|KMail|KOrganizer|BelizComment|Saytcolor|KFile|KAction|KWidget))(?![\p{L}\p{N}_])/iu.test(value)) artifacts.push({file,key,value,english:en[key]});
     if(file!=='en.json' && value===en[key] && /[a-z]{3}\s+[a-z]{3}/i.test(value) && !/https?:|Find (And|&)|API|JSON|HTML|WhatsApp/.test(value)) englishCopies.push({file,key,value});
   }
 }

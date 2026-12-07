@@ -374,6 +374,16 @@
     "filterByCategory": "Filter berdasarkan kategori"
   },
   "countries": {
+    "filterCountries": "Filter negara",
+    "searchCountries": "Cari negara",
+    "studyOptions": "Pilihan studi",
+    "withUniversities": "Dengan universitas",
+    "withPrograms": "Dengan program studi",
+    "sortCountries": "Urutkan negara",
+    "mostUniversities": "Universitas terbanyak",
+    "mostPrograms": "Program studi terbanyak",
+    "resetFilters": "Atur ulang filter",
+    "countryPages": "halaman negara",
     "badge": "Destinasi Studi",
     "badgeCount": "{count} Destinasi",
     "title": "Jelajahi Destinasi",

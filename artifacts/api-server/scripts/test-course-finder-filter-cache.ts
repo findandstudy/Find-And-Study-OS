@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { courseFinderFilterCacheKey } from "../src/lib/courseFinderFilterCache";
+import { courseFinderFilterCacheKey, parseCourseFinderFilters } from "../src/lib/courseFinderFilterCache";
 
 test("filter cache key is stable and follows the server filter order", () => {
   assert.equal(
@@ -34,10 +34,20 @@ test("filter cache key trims values and escapes separators", () => {
   );
 });
 
-test("filter cache key caps individual values to prevent cache abuse", () => {
-  const value = "x".repeat(400);
-  assert.equal(
-    courseFinderFilterCacheKey({ search: value }),
-    `search=${"x".repeat(300)}`,
-  );
+test("cache keys distinguish long filter values while keeping keys bounded", () => {
+  const shared = "x".repeat(400);
+  assert.match(courseFinderFilterCacheKey({ search: shared + "a" }), /^search=#[0-9a-f]{64}$/);
+  assert.notEqual(courseFinderFilterCacheKey({ search: shared + "a" }), courseFinderFilterCacheKey({ search: shared + "b" }));
+});
+
+test("normalizes equivalent list filters and literal search", () => {
+  const parsed = parseCourseFinderFilters({ country: [" Türkiye ", "Germany,Türkiye"], universityId: ["12", "4"], search: " Law & Business " });
+  assert.deepEqual(parsed, { country: "Germany,Türkiye", universityId: "12,4", search: "Law & Business" });
+  assert.deepEqual(parsed, parseCourseFinderFilters({ country: "Türkiye,Germany", universityId: "4,12", search: "Law & Business" }));
+});
+
+test("invalid filter shapes and out-of-range catalogue IDs fail validation", () => {
+  for (const input of [{ search: ["math", "science"] }, { city: { name: "Istanbul" } }, { programId: "2147483648" }, { universityId: "12,NaN" }, { search: "x".repeat(1001) }]) {
+    assert.equal(parseCourseFinderFilters(input), null);
+  }
 });

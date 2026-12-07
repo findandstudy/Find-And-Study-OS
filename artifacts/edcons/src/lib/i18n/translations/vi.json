@@ -374,6 +374,16 @@
     "filterByCategory": "Lọc theo danh mục"
   },
   "countries": {
+    "filterCountries": "Lọc quốc gia",
+    "searchCountries": "Tìm kiếm quốc gia",
+    "studyOptions": "Lựa chọn học tập",
+    "withUniversities": "Có trường đại học",
+    "withPrograms": "Có chương trình đào tạo",
+    "sortCountries": "Sắp xếp quốc gia",
+    "mostUniversities": "Nhiều trường đại học nhất",
+    "mostPrograms": "Nhiều chương trình đào tạo nhất",
+    "resetFilters": "Đặt lại bộ lọc",
+    "countryPages": "Các trang quốc gia",
     "badge": "Điểm đến học tập",
     "badgeCount": "{count} Điểm đến",
     "title": "Khám phá nghiên cứu",

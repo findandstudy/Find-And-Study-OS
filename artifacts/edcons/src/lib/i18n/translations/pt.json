@@ -374,6 +374,16 @@
     "filterByCategory": "Filtrar por categoria"
   },
   "countries": {
+    "filterCountries": "Filtrar países",
+    "searchCountries": "Pesquisar países",
+    "studyOptions": "Opções de estudo",
+    "withUniversities": "Com universidades",
+    "withPrograms": "Com cursos",
+    "sortCountries": "Ordenar países",
+    "mostUniversities": "Mais universidades",
+    "mostPrograms": "Mais cursos",
+    "resetFilters": "Redefinir filtros",
+    "countryPages": "páginas de países",
     "badge": "Destinos de estudo",
     "badgeCount": "{count} Destinos",
     "title": "Explorar estudos",

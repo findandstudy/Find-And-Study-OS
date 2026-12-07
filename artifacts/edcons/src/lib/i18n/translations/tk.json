@@ -374,6 +374,16 @@
     "filterByCategory": "Kategoriýa boýunça süz"
   },
   "countries": {
+    "filterCountries": "Ýurtlary süz",
+    "searchCountries": "Ýurtlary gözle",
+    "studyOptions": "Okuw mümkinçilikleri",
+    "withUniversities": "Uniwersitetleri bolan",
+    "withPrograms": "Okuw maksatnamalary bolan",
+    "sortCountries": "Ýurtlary tertiple",
+    "mostUniversities": "Iň köp uniwersitetli",
+    "mostPrograms": "Iň köp okuw maksatnamaly",
+    "resetFilters": "Süzgüçleri deslapky ýagdaýa getir",
+    "countryPages": "Ýurt sahypalary",
     "badge": "Okamak üçin ýurtlar",
     "badgeCount": "{count} ýurt",
     "title": "Okamak üçin",

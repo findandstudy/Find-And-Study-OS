@@ -374,6 +374,16 @@
     "filterByCategory": "Filtra per categoria"
   },
   "countries": {
+    "filterCountries": "Filtra i paesi",
+    "searchCountries": "Cerca paesi",
+    "studyOptions": "Opzioni di studio",
+    "withUniversities": "Con università",
+    "withPrograms": "Con corsi di studio",
+    "sortCountries": "Ordina i paesi",
+    "mostUniversities": "Più università",
+    "mostPrograms": "Più corsi di studio",
+    "resetFilters": "Reimposta filtri",
+    "countryPages": "Pagine dei paesi",
     "badge": "Destinazioni di studio",
     "badgeCount": "{count} Destinazioni",
     "title": "Esplora Studio",

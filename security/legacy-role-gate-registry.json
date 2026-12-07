@@ -8,14 +8,14 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1054,
-    "requireAuth": 834,
-    "requireRole": 535,
-    "requirePermission": 86,
+    "routeRegistrations": 1079,
+    "requireAuth": 838,
+    "requireRole": 536,
+    "requirePermission": 89,
     "requireScope": 0,
-    "directRoleChecks": 38,
+    "directRoleChecks": 39,
     "authOnlyRouteCandidates": 139,
-    "publicRouteCandidates": 315
+    "publicRouteCandidates": 340
   },
   "files": [
     {
@@ -245,22 +245,22 @@
     },
     {
       "path": "artifacts/api-server/src/routes/applicationStageDocuments.ts",
-      "sha256": "f05e838c282bdf0821a16b3f0a1d371507d57396f6307d7246f5bb68e9d2a31c",
-      "routeRegistrations": 11,
+      "sha256": "712ad30dd8d637ea601071510ad05055c40858562dc9b400e2089a3afaa06c4d",
+      "routeRegistrations": 10,
       "requireAuth": 11,
       "requireRole": 0,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 1,
       "authOnlyRouteCandidates": 10,
-      "publicRouteCandidates": 1,
+      "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
       "note": "Route-local review required before corridor migration."
     },
     {
       "path": "artifacts/api-server/src/routes/audit.ts",
-      "sha256": "df748a4523807062456f79efe9cf93401495cb1592c2e8aad2937d2c4caedd5a",
+      "sha256": "c42465f69613c0b5bba507aa69be6adbe703ea1363260e8a9fc3b45734e666fe",
       "routeRegistrations": 3,
       "requireAuth": 4,
       "requireRole": 3,
@@ -455,7 +455,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/course-finder.ts",
-      "sha256": "44bd1b085cc3ed0893aeb88fcd5f55a9d2b9570da73943c0d2242a1101514244",
+      "sha256": "818ab365e5f562993b0da3ca2c1c0a8481ea51b945315a111c21626661f2095a",
       "routeRegistrations": 11,
       "requireAuth": 9,
       "requireRole": 3,
@@ -680,7 +680,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/index.ts",
-      "sha256": "52f3ab808bd94c0a862396de21fdeef86d30f7355d34671e354c39bacfbcc609",
+      "sha256": "eb4c3b567a7313b0f01b202eea65c12cb3bb9ab82de2bbda3303eba285c95c14",
       "routeRegistrations": 0,
       "requireAuth": 0,
       "requireRole": 0,
@@ -1250,15 +1250,30 @@
     },
     {
       "path": "artifacts/api-server/src/routes/students.ts",
-      "sha256": "6f8730d0077ab1d6e647cbfbf1dfb4ca74b9aa933bf245ba5cc6b9ea30a6b2d6",
+      "sha256": "752f5304acfd157691ab12461afe68e3e2dda97ee775fa8b6cc7af8cd4b99d75",
       "routeRegistrations": 27,
       "requireAuth": 27,
       "requireRole": 16,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 1,
+      "directRoleChecks": 2,
       "authOnlyRouteCandidates": 9,
       "publicRouteCandidates": 2,
+      "enforcement": "legacy_quarantine",
+      "owner": "Platform Engineering",
+      "note": "Route-local review required before corridor migration."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/studentVerifiedSat.ts",
+      "sha256": "b0d3db55e48d3eb15d27af03ea4adf988fa362c7d4515c0d2eb9681b00333a2f",
+      "routeRegistrations": 3,
+      "requireAuth": 2,
+      "requireRole": 1,
+      "requirePermission": 3,
+      "requireScope": 0,
+      "directRoleChecks": 0,
+      "authOnlyRouteCandidates": 0,
+      "publicRouteCandidates": 3,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
       "note": "Route-local review required before corridor migration."
@@ -1280,7 +1295,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/universities.ts",
-      "sha256": "5c34ce6b6ab3a16874671e76ffd1d69bb47fa4138c4f2f59811124ef770da470",
+      "sha256": "5f7a6cc32b111eaa26bb87580df1a174892fe41b23a2ebd283dd974c1aaf1e33",
       "routeRegistrations": 27,
       "requireAuth": 21,
       "requireRole": 18,
@@ -1304,6 +1319,21 @@
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 0,
+      "enforcement": "legacy_quarantine",
+      "owner": "Platform Engineering",
+      "note": "Route-local review required before corridor migration."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/universityOnboarding.ts",
+      "sha256": "1ab654050cef01df05e07d7bd82b60d2adffbd45ec36da23254fd2d07aa309f0",
+      "routeRegistrations": 23,
+      "requireAuth": 2,
+      "requireRole": 0,
+      "requirePermission": 0,
+      "requireScope": 0,
+      "directRoleChecks": 0,
+      "authOnlyRouteCandidates": 0,
+      "publicRouteCandidates": 23,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
       "note": "Route-local review required before corridor migration."

@@ -4,7 +4,7 @@ import { respondApplicationEligibilityProblem } from "../lib/applicationEligibil
 import { assessStudentApplicationEligibility, assertReviewableApplicationIntent } from "../lib/applicationEligibilityRepository";
 import { applicationIntentStage, recordApplicationEligibility } from "../lib/applicationEligibilityReceipt";
 import { applicationCommandIdentity, parseApplicationIdempotencyKey, positiveApplicationCommandId } from "../lib/applicationCommandIdentity";
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request } from "express";
 import { createHash } from "node:crypto";
 import { parseCourseFinderDetailContext } from "../lib/courseFinderDetailContext";
 import { readIndexableUniversityProgramIds } from "../lib/publicWebDiscoveryReadModel";
@@ -34,7 +34,7 @@ import {
   courseFinderUniversityLogoUrl,
   sanitizeCourseFinderProgram,
 } from "../lib/courseFinderVisibility";
-import { courseFinderFilterCacheKey } from "../lib/courseFinderFilterCache";
+import { courseFinderFilterCacheKey, parseCourseFinderFilters } from "../lib/courseFinderFilterCache";
 import {
   courseFinderListCacheKey,
   courseFinderVisibilityCacheKey,
@@ -91,14 +91,13 @@ const courseFinderListCache = new Map<
   string,
   { expiresAt: number; value: CourseFinderListPayload }
 >();
-function isInternalCourseFinderRequest(req: any): boolean {
+function isInternalCourseFinderRequest(req: Request): boolean {
   const role = req.user?.role;
   return Boolean(role && ([...STAFF_ROLES, ...AGENT_ROLES] as string[]).includes(role));
 }
 
-async function resolveCourseFinderPolicy(req: any): Promise<PublicCatalogPolicy | null> {
-  const explicitlyPublic = String(req.query?.scope || "").toLowerCase() === "public";
-  if (!explicitlyPublic && isInternalCourseFinderRequest(req)) return null;
+async function resolveCourseFinderPolicy(req: Request, publicDetail: boolean): Promise<PublicCatalogPolicy | null> {
+  if (!publicDetail && isInternalCourseFinderRequest(req)) return null;
   return getPublicCatalogPolicy();
 }
 
@@ -181,6 +180,8 @@ router.get("/course-finder/applicant-context", async (req, res): Promise<void> =
 });
 
 router.get("/course-finder", async (req, res): Promise<void> => {
+  const filters = parseCourseFinderFilters(req.query);
+  if (!filters) { res.status(400).json({ error: "INVALID_COURSE_FINDER_FILTERS" }); return; }
   let nationalityScope: Awaited<ReturnType<typeof courseFinderNationalityScope>>;
   try { nationalityScope = await courseFinderNationalityScope(req); }
   catch (error) {
@@ -191,11 +192,11 @@ router.get("/course-finder", async (req, res): Promise<void> => {
     res.status(400).json({ error: "INVALID_DETAIL_UNIVERSITY_CONTEXT" }); return;
   }
   const detailScope = await detailReadScope(req.query);
-  const { country, city, universityType, universityId, programId, level, language, locale, field, search, intake, universityStatus, feeMin, feeMax, enrollmentFee, sort, page = "1", limit = "24" } = req.query as Record<string, string>;
+  const { country, city, universityType, universityId, programId, level, language, locale, field, search, intake, universityStatus, feeMin, feeMax, enrollmentFee, sort, page, limit, scope } = filters;
   // Country and city detail templates also request scope=public. They need the
   // same verified/legacy public tuition projection as a university detail,
   // without inheriting any staff-only fee or contact visibility.
-  const publicDetailRequest = detailScope !== null || req.query.scope === "public";
+  const publicDetailRequest = detailScope !== null || scope?.toLowerCase() === "public";
   const contentLocale = normalizeProgramLocale(locale);
   const localizedProgramName = sql<string>`COALESCE(${programTranslationsTable.name}, ${programsTable.name})`;
   // Cap at 500 (was 1000). Lowering further requires StudentDetail.tsx:319
@@ -211,7 +212,7 @@ router.get("/course-finder", async (req, res): Promise<void> => {
   const statusFilter = universityStatus === "open" || universityStatus === "closed" ? universityStatus : undefined;
   const conditions = [eq(programsTable.isActive, true)];
   if (nationalityScope?.condition) conditions.push(nationalityScope.condition);
-  const publicPolicy = await resolveCourseFinderPolicy(req);
+  const publicPolicy = await resolveCourseFinderPolicy(req, publicDetailRequest);
   addPublicCatalogConditions(conditions, publicPolicy);
   if (detailScope?.eligibility) conditions.push(detailScope.eligibility);
   if (programId) {
@@ -325,6 +326,7 @@ router.get("/course-finder", async (req, res): Promise<void> => {
     sort,
     page: String(pageNum),
     limit: String(limitNum),
+    projection: publicDetailRequest ? "public-prices" : "table",
   });
   const cacheKey = `${getPublicCatalogCacheGeneration()}:${detailScope?.key ?? "default"}:${policyKey}:${nationalityScope?.key ?? "catalogue"}:${visibilityKey}:locale=${contentLocale}:${requestKey}`;
   // Verified detail-card evidence can expire without a catalogue mutation.
@@ -560,14 +562,15 @@ export function buildProgramFacetConditions(
 }
 
 router.get("/course-finder/filters", async (req, res): Promise<void> => {
+  const params = parseCourseFinderFilters(req.query);
+  if (!params) { res.status(400).json({ error: "INVALID_COURSE_FINDER_FILTERS" }); return; }
   try { parseCourseFinderDetailContext(req.query); } catch {
     res.status(400).json({ error: "INVALID_DETAIL_UNIVERSITY_CONTEXT" }); return;
   }
   try {
     const nationalityScope = await courseFinderNationalityScope(req);
     const detailScope = await detailReadScope(req.query);
-    const params = req.query as Record<string, string | undefined>;
-    const publicPolicy = await resolveCourseFinderPolicy(req);
+    const publicPolicy = await resolveCourseFinderPolicy(req, detailScope !== null || params.scope?.toLowerCase() === "public");
     const policyKey = publicPolicy
       ? `public:${publicCatalogPolicyCacheKey(publicPolicy)}`
       : "internal";
