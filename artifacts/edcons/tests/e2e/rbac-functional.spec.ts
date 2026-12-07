@@ -95,7 +95,7 @@ async function loginInUi(page: Page, email: string): Promise<void> {
   }
   await page.goto(`${BASE_URL}/login`);
   await page.getByLabel(/email|e-posta/i).fill(email);
-  await page.getByLabel(/password|şifre/i).fill(PASS);
+  await page.getByLabel(/^(password|şifre)$/i).fill(PASS);
   await page.getByRole("button", { name: /sign in|log in|giriş yap/i }).click();
 }
 
