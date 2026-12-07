@@ -315,8 +315,12 @@ try {
       ),
       `${lang} pipeline overflow`,
     );
+    const selectBothCards = async () => {
+      await page.getByRole("checkbox", { name: /SYNTHETIC Card 0/ }).check();
+      await page.getByRole("checkbox", { name: /SYNTHETIC Card 1/ }).check();
+    };
     if (lang === "en") {
-      await page.getByRole("checkbox").first().check();
+      await selectBothCards();
       await page
         .getByRole("button", { name: "Send Template", exact: true })
         .click();
@@ -391,7 +395,7 @@ try {
       path: path.join(screenshots, `pipeline-${lang}-${width}.png`),
     });
     {
-      await page.getByRole("checkbox").first().check();
+      await selectBothCards();
       await page.getByRole("button",{name:ui("Send Template"),exact:true}).click();
       const channelGroup = page.getByRole("dialog").getByRole("group", { name: ui("Message channel", "Mesaj kanalı"), exact: true });
       await channelGroup.waitFor();
