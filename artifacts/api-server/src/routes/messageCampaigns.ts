@@ -22,6 +22,7 @@ import { createCrmEmailCampaign } from "../lib/inbox/crmEmailCampaigns";
 import { approvedCampaignEmailOptions } from "../lib/workEmailCampaigns";
 import { WorkError } from "../lib/workPipelines";
 import { resolveApprovedZernioTemplate } from "../lib/inbox/zernioTemplates";
+import { listCampaignChannels } from "../lib/inbox/campaignChannels";
 import {
   CRM_UAT_WHATSAPP_ACCOUNT, CRM_UAT_WHATSAPP_TEMPLATE, crmCampaignUatEnabled, isCrmCampaignUatRecipient,
 } from "../lib/inbox/crmCampaignUat";
@@ -101,6 +102,18 @@ function campaignRequestError(error: unknown, res: Response) {
   else if (error instanceof z.ZodError) res.status(400).json({ error: "invalid_campaign" });
   else throw error;
 }
+
+router.get("/message-campaigns/channels/:entityType", requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  try {
+    await requireCampaignSession(req);
+    const kind = crmCampaignEntityType.parse(req.params.entityType);
+    await requireCrmCampaignActor(req.user!, kind);
+    res.json({ channels: listCampaignChannels() });
+  } catch (error) {
+    campaignRequestError(error, res);
+  }
+});
 
 router.get("/message-campaigns/email/options/:entityType", requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
   res.setHeader("Cache-Control", "private, no-store");

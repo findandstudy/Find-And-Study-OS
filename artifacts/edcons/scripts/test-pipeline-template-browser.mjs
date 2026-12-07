@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 const { chromium } = createRequire(
@@ -35,11 +36,12 @@ const server = createServer(async (req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({
-  executablePath: "/usr/bin/chromium",
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ?? "/usr/bin/chromium",
   headless: true,
   args: ["--no-sandbox"],
 });
-await mkdir("/tmp/pipeline-template-browser", { recursive: true });
+const screenshots = path.join(tmpdir(), "pipeline-template-browser");
+await mkdir(screenshots, { recursive: true });
 const boardId = "00000000-0000-4000-8000-000000000001",
   stageId = "00000000-0000-4000-8000-000000000002",
   otherStage = "00000000-0000-4000-8000-000000000003";
@@ -130,6 +132,11 @@ try {
     const ui=(en,tr)=>{let h=2166136261;for(let i=0;i<en.length;i++)h=Math.imul(h^en.charCodeAt(i),16777619);return dict.uiText?.[`s${(h>>>0).toString(16)}`] ?? (lang==="tr"&&tr?tr:en);};
     const page = await browser.newPage({ viewport: { width, height: 1000 } });
     page.setDefaultTimeout(12000);
+    const channels = [
+      { id: "whatsapp", label: "WhatsApp", form: "whatsapp-template", deliveryEnabled: false },
+      { id: "email", label: "Email", form: "email-template", deliveryEnabled: false },
+    ];
+    const exposedChannels = lang === "tr" ? channels.slice(1) : lang === "ar" ? [...channels].reverse() : channels;
     const errors = [],
       writes = [],
       providerReads = [];
@@ -184,6 +191,8 @@ try {
           items: cards,
           nextOffset: null,
         };
+      else if (p === `/api/work-pipelines/${boardId}/campaign-channels`)
+        body = { channels: exposedChannels };
       else if (p === `/api/work-pipelines/${boardId}/email-campaign-options`)
         body = {
           templates: [
@@ -296,7 +305,7 @@ try {
           }),
         );
         await page.screenshot({
-          path: "/tmp/pipeline-template-browser/failure.png",
+          path: path.join(screenshots, "failure.png"),
         });
         throw error;
       });
@@ -354,7 +363,7 @@ try {
             }),
           );
           await page.screenshot({
-            path: "/tmp/pipeline-template-browser/failure.png",
+            path: path.join(screenshots, "failure.png"),
           });
           throw error;
         });
@@ -379,17 +388,23 @@ try {
       );
     }
     await page.screenshot({
-      path: `/tmp/pipeline-template-browser/pipeline-${lang}-${width}.png`,
+      path: path.join(screenshots, `pipeline-${lang}-${width}.png`),
     });
     {
       await page.getByRole("checkbox").first().check();
       await page.getByRole("button",{name:ui("Send Template"),exact:true}).click();
-      await page.getByRole("dialog").getByRole("button",{name:"Email",exact:true}).click();
+      const channelGroup = page.getByRole("dialog").getByRole("group", { name: ui("Message channel", "Mesaj kanalı"), exact: true });
+      await channelGroup.waitFor();
+      const emailLabel = ui("Email", "E-posta");
+      assert.deepEqual(await channelGroup.getByRole("button").allTextContents(),
+        exposedChannels.map(channel => channel.id === "email" ? emailLabel : channel.label));
+      assert.equal(await channelGroup.getByRole("button").first().getAttribute("aria-pressed"), "true");
+      await channelGroup.getByRole("button",{name:emailLabel,exact:true}).click();
       const emailDialog=page.getByRole("dialog");
       await emailDialog.locator("#work-email-sender").selectOption("901");
       await emailDialog.locator("#work-email-version").selectOption("101");
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${lang} email overflow`);
-      await page.screenshot({path:`/tmp/pipeline-template-browser/email-${lang}-${width}.png`});
+      await page.screenshot({path:path.join(screenshots, `email-${lang}-${width}.png`)});
       await emailDialog.getByRole("button",{name:ui("Queue Email campaign","E-posta kampanyasını kuyruğa al"),exact:true}).click();
       const emailWrite=writes.find(x=>x.p.endsWith("/email-campaigns"));assert.equal(emailWrite.body.senderRevision,3);assert.equal(emailWrite.body.templateVersionId,101);assert.equal(emailWrite.body.cards.length,2);assert.equal(emailWrite.body.entityIds,undefined);
       await emailDialog.getByRole("button",{name:ui("Close","Kapat"),exact:true}).first().click();await emailDialog.waitFor({state:"hidden"});
@@ -421,7 +436,7 @@ try {
       `${lang} email overflow`,
     );
     await page.screenshot({
-      path: `/tmp/pipeline-template-browser/templates-${lang}-${width}.png`,
+      path: path.join(screenshots, `templates-${lang}-${width}.png`),
     });
     if (lang === "en") {
       await search.fill("Email 01");

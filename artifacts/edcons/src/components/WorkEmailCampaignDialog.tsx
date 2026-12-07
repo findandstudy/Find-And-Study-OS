@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { customFetch } from "@workspace/api-client-react";
 import { Mail, Loader2 } from "lucide-react";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -40,13 +40,15 @@ export function WorkEmailCampaignDialog({
   open,
   onOpenChange,
   selection,
-  onBack,
+  requestId,
+  renderChannels,
   onCreated,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   selection?: Selection;
-  onBack: () => void;
+  requestId: string;
+  renderChannels: (busy: boolean) => ReactNode;
   onCreated?: () => void;
 }) {
   const { lang } = useUiLanguage();
@@ -64,7 +66,6 @@ export function WorkEmailCampaignDialog({
     summary: { total: number; queued: number; skipped: number };
     deliveryEnabled: boolean;
   } | null>(null);
-  const key = useRef(crypto.randomUUID());
   const optionsUrl = selection && ("boardId" in selection
     ? `/api/work-pipelines/${selection.boardId}/email-campaign-options`
     : `/api/message-campaigns/email/options/${selection.entityType}`);
@@ -72,7 +73,6 @@ export function WorkEmailCampaignDialog({
   useEffect(() => {
     if (!open || !optionsUrl) return;
     let cancelled = false;
-    key.current = crypto.randomUUID();
     setLoading(true);
     setOptions(null);
     setError("");
@@ -125,7 +125,7 @@ export function WorkEmailCampaignDialog({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            requestId: key.current,
+            requestId,
             name: name.trim() || undefined,
             ...("cards" in selection ? { cards: selection.cards } : selection),
             templateVersionId: chosen.id,
@@ -173,14 +173,7 @@ export function WorkEmailCampaignDialog({
             )}
           </DialogDescription>
         </DialogHeader>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={onBack} disabled={busy}>
-            WhatsApp
-          </Button>
-          <Button size="sm" disabled>
-            Email
-          </Button>
-        </div>
+        {renderChannels(busy)}
         {loading ? (
           <Loader2 className="animate-spin" />
         ) : result ? (

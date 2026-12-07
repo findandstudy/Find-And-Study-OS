@@ -687,6 +687,22 @@ try {
       headers: { cookie: `sid=${cookie}; csrf_token=synthetic_csrf`, "x-csrf-token": "synthetic_csrf", "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : undefined,
     });
+    const expectedChannels = [
+      { id: "whatsapp", label: "WhatsApp", form: "whatsapp-template", deliveryEnabled: false },
+      { id: "email", label: "Email", form: "email-template", deliveryEnabled: false },
+    ];
+    for (const kind of ["lead", "student", "application", "agent"]) {
+      const channelResponse = await request(`/channels/${kind}`, kind === "agent" ? adminSid : sid);
+      check(`${kind} channel catalogue is private`, channelResponse.headers.get("cache-control"), "private, no-store");
+      check(`${kind} catalogue offers WhatsApp and email without delivery`, await channelResponse.json(), { channels: expectedChannels });
+    }
+    check("staff agency channel catalogue is denied", (await request("/channels/agent", sid)).status, 403);
+    check("unsupported audience is rejected", (await request("/channels/telegram", sid)).status, 400);
+    const workChannels = (cookie: string) => originalFetch(`${origin}/api/work-pipelines/${board}/campaign-channels`, {
+      headers: { cookie: `sid=${cookie}` },
+    });
+    check("pipeline member sees the same catalogue", await (await workChannels(sid)).json(), { channels: expectedChannels });
+    check("pipeline catalogue is denied to a non-member", (await workChannels(outsiderSid)).status, 404);
     const optionsResponse = await request("/email/options/agent", adminSid);
     check("manager email options endpoint works", optionsResponse.status, 200);
     check("email options return the verified account", (await optionsResponse.json()).accounts.some((account: { id: number }) => account.id === sender), true);

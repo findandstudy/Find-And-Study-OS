@@ -1,5 +1,5 @@
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { customFetch } from "@workspace/api-client-react";
 import { AlertCircle, CheckCircle2, Loader2, MessageCircle, Send } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -55,21 +55,119 @@ interface BulkMessageDialogProps {
   onCreated?: () => void;
 }
 
+type CampaignChannel = {
+  id: string;
+  label: string;
+  form: "whatsapp-template" | "email-template";
+  deliveryEnabled: boolean;
+};
+type CampaignChannelNav = (busy: boolean) => ReactNode;
+
 function unwrapTemplates(response: any): ApprovedTemplate[] {
   const rows = response?.data ?? response ?? [];
   return Array.isArray(rows) ? rows : [];
 }
 
-export function BulkMessageDialog(props:BulkMessageDialogProps) {
-  const [email,setEmail]=useState(false);
-  const selection = props.entityType === "work"
-    ? props.workSelection
-    : { entityType: props.entityType, entityIds: props.entityIds };
-  useEffect(()=>{if(!props.open)setEmail(false);},[props.open]);
-  return <>
-    <WhatsAppBulkMessageDialog {...props} open={props.open&&!email} onEmail={()=>setEmail(true)}/>
-    {email && <WorkEmailCampaignDialog open={props.open} onOpenChange={props.onOpenChange} selection={selection} onBack={()=>setEmail(false)} onCreated={props.onCreated}/>}
-  </>;
+export function BulkMessageDialog(props: BulkMessageDialogProps) {
+  const scope = props.entityType === "work" ? props.workSelection?.boardId : props.entityType;
+  if (!props.open || !scope) return null;
+  return <OpenBulkMessageDialog key={scope} {...props} />;
+}
+
+function OpenBulkMessageDialog(props: BulkMessageDialogProps) {
+  const { lang } = useUiLanguage();
+  const tr = (english: string, turkish: string) => translateUi(lang, english, turkish);
+  const [requestId] = useState(() => crypto.randomUUID());
+  const [channels, setChannels] = useState<CampaignChannel[] | null>(null);
+  const [selectedId, setSelectedId] = useState("");
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const boardId = props.workSelection?.boardId;
+  const url = props.entityType === "work"
+    ? `/api/work-pipelines/${boardId}/campaign-channels`
+    : `/api/message-campaigns/channels/${props.entityType}`;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void customFetch<{ channels: CampaignChannel[] }>(url, { signal: controller.signal })
+      .then(({ channels: listed }) => {
+        if (!controller.signal.aborted) {
+          setChannels(listed.filter(channel => channel.form === "whatsapp-template" || channel.form === "email-template"));
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [url, attempt]);
+
+  const active = channels?.find(channel => channel.id === selectedId) ?? channels?.[0];
+  const renderChannels: CampaignChannelNav = (busy) => (
+    <div className="flex flex-wrap gap-2" role="group" aria-label={tr("Message channel", "Mesaj kanalı")}>
+      {channels?.map(channel => (
+        <Button
+          key={channel.id}
+          size="sm"
+          variant={channel.id === active?.id ? "default" : "outline"}
+          aria-pressed={channel.id === active?.id}
+          disabled={busy}
+          onClick={() => setSelectedId(channel.id)}
+        >
+          {channel.label === "Email" ? tr("Email", "E-posta") : channel.label}
+        </Button>
+      ))}
+    </div>
+  );
+
+  if (!active) {
+    return (
+      <Dialog open onOpenChange={props.onOpenChange}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{tr("Send Template", "Şablon Gönder")}</DialogTitle>
+            <DialogDescription role={failed ? "alert" : "status"}>
+              {failed
+                ? tr("Could not load message channels.", "Mesaj kanalları yüklenemedi.")
+                : channels
+                  ? tr("No message channels are available.", "Kullanılabilir mesaj kanalı yok.")
+                  : tr("Loading message channels…", "Mesaj kanalları yükleniyor…")}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            {failed && (
+              <Button onClick={() => { setFailed(false); setAttempt(value => value + 1); }}>
+                {tr("Retry", "Tekrar dene")}
+              </Button>
+            )}
+            <Button variant="outline" onClick={() => props.onOpenChange(false)}>{tr("Close", "Kapat")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+  if (active.form === "email-template") {
+    const selection = props.entityType === "work"
+      ? props.workSelection
+      : { entityType: props.entityType, entityIds: props.entityIds };
+    return (
+      <WorkEmailCampaignDialog
+        key={active.id}
+        open
+        onOpenChange={props.onOpenChange}
+        selection={selection}
+        requestId={requestId}
+        renderChannels={renderChannels}
+        onCreated={props.onCreated}
+      />
+    );
+  }
+  return (
+    <WhatsAppBulkMessageDialog
+      key={active.id}
+      {...props}
+      requestId={requestId}
+      deliveryEnabled={active.deliveryEnabled}
+      renderChannels={renderChannels}
+    />
+  );
 }
 
 function WhatsAppBulkMessageDialog({
@@ -79,13 +177,14 @@ function WhatsAppBulkMessageDialog({
   entityIds,
   workSelection,
   onCreated,
-  onEmail,
-}: BulkMessageDialogProps & {onEmail?:()=>void}) {
+  requestId,
+  deliveryEnabled,
+  renderChannels,
+}: BulkMessageDialogProps & { requestId: string; deliveryEnabled: boolean; renderChannels: CampaignChannelNav }) {
   const { lang: uiLanguage } = useUiLanguage();
   const { toast } = useToast();
   const { t } = useI18n();
   const tx = (key: string, vars?: Record<string, string | number>) => t(`bulkMessageDialog.${key}`, vars);
-  const requestId = useRef(crypto.randomUUID());
   const [templates, setTemplates] = useState<ApprovedTemplate[]>([]);
   const [accounts, setAccounts] = useState<WhatsAppAccount[]>([]);
   const [channelAccountId, setChannelAccountId] = useState<string>("");
@@ -100,7 +199,6 @@ function WhatsAppBulkMessageDialog({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    requestId.current = crypto.randomUUID();
     setLoading(true);
     setLoadError(null);
     setResult(null);
@@ -123,7 +221,9 @@ function WhatsAppBulkMessageDialog({
         ));
         const accountRows = Array.isArray(accountResponse?.accounts) ? accountResponse.accounts : [];
         setAccounts(accountRows);
-        setChannelAccountId((current) => current || String(accountRows.find((account: WhatsAppAccount) => account.isDefault)?.id || accountRows[0]?.id || ""));
+        setChannelAccountId((current) => accountRows.some((account: WhatsAppAccount) => String(account.id) === current)
+          ? current
+          : String(accountRows.find((account: WhatsAppAccount) => account.isDefault)?.id || accountRows[0]?.id || ""));
       })
       .catch((error: any) => {
         if (cancelled) return;
@@ -156,7 +256,7 @@ function WhatsAppBulkMessageDialog({
 
   const recipientCount = entityType === "work" ? workSelection?.cards.length ?? 0 : uniqueEntityIds.length;
   const createCampaign = async () => {
-    if (!templateId || !channelAccountId || recipientCount === 0) return;
+    if (!templateId || !channelAccountId || recipientCount === 0 || sending || loading || loadError) return;
     setSending(true);
     try {
       const response = await customFetch(entityType === "work" && workSelection ? `/api/work-pipelines/${workSelection.boardId}/message-campaigns` : "/api/message-campaigns", {
@@ -164,7 +264,7 @@ function WhatsAppBulkMessageDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: campaignName.trim() || undefined,
-          requestId: requestId.current,
+          requestId,
           ...(entityType === "work" ? { cards: workSelection?.cards } : { entityType, entityIds: uniqueEntityIds }),
           templateId,
           channelAccountId: Number(channelAccountId),
@@ -176,7 +276,9 @@ function WhatsAppBulkMessageDialog({
         title: tx("queuedToast", { count: summary?.queued ?? 0 }),
         description: summary?.skipped
           ? tx("skippedToast", { count: summary.skipped })
-          : tx("workerNotice"),
+          : deliveryEnabled
+            ? tx("workerNotice")
+            : translateUi(uiLanguage, "Delivery is disabled. No WhatsApp message has been sent.", "Gönderim kapalı. WhatsApp mesajı gönderilmedi."),
       });
       onCreated?.();
     } catch (error: any) {
@@ -203,7 +305,7 @@ function WhatsAppBulkMessageDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {onEmail&&<div className="flex gap-2"><Button size="sm" disabled>WhatsApp</Button><Button size="sm" variant="outline" onClick={onEmail} disabled={sending}>Email</Button></div>}
+        {renderChannels(sending)}
 
         {result ? (
           <div className="space-y-4 py-2">
@@ -220,6 +322,13 @@ function WhatsAppBulkMessageDialog({
           </div>
         ) : (
           <div className="space-y-4 py-2">
+            {!deliveryEnabled && (
+              <Alert>
+                <AlertDescription>
+                  {translateUi(uiLanguage, "Delivery is disabled in this environment.", "Bu ortamda gönderim kapalı.")}
+                </AlertDescription>
+              </Alert>
+            )}
             <Alert>
               <AlertCircle className="h-4 w-4" />
               <AlertTitle>{tx("selectedSenderTitle")}</AlertTitle>
@@ -311,7 +420,7 @@ function WhatsAppBulkMessageDialog({
             {result ? tx("close") : tx("cancel")}
           </Button>
           {!result && (
-            <Button onClick={createCampaign} disabled={!templateId || !channelAccountId || recipientCount === 0 || sending}>
+            <Button onClick={createCampaign} disabled={!templateId || !channelAccountId || recipientCount === 0 || sending || loading || !!loadError}>
               {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
               {tx("queueRecipients", { count: recipientCount })}
             </Button>
