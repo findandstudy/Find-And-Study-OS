@@ -35,6 +35,7 @@ import {
 } from "./templateVariables";
 import { syncConversationOwner } from "./assignmentSync";
 import type { NoticeContact } from "../notifications/pipelineNoticeContext";
+import { blockedCampaignPhones, CrmCampaignError, loadCrmCampaignAudience, type CrmCampaignEntityType } from "./crmCampaignAudience";
 
 export class WhatsAppTemplateSendError extends Error {
   constructor(
@@ -432,6 +433,65 @@ export async function sendWhatsAppTemplateToEntity(params: {
   return sendResolvedWhatsAppTemplate(params,target,context);
 }
 
+/** Manual campaign delivery rechecks the source, phone and approval at the provider boundary. */
+export async function sendCrmWhatsAppCampaignRecipient(params: {
+  actor: AuthUser;
+  entityType: CrmCampaignEntityType;
+  entityId: number;
+  studentId: number | null;
+  expectedPhoneE164: string;
+  templateId: number;
+  channelAccountId: number;
+  assertCampaignActive: () => Promise<void>;
+}) {
+  if (!params.expectedPhoneE164 || !params.channelAccountId) {
+    throw new WhatsAppTemplateSendError(409, "campaign_binding_missing");
+  }
+  const resolve = async () => {
+    const [recipient] = await loadCrmCampaignAudience(params.actor, params.entityType, [params.entityId]);
+    if (recipient.studentId !== params.studentId || recipient.phone !== params.expectedPhoneE164) {
+      throw new WhatsAppTemplateSendError(409, "recipient_phone_changed");
+    }
+    if ((await blockedCampaignPhones([recipient.phone])).has(recipient.phone)) {
+      throw new WhatsAppTemplateSendError(409, "contact_blocked");
+    }
+    return recipient;
+  };
+
+  try {
+    const recipient = await resolve();
+    const phone = params.expectedPhoneE164;
+    const link = params.entityType === "agent"
+      ? eq(externalContactsTable.agentId, params.entityId)
+      : params.entityType === "lead"
+        ? eq(externalContactsTable.leadId, params.entityId)
+        : eq(externalContactsTable.studentId, recipient.studentId!);
+    const contactCondition = and(link, eq(externalContactsTable.phoneE164, phone))!;
+    return await sendResolvedWhatsAppTemplate({
+      ...params,
+      beforeSend: async () => {
+        const current = await resolve();
+        if (JSON.stringify(current.variables) !== JSON.stringify(recipient.variables)) {
+          throw new WhatsAppTemplateSendError(409, "campaign_recipient_context_changed");
+        }
+        await params.assertCampaignActive();
+      },
+    }, {
+      entityType: params.entityType,
+      entityId: params.entityId,
+      agentId: params.entityType === "agent" ? params.entityId : null,
+      phoneE164: phone,
+      displayName: recipient.displayName,
+      resolvedStudentId: recipient.studentId,
+      contactCondition,
+      contactExternalId: params.entityType === "agent" ? `wa_agent:${params.entityId}:${phone}` : undefined,
+    }, recipient.variables);
+  } catch (error) {
+    if (error instanceof CrmCampaignError) throw new WhatsAppTemplateSendError(error.status, error.code);
+    throw error;
+  }
+}
+
 /** Internal notification adapter. No HTTP route accepts these resolved targets. */
 export async function sendPipelineWhatsAppSnapshot(params: {
  actor:AuthUser; noticeId:number; sourceKind?:"work_campaign"; recipientKey:string; phone:string; name:string; templateId:number; channelAccountId:number;
@@ -468,7 +528,7 @@ export async function sendPipelineWhatsAppSnapshot(params: {
 }
 async function sendResolvedWhatsAppTemplate(params:{actor:AuthUser;entityType:string;entityId:number;templateId:number;expectedPhoneE164?:string;
  channelAccountId?:number;parameters?:string[];requestIp?:string;beforeSend?:()=>Promise<void>},
- target:Omit<EntityTarget,'entityType'>&{entityType:MessageTemplateEntityType|'stage_notice'|'work_campaign';contactExternalId?:string},
+ target:Omit<EntityTarget,'entityType'>&{entityType:CrmCampaignEntityType|'stage_notice'|'work_campaign';contactExternalId?:string},
  context:Awaited<ReturnType<typeof loadEntityTemplateVariableContext>>):Promise<WhatsAppTemplateSendResult> {
   if (params.expectedPhoneE164 && target.phoneE164 !== params.expectedPhoneE164) {
     throw new WhatsAppTemplateSendError(
@@ -548,6 +608,7 @@ async function sendResolvedWhatsAppTemplate(params:{actor:AuthUser;entityType:st
           displayName: target.displayName || target.phoneE164,
           leadId: target.entityType === "lead" ? target.entityId : null,
           studentId: target.resolvedStudentId,
+          agentId: target.entityType === "agent" ? target.entityId : null,
         })
         .onConflictDoNothing({ target: [externalContactsTable.channel, externalContactsTable.externalId] })
         .returning({ id: externalContactsTable.id });
@@ -564,9 +625,10 @@ async function sendResolvedWhatsAppTemplate(params:{actor:AuthUser;entityType:st
     }
     if (!contact) throw new WhatsAppTemplateSendError(500, "external_contact_create_failed");
 
-    const linkUpdates: { leadId?: number; studentId?: number } = {};
+    const linkUpdates: { leadId?: number; studentId?: number; agentId?: number } = {};
     if (target.entityType === "lead") linkUpdates.leadId = target.entityId;
     if (target.resolvedStudentId != null) linkUpdates.studentId = target.resolvedStudentId;
+    if (target.entityType === "agent") linkUpdates.agentId = target.entityId;
     if (Object.keys(linkUpdates).length > 0) {
       await db.update(externalContactsTable).set(linkUpdates).where(eq(externalContactsTable.id, contact.id));
     }

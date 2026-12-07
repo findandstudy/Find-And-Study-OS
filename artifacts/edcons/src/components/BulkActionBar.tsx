@@ -49,6 +49,21 @@ export function BulkSelectionBar({ count, children }: { count: number; children:
   );
 }
 
+export function SendTemplateButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
+  const { lang } = useUiLanguage();
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="rounded-full h-8 gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+      onClick={onClick}
+      disabled={disabled}
+    >
+      <MessageCircle className="w-3.5 h-3.5" /> {translateUi(lang, "Send Template")}
+    </Button>
+  );
+}
+
 export function BulkActionBar({
   selectedCount,
   onDelete,
@@ -77,16 +92,7 @@ export function BulkActionBar({
           <Trash2 className="w-3.5 h-3.5" /><UiText text={"Delete"} /></Button>
       )}
 
-      {onSendMessage && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="rounded-full h-8 gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
-          onClick={onSendMessage}
-          disabled={disabled}
-        >
-          <MessageCircle className="w-3.5 h-3.5" /> {translateUi(uiLanguage, "Send Template")} </Button>
-      )}
+      {onSendMessage && <SendTemplateButton onClick={onSendMessage} disabled={disabled} />}
 
       {staffUsers.length > 0 && (
         <Popover open={assignOpen} onOpenChange={setAssignOpen}>

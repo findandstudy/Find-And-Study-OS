@@ -15,8 +15,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useToast } from "@/hooks/use-toast";
+import type { CrmCampaignEntityType } from "./BulkMessageDialog";
 
-type Selection = { boardId: string; cards: { id: string; revision: number }[] };
+type Selection =
+  | { boardId: string; cards: { id: string; revision: number }[] }
+  | { entityType: CrmCampaignEntityType; entityIds: number[] };
 type Options = {
   templates: {
     id: number;
@@ -62,8 +65,12 @@ export function WorkEmailCampaignDialog({
     deliveryEnabled: boolean;
   } | null>(null);
   const key = useRef(crypto.randomUUID());
+  const optionsUrl = selection && ("boardId" in selection
+    ? `/api/work-pipelines/${selection.boardId}/email-campaign-options`
+    : `/api/message-campaigns/email/options/${selection.entityType}`);
+  const count = !selection ? 0 : "cards" in selection ? selection.cards.length : selection.entityIds.length;
   useEffect(() => {
-    if (!open || !selection) return;
+    if (!open || !optionsUrl) return;
     let cancelled = false;
     key.current = crypto.randomUUID();
     setLoading(true);
@@ -74,9 +81,7 @@ export function WorkEmailCampaignDialog({
     setVersion("");
     setName("");
     setSearch("");
-    customFetch(
-      `/api/work-pipelines/${selection.boardId}/email-campaign-options`,
-    )
+    customFetch(optionsUrl)
       .then((x: any) => {
         if (!cancelled) setOptions(x);
       })
@@ -95,7 +100,7 @@ export function WorkEmailCampaignDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, selection?.boardId]);
+  }, [open, optionsUrl]);
   const filtered = useMemo(
     () =>
       options?.templates.filter((t) =>
@@ -108,19 +113,21 @@ export function WorkEmailCampaignDialog({
   const account = options?.accounts.find((s) => String(s.id) === sender);
   const chosen = options?.templates.find((t) => String(t.id) === version);
   const submit = async () => {
-    if (!selection || !account || !chosen || busy) return;
+    if (!selection || !account || !chosen || busy || count < 1 || count > 200) return;
     setBusy(true);
     setError("");
     try {
       const x = (await customFetch(
-        `/api/work-pipelines/${selection.boardId}/email-campaigns`,
+        "boardId" in selection
+          ? `/api/work-pipelines/${selection.boardId}/email-campaigns`
+          : "/api/message-campaigns/email",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             requestId: key.current,
             name: name.trim() || undefined,
-            cards: selection.cards,
+            ...("cards" in selection ? { cards: selection.cards } : selection),
             templateVersionId: chosen.id,
             senderAccountId: account.id,
             senderRevision: account.revision,
@@ -293,7 +300,7 @@ export function WorkEmailCampaignDialog({
             </div>
             <p className="text-sm">
               {tr("Selected records", "Seçili kayıtlar")}:{" "}
-              {selection?.cards.length ?? 0}
+              {count}
             </p>
           </div>
         )}
@@ -317,7 +324,8 @@ export function WorkEmailCampaignDialog({
                 busy ||
                 !account ||
                 !chosen ||
-                !selection?.cards.length
+                count < 1 ||
+                count > 200
               }
               onClick={submit}
             >

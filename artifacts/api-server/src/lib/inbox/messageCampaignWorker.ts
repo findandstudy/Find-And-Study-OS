@@ -13,10 +13,12 @@ import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { AuthUser } from "../auth";
 import {
   loadWhatsAppEntitySnapshot,
+  sendCrmWhatsAppCampaignRecipient,
   sendWhatsAppTemplateToEntity,
   WhatsAppTemplateSendError,
 } from "./startWhatsAppTemplate";
 import type { MessageTemplateEntityType } from "./templateVariableContext";
+import { crmCampaignEntityType } from "./crmCampaignAudience";
 
 const POLL_MS = 1_500;
 const STALE_PROCESSING_MINUTES = 15;
@@ -29,9 +31,10 @@ let workerTimer: ReturnType<typeof setInterval> | null = null;
 interface ClaimedRecipient {
   id: number;
   campaign_id: number;
-  entity_type: MessageTemplateEntityType | "work";
+  entity_type: MessageTemplateEntityType | "work" | "agent";
   entity_id: number;
   phone_e164: string | null;
+  student_id: number | null;
   channel_account_id: number | null;
   source_snapshot: unknown;
   campaign_created_at: Date;
@@ -101,6 +104,7 @@ async function claimRecipient(): Promise<ClaimedRecipient | null> {
               recipient.source_snapshot,
               (SELECT created_at FROM message_campaigns WHERE id = recipient.campaign_id) AS campaign_created_at,
               recipient.phone_e164,
+              recipient.student_id,
               recipient.channel_account_id,
               recipient.attempts,
               (SELECT template_id FROM message_campaigns WHERE id = recipient.campaign_id) AS template_id,
@@ -128,6 +132,7 @@ async function refreshCampaign(campaignId: number): Promise<void> {
            started_at = COALESCE(campaign.started_at, now()),
            completed_at = CASE WHEN counts.pending_count = 0 THEN now() ELSE NULL END,
            status = CASE
+             WHEN campaign.status = 'cancelled' THEN 'cancelled'
              WHEN counts.pending_count > 0 THEN 'running'
              WHEN counts.failed_count > 0 AND counts.sent_count > 0 THEN 'partial'
              WHEN counts.failed_count > 0 THEN 'failed'
@@ -159,21 +164,58 @@ function isRetryable(error: unknown): boolean {
 }
 
 async function processRecipient(recipient: ClaimedRecipient): Promise<void> {
-  await db.update(messageCampaignsTable).set({ status: "running" }).where(eq(messageCampaignsTable.id, recipient.campaign_id));
+  const [active] = await db.update(messageCampaignsTable).set({ status: "running" })
+    .where(and(eq(messageCampaignsTable.id, recipient.campaign_id), inArray(messageCampaignsTable.status, ["queued", "running"])))
+    .returning({ id: messageCampaignsTable.id });
+  if (!active) {
+    await db.update(messageCampaignRecipientsTable).set({ status: "skipped", errorCode: "campaign_inactive" })
+      .where(eq(messageCampaignRecipientsTable.id, recipient.id));
+    return;
+  }
   const [actor] = await db.select().from(usersTable).where(eq(usersTable.id, recipient.created_by_id)).limit(1);
   const [template] = await db.select({ id: messageTemplatesTable.id }).from(messageTemplatesTable).where(eq(messageTemplatesTable.id, recipient.template_id)).limit(1);
-  if (!actor || !template) {
+  if (!actor?.isActive || actor.deletedAt || !template) {
     await db.update(messageCampaignRecipientsTable).set({ status: "failed", errorCode: "campaign_source_missing", errorDetail: "Campaign owner or template no longer exists." }).where(eq(messageCampaignRecipientsTable.id, recipient.id));
     await refreshCampaign(recipient.campaign_id);
     return;
   }
 
   try {
+    const snapshot = recipient.source_snapshot as { schemaVersion?: number; entityType?: string; entityId?: number; studentId?: number | null } | null;
+    const crm = recipient.entity_type !== "work" && snapshot?.schemaVersion === 1;
+    if ((crm && (snapshot.entityType !== recipient.entity_type || snapshot.entityId !== recipient.entity_id ||
+      snapshot.studentId !== recipient.student_id)) || (recipient.entity_type === "agent" && !crm)) {
+      throw new WhatsAppTemplateSendError(409, "campaign_binding_missing");
+    }
     const result = recipient.entity_type === "work"
       ? await sendWorkCampaignRecipient({actor:actor as AuthUser,recipientId:recipient.id,templateId:recipient.template_id,channelAccountId:recipient.channel_account_id ?? 0,phone:recipient.phone_e164 ?? "",snapshot:recipient.source_snapshot,createdAt:recipient.campaign_created_at})
+      : crm
+        ? await sendCrmWhatsAppCampaignRecipient({
+          actor: actor as AuthUser,
+          entityType: crmCampaignEntityType.parse(recipient.entity_type),
+          entityId: recipient.entity_id,
+          studentId: recipient.student_id,
+          templateId: recipient.template_id,
+          expectedPhoneE164: recipient.phone_e164 ?? "",
+          channelAccountId: recipient.channel_account_id ?? 0,
+          assertCampaignActive: async () => {
+            const { rows } = await pool.query(
+              `SELECT 1 FROM message_campaigns c
+               JOIN message_campaign_recipients r ON r.campaign_id=c.id
+               JOIN message_templates t ON t.id=c.template_id
+               JOIN channel_accounts a ON a.id=r.channel_account_id
+               WHERE c.id=$1 AND r.id=$2 AND c.status='running' AND r.status='processing'
+                 AND c.channel='whatsapp' AND c.source_entity_type=r.entity_type AND c.template_id=$3
+                 AND t.is_active=true AND lower(t.approval_status)='approved' AND t.channel IN ('whatsapp','all')
+                 AND a.id=$4 AND a.channel='whatsapp' AND a.provider='zernio' AND a.is_active=true`,
+              [recipient.campaign_id, recipient.id, recipient.template_id, recipient.channel_account_id],
+            );
+            if (!rows.length) throw new WhatsAppTemplateSendError(409, "campaign_scope_changed");
+          },
+        })
       : await sendWhatsAppTemplateToEntity({
       actor: actor as AuthUser,
-      entityType: recipient.entity_type,
+      entityType: recipient.entity_type as MessageTemplateEntityType,
       entityId: recipient.entity_id,
       templateId: recipient.template_id,
       expectedPhoneE164: recipient.phone_e164 || undefined,

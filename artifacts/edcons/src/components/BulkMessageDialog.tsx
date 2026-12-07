@@ -21,7 +21,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useI18n } from "@/hooks/use-i18n";
 import { WorkEmailCampaignDialog } from "./WorkEmailCampaignDialog";
 
-type CampaignEntityType = "lead" | "student" | "application" | "work";
+export type CrmCampaignEntityType = "lead" | "student" | "application" | "agent";
+type CampaignEntityType = CrmCampaignEntityType | "work";
 
 interface ApprovedTemplate {
   id: number;
@@ -61,10 +62,13 @@ function unwrapTemplates(response: any): ApprovedTemplate[] {
 
 export function BulkMessageDialog(props:BulkMessageDialogProps) {
   const [email,setEmail]=useState(false);
+  const selection = props.entityType === "work"
+    ? props.workSelection
+    : { entityType: props.entityType, entityIds: props.entityIds };
   useEffect(()=>{if(!props.open)setEmail(false);},[props.open]);
   return <>
-    <WhatsAppBulkMessageDialog {...props} open={props.open&&!email} onEmail={props.entityType==="work"?()=>setEmail(true):undefined}/>
-    {props.entityType==="work"&&<WorkEmailCampaignDialog open={props.open&&email} onOpenChange={props.onOpenChange} selection={props.workSelection} onBack={()=>setEmail(false)} onCreated={props.onCreated}/>}
+    <WhatsAppBulkMessageDialog {...props} open={props.open&&!email} onEmail={()=>setEmail(true)}/>
+    {email && <WorkEmailCampaignDialog open={props.open} onOpenChange={props.onOpenChange} selection={selection} onBack={()=>setEmail(false)} onCreated={props.onCreated}/>}
   </>;
 }
 
@@ -159,7 +163,8 @@ function WhatsAppBulkMessageDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: campaignName.trim() || undefined,
-          ...(entityType === "work" ? { requestId: requestId.current, cards: workSelection?.cards } : { entityType, entityIds: uniqueEntityIds }),
+          requestId: requestId.current,
+          ...(entityType === "work" ? { cards: workSelection?.cards } : { entityType, entityIds: uniqueEntityIds }),
           templateId,
           channelAccountId: Number(channelAccountId),
         }),
@@ -193,7 +198,7 @@ function WhatsAppBulkMessageDialog({
             {tx("title")}
           </DialogTitle>
           <DialogDescription>
-            {tx("description", { count: recipientCount, entity: entityType === "work" ? translateUi(uiLanguage,"records","kayıt") : t(`bulkMessageDialog.entities.${entityType}`) })}
+            {tx("description", { count: recipientCount, entity: entityType === "work" ? translateUi(uiLanguage,"records","kayıt") : entityType === "agent" ? translateUi(uiLanguage,"agents","acente") : t(`bulkMessageDialog.entities.${entityType}`) })}
           </DialogDescription>
         </DialogHeader>
 

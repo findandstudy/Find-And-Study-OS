@@ -262,6 +262,12 @@ async function sendViaSmtp(item: ClaimedEmail, attachments?: EmailAttachment[]):
         if (!await validateWorkEmailQueueItem(item.id)) return {status:"blocked",code:"WORK_EMAIL_SCOPE_CHANGED"};
       } catch { return {status:"blocked",code:"WORK_EMAIL_POLICY_UNAVAILABLE"}; }
     }
+    if (item.idempotency_key?.startsWith("crm-email:")) {
+      try {
+        const { validateCrmEmailQueueItem } = await import("./inbox/crmEmailCampaigns");
+        if (!await validateCrmEmailQueueItem(item.id)) return { status: "blocked", code: "CRM_EMAIL_SCOPE_CHANGED" };
+      } catch { return { status: "blocked", code: "CRM_EMAIL_POLICY_UNAVAILABLE" }; }
+    }
     try {
       const result = await smtp.transporter.sendMail({
         from: { name: smtp.fromName, address: smtp.fromEmail },

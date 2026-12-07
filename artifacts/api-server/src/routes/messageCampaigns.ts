@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { visibleWorkCampaignIds } from "../lib/workMessageCampaigns";
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
 import {
   db,
   messageCampaignsTable,
@@ -7,16 +8,19 @@ import {
   messageTemplatesTable,
   channelAccountsTable,
   auditLogsTable,
+  pool,
 } from "@workspace/db";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../lib/auth";
+import { getSession, getSessionId } from "../lib/replitAuth";
 import { ADMIN_ROLES, STAFF_ROLES } from "../lib/roles";
 import {
-  loadWhatsAppEntitySnapshot,
-  WhatsAppTemplateSendError,
-} from "../lib/inbox/startWhatsAppTemplate";
-import type { MessageTemplateEntityType } from "../lib/inbox/templateVariableContext";
+  blockedCampaignPhones, crmCampaignEntityType, CrmCampaignError, loadCrmCampaignAudience, requireCrmCampaignActor,
+} from "../lib/inbox/crmCampaignAudience";
+import { createCrmEmailCampaign } from "../lib/inbox/crmEmailCampaigns";
+import { approvedCampaignEmailOptions } from "../lib/workEmailCampaigns";
+import { WorkError } from "../lib/workPipelines";
 import { resolveApprovedZernioTemplate } from "../lib/inbox/zernioTemplates";
 
 const router: IRouter = Router();
@@ -42,8 +46,9 @@ async function writeMessageCampaignAudit(
 
 const createCampaignSchema = z.object({
   name: z.string().trim().min(1).max(180).optional(),
-  entityType: z.enum(["lead", "student", "application"]),
-  entityIds: z.array(z.coerce.number().int().positive()).min(1).max(500),
+  entityType: crmCampaignEntityType,
+  entityIds: z.array(z.coerce.number().int().min(1).max(2_147_483_647)).min(1).max(500),
+  requestId: z.string().uuid().transform(value => value.toLowerCase()).optional(),
   templateId: z.coerce.number().int().positive(),
   channelAccountId: z.coerce.number().int().positive(),
   scheduledAt: z.coerce.date().optional(),
@@ -68,6 +73,54 @@ function canViewAllCampaigns(role: string): boolean {
   return (ADMIN_ROLES as readonly string[]).includes(role);
 }
 
+type Campaign = typeof messageCampaignsTable.$inferSelect;
+
+function privateCrmCampaign(campaign: Campaign) {
+  return campaign.sourceEntityType === "agent" || (campaign.channel === "email" && campaign.sourceEntityType !== "work");
+}
+
+function canViewCrmCampaign(req: Request, campaign: Campaign) {
+  if (!privateCrmCampaign(campaign)) return true;
+  return !req.apiTokenAuth && (req.user?.role === "super_admin" || campaign.createdById === req.user?.id);
+}
+
+async function requireCampaignSession(req: Request) {
+  const sid = getSessionId(req);
+  const session = !req.apiTokenAuth && sid ? await getSession(sid) : null;
+  if (!session || session.originalSid || session.user.id !== req.user?.id) {
+    throw new CrmCampaignError(403, "campaign_internal_session_required");
+  }
+}
+
+function campaignRequestError(error: unknown, res: Response) {
+  if (error instanceof CrmCampaignError) res.status(error.status).json({ error: error.code });
+  else if (error instanceof WorkError) res.status(error.status).json({ error: error.message });
+  else if (error instanceof z.ZodError) res.status(400).json({ error: "invalid_campaign" });
+  else throw error;
+}
+
+router.get("/message-campaigns/email/options/:entityType", requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  try {
+    await requireCampaignSession(req);
+    const kind = crmCampaignEntityType.parse(req.params.entityType);
+    await requireCrmCampaignActor(req.user!, kind);
+    res.json(await approvedCampaignEmailOptions(pool));
+  } catch (error) {
+    campaignRequestError(error, res);
+  }
+});
+
+router.post("/message-campaigns/email", requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  try {
+    await requireCampaignSession(req);
+    res.status(201).json(await createCrmEmailCampaign(req.user!, req.body));
+  } catch (error) {
+    campaignRequestError(error, res);
+  }
+});
+
 router.post(
   "/message-campaigns",
   requireAuth,
@@ -79,8 +132,38 @@ router.post(
       return;
     }
 
-    const { entityType, templateId, channelAccountId } = parsed.data;
-    const entityIds = [...new Set(parsed.data.entityIds)];
+    const { entityType, templateId, channelAccountId, requestId } = parsed.data;
+    const entityIds = [...new Set(parsed.data.entityIds)].sort((a, b) => a - b);
+    let audience;
+    try {
+      if (requestId || entityType === "agent") await requireCampaignSession(req);
+      if (entityType === "agent" && !requestId) throw new CrmCampaignError(400, "campaign_request_id_required");
+      audience = await loadCrmCampaignAudience(req.user!, entityType, entityIds);
+    } catch (error) {
+      campaignRequestError(error, res);
+      return;
+    }
+    const automationKey = requestId ? `crm-whatsapp-manual:${req.user!.id}:${requestId}` : undefined;
+    const requestHash = automationKey
+      ? createHash("sha256").update(JSON.stringify({ ...parsed.data, entityIds })).digest("hex")
+      : undefined;
+    const withSummary = (campaign: Campaign) => ({
+      data: campaign,
+      summary: (campaign.metadata as { initialSummary?: { total: number; queued: number; skipped: number } })?.initialSummary
+        ?? { total: campaign.totalCount, queued: campaign.queuedCount, skipped: campaign.skippedCount },
+    });
+    if (automationKey) {
+      const [existing] = await db.select().from(messageCampaignsTable)
+        .where(eq(messageCampaignsTable.automationKey, automationKey)).limit(1);
+      if (existing) {
+        if ((existing.metadata as { requestHash?: string }).requestHash !== requestHash) {
+          res.status(409).json({ error: "campaign_request_changed" });
+          return;
+        }
+        res.status(201).json(withSummary(existing));
+        return;
+      }
+    }
     const [template] = await db
       .select()
       .from(messageTemplatesTable)
@@ -126,82 +209,38 @@ router.post(
       return;
     }
 
-    const recipients: Array<{
-      entityType: MessageTemplateEntityType;
-      entityId: number;
-      recipientKey: string;
-      leadId: number | null;
-      studentId: number | null;
-      applicationId: number | null;
-      displayName: string | null;
-      phoneE164: string | null;
-      status: "queued" | "skipped";
-      errorCode: string | null;
-      errorDetail: string | null;
-      sourceSnapshot: Record<string, unknown>;
-    }> = [];
+    const blocked = await blockedCampaignPhones(audience.flatMap(row => row.phone ? [row.phone] : []));
     const seenPhones = new Set<string>();
-
-    for (const entityId of entityIds) {
-      try {
-        const snapshot = await loadWhatsAppEntitySnapshot(req.user!, entityType, entityId);
-        const duplicate = seenPhones.has(snapshot.phoneE164);
-        seenPhones.add(snapshot.phoneE164);
-        recipients.push({
-          entityType,
-          entityId,
-          recipientKey: `${entityType}:${entityId}`,
-          leadId: entityType === "lead" ? entityId : null,
-          studentId: entityType === "student" ? entityId : snapshot.resolvedStudentId,
-          applicationId: entityType === "application" ? entityId : null,
-          displayName: snapshot.displayName || null,
-          phoneE164: snapshot.phoneE164,
-          status: duplicate ? "skipped" : "queued",
-          errorCode: duplicate ? "duplicate_recipient" : null,
-          errorDetail: duplicate ? "Another selected record resolves to the same phone number." : null,
-          sourceSnapshot: {
-            entityType,
-            entityId,
-            displayName: snapshot.displayName,
-            phoneE164: snapshot.phoneE164,
-          },
-        });
-      } catch (error) {
-        if (error instanceof WhatsAppTemplateSendError && error.code === "no_phone") {
-          recipients.push({
-            entityType,
-            entityId,
-            recipientKey: `${entityType}:${entityId}`,
-            leadId: entityType === "lead" ? entityId : null,
-            studentId: entityType === "student" ? entityId : null,
-            applicationId: entityType === "application" ? entityId : null,
-            displayName: null,
-            phoneE164: null,
-            status: "skipped",
-            errorCode: "no_phone",
-            errorDetail: error.detail || "No valid WhatsApp phone number.",
-            sourceSnapshot: { entityType, entityId },
-          });
-          continue;
-        }
-        if (error instanceof WhatsAppTemplateSendError) {
-          res.status(error.status).json({ error: error.code, detail: error.detail });
-          return;
-        }
-        throw error;
-      }
-    }
+    const recipients = audience.map(({ id, studentId, displayName, phone }) => {
+      const errorCode = !phone ? "no_phone" : blocked.has(phone) ? "contact_blocked"
+        : seenPhones.has(phone) ? "duplicate_recipient" : null;
+      if (phone && !errorCode) seenPhones.add(phone);
+      return {
+        entityType, entityId: id, recipientKey: `${entityType}:${id}`,
+        leadId: entityType === "lead" ? id : null,
+        studentId, applicationId: entityType === "application" ? id : null,
+        displayName, phoneE164: phone, status: errorCode ? "skipped" : "queued", errorCode,
+        sourceSnapshot: { schemaVersion: 1, entityType, entityId: id, studentId },
+      };
+    });
 
     const queuedCount = recipients.filter((row) => row.status === "queued").length;
     const skippedCount = recipients.length - queuedCount;
     const scheduledAt = parsed.data.scheduledAt || new Date();
     const campaign = await db.transaction(async (tx) => {
+      if (automationKey) {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${automationKey},0))`);
+        const [existing] = await tx.select().from(messageCampaignsTable)
+          .where(eq(messageCampaignsTable.automationKey, automationKey)).limit(1);
+        if (existing) return (existing.metadata as { requestHash?: string }).requestHash === requestHash ? existing : null;
+      }
       const [created] = await tx
         .insert(messageCampaignsTable)
         .values({
           name: parsed.data.name || `${template.name} · ${recipients.length} recipients`,
           channel: "whatsapp",
           sourceEntityType: entityType,
+          automationKey,
           templateId,
           status: queuedCount > 0 ? "queued" : "completed",
           createdById: req.user!.id,
@@ -211,6 +250,8 @@ router.post(
           queuedCount,
           skippedCount,
           metadata: {
+            requestHash,
+            initialSummary: { total: recipients.length, queued: queuedCount, skipped: skippedCount },
             templateName: template.externalTemplateName,
             channelAccountId: account.id,
             senderLine: {
@@ -238,10 +279,11 @@ router.post(
       return created;
     });
 
-    res.status(201).json({
-      data: campaign,
-      summary: { total: recipients.length, queued: queuedCount, skipped: skippedCount },
-    });
+    if (!campaign) {
+      res.status(409).json({ error: "campaign_request_changed" });
+      return;
+    }
+    res.status(201).json(withSummary(campaign));
   },
 );
 
@@ -265,7 +307,9 @@ router.get(
       .limit(100);
     const visibleWork = req.apiTokenAuth ? new Set<number>() : await visibleWorkCampaignIds(req.user!,rows.map(r=>r.campaign));
     res.setHeader("Cache-Control","private, no-store");
-    res.json({ data: rows.filter(row=>row.campaign.sourceEntityType!=="work"||visibleWork.has(row.campaign.id)).map((row) => ({ ...row.campaign, templateName: row.templateName, externalTemplateName: row.externalTemplateName })) });
+    res.json({ data: rows.filter(({ campaign }) =>
+      canViewCrmCampaign(req, campaign) && (campaign.sourceEntityType !== "work" || visibleWork.has(campaign.id)),
+    ).map((row) => ({ ...row.campaign, templateName: row.templateName, externalTemplateName: row.externalTemplateName })) });
   },
 );
 
@@ -287,7 +331,7 @@ router.get(
         ...(canViewAllCampaigns(req.user!.role) ? [] : [eq(messageCampaignsTable.createdById, req.user!.id)]),
       ))
       .limit(1);
-    if (!campaign || (campaign.sourceEntityType === "work" && (req.apiTokenAuth || !(await visibleWorkCampaignIds(req.user!,[campaign])).has(campaign.id)))) {
+    if (!campaign || !canViewCrmCampaign(req, campaign) || (campaign.sourceEntityType === "work" && (req.apiTokenAuth || !(await visibleWorkCampaignIds(req.user!,[campaign])).has(campaign.id)))) {
       res.status(404).json({ error: "campaign_not_found" });
       return;
     }
@@ -297,6 +341,15 @@ router.get(
       .from(messageCampaignRecipientsTable)
       .where(eq(messageCampaignRecipientsTable.campaignId, campaignId))
       .orderBy(messageCampaignRecipientsTable.id);
+    if (privateCrmCampaign(campaign) && req.user?.role !== "super_admin") {
+      try {
+        await loadCrmCampaignAudience(req.user!, crmCampaignEntityType.parse(campaign.sourceEntityType), recipients.map(row => row.entityId));
+      } catch (error) {
+        if (!(error instanceof CrmCampaignError)) throw error;
+        res.status(404).json({ error: "campaign_not_found" });
+        return;
+      }
+    }
     res.json({ data: { ...campaign, recipients } });
   },
 );
@@ -319,7 +372,7 @@ router.post(
         ...(canViewAllCampaigns(req.user!.role) ? [] : [eq(messageCampaignsTable.createdById, req.user!.id)]),
       ))
       .limit(1);
-    if (!campaign || (campaign.sourceEntityType === "work" && (req.apiTokenAuth || !(await visibleWorkCampaignIds(req.user!,[campaign])).has(campaign.id)))) {
+    if (!campaign || !canViewCrmCampaign(req, campaign) || (campaign.sourceEntityType === "work" && (req.apiTokenAuth || !(await visibleWorkCampaignIds(req.user!,[campaign])).has(campaign.id)))) {
       res.status(404).json({ error: "campaign_not_found" });
       return;
     }

@@ -6,7 +6,8 @@ export type MessageTemplateVariableKey =
   | "universityName"
   | "deadline"
   | "level"
-  | "intake" | "recordName" | "recipientName" | "newStage" | "newStageKey" | "stageName" | "pipelineName" | "recordId";
+  | "intake" | "recordName" | "recipientName" | "newStage" | "newStageKey" | "stageName" | "pipelineName" | "recordId"
+  | "agentName" | "companyName" | "businessName";
 
 export type MessageTemplateVariableContext = Partial<
   Record<MessageTemplateVariableKey, string | null | undefined>
@@ -53,6 +54,7 @@ const VARIABLE_ALIASES: Record<string, MessageTemplateVariableKey> = {
   studylevel: "level",
   intake: "intake",
   recordname:"recordName",recipientname:"recipientName",newstage:"newStage",newstagekey:"newStageKey",stagename:"stageName",pipelinename:"pipelineName",recordid:"recordId",
+  agentname: "agentName", companyname: "companyName", businessname: "businessName",
 };
 
 const NAMED_PLACEHOLDER_RE = /\{\{\s*([A-Za-z][A-Za-z0-9_.-]*)\s*\}\}/g;

@@ -28,6 +28,10 @@ const {
   prepareWorkEmailRenderer,
 } = await import("../src/lib/workEmailCampaigns");
 const { encryptConfig } = await import("../src/lib/encryption");
+const { createCrmEmailCampaign, validateCrmEmailQueueItem } = await import("../src/lib/inbox/crmEmailCampaigns");
+const { loadCrmCampaignAudience } = await import("../src/lib/inbox/crmCampaignAudience");
+const { __setZernioApiKeyOverrideForTests } = await import("../src/lib/inbox/zernioSend");
+const { sendCrmWhatsAppCampaignRecipient } = await import("../src/lib/inbox/startWhatsAppTemplate");
 const originalFetch = globalThis.fetch;
 let outbound = 0;
 globalThis.fetch = (async () => {
@@ -47,7 +51,12 @@ const users: number[] = [],
   queues: number[] = [];
 let template = 0,
   version = 0,
-  sender = 0;
+  sender = 0,
+  waSender = 0,
+  waTemplate = 0,
+  crmStudent = 0,
+  crmAgent = 0;
+const crmLeads: number[] = [];
 const board = randomUUID(),
   stage = randomUUID(),
   ids = Array.from({ length: 4 }, () => randomUUID());
@@ -539,6 +548,71 @@ try {
   const { processEmailQueue } = await import("../src/lib/email");
   check("disabled worker sends nothing", await processEmailQueue(), 0);
   check("no external calls", outbound, 0);
+  const superAdmin = { id: users[3], role: "super_admin" };
+  const recipientEmail = `${randomUUID()}@example.test`;
+  for (const email of [recipientEmail, recipientEmail.toUpperCase(), null]) {
+    crmLeads.push((await sql(
+      "INSERT INTO leads(first_name,last_name,email,phone,assigned_to_id) VALUES('Test','Lead',$1,'+12025550114',$2) RETURNING id",
+      [email, actor.id],
+    )).rows[0].id);
+  }
+  crmStudent = (await sql(
+    "INSERT INTO students(first_name,last_name,email,phone,assigned_to_id) VALUES('Test','Student',$1,'+12025550115',$2) RETURNING id",
+    [recipientEmail, actor.id],
+  )).rows[0].id;
+  const crmApplication = (await sql(
+    "INSERT INTO applications(student_id,program_name,university_name) VALUES($1,'Selected programme','Test university') RETURNING id", [crmStudent],
+  )).rows[0].id;
+  await sql(
+    "INSERT INTO applications(student_id,program_name,university_name) VALUES($1,'Other programme','Test university')", [crmStudent],
+  );
+  crmAgent = (await sql(
+    "INSERT INTO agents(first_name,last_name,email,phone,company_name) VALUES('Test','Agency',$1,'+12025550116','Test company') RETURNING id",
+    [recipientEmail],
+  )).rows[0].id;
+  const [applicationRecipient] = await loadCrmCampaignAudience(actor, "application", [crmApplication]);
+  check("application uses the selected application and its student",
+    [applicationRecipient.studentId, applicationRecipient.variables.programName],
+    [crmStudent, "Selected programme"]);
+  await denied("staff cannot message agencies", () => loadCrmCampaignAudience(actor, "agent", [crmAgent]));
+  await denied("manager without matching agency branch is denied", () =>
+    loadCrmCampaignAudience({ id: users[0], role: "admin" }, "agent", [crmAgent]));
+  await denied("staff cannot message another assignee's leads", () =>
+    loadCrmCampaignAudience(outsider, "lead", [crmLeads[0]]));
+
+  const crmInput = { requestId: randomUUID(), entityType: "lead", entityIds: crmLeads, templateVersionId: version,
+    senderAccountId: sender, senderRevision: 1 };
+  const [crm, crmReplay] = await Promise.all([
+    createCrmEmailCampaign(actor, crmInput),
+    createCrmEmailCampaign(actor, { ...crmInput, entityIds: [...crmLeads].reverse() }),
+  ]);
+  check("CRM email deduplicates recipients and skips missing addresses", crm.summary, { total: 3, queued: 1, skipped: 2 });
+  check("concurrent CRM email replay uses one campaign", crmReplay.data.id, crm.data.id);
+  await denied("reusing a CRM email request for different recipients is denied", () =>
+    createCrmEmailCampaign(actor, { ...crmInput, entityIds: [crmLeads[0]] }));
+  for (const [entityType, entityId] of [["student", crmStudent], ["application", crmApplication], ["agent", crmAgent]] as const) {
+    const result = await createCrmEmailCampaign(entityType === "agent" ? superAdmin : actor, {
+      ...crmInput, requestId: randomUUID(), entityType, entityIds: [entityId],
+    });
+    check(`${entityType} email is queued with transport disabled`,
+      [result.summary.queued, result.deliveryEnabled], [1, false]);
+  }
+  const crmQueue = (await sql(
+    "SELECT email_queue_id FROM message_campaign_recipients WHERE campaign_id=$1 AND email_queue_id IS NOT NULL",
+    [crm.data.id],
+  )).rows[0].email_queue_id;
+  await sql("UPDATE email_queue SET status='processing',claim_token='synthetic',claimed_at=now() WHERE id=$1", [crmQueue]);
+  check("CRM queue rechecks current record and approved content", await validateCrmEmailQueueItem(crmQueue), true);
+  await sql("UPDATE leads SET email='changed@example.test' WHERE id=$1", [crmLeads[0]]);
+  check("changed CRM email is denied", await validateCrmEmailQueueItem(crmQueue), false);
+  await sql("UPDATE leads SET email=$2 WHERE id=$1", [crmLeads[0], recipientEmail]);
+  await sql("UPDATE channel_accounts SET is_active=false WHERE id=$1", [sender]);
+  check("disabled CRM email sender cannot deliver queued mail", await validateCrmEmailQueueItem(crmQueue), false);
+  await sql("UPDATE channel_accounts SET is_active=true WHERE id=$1", [sender]);
+  await sql("UPDATE email_queue SET status='unknown',delivery_error_code='SMTP_OUTCOME_UNKNOWN' WHERE id=$1", [crmQueue]);
+  check("CRM queue receipt updates campaign accounting",
+    (await sql("SELECT status,queued_count,failed_count FROM message_campaigns WHERE id=$1", [crm.data.id])).rows[0],
+    { status: "failed", queued_count: 0, failed_count: 1 });
   const { once } = await import("node:events");
   const { default: app } = await import("../src/app");
   const { createSession } = await import("../src/lib/replitAuth");
@@ -605,7 +679,60 @@ try {
     await pool.query("UPDATE users SET role='staff' WHERE id=$1", [
       outsider.id,
     ]);
+    const adminSid = await createSession({
+      access_token: "synthetic", user: { ...superAdmin, isActive: true, language: "en", email: "synthetic3@findandstudy.com" },
+    }, superAdmin.id);
+    const request = (path: string, cookie: string, body?: unknown) => originalFetch(`${origin}/api/message-campaigns${path}`, {
+      method: body ? "POST" : "GET",
+      headers: { cookie: `sid=${cookie}; csrf_token=synthetic_csrf`, "x-csrf-token": "synthetic_csrf", "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const optionsResponse = await request("/email/options/agent", adminSid);
+    check("manager email options endpoint works", optionsResponse.status, 200);
+    check("email options return the verified account", (await optionsResponse.json()).accounts.some((account: { id: number }) => account.id === sender), true);
+    check("staff agent email options are denied", (await request("/email/options/agent", sid)).status, 403);
+    check("CRM email HTTP replay accepted", (await request("/email", sid, crmInput)).status, 201);
+    check("CRM email HTTP denies out-of-scope audiences",
+      (await request("/email", outsiderSid, { ...crmInput, requestId: randomUUID() })).status, 404);
+
+    const providerAccount = `synthetic-${randomUUID()}`;
+    waSender = (await sql(
+      "INSERT INTO channel_accounts(channel,display_name,provider,external_account_id) VALUES('whatsapp','SYNTHETIC WHATSAPP','zernio',$1) RETURNING id",
+      [providerAccount],
+    )).rows[0].id;
+    waTemplate = (await sql(
+      "INSERT INTO message_templates(name,content,channel,external_template_name,approval_status,language) VALUES('Synthetic','Hello','whatsapp','synthetic_contact','approved','en') RETURNING id",
+    )).rows[0].id;
+    __setZernioApiKeyOverrideForTests("synthetic-no-network");
+    globalThis.fetch = (async (url, init) => {
+      assert.equal(String(url), `https://zernio.com/api/v1/whatsapp/templates?accountId=${providerAccount}`);
+      assert.equal(init?.method, "GET");
+      return Response.json({ templates: [{ name: "synthetic_contact", status: "APPROVED", language: "en" }] });
+    }) as typeof fetch;
+    for (const [entityType, entityId] of [
+      ["lead", crmLeads[0]], ["student", crmStudent], ["application", crmApplication], ["agent", crmAgent],
+    ] as const) {
+      const body = { entityType, entityIds: [entityId], requestId: randomUUID(), templateId: waTemplate, channelAccountId: waSender };
+      const cookie = entityType === "agent" ? adminSid : sid;
+      const queued = await request("", cookie, body);
+      check(`${entityType} WhatsApp HTTP campaign accepted with mocked line approval`, queued.status, 201);
+      const result = await queued.json();
+      check(`${entityType} WhatsApp HTTP queues one recipient`, result.summary, { total: 1, queued: 1, skipped: 0 });
+      const replay = await request("", cookie, body);
+      check(`${entityType} WhatsApp HTTP replay uses one campaign`, (await replay.json()).data.id, result.data.id);
+    }
+    const [campaignActor] = (await sql(
+      `SELECT id, role, is_active AS "isActive" FROM users WHERE id=$1`, [superAdmin.id],
+    )).rows;
+    await assert.rejects(() => sendCrmWhatsAppCampaignRecipient({
+      actor: campaignActor, entityType: "agent", entityId: crmAgent, studentId: null,
+      templateId: waTemplate, channelAccountId: waSender, expectedPhoneE164: "+12025550119",
+      assertCampaignActive: async () => { assert.fail("Changed recipient must stop before delivery"); },
+    }), { code: "recipient_phone_changed" });
+    checks.push("changed agency phone cannot redirect a WhatsApp delivery");
+    check("campaign setup performed no real provider requests", outbound, 0);
   } finally {
+    __setZernioApiKeyOverrideForTests(null);
     await new Promise<void>((r) => server.close(() => r()));
     await (await import("../src/lib/feedBus")).feedBus.shutdown();
     await pool.query("DELETE FROM sessions WHERE user_id=ANY($1::int[])", [
@@ -629,6 +756,11 @@ try {
     [users],
   );
   await sql("DELETE FROM email_queue WHERE sender_account_id=$1", [sender]);
+  if (waSender) await sql("DELETE FROM channel_accounts WHERE id=$1", [waSender]);
+  if (waTemplate) await sql("DELETE FROM message_templates WHERE id=$1", [waTemplate]);
+  if (crmStudent) await sql("DELETE FROM students WHERE id=$1", [crmStudent]);
+  if (crmAgent) await sql("DELETE FROM agents WHERE id=$1", [crmAgent]);
+  await sql("DELETE FROM leads WHERE id=ANY($1::int[])", [crmLeads]);
   await workTx(async (c, t) => {
     await c.query("DELETE FROM local_work_pipelines.cards WHERE tenant_id=$1", [
       t,

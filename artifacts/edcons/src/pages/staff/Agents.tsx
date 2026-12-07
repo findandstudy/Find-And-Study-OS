@@ -1,5 +1,6 @@
 import { TableRowActions } from "@/components/TableRowActions";
-import { BulkSelectionBar } from "@/components/BulkActionBar";
+import { BulkSelectionBar, SendTemplateButton } from "@/components/BulkActionBar";
+import { BulkMessageDialog } from "@/components/BulkMessageDialog";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -228,6 +229,7 @@ export default function AgentsPage() {
   const [cities, setCities] = useState<{ id: number; name: string }[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [subSelectedIds, setSubSelectedIds] = useState<Set<number>>(new Set());
+  const [messageSelection, setMessageSelection] = useState<{ ids: number[]; subAgents: boolean } | null>(null);
   const [passwordDialog, setPasswordDialog] = useState<{ agentId: number; agentName: string } | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [passwordSaving, setPasswordSaving] = useState(false);
@@ -762,6 +764,9 @@ export default function AgentsPage() {
         {isManager && someChecked && (
           <div className="flex items-center gap-3 mb-3 p-3 rounded-xl bg-primary/5 border border-primary/20 flex-wrap">
             <BulkSelectionBar count={selected.size}>
+            <SendTemplateButton
+              onClick={() => setMessageSelection({ ids: Array.from(selected), subAgents: showParent === true })}
+            />
             <Select onValueChange={v => handleBulkAssignStaff(selected, v === "none" ? null : Number(v))}>
               <SelectTrigger className="h-8 text-xs w-[180px] rounded-lg">
                 <UserPlus className="w-3.5 h-3.5 mr-1.5" />
@@ -1005,6 +1010,18 @@ export default function AgentsPage() {
 
   return (
     <>
+      {messageSelection && (
+        <BulkMessageDialog
+          open
+          onOpenChange={(open) => { if (!open) setMessageSelection(null); }}
+          entityType="agent"
+          entityIds={messageSelection.ids}
+          onCreated={() => {
+            const clearSelection = messageSelection.subAgents ? setSubSelectedIds : setSelectedIds;
+            clearSelection(new Set());
+          }}
+        />
+      )}
       <div className="space-y-6">
         <AdminPageHeader>
           <div>

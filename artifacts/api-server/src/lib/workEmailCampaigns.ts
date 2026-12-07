@@ -72,12 +72,12 @@ const refSchema = z
     revision: z.number().int().positive(),
   })
   .strict();
-const mailbox = (v: string) =>
-  isEmailMailbox(v.trim()) ? v.trim().toLowerCase() : null;
+export const campaignEmailMailbox = (v: string | null | undefined) =>
+  v && isEmailMailbox(v.trim()) ? v.trim().toLowerCase() : null;
 export const workEmailDeliveryEnabled = () =>
   emailDeliveryAllowed() && backgroundJobsEnabled();
 
-async function binding(
+export async function approvedCampaignEmailBinding(
   c: PoolClient,
   versionId: number,
   senderId: number,
@@ -135,36 +135,40 @@ async function rendered(v: any, card: WorkCard, board: any, prepared?:Awaited<Re
   );
 }
 
-/** Only approved content and credential-free sender projections are exposed to board members. */
+/** Return only approved versions and credential-free sender projections. */
+export async function approvedCampaignEmailOptions(c: Pick<PoolClient, "query">) {
+  const versions =
+    await c.query(`SELECT v.id,v.template_id AS "templateId",t.name,v.version,v.subject,v.language FROM message_template_email_versions v
+    JOIN message_templates t ON t.id=v.template_id WHERE v.status='approved' AND v.approved_by_id<>v.created_by_id AND v.approved_at IS NOT NULL
+    AND t.is_active=true AND t.channel IN ('email','all') ORDER BY t.name,v.version DESC LIMIT 500`);
+  const senders = await c.query(
+    "SELECT id,display_name,metadata FROM channel_accounts WHERE channel='email' AND provider='smtp' AND is_active=true AND status='active' ORDER BY id LIMIT 100",
+  );
+  const accounts = [];
+  for (const s of senders.rows) {
+    const m = emailSenderMetadata(s.metadata);
+    if (m?.verified && (await resolveEmailSenderAccount(s.id, m.revision)))
+      accounts.push({
+        id: s.id,
+        displayName: s.display_name,
+        revision: m.revision,
+        fromEmail: m.fromEmail,
+      });
+  }
+  return {
+    templates: versions.rows,
+    accounts,
+    deliveryEnabled: workEmailDeliveryEnabled(),
+  };
+}
+
 export async function workEmailOptions(actor: WorkActor, boardId: string) {
   return workTx(async (c, t) => {
     await actorCurrent(c, actor);
     const board = await readWorkBoard(c, t, WP_UUID.parse(boardId), actor);
     if (board.document.archived)
       throw new WorkError(409, "Pipeline is archived");
-    const versions =
-      await c.query(`SELECT v.id,v.template_id AS "templateId",t.name,v.version,v.subject,v.language FROM message_template_email_versions v
-      JOIN message_templates t ON t.id=v.template_id WHERE v.status='approved' AND v.approved_by_id<>v.created_by_id AND v.approved_at IS NOT NULL
-      AND t.is_active=true AND t.channel IN ('email','all') ORDER BY t.name,v.version DESC LIMIT 500`);
-    const senders = await c.query(
-      "SELECT id,display_name,metadata FROM channel_accounts WHERE channel='email' AND provider='smtp' AND is_active=true AND status='active' ORDER BY id LIMIT 100",
-    );
-    const accounts = [];
-    for (const s of senders.rows) {
-      const m = emailSenderMetadata(s.metadata);
-      if (m?.verified && (await resolveEmailSenderAccount(s.id, m.revision)))
-        accounts.push({
-          id: s.id,
-          displayName: s.display_name,
-          revision: m.revision,
-          fromEmail: m.fromEmail,
-        });
-    }
-    return {
-      templates: versions.rows,
-      accounts,
-      deliveryEnabled: workEmailDeliveryEnabled(),
-    };
+    return approvedCampaignEmailOptions(c);
   });
 }
 
@@ -205,7 +209,7 @@ export async function createWorkEmailCampaign(
         deliveryEnabled: workEmailDeliveryEnabled(),
       };
     }
-    const v = await binding(
+    const v = await approvedCampaignEmailBinding(
       c,
       input.templateVersionId,
       input.senderAccountId,
@@ -214,13 +218,13 @@ export async function createWorkEmailCampaign(
     const render=await prepareWorkEmailRenderer(v);
     const blocked = await c.query(
       "SELECT lower(email) AS email FROM external_contacts WHERE channel='email' AND is_blocked=true AND lower(email)=ANY($1::text[])",
-      [rows.map((r) => mailbox(r.document.email)).filter(Boolean)],
+      [rows.map((r) => campaignEmailMailbox(r.document.email)).filter(Boolean)],
     );
     const blockedSet = new Set(blocked.rows.map((r) => r.email));
     const seen = new Set<string>();
     const recipients = [];
     for (const row of rows) {
-      const email = mailbox(row.document.email);
+      const email = campaignEmailMailbox(row.document.email);
       let reason = !email
         ? "no_email"
         : blockedSet.has(email)
@@ -380,7 +384,7 @@ export async function validateWorkEmailQueueItem(
       ]);
       const board = await readWorkBoard(c, t, ref.boardId, user);
       if (
-        mailbox(row.document.email) !== q.to_email ||
+        campaignEmailMailbox(row.document.email) !== q.to_email ||
         q.to_email !== q.email_address ||
         q.metadata.senderAccountId !== q.sender_account_id ||
         q.channel_account_id !== q.sender_account_id ||
@@ -393,7 +397,7 @@ export async function validateWorkEmailQueueItem(
         [q.to_email],
       );
       if (blocked.rowCount) return false;
-      const v = await binding(
+      const v = await approvedCampaignEmailBinding(
         c,
         q.template_version_id,
         q.sender_account_id,
