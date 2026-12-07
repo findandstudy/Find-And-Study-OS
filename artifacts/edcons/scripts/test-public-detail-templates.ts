@@ -504,14 +504,14 @@ test("Programs and every detail catalogue reuse the same in-place application di
     assert.match(source, /<PublicProgramCard/);
     assert.match(source, /<PublicProgramFilters/);
   }
-  assert.match(programs, /onDetails=\{\(\) => setDetailProgram\(prog\)\} onApply=\{\(\) => \{ if \(applicantNationality\.ready\) setApplyProgram\(prog\)/);
+  assert.match(programs, /onDetails=\{\(\) => setDetailProgram\(prog\)\} onApply=\{\(\) => setApplyProgram\(prog\)\}/);
   assert.match(programs, /const PublicProgramApplicationDialog = lazy\(\(\) => import\("\.\/PublicProgramApplicationDialog"\)\)/);
-  assert.match(programs, /applyProgram && applicantNationality\.ready \? \(\s*<Suspense fallback=\{null\}>\s*<PublicProgramApplicationDialog\s*open\s*onClose=\{\(\) => setApplyProgram\(null\)\}/);
+  assert.match(programs, /applyProgram && nationalityContextReady \? \(\s*<Suspense fallback=\{null\}>\s*<PublicProgramApplicationDialog\s*open\s*onClose=\{\(\) => setApplyProgram\(null\)\}/);
   assert.match(programApplicationDialog, /export default function PublicProgramApplicationDialog/);
   assert.match(programApplicationDialog, /await fetch\(`\$\{BASE_URL\}\/api\/public\/apply`/);
   assert.match(programs, /const PublicProgramDetailDialog = lazy\(\(\) => import\("\.\/PublicProgramDetailDialog"\)/);
   assert.match(programs, /detailProgram \? \(\s*<Suspense fallback=\{null\}>\s*<PublicProgramDetailDialog open onClose=\{\(\) => setDetailProgram\(null\)\} program=\{detailProgram\}/);
-  assert.match(programs, /if \(applicantNationality\.ready && requestedProgramId && resp\.data\?\.length === 1\)\s*\{\s*setApplyProgram\(\(current\) => current \|\| resp\.data\[0\]\)/);
+  assert.match(programs, /if \(requestedProgramId && resp\.data\?\.length === 1\)\s*\{\s*setApplyProgram\(\(current\) => current \|\| resp\.data\[0\]\)/);
   assert.match(programCard, /onClick=\{onDetails\}/);
   assert.match(programCard, /onClick=\{onApply\}/);
   assert.match(universityBrowser, /onApply=\{\(\) => setApplyProgram\(program\)\}/);
