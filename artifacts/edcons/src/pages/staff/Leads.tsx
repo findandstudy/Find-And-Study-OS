@@ -1,3 +1,5 @@
+import { RecordMultiSelect } from "@/components/admin/RecordMultiSelect";
+import { assignmentFilterValues, encodeRecordListFilters, saveAssignmentFilter } from "@/lib/record-list-filters";
 import { importLeadBatches } from "@/lib/bulkLeadImport";
 import { GpaInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
@@ -414,8 +416,8 @@ function DroppableColumn({ col, leads, totalCount, showRevenue, onView, staffUse
 
 
 /* ── FilterPopover ────────────────────────────────────────── */
-type LeadFilters = { source: string; status: string; appSource: string; assignment: string; nationality: string; agent: string; dateRange: string; followupRange: string; originType: string };
-const DEFAULT_LEAD_FILTERS: LeadFilters = { source: "all", status: "all", appSource: "all", assignment: "mine_unassigned", nationality: "all", agent: "all", dateRange: "all", followupRange: "all", originType: "all" };
+type LeadFilters = { source: string[]; status: string[]; appSource: string; assignment: string; nationality: string; agent: string; dateRange: string; followupRange: string; originType: string };
+const DEFAULT_LEAD_FILTERS: LeadFilters = { source: [], status: [], appSource: "all", assignment: "mine_unassigned", nationality: "all", agent: "all", dateRange: "all", followupRange: "all", originType: "all" };
 
 function leadIsDateInRange(dateStr: string, range: string): boolean {
   if (range === "all") return true;
@@ -448,7 +450,7 @@ function FilterPopoverBody({ filters, onChange, columns, staffUsers, currentUser
   facetAgents?: Array<{ id: number; name: string }>;
 }) {
   const [open, setOpen] = useState(false);
-  const hasActive = Object.entries(filters).some(([, v]) => v !== "all");
+  const hasActive = Object.entries(filters).some(([, value]) => Array.isArray(value) ? value.length > 0 : value !== "all");
 
   const uniqueNationalities = useMemo(() => {
     const set = new Set<string>();
@@ -481,28 +483,18 @@ function FilterPopoverBody({ filters, onChange, columns, staffUsers, currentUser
 
         <div className="space-y-1.5">
           <Label className="text-xs">{t("leadsPage.source")}</Label>
-          <Select value={filters.source} onValueChange={v => onChange({ ...filters, source: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
-              {sourceOptions.map(option => (
-                <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <RecordMultiSelect value={filters.source}
+            onChange={v => onChange({ ...filters, source: v })}
+            options={sourceOptions}
+            placeholder={t("leadsPage.all")} />
         </div>
 
         <div className="space-y-1.5">
           <Label className="text-xs">{t("leadsPage.stage")}</Label>
-          <Select value={filters.status} onValueChange={v => onChange({ ...filters, status: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
-              {columns.map(c => (
-                <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <RecordMultiSelect value={filters.status}
+            onChange={v => onChange({ ...filters, status: v })}
+            options={columns.map(c => ({ value: c.id, label: c.title }))}
+            placeholder={t("leadsPage.all")} />
         </div>
 
         <div className="space-y-1.5">
@@ -543,20 +535,15 @@ function FilterPopoverBody({ filters, onChange, columns, staffUsers, currentUser
 
         <div className="space-y-1.5">
           <Label className="text-xs">{t("leadsPage.assignedTo")}</Label>
-          <Select value={filters.assignment} onValueChange={v => onChange({ ...filters, assignment: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
-              <SelectItem value="mine">{t("leadsPage.me")}</SelectItem>
-              <SelectItem value="unassigned">{t("leadsPage.unassigned")}</SelectItem>
-              <SelectItem value="mine_unassigned">{t("leadsPage.meUnassigned")}</SelectItem>
-              {staffUsers.filter(u => u.id !== currentUserId).map((u: any) => (
-                <SelectItem key={u.id} value={String(u.id)}>
-                  {`${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <RecordMultiSelect value={assignmentFilterValues(filters.assignment)}
+            onChange={v => onChange({ ...filters, assignment: saveAssignmentFilter(v) })}
+            options={[
+              { value: "mine", label: t("leadsPage.me") },
+              { value: "unassigned", label: t("leadsPage.unassigned") },
+              { value: "mine_unassigned", label: t("leadsPage.meUnassigned") },
+              ...staffUsers.filter(u => u.id !== currentUserId).map(u => ({ value: String(u.id), label: [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email })),
+            ]}
+            placeholder={t("leadsPage.all")} />
         </div>
 
         <div className="space-y-1.5">
@@ -1308,7 +1295,7 @@ export default function LeadsPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [filters, setFilters] = useState<LeadFilters>({ ...DEFAULT_LEAD_FILTERS });
-  const [colFilters, setColFilters] = useState({ name: "", email: "", program: "", country: "", value: "" });
+  const [colFilters, setColFilters] = useState<{ name: string; email: string; program: string; country: string[]; value: string }>({ name: "", email: "", program: "", country: [], value: "" });
   const { stages: pipelineStages } = usePipelineStages("lead");
   const [viewMode, setViewMode] = useState<"pipeline" | "list">(() => {
     return (localStorage.getItem(VIEW_KEY) as "pipeline" | "list") || "pipeline";
@@ -1365,10 +1352,10 @@ export default function LeadsPage() {
     season,
     page: viewMode === "list" ? pg.page : 1,
     limit: viewMode === "list" ? pg.pageSize : 500,
-    status: filters.status !== "all" ? filters.status : undefined,
-    source: filters.source !== "all" ? filters.source : undefined,
+    filterValues: encodeRecordListFilters({
+      status: filters.status, source: filters.source, country: colFilters.country, assignment: assignmentFilterValues(filters.assignment),
+    }),
     appSource: filters.appSource !== "all" ? filters.appSource : undefined,
-    assignment: filters.assignment !== "all" ? filters.assignment : undefined,
     nationality: filters.nationality !== "all" ? filters.nationality : undefined,
     agentId: filters.agent !== "all" ? filters.agent : undefined,
     originType: filters.originType !== "all" ? filters.originType : undefined,
@@ -1377,7 +1364,6 @@ export default function LeadsPage() {
     name: colFilters.name || undefined,
     email: colFilters.email || undefined,
     program: colFilters.program || undefined,
-    country: colFilters.country || undefined,
     minValue: colFilters.value || undefined,
     sortKey: sort.key,
     sortDir: sort.dir,
@@ -1391,7 +1377,7 @@ export default function LeadsPage() {
   const leadAggregateCache = useRef<{
     key: string;
     statusCounts: Record<string, number>;
-    facets?: { nationalities?: string[]; agents?: Array<{ id: number; name: string }> };
+    facets?: { nationalities?: string[]; countries?: string[]; agents?: Array<{ id: number; name: string }> };
   } | null>(null);
   const leadAggregates = useMemo(() => {
     const meta = (data as any)?.meta;
@@ -1399,7 +1385,7 @@ export default function LeadsPage() {
       const next = {
         key: leadFacetScopeKey,
         statusCounts: (meta.statusCounts || {}) as Record<string, number>,
-        facets: meta.facets as { nationalities?: string[]; agents?: Array<{ id: number; name: string }> },
+        facets: meta.facets as { nationalities?: string[]; countries?: string[]; agents?: Array<{ id: number; name: string }> },
       };
       leadAggregateCache.current = next;
       return next;
@@ -1480,19 +1466,12 @@ export default function LeadsPage() {
     }
     if (colFilters.email && !(l.email || "").toLowerCase().includes(colFilters.email.toLowerCase())) return false;
     if (colFilters.program && !(l.interestedProgram || "").toLowerCase().includes(colFilters.program.toLowerCase())) return false;
-    if (colFilters.country && !(l.interestedCountry || "").toLowerCase().includes(colFilters.country.toLowerCase())) return false;
     if (colFilters.value) {
       const minVal = parseFloat(colFilters.value);
       if (!isNaN(minVal) && (parseFloat(l.estimatedValue) || 0) < minVal) return false;
     }
-    if (filters.source !== "all" && l.source !== filters.source) return false;
-    if (filters.status !== "all" && l.status !== filters.status) return false;
     if (filters.appSource === "agent" && !l.agentId) return false;
     if (filters.appSource === "staff" && l.agentId) return false;
-    if (filters.assignment === "mine" && l.assignedToId !== user?.id) return false;
-    if (filters.assignment === "unassigned" && l.assignedToId != null) return false;
-    if (filters.assignment === "mine_unassigned" && !(l.assignedToId === user?.id || l.assignedToId == null)) return false;
-    if (filters.assignment !== "all" && filters.assignment !== "mine" && filters.assignment !== "unassigned" && filters.assignment !== "mine_unassigned" && !isNaN(Number(filters.assignment)) && l.assignedToId !== Number(filters.assignment)) return false;
     if (filters.nationality !== "all" && (l.nationality || "") !== filters.nationality) return false;
     if (filters.agent !== "all") {
       if (filters.agent === "none") { if (l.agentId) return false; }
@@ -1534,6 +1513,10 @@ export default function LeadsPage() {
   const totalLeadsCount = Number((data as any)?.meta?.total ?? sortedLeads.length);
   const leadStatusCounts = leadAggregates.statusCounts;
   const leadFacets = leadAggregates.facets;
+  const countryScopeKey = JSON.stringify([user?.id, season]);
+  const countryCache = useRef<{ key: string; values: string[] } | null>(null);
+  if (leadFacets?.countries) countryCache.current = { key: countryScopeKey, values: leadFacets.countries };
+  const leadCountries = countryCache.current?.key === countryScopeKey ? countryCache.current.values : [];
 
   useEffect(() => { pg.setPage(1); setSelectedIds(new Set()); }, [search, filters, colFilters, sort]);
 
@@ -1906,12 +1889,12 @@ export default function LeadsPage() {
                     <ColumnHeader
                       label={t("leadsPage.status")}
                       sort={{ sortKey: "status", current: sort, onSort: handleSort }}
-                      filter={{ type: "select", value: filters.status, onChange: v => setFilters(f => ({ ...f, status: v })), options: columns.map(c => ({ value: c.id, label: c.title })), label: t("leadsPage.status") }}
+                      filter={{ type: "multi-select", value: filters.status, onChange: v => setFilters(f => ({ ...f, status: v })), options: columns.map(c => ({ value: c.id, label: c.title })), label: t("leadsPage.status") }}
                     />
                     <ColumnHeader
                       label={t("leadsPage.source")}
                       sort={{ sortKey: "source", current: sort, onSort: handleSort }}
-                      filter={{ type: "select", value: filters.source, onChange: v => setFilters(f => ({ ...f, source: v })), options: sourceFilterOptions, label: t("leadsPage.source") }}
+                      filter={{ type: "multi-select", value: filters.source, onChange: v => setFilters(f => ({ ...f, source: v })), options: sourceFilterOptions, label: t("leadsPage.source") }}
                     />
                     <ColumnHeader
                       label={t("leadsPage.program")}
@@ -1921,7 +1904,7 @@ export default function LeadsPage() {
                     <ColumnHeader
                       label={t("leadsPage.country")}
                       sort={{ sortKey: "country", current: sort, onSort: handleSort }}
-                      filter={{ type: "text", value: colFilters.country, onChange: v => setColFilters(f => ({ ...f, country: v })), placeholder: t("leadsPage.filterByCountry"), label: t("leadsPage.countryContains") }}
+                      filter={{ type: "multi-select", value: colFilters.country, onChange: v => setColFilters(f => ({ ...f, country: v })), options: leadCountries.map(value => ({ value, label: value })), label: t("leadsPage.country") }}
                     />
                     {canSeeRevenue && (
                       <ColumnHeader
@@ -1933,9 +1916,9 @@ export default function LeadsPage() {
                     <ColumnHeader
                       label={t("leadsPage.assigned")}
                       filter={{
-                        type: "select",
-                        value: filters.assignment,
-                        onChange: changeAssignment,
+                        type: "multi-select",
+                        value: assignmentFilterValues(filters.assignment),
+                        onChange: v => changeAssignment(saveAssignmentFilter(v)),
                         options: [
                           { value: "mine", label: t("leadsPage.me") },
                           { value: "unassigned", label: t("leadsPage.unassigned") },

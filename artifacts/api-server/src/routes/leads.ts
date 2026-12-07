@@ -42,6 +42,7 @@ import { validatePassportNumber } from "@workspace/portal-adapters/identity-vali
 import { buildStableSignedStudentPhotoThumbnailPath } from "@workspace/portal-adapters";
 import { recordRequestSpan } from "../lib/requestTelemetry";
 import { buildFacetFilterInput, loadFacetValue } from "../lib/facetCache";
+import { readRecordListFilters, recordAssignmentOptions, matchesAnyStoredListValue, listFacetTokens } from "../lib/recordListMultiFilters";
 import { isFtcEmbedSource, trackFtcLeadStageChange } from "../lib/ga4LeadTracking";
 import { canTransitionToPipelineStage } from "../lib/pipelineAudience";
 import { resolveAgentFeatures } from "../lib/agentFeatures";
@@ -360,6 +361,8 @@ router.get("/leads", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), r
 export async function listLeads(req: Request, res: Response, exportIds?: number[]): Promise<void> {
   const user = req.user!;
   const query = req.query as Record<string, string>;
+  const multi = readRecordListFilters(query.filterValues, ["status", "source", "country", "assignment"]);
+  if (!multi) { res.status(400).json({ error: "Invalid filter values" }); return; }
   const includeFacets = query.includeFacets !== "0";
   const {
     status, search, season, agentId: agentIdFilter, originType: originFilter,
@@ -433,6 +436,8 @@ export async function listLeads(req: Request, res: Response, exportIds?: number[
     agentVisibleIds: agentVisibleIds ? [...agentVisibleIds].sort((a, b) => a - b) : null,
   };
 
+  const filterScopeWhere = and(...conditions);
+
   if (search) {
     const rawTerm = search.trim();
     const translitTerm = toLatinUpper(rawTerm);
@@ -467,7 +472,9 @@ export async function listLeads(req: Request, res: Response, exportIds?: number[
     conditions.push(or(...orParts)!);
   }
 
+  if (multi.status) conditions.push(inArray(leadsTable.status, multi.status));
   if (status && status !== "all") conditions.push(eq(leadsTable.status, status));
+  if (multi.source) conditions.push(inArray(leadsTable.source, multi.source));
   if (source && source !== "all") conditions.push(eq(leadsTable.source, source));
   if (agentIdFilter && agentIdFilter !== "all") {
     if (agentIdFilter === "none") conditions.push(isNull(leadsTable.agentId));
@@ -482,6 +489,8 @@ export async function listLeads(req: Request, res: Response, exportIds?: number[
   if (appSource === "agent") conditions.push(isNotNull(leadsTable.agentId));
   else if (appSource === "staff") conditions.push(isNull(leadsTable.agentId));
   const viewerAssignmentColumn = isAgentRole(user.role) ? leadsTable.agencyAssignedToId : leadsTable.assignedToId;
+  if (multi.assignment) conditions.push(or(...recordAssignmentOptions(multi.assignment, user.id,
+    id => eq(viewerAssignmentColumn, id), () => isNull(viewerAssignmentColumn)))!);
   if (assignment === "mine") conditions.push(eq(viewerAssignmentColumn, user.id));
   else if (assignment === "unassigned") conditions.push(isNull(viewerAssignmentColumn));
   else if (assignment === "mine_unassigned") {
@@ -501,6 +510,7 @@ export async function listLeads(req: Request, res: Response, exportIds?: number[
   }
   if (email) conditions.push(ilike(leadsTable.email, `%${email.trim()}%`));
   if (program) conditions.push(ilike(leadsTable.interestedProgram, `%${program.trim()}%`));
+  if (multi.country) conditions.push(matchesAnyStoredListValue(sql`${leadsTable.interestedCountry}`, multi.country));
   if (country) conditions.push(ilike(leadsTable.interestedCountry, `%${country.trim()}%`));
   if (minValue) {
     const parsed = Number(minValue);
@@ -580,7 +590,7 @@ export async function listLeads(req: Request, res: Response, exportIds?: number[
         scope: facetScope,
         filters: buildFacetFilterInput(query),
         load: async () => {
-          const [statusRows, nationalityRows, agentRows] = await Promise.all([
+          const [statusRows, nationalityRows, agentRows, countryRows] = await Promise.all([
             db.select({ status: leadsTable.status, count: sql<number>`count(*)` })
               .from(leadsTable).where(whereClause).groupBy(leadsTable.status),
             db.selectDistinct({ value: leadsTable.nationality })
@@ -588,11 +598,14 @@ export async function listLeads(req: Request, res: Response, exportIds?: number[
             db.selectDistinct({ id: agentsTable.id, name: agentsTable.companyName })
               .from(leadsTable).innerJoin(agentsTable, eq(leadsTable.agentId, agentsTable.id))
               .where(whereClause).orderBy(agentsTable.companyName),
+            isAgentRole(user.role) ? [] : db.selectDistinct({ value: leadsTable.interestedCountry })
+              .from(leadsTable).where(and(filterScopeWhere, isNotNull(leadsTable.interestedCountry))),
           ]);
-          return { statusRows, nationalityRows, agentRows };
+          return { statusRows, nationalityRows, agentRows, countryRows };
         },
       })
     : Promise.resolve({
+        countryRows: [] as { value: string | null }[],
         statusRows: [] as Array<{ status: string; count: number }>,
         nationalityRows: [] as Array<{ value: string | null }>,
         agentRows: [] as Array<{ id: number | null; name: string | null }>,
@@ -618,7 +631,7 @@ export async function listLeads(req: Request, res: Response, exportIds?: number[
     .orderBy(order, desc(leadsTable.id)),
     facetRowsPromise,
   ]);
-  const { statusRows, nationalityRows, agentRows } = facetRows;
+  const { statusRows, nationalityRows, agentRows, countryRows } = facetRows;
   const count = countRows[0]?.count ?? 0;
 
   const leadIds = rows.map(r => r.lead.id);
@@ -659,6 +672,7 @@ export async function listLeads(req: Request, res: Response, exportIds?: number[
         statusCounts: Object.fromEntries(statusRows.map((row) => [row.status, Number(row.count)])),
         facets: {
           nationalities: nationalityRows.map((row) => row.value).filter(Boolean),
+          countries: listFacetTokens(countryRows),
           agents: agentRows.filter((row) => row.id != null && row.name).map((row) => ({ id: row.id, name: row.name })),
         },
       } : {}),

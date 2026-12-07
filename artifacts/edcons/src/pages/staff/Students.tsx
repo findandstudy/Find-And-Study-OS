@@ -1,3 +1,5 @@
+import { RecordMultiSelect } from "@/components/admin/RecordMultiSelect";
+import { assignmentFilterValues, encodeRecordListFilters, saveAssignmentFilter } from "@/lib/record-list-filters";
 import { GpaPairInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
@@ -1102,8 +1104,8 @@ function StuDeleteConfirmDialog({ open, onClose, count, onConfirm, isPending }: 
   );
 }
 
-type StuFilters = { status: string; appSource: string; assignment: string; nationality: string; agent: string; dateRange: string; followupRange: string; originType: string };
-const DEFAULT_STU_FILTERS: StuFilters = { status: "all", appSource: "all", assignment: "mine_unassigned", nationality: "all", agent: "all", dateRange: "all", followupRange: "all", originType: "all" };
+type StuFilters = { status: string[]; appSource: string; assignment: string; nationality: string[]; agent: string; dateRange: string; followupRange: string; originType: string };
+const DEFAULT_STU_FILTERS: StuFilters = { status: [], appSource: "all", assignment: "mine_unassigned", nationality: [], agent: "all", dateRange: "all", followupRange: "all", originType: "all" };
 
 function stuIsDateInRange(dateStr: string, range: string): boolean {
   if (range === "all") return true;
@@ -1136,7 +1138,7 @@ function StuFilterPopover({ filters, onChange, stages, staffUsers, currentUserId
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const hasActive = Object.entries(filters).some(([k, v]) => v !== (DEFAULT_STU_FILTERS as any)[k]);
+  const hasActive = Object.entries(filters).some(([, value]) => Array.isArray(value) ? value.length > 0 : value !== "all");
 
   const uniqueNationalities = useMemo(() => {
     const set = new Set<string>();
@@ -1168,23 +1170,17 @@ function StuFilterPopover({ filters, onChange, stages, staffUsers, currentUserId
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs">{translateUi(uiLanguage, "Status")}</Label>
-          <Select value={filters.status} onValueChange={v => onChange({ ...filters, status: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{translateUi(uiLanguage, "All")}</SelectItem>
-              {stages.map(s => <SelectItem key={s.key} value={s.key}>{s.label}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <RecordMultiSelect value={filters.status}
+            onChange={v => onChange({ ...filters, status: v })}
+            options={stages.map(s => ({ value: s.key, label: s.label }))}
+            placeholder={t("studentsPage.all")} />
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs">{t("studentsPage.nationalityLabel")}</Label>
-          <Select value={filters.nationality} onValueChange={v => onChange({ ...filters, nationality: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent className="max-h-60">
-              <SelectItem value="all">{t("studentsPage.all")}</SelectItem>
-              {uniqueNationalities.map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <RecordMultiSelect value={filters.nationality}
+            onChange={v => onChange({ ...filters, nationality: v })}
+            options={uniqueNationalities.map(value => ({ value, label: value }))}
+            placeholder={t("studentsPage.all")} />
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs">{t("studentsPage.agentLabel")}</Label>
@@ -1211,18 +1207,15 @@ function StuFilterPopover({ filters, onChange, stages, staffUsers, currentUserId
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs">{t("studentsPage.assignedToLabel")}</Label>
-          <Select value={filters.assignment} onValueChange={v => onChange({ ...filters, assignment: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent className="max-h-60">
-              <SelectItem value="all">{t("studentsPage.all")}</SelectItem>
-              <SelectItem value="mine">{t("studentsPage.me")}</SelectItem>
-              <SelectItem value="unassigned">{t("studentsPage.unassigned")}</SelectItem>
-              <SelectItem value="mine_unassigned">{t("studentsPage.meUnassigned")}</SelectItem>
-              {staffUsers.filter((u: any) => u.id !== currentUserId).map((u: any) => (
-                <SelectItem key={u.id} value={String(u.id)}>{`${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <RecordMultiSelect value={assignmentFilterValues(filters.assignment)}
+            onChange={v => onChange({ ...filters, assignment: saveAssignmentFilter(v) })}
+            options={[
+              { value: "mine", label: t("studentsPage.me") },
+              { value: "unassigned", label: t("studentsPage.unassigned") },
+              { value: "mine_unassigned", label: t("studentsPage.meUnassigned") },
+              ...staffUsers.filter(u => u.id !== currentUserId).map(u => ({ value: String(u.id), label: [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email })),
+            ]}
+            placeholder={t("studentsPage.all")} />
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs">{t("studentsPage.applications")}</Label>
@@ -1366,10 +1359,8 @@ export default function StudentsPage() {
     season,
     page: viewMode === "list" ? pg.page : 1,
     limit: viewMode === "list" ? pg.pageSize : 500,
-    status: filters.status !== "all" ? filters.status : undefined,
+    filterValues: encodeRecordListFilters({ status: filters.status, nationality: filters.nationality, assignment: assignmentFilterValues(filters.assignment) }),
     appSource: filters.appSource !== "all" ? filters.appSource : undefined,
-    assignment: filters.assignment !== "all" ? filters.assignment : undefined,
-    nationality: filters.nationality !== "all" ? filters.nationality : undefined,
     agentId: filters.agent !== "all" ? filters.agent : undefined,
     originType: filters.originType !== "all" ? filters.originType : undefined,
     dateRange: filters.dateRange !== "all" ? filters.dateRange : undefined,
@@ -1410,12 +1401,10 @@ export default function StudentsPage() {
   const studentFacets = studentAggregates.facets;
   const studentStatusCounts = studentAggregates.statusCounts;
 
-  const uniqueNationalities = useMemo(() => {
-    if (studentFacets?.nationalities?.length) return studentFacets.nationalities;
-    const set = new Set<string>();
-    allStudents.forEach((s: any) => { if (s.nationality) set.add(s.nationality); });
-    return Array.from(set).sort();
-  }, [allStudents, studentFacets]);
+  const nationalityScopeKey = JSON.stringify([user?.id, season]);
+  const nationalityCache = useRef<{ key: string; values: string[] } | null>(null);
+  if (studentFacets?.nationalities) nationalityCache.current = { key: nationalityScopeKey, values: studentFacets.nationalities };
+  const uniqueNationalities = nationalityCache.current?.key === nationalityScopeKey ? nationalityCache.current.values : [];
 
   const filteredStudents = allStudents.filter((s: any) => {
     if (colFilters.name) {
@@ -1425,14 +1414,8 @@ export default function StudentsPage() {
     }
     if (colFilters.email && !(s.email || "").toLowerCase().includes(colFilters.email.toLowerCase())) return false;
     if (colFilters.passport && !(s.passportNumber || s.passport || "").toLowerCase().includes(colFilters.passport.toLowerCase())) return false;
-    if (filters.status !== "all" && s.status !== filters.status) return false;
     if (filters.appSource === "agent" && !s.agentId) return false;
     if (filters.appSource === "staff" && s.agentId) return false;
-    if (filters.assignment === "mine" && s.assignedToId !== user?.id) return false;
-    if (filters.assignment === "mine_unassigned" && !(s.assignedToId === user?.id || s.assignedToId == null)) return false;
-    if (filters.assignment === "unassigned" && s.assignedToId != null) return false;
-    if (filters.assignment !== "all" && filters.assignment !== "mine" && filters.assignment !== "mine_unassigned" && filters.assignment !== "unassigned" && !isNaN(Number(filters.assignment)) && s.assignedToId !== Number(filters.assignment)) return false;
-    if (filters.nationality !== "all" && (s.nationality || "") !== filters.nationality) return false;
     if (filters.agent !== "all") {
       if (filters.agent === "none") { if (s.agentId) return false; }
       else if (String(s.agentId) !== filters.agent) return false;
@@ -1601,7 +1584,7 @@ export default function StudentsPage() {
               staffUsers={staffUsers}
               currentUserId={user?.id}
               students={allStudents}
-              facetNationalities={studentFacets?.nationalities}
+              facetNationalities={uniqueNationalities}
               facetAgents={studentFacets?.agents}
               canViewOthers={canViewOthers}
               canViewUnassigned={canViewUnassigned}
@@ -1685,7 +1668,7 @@ export default function StudentsPage() {
                     <ColumnHeader
                       label={t("studentsPage.nationalityLabel")}
                       sort={{ sortKey: "nationality", current: sort, onSort: handleSort }}
-                      filter={{ type: "select", value: filters.nationality, onChange: v => setFilters(f => ({ ...f, nationality: v })), options: uniqueNationalities.map(n => ({ value: n, label: n })), label: t("studentsPage.nationalityLabel") }}
+                      filter={{ type: "multi-select", value: filters.nationality, onChange: v => setFilters(f => ({ ...f, nationality: v })), options: uniqueNationalities.map(n => ({ value: n, label: n })), label: t("studentsPage.nationalityLabel") }}
                     />
                     <ColumnHeader
                       label={t("studentsPage.passport")}
@@ -1694,14 +1677,14 @@ export default function StudentsPage() {
                     <ColumnHeader
                       label={t("studentsPage.statusLabel")}
                       sort={{ sortKey: "status", current: sort, onSort: handleSort }}
-                      filter={{ type: "select", value: filters.status, onChange: v => setFilters(f => ({ ...f, status: v })), options: pipelineStages.map(s => ({ value: s.key, label: s.label })), label: t("studentsPage.statusLabel") }}
+                      filter={{ type: "multi-select", value: filters.status, onChange: v => setFilters(f => ({ ...f, status: v })), options: pipelineStages.map(s => ({ value: s.key, label: s.label })), label: t("studentsPage.statusLabel") }}
                     />
                     <ColumnHeader
                       label={t("studentsPage.assigned")}
                       filter={{
-                        type: "select",
-                        value: filters.assignment,
-                        onChange: v => setFilters(f => ({ ...f, assignment: v })),
+                        type: "multi-select",
+                        value: assignmentFilterValues(filters.assignment),
+                        onChange: v => setFilters(f => ({ ...f, assignment: saveAssignmentFilter(v) })),
                         options: [
                           { value: "mine", label: t("studentsPage.me") },
                           { value: "unassigned", label: t("studentsPage.unassigned") },
@@ -1711,8 +1694,6 @@ export default function StudentsPage() {
                             label: `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email,
                           })),
                         ],
-                        allLabel: t("studentsPage.all"),
-                        hideAll: false,
                         label: t("studentsPage.assignedToLabel"),
                       }}
                     />

@@ -150,7 +150,7 @@ function MultiColumnFilter({ filter }: { filter: Extract<ColumnFilterConfig, { t
       <div className="max-h-52 overflow-y-auto overscroll-contain">
         {options.map(({ label, value }) => (
           <label key={value} className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1.5 text-sm hover:bg-muted">
-            <Checkbox checked={selected.has(value)} onCheckedChange={checked => filter.onChange(checked ? [...filter.value, value] : filter.value.filter(item => item !== value))} />
+            <Checkbox aria-label={label} checked={selected.has(value)} onCheckedChange={checked => filter.onChange(checked ? [...filter.value, value] : filter.value.filter(item => item !== value))} />
             <span>{label}</span>
           </label>
         ))}

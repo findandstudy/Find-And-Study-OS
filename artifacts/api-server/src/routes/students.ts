@@ -49,6 +49,7 @@ import { validatePassportNumber } from "@workspace/portal-adapters/identity-vali
 import { validateStudentCreateFields } from "../lib/studentCreateValidation";
 import { recordRequestSpan } from "../lib/requestTelemetry";
 import { buildFacetFilterInput, loadFacetValue } from "../lib/facetCache";
+import { readRecordListFilters, recordAssignmentOptions } from "../lib/recordListMultiFilters";
 import { getStudentPhotoThumbnail, studentPhotoThumbnailResponsePolicy } from "../lib/studentPhotoThumbnail";
 import { studentHasServablePhotoSql } from "../lib/studentPhoto";
 import { buildStudentJourneyProjection } from "../lib/studentJourneyProjection";
@@ -499,6 +500,8 @@ router.get("/students", requireAuth, requireRole(...STAFF_ROLES, "student", ...A
 export async function listStudents(req: Request, res: Response, exportIds?: number[]): Promise<void> {
   const user = req.user!;
   const query = req.query as Record<string, string>;
+  const multi = readRecordListFilters(query.filterValues, ["status", "nationality", "assignment"]);
+  if (!multi) { res.status(400).json({ error: "Invalid filter values" }); return; }
   const includeFacets = query.includeFacets !== "0";
   const {
     agentId, status, search, season, originType: originFilter,
@@ -569,6 +572,8 @@ export async function listStudents(req: Request, res: Response, exportIds?: numb
     agentVisibleIds: agentVisibleIds ? [...agentVisibleIds].sort((a, b) => a - b) : null,
     agencyAgentIds: [...agencyAgentIds].sort((a, b) => a - b),
   };
+  const filterScopeWhere = and(...conditions);
+
   if (search) {
     const rawTerm = search.trim();
     const translitTerm = toLatinUpper(rawTerm);
@@ -603,6 +608,7 @@ export async function listStudents(req: Request, res: Response, exportIds?: numb
     conditions.push(or(...orParts)!);
   }
 
+  if (multi.status) conditions.push(inArray(studentsTable.status, multi.status));
   if (status && status !== "all") conditions.push(eq(studentsTable.status, status));
   if (agentId && agentId !== "all" && user.role !== "student") {
     if (agentId === "none") conditions.push(isNull(studentsTable.agentId));
@@ -617,6 +623,8 @@ export async function listStudents(req: Request, res: Response, exportIds?: numb
   if (appSource === "agent") conditions.push(isNotNull(studentsTable.agentId));
   else if (appSource === "staff") conditions.push(isNull(studentsTable.agentId));
   const viewerAssignmentColumn = isAgentRole(user.role) ? studentsTable.agencyAssignedToId : studentsTable.assignedToId;
+  if (multi.assignment) conditions.push(or(...recordAssignmentOptions(multi.assignment, user.id,
+    id => eq(viewerAssignmentColumn, id), () => isNull(viewerAssignmentColumn)))!);
   if (assignment === "mine") conditions.push(eq(viewerAssignmentColumn, user.id));
   else if (assignment === "unassigned") conditions.push(isNull(viewerAssignmentColumn));
   else if (assignment === "mine_unassigned") {
@@ -625,6 +633,7 @@ export async function listStudents(req: Request, res: Response, exportIds?: numb
     const parsed = parseInt(assignment, 10);
     if (Number.isFinite(parsed)) conditions.push(eq(viewerAssignmentColumn, parsed));
   }
+  if (multi.nationality) conditions.push(inArray(studentsTable.nationality, multi.nationality));
   if (nationality && nationality !== "all") conditions.push(eq(studentsTable.nationality, nationality));
   if (name) {
     const term = `%${name.trim()}%`;
@@ -675,7 +684,7 @@ export async function listStudents(req: Request, res: Response, exportIds?: numb
             db.select({ status: studentsTable.status, count: sql<number>`count(*)` })
               .from(studentsTable).where(whereClause).groupBy(studentsTable.status),
             db.selectDistinct({ value: studentsTable.nationality })
-              .from(studentsTable).where(and(whereClause, isNotNull(studentsTable.nationality))).orderBy(studentsTable.nationality),
+              .from(studentsTable).where(and(filterScopeWhere, isNotNull(studentsTable.nationality))).orderBy(studentsTable.nationality),
             db.selectDistinct({ id: agentsTable.id, name: agentsTable.companyName })
               .from(studentsTable).innerJoin(agentsTable, eq(studentsTable.agentId, agentsTable.id))
               .where(whereClause).orderBy(agentsTable.companyName),

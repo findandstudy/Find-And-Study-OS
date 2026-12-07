@@ -1,3 +1,5 @@
+import { RecordMultiSelect } from "@/components/admin/RecordMultiSelect";
+import { assignmentFilterValues, encodeRecordListFilters, saveAssignmentFilter } from "@/lib/record-list-filters";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
 import { downloadCrmExcel } from "@/lib/crmExcel";
@@ -1202,8 +1204,8 @@ function RunConfirmDialog({ open, onClose, count, onConfirm, isPending }: {
 }
 
 /* ── FilterPopover ────────────────────────────────────────── */
-type AppFilters = { stage: string; country: string; university: string; universityType: string; agent: string; assignedTo: string; dateRange: string; originType: string; createdSource: string };
-const DEFAULT_FILTERS: AppFilters = { stage: "all", country: "all", university: "all", universityType: "all", agent: "all", assignedTo: "mine_unassigned", dateRange: "all", originType: "all", createdSource: "all" };
+type AppFilters = { stage: string[]; country: string[]; university: string[]; universityType: string; agent: string; assignedTo: string; dateRange: string; originType: string; createdSource: string };
+const DEFAULT_FILTERS: AppFilters = { stage: [], country: [], university: [], universityType: "all", agent: "all", assignedTo: "mine_unassigned", dateRange: "all", originType: "all", createdSource: "all" };
 
 function isDateInRange(dateStr: string, range: string): boolean {
   if (range === "all") return true;
@@ -1220,6 +1222,7 @@ function isDateInRange(dateStr: string, range: string): boolean {
 
 type ApplicationFilterFacets = {
   countries?: string[];
+  intakes?: string[];
   universities?: Array<{ id: number; name: string }>;
   agents?: Array<{ id: number; name: string }>;
 };
@@ -1239,7 +1242,7 @@ function FilterPopover({ filters, onChange, stages, apps, facets, staffUsersList
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const hasActive = Object.entries(filters).some(([k, v]) => v !== (k === "assignedTo" ? clearAssignedTo : (DEFAULT_FILTERS as any)[k]));
+  const hasActive = Object.entries(filters).some(([key, value]) => Array.isArray(value) ? value.length > 0 : value !== (key === "assignedTo" ? clearAssignedTo : "all"));
   const { data: allCountries = [] } = useCountries();
 
   const countriesInApps = useMemo(() => {
@@ -1284,33 +1287,24 @@ function FilterPopover({ filters, onChange, stages, apps, facets, staffUsersList
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs">{translateUi(uiLanguage, "Stage")}</Label>
-          <Select value={filters.stage} onValueChange={v => onChange({ ...filters, stage: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("applicationsPage.all")}</SelectItem>
-              {stages.map(s => <SelectItem key={s.key} value={s.key}>{s.label}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <RecordMultiSelect value={filters.stage}
+            onChange={v => onChange({ ...filters, stage: v })}
+            options={stages.map(s => ({ value: s.key, label: s.label }))}
+            placeholder={t("applicationsPage.all")} />
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs">{translateUi(uiLanguage, "Study Country")}</Label>
-          <Select value={filters.country} onValueChange={v => onChange({ ...filters, country: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent className="max-h-60">
-              <SelectItem value="all">{t("applicationsPage.all")}</SelectItem>
-              {countriesInApps.map(c => <SelectItem key={c.id} value={c.name}><span className="inline-flex items-center gap-1.5"><CountryFlag code={c.code} size="sm" />{c.name}</span></SelectItem>)}
-            </SelectContent>
-          </Select>
+          <RecordMultiSelect value={filters.country}
+            onChange={v => onChange({ ...filters, country: v })}
+            options={countriesInApps.map(c => ({ value: c.name, label: c.name }))}
+            placeholder={t("applicationsPage.all")} />
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs">{translateUi(uiLanguage, "University")}</Label>
-          <Select value={filters.university} onValueChange={v => onChange({ ...filters, university: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent className="max-h-60">
-              <SelectItem value="all">{t("applicationsPage.all")}</SelectItem>
-              {uniqueUniversities.map(([id, name]) => <SelectItem key={id} value={String(id)}>{name}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <RecordMultiSelect value={filters.university}
+            onChange={v => onChange({ ...filters, university: v })}
+            options={uniqueUniversities.map(([id, name]) => ({ value: String(id), label: name }))}
+            placeholder={t("applicationsPage.all")} />
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs">{translateUi(uiLanguage, "University Type")}</Label>
@@ -1348,18 +1342,15 @@ function FilterPopover({ filters, onChange, stages, apps, facets, staffUsersList
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs">{translateUi(uiLanguage, "Assigned To")}</Label>
-          <Select value={filters.assignedTo} onValueChange={v => onChange({ ...filters, assignedTo: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent className="max-h-60">
-              <SelectItem value="all">{t("applicationsPage.all")}</SelectItem>
-              <SelectItem value="mine">{t("applicationsPage.me")}</SelectItem>
-              <SelectItem value="unassigned">{t("applicationsPage.unassigned")}</SelectItem>
-              <SelectItem value="mine_unassigned">{t("applicationsPage.meUnassigned")}</SelectItem>
-              {canViewOthers && staffUsersList.filter(u => u.id !== currentUserId).map(u => (
-                <SelectItem key={u.id} value={String(u.id)}>{u.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <RecordMultiSelect value={assignmentFilterValues(filters.assignedTo)}
+            onChange={v => onChange({ ...filters, assignedTo: saveAssignmentFilter(v) })}
+            options={[
+              { value: "mine", label: t("applicationsPage.me") },
+              { value: "unassigned", label: t("applicationsPage.unassigned") },
+              { value: "mine_unassigned", label: t("applicationsPage.meUnassigned") },
+              ...(canViewOthers ? staffUsersList.filter(u => u.id !== currentUserId).map(u => ({ value: String(u.id), label: u.name })) : []),
+            ]}
+            placeholder={t("applicationsPage.all")} />
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs">{t("applicationsPage.source")}</Label>
@@ -1623,7 +1614,7 @@ export default function ApplicationsPage() {
     persistAssignedToRef.current(filters.assignedTo);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters.assignedTo]);
-  const [colFilters, setColFilters] = useState({ student: "", program: "", level: "all", intake: "" });
+  const [colFilters, setColFilters] = useState<{ student: string; program: string; level: string[]; intake: string[] }>({ student: "", program: "", level: [], intake: [] });
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [messageCampaignOpen, setMessageCampaignOpen] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({ key: "date", dir: "desc" });
@@ -1658,9 +1649,7 @@ export default function ApplicationsPage() {
   const stageMap = Object.fromEntries(pipelineStages.map((s, i) => [s.key, { ...s, _index: i }]));
   const pipelineStageKeys = stageOrder.join("\u001f");
   useEffect(() => {
-    const initialKeys = filters.stage !== "all"
-      ? pipelineStages.filter(stage => stage.key === filters.stage).map(stage => stage.key)
-      : [];
+    const initialKeys = pipelineStages.filter(stage => filters.stage.includes(stage.key)).map(stage => stage.key);
     setVisiblePipelineStages(new Set(initialKeys));
   }, [filters.stage, pipelineStageKeys]);
   const markPipelineStageVisible = useCallback((stageKey: string) => {
@@ -1690,19 +1679,17 @@ export default function ApplicationsPage() {
       if (value && value !== "all") params.set(key, value);
     };
     setIf("search", debouncedSearch);
-    setIf("stage", filters.stage);
-    setIf("country", filters.country);
-    setIf("universityId", filters.university);
     setIf("universityType", filters.universityType);
     setIf("agentId", filters.agent);
-    setIf("assignment", filters.assignedTo);
     setIf("dateRange", filters.dateRange);
     setIf("originType", filters.originType);
     setIf("createdSource", filters.createdSource);
     setIf("name", colFilters.student);
     setIf("program", colFilters.program);
-    setIf("level", colFilters.level);
-    setIf("intake", colFilters.intake);
+    setIf("filterValues", encodeRecordListFilters({
+      stage: filters.stage, country: filters.country, universityId: filters.university,
+      level: colFilters.level, intake: colFilters.intake, assignment: assignmentFilterValues(filters.assignedTo),
+    }));
     const shouldIncludeFacets = pg.page === 1;
     params.set("includeFacets", shouldIncludeFacets ? "1" : "0");
     return params.toString();
@@ -1716,14 +1703,7 @@ export default function ApplicationsPage() {
     queryFn: ({ signal }) => apiFetch(`${BASE_URL}/api/applications?${applicationListParams}`, { signal }),
     enabled: viewMode === "list",
   });
-  const applicationFacetScopeKey = useMemo(() => {
-    const params = new URLSearchParams(applicationListParams);
-    params.delete("page");
-    params.delete("limit");
-    params.delete("includeFacets");
-    params.sort();
-    return params.toString();
-  }, [applicationListParams]);
+  const applicationFacetScopeKey = JSON.stringify([user?.id, season, filters.originType]);
   const applicationFacetCache = useRef<{
     key: string;
     facets: ApplicationFilterFacets;
@@ -1774,7 +1754,7 @@ export default function ApplicationsPage() {
         queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch(`${BASE_URL}/api/applications?${params.toString()}`, { signal }),
         enabled: viewMode === "pipeline"
           && visiblePipelineStages.has(stageDef.key)
-          && (filters.stage === "all" || filters.stage === stageDef.key),
+          && (filters.stage.length === 0 || filters.stage.includes(stageDef.key)),
       };
     }),
   });
@@ -1801,6 +1781,7 @@ export default function ApplicationsPage() {
   const pipelineFacets = pipelineSummaryResp?.meta?.facets;
   const applicationFacets = (viewMode === "list" ? listApplicationFacets : pipelineFacets) as ApplicationFilterFacets | undefined;
 
+  const uniqueAppIntakes = applicationFacets?.intakes ?? [];
   const uniqueAppCountries = useMemo(() => {
     const set = new Set<string>(applicationFacets?.countries || []);
     allApps.forEach((a: any) => { if (a.country) set.add(a.country); });
@@ -1860,11 +1841,6 @@ export default function ApplicationsPage() {
       if (!sn.includes(colFilters.student.toLowerCase())) return false;
     }
     if (colFilters.program && !(a.programName || "").toLowerCase().includes(colFilters.program.toLowerCase())) return false;
-    if (colFilters.level !== "all" && (a.level || "") !== colFilters.level) return false;
-    if (colFilters.intake && !(a.intake || "").toLowerCase().includes(colFilters.intake.toLowerCase())) return false;
-    if (filters.stage !== "all" && a.stage !== filters.stage) return false;
-    if (filters.country !== "all" && a.country !== filters.country) return false;
-    if (filters.university !== "all" && String(a.universityId) !== filters.university) return false;
     if (filters.universityType !== "all") {
       const uType = (a.universityType || "").toLowerCase();
       const expectedType = filters.universityType === "state" ? "public" : filters.universityType;
@@ -1874,10 +1850,6 @@ export default function ApplicationsPage() {
       if (filters.agent === "none") { if (a.agentId) return false; }
       else if (String(a.agentId) !== filters.agent) return false;
     }
-    if (filters.assignedTo === "mine" && a.assignedToId !== user?.id) return false;
-    if (filters.assignedTo === "mine_unassigned" && !(a.assignedToId === user?.id || a.assignedToId == null)) return false;
-    if (filters.assignedTo === "unassigned" && a.assignedToId != null) return false;
-    if (filters.assignedTo !== "all" && filters.assignedTo !== "mine" && filters.assignedTo !== "mine_unassigned" && filters.assignedTo !== "unassigned" && !isNaN(Number(filters.assignedTo)) && a.assignedToId !== Number(filters.assignedTo)) return false;
     if (filters.originType !== "all" && (a.originType || "direct") !== filters.originType) return false;
     if (filters.createdSource === "exclude_automation" && (a.createdSource || "student") === "automation") return false;
     if (filters.createdSource === "only_automation" && (a.createdSource || "student") !== "automation") return false;
@@ -2375,7 +2347,7 @@ export default function ApplicationsPage() {
                           key={id}
                           label={translateUi(uiLanguage, "Stage")}
                           sort={{ sortKey: "stage", current: sort, onSort: handleSort }}
-                          filter={{ type: "select", value: filters.stage, onChange: v => setFilters(f => ({ ...f, stage: v })), options: pipelineStages.map(s => ({ value: s.key, label: s.label })), label: "Stage" }}
+                          filter={{ type: "multi-select", value: filters.stage, onChange: v => setFilters(f => ({ ...f, stage: v })), options: pipelineStages.map(s => ({ value: s.key, label: s.label })), label: "Stage" }}
                         />
                       );
                     case "country":
@@ -2384,7 +2356,7 @@ export default function ApplicationsPage() {
                           key={id}
                           label={translateUi(uiLanguage, "Country")}
                           sort={{ sortKey: "country", current: sort, onSort: handleSort }}
-                          filter={{ type: "select", value: filters.country, onChange: v => setFilters(f => ({ ...f, country: v })), options: uniqueAppCountries.map(c => ({ value: c, label: c })), label: "Country" }}
+                          filter={{ type: "multi-select", value: filters.country, onChange: v => setFilters(f => ({ ...f, country: v })), options: uniqueAppCountries.map(c => ({ value: c, label: c })), label: "Country" }}
                         />
                       );
                     case "university":
@@ -2393,7 +2365,7 @@ export default function ApplicationsPage() {
                           key={id}
                           label={translateUi(uiLanguage, "University")}
                           sort={{ sortKey: "university", current: sort, onSort: handleSort }}
-                          filter={{ type: "searchable-select", value: filters.university, onChange: v => setFilters(f => ({ ...f, university: v })), options: uniqueAppUniversities.map(([uid, name]) => ({ value: String(uid), label: name || `#${uid}` })), label: "University", placeholder: "Search universities…" }}
+                          filter={{ type: "multi-select", value: filters.university, onChange: v => setFilters(f => ({ ...f, university: v })), options: uniqueAppUniversities.map(([uid, name]) => ({ value: String(uid), label: name || `#${uid}` })), label: "University", placeholder: "Search universities…" }}
                         />
                       );
                     case "program":
@@ -2411,7 +2383,7 @@ export default function ApplicationsPage() {
                           key={id}
                           label={translateUi(uiLanguage, "Level")}
                           sort={{ sortKey: "level", current: sort, onSort: handleSort }}
-                          filter={{ type: "select", value: colFilters.level, onChange: v => setColFilters(f => ({ ...f, level: v })), options: studyLevels.map(l => ({ value: l.key, label: l.label })), label: "Level" }}
+                          filter={{ type: "multi-select", value: colFilters.level, onChange: v => setColFilters(f => ({ ...f, level: v })), options: studyLevels.map(l => ({ value: l.key, label: l.label })), label: "Level" }}
                         />
                       );
                     case "intake":
@@ -2420,7 +2392,7 @@ export default function ApplicationsPage() {
                           key={id}
                           label={translateUi(uiLanguage, "Intake")}
                           sort={{ sortKey: "intake", current: sort, onSort: handleSort }}
-                          filter={{ type: "text", value: colFilters.intake, onChange: v => setColFilters(f => ({ ...f, intake: v })), placeholder: "Filter by intake…", label: "Intake contains" }}
+                          filter={{ type: "multi-select", value: colFilters.intake, onChange: v => setColFilters(f => ({ ...f, intake: v })), options: uniqueAppIntakes.map(intake => ({ value: intake, label: intake })), label: translateUi(uiLanguage, "Intake") }}
                         />
                       );
                     case "commission":
@@ -2438,9 +2410,9 @@ export default function ApplicationsPage() {
                           key={id}
                           label={translateUi(uiLanguage, "Assigned")}
                           filter={{
-                            type: "select",
-                            value: filters.assignedTo,
-                            onChange: v => setFilters(f => ({ ...f, assignedTo: v })),
+                            type: "multi-select",
+                            value: assignmentFilterValues(filters.assignedTo),
+                            onChange: v => setFilters(f => ({ ...f, assignedTo: saveAssignmentFilter(v) })),
                             options: [
                               { value: "mine", label: t("applicationsPage.me") },
                               { value: "unassigned", label: t("applicationsPage.unassigned") },
@@ -2451,8 +2423,6 @@ export default function ApplicationsPage() {
                                     .map((u: { id: number; name: string }) => ({ value: String(u.id), label: u.name }))
                                 : []),
                             ],
-                            allLabel: t("applicationsPage.all"),
-                            hideAll: false,
                             label: t("applicationsPage.assignedTo"),
                           }}
                         />

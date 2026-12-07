@@ -43,7 +43,8 @@ import { resolveApplicationCommissionTotal } from "../lib/applicationCommissionT
 import { buildStableSignedStudentPhotoThumbnailPath, parseUniversityApplicationId } from "@workspace/portal-adapters";
 import { recordRequestSpan } from "../lib/requestTelemetry";
 import { canTransitionToPipelineStage } from "../lib/pipelineAudience";
-import { buildFacetFilterInput, loadFacetValue } from "../lib/facetCache";
+import { loadFacetValue } from "../lib/facetCache";
+import { readRecordListFilters, recordAssignmentOptions, matchesAnyStoredListValue, listFacetTokens } from "../lib/recordListMultiFilters";
 import { studentHasServablePhotoSql } from "../lib/studentPhoto";
 import { syncApplicationFinance } from "@workspace/portal-runner";
 
@@ -540,6 +541,8 @@ router.get("/applications", requireAuth, requireAgentStaffPermission("applicatio
 
 export async function listApplications(req: Request, res: Response, exportIds?: number[]): Promise<void> {
   const query = req.query as Record<string, string>;
+  const multi = readRecordListFilters(query.filterValues, ["stage", "country", "universityId", "level", "intake", "assignment"]);
+  if (!multi) { res.status(400).json({ error: "Invalid filter values" }); return; }
   const {
     studentId, agentId, stage, season, originType: originFilter, search,
     country, universityId, universityType, createdSource, assignment,
@@ -630,9 +633,9 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
     ? loadFacetValue({
         namespace: "applications-list",
         scope: facetScope,
-        filters: buildFacetFilterInput(query),
+        filters: { season, originFilter, studentId },
         load: async () => {
-          const [countryRows, universityRows, agentRows] = await Promise.all([
+          const [countryRows, universityRows, agentRows, intakeRows] = await Promise.all([
             db.selectDistinct({ country: applicationsTable.country })
               .from(applicationsTable)
               .leftJoin(studentsTable, eq(applicationsTable.studentId, studentsTable.id))
@@ -649,11 +652,16 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
               .leftJoin(studentsTable, eq(applicationsTable.studentId, studentsTable.id))
               .where(scopeWhereClause)
               .orderBy(agentsTable.companyName),
+            isStaff ? db.selectDistinct({ value: resolvedApplicationIntakeSql() })
+              .from(applicationsTable)
+              .leftJoin(studentsTable, eq(applicationsTable.studentId, studentsTable.id))
+              .where(scopeWhereClause) : [],
           ]);
-          return { countryRows, universityRows, agentRows };
+          return { countryRows, universityRows, agentRows, intakeRows };
         },
       })
     : Promise.resolve({
+        intakeRows: [] as { value: string | null }[],
         countryRows: [] as { country: string | null }[],
         universityRows: [] as { id: number | null; name: string | null }[],
         agentRows: [] as { id: number | null; name: string | null }[],
@@ -670,8 +678,11 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
       sql`(coalesce(${studentsTable.firstName}, '') || ' ' || coalesce(${studentsTable.lastName}, '')) ILIKE ${term}`,
     )!);
   }
+  if (multi.stage) conditions.push(inArray(applicationsTable.stage, multi.stage));
   if (stage && stage !== "all") conditions.push(eq(applicationsTable.stage, stage));
+  if (multi.country) conditions.push(inArray(applicationsTable.country, multi.country));
   if (country && country !== "all") conditions.push(eq(applicationsTable.country, country));
+  if (multi.universityId) conditions.push(inArray(applicationsTable.universityId, multi.universityId.map(Number)));
   if (universityId && universityId !== "all") {
     const parsed = parseInt(universityId, 10);
     if (Number.isFinite(parsed)) conditions.push(eq(applicationsTable.universityId, parsed));
@@ -690,6 +701,7 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
       if (Number.isFinite(parsed)) conditions.push(eq(applicationsTable.agentId, parsed));
     }
   }
+  if (multi.assignment) conditions.push(orFn(...recordAssignmentOptions(multi.assignment, user.id, applicationAssignedTo, applicationIsUnassigned))!);
   if (assignment === "mine") conditions.push(applicationAssignedTo(user.id));
   else if (assignment === "unassigned") conditions.push(applicationIsUnassigned());
   else if (assignment === "mine_unassigned") {
@@ -712,7 +724,9 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
     )!);
   }
   if (program) conditions.push(ilike(applicationsTable.programName, `%${program.trim()}%`));
+  if (multi.level) conditions.push(inArray(applicationsTable.level, multi.level));
   if (level && level !== "all") conditions.push(eq(applicationsTable.level, level));
+  if (multi.intake) conditions.push(matchesAnyStoredListValue(resolvedApplicationIntakeSql(), multi.intake));
   if (intake) conditions.push(ilike(resolvedApplicationIntakeSql(), `%${intake.trim()}%`));
   addApplicationDateRangeCondition(conditions, dateRange);
 
@@ -755,7 +769,7 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
         .groupBy(filteredApplications.stage),
       applicationFacetsPromise,
     ]);
-    const { countryRows, universityRows, agentRows } = facetRows;
+    const { countryRows, universityRows, agentRows, intakeRows } = facetRows;
 
     const stages = summaryRows.map(row => ({
       stage: row.stage,
@@ -777,6 +791,7 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
         ...(includeFacets ? {
           facets: {
             countries: countryRows.map(r => r.country).filter((v): v is string => Boolean(v)),
+            intakes: listFacetTokens(intakeRows),
             universities: universityRows
               .filter((r): r is { id: number; name: string } => Number.isFinite(r.id) && Boolean(r.name))
               .map(r => ({ id: r.id, name: r.name })),
@@ -940,7 +955,7 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
     rowsQuery,
     applicationFacetsPromise,
   ]);
-  const { countryRows, universityRows, agentRows } = facetRows;
+  const { countryRows, universityRows, agentRows, intakeRows } = facetRows;
   const count = includeTotals ? (countRows[0]?.count ?? 0) : rows.length;
   const totalCommission = includeTotals && canExposeCommission ? resolveApplicationCommissionTotal({
     universityCommissionTotal: countRows[0]?.universityCommissionTotal,
@@ -995,6 +1010,7 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
       ...(includeFacets ? {
         facets: {
           countries: countryRows.map(r => r.country).filter((v): v is string => Boolean(v)),
+          intakes: listFacetTokens(intakeRows),
           universities: universityRows
             .filter((r): r is { id: number; name: string } => Number.isFinite(r.id) && Boolean(r.name))
             .map(r => ({ id: r.id, name: r.name })),

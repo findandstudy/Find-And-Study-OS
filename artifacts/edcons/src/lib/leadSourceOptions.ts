@@ -19,7 +19,7 @@ function fallbackLabel(value: string): string {
 
 export function buildLeadSourceFilterOptions(
   apiOptions: LeadSourceOption[] | null | undefined,
-  selectedValue = "all",
+  selectedValue: string | readonly string[] = "all",
 ): LeadSourceOption[] {
   const candidates = apiOptions?.length ? apiOptions : DEFAULT_LEAD_SOURCE_OPTIONS;
   const byValue = new Map<string, LeadSourceOption>();
@@ -34,9 +34,12 @@ export function buildLeadSourceFilterOptions(
     });
   }
 
-  const selected = selectedValue.trim();
-  if (selected && selected !== "all" && !byValue.has(selected)) {
-    byValue.set(selected, { value: selected, label: fallbackLabel(selected), kind: "other" });
+  const selectedValues = typeof selectedValue === "string" ? [selectedValue] : selectedValue;
+  for (const raw of selectedValues) {
+    const selected = raw.trim();
+    if (selected && selected !== "all" && !byValue.has(selected)) {
+      byValue.set(selected, { value: selected, label: fallbackLabel(selected), kind: "other" });
+    }
   }
 
   return [...byValue.values()];
