@@ -22,7 +22,7 @@ type InternalField = BaseField & { current: string | null; source: string | null
 type SetupDocument = { id: string; name: string; type: string; size: number };
 type Answer = { key: string; value: string; source: string };
 type PublicField = BaseField & Answer & { document?: string };
-type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; canPublish?: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null; canCollectPartnerDocuments?: boolean; partnerIntake?: PartnerIntakeView | null };
+type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; canPublish?: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null; canCollectPartnerDocuments?: boolean; partnerIntake?: PartnerIntakeView | null; canReviewPartnerIntake?: boolean; partnerCurrent?: { process: string | null; deposit: string | null } };
 type PublicData = { university: { name: string }; academicYear: number; revision: number; expiresAt: string; submittedAt: string | null; fields: PublicField[]; choices: OnboardingChoices };
 type WorkbookPreview = { revision: number; changes: { key: string; scope: string; current: string | null; answer: Answer }[] };
 type AiPolicy = { hash: string; providers: { provider: string; model: string }[] };
@@ -121,6 +121,7 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
   const path = `/api/universities/${universityId}/onboarding/${year}`;
   const query = useQuery({ queryKey, queryFn: async () => result<InternalData>(await apiFetch(path)), refetchOnWindowFocus: false });
   const [modal, setModal] = useState<"request" | "publish" | "excel" | "import" | null>(null);
+  const [partnerAction, setPartnerAction] = useState<"approve" | "publish">();
   const [publishRevision, setPublishRevision] = useState<number>();
   const [chosen, setChosen] = useState<string[]>([]);
   const [requestSearch, setRequestSearch] = useState("");
@@ -180,9 +181,9 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
     finally { setBusy(false); }
   }
 
-  async function download(templateKeys?: string[]) {
+  async function download(templateKeys?: string[], partner = false) {
     try {
-      const response = await apiFetch(templateKeys ? `${path}/excel-workbook?fields=${encodeURIComponent(templateKeys.join(","))}` : `${path}/excel`);
+      const response = await apiFetch(templateKeys ? `${path}/excel-workbook?fields=${encodeURIComponent(templateKeys.join(","))}` : partner ? `${path}/partner-intake/excel` : `${path}/excel`);
       if (!response.ok) await result(response);
       const address = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
@@ -260,7 +261,7 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
     {query.isPending ? <p role="status">{t("common.loading")}</p> : query.isError || !data ? <p role="alert" className="text-destructive">{problem(query.error, t)}</p> : <>
       <Card className="flex flex-wrap items-start justify-between gap-4 p-4">
         <div className="flex items-start gap-3"><div className="rounded-lg bg-primary/10 p-2 text-primary"><GraduationCap className="size-5" /></div><div><h3 className="text-lg font-semibold">{data.university.name}</h3><p className="text-sm text-muted-foreground">{t("universityOnboarding.title")} · {data.academicYear}–{data.academicYear + 1}</p></div></div>
-        {data.canManage && <div className="flex flex-wrap gap-2">{data.canCollectPartnerDocuments && <Button disabled={busy || data.activeLink} onClick={() => void mutate<{ token: string }>("partner-intake/request", {}, response => setPartnerInvitation(response.token))}><Upload className="size-4" />{lang === "tr" ? "Belge toplama bağlantısı" : "Document collection link"}</Button>}<Button variant="outline" onClick={() => { void navigator.clipboard.writeText(teamLink).catch(() => setError(t("common.error"))); }}>{t("dashboard.work")} · {t("common.copy")}</Button>{!data.setupDocuments && <><Button variant="outline" onClick={() => setModal("excel")}><FileSpreadsheet className="size-4" />{t("universityOnboarding.excelPreview")}</Button><Button variant="outline" onClick={() => { setError(""); setWorkbook(undefined); setModal("import"); }}>{t("universityOnboarding.workbookImport")}</Button><Button onClick={openRequest} disabled={!!data.partnerIntake || !!data.publishedAt || requestable.length === 0}><Link2 className="size-4" />{t("universityOnboarding.request")}</Button></>}</div>}
+        {data.canManage && <div className="flex flex-wrap gap-2">{data.canCollectPartnerDocuments && <Button disabled={busy || data.activeLink} onClick={() => void mutate<{ token: string }>("partner-intake/request", {}, response => setPartnerInvitation(response.token))}><Upload className="size-4" />{lang === "tr" ? "Belge toplama bağlantısı" : "Document collection link"}</Button>}<Button variant="outline" onClick={() => { void navigator.clipboard.writeText(teamLink).catch(() => setError(t("common.error"))); }}>{t("dashboard.work")} · {t("common.copy")}</Button>{!data.setupDocuments && !data.partnerIntake && <><Button variant="outline" onClick={() => setModal("excel")}><FileSpreadsheet className="size-4" />{t("universityOnboarding.excelPreview")}</Button><Button variant="outline" onClick={() => { setError(""); setWorkbook(undefined); setModal("import"); }}>{t("universityOnboarding.workbookImport")}</Button><Button onClick={openRequest} disabled={!!data.partnerIntake || !!data.publishedAt || requestable.length === 0}><Link2 className="size-4" />{t("universityOnboarding.request")}</Button></>}</div>}
       </Card>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {!!partnerInvitation && <Card className="space-y-3 p-4">
@@ -270,8 +271,22 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
           <Button variant="outline" asChild><a href={bulkPath.toString()} target="_blank" rel="noreferrer">{t("common.preview")}</a></Button></div>
       </Card>}
       {data.partnerIntake && <Card className="space-y-3 p-4">
-        <h3 className="font-semibold">{lang === "tr" ? "Üniversitenin gönderdiği belgeler ve genel koşullar" : "University documents and general admissions information"}</h3>
-        <p className="text-sm text-muted-foreground">{data.partnerIntake.submittedAt ? t("universityOnboarding.received") : t("universityOnboarding.draft")}</p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h3 className="font-semibold">{lang === "tr" ? "Üniversitenin bilgi paketi" : "University information package"}</h3>
+            <p className="mt-1 text-sm text-muted-foreground">{data.publishedAt ? (lang === "tr" ? "Genel bilgiler yayımlandı" : "General information published") :
+              data.partnerIntake.reviewedAt ? (lang === "tr" ? "Admin onayladı" : "Approved by administrator") :
+              data.partnerIntake.submittedAt ? (lang === "tr" ? "Admin incelemesi bekliyor" : "Awaiting administrator review") : t("universityOnboarding.draft")}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {data.canManage && data.activeLink && !data.partnerIntake.submittedAt && <Button variant="outline" size="sm" disabled={busy} onClick={() => void mutate("revoke", {}, () => setPartnerInvitation(""))}>{t("universityOnboarding.revoke")}</Button>}
+            {data.canReviewPartnerIntake && data.partnerIntake.submittedAt && !data.partnerIntake.reviewedAt &&
+              <Button size="sm" disabled={busy} onClick={() => setPartnerAction("approve")}><Check className="size-4" />{lang === "tr" ? "Paketi onayla" : "Approve package"}</Button>}
+            {data.canReviewPartnerIntake && data.partnerIntake.reviewedAt && <>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void download(undefined, true)}><FileSpreadsheet className="size-4" />{lang === "tr" ? "Onaylı Excel’i indir" : "Download approved Excel"}</Button>
+              {!data.publishedAt && <Button size="sm" disabled={busy} onClick={() => setPartnerAction("publish")}>{lang === "tr" ? "Genel bilgileri yayımla" : "Publish general information"}</Button>}
+            </>}
+          </div>
+        </div>
         <ul className="flex flex-wrap gap-2">{data.partnerIntake.documents.map(document => <li key={document.id}>
           <a className="inline-flex max-w-full items-center gap-1 break-all rounded-lg border px-3 py-2 text-sm text-primary underline" href={path + "/partner-intake/documents/" + encodeURIComponent(document.id)}>
             <FileText className="size-4 shrink-0" />{document.name}
@@ -284,13 +299,50 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
           return <div key={field} className="min-w-0 space-y-2 rounded-lg border p-3 text-sm">
             <dt className="font-semibold">{partnerIntakeFieldTitle(field, lang === "tr")}</dt>
             {answer && <dd className="whitespace-pre-wrap break-words">{answer}</dd>}
-            {findings.map(item => <dd key={item.documentId} className="border-s-2 ps-2 text-muted-foreground">
+            {findings.map((item, index) => <dd key={item.documentId + ":" + index} className="border-s-2 ps-2 text-muted-foreground">
               <span className="whitespace-pre-wrap break-words">{item.value}</span>
-              <span className="block text-xs">{data.partnerIntake?.documents.find(file => file.id === item.documentId)?.name} · {item.location}</span>
+              <span className="block text-xs">{data.partnerIntake?.documents.find(file => file.id === item.documentId)?.name}</span>
             </dd>)}
           </div>;
         })}</dl>
+        {!!data.partnerIntake.programs?.length && <details className="rounded-lg border p-3 text-sm">
+          <summary className="cursor-pointer font-semibold">{data.partnerIntake.programs.length} {lang === "tr" ? "program önerisi" : "programme proposals"} · {data.partnerIntake.programs.filter(row => row.issues.length).length} {lang === "tr" ? "incelenecek" : "to review"}</summary>
+          <div className="mt-2 max-h-72 space-y-2 overflow-auto">{data.partnerIntake.programs.map(row => <div className="border-b py-2" key={row.id}>
+            <p className="whitespace-pre-wrap break-words font-medium">{[row.values.name, row.values.degree, row.values.language, row.values.tuitionFee, row.values.currency].filter(Boolean).join(" · ")}</p>
+            {row.issues.length > 0 && <p className="text-amber-800 dark:text-amber-300">{lang === "tr" ? "Excel inceleme sayfasında kontrol edin." : "Check the review worksheet."}</p>}
+          </div>)}</div>
+        </details>}
+        {!!data.partnerIntake.progress?.exceptions.length && <details className="rounded-lg border p-3 text-sm">
+          <summary className="cursor-pointer font-semibold">{lang === "tr" ? "Program istisnaları" : "Programme exceptions"} · {data.partnerIntake.progress.exceptions.length}</summary>
+          {data.partnerIntake.progress.exceptions.map((exception, index) => <div className="mt-2 border-t pt-2" key={index}>
+            <p className="font-medium">{partnerIntakeFieldTitle(exception.field, lang === "tr")}</p>
+            <p className="break-words text-xs text-muted-foreground">{exception.programIds.map(id => data.partnerIntake?.programs?.find(program => program.id === id)?.values.name).filter(Boolean).join(", ")}</p>
+            <p className="whitespace-pre-wrap break-words">{exception.value}</p>
+          </div>)}
+        </details>}
+        {!!data.partnerIntake.progress?.mediaLinks.length && <ul className="flex flex-wrap gap-2 text-sm">{data.partnerIntake.progress.mediaLinks.map((link, index) =>
+          <li key={index}><a className="inline-block max-w-64 truncate rounded-lg border px-3 py-2 font-medium text-primary underline" target="_blank" rel="noopener noreferrer" href={link.url}>{link.title}</a></li>)}</ul>}
       </Card>}
+      <Dialog open={!!partnerAction} onOpenChange={open => { if (!open && !busy) setPartnerAction(undefined); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>{partnerAction === "approve" ? (lang === "tr" ? "Bilgi paketini onayla" : "Approve information package") :
+            (lang === "tr" ? "Genel bilgileri yayımla" : "Publish general information")}</DialogTitle></DialogHeader>
+          {partnerAction === "approve" ? <p className="text-sm text-muted-foreground">{lang === "tr" ? "Bu karar onaylı Excel’i ve ayrı yayın adımını açar." : "Approval unlocks the approved workbook and the separate publication step."}</p> :
+            <div className="max-h-60 space-y-3 overflow-auto text-sm">
+              <p className="text-muted-foreground">{lang === "tr" ? "Başvuru süreci ve depozito açıklaması üniversite kaydına işlenir. Programları onaylı Excel ile Katalog’daki içe aktarma önizlemesinden geçirin." :
+                "This updates the university's admissions process and deposit explanation. Apply programme changes through the catalogue import preview with the approved workbook."}</p>
+              {(["process", "deposit"] as const).map(field => <div className="space-y-1 rounded-md border p-2" key={field}>
+                <p className="font-medium">{partnerIntakeFieldTitle(field, lang === "tr")}</p>
+                <p className="whitespace-pre-line break-words text-muted-foreground">{t("common.current")} · {data.partnerCurrent?.[field] || "—"}</p>
+                <p className="whitespace-pre-line break-words">{t("universityOnboarding.proposed")} · {data.partnerIntake?.answers[field] || data.partnerIntake?.findings[field]?.[0]?.value || "—"}</p>
+              </div>)}
+            </div>}
+          <DialogFooter>
+            <Button variant="outline" disabled={busy} onClick={() => setPartnerAction(undefined)}>{t("common.cancel")}</Button>
+            <Button disabled={busy || !partnerAction} onClick={() => void mutate("partner-intake/" + partnerAction, {}, () => setPartnerAction(undefined))}>{t("common.confirm")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {data.setupDocuments && <Card className="space-y-3 p-4">
         <h3 className="font-semibold">{t("universityOnboarding.setupDocuments")}</h3>
         {!data.setupDocuments.length && <p className="text-sm text-muted-foreground">{t("universityOnboarding.setupNoDocuments")}</p>}
@@ -303,6 +355,7 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
           </div>)}
         {setupResult !== undefined && <p role="status" className="text-sm text-muted-foreground">{t(setupResult ? "universityOnboarding.setupAiAdded" : "universityOnboarding.aiNoValue", { count: setupResult })}</p>}
       </Card>}
+      {!data.partnerIntake && <>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {[[t("universityOnboarding.readiness"), `${ready} / ${fields.length}`, "border-t-blue-500"], [t("universityOnboarding.missing"), missing, "border-t-slate-400"], [t("universityOnboarding.conflict"), conflicts, "border-t-rose-400"], [t("common.pending"), pending.length, "border-t-amber-400"]].map(([label, value, color]) => <Card key={label} className={`border-t-2 p-3 ${color}`}><p className="text-xs font-medium text-muted-foreground">{label}</p><p className="mt-1 text-xl font-bold tabular-nums">{value}</p></Card>)}
       </div>
@@ -337,6 +390,7 @@ export function UniversityOnboarding({ universityId, year, onBack }: { universit
           }}>{t("universityOnboarding.publish")}</Button>
         </div>
       </Card>}
+      </>}
       <Dialog open={!!setupAI} onOpenChange={open => { if (!open && !busy) { setSetupAI(undefined); setError(""); } }}>
         {setupAI && <DialogContent className="max-h-[90vh] overflow-auto">
           <DialogHeader><DialogTitle>{t("universityOnboarding.aiRead")}</DialogTitle><p className="break-all text-sm text-muted-foreground">{setupAI.document.name}</p></DialogHeader>

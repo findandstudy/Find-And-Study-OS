@@ -5,9 +5,10 @@ import { and, asc, eq, gt, inArray, isNull, isNotNull, lte, gte } from "drizzle-
 import { z } from "zod/v4";
 import XLSX from "xlsx";
 import { db, catalogOptionsTable, countriesTable, programsTable, universityApplicationPeriodsTable, universityContractsTable, universitiesTable, universityOnboardingTable, type UniversityOnboardingEntry } from "@workspace/db";
-import { partnerIntakeAnswers, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeTypes } from "@workspace/api-zod/university-partner-intake";
-import { buildPartnerIntakeBlocks, parsePartnerIntakeResult, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeVersion, partnerIntakeView, sameIntakeFinding } from "../lib/universityPartnerIntake";
+import { partnerDocumentKind, partnerIntakeAnswers, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
+import { buildPartnerIntakeBlocks, parsePartnerIntakeResult, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeProgressKey, partnerIntakeVersion, partnerIntakeView, sameIntakeFinding } from "../lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../lib/universityPartnerOffice";
+import { parsePartnerProgramMapping, partnerProgramMappingBlocks, projectPartnerPrograms, readPartnerProgramSheets } from "../lib/universityPartnerPrograms";
 import { gradeRule } from "@workspace/api-zod/grades";
 import { examRule } from "@workspace/api-zod/exams";
 import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
@@ -41,7 +42,7 @@ const partnerUpdate = z.object({ revision: version, answers: z.array(proposal).m
 const titleLimit = 150;
 type Row = typeof universityOnboardingTable.$inferSelect;
 type Answer = z.infer<typeof proposal>;
-type School = Pick<typeof universitiesTable.$inferSelect, "id" | "name" | "assignedStaffIds" | "isActive">;
+type School = Pick<typeof universitiesTable.$inferSelect, "id" | "name" | "assignedStaffIds" | "isActive" | "admissionProcess" | "initialDepositOptions">;
 
 class OnboardingError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
@@ -91,7 +92,8 @@ function recordIds(req: Request) {
 }
 
 async function schoolFor(tx: AuditTransaction, universityId: number, lock: boolean) {
-  const query = tx.select({ id: universitiesTable.id, name: universitiesTable.name, assignedStaffIds: universitiesTable.assignedStaffIds, isActive: universitiesTable.isActive })
+  const query = tx.select({ id: universitiesTable.id, name: universitiesTable.name, assignedStaffIds: universitiesTable.assignedStaffIds, isActive: universitiesTable.isActive,
+    admissionProcess: universitiesTable.admissionProcess, initialDepositOptions: universitiesTable.initialDepositOptions })
     .from(universitiesTable).where(eq(universitiesTable.id, universityId));
   const [school] = await (lock ? query.for("update") : query);
   check(school, 404, "ONBOARDING_NOT_FOUND");
@@ -195,7 +197,7 @@ async function partnerContext(tx: AuditTransaction, req: Request, write: boolean
   if (write) check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
   const query = tx.select().from(universityOnboardingTable).where(and(eq(universityOnboardingTable.tokenHash, hash), gt(universityOnboardingTable.expiresAt, new Date())));
   const [row] = await (write ? query.for("update") : query);
-  check(row && !row.publishedAt, 404, "ONBOARDING_LINK_UNAVAILABLE");
+  check(row && (!row.publishedAt || (bulk && row.submittedAt)), 404, "ONBOARDING_LINK_UNAVAILABLE");
   check(Boolean(row.entries[setupPreviewEntryKey]) === setupPreview, 404, "ONBOARDING_LINK_UNAVAILABLE");
   check(Boolean(row.entries[partnerIntakeKey]) === bulk, 404, "ONBOARDING_LINK_UNAVAILABLE");
   const school = await schoolFor(tx, row.universityId, false);
@@ -231,6 +233,10 @@ function endOfDay(day: string) {
   return new Date(`${day}T23:59:59.999Z`);
 }
 
+function partnerPublicationBaseline(school: School) {
+  return createHash("sha256").update(JSON.stringify([school.admissionProcess, school.initialDepositOptions])).digest("hex");
+}
+
 function publicChoices(fields: Field[]) {
   const options = fields.find(field => field.options)?.options;
   return { countries: options?.countries, exams: options?.exams, grades: options?.grades };
@@ -247,9 +253,11 @@ router.get(protectedPath, endpoint(async (req, res) => {
     const isSetup = !!ctx.row?.entries[setupPreviewEntryKey];
     const setupAllowed = ctx.row && isSetup && canPublishSetup(ctx.row, ctx.school);
     return { university: { id: ctx.school.id, name: ctx.school.name }, academicYear: ctx.academicYear, canManage: ctx.manager,
-      canPublish: ctx.manager && (!isSetup || !!setupAllowed),
+      canReviewPartnerIntake: ["admin", "super_admin"].includes(ctx.actor.role),
+      canPublish: ctx.manager && !ctx.row?.entries[partnerIntakeKey] && (!isSetup || !!setupAllowed),
       canCollectPartnerDocuments: partnerIntakeEnabled() && ctx.manager && ctx.school.isActive && !isSetup && !ctx.row?.publishedAt && !ctx.row?.submittedAt,
       partnerIntake: ctx.row?.entries[partnerIntakeKey] ? partnerIntakeView(ctx.row.entries, ctx.row.submittedAt) : null,
+      partnerCurrent: ctx.row?.entries[partnerIntakeKey] ? { process: ctx.school.admissionProcess, deposit: ctx.school.initialDepositOptions } : null,
       setupDocuments: isSetup ? ctx.row && setupAllowed ? setupDocuments(ctx.row) : [] : null,
       choices: { ...publicChoices(fields), ...(ctx.manager ? { contracts: fields.find(field => field.options)?.options?.contracts } : {}) },
       revision: ctx.row?.revision || 0, fields: fields.filter(field => ctx.manager || field.type !== "commission").map(field => {
@@ -335,27 +343,45 @@ router.post(protectedPath + "/partner-intake/request", endpoint(async (req, res)
 router.get(intakePath, endpoint(async (req, res) => {
   const output = await db.transaction(async tx => {
     const { row, school } = await partnerIntakeContext(tx, req, false);
-    return { ...partnerIntakeView(row.entries, row.submittedAt), university: school.name, academicYear: row.academicYear,
-      revision: row.revision, expiresAt: row.expiresAt, aiEnabled: isStagingOnboardingDocumentAiEnabled(process.env) };
+    const header = { university: school.name, academicYear: row.academicYear, revision: row.revision, expiresAt: row.expiresAt,
+      aiEnabled: isStagingOnboardingDocumentAiEnabled(process.env) };
+    if (row.submittedAt) return { ...header, submittedAt: row.submittedAt, answers: {}, documents: [], findings: {} };
+    const countries = row.submittedAt ? [] : await tx.select({ code: countriesTable.code, name: countriesTable.name })
+      .from(countriesTable).orderBy(asc(countriesTable.name)).limit(501);
+    return { ...header, ...partnerIntakeView(row.entries, row.submittedAt),
+      countries: countries.filter(country => /^[A-Z]{2}$/.test(country.code)) };
   });
   res.json(output);
 }));
 
 router.patch(intakePath, endpoint(async (req, res) => {
-  const input = z.strictObject({ revision: version, answers: partnerIntakeAnswers, submit: z.boolean() }).parse(req.body);
+  check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
+  const input = z.strictObject({ revision: version, answers: partnerIntakeAnswers, submit: z.boolean(), progress: partnerIntakeProgress.optional() }).parse(req.body);
   const output = await db.transaction(async tx => {
     const { row } = await partnerIntakeContext(tx, req, true);
     checkRevision(row, input.revision);
     check(!row.submittedAt, 409, "ONBOARDING_ALREADY_SUBMITTED");
-    const entries = { ...row.entries, [partnerIntakeKey]: { ...row.entries[partnerIntakeKey],
+    const entries: Row["entries"] = { ...row.entries, [partnerIntakeKey]: { ...row.entries[partnerIntakeKey],
       value: JSON.stringify(input.answers), actor: "partner" as const, actorId: null, draft: !input.submit } };
+    if (input.progress) {
+      entries[partnerIntakeProgressKey] = { value: JSON.stringify(input.progress), source: "partner-intake",
+        baseline: null, actor: "partner", actorId: null, draft: !input.submit };
+    }
     const view = partnerIntakeView(entries, row.submittedAt);
+    if (input.progress) {
+      const ids = new Set(view.programs?.map(program => program.id));
+      check(input.progress.exceptions.every(exception => exception.programIds.every(id => ids.has(id))), 422, "ONBOARDING_INVALID_PROGRAM");
+      check(!input.progress.documentsReady || view.documents.some(doc => doc.kind === "admissions" || doc.kind === "programs"), 422, "ONBOARDING_INCOMPLETE");
+    }
     if (input.submit) {
-      check(view.documents.length > 0 && partnerIntakeFields.every(field => {
+      const requireConfirmation = !!entries[partnerIntakeProgressKey];
+      check(view.documents.some(doc => doc.kind === "admissions" || doc.kind === "programs") && partnerIntakeFields.every(field => {
         if (view.answers[field]) return true;
+        if (requireConfirmation) return false;
         const options = view.findings[field] ?? [];
         return options.length > 0 && options.every(option => sameIntakeFinding(option.value, options[0].value));
       }), 422, "ONBOARDING_INCOMPLETE");
+      check(!requireConfirmation || (view.progress?.documentsReady && (!view.programs?.length || view.progress.programsReviewed)), 422, "ONBOARDING_INCOMPLETE");
     }
     const saved = await persist(tx, row, { entries, submittedAt: input.submit ? new Date() : null });
     await audit(tx, null, row.universityId, input.submit ? "university_partner_intake_submitted" : "university_partner_intake_saved", Object.keys(input.answers).length);
@@ -378,7 +404,16 @@ async function authorizeIntakeUpload(req: Request, res: Response, next: NextFunc
 router.put(intakePath + "/documents", intakeUploads, authorizeIntakeUpload,
   raw({ type: "application/octet-stream", limit: ONBOARDING_FILE_LIMIT, inflate: false }), endpoint(async (req, res) => {
     const revision = version.parse(Number(req.get("X-Onboarding-Revision")));
-    const { name, type, bytes } = await readOnboardingUpload(req, partnerIntakeTypes);
+    check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
+    const kind = partnerDocumentKind.parse(req.get("X-Onboarding-Document-Kind") ?? "admissions");
+    const imageTypes = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" };
+    const mimes = kind === "programs" ? { xlsx: partnerIntakeTypes.xlsx, csv: "text/csv" }
+      : kind === "admissions" ? partnerIntakeTypes : imageTypes;
+    const { name, type, bytes } = await readOnboardingUpload(req, mimes);
+    if (kind === "programs") {
+      try { readPartnerProgramSheets(bytes, type === "text/csv"); }
+      catch { throw new OnboardingError(422, "ONBOARDING_INVALID_PROGRAM_SHEET"); }
+    }
     const digest = createHash("sha256").update(bytes).digest("hex");
     let storageKey: string | undefined;
     try {
@@ -387,14 +422,15 @@ router.put(intakePath + "/documents", intakeUploads, authorizeIntakeUpload,
         checkRevision(row, revision);
         check(!row.submittedAt, 409, "ONBOARDING_ALREADY_SUBMITTED");
         const { documents } = partnerIntakeView(row.entries, row.submittedAt);
-        if (documents.some(file => row.entries[partnerIntakeDocumentPrefix + file.id]?.value === digest))
+        if (documents.some(file => file.kind === kind && row.entries[partnerIntakeDocumentPrefix + file.id]?.value === digest))
           return { revision, duplicate: true };
         check(documents.length < partnerIntakeMaxFiles, 409, "ONBOARDING_DOCUMENT_LIMIT");
+        if (kind === "programs") check(!documents.some(file => file.kind === "programs"), 409, "ONBOARDING_PROGRAM_FILE_EXISTS");
         const id = randomUUID();
         storageKey = "/objects/university-onboarding/" + row.id + "/" + id;
         await store.overwriteObjectBuffer(storageKey, bytes, type);
         const saved = await persist(tx, row, { entries: { ...row.entries, [partnerIntakeDocumentPrefix + id]: {
-          value: digest, source: "partner-intake", baseline: null, actor: "partner", actorId: null, draft: true,
+          value: digest, source: "partner-intake:" + kind, baseline: null, actor: "partner", actorId: null, draft: true,
           document: { name, type, key: storageKey, bytes: bytes.length },
         } } });
         await audit(tx, null, row.universityId, "university_partner_intake_document_added", 1);
@@ -421,6 +457,127 @@ router.get(protectedPath + "/partner-intake/documents/:documentId", endpoint(asy
     { maxBytes: ONBOARDING_FILE_LIMIT, readTimeoutMs: 10_000 });
   check(loaded?.buffer.length === document.bytes, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
   res.attachment(document.name).set({ "Content-Type": document.type, "X-Content-Type-Options": "nosniff" }).send(loaded.buffer);
+}));
+
+router.get(intakePath + "/media/:documentId", endpoint(async (req, res) => {
+  const id = z.uuid().parse(req.params.documentId);
+  const document = await db.transaction(async tx => {
+    const { row } = await partnerIntakeContext(tx, req, false);
+    check(!row.submittedAt, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
+    const entry = row.entries[partnerIntakeDocumentPrefix + id];
+    check(entry?.document && (entry.source === "partner-intake:logo" || entry.source === "partner-intake:gallery") &&
+      ["image/jpeg", "image/png"].includes(entry.document.type), 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
+    return entry.document;
+  });
+  const loaded = await loadDocumentBytes({ fileKey: document.key, mimeType: document.type }, { maxBytes: ONBOARDING_FILE_LIMIT, readTimeoutMs: 10_000 });
+  check(loaded?.buffer.length === document.bytes, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
+  res.set({ "Content-Type": document.type, "X-Content-Type-Options": "nosniff" }).send(loaded.buffer);
+}));
+
+router.delete(intakePath + "/documents/:documentId", endpoint(async (req, res) => {
+  check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
+  const id = z.uuid().parse(req.params.documentId);
+  const input = z.strictObject({ revision: version }).parse(req.body);
+  const result = await db.transaction(async tx => {
+    const { row } = await partnerIntakeContext(tx, req, true);
+    checkRevision(row, input.revision);
+    check(!row.submittedAt && !intakeReading.has(id), 409, "ONBOARDING_CHANGED");
+    const key = partnerIntakeDocumentPrefix + id;
+    const entry = row.entries[key];
+    check(entry?.document, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
+    const entries = { ...row.entries };
+    delete entries[key];
+    const extra = entries[partnerIntakeProgressKey];
+    if (extra) {
+      const view = partnerIntakeView(entries, null);
+      const progress = view.progress!;
+      const stillHasDocuments = view.documents.some(file => file.kind === "admissions" || file.kind === "programs");
+      const exceptions = progress.exceptions.map(exception => ({
+        ...exception, programIds: exception.programIds.filter(programId => !programId.startsWith(id + ":")),
+      })).filter(exception => exception.programIds.length);
+      entries[partnerIntakeProgressKey] = { ...extra, value: JSON.stringify({ ...progress, exceptions,
+        documentsReady: progress.documentsReady && stillHasDocuments, programsReviewed: entry.source === "partner-intake:programs" ? false : progress.programsReviewed,
+      }) };
+    }
+    const saved = await persist(tx, row, { entries });
+    await audit(tx, null, row.universityId, "university_partner_intake_document_removed", 1);
+    return { revision: saved.revision, key: entry.document.key };
+  });
+  await discardOnboardingUpload(result.key);
+  res.json({ revision: result.revision });
+}));
+
+router.post(protectedPath + "/partner-intake/approve", endpoint(async (req, res) => {
+  const input = z.strictObject({ revision: version }).parse(req.body);
+  await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, true, true);
+    check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
+    checkRevision(ctx.row, input.revision);
+    const row = ctx.row;
+    check(row?.submittedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
+    const view = partnerIntakeView(row.entries, row.submittedAt);
+    check(!view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
+    const approved = { ...(row.entries[partnerIntakeProgressKey] ?? {
+      value: JSON.stringify(view.progress), source: "partner-intake", actor: "partner" as const, actorId: null,
+    }), source: partnerPublicationBaseline(ctx.school), baseline: new Date().toISOString(), draft: false, decision: "approve" as const, reviewerId: ctx.actor.id };
+    await persist(tx, row, { entries: { ...row.entries, [partnerIntakeProgressKey]: approved } });
+    await audit(tx, ctx.actor.id, ctx.universityId, "university_partner_intake_approved", Object.keys(view.answers).length);
+  });
+  res.status(204).end();
+}));
+
+router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res) => {
+  const input = z.strictObject({ revision: version }).parse(req.body);
+  await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, true, true);
+    check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
+    checkRevision(ctx.row, input.revision);
+    const row = ctx.row;
+    check(row?.submittedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
+    const view = partnerIntakeView(row.entries, row.submittedAt);
+    check(view.reviewedAt && row.entries[partnerIntakeProgressKey]?.source === partnerPublicationBaseline(ctx.school), 409, "ONBOARDING_DECISION_UNAVAILABLE");
+    const process = view.answers.process || view.findings.process?.[0]?.value;
+    const deposit = view.answers.deposit || view.findings.deposit?.[0]?.value;
+    check(process && deposit, 409, "ONBOARDING_INCOMPLETE");
+    await tx.update(universitiesTable).set({ admissionProcess: process, initialDepositOptions: deposit }).where(eq(universitiesTable.id, ctx.universityId));
+    await persist(tx, row, { publishedAt: new Date() });
+    await audit(tx, ctx.actor.id, ctx.universityId, "university_partner_intake_general_published", 2);
+  });
+  invalidatePublicCatalogRenderCache();
+  invalidatePublicWebDiscoveryCache();
+  res.status(204).end();
+}));
+
+router.get(protectedPath + "/partner-intake/excel", endpoint(async (req, res) => {
+  const result = await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, true, false);
+    check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
+    check(ctx.row?.submittedAt && ctx.row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
+    const view = partnerIntakeView(ctx.row.entries, ctx.row.submittedAt);
+    check(view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
+    return { view, universityId: ctx.universityId };
+  });
+  const { view, universityId } = result;
+  const book = XLSX.utils.book_new();
+  const programs = view.programs ?? [];
+  const byId = new Map(programs.map(program => [program.id, program.values.name || program.id]));
+  const programValues = programs.filter(program => program.issues.length === 0).map(program => ({ universityId, ...program.values }));
+  XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(programValues), "Programs");
+  XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(partnerIntakeFields.map(field => ({
+    field, value: view.answers[field] ?? view.findings[field]?.[0]?.value ?? "",
+    files: [...new Set(view.findings[field]?.map(finding => view.documents.find(file => file.id === finding.documentId)?.name).filter(Boolean))].join(", "),
+  }))), "Admissions");
+  XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(programs.filter(program => program.issues.length).map(program => ({
+    ...program.values, issues: program.issues.join(", "),
+  }))), "Program review");
+  XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet((view.progress?.exceptions ?? []).flatMap(exception => exception.programIds.map(id => ({
+    program: byId.get(id), field: exception.field, value: exception.value,
+  })))), "Exceptions");
+  XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet([
+    ...view.documents.filter(file => file.kind === "gallery" || file.kind === "logo").map(file => ({ kind: file.kind, title: file.name, url: "" })),
+    ...(view.progress?.mediaLinks ?? []),
+  ]), "Media");
+  sendWorkbook(res, book, universityId);
 }));
 
 router.post(`${protectedPath}/revoke`, endpoint(async (req, res) => {
@@ -754,18 +911,20 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
   check(isStagingOnboardingDocumentAiEnabled(process.env), 503, "ONBOARDING_AI_DISABLED");
   check(partnerIntakeEnabled(), 404, "ONBOARDING_NOT_FOUND");
   const id = z.uuid().parse(req.params.documentId);
-  const input = z.strictObject({ revision: version, policyHash: z.string().regex(/^[a-f0-9]{64}$/) }).parse(req.body);
+  const input = z.strictObject({ revision: version.optional(), policyHash: z.string().regex(/^[a-f0-9]{64}$/) }).parse(req.body);
   const key = partnerIntakeDocumentPrefix + id;
   check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
   async function readContext(tx: AuditTransaction, write: boolean) {
     const { row } = await partnerIntakeContext(tx, req, write);
-    checkRevision(row, input.revision);
     check(!row.submittedAt, 409, "ONBOARDING_ALREADY_SUBMITTED");
     const entry = row.entries[key];
     check(entry?.document && entry.document.bytes > 0 && entry.document.bytes <= ONBOARDING_FILE_LIMIT, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
     return { row, entry, document: entry.document };
   }
   const ctx = await db.transaction(tx => readContext(tx, false));
+  if (input.revision !== undefined) checkRevision(ctx.row, input.revision);
+  const kind = partnerIntakeView(ctx.row.entries, ctx.row.submittedAt).documents.find(file => file.id === id)?.kind;
+  check(kind === "admissions" || kind === "programs", 422, "ONBOARDING_INVALID_DOCUMENT");
   const { plan } = await resolveDocumentAiPlan(onboardingAiConfiguration)
     .catch(() => { throw new OnboardingError(503, "ONBOARDING_AI_DISABLED"); });
   function checkDisclosure(row: Row) {
@@ -775,6 +934,7 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
   async function authorized(tx: AuditTransaction, write: boolean) {
     const context = await readContext(tx, write);
     checkDisclosure(context.row);
+    check(context.document.key === ctx.document.key && context.entry.value === ctx.entry.value, 409, "ONBOARDING_CHANGED");
     return context;
   }
   const status = partnerIntakeView(ctx.row.entries, ctx.row.submittedAt).documents.find(file => file.id === id)?.state;
@@ -784,13 +944,32 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
   const signal = documentAiRequestSignal(req, res);
   try {
     let findings: ReturnType<typeof parsePartnerIntakeResult> = [];
+    let programs: PartnerProgramRow[] | undefined;
     let state: "read" | "failed" = "read";
     try {
-      findings = await documentAiScheduler.run({ laneKey: "university-onboarding", connectionKey: plan.targets[0].connectionKey }, async () => {
+      await documentAiScheduler.run({ laneKey: "university-onboarding", connectionKey: plan.targets[0].connectionKey }, async () => {
         const { document } = ctx;
         const loaded = await loadDocumentBytes({ fileKey: document.key, mimeType: document.type },
           { maxBytes: ONBOARDING_FILE_LIMIT, readTimeoutMs: 10_000 });
         check(loaded?.buffer.length === document.bytes, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
+        if (kind === "programs") {
+          const sheets = readPartnerProgramSheets(loaded.buffer, document.type === "text/csv");
+          let mapping: ReturnType<typeof parsePartnerProgramMapping> = [];
+          try {
+            const result = await executeDocumentAi({ ...onboardingAiConfiguration, purpose: "university-onboarding", plan, signal,
+              maxTokens: 4096, blocks: partnerProgramMappingBlocks(sheets),
+              authorize: async () => { await db.transaction(tx => authorized(tx, false)); },
+            });
+            mapping = parsePartnerProgramMapping(result.text);
+          } catch (error) {
+            if (error instanceof OnboardingError || signal.aborted) throw error;
+            // An unavailable provider does not erase columns the catalogue already recognizes.
+          }
+          const projected = projectPartnerPrograms(id, sheets, mapping);
+          programs = projected;
+          if (!projected.length) throw new Error("PARTNER_PROGRAM_SHEET_UNMAPPED");
+          return;
+        }
         const ext = document.name.split(".").at(-1)?.toLowerCase();
         let text: string | undefined, pages: number | undefined;
         if (ext === "docx" || ext === "xlsx" || ext === "pptx") {
@@ -805,7 +984,7 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
           maxTokens: 3000, blocks: buildPartnerIntakeBlocks(document.type, loaded.buffer, text),
           authorize: async () => { await db.transaction(tx => authorized(tx, false)); },
         });
-        return parsePartnerIntakeResult(result.text, pages);
+        findings = parsePartnerIntakeResult(result.text, pages);
       });
     } catch (error) {
       if (error instanceof OnboardingError || signal.aborted) throw error;
@@ -813,11 +992,13 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
     }
     const revision = await db.transaction(async tx => {
       const { row, entry } = await authorized(tx, true);
-      const saved = await persist(tx, row, { entries: { ...row.entries, [key]: {
-        ...entry, baseline: JSON.stringify({ findings, state }),
-      } } });
-      await audit(tx, null, row.universityId, state === "read" ? "university_partner_intake_document_read" : "university_partner_intake_document_read_failed", findings.length);
-      return saved.revision;
+      // The row lock protects the private file entry. AI findings do not edit
+      // partner answers, so editing another tab need not invalidate the read.
+      await tx.update(universityOnboardingTable).set({ updatedAt: new Date(), entries: { ...row.entries, [key]: {
+        ...entry, baseline: JSON.stringify({ findings, state, programs }),
+      } } }).where(eq(universityOnboardingTable.id, row.id));
+      await audit(tx, null, row.universityId, state === "read" ? "university_partner_intake_document_read" : "university_partner_intake_document_read_failed", findings.length + (programs?.length ?? 0));
+      return row.revision;
     });
     res.json({ revision, state });
   } finally {
@@ -998,7 +1179,7 @@ async function readOnboardingUpload(req: Request, mimes: Readonly<Record<string,
   const name = sanitizeFileName(rawName);
   const extension = name.split(".").pop()?.toLowerCase() ?? "";
   const type = mimes[extension];
-  check(typeof type === "string" && !(await validateUploadedFileBuffer(name, type, bytes)), 422, "ONBOARDING_INVALID_DOCUMENT");
+  check(typeof type === "string" && (type === "text/csv" || !(await validateUploadedFileBuffer(name, type, bytes))), 422, "ONBOARDING_INVALID_DOCUMENT");
   return { name, type, bytes };
 }
 
@@ -1075,6 +1256,7 @@ router.post(`${protectedPath}/publish`, endpoint(async (req, res) => {
     const ctx = await staffContext(tx, req, true, true);
     checkRevision(ctx.row, revision);
     check(ctx.row, 404, "ONBOARDING_NOT_FOUND");
+    check(!ctx.row.entries[partnerIntakeKey], 409, "ONBOARDING_DECISION_UNAVAILABLE");
     const setup = !!ctx.row.entries[setupPreviewEntryKey];
     if (setup) check(canPublishSetup(ctx.row, ctx.school), 403, "ONBOARDING_FORBIDDEN");
     const keys = publicationKeys(ctx.row);

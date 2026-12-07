@@ -1,14 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowRight, CalendarDays, Check, CircleAlert, ClipboardCheck, CloudUpload, FileText, GraduationCap, LoaderCircle, LockKeyhole, Sparkles } from "lucide-react";
-import { partnerIntakeAccept, partnerIntakeFields, partnerIntakeFileLimit, partnerIntakeMaxFiles,
-  type PartnerIntakeDocument, type PartnerIntakeField, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
+import { ArrowLeft, ArrowRight, CalendarDays, Check, CircleCheck, ClipboardCheck, FileSpreadsheet, FileText, GraduationCap, Image, LockKeyhole, Sparkles, Upload, Wallet, X } from "lucide-react";
+import { partnerIntakeFields, partnerIntakeSteps, type PartnerDocumentKind, type PartnerIntakeDocument, type PartnerIntakeField } from "@workspace/api-zod/university-partner-intake";
+import { MultiSelectFilter } from "@/components/admin/MultiSelectFilter";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { PartnerIntakeMedia, PartnerProgramReview } from "./PartnerIntakeExtras";
+import { acceptByKind, usePartnerIntake } from "./usePartnerIntake";
 
-type Intake = PartnerIntakeView & { university: string; academicYear: number; revision: number; aiEnabled: boolean };
-type Policy = { hash: string; provider: string; model: string };
-type Answers = Intake["answers"];
-const path = "/api/public/university-onboarding/partner-intake";
+type Step = typeof partnerIntakeSteps[number];
+const steps: Record<Step, { en: string; tr: string; icon: typeof Upload; fields: PartnerIntakeField[] }> = {
+  documents: { en: "Documents", tr: "Belgeler", icon: Upload, fields: [] },
+  application: { en: "Application and calendar", tr: "Başvuru ve takvim", icon: CalendarDays, fields: ["process", "requiredDocuments", "calendar"] },
+  admission: { en: "Admission requirements", tr: "Kabul koşulları", icon: GraduationCap, fields: ["minimumGrade", "ageLimit", "academicExams", "languageScores", "excludedNationalities"] },
+  fees: { en: "Fees and refunds", tr: "Ücretler ve iadeler", icon: Wallet, fields: ["applicationFee", "enrollmentFee", "deposit", "refunds"] },
+  programs: { en: "Programmes and exceptions", tr: "Programlar ve istisnalar", icon: FileSpreadsheet, fields: [] },
+  media: { en: "University media", tr: "Üniversite medyası", icon: Image, fields: [] },
+  review: { en: "Review and send", tr: "Kontrol ve gönder", icon: ClipboardCheck, fields: [] },
+};
 
 const labels: Record<PartnerIntakeField, [string, string, string, string]> = {
   process: ["Application process", "Başvuru süreci", "Explain the steps and add the official application link if there is one.", "Adımları yazın ve varsa resmî başvuru bağlantısını ekleyin."],
@@ -27,286 +35,251 @@ const labels: Record<PartnerIntakeField, [string, string, string, string]> = {
 
 const comparable = (value: string) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 
+export function partnerIntakeFieldTitle(field: PartnerIntakeField, tr: boolean) {
+  return labels[field][tr ? 1 : 0];
+}
+
 export function PartnerDocumentIntake() {
   const [tr, setTurkish] = useState(() => new URLSearchParams(window.location.search).get("lang") === "tr");
-  const t = (english: string, turkish: string) => tr ? turkish : english;
-  const [token] = useState(() => window.location.hash.slice(1));
-  const [data, setData] = useState<Intake>();
-  const [answers, setAnswers] = useState<Answers>({});
-  const [edits, setEdits] = useState<Answers>({});
-  const [busy, setBusy] = useState("");
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-  const [policy, setPolicy] = useState<Policy>();
-  const [dragging, setDragging] = useState(false);
-  const [showDone, setShowDone] = useState(false);
-  const [manualReview, setManualReview] = useState(false);
-  const filePicker = useRef<HTMLInputElement>(null);
-  const checklist = useRef<HTMLElement>(null);
-  const currentAction = useRef(false);
-
-  async function request<T>(suffix = "", init: RequestInit = {}): Promise<T> {
-    const headers = new Headers(init.headers);
-    headers.set("X-University-Onboarding-Token", token);
-    const response = await fetch(path + suffix, { ...init, headers, credentials: "omit", cache: "no-store" });
-    if (!response.ok) {
-      const problem = await response.json().catch(() => null) as { code?: string } | null;
-      throw new Error(problem?.code ?? String(response.status));
-    }
-    return response.json() as Promise<T>;
-  }
+  const t = (en: string, turkish: string) => tr ? turkish : en;
+  const { data, answers, edits, setEdits, progress, setProgress, busy, reading, error, readError, message, confirmed, hasDocuments, ready,
+    upload, remove, confirm, save, loadMedia, startReading } = usePartnerIntake(t);
+  const [dragging, setDragging] = useState<PartnerDocumentKind>();
+  const [mobileChecklist, setMobileChecklist] = useState(false);
+  const [activeField, setActiveField] = useState<PartnerIntakeField>();
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const documentPickers = useRef<Partial<Record<PartnerDocumentKind, HTMLInputElement | null>>>({});
+  const docs = data?.documents ?? [];
+  const admissionDocs = docs.filter(file => !file.kind || file.kind === "admissions");
+  const programDocs = docs.filter(file => file.kind === "programs");
+  const mediaDocs = docs.filter(file => file.kind === "logo" || file.kind === "gallery");
+  const programs = data?.programs ?? [];
+  const sent = Boolean(data?.submittedAt);
+  const names = new Map(docs.map(file => [file.id, file.name]));
+  const findings = data?.findings ?? {};
+  const currentFields = steps[progress.step].fields;
+  const field = activeField && currentFields.includes(activeField) ? activeField : currentFields.find(item => !confirmed.includes(item)) ?? currentFields[0];
+  const fraction = (step: Step) => Math.round(steps[step].fields.filter(item => confirmed.includes(item)).length * 100 / steps[step].fields.length);
+  const percentage: Record<Step, number> = {
+    documents: progress.documentsReady && hasDocuments ? 100 : hasDocuments ? 50 : 0,
+    application: fraction("application"), admission: fraction("admission"), fees: fraction("fees"),
+    programs: progress.programsReviewed ? 100 : programs.length ? 50 : 0,
+    media: mediaDocs.length || progress.mediaLinks.length ? 100 : 0,
+    review: Math.round((confirmed.length + Number(progress.documentsReady) + Number(!programs.length || progress.programsReviewed)) * 100 / (partnerIntakeFields.length + 2)),
+  };
 
   useEffect(() => {
-    const controller = new AbortController();
-    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) { setError("ONBOARDING_LINK_UNAVAILABLE"); return; }
-    void request<Intake>("", { signal: controller.signal }).then(payload => {
-      setData(payload); setAnswers(payload.answers);
-    }).catch((reason: Error) => {
-      if (!controller.signal.aborted) setError(reason.message);
-    });
-    return () => controller.abort();
-  }, [token]);
+    if (stepHeading.current) {
+      window.scrollTo(0, 0);
+      stepHeading.current.focus({ preventScroll: true });
+    }
+  }, [progress.step, sent]);
 
-  const findings = data?.findings ?? {};
-  const stateOf = (field: PartnerIntakeField) => {
-    if (answers[field]?.trim()) return "confirmed";
-    const options = findings[field] ?? [];
-    if (!options.length) return "missing";
-    return options.every(option => comparable(option.value) === comparable(options[0].value)) ? "found" : "conflict";
-  };
-  const toDo = partnerIntakeFields.filter(field => ["missing", "conflict"].includes(stateOf(field)));
-  const completed = partnerIntakeFields.filter(field => !toDo.includes(field));
-  const documents = data?.documents ?? [];
-  const names = new Map(documents.map(file => [file.id, file.name]));
-  const pending = documents.filter(file => file.state !== "read");
-  const currentYear = data?.academicYear;
-  const sent = Boolean(data?.submittedAt);
-  const reviewVisible = sent || manualReview || completed.length > 0 || (documents.length > 0 &&
-    (!data?.aiEnabled || documents.every(document => document.state !== "uploaded")));
-  const failLabel = (code: string) => {
-    if (code === "ONBOARDING_LINK_UNAVAILABLE" || code === "ONBOARDING_NOT_FOUND") return t("This invitation has expired or is unavailable.", "Bu bağlantının süresi dolmuş veya bağlantı geçersiz.");
-    if (code === "ONBOARDING_DOCUMENT_LIMIT") return t("The document limit has been reached.", "Belge sınırına ulaşıldı.");
-    if (code === "ONBOARDING_CHANGED") return t("The draft changed. Refresh to load the latest version.", "Taslak değişti. Son sürüm için sayfayı yenileyin.");
-    if (code === "ONBOARDING_AI_DISABLED") return t("Document reading is temporarily unavailable. Your files are saved.", "Belge okuma geçici olarak kullanılamıyor. Dosyalarınız kaydedildi.");
-    if (code === "ONBOARDING_INCOMPLETE") return t("Add at least one document and complete every open item before sending.", "Göndermeden önce en az bir belge ekleyip açık kalan maddeleri tamamlayın.");
+  const failure = (code: string) => {
+    if (["ONBOARDING_LINK_UNAVAILABLE", "ONBOARDING_NOT_FOUND"].includes(code)) return t("This invitation is unavailable or has expired.", "Bu bağlantının süresi dolmuş veya bağlantı geçersiz.");
+    if (code === "ONBOARDING_DOCUMENT_LIMIT") return t("The file limit has been reached.", "Dosya sınırına ulaşıldı.");
+    if (code === "ONBOARDING_INVALID_PROGRAM_SHEET") return t("Use a readable Excel or CSV with up to 750 programme rows.", "En fazla 750 program satırı içeren okunabilir bir Excel veya CSV yükleyin.");
+    if (code === "ONBOARDING_PROGRAM_FILE_EXISTS") return t("Remove the current programme file before replacing it.", "Yeni program dosyası eklemeden önce mevcut dosyayı kaldırın.");
+    if (code === "ONBOARDING_CHANGED") return t("The draft changed or a file is still being read. Please try again.", "Taslak değişti veya belge okunuyor. Tekrar deneyin.");
+    if (code === "ONBOARDING_INCOMPLETE") return t("Complete the remaining required information before sending.", "Göndermeden önce açık zorunlu maddeleri tamamlayın.");
     return t("This action could not be completed. Please try again.", "İşlem tamamlanamadı. Lütfen tekrar deneyin.");
   };
 
-  async function run(label: string, action: () => Promise<void>) {
-    if (currentAction.current || sent) return;
-    currentAction.current = true;
-    setBusy(label); setMessage(""); setError("");
-    try { await action(); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "ERROR"); }
-    finally { currentAction.current = false; setBusy(""); }
+  function fileRows(files: PartnerIntakeDocument[]) {
+    return files.length ? <ul className="space-y-2">{files.map(file => <li key={file.id} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+      <FileText className="size-4 shrink-0 text-primary" /><span className="min-w-0 flex-1 truncate" title={file.name}>{file.name}</span>
+      <span className={file.state === "read" ? "text-xs font-medium text-emerald-700" : "text-xs text-muted-foreground"}>
+        {file.state === "read" ? t("Read", "Okundu") : file.state === "failed" ? t("Could not read", "Okunamadı") : t("Uploaded", "Yüklendi")}</span>
+      <Button variant="ghost" size="icon" className="size-7" disabled={Boolean(busy) || reading} aria-label={t("Remove file", "Dosyayı kaldır") + " · " + file.name}
+        onClick={() => remove(file.id)}><X className="size-3.5" /></Button>
+    </li>)}</ul> : null;
   }
 
-  function upload(selection: FileList | File[]) {
-    if (!data || sent) return;
-    const files = Array.from(selection);
-    if (!files.length) return;
-    void run(t("Uploading documents", "Belgeler yükleniyor"), async () => {
-      let revision = data.revision;
-      let accepted = 0;
-      const failed: string[] = [];
-      for (const file of files.slice(0, partnerIntakeMaxFiles)) {
-        if (!partnerIntakeAccept.split(",").some(extension => file.name.toLowerCase().endsWith(extension)) ||
-            !file.size || file.size > partnerIntakeFileLimit) { failed.push(file.name); continue; }
-        try {
-          const uploaded = await request<{ revision: number }>("/documents", { method: "PUT", headers: {
-            "Content-Type": "application/octet-stream", "X-Onboarding-Revision": String(revision), "X-Onboarding-Filename": encodeURIComponent(file.name),
-          }, body: file });
-          revision = uploaded.revision;
-          accepted++;
-        } catch (reason) {
-          if (reason instanceof Error && ["ONBOARDING_CHANGED", "ONBOARDING_DOCUMENT_LIMIT", "ONBOARDING_LINK_UNAVAILABLE", "429"].includes(reason.message)) {
-            setData(await request<Intake>());
-            throw reason;
-          }
-          failed.push(file.name);
-        }
-      }
-      setData(await request<Intake>());
-      const count = accepted + t(" files received.", " dosya alındı.");
-      const skipped = failed.length ? t(" Files to check: ", " Kontrol edin: ") + failed.slice(0, 5).join(", ") : "";
-      const overflow = files.length > partnerIntakeMaxFiles ? t(" The batch exceeded 20 files.", " Seçim 20 dosyayı aştı.") : "";
-      setMessage(count + skipped + overflow);
-    });
-  }
-
-  function readDocuments() {
-    if (!data || !pending.length) return;
-    if (!policy) {
-      void run(t("Checking document reader", "Belge okuyucu kontrol ediliyor"), async () => {
-        setPolicy(await request<Policy>("/ai/disclosure"));
-      });
-      return;
-    }
-    void run(t("Reading documents", "Belgeler okunuyor"), async () => {
-      let revision = data.revision, readCount = 0;
-      try {
-        for (const file of pending) {
-          const result = await request<{ revision: number; state: PartnerIntakeDocument["state"] }>("/documents/" + encodeURIComponent(file.id) + "/read", {
-            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revision, policyHash: policy.hash }),
-          });
-          revision = result.revision;
-          if (result.state === "read") readCount++;
-          setData(current => current && ({ ...current, revision, documents: current.documents.map(doc => doc.id === file.id ? { ...doc, state: result.state } : doc) }));
-          setBusy(readCount + " / " + pending.length + t(" documents read", " belge okundu"));
-        }
-      } finally {
-        setPolicy(undefined);
-        setData(await request<Intake>());
-      }
-      setManualReview(true);
-      requestAnimationFrame(() => checklist.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
-      setMessage(readCount + t(" files read. Check the remaining items below.", " belge okundu. Aşağıdaki açık maddeleri inceleyin."));
-    });
-  }
-
-  function save(submit: boolean) {
-    if (!data) return;
-    const cleaned = Object.fromEntries(Object.entries({ ...answers, ...edits }).filter(([, value]) => value.trim()).map(([field, value]) => [field, value.trim()]));
-    void run(submit ? t("Sending information", "Bilgiler gönderiliyor") : t("Saving draft", "Taslak kaydediliyor"), async () => {
-      const result = await request<{ revision: number; submittedAt: string | null }>("", {
-        method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ revision: data.revision, answers: cleaned, submit }),
-      });
-      setData({ ...data, ...result, answers: cleaned });
-      setAnswers(cleaned);
-      setEdits({});
-      setMessage(submit ? t("Information sent to Find & Study.", "Bilgiler Find & Study ekibine gönderildi.") : t("Draft saved. Return using the same link.", "Taslak kaydedildi. Aynı bağlantıyla geri dönebilirsiniz."));
-    });
-  }
-
-  function confirmAnswer(field: PartnerIntakeField, value: string) {
-    if (!value.trim()) return;
-    setAnswers(previous => ({ ...previous, [field]: value.trim() }));
-    setEdits(previous => { const next = { ...previous }; delete next[field]; return next; });
-  }
-
-  function fieldCard(field: PartnerIntakeField, editable: boolean) {
-    const state = stateOf(field);
-    const found = state === "found" || state === "confirmed";
-    const [en, turkish, enHint, trHint] = labels[field];
-    const sources = findings[field] ?? [];
-    return <article key={field} className={"min-w-0 rounded-xl border p-4 sm:p-5 " + (found ? "border-emerald-200 bg-emerald-50/50 dark:border-emerald-900 dark:bg-emerald-950/20" : "bg-card")}>
-      <div className="flex flex-wrap items-start justify-between gap-2"><h3 className="font-semibold" id={"intake-label-" + field}>{t(en, turkish)}</h3>
-        <span className={found ? "rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-900" : "rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-900"}>
-          {state === "confirmed" ? t("Completed", "Tamamlandı") : state === "found" ? t("Found in documents", "Belgede bulundu") : state === "conflict" ? t("Check different values", "Farklı bilgileri kontrol edin") : t("To complete", "Eksik")}
-        </span>
+  function dropzone(kind: "admissions" | "programs") {
+    const general = kind === "admissions";
+    const title = general ? t("Admissions documents", "Başvuru belgeleri") : t("Programme list", "Program listesi");
+    const Icon = general ? Upload : FileSpreadsheet;
+    return <div className="space-y-3">
+      <div><h3 className="font-semibold">{title}</h3>
+        <p className="mt-0.5 text-sm text-muted-foreground">{general ? t("Upload your admission guides, fees, refund policies and other supporting files together.", "Başvuru rehberi, ücret listesi, iade koşulları ve diğer belgeleri birlikte yükleyebilirsiniz.") :
+          t("Upload your programme spreadsheet to match its columns with our catalogue.", "Program Excel’inizi yükleyin. Sütunları kataloğumuzdaki alanlarla eşleştirelim.")}</p></div>
+      <div className={"flex flex-col items-center gap-2 rounded-xl border-2 border-dashed px-4 text-center " +
+        (general ? "py-7 " : "py-4 ") + (dragging === kind ? "border-primary bg-primary/10" : "border-primary/25 bg-primary/5")}
+        onDragOver={event => { event.preventDefault(); if (!busy && !reading) setDragging(kind); }}
+        onDragLeave={() => setDragging(undefined)} onDrop={event => {
+          event.preventDefault(); setDragging(undefined);
+          if (!busy && !reading) upload(Array.from(event.dataTransfer.files), kind);
+        }}>
+        <Icon size={general ? 30 : 23} className="text-primary" />
+        <Button variant={general ? "default" : "outline"} size="sm" disabled={Boolean(busy) || reading || (!general && programDocs.length > 0)}
+          onClick={() => documentPickers.current[kind]?.click()}>{general ? t("Choose documents", "Belge seç") : t("Choose programme file", "Program dosyası seç")}</Button>
+        <input className="sr-only" type="file" ref={element => { documentPickers.current[kind] = element; }} aria-label={title} accept={acceptByKind[kind]}
+          multiple={general} onChange={event => { upload(Array.from(event.target.files ?? []), kind); event.target.value = ""; }} />
+        <p className="text-xs text-muted-foreground">{general ? t("Drop PDF, DOCX, XLSX, PPTX, JPG or PNG files here.", "PDF, DOCX, XLSX, PPTX, JPG veya PNG dosyalarını buraya bırakın.") :
+          t("XLSX or UTF-8 CSV · up to 750 programme rows", "XLSX veya UTF-8 CSV · en fazla 750 program satırı")}</p>
       </div>
-      {editable && !sent && <p id={"intake-hint-" + field} className="mt-2 text-sm text-muted-foreground">{t(enHint, trHint)}</p>}
-      {(!editable || sent) && <p className="mt-2 whitespace-pre-wrap break-words text-sm">{answers[field] || sources[0]?.value}</p>}
-      {sources.length > 0 && <ul className="mt-3 space-y-2 text-sm">
-        {sources.slice(0, 4).map(source => <li key={source.documentId} className="rounded-lg border bg-background/70 px-3 py-2">
-          {state === "conflict" && <p className="mb-1 whitespace-pre-wrap break-words">{source.value}</p>}
-          <span className="break-words text-xs text-muted-foreground">{names.get(source.documentId)} · {source.location}</span>
-          {state === "conflict" && !sent && <Button type="button" size="sm" variant="ghost" className="mt-1" onClick={() => confirmAnswer(field, source.value)}>{t("Use this answer", "Bu yanıtı kullan")}</Button>}
-        </li>)}
-      </ul>}
-      {editable && !sent && <div className="mt-3 space-y-2">
-        <Textarea className="bg-background" id={"intake-" + field} aria-labelledby={"intake-label-" + field}
-          aria-describedby={"intake-hint-" + field} rows={field === "calendar" ? 4 : 2} maxLength={2200}
-          placeholder={field === "calendar" ? t("Fall 2027 | Opens 1 March 2027 | Closes 30 June 2027", "Güz 2027 | Açılış 1 Mart 2027 | Son tarih 30 Haziran 2027") : undefined}
-          value={edits[field] ?? ""} onChange={event => setEdits(previous => ({ ...previous, [field]: event.target.value }))} />
-        <Button type="button" variant="outline" size="sm" disabled={!edits[field]?.trim()} onClick={() => confirmAnswer(field, edits[field]!)}>{t("Confirm answer", "Yanıtı tamamla")}</Button>
-      </div>}
-      {!editable && !sent && <details className="mt-3 space-y-2 text-sm"><summary className="cursor-pointer font-medium text-primary">{t("Edit answer", "Yanıtı düzenle")}</summary>
-        <Textarea className="bg-background" aria-labelledby={"intake-label-" + field} rows={3} maxLength={2200}
-          value={edits[field] ?? answers[field] ?? sources[0]?.value ?? ""} onChange={event => setEdits(previous => ({ ...previous, [field]: event.target.value }))} />
-        <Button type="button" variant="outline" size="sm" disabled={!edits[field]?.trim()} onClick={() => confirmAnswer(field, edits[field]!)}>{t("Confirm answer", "Yanıtı tamamla")}</Button>
-      </details>}
+      {fileRows(general ? admissionDocs : programDocs)}
+    </div>;
+  }
+
+  function fieldEditor(item: PartnerIntakeField) {
+    const [en, turkish, enHint, trHint] = labels[item];
+    const proposals = findings[item] ?? [];
+    const candidate = proposals[0];
+    const multiple = Boolean(candidate && proposals.some(option => comparable(option.value) !== comparable(candidate.value)));
+    const current = edits[item] ?? answers[item] ?? "";
+    const onEdit = (value: string) => setEdits(previous => ({ ...previous, [item]: value }));
+    const countryOptions = (data?.countries ?? []).map(country => ({ value: country.name, label: country.name }));
+    return <article className="space-y-3 rounded-xl border p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={"intake-label-" + item} className="font-semibold">{t(en, turkish)}</h3>
+        {confirmed.includes(item) ? <span className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-900">{t("Confirmed", "Onaylandı")}</span> :
+          candidate ? <span className={"rounded-full px-2 py-1 text-xs font-medium " + (multiple ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-900")}>
+            {multiple ? t("Different proposals", "Farklı öneriler var") : t("Found in documents", "Belgede bulundu")}</span> : null}
+      </div>
+      <p id={"intake-hint-" + item} className="text-sm text-muted-foreground">{t(enHint, trHint)}</p>
+      {candidate && !confirmed.includes(item) && <div className="space-y-2">{(multiple ? proposals.slice(0, 5) : [candidate]).map((option, index) => <div
+        className="space-y-2 rounded-lg border bg-muted/40 p-3" key={index}>
+        <p className="whitespace-pre-line break-words text-sm">{option.value}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="max-w-full break-all text-xs text-muted-foreground">{names.get(option.documentId)}</span>
+          <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => confirm({ [item]: option.value })}>{t("Confirm suggestion", "Öneriyi onayla")}</Button>
+        </div>
+      </div>)}</div>}
+      {item === "excludedNationalities" && !!countryOptions.length && <MultiSelectFilter options={countryOptions}
+        value={current.split("\n").filter(value => countryOptions.some(option => option.value === value))}
+        onChange={values => onEdit(values.join("\n"))} placeholder={t("Choose nationalities", "Uyruk seçin")}
+        searchPlaceholder={t("Search nationalities", "Uyruk ara")} emptyText={t("No match", "Eşleşme yok")}
+        selectedText={n => n + t(" selected", " seçili")} disabled={Boolean(busy)} />}
+      <Textarea id={"intake-" + item} aria-labelledby={"intake-label-" + item} aria-describedby={"intake-hint-" + item}
+        rows={item === "calendar" ? 4 : 3} maxLength={2200} disabled={Boolean(busy)} value={current} onChange={event => onEdit(event.target.value)} />
+      <Button size="sm" variant="outline" disabled={!current.trim() || Boolean(busy)} onClick={() => confirm({ [item]: current.trim() })}>{t("Confirm answer", "Yanıtı tamamla")}</Button>
     </article>;
   }
 
+  const index = partnerIntakeSteps.indexOf(progress.step);
+  const navigate = (destination: Step, item?: PartnerIntakeField) => {
+    if (destination === progress.step || (!progress.documentsReady && destination !== "documents")) return;
+    setActiveField(item); setMobileChecklist(false);
+    save(destination);
+  };
+  const readyThisStep = currentFields.filter(item => !confirmed.includes(item) && edits[item] === undefined).flatMap(item => {
+    const candidates = findings[item] ?? [];
+    return candidates.length && candidates.every(option => comparable(option.value) === comparable(candidates[0].value)) ? [[item, candidates[0].value]] : [];
+  });
+
   return <div lang={tr ? "tr" : "en"} dir="ltr" className="min-h-screen bg-[#f3f6fa] text-foreground dark:bg-background">
-    <header className="border-b bg-card"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-7">
+    <header className="border-b bg-card"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-7">
       <img src="/api/settings/branding/logo?variant=header" alt="Find & Study" width={155} height={43} className="max-h-12 object-contain" />
-      <div className="flex flex-wrap items-center gap-3"><span className="inline-flex items-center gap-2 text-xs text-muted-foreground"><LockKeyhole className="size-3.5" />{t("Private university invitation", "Üniversiteye özel bağlantı")}</span>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><LockKeyhole className="size-3.5" />{t("Private university invitation", "Üniversiteye özel bağlantı")}</span>
         <div className="flex gap-1" role="group" aria-label={t("Page language", "Sayfa dili")}>
-          <Button type="button" size="sm" variant={tr ? "ghost" : "outline"} lang="en" aria-pressed={!tr} onClick={() => setTurkish(false)}>English</Button>
-          <Button type="button" size="sm" variant={tr ? "outline" : "ghost"} lang="tr" aria-pressed={tr} onClick={() => setTurkish(true)}>Türkçe</Button>
+          <Button size="sm" variant={tr ? "ghost" : "outline"} aria-pressed={!tr} lang="en" onClick={() => setTurkish(false)}>English</Button>
+          <Button size="sm" variant={tr ? "outline" : "ghost"} aria-pressed={tr} lang="tr" onClick={() => setTurkish(true)}>Türkçe</Button>
         </div>
       </div>
     </div></header>
-    <main className="mx-auto max-w-6xl space-y-6 px-4 pb-12 pt-6 sm:px-7 sm:pt-9">
-      <section className="rounded-3xl bg-[#142c66] px-6 py-8 text-white sm:px-10 sm:py-11">
-        {data && <p className="mb-3 flex flex-wrap items-center gap-2 text-sm font-medium text-blue-100"><GraduationCap className="size-4" />{data.university} · {currentYear}–{currentYear! + 1}</p>}
-        <h1 className="max-w-3xl text-3xl font-semibold tracking-tight sm:text-4xl">{t("Share your admissions information", "Başvuru bilgilerinizi paylaşın")}</h1>
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-blue-100 sm:text-base">{t("Upload the documents you already have. We’ll read them and show what still needs an answer.", "Elinizdeki belgeleri yükleyin. Belgeleri okuyup yanıt bekleyen maddeleri göstereceğiz.")}</p>
-      </section>
-      {!data && <p role={error ? "alert" : "status"} className="rounded-xl border bg-card p-5">{error ? failLabel(error) : t("Loading your invitation…", "Bağlantınız yükleniyor…")}</p>}
-      {data && <>
-        {sent && <p role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900"><Check className="size-5" />{t("Information received. The Find & Study team will review it.", "Bilgiler alındı. Find & Study ekibi inceleyecek.")}</p>}
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
-          <section className="min-w-0 space-y-4 rounded-2xl border bg-card p-5 sm:p-7">
-            <h2 className="text-xl font-semibold">{t("University documents", "Üniversite belgeleri")}</h2>
-            <p className="text-sm text-muted-foreground">{t("Programme lists, admissions guides, fees and refund policies can all go here together.", "Program listeleri, kabul kılavuzları, ücretler ve iade koşullarını aynı alana yükleyin.")}</p>
-            {!sent && <div className={"rounded-2xl border-2 border-dashed p-6 text-center sm:p-9 " + (dragging ? "border-primary bg-primary/15" : "border-primary/30 bg-primary/5")}
-              onDragOver={event => { event.preventDefault(); if (!busy) setDragging(true); }}
-              onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }}
-              onDrop={event => { event.preventDefault(); setDragging(false); if (!busy) upload(event.dataTransfer.files); }}>
-              <CloudUpload className="mx-auto size-11 text-primary" aria-hidden="true" />
-              <p className="mt-2 font-semibold">{t("Drop your files here", "Dosyalarınızı buraya bırakın")}</p>
-              <input ref={filePicker} type="file" multiple accept={partnerIntakeAccept} hidden onChange={event => { if (event.target.files) upload(event.target.files); event.target.value = ""; }} />
-              <Button className="mt-3" disabled={Boolean(busy) || documents.length >= partnerIntakeMaxFiles} onClick={() => filePicker.current?.click()}>{t("Choose files", "Dosya seç")}</Button>
-              <p className="mt-3 text-xs text-muted-foreground">{t("PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), JPG, PNG. Up to 20 files, 5 MB each.", "PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), JPG ve PNG. En fazla 20 dosya, dosya başına 5 MB.")}</p>
-            </div>}
-            {documents.length > 0 && <ul className="max-h-72 space-y-2 overflow-y-auto">
-              {documents.map(doc => <li key={doc.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
-                <span className="flex min-w-0 items-start gap-2 break-all"><FileText className="mt-0.5 size-4 shrink-0 text-primary" />{doc.name}</span>
-                <span className={doc.state === "read" ? "text-xs font-semibold text-emerald-700 dark:text-emerald-400" : "text-xs text-muted-foreground"}>
-                  {doc.state === "read" ? t("Read", "Okundu") : doc.state === "failed" ? t("Could not read", "Okunamadı") : t("Uploaded", "Yüklendi")}
-                </span>
-              </li>)}
-            </ul>}
-            {!sent && data.aiEnabled && pending.length > 0 && <div className="space-y-3">
-              {policy && <p className="rounded-lg border bg-muted/50 p-3 text-sm">{t("To extract admissions facts, the uploaded documents will be processed by", "Başvuru bilgilerini çıkarmak için belgeler şu sağlayıcıya iletilecek")} <strong>{policy.provider} / {policy.model}</strong>.</p>}
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={readDocuments} disabled={Boolean(busy)}><Sparkles className="size-4" />{policy ? t("Allow AI to read these files", "AI’ın bu dosyaları okumasına izin ver") : t("Read documents with AI", "Belgeleri AI ile oku")}</Button>
-                {policy && <Button variant="ghost" disabled={Boolean(busy)} onClick={() => setPolicy(undefined)}>{t("Cancel", "İptal")}</Button>}
-              </div>
-            </div>}
-            {busy && <p role="status" className="flex items-center gap-2 text-sm"><LoaderCircle className="size-4 animate-spin" />{busy}</p>}
-            {message && <p role="status" className="break-words text-sm text-muted-foreground">{message}</p>}
-            {error && <p role="alert" className="flex items-center gap-2 text-sm text-destructive"><CircleAlert className="size-4 shrink-0" />{failLabel(error)}</p>}
-          </section>
-          <aside className="space-y-4 self-start rounded-2xl border bg-card p-5">
-            <h2 className="flex items-center gap-2 text-base font-semibold"><ClipboardCheck className="size-4 text-primary" />{t("Admissions checklist", "Başvuru kontrol listesi")}</h2>
-            <p className="text-3xl font-semibold tabular-nums">{completed.length}<span className="text-sm font-normal text-muted-foreground"> / {partnerIntakeFields.length}</span></p>
-            <progress className="h-2 w-full accent-emerald-600" aria-label={t("Completed items", "Tamamlanan maddeler")} value={completed.length} max={partnerIntakeFields.length} />
-            <p className="text-sm text-muted-foreground">{reviewVisible ? toDo.length + t(" items to complete or check.", " madde yanıt veya kontrol bekliyor.") :
-              documents.length ? t("Read the documents to see what is missing.", "Eksikleri görmek için belgeleri okutun.") :
-                t("The checklist will appear here after you add documents.", "Belgeleri ekledikten sonra kontrol listesi burada görünecek.")}</p>
-            {documents.length > 0 && <Button type="button" variant="outline" className="w-full" disabled={Boolean(busy)} onClick={() => {
-              if (!reviewVisible) setManualReview(true);
-              requestAnimationFrame(() => checklist.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
-            }}>{reviewVisible ? t("See checklist", "Kontrol listesini gör") : t("Enter answers manually", "Bilgileri elle tamamla")} <ArrowDown className="size-4" /></Button>}
+    <main className="mx-auto max-w-6xl space-y-5 px-4 pb-12 pt-5 sm:px-7 sm:pt-8">
+      {!data && <p role={error ? "alert" : "status"} className="rounded-xl border bg-card p-5">{error ? failure(error) : t("Loading your invitation…", "Bağlantınız yükleniyor…")}</p>}
+      {data && sent && <section className="mx-auto max-w-2xl space-y-4 rounded-2xl border bg-card px-6 py-10 text-center sm:py-16">
+        <CircleCheck className="mx-auto size-14 text-emerald-600" />
+        <p className="text-sm font-medium text-muted-foreground">{data.university} · {data.academicYear}–{data.academicYear + 1}</p>
+        <h1 ref={stepHeading} tabIndex={-1} className="text-3xl font-semibold tracking-tight">{t("Thank you for sharing your information", "Bilgilerinizi paylaştığınız için teşekkürler")}</h1>
+        <p className="text-muted-foreground">{t("Your submission has been received and is awaiting review by Find & Study.",
+          "Gönderiminiz alındı ve Find & Study ekibinin incelemesini bekliyor.")}</p>
+      </section>}
+      {data && !sent && <>
+        <section className="rounded-2xl bg-[#142c66] px-5 py-5 text-white sm:px-7 sm:py-6">
+          <p className="mb-1.5 flex flex-wrap items-center gap-2 text-sm text-blue-100"><GraduationCap className="size-4" />{data.university} · {data.academicYear}–{data.academicYear + 1}</p>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{t("Share your admissions information", "Başvuru bilgilerinizi paylaşın")}</h1>
+        </section>
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_292px]">
+          <aside className="sticky top-2 z-10 min-w-0 rounded-xl border bg-card p-3 shadow-sm lg:top-4 lg:order-2 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:p-4">
+            <div className="hidden items-center gap-2 px-1 pb-3 text-sm font-semibold lg:flex"><ClipboardCheck className="size-4 text-primary" />{t("Admissions checklist", "Başvuru kontrol listesi")}</div>
+            <button type="button" className="flex w-full items-center justify-between gap-2 text-start text-sm font-medium lg:hidden"
+              aria-expanded={mobileChecklist} onClick={() => setMobileChecklist(!mobileChecklist)}>
+              <span>{t(steps[progress.step].en, steps[progress.step].tr)} · {index + 1}/{partnerIntakeSteps.length}</span>
+              <span>{tr ? "%" + percentage[progress.step] : percentage[progress.step] + "%"}</span>
+            </button>
+            <nav aria-label={t("Admissions checklist", "Başvuru kontrol listesi")} className={(mobileChecklist ? "mt-2 block " : "hidden ") + "lg:mt-0 lg:block"}>
+              {partnerIntakeSteps.map(step => {
+                const { en, tr: turkish, icon: Icon } = steps[step];
+                const percent = percentage[step];
+                return <button type="button" key={step} aria-current={progress.step === step ? "step" : undefined}
+                  disabled={Boolean(busy) || !progress.documentsReady && step !== "documents"} onClick={() => navigate(step)}
+                  className={"mb-1 block w-full rounded-lg px-2.5 py-2 text-start text-xs hover:bg-muted disabled:cursor-default disabled:opacity-60 " +
+                    (progress.step === step ? "bg-primary/10 text-primary" : "")}>
+                  <span className="flex justify-between gap-2"><span className="flex items-center gap-1.5 font-medium"><Icon className="size-3.5 shrink-0" />{t(en, turkish)}</span>
+                    <span className="tabular-nums">{tr ? "%" + percent : percent + "%"}</span></span>
+                  <span role="progressbar" aria-label={t(en, turkish)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="relative mt-1.5 block h-1.5 w-full overflow-hidden rounded bg-muted">
+                    <span className="absolute inset-0 rounded bg-gradient-to-r from-red-600 via-amber-500 to-emerald-600 transition-[clip-path] motion-reduce:transition-none"
+                      style={{ clipPath: "inset(0 " + (100 - Math.max(2, percent)) + "% 0 0)" }} />
+                  </span>
+                </button>;
+              })}
+            </nav>
           </aside>
+          <section aria-labelledby="partner-step-title" className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-6 lg:order-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 tabIndex={-1} ref={stepHeading} id="partner-step-title" className="text-xl font-semibold outline-none">{t(steps[progress.step].en, steps[progress.step].tr)}</h2>
+              <span className="text-xs tabular-nums text-muted-foreground">{index + 1} / {partnerIntakeSteps.length}</span></div>
+            {error && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{failure(error)}</p>}
+            {(message || busy) && <p role="status" className="text-sm text-muted-foreground">{busy || message}</p>}
+            {reading && <div role="status" className="flex gap-2 rounded-lg bg-primary/5 p-3 text-sm"><Sparkles className="mt-0.5 size-4 shrink-0 text-primary" />
+              {t("Reading your files. You can continue completing the form.", "Dosyalarınız okunuyor. Formu doldurmaya devam edebilirsiniz.")}</div>}
+            {readError && !reading && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+              <span>{t("Some files could not be read. You can retry or enter the missing information.", "Bazı dosyalar okunamadı. Tekrar deneyebilir veya eksikleri elle girebilirsiniz.")}</span>
+              <Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => void startReading(true)}>{t("Retry reading", "Tekrar oku")}</Button>
+            </div>}
+            {progress.step === "documents" && <>
+              {data.aiEnabled && <p className="flex gap-2 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground"><Sparkles className="mt-0.5 size-4 shrink-0 text-primary" />
+                {t("Save and continue starts AI-assisted reading of admissions files and programme column headings. Please upload university material only.",
+                  "Kaydet ve devam et, başvuru belgelerini ve program sütun başlıklarını yapay zekâyla okutur. Lütfen yalnızca üniversiteye ait tanıtım ve kabul belgelerini yükleyin.")}</p>}
+              {dropzone("admissions")}{dropzone("programs")}
+              <p className="text-xs text-muted-foreground">{t("Up to 20 files, 5 MB each.", "Dosya başına 5 MB, en fazla 20 dosya.")}</p>
+            </>}
+            {currentFields.length > 0 && <>
+              <div className="flex flex-wrap gap-1.5" aria-label={t("Section fields", "Bölümdeki alanlar")}>
+                {currentFields.map(item => <Button size="sm" variant={field === item ? "default" : "outline"} aria-pressed={field === item} key={item} onClick={() => setActiveField(item)}>
+                  {confirmed.includes(item) && <Check className="size-3.5" aria-hidden="true" />}{partnerIntakeFieldTitle(item, tr)}</Button>)}
+              </div>
+              {readyThisStep.length > 1 && <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => confirm(Object.fromEntries(readyThisStep))}>{t("Confirm suggestions for this step", "Bu adımdaki önerileri onayla")}</Button>}
+              {field && fieldEditor(field)}
+            </>}
+            {progress.step === "programs" && <PartnerProgramReview programs={programs} exceptions={progress.exceptions} answers={answers}
+              t={t} fieldName={item => partnerIntakeFieldTitle(item, tr)} reviewing={reading && programDocs.length > 0} hasFile={programDocs.length > 0}
+              setExceptions={exceptions => setProgress(previous => ({ ...previous, exceptions }))} />}
+            {progress.step === "media" && <>
+              <p className="text-sm text-muted-foreground">{t("Optional. Add the logo, campus photos or links you want the team to review.", "İsteğe bağlı. Ekibin incelemesini istediğiniz logo, kampüs görselleri veya bağlantıları ekleyin.")}</p>
+              <PartnerIntakeMedia documents={mediaDocs} mediaLinks={progress.mediaLinks} load={loadMedia}
+                upload={upload} remove={remove} disabled={Boolean(busy) || reading} t={t} setLinks={mediaLinks => setProgress(previous => ({ ...previous, mediaLinks }))} />
+            </>}
+            {progress.step === "review" && <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">{t("Your submission will wait for approval by Find & Study.", "Gönderiminiz Find & Study ekibinin onayını bekleyecek.")}</p>
+              {partnerIntakeFields.map(item => {
+                const owner = partnerIntakeSteps.find(step => steps[step].fields.includes(item))!;
+                return <div key={item} className="flex items-start justify-between gap-3 rounded-lg border p-3 text-sm">
+                  <div className="min-w-0"><p className="font-medium">{partnerIntakeFieldTitle(item, tr)}</p>
+                    {confirmed.includes(item) ? <p className="whitespace-pre-line break-words text-muted-foreground">{answers[item]}</p> :
+                      <p className="text-amber-800 dark:text-amber-300">{t("Needs confirmation", "Onay bekliyor")}</p>}</div>
+                  <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => navigate(owner, item)}>{t("Review", "İncele")}</Button>
+                </div>;
+              })}
+              {programs.length > 0 && !progress.programsReviewed && <Button variant="outline" onClick={() => navigate("programs")}>{t("Review the programme list", "Program listesini incele")}</Button>}
+            </div>}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+              {index > 0 ? <Button variant="ghost" disabled={Boolean(busy)} onClick={() => save(partnerIntakeSteps[index - 1])}>
+                <ArrowLeft className="size-4" />{t("Back", "Geri")}</Button> : <span />}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" disabled={Boolean(busy)} onClick={() => save(progress.step)}>{t("Save draft", "Taslağı kaydet")}</Button>
+                {progress.step === "review" ? <Button disabled={Boolean(busy) || reading || !ready} onClick={() => save("review", false, true)}>{t("Send to Find & Study", "Find & Study’ye gönder")}<Check className="size-4" /></Button> :
+                  <Button disabled={Boolean(busy) || progress.step === "documents" && !hasDocuments || progress.step === "programs" && reading && programDocs.length > 0}
+                    onClick={() => { setActiveField(undefined); save(partnerIntakeSteps[index + 1], true); }}>
+                    {t("Save and continue", "Kaydet ve devam et")}<ArrowRight className="size-4" /></Button>}
+              </div>
+            </div>
+          </section>
         </div>
-        {reviewVisible && <section ref={checklist} className="scroll-mt-4 rounded-2xl border bg-card p-5 sm:p-7">
-          <h2 className="flex items-center gap-2 text-xl font-semibold"><CalendarDays className="size-5 text-primary" />{t("General admissions information", "Genel başvuru bilgileri")}</h2>
-          <p className="mb-5 mt-2 text-sm text-muted-foreground">{t("Answer once for the university. If a rule varies, note the study level, department or semester in the same answer.", "Üniversite için bir kez yanıtlayın. Kural değişiyorsa eğitim seviyesini, alanı veya dönemi aynı yanıtta belirtin.")}</p>
-          {toDo.length > 0 && <div className="grid gap-3 lg:grid-cols-2">{toDo.map(field => fieldCard(field, true))}</div>}
-          {completed.length > 0 && <div className={toDo.length ? "mt-5" : ""}>
-            <Button type="button" variant="outline" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}><Check className="size-4 text-emerald-700" />{completed.length} {t("completed items", "tamamlanan madde")}</Button>
-            {showDone ? <div className="mt-3 grid gap-3 lg:grid-cols-2">{completed.map(field => fieldCard(field, false))}</div> :
-              <ul className="mt-3 flex flex-wrap gap-2" aria-label={t("Completed items", "Tamamlanan maddeler")}>{completed.map(field =>
-                <li key={field} className="flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-900">
-                  <Check className="size-3.5" aria-hidden="true" />{partnerIntakeFieldTitle(field, tr)}
-                </li>)}</ul>}
-          </div>}
-          {!sent && <div className="mt-6 flex flex-wrap justify-end gap-2 border-t pt-4">
-            <Button variant="outline" disabled={Boolean(busy)} onClick={() => save(false)}>{t("Save draft", "Taslağı kaydet")}</Button>
-            <Button disabled={Boolean(busy) || Boolean(toDo.length) || !documents.length} onClick={() => save(true)}>{t("Send to Find & Study", "Find & Study’ye gönder")}<ArrowRight className="size-4 rtl:rotate-180" /></Button>
-          </div>}
-        </section>}
       </>}
     </main>
   </div>;
-}
-
-export function partnerIntakeFieldTitle(field: PartnerIntakeField, tr: boolean) {
-  return labels[field][tr ? 1 : 0];
 }

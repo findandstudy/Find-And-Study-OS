@@ -1,20 +1,21 @@
 import { z } from "zod/v4";
 import type { UniversityOnboardingEntry } from "@workspace/db";
-import { partnerIntakeAnswers, partnerIntakeField, partnerIntakeFields, partnerIntakeTypes, partnerIntakeValue,
+import { initialPartnerIntakeProgress, partnerDocumentKind, partnerIntakeAnswers, partnerIntakeField, partnerIntakeFields, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeValue, partnerProgramRows,
   type PartnerIntakeFinding, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
 import type { DocumentAiBlock } from "./documentAiTransport";
 
 export const partnerIntakeKey = "_universityPartnerIntake";
 export const partnerIntakeDocumentPrefix = "_universityPartnerDocument:";
+export const partnerIntakeProgressKey = "_universityPartnerProgress";
 export const partnerIntakeVersion = "university-partner-intake-v1";
 const finding = z.object({ field: partnerIntakeField, value: partnerIntakeValue, location: z.string().trim().min(1).max(100) }).strict();
 const documentFindings = z.array(finding).max(partnerIntakeFields.length * 2);
-const documentResult = z.object({ findings: documentFindings, state: z.enum(["read", "failed"]) }).strict();
+const documentResult = z.object({ findings: documentFindings, state: z.enum(["read", "failed"]), programs: partnerProgramRows.optional() }).strict();
 const providerResult = z.object({ findings: documentFindings }).strict();
 type Entries = Record<string, UniversityOnboardingEntry>;
 
 export function partnerIntakeMetadata(key: string) {
-  return key === partnerIntakeKey || (key.startsWith(partnerIntakeDocumentPrefix) &&
+  return key === partnerIntakeKey || key === partnerIntakeProgressKey || (key.startsWith(partnerIntakeDocumentPrefix) &&
     z.uuid().safeParse(key.slice(partnerIntakeDocumentPrefix.length)).success);
 }
 
@@ -22,18 +23,25 @@ export function partnerIntakeView(entries: Entries, submittedAt: Date | null): P
   const stored = entries[partnerIntakeKey]?.value;
   const answers = stored ? partnerIntakeAnswers.parse(JSON.parse(stored)) : {};
   const documents: PartnerIntakeView["documents"] = [];
+  const programs: NonNullable<PartnerIntakeView["programs"]> = [];
   const findings: PartnerIntakeView["findings"] = {};
   for (const [key, entry] of Object.entries(entries)) {
     if (!key.startsWith(partnerIntakeDocumentPrefix) || !entry.document || !partnerIntakeMetadata(key)) continue;
     const id = key.slice(partnerIntakeDocumentPrefix.length);
     const result = entry.baseline ? documentResult.parse(JSON.parse(entry.baseline)) : null;
-    documents.push({ id, name: entry.document.name, bytes: entry.document.bytes, state: result?.state ?? "uploaded" });
-    for (const { field, value, location } of result?.findings ?? []) {
+    const kind = partnerDocumentKind.safeParse(entry.source.slice("partner-intake:".length));
+    documents.push({ id, name: entry.document.name, bytes: entry.document.bytes, state: result?.state ?? "uploaded",
+      kind: kind.success ? kind.data : "admissions" });
+    if (result?.programs) programs.push(...result.programs);
+    for (const { field, value } of result?.findings ?? []) {
       const list = findings[field] ??= [];
-      list.push({ value, documentId: id, location });
+      list.push({ value, documentId: id });
     }
   }
-  return { answers, documents, findings, submittedAt: submittedAt?.toISOString() ?? null };
+  const extra = entries[partnerIntakeProgressKey];
+  const progress = extra ? partnerIntakeProgress.parse(JSON.parse(extra.value)) : initialPartnerIntakeProgress;
+  const reviewedAt = extra?.decision === "approve" && extra.reviewerId && extra.baseline ? extra.baseline : undefined;
+  return { answers, documents, findings, submittedAt: submittedAt?.toISOString() ?? null, progress, programs, reviewedAt: reviewedAt || undefined };
 }
 
 const comparable = (value: PartnerIntakeFinding["value"]) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();

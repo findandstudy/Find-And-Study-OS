@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { and, eq } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
 import XLSX from "xlsx";
-import { partnerIntakeFields } from "@workspace/api-zod/university-partner-intake";
+import { initialPartnerIntakeProgress, partnerIntakeFields } from "@workspace/api-zod/university-partner-intake";
 import { EXAM_DEFAULTS } from "@workspace/api-zod/exams";
 import { GRADE_DEFAULTS } from "@workspace/api-zod/grades";
 import { evaluateProgramEligibility } from "../src/lib/programEligibility";
@@ -144,11 +144,16 @@ try {
     const payload = JSON.parse(String(init?.body));
     assert.equal(payload.model, "onboarding-fixture");
     assert.equal(payload.store, false);
-    assert.deepEqual(payload.input[0].content[1], { type: "input_file", filename: "student-document.pdf",
+    const mapping = payload.input[0].content[0].text.includes("spreadsheet headers");
+    if (mapping) {
+      assert.match(payload.input[0].content[0].text, /Annual Charge/);
+      assert.doesNotMatch(payload.input[0].content[0].text, /Synthetic Engineering/);
+    } else assert.deepEqual(payload.input[0].content[1], { type: "input_file", filename: "student-document.pdf",
       file_data: `data:application/pdf;base64,${Buffer.from(file).toString("base64")}` });
     providerCalls++;
     const bulk = payload.input[0].content[0].text.includes("GENERAL university admissions rules");
-    const value = bulk ? { findings: [{ field: "languageScores", value: "IELTS Academic 6.5", location: "Page 1" }] } : { value: "4300", page: 1 };
+    const value = mapping ? { columns: [{ sheet: 0, column: 4, field: "tuitionFee" }] } :
+      bulk ? { findings: [{ field: "languageScores", value: "IELTS Academic 6.5", location: "Page 1" }] } : { value: "4300", page: 1 };
     return Response.json({ status: "completed", output: [{ type: "message", role: "assistant",
       content: [{ type: "output_text", text: JSON.stringify(value) }] }] });
   };
@@ -182,9 +187,9 @@ try {
     const intakeState = async () => (await expect(await send(bulk, "GET", undefined, auth), 200, "partner can load scoped draft")).json();
     await expect(await send(publicPath, "GET", undefined, auth), 404, "document-first token cannot open legacy questions");
     await expect(await send(bulk, "GET", undefined, { token }), 404, "legacy token cannot open document-first intake");
-    const uploadBulk = (revision: number, bytes = file, name = "test-admissions.pdf") => fetch(origin + bulk + "/documents", {
+    const uploadBulk = (revision: number, bytes = file, name = "test-admissions.pdf", kind = "admissions") => fetch(origin + bulk + "/documents", {
       method: "PUT", headers: { Origin: origin, "Content-Type": "application/octet-stream", "X-University-Onboarding-Token": bulkToken,
-        "X-Onboarding-Revision": String(revision), "X-Onboarding-Filename": name }, body: Uint8Array.from(bytes).buffer,
+        "X-Onboarding-Revision": String(revision), "X-Onboarding-Filename": name, "X-Onboarding-Document-Kind": kind }, body: Uint8Array.from(bytes).buffer,
     });
     const original = await intakeState();
     assert.deepEqual(original.documents, []);
@@ -203,21 +208,55 @@ try {
     const disclosure = await expect(await send(bulk + "/ai/disclosure", "GET", undefined, auth), 200, "partner sees primary AI provider before sending");
     const readPolicy = await disclosure.json();
     assert.deepEqual([readPolicy.provider, readPolicy.model], ["openai", "onboarding-fixture"]);
-    const readInput = { revision: uploaded.revision, policyHash: readPolicy.hash };
+    const readInput = { policyHash: readPolicy.hash };
     const analysis = await expect(await send(read, "POST", readInput, auth), 200, "AI places structured source-backed finding in the checklist");
     const readRevision = (await analysis.json()).revision;
     assert.equal(providerCalls, 2);
     await expect(await send(read, "POST", { ...readInput, revision: readRevision }, auth), 200, "reading the same completed file does not resend it");
     assert.equal(providerCalls, 2);
+    const sheet = new TextEncoder().encode("Program,Degree,Language,Currency,Annual Charge\nSynthetic Engineering,Bachelor,English,EUR,4200\nSynthetic Business,Master,English,EUR,4800\n");
+    await expect(await uploadBulk(readRevision, sheet, "programmes.csv", "programs"), 201, "CSV can be uploaded to the programme list");
+    const withProgramme = await intakeState();
+    const [programme] = withProgramme.documents.filter((entry: { kind: string }) => entry.kind === "programs");
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r4sAAAAASUVORK5CYII=", "base64");
+    await expect(await uploadBulk(withProgramme.revision, png, "campus.png", "gallery"), 201, "gallery media is staged as a private file");
+    const [photo] = (await intakeState()).documents.filter((entry: { kind: string }) => entry.kind === "gallery");
+    await expect(await send(bulk + "/media/" + photo.id, "GET", undefined, auth), 200, "scoped invitation can preview its gallery");
+    await expect(await send(bulk + "/documents/" + photo.id + "/read", "POST", readInput, auth), 422, "gallery media does not reach the AI provider");
+    await expect(await send(bulk + "/documents/" + programme.id + "/read", "POST", readInput, auth), 200, "AI maps unknown workbook columns and values remain from the file");
     const parsed = await intakeState();
-    assert.deepEqual(parsed.findings.languageScores, [{ value: "IELTS Academic 6.5", documentId: document.id, location: "Page 1" }]);
+    assert.equal(parsed.programs.length, 2);
+    assert.deepEqual(parsed.programs.map((entry: { values: { tuitionFee: string } }) => entry.values.tuitionFee), ["4200", "4800"]);
+    assert.deepEqual(parsed.findings.languageScores, [{ value: "IELTS Academic 6.5", documentId: document.id }]);
     await expect(await send(bulk, "PATCH", { revision: parsed.revision, answers: {}, submit: true }, auth), 422, "incomplete university-wide checklist cannot submit");
-    const answers = Object.fromEntries(partnerIntakeFields.filter(field => field !== "languageScores").map(field => [field, "Synthetic university-wide " + field]));
-    await expect(await send(bulk, "PATCH", { revision: parsed.revision, answers, submit: true }, auth), 200, "complete university package submits without any individual programme rows");
+    const answers = Object.fromEntries(partnerIntakeFields.map(field => [field, "Synthetic university-wide " + field]));
+    const progress = { ...initialPartnerIntakeProgress, step: "review", documentsReady: true, programsReviewed: true,
+      mediaLinks: [{ kind: "video", title: "Test tour", url: "https://example.invalid/tour" }],
+      exceptions: [{ field: "calendar", value: "Starts in October", programIds: parsed.programs.map((entry: { id: string }) => entry.id) }] };
+    await expect(await send(bulk, "PATCH", { revision: parsed.revision, answers: { ...answers, languageScores: undefined }, progress, submit: true }, auth), 422, "AI suggestions do not count as partner confirmation");
+    await expect(await send(bulk, "PATCH", { revision: parsed.revision, answers, progress, submit: true }, auth), 200, "complete university package submits for review");
+    assert.deepEqual((await intakeState()).answers, {}, "submitted public link only returns a receipt");
+    await expect(await send(bulk + "/media/" + photo.id, "GET", undefined, auth), 404, "receipt cannot read private media");
     const staffReview = await expect(await send(bulkAdmin.replace(/\/partner-intake$/, ""), "GET", undefined, { session: admin }), 200, "staff can review the university package");
     const overview = await staffReview.json();
     assert.ok(overview.partnerIntake.submittedAt);
     assert.equal(overview.partnerIntake.answers.process, "Synthetic university-wide process");
+    assert.equal(overview.partnerIntake.progress.exceptions[0].programIds.length, 2);
+    await expect(await send(bulkAdmin + "/excel", "GET", undefined, { session: admin }), 409, "unapproved package cannot be exported for import");
+    await expect(await send(bulkAdmin + "/publish", "POST", { revision: overview.revision }, { session: admin }), 409, "unapproved package cannot publish");
+    await expect(await send(bulkAdmin + "/approve", "POST", { revision: overview.revision }, { session: staff }), 403, "staff cannot approve the package");
+    const currentUniversity = () => db.select().from(universitiesTable).where(eq(universitiesTable.id, other.id)).then(rows => rows[0]);
+    assert.equal((await currentUniversity()).admissionProcess, null, "partner submit does not write to the university catalogue");
+    await expect(await send(bulkAdmin + "/approve", "POST", { revision: overview.revision }, { session: admin }), 204, "administrator records approval");
+    assert.equal((await currentUniversity()).admissionProcess, null, "approval does not publish");
+    const approved = await expect(await send(bulkAdmin + "/excel", "GET", undefined, { session: admin }), 200, "approved package has a downloadable workbook");
+    const workbook = XLSX.read(Buffer.from(await approved.arrayBuffer()), { type: "buffer" });
+    assert.deepEqual(workbook.SheetNames, ["Programs", "Admissions", "Program review", "Exceptions", "Media"]);
+    const programmeRows = XLSX.utils.sheet_to_json(workbook.Sheets.Programs);
+    assert.equal(programmeRows.length, 2);
+    await expect(await send(bulkAdmin + "/publish", "POST", { revision: overview.revision + 1 }, { session: admin }), 204, "explicit publication applies mapped university fields");
+    assert.equal((await currentUniversity()).admissionProcess, answers.process);
+    assert.ok((await intakeState()).submittedAt, "receipt remains accessible after publication");
     await expect(await send(bulkAdmin + "/documents/" + document.id, "GET", undefined, { session: outsider }), 403, "unassigned staff cannot download bulk evidence");
     await expect(await send(bulkAdmin + "/documents/" + document.id, "GET", undefined, { session: admin }), 200, "manager can download submitted evidence");
     assert.equal((await db.select().from(programsTable).where(eq(programsTable.id, unrelated.id)))[0].tuitionFee, 2000);

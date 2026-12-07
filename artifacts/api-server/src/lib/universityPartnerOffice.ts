@@ -57,6 +57,12 @@ function xmlText(xml: string) {
     .replace(/&(amp|lt|gt|quot|apos);/g, (_whole, name: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" })[name] ?? "");
 }
 
+export function readPartnerWorkbook(bytes: Buffer, maxRows: number) {
+  const { names } = officeParts(bytes, () => false, true);
+  if (!names.has("xl/workbook.xml") || [...names].some(name => /(?:vbaProject|externalLinks|embeddings)/i.test(name))) invalid();
+  return XLSX.read(bytes, { type: "buffer", sheetRows: maxRows, cellFormula: false, cellHTML: false, cellStyles: false });
+}
+
 export function extractPartnerOfficeText(bytes: Buffer, ext: "docx" | "xlsx" | "pptx") {
   if (ext === "docx") {
     const { parts } = officeParts(bytes, name => name === "word/document.xml", false);
@@ -71,9 +77,7 @@ export function extractPartnerOfficeText(bytes: Buffer, ext: "docx" | "xlsx" | "
       .map(([name, xml]) => "Slide " + name.match(/(\d+)\.xml$/)?.[1] + "\n" + xmlText(xml).trim().slice(0, textLimit))
       .join("\n\n").trim().slice(0, textLimit);
   }
-  const { names } = officeParts(bytes, () => false, true);
-  if (!names.has("xl/workbook.xml")) return invalid();
-  const workbook = XLSX.read(bytes, { type: "buffer", sheetRows: 120, cellFormula: false, cellHTML: false, cellStyles: false });
+  const workbook = readPartnerWorkbook(bytes, 120);
   const sections: string[] = [];
   let length = 0;
   for (const name of workbook.SheetNames.slice(0, 12)) {
