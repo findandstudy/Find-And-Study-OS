@@ -17,6 +17,7 @@ const bulkDialog = source("../../edcons/src/components/BulkMessageDialog.tsx");
 const leadsUi = source("../../edcons/src/pages/staff/Leads.tsx");
 const studentsUi = source("../../edcons/src/pages/staff/Students.tsx");
 const applicationsUi = source("../../edcons/src/pages/staff/Applications.tsx");
+const agentsUi = source("../../edcons/src/pages/staff/Agents.tsx");
 
 test("campaign tables retain an auditable, constrained recipient ledger", () => {
   assert.match(migration, /CREATE TABLE IF NOT EXISTS message_campaigns/);
@@ -34,10 +35,10 @@ test("campaign tables retain an auditable, constrained recipient ledger", () => 
 
 test("campaign creation is bounded, authorized, deduplicated and approval-gated", () => {
   assert.match(route, /entityIds: z\.array\([\s\S]*?\.min\(1\)\.max\(500\)/);
-  assert.match(route, /loadWhatsAppEntitySnapshot\(req\.user!, entityType, entityId\)/);
+  assert.match(route, /loadCrmCampaignAudience\(req\.user!, entityType, entityIds\)/);
   assert.match(route, /const seenPhones = new Set<string>\(\)/);
   assert.match(route, /duplicate_recipient/);
-  assert.match(route, /errorCode: "no_phone"/);
+  assert.match(route, /!phone \? "no_phone"/);
   assert.match(route, /template\.approvalStatus[\s\S]*?toLowerCase\(\) !== "approved"/);
   assert.match(route, /requireRole\(\.\.\.STAFF_ROLES, \.\.\.ADMIN_ROLES\)/);
 });
@@ -72,7 +73,7 @@ test("unknown provider outcomes fail closed and cannot be bulk retried", () => {
   assert.doesNotMatch(route, /SAFE_BULK_RETRY_ERROR_CODES[\s\S]*?"template_send_failed"/);
 });
 
-test("bulk template campaigns are reachable from all three CRM lists", () => {
+test("bulk template campaigns are reachable from all four CRM lists", () => {
   for (const [ui, entityType] of [
     [leadsUi, "lead"],
     [studentsUi, "student"],
@@ -82,6 +83,8 @@ test("bulk template campaigns are reachable from all three CRM lists", () => {
     assert.match(ui, new RegExp(`entityType="${entityType}"`));
     assert.match(ui, /entityIds=\{Array\.from\(selectedIds\)\}/);
   }
+  assert.match(agentsUi, /entityType="agent"/);
+  assert.match(agentsUi, /entityIds=\{messageSelection\.ids\}/);
   assert.match(bulkDialog, /approvalStatus[\s\S]*?=== "approved"/);
   assert.match(bulkDialog, /\/api\/message-campaigns/);
 });
