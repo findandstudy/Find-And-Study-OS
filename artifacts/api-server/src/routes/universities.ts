@@ -1,4 +1,5 @@
 import { writeAuditInTransaction } from "../lib/transactionAudit";
+import { adminCatalogConditions } from "../lib/adminCatalogFilters";
 import { loadExams, rejectInvalidExamScores } from "../lib/examCatalog";
 import { validExamScore } from "@workspace/api-zod/exams";
 import { Router, type IRouter, type Response } from "express";
@@ -359,7 +360,7 @@ router.get("/universities", async (req, res): Promise<void> => {
   const limitNum = Math.min(100, Math.max(1, safeInt(limit, 20)));
   const offset = (pageNum - 1) * limitNum;
 
-  const conditions = [];
+  const conditions = req.user && MANAGER_ROLES.includes(req.user.role) ? adminCatalogConditions("universities", req.query) : [];
   if (!req.user || !MANAGER_ROLES.includes(req.user.role)) conditions.push(eq(universitiesTable.isActive, true));
   if (country) conditions.push(ilike(universitiesTable.country, `%${country}%`));
   if (city) conditions.push(ilike(universitiesTable.city, `%${city}%`));
@@ -895,6 +896,7 @@ router.get("/programs", async (req, res): Promise<void> => {
   const offset = (pageNum - 1) * limitNum;
 
   const conditions = await programReadConditions(req.user);
+  if (req.user && MANAGER_ROLES.includes(req.user.role)) conditions.push(...adminCatalogConditions("programs", req.query));
   if (universityId && /^\d+$/.test(universityId)) conditions.push(eq(programsTable.universityId, parseInt(universityId, 10)));
   if (language) conditions.push(ilike(programsTable.language, language));
   if (search) conditions.push(localized

@@ -10,11 +10,12 @@ import { useI18n } from "@/hooks/use-i18n";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-export function ExamCatalogPanel() {
+export function ExamCatalogPanel({ visibleIds }: { visibleIds?: number[] }) {
   const {t}=useI18n(), qc=useQueryClient();
   const {data}=useQuery({queryKey:["catalog-options"],queryFn:()=>customFetch<{grouped:Record<string,ExamOption[]>}>("/api/catalog-options")});
   const [edit,setEdit]=useState<Partial<ExamOption>|null>(null), [rule,setRule]=useState<ExamRule|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
   const items=data?.grouped?.exams||[];
+  const displayed = visibleIds?.flatMap(id => items.filter(item => item.id === id)) ?? items;
   async function save(path:string,body:unknown,method="POST") {
     setBusy(true);setError("");
     try {await customFetch(path,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}); await qc.invalidateQueries({queryKey:["catalog-options"]});setEdit(null);} catch {setError(t("exams.saveFailed"));}finally{setBusy(false);}
@@ -29,7 +30,7 @@ export function ExamCatalogPanel() {
       </div>
     </div>
     {error&&!edit&&<p role="alert" className="px-4 py-3 text-sm text-destructive">{error}</p>}
-    <div className="divide-y">{items.map((item,index)=>{const r=examRule(item.metadata);return <div key={item.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/30 group">
+    <div className="divide-y">{displayed.map((item,index)=>{const r=examRule(item.metadata);return <div key={item.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/30 group">
       <span className="text-xs text-muted-foreground w-6 text-center shrink-0">{index+1}</span>
       <div className="flex-1 min-w-0"><p className={`text-sm ${!item.isActive?"line-through text-muted-foreground":""}`}>{item.value}</p><div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-xs text-muted-foreground"><span>{r?.kind==="numeric"?`${r.min}–${r.max} · ${t("exams.step")} ${r.step}`:r?.levels?.join(" · ")}</span>{r&&<a href={r.sourceUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline" title={`${t("exams.source")} · ${r.checkedAt}`}>{t("exams.source")}<ExternalLink className="w-3 h-3" /></a>}</div></div>
       {!item.isActive&&<Badge variant="outline" className="text-[10px] bg-muted">{t("exams.inactive")}</Badge>}
@@ -37,7 +38,7 @@ export function ExamCatalogPanel() {
         <Button size="icon" variant="ghost" className="h-7 w-7" disabled={busy} aria-label={`${t("common.edit")} · ${item.value}`} title={t("common.edit")} onClick={()=>start(item)}><Pencil className="w-3.5 h-3.5" /></Button>
         <Button size="icon" variant="ghost" className="h-7 w-7" disabled={busy} aria-label={`${t(item.isActive?"exams.deactivate":"exams.activate")} · ${item.value}`} title={t(item.isActive?"exams.deactivate":"exams.activate")} onClick={()=>void save(`/api/catalog-options/${item.id}`,{isActive:!item.isActive},"PATCH")}>{item.isActive?<Lock className="w-3.5 h-3.5 text-orange-500" />:<Check className="w-3.5 h-3.5 text-green-600" />}</Button>
       </div>
-    </div>;})}{!items.length&&<p className="text-center text-muted-foreground text-sm py-8">{t("exams.empty")}</p>}</div>
+    </div>;})}{!displayed.length&&<p className="text-center text-muted-foreground text-sm py-8">{t(items.length ? "programs.noResults" : "exams.empty")}</p>}</div>
     <Dialog open={!!edit} onOpenChange={open=>{if(!open&&!busy)setEdit(null);}}><DialogContent className="sm:max-w-2xl"><DialogHeader><DialogTitle>{t(edit?.id?"common.edit":"common.add")} · {t("exams.title")}</DialogTitle><DialogDescription>{t("exams.description")}</DialogDescription></DialogHeader>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{edit&&rule&&<div className="space-y-4">
       <div className="grid sm:grid-cols-2 gap-3">
         <div><Label htmlFor="exam-name">{t("exams.name")}</Label><Input id="exam-name" value={edit.value||""} maxLength={100} onChange={e=>setEdit({...edit,value:e.target.value})}/></div>

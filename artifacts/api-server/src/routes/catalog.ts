@@ -1,4 +1,5 @@
 import { writeAuditInTransaction } from "../lib/transactionAudit";
+import { adminCatalogConditions } from "../lib/adminCatalogFilters";
 import { readCountryHeroVisibility } from "../lib/countryHeroVisibility";
 import { gradeRule, GRADE_DEFAULTS } from "@workspace/api-zod/grades";
 import { examRule, EXAM_DEFAULTS } from "@workspace/api-zod/exams";
@@ -189,7 +190,7 @@ router.get("/countries", async (req, res): Promise<void> => {
   const limitNum = Math.min(500, Math.max(1, safeInt(limit, 200)));
   const offset = (pageNum - 1) * limitNum;
 
-  const conditions = [];
+  const conditions = req.user && MANAGER_ROLES.includes(req.user.role) ? adminCatalogConditions("countries", req.query) : [];
   if (search) conditions.push(ilike(countriesTable.name, `%${search}%`));
   if (name) conditions.push(ilike(countriesTable.name, `%${name}%`));
   if (code) conditions.push(ilike(countriesTable.code, `%${code}%`));
@@ -613,7 +614,7 @@ router.get("/cities", async (req, res): Promise<void> => {
   const limitNum = Math.min(1000, Math.max(1, safeInt(limit, 500)));
   const offset = (pageNum - 1) * limitNum;
 
-  const conditions = [];
+  const conditions = req.user && MANAGER_ROLES.includes(req.user.role) ? adminCatalogConditions("cities", req.query) : [];
   if (countryId && /^\d+$/.test(countryId)) conditions.push(eq(citiesTable.countryId, parseInt(countryId, 10)));
   if (search) conditions.push(ilike(citiesTable.name, `%${search}%`));
   if (name) conditions.push(ilike(citiesTable.name, `%${name}%`));

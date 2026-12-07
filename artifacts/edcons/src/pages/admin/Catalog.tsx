@@ -1,4 +1,5 @@
 import { TableRowActions } from "@/components/TableRowActions";
+import { CatalogFilterPanel, type CatalogFilterValues } from "@/components/catalog/CatalogFilterPanel";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { GradeValueInput } from "@/components/GpaInput";
 import { GradeCatalogPanel } from "@/components/GradeCatalogPanel";
@@ -747,8 +748,26 @@ function SortTh({ label, col, sort, onSort, className }: { label: string; col: s
 /* ═══════════════════════════════════════════════════════════
    COUNTRIES TAB
 ══════════════════════════════════════════════════════════ */
+function useCatalogFilterLanguage() {
+  const { lang } = useI18n();
+  const label = (en: string, tr: string) => lang === "tr" ? tr : en;
+  const presence = [
+    { value: "present", label: label("Present", "Var") },
+    { value: "missing", label: label("Missing", "Eksik") },
+  ];
+  return { label, presence };
+}
+
+function appendCatalogFilters(params: URLSearchParams, filters: CatalogFilterValues) {
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) params.set(key, value);
+  }
+  return params;
+}
+
 function CountriesTab() {
   const { t, lang } = useI18n();
+  const { label, presence } = useCatalogFilterLanguage();
   const { toast } = useToast();
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
@@ -764,6 +783,7 @@ function CountriesTab() {
   const [selectingAll, setSelectingAll] = useState(false);
   const [inheritUniversityTypes, setInheritUniversityTypes] = useState(true);
   const [countryUniversityTypes, setCountryUniversityTypes] = useState<string[]>([]);
+  const [advanced, setAdvanced] = useState<CatalogFilterValues>({});
 
   const [fName, setFName] = useState("");
   const [fCode, setFCode] = useState("");
@@ -771,16 +791,15 @@ function CountriesTab() {
   const dfName = useDebounce(fName);
   const dfCode = useDebounce(fCode);
 
+  const listParams = appendCatalogFilters(new URLSearchParams(), advanced);
+  if (dSearch) listParams.set("search", dSearch);
+  if (dfName) listParams.set("name", dfName);
+  if (dfCode) listParams.set("code", dfCode);
+  if (fStatus) listParams.set("status", fStatus);
   const { data } = useQuery({
-    queryKey: ["countries", page, dSearch, dfName, dfCode, fStatus],
-    queryFn: () => {
-      const params = new URLSearchParams({ page: String(page), limit: "50" });
-      if (dSearch) params.set("search", dSearch);
-      if (dfName) params.set("name", dfName);
-      if (dfCode) params.set("code", dfCode);
-      if (fStatus) params.set("status", fStatus);
-      return api(`/api/countries?${params.toString()}`);
-    },
+    queryKey: ["countries", listParams.toString(), page],
+    queryFn: () => api(`/api/countries?${listParams}&page=${page}&limit=50`),
+    placeholderData: undefined,
   });
   const countries: Country[] = data?.data ?? [];
   useOpenCatalogEntry("countries", countries, setForm);
@@ -886,23 +905,18 @@ function CountriesTab() {
   const total = data?.meta?.total ?? 0;
   const allMatchingSelected = total > 0 && selected.size >= total;
   const selectionScope = useRef("");
-  selectionScope.current = JSON.stringify([page, search, fName, fCode, fStatus]);
+  selectionScope.current = JSON.stringify([page, search, fName, fCode, fStatus, advanced]);
   async function selectAllMatching() {
     const scope = selectionScope.current;
     setSelectingAll(true);
     try {
-      const params = new URLSearchParams({ limit: "5000" });
-      if (dSearch) params.set("search", dSearch);
-      if (dfName) params.set("name", dfName);
-      if (dfCode) params.set("code", dfCode);
-      if (fStatus) params.set("status", fStatus);
-      const ids = await fetchAllIds(`/api/countries?${params.toString()}`);
+      const ids = await fetchAllIds(`/api/countries?${listParams}`);
       if (scope === selectionScope.current) setSelected(new Set(ids));
     } catch {} finally { setSelectingAll(false); }
   }
   async function runExport(onlySelected: boolean) {
     try {
-      let list = await fetchAllRows<Country>("/api/countries");
+      let list = await fetchAllRows<Country>(`/api/countries?${listParams}`);
       if (onlySelected) list = list.filter(c => selected.has(c.id));
       const rows = list.map((c: Country) => ({
         Name: c.name, "ISO Code": c.code, "Flag Emoji": c.flagEmoji ?? "",
@@ -952,6 +966,13 @@ function CountriesTab() {
         <Button onClick={() => setForm({ isActive: true })}><Plus className="h-4 w-4 mr-2" />{t("catalogPage.addCountry")}</Button>
       </div>
 
+      <CatalogFilterPanel values={advanced} onApply={next => { setAdvanced(next); setPage(1); setSelected(new Set()); }} fields={[
+        { key: "dialCodeState", label: label("Dial code", "Telefon kodu"), options: presence },
+        { key: "hero", label: label("Homepage hero", "Ana sayfa vitrininde"), options: [
+          { value: "visible", label: label("Visible", "Görünür") },
+          { value: "hidden", label: label("Hidden", "Gizli") },
+        ] },
+      ]} />
       <TableScrollArea label={t("adminCatalog.tabCountries")} className="rounded-lg border">
         <table className="w-full text-sm">
           <thead className="bg-muted/50">
@@ -1128,6 +1149,7 @@ function CountriesTab() {
 ══════════════════════════════════════════════════════════ */
 function CitiesTab() {
   const { lang: uiLanguage } = useUiLanguage();
+  const { label, presence } = useCatalogFilterLanguage();
   const { t } = useI18n();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -1149,6 +1171,7 @@ function CitiesTab() {
   const [bulkDelOpen, setBulkDelOpen] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [selectingAll, setSelectingAll] = useState(false);
+  const [advanced, setAdvanced] = useState<CatalogFilterValues>({});
 
   const [fName, setFName] = useState("");
   const [fStatus, setFStatus] = useState("");
@@ -1161,16 +1184,21 @@ function CitiesTab() {
   const countries: Country[] = countriesData?.data ?? [];
   const countryMap: Record<number, Country> = Object.fromEntries(countries.map(c => [c.id, c]));
 
+  const languageOptions = useQuery({
+    queryKey: ["catalog-options"],
+    queryFn: () => api("/api/catalog-options"),
+  });
+  const teachingLanguages = ((languageOptions.data?.grouped?.language ?? []) as CatalogOption[])
+    .filter(option => option.isActive).map(option => ({ value: option.value, label: option.value }));
+  const listParams = appendCatalogFilters(new URLSearchParams(), advanced);
+  if (dSearch) listParams.set("search", dSearch);
+  if (dfName) listParams.set("name", dfName);
+  if (filterCountry !== "all") listParams.set("countryId", filterCountry);
+  if (fStatus) listParams.set("status", fStatus);
   const { data } = useQuery({
-    queryKey: ["cities", page, dSearch, filterCountry, dfName, fStatus],
-    queryFn: () => {
-      const params = new URLSearchParams({ page: String(page), limit: "50" });
-      if (dSearch) params.set("search", dSearch);
-      if (dfName) params.set("name", dfName);
-      if (filterCountry !== "all") params.set("countryId", filterCountry);
-      if (fStatus) params.set("status", fStatus);
-      return api(`/api/cities?${params.toString()}`);
-    },
+    queryKey: ["cities", listParams.toString(), page],
+    queryFn: () => api(`/api/cities?${listParams}&page=${page}&limit=50`),
+    placeholderData: undefined,
   });
   const cities: City[] = data?.data ?? [];
   const openCity = useCallback(async (city: City) => {
@@ -1259,23 +1287,18 @@ function CitiesTab() {
   const total = data?.meta?.total ?? 0;
   const allMatchingSelected = total > 0 && selected.size >= total;
   const selectionScope = useRef("");
-  selectionScope.current = JSON.stringify([page, search, filterCountry, fName, fStatus]);
+  selectionScope.current = JSON.stringify([page, search, filterCountry, fName, fStatus, advanced]);
   async function selectAllMatching() {
     const scope = selectionScope.current;
     setSelectingAll(true);
     try {
-      const params = new URLSearchParams({ limit: "5000" });
-      if (dSearch) params.set("search", dSearch);
-      if (dfName) params.set("name", dfName);
-      if (filterCountry !== "all") params.set("countryId", filterCountry);
-      if (fStatus) params.set("status", fStatus);
-      const ids = await fetchAllIds(`/api/cities?${params.toString()}`);
+      const ids = await fetchAllIds(`/api/cities?${listParams}`);
       if (scope === selectionScope.current) setSelected(new Set(ids));
     } catch {} finally { setSelectingAll(false); }
   }
   async function runExport(onlySelected: boolean) {
     try {
-      const allCities = { data: await fetchAllRows<City>("/api/cities") };
+      const allCities = { data: await fetchAllRows<City>(`/api/cities?${listParams}`) };
       const cMap = Object.fromEntries(countries.map(c => [c.id, c]));
       let list = (allCities?.data ?? allCities ?? []) as City[];
       if (onlySelected) list = list.filter(c => selected.has(c.id));
@@ -1366,6 +1389,10 @@ function CitiesTab() {
         <Button onClick={() => { setForm({ isActive: true, transportModes: [] }); setExternalForm({}); setWeatherState(null); }}><Plus className="h-4 w-4 mr-2" />{t("catalogPage.addCity")}</Button>
       </div>
 
+      <CatalogFilterPanel values={advanced} onApply={next => { setAdvanced(next); setPage(1); setSelected(new Set()); }} fields={[
+        { key: "coordinates", label: label("Coordinates", "Koordinatlar"), options: presence },
+        { key: "teachingLanguage", label: label("Teaching language", "Eğitim dili"), options: teachingLanguages },
+      ]} />
       <TableScrollArea label={t("adminCatalog.tabCities")} className="rounded-lg border">
         <table className="w-full text-sm">
           <thead className="bg-muted/50">
@@ -1535,6 +1562,7 @@ function CitiesTab() {
 ══════════════════════════════════════════════════════════ */
 function UniversitiesTab() {
   const { lang: uiLanguage } = useUiLanguage();
+  const { label, presence } = useCatalogFilterLanguage();
   const { t } = useI18n();
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -1561,6 +1589,7 @@ function UniversitiesTab() {
   const [selectingAll, setSelectingAll] = useState(false);
   const [reminderPreview, setReminderPreview] = useState<any | null>(null);
   const [reminderPreviewLoading, setReminderPreviewLoading] = useState(false);
+  const [advanced, setAdvanced] = useState<CatalogFilterValues>({});
 
   // Column filters
   const [fName, setFName] = useState("");
@@ -1576,19 +1605,19 @@ function UniversitiesTab() {
   const { data: catOptsResp } = useQuery({ queryKey: ["catalog-options"], queryFn: () => api("/api/catalog-options") });
   const uniTypeOpts = ((catOptsResp as any)?.grouped?.university_type || []).filter((o: any) => o.isActive).map((o: any) => o.value);
 
+  const listParams = appendCatalogFilters(new URLSearchParams(), advanced);
+  if (!listParams.has("duplicates")) listParams.set("duplicates", catalogEntry("universities").sourceId ? "all" : "primary");
+  if (dSearch) listParams.set("search", dSearch);
+  if (dfName) listParams.set("name", dfName);
+  if (fCountry) listParams.set("country", fCountry);
+  if (dfCity) listParams.set("city", dfCity);
+  if (fType) listParams.set("type", fType);
+  if (dfQs) listParams.set("qs", dfQs);
+  if (fStatus) listParams.set("status", fStatus);
   const { data } = useQuery({
-    queryKey: ["universities", page, dSearch, dfName, fCountry, dfCity, fType, dfQs, fStatus],
-    queryFn: () => {
-      const params = new URLSearchParams({ page: String(page), limit: "30", summary: "1" });
-      if (dSearch) params.set("search", dSearch);
-      if (dfName) params.set("name", dfName);
-      if (fCountry) params.set("country", fCountry);
-      if (dfCity) params.set("city", dfCity);
-      if (fType) params.set("type", fType);
-      if (dfQs) params.set("qs", dfQs);
-      if (fStatus) params.set("status", fStatus);
-      return api(`/api/universities?${params.toString()}`);
-    },
+    queryKey: ["universities", listParams.toString(), page],
+    queryFn: () => api(`/api/universities?${listParams}&page=${page}&limit=30&summary=1`),
+    placeholderData: undefined,
   });
   const universities: University[] = data?.data ?? [];
   const totalPages = data?.meta?.totalPages ?? 1;
@@ -1652,26 +1681,18 @@ function UniversitiesTab() {
   const total = data?.meta?.total ?? 0;
   const allMatchingSelected = total > 0 && selected.size >= total;
   const selectionScope = useRef("");
-  selectionScope.current = JSON.stringify([page, search, fName, fCountry, fCity, fType, fQs, fStatus]);
+  selectionScope.current = JSON.stringify([page, search, fName, fCountry, fCity, fType, fQs, fStatus, advanced]);
   async function selectAllMatching() {
     const scope = selectionScope.current;
     setSelectingAll(true);
     try {
-      const params = new URLSearchParams({ limit: "5000", summary: "1" });
-      if (dSearch) params.set("search", dSearch);
-      if (dfName) params.set("name", dfName);
-      if (fCountry) params.set("country", fCountry);
-      if (dfCity) params.set("city", dfCity);
-      if (fType) params.set("type", fType);
-      if (dfQs) params.set("qs", dfQs);
-      if (fStatus) params.set("status", fStatus);
-      const ids = await fetchAllIds(`/api/universities?${params.toString()}`);
+      const ids = await fetchAllIds(`/api/universities?${listParams}&summary=1`);
       if (scope === selectionScope.current) setSelected(new Set(ids));
     } catch {} finally { setSelectingAll(false); }
   }
   async function runExport(onlySelected: boolean) {
     try {
-      let list = await fetchAllRows<University>("/api/universities");
+      let list = await fetchAllRows<University>(`/api/universities?${listParams}`);
       if (onlySelected) list = list.filter(u => selected.has(u.id));
       const rows = list.map((u: University) => ({
         Name: u.name, Country: u.country, City: u.city ?? "", Website: u.website ?? "",
@@ -1864,7 +1885,7 @@ function UniversitiesTab() {
       <div className={CATALOG_TOOLBAR}>
         <div className={CATALOG_SEARCH}>
           <Search className="absolute start-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          <Input placeholder={t("catalogPage.searchUniversities")} className="ps-8" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
+          <Input placeholder={t("catalogPage.searchUniversities")} className="ps-8" value={search} onChange={e => { setSearch(e.target.value); setPage(1); setSelected(new Set()); }} />
         </div>
         {canChangeUniversityStatus && selected.size > 0 && <>
           <Button variant="outline" size="sm" disabled={universityStatusBusy || selected.size > 5000} onClick={() => void changeUniversityStatus(true)} data-testid="university-bulk-activate"><Check className="h-4 w-4 me-2" />{t("common.active")} ({selected.size})</Button>
@@ -1883,6 +1904,17 @@ function UniversitiesTab() {
         <Button onClick={() => { setForm({ isActive: true, status: "open", applicationPeriods: [] }); setSelCountryId(null); }}><Plus className="h-4 w-4 mr-2" />{t("catalogPage.addUniversity")}</Button>
       </div>
 
+      <CatalogFilterPanel values={advanced} onApply={next => { setAdvanced(next); setPage(1); setSelected(new Set()); }} fields={[
+        { key: "duplicates", label: label("Duplicate records", "Mükerrer kayıtlar"), emptyLabel: label("Main catalogue", "Ana katalog"), options: [
+          { value: "review", label: label("Review duplicate groups", "Mükerrer grupları incele") },
+          { value: "all", label: label("Include every record", "Tüm kayıtları göster") },
+        ] },
+        { key: "activity", label: label("Record status", "Kayıt durumu"), options: [
+          { value: "active", label: t("common.active") }, { value: "inactive", label: t("common.inactive") },
+        ] },
+        { key: "logo", label: label("Logo", "Logo"), options: presence },
+        { key: "website", label: label("Website", "Web sitesi"), options: presence },
+      ]} />
       <TableScrollArea label={t("adminCatalog.tabUniversities")} className="rounded-lg border">
         <table className="w-full text-sm">
           <thead className="bg-muted/50">
@@ -2350,6 +2382,7 @@ function UniversitiesTab() {
 ══════════════════════════════════════════════════════════ */
 function ProgramsTab() {
   const { lang: uiLanguage } = useUiLanguage();
+  const { label } = useCatalogFilterLanguage();
   const { t } = useI18n();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -2373,12 +2406,20 @@ function ProgramsTab() {
   const [delAllInProgress, setDelAllInProgress] = useState(false);
   const [translationProgram, setTranslationProgram] = useState<Program | null>(null);
   const [generatingPdf, setGeneratingPdf] = useState<"selected" | "results" | null>(null);
+  const [advanced, setAdvanced] = useState<CatalogFilterValues>({});
 
   const { data: unisData } = useQuery({
     queryKey: ["university-options"],
     queryFn: () => api("/api/universities/options"),
   });
   const universities: UniversityOption[] = unisData?.data ?? [];
+  const { data: destinations } = useQuery({
+    queryKey: ["all-countries-cities"],
+    queryFn: () => api("/api/countries?limit=500"),
+  });
+  const destinationOptions = ((destinations?.data ?? []) as Country[]).map(country => ({
+    value: country.name, label: country.name,
+  }));
   const uniMap: Record<number, UniversityOption> = Object.fromEntries(universities.map(u => [u.id, u]));
   const { data: programPeriodsResp } = useQuery({
     queryKey: ["university-application-periods", form?.universityId],
@@ -2409,15 +2450,16 @@ function ProgramsTab() {
     if (fLanguage) params.set("language", fLanguage);
     if (fField) params.set("field", fField);
     if (fStatus !== "all") params.set("status", fStatus);
-    return params;
+    return appendCatalogFilters(params, advanced);
   }
 
   const { data } = useQuery({
-    queryKey: ["programs", page, dSearch, filterUni, dfName, fDegree, fLanguage, fField, fStatus],
+    queryKey: ["programs", page, dSearch, filterUni, dfName, fDegree, fLanguage, fField, fStatus, advanced],
     queryFn: () => {
       const params = programFilterParams(page, 30);
       return api(`/api/programs?${params.toString()}`);
     },
+    placeholderData: undefined,
   });
   const programs: Program[] = data?.data ?? [];
   useOpenCatalogEntry("programs", programs, setForm);
@@ -2530,7 +2572,7 @@ function ProgramsTab() {
   const total = data?.meta?.total ?? 0;
   const allMatchingSelected = total > 0 && selected.size >= total;
   const selectionScope = useRef("");
-  selectionScope.current = JSON.stringify([page, search, filterUni, fName, fDegree, fLanguage, fField, fStatus]);
+  selectionScope.current = JSON.stringify([page, search, filterUni, fName, fDegree, fLanguage, fField, fStatus, advanced]);
   async function selectAllMatching() {
     const scope = selectionScope.current;
     setSelectingAll(true);
@@ -3003,6 +3045,13 @@ function ProgramsTab() {
         <Button onClick={() => setForm({ isActive: true, currency: "USD" })}><Plus className="h-4 w-4 mr-2" />{t("catalogPage.addProgram")}</Button>
       </div>
 
+      <CatalogFilterPanel values={advanced} onApply={next => { setAdvanced(next); setPage(1); setSelected(new Set()); }} fields={[
+        { key: "country", label: label("Country", "Ülke"), options: destinationOptions },
+        { key: "intake", label: label("Intake", "Başlangıç dönemi"), options: activeOpts("intake").map(term => ({ value: term, label: term })) },
+        { key: "currency", label: label("Currency", "Para birimi"), options: [...new Set([...activeOpts("currency"), "USD", "EUR", "GBP", "TRY", "PLN", "CAD", "AED"])].map(code => ({ value: code, label: code })) },
+        { key: "tuitionMin", label: label("Minimum listed tuition", "En düşük liste ücreti"), number: true, requires: "currency" },
+        { key: "tuitionMax", label: label("Maximum listed tuition", "En yüksek liste ücreti"), number: true, requires: "currency" },
+      ]} />
       <TableScrollArea label={t("adminCatalog.tabPrograms")} className="rounded-lg border">
         <table className="w-full text-sm">
           <thead className="bg-muted/50">
@@ -3719,6 +3768,7 @@ type DeleteBlockedPayload = DeleteBlockedDocPayload | DeleteBlockedDegreePayload
 
 function OptionsTab() {
   const { lang: uiLanguage } = useUiLanguage();
+  const { label } = useCatalogFilterLanguage();
   const { t } = useI18n();
   const { toast } = useToast();
   const [activeCategory, setActiveCategory] = useState(() => {
@@ -3736,6 +3786,7 @@ function OptionsTab() {
   const [confirmDelete, setConfirmDelete] = useState<CatalogOption | null>(null);
   const [deleteBlocked, setDeleteBlocked] = useState<DeleteBlockedPayload | null>(null);
   const [orphanModalOpen, setOrphanModalOpen] = useState(false);
+  const [optionFilters, setOptionFilters] = useState<CatalogFilterValues>({});
   const qc = useQueryClient();
 
   const { data: optionsResp, isLoading } = useQuery({
@@ -3745,10 +3796,27 @@ function OptionsTab() {
 
   const grouped: Record<string, CatalogOption[]> = (optionsResp as any)?.grouped || {};
   const items = grouped[activeCategory] || [];
+  const optionSearch = (optionFilters.search ?? "").toLocaleLowerCase(uiLanguage);
+  const visibleItems = items.filter(item => {
+    if (optionFilters.activity && item.isActive !== (optionFilters.activity === "active")) return false;
+    return !optionSearch || [item.value, item.metadata?.label].some(value =>
+      typeof value === "string" && value.toLocaleLowerCase(uiLanguage).includes(optionSearch));
+  }).sort((a, b) => optionFilters.order === "name"
+    ? a.value.localeCompare(b.value, uiLanguage)
+    : a.sortOrder - b.sortOrder);
   const catMeta = OPTIONS_PANEL_CATEGORIES.find(c => c.key === activeCategory)!;
   const catLabel = t(catMeta.labelKey);
   const isPublicCatalog = activeCategory === "public_catalog";
   const isWeather = activeCategory === "weather";
+  const optionFilterPanel = <CatalogFilterPanel key={activeCategory} values={optionFilters} onApply={setOptionFilters} fields={[
+    { key: "search", label: label("Search options", "Seçeneklerde ara") },
+    { key: "activity", label: label("Status", "Durum"), options: [
+      { value: "active", label: t("common.active") }, { value: "inactive", label: t("common.inactive") },
+    ] },
+    { key: "order", label: label("Order", "Sıralama"), emptyLabel: label("Catalogue order", "Katalog sırası"), options: [
+      { value: "name", label: label("Name (A–Z)", "Ada göre (A–Z)") },
+    ] },
+  ]} />;
 
   async function handleAdd() {
     const trimmed = newValue.trim();
@@ -3849,7 +3917,13 @@ function OptionsTab() {
         ))}
       </div>
 
-      {activeCategory === "grading_systems" ? <GradeCatalogPanel /> : activeCategory === "exams" ? <ExamCatalogPanel /> : isPublicCatalog || isWeather ? (
+      {activeCategory === "grading_systems" || activeCategory === "exams" ? (
+        <div className="min-w-0 space-y-3">
+          {optionFilterPanel}
+          {activeCategory === "exams" ? <ExamCatalogPanel visibleIds={visibleItems.map(item => item.id)} />
+            : <GradeCatalogPanel visibleIds={visibleItems.map(item => item.id)} />}
+        </div>
+      ) : isPublicCatalog || isWeather ? (
         <div className="min-w-0 rounded-lg border p-3 sm:p-4">
           <div className="mb-4 border-b pb-3">
             <h3 className="flex items-center gap-2 text-sm font-semibold">
@@ -3926,11 +4000,14 @@ function OptionsTab() {
           </div>
         )}
 
+        <div className="p-3">{optionFilterPanel}</div>
         <div className="divide-y">
-          {items.length === 0 && !addMode && (
-            <p className="text-center text-muted-foreground text-sm py-8">{t("catalogPage.noOptionsYet")}</p>
+          {visibleItems.length === 0 && !addMode && (
+            <p className="text-center text-muted-foreground text-sm py-8">
+              {items.length ? label("No options match these filters", "Filtrelerle eşleşen seçenek yok") : t("catalogPage.noOptionsYet")}
+            </p>
           )}
-          {items.map((item, idx) => {
+          {visibleItems.map((item, idx) => {
             const isDoc = activeCategory === "documents";
             const docLabel = isDoc ? (item.metadata?.label || item.value) : item.value;
             const docIcon = isDoc ? (item.metadata?.icon || "📄") : null;

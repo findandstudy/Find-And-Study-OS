@@ -1,14 +1,15 @@
 import { Check, ChevronDown, Flag } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useState, type Ref } from "react";
 import { Command as CommandPrimitive } from "cmdk";
 import { useI18n } from "@/hooks/use-i18n";
 import type { useApplicantNationality } from "@/hooks/use-applicant-nationality";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList } from "@/components/ui/command";
 
-export function ApplicantNationalityFilter({ value, appearance = "panel" }: {
+export function ApplicantNationalityFilter({ value, appearance = "panel", triggerRef }: {
   value: ReturnType<typeof useApplicantNationality>;
   appearance?: "panel" | "public";
+  triggerRef?: Ref<HTMLButtonElement>;
 }) {
   const id = useId();
   const { t } = useI18n();
@@ -31,7 +32,7 @@ export function ApplicantNationalityFilter({ value, appearance = "panel" }: {
     </label>
     <Popover open={open && !disabled} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button id={id} type="button" role="combobox" aria-required="true" aria-expanded={open && !disabled}
+        <button ref={triggerRef} id={id} type="button" role="combobox" aria-required="true" aria-expanded={open && !disabled}
           aria-labelledby={`${id}-label`} aria-describedby={descriptionId} disabled={disabled} data-has-value={Boolean(value.code)}
           className={`flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70 ${value.code ? "border-primary/30 bg-primary/10 text-primary font-medium hover:bg-primary/15" : "border-input bg-background text-muted-foreground hover:bg-accent/50"}`}>
           <span className="truncate text-start">{selected?.name ?? (value.code || t("applicantSearch.allNationalities"))}</span>

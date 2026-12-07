@@ -226,6 +226,7 @@ function getInitialCourseFinderViewMode(): "grid" | "list" {
 
 export default function CourseFinder() {
   const applicantNationality = useApplicantNationality();
+  const nationalityTrigger = useRef<HTMLButtonElement>(null);
   const { lang: uiLanguage } = useUiLanguage();
   const { t, lang } = useI18n();
   const { user, hasAgentStaffPermission } = useAuth(true);
@@ -820,7 +821,7 @@ export default function CourseFinder() {
           </div>
 
           <div className="grid grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-            <ApplicantNationalityFilter value={applicantNationality} />
+            <ApplicantNationalityFilter value={applicantNationality} triggerRef={nationalityTrigger} />
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">{t("courseFinderPage.country")}</Label>
               <MultiSelectFilter
@@ -1077,7 +1078,21 @@ export default function CourseFinder() {
           </div>
         </div>
 
-        {!applicantNationality.ready ? <div role="status" className="rounded-2xl border bg-card p-8 text-center text-muted-foreground">{t("applicantSearch.explanation")}</div> : isPending && viewMode === "grid" ? (
+        {!applicantNationality.ready ? (
+          <div className="rounded-2xl border bg-card p-8 text-center">
+            <p role="status" className="text-sm text-muted-foreground">
+              {t(applicantNationality.context.isError ? "applicantSearch.error" : applicantNationality.context.isPending ? "common.loading" : "applicantSearch.explanation")}
+            </p>
+            {applicantNationality.context.isError ? (
+              <Button type="button" variant="outline" className="mt-3" onClick={() => void applicantNationality.context.refetch()}>{t("common.retry")}</Button>
+            ) : applicantNationality.context.isSuccess && !["student", "lead"].includes(applicantNationality.context.data.source) ? (
+              <Button type="button" className="mt-3" onClick={() => {
+                nationalityTrigger.current?.focus();
+                nationalityTrigger.current?.click();
+              }}>{t("applicantSearch.choose")}</Button>
+            ) : null}
+          </div>
+        ) : isPending && viewMode === "grid" ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {Array.from({ length: 6 }).map((_, i) => (
                 <div key={i} className="bg-card border rounded-2xl p-5 animate-pulse space-y-4">
