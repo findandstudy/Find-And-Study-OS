@@ -15,6 +15,12 @@ import {
 } from "./workPipelines";
 import { STAFF_ROLES } from "./roles";
 import { toE164 } from "./inbox/phone";
+import {
+  CRM_UAT_WHATSAPP_ACCOUNT,
+  CRM_UAT_WHATSAPP_TEMPLATE,
+  crmCampaignUatEnabled,
+  isWorkCampaignUatRecipient,
+} from "./inbox/crmCampaignUat";
 import { resolveApprovedZernioTemplate } from "./inbox/zernioTemplates";
 import {
   sendPipelineWhatsAppSnapshot,
@@ -106,7 +112,7 @@ export async function createWorkMessageCampaign(
     .digest("hex");
   const key = `work-manual:${actor.id}:${input.requestId}`;
   const preflight = await workTx(async (c, t) => {
-    await audience(c, t, actor, boardId, input.cards);
+    const rows = await audience(c, t, actor, boardId, input.cards);
     const template = (
       await c.query(
         "SELECT name,external_template_name,language FROM message_templates WHERE id=$1 AND is_active=true AND channel IN ('whatsapp','all') AND lower(approval_status)='approved'",
@@ -121,16 +127,25 @@ export async function createWorkMessageCampaign(
     ).rows[0];
     if (!template?.external_template_name || !account?.external_account_id)
       throw new WorkError(409, "Active approved template and sender required");
-    return { template, account };
+    const testAccount = account.external_account_id === CRM_UAT_WHATSAPP_ACCOUNT;
+    const testTemplate = template.external_template_name === CRM_UAT_WHATSAPP_TEMPLATE;
+    const isUat = testAccount || testTemplate;
+    if (isUat && (!testAccount || !testTemplate || !crmCampaignUatEnabled()
+      || !rows.every(({ document }) => isWorkCampaignUatRecipient(document)))) {
+      throw new WorkError(409, "Test campaigns require the staging test sender, template and recipients");
+    }
+    return { template, account, isUat };
   });
   // No database locks are held while checking provider-side approval.
-  const available = await verifyApproval({
-    externalAccountId: preflight.account.external_account_id,
-    templateName: preflight.template.external_template_name,
-    preferredLanguage: preflight.template.language,
-  });
-  if (!available.ok)
-    throw new WorkError(409, "Template not approved for selected sender");
+  if (!preflight.isUat) {
+    const available = await verifyApproval({
+      externalAccountId: preflight.account.external_account_id,
+      templateName: preflight.template.external_template_name,
+      preferredLanguage: preflight.template.language,
+    });
+    if (!available.ok)
+      throw new WorkError(409, "Template not approved for selected sender");
+  }
   return workTx(async (c, t) => {
     const rows = await audience(c, t, actor, boardId, input.cards, true);
     await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
@@ -174,6 +189,10 @@ export async function createWorkMessageCampaign(
         preflight.account.external_account_id
     )
       throw new WorkError(409, "Template or sender changed");
+    if (preflight.isUat && (!crmCampaignUatEnabled()
+      || !rows.every(({ document }) => isWorkCampaignUatRecipient(document)))) {
+      throw new WorkError(409, "Staging test recipients are required");
+    }
     const seen = new Set<string>();
     const recipients = rows.map((row, index) => {
       const phone = row.document.phone.trim().startsWith("+")

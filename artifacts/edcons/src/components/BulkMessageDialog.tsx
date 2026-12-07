@@ -202,10 +202,9 @@ function WhatsAppBulkMessageDialog({
     setLoading(true);
     setLoadError(null);
     setResult(null);
-    const crm = entityType !== "work";
     void Promise.all([
-      customFetch(crm ? "/api/message-templates?channel=whatsapp&activeOnly=true&campaign=crm" : "/api/message-templates?channel=whatsapp&activeOnly=true"),
-      customFetch(crm ? "/api/inbox/whatsapp-accounts?campaign=crm" : "/api/inbox/whatsapp-accounts"),
+      customFetch("/api/message-templates?channel=whatsapp&activeOnly=true&campaign=crm"),
+      customFetch("/api/inbox/whatsapp-accounts?campaign=crm"),
     ])
       .then(([response, accountResponse]: any[]) => {
         if (cancelled) return;
@@ -231,7 +230,7 @@ function WhatsAppBulkMessageDialog({
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [open, entityType]);
+  }, [open]);
 
   const filteredTemplates = useMemo(() => {
     const needle = query.trim().toLowerCase();

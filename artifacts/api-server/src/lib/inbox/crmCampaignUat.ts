@@ -17,3 +17,7 @@ export function isCrmCampaignUatRecipient(recipient: { email: string | null; pho
   return /^crm-uat-(lead|student|agent)@example\.invalid$/.test(recipient.email ?? "")
     && /^\+120255501\d{2}$/.test(recipient.phone ?? "");
 }
+
+export function isWorkCampaignUatRecipient(recipient: { email: string; phone: string }): boolean {
+  return recipient.email === "crm-uat-work@example.invalid" && recipient.phone === "+12025550194";
+}

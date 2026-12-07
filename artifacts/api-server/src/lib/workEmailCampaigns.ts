@@ -21,7 +21,13 @@ import {
   renderEmailVersionFields,
 } from "./notifications/emailTemplateLibrary";
 import { sanitizeContractTemplateHtml } from "./contractHtmlSanitizer";
-import { CRM_UAT_EMAIL_ACCOUNT, CRM_UAT_EMAIL_FROM, CRM_UAT_EMAIL_TEMPLATE } from "./inbox/crmCampaignUat";
+import {
+  CRM_UAT_EMAIL_ACCOUNT,
+  CRM_UAT_EMAIL_FROM,
+  CRM_UAT_EMAIL_TEMPLATE,
+  crmCampaignUatEnabled,
+  isWorkCampaignUatRecipient,
+} from "./inbox/crmCampaignUat";
 
 /** The static branded shell is sanitized once per batch. Each recipient body is
  * still sanitized AFTER escaped variable substitution, including URL checks.
@@ -178,7 +184,7 @@ export async function workEmailOptions(actor: WorkActor, boardId: string) {
     const board = await readWorkBoard(c, t, WP_UUID.parse(boardId), actor);
     if (board.document.archived)
       throw new WorkError(409, "Pipeline is archived");
-    return approvedCampaignEmailOptions(c);
+    return approvedCampaignEmailOptions(c, crmCampaignUatEnabled());
   });
 }
 
@@ -224,7 +230,11 @@ export async function createWorkEmailCampaign(
       input.templateVersionId,
       input.senderAccountId,
       input.senderRevision,
+      crmCampaignUatEnabled(),
     );
+    if (v.isUat && !rows.every(({ document }) => isWorkCampaignUatRecipient(document))) {
+      throw new WorkError(409, "Staging test recipients are required");
+    }
     const render=await prepareWorkEmailRenderer(v);
     const blocked = await c.query(
       "SELECT lower(email) AS email FROM external_contacts WHERE channel='email' AND is_blocked=true AND lower(email)=ANY($1::text[])",
