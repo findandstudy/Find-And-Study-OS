@@ -6,7 +6,7 @@ import { z } from "zod/v4";
 import XLSX from "xlsx";
 import { db, catalogOptionsTable, countriesTable, programsTable, universityApplicationPeriodsTable, universityContractsTable, universitiesTable, universityOnboardingTable, type UniversityOnboardingEntry } from "@workspace/db";
 import { partnerDetailsComplete, partnerDocumentKind, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeUploadTypes, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
-import { buildPartnerIntakeBlocks, incompletePartnerProcess, parsePartnerIntakeAnalysis, partnerIntakeAnalysisRevision, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeProgressKey, partnerIntakeVersion, partnerIntakeView, sameIntakeFinding } from "../lib/universityPartnerIntake";
+import { buildPartnerIntakeBlocks, incompletePartnerProcess, parsePartnerIntakeAnalysis, partnerIntakeAnalysisRevision, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeProgressKey, partnerIntakeVersion, partnerIntakeView, sameIntakeFinding, storedPartnerIntakeDocument } from "../lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../lib/universityPartnerOffice";
 import { parsePartnerProgramMapping, partnerProgramMappingBlocks, projectPartnerPrograms, readPartnerProgramSheets } from "../lib/universityPartnerPrograms";
 import { gradeRule } from "@workspace/api-zod/grades";
@@ -996,7 +996,11 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
   const signal = documentAiRequestSignal(req, res);
   try {
     let result: ReturnType<typeof parsePartnerIntakeAnalysis> = { findings: [] };
-    let programs: PartnerProgramRow[] | undefined;
+    const previous = storedPartnerIntakeDocument(ctx.entry);
+    // Programme IDs are used by saved edits and exceptions. A reread must not
+    // reassign those IDs when the provider returns a different row order.
+    const existingPrograms = previous?.programs?.length ? previous.programs : undefined;
+    let programs: PartnerProgramRow[] | undefined = existingPrograms;
     let state: "read" | "failed" = "read";
     try {
       await documentAiScheduler.run({ laneKey: "university-onboarding", connectionKey: plan.targets[0].connectionKey }, async () => {
@@ -1024,7 +1028,7 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
               // Known catalogue headers remain usable when AI mapping is unavailable.
             }
           }
-          programs = projectPartnerPrograms(id, sheets, mapping, kind !== "programs");
+          programs ??= projectPartnerPrograms(id, sheets, mapping, kind !== "programs");
           if (kind === "programs" || isCsv) {
             if (!programs.length) throw new Error("PARTNER_PROGRAM_SHEET_UNMAPPED");
             return;
@@ -1061,11 +1065,11 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
       const otherPrograms = view.programs?.filter(program => !program.id.startsWith(id + ":")).length ?? 0;
       if (otherPrograms + (programs?.length ?? 0) > 750) { programs = undefined; state = "failed"; }
       const { findings, programmes: _programmes, ...analysis } = result;
-      const replacement = { ...entry, baseline: JSON.stringify({ findings, state, programs }),
+      const replacement = { ...entry, baseline: JSON.stringify({ findings: state === "failed" && previous ? previous.findings : findings, state, programs }),
         ...(kind === "admissions" && state === "read" ? { partnerAnalysis: { ...analysis, revision: partnerIntakeAnalysisRevision } } : {}) };
       const entries = { ...row.entries, [key]: replacement };
       const savedProgress = entries[partnerIntakeProgressKey];
-      if (programs?.length && savedProgress && view.progress?.programsReviewed) {
+      if (programs?.length && !existingPrograms && savedProgress && view.progress?.programsReviewed) {
         entries[partnerIntakeProgressKey] = { ...savedProgress, value: JSON.stringify({ ...view.progress, programsReviewed: false }) };
       }
       // The row lock protects the private file entry. AI findings do not edit

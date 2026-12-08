@@ -38,6 +38,10 @@ type PartnerIntakeEntry = UniversityOnboardingEntry & {
 };
 type Entries = Record<string, PartnerIntakeEntry>;
 
+export function storedPartnerIntakeDocument(entry: UniversityOnboardingEntry) {
+  return entry.baseline ? documentResult.parse(JSON.parse(entry.baseline)) : null;
+}
+
 export function partnerIntakeMetadata(key: string) {
   return key === partnerIntakeKey || key === partnerIntakeProgressKey || (key.startsWith(partnerIntakeDocumentPrefix) &&
     z.uuid().safeParse(key.slice(partnerIntakeDocumentPrefix.length)).success);
@@ -60,7 +64,7 @@ export function partnerIntakeView(entries: Entries, submittedAt: Date | null): P
   for (const [key, entry] of Object.entries(entries)) {
     if (!key.startsWith(partnerIntakeDocumentPrefix) || !entry.document || !partnerIntakeMetadata(key)) continue;
     const id = key.slice(partnerIntakeDocumentPrefix.length);
-    const result = entry.baseline ? documentResult.parse(JSON.parse(entry.baseline)) : null;
+    const result = storedPartnerIntakeDocument(entry);
     const parsedKind = partnerDocumentKind.safeParse(entry.source.slice("partner-intake:".length));
     const kind = parsedKind.success && parsedKind.data === "gallery" && entry.document.type === partnerIntakeTypes.pdf
       ? "brochure" : parsedKind.success ? parsedKind.data : "admissions";
