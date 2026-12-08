@@ -61,7 +61,8 @@ export function partnerIntakeView(entries: Entries, submittedAt: Date | null): P
     const id = key.slice(partnerIntakeDocumentPrefix.length);
     const result = entry.baseline ? documentResult.parse(JSON.parse(entry.baseline)) : null;
     const parsedKind = partnerDocumentKind.safeParse(entry.source.slice("partner-intake:".length));
-    const kind = parsedKind.success ? parsedKind.data : "admissions";
+    const kind = parsedKind.success && parsedKind.data === "gallery" && entry.document.type === partnerIntakeTypes.pdf
+      ? "brochure" : parsedKind.success ? parsedKind.data : "admissions";
     const analysis = entry.partnerAnalysis;
     documents.push({ id, name: entry.document.name, bytes: entry.document.bytes, state: result?.state ?? "uploaded",
       kind, needsRefresh: result?.state === "read" && kind === "admissions" && !analysis || undefined });

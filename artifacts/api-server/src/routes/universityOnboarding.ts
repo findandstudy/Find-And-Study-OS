@@ -459,7 +459,7 @@ router.put(intakePath + "/documents", intakeUploads, authorizeIntakeUpload,
         storageKey = "/objects/university-onboarding/" + row.id + "/" + id;
         await store.overwriteObjectBuffer(storageKey, bytes, type);
         const saved = await persist(tx, row, { entries: { ...row.entries, [partnerIntakeDocumentPrefix + id]: {
-          value: digest, source: "partner-intake:" + kind, baseline: null, actor: "partner", actorId: null, draft: true,
+          value: digest, source: "partner-intake:" + (kind === "brochure" ? "gallery" : kind), baseline: null, actor: "partner", actorId: null, draft: true,
           document: { name, type, key: storageKey, bytes: bytes.length },
         } } });
         await audit(tx, null, row.universityId, "university_partner_intake_document_added", 1);
@@ -495,7 +495,7 @@ router.get(intakePath + "/media/:documentId", endpoint(async (req, res) => {
     check(!row.submittedAt, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
     const entry = row.entries[partnerIntakeDocumentPrefix + id];
     check(entry?.document && ((entry.source === "partner-intake:logo" || entry.source === "partner-intake:gallery") &&
-      ["image/jpeg", "image/png"].includes(entry.document.type) || entry.source === "partner-intake:brochure" && entry.document.type === partnerIntakeTypes.pdf),
+      ["image/jpeg", "image/png"].includes(entry.document.type) || entry.source === "partner-intake:gallery" && entry.document.type === partnerIntakeTypes.pdf),
       404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
     return entry.document;
   });
