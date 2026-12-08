@@ -90,3 +90,14 @@ test("unsupported programme IDs, stale exam modifications and mismatched scales 
   manual.languageExams!.exams[0].minimum = "5.5–6.0";
   assert.equal(linkPartnerCatalogueOption(manual, catalogue, "language:0", toefl.id), null);
 });
+
+test("a stated prior diploma selects its own catalogue document without inheriting the applied-for study level", () => {
+  const options = [...catalogue.documents, { id: 5, value: "diploma_certificate", label: "Diploma Certificate" },
+    { id: 7, value: "bachelors_certificate", label: "Bachelor’s Certificate" }];
+  const resolved = viewWithPartnerCatalogue({ ...view, suggestedDocuments: [
+    { ...source, scope: "master", code: "diploma", name: "Notarized general secondary education diploma copy" },
+    { ...source, scope: "master", code: "diploma", name: "Notarized bachelor’s degree diploma copy" },
+    { ...source, scope: "master", code: "diploma", name: "Diploma" },
+  ] }, { ...catalogue, documents: options });
+  assert.deepEqual(resolved.suggestedDocuments?.map(row => row.optionId), [5, 7, undefined]);
+});

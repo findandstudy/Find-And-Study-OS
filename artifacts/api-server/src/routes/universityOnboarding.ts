@@ -610,7 +610,8 @@ router.post(protectedPath + "/partner-intake/catalog-match", endpoint(async (req
     check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
     const details = linkPartnerCatalogueOption(view.details, catalogue, input.key, input.optionId);
     check(details, 422, "ONBOARDING_INVALID_CATALOG_OPTION");
-    await persist(tx, row, { entries: { ...row.entries, [partnerIntakeKey]: { ...row.entries[partnerIntakeKey], partnerDetails: details } } });
+    const entry = { ...row.entries[partnerIntakeKey], partnerDetails: details };
+    await persist(tx, row, { entries: { ...row.entries, [partnerIntakeKey]: entry } });
     await audit(tx, ctx.actor.id, ctx.universityId, "university_partner_catalogue_option_matched", 1);
   });
   res.status(204).end();

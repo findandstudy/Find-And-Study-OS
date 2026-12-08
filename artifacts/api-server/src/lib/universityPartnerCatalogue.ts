@@ -1,13 +1,31 @@
 import { scoreValid } from "@workspace/api-zod/exams";
 import {
-  catalogueExam, catalogueGrade, catalogueProgrammeFields, matchCatalogueChoice, partnerProgramKeys,
+  catalogueExam, catalogueGrade, catalogueProgrammeFields, catalogueText, matchCatalogueChoice, partnerProgramKeys,
   type PartnerAcademicExam, type PartnerCatalogue, type PartnerCatalogueReview, type PartnerExamChoice, type PartnerGradeRule, type PartnerIntakeDetails,
   type PartnerIntakeView, type PartnerProgramKey, type PartnerProgramRow, type PartnerRequiredDocument,
 } from "@workspace/api-zod/university-partner-intake";
 
+function academicDocumentCode(name: string) {
+  const title = catalogueText(name);
+  const transcript = /\b(transcript|record of grades|marks sheet)\b/.test(title);
+  const diploma = /\b(diploma|certificate|degree)\b/.test(title);
+  if (!transcript && !diploma) return undefined;
+  // A level printed next to the document is distinct from the level applied for.
+  if (/\b(bachelor|bachelors)\b/.test(title)) return transcript ? "bachelors_transcript" : "bachelors_certificate";
+  if (/\b(master|masters)\b/.test(title)) return transcript ? "masters_transcript" : "masters_certificate";
+  if (/\b(high school|secondary education|secondary school)\b/.test(title)) return transcript ? "diploma_transcript" : "diploma_certificate";
+  return undefined;
+}
+
 function matchedDocument<T extends PartnerRequiredDocument>(row: T, catalogue: PartnerCatalogue): T {
+  const aliases: Record<string, string> = { recommendation: "lor", language_certificate: "ielts_pte_gre_gmat_toefl_duolingo" };
+  const academic = academicDocumentCode(row.name);
+  const legacy = row.code && aliases[row.code];
   const option = row.optionId ? catalogue.documents.find(choice => choice.id === row.optionId) :
-    (matchCatalogueChoice(catalogue.documents, row.name) ?? (row.code ? matchCatalogueChoice(catalogue.documents, row.code) : undefined));
+    (matchCatalogueChoice(catalogue.documents, row.name) ??
+      (academic ? matchCatalogueChoice(catalogue.documents, academic) : undefined) ??
+      (row.code ? matchCatalogueChoice(catalogue.documents, row.code) : undefined) ??
+      (legacy ? matchCatalogueChoice(catalogue.documents, legacy) : undefined));
   return option ? { ...row, optionId: option.id, code: option.value } : row;
 }
 
