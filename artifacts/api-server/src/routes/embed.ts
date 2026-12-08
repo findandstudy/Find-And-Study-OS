@@ -8,6 +8,13 @@ import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { normalizeEmbedEnquiryMessage } from "../lib/embedEnquiryMessage";
 import { canIssueFirstPartyEmbedToken } from "../lib/firstPartyEmbedPolicy";
+import {
+  embedMeasurementPage,
+  registeredEmbedMeasurementOrigin,
+  signEmbedMeasurementContext,
+  verifyEmbedMeasurementOrigin,
+  type EmbedMeasurementContext,
+} from "../lib/embedMeasurementOrigin";
 import express, { Router, type IRouter, json } from "express";
 import crypto from "crypto";
 import { parse as parseJavaScript } from "acorn";
@@ -625,6 +632,33 @@ function getBaseUrl(req: any): string {
   const proto = req.get("x-forwarded-proto") || req.protocol || "https";
   const host = req.get("x-forwarded-host") || req.get("host") || "";
   return `${proto}://${host}`;
+}
+
+function readEmbedAttribution(req: express.Request, widget: typeof embedWidgetsTable.$inferSelect) {
+  const body = req.body;
+  if (typeof body?.embedMeasurementToken !== "string" || !body.embedMeasurementToken) return null;
+  try {
+    const requestOrigin = req.get("origin");
+    if (requestOrigin && requestOrigin !== new URL(getBaseUrl(req)).origin) return null;
+    const origin = verifyEmbedMeasurementOrigin(getEmbedSigningSecret(), body.embedMeasurementToken, widget.slug, widget.allowedDomains);
+    if (!origin) return null;
+    const sourcePageUrl = embedMeasurementPage(origin, body.sourcePageUrl);
+    if (!sourcePageUrl) return null;
+    const utm = (value: unknown) => typeof value === "string" ? value.trim().slice(0, 100) || null : null;
+    return {
+      origin,
+      sourcePageUrl,
+      utmSource: utm(body.utmSource),
+      utmMedium: utm(body.utmMedium),
+      utmCampaign: utm(body.utmCampaign),
+      utmTerm: utm(body.utmTerm),
+      utmContent: utm(body.utmContent),
+      ga4: sanitizeGa4AnalyticsContext(body),
+    };
+  } catch {
+    // A missing signing key or optional measurement context must not block intake.
+    return null;
+  }
 }
 
 const VALID_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
@@ -1802,7 +1836,7 @@ router.post("/public/embed/:slug/lead", embedLeadSubmitLimiter, embedLeadJson, a
   }
   setEmbedCors(res, widget, origin);
 
-  const { firstName, lastName, email, phone, countryCode, message, programName, universityName, sourcePageUrl, utmSource, utmMedium, utmCampaign, utmTerm, utmContent, gaClientId, gaSessionId, gaCapturedAt, _hp } = req.body;
+  const { firstName, lastName, email, phone, countryCode, message, programName, universityName, _hp } = req.body;
   if (_hp) { res.json({ success: true, leadId: null, created: false }); return; }
 
   if (!firstName || !lastName || !email) {
@@ -1823,6 +1857,7 @@ router.post("/public/embed/:slug/lead", embedLeadSubmitLimiter, embedLeadJson, a
   }
 
   const s = (v: any, max: number) => v ? String(v).slice(0, max) : null;
+  const attribution = readEmbedAttribution(req, widget);
 
   try {
     const partnerExtras = await widgetPartnerExtras(widget.agentId);
@@ -1847,16 +1882,16 @@ router.post("/public/embed/:slug/lead", embedLeadSubmitLimiter, embedLeadJson, a
         ...(widget.mode === "lead_form" ? { notes: normalizeEmbedEnquiryMessage(message) } : {}),
         interestedProgram: s(programName, 255),
         interestedUniversity: s(universityName, 255),
-        sourcePageUrl: s(sourcePageUrl, 500),
-        utmSource: s(utmSource, 100),
-        utmMedium: s(utmMedium, 100),
-        utmCampaign: s(utmCampaign, 100),
-        utmTerm: s(utmTerm, 100),
-        utmContent: s(utmContent, 100),
+        sourcePageUrl: attribution?.sourcePageUrl ?? null,
+        utmSource: attribution?.utmSource ?? null,
+        utmMedium: attribution?.utmMedium ?? null,
+        utmCampaign: attribution?.utmCampaign ?? null,
+        utmTerm: attribution?.utmTerm ?? null,
+        utmContent: attribution?.utmContent ?? null,
       },
       extras: partnerExtras,
     });
-    const ga4Context = sanitizeGa4AnalyticsContext({ gaClientId, gaSessionId, gaCapturedAt });
+    const ga4Context = attribution?.ga4;
     if (ga4Context) {
       await db.update(leadsTable).set({
         educationData: sql`
@@ -1982,7 +2017,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
   setEmbedCors(res, widget, origin);
 
   if (await rejectInvalidExamScores(res, req.body)) return;
-  const { firstName, lastName, email, phone, countryCode, nationality, desiredLevel, desiredProgram, preferredUniversity, message, programId, programName, universityName, sourcePageUrl, utmSource, utmMedium, utmCampaign, utmTerm, utmContent, _hp, documents, documentSessionToken, documentLabels, aiExtractedData, motherName, fatherName, gender, dateOfBirth, passportNumber, passportIssueDate, passportExpiry, address, addressCity, postalCode, highSchool, graduationYear, gpa, languageScore } = req.body;
+  const { firstName, lastName, email, phone, countryCode, nationality, desiredLevel, desiredProgram, preferredUniversity, message, programId, programName, universityName, _hp, documents, documentSessionToken, documentLabels, aiExtractedData, motherName, fatherName, gender, dateOfBirth, passportNumber, passportIssueDate, passportExpiry, address, addressCity, postalCode, highSchool, graduationYear, gpa, languageScore } = req.body;
 
   if (_hp) { res.json({ success: true }); return; }
 
@@ -2027,8 +2062,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
   // widget can surface an inline error.
   if (rejectInvalidPhone(res, pn(phone, countryCode, 50))) return;
 
-  let sourceWebsite: string | null = null;
-  try { sourceWebsite = origin || (req.headers.referer ? new URL(req.headers.referer as string).origin : null) || null; } catch {}
+  const attribution = readEmbedAttribution(req, widget);
 
   const s = (v: any, max: number) => v ? String(v).slice(0, max) : null;
   const resolvedInterestedLevel = await resolveProgramInterestedLevel(programId, desiredLevel);
@@ -2147,13 +2181,13 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
       programId: programId ? parseInt(String(programId), 10) : null,
       programName: s(programName, 255),
       universityName: s(universityName, 255),
-      sourceWebsite,
-      sourcePageUrl: s(sourcePageUrl, 500),
-      utmSource: s(utmSource, 100),
-      utmMedium: s(utmMedium, 100),
-      utmCampaign: s(utmCampaign, 100),
-      utmTerm: s(utmTerm, 100),
-      utmContent: s(utmContent, 100),
+      sourceWebsite: attribution?.origin ?? null,
+      sourcePageUrl: attribution?.sourcePageUrl ?? null,
+      utmSource: attribution?.utmSource ?? null,
+      utmMedium: attribution?.utmMedium ?? null,
+      utmCampaign: attribution?.utmCampaign ?? null,
+      utmTerm: attribution?.utmTerm ?? null,
+      utmContent: attribution?.utmContent ?? null,
       leadId: lead.id,
       aiExtractedData: aiExtractedData || null,
       documentCount: validDocs.length,
@@ -3500,7 +3534,17 @@ async function renderEmbedWidget(req: express.Request, res: express.Response, wi
     localeFromPublicUrl(req.headers.referer),
     req.headers["accept-language"],
   );
-  let html = generateWidgetHTML(slug, baseUrl, widget, docMeta, dialCodes, widgetLocale, preview);
+  let measurement: EmbedMeasurementContext | null = null;
+  const parentMeasurementOrigin = registeredEmbedMeasurementOrigin(req.get("referer"), widget.allowedDomains);
+  const destination = req.get("sec-fetch-dest");
+  if (!preview && parentMeasurementOrigin && (!destination || destination === "iframe") && checkEmbedAccess(widget, req.query.t as string | undefined)) {
+    try {
+      measurement = signEmbedMeasurementContext(getEmbedSigningSecret(), slug, parentMeasurementOrigin);
+    } catch {
+      // Form rendering still works if measurement is unavailable.
+    }
+  }
+  let html = generateWidgetHTML(slug, baseUrl, widget, docMeta, dialCodes, widgetLocale, preview, measurement);
     // SAFETY GUARD (widget fragility): strip control chars the HTML parser rewrites, which
     // can corrupt the inline widget <script> - a stray NUL (U+0000) becomes U+FFFD and yields
     // a "Range out of order in character class" SyntaxError that blanks the whole widget.
@@ -3535,6 +3579,7 @@ router.get("/public/embed/embed.js", async (_req, res): Promise<void> => {
 
 function generateEmbedScript(baseUrl: string): string {
   return `(function(){
+  var iframeOrigin = new URL(${JSON.stringify(baseUrl)}).origin;
   var containers = document.querySelectorAll('[data-edcons-widget]');
   containers.forEach(function(el) {
     var slug = el.getAttribute('data-edcons-widget');
@@ -3640,7 +3685,7 @@ function generateEmbedScript(baseUrl: string): string {
           parentViewportHeight: window.innerHeight || document.documentElement.clientHeight || 0,
           iframeTop: getIframeTop(),
           iframeHeight: rect.height
-        }, '*');
+        }, iframeOrigin);
       }catch(e){}
     }
     function scheduleSendViewport(){
@@ -3705,7 +3750,7 @@ function generateEmbedScript(baseUrl: string): string {
       }, 1500);
     }
     window.addEventListener('message', function(e) {
-      if (e.source !== iframe.contentWindow) return;
+      if (e.source !== iframe.contentWindow || e.origin !== iframeOrigin) return;
       var d = e.data;
       if (!d || d.slug !== slug) return;
       if (d.type === 'edcons-resize') {
@@ -4276,7 +4321,7 @@ export function generateChatbotWidgetHTML(
 </html>`;
 }
 
-function generateWidgetHTML(slug: string, baseUrl: string, widget: any, docMeta: Record<string, DocCatalogEntry>, dialCodes: [string, string, string][] = [], locale: EmbedChatLocale = "en", preview = false): string {
+export function generateWidgetHTML(slug: string, baseUrl: string, widget: any, docMeta: Record<string, DocCatalogEntry>, dialCodes: [string, string, string][] = [], locale: EmbedChatLocale = "en", preview = false, measurement: EmbedMeasurementContext | null = null): string {
   const theme = sanitizeTheme(widget.theme);
   const primaryColor = theme.primaryColor || "#2563eb";
   const secondaryColor = theme.secondaryColor || "#1e40af";
@@ -4776,6 +4821,8 @@ var searchDebounce=null;
 var userFilters={};
 var parentViewport=null;
 var parentOrigin=(function(){try{return document.referrer?new URL(document.referrer).origin:''}catch(e){return''}})();
+var measurement=${JSON.stringify(measurement)};
+var measurementOrigin=window.parent!==window&&measurement&&measurement.origin===parentOrigin?measurement.origin:'';
 var analyticsContext=null;
 var sourceContext=null;
 var modalElements=null;
@@ -6320,24 +6367,26 @@ function ewBuildLeadPayload(){
     programName:formProgram?formProgram.name:null,
     universityName:formProgram?formProgram.universityName:null
   };
-  // The trusted host page provides its real URL and campaign parameters via
-  // postMessage. Cross-origin iframe rules prevent direct parent.location reads.
+  ewSetLeadAttribution(p);
+  return p;
+}
+function ewSetLeadAttribution(p){
+  if(!measurementOrigin)return;
+  p.embedMeasurementToken=measurement.token;
   if(sourceContext){
     p.sourcePageUrl=sourceContext.sourcePageUrl;
     ['utmSource','utmMedium','utmCampaign','utmTerm','utmContent'].forEach(function(k){if(sourceContext[k])p[k]=sourceContext[k]});
-  }else{
-    p.sourcePageUrl=window.location.href;
   }
   if(analyticsContext){
     p.gaClientId=analyticsContext.clientId;
     if(analyticsContext.sessionId)p.gaSessionId=analyticsContext.sessionId;
     p.gaCapturedAt=analyticsContext.capturedAt;
   }
-  return p;
 }
 function ewNotifyLeadSubmitted(){
+  if(!measurementOrigin)return;
   try{
-    window.parent.postMessage({type:'edcons-lead-submitted',slug:SLUG,leadId:leadId,created:leadWasCreated},parentOrigin||'*');
+    window.parent.postMessage({type:'edcons-lead-submitted',slug:SLUG,created:leadWasCreated},measurementOrigin);
   }catch(e){}
 }
 // Fire-and-forget early lead capture. Never blocks or navigates; the
@@ -6616,14 +6665,7 @@ function handleFormSubmit(e){
     data.programName=formProgram.name;
     data.universityName=formProgram.universityName;
   }
-  try{data.sourcePageUrl=window.parent.location.href}catch(ex){data.sourcePageUrl=window.location.href}
-  var utmMap={utm_source:'utmSource',utm_medium:'utmMedium',utm_campaign:'utmCampaign',utm_term:'utmTerm',utm_content:'utmContent'};
-  try{
-    var search=window.location.search;
-    try{search=window.parent.location.search}catch(ex){}
-    var params=new URLSearchParams(search);
-    Object.keys(utmMap).forEach(function(k){var v=params.get(k);if(v)data[utmMap[k]]=v});
-  }catch(ex){}
+  ewSetLeadAttribution(data);
   var docPayload=ewBuildDocumentPayload();
   if(aiResult)data.aiExtractedData=aiResult;
   if(leadId)data.leadId=leadId;
@@ -6890,9 +6932,9 @@ if(ro){
 
 window.addEventListener('message',function(e){
   var d=e.data;
-  if(e.source!==window.parent||!d||d.slug!==SLUG)return;
-  if(parentOrigin&&e.origin!==parentOrigin)return;
+  if(window.parent===window||e.source!==window.parent||!d||typeof d!=='object'||d.slug!==SLUG)return;
   if(d.type==='edcons-viewport'){
+    if(parentOrigin&&e.origin!==parentOrigin)return;
     parentViewport={
       parentScrollY:d.parentScrollY||0,
       parentViewportHeight:d.parentViewportHeight||0,
@@ -6901,6 +6943,8 @@ window.addEventListener('message',function(e){
     };
     if(modalElements)repositionModal();
     ewPositionNationalityMenu();
+  }else if(!measurementOrigin||e.origin!==measurementOrigin){
+    return;
   }else if(d.type==='edcons-analytics-context'){
     var cid=String(d.clientId||'').trim();
     var sid=String(d.sessionId||'').trim();
@@ -6913,8 +6957,8 @@ window.addEventListener('message',function(e){
     var page=String(d.sourcePageUrl||'').trim();
     try{
       var parsed=new URL(page);
-      if(parsed.origin===parentOrigin){
-        sourceContext={sourcePageUrl:page.slice(0,500)};
+      if(parsed.origin===measurementOrigin&&!parsed.username&&!parsed.password){
+        sourceContext={sourcePageUrl:(parsed.origin+parsed.pathname).slice(0,500)};
         ['utmSource','utmMedium','utmCampaign','utmTerm','utmContent'].forEach(function(k){
           var value=String(d[k]||'').trim();
           if(value)sourceContext[k]=value.slice(0,100);
@@ -6924,7 +6968,9 @@ window.addEventListener('message',function(e){
   }
 });
 
-try{window.parent.postMessage({type:'edcons-analytics-request',slug:SLUG},parentOrigin||'*');}catch(e){}
+if(measurementOrigin){
+  try{window.parent.postMessage({type:'edcons-analytics-request',slug:SLUG},measurementOrigin);}catch(e){}
+}
 init();
 })();
 </script>
