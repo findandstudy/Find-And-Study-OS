@@ -84,9 +84,11 @@ export async function resolveDocumentAiPlan(input:ResolveInput){
 
 export async function executeDocumentAi(input:ResolveInput&{
   plan:Awaited<ReturnType<typeof resolveDocumentAiPlan>>["plan"];blocks:unknown;maxTokens?:number;consentHash?:string;
+  attemptTimeoutMs?:number;
   authorize:()=>Promise<void>;signal?:AbortSignal;syntheticAllowed?:()=>boolean;purpose?:"university-onboarding";
 }){
-  return runApprovedDocumentAi({plan:input.plan,blocks:input.blocks,maxTokens:input.maxTokens,consentHash:input.consentHash,signal:input.signal,
+  return runApprovedDocumentAi({plan:input.plan,blocks:input.blocks,maxTokens:input.maxTokens,consentHash:input.consentHash,
+    signal:input.signal,attemptTimeoutMs:input.attemptTimeoutMs,
     loadApiKey:loadDocumentAiApiKey,
     authorizeAttempt:async(target)=>{
       const stagingOnboarding=input.purpose==="university-onboarding"&&input.scope==="staff"&&isStagingOnboardingDocumentAiEnabled(process.env);

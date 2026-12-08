@@ -7,6 +7,8 @@ import {
 const MAX_RESPONSE_BYTES = 262_144;
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 10 * 1024 * 1024;
+const DEFAULT_ATTEMPT_TIMEOUT_MS = 40_000;
+const MAX_ATTEMPT_TIMEOUT_MS = 90_000;
 const mime = z.enum(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"]);
 const blockSchema = z.discriminatedUnion("type", [
   z.object({ type:z.literal("text"), text:z.string().min(1).max(262_144) }).strict(),
@@ -117,12 +119,15 @@ async function send(target:DocumentAiTarget,blocks:DocumentAiBlock[],maxTokens:n
 /** Caller must revalidate current flow policy and consent before EVERY attempt. */
 export async function runApprovedDocumentAi(input:{
   plan:Plan;consentHash?:string;blocks:unknown;maxTokens?:number;signal?:AbortSignal;
+  attemptTimeoutMs?:number;
   authorizeAttempt:(target:DocumentAiTarget,policyHash:string)=>Promise<void>;
   loadApiKey:(target:DocumentAiTarget)=>Promise<string>;
   fetcher?:typeof fetch;
 }):Promise<DocumentAiResult>{
   const blocks=validateBlocks(input.blocks),targets=consentedDocumentAiTargets(input.plan,input.consentHash);
   const maxTokens=z.number().int().min(256).max(32000).parse(input.maxTokens??2048);
+  const attemptTimeoutMs=z.number().int().min(DEFAULT_ATTEMPT_TIMEOUT_MS).max(MAX_ATTEMPT_TIMEOUT_MS)
+    .parse(input.attemptTimeoutMs??DEFAULT_ATTEMPT_TIMEOUT_MS);
   const total=AbortSignal.timeout(120_000);
   for(let i=0;i<targets.length;i++){
     const target=documentAiTargetSchema.parse(targets[i]);
@@ -132,7 +137,7 @@ export async function runApprovedDocumentAi(input:{
     const apiKey=await input.loadApiKey(target);
     if(typeof apiKey!=="string"||!apiKey.trim()||apiKey.length>4096||/[\r\n]/.test(apiKey))throw new DocumentAiFailure("CONNECTION");
     await input.authorizeAttempt(target,input.plan.hash);
-    const signals=[total,AbortSignal.timeout(40_000),...(input.signal?[input.signal]:[])];
+    const signals=[total,AbortSignal.timeout(attemptTimeoutMs),...(input.signal?[input.signal]:[])];
     const signal=AbortSignal.any(signals);
     if(signal.aborted)throw new DocumentAiFailure("CANCELLED");
     try{return {...await send(target,blocks,maxTokens,apiKey,signal,input.fetcher??fetch),usedFallback:i>0};}

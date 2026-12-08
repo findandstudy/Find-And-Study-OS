@@ -26,6 +26,7 @@ import { invalidatePublicWebDiscoveryCache } from "../lib/publicWebDiscoveryRead
 import { appendOnboardingWorkbook, readOnboardingWorkbook } from "../lib/universityOnboardingWorkbook";
 import { isSetupPreviewMetadataKey, setupDocumentId, setupDocumentLimit, setupDocumentPrefix, setupPreviewDraft, setupPreviewEnabled, setupPreviewEntryKey, setupPreviewSchool, setupPreviewSchoolId, setupPreviewVersion } from "../lib/universitySetupPreview";
 import { assertDocumentAiActorCurrent, documentAiRequestSignal, executeDocumentAi, loadDocumentAiApiKey, resolveDocumentAiPlan } from "../lib/documentAiRuntime";
+import { DocumentAiFailure } from "../lib/documentAiPolicy";
 import { documentAiScheduler } from "../lib/aiLaneScheduler";
 import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
 import { loadDocumentBytes } from "../lib/documentBytes";
@@ -322,6 +323,7 @@ function partnerIntakeEnabled() {
 }
 
 const intakePath = publicPath + "/partner-intake";
+const partnerAdmissionAnalysisTimeoutMs = 90_000;
 const intakeUploads = rateLimit({ windowMs, limit: 30, standardHeaders: true, legacyHeaders: false,
   store: new PgRateLimitStore(windowMs, "university-partner-intake-upload"), keyGenerator: getRateLimitIp });
 const intakeReads = rateLimit({ windowMs, limit: 25, standardHeaders: true, legacyHeaders: false,
@@ -1047,7 +1049,8 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
           pages = inspection[0];
         }
         const response = await executeDocumentAi({ ...onboardingAiConfiguration, purpose: "university-onboarding", plan, signal,
-          maxTokens: 6500, blocks: buildPartnerIntakeBlocks(document.type, loaded.buffer, text),
+          maxTokens: 6500, attemptTimeoutMs: partnerAdmissionAnalysisTimeoutMs,
+          blocks: buildPartnerIntakeBlocks(document.type, loaded.buffer, text),
           authorize: async () => { await db.transaction(tx => authorized(tx, false)); },
         });
         result = parsePartnerIntakeAnalysis(response.text, pages);
@@ -1058,6 +1061,8 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
     } catch (error) {
       if (error instanceof OnboardingError || signal.aborted) throw error;
       state = "failed";
+      const reason = error instanceof DocumentAiFailure ? error.code : error instanceof z.ZodError || error instanceof SyntaxError ? "INVALID_OUTPUT" : "DOCUMENT_READ";
+      console.warn("University partner admissions document could not be read", { reason, documentType: ctx.document.type });
     }
     const revision = await db.transaction(async tx => {
       const { row, entry } = await authorized(tx, true);

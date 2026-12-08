@@ -73,6 +73,21 @@ test("caller cancellation cannot trigger a backup",async()=>{
  await assert.rejects(runApprovedDocumentAi({...fixture.input,signal:controller.signal}),error=>error instanceof DocumentAiFailure&&error.code==="CANCELLED"&&error.message==="AI_DOCUMENT_UNAVAILABLE");assert.equal(calls,1);
 });
 
+test("an extended admissions read stays inside the total timeout without changing other reads", async context => {
+ const timeouts:number[]=[];
+ context.mock.method(AbortSignal,"timeout",(ms:number)=>{
+  timeouts.push(ms);
+  return new AbortController().signal;
+ });
+ const fixture = {
+  plan, blocks, authorizeAttempt:async()=>{}, loadApiKey:async()=>"test-secret", fetcher:async()=>json(anthropic),
+ };
+ await runApprovedDocumentAi({...fixture,attemptTimeoutMs:90_000});
+ await runApprovedDocumentAi(fixture);
+ await assert.rejects(runApprovedDocumentAi({...fixture,attemptTimeoutMs:90_001}));
+ assert.deepEqual(timeouts,[120_000,90_000,120_000,40_000]);
+});
+
 test("overlong block arrays are rejected before item validation or credential access",async()=>{
  let touched=false;
  const huge=new Array(100_000);Object.defineProperty(huge,0,{get(){touched=true;throw new Error("must not inspect item");}});
