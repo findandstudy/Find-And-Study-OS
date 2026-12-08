@@ -27,8 +27,10 @@ import type {
   SubmitProfile,
   SubmitFiles,
   SubmitResult,
+  PortalBlockedReason,
   LoginOpts,
 } from "../../types.js";
+import { PortalSubmissionBlockedError } from "../../types.js";
 import { launchPortal, logger } from "../../browser.js";
 import { getAssetSigningSecret } from "../../assetSigningSecret.js";
 import {
@@ -81,6 +83,7 @@ import {
   fetchProgramCatalog,
   installSpaAuthCapture,
   mintSupabaseBearer,
+  verifySitSession,
   seedSpaSession,
   sitCanAuthWithoutPage,
   fetchProgramIds,
@@ -177,6 +180,7 @@ export interface SitStudentResult {
    * update webhook).
    */
   createdViaWebhook: boolean;
+  blockedReason?: PortalBlockedReason;
   detail?: string;
 }
 
@@ -2004,7 +2008,7 @@ async function performLogin(page: Page, creds: ResolvedCreds): Promise<void> {
       "[sit] login failed — still on /auth/login (wrong credentials or captcha)",
     );
   }
-  logger.info("[sit] login successful -> " + page.url());
+  logger.info("[sit] Login form completed; verifying the portal session");
 }
 
 /**
@@ -2109,83 +2113,35 @@ export const sitAdapter: SitAdapter = {
     if (!sitCanAuthWithoutPage(creds)) {
       await sleep(session.page, 2500);
     }
-    if (await mintSupabaseBearer(session.page, creds).catch(() => false)) {
-      logger.info("[sit] auth: token hazır (UI login yok)");
-      return session;
-    }
-
-    // LAST RESORT: no token could be obtained (e.g. anon apikey unobtainable).
-    // Attempt the UI login ONCE — fail-fast on captcha, honoring a short cooldown
-    // so a captcha'd batch does not hammer the login form (no tight-loop retry).
-    if (Date.now() < sitUiLoginCooldownUntil) {
-      await session.close().catch(() => {});
-      throw new Error(
-        "[sit] token alınamadı ve UI login cooldown aktif (captcha/rate-limit) — atlanıyor",
-      );
-    }
-    logger.warn("[sit] token alınamadı — son çare UI login deneniyor");
     try {
-      await performLogin(session.page, creds);
-    } catch (err) {
-      sitUiLoginCooldownUntil = Date.now() + SIT_UI_LOGIN_COOLDOWN_MS;
+      if (!await mintSupabaseBearer(session.page, creds).catch(() => false)) {
+        if (Date.now() < sitUiLoginCooldownUntil) {
+          throw new PortalSubmissionBlockedError("auth_failed", "SIT giriş bekleme süresi etkin.");
+        }
+        try {
+          await performLogin(session.page, creds);
+        } catch {
+          sitUiLoginCooldownUntil = Date.now() + SIT_UI_LOGIN_COOLDOWN_MS;
+          throw new PortalSubmissionBlockedError("auth_failed", "SIT giriş denemesi doğrulanamadı.");
+        }
+        await mintSupabaseBearer(session.page, creds).catch(() => false);
+      }
+      await this.ensureLoggedIn(session);
+      return session;
+    } catch (error) {
       await session.close().catch(() => {});
-      throw err;
+      throw error;
     }
-    await mintSupabaseBearer(session.page, creds).catch(() => false);
-    return session;
   },
 
-  /**
-   * Ensure a usable Supabase Bearer before an operation. Token-first: reuses or
-   * refreshes the process-cached session (no UI login, no captcha). Uses
-   * the credentials bound during login, so concurrent SIT submissions cannot
-   * clear each other's process-level override. Falls back to the UI login only
-   * as a last resort.
-   */
+  /** Confirm the current session with a read before a portal operation. */
   async ensureLoggedIn(session: AdapterSession): Promise<void> {
     const page = session.page;
-    installSpaAuthCapture(page); // idempotent — safe if login() already armed it
     const creds = portalSessionCreds(session, PORTAL_KEY);
-
-    // Token-first — reuse/refresh the cached session. Cache hit = no network.
-    if (await mintSupabaseBearer(page, creds).catch(() => false)) {
-      // Seed the minted Supabase session into the page's localStorage so the UI
-      // wizard (student-detail / document upload) boots authenticated instead of
-      // bouncing to the captcha'd /auth/login. This is the PRIMARY path to a
-      // usable SPA session — no form login, no captcha. Non-fatal.
-      await seedSpaSession(page, creds).catch(() => false);
-      return;
+    const blocked = await verifySitSession(page, creds);
+    if (blocked) {
+      throw new PortalSubmissionBlockedError(blocked, "SIT oturumu salt okunur sorguyla doğrulanamadı.");
     }
-
-    // LAST RESORT — could not obtain a token; fall back to the UI login ONCE
-    // (honoring the captcha cooldown), then re-mint.
-    if (Date.now() < sitUiLoginCooldownUntil) {
-      logger.warn(
-        "[sit] ensureLoggedIn: token yok ve UI login cooldown aktif — atlanıyor",
-      );
-      return;
-    }
-    logger.warn("[sit] ensureLoggedIn: token alınamadı — son çare UI login");
-    if (!SIT_LOGIN.loginUrlMarker.test(page.url())) {
-      await page
-        .goto(SIT_URLS.base + SIT_URLS.studentsPath, {
-          waitUntil: "domcontentloaded",
-          timeout: 60_000,
-        })
-        .catch(() => {});
-      await sleep(page, 2000);
-    }
-    if (SIT_LOGIN.loginUrlMarker.test(page.url())) {
-      try {
-        await performLogin(page, creds);
-      } catch (err) {
-        sitUiLoginCooldownUntil = Date.now() + SIT_UI_LOGIN_COOLDOWN_MS;
-        throw err;
-      }
-    }
-    await mintSupabaseBearer(page, creds).catch(() => false);
-    // Seed the SPA session even on the last-resort UI-login path, so the wizard
-    // boots authenticated on subsequent navigations.
     await seedSpaSession(page, creds).catch(() => false);
   },
 
@@ -2220,6 +2176,7 @@ export const sitAdapter: SitAdapter = {
         created: false,
         alreadyExists: false,
         createdViaWebhook: false,
+        blockedReason: existing.reason ?? "dedup_unverified",
         detail: "öğrenci oluşturulamadı: mükerrer kontrolü doğrulanamadı",
       };
     }
@@ -2232,6 +2189,7 @@ export const sitAdapter: SitAdapter = {
         created: false,
         alreadyExists: false,
         createdViaWebhook: false,
+        blockedReason: "dedup_unverified",
         detail: `öğrenci kimliği çelişkili: ${existing.fields.join(",")}`,
       };
     }
@@ -3741,7 +3699,15 @@ export const sitAdapter: SitAdapter = {
         detail: `Başvuru seviyesi eksik veya desteklenmiyor: "${profile.level || "(boş)"}"`,
       };
     }
-    const catalog = await fetchProgramCatalog(page, allowedUni, level);
+    const catalogResult = await fetchProgramCatalog(page, allowedUni, level);
+    if (!catalogResult.ok) {
+      return {
+        ...base,
+        blockedReason: catalogResult.failure.code,
+        detail: "SIT program kataloğu doğrulanamadı.",
+      };
+    }
+    const catalog = catalogResult.data;
 
     // Diagnostic: persist the freshly-fetched live catalog so it can be
     // inspected offline (psql) without re-triggering a login/scrape. Never
@@ -3974,6 +3940,7 @@ export const sitAdapter: SitAdapter = {
       );
       return {
         ...base,
+        blockedReason: dedup.reason,
         detail: `başvuru oluşturulamadı: mükerrer kontrolü (dedup) doğrulanamadı ("${matched.name}")`,
       };
     }
@@ -4036,6 +4003,7 @@ export const sitAdapter: SitAdapter = {
       }
       return {
         ...base,
+        blockedReason: "submission_unconfirmed",
         detail:
           `başvuru oluşturulamadı: webhook create başarısız ("${matched.name}") — ` +
           webhookResult.detail,
@@ -4070,6 +4038,15 @@ export const sitAdapter: SitAdapter = {
       files,
       effectiveSubmit,
     );
+    if (student.blockedReason || (effectiveSubmit && !student.studentId)) {
+      return {
+        submitted: false,
+        alreadyExists: false,
+        programMissing: false,
+        blockedReason: student.blockedReason ?? "submission_unconfirmed",
+        detail: student.detail ?? "SIT öğrenci kaydı doğrulanamadı.",
+      };
+    }
 
     // NOTE: photo + document uploads now happen INSIDE createStudent, at create
     // time, via the "Add Student" wizard's file-choosers — SIT's detail Documents
@@ -4098,17 +4075,8 @@ export const sitAdapter: SitAdapter = {
             : "başvuru oluşturulmadı"),
     ].join(" · ");
 
-    const result: SubmitResult = {
-      alreadyExists: app.alreadyExists,
-      submitted: app.submitted,
-      programMissing: app.programMissing,
-      detail,
-    };
-    if (app.externalRef) result.externalRef = app.externalRef;
-    if (app.requestedProgram) result.requestedProgram = app.requestedProgram;
-    if (app.availablePrograms) result.availablePrograms = app.availablePrograms;
-    if (app.resolution) result.resolution = app.resolution;
-    logger.info("[sit] submit " + JSON.stringify(result));
-    return result;
+    logger.info(`[sit] submit: submitted=${app.submitted} programMissing=${app.programMissing} blockedReason=${app.blockedReason ?? "none"}`);
+    const { studentId: _studentId, ...result } = app;
+    return { ...result, detail };
   },
 };

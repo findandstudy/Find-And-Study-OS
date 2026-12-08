@@ -59,11 +59,6 @@ export async function writebackResult(
   failureEvidence?: PortalRunEvidence | null,
 ): Promise<void> {
   const result = runResult?.result ?? null;
-  const { submissionStatus, stageKey } = resolveWritebackTarget(
-    result,
-    runResult?.meta,
-  );
-
   // ----- 1. Load submission to get applicationId --------------------------
   const [sub] = await db
     .select({
@@ -80,6 +75,10 @@ export async function writebackResult(
     console.error(`[writeback] Submission ${submissionId} not found`);
     return;
   }
+  const { submissionStatus, stageKey } = resolveWritebackTarget(
+    result,
+    { ...runResult?.meta, dryRun: sub.mode !== "real" || runResult?.meta.dryRun === true },
+  );
 
   // A provider commitment is deliberately separate from the mutable local
   // status enum. Dry runs never set it. Once set, migration 0095 makes the
@@ -89,7 +88,7 @@ export async function writebackResult(
   const providerCommitted =
     sub.mode === "real" &&
     sub.submissionAction === "submit" &&
-    (result?.submitted === true || result?.alreadyExists === true);
+    (submissionStatus === "submitted" || submissionStatus === "already_exists");
 
   // ----- 2. Update portal_submissions -------------------------------------
   // If workerId is provided we guard with locked_by = workerId so that a
@@ -116,17 +115,17 @@ export async function writebackResult(
       screenshotUrls: runResult?.screenshotUrls ?? [],
       // Persist the portal-assigned reference (e.g. Topkapı success-page uuid)
       // only when present so a later non-submitted run never clobbers it.
-      ...(result?.externalRef ? { externalRef: result.externalRef } : {}),
+      ...(!result?.blockedReason && result?.externalRef ? { externalRef: result.externalRef } : {}),
       ...(providerCommitted && sub.providerCommittedAt === null
         ? { providerCommittedAt: new Date() }
         : {}),
       // Structured quota-full context (Phase 2) → meta jsonb. Only set on
       // programFull so other flows never clobber the meta column.
-      ...(result?.programFull
+      ...(submissionStatus === "program_full"
         ? {
             meta: {
-              requestedProgram: result.requestedProgram,
-              openPrograms:     result.openPrograms,
+              requestedProgram: result?.requestedProgram,
+              openPrograms:     result?.openPrograms,
               reason:           "Kontenjan dolu",
               detectedAt:       new Date().toISOString(),
             },
@@ -135,7 +134,7 @@ export async function writebackResult(
       // Program-not-in-dropdown context → meta jsonb. Only set when the dropdown
       // was reached (availablePrograms non-empty) so the orchestrator can
       // supersede; other flows never clobber the meta column.
-      ...(result?.programMissing &&
+      ...(submissionStatus === "program_missing" && result?.programMissing &&
       result.resolution === "not_in_dropdown" &&
       (result.availablePrograms?.length ?? 0) > 0
         ? {
@@ -199,7 +198,7 @@ export async function writebackResult(
   // university number by itself. Only explicit proof-bearing evidence may
   // populate the Application tab; conflicting values are preserved.
   if (
-    sub.applicationId &&
+    sub.mode === "real" && sub.applicationId &&
     (submissionStatus === "submitted" || submissionStatus === "already_exists") &&
     result?.verifiedApplicationNumber
   ) {
@@ -241,7 +240,7 @@ export async function writebackResult(
   }
 
   // ----- 4. Best-effort application stage update --------------------------
-  if (stageKey && sub.applicationId) {
+  if (stageKey && sub.applicationId && sub.mode === "real") {
     try {
       const [stageRow] = await db
         .select({ key: pipelineStagesTable.key })

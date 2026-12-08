@@ -37,11 +37,12 @@ ARG APP_GID=10042
 # pinned Debian base's signed repositories; never download a browser at boot.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
-       ca-certificates chromium fontconfig fonts-liberation \
+       ca-certificates chromium fontconfig fonts-liberation ghostscript \
        fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
   && fc-cache -f \
   && test -x /usr/bin/chromium \
   && chromium --version \
+  && gs --version \
   && rm -rf /var/lib/apt/lists/*
 RUN install -d -o root -g root -m 0755 "${COREPACK_HOME}" \
   && corepack enable \

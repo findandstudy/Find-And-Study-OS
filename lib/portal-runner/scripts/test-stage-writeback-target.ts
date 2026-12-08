@@ -61,13 +61,13 @@ test("SWT4: other adapters retain their established quota behavior", () => {
   );
 });
 
-test("SWT5: structural quota result wins over dry-run status", () => {
+test("SWT5: a dry run reports quota without changing the application stage", () => {
   assert.deepEqual(
     resolveWritebackTarget(result({ programFull: true }), {
       adapterKey: "altinbas",
       dryRun: true,
     }),
-    { submissionStatus: "program_full", stageKey: "quota_full" },
+    { submissionStatus: "program_full", stageKey: null },
   );
 });
 
@@ -84,5 +84,24 @@ test("SWT7: thrown worker error takes precedence over adapter detail", () => {
   assert.equal(
     resolveWritebackError(failed, "failed", "browser crashed"),
     "browser crashed",
+  );
+});
+
+test("Blocked portal reads retain CRM stage and cannot count as a successful dry run", () => {
+  for (const dryRun of [false, true]) {
+    const rejected = result({
+      blockedReason: "auth_failed",
+      programMissing: true,
+      detail: "Session could not be verified",
+    });
+    assert.deepEqual(resolveWritebackTarget(rejected, { dryRun }), { submissionStatus: "failed", stageKey: null });
+    assert.equal(resolveWritebackError(rejected, "failed"), "auth_failed: Session could not be verified");
+  }
+});
+
+test("Verified missing catalog is reported in a dry run with the CRM stage preserved", () => {
+  assert.deepEqual(
+    resolveWritebackTarget(result({ programMissing: true }), { dryRun: true }),
+    { submissionStatus: "program_missing", stageKey: null },
   );
 });

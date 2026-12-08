@@ -1,38 +1,8 @@
-// ---------------------------------------------------------------------------
-// SIT portal — READ-ONLY GraphQL client
-//
-// SIT exposes a GraphQL endpoint at POST /api/graphql (Supabase pg_graphql over
-// Zoho-synced tables). We use it for read-only lookups (idempotency + catalog)
-// AND to CREATE the application record via the `InsertApplication` mutation
-// (insertIntozoho_applicationsCollection) — replacing the brittle UI "Add
-// Application" flow. Student creation still goes through the "Add Student" UI
-// wizard. Mutations run in REAL mode only; DRY never calls them.
-//
-// AUTH: a session cookie alone is not enough — SIT (Laravel/axios SPA) also
-// wants the `X-XSRF-TOKEN` header echoed from the XSRF-TOKEN cookie and, when
-// present, an `Authorization: Bearer` token the app keeps in web storage. The
-// symptom of the missing header/token is a 200 response with `data: null`
-// (never surfaced as an auth error), which used to be logged as "shape
-// mismatch — null". `collectAuth` gathers both (XSRF from the browser context
-// cookie jar, bearer from local/sessionStorage) and we send them via TWO
-// transports, tried in order until one returns usable data:
-//   1) page.request.post + the auth headers + Origin/Referer — CORS-immune and
-//      the transport we KNOW reaches the server (it returned 200 in prod); the
-//      only thing it lacked before was the XSRF/bearer headers.
-//   2) an in-page window.fetch (credentials:"include") to a RELATIVE path so it
-//      is always same-origin — the SPA-faithful fallback if (1) is rejected. A
-//      cross-origin ABSOLUTE URL here is what made the earlier in-page fetch
-//      throw and silently fall back to a cookie-only request.
-//
-// Every response is validated with zod and narrowed to a typed shape; on any
-// network error, GraphQL error, or shape mismatch the helpers return null/[]
-// so the adapter can fall back to scanning the UI (graceful degradation —
-// the live schema may evolve). Diagnostics log the HTTP status, whether the
-// XSRF/bearer credentials were attached, any GraphQL `errors`, and the
-// PII-redacted response STRUCTURE so a real auth/schema problem is visible.
-// ---------------------------------------------------------------------------
-
+// Read-only SIT GraphQL client for session, catalog and duplicate checks.
+// Actual submissions use separate guarded webhook operations.
 import { z } from "zod";
+import { classifySitGraphqlReply, type SitGraphqlReply } from "./graphqlReply.js";
+import type { PortalBlockedReason } from "../../types.js";
 import type { Page } from "playwright-core";
 import { logger } from "../../browser.js";
 import { fold } from "../../programMatch.js";
@@ -80,22 +50,6 @@ const JWT_RE = /^ey[\w-]+\.[\w-]+\.[\w-]+$/;
 const capturedBearerByPage = new WeakMap<Page, string>();
 const capturedAnonKeyByPage = new WeakMap<Page, string>();
 const captureInstalledPages = new WeakSet<Page>();
-// The FULL Supabase session JSON from the password grant (access_token +
-// refresh_token + expires_at + user …). Retained ONLY to inject into a
-// throwaway probe page so the SPA authenticates and fires its REAL /api/graphql
-// requests, which we capture to learn the exact query this route expects. Held
-// in memory, keyed weakly by page; NEVER logged.
-const capturedSessionByPage = new WeakMap<Page, Record<string, unknown>>();
-// The SPA's OWN /api/graphql request bodies, captured PASSIVELY during natural
-// navigation (keyed by operationName so each distinct op is kept once). This is
-// the most reliable source of the route's real query shape — no session
-// injection needed — because the SPA fires these itself after login.
-const capturedRealGqlByPage = new WeakMap<Page, Map<string, string>>();
-// Guards the one-shot real-request capture (per page).
-const graphqlCaptureAttempted = new WeakSet<Page>();
-// Guards the one-shot pg_graphql introspection log (per page).
-const introspectionLogged = new WeakSet<Page>();
-
 // Matches "Bearer <jwt>" and captures the bare JWT (group 1).
 const BEARER_JWT_RE = /^bearer\s+(ey[\w-]+\.[\w-]+\.[\w-]+)\s*$/i;
 
@@ -117,25 +71,12 @@ export function installSpaAuthCapture(page: Page): void {
         const key = req.headers()["apikey"];
         if (typeof key === "string" && key) capturedAnonKeyByPage.set(page, key);
       }
-      // (a) Bearer from the SPA's own graphql calls (fallback source) AND the
-      //     request BODY (query+variables+operationName) so we can learn the
-      //     exact shape this Zoho-backed route expects. Deduped by op.
-      if (url.includes(GRAPHQL_PATH)) {
+      // Bearer from the SPA's GraphQL request, in memory only.
+      const portalUrl = new URL(url);
+      if (portalUrl.origin === new URL(SIT_URLS.base).origin && portalUrl.pathname === GRAPHQL_PATH) {
         const authz = req.headers()["authorization"];
-        const m = typeof authz === "string" ? authz.match(BEARER_JWT_RE) : null;
-        if (m) capturedBearerByPage.set(page, m[1]);
-        if (req.method() === "POST") {
-          const b = req.postData();
-          if (b) {
-            let store = capturedRealGqlByPage.get(page);
-            if (!store) {
-              store = new Map<string, string>();
-              capturedRealGqlByPage.set(page, store);
-            }
-            const op = extractOperationName(b) ?? `#${store.size}`;
-            if (!store.has(op)) store.set(op, b);
-          }
-        }
+        const bearer = typeof authz === "string" ? authz.match(BEARER_JWT_RE) : null;
+        if (bearer) capturedBearerByPage.set(page, bearer[1]);
       }
     } catch {
       /* header read failed — ignore, other requests may still be captured */
@@ -167,46 +108,6 @@ async function resolveAnonKey(page: Page): Promise<string | null> {
   return key ?? capturedAnonKeyByPage.get(page) ?? null;
 }
 
-/**
- * Log the login-page state (URL + storage/cookie KEY NAMES only, plus a
- * screenshot to /tmp) when auth fails, so we can see WHERE the adapter is and
- * whether it is authenticated — WITHOUT ever logging any secret value.
- */
-async function logSitLoginDiagnostics(page: Page): Promise<void> {
-  try {
-    const info = await page
-      .evaluate(() => {
-        let lsKeys: string[] = [];
-        try {
-          lsKeys = Object.keys(window.localStorage);
-        } catch {
-          /* access denied */
-        }
-        let cookieKeys: string[] = [];
-        try {
-          cookieKeys = document.cookie
-            .split(";")
-            .map((x) => x.trim().split("=")[0])
-            .filter(Boolean);
-        } catch {
-          /* access denied */
-        }
-        return { lsKeys, cookieKeys };
-      })
-      .catch(() => ({ lsKeys: [] as string[], cookieKeys: [] as string[] }));
-    logger.warn(
-      `[sit:auth] tanı — sayfa: ${page.url()}; localStorage anahtarları: [${
-        info.lsKeys.join(", ") || "yok"
-      }]; cookie anahtarları: [${info.cookieKeys.join(", ") || "yok"}]`,
-    );
-    await page
-      .screenshot({ path: "/tmp/sit-login-state.png" })
-      .catch(() => {});
-  } catch {
-    /* diagnostics are best-effort */
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Process-level Supabase session cache — SINGLE-SESSION REUSE.
 //
@@ -234,7 +135,7 @@ interface CachedSitSession {
   refreshToken?: string;
   /** Absolute expiry (ms since epoch); 0 when the grant did not report one. */
   expiresAtMs: number;
-  /** Raw grant body — kept ONLY for probe-page injection; never logged. */
+  /** Raw grant body — used to initialize the browser session; never logged. */
   raw?: Record<string, unknown>;
 }
 const sitSessionByAccount = new Map<string, CachedSitSession>();
@@ -596,18 +497,7 @@ export async function getSitAccessToken(
   );
 }
 
-/**
- * PRIMARY auth path — ensure a Supabase Bearer is available for the given page,
- * delegating to the process-level token manager (getSitAccessToken). Stores the
- * token in capturedBearerByPage (so collectAuth picks it up as the primary
- * Bearer) plus the full grant body in capturedSessionByPage (for the throwaway
- * probe page that learns the route's real query shape). The process cache makes
- * this idempotent without trusting a page's older captured bearer: a long-lived
- * page may still hold an expired token after another page refreshes the shared
- * session. Non-fatal — on any failure it logs diagnostics (never a secret) and
- * returns false so the caller falls back to the passive capture / storage read /
- * UI scan.
- */
+/** Attach the configured account's bearer to this browser page's read client. */
 export async function mintSupabaseBearer(
   page: Page,
   creds: { user: string; password: string },
@@ -617,14 +507,10 @@ export async function mintSupabaseBearer(
 
   const token = await getSitAccessToken(creds, page, forceRefresh);
   if (!token) {
-    await logSitLoginDiagnostics(page);
+    logger.warn("[sit:auth] Bearer unavailable");
     return false;
   }
   capturedBearerByPage.set(page, token);
-  // Keep the FULL session so we can inject it into a probe page and learn the
-  // route's real GraphQL query shape. Never logged.
-  const cached = sitSessionByAccount.get(creds.user.toLowerCase());
-  if (cached?.raw) capturedSessionByPage.set(page, cached.raw);
   return true;
 }
 
@@ -693,176 +579,6 @@ export async function seedSpaSession(
       }`,
     );
     return false;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// One-shot diagnostic — learn the route's REAL GraphQL query shape.
-//
-// Our own /api/graphql calls return HTTP 200 `{"data":null}` even with a valid
-// Bearer + apikey: auth is fine, but the query/operationName/variables we send
-// don't match what this (Zoho-backed) route expects. To discover the exact
-// shape, inject the minted Supabase session into a THROWAWAY probe page so the
-// SPA authenticates, navigate it to a data page, and capture the SPA's own
-// /api/graphql POST bodies (query + variables + operationName). Bodies are
-// logged PII-masked (rawForLog). Runs at most once per page and only touches a
-// separate page, so it never disturbs the main submission flow. Best-effort.
-// ---------------------------------------------------------------------------
-function extractOperationName(body: string): string | null {
-  try {
-    const parsed = JSON.parse(body) as {
-      operationName?: unknown;
-      query?: unknown;
-    };
-    if (typeof parsed.operationName === "string" && parsed.operationName) {
-      return parsed.operationName;
-    }
-    if (typeof parsed.query === "string") {
-      const m = parsed.query.match(/\b(?:query|mutation)\s+(\w+)/);
-      if (m) return m[1];
-    }
-  } catch {
-    /* not JSON — no operation name */
-  }
-  return null;
-}
-
-// Log each DISTINCT captured /api/graphql body once (PII-masked), so the real
-// student-search / program-listing queries are visible for reuse.
-function logRealGqlBodies(source: string, bodies: Iterable<string>): void {
-  const seen = new Set<string>();
-  for (const body of bodies) {
-    const op = extractOperationName(body) ?? "?";
-    if (seen.has(op)) continue;
-    seen.add(op);
-    logger.info(
-      `[sit:graphql] capture(${source}): REAL request op=${op} body=${rawForLog(
-        body,
-        900,
-      )}`,
-    );
-    if (seen.size >= 8) break;
-  }
-}
-
-async function captureRealGraphqlOnce(page: Page): Promise<void> {
-  if (graphqlCaptureAttempted.has(page)) return;
-  graphqlCaptureAttempted.add(page);
-
-  // PRIMARY — the SPA's OWN /api/graphql requests observed passively during
-  // natural navigation (installSpaAuthCapture). No injection needed; if the SPA
-  // already fired requests after login, this is the true query shape verbatim.
-  const passive = capturedRealGqlByPage.get(page);
-  if (passive && passive.size > 0) {
-    logRealGqlBodies("passive", passive.values());
-    return;
-  }
-
-  // FALLBACK — inject the minted session into a throwaway probe page so the SPA
-  // authenticates, then capture the /api/graphql requests it fires.
-  const session = capturedSessionByPage.get(page);
-  if (!session) {
-    logger.warn(
-      "[sit:graphql] capture: no SPA request seen passively and no minted session to inject — cannot learn real query shape",
-    );
-    return;
-  }
-
-  let probe: Page | null = null;
-  try {
-    probe = await page.context().newPage();
-    await probe.addInitScript(
-      ([key, value]) => {
-        try {
-          window.localStorage.setItem(key as string, value as string);
-        } catch {
-          /* storage blocked */
-        }
-      },
-      [`sb-${SUPABASE_PROJECT_REF}-auth-token`, JSON.stringify(session)] as [
-        string,
-        string,
-      ],
-    );
-
-    const captured: string[] = [];
-    probe.on("request", (req) => {
-      try {
-        if (req.url().includes(GRAPHQL_PATH) && req.method() === "POST") {
-          const b = req.postData();
-          if (b) captured.push(b);
-        }
-      } catch {
-        /* postData read failed — ignore */
-      }
-    });
-
-    await probe
-      .goto(SIT_URLS.base + SIT_URLS.studentsPath, {
-        waitUntil: "networkidle",
-        timeout: 30_000,
-      })
-      .catch(() => {});
-    // Give any late XHRs a moment to fire.
-    await probe.waitForTimeout(2_500).catch(() => {});
-
-    if (captured.length === 0) {
-      logger.warn(
-        "[sit:graphql] capture: authed probe fired NO /api/graphql POST — session injection may not have authenticated the SPA",
-      );
-      return;
-    }
-    logRealGqlBodies("probe", captured);
-  } catch (e) {
-    logger.warn(
-      `[sit:graphql] capture: hata ${
-        e instanceof Error ? e.message : String(e)
-      }`,
-    );
-  } finally {
-    if (probe) await probe.close().catch(() => {});
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Redact PII value-keys so the STRUCTURE of a response is safe to log. Program
-// / university names are deliberately NOT redacted (they are catalog data, not
-// PII, and are needed to debug shape/matching), but any student identifier is.
-// ---------------------------------------------------------------------------
-function redactedStringify(value: unknown, max = 1000): string {
-  try {
-    const raw = JSON.stringify(value, (k, v) =>
-      /email|passport|phone|password|token|address|tckn|national|firstname|lastname|surname|fullname|dob|birth/i.test(
-        k,
-      )
-        ? "[redacted]"
-        : v,
-    );
-    if (raw == null) return String(value);
-    return raw.length > max ? `${raw.slice(0, max)}…(truncated)` : raw;
-  } catch {
-    return "(unserializable)";
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Produce a PII-masked, length-capped view of a RAW response body for logging.
-// Parses JSON and reuses redactedStringify (so student email/name/passport are
-// stripped by key) and, failing that, masks JWT-looking substrings from the
-// raw text. Used to surface the ACTUAL server body (e.g. `{"data":null}` vs
-// `{"data":{"students":null}}` vs `{"errors":[...]}`) when a call doesn't
-// return usable data, without ever leaking a token or student PII.
-// ---------------------------------------------------------------------------
-function rawForLog(bodyText: string, max = 500): string {
-  if (!bodyText) return "(empty)";
-  try {
-    return redactedStringify(JSON.parse(bodyText), max);
-  } catch {
-    return bodyText
-      .replace(/\s+/g, " ")
-      .replace(/ey[\w-]+\.[\w-]+\.[\w-]+/g, "[redacted-jwt]")
-      .trim()
-      .slice(0, max);
   }
 }
 
@@ -1158,6 +874,7 @@ async function postViaRequest(
       data: { query, variables },
       headers,
       timeout: 20_000,
+      maxRedirects: 0,
     });
     return {
       status: res.status(),
@@ -1224,6 +941,7 @@ async function postViaPageFetch(
           const resp = await fetch(args.path, {
             method: "POST",
             credentials: "include",
+            redirect: "manual",
             headers,
             body: JSON.stringify({
               query: args.query,
@@ -1268,190 +986,45 @@ async function postViaPageFetch(
   }
 }
 
-// ---------------------------------------------------------------------------
-// Interpret a raw transport response into either parsed data or a classified,
-// human-readable failure. Separated from transport so each attempt can be
-// logged and we can decide whether a second transport is worth trying.
-// ---------------------------------------------------------------------------
-type Interpretation<T> =
-  | { kind: "ok"; data: T }
-  // "gotData" means the API DID return non-null data (auth works); the shape
-  // just did not match — retrying another transport cannot change that.
-  | { kind: "gotData"; message: string }
-  // recoverable: another transport (or a re-auth) might succeed.
-  | { kind: "retry"; message: string };
-
-function interpret<S extends z.ZodTypeAny>(
-  raw: RawGqlResponse,
-  dataSchema: S,
-): Interpretation<z.infer<S>> {
-  if (raw.threw) {
-    return { kind: "retry", message: `request failed: ${raw.threw}` };
+/** Run an existing read operation. Transport fallback never repeats a write. */
+async function gqlRead<S extends z.ZodTypeAny>(
+  page: Page,
+  query: string,
+  variables: Record<string, unknown>,
+  schema: S,
+  operation: string,
+  auth?: SitAuth,
+): Promise<SitGraphqlReply<z.infer<S>>> {
+  auth ??= await collectAuth(page, SIT_URLS.base);
+  if (!auth.bearer) {
+    logger.warn("[sit:graphql] " + operation + ": bearer_missing");
+    return { ok: false, failure: { code: "auth_failed", reason: "bearer_missing" } };
   }
 
-  let body: unknown;
-  try {
-    body = JSON.parse(raw.bodyText);
-  } catch {
-    // A non-JSON body (typically an HTML login page) is the classic "session
-    // not accepted" symptom. Strip JWTs and CSRF/token attribute values so a
-    // login page embedding a token/meta tag cannot leak it into the logs.
-    const snippet = raw.bodyText
-      .replace(/\s+/g, " ")
-      .replace(/ey[\w-]+\.[\w-]+\.[\w-]+/g, "[redacted-jwt]")
-      .replace(
-        /((?:csrf|token|xsrf|authenticity)[\w-]*["']?\s*[:=]\s*["']?)[^"'\s>]+/gi,
-        "$1[redacted]",
-      )
-      .trim()
-      .slice(0, 300);
-    return {
-      kind: "retry",
-      message: `non-JSON response (likely an unauthenticated redirect). First 300 chars: ${snippet}`,
-    };
-  }
-
-  const envelope = z
-    .object({
-      data: z.unknown().optional(),
-      errors: z.array(z.object({ message: z.string() })).optional(),
-    })
-    .safeParse(body);
-
-  if (!envelope.success) {
-    const keys =
-      body && typeof body === "object"
-        ? Object.keys(body).join(", ")
-        : typeof body;
-    return {
-      kind: "retry",
-      message: `malformed response envelope — top-level keys: [${keys}]`,
-    };
-  }
-
-  // Surface GraphQL errors verbatim (e.g. "Unauthenticated.", "Cannot query
-  // field X") — the actual cause the old code hid behind "null".
-  if (envelope.data.errors && envelope.data.errors.length > 0) {
-    return {
-      kind: "retry",
-      message: `GraphQL errors: ${envelope.data.errors
-        .map((e) => e.message)
-        .join("; ")}`,
-    };
-  }
-
-  // Top-level `data: null` with NO errors: either an EMPTY result for this query
-  // or a request the gateway silently refused. Do NOT assert "auth failed" — the
-  // Bearer/apikey status (logged alongside) plus the raw body (logged by the
-  // caller) tell the real story. The caller degrades to null → the read-only
-  // caller (findStudent/listStudentApplications) treats that as "no record →
-  // create", never a fatal error. Retrying the other transport is harmless.
-  if (envelope.data.data == null) {
-    return {
-      kind: "retry",
-      message: `server returned top-level data:null with no errors — empty result or request refused (bearer=${raw.authSent} apikey=${raw.apiKeySent})`,
-    };
-  }
-
-  const parsed = dataSchema.safeParse(envelope.data.data);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    const at = issue?.path?.length ? ` at "${issue.path.join(".")}"` : "";
-    return {
-      kind: "gotData",
-      message: `data shape mismatch${at} — actual response shape: ${redactedStringify(
-        envelope.data.data,
-      )}`,
-    };
-  }
-  return { kind: "ok", data: parsed.data };
+  const classify = (raw: RawGqlResponse) => {
+    const result = classifySitGraphqlReply(raw, schema);
+    if (!result.ok) {
+      logger.warn("[sit:graphql] " + operation + ": " + result.failure.code +
+        " (" + result.failure.reason + ", HTTP " + raw.status + ", " + raw.via + ")");
+    }
+    return result;
+  };
+  const first = classify(await postViaRequest(
+    page, SIT_URLS.base + GRAPHQL_PATH, SIT_URLS.base, query, variables, auth,
+  ));
+  if (first.ok || !first.failure.retryTransport || !page.url().startsWith(SIT_URLS.base + "/")) return first;
+  return classify(await postViaPageFetch(page, GRAPHQL_PATH, query, variables, auth));
 }
 
-// ---------------------------------------------------------------------------
-// Low-level request — POST { query, variables }, validate envelope + data.
-// Tries transport 1 (page.request + auth headers) then, if that does not yield
-// usable data, transport 2 (in-page fetch). Each failed attempt is logged with
-// the transport, HTTP status, and which credentials were attached.
-// ---------------------------------------------------------------------------
 async function gqlRequest<S extends z.ZodTypeAny>(
   page: Page,
   query: string,
   variables: Record<string, unknown>,
-  dataSchema: S,
-  label: string,
+  schema: S,
+  operation: string,
 ): Promise<z.infer<S> | null> {
-  const absUrl = SIT_URLS.base + GRAPHQL_PATH;
-  const auth = await collectAuth(page, SIT_URLS.base);
-
-  // Log OUR outgoing query (operation + PII-masked variables) so it can be
-  // compared against the SPA's REAL captured request in the same run.
-  const outOp = query.match(/\b(?:query|mutation)\s+(\w+)/)?.[1] ?? label;
-  logger.info(
-    `[sit:graphql] ${label}: sending op=${outOp} variables=${redactedStringify(
-      variables,
-      300,
-    )}`,
-  );
-
-  // The SIT /api/graphql endpoint authenticates with the Supabase Bearer
-  // access_token — without it the server returns HTTP 200 with data:null (never
-  // an auth error). If no token was found, say so ONCE and clearly rather than
-  // hammering both transports and logging opaque "data:null" twice.
-  if (!auth.bearer) {
-    // KEY NAMES ONLY (no values) so we can tell "truly absent" from "renamed".
-    const diag = auth.bearerDiag;
-    const keyInfo = diag
-      ? ` — sayfa: ${diag.url}; localStorage anahtarları: [${
-          diag.lsKeys.join(", ") || "yok"
-        }]; cookie anahtarları: [${diag.cookieKeys.join(", ") || "yok"}]`
-      : "";
-    logger.warn(
-      `[sit:graphql] ${label}: Supabase token bulunamadı — login akışı değişti mi? (Authorization: Bearer eklenemedi) — GraphQL atlanıyor, UI taramasına düşülecek${keyInfo}`,
-    );
-    // Without the Bearer token the endpoint only ever returns data:null, so
-    // don't blindly hammer both transports — bail to the caller's UI fallback.
-    return null;
-  }
-
-  const attempts: Array<() => Promise<RawGqlResponse>> = [
-    () => postViaRequest(page, absUrl, SIT_URLS.base, query, variables, auth),
-    () => postViaPageFetch(page, GRAPHQL_PATH, query, variables, auth),
-  ];
-
-  for (const run of attempts) {
-    const raw = await run();
-    const meta = `HTTP ${raw.status} via ${raw.via} xsrf=${raw.xsrfSent} bearer=${raw.authSent} apikey=${raw.apiKeySent}`;
-    const result = interpret(raw, dataSchema);
-
-    if (result.kind === "ok") {
-      logger.info(`[sit:graphql] ${label}: OK — data received (${meta})`);
-      return result.data;
-    }
-
-    logger.warn(`[sit:graphql] ${label}: ${result.message} (${meta})`);
-    // Surface the ACTUAL server body (PII-masked, ≤500 chars) so we can tell an
-    // empty result (`{"data":{"students":null}}`) apart from a refused request
-    // (`{"data":null}`) or a GraphQL error, without leaking token/PII.
-    logger.warn(
-      `[sit:graphql] ${label}: raw: ${rawForLog(raw.bodyText)}`,
-    );
-
-    // The API returned data but the shape didn't match — another transport
-    // would return the same shape, so stop and let the caller scan the UI.
-    if (result.kind === "gotData") return null;
-    // Otherwise (auth/empty/error/network) fall through to the next transport.
-  }
-
-  // We authenticated (a Bearer was present — no-bearer short-circuits earlier)
-  // but got no usable data, most likely because our query shape doesn't match
-  // this route. Learn the route's REAL query shape (once per page) by capturing
-  // the authenticated SPA's own /api/graphql requests. Best-effort; we still
-  // return null so THIS call falls back to scanning the UI. Skipped for the
-  // introspection probe (it has its own diagnostics and would waste a ~32s
-  // probe).
-  if (label !== "introspect")
-    await captureRealGraphqlOnce(page).catch(() => {});
-  return null;
+  const result = await gqlRead(page, query, variables, schema, operation);
+  return result.ok ? result.data : null;
 }
 
 /**
@@ -1486,85 +1059,6 @@ function connection<T extends z.ZodTypeAny>(
       if ("edges" in v) return { nodes: v.edges.map((e) => (e as { node: z.infer<T> }).node) };
       return v;
     }) as z.ZodType<{ nodes: z.infer<T>[] }>;
-}
-
-// ---------------------------------------------------------------------------
-// pg_graphql introspection (diagnostic) — confirm the EXACT insert/filter field
-// names for the create mutations before we wire them up in a later turn. Logged
-// once per page, best-effort; introspection may be disabled on the endpoint (→
-// null, harmless). Field names are schema metadata, not PII/secrets.
-// ---------------------------------------------------------------------------
-const INTROSPECTION_QUERY = /* GraphQL */ `
-  query IntrospectSitSchema {
-    studentInsert: __type(name: "zoho_studentsInsertInput") { inputFields { name } }
-    applicationInsert: __type(name: "zoho_applicationsInsertInput") { inputFields { name } }
-    programsFilter: __type(name: "zoho_programsFilter") { inputFields { name } }
-    studentNode: __type(name: "zoho_students") { fields { name } }
-    programNode: __type(name: "zoho_programs") { fields { name } }
-    applicationNode: __type(name: "zoho_applications") { fields { name } }
-  }
-`;
-
-const introspectInputType = z
-  .object({ inputFields: z.array(z.object({ name: z.string() })).nullish() })
-  .nullish();
-const introspectObjectType = z
-  .object({ fields: z.array(z.object({ name: z.string() })).nullish() })
-  .nullish();
-const introspectionSchema = z.object({
-  studentInsert: introspectInputType,
-  applicationInsert: introspectInputType,
-  programsFilter: introspectInputType,
-  studentNode: introspectObjectType,
-  programNode: introspectObjectType,
-  applicationNode: introspectObjectType,
-});
-
-async function logPgGraphqlIntrospectionOnce(page: Page): Promise<void> {
-  if (introspectionLogged.has(page)) return;
-  introspectionLogged.add(page);
-
-  const data = await gqlRequest(
-    page,
-    INTROSPECTION_QUERY,
-    {},
-    introspectionSchema,
-    "introspect",
-  );
-  if (!data) {
-    logger.info(
-      "[sit:graphql] introspect: no data (introspection disabled or unsupported)",
-    );
-    return;
-  }
-
-  const names = (
-    t?: {
-      inputFields?: { name: string }[] | null;
-      fields?: { name: string }[] | null;
-    } | null,
-  ): string =>
-    (t?.inputFields ?? t?.fields ?? []).map((f) => f.name).join(", ") ||
-    "(none)";
-
-  logger.info(
-    `[sit:graphql] introspect zoho_studentsInsertInput: [${names(data.studentInsert)}]`,
-  );
-  logger.info(
-    `[sit:graphql] introspect zoho_applicationsInsertInput: [${names(data.applicationInsert)}]`,
-  );
-  logger.info(
-    `[sit:graphql] introspect zoho_programsFilter: [${names(data.programsFilter)}]`,
-  );
-  logger.info(
-    `[sit:graphql] introspect zoho_students fields: [${names(data.studentNode)}]`,
-  );
-  logger.info(
-    `[sit:graphql] introspect zoho_programs fields: [${names(data.programNode)}]`,
-  );
-  logger.info(
-    `[sit:graphql] introspect zoho_applications fields: [${names(data.applicationNode)}]`,
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1628,7 +1122,7 @@ export type SitStudentLookup =
     }
   | { status: "not_found" }
   | { status: "conflict"; fields: string[] }
-  | { status: "unknown" };
+  | { status: "unknown"; reason?: PortalBlockedReason };
 
 function normalizeEmail(value: string | null | undefined): string {
   return String(value ?? "").trim().toLowerCase();
@@ -1720,10 +1214,6 @@ export async function findStudent(
   page: Page,
   by: { email?: string; passportNumber?: string; firstName?: string; lastName?: string },
 ): Promise<SitStudentLookup> {
-  // One-shot pg_graphql introspection (insert/filter field names) to de-risk the
-  // create mutations in a later turn — logged once per page, best-effort.
-  await logPgGraphqlIntrospectionOnce(page).catch(() => {});
-
   const searchTerms = [by.email, by.passportNumber]
     .map((value) => String(value ?? "").trim())
     .filter(Boolean);
@@ -1736,7 +1226,7 @@ export async function findStudent(
   }
 
   const results = await Promise.all(searchTerms.map((search, index) =>
-    gqlRequest(
+    gqlRead(
       page,
       STUDENT_SEARCH_QUERY,
       { search: `%${search}%` },
@@ -1744,18 +1234,10 @@ export async function findStudent(
       `studentSearch:${index === 0 ? "email" : "passport"}`,
     ),
   ));
-  if (results.some((data) => !data)) {
-    // Could not confirm — fail closed so the caller does not create a possible
-    // duplicate on a transient GraphQL outage / response-shape drift.
-    logger.warn(
-      "[sit:graphql] findStudent: sorgu başarısız — mükerrer durumu doğrulanamadı (fail-closed)",
-    );
-    return { status: "unknown" };
-  }
-
   const merged = new Map<string, SitStudentRef>();
-  for (const data of results) {
-    for (const node of data!.zoho_studentsCollection.nodes) {
+  for (const result of results) {
+    if (!result.ok) return { status: "unknown", reason: result.failure.code };
+    for (const node of result.data.zoho_studentsCollection.nodes) {
       merged.set(node.id, {
         id: node.id,
         firstName: node.first_name ?? undefined,
@@ -2036,17 +1518,18 @@ async function logDistinctCatalogUniversitiesOnce(
  * Fetch the program catalog for a university (read-only), following offset
  * pagination. Matches by CORE DISTINCTIVE TOKENS (Turkish-folded) rather than
  * the full CRM name so English/Turkish spelling and the "University" suffix
- * don't cause misses. Returns [] on unavailability so the caller falls back to
- * scanning the program combobox in the UI.
+ * don't cause misses. Only a complete, successful read proves an empty catalog.
  */
 export async function fetchProgramCatalog(
   page: Page,
   universityName: string,
   _level?: string,
-): Promise<ProgramCandidate[]> {
+): Promise<SitGraphqlReply<ProgramCandidate[]>> {
   const out: ProgramCandidate[] = [];
   const wantTokens = distinctiveTokens(universityName);
-  if (wantTokens.length === 0) return out;
+  if (wantTokens.length === 0) {
+    return { ok: false, failure: { code: "portal_changed", reason: "catalog_scope_missing" } };
+  }
 
   // AND of per-token `ilike` on `university_name` + `active` — narrows to the
   // target university while tolerating spelling/suffix differences. Only active
@@ -2059,8 +1542,9 @@ export async function fetchProgramCatalog(
   };
   const seenUniversities = new Set<string>();
 
+  let complete = false;
   for (let pageNo = 0; pageNo < 25; pageNo++) {
-    const data = await gqlRequest(
+    const result = await gqlRead(
       page,
       PROGRAMS_QUERY,
       {
@@ -2071,9 +1555,8 @@ export async function fetchProgramCatalog(
       programsSchema,
       "programs",
     );
-    if (!data) break;
-
-    const nodes = data.zoho_programsCollection.nodes;
+    if (!result.ok) return result;
+    const nodes = result.data.zoho_programsCollection.nodes;
     for (const n of nodes) {
       if (n.university_name) seenUniversities.add(n.university_name);
       // Confirm in code: the row's university must token-cover the target on a
@@ -2093,8 +1576,12 @@ export async function fetchProgramCatalog(
     }
 
     // A short page means we've reached the end of the collection.
-    if (nodes.length < PROGRAMS_PAGE_SIZE) break;
+    if (nodes.length < PROGRAMS_PAGE_SIZE) {
+      complete = true;
+      break;
+    }
   }
+  if (!complete) return { ok: false, failure: { code: "portal_changed", reason: "catalog_incomplete" } };
 
   if (out.length === 0) {
     logger.warn(
@@ -2114,7 +1601,7 @@ export async function fetchProgramCatalog(
     );
   }
 
-  return out;
+  return { ok: true, data: out };
 }
 
 // ---------------------------------------------------------------------------
@@ -2166,7 +1653,8 @@ export interface SitIdentity {
   crmId?: string;
 }
 
-const identityByPage = new WeakMap<Page, SitIdentity>();
+const identityByPage = new WeakMap<Page, { identity: SitIdentity; bearer: string; verifiedAt: number }>();
+const refreshedAfterSessionRejection = new WeakSet<Page>();
 
 /** Decode the `sub` claim from a bare JWT (no verification — id read only). */
 function decodeJwtSub(jwt: string): string | null {
@@ -2200,50 +1688,58 @@ const userProfileSchema = z.object({
 });
 
 /**
- * Resolve the agency identity (user_id = auth uid, agency_id, crm_id). Cached
- * per page. Returns null when no Supabase bearer is available or the auth uid
- * cannot be decoded; agency_id/crm_id may be undefined if the profile row is
- * missing (the caller decides whether that is fatal). Never logs a secret.
+ * Prove the current bearer by reading the authenticated account's own profile.
+ * A token claim alone is never treated as proof of a portal session.
  */
-export async function resolveSitIdentity(page: Page): Promise<SitIdentity | null> {
-  const cached = identityByPage.get(page);
-  if (cached) return cached;
-
+async function readAuthenticatedSitIdentity(page: Page): Promise<SitGraphqlReply<SitIdentity>> {
   const auth = await collectAuth(page, SIT_URLS.base);
-  if (!auth.bearer) {
-    logger.warn(
-      "[sit:graphql] identity: Supabase bearer yok — kimlik (user_id/agency_id/crm_id) çözülemedi",
-    );
-    return null;
+  const uid = auth.bearer && decodeJwtSub(auth.bearer);
+  if (!auth.bearer || !uid) {
+    return { ok: false, failure: { code: "auth_failed", reason: "session_subject_missing" } };
   }
-  const uid = decodeJwtSub(auth.bearer);
-  if (!uid) {
-    logger.warn(
-      "[sit:graphql] identity: auth uid (sub) access_token'dan çözülemedi",
-    );
-    return null;
+  const cached = identityByPage.get(page);
+  if (cached?.bearer === auth.bearer && Date.now() - cached.verifiedAt < 60_000) {
+    return { ok: true, data: cached.identity };
   }
-
-  const data = await gqlRequest(
+  const result = await gqlRead(
     page,
     USER_PROFILE_QUERY,
     { filter: { id: { eq: uid } } },
     userProfileSchema,
     "userProfile",
+    auth,
   );
-  const node = data?.user_profileCollection.nodes[0];
+  if (!result.ok) return result;
+  const node = result.data.user_profileCollection.nodes[0];
+  if (node?.id !== uid) {
+    return { ok: false, failure: { code: "auth_failed", reason: "session_subject_unverified" } };
+  }
   const identity: SitIdentity = {
     userId: uid,
-    agencyId: node?.agency_id,
-    crmId: node?.crm_id,
+    agencyId: node.agency_id,
+    crmId: node.crm_id,
   };
-  identityByPage.set(page, identity);
-  logger.info(
-    `[sit:graphql] identity çözüldü (user_id=var, agency_id=${
-      identity.agencyId ? "var" : "yok"
-    }, crm_id=${identity.crmId ? "var" : "yok"})`,
-  );
-  return identity;
+  identityByPage.set(page, { identity, bearer: auth.bearer, verifiedAt: Date.now() });
+  return { ok: true, data: identity };
+}
+
+export async function verifySitSession(
+  page: Page,
+  creds: { user: string; password: string },
+): Promise<PortalBlockedReason | null> {
+  let result = await readAuthenticatedSitIdentity(page);
+  if (!result.ok && result.failure.code === "auth_failed" && !refreshedAfterSessionRejection.has(page)) {
+    refreshedAfterSessionRejection.add(page);
+    identityByPage.delete(page);
+    const refreshed = await mintSupabaseBearer(page, creds, true).catch(() => false);
+    if (refreshed) result = await readAuthenticatedSitIdentity(page);
+  }
+  return result.ok ? null : result.failure.code;
+}
+
+export async function resolveSitIdentity(page: Page): Promise<SitIdentity | null> {
+  const result = await readAuthenticatedSitIdentity(page);
+  return result.ok ? result.data : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -2554,7 +2050,7 @@ export interface SitDedupKeys {
 export type SitDedupResult =
   | { status: "found"; id: string }
   | { status: "not_found" }
-  | { status: "unknown" };
+  | { status: "unknown"; reason: PortalBlockedReason };
 
 /**
  * Run the panel's dedup precheck. Returns `found` (with the existing id) when a
@@ -2574,22 +2070,22 @@ export async function dedupApplication(
     acdamic_year: { eq: keys.academicYear },
     semester: { eq: keys.semester },
   };
-  const data = await gqlRequest(
+  const result = await gqlRead(
     page,
     DEDUP_QUERY,
     { filter },
     dedupSchema,
     "dedup",
   );
-  if (!data) {
+  if (!result.ok) {
     // Could not confirm — fail closed so the caller does not create a possible
     // duplicate on a transient GraphQL outage / response-shape drift.
     logger.warn(
       "[sit:graphql] dedup: sorgu başarısız — mükerrer durumu doğrulanamadı (fail-closed)",
     );
-    return { status: "unknown" };
+    return { status: "unknown", reason: result.failure.code };
   }
-  const node = data.zoho_applicationsCollection.nodes[0];
+  const node = result.data.zoho_applicationsCollection.nodes[0];
   return node ? { status: "found", id: node.id } : { status: "not_found" };
 }
 
@@ -2597,8 +2093,7 @@ export async function dedupApplication(
 // CREATE via the n8n webhook. Open endpoint (Content-Type only), but we POST
 // from the authenticated browser context anyway (harmless). The webhook URL is
 // env-overridable (SIT_CREATE_WEBHOOK_URL) with the live-captured default. The
-// request BODY (which carries student PII) is NEVER logged; only the response
-// (PII-masked via rawForLog) and HTTP status are.
+// Diagnostics record only the outcome and HTTP status.
 // ---------------------------------------------------------------------------
 const DEFAULT_CREATE_WEBHOOK_URL =
   "https://automation.sitconnect.net/webhook/4615d5ae-b3ba-413f-980e-a30a48be3c00";
@@ -2648,11 +2143,11 @@ export async function createApplicationViaWebhook(
     const bodyText = await res.text().catch(() => "");
     if (!res.ok()) {
       logger.warn(
-        `[sit:webhook] create başarısız (status=${status}) body=${rawForLog(bodyText)}`,
+        `[sit:webhook] create başarısız (status=${status})`,
       );
       return {
         ok: false,
-        detail: `SIT webhook HTTP ${status}: ${rawForLog(bodyText) || "boş yanıt"}`,
+        detail: `SIT webhook HTTP ${status}: yanıt doğrulanamadı`,
       };
     }
     let json: { status?: unknown; id?: unknown; message?: unknown } | null = null;
@@ -2672,27 +2167,17 @@ export async function createApplicationViaWebhook(
       String(id)
     ) {
       logger.info(
-        `[sit:webhook] create OK (status=${status}, id=${String(id)})`,
+        `[sit:webhook] create OK (status=${status})`,
       );
       return { ok: true, id: String(id) };
     }
     logger.warn(
-      `[sit:webhook] create beklenmeyen yanıt (status=${status}) body=${rawForLog(bodyText)}`,
+      `[sit:webhook] create beklenmeyen yanıt (status=${status})`,
     );
-    const message =
-      typeof json?.message === "string" ? rawForLog(json.message) : "";
-    return {
-      ok: false,
-      detail:
-        `SIT webhook HTTP ${status}, status=${String(json?.status ?? "unknown")}` +
-        (message ? `: ${message}` : ": açıklama verilmedi"),
-    };
-  } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    logger.warn(
-      `[sit:webhook] create hata: ${message}`,
-    );
-    return { ok: false, detail: `SIT webhook ağ hatası: ${message}` };
+    return { ok: false, detail: "SIT webhook: gönderim sonucu doğrulanamadı" };
+  } catch {
+    logger.warn("[sit:webhook] create transport failed");
+    return { ok: false, detail: "SIT webhook: ağ hatası, gönderim sonucu doğrulanamadı" };
   }
 }
 
@@ -2703,7 +2188,7 @@ export async function createApplicationViaWebhook(
 // application webhook 4615d5ae-… and NOT the users/invite webhook 03ed1ba0-…).
 // URL is env-overridable (SIT_CREATE_STUDENT_WEBHOOK_URL) with the live-captured
 // default. The request BODY (which carries student PII) is NEVER logged; only
-// the response (PII-masked via rawForLog) and HTTP status are.
+// the HTTP status is logged.
 // ---------------------------------------------------------------------------
 const DEFAULT_CREATE_STUDENT_WEBHOOK_URL =
   "https://automation.sitconnect.net/webhook/da599eaf-7f5e-45aa-9d53-33d1f185515a";
@@ -2788,7 +2273,7 @@ export async function createStudentViaWebhook(
     const bodyText = await res.text().catch(() => "");
     if (!res.ok()) {
       logger.warn(
-        `[sit:webhook] student create başarısız (status=${status}) body=${rawForLog(bodyText)}`,
+        `[sit:webhook] student create başarısız (status=${status})`,
       );
       return null;
     }
@@ -2805,18 +2290,16 @@ export async function createStudentViaWebhook(
       String(id)
     ) {
       logger.info(
-        `[sit:webhook] student create OK (status=${status}, id=${String(id)})`,
+        `[sit:webhook] student create OK (status=${status})`,
       );
       return { id: String(id) };
     }
     logger.warn(
-      `[sit:webhook] student create beklenmeyen yanıt (status=${status}) body=${rawForLog(bodyText)}`,
+      `[sit:webhook] student create beklenmeyen yanıt (status=${status})`,
     );
     return null;
-  } catch (e) {
-    logger.warn(
-      `[sit:webhook] student create hata: ${e instanceof Error ? e.message : String(e)}`,
-    );
+  } catch {
+    logger.warn("[sit:webhook] student create transport failed");
     return null;
   }
 }

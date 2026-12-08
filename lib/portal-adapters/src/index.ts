@@ -18,6 +18,7 @@ export type {
   PortalStatusArtifact,
   PortalStatusArtifactKind,
 } from "./types.js";
+export { PortalSubmissionBlockedError, type PortalBlockedReason } from "./types.js";
 
 export {
   assertSubmitResultContract,

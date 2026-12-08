@@ -95,10 +95,29 @@ export interface PortalStatusCheckResult {
 // ---------------------------------------------------------------------------
 // Result returned by adapter.submit()
 // ---------------------------------------------------------------------------
+export const PORTAL_BLOCKED_REASONS = [
+  "auth_failed",
+  "dedup_unverified",
+  "portal_changed",
+  "portal_unavailable",
+  "submission_unconfirmed",
+] as const;
+
+export type PortalBlockedReason = (typeof PORTAL_BLOCKED_REASONS)[number];
+
+export class PortalSubmissionBlockedError extends Error {
+  constructor(readonly reason: PortalBlockedReason, message: string) {
+    super(message);
+    this.name = "PortalSubmissionBlockedError";
+  }
+}
+
 export interface SubmitResult {
   alreadyExists: boolean;
   submitted: boolean;
   programMissing: boolean;
+  /** An operational failure without proof of a terminal business outcome. */
+  blockedReason?: PortalBlockedReason;
   /** Human-readable explanation for skips and failures (e.g. program not found detail). */
   detail?: string;
   /**

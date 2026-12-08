@@ -123,6 +123,17 @@ sudo -u findandstudy pnpm --dir /opt/findandstudy/source install --frozen-lockfi
 
 ## Non-root Runtime Boundary
 
+Portal workers with submission modes require Ghostscript on the runtime user's
+PATH. Verify `gs --version` before the approved release window on Linux. The
+worker checks the executable before claiming jobs or announcing readiness.
+Provision Ghostscript through the host's package manager as part of runtime
+setup. The staging runtime image includes the package.
+
+Verify the API and portal workers report the same release ID before accepting
+new work. Drain in-flight work before restarting a worker. If an earlier
+submission has an unconfirmed response, reconcile its existing intent and
+receipt before attempting another submission.
+
 `deploy/deploy.sh` now fails before creating a release, installing dependencies
 or touching a process unless all of these statements are true:
 

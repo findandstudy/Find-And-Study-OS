@@ -18,6 +18,10 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { z } from "zod";
+import { classifySitGraphqlReply } from "../src/universities/sit/graphqlReply.js";
+import { sitAdapter } from "../src/universities/sit/adapter.js";
+import type { AdapterSession, SubmitProfile } from "../src/types.js";
 
 import {
   SIT_ALLOWLIST,
@@ -44,6 +48,41 @@ import {
   sitPassportIdentityProofFromDocument,
 } from "../src/universities/sit/helpers.js";
 import { validateIdentityFields } from "../src/identityValidation.js";
+
+test("SIT login HTML and GraphQL error messages produce no provider content in diagnostics", () => {
+  const schema = z.object({ programs: z.array(z.string()) });
+  const classify = (bodyText: string, status = 200) =>
+    classifySitGraphqlReply({ status, bodyText, threw: "" }, schema);
+  const marker = "test-student@example.invalid SYNTHETIC-PASSPORT";
+  const auth = classify(`<!doctype html><form>${marker}</form>`);
+  const outage = classify(`<html>${marker}</html>`, 503);
+  const graphql = classify(JSON.stringify({ errors: [{ message: `Unexpected field ${marker}` }] }));
+  assert.deepEqual(auth, { ok: false, failure: { code: "auth_failed", reason: "unexpected_html" } });
+  assert.deepEqual(outage, { ok: false, failure: { code: "portal_unavailable", reason: "transport", retryTransport: true } });
+  assert.deepEqual(graphql, { ok: false, failure: { code: "portal_changed", reason: "graphql_error" } });
+  assert.deepEqual(classify('{"data":{"programs":[]}}'), { ok: true, data: { programs: [] } });
+  assert.equal(classify('{"data":null}').ok, false);
+  assert.equal(classify('{"data":{"programs":[]}}', 429).ok, false);
+});
+
+test("SIT never enters the application path after duplicate checking is blocked", async () => {
+  const adapter = {
+    ...sitAdapter,
+    createStudent: async () => ({
+      studentId: null, created: false, alreadyExists: false, createdViaWebhook: false,
+      blockedReason: "dedup_unverified" as const,
+    }),
+    createApplication: async () => {
+      assert.fail("blocked student must not reach catalog lookup or submission");
+    },
+  };
+  for (const doSubmit of [true, false]) {
+    const result = await adapter.submit({} as AdapterSession, { programName: "Synthetic program" } as SubmitProfile, {}, doSubmit);
+    assert.equal(result.blockedReason, "dedup_unverified");
+    assert.equal(result.programMissing, false);
+    assert.equal(result.submitted, false);
+  }
+});
 import {
   SIT_URLS,
   SIT_LOGIN,

@@ -21,6 +21,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { PDFDocument } from "pdf-lib";
 import { execFile } from "node:child_process";
+import { ghostscriptCommand } from "./ghostscript.js";
 import { promisify } from "node:util";
 import {
   db,
@@ -634,8 +635,9 @@ async function normalizeForUpload(
   if (await isPdfFile(filePath)) {
     const out = filePath.replace(/\.[^.]+$/, "") + ".min.pdf";
     try {
-      await execFileP("gs", [
+      await execFileP(ghostscriptCommand, [
         "-sDEVICE=pdfwrite",
+        "-dSAFER",
         "-dCompatibilityLevel=1.4",
         "-dPDFSETTINGS=/ebook",
         "-dNOPAUSE",
@@ -643,14 +645,14 @@ async function normalizeForUpload(
         "-dBATCH",
         `-sOutputFile=${out}`,
         filePath,
-      ]);
+      ], { timeout: 60_000, windowsHide: true });
       const outSize = (await fs.stat(out)).size;
       if (outSize > 0) {
         console.log(`[portal-profile] ${logLabel} normalized pdf ${docKey} ${kb(size)}→${kb(outSize)} KB`);
         return out;
       }
-    } catch (err) {
-      console.warn(`[portal-profile] ${logLabel} gs normalize failed — slot=${docKey}: ${err instanceof Error ? err.message : String(err)}`);
+    } catch {
+      console.warn(`[portal-profile] ${logLabel} gs normalize failed — slot=${docKey}`);
     }
     return filePath;
   }

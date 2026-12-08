@@ -49,7 +49,7 @@ after(async () => {
   setImmediate(() => process.exit(process.exitCode ?? 0));
 });
 
-async function seedRunningSubmission(): Promise<{ subId: number; appId: number }> {
+async function seedRunningSubmission(mode: "real" | "dry" = "real"): Promise<{ subId: number; appId: number }> {
   const [student] = await db.insert(studentsTable).values({
     firstName: "TW",
     lastName:  `Test_${RUN}`,
@@ -75,7 +75,7 @@ async function seedRunningSubmission(): Promise<{ subId: number; appId: number }
     studentId:     student.id,
     universityKey: `tw_uni_${RUN}`,
     universityName: `TW_Uni_${RUN}`,
-    mode:          "dry",
+    mode,
     status:        "running",
     attempts:      1,
     lockedBy:      `worker-tw-${RUN}`,
@@ -232,13 +232,13 @@ test("TW4: null result (error) → status=failed, application stage unchanged", 
 // ---------------------------------------------------------------------------
 
 test("TW5: programFull=true (dry) → status=program_full, meta written, stage unchanged", async () => {
-  const { subId, appId } = await seedRunningSubmission();
+  const { subId, appId } = await seedRunningSubmission("dry");
 
   await writebackResult(
     subId,
     makeRunResult({
       programFull:      true,
-      dryRun:           true, // program_full must win even when dry_run is set
+      adapterKey:       "altinbas",
       requestedProgram: { value: "111", name: "Tıp" },
       openPrograms: [
         { value: "82",  name: "Bilgisayar Mühendisliği", enabled: true },
@@ -381,4 +381,23 @@ test("TW9: automation preserves a conflicting canonical application number", asy
     .from(applicationsTable)
     .where(eq(applicationsTable.id, appId));
   assert.equal(app.universityApplicationId, "STAFF-CONFIRMED-42");
+});
+
+test("TW10: an unverified session leaves the application stage and provider commitment untouched", async () => {
+  const { subId, appId } = await seedRunningSubmission();
+  await writebackResult(subId, {
+    ...makeRunResult({}),
+    result: { submitted: false, alreadyExists: false, programMissing: false, blockedReason: "auth_failed" },
+  });
+  const [sub] = await db.select({
+    status: portalSubmissionsTable.status,
+    error: portalSubmissionsTable.error,
+    providerCommittedAt: portalSubmissionsTable.providerCommittedAt,
+  }).from(portalSubmissionsTable).where(eq(portalSubmissionsTable.id, subId));
+  const [app] = await db.select({ stage: applicationsTable.stage })
+    .from(applicationsTable).where(eq(applicationsTable.id, appId));
+  assert.equal(sub.status, "failed");
+  assert.match(sub.error ?? "", /^auth_failed:/);
+  assert.equal(sub.providerCommittedAt, null);
+  assert.equal(app.stage, "inquiry");
 });

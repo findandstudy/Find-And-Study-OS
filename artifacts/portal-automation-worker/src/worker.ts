@@ -22,6 +22,7 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { db, pool, pipelineStagesTable, portalUniversitiesTable, portalAutomationSettingsTable } from "@workspace/db";
 import { claimNextWithLaneLease, type ClaimedSubmission, type ClaimedSubmissionLease, cancelStaleIneligibleQueued, releaseStale, requeueStuck, buildStudentProfile, runSubmission, writebackResult, handleNeedsFallback, resolveAdapterKey, getNonGraduatedExperimentalAdapterKeys, portalEvidenceFromError, getApplicationMandatoryDocumentStatus, getPortalExecutionVerification, loadPortalPartnerVerificationStates, recordPortalPartnerVerificationReceipt, samePortalPartnerVerificationBinding, claimNextPortalWorkerJob, currentPortalRuntimeReleaseId, parsePortalWorkerExecutionModes, recordPortalWorkerHeartbeat } from "@workspace/portal-runner";
 import { isSitFamilyKey } from "@workspace/portal-adapters";
+import { requireGhostscript, resolveWritebackTarget } from "@workspace/portal-runner";
 import { resolvePortalCreds } from "./credResolver.js";
 import { loadPortalLanePolicy } from "./portalLanePolicy.js";
 import { buildPortalWorkerTargetSets } from "./targetPolicy.js";
@@ -53,6 +54,7 @@ if ([...EXECUTION_MODES].some((mode) => !IMPLEMENTED_EXECUTION_MODES.has(mode)))
 }
 const SUBMISSION_EXECUTION_MODES = (["dry", "real"] as const)
   .filter((mode) => EXECUTION_MODES.has(mode));
+if (SUBMISSION_EXECUTION_MODES.length > 0) requireGhostscript();
 const MANAGEMENT_JOB_KINDS: Array<"test_login" | "program_catalog_sync"> = [];
 if (EXECUTION_MODES.has("test_login")) MANAGEMENT_JOB_KINDS.push("test_login");
 if (EXECUTION_MODES.has("program_catalog_sync")) MANAGEMENT_JOB_KINDS.push("program_catalog_sync");
@@ -303,17 +305,19 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
       ) {
         throw new Error("STRICT_DRY_RUN_BINDING_CHANGED");
       }
+      const dryRunPassed = resolveWritebackTarget(runResult.result, runResult.meta).submissionStatus === "dry_run";
       await recordPortalPartnerVerificationReceipt({
         binding: verificationBefore.binding,
         verificationType: "STRICT_DRY_RUN",
-        outcome: "PASSED",
+        outcome: dryRunPassed ? "PASSED" : "FAILED",
+        ...(dryRunPassed ? {} : { failureCode: "STRICT_DRY_RUN_FAILED" }),
         requestKey: dryRunRequestKey!,
         performedBy: sub.enqueuedBy,
         applicationId: sub.applicationId,
         portalSubmissionId: sub.id,
         evidence: {
           mode: "dry",
-          status: "dry_run",
+          status: dryRunPassed ? "dry_run" : "failed",
           mutationBoundary: "strict",
           executor: "portal-worker",
         },
@@ -363,7 +367,11 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
   // try to supersede it with a configured fallback. Fully self-gating
   // (kill-switch, mode=real, idempotency, loop guard) and best-effort — a
   // failure here must never break the worker loop.
-  const needsFallback = runResult?.result?.programFull === true || (runResult?.result?.programMissing === true && runResult?.result?.resolution === "not_in_dropdown" && (runResult?.result?.availablePrograms?.length ?? 0) > 0);
+  const { result } = runResult;
+  const needsFallback = !result.blockedReason && (
+    result.programFull === true ||
+    (result.programMissing === true && result.resolution === "not_in_dropdown" && (result.availablePrograms?.length ?? 0) > 0)
+  );
   if (needsFallback) {
     try {
       const fallbackVerification = await getPortalExecutionVerification({

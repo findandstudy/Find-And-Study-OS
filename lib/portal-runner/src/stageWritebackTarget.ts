@@ -23,6 +23,9 @@ export function resolveWritebackTarget(
   if (!result) {
     return { submissionStatus: "failed", stageKey: null };
   }
+  if (result.blockedReason) {
+    return { submissionStatus: "failed", stageKey: null };
+  }
   if (result.exclusiveRegion) {
     return { submissionStatus: "exclusive_region", stageKey: null };
   }
@@ -34,7 +37,7 @@ export function resolveWritebackTarget(
       submissionStatus: "program_full",
       // Keep existing Topkapı/SIT behaviour unchanged. Altınbaş has a proven
       // application pipeline target named `quota_full`.
-      stageKey: meta?.["adapterKey"] === "altinbas" ? "quota_full" : null,
+      stageKey: meta?.["adapterKey"] === "altinbas" && !meta["dryRun"] ? "quota_full" : null,
     };
   }
   if (
@@ -45,7 +48,10 @@ export function resolveWritebackTarget(
     return { submissionStatus: "program_missing", stageKey: null };
   }
   if (meta?.["dryRun"]) {
-    return { submissionStatus: "dry_run", stageKey: null };
+    return {
+      submissionStatus: result.programMissing ? "program_missing" : "dry_run",
+      stageKey: null,
+    };
   }
   if (result.submitted) {
     return { submissionStatus: "submitted", stageKey: "awaiting_offer" };
@@ -69,6 +75,9 @@ export function resolveWritebackError(
   submissionStatus: SubmissionStatus,
   errorMessage?: string,
 ): string | null {
+  if (result?.blockedReason) {
+    return `${result.blockedReason}: ${result.detail ?? "Portal submission blocked"}`;
+  }
   if (result?.skippedNotMember) {
     return (
       result.detail ??

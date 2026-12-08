@@ -39,6 +39,7 @@ import {
   assertSubmitResultContract,
   evaluatePortalPreflight,
   evaluateSitSubmissionIdentityGate,
+  PortalSubmissionBlockedError,
 } from "@workspace/portal-adapters";
 import type {
   SubmitResult,
@@ -375,6 +376,19 @@ export async function runSubmission(
       },
     };
   } catch (error) {
+    if (error instanceof PortalSubmissionBlockedError) {
+      return {
+        result: {
+          submitted: false,
+          alreadyExists: false,
+          programMissing: false,
+          blockedReason: error.reason,
+          detail: error.message,
+        },
+        screenshotUrls: [],
+        meta: { adapterKey: adapter.key, preflight, ...(isDry ? { dryRun: true } : {}) },
+      };
+    }
     const portalEvidence = session
       ? await capturePortalRunEvidence(session.page, adapter.key)
       : null;

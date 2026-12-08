@@ -1,4 +1,4 @@
-import type { SubmitResult } from "./types.js";
+import { PORTAL_BLOCKED_REASONS, type SubmitResult } from "./types.js";
 import { parseVerifiedApplicationNumber } from "./applicationReference.js";
 
 const TERMINAL_FLAGS = [
@@ -36,6 +36,14 @@ export function assertSubmitResultContract(
 
   if (terminalFlags.length > 1) {
     issues.push(`contradictory terminal outcomes: ${terminalFlags.join(",")}`);
+  }
+  if (result.blockedReason !== undefined) {
+    if (!PORTAL_BLOCKED_REASONS.includes(result.blockedReason)) {
+      issues.push("unknown blocked reason");
+    }
+    if (terminalFlags.length || result.externalRef !== undefined || result.resolution !== undefined) {
+      issues.push("blocked outcome must not claim a terminal result or reference");
+    }
   }
 
   if (result.externalRef !== undefined) {
