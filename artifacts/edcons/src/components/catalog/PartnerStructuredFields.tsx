@@ -275,7 +275,7 @@ function GradeInputs({ rule, update, t, scales }: { rule: PartnerGradeRule; upda
   const qualificationLabels = { high_school: t("universityOnboarding.highSchool"), bachelor: t("universityOnboarding.bachelor"), master: t("universityOnboarding.master") };
   return <div className="space-y-2">
     <div className="grid gap-2 sm:grid-cols-[2fr_1fr_1fr]">
-      <Field label={t("universityOnboarding.diploma")}><select className={selectClass} value={otherQualification ? "other" : qualification ?? ""}
+      <Field label={t("universityOnboarding.diploma")}><select className={selectClass} aria-label={t("universityOnboarding.diploma")} value={otherQualification ? "other" : qualification ?? ""}
         onChange={event => {
           setCustomQualification(event.target.value === "other");
           update({ ...rule, qualification: event.target.value === "other" ? "" : event.target.value });
@@ -283,7 +283,7 @@ function GradeInputs({ rule, update, t, scales }: { rule: PartnerGradeRule; upda
         <option value="other">{t("docTypes.other")}</option></select></Field>
       <Field label={t("universityOnboarding.minimumGrade")}><Input value={rule.minimum} inputMode="decimal" maxLength={30}
         aria-invalid={Boolean(rule.minimum && option && score === undefined)} onChange={event => update({ ...rule, minimum: event.target.value })} /></Field>
-      <Field label={t("universityOnboarding.gradeScale")}><select className={selectClass} value={otherScale ? "other" : option?.id ?? ""}
+      <Field label={t("universityOnboarding.gradeScale")}><select className={selectClass} aria-label={t("universityOnboarding.gradeScale")} value={otherScale ? "other" : option?.id ?? ""}
         onChange={event => {
           setCustomScale(event.target.value === "other");
           const selected = scales.find(item => String(item.id) === event.target.value);
