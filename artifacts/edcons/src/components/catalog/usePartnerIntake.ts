@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { initialPartnerIntakeProgress, partnerDetailsComplete, partnerIntakeAccept, partnerIntakeDetails, partnerIntakeFields, partnerIntakeFileLimit, partnerIntakeMaxFiles,
-  type PartnerDocumentKind, type PartnerIntakeDetails, type PartnerIntakeDocument, type PartnerIntakeField, type PartnerIntakeProgress, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
+  type PartnerCatalogue, type PartnerDocumentKind, type PartnerIntakeDetails, type PartnerIntakeDocument, type PartnerIntakeField, type PartnerIntakeProgress, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
 import type { ExamRule } from "@workspace/api-zod/exams";
 
 export type Intake = PartnerIntakeView & { university: string; academicYear: number; revision: number; aiEnabled: boolean; countries?: { code: string; name: string }[];
-  languageExamOptions?: { value: string; rule: ExamRule }[] };
+  catalogue?: PartnerCatalogue; languageExamOptions?: { value: string; rule: ExamRule }[] };
 export type Answers = Intake["answers"];
 const path = "/api/public/university-onboarding/partner-intake";
 export const acceptByKind = { admissions: partnerIntakeAccept, programs: ".xlsx,.csv", logo: ".jpg,.jpeg,.png", gallery: ".jpg,.jpeg,.png", brochure: ".pdf" };
@@ -169,7 +169,7 @@ export function usePartnerIntake(t: (en: string, tr: string) => string) {
       }));
       setDetails(previous => ({ ...previous, gradeExceptions: previous.gradeExceptions?.map(exception => ({ ...exception,
         programIds: exception.programIds.filter(programId => !programId.startsWith(id + ":")),
-      })).filter(exception => exception.programIds.length || exception.programName),
+      })).filter(exception => exception.programIds.length || exception.catalogProgramIds?.length || exception.programName),
         programEdits: Object.fromEntries(Object.entries(previous.programEdits ?? {}).filter(([programId]) => !programId.startsWith(id + ":"))),
         approvedProgramIds: previous.approvedProgramIds?.filter(programId => !programId.startsWith(id + ":")),
       }));

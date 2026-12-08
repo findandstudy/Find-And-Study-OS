@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ClipboardList, GitCompareArrows } from "lucide-react";
 import type {
-  PartnerCatalogField, PartnerCatalogPreview as Preview, PartnerCatalogReviewReason, PartnerCatalogTarget, PartnerDocumentLevel,
+  PartnerCatalogField, PartnerCatalogPreview as Preview, PartnerCatalogueReview, PartnerCatalogReviewReason, PartnerCatalogTarget, PartnerDocumentLevel,
 } from "@workspace/api-zod/university-partner-intake";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -149,4 +149,35 @@ function ProgramNames({ ids, programs }: { ids: number[]; programs: Map<number, 
       return program && <li key={id}>{[program.name, program.degree, program.language].filter(Boolean).join(" · ")}</li>;
     })}
   </ul>;
+}
+
+export function PartnerCatalogReviewControls({ review, link, tr, busy }: {
+  review: PartnerCatalogueReview; link: (key: string, optionId: number) => void; tr: boolean; busy: boolean;
+}) {
+  const [value, setValue] = useState("");
+  const [optionId, setOptionId] = useState("");
+  const row = review.rows.find(item => item.key === value);
+  const options = row ? review[row.kind === "document" ? "documents" : row.kind] : [];
+  return <details className="space-y-2 rounded-lg border bg-muted/30 p-3">
+    <summary className="cursor-pointer text-sm font-semibold">
+      {tr ? "Katalog eşleştirmesi bekleyen değerler" : "Values awaiting a catalogue match"} · {review.rows.length}
+    </summary>
+    <div className="flex flex-wrap items-end gap-2">
+      <label className="grid flex-1 gap-1 text-sm">{tr ? "Paketteki değer" : "Submitted value"}
+        <select className="h-9 rounded-md border bg-background px-2" value={row?.key ?? ""} onChange={event => {
+          setValue(event.target.value);
+          setOptionId("");
+        }}><option value="">—</option>{review.rows.map(item => <option key={item.key} value={item.key}>
+          {[item.name, item.minimum, item.scope && levels[item.scope][tr ? 0 : 1]].filter(Boolean).join(" · ")}
+        </option>)}</select>
+      </label>
+      <label className="grid flex-1 gap-1 text-sm">{tr ? "Katalog seçeneği" : "Catalogue option"}
+        <select className="h-9 rounded-md border bg-background px-2" value={optionId} disabled={!row}
+          onChange={event => setOptionId(event.target.value)}><option value="">—</option>{options.map(item =>
+            <option key={item.id} value={item.id}>{item.label}</option>)}</select>
+      </label>
+      <Button type="button" size="sm" variant="outline" disabled={!row || !optionId || busy}
+        onClick={() => { if (row) link(row.key, Number(optionId)); }}>{tr ? "Eşleştir" : "Link option"}</Button>
+    </div>
+  </details>;
 }

@@ -108,6 +108,7 @@ export function PartnerDocumentIntake() {
     if (code === "ONBOARDING_DOCUMENT_LIMIT") return t("The file limit has been reached.", "Dosya sınırına ulaşıldı.");
     if (code === "ONBOARDING_LOGO_LIMIT") return copy("partnerIntake.logoLimit");
     if (code === "INVALID_ONBOARDING_INPUT" || code === "ONBOARDING_INVALID_PROGRAM") return copy("universityOnboarding.invalidValue");
+    if (code === "ONBOARDING_INVALID_CATALOG_OPTION") return t("Check the catalogue selection or score scale.", "Katalog seçimini veya puan ölçeğini kontrol edin.");
     if (code === "ONBOARDING_INVALID_PROGRAM_SHEET") return t("Use a readable Excel or CSV with up to 750 programme rows.", "En fazla 750 program satırı içeren okunabilir bir Excel veya CSV yükleyin.");
     if (code === "ONBOARDING_PROGRAM_FILE_EXISTS") return t("Remove the current programme file before replacing it.", "Yeni program dosyası eklemeden önce mevcut dosyayı kaldırın.");
     if (code === "ONBOARDING_CHANGED") return t("The draft changed or a file is still being read. Please try again.", "Taslak değişti veya belge okunuyor. Tekrar deneyin.");
@@ -290,7 +291,7 @@ export function PartnerDocumentIntake() {
               {readyThisStep.length > 1 && <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => confirm(Object.fromEntries(readyThisStep))}>{t("Confirm suggestions for this step", "Bu adımdaki önerileri onayla")}</Button>}
               {field && fieldEditor(field)}
             </>}
-            {progress.step === "programs" && <PartnerProgramReview programs={programs} exceptions={progress.exceptions} answers={answers} details={details}
+            {progress.step === "programs" && <PartnerProgramReview catalogue={data.catalogue} programs={programs} exceptions={progress.exceptions} answers={answers} details={details}
               t={t} copy={copy} update={updateProgramDetails} fieldName={item => partnerIntakeFieldTitle(item, tr)} reviewing={reading} hasFile={admissionDocs.length > 0}
               setExceptions={exceptions => setProgress(previous => ({ ...previous, exceptions }))} />}
             {progress.step === "media" && <>

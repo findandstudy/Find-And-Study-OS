@@ -119,7 +119,7 @@ export function previewPartnerCatalog(input: {
   const gradeRows = sourceRows(view.suggestedGrades);
   const gradeOptions = options.filter(row => row.category === "grading_systems").map(row => ({ ...row, isActive: true }));
   const exceptions = details?.gradeExceptions ?? [];
-  const exceptionPrograms = new Set(exceptions.flatMap(row => row.programIds.flatMap(id => matched.get(id)?.id ?? [])));
+  const exceptionPrograms = new Set(exceptions.flatMap(row => [...(row.catalogProgramIds ?? []), ...row.programIds.flatMap(id => matched.get(id)?.id ?? [])]));
   for (const level of partnerDocumentLevels) {
     const scoped = targets.filter(program => levelOf(program.degree) === level);
     const checklist = details?.checklist?.[level];
@@ -158,7 +158,7 @@ export function previewPartnerCatalog(input: {
         ...(exceptions.some(row => row.programIds.some(id => !matched.has(id)) || !row.programIds.length) && grades.length ? ["programException" as const] : [])] });
   }
   for (const exception of exceptions) {
-    const scoped = programs.filter(program => exception.programIds.some(id => matched.get(id)?.id === program.id));
+    const scoped = programs.filter(program => exception.catalogProgramIds?.includes(program.id) || exception.programIds.some(id => matched.get(id)?.id === program.id));
     add({ field: "minimumGrade", target: "programAdmission", label: exception.programName || undefined,
       current: currentByProgram(scoped, program => compact([program.requiredEducationLevel, [program.minGradeValue, program.gradeScale].filter(value => value != null).join(" / ")])),
       proposed: compact([exception.qualification, [exception.minimum, exception.scale].filter(Boolean).join(" / ")]),

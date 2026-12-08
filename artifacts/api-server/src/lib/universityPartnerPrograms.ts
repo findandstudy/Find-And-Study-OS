@@ -5,6 +5,7 @@ import { partnerProgramKey, partnerProgramKeys, partnerProgramRows, type Partner
 import { normalizeProgramImportRow } from "./programImportHeaders";
 import { readPartnerWorkbook } from "./universityPartnerOffice";
 import type { DocumentAiBlock } from "./documentAiTransport";
+import { parsePartnerIntakeAnalysis } from "./universityPartnerIntake";
 
 const rowLimit = 750;
 const columnLimit = 48;
@@ -40,11 +41,44 @@ export function readPartnerProgramSheets(bytes: Buffer, csv: boolean) {
     });
     total += rows.length;
     if (total > rowLimit) throw new Error("PARTNER_PROGRAM_SHEET_LIMIT");
-    return [{ sheetIndex, headers, rows }];
+    return [{ name, sheetIndex, headers, rows }];
   });
 }
 
 type ProgramSheet = ReturnType<typeof readPartnerProgramSheets>[number];
+
+export const partnerCatalogueWorksheet = "Catalogue matching";
+
+export function readPartnerCatalogueWorksheet(sheets: ProgramSheet[]) {
+  const worksheet = sheets.find(sheet => normalizedIdentity(sheet.name) === normalizedIdentity(partnerCatalogueWorksheet));
+  const expected = ["field", "scope", "name", "score", "code"];
+  if (!worksheet || !expected.every(header => worksheet.headers.some(value => normalizedIdentity(value) === header))) return undefined;
+  const indexes = new Map(worksheet.headers.map((header, i) => [normalizedIdentity(header), i]));
+  const requiredDocuments: unknown[] = [];
+  const languageExams: unknown[] = [];
+  const exams: unknown[] = [];
+  const grades: unknown[] = [];
+  for (const row of worksheet.rows) {
+    const read = (header: string, size: number) => String(row.cells[indexes.get(header) ?? -1] ?? "").trim().slice(0, size);
+    const field = read("field", 40);
+    const scope = read("scope", 30);
+    const name = read("name", 100);
+    const score = read("score", 30);
+    const code = read("code", 100);
+    const location = `Sheet ${worksheet.name} · Row ${row.rowNumber}`.slice(0, 100);
+    if (!name) continue;
+    if (field === "requiredDocuments") requiredDocuments.push({ scope, stage: "application", name,
+      ...(/^[a-z0-9_-]{1,64}$/i.test(code) ? { code } : {}), location });
+    if (field === "languageScores" || field === "academicExams") {
+      const target = field === "languageScores" ? languageExams : exams;
+      target.push({ exam: code || name, name: name.slice(0, 80), minimum: score, location,
+        ...(field === "languageScores" ? { sectionScores: "" } : {}) });
+    }
+    if (field === "minimumGrade") grades.push({ level: scope, qualification: name, minimum: score, scale: code.slice(0, 30), location });
+  }
+  return { sheetIndex: worksheet.sheetIndex,
+    result: parsePartnerIntakeAnalysis(JSON.stringify({ findings: [], requiredDocuments, languageExams, exams, grades })) };
+}
 
 export function partnerProgramMappingBlocks(sheets: ProgramSheet[]): DocumentAiBlock[] {
   return [{ type: "text", text: [

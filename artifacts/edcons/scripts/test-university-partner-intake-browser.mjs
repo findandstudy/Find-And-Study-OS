@@ -22,6 +22,18 @@ await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const origin = "http://127.0.0.1:" + server.address().port;
 const token = "a".repeat(43);
 const intake = "/api/public/university-onboarding/partner-intake";
+const option = (id, value, label = value) => ({ id, value, label });
+const exam = (id, code, label, min, max, step, inputMode) => ({ ...option(id, code, label),
+  rule: { schemaVersion: 1, code, kind: "numeric", min, max, step, inputMode, sourceUrl: "https://example.invalid/scale", checkedAt: "2026-12-08" } });
+const catalogue = {
+  documents: [option(20, "interview_consent_form", "Interview consent form"), option(21, "passport", "Passport")],
+  exams: [exam(31, "IELTS_ACADEMIC", "IELTS Academic", 0, 9, 0.5, "select"), exam(32, "PTE_ACADEMIC", "PTE Academic", 10, 90, 1, "number")],
+  academicExams: [exam(41, "SAT", "SAT · Total", 400, 1600, 10, "number")],
+  grades: [{ ...option(51, "100", "100-point"), rule: { schemaVersion: 1, scale: 100, min: 0, max: 100, step: 0.01 } }],
+  currency: [option(61, "EUR")], degree: [], language: [], field: [], duration: [], intake: [option(71, "Spring")], fee_type: [],
+  programs: [], periods: [], levelDocuments: {}, current: { grade: { qualification: null, minimum: null, scale: null },
+    language: [], conditionalLanguage: false, nationalityPolicy: "unknown", acceptedNationalities: [], excludedNationalities: [] },
+};
 let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || "/usr/bin/chromium", headless: true });
@@ -35,7 +47,7 @@ try {
     const tr = locale === "tr";
     await page.addInitScript(locale => localStorage.setItem("edcons_lang", locale), locale);
     const draft = { university: "Synthetic University", academicYear: 2029, aiEnabled: true, revision: 1, submittedAt: null,
-      answers: {}, findings: {}, documents: [], programs: [], countries: [
+      catalogue, answers: {}, findings: {}, documents: [], programs: [], countries: [
         { code: "AE", name: "United Arab Emirates" }, { code: "EG", name: "Egypt" }, { code: "KZ", name: "Kazakhstan" },
         { code: "US", name: "United States" },
       ] };
@@ -170,6 +182,7 @@ try {
     const course = page.getByRole("tab", { name: tr ? "Dil kursu" : "Language course", exact: true });
     await course.click();
     assert.equal(await page.getByRole("tabpanel").getByRole("checkbox", { checked: true }).count(), 0);
+    await page.getByRole("checkbox", { name: "Interview consent form", exact: true }).check();
     await label("partnerIntake.documentName").fill("Language placement form");
     await button("common.add").click();
     await page.getByRole("tab", { name: tr ? "Doktora" : "PhD", exact: true }).click();
@@ -183,34 +196,34 @@ try {
     await confirm().click();
     await next().click();
     await headings(tr ? "Kabul koşulları" : "Admission requirements");
-    await label("universityOnboarding.diploma").fill("School diploma");
+    await label("universityOnboarding.diploma").selectOption("high_school");
     await label("universityOnboarding.minimumGrade").fill("70");
-    await label("universityOnboarding.gradeScale").fill("100");
+    await label("universityOnboarding.gradeScale").selectOption("51");
     const exception = page.locator("details").filter({ hasText: copy("partnerIntake.programExceptions") });
     assert.equal(await exception.evaluate(element => element.open), false);
     await exception.locator("summary").click();
     await exception.getByRole("button", { name: copy("common.add"), exact: true }).click();
     await exception.getByLabel(copy("partnerIntake.programName"), { exact: true }).fill("Medicine");
     await exception.getByLabel(copy("universityOnboarding.minimumGrade"), { exact: true }).fill("90");
-    await exception.getByLabel(copy("universityOnboarding.gradeScale"), { exact: true }).fill("100");
+    await exception.getByLabel(copy("universityOnboarding.gradeScale"), { exact: true }).selectOption("51");
     await confirm().click();
     await label("partnerIntake.gapYears").fill("2");
     await confirm().click();
     await button("universityOnboarding.addLanguage").click();
-    await label("exams.select").selectOption("SAT");
+    await label("exams.select").selectOption("41");
     await label("partnerIntake.minimumScore").fill("1210");
     await button("universityOnboarding.addLanguage").click();
     await label("exams.select").last().selectOption("other");
     await label("exams.name").fill("University assessment");
     await label("partnerIntake.minimumScore").last().fill("Pass");
     await confirm().click();
-    assert.equal(await label("exams.select").inputValue(), "IELTS Academic");
+    assert.equal(await label("exams.select").inputValue(), "31");
     assert.equal(await label("partnerIntake.minimumScore").inputValue(), "6.5");
-    await label("exams.select").selectOption("PTE Academic");
+    await label("exams.select").selectOption("32");
     await label("partnerIntake.minimumScore").fill("59");
     await page.getByRole("button", { name: tr ? "Belgedeki sınavları ekle" : "Add exams from documents", exact: true }).click();
-    assert.equal(await label("exams.select").first().inputValue(), "PTE Academic");
-    assert.equal(await label("exams.select").last().inputValue(), "IELTS Academic");
+    assert.equal(await label("exams.select").first().inputValue(), "32");
+    assert.equal(await label("exams.select").last().inputValue(), "31");
     assert.equal(await page.getByText("Page 1", { exact: true }).count(), 0);
     assert.equal(await page.getByText(/Allow AI to read|AI’ın bu dosyaları okumasına izin ver/).count(), 0);
     await confirm().click();

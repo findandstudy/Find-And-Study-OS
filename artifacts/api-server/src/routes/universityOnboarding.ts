@@ -10,7 +10,9 @@ import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFi
 import { extractPartnerOfficeText } from "../lib/universityPartnerOffice";
 import { parsePartnerAudienceDraft, partnerAudienceBlocks, partnerAudienceDraftKey, partnerAudienceEvidence, storedPartnerAudienceDrafts } from "../lib/universityPartnerAudience";
 import { previewPartnerCatalog } from "../lib/universityPartnerCatalogPreview";
-import { parsePartnerProgramMapping, partnerProgramMappingBlocks, projectPartnerPrograms, readPartnerProgramSheets } from "../lib/universityPartnerPrograms";
+import { parsePartnerProgramMapping, partnerCatalogueWorksheet, partnerProgramMappingBlocks, projectPartnerPrograms, readPartnerCatalogueWorksheet, readPartnerProgramSheets } from "../lib/universityPartnerPrograms";
+import { linkPartnerCatalogueOption, normalizePartnerCatalogueDetails, partnerCatalogueMappingRows, partnerCatalogueReview, validPartnerCatalogueDetails, viewWithPartnerCatalogue } from "../lib/universityPartnerCatalogue";
+import { loadPartnerCatalogue } from "../lib/universityPartnerCatalogueContext";
 import { gradeRule } from "@workspace/api-zod/grades";
 import { examRule } from "@workspace/api-zod/exams";
 import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
@@ -275,12 +277,16 @@ router.get(protectedPath, endpoint(async (req, res) => {
     const setupAllowed = ctx.row && isSetup && canPublishSetup(ctx.row, ctx.school);
     const canReviewPartnerIntake = ["admin", "super_admin"].includes(ctx.actor.role);
     const audienceDraftEnabled = canReviewPartnerIntake && isStagingOnboardingDocumentAiEnabled(process.env);
+    const intake = ctx.row?.entries[partnerIntakeKey] ? partnerIntakeView(ctx.row.entries, ctx.row.submittedAt) : null;
+    const catalogue = intake && partnerIntakeEnabled() ? await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear) : null;
     return { university: { id: ctx.school.id, name: ctx.school.name }, academicYear: ctx.academicYear, canManage: ctx.manager,
       canReviewPartnerIntake, audienceDraftEnabled,
       audienceDrafts: audienceDraftEnabled ? storedPartnerAudienceDrafts(ctx.row?.entries[partnerAudienceDraftKey]?.value) : undefined,
       canPublish: ctx.manager && !ctx.row?.entries[partnerIntakeKey] && (!isSetup || !!setupAllowed),
       canCollectPartnerDocuments: partnerIntakeEnabled() && ctx.manager && ctx.school.isActive && !isSetup && !ctx.row?.publishedAt && !ctx.row?.submittedAt,
-      partnerIntake: ctx.row?.entries[partnerIntakeKey] ? partnerIntakeView(ctx.row.entries, ctx.row.submittedAt) : null,
+      partnerIntake: intake && catalogue ? viewWithPartnerCatalogue(intake, catalogue) : intake,
+      catalogueReview: canReviewPartnerIntake && intake?.submittedAt && !intake.reviewedAt && intake.details && catalogue ?
+        partnerCatalogueReview(intake.details, catalogue) : undefined,
       partnerCurrent: ctx.row?.entries[partnerIntakeKey] ? { process: ctx.school.admissionProcess, deposit: ctx.school.initialDepositOptions } : null,
       setupDocuments: isSetup ? ctx.row && setupAllowed ? setupDocuments(ctx.row) : [] : null,
       choices: { ...publicChoices(fields), ...(ctx.manager ? { contracts: fields.find(field => field.options)?.options?.contracts } : {}) },
@@ -371,14 +377,12 @@ router.get(intakePath, endpoint(async (req, res) => {
     const header = { university: school.name, academicYear: row.academicYear, revision: row.revision, expiresAt: row.expiresAt,
       aiEnabled: isStagingOnboardingDocumentAiEnabled(process.env) };
     if (row.submittedAt) return { ...header, submittedAt: row.submittedAt, answers: {}, documents: [], findings: {} };
-    const [countries, exams] = await Promise.all([
-      tx.select({ code: countriesTable.code, name: countriesTable.name }).from(countriesTable).orderBy(asc(countriesTable.name)).limit(501),
-      tx.select({ value: catalogOptionsTable.value, metadata: catalogOptionsTable.metadata }).from(catalogOptionsTable)
-        .where(and(eq(catalogOptionsTable.isActive, true), eq(catalogOptionsTable.category, "exams"))).orderBy(asc(catalogOptionsTable.sortOrder)).limit(100),
-    ]);
-    return { ...header, ...partnerIntakeView(row.entries, row.submittedAt),
+    const countries = await tx.select({ code: countriesTable.code, name: countriesTable.name }).from(countriesTable).orderBy(asc(countriesTable.name)).limit(501);
+    const catalogue = await loadPartnerCatalogue(tx, row.universityId, row.academicYear);
+    check(catalogue && countries.length <= 500, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+    return { ...header, ...viewWithPartnerCatalogue(partnerIntakeView(row.entries, row.submittedAt), catalogue), catalogue,
       countries: countries.filter(country => /^[A-Z]{2}$/.test(country.code)),
-      languageExamOptions: exams.flatMap(({ value, metadata }) => { const rule = examRule(metadata); return rule ? [{ value, rule }] : []; }) };
+      languageExamOptions: catalogue.exams.map(({ label, rule }) => ({ value: label, rule })) };
   });
   res.json(output);
 }));
@@ -390,8 +394,21 @@ router.patch(intakePath, endpoint(async (req, res) => {
     const { row } = await partnerIntakeContext(tx, req, true);
     checkRevision(row, input.revision);
     check(!row.submittedAt, 409, "ONBOARDING_ALREADY_SUBMITTED");
+    let details = input.details;
+    if (details) {
+      const catalogue = await loadPartnerCatalogue(tx, row.universityId, row.academicYear);
+      check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+      const before = partnerIntakeView(row.entries, null).details ?? {};
+      check(validPartnerCatalogueDetails(details, catalogue, before, input.submit), 422, "ONBOARDING_INVALID_CATALOG_OPTION");
+      const selectedCodes = [...new Set(details.nationalities?.codes ?? [])].filter(code => !before.nationalities?.codes.includes(code));
+      if (selectedCodes.length) {
+        const known = await tx.select({ code: countriesTable.code }).from(countriesTable).where(inArray(countriesTable.code, selectedCodes));
+        check(known.length === selectedCodes.length, 422, "ONBOARDING_INVALID_CATALOG_OPTION");
+      }
+      details = normalizePartnerCatalogueDetails(details, catalogue);
+    }
     const answersEntry = { ...row.entries[partnerIntakeKey], value: JSON.stringify(input.answers), actor: "partner" as const, actorId: null,
-      draft: !input.submit, ...(input.details === undefined ? {} : { partnerDetails: input.details }) };
+      draft: !input.submit, ...(details === undefined ? {} : { partnerDetails: details }) };
     const entries: Row["entries"] = { ...row.entries, [partnerIntakeKey]: answersEntry };
     if (input.progress) {
       entries[partnerIntakeProgressKey] = { value: JSON.stringify(input.progress), source: "partner-intake",
@@ -531,7 +548,7 @@ router.delete(intakePath + "/documents/:documentId", endpoint(async (req, res) =
     if (beforeDetails && before.programs?.some(program => program.id.startsWith(id + ":"))) {
       const gradeExceptions = beforeDetails.gradeExceptions?.map(exception => ({ ...exception,
         programIds: exception.programIds.filter(programId => !programId.startsWith(id + ":")),
-      })).filter(exception => exception.programIds.length || exception.programName);
+      })).filter(exception => exception.programIds.length || exception.catalogProgramIds?.length || exception.programName);
       const programEdits = Object.fromEntries(Object.entries(beforeDetails.programEdits ?? {}).filter(([programId]) => !programId.startsWith(id + ":")));
       const approvedProgramIds = beforeDetails.approvedProgramIds?.filter(programId => !programId.startsWith(id + ":"));
       const answersEntry = { ...entries[partnerIntakeKey], partnerDetails: { ...beforeDetails, gradeExceptions, programEdits, approvedProgramIds } };
@@ -577,6 +594,28 @@ router.post(protectedPath + "/partner-intake/approve", endpoint(async (req, res)
   res.status(204).end();
 }));
 
+router.post(protectedPath + "/partner-intake/catalog-match", endpoint(async (req, res) => {
+  check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
+  check(partnerIntakeEnabled(), 404, "ONBOARDING_NOT_FOUND");
+  const input = z.strictObject({ revision: version, key: z.string().max(42), optionId: z.number().int().positive() }).parse(req.body);
+  await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, true, true);
+    check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
+    const row = ctx.row;
+    checkRevision(row, input.revision);
+    check(row?.submittedAt && !row.publishedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
+    const view = partnerIntakeView(row.entries, row.submittedAt);
+    check(view.details && !view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
+    const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
+    check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+    const details = linkPartnerCatalogueOption(view.details, catalogue, input.key, input.optionId);
+    check(details, 422, "ONBOARDING_INVALID_CATALOG_OPTION");
+    await persist(tx, row, { entries: { ...row.entries, [partnerIntakeKey]: { ...row.entries[partnerIntakeKey], partnerDetails: details } } });
+    await audit(tx, ctx.actor.id, ctx.universityId, "university_partner_catalogue_option_matched", 1);
+  });
+  res.status(204).end();
+}));
+
 router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (req, res) => {
   check(isStagingOnboardingDocumentAiEnabled(process.env), 404, "ONBOARDING_NOT_FOUND");
   const preview = await db.transaction(async tx => {
@@ -616,8 +655,10 @@ router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (re
       .from(programDocumentRequirementsTable).where(inArray(programDocumentRequirementsTable.programId, programs.map(program => program.id)))
       .orderBy(asc(programDocumentRequirementsTable.sortOrder), asc(programDocumentRequirementsTable.documentType)).limit(maxDocumentRows + 1) : [];
     check(documents.length <= maxDocumentRows, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+    const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
+    check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
     return previewPartnerCatalog({ school, academicYear: ctx.academicYear, revision: row.revision,
-      published: Boolean(row.publishedAt), view, programs, periods, options, documents });
+      published: Boolean(row.publishedAt), view: viewWithPartnerCatalogue(view, catalogue), programs, periods, options, documents });
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   res.json(preview);
 }));
@@ -656,9 +697,11 @@ router.get(protectedPath + "/partner-intake/excel", endpoint(async (req, res) =>
     check(ctx.row?.submittedAt && ctx.row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
     const view = partnerIntakeView(ctx.row.entries, ctx.row.submittedAt);
     check(view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
-    return { view, universityId: ctx.universityId };
+    const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
+    check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+    return { view: viewWithPartnerCatalogue(view, catalogue), catalogue, universityId: ctx.universityId };
   });
-  const { view, universityId } = result;
+  const { view, catalogue, universityId } = result;
   const book = XLSX.utils.book_new();
   const programs = view.programs ?? [];
   const byId = new Map(programs.map(program => [program.id, program.values.name || program.id]));
@@ -666,6 +709,8 @@ router.get(protectedPath + "/partner-intake/excel", endpoint(async (req, res) =>
   const approved = new Set(programmeApprovals ?? []);
   const programValues = programs.filter(program => program.issues.length === 0).map(program => ({ universityId, ...program.values }));
   XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(programValues, programValues.length ? undefined : { header: ["universityId", "name", "degree", "language", "tuitionFee", "currency"] }), "Programs");
+  XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(partnerCatalogueMappingRows(view, catalogue),
+    { header: ["field", "scope", "name", "score", "code", "source", "state", "optionId"] }), partnerCatalogueWorksheet);
   XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(partnerIntakeFields.map(field => ({
     field, value: view.answers[field] ?? view.findings[field]?.[0]?.value ?? "",
     files: [...new Set(view.findings[field]?.map(finding => view.documents.find(file => file.id === finding.documentId)?.name).filter(Boolean))].join(", "),
@@ -679,7 +724,9 @@ router.get(protectedPath + "/partner-intake/excel", endpoint(async (req, res) =>
   })));
   for (const exception of view.details?.gradeExceptions ?? []) {
     const value = [exception.qualification, [exception.minimum, exception.scale].filter(Boolean).join(" / ")].filter(Boolean).join(" · ");
-    const targets = exception.programIds.length ? exception.programIds.map(id => byId.get(id)) : [exception.programName];
+    const targets = [...exception.programIds.map(id => byId.get(id)),
+      ...(exception.catalogProgramIds ?? []).map(id => catalogue.programs.find(program => program.id === id)?.name)];
+    if (!targets.length) targets.push(exception.programName);
     for (const program of targets) programExceptions.push({ program, field: "minimumGrade", value });
   }
   XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(programExceptions), "Exceptions");
@@ -1112,6 +1159,7 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
     // reassign those IDs when the provider returns a different row order.
     const existingPrograms = previous?.programs?.length ? previous.programs : undefined;
     let programs: PartnerProgramRow[] | undefined = existingPrograms;
+    let structuredWorkbook: ReturnType<typeof readPartnerCatalogueWorksheet>;
     let state: "read" | "failed" = "read";
     try {
       await documentAiScheduler.run({ laneKey: "university-onboarding", connectionKey: plan.targets[0].connectionKey }, async () => {
@@ -1122,10 +1170,12 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
         const isCsv = document.type === "text/csv";
         const isWorkbook = document.type === partnerIntakeTypes.xlsx;
         if (kind === "programs" || isWorkbook || isCsv) {
-          const sheets = (() => {
+          const uploadedSheets = (() => {
             try { return readPartnerProgramSheets(loaded.buffer, isCsv); }
             catch (error) { if (!isWorkbook || kind === "programs") throw error; return []; }
           })();
+          structuredWorkbook = kind === "admissions" && isWorkbook ? readPartnerCatalogueWorksheet(uploadedSheets) : undefined;
+          const sheets = uploadedSheets.filter(sheet => sheet.sheetIndex !== structuredWorkbook?.sheetIndex);
           let mapping: ReturnType<typeof parsePartnerProgramMapping> = [];
           if (sheets.length) {
             try {
@@ -1149,15 +1199,18 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
         let text: string | undefined, pages: number | undefined;
         if (ext === "docx" || ext === "xlsx" || ext === "pptx") {
           const programSheets = new Set(programs?.map(program => Number(program.id.split(":")[1])));
+          if (structuredWorkbook) programSheets.add(structuredWorkbook.sheetIndex);
           text = extractPartnerOfficeText(loaded.buffer, ext, programSheets);
-          if (!text && programs?.length) return;
+          if (!text && (programs?.length || structuredWorkbook)) return;
           if (!text) throw new Error("EMPTY_PARTNER_OFFICE_DOCUMENT");
         }
         if (document.type === partnerIntakeTypes.pdf) {
           const inspection = await runDocumentOperationWorker("pdf-inspect", [{ name: document.name, bytes: loaded.buffer }], signal, 5_000);
           pages = inspection[0];
         }
-        const blocks = buildPartnerIntakeBlocks(document.type, loaded.buffer, text);
+        const catalogue = await db.transaction(tx => loadPartnerCatalogue(tx, ctx.row.universityId, ctx.row.academicYear));
+        check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+        const blocks = buildPartnerIntakeBlocks(document.type, loaded.buffer, text, catalogue);
         const readOptions = { ...onboardingAiConfiguration, purpose: "university-onboarding" as const, plan, signal,
           authorize: async () => { await db.transaction(tx => authorized(tx, false)); },
         };
@@ -1229,6 +1282,13 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
       if (error instanceof OnboardingError || signal.aborted) throw error;
       state = "failed";
       logOperationalError("documents.operation_failed", error);
+    }
+    if (structuredWorkbook) {
+      const excel = structuredWorkbook.result;
+      result.requiredDocuments = [...excel.requiredDocuments, ...result.requiredDocuments].slice(0, 40);
+      result.languageExams = [...excel.languageExams, ...result.languageExams].slice(0, 16);
+      result.exams = [...excel.exams, ...result.exams].slice(0, 16);
+      result.grades = [...excel.grades, ...result.grades].slice(0, 8);
     }
     const revision = await db.transaction(async tx => {
       const { row, entry } = await authorized(tx, true);

@@ -1,11 +1,12 @@
 import { useId, useState, type ReactNode } from "react";
 import { ChevronDown, Plus, X } from "lucide-react";
-import { EXAM_DEFAULTS, scoreValid } from "@workspace/api-zod/exams";
+import { scoreValid } from "@workspace/api-zod/exams";
 import {
-  partnerAcademicExam, partnerAgeRule, partnerCalendarLimit, partnerCalendarRow, partnerDocumentCodes, partnerDocumentLevel, partnerDocumentLevels, partnerDocumentNotesLimit, partnerExamChoices,
+  catalogueExam, catalogueGrade, matchCatalogueChoice, partnerAcademicExam, partnerAgeRule, partnerCalendarLimit, partnerCalendarRow,
+  partnerCatalogueLevel, partnerCatalogueQualification, partnerDocumentLevel, partnerDocumentLevels, partnerDocumentNotesLimit, partnerPriorQualifications,
   partnerDetailsComplete, partnerFeeFields, partnerIntakeValue, partnerStudyLevels, type PartnerAgeRule, type PartnerCalendarRow, type PartnerDocumentChecklist,
   type PartnerDocumentLevel, type PartnerFeeField, type PartnerFeeRow, type PartnerGradeRule, type PartnerIntakeDetails, type PartnerIntakeField, type PartnerLanguageExam,
-  type PartnerProgramRow, type PartnerRequiredDocument,
+  type PartnerGradeChoice, type PartnerProgramRow, type PartnerRequiredDocument,
 } from "@workspace/api-zod/university-partner-intake";
 import { MultiSelectFilter } from "@/components/admin/MultiSelectFilter";
 import { Button } from "@/components/ui/button";
@@ -30,7 +31,6 @@ const emptyCalendar: PartnerCalendarRow = { term: "", opensOn: "", deadline: "",
 const emptyFee: PartnerFeeRow = { title: "", amount: "", currency: "", due: "" };
 const emptyExam: PartnerLanguageExam = { exam: "", name: "", minimum: "", sectionScores: "" };
 const timeZones = ["UTC", ...listTimeZones().filter(zone => zone !== "UTC")];
-const currencies = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency") : ["USD", "EUR", "GBP", "TRY", "CAD", "AUD", "PLN"];
 
 export const structuredPartnerFields: PartnerIntakeField[] = ["requiredDocuments", "calendar", "minimumGrade", "ageLimit",
   "academicExams", "languageScores", "excludedNationalities", ...partnerFeeFields];
@@ -76,21 +76,26 @@ function Checklist({ props }: { props: Props }) {
   const { t, data, details, update, disabled, locale } = props;
   const [level, setLevel] = useState<PartnerDocumentLevel>("bachelor");
   const [custom, setCustom] = useState<Partial<Record<PartnerDocumentLevel, string>>>({});
+  const [search, setSearch] = useState("");
   const ai = (data.suggestedDocuments ?? []).filter(item => !item.stage || item.stage === "application");
   const later = (data.suggestedDocuments ?? []).filter(item => item.stage && item.stage !== "application");
   const preparationNotes = data.suggestedDocumentNotes ?? [];
   const laterNotes = preparationNotes.filter(item => item.stage && item.stage !== "application");
   const laterStageLabel = (stage: string | undefined) => stage === "after_offer" ?
     (locale === "tr" ? "Teklif sonrası" : "After offer") : (locale === "tr" ? "Vize ve varış" : "Visa and arrival");
-  const key = (item: PartnerRequiredDocument) => `${item.code ?? ""}:${comparable(item.name)}`;
-  const suggested = (level: PartnerDocumentLevel) => ai.filter(item => item.scope === level || item.scope === "all");
+  const key = (item: PartnerRequiredDocument) => item.optionId ? "option:" + item.optionId : `${item.code ?? ""}:${comparable(item.name)}`;
+  const offered = new Set(data.catalogue?.programs.map(program => partnerCatalogueLevel(program.degree)));
+  const supported = (value: PartnerDocumentLevel) => value === "bachelor" || value === "master" ||
+    offered.has(value) || ai.some(item => item.scope === value);
+  const suggested = (level: PartnerDocumentLevel) => ai.filter(item => item.scope === level || item.scope === "all" && supported(level));
   const suggestedNotes = (level: PartnerDocumentLevel) => {
     const notes = distinct(preparationNotes.filter(item => item.stage === "application" && (item.scope === level || item.scope === "all")),
       item => comparable(item.value)).map(item => item.value).join("\n");
     return notes.length <= partnerDocumentNotesLimit ? notes : "";
   };
   const initial = (level: PartnerDocumentLevel) => ({
-    documents: distinct(suggested(level).map(({ code, name }) => ({ code, name })), key).slice(0, 12), notes: suggestedNotes(level), notOffered: false,
+    documents: distinct(suggested(level).map(({ code, name, optionId, condition, mandatory }) => ({ code, name, optionId, condition, mandatory })), key).slice(0, 12),
+    notes: suggestedNotes(level), notOffered: false,
   });
   const levelNames: Record<PartnerDocumentLevel, string> = {
     associate: t("partnerIntake.associate"), bachelor: t("universityOnboarding.bachelor"), master: t("universityOnboarding.master"),
@@ -121,11 +126,14 @@ function Checklist({ props }: { props: Props }) {
       const note = suggestedNotes(level);
       const additional = initial(level).documents.filter(item => !part.documents.some(document => key(document) === key(item)))
         .slice(0, 12 - part.documents.length);
-      const sourced = distinct([...ai.filter(item => item.scope === level || item.scope === "all" || item.scope === "unspecified")
-        .map(({ code, name }) => ({ code, name })), ...part.documents], key);
-      const diplomaLabel = level === "master" ? "universityOnboarding.bachelor" : level === "doctorate" ? "universityOnboarding.master" :
-        level === "language_course" ? "docTypes.diploma" : "universityOnboarding.highSchool";
-      const options = [...partnerDocumentCodes.filter(code => !sourced.some(item => item.code === code)).map(code => ({ code, name: t(code === "diploma" ? diplomaLabel : "docTypes." + code) })), ...sourced];
+      const catalogueOptions: PartnerRequiredDocument[] = (data.catalogue?.documents ?? []).map(option =>
+        ({ code: option.value, name: option.label, optionId: option.id }));
+      const sourced = distinct([...suggested(level), ...ai.filter(item => item.scope === "unspecified"), ...part.documents], key);
+      const options = distinct([...catalogueOptions, ...sourced, ...part.documents], key)
+        .filter(item => !search || comparable(item.name).includes(comparable(search)) || part.documents.some(doc => key(doc) === key(item)));
+      const currentCodes = data.catalogue?.levelDocuments[level] ?? [];
+      const programmeRules = data.catalogue?.programs.filter(program => partnerCatalogueLevel(program.degree) === level && program.documents.length) ?? [];
+      const activeIds = new Set(catalogueOptions.map(option => option.optionId));
       const name = custom[level]?.trim() ?? "";
       return <TabsContent key={level} value={level}><fieldset className={rowClass}>
         <legend className="px-1 text-sm font-semibold">{levelNames[level]}</legend>
@@ -135,12 +143,36 @@ function Checklist({ props }: { props: Props }) {
           {additional.length > 0 && <Button type="button" size="sm" variant="outline" disabled={disabled}
             onClick={() => set(level, { ...part, documents: [...part.documents, ...additional] })}>
             {locale === "tr" ? "Belgedeki evrakları ekle" : "Add checklist suggestions"}</Button>}
-          <div className="grid gap-2">{options.map(item => {
-            const checked = part.documents.some(document => key(document) === key(item));
-            return <Choice key={key(item)} checked={checked} disabled={disabled || !checked && part.documents.length >= 12}
-              change={value => set(level, { ...part, documents: value ? [...part.documents, item] : part.documents.filter(document => key(document) !== key(item)) })}>
-              <span className="break-words">{item.name}</span>
-            </Choice>;
+          {(currentCodes.length > 0 || programmeRules.length > 0) && <details className="rounded-md border bg-background p-2 text-sm">
+            <summary className="cursor-pointer font-medium">{locale === "tr" ? "Katalogdaki mevcut evrak kuralları" : "Current catalogue document rules"}</summary>
+            {currentCodes.length > 0 && <p className="mt-2 text-muted-foreground">{currentCodes.map(rule =>
+              (catalogueOptions.find(option => option.code === rule.code)?.name ?? rule.code) + (rule.mandatory ? " *" : "")).join(", ")}</p>}
+            {programmeRules.map(program => <p className="mt-1 text-xs" key={program.id}>{program.name} · {program.documents.map(rule =>
+              (catalogueOptions.find(option => option.code === rule.code)?.name ?? rule.code) + (rule.mandatory ? " *" : "")).join(", ")}</p>)}
+          </details>}
+          {catalogueOptions.length > 8 && <Input value={search} onChange={event => setSearch(event.target.value)}
+            aria-label={locale === "tr" ? "Evrak türü ara" : "Search document types"} placeholder={locale === "tr" ? "Evrak türü ara" : "Search document types"} />}
+          <div className="grid max-h-72 gap-2 overflow-y-auto rounded-md border bg-background p-2">{options.map(item => {
+            const current = part.documents.find(document => key(document) === key(item));
+            const source = "documentId" in item && typeof item.documentId === "string" ? data.documents.find(file => file.id === item.documentId)?.name : undefined;
+            return <div className="space-y-1" key={key(item)}>
+              <Choice checked={Boolean(current)} disabled={disabled || !current && part.documents.length >= 12}
+                change={value => {
+                  const option = { code: item.code, name: item.name, optionId: item.optionId, condition: item.condition, mandatory: item.mandatory };
+                  set(level, { ...part, documents: value ? [...part.documents, option] : part.documents.filter(document => key(document) !== key(item)) });
+                }}>
+                <span className="break-words">{item.name} {current?.optionId && !activeIds.has(current.optionId) &&
+                  <span className="text-xs text-muted-foreground">({locale === "tr" ? "Eski seçenek" : "Retired option"})</span>}</span>
+              </Choice>
+              {source && <p className="ps-6 text-xs text-muted-foreground">{source}{!item.optionId && (locale === "tr" ? " · Teyit gerekli" : " · Needs review")}</p>}
+              {current && <details className="ps-6 text-xs text-muted-foreground">
+                <summary className="cursor-pointer">{locale === "tr" ? "Evrak koşulu" : "Document condition"}</summary>
+                <Input className="mt-1" maxLength={300} value={current.condition ?? ""}
+                  aria-label={locale === "tr" ? "Evrak koşulu" : "Document condition"}
+                  onChange={event => set(level, { ...part, documents: part.documents.map(value =>
+                    key(value) === key(item) ? { ...value, condition: event.target.value } : value) })} />
+              </details>}
+            </div>;
           })}</div>
           <div className="flex items-end gap-2">
             <Field label={t("partnerIntake.documentName")}><Input maxLength={100} value={custom[level] ?? ""} onChange={event => setCustom({ ...custom, [level]: event.target.value })} /></Field>
@@ -173,6 +205,10 @@ function Checklist({ props }: { props: Props }) {
 
 function Calendar({ props }: { props: Props }) {
   const { t, data, details, update, disabled, locale } = props;
+  const intakeListId = useId();
+  const [periodId, setPeriodId] = useState("");
+  const periods = data.catalogue?.periods ?? [];
+  const terms = data.catalogue?.intake ?? [];
   const suggestions = distinct((data.suggestedCalendar ?? []).map(({ documentId: _source, ...row }) => row).filter(row => row.term),
     row => JSON.stringify(row)).slice(0, partnerCalendarLimit);
   const rows = details.calendar ?? suggestions;
@@ -181,11 +217,15 @@ function Calendar({ props }: { props: Props }) {
     .slice(0, partnerCalendarLimit - rows.length) : [];
   const set = (calendar: PartnerCalendarRow[]) => update({ calendar });
   const answer = rows.map(row => text([row.term, row.opensOn && text([t("partnerIntake.opensOn"), row.opensOn]),
-    row.deadline && text([t("universityOnboarding.deadline"), row.deadline, row.deadlineTime, row.timeZone]), row.notes ?? ""])).join("\n");
+    row.deadline && text([t("universityOnboarding.deadline"), row.deadline, row.deadlineTime, row.timeZone]), row.campus ?? "", row.notes ?? ""])).join("\n");
   return <div className="space-y-3">
+    <datalist id={intakeListId}>{terms.map(term => <option key={term.id} value={term.value}>{term.label}</option>)}</datalist>
     {rows.map((row, index) => <div key={index} className={rowClass}>
-      <div className="flex items-end gap-2"><div className="flex-1"><Field label={t("partnerIntake.term")}><Input maxLength={70} value={row.term}
-        onChange={event => set(replace(rows, index, { ...row, term: event.target.value }))} /></Field></div><Remove t={t} remove={() => set(without(rows, index))} /></div>
+      <div className="flex items-end gap-2"><div className="flex-1"><Field label={t("partnerIntake.term")}><Input maxLength={70} list={intakeListId} value={row.term}
+        readOnly={Boolean(row.periodId)}
+        onChange={event => set(replace(rows, index, { ...row, term: event.target.value,
+          intakeOptionId: matchCatalogueChoice(terms, event.target.value)?.id }))} /></Field></div><Remove t={t} remove={() => set(without(rows, index))} /></div>
+      {row.campus && <p className="text-xs text-muted-foreground">{row.campus}</p>}
       <div className="grid gap-2 sm:grid-cols-2">
         <Field label={t("partnerIntake.opensOn")}><Input type="date" value={row.opensOn} max={row.deadline || undefined} onChange={event => set(replace(rows, index, { ...row, opensOn: event.target.value }))} /></Field>
         <Field label={t("universityOnboarding.deadline")}><Input type="date" value={row.deadline} min={row.opensOn || undefined} onChange={event => set(replace(rows, index, { ...row, deadline: event.target.value }))} /></Field>
@@ -197,6 +237,19 @@ function Calendar({ props }: { props: Props }) {
       <Field label={locale === "tr" ? "Dönem kapsamı ve notları" : "Intake scope and notes"}><Textarea rows={2} maxLength={240} value={row.notes ?? ""}
         onChange={event => set(replace(rows, index, { ...row, notes: event.target.value }))} /></Field>
     </div>)}
+    {periods.length > 0 && <div className="flex flex-wrap items-end gap-2 rounded-md border p-2">
+      <Field label={locale === "tr" ? "Katalogdaki dönemler" : "Catalogue intakes"}><select className={selectClass} value={periodId}
+        onChange={event => setPeriodId(event.target.value)}><option value="">—</option>{periods.map(period =>
+          <option key={period.id} value={period.id} disabled={rows.some(row => row.periodId === period.id)}>
+            {text([period.term, period.campus ?? "", period.deadline ?? ""])}
+          </option>)}</select></Field>
+      <Add disabled={!periodId || rows.length >= partnerCalendarLimit} add={() => {
+        const period = periods.find(item => String(item.id) === periodId);
+        if (period && !rows.some(row => row.periodId === period.id)) set([...rows, { ...emptyCalendar, periodId: period.id,
+          term: period.term, campus: period.campus ?? undefined, opensOn: period.opensOn ?? "", deadline: period.deadline ?? "", timeZone: period.timeZone }]);
+        setPeriodId("");
+      }}>{locale === "tr" ? "Katalogdan ekle" : "Add from catalogue"}</Add>
+    </div>}
     <div className="flex flex-wrap gap-2"><Add disabled={rows.length >= partnerCalendarLimit} add={() => set([...rows, emptyCalendar])}>{t("partnerIntake.addIntake")}</Add>
       {remainingSuggestions.length > 0 && <Add disabled={disabled} add={() => set([...rows, ...remainingSuggestions])}>
         {locale === "tr" ? "Belgedeki dönemleri ekle" : "Add intakes from documents"}</Add>}
@@ -212,11 +265,36 @@ function LevelSwitch({ level, setLevel, t, completed }: { level: Level; setLevel
   </div>;
 }
 
-function GradeInputs({ rule, update, t }: { rule: PartnerGradeRule; update: (rule: PartnerGradeRule) => void; t: PartnerTranslate }) {
-  return <div className="grid gap-2 sm:grid-cols-[2fr_1fr_1fr]">
-    <Field label={t("universityOnboarding.diploma")}><Input value={rule.qualification} maxLength={120} onChange={event => update({ ...rule, qualification: event.target.value })} /></Field>
-    <Field label={t("universityOnboarding.minimumGrade")}><Input value={rule.minimum} maxLength={30} onChange={event => update({ ...rule, minimum: event.target.value })} /></Field>
-    <Field label={t("universityOnboarding.gradeScale")}><Input value={rule.scale} maxLength={30} onChange={event => update({ ...rule, scale: event.target.value })} /></Field>
+function GradeInputs({ rule, update, t, scales }: { rule: PartnerGradeRule; update: (rule: PartnerGradeRule) => void; t: PartnerTranslate; scales: PartnerGradeChoice[] }) {
+  const qualification = partnerCatalogueQualification(rule.qualification);
+  const { option, score } = catalogueGrade(rule, scales);
+  const [customQualification, setCustomQualification] = useState(false);
+  const [customScale, setCustomScale] = useState(false);
+  const otherQualification = customQualification || Boolean(rule.qualification && !qualification);
+  const otherScale = customScale || Boolean(rule.scale && !option);
+  const qualificationLabels = { high_school: t("universityOnboarding.highSchool"), bachelor: t("universityOnboarding.bachelor"), master: t("universityOnboarding.master") };
+  return <div className="space-y-2">
+    <div className="grid gap-2 sm:grid-cols-[2fr_1fr_1fr]">
+      <Field label={t("universityOnboarding.diploma")}><select className={selectClass} value={otherQualification ? "other" : qualification ?? ""}
+        onChange={event => {
+          setCustomQualification(event.target.value === "other");
+          update({ ...rule, qualification: event.target.value === "other" ? "" : event.target.value });
+        }}><option value="">—</option>{partnerPriorQualifications.map(code => <option key={code} value={code}>{qualificationLabels[code]}</option>)}
+        <option value="other">{t("docTypes.other")}</option></select></Field>
+      <Field label={t("universityOnboarding.minimumGrade")}><Input value={rule.minimum} inputMode="decimal" maxLength={30}
+        aria-invalid={Boolean(rule.minimum && option && score === undefined)} onChange={event => update({ ...rule, minimum: event.target.value })} /></Field>
+      <Field label={t("universityOnboarding.gradeScale")}><select className={selectClass} value={otherScale ? "other" : option?.id ?? ""}
+        onChange={event => {
+          setCustomScale(event.target.value === "other");
+          const selected = scales.find(item => String(item.id) === event.target.value);
+          update({ ...rule, scale: selected?.value ?? "", scaleOptionId: selected?.id });
+        }}><option value="">—</option>{scales.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        <option value="other">{t("docTypes.other")}</option></select></Field>
+    </div>
+    {otherQualification && <Field label={t("universityOnboarding.diploma") + " · " + t("docTypes.other")}><Input value={rule.qualification} maxLength={120}
+      onChange={event => update({ ...rule, qualification: event.target.value })} /></Field>}
+    {otherScale && <Field label={t("universityOnboarding.gradeScale") + " · " + t("docTypes.other")}><Input value={rule.scale} maxLength={30}
+      onChange={event => update({ ...rule, scale: event.target.value, scaleOptionId: undefined })} /></Field>}
   </div>;
 }
 
@@ -235,11 +313,24 @@ function Grades({ props }: { props: Props }) {
   };
   const gradeText = ({ qualification, minimum, scale }: PartnerGradeRule) => text([qualification, [minimum, scale].filter(Boolean).join(" / ")]);
   const answer = partnerStudyLevels.flatMap(item => grades[item] ? [text([t("partnerIntake." + item), gradeText(grades[item])])] : []).join("\n");
-  const programmeOptions = programs.filter(program => program.values.name).map(program => ({ value: program.id,
-    label: text([program.values.name ?? "", program.values.degree ?? "", program.values.language ?? ""]) }));
+  const programmeOptions = [
+    ...(data.catalogue?.programs ?? []).map(program => ({ value: "catalogue:" + program.id,
+      label: text([program.name, program.degree ?? "", program.language ?? "", props.locale === "tr" ? "Katalog" : "Catalogue"]) })),
+    ...programs.filter(program => program.values.name).map(program => ({ value: program.id,
+      label: text([program.values.name ?? "", program.values.degree ?? "", program.values.language ?? ""]) })),
+  ];
+  const scales = data.catalogue?.grades ?? [];
+  const valid = (row: PartnerGradeRule) => {
+    const { option, score } = catalogueGrade(row, scales);
+    return !row.minimum || !option || score !== undefined;
+  };
+  const current = data.catalogue?.current.grade;
+  const currentGrade = current && text([current.qualification ? t("universityOnboarding." + (current.qualification === "high_school" ? "highSchool" : current.qualification)) : "",
+    current.minimum == null ? "" : String(current.minimum), current.scale ?? ""]);
   return <div className="space-y-3">
     <LevelSwitch level={level} setLevel={setLevel} t={t} completed={item => Boolean(grades[item])} />
-    <div className={rowClass}><GradeInputs rule={grades[level] ?? emptyGrade} update={setGrade} t={t} /></div>
+    {currentGrade && <p className="rounded-md bg-muted p-2 text-sm">{props.locale === "tr" ? "Katalogdaki üniversite varsayılanı" : "Current university catalogue default"} · {currentGrade}</p>}
+    <div className={rowClass}><GradeInputs key={level} rule={grades[level] ?? emptyGrade} update={setGrade} t={t} scales={scales} /></div>
     <details className="rounded-lg border p-3">
       <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold"><ChevronDown className="size-4" />
         {t("partnerIntake.programExceptions")}{exceptions.length > 0 && <span className="text-muted-foreground">({exceptions.length})</span>}
@@ -248,16 +339,24 @@ function Grades({ props }: { props: Props }) {
         const change = (patch: Partial<typeof exception>) => update({ gradeExceptions: replace(exceptions, index, { ...exception, ...patch }) });
         return <div className={rowClass} key={index}>
           <div className="flex items-end gap-2"><div className="flex-1">
-            {programmeOptions.length > 0 && <MultiSelectFilter options={programmeOptions} value={exception.programIds} onChange={programIds => change({ programIds: programIds.slice(0, 250), programName: "" })}
+            {programmeOptions.length > 0 && <MultiSelectFilter options={programmeOptions}
+              value={[...exception.programIds, ...(exception.catalogProgramIds ?? []).map(id => "catalogue:" + id)]}
+              onChange={ids => change({ programIds: ids.filter(id => !id.startsWith("catalogue:")).slice(0, 250),
+                catalogProgramIds: ids.filter(id => id.startsWith("catalogue:")).slice(0, 250).map(id => Number(id.slice(10))), programName: "" })}
               placeholder={t("partnerIntake.chooseProgrammes")} searchPlaceholder={t("partnerIntake.chooseProgrammes")} emptyText={t("partnerIntake.noProgrammeRows")}
               selectedText={count => t("partnerIntake.selectedCount", { count })} />}
-            {!exception.programIds.length && <Field label={t("partnerIntake.programName")}><Input maxLength={150} value={exception.programName} onChange={event => change({ programName: event.target.value })} /></Field>}
+            {!exception.programIds.length && !exception.catalogProgramIds?.length && <Field label={t("partnerIntake.programName")}><Input maxLength={150} value={exception.programName} onChange={event => change({ programName: event.target.value })} /></Field>}
           </div><Remove t={t} remove={() => update({ gradeExceptions: without(exceptions, index) })} /></div>
-          <GradeInputs rule={exception} t={t} update={change} />
+          {(exception.catalogProgramIds ?? []).flatMap(id => {
+            const program = data.catalogue?.programs.find(item => item.id === id);
+            return program?.grade.minimum == null ? [] : [<p key={id} className="text-xs text-muted-foreground">
+              {program.name} · {program.grade.minimum} / {program.grade.scale}</p>];
+          })}
+          <GradeInputs rule={exception} t={t} update={change} scales={scales} />
         </div>;
       })}<Add disabled={exceptions.length >= 20} add={() => update({ gradeExceptions: [...exceptions, { ...emptyGrade, programIds: [], programName: "" }] })}>{t("common.add")}</Add></div>
     </details>
-    <Confirm props={props} patch={{ grades, gradeExceptions: exceptions }} answer={answer} />
+    <Confirm props={props} patch={{ grades, gradeExceptions: exceptions }} answer={answer} invalid={[...Object.values(grades), ...exceptions].some(row => !valid(row))} />
   </div>;
 }
 
@@ -296,15 +395,22 @@ function Ages({ props }: { props: Props }) {
 
 function ExamEditor({ props, language }: { props: Props; language: boolean }) {
   const { t, data, details, update, disabled, locale } = props;
-  const options = data.languageExamOptions ?? EXAM_DEFAULTS.map(({ value, metadata }) => ({ value, rule: metadata }));
-  const values: readonly string[] = language ? options.map(option => option.value) : partnerExamChoices;
-  const seeded: PartnerLanguageExam[] = language ? (data.suggestedLanguageExams ?? []).map(({ exam, name, minimum, sectionScores }) =>
-    ({ exam: values.includes(exam) ? exam : "other", name: name || (exam !== "other" ? exam : ""), minimum, sectionScores })) :
-    (data.suggestedExams ?? []).map(({ exam, name, minimum }) => ({ exam, name, minimum, sectionScores: "" }));
+  const options = (language ? data.catalogue?.exams : data.catalogue?.academicExams) ?? [];
+  const sources = language ? data.suggestedLanguageExams ?? [] : (data.suggestedExams ?? []).map(row => ({ ...row, sectionScores: "" }));
+  function fromSource({ exam, name, minimum, optionId, original, sectionScores }: PartnerLanguageExam): PartnerLanguageExam {
+    const row = { exam, name, minimum, optionId, original, sectionScores };
+    const result = catalogueExam(row, options);
+    return result.option ? { ...row, exam: result.option.value, optionId: result.option.id, minimum: result.score } :
+      { ...row, exam: "other", name: (name || original || exam).slice(0, 80), optionId: undefined };
+  }
+  const seeded = sources.map(fromSource);
   const saved = language ? details.languageExams : details.academicExams;
-  const rows: PartnerLanguageExam[] = saved ? saved.exams.map(row => ({ ...row, sectionScores: "sectionScores" in row ? row.sectionScores as string : "" })) :
+  const rows: PartnerLanguageExam[] = saved ? saved.exams.map(row => {
+    const value = { ...row, sectionScores: "sectionScores" in row ? row.sectionScores as string : "" };
+    return row.optionId || !row.exam || row.exam === "other" ? value : fromSource(value);
+  }) :
     distinct(seeded, row => JSON.stringify(row)).slice(0, 16);
-  const examIdentity = (row: PartnerLanguageExam) => comparable(row.exam === "other" ? row.name : row.exam);
+  const examIdentity = (row: PartnerLanguageExam) => comparable((row.exam === "other" ? row.name : row.exam) + " " + row.minimum);
   const remainingSuggestions = saved ? distinct(seeded, examIdentity)
     .filter(suggestion => examIdentity(suggestion) && !rows.some(row => examIdentity(row) === examIdentity(suggestion)))
     .slice(0, 16 - rows.length) : [];
@@ -317,24 +423,41 @@ function ExamEditor({ props, language }: { props: Props; language: boolean }) {
     { academicExams: { exams: exams.map(({ exam, name, minimum }) => partnerAcademicExam.parse({ exam, name, minimum })), notRequired: none } };
   const change = (exams: PartnerLanguageExam[]) => update(patch(exams, false, conditional));
   const notes = conditional ? text([t("universityOnboarding.conditional"), conditional]) : "";
-  const answer = [notRequired ? t("partnerIntake.noExam") : rows.map(row => text([row.exam === "other" ? row.name : row.exam, row.minimum, row.sectionScores])).join("\n"), notes].filter(Boolean).join("\n");
+  const answer = [notRequired ? t("partnerIntake.noExam") : rows.map(row => text([
+    options.find(option => option.id === row.optionId)?.label ?? (row.name || row.original || (row.exam === "other" ? "" : row.exam)),
+    row.minimum, row.sectionScores,
+  ])).join("\n"), notes].filter(Boolean).join("\n");
   const scoreIssue = (row: PartnerLanguageExam) => {
-    const rule = language ? options.find(option => option.value === row.exam)?.rule : undefined;
+    const rule = options.find(option => option.id === row.optionId)?.rule;
     return Boolean(rule && row.minimum && !scoreValid(rule, row.minimum.replace(",", ".")));
   };
+  const current = language ? data.catalogue?.current.language ?? [] : [];
   return <div className="space-y-3">
+    {current.length > 0 && <p className="rounded-md bg-muted p-2 text-sm">
+      {locale === "tr" ? "Katalogdaki mevcut dil koşulu" : "Current catalogue language requirements"} · {current.map(row =>
+        [matchCatalogueChoice(options, row.test)?.label ?? row.test, row.overall].join(" ")).join(", ")}
+    </p>}
     <Choice checked={notRequired} disabled={disabled} change={none => update(patch(none ? [] : rows, none, conditional))}>{t("partnerIntake.noExam")}</Choice>
     {!notRequired && <>
       {rows.map((row, index) => {
-        const rule = language ? options.find(option => option.value === row.exam)?.rule : undefined;
+        const selected = options.find(option => option.id === row.optionId);
+        const rule = selected?.rule;
         const choices = rule?.kind === "levels" ? rule.levels : rule?.inputMode === "select" ?
           Array.from({ length: Math.round((rule.max! - rule.min!) / rule.step!) + 1 }, (_, i) => String(Number((rule.min! + i * rule.step!).toFixed(2)))) : undefined;
         const changeRow = (patchRow: Partial<PartnerLanguageExam>) => change(replace(rows, index, { ...row, ...patchRow }));
+        const selection = selected ? String(selected.id) : row.optionId ? "retired" : row.exam === "other" ? "other" : "";
+        const files = [...new Set(sources.filter(source => examIdentity(fromSource(source)) === examIdentity(row))
+          .map(source => data.documents.find(document => document.id === source.documentId)?.name).filter(Boolean))];
         return <div key={index} className={rowClass}>
           <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
-            <Field label={t("exams.select")}><select className={selectClass} aria-label={t("exams.select")} value={row.exam} onChange={event => changeRow({ exam: event.target.value, name: "", minimum: "" })}>
-              <option value="">—</option>{values.map(value => <option key={value}>{value}</option>)}
-              {row.exam && row.exam !== "other" && !values.includes(row.exam) && <option>{row.exam}</option>}
+            <Field label={t("exams.select")}><select className={selectClass} aria-label={t("exams.select")} value={selection} onChange={event => {
+              const choice = options.find(option => String(option.id) === event.target.value);
+              changeRow({ exam: choice?.value ?? event.target.value,
+                name: choice?.label.slice(0, 80) ?? (event.target.value === "other" ? row.name : ""), optionId: choice?.id,
+                original: undefined, minimum: "", sectionScores: "" });
+            }}>
+              <option value="">—</option>{options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+              {selection === "retired" && <option value="retired">{row.name || row.original || row.exam} ({locale === "tr" ? "Eski seçenek" : "Retired option"})</option>}
               <option value="other">{t("docTypes.other")}</option>
             </select></Field>
             <Field label={t("partnerIntake.minimumScore")}>{choices ? <select className={selectClass} aria-label={t("partnerIntake.minimumScore")} value={row.minimum} onChange={event => changeRow({ minimum: event.target.value })}>
@@ -345,6 +468,10 @@ function ExamEditor({ props, language }: { props: Props; language: boolean }) {
           </div>
           {row.exam === "other" && <Field label={t("exams.name")}><Input maxLength={80} value={row.name} onChange={event => changeRow({ name: event.target.value })} /></Field>}
           {language && <Field label={t("partnerIntake.sectionScores")}><Input maxLength={130} value={row.sectionScores} onChange={event => changeRow({ sectionScores: event.target.value })} /></Field>}
+          {files.length > 0 && <p className="text-xs text-muted-foreground">{files.join(" · ")}</p>}
+          {row.name && !selected && <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+            {locale === "tr" ? "Katalog eşleştirmesi teyit bekliyor" : "Catalogue match needs review"}
+          </p>}
           {scoreIssue(row) && <p role="status" className="text-sm text-destructive">{t("universityOnboarding.invalidValue")}</p>}
         </div>;
       })}
@@ -366,6 +493,7 @@ function ExamEditor({ props, language }: { props: Props; language: boolean }) {
 function Fees({ props, kind }: { props: Props; kind: PartnerFeeField }) {
   const { t, data, details, update, disabled } = props;
   const optionsId = useId();
+  const currencies = data.catalogue?.currency ?? [];
   const suggestions = distinct((data.suggestedFees ?? []).filter(fee => fee.field === kind).map(({ title, amount, currency, due }) =>
     ({ title, amount, currency, due })), row => JSON.stringify(row)).slice(0, 10);
   const saved = details.fees?.[kind];
@@ -386,8 +514,13 @@ function Fees({ props, kind }: { props: Props; kind: PartnerFeeField }) {
             <Field label={t("financePage.amount")}><Input inputMode="decimal" value={row.amount} onChange={event => {
               if (/^(?:\d{1,9}(?:[.,]\d{0,3})?)?$/.test(event.target.value)) set({ amount: event.target.value });
             }} /></Field>
-            <Field label={t("financePage.currency")}><select className={selectClass} aria-label={t("financePage.currency")} value={row.currency} onChange={event => set({ currency: event.target.value })}>
-              <option value="">—</option>{[...new Set([...(row.currency ? [row.currency] : []), ...currencies])].map(currency => <option key={currency}>{currency}</option>)}
+            <Field label={t("financePage.currency")}><select className={selectClass} aria-label={t("financePage.currency")} value={row.currency} onChange={event => {
+              const choice = matchCatalogueChoice(currencies, event.target.value);
+              set({ currency: event.target.value, currencyOptionId: choice?.id });
+            }}>
+              <option value="">—</option>{currencies.map(option => <option key={option.id} value={option.value}>{option.label}</option>)}
+              {row.currency && !currencies.some(option => option.value === row.currency) &&
+                <option value={row.currency}>{row.currency} ({props.locale === "tr" ? "Teyit gerekli" : "Needs review"})</option>}
             </select></Field><Remove t={t} remove={() => change(without(rows, index))} />
           </div>
           <Field label={t("partnerIntake.dueWhen")}><Input maxLength={90} value={row.due} onChange={event => set({ due: event.target.value })} /></Field>
@@ -410,7 +543,11 @@ function Nationalities({ props }: { props: Props }) {
   const change = (patch: Partial<typeof selection>) => update({ nationalities: { ...selection, ...patch } });
   const namesText = selection.codes.map(code => names.get(code) ?? code).join("\n");
   const answer = selection.none ? t("universityOnboarding.noneExcluded") : [namesText.length > 1600 ? selection.codes.join(", ") : namesText, selection.notes].filter(Boolean).join("\n");
+  const current = data.catalogue?.current;
   return <div className="space-y-3">
+    {current && current.excludedNationalities.length > 0 && <p className="rounded-md bg-muted p-2 text-sm">
+      {locale === "tr" ? "Katalogdaki mevcut istisnalar" : "Current catalogue exclusions"} · {current.excludedNationalities.map(code => names.get(code) ?? code).join(", ")}
+    </p>}
     <Choice checked={selection.none} disabled={disabled} change={none => change({ none, codes: none ? [] : selection.codes })}>{t("universityOnboarding.noneExcluded")}</Choice>
     {!selection.none && <>
       <PartnerNationalityPicker countries={countries} selected={selection.codes} onChange={codes => change({ codes })} locale={locale} t={t} disabled={disabled} />

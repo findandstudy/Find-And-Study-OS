@@ -3559,6 +3559,7 @@ type CatalogOption = { id: number; category: string; value: string; sortOrder: n
 const OPTION_CATEGORIES = [
   { key: "grading_systems", labelKey: "grades.title", descKey: "grades.description" },
   { key: "exams", labelKey: "exams.title", descKey: "exams.description" },
+  { key: "academic_exams", labelKey: "exams.title", descKey: "exams.description" },
   { key: "degree", labelKey: "catalogPage.optDegree", descKey: "catalogPage.optDegreeDesc" },
   { key: "language", labelKey: "catalogPage.optLanguage", descKey: "catalogPage.optLanguageDesc" },
   { key: "duration", labelKey: "catalogPage.optDuration", descKey: "catalogPage.optDurationDesc" },
@@ -3805,7 +3806,9 @@ function OptionsTab() {
     ? a.value.localeCompare(b.value, uiLanguage)
     : a.sortOrder - b.sortOrder);
   const catMeta = OPTIONS_PANEL_CATEGORIES.find(c => c.key === activeCategory)!;
-  const catLabel = t(catMeta.labelKey);
+  const optionTitle = (category: (typeof OPTIONS_PANEL_CATEGORIES)[number]) =>
+    category.key === "academic_exams" ? label("Academic exams", "Akademik sınavlar") : t(category.labelKey);
+  const catLabel = optionTitle(catMeta);
   const isPublicCatalog = activeCategory === "public_catalog";
   const isWeather = activeCategory === "weather";
   const optionFilterPanel = <CatalogFilterPanel key={activeCategory} values={optionFilters} onApply={setOptionFilters} fields={[
@@ -3900,7 +3903,7 @@ function OptionsTab() {
         onChange={event => { setActiveCategory(event.target.value); setAddMode(false); setEditItem(null); }}
         className="h-10 min-w-0 w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
       >
-        {OPTIONS_PANEL_CATEGORIES.map(cat => <option key={cat.key} value={cat.key}>{t(cat.labelKey)}</option>)}
+        {OPTIONS_PANEL_CATEGORIES.map(cat => <option key={cat.key} value={cat.key}>{optionTitle(cat)}</option>)}
       </select>}
       <div className={cn("space-y-1", isWeather && "hidden md:block")}>
         {OPTIONS_PANEL_CATEGORIES.map(cat => (
@@ -3909,7 +3912,7 @@ function OptionsTab() {
             onClick={() => { setActiveCategory(cat.key); setAddMode(false); setEditItem(null); }}
             className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${cat.key === "public_catalog" ? "mt-3 border-t pt-4" : ""} ${activeCategory === cat.key ? "bg-primary/10 text-primary" : "hover:bg-muted text-muted-foreground hover:text-foreground"}`}
           >
-            {t(cat.labelKey)}
+            {optionTitle(cat)}
             {!['public_catalog', 'weather'].includes(cat.key) && (
               <span className="ml-2 text-xs opacity-60">({(grouped[cat.key] || []).length})</span>
             )}
@@ -3917,11 +3920,11 @@ function OptionsTab() {
         ))}
       </div>
 
-      {activeCategory === "grading_systems" || activeCategory === "exams" ? (
+      {activeCategory === "grading_systems" || activeCategory === "exams" || activeCategory === "academic_exams" ? (
         <div className="min-w-0 space-y-3">
           {optionFilterPanel}
-          {activeCategory === "exams" ? <ExamCatalogPanel visibleIds={visibleItems.map(item => item.id)} />
-            : <GradeCatalogPanel visibleIds={visibleItems.map(item => item.id)} />}
+          {activeCategory === "grading_systems" ? <GradeCatalogPanel visibleIds={visibleItems.map(item => item.id)} />
+            : <ExamCatalogPanel key={activeCategory} category={activeCategory} visibleIds={visibleItems.map(item => item.id)} />}
         </div>
       ) : isPublicCatalog || isWeather ? (
         <div className="min-w-0 rounded-lg border p-3 sm:p-4">

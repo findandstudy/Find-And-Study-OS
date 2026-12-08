@@ -26,9 +26,13 @@ export const partnerDocumentLevels = [...partnerStudyLevels, "language_course"] 
 export const partnerDocumentLevel = z.enum(partnerDocumentLevels);
 export type PartnerDocumentLevel = z.infer<typeof partnerDocumentLevel>;
 export const partnerDocumentCodes = ["passport", "diploma", "transcript", "language_certificate", "photo", "cv", "motivation_letter", "recommendation"] as const;
+const catalogId = z.number().int().positive().max(2_147_483_647);
 export const partnerRequiredDocument = z.strictObject({
-  code: z.enum(partnerDocumentCodes).optional(),
+  code: z.string().regex(/^[a-z0-9_-]{1,64}$/i).optional(),
   name: z.string().trim().min(1).max(100),
+  optionId: catalogId.optional(),
+  condition: z.string().trim().max(300).optional(),
+  mandatory: z.boolean().optional(),
 });
 export const partnerDocumentNotesLimit = 800;
 const partnerLevelChecklist = z.strictObject({
@@ -59,6 +63,9 @@ export const partnerCalendarRow = z.strictObject({
   deadline: intakeDate,
   deadlineTime: z.union([z.iso.time({ precision: -1 }), z.literal("")]),
   timeZone: partnerIntakeTimeZone,
+  periodId: catalogId.optional(),
+  intakeOptionId: catalogId.optional(),
+  campus: z.string().trim().max(120).optional(),
   notes: z.string().trim().max(240).optional(),
 });
 export const partnerCalendarLimit = 20;
@@ -66,6 +73,7 @@ export const partnerGradeRule = z.strictObject({
   qualification: z.string().trim().max(120),
   minimum: z.string().trim().max(30),
   scale: z.string().trim().max(30),
+  scaleOptionId: catalogId.optional(),
 });
 const partnerYears = z.string().regex(/^(?:\d{1,3})?$/).refine(value => Number(value) <= 120);
 export const partnerAgeRule = z.strictObject({
@@ -77,13 +85,16 @@ export const partnerAgeRule = z.strictObject({
 const programRowId = z.string().regex(/^[0-9a-f-]{36}:\d{1,2}:\d{1,4}$/);
 export const partnerGradeException = partnerGradeRule.extend({
   programIds: z.array(programRowId).max(250),
+  catalogProgramIds: z.array(catalogId).max(250).optional(),
   programName: z.string().trim().max(150),
 });
 export const partnerExamChoices = ["SAT", "GRE", "GMAT"] as const;
 export const partnerAcademicExam = z.strictObject({
-  exam: z.enum([...partnerExamChoices, "other", ""]),
+  exam: z.string().trim().max(100),
   name: z.string().trim().max(80),
   minimum: z.string().trim().max(30),
+  optionId: catalogId.optional(),
+  original: z.string().trim().max(100).optional(),
 });
 export const partnerAcademicExams = z.strictObject({ exams: z.array(partnerAcademicExam).max(16), notRequired: z.boolean() });
 export const partnerLanguageExam = partnerAcademicExam.extend({
@@ -101,6 +112,7 @@ export const partnerFeeRow = z.strictObject({
   title: z.string().trim().max(80),
   amount: z.string().trim().regex(/^(?:\d{1,9}(?:[.,]\d{1,3})?)?$/),
   currency: z.string().regex(/^(?:[A-Z]{3})?$/),
+  currencyOptionId: catalogId.optional(),
   due: z.string().trim().max(90),
 });
 export const partnerFees = z.strictObject({ rows: z.array(partnerFeeRow).max(10), none: z.boolean() });
@@ -109,6 +121,10 @@ export const partnerProgramEdit = z.strictObject({
   degree: z.string().trim().max(80),
   language: z.string().trim().max(80),
   intakes: z.string().trim().max(190),
+  field: z.string().trim().max(100).optional(),
+  duration: z.string().trim().max(100).optional(),
+  feeType: z.string().trim().max(100).optional(),
+  currency: z.string().trim().max(12).optional(),
 });
 export const partnerIntakeDetails = z.strictObject({
   checklist: partnerDocumentChecklist.optional(),
@@ -178,7 +194,7 @@ export function partnerDetailsComplete(details: PartnerIntakeDetails, field: Par
     case "requiredDocuments": return !details.checklist || partnerChecklistComplete(details.checklist);
     case "calendar": return !details.calendar || partnerCalendarComplete(details.calendar);
     case "minimumGrade": return (!details.grades || Object.values(details.grades).length > 0 && Object.values(details.grades).every(partnerGradeComplete)) &&
-      (!details.gradeExceptions || details.gradeExceptions.every(row => (row.programName || row.programIds.length) && partnerGradeComplete(row)));
+      (!details.gradeExceptions || details.gradeExceptions.every(row => (row.programName || row.programIds.length || row.catalogProgramIds?.length) && partnerGradeComplete(row)));
     case "ageLimit": return !details.ages || Object.values(details.ages).length > 0 && Object.values(details.ages).every(partnerAgeComplete);
     case "academicExams": return !details.academicExams || partnerExamsComplete(details.academicExams);
     case "languageScores": return !details.languageExams || partnerLanguagesComplete(details.languageExams);
@@ -201,8 +217,11 @@ export type PartnerProgramKey = z.infer<typeof partnerProgramKey>;
 export const partnerProgramRows = z.array(z.strictObject({
   id: programRowId,
   values: z.partialRecord(partnerProgramKey, z.string().max(600)),
-  issues: z.array(z.enum(["identity", "currency", "amount", "duplicate", "tuition", "unmapped"])).max(6),
+  issues: z.array(z.enum(["identity", "currency", "amount", "duplicate", "tuition", "unmapped", "catalog"])).max(7),
   unmappedColumns: z.array(z.string().min(1).max(120)).max(48).optional(),
+  catalogueMatches: z.partialRecord(partnerProgramKey, z.array(catalogId).max(30)).optional(),
+  catalogueInput: z.partialRecord(partnerProgramKey, z.string().max(600)).optional(),
+  unmatchedChoices: z.array(partnerProgramKey).max(8).optional(),
 })).max(750);
 export const partnerMediaUrl = z.string().trim().max(1000).pipe(z.url({ protocol: /^https$/ }))
   .refine(input => /^https:\/\/[^\s@/\\?#]+(?:[/?#]|$)/i.test(input) && !/[\u0000-\u0020]/.test(input));
@@ -308,3 +327,5 @@ export type PartnerCatalogPreview = {
   packagePrograms: { matched: number; unresolved: number };
   changes: PartnerCatalogChange[];
 };
+
+export * from "./universityPartnerCatalogChoices";

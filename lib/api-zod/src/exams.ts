@@ -1,18 +1,20 @@
 /** Shared browser/server exam contract. No database or provider dependencies. */
 export type ExamRule = { schemaVersion: 1; code: string; kind: "numeric" | "levels"; min?: number; max?: number; step?: number; levels?: string[]; inputMode: "select" | "number"; sourceUrl: string; checkedAt: string };
 export type ExamOption = { id: number; value: string; isActive: boolean; metadata: unknown };
-export function examRule(raw: unknown): ExamRule | null {
+function parseExamRule(raw: unknown, maximumScore: number): ExamRule | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw as ExamRule;
   if (r.schemaVersion !== 1 || !/^[A-Z][A-Z0-9_]{1,23}$/.test(r.code || "") || !["select", "number"].includes(r.inputMode)) return null;
   if (typeof r.sourceUrl!=="string" || r.sourceUrl.length>2000 || !/^https:\/\/[a-z0-9][a-z0-9.-]*(?:\/[^\s<>]*)?$/i.test(r.sourceUrl)) return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(r.checkedAt || "") || !Number.isFinite(Date.parse(r.checkedAt))) return null;
   if (r.kind === "levels") return Array.isArray(r.levels) && r.levels.length > 0 && r.levels.length <= 50 && r.levels.every(x => typeof x === "string" && /^[\p{L}\p{N}+.-]{1,20}$/u.test(x)) && new Set(r.levels).size === r.levels.length && r.inputMode === "select" ? r : null;
-  if (r.kind !== "numeric" || ![r.min, r.max, r.step].every(x => typeof x === "number" && Number.isFinite(x)) || r.min! < 0 || r.max! > 1000 || r.max! <= r.min! || r.step! < 0.01 || r.step! > r.max! - r.min!) return null;
+  if (r.kind !== "numeric" || ![r.min, r.max, r.step].every(x => typeof x === "number" && Number.isFinite(x)) || r.min! < 0 || r.max! > maximumScore || r.max! <= r.min! || r.step! < 0.01 || r.step! > r.max! - r.min!) return null;
   const count = (r.max! - r.min!) / r.step!;
   if (Math.abs(count - Math.round(count)) > 1e-7 || count > 10000 || r.inputMode === "select" && count > 500) return null;
   return r;
 }
+export const examRule = (raw: unknown) => parseExamRule(raw, 1000);
+export const academicExamRule = (raw: unknown) => parseExamRule(raw, 10000);
 export function scoreValid(rule: ExamRule, score: string): boolean {
   if (rule.kind === "levels") return rule.levels!.includes(score);
   if (!/^\d+(?:\.\d{1,2})?$/.test(score)) return false;
@@ -69,6 +71,18 @@ export function invalidExamPath(input: unknown, options: ExamOption[], previous?
 }
 
 const numeric = (code: string, min: number, max: number, step: number, sourceUrl: string, inputMode: "select" | "number" = "select"): ExamRule => ({schemaVersion:1,code,kind:"numeric",min,max,step,inputMode,sourceUrl,checkedAt:"2026-11-30"});
+const academic = (code: string, min: number, max: number, step: number, sourceUrl: string) =>
+  ({ ...numeric(code, min, max, step, sourceUrl, "number"), checkedAt: "2026-12-08" });
+const greSource = "https://www.eu.ets.org/gre/score-users/about/general-test/scoring.html";
+const gmatSource = "https://www.mba.com/exams-and-exam-prep/gmat-exam/gmat-focus-evolving-score-scale";
+export const ACADEMIC_EXAM_DEFAULTS = [
+  { value: "SAT · Total", metadata: academic("SAT", 400, 1600, 10, "https://satsuite.collegeboard.org/k12-educators/about/understand-scores-benchmarks/score-structure") },
+  { value: "GRE · Verbal Reasoning", metadata: academic("GRE_VERBAL", 130, 170, 1, greSource) },
+  { value: "GRE · Quantitative Reasoning", metadata: academic("GRE_QUANT", 130, 170, 1, greSource) },
+  { value: "GRE · Analytical Writing", metadata: academic("GRE_WRITING", 0, 6, 0.5, greSource) },
+  { value: "GMAT · 205–805 scale", metadata: academic("GMAT_805", 205, 805, 10, gmatSource) },
+  { value: "GMAT · 200–800 scale", metadata: academic("GMAT_800", 200, 800, 10, gmatSource) },
+];
 /** Official overall reported scales. No conversion or admission threshold is implied. */
 export const EXAM_DEFAULTS = [
   {value:"IELTS Academic",metadata:numeric("IELTS_ACADEMIC",0,9,0.5,"https://ielts.org/take-a-test/your-results/ielts-scoring-in-detail")},

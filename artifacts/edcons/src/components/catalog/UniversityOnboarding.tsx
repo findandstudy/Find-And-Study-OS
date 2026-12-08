@@ -1,8 +1,8 @@
-import { partnerIntakeFields, type PartnerAudienceDrafts, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
+import { partnerIntakeFields, type PartnerAudienceDrafts, type PartnerCatalogueReview, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
 import { PartnerDocumentIntake, partnerIntakeFieldTitle } from "./PartnerDocumentIntake";
 import { partnerProgramWarnings } from "./PartnerIntakeExtras";
 import { PartnerAudiencePreview } from "./PartnerAudiencePreview";
-import { PartnerCatalogPreview } from "./PartnerCatalogPreview";
+import { PartnerCatalogPreview, PartnerCatalogReviewControls } from "./PartnerCatalogPreview";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Banknote, Check, CircleCheck, ClipboardCheck, FileSpreadsheet, FileText, GraduationCap, Link2, Save, Sparkles, Upload } from "lucide-react";
@@ -25,7 +25,7 @@ type InternalField = BaseField & { current: string | null; source: string | null
 type SetupDocument = { id: string; name: string; type: string; size: number };
 type Answer = { key: string; value: string; source: string };
 type PublicField = BaseField & Answer & { document?: string };
-type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; canPublish?: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null; canCollectPartnerDocuments?: boolean; partnerIntake?: PartnerIntakeView | null; canReviewPartnerIntake?: boolean; partnerCurrent?: { process: string | null; deposit: string | null }; audienceDraftEnabled?: boolean; audienceDrafts?: PartnerAudienceDrafts };
+type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; canPublish?: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null; canCollectPartnerDocuments?: boolean; partnerIntake?: PartnerIntakeView | null; canReviewPartnerIntake?: boolean; catalogueReview?: PartnerCatalogueReview; partnerCurrent?: { process: string | null; deposit: string | null }; audienceDraftEnabled?: boolean; audienceDrafts?: PartnerAudienceDrafts };
 type PublicData = { university: { name: string }; academicYear: number; revision: number; expiresAt: string; submittedAt: string | null; fields: PublicField[]; choices: OnboardingChoices };
 type WorkbookPreview = { revision: number; changes: { key: string; scope: string; current: string | null; answer: Answer }[] };
 type AiPolicy = { hash: string; providers: { provider: string; model: string }[] };
@@ -230,6 +230,8 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
         setError(lang === "tr" ? "Bu dilde öğrenci başvuru metnini hazırlayın." : "Prepare the student admissions draft in this language.");
       } else if (code === "ONBOARDING_AUDIENCE_TOO_LARGE") {
         setError(lang === "tr" ? "Bu bilgi paketi tek seferde metin hazırlamak için çok büyük." : "This information package is too large to prepare in one request.");
+      } else if (code === "ONBOARDING_INVALID_CATALOG_OPTION") {
+        setError(lang === "tr" ? "Katalog seçeneğini ve puan ölçeğini kontrol edin." : "Check the catalogue option and score scale.");
       } else { setError(problem(error, t)); }
     }
     finally { setBusy(false); }
@@ -357,6 +359,8 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
             </>}
           </div>
         </div>
+        {data.catalogueReview && data.catalogueReview.rows.length > 0 && <PartnerCatalogReviewControls review={data.catalogueReview}
+          tr={lang === "tr"} busy={busy} link={(key, optionId) => void mutate("partner-intake/catalog-match", { key, optionId })} />}
         {data.audienceDraftEnabled && data.partnerIntake.reviewedAt && <PartnerAudiencePreview
           draft={audienceDraft} locale={audienceLocale} setLocale={setAudienceLocale} tr={lang === "tr"}
           universityName={data.university.name} busy={busy} preparing={preparingAudience}

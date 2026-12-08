@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Download, FileSpreadsheet, FileText, Image, Link2, Pencil, Search, Upload, X } from "lucide-react";
-import { partnerIntakeField, partnerIntakeFields, partnerMediaUrl, partnerProgramEdit, type PartnerIntakeDetails, type PartnerIntakeDocument, type PartnerIntakeField, type PartnerIntakeProgress, type PartnerProgramEdit, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
+import { catalogueProgrammeFields, partnerIntakeField, partnerIntakeFields, partnerMediaUrl, partnerProgramCatalogue, partnerProgramEdit,
+  type PartnerCatalogue, type PartnerIntakeDetails, type PartnerIntakeDocument, type PartnerIntakeField, type PartnerIntakeProgress, type PartnerProgramEdit, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -19,17 +20,20 @@ export function partnerProgramWarnings(program: PartnerProgramRow, t: Tr) {
     duplicate: t("Possible duplicate", "Olası mükerrer"),
     tuition: t("Tuition fee missing", "Öğrenim ücreti eksik"),
     unmapped: t("Unmatched columns", "Eşleşmeyen sütunlar"),
+    catalog: t("Catalogue values need review", "Katalog değerleri incelenmeli"),
   };
   return program.issues.map(issue => issue === "unmapped" && program.unmappedColumns?.length ?
     labels[issue] + " · " + program.unmappedColumns.join(", ") : labels[issue]);
 }
 
-export function PartnerProgramReview({ programs, exceptions, setExceptions, fieldName, answers, t, copy, reviewing, hasFile, details, update }: {
+export function PartnerProgramReview({ programs, exceptions, setExceptions, fieldName, answers, t, copy, reviewing, hasFile, details, update, catalogue }: {
   programs: PartnerProgramRow[]; exceptions: Exceptions; setExceptions: (value: Exceptions) => void;
   fieldName: (field: PartnerIntakeField) => string; answers: Partial<Record<PartnerIntakeField, string>>;
   t: Tr; copy: PartnerTranslate; reviewing: boolean; hasFile: boolean; details: PartnerIntakeDetails;
   update: (patch: Pick<PartnerIntakeDetails, "programEdits" | "approvedProgramIds">) => void;
+  catalogue?: PartnerCatalogue;
 }) {
+  const optionList = useId();
   const [search, setSearch] = useState("");
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [page, setPage] = useState(0);
@@ -96,13 +100,36 @@ export function PartnerProgramReview({ programs, exceptions, setExceptions, fiel
               </span>
             </label>
             <Button type="button" size="sm" variant="outline" disabled={reviewing} onClick={() => setEditing({ id: program.id,
-              fields: { name: program.values.name ?? "", degree: program.values.degree ?? "", language: program.values.language ?? "", intakes: program.values.intakes ?? "" } })}>
+              fields: { name: program.values.name ?? "", degree: program.values.degree ?? "", language: program.values.language ?? "",
+                intakes: program.values.intakes ?? "", field: program.values.field, duration: program.values.duration,
+                feeType: program.values.feeType, currency: program.values.currency } })}>
               <Pencil className="size-3.5" />{copy("common.edit")}</Button>
           </div>
           {editing?.id === program.id && <div className="mt-3 grid gap-2 rounded-md bg-muted/40 p-3 sm:grid-cols-2">
-            {([ ["name", "partnerIntake.programName", 220], ["degree", "courseFinderPage.studyLevel", 80], ["language", "partnerIntake.teachingLanguage", 80], ["intakes", "partnerIntake.term", 190] ] as const).map(([key, label, limit]) =>
-              <label key={key} className="grid gap-1 text-sm">{copy(label)}<Input maxLength={limit} value={editing.fields[key]}
-                onChange={event => setEditing({ ...editing, fields: { ...editing.fields, [key]: event.target.value } })} /></label>)}
+            {Boolean(catalogue?.programs.length) && <label className="grid gap-1 text-sm sm:col-span-2">{t("Use a programme from the catalogue", "Katalogdan program seç")}
+              <select className="h-9 rounded-md border bg-background px-2" defaultValue="" onChange={event => {
+                const chosen = catalogue?.programs.find(item => String(item.id) === event.target.value);
+                if (chosen) setEditing({ ...editing, fields: { name: chosen.name, degree: chosen.degree ?? "", language: chosen.language ?? "",
+                  intakes: chosen.intakes ?? "", field: chosen.field ?? "", duration: chosen.duration ?? "", feeType: chosen.feeType ?? "", currency: chosen.currency ?? "" } });
+              }}><option value="">—</option>{catalogue?.programs.map(item =>
+                <option key={item.id} value={item.id}>{[item.name, item.degree, item.language].filter(Boolean).join(" · ")}</option>)}</select>
+            </label>}
+            {([
+              ["name", copy("partnerIntake.programName"), 220], ["degree", copy("courseFinderPage.studyLevel"), 80],
+              ["language", copy("partnerIntake.teachingLanguage"), 80], ["intakes", copy("partnerIntake.term"), 190],
+              ["field", t("Field of study", "Eğitim alanı"), 100], ["duration", t("Duration", "Eğitim süresi"), 100],
+              ["feeType", t("Tuition billing period", "Öğrenim ücreti dönemi"), 100], ["currency", copy("financePage.currency"), 12],
+            ] as const).map(([key, label, limit]) => {
+              const choices = key === "name" ? [] : catalogue?.[partnerProgramCatalogue[key]] ?? [];
+              return <label key={key} className="grid gap-1 text-sm">{label}<Input maxLength={limit} value={editing.fields[key] ?? ""}
+                list={choices.length ? optionList + key : undefined}
+                placeholder={key === "intakes" ? t("Use commas for multiple intakes", "Birden fazla dönemi virgülle yazın") : undefined}
+                onChange={event => setEditing({ ...editing, fields: { ...editing.fields, [key]: event.target.value } })} />
+                {choices.length > 0 && <datalist id={optionList + key}>{choices.map(choice => <option key={choice.id} value={choice.value}>{choice.label}</option>)}</datalist>}
+              </label>;
+            })}
+            {catalogue && catalogueProgrammeFields(editing.fields, catalogue).unmatched.length > 0 &&
+              <p className="text-xs font-medium text-amber-800 dark:text-amber-300 sm:col-span-2">{t("Some catalogue values need review.", "Bazı Katalog değerleri teyit gerektiriyor.")}</p>}
             <div className="flex flex-wrap gap-2 sm:col-span-2"><Button type="button" size="sm" disabled={!editing.fields.name.trim()} onClick={() => {
               update({ programEdits: { ...details.programEdits, [program.id]: partnerProgramEdit.parse(editing.fields) },
                 approvedProgramIds: [...approved].filter(id => id !== program.id) });
