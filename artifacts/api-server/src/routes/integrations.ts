@@ -1,6 +1,6 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db, integrationsTable, auditLogsTable } from "@workspace/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { requireAuth, requireRole } from "../lib/auth";
 import { ADMIN_ROLES } from "../lib/roles";
 import Anthropic from "@anthropic-ai/sdk";
@@ -19,6 +19,8 @@ import { cityWeatherOutboundEnabled, testOpenWeatherConnection } from "../lib/ci
 import { smtpConnectionTestAllowed } from "../lib/smtpConnectionPolicy";
 import { verifyEmailSenderConnection } from "../lib/notifications/emailSenderAccounts";
 import { EmailLibraryError } from "../lib/notifications/emailTemplateLibrary";
+import { ZERNIO_SANDBOX_KEY } from "../lib/inbox/zernioWhatsAppSandbox";
+import zernioSandboxRouter, { canManageZernioSandbox } from "./zernioWhatsAppSandbox";
 
 const router: IRouter = Router();
 
@@ -64,14 +66,18 @@ async function writeIntegrationAudit(
   });
 }
 
-router.get("/integrations/live-mode", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
-  res.json({ live: isLiveIntegrationsEnabled(), reason: liveModeReason() });
+router.get("/integrations/live-mode", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+  res.json({ live: isLiveIntegrationsEnabled(), reason: liveModeReason(),
+    ...(canManageZernioSandbox(req) ? { zernioWhatsAppSandbox: true } : {}) });
 });
+
+router.use("/integrations/zernio/whatsapp-sandbox", zernioSandboxRouter);
 
 router.get("/integrations", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
   const integrations = await db
     .select()
     .from(integrationsTable)
+    .where(ne(integrationsTable.key, ZERNIO_SANDBOX_KEY))
     .orderBy(integrationsTable.category, integrationsTable.name);
 
   const masked = integrations.map((i) => ({ ...i, ...publicIntegrationConfig(i.config as Record<string, any>) }));
@@ -83,7 +89,7 @@ router.get("/integrations/:key", requireAuth, requireRole(...ADMIN_ROLES), async
   const [integration] = await db
     .select()
     .from(integrationsTable)
-    .where(eq(integrationsTable.key, String(req.params.key)));
+    .where(and(eq(integrationsTable.key, String(req.params.key)), ne(integrationsTable.key, ZERNIO_SANDBOX_KEY)));
 
   if (!integration) {
     res.status(404).json({ error: "Integration not found" });
@@ -95,6 +101,10 @@ router.get("/integrations/:key", requireAuth, requireRole(...ADMIN_ROLES), async
 
 router.put("/integrations/:key", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const key = String(req.params.key).trim().toLowerCase();
+  if (key === ZERNIO_SANDBOX_KEY) {
+    res.status(404).json({ error: "Integration not found" });
+    return;
+  }
   const { name, category, isEnabled, config } = req.body;
 
   if (!name || !category) {
@@ -220,7 +230,7 @@ router.patch("/integrations/:key/toggle", requireAuth, requireRole(...ADMIN_ROLE
   const [existing] = await db
     .select()
     .from(integrationsTable)
-    .where(eq(integrationsTable.key, integrationKey));
+    .where(and(eq(integrationsTable.key, integrationKey), ne(integrationsTable.key, ZERNIO_SANDBOX_KEY)));
 
   if (!existing) {
     res.status(404).json({ error: "Integration not found" });
@@ -278,7 +288,7 @@ router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES),
   const [integration] = await db
     .select()
     .from(integrationsTable)
-    .where(eq(integrationsTable.key, String(req.params.key)));
+    .where(and(eq(integrationsTable.key, String(req.params.key)), ne(integrationsTable.key, ZERNIO_SANDBOX_KEY)));
 
   if (!integration) {
     res.status(404).json({ error: "Integration not found" });

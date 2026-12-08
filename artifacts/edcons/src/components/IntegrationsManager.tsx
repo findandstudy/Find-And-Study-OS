@@ -16,6 +16,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { EmailAutomationManager } from "./notifications/EmailAutomationManager";
 import { accountListPath, accountTestState, accountWebhookPath, canManageIntegrationAccounts, integrationAccountScope, integrationAccountsCopy, type AccountChannel, type AccountScope } from "./integrationAccountModel";
 import { AI_MODEL_OPTIONS, DEFAULT_AI_MODELS } from "./aiModelCatalog";
+import { ZernioWhatsAppSandbox } from "./ZernioWhatsAppSandbox";
 import {
   Mail, MessageCircle, Send, Bot, Plug, Key, Eye, EyeOff,
   Loader2, Check, X, ExternalLink, Search, Zap, Globe,
@@ -346,14 +347,14 @@ export function IntegrationsManager() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
   const [showPasswords, setShowPasswords] = useState<Set<string>>(new Set());
-  const [liveMode, setLiveMode] = useState<{ live: boolean; reason: string } | null>(null);
+  const [liveMode, setLiveMode] = useState<{ live: boolean; reason: string; zernioWhatsAppSandbox?: boolean } | null>(null);
   const [accountsDef, setAccountsDef] = useState<IntegrationDef | null>(null);
   const [connectionName, setConnectionName] = useState("");
 
   useEffect(() => {
     fetchIntegrations();
-    customFetch("/api/integrations/live-mode")
-      .then((r: any) => setLiveMode({ live: !!r?.live, reason: r?.reason || "" }))
+    customFetch<{ live: boolean; reason: string; zernioWhatsAppSandbox?: boolean }>("/api/integrations/live-mode")
+      .then(setLiveMode)
       .catch(() => {});
   }, []);
 
@@ -630,6 +631,7 @@ export function IntegrationsManager() {
                         {testing === def.key ? <Loader2 className="w-3 h-3 animate-spin" /> : <Zap className="w-3 h-3" />} {def.key === "smtp" ? t("smtpDiagnostics.testConnection") : translateUi(uiLanguage, "Test")} </Button>
                     )}
                     {def.key === "smtp" && isActive && canManageAccounts && <SmtpTestEmail />}
+                    {def.key === "zernio" && liveMode?.zernioWhatsAppSandbox && <ZernioWhatsAppSandbox />}
                   </div>
 
                   {def.key === "claude" && <Button size="sm" variant="outline" className="mt-3 h-auto min-h-8 whitespace-normal gap-1" onClick={openNewAnthropicConnection} data-testid="add-anthropic-connection"><Plus className="h-3 w-3 shrink-0" />{accountCopy.anthropic}</Button>}
