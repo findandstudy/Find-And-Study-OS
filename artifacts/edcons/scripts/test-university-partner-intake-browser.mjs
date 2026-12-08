@@ -113,7 +113,9 @@ try {
           assert.equal(edit.details.checklist.master.documents[0].name, "University transcript");
           assert.equal(edit.details.checklist.associate.documents[0].name, "Associate study records");
           assert.equal(edit.details.checklist.doctorate.documents[0].name, "Research proposal");
-          assert.equal(edit.details.checklist.language_course.documents[0].name, "Language placement form");
+          const languageCourseDocs = edit.details.checklist.language_course.documents;
+          assert.equal(languageCourseDocs.find(doc => doc.code === "interview_consent_form")?.optionId, 20);
+          assert.ok(languageCourseDocs.some(doc => doc.name === "Language placement form"));
           assert.equal(edit.details.checklist.master.notes, "Send notarised translations with originals.");
           assert.equal(edit.details.calendar.length, 2);
           assert.equal(edit.details.calendar[0].notes, "For applicants abroad");
