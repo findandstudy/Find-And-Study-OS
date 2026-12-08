@@ -14,6 +14,7 @@ const server = createServer(async (req, res) => {
     const file = path.resolve(dist, pathname === "/university-onboarding" ? "index.html" : pathname.slice(1));
     if (!file.startsWith(dist + path.sep)) return res.writeHead(404).end();
     res.setHeader("Content-Type", types[path.extname(file)] || "application/octet-stream");
+    res.setHeader("Content-Security-Policy", "img-src 'self' data:");
     res.end(await readFile(file));
   } catch { res.writeHead(404).end(); }
 });
@@ -25,6 +26,8 @@ let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || "/usr/bin/chromium", headless: true });
   for (const [width, locale] of [[1440, "en"], [390, "tr"]]) {
+    const dictionary = JSON.parse(await readFile(new URL("../src/lib/i18n/translations/" + locale + ".json", import.meta.url), "utf8"));
+    const copy = key => key.split(".").reduce((entry, part) => entry[part], dictionary);
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     page.setDefaultTimeout(9000);
     const errors = [];
@@ -32,7 +35,10 @@ try {
     const tr = locale === "tr";
     await page.addInitScript(locale => localStorage.setItem("edcons_lang", locale), locale);
     const draft = { university: "Synthetic University", academicYear: 2029, aiEnabled: true, revision: 1, submittedAt: null,
-      answers: {}, findings: {}, documents: [], programs: [] };
+      answers: {}, findings: {}, documents: [], programs: [], countries: [
+        { code: "AE", name: "United Arab Emirates" }, { code: "EG", name: "Egypt" }, { code: "KZ", name: "Kazakhstan" },
+        { code: "US", name: "United States" },
+      ] };
     let reads = 0;
     await page.route("**/*", async route => {
       const req = route.request();
@@ -46,21 +52,32 @@ try {
         assert.equal(Number(req.headers()["x-onboarding-revision"]), draft.revision);
         const name = decodeURIComponent(req.headers()["x-onboarding-filename"]);
         const kind = req.headers()["x-onboarding-document-kind"];
+        if (!/\.pdf$/.test(name) || !name.startsWith("Flyer")) assert.notEqual(kind, "programs");
         draft.documents.push({ id: String(draft.documents.length + 1), name, state: "uploaded", kind, bytes: 12 });
         body = { revision: ++draft.revision };
       } else if (url.pathname === intake + "/ai/disclosure") {
         body = { hash: "b".repeat(64), provider: "openai", model: "synthetic" };
+      } else if (url.pathname.startsWith(intake + "/media/")) {
+        await route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r4sAAAAASUVORK5CYII=", "base64") });
+        return;
       } else if (req.method() === "POST" && url.pathname.endsWith("/read")) {
         const id = url.pathname.split("/").at(-2);
         assert.deepEqual(req.postDataJSON(), { policyHash: "b".repeat(64) });
         const file = draft.documents.find(doc => doc.id === id);
         assert.ok(file.kind !== "logo" && file.kind !== "gallery");
         file.state = "read";
-        if (id === "1") draft.findings.languageScores = [{ value: "IELTS 6.5", documentId: id, location: "Page 1" }];
+        if (id === "1") {
+          draft.findings.process = [{ value: "Complete the online interview and test. Both are free.", documentId: id, missing: ["steps", "applicationLink"] }];
+          draft.suggestedDocuments = [{ scope: "bachelor", code: "diploma", name: "School diploma", documentId: id },
+            { scope: "master", code: "transcript", name: "University transcript", documentId: id }];
+          draft.suggestedCalendar = [{ term: "Autumn 2029", opensOn: "2029-02-01", deadline: "2029-06-15", deadlineTime: "", timeZone: "Europe/Riga", documentId: id }];
+          draft.suggestedLanguageExams = [{ exam: "IELTS Academic", name: "", minimum: "6.5", sectionScores: "", documentId: id }];
+          draft.suggestedFees = [{ field: "applicationFee", title: "EU", amount: "0", currency: "", due: "", documentId: id }];
+        }
         if (id === "2") draft.findings.deposit = [{ value: "EUR 500", documentId: id, location: "Admissions" }];
         if (id === "3") draft.findings.deposit.push({ value: "EUR 700", documentId: id, location: "Sheet 1" });
-        if (file.kind === "programs") draft.programs = ["Engineering", "Business"].map((name, n) => ({
-          id: "00000000-0000-4000-8000-000000000001:0:" + (n + 2), values: { name, degree: "Bachelor", language: "English" }, issues: [],
+        if (file.name === "Programmes.csv") draft.programs = ["Engineering", "Business"].map((name, n) => ({
+          id: "00000000-0000-4000-8000-000000000001:0:" + (n + 2), values: { name, degree: "Bachelor", language: "English", intakes: "Autumn" }, issues: [],
         }));
         reads++;
         body = { revision: draft.revision, state: "read" };
@@ -69,10 +86,23 @@ try {
         assert.equal(edit.revision, draft.revision);
         draft.answers = edit.answers;
         draft.progress = edit.progress;
+        draft.details = edit.details;
         if (edit.submit) {
           assert.equal(Object.keys(draft.answers).length, 12);
           assert.equal(draft.progress.exceptions[0].programIds.length, 2);
           assert.equal(draft.progress.mediaLinks.length, 1);
+          assert.equal(edit.details.checklist.bachelor.documents[0].name, "School diploma");
+          assert.equal(edit.details.checklist.master.documents[0].name, "University transcript");
+          assert.equal(edit.details.calendar.length, 2);
+          assert.equal(edit.details.ages.bachelor.gap, "2");
+          assert.equal(edit.details.gradeExceptions[0].programName, "Medicine");
+          assert.deepEqual(edit.details.academicExams.exams.map(row => row.exam), ["SAT", "other"]);
+          assert.equal(edit.details.languageExams.exams[0].minimum, "6.5");
+          assert.deepEqual(edit.details.nationalities.codes, ["AE"]);
+          assert.deepEqual(edit.details.fees.applicationFee.rows.map(row => row.amount), ["0", "100"]);
+          assert.equal(edit.details.approvedProgramIds.length, 2);
+          assert.equal(Object.values(edit.details.programEdits)[0].intakes, "Spring");
+          assert.equal(draft.documents.filter(file => file.kind === "brochure").length, 1);
           draft.submittedAt = new Date().toISOString();
         }
         body = { revision: ++draft.revision, submittedAt: draft.submittedAt };
@@ -90,16 +120,18 @@ try {
     }
     assert.equal(await page.locator("#intake-ageLimit").count(), 0);
     assert.equal(await page.locator("aside").evaluate(element => getComputedStyle(element).position), "sticky");
-    await page.getByLabel(tr ? "Başvuru belgeleri" : "Admissions documents", { exact: true }).setInputFiles(["pdf", "docx", "xlsx", "pptx", "jpeg"].map(extension =>
-      ({ name: "Admission." + extension, mimeType: "application/octet-stream", buffer: Buffer.from("fixture") })));
-    await page.getByText("Admission.jpeg", { exact: true }).waitFor();
-    await page.getByLabel(tr ? "Program listesi" : "Programme list", { exact: true }).setInputFiles(
-      { name: "Programmes.csv", mimeType: "text/csv", buffer: Buffer.from("fixture") });
+    assert.equal(await page.locator("input[type=file]").count(), 1);
+    await page.getByLabel(copy("universityOnboarding.partnerAdmissionDocs"), { exact: true }).setInputFiles([
+      ...["pdf", "docx", "xlsx", "pptx", "jpeg"].map(extension => ({ name: "Admission." + extension, mimeType: "application/octet-stream", buffer: Buffer.from("fixture") })),
+      { name: "Programmes.csv", mimeType: "text/csv", buffer: Buffer.from("fixture") },
+    ]);
     await page.getByText("Programmes.csv", { exact: true }).waitFor();
     assert.equal(reads, 0);
 
     const next = () => page.getByRole("button", { name: tr ? "Kaydet ve devam et" : "Save and continue", exact: true });
-    const confirm = () => page.getByRole("button", { name: tr ? "Yanıtı tamamla" : "Confirm answer", exact: true });
+    const confirm = () => page.getByRole("button", { name: copy("partnerIntake.confirmAnswer"), exact: true });
+    const button = (key) => page.getByRole("button", { name: copy(key), exact: true });
+    const label = (key) => page.getByLabel(copy(key), { exact: true });
     const headings = async (name) => page.locator("#partner-step-title").getByText(name, { exact: true }).or(page.getByRole("heading", { name, exact: true })).first().waitFor();
     const input = async (key, value) => {
       await page.locator("#intake-" + key).fill(value);
@@ -107,35 +139,88 @@ try {
     };
     await next().click();
     await headings(tr ? "Başvuru ve takvim" : "Application and calendar");
-    await input("process", "Apply through the university portal");
-    await input("requiredDocuments", "Passport and diploma");
-    await input("calendar", "Fall 2029: 15 June 2029");
+    await page.getByText(copy("partnerIntake.missingSteps"), { exact: true }).waitFor();
+    assert.equal(await page.locator("#intake-process").inputValue(), "Complete the online interview and test. Both are free.");
+    assert.equal(await confirm().isEnabled(), false);
+    await input("process", "Submit the official form at https://example.invalid/apply, then complete the online interview and test.");
+    assert.equal(await page.getByRole("checkbox", { name: "School diploma" }).isChecked(), true);
+    assert.equal(await page.getByRole("checkbox", { name: "University transcript" }).isChecked(), true);
+    await confirm().click();
+    await button("partnerIntake.addIntake").click();
+    await label("partnerIntake.term").last().fill("Spring 2030");
+    await label("universityOnboarding.deadline").last().fill("2030-01-20");
+    await label("partnerIntake.timeZone").last().selectOption("Europe/Riga");
+    await confirm().click();
     await next().click();
     await headings(tr ? "Kabul koşulları" : "Admission requirements");
-    await input("minimumGrade", "Diploma and 70/100");
-    await input("ageLimit", "No age limit");
-    await input("academicExams", "No academic exams required");
-    await page.getByText("IELTS 6.5", { exact: true }).waitFor();
-    assert.equal(await page.getByText("Admission.pdf", { exact: true }).count(), 1);
+    await label("universityOnboarding.diploma").fill("School diploma");
+    await label("universityOnboarding.minimumGrade").fill("70");
+    await label("universityOnboarding.gradeScale").fill("100");
+    const exception = page.locator("details").filter({ hasText: copy("partnerIntake.programExceptions") });
+    assert.equal(await exception.evaluate(element => element.open), false);
+    await exception.locator("summary").click();
+    await exception.getByRole("button", { name: copy("common.add"), exact: true }).click();
+    await exception.getByLabel(copy("partnerIntake.programName"), { exact: true }).fill("Medicine");
+    await exception.getByLabel(copy("universityOnboarding.minimumGrade"), { exact: true }).fill("90");
+    await exception.getByLabel(copy("universityOnboarding.gradeScale"), { exact: true }).fill("100");
+    await confirm().click();
+    await label("partnerIntake.gapYears").fill("2");
+    await confirm().click();
+    await button("universityOnboarding.addLanguage").click();
+    await label("exams.select").selectOption("SAT");
+    await label("partnerIntake.minimumScore").fill("1210");
+    await button("universityOnboarding.addLanguage").click();
+    await label("exams.select").last().selectOption("other");
+    await label("exams.name").fill("University assessment");
+    await label("partnerIntake.minimumScore").last().fill("Pass");
+    await confirm().click();
+    assert.equal(await label("exams.select").inputValue(), "IELTS Academic");
+    assert.equal(await label("partnerIntake.minimumScore").inputValue(), "6.5");
     assert.equal(await page.getByText("Page 1", { exact: true }).count(), 0);
     assert.equal(await page.getByText(/Allow AI to read|AI’ın bu dosyaları okumasına izin ver/).count(), 0);
-    await page.getByRole("button", { name: tr ? "Öneriyi onayla" : "Confirm suggestion" }).click();
-    await input("excludedNationalities", "No excluded nationalities");
+    await confirm().click();
+    await button("partnerIntake.selectRegion").click();
+    await page.getByRole("checkbox", { name: /EG/ }).uncheck();
+    await label("partnerIntake.findCountry").fill("Kazakhstan");
+    assert.equal(await page.getByRole("checkbox", { name: /KZ/ }).count(), 1);
+    await confirm().click();
     await next().click();
     await headings(tr ? "Ücretler ve iadeler" : "Fees and refunds");
-    await input("applicationFee", "EUR 50");
-    await input("enrollmentFee", "EUR 200");
+    await button("partnerIntake.addFee").click();
+    await label("partnerIntake.feeTitle").last().fill("Non-EU");
+    await label("financePage.amount").last().fill("100");
+    await label("financePage.currency").last().selectOption("EUR");
+    await confirm().click();
+    await label("partnerIntake.noFee").check();
+    await confirm().click();
     await page.getByText(tr ? "Farklı öneriler var" : "Different proposals", { exact: true }).waitFor();
-    await input("deposit", "EUR 500");
+    await button("partnerIntake.addFee").click();
+    await label("partnerIntake.feeTitle").fill("All applicants");
+    await label("financePage.amount").fill("500");
+    await label("financePage.currency").selectOption("EUR");
+    await confirm().click();
     await input("refunds", "Full refund after refusal");
     await next().click();
     await headings(tr ? "Programlar ve istisnalar" : "Programmes and exceptions");
+    await button("common.edit").first().click();
+    await label("partnerIntake.term").fill("Spring");
+    await button("common.save").click();
+    await page.getByRole("checkbox", { name: copy("common.selectAll") }).check();
+    await button("partnerIntake.approveSelected").click();
+    assert.equal(await page.getByText(copy("partnerIntake.programmeConfirmed"), { exact: true }).count(), 2);
     await page.getByRole("checkbox", { name: "Engineering" }).check();
     await page.getByRole("checkbox", { name: "Business" }).check();
     await page.getByRole("textbox", { name: tr ? "Programa özel kural" : "Programme exception" }).fill("These programmes close in August");
     await page.getByRole("button", { name: tr ? "İstisnayı kaydet" : "Save exception" }).click();
     await next().click();
     await headings(tr ? "Üniversite medyası" : "University media");
+    await page.getByLabel("Logo", { exact: true }).setInputFiles({ name: "Logo.png", mimeType: "image/png", buffer: Buffer.from("fixture") });
+    const preview = page.getByRole("img", { name: "Logo.png" });
+    await preview.waitFor();
+    assert.match(await preview.getAttribute("src"), /^data:image\/png;base64,/);
+    assert.equal(await preview.evaluate(element => element.naturalWidth > 0), true);
+    await label("partnerIntake.brochureFiles").setInputFiles({ name: "Flyer.pdf", mimeType: "application/pdf", buffer: Buffer.from("fixture") });
+    await page.getByText("Flyer.pdf", { exact: true }).waitFor();
     await page.getByRole("textbox", { name: tr ? "Bağlantı başlığı" : "Link title" }).fill("Tour");
     await page.getByRole("textbox", { name: tr ? "Medya bağlantısı" : "Media link" }).fill("https://example.invalid/tour");
     await page.getByRole("button", { name: tr ? "Ekle" : "Add", exact: true }).click();

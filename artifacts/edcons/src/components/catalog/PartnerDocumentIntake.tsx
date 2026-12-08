@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, Check, CircleCheck, ClipboardCheck, FileSpreadsheet, FileText, GraduationCap, Image, LockKeyhole, Sparkles, Upload, Wallet, X } from "lucide-react";
-import { partnerIntakeFields, partnerIntakeSteps, type PartnerDocumentKind, type PartnerIntakeDocument, type PartnerIntakeField } from "@workspace/api-zod/university-partner-intake";
-import { MultiSelectFilter } from "@/components/admin/MultiSelectFilter";
+import { applyPartnerProgramEdits, partnerIntakeFields, partnerIntakeSteps, type PartnerIntakeDocument, type PartnerIntakeField } from "@workspace/api-zod/university-partner-intake";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { getTranslation, loadLanguage } from "@/lib/i18n/index";
 import { PartnerIntakeMedia, PartnerProgramReview } from "./PartnerIntakeExtras";
-import { acceptByKind, usePartnerIntake } from "./usePartnerIntake";
+import { PartnerStructuredField, structuredPartnerFields, type PartnerTranslate } from "./PartnerStructuredFields";
+import { acceptByKind, comparable, incompleteProcess, usePartnerIntake } from "./usePartnerIntake";
 
 type Step = typeof partnerIntakeSteps[number];
 const steps: Record<Step, { en: string; tr: string; icon: typeof Upload; fields: PartnerIntakeField[] }> = {
@@ -33,33 +34,41 @@ const labels: Record<PartnerIntakeField, [string, string, string, string]> = {
   excludedNationalities: ["Excluded nationalities", "Kabul edilmeyen uyruklar", "List nationalities with an explicit restriction and note any conditions. If there are none, say so.", "Açıkça kabul edilmeyen uyrukları ve varsa koşulları yazın. Kısıtlama yoksa belirtin."],
 };
 
-const comparable = (value: string) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
-
 export function partnerIntakeFieldTitle(field: PartnerIntakeField, tr: boolean) {
   return labels[field][tr ? 1 : 0];
 }
 
 export function PartnerDocumentIntake() {
   const [tr, setTurkish] = useState(() => new URLSearchParams(window.location.search).get("lang") === "tr");
-  function selectLanguage(turkish: boolean) {
+  const locale = tr ? "tr" : "en";
+  const [loadedLanguage, setLoadedLanguage] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    void loadLanguage(locale).then(() => { if (live) setLoadedLanguage(locale); });
+    return () => { live = false; };
+  }, [locale]);
+  async function selectLanguage(turkish: boolean) {
+    if (!await loadLanguage(turkish ? "tr" : "en")) return;
     const url = new URL(window.location.href);
     url.searchParams.set("lang", turkish ? "tr" : "en");
     window.history.replaceState(window.history.state, "", url);
     setTurkish(turkish);
   }
   const t = (en: string, turkish: string) => tr ? turkish : en;
-  const { data, answers, edits, setEdits, progress, setProgress, busy, reading, error, readError, message, confirmed, hasDocuments, ready,
+  const copy: PartnerTranslate = (key, values) => getTranslation(locale, key, values);
+  const { data, answers, edits, setEdits, progress, setProgress, details, updateDetails, updateProgramDetails, busy, reading, error, readError, message, confirmed, hasDocuments, ready,
     upload, remove, confirm, save, loadMedia, startReading } = usePartnerIntake(t);
-  const [dragging, setDragging] = useState<PartnerDocumentKind>();
+  const [dragging, setDragging] = useState(false);
   const [mobileChecklist, setMobileChecklist] = useState(false);
   const [activeField, setActiveField] = useState<PartnerIntakeField>();
   const stepHeading = useRef<HTMLHeadingElement>(null);
-  const documentPickers = useRef<Partial<Record<PartnerDocumentKind, HTMLInputElement | null>>>({});
+  const documentPicker = useRef<HTMLInputElement>(null);
   const docs = data?.documents ?? [];
-  const admissionDocs = docs.filter(file => !file.kind || file.kind === "admissions");
-  const programDocs = docs.filter(file => file.kind === "programs");
-  const mediaDocs = docs.filter(file => file.kind === "logo" || file.kind === "gallery");
-  const programs = data?.programs ?? [];
+  const admissionDocs = docs.filter(file => !file.kind || file.kind === "admissions" || file.kind === "programs");
+  const mediaDocs = docs.filter(file => file.kind === "logo" || file.kind === "gallery" || file.kind === "brochure");
+  const programs = useMemo(() => applyPartnerProgramEdits(data?.programs ?? [], details.programEdits), [data?.programs, details.programEdits]);
+  const refreshAvailable = data?.aiEnabled && admissionDocs.some(file => file.needsRefresh);
+  const failedReading = readError || admissionDocs.some(file => file.state === "failed");
   const sent = Boolean(data?.submittedAt);
   const names = new Map(docs.map(file => [file.id, file.name]));
   const findings = data?.findings ?? {};
@@ -84,6 +93,8 @@ export function PartnerDocumentIntake() {
   const failure = (code: string) => {
     if (["ONBOARDING_LINK_UNAVAILABLE", "ONBOARDING_NOT_FOUND"].includes(code)) return t("This invitation is unavailable or has expired.", "Bu bağlantının süresi dolmuş veya bağlantı geçersiz.");
     if (code === "ONBOARDING_DOCUMENT_LIMIT") return t("The file limit has been reached.", "Dosya sınırına ulaşıldı.");
+    if (code === "ONBOARDING_LOGO_LIMIT") return copy("partnerIntake.logoLimit");
+    if (code === "INVALID_ONBOARDING_INPUT" || code === "ONBOARDING_INVALID_PROGRAM") return copy("universityOnboarding.invalidValue");
     if (code === "ONBOARDING_INVALID_PROGRAM_SHEET") return t("Use a readable Excel or CSV with up to 750 programme rows.", "En fazla 750 program satırı içeren okunabilir bir Excel veya CSV yükleyin.");
     if (code === "ONBOARDING_PROGRAM_FILE_EXISTS") return t("Remove the current programme file before replacing it.", "Yeni program dosyası eklemeden önce mevcut dosyayı kaldırın.");
     if (code === "ONBOARDING_CHANGED") return t("The draft changed or a file is still being read. Please try again.", "Taslak değişti veya belge okunuyor. Tekrar deneyin.");
@@ -101,30 +112,25 @@ export function PartnerDocumentIntake() {
     </li>)}</ul> : null;
   }
 
-  function dropzone(kind: "admissions" | "programs") {
-    const general = kind === "admissions";
-    const title = general ? t("Admissions documents", "Başvuru belgeleri") : t("Programme list", "Program listesi");
-    const Icon = general ? Upload : FileSpreadsheet;
+  function dropzone() {
+    const title = copy("universityOnboarding.partnerAdmissionDocs");
     return <div className="space-y-3">
       <div><h3 className="font-semibold">{title}</h3>
-        <p className="mt-0.5 text-sm text-muted-foreground">{general ? t("Upload your admission guides, fees, refund policies and other supporting files together.", "Başvuru rehberi, ücret listesi, iade koşulları ve diğer belgeleri birlikte yükleyebilirsiniz.") :
-          t("Upload your programme spreadsheet to match its columns with our catalogue.", "Program Excel’inizi yükleyin. Sütunları kataloğumuzdaki alanlarla eşleştirelim.")}</p></div>
-      <div className={"flex flex-col items-center gap-2 rounded-xl border-2 border-dashed px-4 text-center " +
-        (general ? "py-7 " : "py-4 ") + (dragging === kind ? "border-primary bg-primary/10" : "border-primary/25 bg-primary/5")}
-        onDragOver={event => { event.preventDefault(); if (!busy && !reading) setDragging(kind); }}
-        onDragLeave={() => setDragging(undefined)} onDrop={event => {
-          event.preventDefault(); setDragging(undefined);
-          if (!busy && !reading) upload(Array.from(event.dataTransfer.files), kind);
+        <p className="mt-0.5 text-sm text-muted-foreground">{copy("partnerIntake.singleUploadHint")}</p></div>
+      <div className={"flex flex-col items-center gap-2 rounded-xl border-2 border-dashed px-4 py-7 text-center " +
+        (dragging ? "border-primary bg-primary/10" : "border-primary/25 bg-primary/5")}
+        onDragOver={event => { event.preventDefault(); if (!busy && !reading) setDragging(true); }}
+        onDragLeave={() => setDragging(false)} onDrop={event => {
+          event.preventDefault(); setDragging(false);
+          if (!busy && !reading) upload(Array.from(event.dataTransfer.files), "admissions");
         }}>
-        <Icon size={general ? 30 : 23} className="text-primary" />
-        <Button variant={general ? "default" : "outline"} size="sm" disabled={Boolean(busy) || reading || (!general && programDocs.length > 0)}
-          onClick={() => documentPickers.current[kind]?.click()}>{general ? t("Choose documents", "Belge seç") : t("Choose programme file", "Program dosyası seç")}</Button>
-        <input className="sr-only" type="file" ref={element => { documentPickers.current[kind] = element; }} aria-label={title} accept={acceptByKind[kind]}
-          multiple={general} onChange={event => { upload(Array.from(event.target.files ?? []), kind); event.target.value = ""; }} />
-        <p className="text-xs text-muted-foreground">{general ? t("Drop PDF, DOCX, XLSX, PPTX, JPG or PNG files here.", "PDF, DOCX, XLSX, PPTX, JPG veya PNG dosyalarını buraya bırakın.") :
-          t("XLSX or UTF-8 CSV · up to 750 programme rows", "XLSX veya UTF-8 CSV · en fazla 750 program satırı")}</p>
+        <Upload size={30} className="text-primary" />
+        <Button size="sm" disabled={Boolean(busy) || reading} onClick={() => documentPicker.current?.click()}>{copy("partnerIntake.chooseDocuments")}</Button>
+        <input className="sr-only" type="file" ref={documentPicker} aria-label={title} accept={acceptByKind.admissions}
+          multiple disabled={Boolean(busy) || reading} onChange={event => { upload(Array.from(event.target.files ?? []), "admissions"); event.target.value = ""; }} />
+        <p className="text-xs text-muted-foreground">PDF, DOCX, XLSX, CSV, PPTX, JPG, PNG</p>
       </div>
-      {fileRows(general ? admissionDocs : programDocs)}
+      {fileRows(admissionDocs)}
     </div>;
   }
 
@@ -133,33 +139,44 @@ export function PartnerDocumentIntake() {
     const proposals = findings[item] ?? [];
     const candidate = proposals[0];
     const multiple = Boolean(candidate && proposals.some(option => comparable(option.value) !== comparable(candidate.value)));
-    const current = edits[item] ?? answers[item] ?? "";
+    const structured = structuredPartnerFields.includes(item);
+    const textDraft = item === "process" || item === "refunds";
+    const current = edits[item] ?? answers[item] ?? (textDraft && !multiple ? candidate?.value : undefined) ?? "";
+    const missing = item === "process" && !confirmed.includes(item) ? candidate?.missing ?? [] : [];
+    const incomplete = item === "process" && incompleteProcess(data, current);
     const onEdit = (value: string) => setEdits(previous => ({ ...previous, [item]: value }));
-    const countryOptions = (data?.countries ?? []).map(country => ({ value: country.name, label: country.name }));
+    const confirmUnavailable = !current.trim() || Boolean(busy) || incomplete;
     return <article className="space-y-3 rounded-xl border p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={"intake-label-" + item} className="font-semibold">{t(en, turkish)}</h3>
         {confirmed.includes(item) ? <span className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-900">{t("Confirmed", "Onaylandı")}</span> :
-          candidate ? <span className={"rounded-full px-2 py-1 text-xs font-medium " + (multiple ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-900")}>
-            {multiple ? t("Different proposals", "Farklı öneriler var") : t("Found in documents", "Belgede bulundu")}</span> : null}
+          candidate ? <span className={"rounded-full px-2 py-1 text-xs font-medium " + (multiple || missing.length ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-900")}>
+            {missing.length ? copy("partnerIntake.completeProcess") : multiple ? t("Different proposals", "Farklı öneriler var") : t("Found in documents", "Belgede bulundu")}</span> : null}
       </div>
-      <p id={"intake-hint-" + item} className="text-sm text-muted-foreground">{t(enHint, trHint)}</p>
-      {candidate && !confirmed.includes(item) && <div className="space-y-2">{(multiple ? proposals.slice(0, 5) : [candidate]).map((option, index) => <div
+      <p id={"intake-hint-" + item} className="text-sm text-muted-foreground">{structured ? copy(
+        ["applicationFee", "enrollmentFee", "deposit"].includes(item) ? "partnerIntake.feeHint" : "partnerIntake." + item + "Hint") : t(enHint, trHint)}</p>
+      {missing.length > 0 && <ul className="list-disc space-y-1 rounded-lg bg-amber-50 py-2 pe-3 ps-8 text-sm text-amber-900">
+        {missing.map(part => <li key={part}>{copy(part === "steps" ? "partnerIntake.missingSteps" : "partnerIntake.missingLink")}</li>)}
+      </ul>}
+      {candidate && textDraft && !multiple && <p className="text-xs text-muted-foreground">{copy("universityOnboarding.sourceDocument")} · {names.get(candidate.documentId)}</p>}
+      {candidate && !confirmed.includes(item) && (!textDraft || multiple) && <div className="space-y-2">{(multiple ? proposals.slice(0, 5) : [candidate]).map((option, index) => <div
         className="space-y-2 rounded-lg border bg-muted/40 p-3" key={index}>
         <p className="whitespace-pre-line break-words text-sm">{option.value}</p>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="max-w-full break-all text-xs text-muted-foreground">{names.get(option.documentId)}</span>
-          <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => confirm({ [item]: option.value })}>{t("Confirm suggestion", "Öneriyi onayla")}</Button>
+          {!structured && <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => textDraft ? onEdit(option.value) : confirm({ [item]: option.value })}>
+            {textDraft ? copy("partnerIntake.useDraft") : t("Confirm suggestion", "Öneriyi onayla")}</Button>}
         </div>
       </div>)}</div>}
-      {item === "excludedNationalities" && !!countryOptions.length && <MultiSelectFilter options={countryOptions}
-        value={current.split("\n").filter(value => countryOptions.some(option => option.value === value))}
-        onChange={values => onEdit(values.join("\n"))} placeholder={t("Choose nationalities", "Uyruk seçin")}
-        searchPlaceholder={t("Search nationalities", "Uyruk ara")} emptyText={t("No match", "Eşleşme yok")}
-        selectedText={n => n + t(" selected", " seçili")} disabled={Boolean(busy)} />}
-      <Textarea id={"intake-" + item} aria-labelledby={"intake-label-" + item} aria-describedby={"intake-hint-" + item}
-        rows={item === "calendar" ? 4 : 3} maxLength={2200} disabled={Boolean(busy)} value={current} onChange={event => onEdit(event.target.value)} />
-      <Button size="sm" variant="outline" disabled={!current.trim() || Boolean(busy)} onClick={() => confirm({ [item]: current.trim() })}>{t("Confirm answer", "Yanıtı tamamla")}</Button>
+      {structured && data ? <>
+        {answers[item] && <p className="whitespace-pre-line break-words rounded-lg bg-muted/40 p-3 text-sm text-muted-foreground">{answers[item]}</p>}
+        <PartnerStructuredField key={item} field={item} data={data} details={details} programs={programs} disabled={Boolean(busy)} t={copy} locale={locale}
+          update={patch => updateDetails(item, patch)} confirm={(patch, answer) => { updateDetails(item, patch); confirm({ [item]: answer }); }} />
+      </> : <>
+        <Textarea id={"intake-" + item} aria-labelledby={"intake-label-" + item} aria-describedby={"intake-hint-" + item}
+          rows={textDraft ? 5 : 3} maxLength={2200} disabled={Boolean(busy)} value={current} onChange={event => onEdit(event.target.value)} />
+        <Button size="sm" variant="outline" disabled={confirmUnavailable} onClick={() => confirm({ [item]: current.trim() })}>{copy("partnerIntake.confirmAnswer")}</Button>
+      </>}
     </article>;
   }
 
@@ -169,7 +186,8 @@ export function PartnerDocumentIntake() {
     setActiveField(item); setMobileChecklist(false);
     save(destination);
   };
-  const readyThisStep = currentFields.filter(item => !confirmed.includes(item) && edits[item] === undefined).flatMap(item => {
+  const readyThisStep = currentFields.filter(item => !structuredPartnerFields.includes(item) && item !== "process" &&
+    !confirmed.includes(item) && edits[item] === undefined).flatMap(item => {
     const candidates = findings[item] ?? [];
     return candidates.length && candidates.every(option => comparable(option.value) === comparable(candidates[0].value)) ? [[item, candidates[0].value]] : [];
   });
@@ -194,7 +212,7 @@ export function PartnerDocumentIntake() {
         <p className="text-muted-foreground">{t("Your submission has been received and is awaiting review by Find & Study.",
           "Gönderiminiz alındı ve Find & Study ekibinin incelemesini bekliyor.")}</p>
       </section>}
-      {data && !sent && <>
+      {data && !sent && loadedLanguage === locale && <>
         <section className="rounded-2xl bg-[#142c66] px-5 py-5 text-white sm:px-7 sm:py-6">
           <p className="mb-1.5 flex flex-wrap items-center gap-2 text-sm text-blue-100"><GraduationCap className="size-4" />{data.university} · {data.academicYear}–{data.academicYear + 1}</p>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{t("Share your admissions information", "Başvuru bilgilerinizi paylaşın")}</h1>
@@ -232,15 +250,14 @@ export function PartnerDocumentIntake() {
             {(message || busy) && <p role="status" className="text-sm text-muted-foreground">{busy || message}</p>}
             {reading && <div role="status" className="flex gap-2 rounded-lg bg-primary/5 p-3 text-sm"><Sparkles className="mt-0.5 size-4 shrink-0 text-primary" />
               {t("Reading your files. You can continue completing the form.", "Dosyalarınız okunuyor. Formu doldurmaya devam edebilirsiniz.")}</div>}
-            {readError && !reading && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-              <span>{t("Some files could not be read. You can retry or enter the missing information.", "Bazı dosyalar okunamadı. Tekrar deneyebilir veya eksikleri elle girebilirsiniz.")}</span>
-              <Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => void startReading(true)}>{t("Retry reading", "Tekrar oku")}</Button>
+            {(failedReading || refreshAvailable) && !reading && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+              <span>{failedReading ? t("Some files could not be read. You can retry or enter the missing information.", "Bazı dosyalar okunamadı. Tekrar deneyebilir veya eksikleri elle girebilirsiniz.") : copy("partnerIntake.refreshHint")}</span>
+              <Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => void startReading(true)}>{copy("partnerIntake.reread")}</Button>
             </div>}
             {progress.step === "documents" && <>
               {data.aiEnabled && <p className="flex gap-2 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground"><Sparkles className="mt-0.5 size-4 shrink-0 text-primary" />
-                {t("Save and continue starts AI-assisted reading of admissions files and programme column headings. Please upload university material only.",
-                  "Kaydet ve devam et, başvuru belgelerini ve program sütun başlıklarını yapay zekâyla okutur. Lütfen yalnızca üniversiteye ait tanıtım ve kabul belgelerini yükleyin.")}</p>}
-              {dropzone("admissions")}{dropzone("programs")}
+                {copy("partnerIntake.aiUploadHint")}</p>}
+              {dropzone()}
               <p className="text-xs text-muted-foreground">{t("Up to 20 files, 5 MB each.", "Dosya başına 5 MB, en fazla 20 dosya.")}</p>
             </>}
             {currentFields.length > 0 && <>
@@ -251,13 +268,13 @@ export function PartnerDocumentIntake() {
               {readyThisStep.length > 1 && <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => confirm(Object.fromEntries(readyThisStep))}>{t("Confirm suggestions for this step", "Bu adımdaki önerileri onayla")}</Button>}
               {field && fieldEditor(field)}
             </>}
-            {progress.step === "programs" && <PartnerProgramReview programs={programs} exceptions={progress.exceptions} answers={answers}
-              t={t} fieldName={item => partnerIntakeFieldTitle(item, tr)} reviewing={reading && programDocs.length > 0} hasFile={programDocs.length > 0}
+            {progress.step === "programs" && <PartnerProgramReview programs={programs} exceptions={progress.exceptions} answers={answers} details={details}
+              t={t} copy={copy} update={updateProgramDetails} fieldName={item => partnerIntakeFieldTitle(item, tr)} reviewing={reading} hasFile={admissionDocs.length > 0}
               setExceptions={exceptions => setProgress(previous => ({ ...previous, exceptions }))} />}
             {progress.step === "media" && <>
               <p className="text-sm text-muted-foreground">{t("Optional. Add the logo, campus photos or links you want the team to review.", "İsteğe bağlı. Ekibin incelemesini istediğiniz logo, kampüs görselleri veya bağlantıları ekleyin.")}</p>
               <PartnerIntakeMedia documents={mediaDocs} mediaLinks={progress.mediaLinks} load={loadMedia}
-                upload={upload} remove={remove} disabled={Boolean(busy) || reading} t={t} setLinks={mediaLinks => setProgress(previous => ({ ...previous, mediaLinks }))} />
+                upload={upload} remove={remove} disabled={Boolean(busy) || reading} t={t} copy={copy} setLinks={mediaLinks => setProgress(previous => ({ ...previous, mediaLinks }))} />
             </>}
             {progress.step === "review" && <div className="space-y-3">
               <p className="text-sm text-muted-foreground">{t("Your submission will wait for approval by Find & Study.", "Gönderiminiz Find & Study ekibinin onayını bekleyecek.")}</p>
@@ -278,7 +295,7 @@ export function PartnerDocumentIntake() {
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="outline" disabled={Boolean(busy)} onClick={() => save(progress.step)}>{t("Save draft", "Taslağı kaydet")}</Button>
                 {progress.step === "review" ? <Button disabled={Boolean(busy) || reading || !ready} onClick={() => save("review", false, true)}>{t("Send to Find & Study", "Find & Study’ye gönder")}<Check className="size-4" /></Button> :
-                  <Button disabled={Boolean(busy) || progress.step === "documents" && !hasDocuments || progress.step === "programs" && reading && programDocs.length > 0}
+                  <Button disabled={Boolean(busy) || progress.step === "documents" && !hasDocuments || progress.step === "programs" && reading}
                     onClick={() => { setActiveField(undefined); save(partnerIntakeSteps[index + 1], true); }}>
                     {t("Save and continue", "Kaydet ve devam et")}<ArrowRight className="size-4" /></Button>}
               </div>

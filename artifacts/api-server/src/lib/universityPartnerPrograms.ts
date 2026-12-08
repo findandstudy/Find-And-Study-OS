@@ -62,7 +62,7 @@ export function parsePartnerProgramMapping(output: string) {
   return z.strictObject({ columns: z.array(column).max(sheetLimit * partnerProgramKeys.length) }).parse(payload).columns;
 }
 
-export function projectPartnerPrograms(documentId: string, sheets: ProgramSheet[], suggestions: ReturnType<typeof parsePartnerProgramMapping>) {
+export function projectPartnerPrograms(documentId: string, sheets: ProgramSheet[], suggestions: ReturnType<typeof parsePartnerProgramMapping>, identifyProgramSheets = false) {
   const programs: PartnerProgramRow[] = [];
   const identities = new Map<string, PartnerProgramRow>();
   let size = 0;
@@ -71,7 +71,8 @@ export function projectPartnerPrograms(documentId: string, sheets: ProgramSheet[
     const known = new Set<PartnerProgramKey>();
     headers.forEach((header, column) => {
       if (!header) return;
-      const normalized = annualTuitionHeaders.has(normalizedIdentity(header)) ? "tuitionFee" :
+      const normalized = ["programme", "programme name"].includes(normalizedIdentity(header)) ? "name" :
+        annualTuitionHeaders.has(normalizedIdentity(header)) ? "tuitionFee" :
         Object.keys(normalizeProgramImportRow({ [header]: "fixture" }))[0];
       const field = partnerProgramKey.safeParse(normalized);
       if (!field.success || known.has(field.data)) return;
@@ -83,7 +84,13 @@ export function projectPartnerPrograms(documentId: string, sheets: ProgramSheet[
       mappings.set(mapped.column, mapped.field);
       known.add(mapped.field);
     }
+    const nameColumn = [...mappings].find(([, field]) => field === "name")?.[0];
+    if (identifyProgramSheets && (nameColumn === undefined || !(
+      /\b(program(?:me)?|course)\b/i.test(headers[nameColumn]) ||
+      known.has("degree") || known.has("duration") || known.has("intakes") || known.has("tuitionFee")
+    ))) continue;
     for (const { rowNumber, cells } of rows) {
+      if (identifyProgramSheets && !String(cells[nameColumn!] ?? "").trim()) continue;
       const values: PartnerProgramRow["values"] = {};
       const issues = new Set<PartnerProgramRow["issues"][number]>();
       for (const [column, field] of mappings) {

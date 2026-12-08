@@ -5,8 +5,8 @@ import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, gte, sql } fro
 import { z } from "zod/v4";
 import XLSX from "xlsx";
 import { db, catalogOptionsTable, countriesTable, programsTable, universityApplicationPeriodsTable, universityContractsTable, universitiesTable, universityOnboardingTable, type UniversityOnboardingEntry } from "@workspace/db";
-import { partnerDocumentKind, partnerIntakeAnswers, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
-import { buildPartnerIntakeBlocks, parsePartnerIntakeResult, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeProgressKey, partnerIntakeVersion, partnerIntakeView, sameIntakeFinding } from "../lib/universityPartnerIntake";
+import { partnerDetailsComplete, partnerDocumentKind, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeUploadTypes, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
+import { buildPartnerIntakeBlocks, incompletePartnerProcess, parsePartnerIntakeAnalysis, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeProgressKey, partnerIntakeVersion, partnerIntakeView, sameIntakeFinding } from "../lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../lib/universityPartnerOffice";
 import { parsePartnerProgramMapping, partnerProgramMappingBlocks, projectPartnerPrograms, readPartnerProgramSheets } from "../lib/universityPartnerPrograms";
 import { gradeRule } from "@workspace/api-zod/grades";
@@ -363,40 +363,50 @@ router.get(intakePath, endpoint(async (req, res) => {
     const header = { university: school.name, academicYear: row.academicYear, revision: row.revision, expiresAt: row.expiresAt,
       aiEnabled: isStagingOnboardingDocumentAiEnabled(process.env) };
     if (row.submittedAt) return { ...header, submittedAt: row.submittedAt, answers: {}, documents: [], findings: {} };
-    const countries = row.submittedAt ? [] : await tx.select({ code: countriesTable.code, name: countriesTable.name })
-      .from(countriesTable).orderBy(asc(countriesTable.name)).limit(501);
+    const [countries, exams] = await Promise.all([
+      tx.select({ code: countriesTable.code, name: countriesTable.name }).from(countriesTable).orderBy(asc(countriesTable.name)).limit(501),
+      tx.select({ value: catalogOptionsTable.value, metadata: catalogOptionsTable.metadata }).from(catalogOptionsTable)
+        .where(and(eq(catalogOptionsTable.isActive, true), eq(catalogOptionsTable.category, "exams"))).orderBy(asc(catalogOptionsTable.sortOrder)).limit(100),
+    ]);
     return { ...header, ...partnerIntakeView(row.entries, row.submittedAt),
-      countries: countries.filter(country => /^[A-Z]{2}$/.test(country.code)) };
+      countries: countries.filter(country => /^[A-Z]{2}$/.test(country.code)),
+      languageExamOptions: exams.flatMap(({ value, metadata }) => { const rule = examRule(metadata); return rule ? [{ value, rule }] : []; }) };
   });
   res.json(output);
 }));
 
 router.patch(intakePath, endpoint(async (req, res) => {
   check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
-  const input = z.strictObject({ revision: version, answers: partnerIntakeAnswers, submit: z.boolean(), progress: partnerIntakeProgress.optional() }).parse(req.body);
+  const input = z.strictObject({ revision: version, answers: partnerIntakeAnswers, submit: z.boolean(), progress: partnerIntakeProgress.optional(), details: partnerIntakeDetails.optional() }).parse(req.body);
   const output = await db.transaction(async tx => {
     const { row } = await partnerIntakeContext(tx, req, true);
     checkRevision(row, input.revision);
     check(!row.submittedAt, 409, "ONBOARDING_ALREADY_SUBMITTED");
-    const entries: Row["entries"] = { ...row.entries, [partnerIntakeKey]: { ...row.entries[partnerIntakeKey],
-      value: JSON.stringify(input.answers), actor: "partner" as const, actorId: null, draft: !input.submit } };
+    const answersEntry = { ...row.entries[partnerIntakeKey], value: JSON.stringify(input.answers), actor: "partner" as const, actorId: null,
+      draft: !input.submit, ...(input.details === undefined ? {} : { partnerDetails: input.details }) };
+    const entries: Row["entries"] = { ...row.entries, [partnerIntakeKey]: answersEntry };
     if (input.progress) {
       entries[partnerIntakeProgressKey] = { value: JSON.stringify(input.progress), source: "partner-intake",
         baseline: null, actor: "partner", actorId: null, draft: !input.submit };
     }
     const view = partnerIntakeView(entries, row.submittedAt);
+    const ids = new Set(view.programs?.map(program => program.id));
+    check(Object.keys(view.details?.programEdits ?? {}).every(id => ids.has(id)) &&
+      (view.details?.approvedProgramIds ?? []).every(id => ids.has(id)), 422, "ONBOARDING_INVALID_PROGRAM");
+    check(!view.details?.gradeExceptions?.some(exception => exception.programIds.some(id => !ids.has(id))), 422, "ONBOARDING_INVALID_PROGRAM");
     if (input.progress) {
-      const ids = new Set(view.programs?.map(program => program.id));
       check(input.progress.exceptions.every(exception => exception.programIds.every(id => ids.has(id))), 422, "ONBOARDING_INVALID_PROGRAM");
       check(!input.progress.documentsReady || view.documents.some(doc => doc.kind === "admissions" || doc.kind === "programs"), 422, "ONBOARDING_INCOMPLETE");
     }
     if (input.submit) {
       const requireConfirmation = !!entries[partnerIntakeProgressKey];
       check(view.documents.some(doc => doc.kind === "admissions" || doc.kind === "programs") && partnerIntakeFields.every(field => {
-        if (view.answers[field]) return true;
+        const answer = view.answers[field];
+        if (view.details && !partnerDetailsComplete(view.details, field)) return false;
+        if (answer) return field !== "process" || !incompletePartnerProcess(view, answer);
         if (requireConfirmation) return false;
         const options = view.findings[field] ?? [];
-        return options.length > 0 && options.every(option => sameIntakeFinding(option.value, options[0].value));
+        return options.length > 0 && options.every(option => !option.missing?.length && sameIntakeFinding(option.value, options[0].value));
       }), 422, "ONBOARDING_INCOMPLETE");
       check(!requireConfirmation || (view.progress?.documentsReady && (!view.programs?.length || view.progress.programsReviewed)), 422, "ONBOARDING_INCOMPLETE");
     }
@@ -425,9 +435,9 @@ router.put(intakePath + "/documents", intakeUploads, authorizeIntakeUpload,
     const kind = partnerDocumentKind.parse(req.get("X-Onboarding-Document-Kind") ?? "admissions");
     const imageTypes = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" };
     const mimes = kind === "programs" ? { xlsx: partnerIntakeTypes.xlsx, csv: "text/csv" }
-      : kind === "admissions" ? partnerIntakeTypes : imageTypes;
+      : kind === "admissions" ? partnerIntakeUploadTypes : kind === "brochure" ? { pdf: partnerIntakeTypes.pdf } : imageTypes;
     const { name, type, bytes } = await readOnboardingUpload(req, mimes);
-    if (kind === "programs") {
+    if (kind === "programs" || type === "text/csv") {
       try { readPartnerProgramSheets(bytes, type === "text/csv"); }
       catch { throw new OnboardingError(422, "ONBOARDING_INVALID_PROGRAM_SHEET"); }
     }
@@ -439,10 +449,12 @@ router.put(intakePath + "/documents", intakeUploads, authorizeIntakeUpload,
         checkRevision(row, revision);
         check(!row.submittedAt, 409, "ONBOARDING_ALREADY_SUBMITTED");
         const { documents } = partnerIntakeView(row.entries, row.submittedAt);
-        if (documents.some(file => file.kind === kind && row.entries[partnerIntakeDocumentPrefix + file.id]?.value === digest))
+        if (documents.some(file => (file.kind === kind || kind === "admissions" && file.kind === "programs") &&
+          row.entries[partnerIntakeDocumentPrefix + file.id]?.value === digest))
           return { revision, duplicate: true };
         check(documents.length < partnerIntakeMaxFiles, 409, "ONBOARDING_DOCUMENT_LIMIT");
         if (kind === "programs") check(!documents.some(file => file.kind === "programs"), 409, "ONBOARDING_PROGRAM_FILE_EXISTS");
+        if (kind === "logo") check(documents.filter(file => file.kind === "logo").length < 2, 409, "ONBOARDING_LOGO_LIMIT");
         const id = randomUUID();
         storageKey = "/objects/university-onboarding/" + row.id + "/" + id;
         await store.overwriteObjectBuffer(storageKey, bytes, type);
@@ -482,12 +494,14 @@ router.get(intakePath + "/media/:documentId", endpoint(async (req, res) => {
     const { row } = await partnerIntakeContext(tx, req, false);
     check(!row.submittedAt, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
     const entry = row.entries[partnerIntakeDocumentPrefix + id];
-    check(entry?.document && (entry.source === "partner-intake:logo" || entry.source === "partner-intake:gallery") &&
-      ["image/jpeg", "image/png"].includes(entry.document.type), 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
+    check(entry?.document && ((entry.source === "partner-intake:logo" || entry.source === "partner-intake:gallery") &&
+      ["image/jpeg", "image/png"].includes(entry.document.type) || entry.source === "partner-intake:brochure" && entry.document.type === partnerIntakeTypes.pdf),
+      404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
     return entry.document;
   });
   const loaded = await loadDocumentBytes({ fileKey: document.key, mimeType: document.type }, { maxBytes: ONBOARDING_FILE_LIMIT, readTimeoutMs: 10_000 });
   check(loaded?.buffer.length === document.bytes, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
+  if (document.type === partnerIntakeTypes.pdf) res.attachment(document.name);
   res.set({ "Content-Type": document.type, "X-Content-Type-Options": "nosniff" }).send(loaded.buffer);
 }));
 
@@ -503,7 +517,18 @@ router.delete(intakePath + "/documents/:documentId", endpoint(async (req, res) =
     const entry = row.entries[key];
     check(entry?.document, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
     const entries = { ...row.entries };
+    const before = partnerIntakeView(entries, null);
     delete entries[key];
+    const beforeDetails = before.details;
+    if (beforeDetails && before.programs?.some(program => program.id.startsWith(id + ":"))) {
+      const gradeExceptions = beforeDetails.gradeExceptions?.map(exception => ({ ...exception,
+        programIds: exception.programIds.filter(programId => !programId.startsWith(id + ":")),
+      })).filter(exception => exception.programIds.length || exception.programName);
+      const programEdits = Object.fromEntries(Object.entries(beforeDetails.programEdits ?? {}).filter(([programId]) => !programId.startsWith(id + ":")));
+      const approvedProgramIds = beforeDetails.approvedProgramIds?.filter(programId => !programId.startsWith(id + ":"));
+      const answersEntry = { ...entries[partnerIntakeKey], partnerDetails: { ...beforeDetails, gradeExceptions, programEdits, approvedProgramIds } };
+      entries[partnerIntakeKey] = answersEntry;
+    }
     const extra = entries[partnerIntakeProgressKey];
     if (extra) {
       const view = partnerIntakeView(entries, null);
@@ -513,7 +538,8 @@ router.delete(intakePath + "/documents/:documentId", endpoint(async (req, res) =
         ...exception, programIds: exception.programIds.filter(programId => !programId.startsWith(id + ":")),
       })).filter(exception => exception.programIds.length);
       entries[partnerIntakeProgressKey] = { ...extra, value: JSON.stringify({ ...progress, exceptions,
-        documentsReady: progress.documentsReady && stillHasDocuments, programsReviewed: entry.source === "partner-intake:programs" ? false : progress.programsReviewed,
+        documentsReady: progress.documentsReady && stillHasDocuments,
+        programsReviewed: before.programs?.some(program => program.id.startsWith(id + ":")) ? false : progress.programsReviewed,
       }) };
     }
     const saved = await persist(tx, row, { entries });
@@ -578,6 +604,8 @@ router.get(protectedPath + "/partner-intake/excel", endpoint(async (req, res) =>
   const book = XLSX.utils.book_new();
   const programs = view.programs ?? [];
   const byId = new Map(programs.map(program => [program.id, program.values.name || program.id]));
+  const programmeApprovals = view.details?.approvedProgramIds;
+  const approved = new Set(programmeApprovals ?? []);
   const programValues = programs.filter(program => program.issues.length === 0).map(program => ({ universityId, ...program.values }));
   XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(programValues, programValues.length ? undefined : { header: ["universityId", "name", "degree", "language", "tuitionFee", "currency"] }), "Programs");
   XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(partnerIntakeFields.map(field => ({
@@ -586,12 +614,19 @@ router.get(protectedPath + "/partner-intake/excel", endpoint(async (req, res) =>
   }))), "Admissions");
   XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(programs.filter(program => program.issues.length).map(program => ({
     ...program.values, issues: program.issues.join(", "), unmappedColumns: program.unmappedColumns?.join(", ") ?? "",
+    partnerConfirmed: programmeApprovals && approved.has(program.id),
   }))), "Program review");
-  XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet((view.progress?.exceptions ?? []).flatMap(exception => exception.programIds.map(id => ({
+  const programExceptions = (view.progress?.exceptions ?? []).flatMap(exception => exception.programIds.map(id => ({
     program: byId.get(id), field: exception.field, value: exception.value,
-  })))), "Exceptions");
+  })));
+  for (const exception of view.details?.gradeExceptions ?? []) {
+    const value = [exception.qualification, [exception.minimum, exception.scale].filter(Boolean).join(" / ")].filter(Boolean).join(" · ");
+    const targets = exception.programIds.length ? exception.programIds.map(id => byId.get(id)) : [exception.programName];
+    for (const program of targets) programExceptions.push({ program, field: "minimumGrade", value });
+  }
+  XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(programExceptions), "Exceptions");
   XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet([
-    ...view.documents.filter(file => file.kind === "gallery" || file.kind === "logo").map(file => ({ kind: file.kind, title: file.name, url: "" })),
+    ...view.documents.filter(file => file.kind === "gallery" || file.kind === "logo" || file.kind === "brochure").map(file => ({ kind: file.kind, title: file.name, url: "" })),
     ...(view.progress?.mediaLinks ?? []),
   ]), "Media");
   sendWorkbook(res, book, universityId);
@@ -940,7 +975,8 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
   }
   const ctx = await db.transaction(tx => readContext(tx, false));
   if (input.revision !== undefined) checkRevision(ctx.row, input.revision);
-  const kind = partnerIntakeView(ctx.row.entries, ctx.row.submittedAt).documents.find(file => file.id === id)?.kind;
+  const previousFile = partnerIntakeView(ctx.row.entries, ctx.row.submittedAt).documents.find(file => file.id === id);
+  const kind = previousFile?.kind;
   check(kind === "admissions" || kind === "programs", 422, "ONBOARDING_INVALID_DOCUMENT");
   const { plan } = await resolveDocumentAiPlan(onboardingAiConfiguration)
     .catch(() => { throw new OnboardingError(503, "ONBOARDING_AI_DISABLED"); });
@@ -954,13 +990,12 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
     check(context.document.key === ctx.document.key && context.entry.value === ctx.entry.value, 409, "ONBOARDING_CHANGED");
     return context;
   }
-  const status = partnerIntakeView(ctx.row.entries, ctx.row.submittedAt).documents.find(file => file.id === id)?.state;
-  if (status === "read") { res.json({ revision: ctx.row.revision, state: status }); return; }
+  if (previousFile?.state === "read" && !previousFile.needsRefresh) { res.json({ revision: ctx.row.revision, state: "read" }); return; }
   check(!intakeReading.has(id), 409, "ONBOARDING_CHANGED");
   intakeReading.add(id);
   const signal = documentAiRequestSignal(req, res);
   try {
-    let findings: ReturnType<typeof parsePartnerIntakeResult> = [];
+    let result: ReturnType<typeof parsePartnerIntakeAnalysis> = { findings: [] };
     let programs: PartnerProgramRow[] | undefined;
     let state: "read" | "failed" = "read";
     try {
@@ -969,39 +1004,52 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
         const loaded = await loadDocumentBytes({ fileKey: document.key, mimeType: document.type },
           { maxBytes: ONBOARDING_FILE_LIMIT, readTimeoutMs: 10_000 });
         check(loaded?.buffer.length === document.bytes, 404, "ONBOARDING_DOCUMENT_UNAVAILABLE");
-        if (kind === "programs") {
-          const sheets = readPartnerProgramSheets(loaded.buffer, document.type === "text/csv");
+        const isCsv = document.type === "text/csv";
+        const isWorkbook = document.type === partnerIntakeTypes.xlsx;
+        if (kind === "programs" || isWorkbook || isCsv) {
+          const sheets = (() => {
+            try { return readPartnerProgramSheets(loaded.buffer, isCsv); }
+            catch (error) { if (!isWorkbook || kind === "programs") throw error; return []; }
+          })();
           let mapping: ReturnType<typeof parsePartnerProgramMapping> = [];
-          try {
-            const result = await executeDocumentAi({ ...onboardingAiConfiguration, purpose: "university-onboarding", plan, signal,
-              maxTokens: 4096, blocks: partnerProgramMappingBlocks(sheets),
-              authorize: async () => { await db.transaction(tx => authorized(tx, false)); },
-            });
-            mapping = parsePartnerProgramMapping(result.text);
-          } catch (error) {
-            if (error instanceof OnboardingError || signal.aborted) throw error;
-            // An unavailable provider does not erase columns the catalogue already recognizes.
+          if (sheets.length) {
+            try {
+              const response = await executeDocumentAi({ ...onboardingAiConfiguration, purpose: "university-onboarding", plan, signal,
+                maxTokens: 4096, blocks: partnerProgramMappingBlocks(sheets),
+                authorize: async () => { await db.transaction(tx => authorized(tx, false)); },
+              });
+              mapping = parsePartnerProgramMapping(response.text);
+            } catch (error) {
+              if (error instanceof OnboardingError || signal.aborted) throw error;
+              // Known catalogue headers remain usable when AI mapping is unavailable.
+            }
           }
-          const projected = projectPartnerPrograms(id, sheets, mapping);
-          programs = projected;
-          if (!projected.length) throw new Error("PARTNER_PROGRAM_SHEET_UNMAPPED");
-          return;
+          programs = projectPartnerPrograms(id, sheets, mapping, kind !== "programs");
+          if (kind === "programs" || isCsv) {
+            if (!programs.length) throw new Error("PARTNER_PROGRAM_SHEET_UNMAPPED");
+            return;
+          }
         }
         const ext = document.name.split(".").at(-1)?.toLowerCase();
         let text: string | undefined, pages: number | undefined;
         if (ext === "docx" || ext === "xlsx" || ext === "pptx") {
-          text = extractPartnerOfficeText(loaded.buffer, ext);
+          const programSheets = new Set(programs?.map(program => Number(program.id.split(":")[1])));
+          text = extractPartnerOfficeText(loaded.buffer, ext, programSheets);
+          if (!text && programs?.length) return;
           if (!text) throw new Error("EMPTY_PARTNER_OFFICE_DOCUMENT");
         }
         if (document.type === partnerIntakeTypes.pdf) {
           const inspection = await runDocumentOperationWorker("pdf-inspect", [{ name: document.name, bytes: loaded.buffer }], signal, 5_000);
           pages = inspection[0];
         }
-        const result = await executeDocumentAi({ ...onboardingAiConfiguration, purpose: "university-onboarding", plan, signal,
-          maxTokens: 3000, blocks: buildPartnerIntakeBlocks(document.type, loaded.buffer, text),
+        const response = await executeDocumentAi({ ...onboardingAiConfiguration, purpose: "university-onboarding", plan, signal,
+          maxTokens: 6500, blocks: buildPartnerIntakeBlocks(document.type, loaded.buffer, text),
           authorize: async () => { await db.transaction(tx => authorized(tx, false)); },
         });
-        findings = parsePartnerIntakeResult(result.text, pages);
+        result = parsePartnerIntakeAnalysis(response.text, pages);
+        const extracted = (result.programmes ?? []).flatMap(({ location: _location, ...values }, index): PartnerProgramRow[] =>
+          values.name ? [{ id: `${id}:0:${index + 1}`, values, issues: ["tuition"] }] : []);
+        if (extracted.length && !programs?.length) programs = extracted;
       });
     } catch (error) {
       if (error instanceof OnboardingError || signal.aborted) throw error;
@@ -1009,11 +1057,20 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
     }
     const revision = await db.transaction(async tx => {
       const { row, entry } = await authorized(tx, true);
+      const view = partnerIntakeView(row.entries, null);
+      const otherPrograms = view.programs?.filter(program => !program.id.startsWith(id + ":")).length ?? 0;
+      if (otherPrograms + (programs?.length ?? 0) > 750) { programs = undefined; state = "failed"; }
+      const { findings, programmes: _programmes, ...analysis } = result;
+      const replacement = { ...entry, baseline: JSON.stringify({ findings, state, programs }),
+        ...(kind === "admissions" && state === "read" ? { partnerAnalysis: analysis } : {}) };
+      const entries = { ...row.entries, [key]: replacement };
+      const savedProgress = entries[partnerIntakeProgressKey];
+      if (programs?.length && savedProgress && view.progress?.programsReviewed) {
+        entries[partnerIntakeProgressKey] = { ...savedProgress, value: JSON.stringify({ ...view.progress, programsReviewed: false }) };
+      }
       // The row lock protects the private file entry. AI findings do not edit
       // partner answers, so editing another tab need not invalidate the read.
-      await tx.update(universityOnboardingTable).set({ updatedAt: new Date(), entries: { ...row.entries, [key]: {
-        ...entry, baseline: JSON.stringify({ findings, state, programs }),
-      } } }).where(eq(universityOnboardingTable.id, row.id));
+      await tx.update(universityOnboardingTable).set({ updatedAt: new Date(), entries }).where(eq(universityOnboardingTable.id, row.id));
       await audit(tx, null, row.universityId, state === "read" ? "university_partner_intake_document_read" : "university_partner_intake_document_read_failed", findings.length + (programs?.length ?? 0));
       return row.revision;
     });

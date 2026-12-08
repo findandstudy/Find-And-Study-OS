@@ -63,7 +63,7 @@ export function readPartnerWorkbook(bytes: Buffer, maxRows: number) {
   return XLSX.read(bytes, { type: "buffer", sheetRows: maxRows, cellFormula: false, cellHTML: false, cellStyles: false });
 }
 
-export function extractPartnerOfficeText(bytes: Buffer, ext: "docx" | "xlsx" | "pptx") {
+export function extractPartnerOfficeText(bytes: Buffer, ext: "docx" | "xlsx" | "pptx", programmeSheets: ReadonlySet<number> = new Set()) {
   if (ext === "docx") {
     const { parts } = officeParts(bytes, name => name === "word/document.xml", false);
     const main = parts.get("word/document.xml");
@@ -80,7 +80,8 @@ export function extractPartnerOfficeText(bytes: Buffer, ext: "docx" | "xlsx" | "
   const workbook = readPartnerWorkbook(bytes, 120);
   const sections: string[] = [];
   let length = 0;
-  for (const name of workbook.SheetNames.slice(0, 12)) {
+  for (const [index, name] of workbook.SheetNames.slice(0, 12).entries()) {
+    if (programmeSheets.has(index) || workbook.Workbook?.Sheets?.[index]?.Hidden) continue;
     const sheet = workbook.Sheets[name];
     if (!sheet?.["!ref"]) continue;
     const range = XLSX.utils.decode_range(sheet["!ref"]);

@@ -1,13 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { initialPartnerIntakeProgress, partnerIntakeAccept, partnerIntakeFields, partnerIntakeFileLimit, partnerIntakeMaxFiles,
-  type PartnerDocumentKind, type PartnerIntakeDocument, type PartnerIntakeProgress, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
+import { initialPartnerIntakeProgress, partnerDetailsComplete, partnerIntakeAccept, partnerIntakeDetails, partnerIntakeFields, partnerIntakeFileLimit, partnerIntakeMaxFiles,
+  type PartnerDocumentKind, type PartnerIntakeDetails, type PartnerIntakeDocument, type PartnerIntakeField, type PartnerIntakeProgress, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
+import type { ExamRule } from "@workspace/api-zod/exams";
 
-export type Intake = PartnerIntakeView & { university: string; academicYear: number; revision: number; aiEnabled: boolean; countries?: { code: string; name: string }[] };
+export type Intake = PartnerIntakeView & { university: string; academicYear: number; revision: number; aiEnabled: boolean; countries?: { code: string; name: string }[];
+  languageExamOptions?: { value: string; rule: ExamRule }[] };
 export type Answers = Intake["answers"];
 const path = "/api/public/university-onboarding/partner-intake";
-export const acceptByKind = { admissions: partnerIntakeAccept, programs: ".xlsx,.csv", logo: ".jpg,.jpeg,.png", gallery: ".jpg,.jpeg,.png" };
+export const acceptByKind = { admissions: partnerIntakeAccept, programs: ".xlsx,.csv", logo: ".jpg,.jpeg,.png", gallery: ".jpg,.jpeg,.png", brochure: ".pdf" };
 const admissionsFile = (file: PartnerIntakeDocument) => !file.kind || file.kind === "admissions" || file.kind === "programs";
-const readable = (files: PartnerIntakeDocument[], retry = false) => files.filter(file => admissionsFile(file) && (file.state === "uploaded" || retry && file.state === "failed"));
+const readable = (files: PartnerIntakeDocument[], retry = false) => files.filter(file => admissionsFile(file) &&
+  (file.state === "uploaded" || retry && (file.state === "failed" || file.needsRefresh)));
+export const comparable = (value: string) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+export function incompleteProcess(data: Intake | undefined, value: string) {
+  const matches = data?.findings.process?.filter(item => comparable(item.value) === comparable(value)) ?? [];
+  return matches.length > 0 && matches.every(item => Boolean(item.missing?.length));
+}
 
 export function usePartnerIntake(t: (en: string, tr: string) => string) {
   const [token] = useState(() => window.location.hash.slice(1));
@@ -15,6 +23,7 @@ export function usePartnerIntake(t: (en: string, tr: string) => string) {
   const [answers, setAnswers] = useState<Answers>({});
   const [edits, setEdits] = useState<Answers>({});
   const [progress, setProgress] = useState<PartnerIntakeProgress>(initialPartnerIntakeProgress);
+  const [details, setDetails] = useState<PartnerIntakeDetails>({});
   const [busy, setBusy] = useState("");
   const [reading, setReading] = useState(false);
   const [error, setError] = useState("");
@@ -55,7 +64,7 @@ export function usePartnerIntake(t: (en: string, tr: string) => string) {
     const controller = new AbortController();
     void request<Intake>("", { signal: controller.signal }).then(response => {
       if (controller.signal.aborted) return;
-      applyData(response); setProgress(response.progress ?? initialPartnerIntakeProgress); setAnswers(response.answers);
+      applyData(response); setProgress(response.progress ?? initialPartnerIntakeProgress); setAnswers(response.answers); setDetails(response.details ?? {});
     }).catch((reason: Error) => {
       if (!controller.signal.aborted) setError(reason.message);
     });
@@ -82,7 +91,11 @@ export function usePartnerIntake(t: (en: string, tr: string) => string) {
           setReadError(true);
         }
       }
-      applyData(await request<Intake>("", { signal: controller.signal }));
+      const response = await request<Intake>("", { signal: controller.signal });
+      if (!response.progress?.programsReviewed && response.programs?.length) {
+        setProgress(previous => ({ ...previous, programsReviewed: false }));
+      }
+      applyData(response);
     } catch {
       if (!controller.signal.aborted) setReadError(true);
     } finally {
@@ -115,7 +128,7 @@ export function usePartnerIntake(t: (en: string, tr: string) => string) {
       let revision = liveData.current!.revision;
       let accepted = 0;
       const rejected: string[] = [];
-      for (const file of files.slice(0, kind === "logo" || kind === "programs" ? 1 : partnerIntakeMaxFiles)) {
+      for (const file of files.slice(0, kind === "programs" ? 1 : partnerIntakeMaxFiles)) {
         if (!acceptByKind[kind].split(",").some(extension => file.name.toLowerCase().endsWith(extension)) || !file.size || file.size > partnerIntakeFileLimit) {
           rejected.push(file.name);
           continue;
@@ -128,7 +141,7 @@ export function usePartnerIntake(t: (en: string, tr: string) => string) {
           revision = result.revision;
           accepted++;
         } catch (reason) {
-          if (kind === "programs" || reason instanceof Error && ["ONBOARDING_CHANGED", "ONBOARDING_DOCUMENT_LIMIT", "429"].includes(reason.message)) {
+          if (kind === "programs" || reason instanceof Error && ["ONBOARDING_CHANGED", "ONBOARDING_DOCUMENT_LIMIT", "ONBOARDING_LOGO_LIMIT", "429"].includes(reason.message)) {
             applyData(await request<Intake>());
             throw reason;
           }
@@ -136,7 +149,7 @@ export function usePartnerIntake(t: (en: string, tr: string) => string) {
         }
       }
       applyData(await request<Intake>());
-      if (kind === "programs") setProgress(previous => ({ ...previous, programsReviewed: false }));
+      if (kind === "programs" || kind === "admissions" && accepted) setProgress(previous => ({ ...previous, programsReviewed: false }));
       setMessage(accepted + t(" files received.", " dosya alındı.") +
         (rejected.length ? t(" Check these files: ", " Şu dosyaları kontrol edin: ") + rejected.slice(0, 4).join(", ") : ""));
     });
@@ -151,8 +164,14 @@ export function usePartnerIntake(t: (en: string, tr: string) => string) {
       const response = await request<Intake>();
       applyData(response);
       setProgress(previous => ({ ...previous, documentsReady: previous.documentsReady && response.documents.some(admissionsFile),
-        programsReviewed: document.kind === "programs" ? false : previous.programsReviewed,
+        programsReviewed: response.progress?.programsReviewed ?? previous.programsReviewed,
         exceptions: previous.exceptions.map(item => ({ ...item, programIds: item.programIds.filter(programId => !programId.startsWith(id + ":")) })).filter(item => item.programIds.length),
+      }));
+      setDetails(previous => ({ ...previous, gradeExceptions: previous.gradeExceptions?.map(exception => ({ ...exception,
+        programIds: exception.programIds.filter(programId => !programId.startsWith(id + ":")),
+      })).filter(exception => exception.programIds.length || exception.programName),
+        programEdits: Object.fromEntries(Object.entries(previous.programEdits ?? {}).filter(([programId]) => !programId.startsWith(id + ":"))),
+        approvedProgramIds: previous.approvedProgramIds?.filter(programId => !programId.startsWith(id + ":")),
       }));
     });
   }
@@ -162,30 +181,44 @@ export function usePartnerIntake(t: (en: string, tr: string) => string) {
     setEdits(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => !Object.hasOwn(fields, key))));
   }
 
-  const confirmed = partnerIntakeFields.filter(field => answers[field]?.trim() && edits[field] === undefined);
+  function updateDetails(field: PartnerIntakeField, patch: Partial<PartnerIntakeDetails>) {
+    setDetails(previous => ({ ...previous, ...patch }));
+    setAnswers(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => key !== field)));
+  }
+
+  function updateProgramDetails(patch: Pick<PartnerIntakeDetails, "programEdits" | "approvedProgramIds">) {
+    setDetails(previous => ({ ...previous, ...patch }));
+    if (patch.programEdits) setProgress(previous => ({ ...previous, programsReviewed: false }));
+  }
+
+  const confirmed = partnerIntakeFields.filter(field => answers[field]?.trim() && edits[field] === undefined &&
+    partnerDetailsComplete(details, field) && (field !== "process" || !incompleteProcess(data, answers[field]!)));
   const hasDocuments = Boolean(data?.documents.some(admissionsFile));
   const ready = hasDocuments && progress.documentsReady && confirmed.length === partnerIntakeFields.length && (!data?.programs?.length || progress.programsReviewed);
 
   function save(target: PartnerIntakeProgress["step"], advance = false, submit = false) {
     if (!liveData.current || submit && (reading || !ready)) return;
+    const checkedDetails = partnerIntakeDetails.safeParse(details);
+    if (!checkedDetails.success) { setError("INVALID_ONBOARDING_INPUT"); return; }
     const from = progress.step;
     const next = { ...progress, step: target,
       documentsReady: progress.documentsReady || (from === "documents" && advance && hasDocuments),
       programsReviewed: progress.programsReviewed || (from === "programs" && advance && !reading),
     };
-    const merged = Object.fromEntries(Object.entries({ ...answers, ...edits }).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value));
+    const merged = Object.fromEntries(Object.entries({ ...answers, ...edits }).map(([key, value]) => [key, value.trim()])
+      .filter(([key, value]) => value && (key !== "process" || !incompleteProcess(liveData.current, value))));
     void run(submit ? t("Sending…", "Gönderiliyor…") : t("Saving…", "Kaydediliyor…"), async () => {
       const result = await request<{ revision: number; submittedAt: string | null }>("", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ revision: liveData.current!.revision, answers: merged, progress: next, submit }),
+        body: JSON.stringify({ revision: liveData.current!.revision, answers: merged, details: checkedDetails.data, progress: next, submit }),
       });
-      applyData({ ...liveData.current!, ...result, progress: next, answers: merged });
+      applyData({ ...liveData.current!, ...result, progress: next, answers: merged, details });
       setAnswers(merged); setEdits({}); setProgress(next);
       if (from === target && !submit) setMessage(t("Draft saved.", "Taslak kaydedildi."));
       if (from === "documents" && advance && liveData.current?.aiEnabled) void startReading();
     });
   }
 
-  return { data, answers, edits, setEdits, progress, setProgress, busy, reading, error, readError, message, confirmed, hasDocuments, ready,
+  return { data, answers, edits, setEdits, progress, setProgress, details, updateDetails, updateProgramDetails, busy, reading, error, readError, message, confirmed, hasDocuments, ready,
     upload, remove, confirm, save, loadMedia, startReading };
 }

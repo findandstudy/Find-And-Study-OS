@@ -3,8 +3,10 @@ import { once } from "node:events";
 import { test } from "node:test";
 import archiver from "archiver";
 import XLSX from "xlsx";
-import { buildPartnerIntakeBlocks, parsePartnerIntakeResult, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
+import { applyPartnerProgramEdits, partnerDetailsComplete } from "@workspace/api-zod/university-partner-intake";
+import { buildPartnerIntakeBlocks, incompletePartnerProcess, parsePartnerIntakeAnalysis, parsePartnerIntakeResult, partnerIntakeDocumentPrefix, partnerIntakeView, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../src/lib/universityPartnerOffice";
+import { projectPartnerPrograms, readPartnerProgramSheets } from "../src/lib/universityPartnerPrograms";
 
 async function archive(parts: Record<string, string>) {
   const zip = archiver("zip");
@@ -42,7 +44,7 @@ test("Excel reads visible values and keeps sheet and row provenance", () => {
   assert.doesNotMatch(text, /2\+2/);
 });
 
-test("AI cannot submit programme rows, unsupported fields or nonexistent PDF evidence", () => {
+test("a document response cannot introduce unsupported admission fields or nonexistent PDF evidence", () => {
   const field = { field: "refunds", value: "Full refund after visa refusal", location: "Page 2" };
   assert.deepEqual(parsePartnerIntakeResult(JSON.stringify({ findings: [field] }), 2), [field]);
   assert.throws(() => parsePartnerIntakeResult(JSON.stringify({ findings: [field] }), 1));
@@ -51,6 +53,58 @@ test("AI cannot submit programme rows, unsupported fields or nonexistent PDF evi
   assert.equal(sameIntakeFinding("EUR 500", "USD 500"), false);
   assert.equal(buildPartnerIntakeBlocks("image/jpeg", Buffer.from("image"))[1].type, "image");
   assert.equal(buildPartnerIntakeBlocks("application/pdf", Buffer.from("pdf"))[1].type, "document");
+});
+
+test("a partial admissions draft exposes missing steps and projects actionable suggestions without publishing", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const process = "Complete the online interview and test. Both are free.";
+  const { findings, ...analysis } = parsePartnerIntakeAnalysis(JSON.stringify({
+    findings: [{ field: "process", value: process, location: "Page 1" }], processMissing: ["steps", "applicationLink"],
+    requiredDocuments: [{ scope: "master", code: "diploma", name: "Bachelor’s degree certificate", location: "Page 1" }],
+    calendar: [{ term: "Autumn 2030", opensOn: "2030-02-01", deadline: "2030-05-24", deadlineTime: "16:00", timeZone: "Europe/Riga", location: "Page 1" }],
+    fees: [{ field: "deposit", title: "Non-EU applicants", amount: "220", currency: "EUR", due: "After offer", location: "Page 1" }],
+    programmes: [{ name: "Computing", degree: "Bachelor", language: "English", intakes: "Autumn", location: "Page 1" }],
+  }), 1);
+  const view = partnerIntakeView({ [partnerIntakeDocumentPrefix + id]: {
+    value: "digest", source: "partner-intake:admissions", actor: "partner", actorId: null,
+    document: { name: "programme-guide.pdf", bytes: 8, key: "/private/file", type: "application/pdf" },
+    baseline: JSON.stringify({ findings, state: "read" }), partnerAnalysis: analysis,
+  } }, null);
+  assert.equal(incompletePartnerProcess(view, process), true);
+  assert.equal(incompletePartnerProcess(view, process + " Apply through the official form."), false);
+  assert.deepEqual(view.suggestedDocuments?.[0], { scope: "master", code: "diploma", name: "Bachelor’s degree certificate", documentId: id });
+  assert.equal(view.suggestedCalendar?.[0].timeZone, "Europe/Riga");
+  assert.equal(view.suggestedFees?.[0].currency, "EUR");
+  assert.deepEqual(view.answers, {});
+  assert.equal(view.submittedAt, null);
+});
+
+test("one upload path distinguishes programme rows from policy spreadsheets", () => {
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([["Programme Name", "Degree", "Language", "Intakes"],
+    ["Computing", "Bachelor", "English", "Autumn"]]), "Courses");
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([["Policy", "Amount"], ["Deposit", "EUR 200"]]), "Charges");
+  const bytes = XLSX.write(workbook, { type: "buffer", bookType: "xlsx", compression: true });
+  const id = "00000000-0000-4000-8000-000000000001";
+  const programmes = projectPartnerPrograms(id, readPartnerProgramSheets(bytes, false), [], true);
+  assert.equal(programmes.length, 1);
+  assert.equal(programmes[0].values.name, "Computing");
+  const policies = extractPartnerOfficeText(bytes, "xlsx", new Set([0]));
+  assert.match(policies, /EUR 200/);
+  assert.doesNotMatch(policies, /Computing/);
+  const csv = Buffer.from("Programme Name,Degree,Language,Intakes\nDesign,Bachelor,English,Autumn\n");
+  assert.equal(projectPartnerPrograms(id, readPartnerProgramSheets(csv, true), [], true)[0].values.name, "Design");
+  const edited = applyPartnerProgramEdits(programmes, { [programmes[0].id]: { name: "Computing", degree: "Bachelor", language: "English", intakes: "Spring" } });
+  assert.equal(edited[0].values.intakes, "Spring");
+  assert.equal(programmes[0].values.intakes, "Autumn");
+});
+
+test("incomplete intake dates, out-of-scale grades and invalid age ranges cannot complete the structured fields", () => {
+  assert.equal(partnerDetailsComplete({ calendar: [{ term: "Autumn 2030", opensOn: "2030-05-01", deadline: "2030-04-30", deadlineTime: "", timeZone: "Europe/Riga" }] }, "calendar"), false);
+  assert.equal(partnerDetailsComplete({ grades: { bachelor: { qualification: "Diploma", minimum: "101", scale: "100" } } }, "minimumGrade"), false);
+  assert.equal(partnerDetailsComplete({ ages: { master: { minimum: "40", maximum: "29", gap: "2", unrestricted: false } } }, "ageLimit"), false);
+  assert.equal(partnerDetailsComplete({ ages: { master: { minimum: "", maximum: "", gap: "0", unrestricted: false } } }, "ageLimit"), true);
+  assert.equal(partnerDetailsComplete({ fees: { applicationFee: { none: false, rows: [{ title: "EU", amount: "0", currency: "", due: "" }] } } }, "applicationFee"), true);
 });
 
 test("PDF page prefixes and repeated calendar entries do not discard other document findings", () => {

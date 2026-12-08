@@ -361,8 +361,16 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
               row.values.depositFee !== undefined && (lang === "tr" ? "Depozito " : "Deposit ") + row.values.depositFee,
               row.values.duration, row.values.intakes,
             ].filter(Boolean).join(" · ")}</p>
+            {data.partnerIntake?.details?.approvedProgramIds?.includes(row.id) && <p className="text-emerald-700 dark:text-emerald-300">{t("partnerIntake.programmeConfirmed")}</p>}
             {row.issues.length > 0 && <p className="break-words text-amber-800 dark:text-amber-300">{partnerProgramWarnings(row, (en, tr) => lang === "tr" ? tr : en).join(" · ")}</p>}
           </div>)}</div>
+        </details>}
+        {!!data.partnerIntake.details?.gradeExceptions?.length && <details className="rounded-lg border p-3 text-sm">
+          <summary className="cursor-pointer font-semibold">{t("partnerIntake.programExceptions")}</summary>
+          {data.partnerIntake.details.gradeExceptions.map((exception, index) => <div className="mt-2 border-t pt-2" key={index}>
+            <p className="font-medium">{exception.programName || exception.programIds.map(id => data.partnerIntake?.programs?.find(program => program.id === id)?.values.name).filter(Boolean).join(", ")}</p>
+            <p className="whitespace-pre-wrap break-words">{[exception.qualification, [exception.minimum, exception.scale].filter(Boolean).join(" / ")].filter(Boolean).join(" · ")}</p>
+          </div>)}
         </details>}
         {!!data.partnerIntake.progress?.exceptions.length && <details open className="rounded-lg border p-3 text-sm">
           <summary className="cursor-pointer font-semibold">{lang === "tr" ? "Program istisnaları" : "Programme exceptions"} · {data.partnerIntake.progress.exceptions.length}</summary>

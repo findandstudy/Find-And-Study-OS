@@ -215,14 +215,20 @@ try {
     await expect(await send(read, "POST", { ...readInput, revision: readRevision }, auth), 200, "reading the same completed file does not resend it");
     assert.equal(providerCalls, 2);
     const sheet = new TextEncoder().encode("Program,Degree,Language,Currency,Annual Charge,Unspecified extra cost\nSynthetic Engineering,Bachelor,English,EUR,4200,\nSynthetic Business,Master,English,EUR,4800,\nSynthetic Design,Master,English,,0,\nSynthetic Music,Bachelor,English,EUR,5100,100\n");
-    await expect(await uploadBulk(readRevision, sheet, "programmes.csv", "programs"), 201, "CSV can be uploaded to the programme list");
+    await expect(await uploadBulk(readRevision, sheet, "programmes.csv"), 201, "CSV uses the shared admissions upload endpoint");
     const withProgramme = await intakeState();
-    const [programme] = withProgramme.documents.filter((entry: { kind: string }) => entry.kind === "programs");
+    const programme = withProgramme.documents.find((entry: { name: string }) => entry.name === "programmes.csv");
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r4sAAAAASUVORK5CYII=", "base64");
     await expect(await uploadBulk(withProgramme.revision, png, "campus.png", "gallery"), 201, "gallery media is staged as a private file");
     const [photo] = (await intakeState()).documents.filter((entry: { kind: string }) => entry.kind === "gallery");
     await expect(await send(bulk + "/media/" + photo.id, "GET", undefined, auth), 200, "scoped invitation can preview its gallery");
     await expect(await send(bulk + "/documents/" + photo.id + "/read", "POST", readInput, auth), 422, "gallery media does not reach the AI provider");
+    const beforeBrochure = await intakeState();
+    await expect(await uploadBulk(beforeBrochure.revision, file, "flyer.pdf", "brochure"), 201, "optional PDF flyer uses private media storage");
+    const brochure = (await intakeState()).documents.find((entry: { kind: string }) => entry.kind === "brochure");
+    const brochureDownload = await expect(await send(bulk + "/media/" + brochure.id, "GET", undefined, auth), 200, "the invite can download its own flyer");
+    assert.match(brochureDownload.headers.get("content-disposition") ?? "", /^attachment/);
+    await expect(await send(bulk + "/documents/" + brochure.id + "/read", "POST", readInput, auth), 422, "brochure media is separate from admissions reading");
     await expect(await send(bulk + "/documents/" + programme.id + "/read", "POST", readInput, auth), 200, "AI maps unknown workbook columns and values remain from the file");
     const parsed = await intakeState();
     assert.equal(parsed.programs.length, 4);
@@ -238,7 +244,11 @@ try {
       mediaLinks: [{ kind: "video", title: "Test tour", url: "https://example.invalid/tour" }],
       exceptions: [{ field: "calendar", value: "Starts in October", programIds: parsed.programs.slice(0, 2).map((entry: { id: string }) => entry.id) }] };
     await expect(await send(bulk, "PATCH", { revision: parsed.revision, answers: { ...answers, languageScores: undefined }, progress, submit: true }, auth), 422, "AI suggestions do not count as partner confirmation");
-    await expect(await send(bulk, "PATCH", { revision: parsed.revision, answers, progress, submit: true }, auth), 200, "complete university package submits for review");
+    const details = { calendar: [{ term: "Autumn 2030", opensOn: "2030-01-01", deadline: "2030-06-30", deadlineTime: "14:00", timeZone: "Europe/Riga" }],
+      programEdits: { [parsed.programs[0].id]: { name: "Synthetic Engineering", degree: "Bachelor", language: "English", intakes: "Autumn 2030" } },
+      approvedProgramIds: [parsed.programs[0].id] };
+    await expect(await send(bulk, "PATCH", { revision: parsed.revision, answers, progress, details: { ...details, calendar: [{ ...details.calendar[0], deadline: "" }] }, submit: true }, auth), 422, "an incomplete structured intake cannot be submitted as a confirmed answer");
+    await expect(await send(bulk, "PATCH", { revision: parsed.revision, answers, progress, details, submit: true }, auth), 200, "complete university package submits for review");
     assert.deepEqual((await intakeState()).answers, {}, "submitted public link only returns a receipt");
     await expect(await send(bulk + "/media/" + photo.id, "GET", undefined, auth), 404, "receipt cannot read private media");
     const staffReview = await expect(await send(bulkAdmin.replace(/\/partner-intake$/, ""), "GET", undefined, { session: admin }), 200, "staff can review the university package");

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { FileSpreadsheet, Image, Link2, Search, Upload, X } from "lucide-react";
-import { partnerIntakeField, partnerIntakeFields, partnerMediaUrl, type PartnerIntakeDocument, type PartnerIntakeField, type PartnerIntakeProgress, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
+import { Download, FileSpreadsheet, FileText, Image, Link2, Pencil, Search, Upload, X } from "lucide-react";
+import { partnerIntakeField, partnerIntakeFields, partnerMediaUrl, partnerProgramEdit, type PartnerIntakeDetails, type PartnerIntakeDocument, type PartnerIntakeField, type PartnerIntakeProgress, type PartnerProgramEdit, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import type { PartnerTranslate } from "./PartnerStructuredFields";
 
 type Tr = (en: string, tr: string) => string;
 type Exceptions = PartnerIntakeProgress["exceptions"];
@@ -23,10 +24,11 @@ export function partnerProgramWarnings(program: PartnerProgramRow, t: Tr) {
     labels[issue] + " · " + program.unmappedColumns.join(", ") : labels[issue]);
 }
 
-export function PartnerProgramReview({ programs, exceptions, setExceptions, fieldName, answers, t, reviewing, hasFile }: {
+export function PartnerProgramReview({ programs, exceptions, setExceptions, fieldName, answers, t, copy, reviewing, hasFile, details, update }: {
   programs: PartnerProgramRow[]; exceptions: Exceptions; setExceptions: (value: Exceptions) => void;
   fieldName: (field: PartnerIntakeField) => string; answers: Partial<Record<PartnerIntakeField, string>>;
-  t: Tr; reviewing: boolean; hasFile: boolean;
+  t: Tr; copy: PartnerTranslate; reviewing: boolean; hasFile: boolean; details: PartnerIntakeDetails;
+  update: (patch: Pick<PartnerIntakeDetails, "programEdits" | "approvedProgramIds">) => void;
 }) {
   const [search, setSearch] = useState("");
   const [onlyIssues, setOnlyIssues] = useState(false);
@@ -34,22 +36,27 @@ export function PartnerProgramReview({ programs, exceptions, setExceptions, fiel
   const [selected, setSelected] = useState<string[]>([]);
   const [field, setField] = useState<PartnerIntakeField>("calendar");
   const [override, setOverride] = useState("");
+  const [editing, setEditing] = useState<{ id: string; fields: PartnerProgramEdit }>();
   const programNames = new Map(programs.map(program => [program.id, program.values.name]));
   const query = search.trim().toLocaleLowerCase();
   const visible = programs.filter(program => (!onlyIssues || program.issues.length > 0) &&
-    [program.values.name, program.values.degree, program.values.language].some(value => value?.toLocaleLowerCase().includes(query)));
+    [program.values.name, program.values.degree, program.values.language, program.values.intakes].some(value => value?.toLocaleLowerCase().includes(query)));
   const pageSize = 12;
   const currentPage = Math.min(page, Math.max(0, Math.ceil(visible.length / pageSize) - 1));
   const pageRows = visible.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
   const issueCount = programs.filter(program => program.issues.length).length;
   const activeSelected = selected.filter(id => programNames.has(id));
+  const selectedIds = new Set(activeSelected);
+  const approved = new Set(details.approvedProgramIds ?? []);
+  const confirmable = programs.filter(row => !row.issues.includes("identity") && !row.issues.includes("duplicate"));
+  const selectedValid = confirmable.filter(row => selectedIds.has(row.id) && !approved.has(row.id));
+  const allVisible = visible.length > 0 && visible.every(row => selectedIds.has(row.id));
   return <div className="space-y-4">
     <div className="rounded-xl border bg-muted/30 p-4">
       <p className="flex items-center gap-2 font-medium"><FileSpreadsheet className="size-4 text-primary" />{t("Programme list", "Program listesi")}</p>
-      <p className="mt-1 text-sm text-muted-foreground">{reviewing ? t("Reading the programme sheet…", "Program tablosu okunuyor…") :
+      <p className="mt-1 text-sm text-muted-foreground">{reviewing ? copy("partnerIntake.readingProgrammes") :
         programs.length ? t(`${programs.length} programmes found · ${issueCount} need a team review`, `${programs.length} program bulundu · ${issueCount} program ekip incelemesi gerektiriyor`) :
-        hasFile ? t("The team can review the original workbook.", "Ekip orijinal Excel dosyasını inceleyebilir.") :
-        t("You can add a workbook in Documents.", "Belgeler adımından program dosyası ekleyebilirsiniz.")}</p>
+        hasFile ? copy("partnerIntake.noProgrammeRows") : copy("partnerIntake.addProgrammeSource")}</p>
     </div>
     {programs.length > 0 && <>
       <div className="flex flex-wrap items-center gap-3">
@@ -61,17 +68,49 @@ export function PartnerProgramReview({ programs, exceptions, setExceptions, fiel
           {t("Needs review", "İnceleme gerekenler")}</label>
       </div>
       <div className="overflow-hidden rounded-xl border">
-        {pageRows.map(program => <label key={program.id} className="flex items-start gap-3 border-b px-3 py-3 last:border-b-0">
-          <Checkbox className="mt-1" aria-label={program.values.name || t("Unidentified programme", "Program adı eksik")}
-            checked={activeSelected.includes(program.id)} disabled={!activeSelected.includes(program.id) && activeSelected.length >= 250}
-            onCheckedChange={checked => setSelected(checked ? [...activeSelected, program.id] : activeSelected.filter(id => id !== program.id))} />
-          <span className="min-w-0 flex-1">
-            <span className="block break-words text-sm font-medium">{program.values.name || t("Unidentified programme", "Program adı eksik")}</span>
-            <span className="block break-words text-xs text-muted-foreground">{[program.values.degree, program.values.language, program.values.intakes,
-              program.values.tuitionFee && [program.values.tuitionFee, program.values.currency].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}</span>
-            {program.issues.length > 0 && <span className="mt-1 block text-xs text-amber-800 dark:text-amber-300">{partnerProgramWarnings(program, t).join(" · ")}</span>}
-          </span>
-        </label>)}
+        <div className="flex flex-wrap items-center gap-2 border-b bg-muted/50 p-2.5">
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={allVisible} disabled={!visible.length || reviewing} onCheckedChange={checked => {
+            for (const row of visible) { if (checked) selectedIds.add(row.id); else selectedIds.delete(row.id); }
+            setSelected([...selectedIds]);
+          }} />{copy("common.selectAll")}</label>
+          <span className="text-xs text-muted-foreground" role="status">{copy("partnerIntake.selectedCount", { count: activeSelected.length })}</span>
+          <Button className="ms-auto" type="button" size="sm" disabled={!selectedValid.length || reviewing} onClick={() => {
+            update({ approvedProgramIds: [...approved, ...selectedValid.map(row => row.id)] });
+            setSelected([]);
+          }}>{copy("partnerIntake.approveSelected")}</Button>
+        </div>
+        {pageRows.map(program => <div key={program.id} className="border-b p-3 last:border-b-0">
+          <div className="flex items-start gap-3">
+            <label className="flex min-w-0 flex-1 items-start gap-3">
+              <Checkbox className="mt-1" aria-label={program.values.name || t("Unidentified programme", "Program adı eksik")}
+                checked={selectedIds.has(program.id)} onCheckedChange={checked => setSelected(checked ? [...activeSelected, program.id] : activeSelected.filter(id => id !== program.id))} />
+              <span className="min-w-0 space-y-1">
+                <span className="block break-words text-sm font-semibold">{program.values.name || t("Unidentified programme", "Program adı eksik")}</span>
+                <span className="block break-words text-xs text-muted-foreground">{[
+                  `${copy("courseFinderPage.studyLevel")} · ${program.values.degree || "—"}`,
+                  `${copy("partnerIntake.teachingLanguage")} · ${program.values.language || "—"}`,
+                  `${copy("partnerIntake.term")} · ${program.values.intakes || "—"}`,
+                ].join("   /   ")}</span>
+                {program.issues.length > 0 && <span className="block text-xs text-amber-800 dark:text-amber-300">{partnerProgramWarnings(program, t).join(" · ")}</span>}
+                {approved.has(program.id) && <span className="block text-xs font-medium text-emerald-700 dark:text-emerald-300">{copy("partnerIntake.programmeConfirmed")}</span>}
+              </span>
+            </label>
+            <Button type="button" size="sm" variant="outline" disabled={reviewing} onClick={() => setEditing({ id: program.id,
+              fields: { name: program.values.name ?? "", degree: program.values.degree ?? "", language: program.values.language ?? "", intakes: program.values.intakes ?? "" } })}>
+              <Pencil className="size-3.5" />{copy("common.edit")}</Button>
+          </div>
+          {editing?.id === program.id && <div className="mt-3 grid gap-2 rounded-md bg-muted/40 p-3 sm:grid-cols-2">
+            {([ ["name", "partnerIntake.programName", 220], ["degree", "courseFinderPage.studyLevel", 80], ["language", "partnerIntake.teachingLanguage", 80], ["intakes", "partnerIntake.term", 190] ] as const).map(([key, label, limit]) =>
+              <label key={key} className="grid gap-1 text-sm">{copy(label)}<Input maxLength={limit} value={editing.fields[key]}
+                onChange={event => setEditing({ ...editing, fields: { ...editing.fields, [key]: event.target.value } })} /></label>)}
+            <div className="flex flex-wrap gap-2 sm:col-span-2"><Button type="button" size="sm" disabled={!editing.fields.name.trim()} onClick={() => {
+              update({ programEdits: { ...details.programEdits, [program.id]: partnerProgramEdit.parse(editing.fields) },
+                approvedProgramIds: [...approved].filter(id => id !== program.id) });
+              setEditing(undefined);
+            }}>{copy("common.save")}</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(undefined)}>{copy("common.cancel")}</Button></div>
+          </div>}
+        </div>)}
         {!pageRows.length && <p className="p-3 text-sm text-muted-foreground">{t("No matching programmes", "Eşleşen program yok")}</p>}
       </div>
       {visible.length > pageSize && <div className="flex items-center justify-end gap-2">
@@ -79,7 +118,7 @@ export function PartnerProgramReview({ programs, exceptions, setExceptions, fiel
         <span className="text-sm tabular-nums">{currentPage + 1} / {Math.ceil(visible.length / pageSize)}</span>
         <Button variant="outline" size="sm" disabled={(currentPage + 1) * pageSize >= visible.length} onClick={() => setPage(currentPage + 1)}>{t("Next", "Sonraki")}</Button>
       </div>}
-      {activeSelected.length > 0 && <div className="space-y-3 rounded-xl border border-primary/20 bg-primary/5 p-4">
+      {activeSelected.length > 0 && activeSelected.length <= 250 && <div className="space-y-3 rounded-xl border border-primary/20 bg-primary/5 p-4">
         <p className="font-medium">{t(`Add an exception for ${activeSelected.length} programmes`, `${activeSelected.length} program için istisna ekle`)}</p>
         <label className="grid gap-1 text-sm">{t("Which rule differs?", "Hangi kural farklı?")}
           <select className="h-9 rounded-md border bg-background px-2" value={field} onChange={event => setField(partnerIntakeField.parse(event.target.value))}>
@@ -110,42 +149,60 @@ function MediaImage({ document, load }: { document: PartnerIntakeDocument; load:
   const [src, setSrc] = useState("");
   useEffect(() => {
     const cancel = new AbortController();
-    let url: string | undefined;
+    const reader = new FileReader();
     void load(document.id, cancel.signal).then(blob => {
-      if (!cancel.signal.aborted) { url = URL.createObjectURL(blob); setSrc(url); }
+      if (cancel.signal.aborted || !["image/png", "image/jpeg"].includes(blob.type)) return;
+      reader.onload = () => { if (!cancel.signal.aborted && typeof reader.result === "string") setSrc(reader.result); };
+      // The partner page allows data images under its existing CSP.
+      reader.readAsDataURL(blob);
     }).catch(() => {});
-    return () => { cancel.abort(); if (url) URL.revokeObjectURL(url); };
+    return () => { cancel.abort(); if (reader.readyState === FileReader.LOADING) reader.abort(); };
   }, [document.id, load]);
-  return src ? <img src={src} alt={document.name} className="aspect-video w-full rounded-md bg-muted object-contain" /> :
+  return src ? <img src={src} alt={document.name} onError={() => setSrc("")} className="aspect-video w-full rounded-md bg-muted object-contain" /> :
     <div className="grid aspect-video place-items-center rounded-md bg-muted"><Image className="size-6 text-muted-foreground" /></div>;
 }
 
-export function PartnerIntakeMedia({ documents, mediaLinks, setLinks, upload, remove, load, disabled, t }: {
+export function PartnerIntakeMedia({ documents, mediaLinks, setLinks, upload, remove, load, disabled, t, copy }: {
   documents: PartnerIntakeDocument[]; mediaLinks: Media; setLinks: (links: Media) => void;
-  upload: (files: File[], kind: "logo" | "gallery") => void; remove: (id: string) => void;
-  load: (id: string, signal: AbortSignal) => Promise<Blob>; disabled: boolean; t: Tr;
+  upload: (files: File[], kind: "logo" | "gallery" | "brochure") => void; remove: (id: string) => void;
+  load: (id: string, signal: AbortSignal) => Promise<Blob>; disabled: boolean; t: Tr; copy: PartnerTranslate;
 }) {
   const [kind, setKind] = useState<Media[number]["kind"]>("gallery");
   const [title, setTitle] = useState("");
   const [url, setUrl] = useState("");
   const [error, setError] = useState(false);
+  const [downloadError, setDownloadError] = useState(false);
+  const logoCount = documents.filter(document => document.kind === "logo").length;
   const labels = { logo: t("Logo", "Logo"), gallery: t("Gallery", "Galeri"), video: t("Video", "Video"), brochure: t("Brochure", "Broşür") };
   return <div className="space-y-4">
-    <div className="grid gap-3 sm:grid-cols-2">
-      {(["logo", "gallery"] as const).map(category => <label key={category} className="relative flex cursor-pointer flex-col gap-1 rounded-xl border border-dashed bg-muted/30 p-4 focus-within:ring-2 focus-within:ring-primary">
-        <span className="flex items-center gap-2 font-medium"><Upload className="size-4 text-primary" />{labels[category]}</span>
-        <span className="text-xs text-muted-foreground">JPG, PNG</span>
-        <input className="sr-only" type="file" accept=".jpg,.jpeg,.png" disabled={disabled} multiple={category === "gallery"} aria-label={labels[category]}
+    <div className="grid gap-3 sm:grid-cols-3">
+      {(["logo", "gallery", "brochure"] as const).map(category => <label key={category} className="relative flex cursor-pointer flex-col gap-1 rounded-xl border border-dashed bg-muted/30 p-4 focus-within:ring-2 focus-within:ring-primary">
+        <span className="flex items-center gap-2 font-medium"><Upload className="size-4 text-primary" />{category === "brochure" ? copy("partnerIntake.brochureFiles") : labels[category]}</span>
+        <span className="text-xs text-muted-foreground">{category === "brochure" ? "PDF" : category === "logo" ? `JPG, PNG · ${logoCount}/2` : "JPG, PNG"}</span>
+        <input className="sr-only" type="file" accept={category === "brochure" ? ".pdf" : ".jpg,.jpeg,.png"} disabled={disabled || category === "logo" && logoCount >= 2}
+          multiple aria-label={category === "brochure" ? copy("partnerIntake.brochureFiles") : labels[category]}
           onChange={event => { upload(Array.from(event.target.files ?? []), category); event.target.value = ""; }} />
       </label>)}
     </div>
     {documents.length > 0 && <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
       {documents.map(document => <div className="min-w-0 rounded-lg border p-2" key={document.id}>
-        <MediaImage document={document} load={load} />
+        {document.kind === "brochure" ? <div className="grid aspect-video place-items-center rounded-md bg-muted"><FileText className="size-7 text-primary" /></div> :
+          <MediaImage document={document} load={load} />}
         <div className="flex items-center gap-1"><p className="flex-1 truncate text-xs" title={document.name}>{document.name}</p>
-          <Button size="icon" variant="ghost" aria-label={t("Remove image", "Görseli kaldır")} disabled={disabled} onClick={() => remove(document.id)}><X className="size-4" /></Button></div>
+          {document.kind === "brochure" && <Button type="button" size="icon" variant="ghost" aria-label={copy("partnerIntake.downloadPdf")} onClick={() => {
+            setDownloadError(false);
+            void load(document.id, AbortSignal.timeout(15_000)).then(blob => {
+              if (blob.type !== "application/pdf") throw new Error("INVALID_PDF");
+              const url = URL.createObjectURL(blob);
+              const link = window.document.createElement("a");
+              link.href = url; link.download = document.name; link.click();
+              window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }).catch(() => setDownloadError(true));
+          }}><Download className="size-4" /></Button>}
+          <Button size="icon" variant="ghost" aria-label={copy("common.remove") + " · " + document.name} disabled={disabled} onClick={() => remove(document.id)}><X className="size-4" /></Button></div>
       </div>)}
     </div>}
+    {downloadError && <p role="alert" className="text-sm text-destructive">{copy("partnerIntake.downloadFailed")}</p>}
     <div className="space-y-3 rounded-xl border p-4">
       <p className="flex items-center gap-2 font-medium"><Link2 className="size-4 text-primary" />{t("Add a link", "Bağlantı ekle")}</p>
       <div className="grid gap-2 sm:grid-cols-2">
