@@ -404,14 +404,17 @@ function ExamEditor({ props, language }: { props: Props; language: boolean }) {
     return result.option ? { ...row, exam: result.option.value, optionId: result.option.id, minimum: result.score } :
       { ...row, exam: "other", name: (name || original || exam).slice(0, 80), optionId: undefined };
   }
-  const seeded = sources.map(fromSource);
+  const examIdentity = (row: PartnerLanguageExam) => JSON.stringify([
+    row.optionId ?? comparable(row.exam === "other" ? row.name : row.exam),
+    comparable(row.minimum).replace(/\s*[-–—]\s*/g, "-").replace(",", "."),
+    comparable(row.sectionScores),
+  ]);
+  const seeded = distinct(sources.map(fromSource), examIdentity);
   const saved = language ? details.languageExams : details.academicExams;
-  const rows: PartnerLanguageExam[] = saved ? saved.exams.map(row => {
+  const rows: PartnerLanguageExam[] = saved ? distinct(saved.exams.map(row => {
     const value = { ...row, sectionScores: "sectionScores" in row ? row.sectionScores as string : "" };
     return row.optionId || !row.exam || row.exam === "other" ? value : fromSource(value);
-  }) :
-    distinct(seeded, row => JSON.stringify(row)).slice(0, 16);
-  const examIdentity = (row: PartnerLanguageExam) => comparable((row.exam === "other" ? row.name : row.exam) + " " + row.minimum);
+  }), examIdentity) : seeded.slice(0, 16);
   const remainingSuggestions = saved ? distinct(seeded, examIdentity)
     .filter(suggestion => examIdentity(suggestion) && !rows.some(row => examIdentity(row) === examIdentity(suggestion)))
     .slice(0, 16 - rows.length) : [];
@@ -419,9 +422,11 @@ function ExamEditor({ props, language }: { props: Props; language: boolean }) {
   const languageConditions = language ? distinct(data.suggestedLanguageConditions ?? [], item => comparable(item.value)).map(item => item.value).join("\n") : "";
   const documentCondition = languageConditions.length <= 300 ? languageConditions : "";
   const conditional = language ? details.languageExams?.conditional ?? documentCondition : "";
-  const patch = (exams: PartnerLanguageExam[], none: boolean, note: string): Partial<PartnerIntakeDetails> => language ?
-    { languageExams: { exams, notRequired: none, conditional: note } } :
-    { academicExams: { exams: exams.map(({ exam, name, minimum }) => partnerAcademicExam.parse({ exam, name, minimum })), notRequired: none } };
+  const patch = (exams: PartnerLanguageExam[], none: boolean, note: string): Partial<PartnerIntakeDetails> => {
+    const unique = distinct(exams, examIdentity);
+    return language ? { languageExams: { exams: unique, notRequired: none, conditional: note } } :
+      { academicExams: { exams: unique.map(({ sectionScores: _sections, ...exam }) => partnerAcademicExam.parse(exam)), notRequired: none } };
+  };
   const change = (exams: PartnerLanguageExam[]) => update(patch(exams, false, conditional));
   const notes = conditional ? text([t("universityOnboarding.conditional"), conditional]) : "";
   const answer = [notRequired ? t("partnerIntake.noExam") : rows.map(row => text([

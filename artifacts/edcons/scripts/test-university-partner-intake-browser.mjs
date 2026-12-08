@@ -88,7 +88,10 @@ try {
           draft.suggestedDocumentNotes = [{ scope: "all", stage: "application", value: "Send notarised translations with originals.", documentId: id },
             { scope: "all", stage: "visa_and_arrival", value: "Bring originals to the visa appointment.", documentId: id }];
           draft.suggestedCalendar = [{ term: "Autumn 2029", opensOn: "2029-02-01", deadline: "2029-06-15", deadlineTime: "", timeZone: "Europe/Riga", notes: "For applicants abroad", documentId: id }];
-          draft.suggestedLanguageExams = [{ exam: "IELTS Academic", name: "", minimum: "6.5", sectionScores: "", documentId: id }];
+          draft.suggestedLanguageExams = [
+            { exam: "IELTS Academic", name: "", minimum: "6.5", sectionScores: "", documentId: id },
+            { exam: "IELTS_ACADEMIC", name: "IELTS Academic", minimum: "6.5", sectionScores: "", documentId: id },
+          ];
           draft.suggestedLanguageConditions = [{ value: "Accept a letter confirming previous education in English.", documentId: id }];
           draft.suggestedFees = [{ field: "applicationFee", title: "EU", amount: "0", currency: "", due: "", documentId: id }];
         }
@@ -219,6 +222,7 @@ try {
     await label("exams.name").fill("University assessment");
     await label("partnerIntake.minimumScore").last().fill("Pass");
     await confirm().click();
+    assert.equal(await label("exams.select").count(), 1);
     assert.equal(await label("exams.select").inputValue(), "31");
     assert.equal(await label("partnerIntake.minimumScore").inputValue(), "6.5");
     await label("exams.select").selectOption("32");
