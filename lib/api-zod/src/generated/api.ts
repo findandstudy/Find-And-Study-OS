@@ -4597,7 +4597,7 @@ export const exportReportingNumericSummaryBodyFiltersBranchIdMax = 12;
 
 export const ExportReportingNumericSummaryBody = zod.object({
   "expectedActorId": zod.number().int().min(1),
-  "report": zod.enum(['command-center', 'funnel', 'applications', 'finance', 'data-quality']),
+  "report": zod.enum(['command-center', 'funnel', 'applications', 'finance', 'data-quality', 'lead-attribution']),
   "filters": zod.object({
   "from": zod.date(),
   "to": zod.date(),
@@ -5067,6 +5067,74 @@ export const GetReportingDataQualityResponse = zod.object({
   "scope": zod.enum(['selected_cohort', 'branch_snapshot', 'global_snapshot'])
 })),
   "mutationAvailable": zod.literal(false)
+})
+})
+
+
+/**
+ * Requires an admin role and reporting operations permission. Results honor branch, season and date scope and exclude person and record identifiers.
+ * @summary Get staff-authorized embed lead and application counts by source
+ */
+export const getReportingLeadAttributionQuerySeasonRegExp = new RegExp('^[0-9]{4}$');
+
+
+
+export const GetReportingLeadAttributionQueryParams = zod.object({
+  "from": zod.date().optional().describe('Inclusive UTC calendar date; defaults to 29 days before today.'),
+  "to": zod.date().optional().describe('Inclusive UTC calendar date; the server converts it to an exclusive next-day boundary.'),
+  "season": zod.coerce.string().regex(getReportingLeadAttributionQuerySeasonRegExp).optional().describe('Optional four-digit application season.'),
+  "branchId": zod.coerce.number().int().min(1).optional().describe('Optional branch inside the server-resolved actor scope.')
+})
+
+
+export const getReportingLeadAttributionResponseMetaFreshnessCacheAgeSecondsMin = 0;
+
+export const getReportingLeadAttributionResponseMetaLatencyMsMin = 0;
+
+export const getReportingLeadAttributionResponseDataGroupCountMin = 0;
+
+export const getReportingLeadAttributionResponseDataSourcesItemLeadsMin = 0;
+
+export const getReportingLeadAttributionResponseDataSourcesItemApplicationsMin = 0;
+
+export const getReportingLeadAttributionResponseDataSourcesMax = 200;
+
+
+
+export const GetReportingLeadAttributionResponse = zod.object({
+  "meta": zod.object({
+  "schemaVersion": zod.number().int().min(1),
+  "metricVersion": zod.string(),
+  "asOf": zod.date(),
+  "filters": zod.object({
+  "from": zod.date(),
+  "to": zod.date(),
+  "season": zod.string().nullable(),
+  "branchId": zod.number().int().nullable(),
+  "timezone": zod.literal("UTC"),
+  "endBoundary": zod.literal("inclusive")
+}),
+  "freshness": zod.object({
+  "status": zod.literal("live"),
+  "source": zod.string(),
+  "cacheAgeSeconds": zod.number().int().min(getReportingLeadAttributionResponseMetaFreshnessCacheAgeSecondsMin)
+}),
+  "latencyMs": zod.number().int().min(getReportingLeadAttributionResponseMetaLatencyMsMin),
+  "warnings": zod.array(zod.string()),
+  "privacy": zod.literal("aggregate_non_personal")
+}),
+  "data": zod.object({
+  "groupCount": zod.number().int().min(getReportingLeadAttributionResponseDataGroupCountMin),
+  "sources": zod.array(zod.object({
+  "siteOrigin": zod.string().nullable(),
+  "landingPage": zod.string().nullable(),
+  "widgetSlug": zod.string().nullable(),
+  "utmSource": zod.string().nullable(),
+  "utmMedium": zod.string().nullable(),
+  "utmCampaign": zod.string().nullable(),
+  "leads": zod.number().int().min(getReportingLeadAttributionResponseDataSourcesItemLeadsMin),
+  "applications": zod.number().int().min(getReportingLeadAttributionResponseDataSourcesItemApplicationsMin)
+})).max(getReportingLeadAttributionResponseDataSourcesMax)
 })
 })
 

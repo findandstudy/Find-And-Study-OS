@@ -21,6 +21,7 @@ export const reportingExportInput = z
       "applications",
       "finance",
       "data-quality",
+      "lead-attribution",
     ]),
     filters: z
       .object({
@@ -175,7 +176,8 @@ export async function lockReportExport(
     !actor?.is_active ||
     actor.deleted_at ||
     actor.role !== req.user.role ||
-    !["super_admin", "admin", "staff"].includes(actor.role)
+    !["super_admin", "admin", "staff"].includes(actor.role) ||
+    (report === "lead-attribution" && actor.role === "staff")
   )
     return deny();
   const role = (
@@ -308,6 +310,7 @@ const definitions: Record<ExportReport, Record<string, readonly string[]>> = {
     summary: ["critical", "warning"],
     checks: ["count", "affectedRecords"],
   },
+  "lead-attribution": { sources: ["leads", "applications"] },
 };
 function cell(value: unknown): string {
   const s = String(value ?? "");
@@ -371,6 +374,8 @@ export function aggregateReportCsv(
       "Commissions by confirmed_at; service fees by created_at; transactions by transaction_date/created_at",
     "data-quality":
       "Current snapshot; integrity and duplicate checks are independent of date filters",
+    "lead-attribution":
+      "Lead and application creation cohorts. Unknown attribution is counted separately.",
   };
   add("policy", "", "timeSemantics", semantics[report], "", "");
   add(

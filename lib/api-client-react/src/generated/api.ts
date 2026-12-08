@@ -94,6 +94,8 @@ import type {
   GetReportingDataQualityParams,
   GetReportingFinanceParams,
   GetReportingFunnelParams,
+  GetReportingLeadAttribution200,
+  GetReportingLeadAttributionParams,
   GetSocialAttributionParams,
   GetStudentPortalReadinessParams,
   GetUniversityContract200,
@@ -11650,6 +11652,91 @@ export function useGetReportingDataQuality<TData = Awaited<ReturnType<typeof get
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetReportingDataQualityQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetReportingLeadAttributionUrl = (params?: GetReportingLeadAttributionParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/reporting/lead-attribution?${stringifiedParams}` : `/api/reporting/lead-attribution`
+}
+
+/**
+ * Requires an admin role and reporting operations permission. Results honor branch, season and date scope and exclude person and record identifiers.
+ * @summary Get staff-authorized embed lead and application counts by source
+ */
+export const getReportingLeadAttribution = async (params?: GetReportingLeadAttributionParams, options?: Parameters<typeof customFetch>[1]): Promise<GetReportingLeadAttribution200> => {
+
+  return customFetch<GetReportingLeadAttribution200>(getGetReportingLeadAttributionUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetReportingLeadAttributionQueryKey = (params?: GetReportingLeadAttributionParams,) => {
+    return [
+    `/api/reporting/lead-attribution`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetReportingLeadAttributionQueryOptions = <TData = Awaited<ReturnType<typeof getReportingLeadAttribution>>, TError = ErrorType<ReportingInvalidFilterResponse | ReportingUnauthenticatedResponse | ReportingForbiddenResponse | ReportingUnavailableResponse>>(params?: GetReportingLeadAttributionParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getReportingLeadAttribution>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetReportingLeadAttributionQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getReportingLeadAttribution>>> = ({ signal }) => getReportingLeadAttribution(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReportingLeadAttribution>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetReportingLeadAttributionQueryResult = NonNullable<Awaited<ReturnType<typeof getReportingLeadAttribution>>>
+export type GetReportingLeadAttributionQueryError = ErrorType<ReportingInvalidFilterResponse | ReportingUnauthenticatedResponse | ReportingForbiddenResponse | ReportingUnavailableResponse>
+
+
+/**
+ * @summary Get staff-authorized embed lead and application counts by source
+ */
+
+export function useGetReportingLeadAttribution<TData = Awaited<ReturnType<typeof getReportingLeadAttribution>>, TError = ErrorType<ReportingInvalidFilterResponse | ReportingUnauthenticatedResponse | ReportingForbiddenResponse | ReportingUnavailableResponse>>(
+ params?: GetReportingLeadAttributionParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getReportingLeadAttribution>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetReportingLeadAttributionQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

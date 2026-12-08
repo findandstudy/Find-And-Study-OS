@@ -89,12 +89,16 @@ try {
     await frame.locator("#ew-next-personal").click();
     await frame.locator(".ew-success").waitFor();
     const signals = await page.evaluate(() => (window as unknown as { signals: Array<Record<string, unknown>> }).signals);
-    const relevant = signals.filter(signal => signal.type === "edcons-analytics-request" || signal.type === "edcons-lead-submitted");
+    const relevant = signals.filter(signal => [
+      "edcons-analytics-request", "edcons-form-start", "edcons-lead-submitted",
+      "edcons-documents-uploaded", "edcons-application-submitted",
+    ].includes(String(signal.type)));
     const body = submissions.at(-1);
     assert.ok(body);
     if (url === partner + "/contact") {
       assert.deepEqual(relevant, [
         { type: "edcons-analytics-request", slug },
+        { type: "edcons-form-start", slug, lang: "en" },
         { type: "edcons-lead-submitted", slug, created: true },
       ]);
       assert.equal(verifyEmbedMeasurementOrigin(secret, body.embedMeasurementToken, slug, allowlist), partner);

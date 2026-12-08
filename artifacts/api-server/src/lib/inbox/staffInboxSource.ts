@@ -1,4 +1,4 @@
-import { db, embedSubmissionsTable, embedWidgetsTable, leadsTable } from "@workspace/db";
+import { db, embedAttributionReceiptsTable, embedSubmissionsTable, embedWidgetsTable, leadsTable } from "@workspace/db";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { maskPii } from "./qualityScoring";
 
@@ -20,6 +20,27 @@ type LeadSourceFields = Pick<typeof leadsTable.$inferSelect,
   "id" | "source" | "sourcePageUrl" | "createdAt" | "utmSource" | "utmMedium" | "utmCampaign" | "utmTerm" | "utmContent">;
 
 export async function readStaffInboxLeadSource(lead: LeadSourceFields) {
+  const [verified] = await db.select({
+    page: embedAttributionReceiptsTable.landingPage,
+    form: embedWidgetsTable.name,
+    widget: embedAttributionReceiptsTable.widgetSlug,
+    source: embedAttributionReceiptsTable.utmSource,
+    medium: embedAttributionReceiptsTable.utmMedium,
+    campaign: embedAttributionReceiptsTable.utmCampaign,
+  }).from(embedAttributionReceiptsTable)
+    .leftJoin(embedWidgetsTable, eq(embedAttributionReceiptsTable.widgetSlug, embedWidgetsTable.slug))
+    .where(eq(embedAttributionReceiptsTable.leadId, lead.id));
+  const verifiedPage = safePage(verified?.page ?? null);
+  if (verified && verifiedPage) {
+    return {
+      domain: verifiedPage.hostname,
+      page: verifiedPage.page,
+      form: maskPii(verified.form ?? verified.widget).slice(0, 160),
+      source: maskPii(lead.source ?? "").slice(0, 160) || null,
+      firstSeenAt: lead.createdAt,
+      utm: { source: verified.source, medium: verified.medium, campaign: verified.campaign, term: null, content: null },
+    };
+  }
   const [submission] = await db.select({
     sourcePageUrl: embedSubmissionsTable.sourcePageUrl,
     sourceWebsite: embedSubmissionsTable.sourceWebsite,
@@ -67,8 +88,15 @@ export function staffInboxNameDifference(profileName: string, contactName: strin
 export async function readStaffInboxSourceBadges(leadIds: number[]) {
   if (!leadIds.length) return new Map();
   const [leads, forms] = await Promise.all([
-    db.select({ id: leadsTable.id, page: leadsTable.sourcePageUrl, agentId: leadsTable.agentId, branchId: leadsTable.branchId })
-      .from(leadsTable).where(and(inArray(leadsTable.id, leadIds), isNull(leadsTable.deletedAt))),
+    db.select({
+      id: leadsTable.id, page: leadsTable.sourcePageUrl, agentId: leadsTable.agentId, branchId: leadsTable.branchId,
+      verifiedOrigin: embedAttributionReceiptsTable.siteOrigin,
+      verifiedForm: embedWidgetsTable.name,
+      verifiedWidget: embedAttributionReceiptsTable.widgetSlug,
+    }).from(leadsTable)
+      .leftJoin(embedAttributionReceiptsTable, eq(embedAttributionReceiptsTable.leadId, leadsTable.id))
+      .leftJoin(embedWidgetsTable, eq(embedWidgetsTable.slug, embedAttributionReceiptsTable.widgetSlug))
+      .where(and(inArray(leadsTable.id, leadIds), isNull(leadsTable.deletedAt))),
     db.selectDistinctOn([embedSubmissionsTable.leadId], {
       id: embedSubmissionsTable.leadId, page: embedSubmissionsTable.sourcePageUrl,
       site: embedSubmissionsTable.sourceWebsite, form: embedWidgetsTable.name,
@@ -80,12 +108,13 @@ export async function readStaffInboxSourceBadges(leadIds: number[]) {
   return new Map(leads.flatMap(lead => {
     const form = firstForms.get(lead.id);
     const declared = form?.site?.trim().toLowerCase();
-    const domain = safePage(form?.page ?? null)?.hostname ?? safePage(lead.page)?.hostname
+    const domain = safePage(lead.verifiedOrigin)?.hostname ?? safePage(form?.page ?? null)?.hostname ?? safePage(lead.page)?.hostname
       ?? (declared && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(declared) ? declared : null);
     if (!domain) return [];
+    const formName = lead.verifiedForm ?? lead.verifiedWidget ?? form?.form;
     return [[lead.id, {
       agentId: lead.agentId, branchId: lead.branchId,
-      badge: { domain, form: form?.form ? maskPii(form.form.trim()).slice(0, 100) : null,
+      badge: { domain, form: formName ? maskPii(formName.trim()).slice(0, 100) : null,
         branded: domain === "findandstudy.com" || domain.endsWith(".findandstudy.com") },
     }] as const];
   }));

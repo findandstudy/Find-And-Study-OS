@@ -15,4 +15,5 @@ export const ExportReportingNumericSummaryBodyReport = {
   applications: 'applications',
   finance: 'finance',
   'data-quality': 'data-quality',
+  'lead-attribution': 'lead-attribution',
 } as const;

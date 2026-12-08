@@ -14,7 +14,9 @@ import {
 } from "../lib/reportingExport";
 import { logOperationalError } from "../lib/operationalLog";
 import type { PoolClient } from "pg";
-import { requireAuth, requirePermission } from "../lib/auth";
+import { requireAuth, requirePermission, requireRole } from "../lib/auth";
+import { ADMIN_ROLES } from "../lib/roles";
+import { readEmbedAttributionReport } from "../lib/embedAttributionReport";
 import { getVisibleBranchIds } from "../lib/branchScope";
 import {
   REPORTING_METRICS,
@@ -1028,12 +1030,30 @@ const exportLimit = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
+router.get(
+  "/reporting/lead-attribution",
+  requireAuth,
+  requireRole(...ADMIN_ROLES),
+  requirePermission("reporting.view", "reporting.operations"),
+  async (req, res): Promise<void> => {
+    setReportingHeaders(res);
+    const filters = await readScopedFilters(req, res);
+    if (!filters) return;
+    const startedAt = Date.now();
+    try {
+      res.json(await withReadOnlyReporting((client) => readEmbedAttributionReport(client, filters, startedAt)));
+    } catch (error) {
+      reportFailure(res, error);
+    }
+  },
+);
 const exportReaders = {
   "command-center": readCommandCenterReport,
   funnel: readFunnelReport,
   applications: readApplicationsReport,
   finance: readFinanceReport,
   "data-quality": readDataQualityReport,
+  "lead-attribution": readEmbedAttributionReport,
 };
 router.post(
   "/reporting/export",

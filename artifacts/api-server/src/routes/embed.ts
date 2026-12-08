@@ -8,6 +8,7 @@ import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { normalizeEmbedEnquiryMessage } from "../lib/embedEnquiryMessage";
 import { canIssueFirstPartyEmbedToken } from "../lib/firstPartyEmbedPolicy";
+import { createEmbedAttribution, recordEmbedAttribution } from "../lib/embedAttribution";
 import {
   embedMeasurementPage,
   registeredEmbedMeasurementOrigin,
@@ -654,6 +655,7 @@ function readEmbedAttribution(req: express.Request, widget: typeof embedWidgetsT
       utmTerm: utm(body.utmTerm),
       utmContent: utm(body.utmContent),
       ga4: sanitizeGa4AnalyticsContext(body),
+      receipt: createEmbedAttribution(widget.slug, origin, sourcePageUrl, body),
     };
   } catch {
     // A missing signing key or optional measurement context must not block intake.
@@ -1891,6 +1893,11 @@ router.post("/public/embed/:slug/lead", embedLeadSubmitLimiter, embedLeadJson, a
       },
       extras: partnerExtras,
     });
+    if (attribution) {
+      await recordEmbedAttribution(db, { leadId: lead.id }, attribution.receipt).catch(() => {
+        console.warn("[embed/lead] Verified source receipt unavailable");
+      });
+    }
     const ga4Context = attribution?.ga4;
     if (ga4Context) {
       await db.update(leadsTable).set({
@@ -2165,6 +2172,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
       if (documentSessionLeadId !== null && lead.id !== documentSessionLeadId) {
         throw new Error("EMBED_DOCUMENT_SESSION_LEAD_MISMATCH");
       }
+      if (attribution) await recordEmbedAttribution(tx, { leadId: lead.id }, attribution.receipt);
 
       const [submission] = await tx.insert(embedSubmissionsTable).values({
       widgetId: widget.id,
@@ -2392,6 +2400,10 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
       );
       if (newAppResult.quotaError) throw new ApplicationEligibilityError("QUOTA_FULL");
       if (!newAppResult.appId) throw new Error("APPLICATION_CREATION_FAILED");
+      const applicationAttribution = readEmbedAttribution(req, currentWidget);
+      if (applicationAttribution) {
+        await recordEmbedAttribution(tx, { applicationId: newAppResult.appId }, applicationAttribution.receipt);
+      }
       return {newStudent,newAppResult};
       });
       const {newStudent,newAppResult} = created;
@@ -3791,6 +3803,16 @@ function generateEmbedScript(baseUrl: string): string {
         unlockScroll();
       } else if (d.type === 'edcons-viewport-request') {
         sendViewport();
+      } else if (d.type === 'edcons-analytics-request') {
+        var source = {type:'edcons-source-context',slug:slug,sourcePageUrl:location.origin+location.pathname};
+        var utms = {utm_source:'utmSource',utm_medium:'utmMedium',utm_campaign:'utmCampaign',utm_term:'utmTerm',utm_content:'utmContent'};
+        var params = new URLSearchParams(location.search);
+        Object.keys(utms).forEach(function(key){
+          var value=params.get(key);
+          if(value)source[utms[key]]=value.slice(0,100);
+        });
+        try{if(document.referrer)source.referrer=new URL(document.referrer).origin;}catch(err){}
+        iframe.contentWindow.postMessage(source,iframeOrigin);
       }
     });
     window.addEventListener('scroll', scheduleSendViewport, {passive:true});
@@ -4601,6 +4623,7 @@ ${preview ? '<aside role="status" style="max-width:1200px;margin:12px auto 0;pad
 var API='${baseUrl}/api/public/embed/${slug}';
 var SLUG='${slug}';
 var MODE='${safeMode}';
+var FORM_LANGUAGE=${JSON.stringify(locale)};
 var PREVIEW=${preview};
 var fetch=function(url,options){
   if(PREVIEW&&options&&options.method&&options.method.toUpperCase()!=='GET')return Promise.reject(new Error('Read-only preview'));
@@ -4823,6 +4846,7 @@ var parentViewport=null;
 var parentOrigin=(function(){try{return document.referrer?new URL(document.referrer).origin:''}catch(e){return''}})();
 var measurement=${JSON.stringify(measurement)};
 var measurementOrigin=window.parent!==window&&measurement&&measurement.origin===parentOrigin?measurement.origin:'';
+var emittedMeasurement=new Set();
 var analyticsContext=null;
 var sourceContext=null;
 var modalElements=null;
@@ -6373,8 +6397,10 @@ function ewBuildLeadPayload(){
 function ewSetLeadAttribution(p){
   if(!measurementOrigin)return;
   p.embedMeasurementToken=measurement.token;
+  p.formLanguage=FORM_LANGUAGE;
   if(sourceContext){
     p.sourcePageUrl=sourceContext.sourcePageUrl;
+    if(sourceContext.referrer)p.referrer=sourceContext.referrer;
     ['utmSource','utmMedium','utmCampaign','utmTerm','utmContent'].forEach(function(k){if(sourceContext[k])p[k]=sourceContext[k]});
   }
   if(analyticsContext){
@@ -6389,6 +6415,18 @@ function ewNotifyLeadSubmitted(){
     window.parent.postMessage({type:'edcons-lead-submitted',slug:SLUG,created:leadWasCreated},measurementOrigin);
   }catch(e){}
 }
+function ewNotifyFormStep(type){
+  if(!measurementOrigin||emittedMeasurement.has(type))return;
+  try{
+    window.parent.postMessage({type:type,slug:SLUG,lang:FORM_LANGUAGE},measurementOrigin);
+    emittedMeasurement.add(type);
+  }catch(e){}
+}
+document.addEventListener('focusin',function(event){
+  if(event.target instanceof Element&&event.target.matches('input,select,textarea')&&event.target.closest('#ew-personal-form')){
+    ewNotifyFormStep('edcons-form-start');
+  }
+});
 // Fire-and-forget early lead capture. Never blocks or navigates; the
 // backend dedups by email+source, so re-fires refresh the same row.
 function ewFireEarlyLead(){
@@ -6536,10 +6574,11 @@ function ewPersistLeadDocuments(docPayload){
           headers:{'Content-Type':'application/json'},
           body:JSON.stringify({documentSessionToken:leadDocumentSessionToken,documents:[item.doc]})
         }).then(function(r){
-          if(r.ok){
+          if(r.ok)return r.json().then(function(data){
             persistedDocumentFingerprints[item.doc.label]=item.fingerprint;
-            return r.json();
-          }
+            if(data&&Number.isInteger(data.saved)&&data.saved>0)ewNotifyFormStep('edcons-documents-uploaded');
+            return data;
+          });
           if(attempt===0&&r.status>=500){
             return new Promise(function(resolve){setTimeout(resolve,500)}).then(function(){return sendOne(1)});
           }
@@ -6705,6 +6744,9 @@ function handleFormSubmit(e){
     return r.json().then(function(outcome){
       formOutcomeStatus=outcome&&outcome.status;
       formSubmitted=true;
+      if(outcome&&Number.isInteger(outcome.applicationId)&&outcome.applicationId>0){
+        ewNotifyFormStep('edcons-application-submitted');
+      }
       if(formOpen)showModal();else render(false);
     });
   }).catch(function(err){
@@ -6959,6 +7001,7 @@ window.addEventListener('message',function(e){
       var parsed=new URL(page);
       if(parsed.origin===measurementOrigin&&!parsed.username&&!parsed.password){
         sourceContext={sourcePageUrl:(parsed.origin+parsed.pathname).slice(0,500)};
+        if(typeof d.referrer==='string'&&d.referrer.length<=1024)sourceContext.referrer=d.referrer;
         ['utmSource','utmMedium','utmCampaign','utmTerm','utmContent'].forEach(function(k){
           var value=String(d[k]||'').trim();
           if(value)sourceContext[k]=value.slice(0,100);

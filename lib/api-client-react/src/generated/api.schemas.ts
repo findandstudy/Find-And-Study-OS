@@ -5133,6 +5133,7 @@ export const ExportReportingNumericSummaryBodyReport = {
   applications: 'applications',
   finance: 'finance',
   'data-quality': 'data-quality',
+  'lead-attribution': 'lead-attribution',
 } as const;
 
 export type ExportReportingNumericSummaryBodyFiltersBucket = typeof ExportReportingNumericSummaryBodyFiltersBucket[keyof typeof ExportReportingNumericSummaryBodyFiltersBucket];
@@ -5264,6 +5265,58 @@ season?: ReportingSeasonParameter;
  * @minimum 1
  */
 branchId?: ReportingBranchIdParameter;
+};
+
+export type GetReportingLeadAttributionParams = {
+/**
+ * Inclusive UTC calendar date; defaults to 29 days before today.
+ */
+from?: ReportingFromParameter;
+/**
+ * Inclusive UTC calendar date; the server converts it to an exclusive next-day boundary.
+ */
+to?: ReportingToParameter;
+/**
+ * Optional four-digit application season.
+ * @pattern ^[0-9]{4}$
+ */
+season?: ReportingSeasonParameter;
+/**
+ * Optional branch inside the server-resolved actor scope.
+ * @minimum 1
+ */
+branchId?: ReportingBranchIdParameter;
+};
+
+export type GetReportingLeadAttribution200DataSourcesItem = {
+  /** @nullable */
+  siteOrigin: string | null;
+  /** @nullable */
+  landingPage: string | null;
+  /** @nullable */
+  widgetSlug: string | null;
+  /** @nullable */
+  utmSource: string | null;
+  /** @nullable */
+  utmMedium: string | null;
+  /** @nullable */
+  utmCampaign: string | null;
+  /** @minimum 0 */
+  leads: number;
+  /** @minimum 0 */
+  applications: number;
+};
+
+export type GetReportingLeadAttribution200Data = {
+  /** @minimum 0 */
+  groupCount: number;
+  /** @maxItems 200 */
+  sources: GetReportingLeadAttribution200DataSourcesItem[];
+};
+
+export type GetReportingLeadAttribution200 = {
+  meta: ReportingResponseMeta;
+  data: GetReportingLeadAttribution200Data;
 };
 
 export type GetOperationsWorkItemsParams = {

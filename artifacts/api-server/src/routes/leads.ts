@@ -1,4 +1,5 @@
 import { enqueueLegacyApplicationReconcile } from "../lib/legacyNotificationOutbox";
+import { inheritLeadEmbedAttribution } from "../lib/embedAttribution";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { rejectInvalidExamScores, normalizeExtractedExamScore, normalizeExtractedGpa } from "../lib/examCatalog";
 import { maybeReconcileVisaSubject } from "../lib/visaPreparation/lifecycle";
@@ -1987,6 +1988,7 @@ async function createApplicationFromSubmission(
         const [linked] = await executor.update(applicationsTable).set({ leadId })
           .where(and(eq(applicationsTable.id, existingApp.id), isNull(applicationsTable.leadId)))
           .returning();
+        if (linked) await inheritLeadEmbedAttribution(executor, leadId, linked.id);
         return { app: linked ?? existingApp, created: false };
       }
       return { app: existingApp, created: false };
@@ -2029,6 +2031,7 @@ async function createApplicationFromSubmission(
       originStudentId: studentId,
     }).returning();
 
+    if (app) await inheritLeadEmbedAttribution(executor, leadId, app.id);
     return { app: app ?? null, created: true };
 }
 

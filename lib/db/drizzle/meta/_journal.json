@@ -1198,6 +1198,13 @@
       "when": 1796688000002,
       "tag": "0170_staff_inbox_workflows",
       "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1796688000003,
+      "tag": "0171_embed_attribution_receipts",
+      "breakpoints": true
     }
   ]
 }

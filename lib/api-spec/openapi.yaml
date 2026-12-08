@@ -3736,7 +3736,7 @@ paths:
                 expectedActorId: { type: integer, minimum: 1 }
                 report:
                   type: string
-                  enum: [command-center, funnel, applications, finance, data-quality]
+                  enum: [command-center, funnel, applications, finance, data-quality, lead-attribution]
                 filters:
                   type: object
                   additionalProperties: false
@@ -3914,6 +3914,57 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReportingDataQualityResponse"
+        "400":
+          $ref: "#/components/responses/ReportingInvalidFilter"
+        "401":
+          $ref: "#/components/responses/ReportingUnauthenticated"
+        "403":
+          $ref: "#/components/responses/ReportingForbidden"
+        "503":
+          $ref: "#/components/responses/ReportingUnavailable"
+
+  /reporting/lead-attribution:
+    get:
+      operationId: getReportingLeadAttribution
+      tags: [reporting]
+      summary: Get staff-authorized embed lead and application counts by source
+      description: Requires an admin role and reporting operations permission. Results honor branch, season and date scope and exclude person and record identifiers.
+      parameters:
+        - $ref: "#/components/parameters/ReportingFrom"
+        - $ref: "#/components/parameters/ReportingTo"
+        - $ref: "#/components/parameters/ReportingSeason"
+        - $ref: "#/components/parameters/ReportingBranchId"
+      responses:
+        "200":
+          description: Ordered source groups and total group count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [meta, data]
+                properties:
+                  meta:
+                    $ref: "#/components/schemas/ReportingResponseMeta"
+                  data:
+                    type: object
+                    required: [groupCount, sources]
+                    properties:
+                      groupCount: { type: integer, minimum: 0 }
+                      sources:
+                        type: array
+                        maxItems: 200
+                        items:
+                          type: object
+                          required: [siteOrigin, landingPage, widgetSlug, utmSource, utmMedium, utmCampaign, leads, applications]
+                          properties:
+                            siteOrigin: { type: [string, "null"] }
+                            landingPage: { type: [string, "null"] }
+                            widgetSlug: { type: [string, "null"] }
+                            utmSource: { type: [string, "null"] }
+                            utmMedium: { type: [string, "null"] }
+                            utmCampaign: { type: [string, "null"] }
+                            leads: { type: integer, minimum: 0 }
+                            applications: { type: integer, minimum: 0 }
         "400":
           $ref: "#/components/responses/ReportingInvalidFilter"
         "401":

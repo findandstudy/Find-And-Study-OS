@@ -140,6 +140,39 @@ type FunnelData = {
   }>;
 };
 
+type EmbedAttributionData = {
+  groupCount: number;
+  sources: Array<{
+    siteOrigin: string | null;
+    landingPage: string | null;
+    widgetSlug: string | null;
+    utmSource: string | null;
+    utmMedium: string | null;
+    utmCampaign: string | null;
+    leads: number;
+    applications: number;
+  }>;
+};
+
+const attributionCopy = {
+  en: {
+    title: "Embed sources",
+    site: "Site and landing page",
+    widget: "Widget",
+    campaign: "Campaign",
+    unknown: "Unverified source",
+    limited: "The report shows the first 200 groups. Narrow the date range or choose a branch to see more detail.",
+  },
+  tr: {
+    title: "Embed kaynakları",
+    site: "Site ve giriş sayfası",
+    widget: "Widget",
+    campaign: "Kampanya",
+    unknown: "Doğrulanmamış kaynak",
+    limited: "Rapor ilk 200 grubu gösterir. Ayrıntı görmek için tarih aralığını daraltın veya bir şube seçin.",
+  },
+};
+
 type ApplicationData = {
   totals: { inventory: number; createdCohort: number };
   stages: Array<{
@@ -396,6 +429,71 @@ function ReportError({
           <RefreshCw className="mr-2 h-4 w-4" />
           {copy.retry}
         </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function EmbedAttributionPanel({
+  report,
+  copy,
+  labels,
+  locale,
+  retry,
+}: {
+  report?: ReportResponse<EmbedAttributionData>;
+  copy: ReportingCopy;
+  labels: typeof attributionCopy.en;
+  locale: string;
+  retry: () => void;
+}) {
+  if (!report) return <ReportError copy={copy} retry={retry} />;
+  const { sources, groupCount } = report.data;
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">{labels.title}</CardTitle>
+        {groupCount > sources.length && (
+          <p className="text-sm text-muted-foreground">{labels.limited}</p>
+        )}
+      </CardHeader>
+      <CardContent>
+        {sources.length === 0 ? (
+          <p className="py-6 text-sm text-muted-foreground">{copy.noData}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-start text-sm">
+              <thead className="border-b text-muted-foreground">
+                <tr>
+                  {[labels.site, labels.widget, labels.campaign, copy.leads, copy.apps].map((label) => (
+                    <th key={label} scope="col" className="px-3 py-2 text-start font-medium">{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {sources.map((source, index) => (
+                  <tr key={JSON.stringify([source.landingPage, source.widgetSlug, source.utmSource, source.utmMedium, source.utmCampaign])}>
+                    <td className="max-w-72 px-3 py-3">
+                      <div className="break-all font-medium">{source.siteOrigin ?? labels.unknown}</div>
+                      {source.landingPage && source.landingPage !== source.siteOrigin && (
+                        <div className="break-all text-xs text-muted-foreground">
+                          {source.landingPage.slice(source.siteOrigin?.length ?? 0)}
+                        </div>
+                      )}
+                      <div className="text-xs text-muted-foreground">#{index + 1}</div>
+                    </td>
+                    <td className="px-3 py-3">{source.widgetSlug ?? "—"}</td>
+                    <td className="px-3 py-3">
+                      {[source.utmSource, source.utmMedium, source.utmCampaign].filter(Boolean).join(" · ") || "—"}
+                    </td>
+                    <td className="px-3 py-3 tabular-nums">{source.leads.toLocaleString(locale)}</td>
+                    <td className="px-3 py-3 tabular-nums">{source.applications.toLocaleString(locale)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -1054,6 +1152,8 @@ export default function ReportsPage() {
   });
   const [tab, setTab] = useState("overview");
   const canOperations = hasPermission("reporting.operations");
+  const canAttribution = canOperations && !!user && ["super_admin", "admin"].includes(user.role);
+  const attributionLabels = attributionCopy[lang === "tr" ? "tr" : "en"];
   const canFinance =
     hasPermission("reporting.finance") && hasPermission("finance.view");
 
@@ -1095,6 +1195,11 @@ export default function ReportsPage() {
     queryKey: ["reporting", "data-quality", params],
     queryFn: () => customFetch(`/api/reporting/data-quality?${params}`),
     enabled: canOperations && tab === "quality",
+  });
+  const attribution = useQuery<ReportResponse<EmbedAttributionData>>({
+    queryKey: ["reporting", "lead-attribution", user?.id, params],
+    queryFn: ({ signal }) => customFetch(`/api/reporting/lead-attribution?${params}`, { signal }),
+    enabled: canAttribution && tab === "lead-attribution",
   });
 
   const [exportState, setExportState] = useState<"idle" | "loading" | "error">(
@@ -1172,6 +1277,7 @@ export default function ReportsPage() {
   const refresh = () =>
     void queryClient.invalidateQueries({ queryKey: ["reporting"] });
   const activeMeta =
+    (tab === "lead-attribution" ? attribution.data?.meta : undefined) ??
     overview.data?.meta ??
     funnel.data?.meta ??
     applications.data?.meta ??
@@ -1331,6 +1437,9 @@ export default function ReportsPage() {
           {canOperations && (
             <TabsTrigger value="quality">{copy.quality}</TabsTrigger>
           )}
+          {canAttribution && (
+            <TabsTrigger value="lead-attribution">{attributionLabels.title}</TabsTrigger>
+          )}
         </AdminTabsList>
         <TabsContent value="overview">
           {overview.isLoading ? (
@@ -1395,6 +1504,21 @@ export default function ReportsPage() {
                 report={quality.data}
                 copy={copy}
                 retry={() => void quality.refetch()}
+              />
+            )}
+          </TabsContent>
+        )}
+        {canAttribution && (
+          <TabsContent value="lead-attribution">
+            {attribution.isLoading ? (
+              <ReportLoading />
+            ) : (
+              <EmbedAttributionPanel
+                report={attribution.data}
+                copy={copy}
+                labels={attributionLabels}
+                locale={locale}
+                retry={() => void attribution.refetch()}
               />
             )}
           </TabsContent>
