@@ -9,7 +9,7 @@ export const partnerIntakeKey = "_universityPartnerIntake";
 export const partnerIntakeDocumentPrefix = "_universityPartnerDocument:";
 export const partnerIntakeProgressKey = "_universityPartnerProgress";
 export const partnerIntakeVersion = "university-partner-intake-v1";
-export const partnerIntakeAnalysisRevision = 6;
+export const partnerIntakeAnalysisRevision = 7;
 const partnerIntakeBaselineRevision = 5;
 const finding = z.object({ field: partnerIntakeField, value: partnerIntakeValue, location: z.string().trim().min(1).max(100) }).strict();
 const documentFindings = z.array(finding).max(partnerIntakeFields.length * 2);
@@ -141,7 +141,7 @@ export function buildPartnerIntakeBlocks(mime: string, data: Buffer, text?: stri
     "For process, write a numbered checklist that a counsellor can use. Include what to send, where, who acts next, prerequisites, applicable fees and deadlines when stated. Keep documented steps in order. Distinguish submission, screening, recognition, financial steps, visa and arrival. Preserve separate interviews, tests, portfolio reviews and document checks and who must take each. Use processMissing with steps if the actual steps are absent, and applicationLink only if applicants are directed to an online application without its direct link. Preserve material detail within 1950 characters.",
     "Use finding fields " + partnerIntakeFields.join(", ") + ". Give one concise value per field (2200 characters at most). A free test or interview does not establish a free application. Registration charges, tuition and partner compensation are separate from application fees and deposits. A corporate compliance questionnaire does not set student nationality or age rules. Keep each refund scenario separate with the amounts and conditions explicitly stated. Omit absent or ambiguous facts. Do not include names of people, passwords, bank details or private student data.",
     "Every extracted record needs the exact visible location. For a PDF use 'Page 1' with the actual page number. In other documents use Word section, Excel sheet and rows, PowerPoint slide or Image.",
-    `For requiredDocuments, list each application document and use scope ${partnerDocumentScope.options.join(", ")}. Associate includes short-cycle or two-year qualifications, doctorate includes PhD, and language_course means a standalone language course, not a degree taught in a foreign language. Use all for explicitly shared requirements and unspecified when unclear. Give each row stage application, after_offer, or visa_and_arrival. If a language certificate copy or an accepted alternative such as a medium-of-instruction letter must be submitted at application, include one application row with code language_certificate and both options in its name. The original shown on arrival is a separate row. Signed agreements and payment receipts requested after academic recognition belong to after_offer. Supported document codes are ${partnerRequiredDocument.shape.code.unwrap().options.join(", ")}; omit the code for a custom document. Keep separate diplomas even if they share a code. Output documentNotes (250 characters each) with the relevant stage and scope.`,
+    `For requiredDocuments, list each application document and use scope ${partnerDocumentScope.options.join(", ")}. Associate includes short-cycle or two-year qualifications, doctorate includes PhD, and language_course means a standalone language course, not a degree taught in a foreign language. Use all for explicitly shared requirements and unspecified when unclear. Give each row stage application, after_offer, or visa_and_arrival and a name of up to 100 characters. If a language certificate copy or an accepted alternative such as a medium-of-instruction letter must be submitted at application, include one application row with code language_certificate and both options in its name. The original shown on arrival is a separate row. Signed agreements and payment receipts requested after academic recognition belong to after_offer. Supported document codes are ${partnerRequiredDocument.shape.code.unwrap().options.join(", ")}; omit the code for a custom document. Keep separate diplomas even if they share a code. Output documentNotes (250 characters each) with the relevant stage and scope.`,
     "For calendar, output one record per stated intake. Use the term, explicit year if present, ISO dates, local deadlineTime HH:MM and an explicit IANA timeZone. Use notes for audience, dates stated without a year and start-of-study dates. Do not use start of studies as application opening. Leave unknown ISO dates and time zone empty. For grades and ages, include only rules with explicit level associate, bachelor, master or doctorate. Use a number as a string for age or gap years, and set unrestricted only if explicitly stated for both age and gap. Keep per-programme differences out of university-wide records.",
     `For exams select SAT, GRE, GMAT or other and keep the actual assessment and applicable level. For languageExams, use one of ${EXAM_DEFAULTS.map(item => item.value).join(" | ")} when the exam version and scale are clear, and capture section scores. Use other and the exact name for ambiguous or custom exams. In languageConditions, capture each explicitly accepted alternative to a certificate, including a medium-of-instruction letter, preparatory pathway or exemption and its condition. Keep exclusions such as unaccepted exam versions in the languageScores finding.`,
     'Include optional "excludedCountryCodes" as ISO alpha-2 codes only for explicitly excluded named countries. Do not expand a region into countries or treat a conditional rule as a blanket exclusion.',
@@ -196,6 +196,33 @@ export function parsePartnerIntakeAnalysis(output: string, pages?: number) {
 
 export function parsePartnerIntakeResult(output: string, pages?: number) {
   return parsePartnerIntakeAnalysis(output, pages).findings;
+}
+
+export function recoverPartnerWordLanguageDocument(analysis: ReturnType<typeof parsePartnerIntakeAnalysis>, text: string):
+  ReturnType<typeof parsePartnerIntakeAnalysis>["requiredDocuments"][number] | undefined {
+  if (!analysis.findings.some(row => row.field === "requiredDocuments" && /\bEnglish (?:language )?certificate\b/i.test(row.value))) return;
+
+  const lines = text.split("\n").map(line => line.trim().replace(/\s+/g, " "));
+  const heading = lines.findIndex(line => /^(?:required (?:application )?documents|application documents|documents required):?$/i.test(line));
+  if (heading < 0) return;
+  const following = lines.slice(heading + 1);
+  const nextStage = following.findIndex(line => /^(?:(?:step|stage)\s+\d+|after (?:admission|acceptance|the offer)|visa|arrival)\b/i.test(line));
+  const checklist = nextStage < 0 ? following : following.slice(0, nextStage);
+  const copy = checklist.find(line =>
+    /^copy of (?:(?:an?|the|international|valid) )*English (?:language )?certificate(?:\s*\((?:the )?original (?:must|should) be (?:shown|presented) (?:on|upon) arrival\))?\.?$/i.test(line));
+  if (!copy) return;
+
+  const mediumOfInstruction = /\b(?:MOI|medium[- ]of[- ]instruction)\b/i;
+  const alternative = checklist.some(line =>
+    mediumOfInstruction.test(line) && /\b(?:submit|provide) (?:a )?(?:copy of (?:a )?)?letter\b/i.test(line));
+  const existing = analysis.requiredDocuments.filter(row => row.code === "language_certificate" && (!row.stage || row.stage === "application"));
+  if (existing.length && (!alternative || existing.some(row => row.scope !== "all" || mediumOfInstruction.test(row.name)))) return;
+  const shared = analysis.requiredDocuments.some(row => row.scope === "all" && (!row.stage || row.stage === "application"));
+  return {
+    code: "language_certificate", stage: "application", scope: shared ? "all" : "unspecified",
+    name: alternative ? "English language certificate copy or qualifying medium-of-instruction letter (MOI)" : "English language certificate copy",
+    location: "Word section: " + lines[heading],
+  };
 }
 
 export function missingPartnerFeeFields(analysis: ReturnType<typeof parsePartnerIntakeAnalysis>) {

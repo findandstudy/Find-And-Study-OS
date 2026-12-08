@@ -4,7 +4,7 @@ import { test } from "node:test";
 import archiver from "archiver";
 import XLSX from "xlsx";
 import { applyPartnerProgramEdits, partnerDetailsComplete, partnerIntakeDetails } from "@workspace/api-zod/university-partner-intake";
-import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, parsePartnerIntakeResult, partnerIntakeDocumentPrefix, partnerIntakeView, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
+import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, parsePartnerIntakeResult, partnerIntakeDocumentPrefix, partnerIntakeView, recoverPartnerWordLanguageDocument, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../src/lib/universityPartnerOffice";
 import { projectPartnerPrograms, readPartnerProgramSheets } from "../src/lib/universityPartnerPrograms";
 
@@ -53,6 +53,32 @@ test("a document response cannot introduce unsupported admission fields or nonex
   assert.equal(sameIntakeFinding("EUR 500", "USD 500"), false);
   assert.equal(buildPartnerIntakeBlocks("image/jpeg", Buffer.from("image"))[1].type, "image");
   assert.equal(buildPartnerIntakeBlocks("application/pdf", Buffer.from("pdf"))[1].type, "document");
+});
+
+test("a Word checklist recovers application-stage language evidence without moving an arrival-only requirement", () => {
+  const location = "Word section: Required Documents";
+  const arrival = { scope: "all", stage: "visa_and_arrival", code: "language_certificate", name: "Original English certificate", location };
+  const analysis = parsePartnerIntakeAnalysis(JSON.stringify({
+    findings: [{ field: "requiredDocuments", value: "Submit the passport and an English certificate or qualifying medium-of-instruction letter.", location }],
+    requiredDocuments: [{ scope: "all", stage: "application", code: "passport", name: "Passport copy", location }, arrival],
+  }));
+  const checklist = [
+    "Required Documents",
+    "Include the following documents in your application:",
+    "Copy of international English language certificate (original must be shown upon arrival)",
+    "If your education was fully in English, provide a copy of a letter (MOI) from your institution.",
+    "Step 2",
+    "Original English certificate must be presented on arrival.",
+  ].join("\n");
+  const recovered = recoverPartnerWordLanguageDocument(analysis, checklist);
+  assert.deepEqual(recovered, {
+    scope: "all", stage: "application", code: "language_certificate",
+    name: "English language certificate copy or qualifying medium-of-instruction letter (MOI)", location,
+  });
+  assert.equal(recoverPartnerWordLanguageDocument(analysis, "Required Documents\nPassport copy\nStep 2\nCopy of English language certificate"), undefined);
+  assert.equal(recoverPartnerWordLanguageDocument({ ...analysis, findings: [] }, checklist), undefined);
+  assert.equal(recoverPartnerWordLanguageDocument({ ...analysis, requiredDocuments: [...analysis.requiredDocuments, recovered!] }, checklist), undefined);
+  assert.deepEqual(analysis.requiredDocuments[1], arrival);
 });
 
 test("a partial admissions draft exposes missing steps and projects actionable suggestions without publishing", () => {
