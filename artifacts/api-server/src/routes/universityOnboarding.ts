@@ -6,7 +6,7 @@ import { z } from "zod/v4";
 import XLSX from "xlsx";
 import { db, catalogOptionsTable, countriesTable, programsTable, universityApplicationPeriodsTable, universityContractsTable, universitiesTable, universityOnboardingTable, type UniversityOnboardingEntry } from "@workspace/db";
 import { partnerDetailsComplete, partnerDocumentKind, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeUploadTypes, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
-import { buildPartnerIntakeBlocks, incompletePartnerProcess, parsePartnerIntakeAnalysis, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeProgressKey, partnerIntakeVersion, partnerIntakeView, sameIntakeFinding } from "../lib/universityPartnerIntake";
+import { buildPartnerIntakeBlocks, incompletePartnerProcess, parsePartnerIntakeAnalysis, partnerIntakeAnalysisRevision, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeProgressKey, partnerIntakeVersion, partnerIntakeView, sameIntakeFinding } from "../lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../lib/universityPartnerOffice";
 import { parsePartnerProgramMapping, partnerProgramMappingBlocks, projectPartnerPrograms, readPartnerProgramSheets } from "../lib/universityPartnerPrograms";
 import { gradeRule } from "@workspace/api-zod/grades";
@@ -1062,7 +1062,7 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
       if (otherPrograms + (programs?.length ?? 0) > 750) { programs = undefined; state = "failed"; }
       const { findings, programmes: _programmes, ...analysis } = result;
       const replacement = { ...entry, baseline: JSON.stringify({ findings, state, programs }),
-        ...(kind === "admissions" && state === "read" ? { partnerAnalysis: analysis } : {}) };
+        ...(kind === "admissions" && state === "read" ? { partnerAnalysis: { ...analysis, revision: partnerIntakeAnalysisRevision } } : {}) };
       const entries = { ...row.entries, [key]: replacement };
       const savedProgress = entries[partnerIntakeProgressKey];
       if (programs?.length && savedProgress && view.progress?.programsReviewed) {
