@@ -107,7 +107,7 @@ export function PartnerProgramReview({ programs, exceptions, setExceptions, fiel
           </div>
           {editing?.id === program.id && <div className="mt-3 grid gap-2 rounded-md bg-muted/40 p-3 sm:grid-cols-2">
             {Boolean(catalogue?.programs.length) && <label className="grid gap-1 text-sm sm:col-span-2">{t("Use a programme from the catalogue", "Katalogdan program seç")}
-              <select className="h-9 rounded-md border bg-background px-2" defaultValue="" onChange={event => {
+              <select className="h-9 rounded-md border bg-background px-2" aria-label={t("Use a programme from the catalogue", "Katalogdan program seç")} defaultValue="" onChange={event => {
                 const chosen = catalogue?.programs.find(item => String(item.id) === event.target.value);
                 if (chosen) setEditing({ ...editing, fields: { name: chosen.name, degree: chosen.degree ?? "", language: chosen.language ?? "",
                   intakes: chosen.intakes ?? "", field: chosen.field ?? "", duration: chosen.duration ?? "", feeType: chosen.feeType ?? "", currency: chosen.currency ?? "" } });
@@ -121,7 +121,7 @@ export function PartnerProgramReview({ programs, exceptions, setExceptions, fiel
               ["feeType", t("Tuition billing period", "Öğrenim ücreti dönemi"), 100], ["currency", copy("financePage.currency"), 12],
             ] as const).map(([key, label, limit]) => {
               const choices = key === "name" ? [] : catalogue?.[partnerProgramCatalogue[key]] ?? [];
-              return <label key={key} className="grid gap-1 text-sm">{label}<Input maxLength={limit} value={editing.fields[key] ?? ""}
+              return <label key={key} className="grid gap-1 text-sm">{label}<Input aria-label={label} maxLength={limit} value={editing.fields[key] ?? ""}
                 list={choices.length ? optionList + key : undefined}
                 placeholder={key === "intakes" ? t("Use commas for multiple intakes", "Birden fazla dönemi virgülle yazın") : undefined}
                 onChange={event => setEditing({ ...editing, fields: { ...editing.fields, [key]: event.target.value } })} />

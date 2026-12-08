@@ -164,7 +164,7 @@ export function PartnerCatalogReviewControls({ review, link, tr, busy }: {
     </summary>
     <div className="flex flex-wrap items-end gap-2">
       <label className="grid flex-1 gap-1 text-sm">{tr ? "Paketteki değer" : "Submitted value"}
-        <select className="h-9 rounded-md border bg-background px-2" value={row?.key ?? ""} onChange={event => {
+        <select className="h-9 rounded-md border bg-background px-2" aria-label={tr ? "Paketteki değer" : "Submitted value"} value={row?.key ?? ""} onChange={event => {
           setValue(event.target.value);
           setOptionId("");
         }}><option value="">—</option>{review.rows.map(item => <option key={item.key} value={item.key}>
@@ -172,7 +172,7 @@ export function PartnerCatalogReviewControls({ review, link, tr, busy }: {
         </option>)}</select>
       </label>
       <label className="grid flex-1 gap-1 text-sm">{tr ? "Katalog seçeneği" : "Catalogue option"}
-        <select className="h-9 rounded-md border bg-background px-2" value={optionId} disabled={!row}
+        <select className="h-9 rounded-md border bg-background px-2" aria-label={tr ? "Katalog seçeneği" : "Catalogue option"} value={optionId} disabled={!row}
           onChange={event => setOptionId(event.target.value)}><option value="">—</option>{options.map(item =>
             <option key={item.id} value={item.id}>{item.label}</option>)}</select>
       </label>

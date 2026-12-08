@@ -238,7 +238,8 @@ function Calendar({ props }: { props: Props }) {
         onChange={event => set(replace(rows, index, { ...row, notes: event.target.value }))} /></Field>
     </div>)}
     {periods.length > 0 && <div className="flex flex-wrap items-end gap-2 rounded-md border p-2">
-      <Field label={locale === "tr" ? "Katalogdaki dönemler" : "Catalogue intakes"}><select className={selectClass} value={periodId}
+      <Field label={locale === "tr" ? "Katalogdaki dönemler" : "Catalogue intakes"}><select className={selectClass}
+        aria-label={locale === "tr" ? "Katalogdaki dönemler" : "Catalogue intakes"} value={periodId}
         onChange={event => setPeriodId(event.target.value)}><option value="">—</option>{periods.map(period =>
           <option key={period.id} value={period.id} disabled={rows.some(row => row.periodId === period.id)}>
             {text([period.term, period.campus ?? "", period.deadline ?? ""])}
