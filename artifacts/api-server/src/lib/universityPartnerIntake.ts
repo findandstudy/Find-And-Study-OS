@@ -9,7 +9,7 @@ export const partnerIntakeKey = "_universityPartnerIntake";
 export const partnerIntakeDocumentPrefix = "_universityPartnerDocument:";
 export const partnerIntakeProgressKey = "_universityPartnerProgress";
 export const partnerIntakeVersion = "university-partner-intake-v1";
-export const partnerIntakeAnalysisRevision = 4;
+export const partnerIntakeAnalysisRevision = 5;
 const finding = z.object({ field: partnerIntakeField, value: partnerIntakeValue, location: z.string().trim().min(1).max(100) }).strict();
 const documentFindings = z.array(finding).max(partnerIntakeFields.length * 2);
 const documentResult = z.object({ findings: documentFindings, state: z.enum(["read", "failed"]), programs: partnerProgramRows.optional() }).strict();
@@ -24,7 +24,7 @@ const providerResult = z.strictObject({
   findings: documentFindings,
   processMissing: z.array(partnerProcessMissing).max(2).optional(),
   requiredDocuments: optionalAnalysisRows(partnerRequiredDocument.extend({ scope: partnerDocumentScope, stage: partnerDocumentStage.optional(), location }), 40),
-  documentNotes: optionalAnalysisRows(z.strictObject({ scope: partnerDocumentScope, value: z.string().trim().min(1).max(250), location }), 8),
+  documentNotes: optionalAnalysisRows(z.strictObject({ scope: partnerDocumentScope, stage: partnerDocumentStage.optional(), value: z.string().trim().min(1).max(250), location }), 8),
   calendar: optionalAnalysisRows(partnerCalendarRow.extend({ location }), partnerCalendarLimit),
   grades: optionalAnalysisRows(partnerGradeRule.extend({ level: partnerStudyLevel, location }), 8),
   ages: optionalAnalysisRows(partnerAgeRule.extend({ level: partnerStudyLevel, location }), 8),
@@ -47,8 +47,10 @@ type PartnerIntakeEntry = UniversityOnboardingEntry & {
 };
 type Entries = Record<string, PartnerIntakeEntry>;
 
-export function storedPartnerIntakeDocument(entry: UniversityOnboardingEntry) {
-  return entry.baseline ? documentResult.parse(JSON.parse(entry.baseline)) : null;
+export function storedPartnerIntakeDocument(entry: PartnerIntakeEntry) {
+  if (!entry.baseline) return null;
+  const document = documentResult.parse(JSON.parse(entry.baseline));
+  return { ...document, analysis: entry.partnerAnalysis };
 }
 
 export function partnerIntakeMetadata(key: string) {
@@ -135,13 +137,13 @@ export function buildPartnerIntakeBlocks(mime: string, data: Buffer, text?: stri
     "For process, write a numbered checklist that a counsellor can use. Include what to send, where, who acts next, prerequisites, applicable fees and deadlines when stated. Keep documented steps in order. Distinguish submission, screening, recognition, financial steps, visa and arrival. Preserve separate interviews, tests, portfolio reviews and document checks and who must take each. Use processMissing with steps if the actual steps are absent, and applicationLink only if applicants are directed to an online application without its direct link. Preserve material detail within 1950 characters.",
     "Use finding fields " + partnerIntakeFields.join(", ") + ". Give one concise value per field (2200 characters at most). Distinguish a free assessment from an application fee. Keep each refund scenario separate with the amounts and conditions explicitly stated. Omit absent or ambiguous facts. Do not include names of people, passwords, bank details or private student data.",
     "Every extracted record needs the exact visible location. For a PDF use 'Page 1' with the actual page number. In other documents use Word section, Excel sheet and rows, PowerPoint slide or Image.",
-    `For requiredDocuments, list each individual document and use scope bachelor, master, all (common requirements) or unspecified. Give each row stage application, after_offer, or visa_and_arrival. Signed agreements and payment receipts requested after academic recognition belong to after_offer. Transfer document requirements into the matching stage and do not add later documents to the initial application checklist. Use code ${partnerRequiredDocument.shape.code.unwrap().options.join(", ")} where applicable; omit code for a custom document. Keep separate diplomas even if they share a code. Output documentNotes (250 characters each) for shared or level-specific preparation rules such as translation, notarisation, file formats and how to submit.`,
+    `For requiredDocuments, list each individual document and use scope bachelor, master, all (common requirements) or unspecified. Give each row stage application, after_offer, or visa_and_arrival. A copy requested at application and its original shown on arrival are two separate requirements. Signed agreements and payment receipts requested after academic recognition belong to after_offer. Use code ${partnerRequiredDocument.shape.code.unwrap().options.join(", ")} where applicable; omit code for a custom document. Keep separate diplomas even if they share a code. Output documentNotes (250 characters each) with the applicable stage for translation, notarisation, file formats and how to submit.`,
     "For calendar, output one record per stated intake. Use the term, explicit year if present, ISO dates, local deadlineTime HH:MM and an explicit IANA timeZone. Use notes for audience, dates stated without a year and start-of-study dates. Do not use start of studies as application opening. Leave unknown ISO dates and time zone empty. For grades and ages, include only rules with explicit level associate, bachelor, master or doctorate. Use a number as a string for age or gap years, and set unrestricted only if explicitly stated for both age and gap. Keep per-programme differences out of university-wide records.",
     `For exams select SAT, GRE, GMAT or other and keep the actual assessment and applicable level. For languageExams, use one of ${EXAM_DEFAULTS.map(item => item.value).join(" | ")} when the exam version and scale are clear, and capture section scores. Use other and the exact name for ambiguous or custom exams. In languageConditions, capture each explicitly accepted alternative to a certificate, including a medium-of-instruction letter, preparatory pathway or exemption and its condition. Keep exclusions such as unaccepted exam versions in the languageScores finding.`,
     'Include optional "excludedCountryCodes" as ISO alpha-2 codes only for explicitly excluded named countries. Do not expand a region into countries or treat a conditional rule as a blanket exclusion.',
     'For each explicit applicationFee, enrollmentFee or deposit amount, return a fees row as well as its finding. Use enrollmentFee for registration fees. Title is the stated charge and scope, amount is a plain number string, currency is the stated ISO code, and due is a short payment condition or an empty string. Keep EU and non-EU rows separate. Use amount "0" only for explicitly free charges. Keep refunds in findings.',
     'If this is a programme list, extract up to 75 explicitly listed programmes as optional "programmes" records {"name":"...","degree":"","language":"","intakes":"","location":"..."}. Use the exact programme name. Leave degree, teaching language and programme-specific intakes blank unless explicitly tied to the programme. Do not copy the university’s general intake to every programme.',
-    'Return JSON only: {"findings":[{"field":"process","value":"...","location":"..."}],"processMissing":[],"requiredDocuments":[{"scope":"bachelor","stage":"application","code":"diploma","name":"...","location":"..."}],"documentNotes":[{"scope":"all","value":"...","location":"..."}],"calendar":[{"term":"...","opensOn":"","deadline":"","deadlineTime":"","timeZone":"","notes":"","location":"..."}],"grades":[{"level":"bachelor","qualification":"","minimum":"","scale":"","location":"..."}],"ages":[{"level":"bachelor","minimum":"","maximum":"","gap":"","unrestricted":false,"location":"..."}],"exams":[{"exam":"other","name":"...","minimum":"","location":"..."}],"languageExams":[{"exam":"other","name":"...","minimum":"","sectionScores":"","location":"..."}],"languageConditions":[{"value":"...","location":"..."}],"fees":[{"field":"enrollmentFee","title":"...","amount":"","currency":"","due":"","location":"..."}],"excludedCountryCodes":[],"programmes":[]}. Emit empty arrays for categories without evidence. The example is a schema, not evidence.',
+    'Return JSON only: {"findings":[{"field":"process","value":"...","location":"..."}],"processMissing":[],"requiredDocuments":[{"scope":"bachelor","stage":"application","code":"diploma","name":"...","location":"..."}],"documentNotes":[{"scope":"all","stage":"application","value":"...","location":"..."}],"calendar":[{"term":"...","opensOn":"","deadline":"","deadlineTime":"","timeZone":"","notes":"","location":"..."}],"grades":[{"level":"bachelor","qualification":"","minimum":"","scale":"","location":"..."}],"ages":[{"level":"bachelor","minimum":"","maximum":"","gap":"","unrestricted":false,"location":"..."}],"exams":[{"exam":"other","name":"...","minimum":"","location":"..."}],"languageExams":[{"exam":"other","name":"...","minimum":"","sectionScores":"","location":"..."}],"languageConditions":[{"value":"...","location":"..."}],"fees":[{"field":"enrollmentFee","title":"...","amount":"","currency":"","due":"","location":"..."}],"excludedCountryCodes":[],"programmes":[]}. Emit empty arrays for categories without evidence. The example is a schema, not evidence.',
   ].join("\n");
   if (text !== undefined) return [{ type: "text", text: instructions }, { type: "text", text }];
   if (mime === partnerIntakeTypes.pdf || mime === partnerIntakeTypes.png || mime === partnerIntakeTypes.jpg) {
@@ -174,4 +176,13 @@ export function parsePartnerIntakeAnalysis(output: string, pages?: number) {
 
 export function parsePartnerIntakeResult(output: string, pages?: number) {
   return parsePartnerIntakeAnalysis(output, pages).findings;
+}
+
+export function missingPartnerFeeFields(analysis: ReturnType<typeof parsePartnerIntakeAnalysis>) {
+  return [...new Set(analysis.findings.flatMap(finding => {
+    const fee = partnerFeeField.safeParse(finding.field);
+    if (!fee.success || analysis.fees?.some(row => row.field === fee.data && row.title && row.amount !== "" &&
+      (row.currency || Number(row.amount) === 0))) return [];
+    return [fee.data];
+  }))];
 }

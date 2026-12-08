@@ -17,9 +17,10 @@ export const partnerRequiredDocument = z.strictObject({
   code: z.enum(partnerDocumentCodes).optional(),
   name: z.string().trim().min(1).max(100),
 });
+export const partnerDocumentNotesLimit = 800;
 const partnerLevelChecklist = z.strictObject({
   documents: z.array(partnerRequiredDocument).max(12),
-  notes: z.string().trim().max(250),
+  notes: z.string().trim().max(partnerDocumentNotesLimit),
   notOffered: z.boolean(),
 });
 export const partnerDocumentChecklist = z.strictObject({ bachelor: partnerLevelChecklist, master: partnerLevelChecklist });
@@ -248,7 +249,7 @@ export type PartnerIntakeView = {
   programs?: PartnerProgramRow[];
   details?: PartnerIntakeDetails;
   suggestedDocuments?: (PartnerRequiredDocument & { scope: z.infer<typeof partnerDocumentScope>; stage?: z.infer<typeof partnerDocumentStage>; documentId: string })[];
-  suggestedDocumentNotes?: { scope: z.infer<typeof partnerDocumentScope>; value: string; documentId: string }[];
+  suggestedDocumentNotes?: { scope: z.infer<typeof partnerDocumentScope>; stage?: z.infer<typeof partnerDocumentStage>; value: string; documentId: string }[];
   suggestedCalendar?: (PartnerCalendarRow & { documentId: string })[];
   suggestedGrades?: (PartnerGradeRule & { level: z.infer<typeof partnerStudyLevel>; documentId: string })[];
   suggestedAges?: (PartnerAgeRule & { level: z.infer<typeof partnerStudyLevel>; documentId: string })[];

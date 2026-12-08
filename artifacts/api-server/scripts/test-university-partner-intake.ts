@@ -4,7 +4,7 @@ import { test } from "node:test";
 import archiver from "archiver";
 import XLSX from "xlsx";
 import { applyPartnerProgramEdits, partnerDetailsComplete } from "@workspace/api-zod/university-partner-intake";
-import { buildPartnerIntakeBlocks, incompletePartnerProcess, parsePartnerIntakeAnalysis, parsePartnerIntakeResult, partnerIntakeDocumentPrefix, partnerIntakeView, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
+import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, parsePartnerIntakeResult, partnerIntakeDocumentPrefix, partnerIntakeView, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../src/lib/universityPartnerOffice";
 import { projectPartnerPrograms, readPartnerProgramSheets } from "../src/lib/universityPartnerPrograms";
 
@@ -103,13 +103,13 @@ test("separate admissions facts remain usable without inventing dates or losing 
   const documentId = "00000000-0000-4000-8000-000000000001";
   const location = "Word section";
   const { findings, ...analysis } = parsePartnerIntakeAnalysis(JSON.stringify({
-    findings: ["The registration fee is non-refundable after refusal.", "Tuition is refundable on written request before classes begin."]
-      .map(value => ({ field: "refunds", value, location })),
+    findings: [...["The registration fee is non-refundable after refusal.", "Tuition is refundable on written request before classes begin."]
+      .map(value => ({ field: "refunds", value, location })), { field: "enrollmentFee", value: "Pay the EUR 300 registration fee after invoice.", location }],
     requiredDocuments: [
       { scope: "master", stage: "application", code: "diploma", name: "Bachelor’s diploma", location },
       { scope: "master", stage: "after_offer", name: "Signed study agreement", location },
     ],
-    documentNotes: [{ scope: "all", value: "Send notarised translations with originals.", location }],
+    documentNotes: [{ scope: "all", stage: "application", value: "Send notarised translations with originals.", location }],
     languageConditions: [{ value: "Use a medium-of-instruction letter if prior education was in English.", location }],
     calendar: [{ term: "Autumn", opensOn: "", deadline: "", deadlineTime: "", timeZone: "", notes: "15 August deadline for applicants abroad.", location }],
   }));
@@ -118,12 +118,14 @@ test("separate admissions facts remain usable without inventing dates or losing 
     document: { name: "admissions.docx", bytes: 10, key: "private/fixture", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
     baseline: JSON.stringify({ findings, state: "read" }), partnerAnalysis: analysis,
   } }, null);
-  assert.deepEqual(view.findings.refunds?.map(row => row.value), [findings.map(row => row.value).join("\n")]);
+  assert.deepEqual(view.findings.refunds?.map(row => row.value), [findings.filter(row => row.field === "refunds").map(row => row.value).join("\n")]);
   assert.deepEqual(view.suggestedDocuments?.map(row => row.stage), ["application", "after_offer"]);
-  assert.deepEqual(view.suggestedDocumentNotes?.[0], { scope: "all", value: "Send notarised translations with originals.", documentId });
+  assert.deepEqual(view.suggestedDocumentNotes?.[0], { scope: "all", stage: "application", value: "Send notarised translations with originals.", documentId });
   assert.equal(view.suggestedLanguageConditions?.[0].documentId, documentId);
   assert.equal(view.suggestedCalendar?.[0].notes, "15 August deadline for applicants abroad.");
   assert.equal(view.suggestedCalendar?.[0].deadline, "");
+  assert.deepEqual(missingPartnerFeeFields({ findings, ...analysis }), ["enrollmentFee"]);
+  assert.deepEqual(missingPartnerFeeFields({ findings, ...analysis, fees: [{ field: "enrollmentFee", title: "Registration fee", amount: "300", currency: "EUR", due: "After invoice", location }] }), []);
 });
 
 test("incomplete intake dates, out-of-scale grades and invalid age ranges cannot complete the structured fields", () => {

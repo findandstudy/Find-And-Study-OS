@@ -72,6 +72,19 @@ export function PartnerDocumentIntake() {
   const sent = Boolean(data?.submittedAt);
   const names = new Map(docs.map(file => [file.id, file.name]));
   const findings = data?.findings ?? {};
+  const structuredDrafts: Partial<Record<PartnerIntakeField, boolean>> = {
+    requiredDocuments: Boolean(data?.suggestedDocuments?.some(item => !item.stage || item.stage === "application") ||
+      data?.suggestedDocumentNotes?.some(item => item.stage === "application")),
+    calendar: Boolean(data?.suggestedCalendar?.length),
+    minimumGrade: Boolean(data?.suggestedGrades?.length),
+    ageLimit: Boolean(data?.suggestedAges?.length),
+    academicExams: Boolean(data?.suggestedExams?.length),
+    languageScores: Boolean(data?.suggestedLanguageExams?.length || data?.suggestedLanguageConditions?.length),
+    excludedNationalities: Boolean(data?.suggestedNationalities?.length),
+    applicationFee: data?.suggestedFees?.some(fee => fee.field === "applicationFee"),
+    enrollmentFee: data?.suggestedFees?.some(fee => fee.field === "enrollmentFee"),
+    deposit: data?.suggestedFees?.some(fee => fee.field === "deposit"),
+  };
   const currentFields = steps[progress.step].fields;
   const field = activeField && currentFields.includes(activeField) ? activeField : currentFields.find(item => !confirmed.includes(item)) ?? currentFields[0];
   const fraction = (step: Step) => Math.round(steps[step].fields.filter(item => confirmed.includes(item)).length * 100 / steps[step].fields.length);
@@ -290,7 +303,7 @@ export function PartnerDocumentIntake() {
               {partnerIntakeFields.map(item => {
                 const owner = partnerIntakeSteps.find(step => steps[step].fields.includes(item))!;
                 const proposals = findings[item] ?? [];
-                const fromDocuments = proposals.some(option => !option.missing?.length);
+                const fromDocuments = structuredDrafts[item] || proposals.some(option => !option.missing?.length);
                 return <div key={item} className="flex items-start justify-between gap-3 rounded-lg border p-3 text-sm">
                   <div className="min-w-0"><p className="font-medium">{partnerIntakeFieldTitle(item, tr)}</p>
                     {confirmed.includes(item) ? <p className="whitespace-pre-line break-words text-muted-foreground">{answers[item]}</p> :

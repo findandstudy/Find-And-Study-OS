@@ -71,7 +71,8 @@ try {
           draft.suggestedDocuments = [{ scope: "bachelor", code: "diploma", name: "School diploma", stage: "application", documentId: id },
             { scope: "master", code: "transcript", name: "University transcript", stage: "application", documentId: id },
             { scope: "all", name: "Signed study agreement", stage: "after_offer", documentId: id }];
-          draft.suggestedDocumentNotes = [{ scope: "all", value: "Send notarised translations with originals.", documentId: id }];
+          draft.suggestedDocumentNotes = [{ scope: "all", stage: "application", value: "Send notarised translations with originals.", documentId: id },
+            { scope: "all", stage: "visa_and_arrival", value: "Bring originals to the visa appointment.", documentId: id }];
           draft.suggestedCalendar = [{ term: "Autumn 2029", opensOn: "2029-02-01", deadline: "2029-06-15", deadlineTime: "", timeZone: "Europe/Riga", notes: "For applicants abroad", documentId: id }];
           draft.suggestedLanguageExams = [{ exam: "IELTS Academic", name: "", minimum: "6.5", sectionScores: "", documentId: id }];
           draft.suggestedLanguageConditions = [{ value: "Accept a letter confirming previous education in English.", documentId: id }];
@@ -155,6 +156,7 @@ try {
     assert.equal(await page.getByRole("checkbox", { name: "Signed study agreement" }).count(), 0);
     await page.getByText(tr ? "İleriki aşamalarda istenen belgeler" : "Documents required later", { exact: true }).click();
     await page.getByText("Signed study agreement", { exact: true }).waitFor();
+    await page.getByText("Bring originals to the visa appointment.", { exact: true }).waitFor();
     await confirm().click();
     await button("partnerIntake.addIntake").click();
     await label("partnerIntake.term").last().fill("Spring 2030");

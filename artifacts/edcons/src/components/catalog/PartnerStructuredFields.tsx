@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { EXAM_DEFAULTS, scoreValid } from "@workspace/api-zod/exams";
 import {
-  partnerAcademicExam, partnerAgeRule, partnerCalendarLimit, partnerCalendarRow, partnerDocumentCodes, partnerDocumentLevels, partnerExamChoices,
+  partnerAcademicExam, partnerAgeRule, partnerCalendarLimit, partnerCalendarRow, partnerDocumentCodes, partnerDocumentLevels, partnerDocumentNotesLimit, partnerExamChoices,
   partnerDetailsComplete, partnerFeeFields, partnerIntakeValue, partnerStudyLevels, type PartnerAgeRule, type PartnerCalendarRow, type PartnerDocumentChecklist,
   type PartnerFeeField, type PartnerFeeRow, type PartnerGradeRule, type PartnerIntakeDetails, type PartnerIntakeField, type PartnerLanguageExam,
   type PartnerProgramRow, type PartnerRequiredDocument,
@@ -75,12 +75,16 @@ function Checklist({ props }: { props: Props }) {
   const { t, data, details, update, disabled, locale } = props;
   const ai = (data.suggestedDocuments ?? []).filter(item => !item.stage || item.stage === "application");
   const later = (data.suggestedDocuments ?? []).filter(item => item.stage && item.stage !== "application");
+  const preparationNotes = data.suggestedDocumentNotes ?? [];
+  const laterNotes = preparationNotes.filter(item => item.stage && item.stage !== "application");
+  const laterStageLabel = (stage: string | undefined) => stage === "after_offer" ?
+    (locale === "tr" ? "Teklif sonrası" : "After offer") : (locale === "tr" ? "Vize ve varış" : "Visa and arrival");
   const key = (item: PartnerRequiredDocument) => `${item.code ?? ""}:${comparable(item.name)}`;
   const suggested = (level: typeof partnerDocumentLevels[number]) => ai.filter(item => item.scope === level || item.scope === "all");
   const suggestedNotes = (level: typeof partnerDocumentLevels[number]) => {
-    const notes = distinct((data.suggestedDocumentNotes ?? []).filter(item => item.scope === level || item.scope === "all"),
+    const notes = distinct(preparationNotes.filter(item => item.stage === "application" && (item.scope === level || item.scope === "all")),
       item => comparable(item.value)).map(item => item.value).join("\n");
-    return notes.length <= 250 ? notes : "";
+    return notes.length <= partnerDocumentNotesLimit ? notes : "";
   };
   const initial = (level: typeof partnerDocumentLevels[number]) => ({
     documents: distinct(suggested(level).map(({ code, name }) => ({ code, name })), key).slice(0, 12), notes: suggestedNotes(level), notOffered: false,
@@ -117,19 +121,22 @@ function Checklist({ props }: { props: Props }) {
               setCustom({ ...custom, [level]: "" });
             }}>{t("common.add")}</Add>
           </div>
-          <Field label={t("partnerIntake.certificationNotes")}><Textarea rows={2} maxLength={250} value={part.notes} onChange={event => set(level, { ...part, notes: event.target.value })} /></Field>
+          <Field label={t("partnerIntake.certificationNotes")}><Textarea rows={3} maxLength={partnerDocumentNotesLimit} value={part.notes} onChange={event => set(level, { ...part, notes: event.target.value })} /></Field>
           {!part.notes && note && <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => set(level, { ...part, notes: note })}>
             {locale === "tr" ? "Belgedeki hazırlık notlarını ekle" : "Add preparation notes from documents"}</Button>}
         </>}
       </fieldset>;
     })}</div>
-    {later.length > 0 && <details className={rowClass}>
+    {(later.length > 0 || laterNotes.length > 0) && <details className={rowClass}>
       <summary className="cursor-pointer text-sm font-semibold">{locale === "tr" ? "İleriki aşamalarda istenen belgeler" : "Documents required later"}</summary>
       <ul className="list-disc space-y-2 ps-5 text-sm">{distinct(later, item => `${item.stage}:${item.scope}:${key(item)}`).map(item =>
         <li key={`${item.stage}:${item.scope}:${key(item)}`}>
           <div>{item.name}</div>
-          <span className="text-xs text-muted-foreground">{item.stage === "after_offer" ? (locale === "tr" ? "Teklif sonrası" : "After offer") :
-            (locale === "tr" ? "Vize ve varış" : "Visa and arrival")} · {data.documents.find(file => file.id === item.documentId)?.name}</span>
+          <span className="text-xs text-muted-foreground">{laterStageLabel(item.stage)} · {data.documents.find(file => file.id === item.documentId)?.name}</span>
+        </li>)}{distinct(laterNotes, item => `${item.stage}:${comparable(item.value)}`).map(item =>
+        <li key={`${item.stage}:${comparable(item.value)}`}>
+          <div>{item.value}</div>
+          <span className="text-xs text-muted-foreground">{laterStageLabel(item.stage)} · {data.documents.find(file => file.id === item.documentId)?.name}</span>
         </li>)}</ul>
     </details>}
     <Confirm props={props} patch={{ checklist: chosen }} answer={answer} />
