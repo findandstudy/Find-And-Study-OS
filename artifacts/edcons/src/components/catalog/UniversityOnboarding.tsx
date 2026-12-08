@@ -158,7 +158,7 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
   });
   const [modal, setModal] = useState<"request" | "publish" | "excel" | "import" | null>(null);
   const [partnerAction, setPartnerAction] = useState<"approve" | "publish">();
-  const [audienceLocale, setAudienceLocale] = useState<"en" | "tr">(lang === "tr" ? "tr" : "en");
+  const [preferredAudienceLocale, setAudienceLocale] = useState<"en" | "tr">();
   const [preparingAudience, setPreparingAudience] = useState(false);
   const [publishRevision, setPublishRevision] = useState<number>();
   const [chosen, setChosen] = useState<string[]>([]);
@@ -180,6 +180,10 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
   const [setupSearch, setSetupSearch] = useState("");
   const [setupResult, setSetupResult] = useState<number>();
   const data = query.data;
+  const panelLocale = lang === "tr" ? "tr" : "en";
+  const fallbackLocale = panelLocale === "tr" ? "en" : "tr";
+  const audienceLocale = preferredAudienceLocale ??
+    (data?.audienceDrafts?.[fallbackLocale] && !data.audienceDrafts[panelLocale] ? fallbackLocale : panelLocale);
   const audienceDraft = data?.audienceDrafts?.[audienceLocale];
   const fields = data?.fields ?? [];
   const ready = fields.filter(field => field.status === "confirmed" || field.status === "approved").length;

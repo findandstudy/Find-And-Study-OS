@@ -26,7 +26,7 @@ export function PartnerAudiencePreview({ draft, locale, setLocale, tr, universit
     if (!draft) return;
     const sections = partnerIntakeFields.flatMap(field => {
       const items = draft[audience][field];
-      return items?.length ? [`${title(field)}\n${items.map(item => "- " + item).join("\n")}`] : [];
+      return items?.length ? [`${title(field)}\n${items.map((item, index) => (field === "process" ? `${index + 1}. ` : "- ") + item).join("\n")}`] : [];
     });
     try {
       await navigator.clipboard.writeText([universityName, ...sections].join("\n\n"));
@@ -63,11 +63,12 @@ export function PartnerAudiencePreview({ draft, locale, setLocale, tr, universit
           <div lang={locale} className="grid gap-3 lg:grid-cols-2">{partnerIntakeFields.map(field => {
             const items = draft[audience][field];
             if (!items?.length) return null;
+            const List = field === "process" ? "ol" : "ul";
             return <div key={field} className="min-w-0 rounded-lg border bg-card p-3 text-sm">
               <p className="font-semibold">{title(field)}</p>
-              <ul className="mt-1 space-y-1.5 ps-5 list-disc">
+              <List className={"mt-1 space-y-1.5 ps-5 " + (field === "process" ? "list-decimal" : "list-disc")}>
                 {items.map((item, index) => <li key={index} className="whitespace-pre-line break-words">{item}</li>)}
-              </ul>
+              </List>
             </div>;
           })}</div>
         </TabsContent>)}
