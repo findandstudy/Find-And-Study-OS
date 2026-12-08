@@ -4,11 +4,12 @@ import rateLimit from "express-rate-limit";
 import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, gte, sql } from "drizzle-orm";
 import { z } from "zod/v4";
 import XLSX from "xlsx";
-import { db, catalogOptionsTable, countriesTable, programsTable, universityApplicationPeriodsTable, universityContractsTable, universitiesTable, universityOnboardingTable, type UniversityOnboardingEntry } from "@workspace/db";
+import { db, catalogOptionsTable, countriesTable, programDocumentRequirementsTable, programsTable, universityApplicationPeriodsTable, universityContractsTable, universitiesTable, universityOnboardingTable, type UniversityOnboardingEntry } from "@workspace/db";
 import { partnerAudienceLocale, partnerDetailsComplete, partnerDocumentKind, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeUploadTypes, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
 import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, partnerIntakeAnalysisRevision, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeProgressKey, partnerIntakeVersion, partnerIntakeView, recoverPartnerWordLanguageDocument, sameIntakeFinding, storedPartnerIntakeDocument } from "../lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../lib/universityPartnerOffice";
 import { parsePartnerAudienceDraft, partnerAudienceBlocks, partnerAudienceDraftKey, partnerAudienceEvidence, storedPartnerAudienceDrafts } from "../lib/universityPartnerAudience";
+import { previewPartnerCatalog } from "../lib/universityPartnerCatalogPreview";
 import { parsePartnerProgramMapping, partnerProgramMappingBlocks, projectPartnerPrograms, readPartnerProgramSheets } from "../lib/universityPartnerPrograms";
 import { gradeRule } from "@workspace/api-zod/grades";
 import { examRule } from "@workspace/api-zod/exams";
@@ -574,6 +575,51 @@ router.post(protectedPath + "/partner-intake/approve", endpoint(async (req, res)
     await audit(tx, ctx.actor.id, ctx.universityId, "university_partner_intake_approved", Object.keys(view.answers).length);
   });
   res.status(204).end();
+}));
+
+router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (req, res) => {
+  check(isStagingOnboardingDocumentAiEnabled(process.env), 404, "ONBOARDING_NOT_FOUND");
+  const preview = await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, true, false);
+    check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
+    const row = ctx.row;
+    check(row?.submittedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
+    const view = partnerIntakeView(row.entries, row.submittedAt);
+    check(view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
+
+    const [school] = await tx.select({ name: universitiesTable.name, nationalityExclusions: universitiesTable.nationalityExclusions,
+      defaultLanguageRequirements: universitiesTable.defaultLanguageRequirements })
+      .from(universitiesTable).where(eq(universitiesTable.id, ctx.universityId));
+    check(school, 404, "ONBOARDING_NOT_FOUND");
+    const programs = await tx.select({
+      id: programsTable.id, name: programsTable.name, degree: programsTable.degree, language: programsTable.language,
+      currency: programsTable.currency, requiredEducationLevel: programsTable.requiredEducationLevel,
+      minGradeValue: programsTable.minGradeValue, gradeScale: programsTable.gradeScale, requirements: programsTable.requirements,
+      satRequirement: programsTable.satRequirement, applicationFee: programsTable.applicationFee, enrollmentFee: programsTable.enrollmentFee,
+      depositFee: programsTable.depositFee, refundProcess: programsTable.refundProcess,
+    }).from(programsTable).where(and(eq(programsTable.universityId, ctx.universityId), eq(programsTable.isActive, true)))
+      .orderBy(asc(programsTable.id)).limit(ONBOARDING_MAX_PROGRAMS + 1);
+    const periods = await tx.select({
+      termName: universityApplicationPeriodsTable.termName, campusName: universityApplicationPeriodsTable.campusName,
+      applicationsOpenAt: universityApplicationPeriodsTable.applicationsOpenAt,
+      applicationDeadlineAt: universityApplicationPeriodsTable.applicationDeadlineAt, sourceTimezone: universityApplicationPeriodsTable.sourceTimezone,
+    }).from(universityApplicationPeriodsTable).where(and(eq(universityApplicationPeriodsTable.universityId, ctx.universityId),
+      eq(universityApplicationPeriodsTable.academicYear, ctx.academicYear), eq(universityApplicationPeriodsTable.isActive, true)))
+      .orderBy(asc(universityApplicationPeriodsTable.id)).limit(ONBOARDING_MAX_PERIODS + 1);
+    const options = await tx.select({ id: catalogOptionsTable.id, category: catalogOptionsTable.category, value: catalogOptionsTable.value,
+      metadata: catalogOptionsTable.metadata }).from(catalogOptionsTable)
+      .where(and(eq(catalogOptionsTable.isActive, true), inArray(catalogOptionsTable.category, ["exams", "grading_systems"]))).limit(501);
+    check(programs.length <= ONBOARDING_MAX_PROGRAMS && periods.length <= ONBOARDING_MAX_PERIODS && options.length <= 500, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+    const maxDocumentRows = ONBOARDING_MAX_PROGRAMS * 30;
+    const documents = programs.length ? await tx.select({ programId: programDocumentRequirementsTable.programId,
+      documentType: programDocumentRequirementsTable.documentType, mandatory: programDocumentRequirementsTable.mandatory })
+      .from(programDocumentRequirementsTable).where(inArray(programDocumentRequirementsTable.programId, programs.map(program => program.id)))
+      .orderBy(asc(programDocumentRequirementsTable.sortOrder), asc(programDocumentRequirementsTable.documentType)).limit(maxDocumentRows + 1) : [];
+    check(documents.length <= maxDocumentRows, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+    return previewPartnerCatalog({ school, academicYear: ctx.academicYear, revision: row.revision,
+      published: Boolean(row.publishedAt), view, programs, periods, options, documents });
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
+  res.json(preview);
 }));
 
 router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res) => {

@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { EXAM_DEFAULTS } from "@workspace/api-zod/exams";
+import { GRADE_DEFAULTS } from "@workspace/api-zod/grades";
+import type { PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
+import { previewPartnerCatalog } from "../src/lib/universityPartnerCatalogPreview";
+
+const documentId = "33b09051-1b9b-4e4f-99fe-cf0c12345678";
+const document = { documentId };
+const school = { name: "TEST — University information", nationalityExclusions: null, defaultLanguageRequirements: [] };
+const programme = (id: number, name: string, degree: string, currency = "EUR") => ({
+  id, name, degree, currency, language: "English", requiredEducationLevel: null, minGradeValue: null, gradeScale: null,
+  requirements: null, satRequirement: null, applicationFee: null, enrollmentFee: null, depositFee: null, refundProcess: null,
+});
+const options = [
+  ...EXAM_DEFAULTS.map((exam, id) => ({ ...exam, id, category: "exams" })),
+  ...GRADE_DEFAULTS.map((grade, id) => ({ ...grade, id, category: "grading_systems" })),
+];
+const view: PartnerIntakeView = {
+  answers: { deposit: "29 EUR", applicationFee: "17 EUR" },
+  details: { nationalities: { codes: ["DZ"], notes: "staging test", none: false },
+    fees: { deposit: { none: false, rows: [{ title: "Deposit", amount: "29", currency: "EUR", due: "" }] } } },
+  submittedAt: "2026-12-08T00:00:00Z", reviewedAt: "2026-12-08T01:00:00Z",
+  documents: [{ id: documentId, name: "University guide.docx", bytes: 12, state: "read" }],
+  findings: { calendar: [{ ...document, value: "Fall, 1 August. Winter, 15 October. Applicants living outside Latvia." }],
+    refunds: [{ ...document, value: "Tuition refunds may be requested before study starts." }] },
+  suggestedDocuments: [
+    { ...document, scope: "bachelor", stage: "application", code: "passport", name: "Passport copy" },
+    { ...document, scope: "master", stage: "application", code: "cv", name: "CV" },
+    { ...document, scope: "all", stage: "visa_and_arrival", name: "Insurance" },
+  ],
+  suggestedGrades: [
+    { ...document, level: "bachelor", qualification: "High school diploma", minimum: "60", scale: "100" },
+    { ...document, level: "master", qualification: "Bachelor’s degree", minimum: "60%", scale: "%" },
+  ],
+  suggestedLanguageExams: [
+    { ...document, exam: "TOEFL iBT", name: "TOEFL iBT", minimum: "72", sectionScores: "" },
+    { ...document, exam: "IELTS", name: "IELTS", minimum: "5.5–6.0", sectionScores: "" },
+  ],
+  suggestedLanguageConditions: [{ ...document, value: "A letter confirming English as the medium of instruction may qualify." }],
+  suggestedFees: [{ ...document, field: "enrollmentFee", title: "Registration", amount: "300", currency: "EUR", due: "After invoice" }],
+};
+
+test("the approved test projection preserves source, scope, and eligibility uncertainty", () => {
+  const preview = previewPartnerCatalog({ school, academicYear: 2032, revision: 2, published: false, view, options,
+    programs: [programme(1, "Business", "Bachelor"), programme(2, "Business", "Master", "USD")], periods: [],
+    documents: [{ programId: 1, documentType: "transcript", mandatory: true }] });
+  const bachelor = preview.changes.find(row => row.field === "requiredDocuments" && row.level === "bachelor")!;
+  assert.deepEqual(bachelor.current, [{ values: ["transcript (*)"], programIds: [1] }]);
+  assert.deepEqual(bachelor.proposed, ["Passport copy"]);
+  assert.deepEqual(bachelor.sources, ["University guide.docx"]);
+  assert.ok(preview.changes.some(row => row.target === "programNotes" && row.proposed.includes("Insurance")));
+  const grade = preview.changes.find(row => row.field === "minimumGrade" && row.level === "master")!;
+  assert.deepEqual(grade.current[0].programIds, [2]);
+  assert.deepEqual(grade.reasons, ["officialSource"]);
+  assert.ok(preview.changes.find(row => row.field === "calendar")?.reasons.includes("calendarDetails"));
+  const language = preview.changes.find(row => row.field === "languageScores")!;
+  assert.ok(language.proposed.some(value => value.includes("72 / 120")));
+  assert.ok(language.reasons.includes("examScale") && language.reasons.includes("languageAlternative"));
+  const registration = preview.changes.find(row => row.field === "enrollmentFee")!;
+  assert.ok(registration.proposed.some(value => value.includes("300 EUR")));
+  assert.ok(registration.reasons.includes("feeCurrency"));
+  for (const field of ["applicationFee", "deposit", "excludedNationalities"]) {
+    assert.equal(preview.changes.find(row => row.field === field)?.status, "missing");
+  }
+});
+
+test("programme matching requires a readable, unique and complete identity", () => {
+  const preview = previewPartnerCatalog({ school, academicYear: 2032, revision: 2, published: false, options,
+    programs: [programme(1, "Business", "Bachelor"), programme(2, "C++", "Master")], periods: [], documents: [],
+    view: { ...view, programs: [
+      { id: documentId + ":1:1", values: { name: "Business", degree: "Bachelor", language: "English" }, issues: [] },
+      { id: documentId + ":1:2", values: { name: "Business", degree: "Bachelor’s degree", language: "English" }, issues: [] },
+      { id: documentId + ":1:3", values: { name: "C", degree: "Master", language: "English" }, issues: [] },
+      { id: documentId + ":1:4", values: { name: "C++", degree: "Master", language: "English" }, issues: [] },
+    ] } });
+  assert.deepEqual(preview.packagePrograms, { matched: 1, unresolved: 3 });
+});

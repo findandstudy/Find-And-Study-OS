@@ -2,6 +2,7 @@ import { partnerIntakeFields, type PartnerAudienceDrafts, type PartnerIntakeView
 import { PartnerDocumentIntake, partnerIntakeFieldTitle } from "./PartnerDocumentIntake";
 import { partnerProgramWarnings } from "./PartnerIntakeExtras";
 import { PartnerAudiencePreview } from "./PartnerAudiencePreview";
+import { PartnerCatalogPreview } from "./PartnerCatalogPreview";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Banknote, Check, CircleCheck, ClipboardCheck, FileSpreadsheet, FileText, GraduationCap, Link2, Save, Sparkles, Upload } from "lucide-react";
@@ -349,6 +350,7 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
             {data.canReviewPartnerIntake && data.partnerIntake.submittedAt && !data.partnerIntake.reviewedAt &&
               <Button size="sm" disabled={busy} onClick={() => setPartnerAction("approve")}><Check className="size-4" />{lang === "tr" ? "Paketi onayla" : "Approve package"}</Button>}
             {data.canReviewPartnerIntake && data.partnerIntake.reviewedAt && <>
+              {data.audienceDraftEnabled && <PartnerCatalogPreview path={path} revision={data.revision} tr={lang === "tr"} />}
               <Button variant="outline" size="sm" disabled={busy} onClick={() => void download(undefined, true)}><FileSpreadsheet className="size-4" />{lang === "tr" ? "Onaylı Excel’i indir" : "Download approved Excel"}</Button>
               {!data.publishedAt && <Button size="sm" disabled={busy || data.audienceDraftEnabled && !audienceDraft?.student.process?.length}
                 onClick={() => setPartnerAction("publish")}>{lang === "tr" ? "Genel bilgileri yayımla" : "Publish general information"}</Button>}

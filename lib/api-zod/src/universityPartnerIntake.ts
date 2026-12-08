@@ -280,3 +280,31 @@ export type PartnerIntakeView = {
   suggestedFees?: (PartnerFeeRow & { field: PartnerFeeField; documentId: string })[];
   reviewedAt?: string;
 };
+
+export type PartnerCatalogField = Exclude<PartnerIntakeField, "process" | "ageLimit">;
+export type PartnerCatalogReviewReason = "missingEvidence" | "noProgram" | "officialSource" | "policyScope" |
+  "invalidGrade" | "examScale" | "languageAlternative" | "calendarDetails" | "calendarMatch" |
+  "feeCurrency" | "feeVariants" | "programException" | "documentConditions" | "sourceConflict";
+export type PartnerCatalogTarget = "programDocuments" | "programAdmission" | "programNotes" | "universityLanguage" |
+  "universityNationality" | "universityCalendar" | "programFees";
+export type PartnerCatalogChange = {
+  field: PartnerCatalogField;
+  target: PartnerCatalogTarget;
+  level?: PartnerDocumentLevel;
+  label?: string;
+  current: { values: string[]; programIds?: number[] }[];
+  proposed: string[];
+  sources: string[];
+  status: "proposed" | "review" | "missing" | "unchanged";
+  reasons: PartnerCatalogReviewReason[];
+};
+export type PartnerCatalogPreview = {
+  university: string;
+  academicYear: number;
+  revision: number;
+  published: boolean;
+  documentEvidenceOnly: boolean;
+  programs: { id: number; name: string; degree: string | null; language: string | null }[];
+  packagePrograms: { matched: number; unresolved: number };
+  changes: PartnerCatalogChange[];
+};
