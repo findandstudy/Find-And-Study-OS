@@ -522,8 +522,10 @@ function InboxTab() {
   const canDeleteConversations = ["super_admin", "admin"].includes(user?.role || "");
   const { toast } = useToast();
   const [, setLocation] = useLocation();
-  const [tab, setTab] = useState<InboxTabKey>(() => readPinnedInboxTab() ?? "mine");
   const [pinnedTab, setPinnedTab] = useState<InboxTabKey | null>(() => readPinnedInboxTab());
+  // Old pinned person filters still open the same view, with one initial query.
+  const initialTab = pinnedTab ?? "mine";
+  const [tab, setTab] = useState<InboxTabKey>(initialTab === "mine" || initialTab === "unassigned" ? "all" : initialTab);
   const [listWidth, setListWidth] = useState<number>(() => readInboxListWidth());
   const listResizeCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -542,17 +544,15 @@ function InboxTab() {
   const [debouncedInboxSearch, setDebouncedInboxSearch] = useState("");
   const [assignedStaffId, setAssignedStaffId] = useState<number | null>(null);
   const [filterAccountId, setFilterAccountId] = useState("");
-  const [assignmentMode, setAssignmentMode] = useState<"all" | "mine" | "unassigned">("all");
+  const [assignmentMode, setAssignmentMode] = useState<"all" | "mine" | "unassigned">(
+    initialTab === "mine" || initialTab === "unassigned" ? initialTab : "all",
+  );
   const [providerBlockEnabled, setProviderBlockEnabled] = useState(false);
   const [staffInboxFeatures, setStaffInboxFeatures] = useState<StaffInboxFeatures>();
   const [snoozedOnly, setSnoozedOnly] = useState(false);
   const [nextWakeAt, setNextWakeAt] = useState<string | null>(null);
   const [staffAssistRefresh, setStaffAssistRefresh] = useState(0);
   const showSnoozed = Boolean(staffInboxFeatures?.snooze) && tab !== "archived" && snoozedOnly;
-  useEffect(() => {
-    // Preserve old pinned "mine/unassigned" preferences in the new person filter.
-    if (tab === "mine" || tab === "unassigned") { setAssignmentMode(tab); setAssignedStaffId(null); setTab("all"); }
-  }, [tab]);
   const [filterAccounts, setFilterAccounts] = useState<{ id: number; channel: string; displayName: string; isActive: boolean }[]>([]);
   const [filterAccountsFailed, setFilterAccountsFailed] = useState(false);
   useEffect(() => {
@@ -568,12 +568,13 @@ function InboxTab() {
   const [inboxStaffLoading, setInboxStaffLoading] = useState(true);
   const [convs, setConvs] = useState<InboxConversation[]>([]);
   const [loading, setLoading] = useState(true);
+  const [inboxLoadFailed, setInboxLoadFailed] = useState(false);
   const [loadingMoreConversations, setLoadingMoreConversations] = useState(false);
   const [hasMoreConversations, setHasMoreConversations] = useState(false);
   const inboxCursorRef = useRef<string | null>(null);
   const inboxFilterKeyRef = useRef<string | null>(null);
-  const inboxAppendInFlightRef = useRef(false);
-  const inboxRequestSequenceRef = useRef(0);
+  const inboxRequestRef = useRef<{ kind: "load" | "refresh" | "append"; controller: AbortController } | null>(null);
+  const inboxRefreshPendingRef = useRef(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [detail, setDetail] = useState<InboxConversationDetailResponse | null>(null);
   const staffAssist = useStaffInboxDetails(selectedId, staffInboxFeatures,
@@ -832,37 +833,57 @@ function InboxTab() {
       ? "stale"
       : liveStatus;
 
-  const fetchInbox = useCallback(async (options?: { background?: boolean; append?: boolean }) => {
+  const replaceBackgroundPage = showSnoozed || activeSortOrder === "waiting"
+    || (Boolean(staffInboxFeatures?.waiting || staffInboxFeatures?.urgency) && (tab === "unanswered" || tab === "awaiting"));
+  const fetchInbox = useCallback(async (options?: { background?: boolean; append?: boolean }): Promise<void> => {
+    if (fetchInboxRef.current !== fetchInbox) return fetchInboxRef.current(options);
     const background = options?.background === true;
     const append = options?.append === true;
-    const replaceBackgroundPage = showSnoozed || activeSortOrder === "waiting"
-      || ((staffInboxFeatures?.waiting || staffInboxFeatures?.urgency) && (tab === "unanswered" || tab === "awaiting"));
-    if (background && inboxAppendInFlightRef.current) return;
-    const requestSequence = ++inboxRequestSequenceRef.current;
+    const kind = background ? "refresh" : append ? "append" : "load";
     const filterKey = JSON.stringify([tab, channel, activeSortOrder, showTests, debouncedInboxSearch, assignedStaffId, filterAccountId, assignmentMode, showSnoozed]);
     const queryChanged = inboxFilterKeyRef.current !== filterKey;
+    if (queryChanged && kind !== "load") return;
+
+    const previous = inboxRequestRef.current;
+    if (background && previous) {
+      // Coalesce live events while an existing request owns the list.
+      inboxRefreshPendingRef.current = true;
+      return;
+    }
+    const cursor = append ? inboxCursorRef.current : null;
+    if (append && (!cursor || (previous && previous.kind !== "refresh"))) return;
+
+    const request = { kind, controller: new AbortController() } as const;
+    inboxRequestRef.current = request;
+    if (previous) {
+      if (append) inboxRefreshPendingRef.current = true;
+      previous.controller.abort();
+    }
     if (queryChanged) {
       inboxFilterKeyRef.current = filterKey;
+      inboxRefreshPendingRef.current = false;
       inboxCursorRef.current = null;
       setSelectedIds(new Set());
       setBulkConfirm(null);
       setHasMoreConversations(false);
-      if (!background) setConvs([]);
+      setConvs([]);
     }
-    const cursor = append ? inboxCursorRef.current : null;
-    if (append && !cursor) return;
     if (append) {
-      inboxAppendInFlightRef.current = true;
       setLoadingMoreConversations(true);
     } else if (!background) {
       setLoading(true);
+      setLoadingMoreConversations(false);
+      setInboxLoadFailed(false);
     }
     try {
       const params = inboxListFilters({ tab, channel, order: activeSortOrder, showTests, search: debouncedInboxSearch, assignedToId: assignedStaffId, channelAccountId: filterAccountId, cursor, assignment: assignmentMode, snoozed: showSnoozed });
       const url = "/api/inbox/conversations?" + params.toString();
-      const res: any = await customFetch(url);
-      if (requestSequence === inboxRequestSequenceRef.current) {
-        if (!append) setNextWakeAt(typeof res?.nextWakeAt === "string" ? res.nextWakeAt : null);
+      const res: any = await customFetch(url, { signal: request.controller.signal });
+      if (inboxRequestRef.current === request) {
+        if (!append) {
+          setInboxLoadFailed(false);
+          setNextWakeAt(typeof res?.nextWakeAt === "string" ? res.nextWakeAt : null);
+        }
         const incoming = Array.isArray(res?.data) ? res.data : [];
         const responseCursor = typeof res?.nextCursor === "string" ? res.nextCursor : null;
         // A background refresh replaces only the newest page. Preserve the
@@ -894,19 +915,27 @@ function InboxTab() {
         }
       }
     } catch {
-      if (!background && !append && requestSequence === inboxRequestSequenceRef.current) setConvs([]);
+      if (kind === "load" && inboxRequestRef.current === request) setInboxLoadFailed(true);
     } finally {
-      if (append) inboxAppendInFlightRef.current = false;
-      if (requestSequence === inboxRequestSequenceRef.current) {
-        if (!background && !append) setLoading(false);
+      if (inboxRequestRef.current === request) {
+        inboxRequestRef.current = null;
+        if (kind === "load") setLoading(false);
         if (append) setLoadingMoreConversations(false);
-      } else if (append) {
-        // A filter change may supersede the append request; never leave the
-        // load-more control stuck in its busy state.
-        setLoadingMoreConversations(false);
+        if (inboxRefreshPendingRef.current) {
+          inboxRefreshPendingRef.current = false;
+          void fetchInboxRef.current({ background: true });
+        }
       }
     }
-  }, [tab, channel, activeSortOrder, showTests, debouncedInboxSearch, assignedStaffId, filterAccountId, assignmentMode, showSnoozed, staffInboxFeatures?.waiting, staffInboxFeatures?.urgency]);
+  }, [tab, channel, activeSortOrder, showTests, debouncedInboxSearch, assignedStaffId, filterAccountId, assignmentMode, showSnoozed, replaceBackgroundPage]);
+
+  const fetchInboxRef = useRef(fetchInbox);
+  useEffect(() => { fetchInboxRef.current = fetchInbox; }, [fetchInbox]);
+  useEffect(() => () => {
+    inboxRequestRef.current?.controller.abort();
+    inboxRequestRef.current = null;
+    inboxRefreshPendingRef.current = false;
+  }, []);
 
   const loadMoreConversations = useCallback(() => {
     if (!hasMoreConversations || loadingMoreConversations) return;
@@ -1024,11 +1053,9 @@ function InboxTab() {
   // every time the user switches tabs or opens a conversation.
   const selectedIdRef = useRef<number | null>(selectedId);
   const actorUserIdRef = useRef<number | null>(user?.id ?? null);
-  const fetchInboxRef = useRef(fetchInbox);
   const fetchDetailRef = useRef(fetchDetail);
   useEffect(() => { selectedIdRef.current = selectedId; }, [selectedId]);
   useEffect(() => { actorUserIdRef.current = user?.id ?? null; }, [user?.id]);
-  useEffect(() => { fetchInboxRef.current = fetchInbox; }, [fetchInbox]);
   useEffect(() => { fetchDetailRef.current = fetchDetail; }, [fetchDetail]);
 
   useEffect(() => {
@@ -2554,10 +2581,18 @@ function InboxTab() {
             )}
           </div>
           <div className="flex-1 overflow-y-auto">
+            {!loading && inboxLoadFailed && (
+              <div role="alert" className="flex flex-wrap items-center justify-center gap-2 px-4 py-5 text-sm text-muted-foreground">
+                {t("common.error")}
+                <Button size="sm" variant="outline" onClick={() => void fetchInbox()}>{t("common.retry")}</Button>
+              </div>
+            )}
             {loading ? (
-              <div className="flex items-center justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-primary" /></div>
+              <div role="status" aria-label={t("common.loading")} data-testid="inbox-list-loading" className="flex items-center justify-center py-10">
+                <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-primary" />
+              </div>
             ) : convs.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
+              !inboxLoadFailed && <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
                 <InboxIcon className="w-10 h-10 mb-2 opacity-30" />
                 <p className="text-sm">{t("messagesPage.noConversations")}</p>
               </div>
