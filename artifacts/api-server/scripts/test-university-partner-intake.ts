@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { test } from "node:test";
 import archiver from "archiver";
 import XLSX from "xlsx";
-import { applyPartnerProgramEdits, partnerDetailsComplete } from "@workspace/api-zod/university-partner-intake";
+import { applyPartnerProgramEdits, partnerDetailsComplete, partnerIntakeDetails } from "@workspace/api-zod/university-partner-intake";
 import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, parsePartnerIntakeResult, partnerIntakeDocumentPrefix, partnerIntakeView, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../src/lib/universityPartnerOffice";
 import { projectPartnerPrograms, readPartnerProgramSheets } from "../src/lib/universityPartnerPrograms";
@@ -134,6 +134,21 @@ test("incomplete intake dates, out-of-scale grades and invalid age ranges cannot
   assert.equal(partnerDetailsComplete({ ages: { master: { minimum: "40", maximum: "29", gap: "2", unrestricted: false } } }, "ageLimit"), false);
   assert.equal(partnerDetailsComplete({ ages: { master: { minimum: "", maximum: "", gap: "0", unrestricted: false } } }, "ageLimit"), true);
   assert.equal(partnerDetailsComplete({ fees: { applicationFee: { none: false, rows: [{ title: "EU", amount: "0", currency: "", due: "" }] } } }, "applicationFee"), true);
+});
+
+test("the checklist accepts new study levels and preserves Bachelor and Master drafts", () => {
+  const confirmed = { documents: [{ name: "Prior diploma" }], notes: "", notOffered: false };
+  const legacy = { checklist: { bachelor: confirmed, master: confirmed } };
+  assert.deepEqual(partnerIntakeDetails.parse(legacy), legacy);
+  assert.equal(partnerDetailsComplete(legacy, "requiredDocuments"), true);
+  const additional = partnerIntakeDetails.parse({ checklist: { ...legacy.checklist, associate: confirmed,
+    doctorate: { ...confirmed, documents: [{ name: "Research proposal" }] }, language_course: { ...confirmed, documents: [] } } });
+  assert.equal(partnerDetailsComplete(additional, "requiredDocuments"), false);
+  additional.checklist!.language_course!.documents.push({ name: "Placement form" });
+  assert.equal(partnerDetailsComplete(additional, "requiredDocuments"), true);
+  const locations = parsePartnerIntakeAnalysis(JSON.stringify({ findings: [], requiredDocuments: ["associate", "doctorate", "language_course"]
+    .map(scope => ({ scope, stage: "application", name: "Programme checklist", location: "Page 1" })) }), 1);
+  assert.deepEqual(locations.requiredDocuments.map(row => row.scope), ["associate", "doctorate", "language_course"]);
 });
 
 test("PDF page prefixes and repeated calendar entries do not discard other document findings", () => {

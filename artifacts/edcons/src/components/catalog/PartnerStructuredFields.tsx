@@ -2,15 +2,16 @@ import { useId, useState, type ReactNode } from "react";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { EXAM_DEFAULTS, scoreValid } from "@workspace/api-zod/exams";
 import {
-  partnerAcademicExam, partnerAgeRule, partnerCalendarLimit, partnerCalendarRow, partnerDocumentCodes, partnerDocumentLevels, partnerDocumentNotesLimit, partnerExamChoices,
+  partnerAcademicExam, partnerAgeRule, partnerCalendarLimit, partnerCalendarRow, partnerDocumentCodes, partnerDocumentLevel, partnerDocumentLevels, partnerDocumentNotesLimit, partnerExamChoices,
   partnerDetailsComplete, partnerFeeFields, partnerIntakeValue, partnerStudyLevels, type PartnerAgeRule, type PartnerCalendarRow, type PartnerDocumentChecklist,
-  type PartnerFeeField, type PartnerFeeRow, type PartnerGradeRule, type PartnerIntakeDetails, type PartnerIntakeField, type PartnerLanguageExam,
+  type PartnerDocumentLevel, type PartnerFeeField, type PartnerFeeRow, type PartnerGradeRule, type PartnerIntakeDetails, type PartnerIntakeField, type PartnerLanguageExam,
   type PartnerProgramRow, type PartnerRequiredDocument,
 } from "@workspace/api-zod/university-partner-intake";
 import { MultiSelectFilter } from "@/components/admin/MultiSelectFilter";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { listTimeZones } from "@/lib/aiSchedule";
 import { PartnerNationalityPicker } from "./PartnerNationalityPicker";
@@ -73,6 +74,8 @@ function Confirm({ props, patch, answer, invalid }: { props: Props; patch: Parti
 
 function Checklist({ props }: { props: Props }) {
   const { t, data, details, update, disabled, locale } = props;
+  const [level, setLevel] = useState<PartnerDocumentLevel>("bachelor");
+  const [custom, setCustom] = useState<Partial<Record<PartnerDocumentLevel, string>>>({});
   const ai = (data.suggestedDocuments ?? []).filter(item => !item.stage || item.stage === "application");
   const later = (data.suggestedDocuments ?? []).filter(item => item.stage && item.stage !== "application");
   const preparationNotes = data.suggestedDocumentNotes ?? [];
@@ -80,33 +83,58 @@ function Checklist({ props }: { props: Props }) {
   const laterStageLabel = (stage: string | undefined) => stage === "after_offer" ?
     (locale === "tr" ? "Teklif sonrası" : "After offer") : (locale === "tr" ? "Vize ve varış" : "Visa and arrival");
   const key = (item: PartnerRequiredDocument) => `${item.code ?? ""}:${comparable(item.name)}`;
-  const suggested = (level: typeof partnerDocumentLevels[number]) => ai.filter(item => item.scope === level || item.scope === "all");
-  const suggestedNotes = (level: typeof partnerDocumentLevels[number]) => {
+  const suggested = (level: PartnerDocumentLevel) => ai.filter(item => item.scope === level || item.scope === "all");
+  const suggestedNotes = (level: PartnerDocumentLevel) => {
     const notes = distinct(preparationNotes.filter(item => item.stage === "application" && (item.scope === level || item.scope === "all")),
       item => comparable(item.value)).map(item => item.value).join("\n");
     return notes.length <= partnerDocumentNotesLimit ? notes : "";
   };
-  const initial = (level: typeof partnerDocumentLevels[number]) => ({
+  const initial = (level: PartnerDocumentLevel) => ({
     documents: distinct(suggested(level).map(({ code, name }) => ({ code, name })), key).slice(0, 12), notes: suggestedNotes(level), notOffered: false,
   });
-  const chosen = details.checklist ?? { bachelor: initial("bachelor"), master: initial("master") };
-  const [custom, setCustom] = useState({ bachelor: "", master: "" });
-  const set = (level: typeof partnerDocumentLevels[number], part: PartnerDocumentChecklist[typeof level]) => update({ checklist: { ...chosen, [level]: part } });
-  const answer = partnerDocumentLevels.map(level => text([t("universityOnboarding." + level), chosen[level].notOffered ? t("partnerIntake.notOffered") :
-    chosen[level].documents.map(item => item.name).join(", "), chosen[level].notes])).join("\n");
+  const levelNames: Record<PartnerDocumentLevel, string> = {
+    associate: t("partnerIntake.associate"), bachelor: t("universityOnboarding.bachelor"), master: t("universityOnboarding.master"),
+    doctorate: locale === "tr" ? "Doktora" : "PhD", language_course: locale === "tr" ? "Dil kursu" : "Language course",
+  };
+  const commonBase = (level: PartnerDocumentLevel) => level === "bachelor" || level === "master";
+  const chosen: PartnerDocumentChecklist = details.checklist ?? { bachelor: initial("bachelor"), master: initial("master") };
+  if (!details.checklist) for (const level of partnerDocumentLevels) {
+    if (!commonBase(level) && ai.some(item => item.scope === level)) chosen[level] = initial(level);
+  }
+  const set = (level: PartnerDocumentLevel, part: NonNullable<PartnerDocumentChecklist[PartnerDocumentLevel]>) => {
+    const checklist = { ...chosen, [level]: part };
+    if (!commonBase(level) && !part.notOffered && !part.documents.length && !part.notes.trim()) delete checklist[level];
+    update({ checklist });
+  };
+  const answer = partnerDocumentLevels.flatMap(level => {
+    const part = chosen[level];
+    return part ? [text([levelNames[level], part.notOffered ? t("partnerIntake.notOffered") :
+      part.documents.map(item => item.name).join(", "), part.notes])] : [];
+  }).join("\n");
   return <div className="space-y-3">
-    <div className="grid gap-3 sm:grid-cols-2">{partnerDocumentLevels.map(level => {
-      const part = chosen[level];
+    <Tabs value={level} onValueChange={value => setLevel(partnerDocumentLevel.parse(value))}>
+      <TabsList className="h-auto w-full flex-wrap justify-start gap-1" aria-label={t("courseFinderPage.studyLevel")}>
+        {partnerDocumentLevels.map(level => <TabsTrigger key={level} value={level}>{levelNames[level]}</TabsTrigger>)}
+      </TabsList>
+      {partnerDocumentLevels.map(level => {
+      const part = chosen[level] ?? { documents: [], notes: "", notOffered: false };
       const note = suggestedNotes(level);
+      const additional = initial(level).documents.filter(item => !part.documents.some(document => key(document) === key(item)))
+        .slice(0, 12 - part.documents.length);
       const sourced = distinct([...ai.filter(item => item.scope === level || item.scope === "all" || item.scope === "unspecified")
         .map(({ code, name }) => ({ code, name })), ...part.documents], key);
-      const options = [...partnerDocumentCodes.filter(code => !sourced.some(item => item.code === code)).map(code => ({ code, name: code === "diploma" ?
-        t(level === "bachelor" ? "universityOnboarding.highSchool" : "universityOnboarding.bachelor") : t("docTypes." + code) })), ...sourced];
-      return <fieldset key={level} className={rowClass}>
-        <legend className="px-1 text-sm font-semibold">{t("universityOnboarding." + level)}</legend>
+      const diplomaLabel = level === "master" ? "universityOnboarding.bachelor" : level === "doctorate" ? "universityOnboarding.master" :
+        level === "language_course" ? "docTypes.diploma" : "universityOnboarding.highSchool";
+      const options = [...partnerDocumentCodes.filter(code => !sourced.some(item => item.code === code)).map(code => ({ code, name: t(code === "diploma" ? diplomaLabel : "docTypes." + code) })), ...sourced];
+      const name = custom[level]?.trim() ?? "";
+      return <TabsContent key={level} value={level}><fieldset className={rowClass}>
+        <legend className="px-1 text-sm font-semibold">{levelNames[level]}</legend>
         <Choice disabled={disabled} checked={part.notOffered} change={checked => set(level, { ...part, notOffered: checked, documents: checked ? [] : part.documents })}>
           {t("partnerIntake.notOffered")}</Choice>
         {!part.notOffered && <>
+          {additional.length > 0 && <Button type="button" size="sm" variant="outline" disabled={disabled}
+            onClick={() => set(level, { ...part, documents: [...part.documents, ...additional] })}>
+            {locale === "tr" ? "Belgedeki evrakları ekle" : "Add checklist suggestions"}</Button>}
           <div className="grid gap-2">{options.map(item => {
             const checked = part.documents.some(document => key(document) === key(item));
             return <Choice key={key(item)} checked={checked} disabled={disabled || !checked && part.documents.length >= 12}
@@ -115,9 +143,9 @@ function Checklist({ props }: { props: Props }) {
             </Choice>;
           })}</div>
           <div className="flex items-end gap-2">
-            <Field label={t("partnerIntake.documentName")}><Input maxLength={100} value={custom[level]} onChange={event => setCustom({ ...custom, [level]: event.target.value })} /></Field>
-            <Add disabled={!custom[level].trim() || part.documents.length >= 12 || options.some(item => comparable(item.name) === comparable(custom[level]))} add={() => {
-              set(level, { ...part, documents: [...part.documents, { name: custom[level].trim() }] });
+            <Field label={t("partnerIntake.documentName")}><Input maxLength={100} value={custom[level] ?? ""} onChange={event => setCustom({ ...custom, [level]: event.target.value })} /></Field>
+            <Add disabled={!name || part.documents.length >= 12 || options.some(item => comparable(item.name) === comparable(name))} add={() => {
+              set(level, { ...part, documents: [...part.documents, { name }] });
               setCustom({ ...custom, [level]: "" });
             }}>{t("common.add")}</Add>
           </div>
@@ -125,8 +153,8 @@ function Checklist({ props }: { props: Props }) {
           {!part.notes && note && <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => set(level, { ...part, notes: note })}>
             {locale === "tr" ? "Belgedeki hazırlık notlarını ekle" : "Add preparation notes from documents"}</Button>}
         </>}
-      </fieldset>;
-    })}</div>
+      </fieldset></TabsContent>;
+    })}</Tabs>
     {(later.length > 0 || laterNotes.length > 0) && <details className={rowClass}>
       <summary className="cursor-pointer text-sm font-semibold">{locale === "tr" ? "İleriki aşamalarda istenen belgeler" : "Documents required later"}</summary>
       <ul className="list-disc space-y-2 ps-5 text-sm">{distinct(later, item => `${item.stage}:${item.scope}:${key(item)}`).map(item =>

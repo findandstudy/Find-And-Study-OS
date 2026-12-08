@@ -11,7 +11,11 @@ export const partnerIntakeAnswers = z.partialRecord(partnerIntakeField, partnerI
 export const partnerIntakeSteps = ["documents", "application", "admission", "fees", "programs", "media", "review"] as const;
 export const partnerDocumentKind = z.enum(["admissions", "programs", "logo", "gallery", "brochure"]);
 export type PartnerDocumentKind = z.infer<typeof partnerDocumentKind>;
-export const partnerDocumentLevels = ["bachelor", "master"] as const;
+export const partnerStudyLevels = ["associate", "bachelor", "master", "doctorate"] as const;
+export const partnerStudyLevel = z.enum(partnerStudyLevels);
+export const partnerDocumentLevels = [...partnerStudyLevels, "language_course"] as const;
+export const partnerDocumentLevel = z.enum(partnerDocumentLevels);
+export type PartnerDocumentLevel = z.infer<typeof partnerDocumentLevel>;
 export const partnerDocumentCodes = ["passport", "diploma", "transcript", "language_certificate", "photo", "cv", "motivation_letter", "recommendation"] as const;
 export const partnerRequiredDocument = z.strictObject({
   code: z.enum(partnerDocumentCodes).optional(),
@@ -23,7 +27,13 @@ const partnerLevelChecklist = z.strictObject({
   notes: z.string().trim().max(partnerDocumentNotesLimit),
   notOffered: z.boolean(),
 });
-export const partnerDocumentChecklist = z.strictObject({ bachelor: partnerLevelChecklist, master: partnerLevelChecklist });
+export const partnerDocumentChecklist = z.strictObject({
+  associate: partnerLevelChecklist.optional(),
+  bachelor: partnerLevelChecklist,
+  master: partnerLevelChecklist,
+  doctorate: partnerLevelChecklist.optional(),
+  language_course: partnerLevelChecklist.optional(),
+});
 export const partnerDocumentScope = z.enum([...partnerDocumentLevels, "all", "unspecified"]);
 export const partnerDocumentStages = ["application", "after_offer", "visa_and_arrival"] as const;
 export const partnerDocumentStage = z.enum(partnerDocumentStages);
@@ -43,8 +53,6 @@ export const partnerCalendarRow = z.strictObject({
   notes: z.string().trim().max(240).optional(),
 });
 export const partnerCalendarLimit = 20;
-export const partnerStudyLevels = ["associate", "bachelor", "master", "doctorate"] as const;
-export const partnerStudyLevel = z.enum(partnerStudyLevels);
 export const partnerGradeRule = z.strictObject({
   qualification: z.string().trim().max(120),
   minimum: z.string().trim().max(30),
@@ -119,7 +127,10 @@ export type PartnerFeeRow = z.infer<typeof partnerFeeRow>;
 export type PartnerProgramEdit = z.infer<typeof partnerProgramEdit>;
 
 export function partnerChecklistComplete(checklist: PartnerDocumentChecklist) {
-  return partnerDocumentLevels.every(level => checklist[level].notOffered || checklist[level].documents.length > 0);
+  return partnerDocumentLevels.every(level => {
+    const rule = checklist[level];
+    return !rule || rule.notOffered || rule.documents.length > 0;
+  });
 }
 
 export function partnerCalendarComplete(rows: PartnerCalendarRow[]) {

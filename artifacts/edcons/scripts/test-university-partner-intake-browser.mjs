@@ -70,6 +70,8 @@ try {
           draft.findings.process = [{ value: "Complete the online interview and test. Both are free.", documentId: id, missing: ["steps", "applicationLink"] }];
           draft.suggestedDocuments = [{ scope: "bachelor", code: "diploma", name: "School diploma", stage: "application", documentId: id },
             { scope: "master", code: "transcript", name: "University transcript", stage: "application", documentId: id },
+            { scope: "associate", name: "Associate study records", stage: "application", documentId: id },
+            { scope: "doctorate", name: "Research proposal", stage: "application", documentId: id },
             { scope: "all", name: "Signed study agreement", stage: "after_offer", documentId: id }];
           draft.suggestedDocumentNotes = [{ scope: "all", stage: "application", value: "Send notarised translations with originals.", documentId: id },
             { scope: "all", stage: "visa_and_arrival", value: "Bring originals to the visa appointment.", documentId: id }];
@@ -97,6 +99,9 @@ try {
           assert.equal(draft.progress.mediaLinks.length, 1);
           assert.equal(edit.details.checklist.bachelor.documents[0].name, "School diploma");
           assert.equal(edit.details.checklist.master.documents[0].name, "University transcript");
+          assert.equal(edit.details.checklist.associate.documents[0].name, "Associate study records");
+          assert.equal(edit.details.checklist.doctorate.documents[0].name, "Research proposal");
+          assert.equal(edit.details.checklist.language_course.documents[0].name, "Language placement form");
           assert.equal(edit.details.checklist.master.notes, "Send notarised translations with originals.");
           assert.equal(edit.details.calendar.length, 2);
           assert.equal(edit.details.calendar[0].notes, "For applicants abroad");
@@ -151,12 +156,25 @@ try {
     assert.equal(await confirm().isEnabled(), false);
     await input("process", "Submit the official form at https://example.invalid/apply, then complete the online interview and test.");
     assert.equal(await page.getByRole("checkbox", { name: "School diploma" }).isChecked(), true);
+    await page.getByRole("tab", { name: copy("universityOnboarding.master"), exact: true }).click();
     assert.equal(await page.getByRole("checkbox", { name: "University transcript" }).isChecked(), true);
     assert.equal(await page.locator("fieldset textarea").first().inputValue(), "Send notarised translations with originals.");
     assert.equal(await page.getByRole("checkbox", { name: "Signed study agreement" }).count(), 0);
     await page.getByText(tr ? "İleriki aşamalarda istenen belgeler" : "Documents required later", { exact: true }).click();
     await page.getByText("Signed study agreement", { exact: true }).waitFor();
     await page.getByText("Bring originals to the visa appointment.", { exact: true }).waitFor();
+    await page.getByRole("tab", { name: copy("partnerIntake.associate"), exact: true }).click();
+    assert.equal(await page.getByRole("checkbox", { name: "Associate study records" }).isChecked(), true);
+    await page.getByRole("tab", { name: tr ? "Doktora" : "PhD", exact: true }).click();
+    assert.equal(await page.getByRole("checkbox", { name: "Research proposal" }).isChecked(), true);
+    const course = page.getByRole("tab", { name: tr ? "Dil kursu" : "Language course", exact: true });
+    await course.click();
+    assert.equal(await page.getByRole("tabpanel").getByRole("checkbox", { checked: true }).count(), 0);
+    await label("partnerIntake.documentName").fill("Language placement form");
+    await button("common.add").click();
+    await page.getByRole("tab", { name: tr ? "Doktora" : "PhD", exact: true }).click();
+    await course.click();
+    assert.equal(await page.getByRole("checkbox", { name: "Language placement form" }).isChecked(), true);
     await confirm().click();
     await button("partnerIntake.addIntake").click();
     await label("partnerIntake.term").last().fill("Spring 2030");
