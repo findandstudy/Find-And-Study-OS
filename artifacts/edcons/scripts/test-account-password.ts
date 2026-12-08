@@ -13,6 +13,17 @@ test('self-service policy matches the API for short, incomplete and valid passwo
     assert.equal(validatePasswordPolicy(value) === null, validatePassword(value).ok, value);
   }
 });
+test('admin student reset uses the shared policy and retains transaction-scoped revocation and audit', () => {
+  const menu = read('../src/components/RowActionsMenu.tsx');
+  assert.match(menu, /validatePasswordPolicy\(password\)/);
+  assert.match(menu, /customFetch\(\x60\/api\/students\/\$\{studentId\}\/set-password/);
+  const students = read('../../api-server/src/routes/students.ts');
+  const setPassword = students.slice(students.indexOf('router.post("/students/:id/set-password"'), students.indexOf('router.post("/students/:id/set-password"') + 3000);
+  assert.match(setPassword, /validatePassword\(req.body\?\.password\)/);
+  assert.match(setPassword, /bcrypt.hash\(password.value, 10\)/);
+  assert.match(setPassword, /await deleteSessionsForUser\(target.id,undefined,tx\)/);
+  assert.match(setPassword, /await writeAuditInTransaction\(tx,req.user!.id,"set_password","student"/);
+});
 test('student, partner and staff surfaces reuse the same accessible credential form', () => {
   for (const path of ['student/Account.tsx', 'agent/Account.tsx', 'staff/Settings.tsx', 'institution/Account.tsx']) {
     const source = read(`../src/pages/${path}`);

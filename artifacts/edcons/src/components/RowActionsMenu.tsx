@@ -1,7 +1,8 @@
 import { TableRowActions } from "@/components/TableRowActions";
 import { clearAuthCache } from "@/lib/auth-cache";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
-import { useState } from "react";
+import { useId, useState } from "react";
+import { customFetch } from "@workspace/api-client-react";
 import {
   DropdownMenuItem, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
@@ -17,6 +18,8 @@ import {
   Pencil, Trash2, UserPlus, Building2, Unlink, LogIn, Loader2, Search, Eye, KeyRound, EyeOff,
 } from "lucide-react";
 import { Label } from "@/components/ui/label";
+import { useI18n } from "@/hooks/use-i18n";
+import { validatePasswordPolicy } from "./password-policy";
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
 
@@ -358,7 +361,9 @@ function SetPasswordDialog({ open, onClose, studentId, entityName }: {
   entityName: string;
 }) {
   const { lang: uiLanguage } = useUiLanguage();
+  const { t } = useI18n();
   const { toast } = useToast();
+  const id = useId();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
@@ -373,8 +378,9 @@ function SetPasswordDialog({ open, onClose, studentId, entityName }: {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!password || password.length < 6) {
-      toast({ title: translateUi(uiLanguage, "Error"), description: translateUi(uiLanguage, "Password must be at least 6 characters"), variant: "destructive" });
+    if (saving) return;
+    if (validatePasswordPolicy(password)) {
+      toast({ title: translateUi(uiLanguage, "Error"), description: t("login.passwordMinLength"), variant: "destructive" });
       return;
     }
     if (password !== confirmPassword) {
@@ -383,16 +389,11 @@ function SetPasswordDialog({ open, onClose, studentId, entityName }: {
     }
     setSaving(true);
     try {
-      const res = await fetch(`${BASE}/api/students/${studentId}/set-password`, {
+      await customFetch(`/api/students/${studentId}/set-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        credentials: "include",
         body: JSON.stringify({ password }),
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: "Failed" }));
-        throw new Error(err.error || "Failed to set password");
-      }
       toast({ title: translateUi(uiLanguage, "Password updated"), description: translateUi(uiLanguage, "Password has been set for {value0}", undefined, { value0: String(entityName) }) });
       handleClose();
     } catch (err: any) {
@@ -412,24 +413,27 @@ function SetPasswordDialog({ open, onClose, studentId, entityName }: {
         <p className="text-sm text-muted-foreground">{translateUi(uiLanguage, "Set a new password for")} <strong>{entityName}</strong></p>
         <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
           <div className="space-y-1.5">
-            <Label className="text-xs font-medium text-muted-foreground">{translateUi(uiLanguage, "New Password *")}</Label>
+            <Label htmlFor={`${id}-new`} className="text-xs font-medium text-muted-foreground">{translateUi(uiLanguage, "New Password *")}</Label>
             <div className="relative">
               <Input
+                id={`${id}-new`}
                 type={showPw ? "text" : "password"}
                 autoComplete="new-password"
+                aria-describedby={`${id}-rules`}
                 value={password}
                 onChange={e => setPassword(e.target.value)}
-                placeholder={translateUi(uiLanguage, "Min 6 characters")}
                 className="h-9 pr-10"
               />
               <button type="button" onClick={() => setShowPw(!showPw)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
                 {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
+            <p id={`${id}-rules`} className="text-xs text-muted-foreground">{t("password.requirementsHint")}</p>
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs font-medium text-muted-foreground">{translateUi(uiLanguage, "Confirm Password *")}</Label>
+            <Label htmlFor={`${id}-confirm`} className="text-xs font-medium text-muted-foreground">{translateUi(uiLanguage, "Confirm Password *")}</Label>
             <Input
+              id={`${id}-confirm`}
               type={showPw ? "text" : "password"}
               autoComplete="new-password"
               value={confirmPassword}

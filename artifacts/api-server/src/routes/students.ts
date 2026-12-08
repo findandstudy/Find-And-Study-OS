@@ -26,6 +26,7 @@ import { rejectInvalidPhone } from "../lib/phoneValidation";
 import { parsePaginationParams, buildPageMeta } from "@workspace/pagination";
 import { buildStableSignedStudentPhotoThumbnailPath, verifyStudentPhotoSignature } from "@workspace/portal-adapters";
 import bcrypt from "bcryptjs";
+import { validatePassword } from "../lib/passwordPolicy";
 import { deleteSessionsForUser } from "../lib/replitAuth";
 import { getCurrentSeason } from "../lib/season";
 import { enqueueOnStageChange, resolvePortalRouting } from "../lib/portalAutoTrigger.js";
@@ -1982,15 +1983,15 @@ router.patch("/students/:id/origin", requireAuth, requireRole("super_admin", "ad
 router.post("/students/:id/set-password", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const { password } = req.body;
-  if (!password || password.length < 6) {
-    res.status(400).json({ error: "Password must be at least 6 characters" });
+  const password = validatePassword(req.body?.password);
+  if (!password.ok) {
+    res.status(400).json({ error: password.message });
     return;
   }
   const [student] = await db.select().from(studentsTable).where(and(eq(studentsTable.id, id), isNull(studentsTable.deletedAt)));
   if (!student) { res.status(404).json({ error: "Student not found" }); return; }
 
-  const hash = await bcrypt.hash(password, 10);
+  const hash = await bcrypt.hash(password.value, 10);
 
   const result = await db.transaction(async tx => {
     await tx.execute(sql`SELECT id FROM students WHERE id=${id} FOR UPDATE`);
