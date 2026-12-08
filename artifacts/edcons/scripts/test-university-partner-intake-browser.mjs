@@ -151,7 +151,7 @@ try {
     await input("process", "Submit the official form at https://example.invalid/apply, then complete the online interview and test.");
     assert.equal(await page.getByRole("checkbox", { name: "School diploma" }).isChecked(), true);
     assert.equal(await page.getByRole("checkbox", { name: "University transcript" }).isChecked(), true);
-    assert.equal(await label("partnerIntake.certificationNotes").first().inputValue(), "Send notarised translations with originals.");
+    assert.equal(await page.locator("fieldset textarea").first().inputValue(), "Send notarised translations with originals.");
     assert.equal(await page.getByRole("checkbox", { name: "Signed study agreement" }).count(), 0);
     await page.getByText(tr ? "İleriki aşamalarda istenen belgeler" : "Documents required later", { exact: true }).click();
     await page.getByText("Signed study agreement", { exact: true }).waitFor();
