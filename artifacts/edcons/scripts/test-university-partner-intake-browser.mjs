@@ -68,10 +68,13 @@ try {
         file.state = "read";
         if (id === "1") {
           draft.findings.process = [{ value: "Complete the online interview and test. Both are free.", documentId: id, missing: ["steps", "applicationLink"] }];
-          draft.suggestedDocuments = [{ scope: "bachelor", code: "diploma", name: "School diploma", documentId: id },
-            { scope: "master", code: "transcript", name: "University transcript", documentId: id }];
-          draft.suggestedCalendar = [{ term: "Autumn 2029", opensOn: "2029-02-01", deadline: "2029-06-15", deadlineTime: "", timeZone: "Europe/Riga", documentId: id }];
+          draft.suggestedDocuments = [{ scope: "bachelor", code: "diploma", name: "School diploma", stage: "application", documentId: id },
+            { scope: "master", code: "transcript", name: "University transcript", stage: "application", documentId: id },
+            { scope: "all", name: "Signed study agreement", stage: "after_offer", documentId: id }];
+          draft.suggestedDocumentNotes = [{ scope: "all", value: "Send notarised translations with originals.", documentId: id }];
+          draft.suggestedCalendar = [{ term: "Autumn 2029", opensOn: "2029-02-01", deadline: "2029-06-15", deadlineTime: "", timeZone: "Europe/Riga", notes: "For applicants abroad", documentId: id }];
           draft.suggestedLanguageExams = [{ exam: "IELTS Academic", name: "", minimum: "6.5", sectionScores: "", documentId: id }];
+          draft.suggestedLanguageConditions = [{ value: "Accept a letter confirming previous education in English.", documentId: id }];
           draft.suggestedFees = [{ field: "applicationFee", title: "EU", amount: "0", currency: "", due: "", documentId: id }];
         }
         if (id === "2") draft.findings.deposit = [{ value: "EUR 500", documentId: id, location: "Admissions" }];
@@ -93,11 +96,14 @@ try {
           assert.equal(draft.progress.mediaLinks.length, 1);
           assert.equal(edit.details.checklist.bachelor.documents[0].name, "School diploma");
           assert.equal(edit.details.checklist.master.documents[0].name, "University transcript");
+          assert.equal(edit.details.checklist.master.notes, "Send notarised translations with originals.");
           assert.equal(edit.details.calendar.length, 2);
+          assert.equal(edit.details.calendar[0].notes, "For applicants abroad");
           assert.equal(edit.details.ages.bachelor.gap, "2");
           assert.equal(edit.details.gradeExceptions[0].programName, "Medicine");
           assert.deepEqual(edit.details.academicExams.exams.map(row => row.exam), ["SAT", "other"]);
           assert.deepEqual(edit.details.languageExams.exams.map(row => row.minimum), ["59", "6.5"]);
+          assert.equal(edit.details.languageExams.conditional, "Accept a letter confirming previous education in English.");
           assert.deepEqual(edit.details.nationalities.codes, ["AE"]);
           assert.deepEqual(edit.details.fees.applicationFee.rows.map(row => row.amount), ["0", "100"]);
           assert.equal(edit.details.approvedProgramIds.length, 2);
@@ -145,6 +151,10 @@ try {
     await input("process", "Submit the official form at https://example.invalid/apply, then complete the online interview and test.");
     assert.equal(await page.getByRole("checkbox", { name: "School diploma" }).isChecked(), true);
     assert.equal(await page.getByRole("checkbox", { name: "University transcript" }).isChecked(), true);
+    assert.equal(await label("partnerIntake.certificationNotes").first().inputValue(), "Send notarised translations with originals.");
+    assert.equal(await page.getByRole("checkbox", { name: "Signed study agreement" }).count(), 0);
+    await page.getByText(tr ? "İleriki aşamalarda istenen belgeler" : "Documents required later", { exact: true }).click();
+    await page.getByText("Signed study agreement", { exact: true }).waitFor();
     await confirm().click();
     await button("partnerIntake.addIntake").click();
     await label("partnerIntake.term").last().fill("Spring 2030");
@@ -238,6 +248,15 @@ try {
     await page.reload();
     await thanks.waitFor();
     assert.equal(reads, 6);
+    draft.submittedAt = null;
+    draft.answers = {};
+    draft.progress.step = "application";
+    const completeProcess = "1. Email the application.\n2. Submit the documents and attend the interview.";
+    draft.findings.process.push({ value: completeProcess, documentId: "2" });
+    await page.reload();
+    await page.locator("#intake-process").waitFor();
+    assert.equal(await page.locator("#intake-process").inputValue(), completeProcess);
+    assert.equal(await confirm().isEnabled(), true);
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ locale, width, files: draft.documents.length, finds: reads, steps: 7, receipt: true, exceptions: 2, externalRequests: 0 }));
     await page.close();

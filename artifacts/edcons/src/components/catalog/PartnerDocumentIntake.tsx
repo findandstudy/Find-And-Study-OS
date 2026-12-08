@@ -136,7 +136,9 @@ export function PartnerDocumentIntake() {
 
   function fieldEditor(item: PartnerIntakeField) {
     const [en, turkish, enHint, trHint] = labels[item];
-    const proposals = findings[item] ?? [];
+    const sourceProposals = findings[item] ?? [];
+    const completeProcess = item === "process" ? sourceProposals.filter(option => !option.missing?.length) : [];
+    const proposals = completeProcess.length ? completeProcess : sourceProposals;
     const candidate = proposals[0];
     const multiple = Boolean(candidate && proposals.some(option => comparable(option.value) !== comparable(candidate.value)));
     const structured = structuredPartnerFields.includes(item);
@@ -144,6 +146,7 @@ export function PartnerDocumentIntake() {
     const current = edits[item] ?? answers[item] ?? (textDraft && !multiple ? candidate?.value : undefined) ?? "";
     const missing = item === "process" && !confirmed.includes(item) ? candidate?.missing ?? [] : [];
     const incomplete = item === "process" && incompleteProcess(data, current);
+    const showingSuggestedText = Boolean(textDraft && candidate && !multiple && comparable(current) === comparable(candidate.value));
     const onEdit = (value: string) => setEdits(previous => ({ ...previous, [item]: value }));
     const confirmUnavailable = !current.trim() || Boolean(busy) || incomplete;
     return <article className="space-y-3 rounded-xl border p-4 sm:p-5">
@@ -158,8 +161,8 @@ export function PartnerDocumentIntake() {
       {missing.length > 0 && <ul className="list-disc space-y-1 rounded-lg bg-amber-50 py-2 pe-3 ps-8 text-sm text-amber-900">
         {missing.map(part => <li key={part}>{copy(part === "steps" ? "partnerIntake.missingSteps" : "partnerIntake.missingLink")}</li>)}
       </ul>}
-      {candidate && textDraft && !multiple && <p className="text-xs text-muted-foreground">{copy("universityOnboarding.sourceDocument")} · {names.get(candidate.documentId)}</p>}
-      {candidate && !confirmed.includes(item) && (!textDraft || multiple) && <div className="space-y-2">{(multiple ? proposals.slice(0, 5) : [candidate]).map((option, index) => <div
+      {candidate && showingSuggestedText && <p className="text-xs text-muted-foreground">{copy("universityOnboarding.sourceDocument")} · {names.get(candidate.documentId)}</p>}
+      {candidate && (textDraft ? !showingSuggestedText : !confirmed.includes(item)) && <div className="space-y-2">{(multiple ? proposals.slice(0, 5) : [candidate]).map((option, index) => <div
         className="space-y-2 rounded-lg border bg-muted/40 p-3" key={index}>
         <p className="whitespace-pre-line break-words text-sm">{option.value}</p>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -168,6 +171,12 @@ export function PartnerDocumentIntake() {
             {textDraft ? copy("partnerIntake.useDraft") : t("Confirm suggestion", "Öneriyi onayla")}</Button>}
         </div>
       </div>)}</div>}
+      {completeProcess.length > 0 && sourceProposals.some(option => option.missing?.length) && <details className="rounded-lg border p-3 text-sm">
+        <summary className="cursor-pointer font-medium">{t("Additional source notes", "Diğer belgelerdeki notlar")}</summary>
+        {sourceProposals.filter(option => option.missing?.length).slice(0, 5).map((option, index) => <div key={index} className="mt-2 space-y-1">
+          <p className="whitespace-pre-line break-words">{option.value}</p><p className="text-xs text-muted-foreground">{names.get(option.documentId)}</p>
+        </div>)}
+      </details>}
       {structured && data ? <>
         {answers[item] && <p className="whitespace-pre-line break-words rounded-lg bg-muted/40 p-3 text-sm text-muted-foreground">{answers[item]}</p>}
         <PartnerStructuredField key={item} field={item} data={data} details={details} programs={programs} disabled={Boolean(busy)} t={copy} locale={locale}
@@ -280,10 +289,14 @@ export function PartnerDocumentIntake() {
               <p className="text-sm text-muted-foreground">{t("Your submission will wait for approval by Find & Study.", "Gönderiminiz Find & Study ekibinin onayını bekleyecek.")}</p>
               {partnerIntakeFields.map(item => {
                 const owner = partnerIntakeSteps.find(step => steps[step].fields.includes(item))!;
+                const proposals = findings[item] ?? [];
+                const fromDocuments = proposals.some(option => !option.missing?.length);
                 return <div key={item} className="flex items-start justify-between gap-3 rounded-lg border p-3 text-sm">
                   <div className="min-w-0"><p className="font-medium">{partnerIntakeFieldTitle(item, tr)}</p>
                     {confirmed.includes(item) ? <p className="whitespace-pre-line break-words text-muted-foreground">{answers[item]}</p> :
-                      <p className="text-amber-800 dark:text-amber-300">{t("Needs confirmation", "Onay bekliyor")}</p>}</div>
+                      fromDocuments ? <p className="text-emerald-800 dark:text-emerald-300">{t("Document draft ready to review", "Belge önerisi incelemeye hazır")}</p> :
+                        <p className="text-amber-800 dark:text-amber-300">{proposals.length ? t("More details needed", "Ek bilgi gerekiyor") :
+                          t("Answer needed", "Yanıt gerekiyor")}</p>}</div>
                   <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => navigate(owner, item)}>{t("Review", "İncele")}</Button>
                 </div>;
               })}

@@ -24,6 +24,8 @@ const partnerLevelChecklist = z.strictObject({
 });
 export const partnerDocumentChecklist = z.strictObject({ bachelor: partnerLevelChecklist, master: partnerLevelChecklist });
 export const partnerDocumentScope = z.enum([...partnerDocumentLevels, "all", "unspecified"]);
+export const partnerDocumentStages = ["application", "after_offer", "visa_and_arrival"] as const;
+export const partnerDocumentStage = z.enum(partnerDocumentStages);
 export const partnerProcessMissing = z.enum(["steps", "applicationLink"]);
 const intakeDate = z.union([z.iso.date(), z.literal("")]);
 export const partnerIntakeTimeZone = z.string().max(80).refine(value => {
@@ -37,6 +39,7 @@ export const partnerCalendarRow = z.strictObject({
   deadline: intakeDate,
   deadlineTime: z.union([z.iso.time({ precision: -1 }), z.literal("")]),
   timeZone: partnerIntakeTimeZone,
+  notes: z.string().trim().max(240).optional(),
 });
 export const partnerCalendarLimit = 20;
 export const partnerStudyLevels = ["associate", "bachelor", "master", "doctorate"] as const;
@@ -244,12 +247,14 @@ export type PartnerIntakeView = {
   progress?: PartnerIntakeProgress;
   programs?: PartnerProgramRow[];
   details?: PartnerIntakeDetails;
-  suggestedDocuments?: (PartnerRequiredDocument & { scope: z.infer<typeof partnerDocumentScope>; documentId: string })[];
+  suggestedDocuments?: (PartnerRequiredDocument & { scope: z.infer<typeof partnerDocumentScope>; stage?: z.infer<typeof partnerDocumentStage>; documentId: string })[];
+  suggestedDocumentNotes?: { scope: z.infer<typeof partnerDocumentScope>; value: string; documentId: string }[];
   suggestedCalendar?: (PartnerCalendarRow & { documentId: string })[];
   suggestedGrades?: (PartnerGradeRule & { level: z.infer<typeof partnerStudyLevel>; documentId: string })[];
   suggestedAges?: (PartnerAgeRule & { level: z.infer<typeof partnerStudyLevel>; documentId: string })[];
   suggestedExams?: (PartnerAcademicExam & { documentId: string })[];
   suggestedLanguageExams?: (PartnerLanguageExam & { documentId: string })[];
+  suggestedLanguageConditions?: { value: string; documentId: string }[];
   suggestedNationalities?: string[];
   suggestedFees?: (PartnerFeeRow & { field: PartnerFeeField; documentId: string })[];
   reviewedAt?: string;

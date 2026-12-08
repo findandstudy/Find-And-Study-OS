@@ -72,12 +72,18 @@ function Confirm({ props, patch, answer, invalid }: { props: Props; patch: Parti
 }
 
 function Checklist({ props }: { props: Props }) {
-  const { t, data, details, update, disabled } = props;
-  const ai = data.suggestedDocuments ?? [];
+  const { t, data, details, update, disabled, locale } = props;
+  const ai = (data.suggestedDocuments ?? []).filter(item => !item.stage || item.stage === "application");
+  const later = (data.suggestedDocuments ?? []).filter(item => item.stage && item.stage !== "application");
   const key = (item: PartnerRequiredDocument) => `${item.code ?? ""}:${comparable(item.name)}`;
   const suggested = (level: typeof partnerDocumentLevels[number]) => ai.filter(item => item.scope === level || item.scope === "all");
+  const suggestedNotes = (level: typeof partnerDocumentLevels[number]) => {
+    const notes = distinct((data.suggestedDocumentNotes ?? []).filter(item => item.scope === level || item.scope === "all"),
+      item => comparable(item.value)).map(item => item.value).join("\n");
+    return notes.length <= 250 ? notes : "";
+  };
   const initial = (level: typeof partnerDocumentLevels[number]) => ({
-    documents: distinct(suggested(level).map(({ code, name }) => ({ code, name })), key).slice(0, 12), notes: "", notOffered: false,
+    documents: distinct(suggested(level).map(({ code, name }) => ({ code, name })), key).slice(0, 12), notes: suggestedNotes(level), notOffered: false,
   });
   const chosen = details.checklist ?? { bachelor: initial("bachelor"), master: initial("master") };
   const [custom, setCustom] = useState({ bachelor: "", master: "" });
@@ -87,6 +93,7 @@ function Checklist({ props }: { props: Props }) {
   return <div className="space-y-3">
     <div className="grid gap-3 sm:grid-cols-2">{partnerDocumentLevels.map(level => {
       const part = chosen[level];
+      const note = suggestedNotes(level);
       const sourced = distinct([...ai.filter(item => item.scope === level || item.scope === "all" || item.scope === "unspecified")
         .map(({ code, name }) => ({ code, name })), ...part.documents], key);
       const options = [...partnerDocumentCodes.filter(code => !sourced.some(item => item.code === code)).map(code => ({ code, name: code === "diploma" ?
@@ -111,9 +118,20 @@ function Checklist({ props }: { props: Props }) {
             }}>{t("common.add")}</Add>
           </div>
           <Field label={t("partnerIntake.certificationNotes")}><Textarea rows={2} maxLength={250} value={part.notes} onChange={event => set(level, { ...part, notes: event.target.value })} /></Field>
+          {!part.notes && note && <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => set(level, { ...part, notes: note })}>
+            {locale === "tr" ? "Belgedeki hazırlık notlarını ekle" : "Add preparation notes from documents"}</Button>}
         </>}
       </fieldset>;
     })}</div>
+    {later.length > 0 && <details className={rowClass}>
+      <summary className="cursor-pointer text-sm font-semibold">{locale === "tr" ? "İleriki aşamalarda istenen belgeler" : "Documents required later"}</summary>
+      <ul className="list-disc space-y-2 ps-5 text-sm">{distinct(later, item => `${item.stage}:${item.scope}:${key(item)}`).map(item =>
+        <li key={`${item.stage}:${item.scope}:${key(item)}`}>
+          <div>{item.name}</div>
+          <span className="text-xs text-muted-foreground">{item.stage === "after_offer" ? (locale === "tr" ? "Teklif sonrası" : "After offer") :
+            (locale === "tr" ? "Vize ve varış" : "Visa and arrival")} · {data.documents.find(file => file.id === item.documentId)?.name}</span>
+        </li>)}</ul>
+    </details>}
     <Confirm props={props} patch={{ checklist: chosen }} answer={answer} />
   </div>;
 }
@@ -128,7 +146,7 @@ function Calendar({ props }: { props: Props }) {
     .slice(0, partnerCalendarLimit - rows.length) : [];
   const set = (calendar: PartnerCalendarRow[]) => update({ calendar });
   const answer = rows.map(row => text([row.term, row.opensOn && text([t("partnerIntake.opensOn"), row.opensOn]),
-    row.deadline && text([t("universityOnboarding.deadline"), row.deadline, row.deadlineTime, row.timeZone])])).join("\n");
+    row.deadline && text([t("universityOnboarding.deadline"), row.deadline, row.deadlineTime, row.timeZone]), row.notes ?? ""])).join("\n");
   return <div className="space-y-3">
     {rows.map((row, index) => <div key={index} className={rowClass}>
       <div className="flex items-end gap-2"><div className="flex-1"><Field label={t("partnerIntake.term")}><Input maxLength={70} value={row.term}
@@ -141,6 +159,8 @@ function Calendar({ props }: { props: Props }) {
           <option value="">—</option>{[...new Set([...(row.timeZone ? [row.timeZone] : []), ...timeZones])].map(zone => <option key={zone}>{zone}</option>)}
         </select></Field>
       </div>
+      <Field label={locale === "tr" ? "Dönem kapsamı ve notları" : "Intake scope and notes"}><Textarea rows={2} maxLength={240} value={row.notes ?? ""}
+        onChange={event => set(replace(rows, index, { ...row, notes: event.target.value }))} /></Field>
     </div>)}
     <div className="flex flex-wrap gap-2"><Add disabled={rows.length >= partnerCalendarLimit} add={() => set([...rows, emptyCalendar])}>{t("partnerIntake.addIntake")}</Add>
       {remainingSuggestions.length > 0 && <Add disabled={disabled} add={() => set([...rows, ...remainingSuggestions])}>
@@ -254,7 +274,9 @@ function ExamEditor({ props, language }: { props: Props; language: boolean }) {
     .filter(suggestion => examIdentity(suggestion) && !rows.some(row => examIdentity(row) === examIdentity(suggestion)))
     .slice(0, 16 - rows.length) : [];
   const notRequired = saved?.notRequired ?? false;
-  const conditional = language ? details.languageExams?.conditional ?? "" : "";
+  const languageConditions = language ? distinct(data.suggestedLanguageConditions ?? [], item => comparable(item.value)).map(item => item.value).join("\n") : "";
+  const documentCondition = languageConditions.length <= 300 ? languageConditions : "";
+  const conditional = language ? details.languageExams?.conditional ?? documentCondition : "";
   const patch = (exams: PartnerLanguageExam[], none: boolean, note: string): Partial<PartnerIntakeDetails> => language ?
     { languageExams: { exams, notRequired: none, conditional: note } } :
     { academicExams: { exams: exams.map(({ exam, name, minimum }) => partnerAcademicExam.parse({ exam, name, minimum })), notRequired: none } };
@@ -297,7 +319,11 @@ function ExamEditor({ props, language }: { props: Props; language: boolean }) {
           {locale === "tr" ? "Belgedeki sınavları ekle" : "Add exams from documents"}</Add>}
       </div>
     </>}
-    {language && <Field label={t("universityOnboarding.conditional")}><Textarea rows={2} maxLength={300} value={conditional} onChange={event => update(patch(rows, notRequired, event.target.value))} /></Field>}
+    {language && <>
+      <Field label={t("universityOnboarding.conditional")}><Textarea rows={2} maxLength={300} value={conditional} onChange={event => update(patch(rows, notRequired, event.target.value))} /></Field>
+      {!conditional && documentCondition && !notRequired && <Button type="button" size="sm" variant="outline" disabled={disabled}
+        onClick={() => update(patch(rows, false, documentCondition))}>{locale === "tr" ? "Belgedeki dil koşulunu ekle" : "Add the language condition from documents"}</Button>}
+    </>}
     <Confirm props={props} patch={patch(rows, notRequired, conditional)} answer={answer} invalid={rows.some(scoreIssue)} />
   </div>;
 }
