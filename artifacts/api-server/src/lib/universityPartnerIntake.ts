@@ -15,14 +15,14 @@ const documentFindings = z.array(finding).max(partnerIntakeFields.length * 2);
 const documentResult = z.object({ findings: documentFindings, state: z.enum(["read", "failed"]), programs: partnerProgramRows.optional() }).strict();
 const location = z.string().trim().min(1).max(100);
 function optionalAnalysisRows<T extends z.ZodType>(schema: T, limit: number) {
-  return z.array(z.unknown()).max(limit).transform(rows => rows.flatMap(row => {
+  return z.unknown().transform(value => (Array.isArray(value) ? value.slice(0, limit) : []).flatMap(row => {
     const parsed = schema.safeParse(row);
     return parsed.success ? [parsed.data as z.infer<T>] : [];
   })).optional();
 }
-const providerResult = z.strictObject({
-  findings: documentFindings,
-  processMissing: z.array(partnerProcessMissing).max(2).optional(),
+const providerResult = z.object({
+  findings: optionalAnalysisRows(finding, partnerIntakeFields.length * 2),
+  processMissing: optionalAnalysisRows(partnerProcessMissing, 2),
   requiredDocuments: optionalAnalysisRows(partnerRequiredDocument.extend({ scope: partnerDocumentScope, stage: partnerDocumentStage.optional(), location }), 40),
   documentNotes: optionalAnalysisRows(z.strictObject({ scope: partnerDocumentScope, stage: partnerDocumentStage.optional(), value: z.string().trim().min(1).max(250), location }), 8),
   calendar: optionalAnalysisRows(partnerCalendarRow.extend({ location }), partnerCalendarLimit),
@@ -155,23 +155,39 @@ export function buildPartnerIntakeBlocks(mime: string, data: Buffer, text?: stri
 
 export function parsePartnerIntakeAnalysis(output: string, pages?: number) {
   const clean = output.trim().replace(/^```(?:json)?\s*|\s*```$/gi, "");
-  const result = providerResult.parse(JSON.parse(clean));
+  const raw: unknown = JSON.parse(clean);
+  const result = providerResult.parse(raw);
   const unique = new Map<string, z.infer<typeof finding>>();
-  const located: { location: string }[] = [...result.findings, ...result.requiredDocuments ?? [], ...result.calendar ?? [],
-    ...result.documentNotes ?? [], ...result.grades ?? [], ...result.ages ?? [], ...result.exams ?? [], ...result.languageExams ?? [],
-    ...result.languageConditions ?? [], ...result.fees ?? [], ...result.programmes ?? []];
-  for (const row of located) {
-    if (pages !== undefined) {
-      const page = /^(?:pdf\s+)?page\s+([1-9]\d?)$/i.exec(row.location);
-      if (!page || Number(page[1]) > pages) throw new Error("INVALID_PARTNER_INTAKE_RESULT");
-      row.location = "Page " + page[1];
-    }
-  }
-  for (const row of result.findings) {
+  const verified = <T extends { location: string }>(rows: T[] = []): T[] => pages === undefined ? rows : rows.flatMap(row => {
+    const page = /^(?:pdf\s+)?(?:page\s*:?\s*|p\.\s*)([1-9]\d{0,2})(?:\s+of\s+[1-9]\d{0,2})?$/i.exec(row.location);
+    return page && Number(page[1]) <= pages ? [{ ...row, location: "Page " + page[1] }] : [];
+  });
+  const normalized = {
+    ...result,
+    findings: verified(result.findings),
+    requiredDocuments: verified(result.requiredDocuments),
+    documentNotes: verified(result.documentNotes),
+    calendar: verified(result.calendar),
+    grades: verified(result.grades),
+    ages: verified(result.ages),
+    exams: verified(result.exams),
+    languageExams: verified(result.languageExams),
+    languageConditions: verified(result.languageConditions),
+    fees: verified(result.fees),
+    programmes: verified(result.programmes),
+  };
+  const accepted = Object.entries(normalized).some(([key, rows]) => key !== "processMissing" && rows?.length);
+  const fields = raw as Record<string, unknown>;
+  const attempted = Object.keys(providerResult.shape).some(key => {
+    const value = fields[key];
+    return key !== "processMissing" && Array.isArray(value) && value.length > 0;
+  });
+  if (!accepted && (attempted || !Array.isArray(fields.findings))) throw new Error("INVALID_PARTNER_INTAKE_RESULT");
+  for (const row of normalized.findings) {
     const key = JSON.stringify([row.field, comparable(row.value), row.location]);
     if (!unique.has(key)) unique.set(key, row);
   }
-  return { ...result, findings: [...unique.values()] };
+  return { ...normalized, findings: [...unique.values()] };
 }
 
 export function parsePartnerIntakeResult(output: string, pages?: number) {

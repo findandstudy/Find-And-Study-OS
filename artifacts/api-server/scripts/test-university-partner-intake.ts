@@ -144,5 +144,7 @@ test("PDF page prefixes and repeated calendar entries do not discard other docum
   assert.deepEqual(parsePartnerIntakeResult(JSON.stringify({ findings }), 2), [
     { ...autumn, location: "Page 1" }, spring, { ...fee, location: "Page 2" },
   ]);
-  assert.throws(() => parsePartnerIntakeResult(JSON.stringify({ findings }), 1));
+  assert.deepEqual(parsePartnerIntakeResult(JSON.stringify({ unsupported: "ignored", findings }), 1), [
+    { ...autumn, location: "Page 1" }, spring,
+  ]);
 });
