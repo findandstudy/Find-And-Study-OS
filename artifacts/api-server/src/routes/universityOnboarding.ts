@@ -434,7 +434,7 @@ router.put(intakePath + "/documents", intakeUploads, authorizeIntakeUpload,
     check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
     const kind = partnerDocumentKind.parse(req.get("X-Onboarding-Document-Kind") ?? "admissions");
     const imageTypes = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" };
-    const mimes = kind === "programs" ? { xlsx: partnerIntakeTypes.xlsx, csv: "text/csv" }
+    const mimes: Readonly<Record<string, string>> = kind === "programs" ? { xlsx: partnerIntakeTypes.xlsx, csv: "text/csv" }
       : kind === "admissions" ? partnerIntakeUploadTypes : kind === "brochure" ? { pdf: partnerIntakeTypes.pdf } : imageTypes;
     const { name, type, bytes } = await readOnboardingUpload(req, mimes);
     if (kind === "programs" || type === "text/csv") {
