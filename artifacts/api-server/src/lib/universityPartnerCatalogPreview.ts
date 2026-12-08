@@ -44,7 +44,8 @@ const compact = (values: (string | null | undefined)[]) => [...new Set(values.fi
 const feeColumn = { applicationFee: "applicationFee", enrollmentFee: "enrollmentFee", deposit: "depositFee" } as const;
 const confirmedEducation: Record<string, string> = {
   "high school": "high_school", "high school diploma": "high_school", "secondary education": "high_school",
-  "secondary school": "high_school", "secondary school diploma": "high_school", "upper secondary diploma": "high_school",
+  "general secondary education": "high_school", "secondary school": "high_school",
+  "secondary school diploma": "high_school", "upper secondary diploma": "high_school",
   "bachelor": "bachelor", "bachelor s degree": "bachelor", "bachelor degree": "bachelor", "bachelor diploma": "bachelor",
   "master": "master", "master s degree": "master", "master degree": "master", "master diploma": "master",
 };
@@ -89,6 +90,8 @@ export function previewPartnerCatalog(input: {
     const records = id && extractedIdentities.get(id) === 1 && catalogueIdentities.get(id);
     if (records && records.length === 1) matched.set(row.id, records[0]);
   }
+  const matchedProgramIds = new Set([...matched.values()].map(program => program.id));
+  const targets = extractedPrograms.length ? programs.filter(program => matchedProgramIds.has(program.id)) : programs;
   const programDocs = new Map<number, string[]>();
   for (const row of input.documents) {
     const label = row.documentType + (row.mandatory ? " (*)" : "");
@@ -118,11 +121,16 @@ export function previewPartnerCatalog(input: {
   const exceptions = details?.gradeExceptions ?? [];
   const exceptionPrograms = new Set(exceptions.flatMap(row => row.programIds.flatMap(id => matched.get(id)?.id ?? [])));
   for (const level of partnerDocumentLevels) {
-    const scoped = programs.filter(program => levelOf(program.degree) === level);
+    const scoped = targets.filter(program => levelOf(program.degree) === level);
     const checklist = details?.checklist?.[level];
-    const sourced = docRows.filter(row => (row.scope === level || row.scope === "all") && (!row.stage || row.stage === "application"));
+    const hasLevelEvidence = scoped.length > 0 || Boolean(checklist?.documents.length) ||
+      docRows.some(row => row.scope === level) || gradeRows.some(row => row.level === level);
+    const forLevel = (row: { scope: string; stage?: string }) =>
+      !checklist?.notOffered && (row.scope === level || row.scope === "all" && hasLevelEvidence) &&
+      (!row.stage || row.stage === "application");
+    const sourced = docRows.filter(forLevel);
     const proposed = checklist?.notOffered ? [] : checklist?.documents.length ? checklist.documents : sourced;
-    const notes = docNotes.filter(row => (row.scope === level || row.scope === "all") && (!row.stage || row.stage === "application"));
+    const notes = docNotes.filter(forLevel);
     const caveat = /\b(or|if|where applicable|alternativ|moi)\b/i;
     add({ field: "requiredDocuments", target: "programDocuments", level,
       current: currentByProgram(scoped, program => programDocs.get(program.id) ?? []),
@@ -159,7 +167,7 @@ export function previewPartnerCatalog(input: {
   const laterDocuments = docRows.filter(row => row.scope === "unspecified" || (row.stage && row.stage !== "application"));
   const laterNotes = docNotes.filter(row => row.scope === "unspecified" || (row.stage && row.stage !== "application"));
   if (laterDocuments.length || laterNotes.length) {
-    add({ field: "requiredDocuments", target: "programNotes", current: currentByProgram(programs, row => compact([row.requirements])),
+    add({ field: "requiredDocuments", target: "programNotes", current: currentByProgram(targets, row => compact([row.requirements])),
       proposed: [...laterDocuments.map(row => row.name), ...laterNotes.map(row => row.value)],
       documentIds: [...laterDocuments, ...laterNotes], reasons: ["documentConditions"] });
   }
@@ -193,7 +201,7 @@ export function previewPartnerCatalog(input: {
   const sat = exams.filter(row => row.exam === "SAT");
   if (sat.length) {
     add({ field: "academicExams", target: "programAdmission", label: "SAT",
-      current: currentByProgram(programs, row => compact([row.satRequirement ? `SAT · ${row.satRequirement.minimum}` : null])),
+      current: currentByProgram(targets, row => compact([row.satRequirement ? `SAT · ${row.satRequirement.minimum}` : null])),
       proposed: sat.map(row => compact(["SAT", row.minimum]).join(" · ")), documentIds: examSources.filter(row => row.exam === "SAT"),
       reasons: ["officialSource", "policyScope", ...(sat.some(row => !/^\d+$/.test(row.minimum) || Number(row.minimum) < 400 ||
         Number(row.minimum) > 1600 || Number(row.minimum) % 10 !== 0) ? ["examScale" as const] : [])] });
@@ -202,7 +210,7 @@ export function previewPartnerCatalog(input: {
   const otherFindings = findings("academicExams");
   if (otherExams.length || otherFindings.length || !sat.length) {
     add({ field: "academicExams", target: "programNotes",
-      current: currentByProgram(programs, row => compact([row.requirements])),
+      current: currentByProgram(targets, row => compact([row.requirements])),
       proposed: [...otherExams.map(row => compact([row.name || row.exam, row.minimum]).join(" · ")), ...otherFindings.map(row => row.value)],
       documentIds: [...examSources.filter(row => row.exam !== "SAT"), ...otherFindings], reasons: ["policyScope"] });
   }
@@ -223,8 +231,9 @@ export function previewPartnerCatalog(input: {
   const currentPeriods = periods.map(row => dateLabel(compact([row.termName, row.campusName]).join(" · "),
     row.applicationsOpenAt, row.applicationDeadlineAt, row.sourceTimezone));
   add({ field: "calendar", target: "universityCalendar", current: [{ values: currentPeriods }],
-    proposed: [...calendar.map(row => compact([dateLabel(row.term, row.opensOn, row.deadline, row.timeZone, row.deadlineTime), row.notes]).join(" · ")),
-      ...calendarFindings.map(row => row.value)],
+    proposed: calendar.length
+      ? calendar.map(row => compact([dateLabel(row.term, row.opensOn, row.deadline, row.timeZone, row.deadlineTime), row.notes]).join(" · "))
+      : calendarFindings.map(row => row.value),
     documentIds: [...calendarSources, ...calendarFindings],
     reasons: ["officialSource",
       ...(!calendar.length || calendar.some(row => !row.term || !row.deadline || !row.timeZone || row.deadlineTime ||
@@ -239,18 +248,18 @@ export function previewPartnerCatalog(input: {
     const variants = fees.map(row => compact([row.title, [row.amount, row.currency].filter(Boolean).join(" "), row.due]).join(" · "));
     const currencies = [...new Set(fees.map(row => normalizeCatalogCurrency(row.currency)))];
     const feeFindings = findings(field);
-    add({ field, target: "programFees", current: currentByProgram(programs, row => compact([feeValue(row[feeColumn[field]], row.currency)])),
+    add({ field, target: "programFees", current: currentByProgram(targets, row => compact([feeValue(row[feeColumn[field]], row.currency)])),
       proposed: variants.length ? variants : approved?.none ? ["0"] : feeFindings.map(row => row.value),
       documentIds: [...sources, ...feeFindings],
       reasons: [...(compact(variants).length > 1 || fees.some(fee => !fee.amount || /\b(?:non.eu|outside|except|domestic|resident)\b/i.test(fee.title))
         ? ["feeVariants" as const] : []),
-        ...(fees.length && (currencies.includes(null) || currencies.length !== 1 || programs.some(row => normalizeCatalogCurrency(row.currency) !== currencies[0]))
+        ...(fees.length && (currencies.includes(null) || currencies.length !== 1 || targets.some(row => normalizeCatalogCurrency(row.currency) !== currencies[0]))
           ? ["feeCurrency" as const] : []),
         ...(!fees.length && feeFindings.length && !approved?.none ? ["policyScope" as const] : [])] });
   }
   const refunds = findings("refunds");
   const refundAnswer = documentEvidenceOnly ? undefined : view.answers.refunds;
-  add({ field: "refunds", target: "programFees", current: currentByProgram(programs, row => compact([row.refundProcess])),
+  add({ field: "refunds", target: "programFees", current: currentByProgram(targets, row => compact([row.refundProcess])),
     proposed: refundAnswer ? [refundAnswer] : refunds.map(row => row.value), documentIds: refunds,
     reasons: !refundAnswer && compact(refunds.map(row => row.value)).length > 1 ? ["sourceConflict"] : [] });
 

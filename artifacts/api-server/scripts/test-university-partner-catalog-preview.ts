@@ -30,7 +30,7 @@ const view: PartnerIntakeView = {
     { ...document, scope: "all", stage: "visa_and_arrival", name: "Insurance" },
   ],
   suggestedGrades: [
-    { ...document, level: "bachelor", qualification: "High school diploma", minimum: "60", scale: "100" },
+    { ...document, level: "bachelor", qualification: "General secondary education", minimum: "60", scale: "100%" },
     { ...document, level: "master", qualification: "Bachelor’s degree", minimum: "60%", scale: "%" },
   ],
   suggestedLanguageExams: [
@@ -53,6 +53,7 @@ test("the approved test projection preserves source, scope, and eligibility unce
   const grade = preview.changes.find(row => row.field === "minimumGrade" && row.level === "master")!;
   assert.deepEqual(grade.current[0].programIds, [2]);
   assert.deepEqual(grade.reasons, ["officialSource"]);
+  assert.deepEqual(preview.changes.find(row => row.field === "minimumGrade" && row.level === "bachelor")?.reasons, ["officialSource"]);
   assert.ok(preview.changes.find(row => row.field === "calendar")?.reasons.includes("calendarDetails"));
   const language = preview.changes.find(row => row.field === "languageScores")!;
   assert.ok(language.proposed.some(value => value.includes("72 / 120")));
@@ -75,4 +76,23 @@ test("programme matching requires a readable, unique and complete identity", () 
       { id: documentId + ":1:4", values: { name: "C++", degree: "Master", language: "English" }, issues: [] },
     ] } });
   assert.deepEqual(preview.packagePrograms, { matched: 1, unresolved: 3 });
+  assert.deepEqual(preview.changes.find(row => row.field === "enrollmentFee")?.current[0].programIds, [2]);
+});
+
+test("unmatched package rows cannot target a test programme or imply that other study levels are offered", () => {
+  const preview = previewPartnerCatalog({ school, academicYear: 2032, revision: 2, published: false, options,
+    programs: [programme(100, "Unrelated test programme", "Language Course")], periods: [], documents: [],
+    view: { ...view,
+      suggestedDocuments: [...view.suggestedDocuments!, { ...document, scope: "all", stage: "application", name: "Application form" }],
+      programs: [{ id: documentId + ":1:1", values: { name: "Business", degree: "Bachelor", language: "English" }, issues: [] }],
+    } });
+  assert.deepEqual(preview.packagePrograms, { matched: 0, unresolved: 1 });
+  for (const field of ["enrollmentFee", "refunds"]) {
+    const change = preview.changes.find(row => row.field === field)!;
+    assert.deepEqual(change.current, []);
+    assert.equal(change.status, "review");
+    assert.ok(change.reasons.includes("noProgram"));
+  }
+  assert.equal(preview.changes.find(row => row.field === "requiredDocuments" && row.level === "language_course")?.status, "missing");
+  assert.ok(preview.changes.find(row => row.field === "requiredDocuments" && row.level === "bachelor")?.proposed.includes("Application form"));
 });
