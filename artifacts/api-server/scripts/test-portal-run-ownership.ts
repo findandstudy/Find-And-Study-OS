@@ -7,16 +7,18 @@ const source = readFileSync(
   "utf8",
 );
 
-test("a timed-out portal run keeps its original lock and heartbeat", () => {
-  assert.match(source, /status:\s*"running"/);
-  assert.match(source, /original lock retained/);
-  assert.doesNotMatch(source, /requeueStuck\(sub\.id/);
-  assert.match(source, /\.finally\(\(\) => \{\s*clearInterval\(hbInterval\)/s);
+test("the portal API does not claim or execute browser submissions", () => {
+  assert.doesNotMatch(
+    source,
+    /\b(?:claimById|claimNext|claimNextWithLaneLease|runSubmission|writebackResult|requeueStuck|drainQueue)\s*\(/,
+  );
 });
 
-test("inline drains stop claiming rows while a browser continues", () => {
-  const stopGuards = source.match(/if \(result\.status === "running"\) break;/g) ?? [];
-  assert.equal(stopGuards.length, 2);
+test("the legacy reset endpoint refuses to recover a worker-owned submission", () => {
+  const reset = source.match(/router\.post\(\s*"\/portal-submissions\/reset-stuck"[\s\S]*?\n\);/)?.[0];
+  assert.ok(reset, "reset endpoint must explicitly recognize legacy callers");
+  assert.match(reset, /res\.status\(409\)\.json\(\{\s*error: "WORKER_OWNED_RECOVERY"/);
+  assert.doesNotMatch(reset, /\b(?:update|delete|releaseStale)\s*\(/);
 });
 
 test("automatic enqueue leaves browser ownership to the dedicated worker", () => {
