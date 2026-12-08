@@ -97,7 +97,7 @@ try {
           assert.equal(edit.details.ages.bachelor.gap, "2");
           assert.equal(edit.details.gradeExceptions[0].programName, "Medicine");
           assert.deepEqual(edit.details.academicExams.exams.map(row => row.exam), ["SAT", "other"]);
-          assert.equal(edit.details.languageExams.exams[0].minimum, "6.5");
+          assert.deepEqual(edit.details.languageExams.exams.map(row => row.minimum), ["59", "6.5"]);
           assert.deepEqual(edit.details.nationalities.codes, ["AE"]);
           assert.deepEqual(edit.details.fees.applicationFee.rows.map(row => row.amount), ["0", "100"]);
           assert.equal(edit.details.approvedProgramIds.length, 2);
@@ -176,6 +176,11 @@ try {
     await confirm().click();
     assert.equal(await label("exams.select").inputValue(), "IELTS Academic");
     assert.equal(await label("partnerIntake.minimumScore").inputValue(), "6.5");
+    await label("exams.select").selectOption("PTE Academic");
+    await label("partnerIntake.minimumScore").fill("59");
+    await page.getByRole("button", { name: tr ? "Belgedeki sınavları ekle" : "Add exams from documents", exact: true }).click();
+    assert.equal(await label("exams.select").first().inputValue(), "PTE Academic");
+    assert.equal(await label("exams.select").last().inputValue(), "IELTS Academic");
     assert.equal(await page.getByText("Page 1", { exact: true }).count(), 0);
     assert.equal(await page.getByText(/Allow AI to read|AI’ın bu dosyaları okumasına izin ver/).count(), 0);
     await confirm().click();

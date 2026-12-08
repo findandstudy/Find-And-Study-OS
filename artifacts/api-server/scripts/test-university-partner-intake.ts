@@ -62,7 +62,7 @@ test("a partial admissions draft exposes missing steps and projects actionable s
     findings: [{ field: "process", value: process, location: "Page 1" }], processMissing: ["steps", "applicationLink"],
     requiredDocuments: [{ scope: "master", code: "diploma", name: "Bachelor’s degree certificate", location: "Page 1" }],
     calendar: [{ term: "Autumn 2030", opensOn: "2030-02-01", deadline: "2030-05-24", deadlineTime: "16:00", timeZone: "Europe/Riga", location: "Page 1" }],
-    fees: [{ field: "deposit", title: "Non-EU applicants", amount: "220", currency: "EUR", due: "After offer", location: "Page 1" }],
+    fees: [{ field: "deposit", title: "Non-EU applicants", amount: 220, currency: "eur", location: "Page 1" }],
     programmes: [{ name: "Computing", degree: "Bachelor", language: "English", intakes: "Autumn", location: "Page 1" }],
   }), 1);
   const view = partnerIntakeView({ [partnerIntakeDocumentPrefix + id]: {
@@ -74,7 +74,7 @@ test("a partial admissions draft exposes missing steps and projects actionable s
   assert.equal(incompletePartnerProcess(view, process + " Apply through the official form."), false);
   assert.deepEqual(view.suggestedDocuments?.[0], { scope: "master", code: "diploma", name: "Bachelor’s degree certificate", documentId: id });
   assert.equal(view.suggestedCalendar?.[0].timeZone, "Europe/Riga");
-  assert.equal(view.suggestedFees?.[0].currency, "EUR");
+  assert.deepEqual(view.suggestedFees?.[0], { field: "deposit", title: "Non-EU applicants", amount: "220", currency: "EUR", due: "", documentId: id });
   assert.deepEqual(view.answers, {});
   assert.equal(view.submittedAt, null);
 });
