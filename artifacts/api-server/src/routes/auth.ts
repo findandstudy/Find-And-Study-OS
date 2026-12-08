@@ -25,6 +25,10 @@ import {
   type SessionUser,
 } from "../lib/replitAuth";
 import { getSessionCookieOptions } from "../lib/cookieOptions";
+import { beginAdminMfa, verifyAdminMfa } from "../lib/adminMfa";
+import {
+  ADMIN_MFA_CHALLENGE_COOKIE, ADMIN_MFA_CHALLENGE_MS, ADMIN_MFA_ORIGIN, isAdminMfaPilot,
+} from "../lib/adminMfaPolicy";
 import { PasswordSchema } from "../lib/passwordPolicy";
 import { logAudit } from "../lib/auth";
 import { validate, getValidated } from "../middlewares/validate";
@@ -41,6 +45,10 @@ const loginBodySchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1),
 });
+const mfaVerifySchema = z.object({
+  method: z.enum(["totp", "recovery"]),
+  code: z.string().trim().min(1).max(32),
+}).strict();
 
 const countryCodeSchema = z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/);
 const registrationProfileSchema = z.object({
@@ -235,6 +243,57 @@ router.get("/auth/me", async (req: Request, res: Response) => {
   res.json({ ...userData, permissions, isImpersonating, originalUserId });
 });
 
+async function finishPasswordLogin(
+  req: Request, res: Response, user: typeof usersTable.$inferSelect, sid: string, recoveryCodes?: string[],
+) {
+  setSessionCookie(req, res, sid);
+  const ip = getRateLimitIp(req);
+  const email = user.email ?? "";
+  try {
+    await Promise.all([loginRateLimiter.delete("ip:" + ip), loginRateLimiter.delete("email:" + email)]);
+  } catch (err) {
+    console.error("[auth/login] failed to reset rate-limit buckets:", err);
+  }
+  const maskedEmail = email.replace(/(.{2}).*(@.*)/, "$1***$2");
+  await logAudit(user.id, "auth.login.success", "user", user.id, { email: maskedEmail }, ip);
+  const sessionUser = buildSessionUser(user);
+  const permissions = Array.from(await getEffectivePermissionSet({ id: sessionUser.id, role: sessionUser.role }));
+  res.json({ user: { ...sessionUser, permissions }, ...(recoveryCodes ? { recoveryCodes } : {}) });
+}
+
+router.post("/auth/mfa/verify", async (req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  if (req.get("origin") !== ADMIN_MFA_ORIGIN || req.apiTokenAuth) {
+    res.status(403).json({ error: "MFA_ORIGIN_REQUIRED" });
+    return;
+  }
+  const token = req.cookies?.[ADMIN_MFA_CHALLENGE_COOKIE];
+  const input = mfaVerifySchema.safeParse(req.body);
+  if (typeof token !== "string") {
+    res.status(401).json({ error: "MFA_CHALLENGE_EXPIRED" });
+    return;
+  }
+  if (!input.success) {
+    res.status(400).json({ error: "MFA_CODE_INVALID" });
+    return;
+  }
+  const result = await verifyAdminMfa({
+    token, ...input.data, ip: getRateLimitIp(req),
+    makeSession: (user, adminMfaVersion) => ({
+      user: buildSessionUser(user), adminMfaVersion,
+      access_token: "local-" + crypto.randomBytes(16).toString("hex"),
+    }),
+  });
+  if (result.status === "verified") {
+    res.clearCookie(ADMIN_MFA_CHALLENGE_COOKIE, { path: "/", httpOnly: true, secure: true, sameSite: "strict" });
+    await finishPasswordLogin(req, res, result.user, result.sid, result.recoveryCodes);
+  } else if (result.status === "rate_limited") {
+    res.status(429).json({ error: "MFA_RATE_LIMITED" });
+  } else {
+    res.status(401).json({ error: result.status === "expired" ? "MFA_CHALLENGE_EXPIRED" : "MFA_CODE_INVALID" });
+  }
+});
+
 router.post("/auth/login", validate({ body: loginBodySchema }), async (req: Request, res: Response) => {
   try {
     const { email: normalizedEmail, password } = getValidated<{ body: typeof loginBodySchema }>(req).body;
@@ -283,29 +342,31 @@ router.post("/auth/login", validate({ body: loginBodySchema }), async (req: Requ
       }
     }
 
-    const sessionUser = buildSessionUser(user);
+    if (isAdminMfaPilot(user)) {
+      res.setHeader("Cache-Control", "private, no-store");
+      if (req.get("origin") !== ADMIN_MFA_ORIGIN || req.apiTokenAuth) {
+        res.status(403).json({ error: "MFA_ORIGIN_REQUIRED" });
+        return;
+      }
+      const mfa = await beginAdminMfa(user);
+      if (!mfa) {
+        res.status(403).json({ error: "MFA_PILOT_UNAVAILABLE" });
+        return;
+      }
+      res.cookie(ADMIN_MFA_CHALLENGE_COOKIE, mfa.token, {
+        ...getSessionCookieOptions(req, ADMIN_MFA_CHALLENGE_MS), sameSite: "strict",
+      });
+      res.json({ mfa: mfa.prompt });
+      return;
+    }
+
     const sessionData: SessionData = {
-      user: sessionUser,
+      user: buildSessionUser(user),
       access_token: `local-${crypto.randomBytes(16).toString("hex")}`,
     };
 
     const sid = await createSession(sessionData, user.id);
-    setSessionCookie(req, res, sid);
-    // Reset both buckets on successful login so legitimate users are never
-    // locked out by their own past failed attempts.
-    try {
-      await Promise.all([
-        loginRateLimiter.delete(ipKey),
-        loginRateLimiter.delete(emailKey),
-      ]);
-    } catch (err) {
-      console.error("[auth/login] failed to reset rate-limit buckets:", err);
-    }
-    await logAudit(user.id, "auth.login.success", "user", user.id, { email: maskedEmail }, ip);
-    const loginPermissions = Array.from(
-      await getEffectivePermissionSet({ id: sessionUser.id, role: sessionUser.role })
-    );
-    res.json({ user: { ...sessionUser, permissions: loginPermissions } });
+    await finishPasswordLogin(req, res, user, sid);
   } catch (err) {
     console.error("[auth/login] error:", err);
     if (!res.headersSent) {

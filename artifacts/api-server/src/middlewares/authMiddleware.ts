@@ -16,6 +16,8 @@ import { applyPermissionOverrides } from "../lib/permissions";
 import { verifyStudentPhotoSignature } from "@workspace/portal-adapters";
 import { getRemainingSessionCookieTtl, resolveSessionIssuedAt } from "../lib/sessionLifetime";
 import { isAuthoritativeImpersonationParent } from "../lib/impersonationPolicy";
+import { adminMfaSessionAllowed } from "../lib/adminMfa";
+import { isAdminMfaPilot } from "../lib/adminMfaPolicy";
 
 declare global {
   namespace Express {
@@ -175,6 +177,10 @@ export async function authMiddleware(
       res.status(401).json({ error: "Invalid or expired API token" });
       return;
     }
+    if (isAdminMfaPilot(result.dbUser)) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
     req.user = buildSessionUser(result.dbUser);
     await enrichWithEffectivePerms(req.user, result.dbUser);
     req.tokenScopes = result.scopes;
@@ -238,7 +244,8 @@ export async function authMiddleware(
           }
         : null,
     );
-    if (!parentStillAuthoritative) {
+    if (!parentStillAuthoritative || (parentAuthRow && parentSession
+      && !await adminMfaSessionAllowed(parentAuthRow.dbUser, parentSession))) {
       await clearSession(res, sid, req);
       next();
       return;
@@ -273,6 +280,12 @@ export async function authMiddleware(
   if (dbUser.isActive === false && !isPublicApplyPendingVerification) {
     await clearSession(res, sid, req);
     res.status(403).json({ error: "Account deactivated" });
+    return;
+  }
+
+  if (!await adminMfaSessionAllowed(dbUser, session)) {
+    await clearSession(res, sid, req);
+    next();
     return;
   }
 

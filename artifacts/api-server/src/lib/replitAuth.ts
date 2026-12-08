@@ -56,6 +56,7 @@ export interface SessionUser {
 export interface SessionData {
   user: SessionUser;
   access_token: string;
+  adminMfaVersion?: string;
   refresh_token?: string;
   expires_at?: number;
   /** Server-issued epoch milliseconds used for the non-sliding hard timeout. */
@@ -81,9 +82,10 @@ export interface SessionData {
 export async function createSession(
   data: SessionData,
   userId?: number,
+  executor: Pick<typeof db, "select" | "insert" | "delete"> = db,
 ): Promise<string> {
   if (userId !== undefined) {
-    const existing = await db
+    const existing = await executor
       .select({ sid: sessionsTable.sid })
       .from(sessionsTable)
       .where(
@@ -98,7 +100,7 @@ export async function createSession(
     if (overflow > 0) {
       const toDelete = existing.slice(0, overflow);
       for (const s of toDelete) {
-        await deleteSession(s.sid);
+        await executor.delete(sessionsTable).where(eq(sessionsTable.sid, s.sid));
       }
     }
   }
@@ -106,7 +108,7 @@ export async function createSession(
   const sid = crypto.randomBytes(32).toString("hex");
   const issuedAt = resolveSessionIssuedAt(data.issued_at, Date.now(), (data as SessionData & { sessionCreatedAt?: unknown }).sessionCreatedAt);
   const storedData: SessionData = { ...data, issued_at: issuedAt };
-  await db.insert(sessionsTable).values({
+  await executor.insert(sessionsTable).values({
     sid,
     sess: storedData as unknown as Record<string, unknown>,
     expire: new Date(getBoundedSessionExpiry(issuedAt, IDLE_TIMEOUT)),

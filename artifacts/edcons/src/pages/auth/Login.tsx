@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { PhoneCodePicker } from "@/components/ui/phone-code-picker";
 import { CountryFlag } from "@/components/CountryFlag";
 import { StudentMatchingOnboarding, type StudentMatchingProfile } from "@/components/auth/StudentMatchingOnboarding";
+import { AuthenticatorRecoveryCodes, AuthenticatorStep, type AuthenticatorMethod, type AuthenticatorPrompt } from "@/components/auth/AuthenticatorStep";
 
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -115,6 +116,8 @@ export default function Login() {
   const [passwordSet, setPasswordSet] = useState(false);
 
   const [loginForm, setLoginForm] = useState({ email: "", password: "" });
+  const [authenticator, setAuthenticator] = useState<AuthenticatorPrompt | null>(null);
+  const [enrollment, setEnrollment] = useState<{ user: NonNullable<typeof user>; recoveryCodes: string[] } | null>(null);
   const [registerForm, setRegisterForm] = useState({ email: "", password: "", confirmPassword: "", firstName: "", lastName: "", phoneCode: "", phone: "" });
   const [matchingProfile, setMatchingProfile] = useState<StudentMatchingProfile | null>(null);
   const [verifyEmail, setVerifyEmail] = useState("");
@@ -143,7 +146,7 @@ export default function Login() {
   }, [loginForm.email]);
 
   useEffect(() => {
-    if (!isLoading && user) {
+    if (!isLoading && user && !authenticator && !enrollment) {
       // The canonical preview document validates the session before returning
       // to the integrated workspace. Only its exact staging path is accepted.
       const previewTarget = getPersonaTeamPreviewReturnTarget(window.location.origin, returnTo);
@@ -186,7 +189,17 @@ export default function Login() {
       });
     }
     return undefined;
-  }, [user, isLoading, setLocation, returnTo, queryClient, t]);
+  }, [user, isLoading, setLocation, returnTo, queryClient, t, authenticator, enrollment]);
+
+  function acceptUser(nextUser: NonNullable<typeof user>) {
+    // Make the authenticated user available before the portal route mounts.
+    setStickyUser(nextUser);
+    setAuthCache(nextUser);
+    queryClient.setQueryData(["/api/auth/me"], nextUser);
+    const effectiveLang = isValidLanguage(nextUser.language) ? nextUser.language as Language : lang;
+    if (isValidLanguage(nextUser.language)) setLang(effectiveLang);
+    storeLangHint(nextUser.id, effectiveLang, loginForm.email.trim() || undefined);
+  }
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -204,28 +217,48 @@ export default function Login() {
         setError(describeAuthError(res.status, data, t));
         return;
       }
-      if (data.user) {
-        // Persist the freshly-authenticated user across all three caches
-        // (in-memory sticky, React Query, and localStorage) BEFORE the
-        // redirect-effect navigates to the portal. Without the localStorage
-        // write, the next mount of `useAuth` could see neither a sticky
-        // user (race) nor a cached one and bounce the user back to /login,
-        // creating a redirect loop between /login and the portal.
-        setStickyUser(data.user as any);
-        setAuthCache(data.user);
-        queryClient.setQueryData(["/api/auth/me"], data.user);
-        // Apply and store the effective language for this user.
-        // Using a per-user key (edcons_lang_hint_<userId>) means two people
-        // sharing the same device each see their own language on next visit,
-        // instead of inheriting the previous user's preference.
-        const effectiveLang = (data.user.language && isValidLanguage(data.user.language))
-          ? data.user.language as Language
-          : lang;
-        if (data.user.language && isValidLanguage(data.user.language)) {
-          setLang(effectiveLang);
-        }
-        storeLangHint(data.user.id, effectiveLang, loginForm.email.trim() || undefined);
+      if (data.mfa?.step === "setup" || data.mfa?.step === "verify") {
+        setLoginForm(form => ({ ...form, password: "" }));
+        setAuthenticator(data.mfa);
+        return;
       }
+      if (data.user) acceptUser(data.user);
+    } catch {
+      setError(t("login.connectionError"));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleAuthenticator(method: AuthenticatorMethod, code: string) {
+    setError("");
+    setLoading(true);
+    try {
+      const res = await authFetch(BASE_URL + "/api/auth/mfa/verify", {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ method, code }),
+      });
+      const data = await safeJson(res);
+      if (!res.ok) {
+        if (data.error === "MFA_CHALLENGE_EXPIRED") {
+          setAuthenticator(null);
+          setError(lang === "tr" ? "Doğrulama süresi doldu. Tekrar giriş yap." : "Verification expired. Sign in again.");
+        } else if (res.status === 429) {
+          setError(lang === "tr" ? "Çok fazla deneme. Birkaç dakika bekleyip tekrar giriş yap."
+            : "Too many attempts. Wait a few minutes and sign in again.");
+        } else {
+          setError(lang === "tr" ? "Kod geçersiz ya da daha önce kullanılmış." : "The code is invalid or has already been used.");
+        }
+        return;
+      }
+      if (!data.user) throw new Error("Missing authenticated user");
+      if (Array.isArray(data.recoveryCodes)) {
+        setEnrollment({ user: data.user, recoveryCodes: data.recoveryCodes });
+      } else {
+        acceptUser(data.user);
+      }
+      setAuthenticator(null);
     } catch {
       setError(t("login.connectionError"));
     } finally {
@@ -562,6 +595,11 @@ export default function Login() {
           <AnimatePresence mode="wait">
             {tab === "login" && (
               <motion.div key="login" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}>
+                {enrollment ? <AuthenticatorRecoveryCodes codes={enrollment.recoveryCodes}
+                  onContinue={() => { acceptUser(enrollment.user); setEnrollment(null); }} />
+                : authenticator ? <AuthenticatorStep prompt={authenticator} busy={loading} error={error}
+                  onVerify={handleAuthenticator} onBack={() => { setAuthenticator(null); setError(""); }} />
+                : <>
                 <h2 className="text-3xl font-display font-bold text-foreground mb-2">{t("login.welcomeBack")}</h2>
                 <p className="text-muted-foreground mb-8">{t("login.signInSubtitle")}</p>
 
@@ -623,6 +661,7 @@ export default function Login() {
                     </button>
                   </div>
                 </form>
+                </>}
               </motion.div>
             )}
 

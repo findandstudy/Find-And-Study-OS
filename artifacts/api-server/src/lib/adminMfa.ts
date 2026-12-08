@@ -1,0 +1,127 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { and, eq, sql } from "drizzle-orm";
+import { db, adminMfaChallengesTable, adminMfaCredentialsTable, auditLogsTable, usersTable } from "@workspace/db";
+import { decryptString, encryptString, isEncrypted, isEncryptionKeyConfigured } from "./encryption";
+import { checkAndIncrementRateLimit } from "./pgRateLimiter";
+import { createSession, deleteSessionsForUser, type SessionData } from "./replitAuth";
+import {
+  ADMIN_MFA_CHALLENGE_MS, ADMIN_MFA_PILOT_EMAIL, ADMIN_MFA_PILOT_IDENTITY,
+  adminMfaDigest, adminMfaPilotAvailable, authenticatorUri, createAuthenticatorKey,
+  createRecoveryCodes, isAdminMfaPilot, matchAuthenticatorCode, recoveryCodeHash,
+} from "./adminMfaPolicy";
+
+type PilotUser = typeof usersTable.$inferSelect;
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function eligiblePilot(user: PilotUser | undefined): user is PilotUser & { email: string; passwordHash: string } {
+  return !!user && user.email === ADMIN_MFA_PILOT_EMAIL && user.replitId === ADMIN_MFA_PILOT_IDENTITY
+    && user.role === "super_admin" && user.isActive && user.emailVerified && user.deletedAt === null
+    && !!user.passwordHash && adminMfaPilotAvailable() && isEncryptionKeyConfigured();
+}
+
+export async function adminMfaSessionAllowed(user: PilotUser, session: SessionData): Promise<boolean> {
+  if (!isAdminMfaPilot(user)) return true;
+  if (!eligiblePilot(user) || !session.adminMfaVersion || session.originalSid) return false;
+  const [credential] = await db.select({ version: adminMfaCredentialsTable.version })
+    .from(adminMfaCredentialsTable).where(eq(adminMfaCredentialsTable.userId, user.id));
+  return credential?.version === session.adminMfaVersion;
+}
+
+export async function beginAdminMfa(user: PilotUser) {
+  if (!eligiblePilot(user)) return null;
+  return db.transaction(async tx => {
+    const [current] = await tx.select().from(usersTable).where(eq(usersTable.id, user.id)).for("update");
+    if (!eligiblePilot(current) || current.passwordHash !== user.passwordHash) return null;
+    const [credential] = await tx.select({ version: adminMfaCredentialsTable.version })
+      .from(adminMfaCredentialsTable).where(eq(adminMfaCredentialsTable.userId, user.id));
+    const token = randomBytes(32).toString("hex");
+    const key = credential ? null : createAuthenticatorKey();
+    const row = {
+      userId: current.id,
+      tokenHash: adminMfaDigest(token),
+      passwordFingerprint: adminMfaDigest(current.passwordHash),
+      credentialVersion: credential?.version ?? null,
+      setupSecretEncrypted: key ? encryptString(key) : null,
+      expiresAt: new Date(Date.now() + ADMIN_MFA_CHALLENGE_MS),
+    };
+    await tx.insert(adminMfaChallengesTable).values(row).onConflictDoUpdate({
+      target: adminMfaChallengesTable.userId, set: row,
+    });
+    return {
+      token,
+      prompt: key
+        ? { step: "setup" as const, setupKey: key, uri: authenticatorUri(key, current.email) }
+        : { step: "verify" as const },
+    };
+  });
+}
+
+type Verification =
+  | { status: "expired" | "invalid" | "rate_limited" }
+  | { status: "verified"; user: PilotUser; sid: string; recoveryCodes: string[] | undefined };
+
+export async function verifyAdminMfa(input: {
+  token: string;
+  method: "totp" | "recovery";
+  code: string;
+  ip: string;
+  makeSession: (user: PilotUser, version: string) => SessionData;
+}): Promise<Verification> {
+  if (!adminMfaPilotAvailable() || !/^[a-f0-9]{64}$/.test(input.token)) return { status: "expired" };
+  const tokenHash = adminMfaDigest(input.token);
+  const byToken = eq(adminMfaChallengesTable.tokenHash, tokenHash);
+  const [issued] = await db.select({ userId: adminMfaChallengesTable.userId, expiresAt: adminMfaChallengesTable.expiresAt })
+    .from(adminMfaChallengesTable).where(byToken);
+  if (!issued || issued.expiresAt.getTime() <= Date.now()) return { status: "expired" };
+  const rateKey = "admin-mfa-verification:" + issued.userId;
+  if (!await checkAndIncrementRateLimit(rateKey, 5, ADMIN_MFA_CHALLENGE_MS)) return { status: "rate_limited" };
+
+  return db.transaction(async (tx): Promise<Verification> => {
+    const [user] = await tx.select().from(usersTable).where(eq(usersTable.id, issued.userId)).for("update");
+    const [challenge] = await tx.select().from(adminMfaChallengesTable).where(byToken).for("update");
+    const now = Date.now();
+    if (!eligiblePilot(user) || !challenge || challenge.userId !== user.id || challenge.expiresAt.getTime() <= now
+      || challenge.passwordFingerprint !== adminMfaDigest(user.passwordHash)) return { status: "expired" };
+    const [credential] = await tx.select().from(adminMfaCredentialsTable)
+      .where(eq(adminMfaCredentialsTable.userId, user.id));
+    const setup = !credential;
+    if (challenge.credentialVersion !== (credential?.version ?? null)) return { status: "expired" };
+    const encryptedSecret = credential?.secretEncrypted ?? challenge.setupSecretEncrypted;
+    if (!encryptedSecret || !isEncrypted(encryptedSecret)) return { status: "expired" };
+    const recoveryHash = input.method === "recovery" ? recoveryCodeHash(input.code) : null;
+    const recovered = !!recoveryHash && (credential?.recoveryHashes.includes(recoveryHash) ?? false);
+    const acceptedCounter = input.method === "totp"
+      ? matchAuthenticatorCode(decryptString(encryptedSecret), input.code, now, credential?.lastTotpCounter ?? -1)
+      : null;
+    if (acceptedCounter === null && !recovered) {
+      await auditAdminMfa(tx, user.id, "auth.mfa.challenge.failure", input.ip);
+      return { status: "invalid" };
+    }
+
+    const version = credential?.version ?? randomUUID();
+    let recoveryCodes: string[] | undefined;
+    if (setup) {
+      recoveryCodes = createRecoveryCodes();
+      await tx.insert(adminMfaCredentialsTable).values({
+        userId: user.id, version, secretEncrypted: encryptedSecret, lastTotpCounter: acceptedCounter!,
+        recoveryHashes: recoveryCodes.map(code => recoveryCodeHash(code)!),
+      });
+      await deleteSessionsForUser(user.id, undefined, tx);
+    } else {
+      await tx.update(adminMfaCredentialsTable).set({
+        lastTotpCounter: acceptedCounter ?? credential.lastTotpCounter,
+        recoveryHashes: recovered ? credential.recoveryHashes.filter(hash => hash !== recoveryHash) : credential.recoveryHashes,
+      }).where(and(eq(adminMfaCredentialsTable.userId, user.id), eq(adminMfaCredentialsTable.version, version)));
+    }
+    await tx.delete(adminMfaChallengesTable).where(byToken);
+    await tx.execute(sql`DELETE FROM pg_rate_limits WHERE key = ${rateKey}`);
+    const sid = await createSession(input.makeSession(user, version), user.id, tx);
+    await auditAdminMfa(tx, user.id, setup ? "auth.mfa.enrolled"
+      : recovered ? "auth.mfa.recovery_used" : "auth.mfa.challenge.success", input.ip);
+    return { status: "verified", user, sid, recoveryCodes };
+  });
+}
+
+function auditAdminMfa(tx: Transaction, userId: number, action: string, ip: string) {
+  return tx.insert(auditLogsTable).values({ userId, action, resource: "user", resourceId: userId, ipAddress: ip });
+}
