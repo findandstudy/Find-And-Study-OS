@@ -6,7 +6,36 @@ import XLSX from "xlsx";
 import { applyPartnerProgramEdits, partnerDetailsComplete, partnerIntakeDetails } from "@workspace/api-zod/university-partner-intake";
 import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, parsePartnerIntakeResult, partnerIntakeDocumentPrefix, partnerIntakeView, recoverPartnerWordLanguageDocument, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../src/lib/universityPartnerOffice";
+import { parsePartnerAudienceDraft, partnerAudienceBlocks, partnerAudienceEvidence, storedPartnerAudienceDrafts } from "../src/lib/universityPartnerAudience";
 import { projectPartnerPrograms, readPartnerProgramSheets } from "../src/lib/universityPartnerPrograms";
+
+test("audience drafts for a test invitation use sourced facts and omit synthetic answers and routing details", () => {
+  const view = {
+    answers: { process: "Test form input", applicationFee: "17 EUR", deposit: "29 EUR", ageLimit: "2 years" },
+    documents: [{ id: "read", name: "Admissions.docx", bytes: 500, state: "read" as const }],
+    findings: {
+      process: [{ value: "Send documents to intake@example.invalid, then attend an interview.", documentId: "read" }],
+      enrollmentFee: [{ value: "Pay the 300 EUR registration fee after eligibility screening.", documentId: "read" }],
+      academicExams: [{ value: "Eligibility test required for Bachelor applicants.", documentId: "removed" }],
+    },
+    submittedAt: "2030-01-02", reviewedAt: "2030-01-03",
+  };
+  const evidence = partnerAudienceEvidence(view, "TEST — invitation");
+  assert.deepEqual(Object.keys(evidence), ["process", "enrollmentFee"]);
+  const blocks = partnerAudienceBlocks(evidence, "tr");
+  assert.doesNotMatch(blocks[1].text, /example\.invalid|Test form input|17 EUR|29 EUR/);
+  assert.match(blocks[1].text, /300 EUR registration fee/);
+  assert.equal(partnerAudienceEvidence(view, "Example University").applicationFee?.[0], "17 EUR");
+
+  const student = { process: ["Share your documents with your Find & Study adviser."], enrollmentFee: ["Pay the 300 EUR registration fee after the university checks your eligibility."] };
+  const agent = { process: ["Check the document set and prepare the candidate for the interview."], enrollmentFee: ["Follow up on the 300 EUR registration invoice after screening."] };
+  const draft = parsePartnerAudienceDraft(JSON.stringify({ student, agent }), evidence);
+  assert.deepEqual(draft.needsConfirmation.filter(field => ["ageLimit", "deposit", "applicationFee"].includes(field)), ["ageLimit", "deposit", "applicationFee"]);
+  assert.deepEqual(storedPartnerAudienceDrafts(JSON.stringify({ en: draft })), { en: draft });
+  assert.throws(() => parsePartnerAudienceDraft(JSON.stringify({ student, agent: { process: agent.process } }), evidence));
+  assert.throws(() => parsePartnerAudienceDraft(JSON.stringify({ student: { ...student, deposit: ["No deposit"] }, agent }), evidence));
+  assert.throws(() => parsePartnerAudienceDraft(JSON.stringify({ student: { ...student, process: ["Email intake@example.invalid"] }, agent }), evidence));
+});
 
 async function archive(parts: Record<string, string>) {
   const zip = archiver("zip");

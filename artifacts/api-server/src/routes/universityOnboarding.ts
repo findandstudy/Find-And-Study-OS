@@ -5,9 +5,10 @@ import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, gte, sql } fro
 import { z } from "zod/v4";
 import XLSX from "xlsx";
 import { db, catalogOptionsTable, countriesTable, programsTable, universityApplicationPeriodsTable, universityContractsTable, universitiesTable, universityOnboardingTable, type UniversityOnboardingEntry } from "@workspace/db";
-import { partnerDetailsComplete, partnerDocumentKind, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeUploadTypes, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
+import { partnerAudienceLocale, partnerDetailsComplete, partnerDocumentKind, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeUploadTypes, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
 import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, partnerIntakeAnalysisRevision, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeProgressKey, partnerIntakeVersion, partnerIntakeView, recoverPartnerWordLanguageDocument, sameIntakeFinding, storedPartnerIntakeDocument } from "../lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../lib/universityPartnerOffice";
+import { parsePartnerAudienceDraft, partnerAudienceBlocks, partnerAudienceDraftKey, partnerAudienceEvidence, storedPartnerAudienceDrafts } from "../lib/universityPartnerAudience";
 import { parsePartnerProgramMapping, partnerProgramMappingBlocks, projectPartnerPrograms, readPartnerProgramSheets } from "../lib/universityPartnerPrograms";
 import { gradeRule } from "@workspace/api-zod/grades";
 import { examRule } from "@workspace/api-zod/exams";
@@ -271,8 +272,11 @@ router.get(protectedPath, endpoint(async (req, res) => {
     const fields = await loadFields(tx, ctx.universityId, ctx.academicYear);
     const isSetup = !!ctx.row?.entries[setupPreviewEntryKey];
     const setupAllowed = ctx.row && isSetup && canPublishSetup(ctx.row, ctx.school);
+    const canReviewPartnerIntake = ["admin", "super_admin"].includes(ctx.actor.role);
+    const audienceDraftEnabled = canReviewPartnerIntake && isStagingOnboardingDocumentAiEnabled(process.env);
     return { university: { id: ctx.school.id, name: ctx.school.name }, academicYear: ctx.academicYear, canManage: ctx.manager,
-      canReviewPartnerIntake: ["admin", "super_admin"].includes(ctx.actor.role),
+      canReviewPartnerIntake, audienceDraftEnabled,
+      audienceDrafts: audienceDraftEnabled ? storedPartnerAudienceDrafts(ctx.row?.entries[partnerAudienceDraftKey]?.value) : undefined,
       canPublish: ctx.manager && !ctx.row?.entries[partnerIntakeKey] && (!isSetup || !!setupAllowed),
       canCollectPartnerDocuments: partnerIntakeEnabled() && ctx.manager && ctx.school.isActive && !isSetup && !ctx.row?.publishedAt && !ctx.row?.submittedAt,
       partnerIntake: ctx.row?.entries[partnerIntakeKey] ? partnerIntakeView(ctx.row.entries, ctx.row.submittedAt) : null,
@@ -573,7 +577,7 @@ router.post(protectedPath + "/partner-intake/approve", endpoint(async (req, res)
 }));
 
 router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res) => {
-  const input = z.strictObject({ revision: version }).parse(req.body);
+  const input = z.strictObject({ revision: version, locale: partnerAudienceLocale.optional() }).parse(req.body);
   await db.transaction(async tx => {
     const ctx = await staffContext(tx, req, true, true);
     check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
@@ -582,12 +586,17 @@ router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res)
     check(row?.submittedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
     const view = partnerIntakeView(row.entries, row.submittedAt);
     check(view.reviewedAt && row.entries[partnerIntakeProgressKey]?.source === partnerPublicationBaseline(ctx.school), 409, "ONBOARDING_DECISION_UNAVAILABLE");
-    const process = view.answers.process || view.findings.process?.[0]?.value;
-    const deposit = view.answers.deposit || view.findings.deposit?.[0]?.value;
-    check(process && deposit, 409, "ONBOARDING_INCOMPLETE");
-    await tx.update(universitiesTable).set({ admissionProcess: process, initialDepositOptions: deposit }).where(eq(universitiesTable.id, ctx.universityId));
+    const savedDrafts = row.entries[partnerAudienceDraftKey];
+    const needsAudienceDraft = Boolean(savedDrafts) || isStagingOnboardingDocumentAiEnabled(process.env);
+    const editorial = input.locale && storedPartnerAudienceDrafts(savedDrafts?.value)[input.locale];
+    check(!needsAudienceDraft || editorial?.student.process?.length, 409, "ONBOARDING_AUDIENCE_DRAFT_REQUIRED");
+    const admissionsProcess = editorial ? editorial.student.process?.join("\n\n") : view.answers.process || view.findings.process?.[0]?.value;
+    const deposit = editorial ? editorial.student.deposit?.join("\n\n") : view.answers.deposit || view.findings.deposit?.[0]?.value;
+    check(admissionsProcess && (editorial || deposit), 409, "ONBOARDING_INCOMPLETE");
+    await tx.update(universitiesTable).set({ admissionProcess: admissionsProcess, ...(deposit ? { initialDepositOptions: deposit } : {}) })
+      .where(eq(universitiesTable.id, ctx.universityId));
     await persist(tx, row, { publishedAt: new Date() });
-    await audit(tx, ctx.actor.id, ctx.universityId, "university_partner_intake_general_published", 2);
+    await audit(tx, ctx.actor.id, ctx.universityId, "university_partner_intake_general_published", deposit ? 2 : 1);
   });
   invalidatePublicCatalogRenderCache();
   invalidatePublicWebDiscoveryCache();
@@ -855,6 +864,59 @@ async function aiDocument(req: Request, key: string, revision: number) {
 }
 
 const onboardingAiConfiguration = { scope: "staff", useConfiguredBuiltinProvider: true } as const;
+
+router.post(protectedPath + "/partner-intake/audience-draft", aiLimit, endpoint(async (req, res) => {
+  check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
+  check(isStagingOnboardingDocumentAiEnabled(process.env), 503, "ONBOARDING_AI_DISABLED");
+  const { revision, locale } = z.strictObject({ revision: version, locale: partnerAudienceLocale }).parse(req.body);
+  async function context(tx: AuditTransaction, write: boolean) {
+    const ctx = await staffContext(tx, req, true, write);
+    check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
+    checkRevision(ctx.row, revision);
+    const row = ctx.row;
+    check(row?.submittedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
+    const view = partnerIntakeView(row.entries, row.submittedAt);
+    check(view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
+    return { ctx, row, view };
+  }
+  await assertDocumentAiActorCurrent(req, true);
+  const { view, ctx } = await db.transaction(tx => context(tx, false));
+  const evidence = partnerAudienceEvidence(view, ctx.school.name);
+  check(Object.keys(evidence).length, 422, "ONBOARDING_INCOMPLETE");
+  const blocks = partnerAudienceBlocks(evidence, locale);
+  check(Buffer.byteLength(blocks[1].text) <= 240_000, 422, "ONBOARDING_AUDIENCE_TOO_LARGE");
+  const signal = documentAiRequestSignal(req, res);
+  let draft: ReturnType<typeof parsePartnerAudienceDraft>;
+  try {
+    const { plan } = await resolveDocumentAiPlan(onboardingAiConfiguration);
+    const result = await documentAiScheduler.run({ laneKey: "university-onboarding", connectionKey: plan.targets[0].connectionKey },
+      () => executeDocumentAi({ ...onboardingAiConfiguration, purpose: "university-onboarding", plan, signal,
+        blocks, maxTokens: 5500, attemptTimeoutMs: partnerAdmissionAnalysisTimeoutMs, authorize: async () => {
+          await assertDocumentAiActorCurrent(req, true);
+          await db.transaction(tx => context(tx, false));
+        },
+      }));
+    draft = parsePartnerAudienceDraft(result.text, evidence);
+  } catch (error) {
+    if (error instanceof OnboardingError || signal.aborted) throw error;
+    logOperationalError("documents.operation_failed", error);
+    throw new OnboardingError(503, "ONBOARDING_AUDIENCE_UNAVAILABLE");
+  }
+  await assertDocumentAiActorCurrent(req, true);
+  check(!signal.aborted, 409, "ONBOARDING_CHANGED");
+  await db.transaction(async tx => {
+    const { row, ctx } = await context(tx, true);
+    const drafts = storedPartnerAudienceDrafts(row.entries[partnerAudienceDraftKey]?.value);
+    const entries = { ...row.entries, [partnerAudienceDraftKey]: {
+      value: JSON.stringify({ ...drafts, [locale]: draft }), source: "partner-intake", baseline: null,
+      actor: "staff" as const, actorId: ctx.actor.id, draft: true,
+    } };
+    check(Object.keys(entries).length <= ONBOARDING_MAX_ENTRIES, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+    await persist(tx, row, { entries });
+    await audit(tx, ctx.actor.id, ctx.universityId, "university_partner_audience_draft_created", Object.keys(evidence).length);
+  });
+  res.status(204).end();
+}));
 
 function onboardingAiDisclosureHash(req: Request, context: Awaited<ReturnType<typeof aiDocument>>, revision: number, planHash: string) {
   return createHash("sha256").update(JSON.stringify([

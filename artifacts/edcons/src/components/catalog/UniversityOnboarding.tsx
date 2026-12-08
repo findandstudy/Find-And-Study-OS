@@ -1,6 +1,7 @@
-import { partnerIntakeFields, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
+import { partnerIntakeFields, type PartnerAudienceDrafts, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
 import { PartnerDocumentIntake, partnerIntakeFieldTitle } from "./PartnerDocumentIntake";
 import { partnerProgramWarnings } from "./PartnerIntakeExtras";
+import { PartnerAudiencePreview } from "./PartnerAudiencePreview";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Banknote, Check, CircleCheck, ClipboardCheck, FileSpreadsheet, FileText, GraduationCap, Link2, Save, Sparkles, Upload } from "lucide-react";
@@ -23,7 +24,7 @@ type InternalField = BaseField & { current: string | null; source: string | null
 type SetupDocument = { id: string; name: string; type: string; size: number };
 type Answer = { key: string; value: string; source: string };
 type PublicField = BaseField & Answer & { document?: string };
-type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; canPublish?: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null; canCollectPartnerDocuments?: boolean; partnerIntake?: PartnerIntakeView | null; canReviewPartnerIntake?: boolean; partnerCurrent?: { process: string | null; deposit: string | null } };
+type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; canPublish?: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null; canCollectPartnerDocuments?: boolean; partnerIntake?: PartnerIntakeView | null; canReviewPartnerIntake?: boolean; partnerCurrent?: { process: string | null; deposit: string | null }; audienceDraftEnabled?: boolean; audienceDrafts?: PartnerAudienceDrafts };
 type PublicData = { university: { name: string }; academicYear: number; revision: number; expiresAt: string; submittedAt: string | null; fields: PublicField[]; choices: OnboardingChoices };
 type WorkbookPreview = { revision: number; changes: { key: string; scope: string; current: string | null; answer: Answer }[] };
 type AiPolicy = { hash: string; providers: { provider: string; model: string }[] };
@@ -157,6 +158,8 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
   });
   const [modal, setModal] = useState<"request" | "publish" | "excel" | "import" | null>(null);
   const [partnerAction, setPartnerAction] = useState<"approve" | "publish">();
+  const [audienceLocale, setAudienceLocale] = useState<"en" | "tr">(lang === "tr" ? "tr" : "en");
+  const [preparingAudience, setPreparingAudience] = useState(false);
   const [publishRevision, setPublishRevision] = useState<number>();
   const [chosen, setChosen] = useState<string[]>([]);
   const [requestSearch, setRequestSearch] = useState("");
@@ -177,6 +180,7 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
   const [setupSearch, setSetupSearch] = useState("");
   const [setupResult, setSetupResult] = useState<number>();
   const data = query.data;
+  const audienceDraft = data?.audienceDrafts?.[audienceLocale];
   const fields = data?.fields ?? [];
   const ready = fields.filter(field => field.status === "confirmed" || field.status === "approved").length;
   const pending = fields.filter(field => field.status === "pending");
@@ -213,8 +217,23 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
       finish?.(payload);
       await Promise.all([queryClient.invalidateQueries({ queryKey }),
         queryClient.invalidateQueries({ queryKey: ["university-onboarding-periods", universityId] })]);
-    } catch (error) { setError(problem(error, t)); }
+    } catch (error) {
+      const code = error instanceof RequestError ? error.code : "";
+      if (code === "ONBOARDING_AUDIENCE_UNAVAILABLE") {
+        setError(lang === "tr" ? "Öğrenci ve acente metinleri hazırlanamadı. Yeniden deneyin." : "The student and agent drafts could not be prepared. Try again.");
+      } else if (code === "ONBOARDING_AUDIENCE_DRAFT_REQUIRED") {
+        setError(lang === "tr" ? "Bu dilde öğrenci başvuru metnini hazırlayın." : "Prepare the student admissions draft in this language.");
+      } else if (code === "ONBOARDING_AUDIENCE_TOO_LARGE") {
+        setError(lang === "tr" ? "Bu bilgi paketi tek seferde metin hazırlamak için çok büyük." : "This information package is too large to prepare in one request.");
+      } else { setError(problem(error, t)); }
+    }
     finally { setBusy(false); }
+  }
+
+  async function generateAudienceDraft() {
+    setPreparingAudience(true);
+    try { await mutate("partner-intake/audience-draft", { locale: audienceLocale }); }
+    finally { setPreparingAudience(false); }
   }
 
   async function download(templateKeys?: string[], partner = false) {
@@ -327,10 +346,15 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
               <Button size="sm" disabled={busy} onClick={() => setPartnerAction("approve")}><Check className="size-4" />{lang === "tr" ? "Paketi onayla" : "Approve package"}</Button>}
             {data.canReviewPartnerIntake && data.partnerIntake.reviewedAt && <>
               <Button variant="outline" size="sm" disabled={busy} onClick={() => void download(undefined, true)}><FileSpreadsheet className="size-4" />{lang === "tr" ? "Onaylı Excel’i indir" : "Download approved Excel"}</Button>
-              {!data.publishedAt && <Button size="sm" disabled={busy} onClick={() => setPartnerAction("publish")}>{lang === "tr" ? "Genel bilgileri yayımla" : "Publish general information"}</Button>}
+              {!data.publishedAt && <Button size="sm" disabled={busy || data.audienceDraftEnabled && !audienceDraft?.student.process?.length}
+                onClick={() => setPartnerAction("publish")}>{lang === "tr" ? "Genel bilgileri yayımla" : "Publish general information"}</Button>}
             </>}
           </div>
         </div>
+        {data.audienceDraftEnabled && data.partnerIntake.reviewedAt && <PartnerAudiencePreview
+          draft={audienceDraft} locale={audienceLocale} setLocale={setAudienceLocale} tr={lang === "tr"}
+          universityName={data.university.name} busy={busy} preparing={preparingAudience}
+          canGenerate={!data.publishedAt} generate={() => void generateAudienceDraft()} />}
         <ul className="flex flex-wrap gap-2">{data.partnerIntake.documents.map(document => <li key={document.id}>
           <a className="inline-flex max-w-full items-center gap-1 break-all rounded-lg border px-3 py-2 text-sm text-primary underline" href={path + "/partner-intake/documents/" + encodeURIComponent(document.id)}>
             <FileText className="size-4 shrink-0" />{document.name}
@@ -389,17 +413,22 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
             (lang === "tr" ? "Genel bilgileri yayımla" : "Publish general information")}</DialogTitle></DialogHeader>
           {partnerAction === "approve" ? <p className="text-sm text-muted-foreground">{lang === "tr" ? "Bu karar onaylı Excel’i ve ayrı yayın adımını açar." : "Approval unlocks the approved workbook and the separate publication step."}</p> :
             <div className="max-h-60 space-y-3 overflow-auto text-sm">
-              <p className="text-muted-foreground">{lang === "tr" ? "Başvuru süreci ve depozito açıklaması üniversite kaydına işlenir. Programları onaylı Excel ile Katalog’daki içe aktarma önizlemesinden geçirin." :
-                "This updates the university's admissions process and deposit explanation. Apply programme changes through the catalogue import preview with the approved workbook."}</p>
+              <p className="text-muted-foreground">{data.audienceDraftEnabled ?
+                (lang === "tr" ? "Öğrenci görünümündeki başvuru süreci ve varsa depozito metni üniversite kaydına işlenir." : "This updates the university record with the student draft of the admissions process and, when available, the deposit.") :
+                (lang === "tr" ? "Başvuru süreci ve depozito açıklaması üniversite kaydına işlenir. Programları onaylı Excel ile Katalog’daki içe aktarma önizlemesinden geçirin." :
+                  "This updates the university's admissions process and deposit explanation. Apply programme changes through the catalogue import preview with the approved workbook.")}</p>
               {(["process", "deposit"] as const).map(field => <div className="space-y-1 rounded-md border p-2" key={field}>
                 <p className="font-medium">{partnerIntakeFieldTitle(field, lang === "tr")}</p>
                 <p className="whitespace-pre-line break-words text-muted-foreground">{t("common.current")} · {data.partnerCurrent?.[field] || "—"}</p>
-                <p className="whitespace-pre-line break-words">{t("universityOnboarding.proposed")} · {data.partnerIntake?.answers[field] || data.partnerIntake?.findings[field]?.[0]?.value || "—"}</p>
+                <p className="whitespace-pre-line break-words">{t("universityOnboarding.proposed")} · {(data.audienceDraftEnabled ?
+                  audienceDraft?.student[field]?.join("\n\n") : data.partnerIntake?.answers[field] || data.partnerIntake?.findings[field]?.[0]?.value) || "—"}</p>
               </div>)}
             </div>}
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setPartnerAction(undefined)}>{t("common.cancel")}</Button>
-            <Button disabled={busy || !partnerAction} onClick={() => void mutate("partner-intake/" + partnerAction, {}, () => setPartnerAction(undefined))}>{t("common.confirm")}</Button>
+            <Button disabled={busy || !partnerAction} onClick={() => void mutate("partner-intake/" + partnerAction,
+              partnerAction === "publish" && data.audienceDraftEnabled ? { locale: audienceLocale } : {},
+              () => setPartnerAction(undefined))}>{t("common.confirm")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

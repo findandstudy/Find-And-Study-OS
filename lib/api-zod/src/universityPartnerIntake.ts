@@ -8,6 +8,15 @@ export type PartnerIntakeField = typeof partnerIntakeFields[number];
 export const partnerIntakeField = z.enum(partnerIntakeFields);
 export const partnerIntakeValue = z.string().trim().min(1).max(2200);
 export const partnerIntakeAnswers = z.partialRecord(partnerIntakeField, partnerIntakeValue);
+export const partnerAudienceLocale = z.enum(["en", "tr"]);
+const partnerAudienceSections = z.partialRecord(partnerIntakeField, z.array(z.string().trim().min(1).max(1000)).min(1).max(8));
+export const partnerAudienceDraft = z.strictObject({
+  student: partnerAudienceSections,
+  agent: partnerAudienceSections,
+  needsConfirmation: z.array(partnerIntakeField).max(partnerIntakeFields.length),
+});
+export const partnerAudienceDrafts = z.partialRecord(partnerAudienceLocale, partnerAudienceDraft);
+export type PartnerAudienceDrafts = z.infer<typeof partnerAudienceDrafts>;
 export const partnerIntakeSteps = ["documents", "application", "admission", "fees", "programs", "media", "review"] as const;
 export const partnerDocumentKind = z.enum(["admissions", "programs", "logo", "gallery", "brochure"]);
 export type PartnerDocumentKind = z.infer<typeof partnerDocumentKind>;
