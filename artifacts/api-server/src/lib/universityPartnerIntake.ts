@@ -7,6 +7,7 @@ import type { DocumentAiBlock } from "./documentAiTransport";
 export const partnerIntakeKey = "_universityPartnerIntake";
 export const partnerIntakeDocumentPrefix = "_universityPartnerDocument:";
 export const partnerIntakeProgressKey = "_universityPartnerProgress";
+export const partnerIntakeReviewKey = "_universityPartnerReview";
 export const partnerIntakeVersion = "university-partner-intake-v1";
 export const partnerIntakeAnalysisRevision = 7;
 const partnerIntakeBaselineRevision = 5;
@@ -46,6 +47,7 @@ type PartnerIntakeEntry = UniversityOnboardingEntry & {
   partnerDetails?: z.infer<typeof partnerIntakeDetails>;
 };
 type Entries = Record<string, PartnerIntakeEntry>;
+const staffReview = z.strictObject({ answers: partnerIntakeAnswers, details: partnerIntakeDetails, fields: z.array(partnerIntakeField).max(partnerIntakeFields.length) });
 
 export function storedPartnerIntakeDocument(entry: PartnerIntakeEntry) {
   if (!entry.baseline) return null;
@@ -54,13 +56,15 @@ export function storedPartnerIntakeDocument(entry: PartnerIntakeEntry) {
 }
 
 export function partnerIntakeMetadata(key: string) {
-  return key === partnerIntakeKey || key === partnerIntakeProgressKey || (key.startsWith(partnerIntakeDocumentPrefix) &&
+  return key === partnerIntakeKey || key === partnerIntakeProgressKey || key === partnerIntakeReviewKey || (key.startsWith(partnerIntakeDocumentPrefix) &&
     z.uuid().safeParse(key.slice(partnerIntakeDocumentPrefix.length)).success);
 }
 
-export function partnerIntakeView(entries: Entries, submittedAt: Date | null): PartnerIntakeView {
+export function partnerIntakeView(entries: Entries, submittedAt: Date | null, includeStaffReview = false): PartnerIntakeView {
   const stored = entries[partnerIntakeKey]?.value;
-  const answers = stored ? partnerIntakeAnswers.parse(JSON.parse(stored)) : {};
+  const reviewed = includeStaffReview && submittedAt && entries[partnerIntakeReviewKey];
+  const review = reviewed ? staffReview.parse(JSON.parse(reviewed.value)) : undefined;
+  const answers = review?.answers ?? (stored ? partnerIntakeAnswers.parse(JSON.parse(stored)) : {});
   const documents: PartnerIntakeView["documents"] = [];
   const programs: NonNullable<PartnerIntakeView["programs"]> = [];
   const findings: PartnerIntakeView["findings"] = {};
@@ -114,9 +118,21 @@ export function partnerIntakeView(entries: Entries, submittedAt: Date | null): P
   const extra = entries[partnerIntakeProgressKey];
   const progress = extra ? partnerIntakeProgress.parse(JSON.parse(extra.value)) : initialPartnerIntakeProgress;
   const reviewedAt = extra?.decision === "approve" && extra.reviewerId && extra.baseline ? extra.baseline : undefined;
-  const details = entries[partnerIntakeKey]?.partnerDetails;
+  const details = review?.details ?? entries[partnerIntakeKey]?.partnerDetails;
+  const editedPrograms = applyPartnerProgramEdits(programs, details?.programEdits).map(row => {
+    const edit = details?.programEdits?.[row.id];
+    if (!edit || edit.tuitionFee === undefined && edit.currency === undefined) return row;
+    const issues = new Set(row.issues);
+    if (edit.tuitionFee !== undefined) {
+      if (row.values.tuitionFee) issues.delete("tuition"); else issues.add("tuition");
+      if (row.values.tuitionFee && !row.values.discountedFee && !row.values.applicationFee) issues.delete("amount");
+    }
+    if (row.values.currency) issues.delete("currency");
+    else if (row.values.tuitionFee || row.values.discountedFee || row.values.applicationFee) issues.add("currency");
+    return { ...row, issues: [...issues] };
+  });
   return { answers, documents, findings, submittedAt: submittedAt?.toISOString() ?? null, progress,
-    programs: applyPartnerProgramEdits(programs, details?.programEdits), reviewedAt: reviewedAt || undefined,
+    programs: editedPrograms, reviewedAt: reviewedAt || undefined, staffReviewedFields: review?.fields,
     details, suggestedDocuments, suggestedDocumentNotes, suggestedCalendar, suggestedGrades, suggestedAges, suggestedExams, suggestedLanguageExams,
     suggestedLanguageConditions, suggestedNationalities: [...suggestedNationalities], suggestedFees };
 }

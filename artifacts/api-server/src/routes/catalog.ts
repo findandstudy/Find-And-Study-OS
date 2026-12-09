@@ -13,6 +13,7 @@ import { invalidateDocCatalog as invalidateDocCatalogCache, loadDocCatalog, load
 import { invalidateCurrencyCatalog } from "../lib/currencyCatalog";
 import { normalizeDialCode } from "../lib/dialCodes";
 import { normalizeProgramImportRows, collectUniversitiesToCreate } from "../lib/programImportHeaders";
+import { CatalogOptionWriteError, catalogOptionCategories, createCatalogOption, invalidateCatalogOption, updateCatalogOption } from "../lib/catalogOptionWrites";
 import { invalidatePublicCatalogRenderCache } from "../lib/publicCatalogRenderReadModel";
 import { invalidatePublicWebDiscoveryCache } from "../lib/publicWebDiscoveryReadModel";
 import { canonicalCountryName, countryMatches } from "../lib/websiteCatalogFilters";
@@ -1561,7 +1562,7 @@ router.post("/programs/bulk", requireAuth, requireRole(...MANAGER_ROLES), bulkJs
 
 /* ─── CATALOG OPTIONS ──────────────────────────────────────── */
 
-const VALID_CATEGORIES = ["grading_systems", "exams", "academic_exams", "degree", "language", "duration", "fee_type", "intake", "field", "university_type", "documents", "currency"];
+const VALID_CATEGORIES: readonly string[] = catalogOptionCategories;
 const examCatalogues = { exams: { parse: examRule, defaults: EXAM_DEFAULTS },
   academic_exams: { parse: academicExamRule, defaults: ACADEMIC_EXAM_DEFAULTS } } as const;
 const examCatalogueCategory = (category: unknown): category is keyof typeof examCatalogues => category === "exams" || category === "academic_exams";
@@ -1617,75 +1618,29 @@ router.post("/catalog-options/:category/defaults", requireAuth, requireRole(...M
 });
 
 router.post("/catalog-options", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const { category, value, sortOrder = 0, metadata } = req.body;
-  if (!category || !value) { res.status(400).json({ error: "category and value are required" }); return; }
-  if (!VALID_CATEGORIES.includes(category)) { res.status(400).json({ error: "Invalid category" }); return; }
-  if(category==="grading_systems"){
-    const rule=gradeRule(metadata);
-    if(!rule||typeof value!=="string"||!value.trim()||value.length>80||!Number.isSafeInteger(sortOrder)||sortOrder<0||sortOrder>10000){res.status(400).json({error:"Invalid grading system"});return;}
-    const opt=await db.transaction(async tx=>{
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(61742,931)`);
-      const current=await tx.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"grading_systems"));
-      if(current.some(o=>gradeRule(o.metadata)?.scale===rule.scale))return null;
-      const [created]=await tx.insert(catalogOptionsTable).values({category:"grading_systems",value:value.trim(),metadata:rule,sortOrder}).returning();await writeAuditInTransaction(tx,req.user!.id,"create_catalog_option","catalog_option",created.id,{category,value},req.ip);
-      return created;
-    });
-    if(!opt){res.status(409).json({error:"Grading scale already exists"});return;}
-
-    res.status(201).json(opt);return;
+  const category = catalogOptionCategories.find(key => key === req.body?.category);
+  if (!category) { res.status(400).json({ error: "Invalid category" }); return; }
+  try {
+    const option = await db.transaction(tx => createCatalogOption(tx, category, req.body, { id: req.user!.id, ip: req.ip }));
+    invalidateCatalogOption(option.category);
+    res.status(201).json(option);
+  } catch (error) {
+    if (!(error instanceof CatalogOptionWriteError)) throw error;
+    res.status(error.status).json({ error: error.message });
   }
-  if (examCatalogueCategory(category)) {
-    const { parse } = examCatalogues[category];
-    const rule=parse(metadata);
-    if(!rule||typeof value!=="string"||!value.trim()||value.length>100) {res.status(400).json({error:"Invalid exam definition"});return;}
-    if(!Number.isSafeInteger(sortOrder)||sortOrder<0||sortOrder>10000){res.status(400).json({error:"Invalid sort order"});return;}
-    const opt=await db.transaction(async tx=>{
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(61742, 930)`);
-      const current=await tx.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,category));
-      if(current.some(o=>parse(o.metadata)?.code===rule.code))return null;
-      const [created]=await tx.insert(catalogOptionsTable).values({category:"exams",value:value.trim(),sortOrder,metadata:rule}).returning();
-      await writeAuditInTransaction(tx,req.user!.id,"create_catalog_option","catalog_option",created.id,{category,value},req.ip);
-      return created;
-    });
-    if(!opt){res.status(409).json({error:"Exam code already exists"});return;}
-
-    res.status(201).json(opt);return;
-  }
-  const insertValues: Record<string, unknown> = { category, value, sortOrder };
-  if (metadata !== undefined) insertValues.metadata = metadata;
-  const [opt] = await db.transaction(async (tx) => {
-    const [opt] = await tx.insert(catalogOptionsTable).values(insertValues as never).returning();
-    await writeAuditInTransaction(tx, req.user!.id, "create_catalog_option", "catalog_option", opt.id, { category, value }, req.ip);
-    return [opt];
-  });
-  if (category === "documents") invalidateDocCatalogCache();
-  if (category === "currency") invalidateCurrencyCatalog();
-  res.status(201).json(opt);
 });
 
 router.patch("/catalog-options/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  const { value, sortOrder, isActive, metadata } = req.body;
-  const [current]=await db.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.id,id));
-  if(current?.category==="grading_systems"){
-    const old=gradeRule(current.metadata),next=gradeRule(metadata===undefined?current.metadata:metadata);
-    if(!next||next.scale!==old?.scale||value!==undefined&&(typeof value!=="string"||!value.trim()||value.length>80)||isActive!==undefined&&typeof isActive!=="boolean"){res.status(400).json({error:"Invalid grading system; denominator is immutable"});return;}
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1 || id > 2_147_483_647) { res.status(404).json({ error: "Not found" }); return; }
+  try {
+    const option = await db.transaction(tx => updateCatalogOption(tx, id, req.body, { id: req.user!.id, ip: req.ip }));
+    invalidateCatalogOption(option.category);
+    res.json(option);
+  } catch (error) {
+    if (!(error instanceof CatalogOptionWriteError)) throw error;
+    res.status(error.status).json({ error: error.message });
   }
-  if(current && examCatalogueCategory(current.category)) {
-    const { parse } = examCatalogues[current.category];
-    const prior=parse(current.metadata), next=parse(metadata===undefined?current.metadata:metadata);
-    if(!next||next.code!==prior?.code||value!==undefined&&(typeof value!=="string"||!value.trim()||value.length>100)||isActive!==undefined&&typeof isActive!=="boolean"){res.status(400).json({error:"Invalid exam definition; code is immutable"});return;}
-  }
-  const updates: Record<string, unknown> = {};
-  if (value !== undefined) updates.value = value;
-  if (sortOrder !== undefined) updates.sortOrder = sortOrder;
-  if (isActive !== undefined) updates.isActive = isActive;
-  if (metadata !== undefined) updates.metadata = metadata;
-  const [opt] = await db.update(catalogOptionsTable).set(updates).where(eq(catalogOptionsTable.id, id)).returning();
-  if (!opt) { res.status(404).json({ error: "Not found" }); return; }
-  if (opt.category === "documents") invalidateDocCatalogCache();
-  if (opt.category === "currency") invalidateCurrencyCatalog();
-  res.json(opt);
 });
 
 /* ─── Usage / orphan tooling for documents & degree catalog options ─────

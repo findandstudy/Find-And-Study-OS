@@ -52,16 +52,19 @@ export async function loadPartnerCatalogue(tx: AuditTransaction, universityId: n
     .orderBy(asc(universityApplicationPeriodsTable.id)).limit(ONBOARDING_MAX_PERIODS + 1);
   if (!school || rows.length > 2400 || programs.length > ONBOARDING_MAX_PROGRAMS || periods.length > ONBOARDING_MAX_PERIODS) return null;
 
-  const toChoice = ({ id, value, metadata }: typeof rows[number], label = value): PartnerCatalogChoice => {
+  const toChoice = ({ id, value, metadata, sortOrder, updatedAt }: typeof rows[number], label = value): PartnerCatalogChoice => {
     const aliases = Array.isArray(metadata?.aliases) ? metadata.aliases.filter((alias): alias is string =>
       typeof alias === "string" && alias.length > 0 && alias.length <= 100).slice(0, 12) : [];
-    return { id, value, label, ...(aliases.length ? { aliases } : {}) };
+    return { id, value, label, sortOrder, updatedAt: updatedAt.toISOString(), ...(aliases.length ? { aliases } : {}) };
   };
-  const choices = (category: typeof categories[number]) => rows.filter(row => row.category === category && row.value.trim() && row.value.length <= 100).map(row => toChoice(row));
+  const choices = (category: typeof categories[number]) => rows.filter(row => row.category === category && row.value.trim() && row.value.length <= 100)
+    .map(row => toChoice(row, typeof row.metadata?.label === "string" && row.metadata.label.trim() ? row.metadata.label.trim().slice(0, 100) : row.value));
   const degree = choices("degree");
   const docs = rows.filter(row => row.category === "documents" && isSafeDocKey(row.value))
-    .map(row => toChoice(row, typeof row.metadata?.label === "string" && row.metadata.label.trim() ?
-      row.metadata.label.trim().slice(0, 100) : humaniseDocKey(row.value)));
+    .map(row => ({ ...toChoice(row, typeof row.metadata?.label === "string" && row.metadata.label.trim() ?
+      row.metadata.label.trim().slice(0, 100) : humaniseDocKey(row.value)),
+      document: { accept: typeof row.metadata?.accept === "string" ? row.metadata.accept : ".pdf,.jpg,.jpeg,.png",
+        icon: typeof row.metadata?.icon === "string" ? row.metadata.icon : "📄" } }));
   const exams = (category: "exams" | "academic_exams"): PartnerExamChoice[] => rows.flatMap(row => {
     if (row.category !== category) return [];
     const rule = (category === "exams" ? examRule : academicExamRule)(row.metadata);

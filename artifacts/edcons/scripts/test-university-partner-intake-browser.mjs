@@ -309,29 +309,67 @@ try {
     await admin.addInitScript(locale => localStorage.setItem("edcons_lang", locale), locale);
     const submittedAt = "2026-12-09T14:00:00Z";
     const university = { id: 1, name: "Synthetic University" };
+    const catalogueExam = { id: 31, label: "IELTS Academic", value: "IELTS_ACADEMIC" };
+    const catalogueOptions = [{
+      ...catalogueExam, updatedAt: "2026-12-09T14:00:00.000Z", rule: { schemaVersion: 1, code: "IELTS_ACADEMIC", kind: "numeric",
+        min: 0, max: 9, step: .5, inputMode: "select", sourceUrl: "https://example.org/ielts", checkedAt: "2026-12-09" },
+    }];
+    const staffIntake = { submittedAt, documents: [], answers: { process: "Submitted workflow" }, findings: {} };
     const cataloguePreview = {
       university: university.name, academicYear: 2029, revision: 5, published: false, reviewed: false,
       documentEvidenceOnly: false, programs: [], packagePrograms: { matched: 0, unresolved: 0 },
       selections: [
-        { field: "languageScores", category: "exams", value: "IELTS Academic · 6.5", options: [{ id: 31, label: "IELTS Academic", value: "IELTS_ACADEMIC" }] },
-        { field: "languageScores", category: "exams", value: "External exam · 70", options: [] },
+        { field: "languageScores", category: "exams", value: "IELTS Academic · 6.5", key: "exams:0", options: [catalogueExam] },
+        { field: "languageScores", category: "exams", value: "External exam · 70", key: "exams:1", suppliedName: "External exam", options: [] },
       ],
       changes: [{ field: "process", target: "universityProcess", status: "proposed", current: [{ values: ["Current workflow"] }],
         proposed: ["Submitted workflow"], sources: [], reasons: [] }],
+      review: { catalogue: { exams: catalogueOptions }, countries: [], originalAnswers: { process: "Submitted workflow" } },
     };
     let previewReads = 0;
     let approvalWrites = 0;
+    const reviewActions = [];
     await admin.route("**/*", async route => {
       const request = route.request();
       const url = new URL(request.url());
       if (url.origin !== origin) return route.abort();
       if (!url.pathname.startsWith("/api/")) return route.continue();
+      if (url.pathname === staffApi + "/partner-intake/catalog-review") {
+        const input = request.postDataJSON();
+        assert.equal(input.revision, cataloguePreview.revision);
+        reviewActions.push(input.action);
+        if (input.action === "create") {
+          assert.equal(input.key, "exams:1");
+          assert.deepEqual(input.definition.scale, { kind: "numeric", min: 0, max: 100, step: 1, inputMode: "number",
+            sourceUrl: "https://example.org/external-exam", checkedAt: "2026-12-09" });
+          const chosen = { id: 32, label: input.definition.name, value: input.definition.code };
+          cataloguePreview.selections[1].options = [chosen];
+          catalogueOptions.push({ ...chosen, updatedAt: "2026-12-09T14:01:00.000Z",
+            rule: { ...input.definition.scale, schemaVersion: 1, code: input.definition.code } });
+        } else if (input.action === "update") {
+          assert.equal(input.optionId, 32);
+          assert.equal(input.definition.code, "TEST_EXTERNAL");
+          assert.equal(input.definition.scale.max, 110);
+          catalogueOptions[1].rule.max = 110;
+          catalogueOptions[1].label = input.definition.name;
+          cataloguePreview.selections[1].options[0].label = input.definition.name;
+        } else if (input.action === "link") {
+          assert.deepEqual(input.optionIds, [32]);
+          assert.equal(input.key, "exams:1");
+        } else if (input.action === "answer") {
+          assert.equal(input.field, "process");
+          staffIntake.answers.process = input.value;
+          cataloguePreview.changes[0].proposed = [input.value];
+        }
+        cataloguePreview.revision++;
+        return route.fulfill({ status: 204 });
+      }
       if (url.pathname.startsWith(staffApi) && request.method() !== "GET") approvalWrites++;
       if (url.pathname === "/api/auth/me") return route.fulfill({ json: { id: 1, firstName: "Test", lastName: "Admin", role: "super_admin", language: locale, isActive: true, emailVerified: true } });
       if (url.pathname.endsWith("/onboarding-periods")) return route.fulfill({ json: [{ year: 2029, pending: true }] });
-      if (url.pathname === staffApi) return route.fulfill({ json: { university, academicYear: 2029, revision: 5, canManage: true, canReviewPartnerIntake: true,
+      if (url.pathname === staffApi) return route.fulfill({ json: { university, academicYear: 2029, revision: cataloguePreview.revision, canManage: true, canReviewPartnerIntake: true,
         canPreviewPartnerCatalogue: true, canPublish: false, fields: [], choices: {}, requested: [], activeLink: false, setupDocuments: null,
-        partnerIntake: { submittedAt, documents: [], answers: {}, findings: {} } } });
+        partnerIntake: staffIntake } });
       if (url.pathname === staffApi + "/partner-intake/catalog-preview") {
         previewReads++;
         return route.fulfill({ json: cataloguePreview });
@@ -353,13 +391,55 @@ try {
     await dialog.getByText(tr ? "Eşleşme bekliyor" : "Awaiting a match", { exact: true }).waitFor();
     await dialog.getByRole("checkbox", { name: tr ? "Teyit gerekenler" : "Needs review", exact: true }).check();
     assert.equal(await dialog.getByText("IELTS_ACADEMIC", { exact: true }).count(), 0);
+    const row = dialog.getByRole("listitem").filter({ hasText: "External exam · 70" });
+    const action = async (en, turkish) => {
+      await row.getByRole("button").click();
+      await admin.getByRole("menuitem", { name: tr ? turkish : en, exact: true }).click();
+    };
+    const editor = heading => admin.getByRole("dialog", { name: heading, exact: true });
+    const createTitle = tr ? "Yeni Katalog seçeneği" : "New catalogue option";
+    await action("New catalogue option", "Yeni Katalog seçeneği");
+    const create = editor(createTitle);
+    for (const [en, turkish, value] of [
+      ["Exam name", "Sınav adı", "External exam"], ["Exam code", "Sınav kodu", "TEST_EXTERNAL"],
+      ["Minimum score", "En düşük puan", "0"], ["Maximum score", "En yüksek puan", "100"],
+      ["Score step", "Puan artışı", "1"], ["Official source URL", "Resmî kaynak adresi", "https://example.org/external-exam"],
+      ["Verified date", "Doğrulama tarihi", "2026-12-09"],
+    ]) await create.getByLabel(tr ? turkish : en, { exact: true }).fill(value);
+    await create.getByRole("button", { name: tr ? "Oluştur ve eşleştir" : "Create and link", exact: true }).click();
+    await create.waitFor({ state: "hidden" });
+    await dialog.getByRole("checkbox", { name: tr ? "Teyit gerekenler" : "Needs review", exact: true }).uncheck();
+    await row.getByText("TEST_EXTERNAL", { exact: true }).waitFor();
+    await action("Edit catalogue option", "Katalog seçeneğini düzenle");
+    const updating = editor(tr ? "Katalog seçeneğini düzenle" : "Edit catalogue option");
+    assert.equal(await updating.getByLabel(tr ? "En yüksek puan" : "Maximum score", { exact: true }).inputValue(), "100");
+    await updating.getByLabel(tr ? "En yüksek puan" : "Maximum score", { exact: true }).fill("110");
+    await updating.getByLabel(tr ? "Sınav adı" : "Exam name", { exact: true }).fill("External exam revised");
+    await updating.getByRole("button", { name: tr ? "Katalog seçeneğini kaydet" : "Save catalogue option", exact: true }).click();
+    await updating.waitFor({ state: "hidden" });
+    await row.getByText("External exam revised", { exact: false }).waitFor();
+    await action("Link existing option", "Mevcut seçeneği eşleştir");
+    const linking = editor(tr ? "Katalog seçeneği eşleştir" : "Link catalogue option");
+    await linking.getByRole("textbox", { name: tr ? "Katalog seçeneklerini ara" : "Search catalogue options", exact: true }).fill("TEST_EXTERNAL");
+    assert.equal(await linking.getByRole("radio").count(), 1);
+    await linking.getByRole("button", { name: tr ? "Eşleşmeyi kaydet" : "Save match", exact: true }).click();
+    await linking.waitFor({ state: "hidden" });
     await dialog.getByRole("tab", { name: tr ? "Kayıt önizlemesi" : "Record preview", exact: true }).click();
     await dialog.getByText("Current workflow", { exact: true }).waitFor();
     await dialog.getByText("Submitted workflow", { exact: true }).waitFor();
+    await dialog.getByRole("button", { name: tr ? "Paket değerini düzenle" : "Edit package value", exact: true }).click();
+    const answer = editor(tr ? "Paket değerini düzenle" : "Edit package value");
+    await answer.getByText(tr ? "Üniversitenin gönderdiği cevap" : "Original university answer", { exact: true }).click();
+    await answer.locator("details").getByText("Submitted workflow", { exact: true }).waitFor();
+    await answer.getByRole("textbox", { name: tr ? "Paket değeri" : "Package value", exact: true }).fill("Reviewed workflow");
+    await answer.getByRole("button", { name: tr ? "Paket değerini kaydet" : "Save package value", exact: true }).click();
+    await answer.waitFor({ state: "hidden" });
+    await dialog.getByText("Reviewed workflow", { exact: true }).waitFor();
     assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
-    assert.equal(previewReads, 1);
+    assert.ok(previewReads >= 5);
     assert.equal(approvalWrites, 0);
-    console.log(JSON.stringify({ locale, width, adminPreviewBeforeApproval: true, previewReads, approvalWrites }));
+    assert.deepEqual(reviewActions, ["create", "update", "link", "answer"]);
+    console.log(JSON.stringify({ locale, width, adminPreviewBeforeApproval: true, previewReads, reviewActions, approvalWrites }));
     await admin.close();
   }
 } finally {

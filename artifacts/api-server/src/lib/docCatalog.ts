@@ -1,4 +1,3 @@
-import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 
 /**
@@ -93,6 +92,7 @@ export async function loadDocCatalog(): Promise<Record<string, DocCatalogEntry>>
   const myGen = generation;
   inflight = (async () => {
     try {
+      const { db } = await import("@workspace/db");
       const result = await db.execute(sql`SELECT value, metadata FROM catalog_options WHERE category = 'documents' AND is_active = true ORDER BY sort_order ASC, id ASC`);
       const rows = (result as unknown as { rows?: Array<{ value: string; metadata: { label?: unknown; icon?: unknown; accept?: unknown } | null }> }).rows ?? [];
       // Null-prototype map so untrusted catalog keys can't shadow built-in

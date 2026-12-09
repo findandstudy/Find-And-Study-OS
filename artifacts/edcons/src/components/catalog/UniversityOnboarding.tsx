@@ -1,8 +1,8 @@
-import { partnerIntakeFields, type PartnerAudienceDrafts, type PartnerCatalogueReview, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
+import { partnerIntakeFields, type PartnerAudienceDrafts, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
 import { PartnerDocumentIntake, partnerIntakeFieldTitle } from "./PartnerDocumentIntake";
 import { partnerProgramWarnings } from "./PartnerIntakeExtras";
 import { PartnerAudiencePreview } from "./PartnerAudiencePreview";
-import { PartnerCatalogPreview, PartnerCatalogReviewControls } from "./PartnerCatalogPreview";
+import { PartnerCatalogPreview } from "./PartnerCatalogPreview";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Banknote, Check, CircleCheck, ClipboardCheck, FileSpreadsheet, FileText, GraduationCap, Link2, Save, Sparkles, Upload } from "lucide-react";
@@ -25,7 +25,7 @@ type InternalField = BaseField & { current: string | null; source: string | null
 type SetupDocument = { id: string; name: string; type: string; size: number };
 type Answer = { key: string; value: string; source: string };
 type PublicField = BaseField & Answer & { document?: string };
-type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; canPublish?: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null; canCollectPartnerDocuments?: boolean; partnerIntake?: PartnerIntakeView | null; canReviewPartnerIntake?: boolean; canPreviewPartnerCatalogue?: boolean; catalogueReview?: PartnerCatalogueReview; partnerCurrent?: { process: string | null; deposit: string | null }; audienceDraftEnabled?: boolean; audienceDrafts?: PartnerAudienceDrafts };
+type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; canPublish?: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null; canCollectPartnerDocuments?: boolean; partnerIntake?: PartnerIntakeView | null; canReviewPartnerIntake?: boolean; canPreviewPartnerCatalogue?: boolean; partnerCurrent?: { process: string | null; deposit: string | null }; audienceDraftEnabled?: boolean; audienceDrafts?: PartnerAudienceDrafts };
 type PublicData = { university: { name: string }; academicYear: number; revision: number; expiresAt: string; submittedAt: string | null; fields: PublicField[]; choices: OnboardingChoices };
 type WorkbookPreview = { revision: number; changes: { key: string; scope: string; current: string | null; answer: Answer }[] };
 type AiPolicy = { hash: string; providers: { provider: string; model: string }[] };
@@ -349,7 +349,8 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {data.canManage && data.activeLink && !data.partnerIntake.submittedAt && <Button variant="outline" size="sm" disabled={busy} onClick={() => void mutate("revoke", {}, () => setPartnerInvitation(""))}>{t("universityOnboarding.revoke")}</Button>}
-            {data.canPreviewPartnerCatalogue && <PartnerCatalogPreview path={path} revision={data.revision} tr={lang === "tr"} />}
+            {data.canPreviewPartnerCatalogue && <PartnerCatalogPreview path={path} revision={data.revision} tr={lang === "tr"}
+              view={data.partnerIntake} refreshPackage={() => queryClient.invalidateQueries({ queryKey })} />}
             {data.canReviewPartnerIntake && data.partnerIntake.submittedAt && !data.partnerIntake.reviewedAt &&
               <Button size="sm" disabled={busy} onClick={() => setPartnerAction("approve")}><Check className="size-4" />{lang === "tr" ? "Paketi onayla" : "Approve package"}</Button>}
             {data.canReviewPartnerIntake && data.partnerIntake.reviewedAt && <>
@@ -359,8 +360,6 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
             </>}
           </div>
         </div>
-        {data.catalogueReview && data.catalogueReview.rows.length > 0 && <PartnerCatalogReviewControls review={data.catalogueReview}
-          tr={lang === "tr"} busy={busy} link={(key, optionId) => void mutate("partner-intake/catalog-match", { key, optionId })} />}
         {data.audienceDraftEnabled && data.partnerIntake.reviewedAt && <PartnerAudiencePreview
           draft={audienceDraft} locale={audienceLocale} setLocale={setAudienceLocale} tr={lang === "tr"}
           universityName={data.university.name} busy={busy} preparing={preparingAudience}

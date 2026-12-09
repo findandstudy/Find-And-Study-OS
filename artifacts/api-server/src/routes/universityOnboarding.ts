@@ -5,14 +5,16 @@ import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, gte, sql } fro
 import { z } from "zod/v4";
 import XLSX from "xlsx";
 import { db, catalogOptionsTable, countriesTable, programDocumentRequirementsTable, programsTable, universityApplicationPeriodsTable, universityContractsTable, universitiesTable, universityOnboardingTable, type UniversityOnboardingEntry } from "@workspace/db";
-import { partnerAudienceLocale, partnerDetailsComplete, partnerDocumentKind, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeUploadTypes, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
-import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, partnerIntakeAnalysisRevision, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeProgressKey, partnerIntakeVersion, partnerIntakeView, recoverPartnerWordLanguageDocument, sameIntakeFinding, storedPartnerIntakeDocument } from "../lib/universityPartnerIntake";
+import { partnerAudienceLocale, partnerCatalogueReviewInput, partnerDetailsComplete, partnerDocumentKind, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeUploadTypes, type PartnerIntakeDetails, type PartnerIntakeField, type PartnerIntakeView, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
+import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, partnerIntakeAnalysisRevision, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeProgressKey, partnerIntakeReviewKey, partnerIntakeVersion, partnerIntakeView, recoverPartnerWordLanguageDocument, sameIntakeFinding, storedPartnerIntakeDocument } from "../lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../lib/universityPartnerOffice";
 import { parsePartnerAudienceDraft, partnerAudienceBlocks, partnerAudienceDraftKey, partnerAudienceEvidence, storedPartnerAudienceDrafts } from "../lib/universityPartnerAudience";
 import { previewPartnerCatalog } from "../lib/universityPartnerCatalogPreview";
 import { parsePartnerProgramMapping, partnerCatalogueWorksheet, partnerProgramMappingBlocks, projectPartnerPrograms, readPartnerCatalogueWorksheet, readPartnerProgramSheets } from "../lib/universityPartnerPrograms";
 import { linkPartnerCatalogueOption, normalizePartnerCatalogueDetails, partnerCatalogueMappingRows, partnerCatalogueReview, partnerCatalogueSelections, validPartnerCatalogueDetails, viewWithPartnerCatalogue } from "../lib/universityPartnerCatalogue";
 import { loadPartnerCatalogue } from "../lib/universityPartnerCatalogueContext";
+import { catalogueReviewDefinition, editPartnerCatalogueAnswer, linkCatalogueReviewRow, linkedPartnerCatalogueAnswer, programmeReviewValue, sharedPartnerCategories } from "../lib/universityPartnerCatalogueEdit";
+import { CatalogOptionWriteError, createCatalogOption, invalidateCatalogOption, updateCatalogOption } from "../lib/catalogOptionWrites";
 import { gradeRule } from "@workspace/api-zod/grades";
 import { examRule } from "@workspace/api-zod/exams";
 import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
@@ -85,6 +87,10 @@ function endpoint(work: (req: Request, res: Response) => Promise<void>) {
     try { await work(req, res); }
     catch (error) {
       if (error instanceof OnboardingError) { res.status(error.status).json({ code: error.code }); return; }
+      if (error instanceof CatalogOptionWriteError) {
+        res.status(error.status).json({ code: `ONBOARDING_CATALOG_OPTION_${error.code.toUpperCase()}` });
+        return;
+      }
       if (error instanceof z.ZodError) { res.status(400).json({ code: "INVALID_ONBOARDING_INPUT" }); return; }
       next(error);
     }
@@ -277,7 +283,7 @@ router.get(protectedPath, endpoint(async (req, res) => {
     const setupAllowed = ctx.row && isSetup && canPublishSetup(ctx.row, ctx.school);
     const canReviewPartnerIntake = ["admin", "super_admin"].includes(ctx.actor.role);
     const audienceDraftEnabled = canReviewPartnerIntake && isStagingOnboardingDocumentAiEnabled(process.env);
-    const intake = ctx.row?.entries[partnerIntakeKey] ? partnerIntakeView(ctx.row.entries, ctx.row.submittedAt) : null;
+    const intake = ctx.row?.entries[partnerIntakeKey] ? partnerIntakeView(ctx.row.entries, ctx.row.submittedAt, true) : null;
     const catalogue = intake && partnerIntakeEnabled() ? await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear) : null;
     return { university: { id: ctx.school.id, name: ctx.school.name }, academicYear: ctx.academicYear, canManage: ctx.manager,
       canReviewPartnerIntake, audienceDraftEnabled,
@@ -584,7 +590,7 @@ router.post(protectedPath + "/partner-intake/approve", endpoint(async (req, res)
     checkRevision(ctx.row, input.revision);
     const row = ctx.row;
     check(row?.submittedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
-    const view = partnerIntakeView(row.entries, row.submittedAt);
+    const view = partnerIntakeView(row.entries, row.submittedAt, true);
     check(!view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
     const approved = { ...(row.entries[partnerIntakeProgressKey] ?? {
       value: JSON.stringify(view.progress), source: "partner-intake", actor: "partner" as const, actorId: null,
@@ -594,6 +600,13 @@ router.post(protectedPath + "/partner-intake/approve", endpoint(async (req, res)
   });
   res.status(204).end();
 }));
+
+function staffPartnerReviewEntry(view: PartnerIntakeView, details: PartnerIntakeDetails, actorId: number, field?: PartnerIntakeField, value?: string): UniversityOnboardingEntry {
+  const answers = field && value ? { ...view.answers, [field]: value } : view.answers;
+  const fields = [...new Set([...(view.staffReviewedFields ?? []), ...(field ? [field] : [])])];
+  return { value: JSON.stringify({ answers, details, fields }), baseline: partnerIntakeVersion,
+    source: "partner-intake-admin-review", actor: "staff", actorId, draft: true };
+}
 
 router.post(protectedPath + "/partner-intake/catalog-match", endpoint(async (req, res) => {
   check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
@@ -605,16 +618,87 @@ router.post(protectedPath + "/partner-intake/catalog-match", endpoint(async (req
     const row = ctx.row;
     checkRevision(row, input.revision);
     check(row?.submittedAt && !row.publishedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
-    const view = partnerIntakeView(row.entries, row.submittedAt);
+    const view = partnerIntakeView(row.entries, row.submittedAt, true);
     check(view.details && !view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
     const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
     check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
     const details = linkPartnerCatalogueOption(view.details, catalogue, input.key, input.optionId);
     check(details, 422, "ONBOARDING_INVALID_CATALOG_OPTION");
-    const entry = { ...row.entries[partnerIntakeKey], partnerDetails: details };
-    await persist(tx, row, { entries: { ...row.entries, [partnerIntakeKey]: entry } });
+    await persist(tx, row, { entries: { ...row.entries, [partnerIntakeReviewKey]: staffPartnerReviewEntry(view, details, ctx.actor.id) } });
     await audit(tx, ctx.actor.id, ctx.universityId, "university_partner_catalogue_option_matched", 1);
   });
+  res.status(204).end();
+}));
+
+router.post(protectedPath + "/partner-intake/catalog-review", endpoint(async (req, res) => {
+  check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
+  check(partnerIntakeEnabled(), 404, "ONBOARDING_NOT_FOUND");
+  const input = partnerCatalogueReviewInput.parse(req.body);
+  const category = await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, true, true);
+    check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
+    const row = ctx.row;
+    checkRevision(row, input.revision);
+    check(row?.submittedAt && !row.publishedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
+    const view = partnerIntakeView(row.entries, row.submittedAt, true);
+    check(!view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
+    let catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
+    check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+
+    const previous = view.details ?? {};
+    let details: PartnerIntakeDetails | null;
+    let field: PartnerIntakeField | undefined;
+    let value: string | undefined;
+    let changedCategory: string | undefined;
+    const actor = { id: ctx.actor.id, ip: req.ip };
+    if (input.action === "answer") {
+      field = input.field;
+      value = input.value;
+      const patch = normalizePartnerCatalogueDetails(input.details, catalogue);
+      // Normalization adds optional undefined keys. Only evaluate the fields sent by this editor.
+      const scoped = Object.fromEntries(Object.keys(input.details).map(key => [key, patch[key as keyof PartnerIntakeDetails]]));
+      details = editPartnerCatalogueAnswer(previous, field, scoped);
+      check(details && partnerDetailsComplete(details, field), 422, "ONBOARDING_INVALID_VALUE");
+      check(validPartnerCatalogueDetails(scoped, catalogue, previous, true), 422, "ONBOARDING_INVALID_CATALOG_OPTION");
+      if (field === "excludedNationalities" && details.nationalities?.codes.length) {
+        const codes = [...new Set(details.nationalities.codes)];
+        const known = await tx.select({ code: countriesTable.code }).from(countriesTable).where(inArray(countriesTable.code, codes));
+        check(known.length === codes.length, 422, "ONBOARDING_INVALID_VALUE");
+      }
+    } else if (input.action === "programme") {
+      const parsed = programmeReviewValue(view, input.id, input.values);
+      details = parsed?.success ? parsed.data : null;
+    } else {
+      const match = partnerCatalogueSelections(view, catalogue).find(item => item.key === input.key);
+      check(match, 422, "ONBOARDING_INVALID_CATALOG_OPTION");
+      let optionIds: number[];
+      if (input.action === "link") optionIds = input.optionIds;
+      else {
+        check(match.category !== "periods", 422, "ONBOARDING_INVALID_CATALOG_OPTION");
+        const group = match.category;
+        const selected = input.action === "update" ? match.options.find(option => option.id === input.optionId) : undefined;
+        check(input.action !== "update" || selected, 422, "ONBOARDING_INVALID_CATALOG_OPTION");
+        const definition = catalogueReviewDefinition(group, input.definition, selected);
+        check(definition, 422, "ONBOARDING_CATALOG_OPTION_INVALID");
+        changedCategory = sharedPartnerCategories[group];
+        const option = input.action === "create" ? await createCatalogOption(tx, sharedPartnerCategories[group], definition, actor) :
+          await updateCatalogOption(tx, input.optionId, definition, actor, { category: sharedPartnerCategories[group], updatedAt: input.updatedAt });
+        optionIds = match.field === "programme" && group === "intake" ?
+          [...new Set([...match.options.map(item => item.id), option.id])] : [option.id];
+        catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
+        check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+      }
+      details = linkCatalogueReviewRow(view, catalogue, match, optionIds);
+      field = match.field === "programme" ? undefined : match.field;
+      if (details && field) value = linkedPartnerCatalogueAnswer(field, details, catalogue);
+    }
+    check(details && validPartnerCatalogueDetails(details, catalogue, previous, false), 422, "ONBOARDING_INVALID_CATALOG_OPTION");
+    await persist(tx, row, { entries: { ...row.entries, [partnerIntakeReviewKey]: staffPartnerReviewEntry(view, details, actor.id, field, value) } });
+    await writeAuditInTransaction(tx, actor.id, "university_partner_catalogue_review_saved", "university_onboarding", row.id,
+      { action: input.action, field, year: ctx.academicYear, fromRevision: input.revision });
+    return changedCategory;
+  });
+  if (category) invalidateCatalogOption(category);
   res.status(204).end();
 }));
 
@@ -625,7 +709,7 @@ router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (re
     check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
     const row = ctx.row;
     check(row?.submittedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
-    const view = partnerIntakeView(row.entries, row.submittedAt);
+    const view = partnerIntakeView(row.entries, row.submittedAt, true);
 
     const [school] = await tx.select({ name: universitiesTable.name, nationalityExclusions: universitiesTable.nationalityExclusions,
       defaultLanguageRequirements: universitiesTable.defaultLanguageRequirements, admissionProcess: universitiesTable.admissionProcess,
@@ -661,7 +745,15 @@ router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (re
     check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
     const comparison = previewPartnerCatalog({ school, academicYear: ctx.academicYear, revision: row.revision,
       published: Boolean(row.publishedAt), view: viewWithPartnerCatalogue(view, catalogue), programs, periods, options, documents });
-    return { ...comparison, selections: partnerCatalogueSelections(view, catalogue) };
+    const editable = !row.publishedAt && !view.reviewedAt;
+    const original = editable && (row.entries[partnerIntakeReviewKey] ? partnerIntakeView(row.entries, row.submittedAt) : view);
+    const countries = editable ? await tx.select({ code: countriesTable.code, name: countriesTable.name }).from(countriesTable)
+      .orderBy(asc(countriesTable.name)).limit(501) : [];
+    check(countries.length <= 500, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+    return { ...comparison, selections: partnerCatalogueSelections(view, catalogue), review: original ? {
+      catalogue, countries: countries.filter(country => /^[A-Z]{2}$/.test(country.code)),
+      originalAnswers: original.answers,
+    } : undefined };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   res.json(preview);
 }));
@@ -674,7 +766,7 @@ router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res)
     checkRevision(ctx.row, input.revision);
     const row = ctx.row;
     check(row?.submittedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
-    const view = partnerIntakeView(row.entries, row.submittedAt);
+    const view = partnerIntakeView(row.entries, row.submittedAt, true);
     check(view.reviewedAt && row.entries[partnerIntakeProgressKey]?.source === partnerPublicationBaseline(ctx.school), 409, "ONBOARDING_DECISION_UNAVAILABLE");
     const savedDrafts = row.entries[partnerAudienceDraftKey];
     const needsAudienceDraft = Boolean(savedDrafts) || isStagingOnboardingDocumentAiEnabled(process.env);
@@ -698,7 +790,7 @@ router.get(protectedPath + "/partner-intake/excel", endpoint(async (req, res) =>
     const ctx = await staffContext(tx, req, true, false);
     check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
     check(ctx.row?.submittedAt && ctx.row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
-    const view = partnerIntakeView(ctx.row.entries, ctx.row.submittedAt);
+    const view = partnerIntakeView(ctx.row.entries, ctx.row.submittedAt, true);
     check(view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
     const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
     check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
@@ -971,7 +1063,7 @@ router.post(protectedPath + "/partner-intake/audience-draft", aiLimit, endpoint(
     checkRevision(ctx.row, revision);
     const row = ctx.row;
     check(row?.submittedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
-    const view = partnerIntakeView(row.entries, row.submittedAt);
+    const view = partnerIntakeView(row.entries, row.submittedAt, true);
     check(view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
     return { ctx, row, view };
   }

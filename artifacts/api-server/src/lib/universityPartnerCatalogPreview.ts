@@ -70,9 +70,25 @@ export function previewPartnerCatalog(input: {
 }): PartnerCatalogPreview {
   const { school, academicYear, revision, published, view, programs, periods, options } = input;
   const documentEvidenceOnly = /^TEST\b/i.test(school.name.trim());
-  const details = documentEvidenceOnly ? undefined : view.details;
+  const staffFields = new Set(view.staffReviewedFields ?? []);
+  const useAnswer = (field: PartnerCatalogField) => !documentEvidenceOnly || staffFields.has(field);
+  const submitted = view.details;
+  const details = submitted && {
+    checklist: useAnswer("requiredDocuments") ? submitted.checklist : undefined,
+    grades: useAnswer("minimumGrade") ? submitted.grades : undefined,
+    gradeExceptions: useAnswer("minimumGrade") ? submitted.gradeExceptions : undefined,
+    languageExams: useAnswer("languageScores") ? submitted.languageExams : undefined,
+    academicExams: useAnswer("academicExams") ? submitted.academicExams : undefined,
+    calendar: useAnswer("calendar") ? submitted.calendar : undefined,
+    nationalities: useAnswer("excludedNationalities") ? submitted.nationalities : undefined,
+    fees: {
+      applicationFee: useAnswer("applicationFee") ? submitted.fees?.applicationFee : undefined,
+      enrollmentFee: useAnswer("enrollmentFee") ? submitted.fees?.enrollmentFee : undefined,
+      deposit: useAnswer("deposit") ? submitted.fees?.deposit : undefined,
+    },
+  };
   const read = new Map(view.documents.filter(file => file.state === "read").map(file => [file.id, file.name]));
-  const approvedPrograms = new Set(details?.approvedProgramIds ?? []);
+  const approvedPrograms = new Set(submitted?.approvedProgramIds ?? []);
   const extractedPrograms = (view.programs ?? []).filter(row => read.has(row.id.split(":")[0]));
   const catalogueIdentities = new Map<string, Program[]>();
   for (const program of programs) {
@@ -124,11 +140,11 @@ export function previewPartnerCatalog(input: {
   const process = findings("process");
   const completeProcess = process.filter(row => !row.missing?.length);
   add({ field: "process", target: "universityProcess", current: [{ values: compact([school.admissionProcess]) }],
-    proposed: !documentEvidenceOnly && view.answers.process ? [view.answers.process] : (completeProcess.length ? completeProcess : process).map(row => row.value),
-    documentIds: process, reasons: process.length && !completeProcess.length ? ["missingEvidence"] : [] });
+    proposed: useAnswer("process") && view.answers.process ? [view.answers.process] : (completeProcess.length ? completeProcess : process).map(row => row.value),
+    documentIds: process, reasons: !(useAnswer("process") && view.answers.process) && process.length && !completeProcess.length ? ["missingEvidence"] : [] });
   const ages = findings("ageLimit");
   add({ field: "ageLimit", target: "onboardingAge", current: [],
-    proposed: !documentEvidenceOnly && view.answers.ageLimit ? [view.answers.ageLimit] : ages.map(row => row.value),
+    proposed: useAnswer("ageLimit") && view.answers.ageLimit ? [view.answers.ageLimit] : ages.map(row => row.value),
     documentIds: ages, reasons: ["packageOnly"] });
   for (const level of partnerDocumentLevels) {
     const scoped = targets.filter(program => levelOf(program.degree) === level);
@@ -269,9 +285,9 @@ export function previewPartnerCatalog(input: {
   }
   const deposit = findings("deposit");
   add({ field: "deposit", target: "universityDeposit", current: [{ values: compact([school.initialDepositOptions]) }],
-    proposed: !documentEvidenceOnly && view.answers.deposit ? [view.answers.deposit] : deposit.map(row => row.value), documentIds: deposit });
+    proposed: useAnswer("deposit") && view.answers.deposit ? [view.answers.deposit] : deposit.map(row => row.value), documentIds: deposit });
   const refunds = findings("refunds");
-  const refundAnswer = documentEvidenceOnly ? undefined : view.answers.refunds;
+  const refundAnswer = useAnswer("refunds") ? view.answers.refunds : undefined;
   add({ field: "refunds", target: "programFees", current: currentByProgram(targets, row => compact([row.refundProcess])),
     proposed: refundAnswer ? [refundAnswer] : refunds.map(row => row.value), documentIds: refunds,
     reasons: !refundAnswer && compact(refunds.map(row => row.value)).length > 1 ? ["sourceConflict"] : [] });

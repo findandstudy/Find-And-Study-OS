@@ -125,6 +125,7 @@ export const partnerProgramEdit = z.strictObject({
   duration: z.string().trim().max(100).optional(),
   feeType: z.string().trim().max(100).optional(),
   currency: z.string().trim().max(12).optional(),
+  tuitionFee: partnerFeeRow.shape.amount.optional(),
 });
 export const partnerIntakeDetails = z.strictObject({
   checklist: partnerDocumentChecklist.optional(),
@@ -140,6 +141,44 @@ export const partnerIntakeDetails = z.strictObject({
   approvedProgramIds: z.array(programRowId).max(750).optional(),
 });
 export type PartnerIntakeDetails = z.infer<typeof partnerIntakeDetails>;
+export const partnerReviewFields = {
+  process: [], requiredDocuments: ["checklist"], calendar: ["calendar"], minimumGrade: ["grades", "gradeExceptions"],
+  ageLimit: ["ages"], academicExams: ["academicExams"], languageScores: ["languageExams"], excludedNationalities: ["nationalities"],
+  applicationFee: ["fees"], enrollmentFee: ["fees"], deposit: ["fees"], refunds: [],
+} as const satisfies Record<PartnerIntakeField, readonly (keyof PartnerIntakeDetails)[]>;
+
+const catalogueDefinition = z.strictObject({
+  name: z.string().trim().min(1).max(100),
+  code: z.string().trim().max(100).optional(),
+  aliases: z.array(z.string().trim().min(1).max(100)).max(12),
+  sortOrder: z.number().int().min(0).max(10000).optional(),
+  document: z.strictObject({
+    accept: z.string().trim().max(160).regex(/^\.[a-z0-9]{1,8}(,\.[a-z0-9]{1,8})*$/i),
+    icon: z.string().trim().min(1).max(4),
+  }).optional(),
+  scale: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("numeric"), min: z.number(), max: z.number(), step: z.number(),
+      inputMode: z.enum(["select", "number"]), sourceUrl: z.string().trim().max(2000), checkedAt: z.iso.date() }),
+    z.strictObject({ kind: z.literal("levels"), levels: z.array(z.string().trim().min(1).max(20)).min(1).max(50),
+      sourceUrl: z.string().trim().max(2000), checkedAt: z.iso.date() }),
+    z.strictObject({ kind: z.literal("grade"), min: z.number(), max: z.number(), step: z.number() }),
+  ]).optional(),
+});
+export type PartnerCatalogueDefinition = z.infer<typeof catalogueDefinition>;
+const catalogReviewBase = { revision: z.number().int().min(0).max(2_147_483_647) };
+const catalogReviewKey = z.string().min(1).max(120);
+export const partnerCatalogueReviewInput = z.discriminatedUnion("action", [
+  z.strictObject({ ...catalogReviewBase, action: z.literal("link"), key: catalogReviewKey,
+    optionIds: z.array(catalogId).min(1).max(20) }),
+  z.strictObject({ ...catalogReviewBase, action: z.literal("create"), key: catalogReviewKey, definition: catalogueDefinition }),
+  z.strictObject({ ...catalogReviewBase, action: z.literal("update"), key: catalogReviewKey,
+    optionId: catalogId, updatedAt: z.iso.datetime(), definition: catalogueDefinition }),
+  z.strictObject({ ...catalogReviewBase, action: z.literal("answer"), field: partnerIntakeField,
+    value: partnerIntakeValue, details: partnerIntakeDetails }),
+  z.strictObject({ ...catalogReviewBase, action: z.literal("programme"), id: programRowId, values: partnerProgramEdit }),
+]);
+export type PartnerCatalogueReviewAction = z.infer<typeof partnerCatalogueReviewInput> extends infer T
+  ? T extends { revision: number } ? Omit<T, "revision"> : never : never;
 export type PartnerDocumentChecklist = z.infer<typeof partnerDocumentChecklist>;
 export type PartnerCalendarRow = z.infer<typeof partnerCalendarRow>;
 export type PartnerRequiredDocument = z.infer<typeof partnerRequiredDocument>;
@@ -181,7 +220,7 @@ export function partnerAgeComplete(rule: PartnerAgeRule) {
 export function partnerExamsComplete(value: z.infer<typeof partnerAcademicExams>) {
   if (value.notRequired) return !value.exams.length;
   return value.exams.length > 0 && value.exams.every(row => row.exam && (row.exam !== "other" || row.name) &&
-    (row.exam === "other" || !row.minimum || /^\d+(?:[.,]\d+)?$/.test(row.minimum)));
+    (row.optionId || row.exam === "other" || !row.minimum || /^\d+(?:[.,]\d+)?$/.test(row.minimum)));
 }
 
 export function partnerLanguagesComplete(value: z.infer<typeof partnerLanguageExams>) {
@@ -298,6 +337,7 @@ export type PartnerIntakeView = {
   suggestedNationalities?: string[];
   suggestedFees?: (PartnerFeeRow & { field: PartnerFeeField; documentId: string })[];
   reviewedAt?: string;
+  staffReviewedFields?: PartnerIntakeField[];
 };
 
 export type PartnerCatalogField = PartnerIntakeField;
@@ -331,6 +371,11 @@ export type PartnerCatalogPreview = {
 
 export type PartnerCatalogPreviewResponse = PartnerCatalogPreview & {
   selections: import("./universityPartnerCatalogChoices").PartnerCatalogueSelection[];
+  review?: {
+    catalogue: import("./universityPartnerCatalogChoices").PartnerCatalogue;
+    countries: { code: string; name: string }[];
+    originalAnswers: PartnerIntakeView["answers"];
+  };
 };
 
 export * from "./universityPartnerCatalogChoices";

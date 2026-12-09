@@ -1,16 +1,19 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { ClipboardList, GitCompareArrows } from "lucide-react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ClipboardList, GitCompareArrows, Link2, Pencil, Plus } from "lucide-react";
 import type {
-  PartnerCatalogField, PartnerCatalogPreviewResponse as Preview, PartnerCatalogueReview, PartnerCatalogueSelection,
-  PartnerCatalogReviewReason, PartnerCatalogTarget, PartnerDocumentLevel,
+  PartnerCatalogField, PartnerCatalogPreviewResponse as Preview, PartnerCatalogueSelection,
+  PartnerCatalogReviewReason, PartnerCatalogTarget, PartnerDocumentLevel, PartnerIntakeView, PartnerProgramRow,
 } from "@workspace/api-zod/university-partner-intake";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TableRowActions } from "@/components/TableRowActions";
 import { apiFetch } from "@/lib/apiFetch";
 import { partnerIntakeFieldTitle } from "./PartnerDocumentIntake";
+import { PartnerCatalogEditor, type PartnerCatalogEdit } from "./PartnerCatalogEditor";
 
 const destinations: Record<PartnerCatalogTarget, [string, string]> = {
   programDocuments: ["Program · Gerekli evraklar", "Programme · Required documents"],
@@ -58,12 +61,15 @@ const optionCategories: Record<PartnerCatalogueSelection["category"], [string, s
   intake: ["Başlangıç dönemleri", "Intake options"], periods: ["Üniversitenin başvuru dönemleri", "University application periods"],
 };
 
-function CatalogueSelections({ selections, tr }: { selections: PartnerCatalogueSelection[]; tr: boolean }) {
+function CatalogueSelections({ selections, programmes, tr, edit }: {
+  selections: PartnerCatalogueSelection[]; programmes: PartnerProgramRow[]; tr: boolean; edit?: (target: PartnerCatalogEdit) => void;
+}) {
   const [category, setCategory] = useState<PartnerCatalogueSelection["category"] | "all">("all");
   const [reviewOnly, setReviewOnly] = useState(false);
   const [page, setPage] = useState(0);
   const text = (pair: readonly [string, string]) => pair[tr ? 0 : 1];
   const categories = [...new Set(selections.map(row => row.category))];
+  const byId = new Map(programmes.map(row => [row.id, row]));
   const reviewCount = selections.filter(row => !row.options.length).length;
   const visible = selections.filter(row => (category === "all" || row.category === category) && (!reviewOnly || !row.options.length));
   const pageSize = 20;
@@ -93,8 +99,9 @@ function CatalogueSelections({ selections, tr }: { selections: PartnerCatalogueS
       }} />{tr ? "Teyit gerekenler" : "Needs review"}</label>
     </div>
     {visible.length ? <div className="overflow-hidden rounded-lg border">
-      <div className="hidden grid-cols-2 gap-4 border-b bg-muted/40 px-4 py-2 text-sm font-medium sm:grid" aria-hidden="true">
+      <div className="hidden grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5rem] gap-4 border-b bg-muted/40 px-4 py-2 text-sm font-medium sm:grid" aria-hidden="true">
         <span>{tr ? "Paketteki değer" : "Submitted value"}</span><span>{tr ? "Katalog karşılığı" : "Catalogue match"}</span>
+        {edit && <span className="text-end">{tr ? "İşlemler" : "Actions"}</span>}
       </div>
       <ul className="divide-y" aria-label={tr ? "Katalog seçenek eşleşmeleri" : "Catalogue option matches"}>
         {visible.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((row, index) => {
@@ -102,7 +109,8 @@ function CatalogueSelections({ selections, tr }: { selections: PartnerCatalogueS
             ? (tr ? "Seviye belirtilmemiş" : "Unspecified level") : row.level && text(levels[row.level]);
           const scope = row.programme || (row.field === "programme" ? (tr ? "Program" : "Programme") :
             [partnerIntakeFieldTitle(row.field, tr), level].filter(Boolean).join(" · "));
-          return <li className="grid gap-2 px-4 py-3 text-sm sm:grid-cols-2 sm:gap-4" key={currentPage * pageSize + index}>
+          const programme = row.programmeId && byId.get(row.programmeId);
+          return <li className="grid gap-2 px-4 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5rem] sm:gap-4" key={row.key ?? currentPage * pageSize + index}>
             <div className="min-w-0 break-words">
               <p className="text-xs text-muted-foreground">{scope}</p><p className="font-medium">{row.value}</p>
             </div>
@@ -113,6 +121,22 @@ function CatalogueSelections({ selections, tr }: { selections: PartnerCatalogueS
                   <span className="ms-2 text-xs font-normal text-muted-foreground">{option.value}</span>}
               </p>) : <p className="text-muted-foreground">{tr ? "Eşleşme bekliyor" : "Awaiting a match"}</p>}
             </div>
+            {edit && <div className="flex justify-end">
+              <TableRowActions recordLabel={row.value}>
+                {row.key && <>
+                  <DropdownMenuItem onSelect={() => edit({ mode: "link", row })}><Link2 />{tr ? "Mevcut seçeneği eşleştir" : "Link existing option"}</DropdownMenuItem>
+                  {row.category !== "periods" && <DropdownMenuItem onSelect={() => edit({ mode: "create", row })}><Plus />{tr ? "Yeni Katalog seçeneği" : "New catalogue option"}</DropdownMenuItem>}
+                  {row.category !== "periods" && row.options.map(option => <DropdownMenuItem key={option.id} onSelect={() => edit({ mode: "update", row, optionId: option.id })}>
+                    <Pencil />{row.options.length === 1 ? (tr ? "Katalog seçeneğini düzenle" : "Edit catalogue option") :
+                      (tr ? "Düzenle · " : "Edit · ") + option.label}</DropdownMenuItem>)}
+                </>}
+                {row.field !== "programme" && <DropdownMenuItem onSelect={() => {
+                  if (row.field !== "programme") edit({ mode: "answer", field: row.field });
+                }}><Pencil />{tr ? "Paket değerini düzenle" : "Edit package value"}</DropdownMenuItem>}
+                {programme && <DropdownMenuItem onSelect={() => edit({ mode: "programme", row: programme })}>
+                  <Pencil />{tr ? "Program önerisini düzenle" : "Edit programme proposal"}</DropdownMenuItem>}
+              </TableRowActions>
+            </div>}
           </li>;
         })}
       </ul>
@@ -122,12 +146,26 @@ function CatalogueSelections({ selections, tr }: { selections: PartnerCatalogueS
       <Button type="button" size="sm" variant="outline" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>{tr ? "Önceki" : "Previous"}</Button>
       <Button type="button" size="sm" variant="outline" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>{tr ? "Sonraki" : "Next"}</Button>
     </div>}
+    {edit && programmes.length > 0 && <details className="rounded-lg border p-3">
+      <summary className="cursor-pointer text-sm font-medium">{tr ? "Program önerileri" : "Programme proposals"} · {programmes.length}</summary>
+      <ul className="mt-2 max-h-60 divide-y overflow-y-auto">
+        {programmes.map(row => <li key={row.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+          <span className="min-w-0 break-words">{row.values.name || (tr ? "Adı eksik program" : "Unnamed programme")}</span>
+          <Button variant="ghost" size="sm" onClick={() => edit({ mode: "programme", row })}><Pencil className="size-4" />{tr ? "Düzenle" : "Edit"}</Button>
+        </li>)}
+      </ul>
+    </details>}
   </div>;
 }
 
-export function PartnerCatalogPreview({ path, tr, revision }: { path: string; tr: boolean; revision: number }) {
+export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage }: {
+  path: string; tr: boolean; revision: number; view: PartnerIntakeView; refreshPackage: () => Promise<void>;
+}) {
   const [open, setOpen] = useState(() => new URLSearchParams(window.location.search).get("preview") === "catalog");
   const [field, setField] = useState<PartnerCatalogField | "all">("all");
+  const [target, setTarget] = useState<PartnerCatalogEdit>();
+  const [saved, setSaved] = useState(false);
+  const client = useQueryClient();
   const text = (pair: readonly [string, string]) => pair[tr ? 0 : 1];
   const title = tr ? "Katalog eşleşmeleri" : "Catalogue matches";
   const query = useQuery({
@@ -137,9 +175,19 @@ export function PartnerCatalogPreview({ path, tr, revision }: { path: string; tr
       if (!response.ok) throw new Error("Catalogue preview unavailable");
       return response.json();
     },
-    enabled: open, retry: false, refetchOnMount: "always",
+    enabled: open, retry: false, refetchOnMount: "always", placeholderData: keepPreviousData,
   });
   const preview = query.data;
+  const edit = preview?.review && preview.revision === revision ? (next: PartnerCatalogEdit) => {
+    setSaved(false);
+    setTarget(next);
+  } : undefined;
+  async function refresh() {
+    await Promise.all([refreshPackage(),
+      client.invalidateQueries({ queryKey: [path, "catalog-preview"] }),
+      client.invalidateQueries({ queryKey: ["catalog-options"] }),
+      client.invalidateQueries({ queryKey: ["document-type-catalog"] })]);
+  }
   const visible = preview?.changes.filter(change => field === "all" || field === change.field) ?? [];
   const statusCount = (status: keyof typeof labels) => preview?.changes.filter(change => change.status === status).length ?? 0;
   const programs = new Map(preview?.programs.map(program => [program.id, program]));
@@ -149,7 +197,7 @@ export function PartnerCatalogPreview({ path, tr, revision }: { path: string; tr
     return <ul className="space-y-1">{entries.map((entry, index) => <li className="whitespace-pre-wrap break-words" key={index}>{entry}</li>)}</ul>;
   }
 
-  return <Dialog open={open} onOpenChange={setOpen}>
+  return <Dialog open={open} onOpenChange={next => { setOpen(next); if (!next) { setSaved(false); setTarget(undefined); } }}>
     <DialogTrigger asChild><Button size="sm" variant="outline"><GitCompareArrows className="size-4" />{title}</Button></DialogTrigger>
     <DialogContent className="flex max-h-[88dvh] w-[calc(100%-1.25rem)] max-w-5xl flex-col gap-0 overflow-hidden p-0">
       <DialogHeader className="shrink-0 border-b px-5 py-4 pe-10 sm:px-6">
@@ -166,13 +214,14 @@ export function PartnerCatalogPreview({ path, tr, revision }: { path: string; tr
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline">{preview.published ? (tr ? "Paket yayımlanmış" : "Package published") :
               preview.reviewed ? (tr ? "Yayım öncesi" : "Before publication") : (tr ? "Admin onayı bekliyor" : "Awaiting administrator approval")}</Badge>
+            {saved && <span role="status" className="text-sm text-emerald-700 dark:text-emerald-400">{tr ? "Değişiklik kaydedildi." : "Change saved."}</span>}
           </div>
           <Tabs defaultValue={new URLSearchParams(window.location.search).get("preview") === "catalog" ? "changes" : "options"}>
             <TabsList className="mb-2">
               <TabsTrigger value="options">{tr ? "Seçenek eşleşmeleri" : "Option matches"}</TabsTrigger>
               <TabsTrigger value="changes">{tr ? "Kayıt önizlemesi" : "Record preview"}</TabsTrigger>
             </TabsList>
-            <TabsContent value="options"><CatalogueSelections selections={preview.selections} tr={tr} /></TabsContent>
+            <TabsContent value="options"><CatalogueSelections selections={preview.selections} programmes={view.programs ?? []} tr={tr} edit={edit} /></TabsContent>
             <TabsContent value="changes" className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 {(["proposed", "review", "missing"] as const).filter(status => statusCount(status) > 0).map(status =>
@@ -201,7 +250,12 @@ export function PartnerCatalogPreview({ path, tr, revision }: { path: string; tr
                       <h4 className="text-sm font-semibold">{[partnerIntakeFieldTitle(change.field, tr), change.level && text(levels[change.level]), change.label].filter(Boolean).join(" · ")}</h4>
                       <p className="mt-1 text-xs text-muted-foreground">{text(destinations[change.target])}</p>
                     </div>
-                    <Badge variant={change.status === "review" ? "secondary" : "outline"}>{text(labels[change.status])}</Badge>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={change.status === "review" ? "secondary" : "outline"}>{text(labels[change.status])}</Badge>
+                      {edit && <Button size="sm" variant="ghost" onClick={() => edit({ mode: "answer", field: change.field })}>
+                        <Pencil className="size-4" />{tr ? "Paket değerini düzenle" : "Edit package value"}
+                      </Button>}
+                    </div>
                   </header>
                   <div className="grid gap-4 px-4 py-3 text-sm sm:grid-cols-2">
                     <div className="min-w-0">
@@ -232,6 +286,8 @@ export function PartnerCatalogPreview({ path, tr, revision }: { path: string; tr
         </div>}
       </div>
     </DialogContent>
+    {target && preview?.review && <PartnerCatalogEditor target={target} preview={preview} view={view} tr={tr} path={path}
+      close={() => setTarget(undefined)} onSaved={refresh} onSuccess={() => setSaved(true)} />}
   </Dialog>;
 }
 
@@ -242,35 +298,4 @@ function ProgramNames({ ids, programs }: { ids: number[]; programs: Map<number, 
       return program && <li key={id}>{[program.name, program.degree, program.language].filter(Boolean).join(" · ")}</li>;
     })}
   </ul>;
-}
-
-export function PartnerCatalogReviewControls({ review, link, tr, busy }: {
-  review: PartnerCatalogueReview; link: (key: string, optionId: number) => void; tr: boolean; busy: boolean;
-}) {
-  const [value, setValue] = useState("");
-  const [optionId, setOptionId] = useState("");
-  const row = review.rows.find(item => item.key === value);
-  const options = row ? review[row.kind === "document" ? "documents" : row.kind] : [];
-  return <details className="space-y-2 rounded-lg border bg-muted/30 p-3">
-    <summary className="cursor-pointer text-sm font-semibold">
-      {tr ? "Katalog eşleştirmesi bekleyen değerler" : "Values awaiting a catalogue match"} · {review.rows.length}
-    </summary>
-    <div className="flex flex-wrap items-end gap-2">
-      <label className="grid flex-1 gap-1 text-sm">{tr ? "Paketteki değer" : "Submitted value"}
-        <select className="h-9 rounded-md border bg-background px-2" aria-label={tr ? "Paketteki değer" : "Submitted value"} value={row?.key ?? ""} onChange={event => {
-          setValue(event.target.value);
-          setOptionId("");
-        }}><option value="">—</option>{review.rows.map(item => <option key={item.key} value={item.key}>
-          {[item.name, item.minimum, item.scope && levels[item.scope][tr ? 0 : 1]].filter(Boolean).join(" · ")}
-        </option>)}</select>
-      </label>
-      <label className="grid flex-1 gap-1 text-sm">{tr ? "Katalog seçeneği" : "Catalogue option"}
-        <select className="h-9 rounded-md border bg-background px-2" aria-label={tr ? "Katalog seçeneği" : "Catalogue option"} value={optionId} disabled={!row}
-          onChange={event => setOptionId(event.target.value)}><option value="">—</option>{options.map(item =>
-            <option key={item.id} value={item.id}>{item.label}</option>)}</select>
-      </label>
-      <Button type="button" size="sm" variant="outline" disabled={!row || !optionId || busy}
-        onClick={() => { if (row) link(row.key, Number(optionId)); }}>{tr ? "Eşleştir" : "Link option"}</Button>
-    </div>
-  </details>;
 }

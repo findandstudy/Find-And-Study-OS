@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import XLSX from "xlsx";
 import { ACADEMIC_EXAM_DEFAULTS, EXAM_DEFAULTS, academicExamRule, examRule } from "@workspace/api-zod/exams";
-import type { PartnerCatalogue, PartnerIntakeDetails, PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
+import { partnerCatalogueReviewInput, type PartnerCatalogue, type PartnerIntakeDetails, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
 import { linkPartnerCatalogueOption, normalizePartnerCatalogueDetails, partnerCatalogueMappingRows, partnerCatalogueProgramRows, partnerCatalogueSelections,
   validPartnerCatalogueDetails, viewWithPartnerCatalogue } from "../src/lib/universityPartnerCatalogue";
 import { partnerCatalogueWorksheet, projectPartnerPrograms, readPartnerCatalogueWorksheet, readPartnerProgramSheets } from "../src/lib/universityPartnerPrograms";
+import { catalogueReviewDefinition, editPartnerCatalogueAnswer, linkCatalogueReviewRow, linkedPartnerCatalogueAnswer, sharedPartnerCategories } from "../src/lib/universityPartnerCatalogueEdit";
+import { partnerIntakeKey, partnerIntakeReviewKey, partnerIntakeVersion, partnerIntakeView } from "../src/lib/universityPartnerIntake";
 
 const doc = { id: 801, value: "placement_checklist_example", label: "Placement checklist" };
 const exams = EXAM_DEFAULTS.map(({ value: label, metadata: rule }, index) => ({ id: 200 + index, value: rule.code, label,
@@ -127,4 +129,66 @@ test("review exposes active option labels, selection scope, and unresolved sourc
   assert.equal(rows.find(row => row.field === "calendar")?.options[0].label, "Spring intake");
   assert.equal(rows.find(row => row.programme === "Business" && row.category === "degree")?.options[0].label, "Bachelor");
   assert.ok(!rows.some(row => row.programme === "Unconfirmed duplicate"));
+});
+
+test("catalogue definitions and links validate the destination and score without losing the university answer", () => {
+  const rule = {
+    kind: "numeric" as const, min: 10, max: 200, step: 5, inputMode: "number" as const,
+    sourceUrl: "https://example.org/official-scale", checkedAt: "2026-12-09",
+  };
+  const input = { name: "Admissions aptitude", code: "APTITUDE_TEST", aliases: ["Admission aptitude"], scale: rule };
+  assert.equal(sharedPartnerCategories.academicExams, "academic_exams");
+  const definition = catalogueReviewDefinition("academicExams", input)!;
+  const valid = academicExamRule(definition.metadata)!;
+  assert.equal(valid.code, "APTITUDE_TEST");
+  assert.equal(valid.max, 200);
+  assert.equal(catalogueReviewDefinition("documents", input), null);
+  assert.equal(catalogueReviewDefinition("academicExams", { ...input, code: "DIFFERENT" }, { id: 19, value: valid.code, label: input.name }), null);
+  assert.equal(partnerCatalogueReviewInput.safeParse({ action: "create", revision: 2, key: "exams:0", category: "academic_exams", definition: input }).success, false);
+  const original = {
+    academicExams: { exams: [{ exam: "other", name: "Admissions aptitude", minimum: "140+" }], notRequired: false },
+  };
+  const submitted = { ...view, answers: { academicExams: "Admissions aptitude, 140 or above." }, details: original };
+  const row = partnerCatalogueSelections(submitted, catalogue)[0]!;
+  assert.equal(row.key, "academicExams:0");
+  assert.equal(linkCatalogueReviewRow(submitted, catalogue, row, [toefl.id]), null);
+  const option = { id: 19, value: valid.code, label: input.name, rule: valid };
+  const current = { ...catalogue, academicExams: [...catalogue.academicExams, option] };
+  const linked = linkCatalogueReviewRow(submitted, current, row, [19])!;
+  assert.equal(linked.academicExams?.exams[0].minimum, "140");
+  assert.equal(linked.academicExams?.exams[0].optionId, 19);
+  assert.equal(linkCatalogueReviewRow(submitted, { ...catalogue, academicExams: [{ ...option, rule: { ...valid, max: 100 } }] }, row, [19]), null);
+  const date = new Date("2026-12-09T14:00:00Z");
+  const entries = {
+    [partnerIntakeKey]: { actor: "partner" as const, actorId: null, source: "partner-intake", baseline: partnerIntakeVersion,
+      partnerDetails: original, value: JSON.stringify(submitted.answers) },
+    [partnerIntakeReviewKey]: { actor: "staff" as const, actorId: 7, source: "partner-intake-admin-review", baseline: partnerIntakeVersion,
+      value: JSON.stringify({ details: linked, answers: { academicExams: linkedPartnerCatalogueAnswer("academicExams", linked, current) }, fields: ["academicExams"] }) },
+  };
+  assert.deepEqual(partnerIntakeView(entries, date).details, original);
+  assert.equal(partnerIntakeView(entries, date).answers.academicExams, submitted.answers.academicExams);
+  assert.equal(partnerIntakeView(entries, date, true).details?.academicExams?.exams[0].exam, valid.code);
+  assert.equal(partnerIntakeView(entries, date, true).answers.academicExams, "Admissions aptitude · 140");
+});
+
+test("package edits isolate fee variants and keep other source evidence when linking a suggested document", () => {
+  const applicationFee = { rows: [{ title: "EU applicants", amount: "75", currency: "EUR", due: "" }], none: false };
+  const deposit = { rows: [{ title: "Deposit", amount: "1000", currency: "EUR", due: "Before enrolment" }], none: false };
+  const previous = { fees: { deposit } };
+  assert.deepEqual(editPartnerCatalogueAnswer(previous, "applicationFee", { fees: { applicationFee } }),
+    { fees: { deposit, applicationFee } });
+  assert.equal(editPartnerCatalogueAnswer(previous, "applicationFee", { fees: { deposit, applicationFee } }), null);
+  assert.equal(editPartnerCatalogueAnswer(previous, "requiredDocuments", { fees: { applicationFee } }), null);
+  const submitted: PartnerIntakeView = { ...view, suggestedDocuments: [
+    { ...source, scope: "bachelor", name: "Placement sheet" },
+    { ...source, scope: "all", name: "Shared supporting letter" },
+    { ...source, scope: "master", name: "Research outline" },
+    { ...source, scope: "bachelor", stage: "visa_and_arrival", name: "Residence card" },
+  ] };
+  const row = partnerCatalogueSelections(submitted, catalogue).find(item => item.key === "suggested-document:0")!;
+  const linked = linkCatalogueReviewRow(submitted, catalogue, row, [doc.id])!;
+  assert.deepEqual(linked.checklist?.bachelor.documents.map(item => item.name), ["Placement sheet", "Shared supporting letter"]);
+  assert.equal(linked.checklist?.bachelor.documents[0].code, doc.value);
+  assert.ok(partnerCatalogueSelections({ ...submitted, details: linked }, catalogue).some(item => item.key === "suggested-document:2"));
+  assert.equal(linked.checklist?.master.documents.length, 0);
 });

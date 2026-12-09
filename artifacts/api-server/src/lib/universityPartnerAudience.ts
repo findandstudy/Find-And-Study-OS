@@ -14,8 +14,9 @@ export function partnerAudienceEvidence(view: PartnerIntakeView, universityName:
   for (const field of partnerIntakeFields) {
     const sourced = view.findings[field]?.filter(finding => read.has(finding.documentId) && !finding.missing?.length)
       .map(finding => finding.value) ?? [];
-    const manual = documentsOnly ? undefined : view.answers[field];
-    const values = [...new Set([manual, ...sourced].flatMap(value => {
+    const reviewed = view.staffReviewedFields?.includes(field);
+    const manual = !documentsOnly || reviewed ? view.answers[field] : undefined;
+    const values = [...new Set((reviewed && manual ? [manual] : [manual, ...sourced]).flatMap(value => {
       if (!value || testCopy.test(value)) return [];
       const cleaned = value.replace(outboundContact, "[internal contact omitted]").trim();
       return [cleaned];

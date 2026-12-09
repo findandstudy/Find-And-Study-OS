@@ -2,7 +2,11 @@ import { scoreValid, type ExamRule } from "./exams";
 import { gradeScale, splitGpa, validGpa, type GradeRule } from "./grades";
 import type { PartnerAcademicExam, PartnerDocumentLevel, PartnerGradeRule, PartnerIntakeField, PartnerProgramKey } from "./universityPartnerIntake";
 
-export type PartnerCatalogChoice = { id: number; value: string; label: string; aliases?: string[] };
+export type PartnerCatalogChoice = {
+  id: number; value: string; label: string; aliases?: string[];
+  sortOrder?: number; updatedAt?: string;
+  document?: { accept: string; icon: string };
+};
 export type PartnerExamChoice = PartnerCatalogChoice & { rule: ExamRule };
 export type PartnerGradeChoice = PartnerCatalogChoice & { rule: GradeRule };
 export type PartnerProgramSetting = {
@@ -47,6 +51,9 @@ export type PartnerCatalogueSelection = {
   value: string;
   level?: PartnerDocumentLevel | "all" | "unspecified";
   programme?: string;
+  key?: string;
+  programmeId?: string;
+  suppliedName?: string;
   options: Pick<PartnerCatalogChoice, "id" | "value" | "label">[];
 };
 

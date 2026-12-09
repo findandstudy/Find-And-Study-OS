@@ -154,71 +154,83 @@ export function partnerCatalogueSelections(view: PartnerIntakeView, catalogue: P
   const details = view.details;
   const rows: PartnerCatalogueSelection[] = [];
   const add = (field: PartnerCatalogueSelection["field"], category: PartnerCatalogueSelection["category"], value: string,
-    options: readonly PartnerCatalogChoice[], scope: Pick<PartnerCatalogueSelection, "level" | "programme"> = {}) => {
+    options: readonly PartnerCatalogChoice[], scope: Pick<PartnerCatalogueSelection, "key" | "level" | "programme" | "programmeId" | "suppliedName"> = {}) => {
     if (value) rows.push({ field, category, value, ...scope, options: options.map(({ id, label, value }) => ({ id, label, value })) });
   };
   const withId = (options: readonly PartnerCatalogChoice[], id?: number) => options.filter(option => option.id === id);
   const display = (...values: (string | undefined)[]) => values.filter(Boolean).join(" · ");
-  const addDocument = (row: PartnerRequiredDocument, level: PartnerCatalogueSelection["level"]) =>
-    add("requiredDocuments", "documents", row.name, withId(catalogue.documents, matchedDocument(row, catalogue).optionId), { level });
+  const addDocument = (row: PartnerRequiredDocument, level: PartnerCatalogueSelection["level"], key?: string) =>
+    add("requiredDocuments", "documents", row.name, withId(catalogue.documents, matchedDocument(row, catalogue).optionId), { level, key });
 
-  if (details?.checklist) {
-    for (const level of partnerDocumentLevels) for (const document of details.checklist[level]?.documents ?? []) addDocument(document, level);
-  } else {
-    for (const document of view.suggestedDocuments ?? []) if (!document.stage || document.stage === "application") addDocument(document, document.scope);
-  }
-  for (const [field, category, exams] of [
-    ["academicExams", "academicExams", details?.academicExams?.exams ?? view.suggestedExams],
-    ["languageScores", "exams", details?.languageExams?.exams ?? view.suggestedLanguageExams],
+  for (const level of partnerDocumentLevels) details?.checklist?.[level]?.documents.forEach((document, index) =>
+    addDocument(document, level, `document:${level}:${index}`));
+  (view.suggestedDocuments ?? []).forEach((document, index) => {
+    if (document.stage && document.stage !== "application") return;
+    const scoped = document.scope !== "all" && document.scope !== "unspecified";
+    const checklist = scoped ? details?.checklist?.[document.scope as keyof NonNullable<PartnerIntakeDetails["checklist"]>] : undefined;
+    if (scoped ? !checklist?.notOffered && !checklist?.documents.length : !details?.checklist) {
+      addDocument(document, document.scope, scoped ? `suggested-document:${index}` : undefined);
+    }
+  });
+  for (const [field, category, stored, suggestions] of [
+    ["academicExams", "academicExams", details?.academicExams?.exams, view.suggestedExams],
+    ["languageScores", "exams", details?.languageExams?.exams, view.suggestedLanguageExams],
   ] as const) {
-    for (const row of exams ?? []) {
+    (stored ?? suggestions ?? []).forEach((row, index) => {
       const { option } = catalogueExam(row, catalogue[category]);
       const title = row.name || row.original || option?.label || row.exam;
-      add(field, category, display(title, row.minimum), option ? [option] : []);
-    }
+      add(field, category, display(title, row.minimum), option ? [option] : [],
+        { key: stored ? `${category}:${index}` : `suggested-${category}:${index}`, suppliedName: title });
+    });
   }
 
-  const addGrade = (row: PartnerGradeRule, scope: Pick<PartnerCatalogueSelection, "level" | "programme">) => {
-    const match = matchedGrade(row, catalogue);
+  const addGrade = (row: PartnerGradeRule, scope: Pick<PartnerCatalogueSelection, "key" | "level" | "programme">) => {
+    const { option, score } = catalogueGrade(row, catalogue.grades);
     add("minimumGrade", "grades", display(row.qualification, [row.minimum, row.scale].filter(Boolean).join(" / ")),
-      withId(catalogue.grades, match.scaleOptionId), scope);
+      option && (score !== undefined || !row.minimum) ? [option] : [], scope);
   };
   if (details?.grades) {
     for (const level of partnerDocumentLevels) {
       const row = level === "language_course" ? undefined : details.grades[level];
-      if (row) addGrade(row, { level });
+      if (row) addGrade(row, { level, key: `grade:${level}` });
     }
-  } else {
-    for (const row of view.suggestedGrades ?? []) addGrade(row, { level: row.level });
   }
+  (view.suggestedGrades ?? []).forEach((row, index) => {
+    if (!details?.grades?.[row.level]) addGrade(row, { level: row.level, key: `suggested-grade:${index}` });
+  });
 
   const programmeNames = new Map(view.programs?.map(row => [row.id, row.values.name]));
   const catalogueProgrammeNames = new Map(catalogue.programs.map(row => [row.id, row.name]));
-  for (const row of details?.gradeExceptions ?? []) {
+  (details?.gradeExceptions ?? []).forEach((row, index) => {
     const names = [...new Set([row.programName, ...row.programIds.map(id => programmeNames.get(id)),
       ...(row.catalogProgramIds ?? []).map(id => catalogueProgrammeNames.get(id))].filter(Boolean))];
-    addGrade(row, { programme: names.join(", ") });
-  }
+    addGrade(row, { programme: names.join(", "), key: `exception:${index}` });
+  });
 
   for (const field of partnerFeeFields) {
-    const fees = details?.fees?.[field]?.rows ?? view.suggestedFees?.filter(row => row.field === field) ?? [];
-    for (const row of fees) {
-      if (!row.currency) continue;
+    const stored = details?.fees?.[field];
+    const fees = stored?.rows.map((row, index) => ({ row, key: `fee:${field}:${index}` })) ??
+      (view.suggestedFees ?? []).flatMap((row, index) => row.field === field ? [{ row, key: `suggested-fee:${index}` }] : []);
+    for (const { row, key } of fees) {
+      if (!row.currency && !row.amount) continue;
       const option = row.currencyOptionId ? catalogue.currency.find(choice => choice.id === row.currencyOptionId) :
         matchCatalogueChoice(catalogue.currency, row.currency);
-      add(field, "currency", display(row.title, [row.amount, row.currency].filter(Boolean).join(" ")), option ? [option] : []);
+      add(field, "currency", display(row.title, [row.amount, row.currency].filter(Boolean).join(" ")), option ? [option] : [],
+        { key });
     }
   }
-  for (const row of details?.calendar ?? view.suggestedCalendar ?? []) {
+  (details?.calendar ?? view.suggestedCalendar ?? []).forEach((row, index) => {
+    const key = details?.calendar ? `calendar:${index}` : `suggested-calendar:${index}`;
     const period = catalogue.periods.find(item => item.id === row.periodId);
     if (period) {
       add("calendar", "periods", display(row.term, row.deadline, row.timeZone),
-        [{ id: period.id, value: period.term, label: display(period.term, period.campus ?? undefined) }]);
+        [{ id: period.id, value: period.term, label: display(period.term, period.campus ?? undefined) }], { key });
     } else {
       const option = row.intakeOptionId ? catalogue.intake.find(choice => choice.id === row.intakeOptionId) : matchCatalogueChoice(catalogue.intake, row.term);
-      add("calendar", row.periodId ? "periods" : "intake", display(row.term, row.deadline, row.timeZone), !row.periodId && option ? [option] : []);
+      add("calendar", row.periodId ? "periods" : "intake", display(row.term, row.deadline, row.timeZone),
+        !row.periodId && option ? [option] : [], { key });
     }
-  }
+  });
 
   const confirmedProgrammes = details?.approvedProgramIds && new Set(details.approvedProgramIds);
   for (const row of view.programs ?? []) {
@@ -226,7 +238,8 @@ export function partnerCatalogueSelections(view: PartnerIntakeView, catalogue: P
     const { mapped } = catalogueProgrammeFields(row.values, catalogue);
     for (const field of Object.keys(partnerProgramCatalogue) as (keyof typeof partnerProgramCatalogue)[]) {
       const value = row.catalogueInput?.[field] ?? row.values[field];
-      if (value) add("programme", partnerProgramCatalogue[field], value, mapped[field] ?? [], { programme: row.values.name });
+      if (value) add("programme", partnerProgramCatalogue[field], value, mapped[field] ?? [],
+        { programme: row.values.name, programmeId: row.id, key: `programme:${field}:${row.id}` });
     }
   }
   return rows;
