@@ -3,11 +3,86 @@ import { once } from "node:events";
 import { test } from "node:test";
 import archiver from "archiver";
 import XLSX from "xlsx";
-import { applyPartnerProgramEdits, initialPartnerIntakeProgress, partnerDetailsComplete, partnerIntakeDetails, partnerProgrammeRevisionKey } from "@workspace/api-zod/university-partner-intake";
-import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, parsePartnerIntakeResult, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeProgressKey, partnerIntakeReviewKey, partnerIntakeView, partnerProgrammeRevisionReviewKey, recoverPartnerWordLanguageDocument, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
+import { applyPartnerProgramEdits, initialPartnerIntakeProgress, partnerDetailsComplete, partnerIntakeDetails, partnerProgrammeRevisionKey, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
+import { buildPartnerIntakeBlocks, incompletePartnerProcess, invalidateChangedProgrammeApprovals, missingPartnerFeeFields, parsePartnerIntakeAnalysis, parsePartnerIntakeResult, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeProgressKey, partnerIntakeReviewKey, partnerIntakeView, partnerProgrammeRevisionReviewKey, recoverPartnerWordLanguageDocument, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../src/lib/universityPartnerOffice";
 import { parsePartnerAudienceDraft, partnerAudienceBlocks, partnerAudienceEvidence, storedPartnerAudienceDrafts } from "../src/lib/universityPartnerAudience";
 import { projectPartnerPrograms, readPartnerProgramSheets } from "../src/lib/universityPartnerPrograms";
+import { applyPartnerProgrammeTuition, fillMissingPartnerProgrammeDegrees } from "../src/lib/universityPartnerTuition";
+
+test("shared PDF tuition rates fill the right programme rows and named rates take precedence across files", () => {
+  const programmeDoc = "00000000-0000-4000-8000-000000000011";
+  const tariffDoc = "00000000-0000-4000-8000-000000000012";
+  const providerRows = [
+    { scope: "level", levels: ["bachelor", "master"], amount: 2900, currency: "eur", period: "per year", location: "Page 1" },
+    { scope: "programme", name: "MBA Management", level: "master", amount: "3800.00", currency: "EUR", period: "per year", location: "Page 1" },
+    { scope: "level", levels: ["language_course"], amount: "2900", currency: "EUR", period: "total", location: "Page 1" },
+    { scope: "level", levels: ["doctorate"], amount: "4200", currency: "EUR", period: "per year", location: "Page 2" },
+  ];
+  const analysis = parsePartnerIntakeAnalysis(JSON.stringify({ findings: [], tuitionRules: providerRows,
+    fees: [{ field: "enrollmentFee", title: "Entry", amount: "100", currency: "EUR", location: "Page 1" }],
+  }), 1);
+  assert.equal(analysis.tuitionRules.length, 3);
+  const programme = (number: number, name: string, degree: string, rates: PartnerProgramRow["values"] = {}): PartnerProgramRow => ({
+    id: programmeDoc + ":0:" + number, values: { name, degree, language: "English", ...rates }, issues: ["tuition"],
+  });
+  const programs = [
+    programme(1, "Management", "Bachelor’s"), programme(2, "Management", "Master’s"),
+    programme(3, "MBA Management", "Master"), programme(4, "English preparatory course", ""),
+    programme(5, "Computing", "Doctorate"), programme(6, "Design", "Bachelor", { tuitionFee: "3300", currency: "USD" }),
+  ];
+  const enriched = fillMissingPartnerProgrammeDegrees(programs, [{ name: "English preparatory course", degree: "Language Course" }]);
+  assert.equal(enriched[3].id, programs[3].id);
+  const entry = { value: "digest", source: "partner-intake:admissions", actor: "partner" as const, actorId: null };
+  const entries: Parameters<typeof partnerIntakeView>[0] = {
+    [partnerIntakeDocumentPrefix + programmeDoc]: { ...entry, baseline: JSON.stringify({ findings: [], state: "read", programs: enriched }),
+      document: { name: "programmes.xlsx", bytes: 8, key: "/private/programmes", type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" } },
+    [partnerIntakeProgressKey]: { ...entry, baseline: null, value: JSON.stringify({ ...initialPartnerIntakeProgress, programsReviewed: true }) },
+    [partnerIntakeKey]: { ...entry, baseline: null, value: "{}", partnerDetails: { approvedProgramIds: [programs[0].id, programs[5].id] } },
+  };
+  const before = partnerIntakeView(entries, null);
+  assert.equal(before.documents[0].needsRefresh, true);
+  entries[partnerIntakeDocumentPrefix + tariffDoc] = { ...entry,
+    baseline: JSON.stringify({ findings: [], state: "read" }),
+    document: { name: "tuition.pdf", bytes: 8, key: "/private/tariff", type: "application/pdf" },
+    partnerAnalysis: { ...analysis, revision: 8 },
+  };
+  invalidateChangedProgrammeApprovals(entries, before);
+  const view = partnerIntakeView(entries, null);
+  assert.deepEqual(view.programs?.map(row => [row.values.tuitionFee, row.values.currency, row.values.feeType, row.issues.includes("tuition")]), [
+    ["2900", "EUR", "per year", false], ["2900", "EUR", "per year", false], ["3800", "EUR", "per year", false],
+    ["2900", "EUR", "total", false], [undefined, undefined, undefined, true], ["3300", "USD", undefined, false],
+  ]);
+  assert.equal(view.suggestedFees?.[0].amount, "100");
+  assert.equal(view.progress?.programsReviewed, false);
+  assert.deepEqual(view.details?.approvedProgramIds, [programs[5].id]);
+  assert.equal(view.submittedAt, null);
+});
+
+test("ambiguous or conflicting tuition does not fall back to a plausible price or override a manual edit", () => {
+  const rows: PartnerProgramRow[] = [
+    { id: "1", values: { name: "Management", degree: "Bachelor" }, issues: [] },
+    { id: "2", values: { name: "Management", degree: "Master" }, issues: [] },
+    { id: "3", values: { name: "Computing", degree: "Bachelor" }, issues: [] },
+    { id: "4", values: { name: "Design", degree: "Bachelor", applicationFee: "100", currency: "GBP" }, issues: [] },
+    { id: "5", values: { name: "Accounting", degree: "Bachelor", tuitionFee: "3150", currency: "EUR" }, issues: [] },
+    { id: "6", values: { name: "History", degree: "Bachelor" }, issues: [] },
+    { id: "7", values: { name: "Science", degree: "Bachelor" }, issues: [] },
+    { id: "8", values: { name: "Pharmacy", degree: "Bachelor" }, issues: [] },
+  ];
+  const rate = (amount: string) => ({ amount, currency: "EUR", period: "per year", location: "Page 1" });
+  const { tuitionRules } = parsePartnerIntakeAnalysis(JSON.stringify({ findings: [], tuitionRules: [
+    { scope: "level", levels: ["bachelor", "master"], ...rate("2900") },
+    { scope: "programme", name: "Management", ...rate("3900") },
+    { scope: "programme", name: "Computing", ...rate("4100") },
+    { scope: "programme", name: "Computing", ...rate("4200") },
+    { scope: "programme", name: "Science", ...rate("0") },
+    { scope: "programme", name: "Pharmacy", location: "Page 1" },
+  ] }), 1);
+  const edits = { "6": { name: "History", degree: "Bachelor", language: "English", intakes: "", tuitionFee: "" } };
+  assert.deepEqual(applyPartnerProgrammeTuition(rows, tuitionRules, edits).map(row => row.values.tuitionFee),
+    [undefined, undefined, undefined, undefined, "3150", undefined, "0", undefined]);
+});
 
 test("a programme revision is visible in staff review while the approved workbook and invitation retain their own data", () => {
   const submitted = new Date("2026-12-01T10:00:00Z");

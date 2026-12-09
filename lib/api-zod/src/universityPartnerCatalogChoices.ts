@@ -64,8 +64,8 @@ export function catalogueText(value: string) {
 
 const degrees: Record<PartnerDocumentLevel, readonly string[]> = {
   associate: ["associate", "associate degree", "ön lisans", "önlisans"],
-  bachelor: ["bachelor", "bachelor s degree", "bachelor degree", "undergraduate", "bsc", "b sc", "ba", "b a", "lisans"],
-  master: ["master", "master s degree", "master degree", "msc", "m sc", "ma", "m a", "yüksek lisans"],
+  bachelor: ["bachelor", "bachelor s", "bachelor s degree", "bachelor degree", "undergraduate", "bsc", "b sc", "ba", "b a", "lisans"],
+  master: ["master", "master s", "master s degree", "master degree", "msc", "m sc", "ma", "m a", "mba", "master of business administration", "yüksek lisans"],
   doctorate: ["doctorate", "doctoral", "doctoral degree", "ph d", "phd", "doktora"],
   language_course: ["language course", "dil kursu"],
 };

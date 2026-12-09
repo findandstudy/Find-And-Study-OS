@@ -1,9 +1,10 @@
 import { z } from "zod/v4";
 import type { UniversityOnboardingEntry } from "@workspace/db";
-import { applyPartnerProgramEdits, initialPartnerIntakeProgress, partnerAcademicExam, partnerAgeRule, partnerCalendarLimit, partnerCalendarRow, partnerCountryCode, partnerDocumentCodes, partnerDocumentKind, partnerDocumentScope, partnerDocumentStage, partnerFeeField, partnerFeeRow, partnerGradeRule, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeField, partnerIntakeFields, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeValue, partnerLanguageExam, partnerProcessMissing, partnerProgramEdit, partnerProgramRows, partnerRequiredDocument, partnerStudyLevel,
-  type PartnerCatalogue, type PartnerIntakeFinding, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
+import { applyPartnerProgramEdits, initialPartnerIntakeProgress, partnerAcademicExam, partnerAgeRule, partnerCalendarLimit, partnerCalendarRow, partnerCountryCode, partnerDocumentCodes, partnerDocumentKind, partnerDocumentScope, partnerDocumentStage, partnerFeeField, partnerFeeRow, partnerGradeRule, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeField, partnerIntakeFields, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeUploadTypes, partnerIntakeValue, partnerLanguageExam, partnerProcessMissing, partnerProgramEdit, partnerProgramRows, partnerRequiredDocument, partnerStudyLevel,
+  type PartnerCatalogue, type PartnerIntakeFinding, type PartnerIntakeView, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
 import { partnerProgrammePolicies, partnerProgrammeRevisionKey } from "@workspace/api-zod/university-partner-intake";
 import type { DocumentAiBlock } from "./documentAiTransport";
+import { applyPartnerProgrammeTuition, partnerTuitionInstructions, partnerTuitionRule } from "./universityPartnerTuition";
 
 export const partnerIntakeKey = "_universityPartnerIntake";
 export const partnerIntakeDocumentPrefix = "_universityPartnerDocument:";
@@ -11,8 +12,7 @@ export const partnerIntakeProgressKey = "_universityPartnerProgress";
 export const partnerIntakeReviewKey = "_universityPartnerReview";
 export const partnerProgrammeRevisionReviewKey = "_universityPartnerProgrammeReview";
 export const partnerIntakeVersion = "university-partner-intake-v1";
-export const partnerIntakeAnalysisRevision = 7;
-const partnerIntakeBaselineRevision = 5;
+export const partnerIntakeAnalysisRevision = 8;
 const finding = z.object({ field: partnerIntakeField, value: partnerIntakeValue, location: z.string().trim().min(1).max(100) }).strict();
 const documentFindings = z.array(finding).max(partnerIntakeFields.length * 2);
 const documentResult = z.object({ findings: documentFindings, state: z.enum(["read", "failed"]), programs: partnerProgramRows.optional() }).strict();
@@ -42,7 +42,8 @@ const providerResult = z.object({
     currency: z.string().trim().toUpperCase().pipe(partnerFeeRow.shape.currency).default(""),
     due: partnerFeeRow.shape.due.default(""),
   }), 30),
-  programmes: optionalAnalysisRows(partnerProgramEdit.extend({ location }), 75),
+  programmes: optionalAnalysisRows(z.object({ ...partnerProgramEdit.omit({ tuitionFee: true, discountedFee: true, currency: true, feeType: true }).shape, location }), 75),
+  tuitionRules: optionalAnalysisRows(partnerTuitionRule, 90),
 });
 type PartnerIntakeEntry = UniversityOnboardingEntry & {
   partnerAnalysis?: Omit<z.infer<typeof providerResult>, "findings" | "programmes"> & { revision?: number };
@@ -85,6 +86,7 @@ export function partnerIntakeView(entries: Entries, submittedAt: Date | null, in
   const suggestedLanguageConditions: NonNullable<PartnerIntakeView["suggestedLanguageConditions"]> = [];
   const suggestedNationalities = new Set<string>();
   const suggestedFees: NonNullable<PartnerIntakeView["suggestedFees"]> = [];
+  const tuitionRules: z.infer<typeof partnerTuitionRule>[] = [];
   for (const [key, entry] of Object.entries(entries)) {
     if (!key.startsWith(partnerIntakeDocumentPrefix) || !entry.document || !partnerIntakeMetadata(key)) continue;
     const id = key.slice(partnerIntakeDocumentPrefix.length);
@@ -93,17 +95,11 @@ export function partnerIntakeView(entries: Entries, submittedAt: Date | null, in
     const kind = parsedKind.success && parsedKind.data === "gallery" && entry.document.type === partnerIntakeTypes.pdf
       ? "brochure" : parsedKind.success ? parsedKind.data : "admissions";
     const analysis = entry.partnerAnalysis;
-    const hasDocumentChecklist = result?.findings.some(finding => finding.field === "requiredDocuments") ||
-      analysis?.requiredDocuments?.length || analysis?.documentNotes?.length;
-    const requiredRevision = hasDocumentChecklist ? partnerIntakeAnalysisRevision : partnerIntakeBaselineRevision;
     documents.push({ id, name: entry.document.name, bytes: entry.document.bytes, state: result?.state ?? "uploaded",
-      kind, needsRefresh: result?.state === "read" && kind === "admissions" && (analysis?.revision ?? 0) < requiredRevision || undefined });
-    for (const row of result?.programs ?? []) {
-      const issues = new Set(row.issues);
-      if (row.values.tuitionFee === undefined) issues.add("tuition");
-      if (row.values.tuitionFee !== undefined && !row.values.currency) issues.add("currency");
-      programs.push({ ...row, issues: [...issues] });
-    }
+      kind, needsRefresh: !submittedAt && result?.state === "read" && kind === "admissions" &&
+        entry.document.type !== partnerIntakeUploadTypes.csv && (analysis?.revision ?? 0) < partnerIntakeAnalysisRevision || undefined });
+    programs.push(...(result?.programs ?? []));
+    tuitionRules.push(...(analysis?.tuitionRules ?? []));
     for (const { field, value } of result?.findings ?? []) {
       const list = findings[field] ??= [];
       const sameSource = ["refunds", "calendar", "requiredDocuments"].includes(field) ? list.find(item => item.documentId === id) : undefined;
@@ -127,23 +123,48 @@ export function partnerIntakeView(entries: Entries, submittedAt: Date | null, in
   const approval = revision ?? extra;
   const reviewedAt = approval?.decision === "approve" && approval.reviewerId && approval.baseline ? approval.baseline : undefined;
   const details = review?.details ?? entries[partnerIntakeKey]?.partnerDetails;
-  const editedPrograms = applyPartnerProgramEdits(programs, details?.programEdits).map(row => {
-    const edit = details?.programEdits?.[row.id];
-    if (!edit || edit.tuitionFee === undefined && edit.discountedFee === undefined && edit.currency === undefined) return row;
+  const edits = details?.programEdits;
+  const editedPrograms = applyPartnerProgramEdits(programs, edits);
+  const pricedPrograms = applyPartnerProgrammeTuition(editedPrograms, tuitionRules, edits).map(row => {
+    const edit = edits?.[row.id];
     const issues = new Set(row.issues);
-    if (edit.tuitionFee !== undefined) {
-      if (row.values.tuitionFee) issues.delete("tuition"); else issues.add("tuition");
-      if (row.values.tuitionFee && !row.values.discountedFee && !row.values.applicationFee) issues.delete("amount");
-    }
-    if (row.values.currency) issues.delete("currency");
-    else if (row.values.tuitionFee || row.values.discountedFee || row.values.applicationFee) issues.add("currency");
+    const { tuitionFee, discountedFee, applicationFee, enrollmentFee, depositFee, currency } = row.values;
+    if (tuitionFee) issues.delete("tuition"); else issues.add("tuition");
+    if (edit?.tuitionFee && !discountedFee && !applicationFee && !enrollmentFee && !depositFee) issues.delete("amount");
+    if (currency && (edit?.currency !== undefined || edit?.tuitionFee !== undefined || edit?.discountedFee !== undefined)) issues.delete("currency");
+    if (!currency && (tuitionFee || discountedFee || applicationFee || enrollmentFee || depositFee)) issues.add("currency");
     return { ...row, issues: [...issues] };
   });
   return { answers, documents, findings, submittedAt: submittedAt?.toISOString() ?? null, progress,
-    programs: editedPrograms, reviewedAt: reviewedAt || undefined, programmeRevision: revision ? { approved: Boolean(reviewedAt) } : undefined,
+    programs: pricedPrograms, reviewedAt: reviewedAt || undefined, programmeRevision: revision ? { approved: Boolean(reviewedAt) } : undefined,
     staffReviewedFields: review?.fields, programmePolicies: review?.programmePolicies,
     details, suggestedDocuments, suggestedDocumentNotes, suggestedCalendar, suggestedGrades, suggestedAges, suggestedExams, suggestedLanguageExams,
     suggestedLanguageConditions, suggestedNationalities: [...suggestedNationalities], suggestedFees };
+}
+
+// A change in source documents can change the displayed price of a row from another file.
+export function invalidateChangedProgrammeApprovals(entries: Entries, before: PartnerIntakeView) {
+  const answers = entries[partnerIntakeKey];
+  const approved = answers?.partnerDetails?.approvedProgramIds;
+  if (!before.progress?.programsReviewed && !approved?.length) return;
+
+  const after = partnerIntakeView(entries, null);
+  const programmeValues = (row: PartnerProgramRow) => JSON.stringify([
+    row.values.degree, row.values.tuitionFee, row.values.currency, row.values.feeType,
+  ]);
+  const previous = new Map((before.programs ?? []).map(row => [row.id, programmeValues(row)]));
+  const current = new Map((after.programs ?? []).map(row => [row.id, programmeValues(row)]));
+  const changed = new Set([...previous.keys(), ...current.keys()].filter(id => previous.get(id) !== current.get(id)));
+  if (!changed.size) return;
+
+  const extra = entries[partnerIntakeProgressKey];
+  if (extra && after.progress?.programsReviewed) {
+    entries[partnerIntakeProgressKey] = { ...extra, value: JSON.stringify({ ...after.progress, programsReviewed: false }) };
+  }
+  if (answers?.partnerDetails && approved?.some(id => changed.has(id))) {
+    entries[partnerIntakeKey] = { ...answers, partnerDetails: { ...answers.partnerDetails,
+      approvedProgramIds: approved.filter(id => !changed.has(id)) } };
+  }
 }
 
 const comparable = (value: PartnerIntakeFinding["value"]) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
@@ -173,8 +194,9 @@ export function buildPartnerIntakeBlocks(mime: string, data: Buffer, text?: stri
         academic: catalogue.academicExams.slice(0, 35).map(({ value, label }) => [value, label]) }) : "",
     'Include optional "excludedCountryCodes" as ISO alpha-2 codes only for explicitly excluded named countries. Do not expand a region into countries or treat a conditional rule as a blanket exclusion.',
     'For each explicit applicationFee, enrollmentFee or deposit amount, return a fees row as well as its finding. Use enrollmentFee for registration fees. Title is the stated charge and scope, amount is a plain number string, currency is the stated ISO code, and due is a short payment condition or an empty string. Keep EU and non-EU rows separate. Use amount "0" only for explicitly free charges. Keep refunds in findings.',
-    'If this is a programme list, extract up to 75 explicitly listed programmes as optional "programmes" records {"name":"...","degree":"","language":"","intakes":"","location":"..."}. Use the exact programme name. Leave degree, teaching language and programme-specific intakes blank unless explicitly tied to the programme. Do not copy the university’s general intake to every programme.',
-    'Return JSON only: {"findings":[{"field":"process","value":"...","location":"..."}],"processMissing":[],"requiredDocuments":[{"scope":"bachelor","stage":"application","code":"diploma","name":"...","location":"..."}],"documentNotes":[{"scope":"all","stage":"application","value":"...","location":"..."}],"calendar":[{"term":"...","opensOn":"","deadline":"","deadlineTime":"","timeZone":"","notes":"","location":"..."}],"grades":[{"level":"bachelor","qualification":"","minimum":"","scale":"","location":"..."}],"ages":[{"level":"bachelor","minimum":"","maximum":"","gap":"","unrestricted":false,"location":"..."}],"exams":[{"exam":"other","name":"...","minimum":"","location":"..."}],"languageExams":[{"exam":"other","name":"...","minimum":"","sectionScores":"","location":"..."}],"languageConditions":[{"value":"...","location":"..."}],"fees":[{"field":"enrollmentFee","title":"...","amount":"","currency":"","due":"","location":"..."}],"excludedCountryCodes":[],"programmes":[]}. Emit empty arrays for categories without evidence. The example is a schema, not evidence.',
+    'If this is a programme list, extract up to 75 explicitly listed programmes as optional "programmes" records {"name":"...","degree":"","language":"","intakes":"","location":"..."}. Use exact programme names. Use the explicitly enclosing study level for entries in a grouped list. Use Language Course for a standalone course under a language-course heading. Leave teaching language and programme-specific intakes blank if unstated.',
+    partnerTuitionInstructions,
+    'Return JSON only: {"findings":[{"field":"process","value":"...","location":"..."}],"processMissing":[],"requiredDocuments":[{"scope":"bachelor","stage":"application","code":"diploma","name":"...","location":"..."}],"documentNotes":[{"scope":"all","stage":"application","value":"...","location":"..."}],"calendar":[{"term":"...","opensOn":"","deadline":"","deadlineTime":"","timeZone":"","notes":"","location":"..."}],"grades":[{"level":"bachelor","qualification":"","minimum":"","scale":"","location":"..."}],"ages":[{"level":"bachelor","minimum":"","maximum":"","gap":"","unrestricted":false,"location":"..."}],"exams":[{"exam":"other","name":"...","minimum":"","location":"..."}],"languageExams":[{"exam":"other","name":"...","minimum":"","sectionScores":"","location":"..."}],"languageConditions":[{"value":"...","location":"..."}],"fees":[{"field":"enrollmentFee","title":"...","amount":"","currency":"","due":"","location":"..."}],"excludedCountryCodes":[],"programmes":[],"tuitionRules":[]}. Emit empty arrays for categories without evidence. The example is a schema, not evidence.',
   ].join("\n");
   if (text !== undefined) return [{ type: "text", text: instructions }, { type: "text", text }];
   if (mime === partnerIntakeTypes.pdf || mime === partnerIntakeTypes.png || mime === partnerIntakeTypes.jpg) {
@@ -206,6 +228,7 @@ export function parsePartnerIntakeAnalysis(output: string, pages?: number) {
     languageConditions: verified(result.languageConditions),
     fees: verified(result.fees),
     programmes: verified(result.programmes),
+    tuitionRules: verified(result.tuitionRules),
   };
   const accepted = Object.entries(normalized).some(([key, rows]) => key !== "processMissing" && rows?.length);
   const fields = raw as Record<string, unknown>;
