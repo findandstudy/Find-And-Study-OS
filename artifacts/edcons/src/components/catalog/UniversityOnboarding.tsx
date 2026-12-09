@@ -213,6 +213,8 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
   bulkPath.searchParams.set("mode", "documents");
   bulkPath.hash = partnerInvitation;
   const teamLink = new URL(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/staff/university-onboarding/${universityId}/${year}`, window.location.origin).toString();
+  const programmeRevision = data?.partnerIntake?.programmeRevision;
+  const republishingProgrammes = Boolean(data?.publishedAt && programmeRevision);
 
   async function mutate<T = void>(operation: string, body: object, finish?: (payload: T) => void) {
     if (!data || busy) return;
@@ -350,21 +352,29 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
       {data.partnerIntake && <Card className="space-y-3 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><h3 className="font-semibold">{lang === "tr" ? "Üniversitenin bilgi paketi" : "University information package"}</h3>
-            <p className="mt-1 text-sm text-muted-foreground">{data.publishedAt ? (lang === "tr" ? "Genel bilgiler yayımlandı" : "General information published") :
+            <p className="mt-1 text-sm text-muted-foreground">{programmeRevision ? programmeRevision.approved ?
+              (lang === "tr" ? "Program revizyonu onaylandı" : "Programme revision approved") :
+              (lang === "tr" ? "Program revizyonu taslakta" : "Programme revision in draft") :
+              data.publishedAt ? (lang === "tr" ? "Genel bilgiler yayımlandı" : "General information published") :
               data.partnerIntake.reviewedAt ? (lang === "tr" ? "Admin onayladı" : "Approved by administrator") :
               data.partnerIntake.submittedAt ? (lang === "tr" ? "Admin incelemesi bekliyor" : "Awaiting administrator review") : t("universityOnboarding.draft")}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {data.canManage && data.activeLink && !data.partnerIntake.submittedAt && <Button variant="outline" size="sm" disabled={busy} onClick={() => void mutate("revoke", {}, () => setPartnerInvitation(""))}>{t("universityOnboarding.revoke")}</Button>}
             {data.canPreviewPartnerCatalogue && <PartnerCatalogPreview path={path} revision={data.revision} tr={lang === "tr"}
-              view={data.partnerIntake} programmeRequest={programmeRequest} refreshPackage={() => queryClient.invalidateQueries({ queryKey })} />}
+              view={data.partnerIntake} programmeRequest={programmeRequest} refreshPackage={() => queryClient.invalidateQueries({ queryKey })}
+              busy={busy} revisionError={error} revise={data.canReviewPartnerIntake && data.partnerIntake.reviewedAt && data.partnerIntake.programs?.length ?
+                () => void mutate("partner-intake/programme-revision", {}) : undefined} />}
             {data.canReviewPartnerIntake && data.partnerIntake.submittedAt && !data.partnerIntake.reviewedAt &&
-              <Button size="sm" disabled={busy} onClick={() => setPartnerAction("approve")}><Check className="size-4" />{lang === "tr" ? "Paketi onayla" : "Approve package"}</Button>}
-            {data.canReviewPartnerIntake && data.partnerIntake.reviewedAt && <>
+              <Button size="sm" disabled={busy} onClick={() => setPartnerAction("approve")}><Check className="size-4" />{programmeRevision ?
+                (lang === "tr" ? "Revizyonu onayla" : "Approve revision") : (lang === "tr" ? "Paketi onayla" : "Approve package")}</Button>}
+            {data.canReviewPartnerIntake && (data.partnerIntake.reviewedAt || programmeRevision) &&
               <Button variant="outline" size="sm" disabled={busy} onClick={() => void download(undefined, true)}><FileSpreadsheet className="size-4" />{lang === "tr" ? "Onaylı Excel’i indir" : "Download approved Excel"}</Button>
-              {!data.publishedAt && <Button size="sm" disabled={busy || data.audienceDraftEnabled && !audienceDraft?.student.process?.length}
-                onClick={() => setPartnerAction("publish")}>{lang === "tr" ? "Genel bilgileri yayımla" : "Publish general information"}</Button>}
-            </>}
+            }
+            {data.canReviewPartnerIntake && data.partnerIntake.reviewedAt && (!data.publishedAt || programmeRevision) &&
+              <Button size="sm" disabled={busy || !republishingProgrammes && data.audienceDraftEnabled && !audienceDraft?.student.process?.length}
+                onClick={() => setPartnerAction("publish")}>{programmeRevision ?
+                  (lang === "tr" ? "Revizyonu yayımla" : "Publish revision") : (lang === "tr" ? "Genel bilgileri yayımla" : "Publish general information")}</Button>}
           </div>
         </div>
         {data.audienceDraftEnabled && data.partnerIntake.reviewedAt && <PartnerAudiencePreview
@@ -393,7 +403,7 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
           <summary className="cursor-pointer font-semibold">{data.partnerIntake.programs.length} {lang === "tr" ? "program önerisi" : "programme proposals"} · {data.partnerIntake.programs.filter(row => row.issues.length).length} {lang === "tr" ? "incelenecek" : "to review"}</summary>
           <div className="mt-3 max-h-[35rem] overflow-y-auto overscroll-contain p-1">
             <PartnerProgrammeList view={data.partnerIntake} tr={lang === "tr"}
-              edit={data.canPreviewPartnerCatalogue && !data.partnerIntake.reviewedAt && !data.publishedAt ?
+              edit={data.canPreviewPartnerCatalogue && !data.partnerIntake.reviewedAt && (!data.publishedAt || programmeRevision) ?
                 row => setProgrammeRequest({ row }) : undefined} />
           </div>
         </details>}
@@ -417,14 +427,17 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
       </Card>}
       <Dialog open={!!partnerAction} onOpenChange={open => { if (!open && !busy) setPartnerAction(undefined); }}>
         <DialogContent>
-          <DialogHeader><DialogTitle>{partnerAction === "approve" ? (lang === "tr" ? "Bilgi paketini onayla" : "Approve information package") :
-            (lang === "tr" ? "Genel bilgileri yayımla" : "Publish general information")}</DialogTitle></DialogHeader>
-          {partnerAction === "approve" ? <p className="text-sm text-muted-foreground">{lang === "tr" ? "Bu karar onaylı Excel’i ve ayrı yayın adımını açar." : "Approval unlocks the approved workbook and the separate publication step."}</p> :
+          <DialogHeader><DialogTitle>{partnerAction === "approve" ?
+            (programmeRevision ? (lang === "tr" ? "Program revizyonunu onayla" : "Approve programme revision") : (lang === "tr" ? "Bilgi paketini onayla" : "Approve information package")) :
+            (programmeRevision ? (lang === "tr" ? "Program revizyonunu yayımla" : "Publish programme revision") : (lang === "tr" ? "Genel bilgileri yayımla" : "Publish general information"))}</DialogTitle></DialogHeader>
+          {partnerAction === "approve" ? <p className="text-sm text-muted-foreground">{programmeRevision ?
+            (lang === "tr" ? "Onaydan sonra revizyonu ayrı bir adımda yayımlayabilirsiniz." : "After approval, you can publish the revision in a separate step.") :
+            (lang === "tr" ? "Bu karar onaylı Excel’i ve ayrı yayın adımını açar." : "Approval unlocks the approved workbook and the separate publication step.")}</p> :
             <div className="max-h-60 space-y-3 overflow-auto text-sm">
               <p className="text-muted-foreground">{lang === "tr" ?
                 "Eşleşen programların onaylı kabul koşulları ilgili akademik yıl ve dönem için başvuru uygunluğunda kullanılır." :
                 "Approved admission rules for matched programmes will apply to eligibility for the corresponding year and intake."}</p>
-              <p className="text-muted-foreground">{data.audienceDraftEnabled ?
+              {!republishingProgrammes && <><p className="text-muted-foreground">{data.audienceDraftEnabled ?
                 (lang === "tr" ? "Öğrenci görünümündeki başvuru süreci ve varsa depozito metni üniversite kaydına işlenir." : "This updates the university record with the student draft of the admissions process and, when available, the deposit.") :
                 (lang === "tr" ? "Başvuru süreci ve depozito açıklaması üniversite kaydına işlenir. Programları onaylı Excel ile Katalog’daki içe aktarma önizlemesinden geçirin." :
                   "This updates the university's admissions process and deposit explanation. Apply programme changes through the catalogue import preview with the approved workbook.")}</p>
@@ -433,8 +446,9 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
                 <p className="whitespace-pre-line break-words text-muted-foreground">{t("common.current")} · {data.partnerCurrent?.[field] || "—"}</p>
                 <p className="whitespace-pre-line break-words">{t("universityOnboarding.proposed")} · {(data.audienceDraftEnabled ?
                   audienceDraft?.student[field]?.join("\n\n") : data.partnerIntake?.answers[field] || data.partnerIntake?.findings[field]?.[0]?.value) || "—"}</p>
-              </div>)}
+              </div>)}</>}
             </div>}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setPartnerAction(undefined)}>{t("common.cancel")}</Button>
             <Button disabled={busy || !partnerAction} onClick={() => void mutate("partner-intake/" + partnerAction,

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Pencil, Search } from "lucide-react";
+import { LibraryBig, Pencil, Search } from "lucide-react";
 import {
   catalogueText, matchCatalogueChoice, partnerCatalogueLevel, programmeAdmissionField, programmeFeeColumns, programmePolicyDetails,
   programmePolicyFromDetails, programmePolicyLines, programmePolicyMode, programmeSourceLines, programmeUniversityLines,
@@ -23,6 +23,11 @@ const admissionFields = ["process", "requiredDocuments", "calendar", "minimumGra
   "languageScores", "excludedNationalities"] as const satisfies readonly PartnerIntakeField[];
 const feeFields = ["applicationFee", "enrollmentFee", "deposit", "refunds"] as const satisfies readonly PartnerIntakeField[];
 const policyFields = [...admissionFields, ...feeFields];
+const policyCatalogue = {
+  requiredDocuments: "documents", calendar: "intake", minimumGrade: "grades",
+  academicExams: "academicExams", languageScores: "exams", applicationFee: "currency", enrollmentFee: "currency", deposit: "currency",
+} as const;
+type PolicyCatalogueCategory = (typeof policyCatalogue)[keyof typeof policyCatalogue];
 export const programmePolicyGroup = (field: PartnerIntakeField) =>
   feeFields.some(fee => fee === field) ? "fees" : "admission";
 
@@ -164,6 +169,7 @@ export function PartnerProgrammeList({ view, preview, tr, edit }: {
 type PolicyEditorProps = {
   row: PartnerProgramRow; view: PartnerIntakeView; preview: Preview; tr: boolean; busy: boolean;
   save: (action: PartnerCatalogueReviewAction) => void;
+  manageCatalogue: (field: PartnerIntakeField, category: PolicyCatalogueCategory, periodId?: number) => void;
 };
 
 export function PartnerProgrammePolicies({ group, initialField, initialPeriodId, ...props }: PolicyEditorProps & {
@@ -211,7 +217,7 @@ export function PartnerProgrammePolicies({ group, initialField, initialPeriodId,
   </div>;
 }
 
-function ProgrammePolicyField({ row, view, preview, tr, busy, save, field, mode, periodId }: PolicyEditorProps & {
+function ProgrammePolicyField({ row, view, preview, tr, busy, save, field, mode, periodId, manageCatalogue }: PolicyEditorProps & {
   field: PartnerIntakeField; mode: PolicyMode; periodId?: number;
 }) {
   const { t, lang } = useI18n();
@@ -242,12 +248,20 @@ function ProgrammePolicyField({ row, view, preview, tr, busy, save, field, mode,
   const savePolicy = (change: { mode: "override"; values: PartnerProgrammePolicyValues } | { mode: "inherit" } | { mode: "source" }) =>
     save({ action: "programme-policy", id: row.id, field, change, periodId });
   const label = partnerIntakeFieldTitle(field, tr);
+  const catalogueCategory = policyCatalogue[field as keyof typeof policyCatalogue];
 
   return <section className="space-y-3 rounded-lg border p-3 sm:p-4">
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-sm font-semibold">{label}</h3>
-      <Badge variant="outline">{periodId === undefined ? programmeViewTitle(copy, mode) : mode === "override" ?
-        copy("Intake override", "Döneme özel kural") : copy("Programme default", "Programın genel kuralı")}</Badge>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="outline">{periodId === undefined ? programmeViewTitle(copy, mode) : mode === "override" ?
+          copy("Intake override", "Döneme özel kural") : copy("Programme default", "Programın genel kuralı")}</Badge>
+        {catalogueCategory && <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-primary" disabled={busy}
+          aria-label={copy(`Catalogue options for ${label}`, `${label} için Katalog seçenekleri`)}
+          onClick={() => manageCatalogue(field, catalogueCategory, periodId)}>
+          <LibraryBig className="size-3.5" />{copy("Catalogue", "Katalog")}
+        </Button>}
+      </div>
     </header>
     <div className="grid gap-2 sm:grid-cols-2">
       <PolicyValues title={periodId === undefined ? copy("University default", "Üniversitenin genel kuralı") :

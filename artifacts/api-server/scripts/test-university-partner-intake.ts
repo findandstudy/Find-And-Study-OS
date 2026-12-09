@@ -3,11 +3,45 @@ import { once } from "node:events";
 import { test } from "node:test";
 import archiver from "archiver";
 import XLSX from "xlsx";
-import { applyPartnerProgramEdits, partnerDetailsComplete, partnerIntakeDetails } from "@workspace/api-zod/university-partner-intake";
-import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, parsePartnerIntakeResult, partnerIntakeDocumentPrefix, partnerIntakeView, recoverPartnerWordLanguageDocument, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
+import { applyPartnerProgramEdits, initialPartnerIntakeProgress, partnerDetailsComplete, partnerIntakeDetails, partnerProgrammeRevisionKey } from "@workspace/api-zod/university-partner-intake";
+import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, parsePartnerIntakeResult, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeProgressKey, partnerIntakeReviewKey, partnerIntakeView, partnerProgrammeRevisionReviewKey, recoverPartnerWordLanguageDocument, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../src/lib/universityPartnerOffice";
 import { parsePartnerAudienceDraft, partnerAudienceBlocks, partnerAudienceEvidence, storedPartnerAudienceDrafts } from "../src/lib/universityPartnerAudience";
 import { projectPartnerPrograms, readPartnerProgramSheets } from "../src/lib/universityPartnerPrograms";
+
+test("a programme revision is visible in staff review while the approved workbook and invitation retain their own data", () => {
+  const submitted = new Date("2026-12-01T10:00:00Z");
+  const approved = "2026-12-02T11:30:00.000Z";
+  const programme = "33b09051-1b9b-4e4f-99fe-cf0c12345678:0:2";
+  const original = { process: "Original application process" };
+  const programEdit = (name: string) => ({ name, degree: "Bachelor", language: "English", intakes: "Spring" });
+  const staff = { actor: "staff" as const, actorId: 2, baseline: null, source: "staff-test", draft: true };
+  const entries = {
+    [partnerIntakeKey]: { ...staff, actor: "partner" as const, actorId: null, value: JSON.stringify(original) },
+    [partnerIntakeProgressKey]: { ...staff, value: JSON.stringify(initialPartnerIntakeProgress), baseline: approved, decision: "approve" as const, reviewerId: 2 },
+    [partnerIntakeReviewKey]: { ...staff, value: JSON.stringify({ answers: original, fields: [], details: { programEdits: { [programme]: programEdit("Approved") } } }) },
+    [partnerProgrammeRevisionKey]: { ...staff, value: approved },
+    [partnerProgrammeRevisionReviewKey]: { ...staff, value: JSON.stringify({ answers: original, fields: [], details: { programEdits: { [programme]: programEdit("Revised") } } }) },
+  };
+  const partner = partnerIntakeView(entries, submitted);
+  assert.equal(partner.programmeRevision, undefined);
+  assert.equal(partner.details?.programEdits?.[programme], undefined);
+  assert.deepEqual(partner.answers, original);
+  const archive = partnerIntakeView(entries, submitted, true, false);
+  assert.equal(archive.reviewedAt, approved);
+  assert.equal(archive.details?.programEdits?.[programme].name, "Approved");
+  const draft = partnerIntakeView(entries, submitted, true);
+  assert.deepEqual(draft.programmeRevision, { approved: false });
+  assert.equal(draft.reviewedAt, undefined);
+  assert.equal(draft.details?.programEdits?.[programme].name, "Revised");
+  const revisionApprovedAt = "2026-12-03T10:00:00.000Z";
+  const candidate = partnerIntakeView({ ...entries, [partnerProgrammeRevisionKey]: {
+    ...staff, value: approved, baseline: revisionApprovedAt, decision: "approve", reviewerId: 2, draft: false,
+  } }, submitted, true);
+  assert.deepEqual(candidate.programmeRevision, { approved: true });
+  assert.equal(candidate.reviewedAt, revisionApprovedAt);
+  assert.equal(candidate.details?.programEdits?.[programme].name, "Revised");
+});
 
 test("audience drafts for a test invitation use sourced facts and omit synthetic answers and routing details", () => {
   const view = {

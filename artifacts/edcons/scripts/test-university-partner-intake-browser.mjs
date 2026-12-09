@@ -383,6 +383,24 @@ try {
           assert.equal(input.field, "process");
           staffIntake.answers.process = input.value;
           cataloguePreview.changes[0].proposed = [input.value];
+        } else if (input.action === "programme-catalogue-option") {
+          assert.equal(input.id, medicalId);
+          assert.equal(input.category, "academicExams");
+          assert.equal(input.definition.code, "TEST_ADMISSIONS");
+          const list = cataloguePreview.review.catalogue.academicExams;
+          const saved = list.find(option => option.id === 91);
+          if (input.existing) {
+            assert.equal(input.existing.optionId, 91);
+            assert.equal(input.existing.updatedAt, saved.updatedAt);
+            assert.equal(input.definition.scale.max, 150);
+          } else assert.equal(input.definition.scale.max, 100);
+          cataloguePreview.review.catalogue.academicExams = [
+            ...list.filter(option => option.id !== 91),
+            { id: 91, value: "TEST_ADMISSIONS", label: input.definition.name, updatedAt: "2026-12-09T15:01:00.000Z",
+              rule: { ...input.definition.scale, schemaVersion: 1, code: "TEST_ADMISSIONS" } },
+          ];
+          cataloguePreview.revision++;
+          return route.fulfill({ json: { revision: cataloguePreview.revision } });
         } else if (input.action === "programme-policy") {
           assert.equal(input.id, medicalId);
           assert.equal(input.change.mode, "override");
@@ -515,6 +533,26 @@ try {
     await dialog.getByRole("button", { name: tr ? "Medicine programını düzenle" : "Edit programme Medicine", exact: true }).click();
     const programmeEditor = editor(tr ? "Program önerisini düzenle" : "Edit programme proposal");
     assert.equal(await programmeEditor.getByLabel(tr ? "İndirimli öğrenim ücreti" : "Discounted tuition", { exact: true }).inputValue(), "4100");
+    await programmeEditor.getByRole("tab", { name: tr ? "Kabul ve takvim" : "Admissions and intake", exact: true }).click();
+    const academicField = programmeEditor.getByRole("button", { name: tr ? "Kabul edilen akademik sınavlar" : "Accepted academic exams", exact: true });
+    await academicField.click();
+    await programmeEditor.getByRole("button", { name: tr ? /akademik sınavlar için Katalog seçenekleri/ : /Catalogue options for Accepted academic exams/, exact: false }).click();
+    await programmeEditor.getByRole("button", { name: createTitle, exact: true }).click();
+    for (const [en, turkish, value] of [
+      ["Exam name", "Sınav adı", "Test admissions exam"], ["Exam code", "Sınav kodu", "TEST_ADMISSIONS"],
+      ["Minimum score", "En düşük puan", "0"], ["Maximum score", "En yüksek puan", "100"], ["Score step", "Puan artışı", "1"],
+      ["Official source URL", "Resmî kaynak adresi", "https://example.org/admissions-exam"], ["Verified date", "Doğrulama tarihi", "2026-12-09"],
+    ]) await programmeEditor.getByLabel(tr ? turkish : en, { exact: true }).fill(value);
+    await programmeEditor.getByRole("button", { name: tr ? "Katalog seçeneğini oluştur" : "Create catalogue option", exact: true }).click();
+    const reviseOption = programmeEditor.getByRole("button", {
+      name: tr ? "Test admissions exam Katalog seçeneğini düzenle" : "Edit catalogue option Test admissions exam", exact: true,
+    });
+    await reviseOption.click();
+    assert.equal(await programmeEditor.getByLabel(tr ? "En yüksek puan" : "Maximum score", { exact: true }).inputValue(), "100");
+    await programmeEditor.getByLabel(tr ? "En yüksek puan" : "Maximum score", { exact: true }).fill("150");
+    await programmeEditor.getByRole("button", { name: tr ? "Katalog seçeneğini kaydet" : "Save catalogue option", exact: true }).click();
+    await programmeEditor.getByRole("button", { name: tr ? "Program alanlarına dön" : "Back to programme fields", exact: true }).click();
+    assert.equal(await academicField.getAttribute("aria-pressed"), "true");
     await programmeEditor.getByRole("tab", { name: tr ? "Ücretler ve iade" : "Fees and refunds", exact: true }).click();
     await programmeEditor.getByText("All applicants · 50 EUR", { exact: true }).waitFor();
     await programmeEditor.getByText("70 EUR", { exact: true }).waitFor();
@@ -577,7 +615,8 @@ try {
     assert.ok(previewReads >= 5);
     assert.equal(approvalWrites, 0);
     assert.deepEqual(policyActions, ["applicationFee", "deposit", "requiredDocuments", "minimumGrade"]);
-    assert.deepEqual(reviewActions, ["create", "update", "link", "answer", ...policyActions.map(() => "programme-policy")]);
+    assert.deepEqual(reviewActions, ["create", "update", "link", "answer", "programme-catalogue-option", "programme-catalogue-option",
+      ...policyActions.map(() => "programme-policy")]);
     console.log(JSON.stringify({ locale, width, adminPreviewBeforeApproval: true, matchingQueue: true, changeFilters: true,
       menuChoices: 2, previewReads, reviewActions, approvalWrites }));
     await admin.close();

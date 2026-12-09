@@ -186,6 +186,7 @@ const publishedProgrammeRules = z.strictObject({
 });
 export const publishedProgrammeAdmissionSource = "partner-intake-programme-admission";
 export const publishedProgrammeAdmissionKey = (programId: number) => `_publishedProgrammeAdmission:${programId}`;
+export const partnerProgrammeRevisionKey = "_universityPartnerProgrammeRevision";
 export const publishedProgrammeAdmission = z.strictObject({
   schemaVersion: z.literal(1), universityId: catalogId, programId: catalogId,
   academicYear: z.number().int().min(2000).max(2200), revision: z.number().int().positive(),
@@ -235,6 +236,9 @@ export const partnerCatalogueReviewInput = z.discriminatedUnion("action", [
   z.strictObject({ ...catalogReviewBase, action: z.literal("programme"), id: programRowId, values: partnerProgramEdit }),
   z.strictObject({ ...catalogReviewBase, action: z.literal("programme-policy"), id: programRowId, field: partnerIntakeField,
     periodId: catalogId.optional(), change: programmePolicyChange }),
+  z.strictObject({ ...catalogReviewBase, action: z.literal("programme-catalogue-option"), id: programRowId,
+    category: z.enum(["academicExams", "exams", "grades", "documents", "currency", "degree", "language", "field", "duration", "fee_type", "intake"]),
+    definition: catalogueDefinition, existing: z.strictObject({ optionId: catalogId, updatedAt: z.iso.datetime() }).optional() }),
 ]);
 export type PartnerCatalogueReviewAction = z.infer<typeof partnerCatalogueReviewInput> extends infer T
   ? T extends { revision: number } ? Omit<T, "revision"> : never : never;
@@ -396,6 +400,7 @@ export type PartnerIntakeView = {
   suggestedNationalities?: string[];
   suggestedFees?: (PartnerFeeRow & { field: PartnerFeeField; documentId: string })[];
   reviewedAt?: string;
+  programmeRevision?: { approved: boolean };
   staffReviewedFields?: PartnerIntakeField[];
   programmePolicies?: PartnerProgrammePolicies;
   programmePeriods?: { id: number; term: string; campus?: string | null }[];

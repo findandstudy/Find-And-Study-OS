@@ -394,9 +394,10 @@ function RecordPreview({ preview, proposals, text, tr, edit }: { preview: Previe
   </div>;
 }
 
-export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage, programmeRequest }: {
+export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage, programmeRequest, revise, busy, revisionError }: {
   path: string; tr: boolean; revision: number; view: PartnerIntakeView; refreshPackage: () => Promise<void>;
   programmeRequest?: { row: PartnerProgramRow };
+  revise?: () => void; busy: boolean; revisionError?: string;
 }) {
   const [tab, setTab] = useState(() => {
     const initial = new URLSearchParams(window.location.search).get("tab");
@@ -435,10 +436,14 @@ export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage
     return () => cancelAnimationFrame(frame);
   }, [open, programmeRequest, preview, revision]);
   const edit: Edit | undefined = preview?.review && preview.revision === revision ? next => {
+    if (view.programmeRevision && (next.mode === "answer" || next.mode !== "programme" && !next.row.programmeId)) return;
     setSaved(undefined);
     setTarget(next);
   } : undefined;
-  const phase = preview?.published ? text(["Paket yayımlandı", "Package published"]) :
+  const phase = view.programmeRevision ? view.programmeRevision.approved ?
+    text(["Revizyon onaylandı · Yayımlama bekleniyor", "Revision approved · Awaiting publication"]) :
+    text(["Program revizyonu · Taslak", "Programme revision · Draft"]) :
+    preview?.published ? text(["Paket yayımlandı", "Package published"]) :
     preview?.reviewed ? text(["Onaylandı · Yayımlama bekleniyor", "Approved · Awaiting publication"]) :
       text(["Admin onayı bekliyor", "Awaiting administrator approval"]);
   const savedLabel = saved === "create" ? text(["Katalog seçeneği oluşturuldu ve eşleştirildi.", "Catalogue option created and matched."]) :
@@ -472,7 +477,8 @@ export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage
             </div>}
           </div>
           {preview && <Badge variant="outline" className={cn("col-start-2 max-w-full justify-self-start whitespace-normal lg:col-start-3 lg:row-start-1 lg:max-w-56",
-            preview.reviewed || preview.published ? statusColor.matched : statusColor.attention)}>{phase}</Badge>}
+            (view.programmeRevision ? view.programmeRevision.approved : preview.reviewed || preview.published) ?
+              statusColor.matched : statusColor.attention)}>{phase}</Badge>}
         </div>
       </DialogHeader>
       {query.isPending && <p role="status" className="px-4 py-5 text-sm text-muted-foreground sm:px-6">{text(["Katalog kayıtları okunuyor…", "Reading catalogue records…"])}</p>}
@@ -495,20 +501,32 @@ export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage
           </TabsList>
         </div>
         <TabsContent value="options" forceMount className={scrollPane}>
-          <CatalogueSelections selections={preview.selections} programmes={view.programs ?? []} tr={tr} text={text} edit={edit} />
+          <CatalogueSelections selections={preview.selections} programmes={view.programs ?? []} tr={tr} text={text}
+            edit={view.programmeRevision ? undefined : edit} />
         </TabsContent>
         <TabsContent value="programmes" forceMount className={scrollPane}>
+          {(revise || view.programmeRevision) && <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3">
+            <p className="text-sm text-muted-foreground">{preview.published ?
+              text(["Yayımdaki kabul koşulları yeni revizyon yayımlanana kadar geçerli.", "Published admission rules stay active until the revision is published."]) :
+              text(["Program değişiklikleri onay ve yayımlama adımlarından geçer.", "Programme changes go through approval and publication."])}</p>
+            {revise && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={revise}>
+              <Pencil className="size-4" />{view.programmeRevision ?
+                text(["Revizyonu düzenle", "Edit revision"]) : text(["Programları yeniden düzenle", "Revise programmes"])}
+            </Button>}
+            {revisionError && <p className="w-full text-sm text-destructive" role="alert">{revisionError}</p>}
+          </div>}
           <PartnerProgrammeList view={view} preview={preview} tr={tr} edit={edit ? (row, field) => edit({ mode: "programme", row, field }) : undefined} />
         </TabsContent>
         <TabsContent value="changes" forceMount className={scrollPane}>
-          <RecordPreview preview={preview} proposals={view.programs ?? []} text={text} tr={tr} edit={edit} />
+          <RecordPreview preview={preview} proposals={view.programs ?? []} text={text} tr={tr} edit={view.programmeRevision ? undefined : edit} />
         </TabsContent>
       </Tabs>}
       <footer className="mt-auto flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-background px-4 py-2.5 sm:px-6">
         <div className="min-w-0 flex-1 text-xs text-muted-foreground">
           {saved ? <p role="status" className="flex items-start gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
             <CircleCheck className="size-3.5 shrink-0" aria-hidden="true" />{savedLabel}
-          </p> : preview && !preview.published && <p>{text(["Paket onayı ve yayımlama Onboarding ekranından yapılır.", "Approve and publish the package from the Onboarding page."])}</p>}
+          </p> : preview && (!preview.published || view.programmeRevision) &&
+            <p>{text(["Paket onayı ve yayımlama Onboarding ekranından yapılır.", "Approve and publish the package from the Onboarding page."])}</p>}
         </div>
         <DialogClose asChild><Button size="sm" variant="outline" type="button">{text(["Onboarding’e dön", "Back to Onboarding"])}</Button></DialogClose>
       </footer>

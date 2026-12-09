@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { academicExamRule, examRule, type ExamRule } from "@workspace/api-zod/exams";
 import { gradeRule, type GradeRule } from "@workspace/api-zod/grades";
 import {
@@ -7,7 +7,7 @@ import {
   type PartnerCatalogueReviewAction, type PartnerCatalogueSelection, type PartnerFeeField, type PartnerIntakeField, type PartnerIntakeView,
   type PartnerProgramEdit, type PartnerProgramRow,
 } from "@workspace/api-zod/university-partner-intake";
-import { Search } from "lucide-react";
+import { ArrowLeft, LibraryBig, Pencil, Plus, Search } from "lucide-react";
 import { MultiSelectFilter } from "@/components/admin/MultiSelectFilter";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -29,6 +29,11 @@ export type PartnerCatalogEdit =
   | { mode: "programme"; row: PartnerProgramRow; field?: PartnerIntakeField; periodId?: number };
 type Review = NonNullable<PartnerCatalogPreviewResponse["review"]>;
 type FormProps = { copy: Copy; save: (action: PartnerCatalogueReviewAction) => void; busy: boolean };
+type MatchEdit = Extract<PartnerCatalogEdit, { row: PartnerCatalogueSelection }>;
+type ProgrammeOptionCategory = Extract<PartnerCatalogueReviewAction, { action: "programme-catalogue-option" }>["category"];
+type ProgrammeCatalogueScope = {
+  field: PartnerCatalogueSelection["field"]; category: ProgrammeOptionCategory; label: string; periodId?: number;
+};
 const selectClass = "h-9 w-full rounded-md border bg-background px-2 text-sm";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -68,8 +73,8 @@ function LinkForm({ row, options, copy, save, busy }: FormProps & { row: Partner
   </form>;
 }
 
-function DefinitionForm({ target, existing, copy, save, busy }: FormProps & {
-  target: Extract<PartnerCatalogEdit, { row: PartnerCatalogueSelection }>; existing?: DefinitionChoice;
+function DefinitionForm({ target, existing, copy, save, busy, programmeId }: FormProps & {
+  target: MatchEdit; existing?: DefinitionChoice; programmeId?: string;
 }) {
   const { row } = target;
   const exam = row.category === "exams" || row.category === "academicExams";
@@ -102,7 +107,7 @@ function DefinitionForm({ target, existing, copy, save, busy }: FormProps & {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!row.key || busy) return;
+    if ((!row.key && !programmeId) || busy) return;
     const value = scale();
     const metadata = { ...value, schemaVersion: 1, code, scale: Number(max), inputMode: kind === "levels" ? "select" : mode };
     if (exam && !(row.category === "exams" ? examRule : academicExamRule)(metadata) || grade && !gradeRule(metadata) ||
@@ -114,8 +119,14 @@ function DefinitionForm({ target, existing, copy, save, busy }: FormProps & {
       aliases: aliases.split("\n").map(alias => alias.trim()).filter(Boolean),
       document: document ? { accept: accept.split(",").map(extension => extension.trim()).join(","), icon } : undefined };
     setValidation("");
-    if (target.mode === "update" && updatedAt) save({ action: "update", key: row.key, optionId: target.optionId, updatedAt, definition });
-    else if (target.mode === "create") save({ action: "create", key: row.key, definition });
+    if (target.mode === "update" && !updatedAt) return;
+    if (!row.key && programmeId && row.category !== "periods") {
+      save({ action: "programme-catalogue-option", id: programmeId, category: row.category, definition,
+        existing: target.mode === "update" && updatedAt ? { optionId: target.optionId, updatedAt } : undefined });
+    } else if (row.key) {
+      if (target.mode === "update" && updatedAt) save({ action: "update", key: row.key, optionId: target.optionId, updatedAt, definition });
+      if (target.mode === "create") save({ action: "create", key: row.key, definition });
+    }
   }
 
   return <form className="space-y-4" onSubmit={submit}>
@@ -171,8 +182,9 @@ function DefinitionForm({ target, existing, copy, save, busy }: FormProps & {
       </div>
     </details>
     {validation && <p role="alert" className="text-sm text-destructive">{validation}</p>}
-    <Button type="submit" disabled={busy}>{target.mode === "update" ? copy("Save catalogue option", "Katalog seçeneğini kaydet") :
-      copy("Create and link", "Oluştur ve eşleştir")}</Button>
+    <Button type="submit" disabled={busy || target.mode === "update" && !updatedAt}>{target.mode === "update" ?
+      copy("Save catalogue option", "Katalog seçeneğini kaydet") :
+      row.key ? copy("Create and link", "Oluştur ve eşleştir") : copy("Create catalogue option", "Katalog seçeneğini oluştur")}</Button>
   </form>;
 }
 
@@ -207,14 +219,24 @@ function AnswerForm({ field, review, view, preview, copy, save, busy }: FormProp
   </div>;
 }
 
-function ProgrammeForm({ row, catalogue, copy, save, busy }: FormProps & { row: PartnerProgramRow; catalogue: PartnerCatalogue }) {
-  const datalist = useId();
+function ProgrammeForm({ row, catalogue, copy, save, busy, manage }: FormProps & {
+  row: PartnerProgramRow; catalogue: PartnerCatalogue; manage: (scope: ProgrammeCatalogueScope) => void;
+}) {
   const v = row.values;
   const [values, setValues] = useState<PartnerProgramEdit>({
     name: v.name ?? "", degree: v.degree ?? "", language: v.language ?? "", intakes: v.intakes ?? "", field: v.field,
     duration: v.duration, feeType: v.feeType, currency: v.currency, tuitionFee: v.tuitionFee, discountedFee: v.discountedFee,
   });
   const [invalid, setInvalid] = useState(false);
+  const previousValues = useRef(v);
+  useEffect(() => {
+    const previous = previousValues.current;
+    previousValues.current = v;
+    setValues(current => {
+      const changes = Object.keys(partnerProgramCatalogue) as (keyof typeof partnerProgramCatalogue)[];
+      return { ...current, ...Object.fromEntries(changes.filter(key => previous[key] !== v[key]).map(key => [key, v[key] ?? ""])) };
+    });
+  }, [v]);
   const setField = (field: keyof PartnerProgramEdit, value: string) => setValues(previous => ({ ...previous, [field]: value }));
   const fields = [
     ["name", copy("Programme name", "Program adı"), 220], ["degree", copy("Study level", "Eğitim seviyesi"), 80],
@@ -234,29 +256,31 @@ function ProgrammeForm({ row, catalogue, copy, save, busy }: FormProps & { row: 
       {fields.map(([key, label, limit]) => {
         const amount = key === "tuitionFee" || key === "discountedFee";
         const category = key === "name" || amount ? undefined : partnerProgramCatalogue[key];
-        const listId = `${datalist}-${key}`;
-        if (key === "intakes") {
-          const selected = (values.intakes ?? "").split(/[,;\n]+/).map(value => value.trim()).filter(Boolean)
-            .map(value => matchCatalogueChoice(catalogue.intake, value)?.value ?? value);
-          const options = catalogue.intake.map(option => ({ value: option.value, label: option.label }));
-          return <div key={key} className="min-w-0 space-y-1.5 text-sm font-medium">
-            <p>{label}</p>
-            <MultiSelectFilter options={options} value={selected} onChange={next => setField(key, next.join(", "))}
-              placeholder={copy("Select catalogue intakes", "Katalog dönemlerini seç")}
-              searchPlaceholder={copy("Search intakes", "Dönem ara")} emptyText={copy("No intake found", "Dönem bulunamadı")}
-              selectedText={count => copy(`${count} intakes selected`, `${count} dönem seçildi`)} disabled={busy} className="w-full" />
-          </div>;
-        }
         const options = category ? catalogue[category] : [];
         const current = values[key] ?? "";
         const mapped = matchCatalogueChoice(options, current);
-        if (category) return <Field key={key} label={label}>
-          <select id={listId} className={selectClass} value={mapped?.value ?? current} onChange={event => setField(key, event.target.value)}>
+        if (category) return <div key={key} className="min-w-0 space-y-1.5">
+          <div className="flex items-center justify-between gap-1 text-sm font-medium">
+            <span>{label}</span>
+            <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-primary" disabled={busy}
+              aria-label={copy(`Catalogue options for ${label}`, `${label} için Katalog seçenekleri`)}
+              onClick={() => manage({ field: "programme", category, label })}>
+              <LibraryBig className="size-3.5" />{copy("Catalogue", "Katalog")}
+            </Button>
+          </div>
+          {key === "intakes" ? <MultiSelectFilter options={options.map(option => ({ value: option.value, label: option.label }))}
+            value={current.split(/[,;\n]+/).map(value => value.trim()).filter(Boolean).map(value => matchCatalogueChoice(options, value)?.value ?? value)}
+            onChange={next => setField(key, next.join(", "))}
+            placeholder={copy("Select catalogue intakes", "Katalog dönemlerini seç")}
+            searchPlaceholder={copy("Search intakes", "Dönem ara")} emptyText={copy("No intake found", "Dönem bulunamadı")}
+            selectedText={count => copy(`${count} intakes selected`, `${count} dönem seçildi`)} disabled={busy} className="w-full" /> :
+          <select aria-label={label} className={selectClass} value={mapped?.value ?? current} disabled={busy}
+            onChange={event => setField(key, event.target.value)}>
             <option value="">—</option>
             {current && !mapped && <option value={current}>{current} · {copy("Needs matching", "Eşleşme bekliyor")}</option>}
             {options.map(option => <option key={option.id} value={option.value}>{option.label}</option>)}
-          </select>
-        </Field>;
+          </select>}
+        </div>;
         return <Field key={key} label={label}>
           <Input value={values[key] ?? ""} maxLength={limit}
             required={key === "name"} inputMode={amount ? "decimal" : undefined}
@@ -269,6 +293,61 @@ function ProgrammeForm({ row, catalogue, copy, save, busy }: FormProps & { row: 
   </form>;
 }
 
+function ProgrammeCatalogueOptions({ scope, rows, options, copy, busy, open }: {
+  scope: ProgrammeCatalogueScope; rows: PartnerCatalogueSelection[]; options: DefinitionChoice[];
+  copy: Copy; busy: boolean; open: (target: MatchEdit) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const standalone = { field: scope.field, category: scope.category, value: "", options: [] };
+  const matched = new Set(rows.flatMap(row => row.options.map(option => option.id)));
+  const keyword = catalogueText(search);
+  const visible = options.filter(option => [option.label, option.value, ...(option.aliases ?? [])]
+    .some(value => catalogueText(value).includes(keyword)));
+  return <div className="space-y-4">
+    {rows.length > 0 && <div className="space-y-2">
+      <h4 className="text-sm font-semibold">{copy("Values in this proposal", "Bu önerideki değerler")}</h4>
+      {rows.map(row => <div key={row.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+        <div className="min-w-0 break-words text-sm">
+          <p className="font-medium">{row.value}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{row.options.map(option => option.label).join(" · ") ||
+            copy("Needs matching", "Eşleşme bekliyor")}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => open({ mode: "link", row })}>
+            {copy("Match to existing", "Mevcut seçenekle eşleştir")}
+          </Button>
+          {row.options.length === 0 && <Button type="button" variant="outline" size="sm" disabled={busy}
+            onClick={() => open({ mode: "create", row })}>{copy("Create and link", "Oluştur ve eşleştir")}</Button>}
+        </div>
+      </div>)}
+    </div>}
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-semibold">{copy("Shared catalogue", "Ortak Katalog")}</h4>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => open({ mode: "create", row: standalone })}>
+          <Plus className="size-4" />{copy("New catalogue option", "Yeni Katalog seçeneği")}
+        </Button>
+      </div>
+      <Input aria-label={copy("Search catalogue options", "Katalog seçeneklerini ara")}
+        placeholder={copy("Search by name or code", "Ad veya kodla ara")} value={search} onChange={event => setSearch(event.target.value)} />
+      <ul className="max-h-60 divide-y overflow-auto rounded-md border">
+        {visible.map(option => <li key={option.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+          <div className="min-w-0 break-words">
+            <p>{option.label}</p>
+            {matched.has(option.id) && <p className="text-xs text-primary">{copy("Matched", "Eşleşti")}</p>}
+          </div>
+          <Button type="button" size="sm" variant="ghost" disabled={busy || !option.updatedAt}
+            aria-label={copy(`Edit catalogue option ${option.label}`, `${option.label} Katalog seçeneğini düzenle`)}
+            onClick={() => open({ mode: "update", row: rows.find(row => row.options.some(match => match.id === option.id)) ?? standalone, optionId: option.id })}>
+            <Pencil className="size-3.5" />{copy("Edit", "Düzenle")}
+          </Button>
+        </li>)}
+        {!visible.length && <li className="p-3 text-sm text-muted-foreground">{copy("No options found.", "Seçenek bulunamadı.")}</li>}
+      </ul>
+    </div>
+  </div>;
+}
+
 export function PartnerCatalogEditor({ target, preview, view, tr, path, close, onSaved, onSuccess }: {
   target: PartnerCatalogEdit; preview: PartnerCatalogPreviewResponse; view: PartnerIntakeView; tr: boolean; path: string;
   close: () => void; onSaved: () => Promise<void>; onSuccess: () => void;
@@ -278,6 +357,8 @@ export function PartnerCatalogEditor({ target, preview, view, tr, path, close, o
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(preview.revision);
   const [notice, setNotice] = useState("");
+  const [catalogueScope, setCatalogueScope] = useState<ProgrammeCatalogueScope>();
+  const [inlineTarget, setInlineTarget] = useState<MatchEdit>();
   if (!preview.review) return null;
   const { review } = preview;
   const descriptions = {
@@ -290,6 +371,14 @@ export function PartnerCatalogEditor({ target, preview, view, tr, path, close, o
   const scope = target.mode === "answer" ? partnerIntakeFieldTitle(target.field, tr) :
     target.mode === "programme" ? target.row.values.name : target.row.value;
   const programme = target.mode === "programme" ? view.programs?.find(row => row.id === target.row.id) ?? target.row : undefined;
+  const scopedRows = catalogueScope && programme ? preview.selections.filter(row => row.programmeId === programme.id &&
+    row.field === catalogueScope.field && row.category === catalogueScope.category && row.periodId === catalogueScope.periodId && row.key) : [];
+  const scopedOptions = catalogueScope ? choices(review.catalogue, catalogueScope.category) : [];
+  const openCatalogue = (scope: ProgrammeCatalogueScope) => {
+    setError("");
+    setNotice("");
+    setCatalogueScope(scope);
+  };
   const location = target.mode === "create" || target.mode === "update" ? copy("Shared catalogue", "Ortak Katalog") :
     copy("This university’s package", "Bu üniversitenin paketi");
   async function save(action: PartnerCatalogueReviewAction) {
@@ -323,11 +412,14 @@ export function PartnerCatalogEditor({ target, preview, view, tr, path, close, o
         return;
       }
       onSuccess();
-      if (action.action === "programme-policy") {
-        const saved = await response.json() as { revision: number };
+      if (action.action === "programme-policy" || inlineTarget) {
+        const saved = response.status === 204 ? { revision: revision + 1 } : await response.json() as { revision: number };
         setRevision(saved.revision);
-        setNotice(copy("Programme policy saved in the package.", "Program koşulu pakete kaydedildi."));
+        setNotice(action.action === "programme-policy" ? copy("Programme policy saved in the package.", "Program koşulu pakete kaydedildi.") :
+          action.action === "link" ? copy("Catalogue match saved.", "Katalog eşleşmesi kaydedildi.") :
+            copy("Shared catalogue option saved.", "Ortak Katalog seçeneği kaydedildi."));
         await onSaved();
+        setInlineTarget(undefined);
       } else {
         close();
         await onSaved();
@@ -357,24 +449,42 @@ export function PartnerCatalogEditor({ target, preview, view, tr, path, close, o
         {notice && <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">{notice}</p>}
         {target.mode === "link" ? <LinkForm {...form} row={target.row} options={options} /> :
           target.mode === "answer" ? <AnswerForm {...form} field={target.field} review={review} view={view} preview={preview} /> :
-          target.mode === "programme" ? <Tabs defaultValue={target.field ? programmePolicyGroup(target.field) : "details"}>
+          target.mode === "programme" ? <>
+          {catalogueScope && <section className="space-y-3">
+            <Button type="button" variant="ghost" size="sm" disabled={busy}
+              onClick={() => { setError(""); if (inlineTarget) setInlineTarget(undefined); else setCatalogueScope(undefined); }}>
+              <ArrowLeft className="size-4" />{inlineTarget ? copy("Back to catalogue options", "Katalog seçeneklerine dön") :
+                copy("Back to programme fields", "Program alanlarına dön")}
+            </Button>
+            <h3 className="text-base font-semibold">{catalogueScope.label}{inlineTarget ? ` · ${descriptions[inlineTarget.mode]}` : ""}</h3>
+            {inlineTarget?.mode === "link" ? <LinkForm {...form} row={inlineTarget.row} options={scopedOptions} /> :
+              inlineTarget ? <DefinitionForm {...form} target={inlineTarget} programmeId={programme?.id}
+                existing={inlineTarget.mode === "update" ? scopedOptions.find(option => option.id === inlineTarget.optionId) : undefined} /> :
+                <ProgrammeCatalogueOptions scope={catalogueScope} rows={scopedRows} options={scopedOptions} copy={copy} busy={busy} open={next => {
+                  setNotice("");
+                  setInlineTarget(next);
+                }} />}
+          </section>}
+          <Tabs className={catalogueScope ? "hidden" : undefined} defaultValue={target.field ? programmePolicyGroup(target.field) : "details"}>
             <TabsList className="grid h-auto w-full grid-cols-3 gap-1">
               <TabsTrigger value="details" disabled={busy} className="h-full whitespace-normal text-xs sm:text-sm">{copy("Programme details", "Program bilgileri")}</TabsTrigger>
               <TabsTrigger value="admission" disabled={busy} className="h-full whitespace-normal text-xs sm:text-sm">{copy("Admissions and intake", "Kabul ve takvim")}</TabsTrigger>
               <TabsTrigger value="fees" disabled={busy} className="h-full whitespace-normal text-xs sm:text-sm">{copy("Fees and refunds", "Ücretler ve iade")}</TabsTrigger>
             </TabsList>
             <TabsContent value="details" className="mt-4">
-              <ProgrammeForm {...form} row={programme ?? target.row} catalogue={review.catalogue} />
+              <ProgrammeForm {...form} row={programme ?? target.row} catalogue={review.catalogue} manage={openCatalogue} />
             </TabsContent>
             <TabsContent value="admission" forceMount className="mt-4 data-[state=inactive]:hidden">
               <PartnerProgrammePolicies row={programme ?? target.row} view={view} preview={preview} tr={tr} busy={busy} save={form.save}
-                group="admission" initialField={target.field} initialPeriodId={target.periodId} />
+                group="admission" initialField={target.field} initialPeriodId={target.periodId} manageCatalogue={(field, category, periodId) =>
+                  openCatalogue({ field, category, periodId, label: partnerIntakeFieldTitle(field, tr) })} />
             </TabsContent>
             <TabsContent value="fees" forceMount className="mt-4 data-[state=inactive]:hidden">
               <PartnerProgrammePolicies row={programme ?? target.row} view={view} preview={preview} tr={tr} busy={busy} save={form.save}
-                group="fees" initialField={target.field} />
+                group="fees" initialField={target.field} manageCatalogue={(field, category) =>
+                  openCatalogue({ field, category, label: partnerIntakeFieldTitle(field, tr) })} />
             </TabsContent>
-          </Tabs> :
+          </Tabs></> :
           <DefinitionForm {...form} target={target} existing={selected} />}
       </div>
     </DialogContent>

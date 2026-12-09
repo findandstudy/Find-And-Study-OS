@@ -1,7 +1,7 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db, universityApplicationPeriodsTable, universityOnboardingTable } from "@workspace/db";
 import {
-  publishedProgrammeAdmission, publishedProgrammeAdmissionKey, publishedProgrammeAdmissionSource,
+  partnerProgrammeRevisionKey, publishedProgrammeAdmission, publishedProgrammeAdmissionKey, publishedProgrammeAdmissionSource,
   type PublishedProgrammeAdmission, type PublishedProgrammeRules,
 } from "@workspace/api-zod/university-partner-intake";
 
@@ -57,6 +57,7 @@ export async function loadPublishedProgrammeAdmission(executor: Pick<typeof db, 
   const query = executor.select({
     entry: sql<unknown>`CASE WHEN octet_length((${entry})::text) <= 524288 THEN ${entry} ELSE NULL END`,
     publishedAt: universityOnboardingTable.publishedAt, revision: universityOnboardingTable.revision,
+    programmeRevisionBase: sql<string | null>`${universityOnboardingTable.entries} -> CAST(${partnerProgrammeRevisionKey} AS text) ->> 'value'`,
   }).from(universityOnboardingTable).where(and(eq(universityOnboardingTable.universityId, universityId),
     eq(universityOnboardingTable.academicYear, academicYear), isNotNull(universityOnboardingTable.publishedAt),
     sql`${universityOnboardingTable.entries} ? ${key}`)).limit(1);
@@ -72,8 +73,10 @@ export async function loadPublishedProgrammeAdmission(executor: Pick<typeof db, 
   const decoded = publishedProgrammeAdmission.safeParse(value);
   if (!decoded.success) return review;
   const publication = decoded.data;
+  const exactRevision = publication.revision + 1 === row.revision;
+  const revising = row.programmeRevisionBase === publication.publishedAt && publication.revision + 1 < row.revision;
   if (publication.programId !== programId || publication.universityId !== universityId || publication.academicYear !== academicYear ||
-    publication.revision + 1 !== row.revision || String(publication.revision) !== stored.baseline ||
+    (!exactRevision && !revising) || String(publication.revision) !== stored.baseline ||
     publication.publishedAt !== row.publishedAt?.toISOString() || Date.parse(publication.publishedAt) > now.getTime() ||
     now.getUTCFullYear() > academicYear + 1) return review;
   if (!publication.periods.length) return selectPublishedProgrammeAdmission(publication, [], context);

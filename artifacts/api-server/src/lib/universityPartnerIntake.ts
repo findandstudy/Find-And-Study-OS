@@ -2,13 +2,14 @@ import { z } from "zod/v4";
 import type { UniversityOnboardingEntry } from "@workspace/db";
 import { applyPartnerProgramEdits, initialPartnerIntakeProgress, partnerAcademicExam, partnerAgeRule, partnerCalendarLimit, partnerCalendarRow, partnerCountryCode, partnerDocumentCodes, partnerDocumentKind, partnerDocumentScope, partnerDocumentStage, partnerFeeField, partnerFeeRow, partnerGradeRule, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeField, partnerIntakeFields, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeValue, partnerLanguageExam, partnerProcessMissing, partnerProgramEdit, partnerProgramRows, partnerRequiredDocument, partnerStudyLevel,
   type PartnerCatalogue, type PartnerIntakeFinding, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
-import { partnerProgrammePolicies } from "@workspace/api-zod/university-partner-intake";
+import { partnerProgrammePolicies, partnerProgrammeRevisionKey } from "@workspace/api-zod/university-partner-intake";
 import type { DocumentAiBlock } from "./documentAiTransport";
 
 export const partnerIntakeKey = "_universityPartnerIntake";
 export const partnerIntakeDocumentPrefix = "_universityPartnerDocument:";
 export const partnerIntakeProgressKey = "_universityPartnerProgress";
 export const partnerIntakeReviewKey = "_universityPartnerReview";
+export const partnerProgrammeRevisionReviewKey = "_universityPartnerProgrammeReview";
 export const partnerIntakeVersion = "university-partner-intake-v1";
 export const partnerIntakeAnalysisRevision = 7;
 const partnerIntakeBaselineRevision = 5;
@@ -64,9 +65,11 @@ export function partnerIntakeMetadata(key: string) {
     z.uuid().safeParse(key.slice(partnerIntakeDocumentPrefix.length)).success);
 }
 
-export function partnerIntakeView(entries: Entries, submittedAt: Date | null, includeStaffReview = false): PartnerIntakeView {
+export function partnerIntakeView(entries: Entries, submittedAt: Date | null, includeStaffReview = false, includeProgrammeRevision = includeStaffReview): PartnerIntakeView {
   const stored = entries[partnerIntakeKey]?.value;
-  const reviewed = includeStaffReview && submittedAt && entries[partnerIntakeReviewKey];
+  const revision = includeStaffReview && includeProgrammeRevision && submittedAt ? entries[partnerProgrammeRevisionKey] : undefined;
+  const reviewed = includeStaffReview && submittedAt &&
+    (revision && entries[partnerProgrammeRevisionReviewKey] || entries[partnerIntakeReviewKey]);
   const review = reviewed ? staffReview.parse(JSON.parse(reviewed.value)) : undefined;
   const answers = review?.answers ?? (stored ? partnerIntakeAnswers.parse(JSON.parse(stored)) : {});
   const documents: PartnerIntakeView["documents"] = [];
@@ -121,7 +124,8 @@ export function partnerIntakeView(entries: Entries, submittedAt: Date | null, in
   }
   const extra = entries[partnerIntakeProgressKey];
   const progress = extra ? partnerIntakeProgress.parse(JSON.parse(extra.value)) : initialPartnerIntakeProgress;
-  const reviewedAt = extra?.decision === "approve" && extra.reviewerId && extra.baseline ? extra.baseline : undefined;
+  const approval = revision ?? extra;
+  const reviewedAt = approval?.decision === "approve" && approval.reviewerId && approval.baseline ? approval.baseline : undefined;
   const details = review?.details ?? entries[partnerIntakeKey]?.partnerDetails;
   const editedPrograms = applyPartnerProgramEdits(programs, details?.programEdits).map(row => {
     const edit = details?.programEdits?.[row.id];
@@ -136,7 +140,8 @@ export function partnerIntakeView(entries: Entries, submittedAt: Date | null, in
     return { ...row, issues: [...issues] };
   });
   return { answers, documents, findings, submittedAt: submittedAt?.toISOString() ?? null, progress,
-    programs: editedPrograms, reviewedAt: reviewedAt || undefined, staffReviewedFields: review?.fields, programmePolicies: review?.programmePolicies,
+    programs: editedPrograms, reviewedAt: reviewedAt || undefined, programmeRevision: revision ? { approved: Boolean(reviewedAt) } : undefined,
+    staffReviewedFields: review?.fields, programmePolicies: review?.programmePolicies,
     details, suggestedDocuments, suggestedDocumentNotes, suggestedCalendar, suggestedGrades, suggestedAges, suggestedExams, suggestedLanguageExams,
     suggestedLanguageConditions, suggestedNationalities: [...suggestedNationalities], suggestedFees };
 }

@@ -5,8 +5,8 @@ import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, gte, sql } fro
 import { z } from "zod/v4";
 import XLSX from "xlsx";
 import { db, catalogOptionsTable, countriesTable, programDocumentRequirementsTable, programsTable, universityApplicationPeriodsTable, universityContractsTable, universitiesTable, universityOnboardingTable, type UniversityOnboardingEntry } from "@workspace/db";
-import { partnerAudienceLocale, partnerCatalogueReviewInput, partnerDetailsComplete, partnerDocumentKind, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeUploadTypes, programmeFeeColumns, programmePolicyLines, programmeSourceLines, programmeUniversityLines, type PartnerIntakeDetails, type PartnerIntakeField, type PartnerIntakeView, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
-import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, partnerIntakeAnalysisRevision, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeProgressKey, partnerIntakeReviewKey, partnerIntakeVersion, partnerIntakeView, recoverPartnerWordLanguageDocument, sameIntakeFinding, storedPartnerIntakeDocument } from "../lib/universityPartnerIntake";
+import { partnerAudienceLocale, partnerCatalogueReviewInput, partnerDetailsComplete, partnerDocumentKind, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeUploadTypes, partnerProgrammeRevisionKey, programmeFeeColumns, programmePolicyLines, programmeSourceLines, programmeUniversityLines, publishedProgrammeAdmissionSource, type PartnerIntakeDetails, type PartnerIntakeField, type PartnerIntakeView, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
+import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, partnerIntakeAnalysisRevision, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeProgressKey, partnerIntakeReviewKey, partnerIntakeVersion, partnerIntakeView, partnerProgrammeRevisionReviewKey, recoverPartnerWordLanguageDocument, sameIntakeFinding, storedPartnerIntakeDocument } from "../lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../lib/universityPartnerOffice";
 import { parsePartnerAudienceDraft, partnerAudienceBlocks, partnerAudienceDraftKey, partnerAudienceEvidence, storedPartnerAudienceDrafts } from "../lib/universityPartnerAudience";
 import { previewPartnerCatalog } from "../lib/universityPartnerCatalogPreview";
@@ -230,6 +230,15 @@ function checkRevision(row: Row | undefined, revision: number) {
   check(!row?.publishedAt, 409, "ONBOARDING_ALREADY_PUBLISHED");
 }
 
+function checkProgrammePackageRevision(row: Row, expectedRevision: number) {
+  check(row.revision === expectedRevision, 409, "ONBOARDING_CHANGED");
+  const revision = row.entries[partnerProgrammeRevisionKey];
+  if (revision) {
+    check(revision.actor === "staff" && revision.value === (row.publishedAt?.toISOString() ?? ""), 409, "ONBOARDING_CHANGED");
+  }
+  return revision;
+}
+
 function updatedEntry(field: Field, answer: Answer, previous: UniversityOnboardingEntry | undefined, actorId: number | null, draft: boolean): UniversityOnboardingEntry {
   const value = parseOnboardingValue(field, answer.value);
   check(value !== null && (validOnboardingSource(answer.source) || (draft && !answer.source)), 422, "ONBOARDING_INVALID_VALUE");
@@ -270,7 +279,9 @@ router.get(periodsPath, endpoint(async (req, res) => {
     const entries = universityOnboardingTable.entries;
     return tx.select({
       year: universityOnboardingTable.academicYear,
-      pending: sql<boolean>`(${universityOnboardingTable.submittedAt} is not null and ${universityOnboardingTable.publishedAt} is null and ${entries} ? ${partnerIntakeKey} and coalesce(${entries}->${partnerIntakeProgressKey}->>'decision', '') <> 'approve')`,
+      pending: sql<boolean>`(${universityOnboardingTable.submittedAt} is not null and ${entries} ? ${partnerIntakeKey} and (
+        (not (${entries} ? ${partnerProgrammeRevisionKey}) and ${universityOnboardingTable.publishedAt} is null and coalesce(${entries}->${partnerIntakeProgressKey}->>'decision', '') <> 'approve')
+        or (${entries} ? ${partnerProgrammeRevisionKey} and coalesce(${entries}->${partnerProgrammeRevisionKey}->>'decision', '') <> 'approve')))`,
     }).from(universityOnboardingTable)
       .where(eq(universityOnboardingTable.universityId, universityId)).orderBy(desc(universityOnboardingTable.academicYear));
   });
@@ -585,16 +596,49 @@ router.delete(intakePath + "/documents/:documentId", endpoint(async (req, res) =
   res.json({ revision: result.revision });
 }));
 
+router.post(protectedPath + "/partner-intake/programme-revision", endpoint(async (req, res) => {
+  check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
+  check(partnerIntakeEnabled(), 404, "ONBOARDING_NOT_FOUND");
+  const input = z.strictObject({ revision: version }).parse(req.body);
+  await db.transaction(async tx => {
+    const ctx = await staffContext(tx, req, true, true);
+    check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
+    const row = ctx.row;
+    check(row?.submittedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
+    checkProgrammePackageRevision(row, input.revision);
+    const view = partnerIntakeView(row.entries, row.submittedAt, true);
+    check(view.reviewedAt && view.programs?.length, 409, "ONBOARDING_DECISION_UNAVAILABLE");
+    const draft: UniversityOnboardingEntry = {
+      value: row.publishedAt?.toISOString() ?? "", source: "partner-intake-programme-revision", baseline: null,
+      actor: "staff", actorId: ctx.actor.id, draft: true,
+    };
+    await persist(tx, row, { entries: { ...row.entries, [partnerProgrammeRevisionKey]: draft } });
+    await writeAuditInTransaction(tx, ctx.actor.id, "university_partner_programme_revision_opened", "university_onboarding", row.id,
+      { year: ctx.academicYear, fromRevision: row.revision });
+  });
+  res.status(204).end();
+}));
+
 router.post(protectedPath + "/partner-intake/approve", endpoint(async (req, res) => {
   const input = z.strictObject({ revision: version }).parse(req.body);
   await db.transaction(async tx => {
     const ctx = await staffContext(tx, req, true, true);
     check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
-    checkRevision(ctx.row, input.revision);
     const row = ctx.row;
     check(row?.submittedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
+    const revision = checkProgrammePackageRevision(row, input.revision);
+    check(!row.publishedAt || revision, 409, "ONBOARDING_ALREADY_PUBLISHED");
     const view = partnerIntakeView(row.entries, row.submittedAt, true);
     check(!view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
+    if (revision) {
+      check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
+      const approved: UniversityOnboardingEntry = { ...revision, baseline: new Date().toISOString(), draft: false,
+        decision: "approve", reviewerId: ctx.actor.id };
+      await persist(tx, row, { entries: { ...row.entries, [partnerProgrammeRevisionKey]: approved } });
+      await writeAuditInTransaction(tx, ctx.actor.id, "university_partner_programme_revision_approved", "university_onboarding", row.id,
+        { year: ctx.academicYear, fromRevision: row.revision });
+      return;
+    }
     const approved = { ...(row.entries[partnerIntakeProgressKey] ?? {
       value: JSON.stringify(view.progress), source: "partner-intake", actor: "partner" as const, actorId: null,
     }), source: partnerPublicationBaseline(ctx.school), baseline: new Date().toISOString(), draft: false, decision: "approve" as const, reviewerId: ctx.actor.id };
@@ -622,7 +666,7 @@ router.post(protectedPath + "/partner-intake/catalog-match", endpoint(async (req
     checkRevision(row, input.revision);
     check(row?.submittedAt && !row.publishedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
     const view = partnerIntakeView(row.entries, row.submittedAt, true);
-    check(view.details && !view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
+    check(view.details && !view.reviewedAt && !view.programmeRevision, 409, "ONBOARDING_DECISION_UNAVAILABLE");
     const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
     check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
     const details = linkPartnerCatalogueOption(view.details, catalogue, input.key, input.optionId);
@@ -641,10 +685,12 @@ router.post(protectedPath + "/partner-intake/catalog-review", endpoint(async (re
     const ctx = await staffContext(tx, req, true, true);
     check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
     const row = ctx.row;
-    checkRevision(row, input.revision);
-    check(row?.submittedAt && !row.publishedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
+    check(row?.submittedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
+    const revision = checkProgrammePackageRevision(row, input.revision);
+    check(!row.publishedAt || revision, 409, "ONBOARDING_ALREADY_PUBLISHED");
     const view = partnerIntakeView(row.entries, row.submittedAt, true);
     check(!view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
+    const reviewKey = revision ? partnerProgrammeRevisionReviewKey : partnerIntakeReviewKey;
     let catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
     check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
 
@@ -656,6 +702,21 @@ router.post(protectedPath + "/partner-intake/catalog-review", endpoint(async (re
     let programmePolicies = view.programmePolicies;
     let programmeId: string | undefined;
     const actor = { id: ctx.actor.id, ip: req.ip };
+    if (input.action === "programme-catalogue-option") {
+      check(view.programs?.some(row => row.id === input.id), 422, "ONBOARDING_INVALID_CATALOG_OPTION");
+      const selected = input.existing && catalogue[input.category].find(option => option.id === input.existing?.optionId);
+      check(!input.existing || selected, 422, "ONBOARDING_INVALID_CATALOG_OPTION");
+      const definition = catalogueReviewDefinition(input.category, input.definition, selected);
+      check(definition, 422, "ONBOARDING_CATALOG_OPTION_INVALID");
+      const category = sharedPartnerCategories[input.category];
+      const option = input.existing ? await updateCatalogOption(tx, input.existing.optionId, definition, actor,
+        { category, updatedAt: input.existing.updatedAt }) : await createCatalogOption(tx, category, definition, actor);
+      check(await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear), 409, "ONBOARDING_SCOPE_TOO_LARGE");
+      const saved = await persist(tx, row, {});
+      await writeAuditInTransaction(tx, actor.id, "university_partner_programme_catalogue_option_saved", "university_onboarding", row.id,
+        { programme: input.id, category, optionId: option.id, year: ctx.academicYear, fromRevision: input.revision });
+      return { category, revision: saved.revision };
+    }
     if (input.action === "programme-policy") {
       const programmePolicies = editPartnerProgrammePolicy(view, catalogue, input.id, input.field, input.change, input.periodId);
       check(programmePolicies, 422, "ONBOARDING_INVALID_PROGRAMME_POLICY");
@@ -668,13 +729,14 @@ router.post(protectedPath + "/partner-intake/catalog-review", endpoint(async (re
         check(known.length === unique.length, 422, "ONBOARDING_INVALID_PROGRAMME_POLICY");
       }
       const saved = await persist(tx, row, {
-        entries: { ...row.entries, [partnerIntakeReviewKey]: staffPartnerReviewEntry({ ...view, programmePolicies }, previous, actor.id) },
+        entries: { ...row.entries, [reviewKey]: staffPartnerReviewEntry({ ...view, programmePolicies }, previous, actor.id) },
       });
       await writeAuditInTransaction(tx, actor.id, "university_partner_programme_policy_saved", "university_onboarding", row.id,
         { programme: input.id, periodId: input.periodId, field: input.field, mode: input.change.mode, year: ctx.academicYear, fromRevision: input.revision });
       return { revision: saved.revision };
     }
     if (input.action === "answer") {
+      check(!revision, 409, "ONBOARDING_DECISION_UNAVAILABLE");
       field = input.field;
       value = input.value;
       const patch = normalizePartnerCatalogueDetails(input.details, catalogue);
@@ -691,9 +753,11 @@ router.post(protectedPath + "/partner-intake/catalog-review", endpoint(async (re
     } else if (input.action === "programme") {
       const parsed = programmeReviewValue(view, input.id, input.values);
       details = parsed?.success ? parsed.data : null;
+      programmeId = input.id;
     } else {
       const match = partnerCatalogueSelections(view, catalogue).find(item => item.key === input.key);
       check(match, 422, "ONBOARDING_INVALID_CATALOG_OPTION");
+      check(!revision || match.programmeId, 409, "ONBOARDING_DECISION_UNAVAILABLE");
       let optionIds: number[];
       if (input.action === "link") optionIds = input.optionIds;
       else {
@@ -719,13 +783,14 @@ router.post(protectedPath + "/partner-intake/catalog-review", endpoint(async (re
         details = previous;
       } else {
         details = linkCatalogueReviewRow(view, catalogue, match, optionIds);
+        programmeId = match.programmeId;
         field = match.field === "programme" ? undefined : match.field;
         if (details && field) value = linkedPartnerCatalogueAnswer(field, details, catalogue);
       }
     }
     check(details && validPartnerCatalogueDetails(details, catalogue, previous, false), 422, "ONBOARDING_INVALID_CATALOG_OPTION");
     await persist(tx, row, { entries: { ...row.entries,
-      [partnerIntakeReviewKey]: staffPartnerReviewEntry({ ...view, programmePolicies }, details, actor.id, field, value) } });
+      [reviewKey]: staffPartnerReviewEntry({ ...view, programmePolicies }, details, actor.id, field, value) } });
     await writeAuditInTransaction(tx, actor.id, "university_partner_catalogue_review_saved", "university_onboarding", row.id,
       { action: input.action, field, programmeId, year: ctx.academicYear, fromRevision: input.revision });
     return { category: changedCategory };
@@ -780,7 +845,7 @@ router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (re
     check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
     const comparison = previewPartnerCatalog({ school, academicYear: ctx.academicYear, revision: row.revision, catalogue,
       published: Boolean(row.publishedAt), view: viewWithPartnerCatalogue(view, catalogue), programs, periods, options, documents });
-    const editable = !row.publishedAt && !view.reviewedAt;
+    const editable = (!row.publishedAt || Boolean(view.programmeRevision)) && !view.reviewedAt;
     const original = editable && (row.entries[partnerIntakeReviewKey] ? partnerIntakeView(row.entries, row.submittedAt) : view);
     const countries = editable ? await tx.select({ code: countriesTable.code, name: countriesTable.name }).from(countriesTable)
       .orderBy(asc(countriesTable.name)).limit(501) : [];
@@ -798,18 +863,22 @@ router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res)
   await db.transaction(async tx => {
     const ctx = await staffContext(tx, req, true, true);
     check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
-    checkRevision(ctx.row, input.revision);
     const row = ctx.row;
     check(row?.submittedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
+    const revision = checkProgrammePackageRevision(row, input.revision);
+    check(!row.publishedAt || revision, 409, "ONBOARDING_ALREADY_PUBLISHED");
+    if (revision) check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
+    const republishing = Boolean(row.publishedAt && revision);
     const view = partnerIntakeView(row.entries, row.submittedAt, true);
-    check(view.reviewedAt && row.entries[partnerIntakeProgressKey]?.source === partnerPublicationBaseline(ctx.school), 409, "ONBOARDING_DECISION_UNAVAILABLE");
+    check(view.reviewedAt && (republishing || row.entries[partnerIntakeProgressKey]?.source === partnerPublicationBaseline(ctx.school)),
+      409, "ONBOARDING_DECISION_UNAVAILABLE");
     const savedDrafts = row.entries[partnerAudienceDraftKey];
     const needsAudienceDraft = Boolean(savedDrafts) || isStagingOnboardingDocumentAiEnabled(process.env);
     const editorial = input.locale && storedPartnerAudienceDrafts(savedDrafts?.value)[input.locale];
-    check(!needsAudienceDraft || editorial?.student.process?.length, 409, "ONBOARDING_AUDIENCE_DRAFT_REQUIRED");
+    check(republishing || !needsAudienceDraft || editorial?.student.process?.length, 409, "ONBOARDING_AUDIENCE_DRAFT_REQUIRED");
     const admissionsProcess = editorial ? editorial.student.process?.join("\n\n") : view.answers.process || view.findings.process?.[0]?.value;
     const deposit = editorial ? editorial.student.deposit?.join("\n\n") : view.answers.deposit || view.findings.deposit?.[0]?.value;
-    check(admissionsProcess && (editorial || deposit), 409, "ONBOARDING_INCOMPLETE");
+    check(republishing || admissionsProcess && (editorial || deposit), 409, "ONBOARDING_INCOMPLETE");
     const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
     check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
     const publishedAt = new Date();
@@ -818,11 +887,25 @@ router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res)
       academicYear: ctx.academicYear, revision: row.revision, publishedAt, actorId: ctx.actor.id,
     });
     check(publication.entries, 409, publication.error ?? "ONBOARDING_INCOMPLETE");
-    await tx.update(universitiesTable).set({ admissionProcess: admissionsProcess, ...(deposit ? { initialDepositOptions: deposit } : {}) })
-      .where(eq(universitiesTable.id, ctx.universityId));
-    await persist(tx, row, { publishedAt, entries: { ...row.entries, ...publication.entries } });
-    await audit(tx, ctx.actor.id, ctx.universityId, "university_partner_intake_general_published", deposit ? 2 : 1);
-    if (Object.keys(publication.entries).length) await writeAuditInTransaction(tx, ctx.actor.id,
+    if (republishing) {
+      const previouslyPublished = Object.entries(row.entries).filter(([, entry]) => entry.source === publishedProgrammeAdmissionSource);
+      check(previouslyPublished.every(([key]) => Object.hasOwn(publication.entries, key)), 409, "ONBOARDING_PROGRAMME_MATCH_REQUIRED");
+    }
+    if (!republishing) {
+      await tx.update(universitiesTable).set({ admissionProcess: admissionsProcess, ...(deposit ? { initialDepositOptions: deposit } : {}) })
+        .where(eq(universitiesTable.id, ctx.universityId));
+      await audit(tx, ctx.actor.id, ctx.universityId, "university_partner_intake_general_published", deposit ? 2 : 1);
+    }
+    const entries = Object.fromEntries(Object.entries(row.entries).filter(([key, entry]) =>
+      key !== partnerProgrammeRevisionKey && key !== partnerProgrammeRevisionReviewKey && entry.source !== publishedProgrammeAdmissionSource));
+    if (revision) {
+      const review = row.entries[partnerProgrammeRevisionReviewKey];
+      if (review) entries[partnerIntakeReviewKey] = review;
+      entries[partnerIntakeProgressKey] = { ...entries[partnerIntakeProgressKey], baseline: revision.baseline,
+        decision: "approve", reviewerId: revision.reviewerId, draft: false };
+    }
+    await persist(tx, row, { publishedAt, entries: { ...entries, ...publication.entries } });
+    if (revision || Object.keys(publication.entries).length) await writeAuditInTransaction(tx, ctx.actor.id,
       "university_partner_programme_admissions_published", "university_onboarding", row.id,
       { year: ctx.academicYear, programmes: Object.keys(publication.entries).length, approvedRevision: row.revision });
   });
@@ -836,7 +919,7 @@ router.get(protectedPath + "/partner-intake/excel", endpoint(async (req, res) =>
     const ctx = await staffContext(tx, req, true, false);
     check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
     check(ctx.row?.submittedAt && ctx.row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
-    const view = partnerIntakeView(ctx.row.entries, ctx.row.submittedAt, true);
+    const view = partnerIntakeView(ctx.row.entries, ctx.row.submittedAt, true, false);
     check(view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
     const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
     check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
