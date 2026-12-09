@@ -1,7 +1,7 @@
 import { scoreValid } from "@workspace/api-zod/exams";
 import {
-  catalogueExam, catalogueGrade, catalogueProgrammeFields, catalogueText, matchCatalogueChoice, partnerDocumentLevels, partnerFeeFields,
-  partnerProgramCatalogue, partnerProgramKeys, type PartnerAcademicExam, type PartnerCatalogChoice, type PartnerCatalogue,
+  catalogueExam, catalogueGrade, catalogueProgrammeFields, catalogueText, matchCatalogueChoice, partnerCatalogueLevel, partnerDocumentLevels, partnerFeeFields,
+  partnerIntakeFields, partnerProgramCatalogue, partnerProgramKeys, programmePolicyDetails, type PartnerAcademicExam, type PartnerCatalogChoice, type PartnerCatalogue,
   type PartnerCatalogueReview, type PartnerCatalogueSelection, type PartnerExamChoice, type PartnerGradeRule, type PartnerIntakeDetails,
   type PartnerIntakeView, type PartnerProgramKey, type PartnerProgramRow, type PartnerRequiredDocument,
 } from "@workspace/api-zod/university-partner-intake";
@@ -151,6 +151,24 @@ export function partnerCatalogueReview(details: PartnerIntakeDetails, catalogue:
 }
 
 export function partnerCatalogueSelections(view: PartnerIntakeView, catalogue: PartnerCatalogue): PartnerCatalogueSelection[] {
+  const rows = packageCatalogueSelections(view, catalogue);
+  for (const programme of view.programs ?? []) {
+    const policy = view.programmePolicies?.[programme.id];
+    if (!policy) continue;
+    const level = partnerCatalogueLevel(programme.values.degree) ?? "bachelor";
+    for (const field of partnerIntakeFields) {
+      if (policy.overrides[field] === undefined) continue;
+      const details = programmePolicyDetails(policy.overrides, field, level);
+      for (const row of packageCatalogueSelections({ answers: {}, findings: {}, documents: [], submittedAt: view.submittedAt, details }, catalogue)) {
+        if (row.key) rows.push({ ...row, level, programme: programme.values.name, programmeId: programme.id,
+          key: `programme-policy:${programme.id}:${row.key}` });
+      }
+    }
+  }
+  return rows;
+}
+
+function packageCatalogueSelections(view: PartnerIntakeView, catalogue: PartnerCatalogue): PartnerCatalogueSelection[] {
   const details = view.details;
   const rows: PartnerCatalogueSelection[] = [];
   const add = (field: PartnerCatalogueSelection["field"], category: PartnerCatalogueSelection["category"], value: string,
@@ -199,13 +217,15 @@ export function partnerCatalogueSelections(view: PartnerIntakeView, catalogue: P
     if (!details?.grades?.[row.level]) addGrade(row, { level: row.level, key: `suggested-grade:${index}` });
   });
 
-  const programmeNames = new Map(view.programs?.map(row => [row.id, row.values.name]));
-  const catalogueProgrammeNames = new Map(catalogue.programs.map(row => [row.id, row.name]));
-  (details?.gradeExceptions ?? []).forEach((row, index) => {
-    const names = [...new Set([row.programName, ...row.programIds.map(id => programmeNames.get(id)),
-      ...(row.catalogProgramIds ?? []).map(id => catalogueProgrammeNames.get(id))].filter(Boolean))];
-    addGrade(row, { programme: names.join(", "), key: `exception:${index}` });
-  });
+  if (details?.gradeExceptions?.length) {
+    const programmeNames = new Map(view.programs?.map(row => [row.id, row.values.name]));
+    const catalogueProgrammeNames = new Map(catalogue.programs.map(row => [row.id, row.name]));
+    details.gradeExceptions.forEach((row, index) => {
+      const names = [...new Set([row.programName, ...row.programIds.map(id => programmeNames.get(id)),
+        ...(row.catalogProgramIds ?? []).map(id => catalogueProgrammeNames.get(id))].filter(Boolean))];
+      addGrade(row, { programme: names.join(", "), key: `exception:${index}` });
+    });
+  }
 
   for (const field of partnerFeeFields) {
     const stored = details?.fees?.[field];

@@ -42,6 +42,45 @@ const view: PartnerIntakeView = {
   suggestedFees: [{ ...document, field: "enrollmentFee", title: "Registration", amount: "300", currency: "EUR", due: "After invoice" }],
 };
 
+test("programme preview compares the specific fees, admissions and inherited values with the intended programme only", () => {
+  const medicine = documentId + ":0:2";
+  const nursing = documentId + ":0:3";
+  const unmatched = documentId + ":0:4";
+  const preview = previewPartnerCatalog({ school, academicYear: 2032, revision: 2, published: false, options,
+    programs: [{ ...programme(1, "Medicine", "Bachelor"), applicationFee: 75, depositFee: 500 }, programme(2, "Nursing", "Bachelor")],
+    periods: [], documents: [], view: {
+      ...view, staffReviewedFields: ["applicationFee"],
+      details: { fees: { applicationFee: { none: false, rows: [{ title: "All applicants", amount: "50", currency: "EUR", due: "" }] } } },
+      programs: [
+        { id: medicine, values: { name: "Medicine", degree: "Bachelor", language: "English", applicationFee: "80", depositFee: "900", currency: "EUR" }, issues: [] },
+        { id: nursing, values: { name: "Nursing", degree: "Bachelor", language: "English" }, issues: [] },
+        { id: unmatched, values: { name: "Chemistry", degree: "Bachelor", language: "English" }, issues: [] },
+      ],
+      programmePolicies: {
+        [medicine]: { inherit: ["deposit"], overrides: {
+          applicationFee: { none: false, rows: [
+            { title: "EU applicants", amount: "60", currency: "EUR", due: "" },
+            { title: "Non-EU applicants", amount: "120", currency: "USD", due: "" },
+          ] },
+          minimumGrade: { qualification: "high_school", minimum: "85", scale: "100" },
+        } },
+        [unmatched]: { inherit: [], overrides: { deposit: { none: true, rows: [] } } },
+      },
+    },
+  });
+  assert.deepEqual(preview.programmeMatches, { [medicine]: 1, [nursing]: 2 });
+  const fee = preview.changes.find(row => row.field === "applicationFee" && row.programmeId === medicine)!;
+  assert.deepEqual(fee.current, [{ values: ["75 EUR"], programIds: [1] }]);
+  assert.deepEqual(fee.proposed, ["EU applicants · 60 EUR", "Non-EU applicants · 120 USD"]);
+  assert.ok(fee.reasons.includes("feeVariants") && fee.reasons.includes("feeCurrency"));
+  assert.deepEqual(preview.changes.find(row => row.field === "applicationFee" && !row.programmeId)?.current[0].programIds, [2]);
+  assert.ok(preview.changes.find(row => row.field === "minimumGrade" && row.programmeId === medicine)?.proposed[0].includes("85 / 100"));
+  assert.equal(preview.changes.find(row => row.field === "deposit" && row.programmeId === medicine)?.proposed.includes("900 EUR"), false);
+  const proposal = preview.changes.find(row => row.field === "deposit" && row.programmeId === unmatched)!;
+  assert.deepEqual(proposal.proposed, ["No fee"]);
+  assert.ok(proposal.reasons.includes("noProgram"));
+});
+
 test("the approved test projection preserves source, scope, and eligibility uncertainty", () => {
   const preview = previewPartnerCatalog({ school, academicYear: 2032, revision: 2, published: false, view, options,
     programs: [programme(1, "Business", "Bachelor"), programme(2, "Business", "Master", "USD")], periods: [],

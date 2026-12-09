@@ -5,7 +5,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, gte, sql } fro
 import { z } from "zod/v4";
 import XLSX from "xlsx";
 import { db, catalogOptionsTable, countriesTable, programDocumentRequirementsTable, programsTable, universityApplicationPeriodsTable, universityContractsTable, universitiesTable, universityOnboardingTable, type UniversityOnboardingEntry } from "@workspace/db";
-import { partnerAudienceLocale, partnerCatalogueReviewInput, partnerDetailsComplete, partnerDocumentKind, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeUploadTypes, type PartnerIntakeDetails, type PartnerIntakeField, type PartnerIntakeView, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
+import { partnerAudienceLocale, partnerCatalogueReviewInput, partnerDetailsComplete, partnerDocumentKind, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeUploadTypes, programmeFeeColumns, programmePolicyLines, programmeSourceLines, programmeUniversityLines, type PartnerIntakeDetails, type PartnerIntakeField, type PartnerIntakeView, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
 import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, partnerIntakeAnalysisRevision, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeProgressKey, partnerIntakeReviewKey, partnerIntakeVersion, partnerIntakeView, recoverPartnerWordLanguageDocument, sameIntakeFinding, storedPartnerIntakeDocument } from "../lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../lib/universityPartnerOffice";
 import { parsePartnerAudienceDraft, partnerAudienceBlocks, partnerAudienceDraftKey, partnerAudienceEvidence, storedPartnerAudienceDrafts } from "../lib/universityPartnerAudience";
@@ -13,7 +13,8 @@ import { previewPartnerCatalog } from "../lib/universityPartnerCatalogPreview";
 import { parsePartnerProgramMapping, partnerCatalogueWorksheet, partnerProgramMappingBlocks, projectPartnerPrograms, readPartnerCatalogueWorksheet, readPartnerProgramSheets } from "../lib/universityPartnerPrograms";
 import { linkPartnerCatalogueOption, normalizePartnerCatalogueDetails, partnerCatalogueMappingRows, partnerCatalogueReview, partnerCatalogueSelections, validPartnerCatalogueDetails, viewWithPartnerCatalogue } from "../lib/universityPartnerCatalogue";
 import { loadPartnerCatalogue } from "../lib/universityPartnerCatalogueContext";
-import { catalogueReviewDefinition, editPartnerCatalogueAnswer, linkCatalogueReviewRow, linkedPartnerCatalogueAnswer, programmeReviewValue, sharedPartnerCategories } from "../lib/universityPartnerCatalogueEdit";
+import { catalogueReviewDefinition, editPartnerCatalogueAnswer, editPartnerProgrammePolicy, linkCatalogueReviewRow, linkedPartnerCatalogueAnswer,
+  linkProgrammePolicyCatalogueRow, programmeReviewValue, sharedPartnerCategories } from "../lib/universityPartnerCatalogueEdit";
 import { CatalogOptionWriteError, createCatalogOption, invalidateCatalogOption, updateCatalogOption } from "../lib/catalogOptionWrites";
 import { gradeRule } from "@workspace/api-zod/grades";
 import { examRule } from "@workspace/api-zod/exams";
@@ -604,7 +605,7 @@ router.post(protectedPath + "/partner-intake/approve", endpoint(async (req, res)
 function staffPartnerReviewEntry(view: PartnerIntakeView, details: PartnerIntakeDetails, actorId: number, field?: PartnerIntakeField, value?: string): UniversityOnboardingEntry {
   const answers = field && value ? { ...view.answers, [field]: value } : view.answers;
   const fields = [...new Set([...(view.staffReviewedFields ?? []), ...(field ? [field] : [])])];
-  return { value: JSON.stringify({ answers, details, fields }), baseline: partnerIntakeVersion,
+  return { value: JSON.stringify({ answers, details, fields, programmePolicies: view.programmePolicies }), baseline: partnerIntakeVersion,
     source: "partner-intake-admin-review", actor: "staff", actorId, draft: true };
 }
 
@@ -634,7 +635,7 @@ router.post(protectedPath + "/partner-intake/catalog-review", endpoint(async (re
   check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
   check(partnerIntakeEnabled(), 404, "ONBOARDING_NOT_FOUND");
   const input = partnerCatalogueReviewInput.parse(req.body);
-  const category = await db.transaction(async tx => {
+  const result = await db.transaction(async tx => {
     const ctx = await staffContext(tx, req, true, true);
     check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
     const row = ctx.row;
@@ -650,7 +651,25 @@ router.post(protectedPath + "/partner-intake/catalog-review", endpoint(async (re
     let field: PartnerIntakeField | undefined;
     let value: string | undefined;
     let changedCategory: string | undefined;
+    let programmePolicies = view.programmePolicies;
+    let programmeId: string | undefined;
     const actor = { id: ctx.actor.id, ip: req.ip };
+    if (input.action === "programme-policy") {
+      const programmePolicies = editPartnerProgrammePolicy(view, catalogue, input.id, input.field, input.change);
+      check(programmePolicies, 422, "ONBOARDING_INVALID_PROGRAMME_POLICY");
+      const codes = programmePolicies[input.id]?.overrides.excludedNationalities?.codes;
+      if (input.field === "excludedNationalities" && codes?.length) {
+        const unique = [...new Set(codes)];
+        const known = await tx.select({ code: countriesTable.code }).from(countriesTable).where(inArray(countriesTable.code, unique));
+        check(known.length === unique.length, 422, "ONBOARDING_INVALID_PROGRAMME_POLICY");
+      }
+      const saved = await persist(tx, row, {
+        entries: { ...row.entries, [partnerIntakeReviewKey]: staffPartnerReviewEntry({ ...view, programmePolicies }, previous, actor.id) },
+      });
+      await writeAuditInTransaction(tx, actor.id, "university_partner_programme_policy_saved", "university_onboarding", row.id,
+        { programme: input.id, field: input.field, mode: input.change.mode, year: ctx.academicYear, fromRevision: input.revision });
+      return { revision: saved.revision };
+    }
     if (input.action === "answer") {
       field = input.field;
       value = input.value;
@@ -688,18 +707,28 @@ router.post(protectedPath + "/partner-intake/catalog-review", endpoint(async (re
         catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
         check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
       }
-      details = linkCatalogueReviewRow(view, catalogue, match, optionIds);
-      field = match.field === "programme" ? undefined : match.field;
-      if (details && field) value = linkedPartnerCatalogueAnswer(field, details, catalogue);
+      if (match.programmeId && match.field !== "programme") {
+        const linked = linkProgrammePolicyCatalogueRow(view, catalogue, match, optionIds);
+        check(linked, 422, "ONBOARDING_INVALID_CATALOG_OPTION");
+        programmePolicies = linked;
+        programmeId = match.programmeId;
+        details = previous;
+      } else {
+        details = linkCatalogueReviewRow(view, catalogue, match, optionIds);
+        field = match.field === "programme" ? undefined : match.field;
+        if (details && field) value = linkedPartnerCatalogueAnswer(field, details, catalogue);
+      }
     }
     check(details && validPartnerCatalogueDetails(details, catalogue, previous, false), 422, "ONBOARDING_INVALID_CATALOG_OPTION");
-    await persist(tx, row, { entries: { ...row.entries, [partnerIntakeReviewKey]: staffPartnerReviewEntry(view, details, actor.id, field, value) } });
+    await persist(tx, row, { entries: { ...row.entries,
+      [partnerIntakeReviewKey]: staffPartnerReviewEntry({ ...view, programmePolicies }, details, actor.id, field, value) } });
     await writeAuditInTransaction(tx, actor.id, "university_partner_catalogue_review_saved", "university_onboarding", row.id,
-      { action: input.action, field, year: ctx.academicYear, fromRevision: input.revision });
-    return changedCategory;
+      { action: input.action, field, programmeId, year: ctx.academicYear, fromRevision: input.revision });
+    return { category: changedCategory };
   });
-  if (category) invalidateCatalogOption(category);
-  res.status(204).end();
+  if (result.category) invalidateCatalogOption(result.category);
+  if (result.revision !== undefined) res.json({ revision: result.revision });
+  else res.status(204).end();
 }));
 
 router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (req, res) => {
@@ -721,7 +750,9 @@ router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (re
       currency: programsTable.currency, requiredEducationLevel: programsTable.requiredEducationLevel,
       minGradeValue: programsTable.minGradeValue, gradeScale: programsTable.gradeScale, requirements: programsTable.requirements,
       satRequirement: programsTable.satRequirement, applicationFee: programsTable.applicationFee, enrollmentFee: programsTable.enrollmentFee,
-      depositFee: programsTable.depositFee, refundProcess: programsTable.refundProcess,
+      depositFee: programsTable.depositFee, refundProcess: programsTable.refundProcess, languageRequirements: programsTable.languageRequirements,
+      conditionalAdmission: programsTable.conditionalAdmission, applicationsOpenOverrideAt: programsTable.applicationsOpenOverrideAt,
+      applicationDeadlineOverrideAt: programsTable.applicationDeadlineOverrideAt,
     }).from(programsTable).where(and(eq(programsTable.universityId, ctx.universityId), eq(programsTable.isActive, true)))
       .orderBy(asc(programsTable.id)).limit(ONBOARDING_MAX_PROGRAMS + 1);
     const periods = await tx.select({
@@ -743,7 +774,7 @@ router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (re
     check(documents.length <= maxDocumentRows, 409, "ONBOARDING_SCOPE_TOO_LARGE");
     const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
     check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
-    const comparison = previewPartnerCatalog({ school, academicYear: ctx.academicYear, revision: row.revision,
+    const comparison = previewPartnerCatalog({ school, academicYear: ctx.academicYear, revision: row.revision, catalogue,
       published: Boolean(row.publishedAt), view: viewWithPartnerCatalogue(view, catalogue), programs, periods, options, documents });
     const editable = !row.publishedAt && !view.reviewedAt;
     const original = editable && (row.entries[partnerIntakeReviewKey] ? partnerIntakeView(row.entries, row.submittedAt) : view);
@@ -800,9 +831,25 @@ router.get(protectedPath + "/partner-intake/excel", endpoint(async (req, res) =>
   const book = XLSX.utils.book_new();
   const programs = view.programs ?? [];
   const byId = new Map(programs.map(program => [program.id, program.values.name || program.id]));
+  const fileNames = new Map(view.documents.map(file => [file.id, file.name]));
   const programmeApprovals = view.details?.approvedProgramIds;
   const approved = new Set(programmeApprovals ?? []);
-  const programValues = programs.filter(program => program.issues.length === 0).map(program => ({ universityId, ...program.values }));
+  const programValues = programs.filter(program => program.issues.length === 0).map(program => {
+    const values = { ...program.values };
+    const policy = view.programmePolicies?.[program.id];
+    if (policy) {
+      // Import columns cannot represent applicant groups, score scales or conditional policies.
+      for (const field of ["applicationFee", "enrollmentFee", "deposit"] as const) {
+        const fee = policy.overrides[field];
+        if (fee || policy.inherit.includes(field)) delete values[programmeFeeColumns[field]];
+        if (fee?.none) values[programmeFeeColumns[field]] = "0";
+      }
+      if (policy.overrides.minimumGrade || policy.inherit.includes("minimumGrade")) delete values.minGpa;
+      if (policy.overrides.languageScores || policy.inherit.includes("languageScores")) delete values.minLanguageScore;
+      if (policy.overrides.process || policy.inherit.includes("process")) delete values.requirements;
+    }
+    return { universityId, ...values };
+  });
   XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(programValues, programValues.length ? undefined : { header: ["universityId", "name", "degree", "language", "tuitionFee", "currency"] }), "Programs");
   XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(partnerCatalogueMappingRows(view, catalogue),
     { header: ["field", "scope", "name", "score", "code", "source", "state", "optionId"] }), partnerCatalogueWorksheet);
@@ -825,6 +872,20 @@ router.get(protectedPath + "/partner-intake/excel", endpoint(async (req, res) =>
     for (const program of targets) programExceptions.push({ program, field: "minimumGrade", value });
   }
   XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(programExceptions), "Exceptions");
+  const policies = programs.flatMap(programme => partnerIntakeFields.flatMap(field => {
+    const policy = view.programmePolicies?.[programme.id];
+    const override = policy?.overrides[field];
+    const inherit = policy?.inherit.includes(field);
+    const source = programmeSourceLines(view, programme, field);
+    if (override === undefined && !inherit && !source.length) return [];
+    const values = override !== undefined ? programmePolicyLines(policy!.overrides, field, catalogue) :
+      inherit ? programmeUniversityLines(view, programme, field, catalogue) : source;
+    return [{ programmeId: programme.id, programme: programme.values.name, level: programme.values.degree, language: programme.values.language,
+      field, mode: override !== undefined ? "programme_override" : inherit ? "inherit_university" : "programme_source",
+      value: values.join("\n"), structuredValue: override === undefined ? "" : JSON.stringify(override),
+      sourceFile: source.length ? fileNames.get(programme.id.split(":")[0]) ?? "" : "" }];
+  }));
+  if (policies.length) XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(policies), "Programme policies");
   XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet([
     ...view.documents.filter(file => file.kind === "gallery" || file.kind === "logo" || file.kind === "brochure").map(file => ({ kind: file.kind, title: file.name, url: "" })),
     ...(view.progress?.mediaLinks ?? []),

@@ -126,6 +126,7 @@ export const partnerProgramEdit = z.strictObject({
   feeType: z.string().trim().max(100).optional(),
   currency: z.string().trim().max(12).optional(),
   tuitionFee: partnerFeeRow.shape.amount.optional(),
+  discountedFee: partnerFeeRow.shape.amount.optional(),
 });
 export const partnerIntakeDetails = z.strictObject({
   checklist: partnerDocumentChecklist.optional(),
@@ -146,6 +147,33 @@ export const partnerReviewFields = {
   ageLimit: ["ages"], academicExams: ["academicExams"], languageScores: ["languageExams"], excludedNationalities: ["nationalities"],
   applicationFee: ["fees"], enrollmentFee: ["fees"], deposit: ["fees"], refunds: [],
 } as const satisfies Record<PartnerIntakeField, readonly (keyof PartnerIntakeDetails)[]>;
+
+export const partnerProgrammePolicyValues = z.strictObject({
+  process: partnerIntakeValue,
+  requiredDocuments: partnerLevelChecklist.omit({ notOffered: true }).extend({ none: z.boolean() }),
+  academicExams: partnerAcademicExams,
+  minimumGrade: partnerGradeRule,
+  ageLimit: partnerAgeRule,
+  languageScores: partnerLanguageExams,
+  deposit: partnerFees,
+  refunds: partnerIntakeValue,
+  enrollmentFee: partnerFees,
+  applicationFee: partnerFees,
+  calendar: z.array(partnerCalendarRow).max(partnerCalendarLimit),
+  excludedNationalities: partnerNationalitySelection,
+}).partial();
+export const partnerProgrammePolicies = z.record(programRowId, z.strictObject({
+  overrides: partnerProgrammePolicyValues,
+  inherit: z.array(partnerIntakeField).max(partnerIntakeFields.length),
+})).refine(value => Object.keys(value).length <= 750);
+export type PartnerProgrammePolicyValues = z.infer<typeof partnerProgrammePolicyValues>;
+export type PartnerProgrammePolicies = z.infer<typeof partnerProgrammePolicies>;
+const programmePolicyChange = z.discriminatedUnion("mode", [
+  z.strictObject({ mode: z.literal("override"), values: partnerProgrammePolicyValues }),
+  z.strictObject({ mode: z.literal("inherit") }),
+  z.strictObject({ mode: z.literal("source") }),
+]);
+export type PartnerProgrammePolicyChange = z.infer<typeof programmePolicyChange>;
 
 const catalogueDefinition = z.strictObject({
   name: z.string().trim().min(1).max(100),
@@ -176,6 +204,7 @@ export const partnerCatalogueReviewInput = z.discriminatedUnion("action", [
   z.strictObject({ ...catalogReviewBase, action: z.literal("answer"), field: partnerIntakeField,
     value: partnerIntakeValue, details: partnerIntakeDetails }),
   z.strictObject({ ...catalogReviewBase, action: z.literal("programme"), id: programRowId, values: partnerProgramEdit }),
+  z.strictObject({ ...catalogReviewBase, action: z.literal("programme-policy"), id: programRowId, field: partnerIntakeField, change: programmePolicyChange }),
 ]);
 export type PartnerCatalogueReviewAction = z.infer<typeof partnerCatalogueReviewInput> extends infer T
   ? T extends { revision: number } ? Omit<T, "revision"> : never : never;
@@ -338,6 +367,7 @@ export type PartnerIntakeView = {
   suggestedFees?: (PartnerFeeRow & { field: PartnerFeeField; documentId: string })[];
   reviewedAt?: string;
   staffReviewedFields?: PartnerIntakeField[];
+  programmePolicies?: PartnerProgrammePolicies;
 };
 
 export type PartnerCatalogField = PartnerIntakeField;
@@ -345,12 +375,15 @@ export type PartnerCatalogReviewReason = "missingEvidence" | "noProgram" | "offi
   "invalidGrade" | "examScale" | "languageAlternative" | "calendarDetails" | "calendarMatch" |
   "feeCurrency" | "feeVariants" | "programException" | "documentConditions" | "sourceConflict" | "packageOnly";
 export type PartnerCatalogTarget = "programDocuments" | "programAdmission" | "programNotes" | "universityLanguage" |
-  "universityNationality" | "universityCalendar" | "programFees" | "universityProcess" | "universityDeposit" | "onboardingAge";
+  "universityNationality" | "universityCalendar" | "programFees" | "universityProcess" | "universityDeposit" | "onboardingAge" |
+  "programLanguage" | "programCalendar" | "programPolicy";
 export type PartnerCatalogChange = {
   field: PartnerCatalogField;
   target: PartnerCatalogTarget;
   level?: PartnerDocumentLevel;
   label?: string;
+  programmeId?: string;
+  programmeMode?: "override" | "source" | "inherit";
   current: { values: string[]; programIds?: number[] }[];
   proposed: string[];
   sources: string[];
@@ -366,6 +399,7 @@ export type PartnerCatalogPreview = {
   documentEvidenceOnly: boolean;
   programs: { id: number; name: string; degree: string | null; language: string | null }[];
   packagePrograms: { matched: number; unresolved: number };
+  programmeMatches?: Record<string, number>;
   changes: PartnerCatalogChange[];
 };
 
@@ -379,3 +413,4 @@ export type PartnerCatalogPreviewResponse = PartnerCatalogPreview & {
 };
 
 export * from "./universityPartnerCatalogChoices";
+export * from "./universityPartnerProgrammePolicy";

@@ -2,6 +2,7 @@ import { z } from "zod/v4";
 import type { UniversityOnboardingEntry } from "@workspace/db";
 import { applyPartnerProgramEdits, initialPartnerIntakeProgress, partnerAcademicExam, partnerAgeRule, partnerCalendarLimit, partnerCalendarRow, partnerCountryCode, partnerDocumentCodes, partnerDocumentKind, partnerDocumentScope, partnerDocumentStage, partnerFeeField, partnerFeeRow, partnerGradeRule, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeField, partnerIntakeFields, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeValue, partnerLanguageExam, partnerProcessMissing, partnerProgramEdit, partnerProgramRows, partnerRequiredDocument, partnerStudyLevel,
   type PartnerCatalogue, type PartnerIntakeFinding, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
+import { partnerProgrammePolicies } from "@workspace/api-zod/university-partner-intake";
 import type { DocumentAiBlock } from "./documentAiTransport";
 
 export const partnerIntakeKey = "_universityPartnerIntake";
@@ -47,7 +48,10 @@ type PartnerIntakeEntry = UniversityOnboardingEntry & {
   partnerDetails?: z.infer<typeof partnerIntakeDetails>;
 };
 type Entries = Record<string, PartnerIntakeEntry>;
-const staffReview = z.strictObject({ answers: partnerIntakeAnswers, details: partnerIntakeDetails, fields: z.array(partnerIntakeField).max(partnerIntakeFields.length) });
+const staffReview = z.strictObject({
+  answers: partnerIntakeAnswers, details: partnerIntakeDetails, fields: z.array(partnerIntakeField).max(partnerIntakeFields.length),
+  programmePolicies: partnerProgrammePolicies.optional(),
+});
 
 export function storedPartnerIntakeDocument(entry: PartnerIntakeEntry) {
   if (!entry.baseline) return null;
@@ -121,7 +125,7 @@ export function partnerIntakeView(entries: Entries, submittedAt: Date | null, in
   const details = review?.details ?? entries[partnerIntakeKey]?.partnerDetails;
   const editedPrograms = applyPartnerProgramEdits(programs, details?.programEdits).map(row => {
     const edit = details?.programEdits?.[row.id];
-    if (!edit || edit.tuitionFee === undefined && edit.currency === undefined) return row;
+    if (!edit || edit.tuitionFee === undefined && edit.discountedFee === undefined && edit.currency === undefined) return row;
     const issues = new Set(row.issues);
     if (edit.tuitionFee !== undefined) {
       if (row.values.tuitionFee) issues.delete("tuition"); else issues.add("tuition");
@@ -132,7 +136,7 @@ export function partnerIntakeView(entries: Entries, submittedAt: Date | null, in
     return { ...row, issues: [...issues] };
   });
   return { answers, documents, findings, submittedAt: submittedAt?.toISOString() ?? null, progress,
-    programs: editedPrograms, reviewedAt: reviewedAt || undefined, staffReviewedFields: review?.fields,
+    programs: editedPrograms, reviewedAt: reviewedAt || undefined, staffReviewedFields: review?.fields, programmePolicies: review?.programmePolicies,
     details, suggestedDocuments, suggestedDocumentNotes, suggestedCalendar, suggestedGrades, suggestedAges, suggestedExams, suggestedLanguageExams,
     suggestedLanguageConditions, suggestedNationalities: [...suggestedNationalities], suggestedFees };
 }

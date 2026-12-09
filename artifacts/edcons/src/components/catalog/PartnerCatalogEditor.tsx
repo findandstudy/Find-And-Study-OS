@@ -11,11 +11,13 @@ import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/hooks/use-i18n";
 import { apiFetch } from "@/lib/apiFetch";
 import { PartnerStructuredField, structuredPartnerFields } from "./PartnerStructuredFields";
 import { partnerIntakeFieldTitle } from "./PartnerDocumentIntake";
+import { PartnerProgrammePolicies, programmePolicyGroup } from "./PartnerProgrammeReview";
 
 type DefinitionChoice = PartnerCatalogChoice & { rule?: ExamRule | GradeRule };
 type Copy = (en: string, tr: string) => string;
@@ -23,7 +25,7 @@ export type PartnerCatalogEdit =
   | { mode: "link" | "create"; row: PartnerCatalogueSelection }
   | { mode: "update"; row: PartnerCatalogueSelection; optionId: number }
   | { mode: "answer"; field: PartnerIntakeField }
-  | { mode: "programme"; row: PartnerProgramRow };
+  | { mode: "programme"; row: PartnerProgramRow; field?: PartnerIntakeField };
 type Review = NonNullable<PartnerCatalogPreviewResponse["review"]>;
 type FormProps = { copy: Copy; save: (action: PartnerCatalogueReviewAction) => void; busy: boolean };
 const selectClass = "h-9 w-full rounded-md border bg-background px-2 text-sm";
@@ -209,14 +211,15 @@ function ProgrammeForm({ row, catalogue, copy, save, busy }: FormProps & { row: 
   const v = row.values;
   const [values, setValues] = useState<PartnerProgramEdit>({
     name: v.name ?? "", degree: v.degree ?? "", language: v.language ?? "", intakes: v.intakes ?? "", field: v.field,
-    duration: v.duration, feeType: v.feeType, currency: v.currency, tuitionFee: v.tuitionFee,
+    duration: v.duration, feeType: v.feeType, currency: v.currency, tuitionFee: v.tuitionFee, discountedFee: v.discountedFee,
   });
   const [invalid, setInvalid] = useState(false);
   const fields = [
     ["name", copy("Programme name", "Program adı"), 220], ["degree", copy("Study level", "Eğitim seviyesi"), 80],
     ["language", copy("Teaching language", "Öğretim dili"), 80], ["intakes", copy("Intakes", "Dönemler"), 190],
     ["field", copy("Field of study", "Bölüm alanı"), 100], ["duration", copy("Duration", "Eğitim süresi"), 100],
-    ["tuitionFee", copy("Tuition", "Öğrenim ücreti"), 14], ["feeType", copy("Tuition billing period", "Ücret dönemi"), 100],
+    ["tuitionFee", copy("Tuition", "Öğrenim ücreti"), 14], ["discountedFee", copy("Discounted tuition", "İndirimli öğrenim ücreti"), 14],
+    ["feeType", copy("Tuition billing period", "Ücret dönemi"), 100],
     ["currency", copy("Currency", "Para birimi"), 3],
   ] as const;
   return <form className="space-y-4" onSubmit={event => {
@@ -227,11 +230,12 @@ function ProgrammeForm({ row, catalogue, copy, save, busy }: FormProps & { row: 
   }}>
     <div className="grid gap-3 sm:grid-cols-2">
       {fields.map(([key, label, limit]) => {
-        const category = key === "name" || key === "tuitionFee" ? undefined : partnerProgramCatalogue[key];
+        const amount = key === "tuitionFee" || key === "discountedFee";
+        const category = key === "name" || amount ? undefined : partnerProgramCatalogue[key];
         const listId = `${datalist}-${key}`;
         return <Field key={key} label={label}>
           <Input value={values[key] ?? ""} maxLength={limit} list={category ? listId : undefined}
-            required={key === "name"} inputMode={key === "tuitionFee" ? "decimal" : undefined}
+            required={key === "name"} inputMode={amount ? "decimal" : undefined}
             onChange={event => setValues(previous => ({ ...previous, [key]: key === "currency" ? event.target.value.toUpperCase() : event.target.value }))} />
           {category && <datalist id={listId}>{catalogue[category].map(option => <option key={option.id} value={option.value}>{option.label}</option>)}</datalist>}
         </Field>;
@@ -250,7 +254,8 @@ export function PartnerCatalogEditor({ target, preview, view, tr, path, close, o
   const copy: Copy = (en, turkish) => tr ? turkish : en;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [revision] = useState(preview.revision);
+  const [revision, setRevision] = useState(preview.revision);
+  const [notice, setNotice] = useState("");
   if (!preview.review) return null;
   const { review } = preview;
   const descriptions = {
@@ -262,11 +267,13 @@ export function PartnerCatalogEditor({ target, preview, view, tr, path, close, o
   const selected = target.mode === "update" ? options.find(item => item.id === target.optionId) : undefined;
   const scope = target.mode === "answer" ? partnerIntakeFieldTitle(target.field, tr) :
     target.mode === "programme" ? target.row.values.name : target.row.value;
+  const programme = target.mode === "programme" ? view.programs?.find(row => row.id === target.row.id) ?? target.row : undefined;
   const location = target.mode === "create" || target.mode === "update" ? copy("Shared catalogue", "Ortak Katalog") :
     copy("This university’s package", "Bu üniversitenin paketi");
   async function save(action: PartnerCatalogueReviewAction) {
     if (busy) return;
     setError("");
+    setNotice("");
     const input = partnerCatalogueReviewInput.safeParse({ ...action, revision });
     if (!input.success) {
       setError(copy("Check the values entered for this field.", "Bu alan için girdiğiniz değerleri kontrol edin."));
@@ -287,14 +294,22 @@ export function PartnerCatalogEditor({ target, preview, view, tr, path, close, o
           ONBOARDING_CATALOG_OPTION_INVALID: copy("Check the option’s name, code, score range and source.", "Seçeneğin adını, kodunu, puan aralığını ve kaynağını kontrol edin."),
           ONBOARDING_DECISION_UNAVAILABLE: copy("This package has already been reviewed.", "Bu paket daha önce incelenmiş."),
           ONBOARDING_INVALID_VALUE: copy("Complete the required fields and check the values.", "Zorunlu alanları tamamlayıp değerleri kontrol edin."),
+          ONBOARDING_INVALID_PROGRAMME_POLICY: copy("Check the programme value and its catalogue options.", "Program değerini ve Katalog seçeneklerini kontrol edin."),
         };
         setError(messages[code] ?? copy("The change could not be saved. Try again.", "Değişiklik kaydedilemedi. Tekrar deneyin."));
         if (response.status === 409 && code !== "ONBOARDING_CATALOG_OPTION_DUPLICATE") void onSaved();
         return;
       }
-      close();
       onSuccess();
-      await onSaved();
+      if (action.action === "programme-policy") {
+        const saved = await response.json() as { revision: number };
+        setRevision(saved.revision);
+        setNotice(copy("Programme policy saved in the package.", "Program koşulu pakete kaydedildi."));
+        await onSaved();
+      } else {
+        close();
+        await onSaved();
+      }
     } catch {
       setError(copy("Could not connect. Check the package before retrying.", "Bağlantı kurulamadı. Yeniden denemeden önce paketi kontrol edin."));
     } finally {
@@ -303,7 +318,7 @@ export function PartnerCatalogEditor({ target, preview, view, tr, path, close, o
   }
   const form = { copy, save: (action: PartnerCatalogueReviewAction) => void save(action), busy };
   return <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
-    <DialogContent className="flex max-h-[88dvh] w-[calc(100%-1.25rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0" closeLabel={copy("Close editor", "Düzenlemeyi kapat")}>
+    <DialogContent className={`flex max-h-[90dvh] w-[calc(100%-1.25rem)] flex-col gap-0 overflow-hidden p-0 ${programme ? "max-w-3xl" : "max-w-2xl"}`} closeLabel={copy("Close editor", "Düzenlemeyi kapat")}>
       <DialogHeader className="shrink-0 border-b px-5 py-4 pe-10">
         <p className="text-xs font-semibold text-primary">{location}</p>
         <DialogTitle>{descriptions[target.mode]}</DialogTitle>
@@ -311,12 +326,33 @@ export function PartnerCatalogEditor({ target, preview, view, tr, path, close, o
           {selected.label}{selected.label !== selected.value && <span className="ms-2 break-all font-mono text-xs font-normal text-muted-foreground">{selected.value}</span>}
         </p>}
         {scope && scope !== selected?.label && <p className="break-words text-sm text-muted-foreground">{scope}</p>}
+        {programme && <p className="break-words text-xs text-muted-foreground">
+          {[programme.values.degree, programme.values.language, programme.values.intakes].filter(Boolean).join(" · ")}
+        </p>}
       </DialogHeader>
       <div className="min-h-0 space-y-4 overflow-y-auto p-5">
         {error && <p role="alert" className="rounded-md border border-destructive/30 p-3 text-sm text-destructive">{error}</p>}
+        {notice && <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">{notice}</p>}
         {target.mode === "link" ? <LinkForm {...form} row={target.row} options={options} /> :
           target.mode === "answer" ? <AnswerForm {...form} field={target.field} review={review} view={view} preview={preview} /> :
-          target.mode === "programme" ? <ProgrammeForm {...form} row={target.row} catalogue={review.catalogue} /> :
+          target.mode === "programme" ? <Tabs defaultValue={target.field ? programmePolicyGroup(target.field) : "details"}>
+            <TabsList className="grid h-auto w-full grid-cols-3 gap-1">
+              <TabsTrigger value="details" disabled={busy} className="h-full whitespace-normal text-xs sm:text-sm">{copy("Programme details", "Program bilgileri")}</TabsTrigger>
+              <TabsTrigger value="admission" disabled={busy} className="h-full whitespace-normal text-xs sm:text-sm">{copy("Admissions and intake", "Kabul ve takvim")}</TabsTrigger>
+              <TabsTrigger value="fees" disabled={busy} className="h-full whitespace-normal text-xs sm:text-sm">{copy("Fees and refunds", "Ücretler ve iade")}</TabsTrigger>
+            </TabsList>
+            <TabsContent value="details" className="mt-4">
+              <ProgrammeForm {...form} row={programme ?? target.row} catalogue={review.catalogue} />
+            </TabsContent>
+            <TabsContent value="admission" forceMount className="mt-4 data-[state=inactive]:hidden">
+              <PartnerProgrammePolicies row={programme ?? target.row} view={view} preview={preview} tr={tr} busy={busy} save={form.save}
+                group="admission" initialField={target.field} />
+            </TabsContent>
+            <TabsContent value="fees" forceMount className="mt-4 data-[state=inactive]:hidden">
+              <PartnerProgrammePolicies row={programme ?? target.row} view={view} preview={preview} tr={tr} busy={busy} save={form.save}
+                group="fees" initialField={target.field} />
+            </TabsContent>
+          </Tabs> :
           <DefinitionForm {...form} target={target} existing={selected} />}
       </div>
     </DialogContent>

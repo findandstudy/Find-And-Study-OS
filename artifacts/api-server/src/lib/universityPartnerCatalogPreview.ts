@@ -2,14 +2,16 @@ import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
 import { examRule, scoreValid } from "@workspace/api-zod/exams";
 import { gradeRule, splitGpa, validGpa } from "@workspace/api-zod/grades";
 import {
-  partnerDocumentLevels, partnerFeeFields, type PartnerCatalogChange, type PartnerCatalogField,
+  partnerDocumentLevels, partnerFeeFields, partnerIntakeFields, programmePolicyLines, programmePolicyMode, programmeSourceLines,
+  programmeUniversityLines, type PartnerCatalogChange, type PartnerCatalogField, type PartnerCatalogue, type PartnerProgramRow,
   type PartnerCatalogPreview, type PartnerCatalogReviewReason, type PartnerCatalogTarget, type PartnerDocumentLevel, type PartnerIntakeView,
 } from "@workspace/api-zod/university-partner-intake";
 import type { programsTable, universitiesTable, universityApplicationPeriodsTable } from "@workspace/db";
 
 type Program = Pick<typeof programsTable.$inferSelect, "id" | "name" | "degree" | "language" | "currency" |
   "requiredEducationLevel" | "minGradeValue" | "gradeScale" | "requirements" | "satRequirement" |
-  "applicationFee" | "enrollmentFee" | "depositFee" | "refundProcess">;
+  "applicationFee" | "enrollmentFee" | "depositFee" | "refundProcess"> & Partial<Pick<typeof programsTable.$inferSelect,
+    "languageRequirements" | "conditionalAdmission" | "applicationsOpenOverrideAt" | "applicationDeadlineOverrideAt">>;
 type University = Pick<typeof universitiesTable.$inferSelect,
   "name" | "nationalityExclusions" | "defaultLanguageRequirements" | "admissionProcess" | "initialDepositOptions">;
 type Period = Pick<typeof universityApplicationPeriodsTable.$inferSelect, "termName" | "campusName" |
@@ -21,6 +23,8 @@ type Change = {
   target: PartnerCatalogTarget;
   level?: PartnerDocumentLevel;
   label?: string;
+  programmeId?: string;
+  programmeMode?: PartnerCatalogChange["programmeMode"];
   current: PartnerCatalogChange["current"];
   proposed: string[];
   documentIds?: Evidence[];
@@ -43,6 +47,12 @@ const identity = (name: string | null | undefined, degree: string | null | undef
 };
 const compact = (values: (string | null | undefined)[]) => [...new Set(values.filter((value): value is string => Boolean(value?.trim())))];
 const feeColumn = { applicationFee: "applicationFee", enrollmentFee: "enrollmentFee", deposit: "depositFee" } as const;
+const programmeDestinations: Record<PartnerCatalogField, PartnerCatalogTarget> = {
+  process: "programNotes", requiredDocuments: "programDocuments", academicExams: "programAdmission",
+  minimumGrade: "programAdmission", ageLimit: "programPolicy", languageScores: "programLanguage", deposit: "programFees",
+  refunds: "programFees", enrollmentFee: "programFees", applicationFee: "programFees", calendar: "programCalendar",
+  excludedNationalities: "programPolicy",
+};
 const confirmedEducation: Record<string, string> = {
   "high school": "high_school", "high school diploma": "high_school", "secondary education": "high_school",
   "general secondary education": "high_school", "secondary school": "high_school",
@@ -63,10 +73,28 @@ function currentByProgram(programs: Program[], valueOf: (program: Program) => st
   return [...groups.values()];
 }
 
+function currentProgrammePolicy(programme: Program, field: PartnerCatalogField, docs: string[]) {
+  switch (field) {
+    case "applicationFee": case "enrollmentFee": case "deposit": return compact([feeValue(programme[feeColumn[field]], programme.currency)]);
+    case "minimumGrade": return compact([programme.requiredEducationLevel,
+      programme.minGradeValue == null ? null : [programme.minGradeValue, programme.gradeScale].filter(Boolean).join(" / ")]);
+    case "requiredDocuments": return docs;
+    case "languageScores": return compact([...(programme.languageRequirements ?? []).map(row => `${row.test} · ${row.overall}`),
+      programme.conditionalAdmission ? "Conditional language admission" : null]);
+    case "academicExams": return compact([programme.satRequirement ? `SAT · ${programme.satRequirement.minimum}` : null, programme.requirements]);
+    case "calendar": return compact([programme.applicationsOpenOverrideAt && `Opens ${programme.applicationsOpenOverrideAt}`,
+      programme.applicationDeadlineOverrideAt && `Deadline ${programme.applicationDeadlineOverrideAt}`]);
+    case "refunds": return compact([programme.refundProcess]);
+    case "process": return compact([programme.requirements]);
+    default: return [];
+  }
+}
+
 export function previewPartnerCatalog(input: {
   school: University; academicYear: number; revision: number; published: boolean; view: PartnerIntakeView;
   programs: Program[]; periods: Period[]; options: Options;
   documents: { programId: number; documentType: string; mandatory: boolean }[];
+  catalogue?: PartnerCatalogue;
 }): PartnerCatalogPreview {
   const { school, academicYear, revision, published, view, programs, periods, options } = input;
   const documentEvidenceOnly = /^TEST\b/i.test(school.name.trim());
@@ -109,6 +137,15 @@ export function previewPartnerCatalog(input: {
   }
   const matchedProgramIds = new Set([...matched.values()].map(program => program.id));
   const targets = extractedPrograms.length ? programs.filter(program => matchedProgramIds.has(program.id)) : programs;
+  const importedByTarget = new Map<number, PartnerProgramRow>();
+  for (const row of extractedPrograms) {
+    const target = matched.get(row.id);
+    if (target) importedByTarget.set(target.id, row);
+  }
+  const universityTargets = (field: PartnerCatalogField, rows = targets) => rows.filter(programme => {
+    const row = importedByTarget.get(programme.id);
+    return !row || programmePolicyMode(view, row, field, programme.id) === "inherit";
+  });
   const programDocs = new Map<number, string[]>();
   for (const row of input.documents) {
     const label = row.documentType + (row.mandatory ? " (*)" : "");
@@ -125,7 +162,7 @@ export function previewPartnerCatalog(input: {
     const reasons = new Set(issues);
     if (!proposed.length) reasons.add("missingEvidence");
     if (change.target.startsWith("program") && !row.current.length) reasons.add("noProgram");
-    if (!documentEvidenceOnly && view.progress?.exceptions.some(exception => exception.field === row.field)) reasons.add("programException");
+    if (!row.programmeId && !documentEvidenceOnly && view.progress?.exceptions.some(exception => exception.field === row.field)) reasons.add("programException");
     const unchanged = row.current.length > 0 && row.current.every(group => JSON.stringify(group.values) === JSON.stringify(proposed));
     changes.push({ ...row, proposed, sources, reasons: [...reasons],
       status: !proposed.length ? "missing" : unchanged && !reasons.size ? "unchanged" : reasons.size ? "review" : "proposed" });
@@ -159,7 +196,7 @@ export function previewPartnerCatalog(input: {
     const notes = docNotes.filter(forLevel);
     const caveat = /\b(or|if|where applicable|alternativ|moi)\b/i;
     add({ field: "requiredDocuments", target: "programDocuments", level,
-      current: currentByProgram(scoped, program => programDocs.get(program.id) ?? []),
+      current: currentByProgram(universityTargets("requiredDocuments", scoped), program => programDocs.get(program.id) ?? []),
       proposed: [...proposed.map(row => row.name), ...notes.map(row => row.value), ...(checklist?.notes ? [checklist.notes] : [])],
       documentIds: [...sourced, ...notes],
       reasons: proposed.some(row => !row.code || caveat.test(row.name)) || notes.length || checklist?.notes ? ["documentConditions"] : [] });
@@ -175,7 +212,10 @@ export function previewPartnerCatalog(input: {
       return !confirmedEducation[key(row.qualification)] || !parsed || !validGpa(row.minimum, gradeOptions, scale);
     });
     add({ field: "minimumGrade", target: "programAdmission", level,
-      current: currentByProgram(scoped.filter(row => !exceptionPrograms.has(row.id)), program =>
+      current: currentByProgram(universityTargets("minimumGrade", scoped.filter(programme => {
+        const row = importedByTarget.get(programme.id);
+        return !exceptionPrograms.has(programme.id) || row && view.programmePolicies?.[row.id]?.inherit.includes("minimumGrade");
+      })), program =>
         compact([program.requiredEducationLevel, program.minGradeValue == null ? null : [program.minGradeValue, program.gradeScale].filter(Boolean).join(" / ")])),
       proposed: gradeText, documentIds: sourcedGrades,
       reasons: [...(grades.length ? ["officialSource" as const] : []),
@@ -184,7 +224,17 @@ export function previewPartnerCatalog(input: {
         ...(exceptions.some(row => row.programIds.some(id => !matched.has(id)) || !row.programIds.length) && grades.length ? ["programException" as const] : [])] });
   }
   for (const exception of exceptions) {
-    const scoped = programs.filter(program => exception.catalogProgramIds?.includes(program.id) || exception.programIds.some(id => matched.get(id)?.id === program.id));
+    const explicitProgrammes = exception.programIds.filter(id => {
+      const policy = view.programmePolicies?.[id];
+      return !policy?.overrides.minimumGrade && !policy?.inherit.includes("minimumGrade");
+    });
+    const scoped = programs.filter(program => {
+      const row = importedByTarget.get(program.id);
+      const policy = row && view.programmePolicies?.[row.id];
+      return !policy?.overrides.minimumGrade && !policy?.inherit.includes("minimumGrade") &&
+        (exception.catalogProgramIds?.includes(program.id) || explicitProgrammes.some(id => matched.get(id)?.id === program.id));
+    });
+    if (!scoped.length && !explicitProgrammes.length && (exception.programIds.length || exception.catalogProgramIds?.length)) continue;
     add({ field: "minimumGrade", target: "programAdmission", label: exception.programName || undefined,
       current: currentByProgram(scoped, program => compact([program.requiredEducationLevel, [program.minGradeValue, program.gradeScale].filter(value => value != null).join(" / ")])),
       proposed: compact([exception.qualification, [exception.minimum, exception.scale].filter(Boolean).join(" / ")]),
@@ -193,7 +243,7 @@ export function previewPartnerCatalog(input: {
   const laterDocuments = docRows.filter(row => row.scope === "unspecified" || (row.stage && row.stage !== "application"));
   const laterNotes = docNotes.filter(row => row.scope === "unspecified" || (row.stage && row.stage !== "application"));
   if (laterDocuments.length || laterNotes.length) {
-    add({ field: "requiredDocuments", target: "programNotes", current: currentByProgram(targets, row => compact([row.requirements])),
+    add({ field: "requiredDocuments", target: "programNotes", current: currentByProgram(universityTargets("requiredDocuments"), row => compact([row.requirements])),
       proposed: [...laterDocuments.map(row => row.name), ...laterNotes.map(row => row.value)],
       documentIds: [...laterDocuments, ...laterNotes], reasons: ["documentConditions"] });
   }
@@ -227,7 +277,7 @@ export function previewPartnerCatalog(input: {
   const sat = exams.filter(row => row.exam === "SAT");
   if (sat.length) {
     add({ field: "academicExams", target: "programAdmission", label: "SAT",
-      current: currentByProgram(targets, row => compact([row.satRequirement ? `SAT · ${row.satRequirement.minimum}` : null])),
+      current: currentByProgram(universityTargets("academicExams"), row => compact([row.satRequirement ? `SAT · ${row.satRequirement.minimum}` : null])),
       proposed: sat.map(row => compact(["SAT", row.minimum]).join(" · ")), documentIds: examSources.filter(row => row.exam === "SAT"),
       reasons: ["officialSource", "policyScope", ...(sat.some(row => !/^\d+$/.test(row.minimum) || Number(row.minimum) < 400 ||
         Number(row.minimum) > 1600 || Number(row.minimum) % 10 !== 0) ? ["examScale" as const] : [])] });
@@ -236,7 +286,7 @@ export function previewPartnerCatalog(input: {
   const otherFindings = findings("academicExams");
   if (otherExams.length || otherFindings.length || !sat.length) {
     add({ field: "academicExams", target: "programNotes",
-      current: currentByProgram(targets, row => compact([row.requirements])),
+      current: currentByProgram(universityTargets("academicExams"), row => compact([row.requirements])),
       proposed: [...otherExams.map(row => compact([row.name || row.exam, row.minimum]).join(" · ")), ...otherFindings.map(row => row.value)],
       documentIds: [...examSources.filter(row => row.exam !== "SAT"), ...otherFindings], reasons: ["policyScope"] });
   }
@@ -268,18 +318,19 @@ export function previewPartnerCatalog(input: {
       ...(calendar.some(row => periods.filter(period => key(period.termName) === key(row.term)).length > 1) ? ["calendarMatch" as const] : [])] });
 
   for (const field of partnerFeeFields) {
+    const inherited = universityTargets(field);
     const sources = sourceRows(view.suggestedFees).filter(row => row.field === field);
     const approved = details?.fees?.[field];
     const fees = approved?.none ? [] : approved?.rows.length ? approved.rows : sources;
     const variants = fees.map(row => compact([row.title, [row.amount, row.currency].filter(Boolean).join(" "), row.due]).join(" · "));
     const currencies = [...new Set(fees.map(row => normalizeCatalogCurrency(row.currency)))];
     const feeFindings = findings(field);
-    add({ field, target: "programFees", current: currentByProgram(targets, row => compact([feeValue(row[feeColumn[field]], row.currency)])),
+    add({ field, target: "programFees", current: currentByProgram(inherited, row => compact([feeValue(row[feeColumn[field]], row.currency)])),
       proposed: variants.length ? variants : approved?.none ? ["0"] : feeFindings.map(row => row.value),
       documentIds: [...sources, ...feeFindings],
       reasons: [...(compact(variants).length > 1 || fees.some(fee => !fee.amount || /\b(?:non.eu|outside|except|domestic|resident)\b/i.test(fee.title))
         ? ["feeVariants" as const] : []),
-        ...(fees.length && (currencies.includes(null) || currencies.length !== 1 || targets.some(row => normalizeCatalogCurrency(row.currency) !== currencies[0]))
+        ...(fees.length && (currencies.includes(null) || currencies.length !== 1 || inherited.some(row => normalizeCatalogCurrency(row.currency) !== currencies[0]))
           ? ["feeCurrency" as const] : []),
         ...(!fees.length && feeFindings.length && !approved?.none ? ["policyScope" as const] : [])] });
   }
@@ -288,11 +339,37 @@ export function previewPartnerCatalog(input: {
     proposed: useAnswer("deposit") && view.answers.deposit ? [view.answers.deposit] : deposit.map(row => row.value), documentIds: deposit });
   const refunds = findings("refunds");
   const refundAnswer = useAnswer("refunds") ? view.answers.refunds : undefined;
-  add({ field: "refunds", target: "programFees", current: currentByProgram(targets, row => compact([row.refundProcess])),
+  add({ field: "refunds", target: "programFees", current: currentByProgram(universityTargets("refunds"), row => compact([row.refundProcess])),
     proposed: refundAnswer ? [refundAnswer] : refunds.map(row => row.value), documentIds: refunds,
     reasons: !refundAnswer && compact(refunds.map(row => row.value)).length > 1 ? ["sourceConflict"] : [] });
 
+  for (const row of view.programs ?? []) {
+    const target = matched.get(row.id);
+    const policy = view.programmePolicies?.[row.id];
+    const sourceId = row.id.split(":")[0];
+    for (const field of partnerIntakeFields) {
+      const override = policy?.overrides[field];
+      const inherit = policy?.inherit.includes(field);
+      const source = read.has(sourceId) ? programmeSourceLines(view, row, field, target?.id) : [];
+      if (override === undefined && !inherit && !source.length) continue;
+      if (override === undefined && !inherit && field === "minimumGrade" && !row.values.minGpa &&
+        exceptions.some(exception => exception.programIds.includes(row.id) || target && exception.catalogProgramIds?.includes(target.id))) continue;
+      const programmeMode = override !== undefined ? "override" : inherit ? "inherit" : "source";
+      const proposed = override !== undefined ? programmePolicyLines(policy!.overrides, field, input.catalogue) :
+        inherit ? programmeUniversityLines(view, row, field, input.catalogue) : source;
+      const fee = field === "applicationFee" || field === "enrollmentFee" || field === "deposit" ? policy?.overrides[field] : undefined;
+      const reasons: PartnerCatalogReviewReason[] = ["programException"];
+      if (programmeDestinations[field] === "programPolicy") reasons.push("packageOnly");
+      if (fee?.rows.some(item => item.currency && target && item.currency !== normalizeCatalogCurrency(target.currency))) reasons.push("feeCurrency");
+      if (fee && fee.rows.length > 1) reasons.push("feeVariants");
+      add({ field, programmeId: row.id, programmeMode, target: programmeDestinations[field], label: row.values.name,
+        current: target ? currentByProgram([target], item => currentProgrammePolicy(item, field, programDocs.get(item.id) ?? [])) : [],
+        proposed, documentIds: source.length ? [{ documentId: sourceId }] : [], reasons });
+    }
+  }
+
   return { university: school.name, academicYear, revision, published, reviewed: Boolean(view.reviewedAt), documentEvidenceOnly,
     programs: programs.map(({ id, name, degree, language }) => ({ id, name, degree, language })),
-    packagePrograms: { matched: matched.size, unresolved: extractedPrograms.length - matched.size }, changes };
+    packagePrograms: { matched: matched.size, unresolved: extractedPrograms.length - matched.size },
+    programmeMatches: Object.fromEntries([...matched].map(([id, programme]) => [id, programme.id])), changes };
 }

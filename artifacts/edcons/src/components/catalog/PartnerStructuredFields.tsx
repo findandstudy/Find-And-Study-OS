@@ -37,6 +37,7 @@ export const structuredPartnerFields: PartnerIntakeField[] = ["requiredDocuments
 
 type Props = {
   field: PartnerIntakeField;
+  programmeLevel?: PartnerDocumentLevel;
   details: PartnerIntakeDetails;
   data: Intake;
   programs: PartnerProgramRow[];
@@ -74,7 +75,10 @@ function Confirm({ props, patch, answer, invalid }: { props: Props; patch: Parti
 
 function Checklist({ props }: { props: Props }) {
   const { t, data, details, update, disabled, locale } = props;
-  const [level, setLevel] = useState<PartnerDocumentLevel>("bachelor");
+  const [activeLevel, setLevel] = useState<PartnerDocumentLevel>("bachelor");
+  const level = props.programmeLevel ?? activeLevel;
+  const shownLevels = props.programmeLevel ? [props.programmeLevel] : partnerDocumentLevels;
+  const noDocuments = props.programmeLevel ? (locale === "tr" ? "Evrak istenmiyor" : "No documents required") : t("partnerIntake.notOffered");
   const [custom, setCustom] = useState<Partial<Record<PartnerDocumentLevel, string>>>({});
   const [search, setSearch] = useState("");
   const ai = (data.suggestedDocuments ?? []).filter(item => !item.stage || item.stage === "application");
@@ -102,7 +106,9 @@ function Checklist({ props }: { props: Props }) {
     doctorate: locale === "tr" ? "Doktora" : "PhD", language_course: locale === "tr" ? "Dil kursu" : "Language course",
   };
   const commonBase = (level: PartnerDocumentLevel) => level === "bachelor" || level === "master";
-  const chosen: PartnerDocumentChecklist = details.checklist ?? { bachelor: initial("bachelor"), master: initial("master") };
+  const levelGuard = { documents: [], notes: "", notOffered: true };
+  const chosen: PartnerDocumentChecklist = details.checklist ?? (props.programmeLevel ?
+    { bachelor: levelGuard, master: levelGuard, [level]: initial(level) } : { bachelor: initial("bachelor"), master: initial("master") });
   if (!details.checklist) for (const level of partnerDocumentLevels) {
     if (!commonBase(level) && ai.some(item => item.scope === level)) chosen[level] = initial(level);
   }
@@ -111,17 +117,17 @@ function Checklist({ props }: { props: Props }) {
     if (!commonBase(level) && !part.notOffered && !part.documents.length && !part.notes.trim()) delete checklist[level];
     update({ checklist });
   };
-  const answer = partnerDocumentLevels.flatMap(level => {
+  const answer = shownLevels.flatMap(level => {
     const part = chosen[level];
-    return part ? [text([levelNames[level], part.notOffered ? t("partnerIntake.notOffered") :
+    return part ? [text([props.programmeLevel ? "" : levelNames[level], part.notOffered ? noDocuments :
       part.documents.map(item => item.name).join(", "), part.notes])] : [];
   }).join("\n");
   return <div className="space-y-3">
     <Tabs value={level} onValueChange={value => setLevel(partnerDocumentLevel.parse(value))}>
-      <TabsList className="h-auto w-full flex-wrap justify-start gap-1" aria-label={t("courseFinderPage.studyLevel")}>
+      {!props.programmeLevel && <TabsList className="h-auto w-full flex-wrap justify-start gap-1" aria-label={t("courseFinderPage.studyLevel")}>
         {partnerDocumentLevels.map(level => <TabsTrigger key={level} value={level}>{levelNames[level]}</TabsTrigger>)}
-      </TabsList>
-      {partnerDocumentLevels.map(level => {
+      </TabsList>}
+      {shownLevels.map(level => {
       const part = chosen[level] ?? { documents: [], notes: "", notOffered: false };
       const note = suggestedNotes(level);
       const additional = initial(level).documents.filter(item => !part.documents.some(document => key(document) === key(item)))
@@ -136,14 +142,14 @@ function Checklist({ props }: { props: Props }) {
       const activeIds = new Set(catalogueOptions.map(option => option.optionId));
       const name = custom[level]?.trim() ?? "";
       return <TabsContent key={level} value={level}><fieldset className={rowClass}>
-        <legend className="px-1 text-sm font-semibold">{levelNames[level]}</legend>
+        <legend className="px-1 text-sm font-semibold">{props.programmeLevel ? (locale === "tr" ? "Gerekli belgeler" : "Required documents") : levelNames[level]}</legend>
         <Choice disabled={disabled} checked={part.notOffered} change={checked => set(level, { ...part, notOffered: checked, documents: checked ? [] : part.documents })}>
-          {t("partnerIntake.notOffered")}</Choice>
+          {noDocuments}</Choice>
         {!part.notOffered && <>
           {additional.length > 0 && <Button type="button" size="sm" variant="outline" disabled={disabled}
             onClick={() => set(level, { ...part, documents: [...part.documents, ...additional] })}>
             {locale === "tr" ? "Belgedeki evrakları ekle" : "Add checklist suggestions"}</Button>}
-          {(currentCodes.length > 0 || programmeRules.length > 0) && <details className="rounded-md border bg-background p-2 text-sm">
+          {!props.programmeLevel && (currentCodes.length > 0 || programmeRules.length > 0) && <details className="rounded-md border bg-background p-2 text-sm">
             <summary className="cursor-pointer font-medium">{locale === "tr" ? "Katalogdaki mevcut evrak kuralları" : "Current catalogue document rules"}</summary>
             {currentCodes.length > 0 && <p className="mt-2 text-muted-foreground">{currentCodes.map(rule =>
               (catalogueOptions.find(option => option.code === rule.code)?.name ?? rule.code) + (rule.mandatory ? " *" : "")).join(", ")}</p>}
@@ -301,7 +307,8 @@ function GradeInputs({ rule, update, t, scales }: { rule: PartnerGradeRule; upda
 
 function Grades({ props }: { props: Props }) {
   const { t, data, details, update, programs } = props;
-  const [level, setLevel] = useState<Level>("bachelor");
+  const [activeLevel, setLevel] = useState<Level>("bachelor");
+  const level = props.programmeLevel === "language_course" ? "bachelor" : props.programmeLevel ?? activeLevel;
   const grades = details.grades ?? Object.fromEntries(partnerStudyLevels.flatMap(item => {
     const matches = distinct((data.suggestedGrades ?? []).filter(row => row.level === item).map(({ qualification, minimum, scale }) => ({ qualification, minimum, scale })), row => JSON.stringify(row));
     return matches.length === 1 ? [[item, matches[0]]] : [];
@@ -313,7 +320,8 @@ function Grades({ props }: { props: Props }) {
     update({ grades: next });
   };
   const gradeText = ({ qualification, minimum, scale }: PartnerGradeRule) => text([qualification, [minimum, scale].filter(Boolean).join(" / ")]);
-  const answer = partnerStudyLevels.flatMap(item => grades[item] ? [text([t("partnerIntake." + item), gradeText(grades[item])])] : []).join("\n");
+  const answer = props.programmeLevel ? (grades[level] ? gradeText(grades[level]) : "") :
+    partnerStudyLevels.flatMap(item => grades[item] ? [text([t("partnerIntake." + item), gradeText(grades[item])])] : []).join("\n");
   const programmeOptions = [
     ...(data.catalogue?.programs ?? []).map(program => ({ value: "catalogue:" + program.id,
       label: text([program.name, program.degree ?? "", program.language ?? "", props.locale === "tr" ? "Katalog" : "Catalogue"]) })),
@@ -329,10 +337,10 @@ function Grades({ props }: { props: Props }) {
   const currentGrade = current && text([current.qualification ? t("universityOnboarding." + (current.qualification === "high_school" ? "highSchool" : current.qualification)) : "",
     current.minimum == null ? "" : String(current.minimum), current.scale ?? ""]);
   return <div className="space-y-3">
-    <LevelSwitch level={level} setLevel={setLevel} t={t} completed={item => Boolean(grades[item])} />
-    {currentGrade && <p className="rounded-md bg-muted p-2 text-sm">{props.locale === "tr" ? "Katalogdaki üniversite varsayılanı" : "Current university catalogue default"} · {currentGrade}</p>}
+    {!props.programmeLevel && <LevelSwitch level={level} setLevel={setLevel} t={t} completed={item => Boolean(grades[item])} />}
+    {!props.programmeLevel && currentGrade && <p className="rounded-md bg-muted p-2 text-sm">{props.locale === "tr" ? "Katalogdaki üniversite varsayılanı" : "Current university catalogue default"} · {currentGrade}</p>}
     <div className={rowClass}><GradeInputs key={level} rule={grades[level] ?? emptyGrade} update={setGrade} t={t} scales={scales} /></div>
-    <details className="rounded-lg border p-3">
+    {!props.programmeLevel && <details className="rounded-lg border p-3">
       <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold"><ChevronDown className="size-4" />
         {t("partnerIntake.programExceptions")}{exceptions.length > 0 && <span className="text-muted-foreground">({exceptions.length})</span>}
       </summary>
@@ -356,14 +364,15 @@ function Grades({ props }: { props: Props }) {
           <GradeInputs rule={exception} t={t} update={change} scales={scales} />
         </div>;
       })}<Add disabled={exceptions.length >= 20} add={() => update({ gradeExceptions: [...exceptions, { ...emptyGrade, programIds: [], programName: "" }] })}>{t("common.add")}</Add></div>
-    </details>
+    </details>}
     <Confirm props={props} patch={{ grades, gradeExceptions: exceptions }} answer={answer} invalid={[...Object.values(grades), ...exceptions].some(row => !valid(row))} />
   </div>;
 }
 
 function Ages({ props }: { props: Props }) {
   const { t, data, details, update, disabled } = props;
-  const [level, setLevel] = useState<Level>("bachelor");
+  const [activeLevel, setLevel] = useState<Level>("bachelor");
+  const level = props.programmeLevel === "language_course" ? "bachelor" : props.programmeLevel ?? activeLevel;
   const ages = details.ages ?? Object.fromEntries(partnerStudyLevels.flatMap(item => {
     const matches = distinct((data.suggestedAges ?? []).filter(row => row.level === item).map(({ minimum, maximum, gap, unrestricted }) => ({ minimum, maximum, gap, unrestricted })), row => JSON.stringify(row));
     return matches.length === 1 ? [[item, matches[0]]] : [];
@@ -379,11 +388,11 @@ function Ages({ props }: { props: Props }) {
   const answer = partnerStudyLevels.flatMap(item => {
     const rule = ages[item];
     if (!rule) return [];
-    return [text([t("partnerIntake." + item), rule.unrestricted ? t("partnerIntake.noAgeOrGapLimit") :
+    return [text([props.programmeLevel ? "" : t("partnerIntake." + item), rule.unrestricted ? t("partnerIntake.noAgeOrGapLimit") :
       text((Object.keys(labels) as (keyof typeof labels)[]).map(key => rule[key] && text([t("partnerIntake." + labels[key]), rule[key]])))])];
   }).join("\n");
   return <div className="space-y-3">
-    <LevelSwitch level={level} setLevel={setLevel} t={t} completed={item => Boolean(ages[item])} />
+    {!props.programmeLevel && <LevelSwitch level={level} setLevel={setLevel} t={t} completed={item => Boolean(ages[item])} />}
     <div className={rowClass}>
       <Choice checked={age.unrestricted} disabled={disabled} change={unrestricted => set({ ...emptyAge, unrestricted })}>{t("partnerIntake.noAgeOrGapLimit")}</Choice>
       {!age.unrestricted && <div className="grid gap-2 sm:grid-cols-3">{(Object.keys(labels) as (keyof typeof labels)[]).map(key =>
@@ -439,7 +448,7 @@ function ExamEditor({ props, language }: { props: Props; language: boolean }) {
   };
   const current = language ? data.catalogue?.current.language ?? [] : [];
   return <div className="space-y-3">
-    {current.length > 0 && <p className="rounded-md bg-muted p-2 text-sm">
+    {!props.programmeLevel && current.length > 0 && <p className="rounded-md bg-muted p-2 text-sm">
       {locale === "tr" ? "Katalogdaki mevcut dil koşulu" : "Current catalogue language requirements"} · {current.map(row =>
         [matchCatalogueChoice(options, row.test)?.label ?? row.test, row.overall].join(" ")).join(", ")}
     </p>}
@@ -551,7 +560,7 @@ function Nationalities({ props }: { props: Props }) {
   const answer = selection.none ? t("universityOnboarding.noneExcluded") : [namesText.length > 1600 ? selection.codes.join(", ") : namesText, selection.notes].filter(Boolean).join("\n");
   const current = data.catalogue?.current;
   return <div className="space-y-3">
-    {current && current.excludedNationalities.length > 0 && <p className="rounded-md bg-muted p-2 text-sm">
+    {!props.programmeLevel && current && current.excludedNationalities.length > 0 && <p className="rounded-md bg-muted p-2 text-sm">
       {locale === "tr" ? "Katalogdaki mevcut istisnalar" : "Current catalogue exclusions"} · {current.excludedNationalities.map(code => names.get(code) ?? code).join(", ")}
     </p>}
     <Choice checked={selection.none} disabled={disabled} change={none => change({ none, codes: none ? [] : selection.codes })}>{t("universityOnboarding.noneExcluded")}</Choice>

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowDown, ArrowRight, Check, CircleAlert, CircleCheck, ClipboardList, FileText, GitCompareArrows, Link2,
+  ArrowDown, ArrowRight, BookOpen, Check, CircleAlert, CircleCheck, ClipboardList, FileText, GitCompareArrows, Link2,
   ListChecks, Pencil, Plus, Search,
 } from "lucide-react";
 import { catalogueText } from "@workspace/api-zod/university-partner-intake";
@@ -20,6 +20,7 @@ import { apiFetch } from "@/lib/apiFetch";
 import { cn } from "@/lib/utils";
 import { partnerIntakeFieldTitle } from "./PartnerDocumentIntake";
 import { PartnerCatalogEditor, type PartnerCatalogEdit } from "./PartnerCatalogEditor";
+import { PartnerProgrammeList } from "./PartnerProgrammeReview";
 
 const destinations: Record<PartnerCatalogTarget, [string, string]> = {
   programDocuments: ["Program · Gerekli evraklar", "Programme · Required documents"],
@@ -29,6 +30,9 @@ const destinations: Record<PartnerCatalogTarget, [string, string]> = {
   universityNationality: ["Üniversite · Kabul edilmeyen uyruklar", "University · Excluded nationalities"],
   universityCalendar: ["Üniversite · Ortak başvuru takvimi", "University · Shared application calendar"],
   programFees: ["Program · Ücret ve iade", "Programme · Fees and refunds"],
+  programLanguage: ["Program · Dil koşulları", "Programme · Language requirements"],
+  programCalendar: ["Program · Başvuru takvimi", "Programme · Application calendar"],
+  programPolicy: ["Program · Paketteki özel koşul", "Programme · Policy in the package"],
   universityProcess: ["Üniversite · Başvuru süreci açıklaması", "University · Admission process description"],
   universityDeposit: ["Üniversite · İlk depozito seçenekleri", "University · Initial deposit options"],
   onboardingAge: ["Onboarding · Yaş ve eğitim arası koşulları", "Onboarding · Age and study gap requirements"],
@@ -57,6 +61,11 @@ const reviewReasons: Record<PartnerCatalogReviewReason, [string, string]> = {
 const labels = {
   proposed: ["Değişiklik önerisi", "Proposed change"], review: ["Teyit gerekli", "Needs review"],
   missing: ["Eksik bilgi", "Missing evidence"], unchanged: ["Aynı değer", "Unchanged"],
+} as const;
+const policyLabels = {
+  inherit: ["Üniversitenin genel kuralı", "University default"],
+  override: ["Programa özel değer", "Programme override"],
+  source: ["Program belgesinden", "Programme source"],
 } as const;
 const optionCategories: Record<PartnerCatalogueSelection["category"], [string, string]> = {
   documents: ["Evrak türleri", "Document types"], exams: ["Dil sınavları", "Language exams"],
@@ -98,10 +107,10 @@ function MatchActions({ row, programme, text, edit }: {
 }) {
   const field = row.field;
   const shared = row.key && row.category !== "periods";
-  const packageEditable = field !== "programme" || programme;
+  const packageEditable = row.programmeId ? Boolean(programme) : field !== "programme";
   const editPackage = () => {
-    if (field !== "programme") edit({ mode: "answer", field });
-    else if (programme) edit({ mode: "programme", row: programme });
+    if (programme) edit({ mode: "programme", row: programme, field: field === "programme" ? undefined : field });
+    else if (field !== "programme" && !row.programmeId) edit({ mode: "answer", field });
   };
   return <div className="flex items-center justify-end gap-1 border-t pt-2 md:border-0 md:pt-0">
     {!row.options.length && row.key && <Button type="button" size="sm" variant="outline"
@@ -120,7 +129,7 @@ function MatchActions({ row, programme, text, edit }: {
         {row.key && <DropdownMenuSeparator />}
         <DropdownMenuLabel className="text-xs text-muted-foreground">{text(["Bu üniversitenin paketi", "This university’s package"])}</DropdownMenuLabel>
         <DropdownMenuItem onSelect={editPackage}><Pencil />
-          {field === "programme" ? text(["Program önerisini düzenle", "Edit programme proposal"]) :
+          {programme || field === "programme" ? text(["Program önerisini düzenle", "Edit programme proposal"]) :
             text(["Paket değerini düzenle", "Edit package value"])}
         </DropdownMenuItem>
       </>}
@@ -243,17 +252,6 @@ function CatalogueSelections({ selections, programmes, tr, text, edit }: {
           text(["Pakette eşleştirilecek Katalog değeri yok.", "There are no catalogue values to match in this package."])}</p>
       {selections.length > 0 && <Button type="button" size="sm" variant="outline" onClick={reset}>{text(["Tüm satırları göster", "Show all rows"])}</Button>}
     </div>}
-    {edit && programmes.length > 0 && <details className="rounded-xl border bg-card px-4 py-3">
-      <summary className="cursor-pointer text-sm font-semibold">{text(["Program önerileri", "Programme proposals"])} · {programmes.length}</summary>
-      <ul className="mt-2 max-h-56 divide-y overflow-y-auto">
-        {programmes.map(row => <li key={row.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-          <span className="min-w-0 break-words">{row.values.name || text(["Adı eksik program", "Unnamed programme"])}</span>
-          <Button type="button" variant="ghost" size="sm" onClick={() => edit({ mode: "programme", row })}>
-            <Pencil className="size-3.5" />{text(["Düzenle", "Edit"])}
-          </Button>
-        </li>)}
-      </ul>
-    </details>}
   </div>;
 }
 
@@ -262,12 +260,14 @@ function ValueList({ values, empty }: { values: readonly string[]; empty: string
   return <ul className="space-y-1">{values.map((value, index) => <li className="whitespace-pre-wrap break-words" key={index}>{value}</li>)}</ul>;
 }
 
-function ChangeCard({ change, programmes, text, tr, edit }: {
-  change: PartnerCatalogChange; programmes: Map<number, Preview["programs"][number]>; text: Copy; tr: boolean; edit?: Edit;
+function ChangeCard({ change, programmes, proposal, text, tr, edit }: {
+  change: PartnerCatalogChange; programmes: Map<number, Preview["programs"][number]>; proposal?: PartnerProgramRow; text: Copy; tr: boolean; edit?: Edit;
 }) {
   const attention = change.status === "review" || change.status === "missing";
   const reasons = change.reasons.filter(reason => reason !== "missingEvidence" && reason !== "noProgram");
   const title = [partnerIntakeFieldTitle(change.field, tr), change.level && text(levels[change.level]), change.label].filter(Boolean).join(" · ");
+  const target: PartnerCatalogEdit | undefined = proposal ? { mode: "programme", row: proposal, field: change.field } :
+    change.programmeId ? undefined : { mode: "answer", field: change.field };
   return <section className="min-w-0 overflow-hidden rounded-xl border bg-card">
     <header className="flex flex-wrap items-start justify-between gap-2 border-b bg-muted/25 px-4 py-3">
       <div className="min-w-0">
@@ -278,9 +278,10 @@ function ChangeCard({ change, programmes, text, tr, edit }: {
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
+        {change.programmeMode && <Badge variant="outline" className={statusColor.all}>{text(policyLabels[change.programmeMode])}</Badge>}
         <Badge variant="outline" className={cn("font-medium", attention ? statusColor.attention : statusColor.all)}>{text(labels[change.status])}</Badge>
-        {edit && <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-primary" onClick={() => edit({ mode: "answer", field: change.field })}>
-          <Pencil className="size-3.5" />{text(["Paket değerini düzenle", "Edit package value"])}
+        {edit && target && <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-primary" onClick={() => edit(target)}>
+          <Pencil className="size-3.5" />{proposal ? text(["Program değerini düzenle", "Edit programme value"]) : text(["Paket değerini düzenle", "Edit package value"])}
         </Button>}
       </div>
     </header>
@@ -322,13 +323,21 @@ function ChangeCard({ change, programmes, text, tr, edit }: {
   </section>;
 }
 
-function RecordPreview({ preview, text, tr, edit }: { preview: Preview; text: Copy; tr: boolean; edit?: Edit }) {
+function RecordPreview({ preview, proposals, text, tr, edit }: { preview: Preview; proposals: PartnerProgramRow[]; text: Copy; tr: boolean; edit?: Edit }) {
   const [field, setField] = useState<PartnerCatalogField | "all">("all");
+  const proposalById = new Map(proposals.map(row => [row.id, row]));
   const [status, setStatus] = useState<ChangeFilter>("all");
+  const [scope, setScope] = useState("all");
+  const [page, setPage] = useState(0);
   const programmes = new Map(preview.programs.map(program => [program.id, program]));
   const needsReview = (change: PartnerCatalogChange) => change.status === "review" || change.status === "missing";
-  const visible = preview.changes.filter(change => (field === "all" || field === change.field) &&
+  const scoped = preview.changes.filter(change => scope === "all" || Boolean(change.programmeId) === (scope === "programme"));
+  const visible = scoped.filter(change => (field === "all" || field === change.field) &&
     (status === "all" || (status === "attention" ? needsReview(change) : status === change.status)));
+  const pageSize = 15;
+  const lastPage = Math.max(0, Math.ceil(visible.length / pageSize) - 1);
+  const currentPage = Math.min(page, lastPage);
+  const start = currentPage * pageSize;
   return <div className="space-y-4">
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">{text([
@@ -343,26 +352,42 @@ function RecordPreview({ preview, text, tr, edit }: { preview: Preview; text: Co
         </span>}
       </div>}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <FilterButtons<ChangeFilter> label={text(["Değişiklik durumu", "Change status"])} value={status} onChange={setStatus} choices={[
-          { key: "all", label: text(["Tümü", "All"]), count: preview.changes.length },
-          { key: "attention", label: text(["Teyit gerekiyor", "Needs attention"]), count: preview.changes.filter(needsReview).length, tone: "attention" },
-          { key: "proposed", label: text(["Öneriler", "Proposed"]), count: preview.changes.filter(change => change.status === "proposed").length },
-          { key: "unchanged", label: text(["Aynı değer", "Unchanged"]), count: preview.changes.filter(change => change.status === "unchanged").length },
-        ]} />
-        <select aria-label={text(["Bilgi alanı", "Information field"])} className={selectClass} value={field}
-          onChange={event => setField(event.target.value as typeof field)}>
-          <option value="all">{text(["Tüm bilgi alanları", "All information fields"])}</option>
-          {[...new Set(preview.changes.map(change => change.field))].map(key =>
-            <option key={key} value={key}>{partnerIntakeFieldTitle(key, tr)}</option>)}
-        </select>
+        <FilterButtons<ChangeFilter> label={text(["Değişiklik durumu", "Change status"])} value={status} choices={[
+          { key: "all", label: text(["Tümü", "All"]), count: scoped.length },
+          { key: "attention", label: text(["Teyit gerekiyor", "Needs attention"]), count: scoped.filter(needsReview).length, tone: "attention" },
+          { key: "proposed", label: text(["Öneriler", "Proposed"]), count: scoped.filter(change => change.status === "proposed").length },
+          { key: "unchanged", label: text(["Aynı değer", "Unchanged"]), count: scoped.filter(change => change.status === "unchanged").length },
+        ]} onChange={value => { setStatus(value); setPage(0); }} />
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          <select aria-label={text(["Değişiklik kapsamı", "Change scope"])} className={selectClass} value={scope}
+            onChange={event => { setScope(event.target.value); setField("all"); setPage(0); }}>
+            <option value="all">{text(["Tüm kapsamlar", "All scopes"])}</option>
+            <option value="university">{text(["Genel paket", "University package"])}</option>
+            <option value="programme">{text(["Programa özel", "Programme-specific"])}</option>
+          </select>
+          <select aria-label={text(["Bilgi alanı", "Information field"])} className={selectClass} value={field}
+            onChange={event => { setField(event.target.value as typeof field); setPage(0); }}>
+            <option value="all">{text(["Tüm bilgi alanları", "All information fields"])}</option>
+            {[...new Set(scoped.map(change => change.field))].map(key =>
+              <option key={key} value={key}>{partnerIntakeFieldTitle(key, tr)}</option>)}
+          </select>
+        </div>
       </div>
     </div>
     {visible.length ? <div className="space-y-3">
-      {visible.map((change, index) => <ChangeCard key={`${change.field}-${change.target}-${change.level ?? ""}-${index}`}
-        change={change} programmes={programmes} text={text} tr={tr} edit={edit} />)}
+      {visible.slice(start, start + pageSize).map((change, index) => <ChangeCard key={`${change.field}-${change.target}-${change.programmeId ?? ""}-${change.level ?? ""}-${start + index}`}
+        change={change} programmes={programmes} proposal={change.programmeId ? proposalById.get(change.programmeId) : undefined}
+        text={text} tr={tr} edit={edit} />)}
+      {lastPage > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span role="status">{start + 1}–{Math.min(start + pageSize, visible.length)} / {visible.length}</span>
+        <div className="flex gap-2">
+          <Button type="button" size="sm" variant="outline" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>{text(["Önceki", "Previous"])}</Button>
+          <Button type="button" size="sm" variant="outline" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>{text(["Sonraki", "Next"])}</Button>
+        </div>
+      </div>}
     </div> : <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed bg-muted/20 p-4 text-sm">
       <p className="flex-1">{text(["Bu filtrelere uyan değişiklik yok.", "No changes match these filters."])}</p>
-      {preview.changes.length > 0 && <Button type="button" size="sm" variant="outline" onClick={() => { setStatus("all"); setField("all"); }}>
+      {preview.changes.length > 0 && <Button type="button" size="sm" variant="outline" onClick={() => { setStatus("all"); setField("all"); setScope("all"); setPage(0); }}>
         {text(["Tüm değişiklikleri göster", "Show all changes"])}
       </Button>}
     </div>}
@@ -378,6 +403,7 @@ export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage
   const client = useQueryClient();
   const text: Copy = pair => pair[tr ? 0 : 1];
   const title = text(["Katalog eşleşmeleri", "Catalogue matches"]);
+  const initialTab = new URLSearchParams(window.location.search).get("tab");
   const query = useQuery({
     queryKey: [path, "catalog-preview", revision],
     queryFn: async (): Promise<Preview> => {
@@ -434,12 +460,15 @@ export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage
         <p className="text-sm text-destructive">{text(["Önizleme yüklenemedi.", "The preview could not be loaded."])}</p>
         <Button size="sm" variant="outline" onClick={() => void query.refetch()}>{text(["Tekrar dene", "Try again"])}</Button>
       </div>}
-      {preview && <Tabs defaultValue={new URLSearchParams(window.location.search).get("tab") === "changes" ? "changes" : "options"}
+      {preview && <Tabs defaultValue={initialTab === "changes" || initialTab === "programmes" ? initialTab : "options"}
         className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="shrink-0 border-b bg-background px-4 py-2.5 sm:px-6">
-          <TabsList className="grid h-auto w-full max-w-lg grid-cols-2 gap-1">
+          <TabsList className="grid h-auto w-full max-w-2xl grid-cols-3 gap-1">
             <TabsTrigger value="options" className="min-h-9 gap-1.5 whitespace-normal px-1.5 text-xs sm:text-sm">
               <ListChecks className="hidden size-4 shrink-0 sm:block" aria-hidden="true" />{text(["Eşleştirme", "Option matches"])}
+            </TabsTrigger>
+            <TabsTrigger value="programmes" className="min-h-9 gap-1.5 whitespace-normal px-1.5 text-xs sm:text-sm">
+              <BookOpen className="hidden size-4 shrink-0 sm:block" aria-hidden="true" />{text(["Program önerileri", "Programme proposals"])}
             </TabsTrigger>
             <TabsTrigger value="changes" className="min-h-9 gap-1.5 whitespace-normal px-1.5 text-xs sm:text-sm">
               <GitCompareArrows className="hidden size-4 shrink-0 sm:block" aria-hidden="true" />{text(["Değişiklik önizlemesi", "Change preview"])}
@@ -449,7 +478,12 @@ export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage
         <TabsContent value="options" forceMount className={scrollPane}>
           <CatalogueSelections selections={preview.selections} programmes={view.programs ?? []} tr={tr} text={text} edit={edit} />
         </TabsContent>
-        <TabsContent value="changes" forceMount className={scrollPane}><RecordPreview preview={preview} text={text} tr={tr} edit={edit} /></TabsContent>
+        <TabsContent value="programmes" forceMount className={scrollPane}>
+          <PartnerProgrammeList view={view} preview={preview} tr={tr} edit={edit ? (row, field) => edit({ mode: "programme", row, field }) : undefined} />
+        </TabsContent>
+        <TabsContent value="changes" forceMount className={scrollPane}>
+          <RecordPreview preview={preview} proposals={view.programs ?? []} text={text} tr={tr} edit={edit} />
+        </TabsContent>
       </Tabs>}
       <footer className="mt-auto flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-background px-4 py-2.5 sm:px-6">
         <div className="min-w-0 flex-1 text-xs text-muted-foreground">

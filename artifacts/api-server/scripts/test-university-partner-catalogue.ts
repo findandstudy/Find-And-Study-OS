@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import XLSX from "xlsx";
 import { ACADEMIC_EXAM_DEFAULTS, EXAM_DEFAULTS, academicExamRule, examRule } from "@workspace/api-zod/exams";
-import { partnerCatalogueReviewInput, type PartnerCatalogue, type PartnerIntakeDetails, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
+import { partnerCatalogueReviewInput, programmePolicyMode, type PartnerCatalogue, type PartnerIntakeDetails, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
 import { linkPartnerCatalogueOption, normalizePartnerCatalogueDetails, partnerCatalogueMappingRows, partnerCatalogueProgramRows, partnerCatalogueSelections,
   validPartnerCatalogueDetails, viewWithPartnerCatalogue } from "../src/lib/universityPartnerCatalogue";
 import { partnerCatalogueWorksheet, projectPartnerPrograms, readPartnerCatalogueWorksheet, readPartnerProgramSheets } from "../src/lib/universityPartnerPrograms";
-import { catalogueReviewDefinition, editPartnerCatalogueAnswer, linkCatalogueReviewRow, linkedPartnerCatalogueAnswer, sharedPartnerCategories } from "../src/lib/universityPartnerCatalogueEdit";
+import { catalogueReviewDefinition, editPartnerCatalogueAnswer, editPartnerProgrammePolicy, linkCatalogueReviewRow, linkedPartnerCatalogueAnswer,
+  linkProgrammePolicyCatalogueRow, programmeReviewValue, sharedPartnerCategories } from "../src/lib/universityPartnerCatalogueEdit";
 import { partnerIntakeKey, partnerIntakeReviewKey, partnerIntakeVersion, partnerIntakeView } from "../src/lib/universityPartnerIntake";
 
 const doc = { id: 801, value: "placement_checklist_example", label: "Placement checklist" };
@@ -32,6 +33,62 @@ const selections: PartnerIntakeDetails = {
   languageExams: { exams: [{ exam: toefl.value, name: toefl.label, optionId: toefl.id, minimum: "72", sectionScores: "" }],
     notRequired: false, conditional: "" },
 };
+
+test("programme policies isolate review changes and keep shared defaults and source values intact", () => {
+  const medical = id + ":0:2";
+  const nursing = id + ":0:3";
+  const submitted: PartnerIntakeView = {
+    ...view,
+    programs: [
+      { id: medical, values: { name: "Medicine", degree: "Bachelor", language: "English", applicationFee: "75", currency: "EUR" }, issues: [] },
+      { id: nursing, values: { name: "Nursing", degree: "Bachelor", language: "English" }, issues: [] },
+    ],
+    details: { fees: { applicationFee: { rows: [{ title: "All applicants", amount: "50", currency: "EUR", due: "" }], none: false } } },
+  };
+  const fee = { none: false, rows: [{ title: "EU", amount: "60", currency: "EUR", due: "At submission" },
+    { title: "Non-EU", amount: "100", currency: "EUR", due: "At submission" }] };
+  const request = partnerCatalogueReviewInput.parse({ revision: 2, id: medical, action: "programme-policy", field: "applicationFee",
+    change: { mode: "override", values: { applicationFee: fee } } });
+  assert.equal(request.action, "programme-policy");
+  const programmePolicies = editPartnerProgrammePolicy(submitted, catalogue, medical, "applicationFee", request.change);
+  assert.deepEqual(programmePolicies?.[medical].overrides.applicationFee?.rows.map(row => [row.amount, row.currencyOptionId]), [["60", 3], ["100", 3]]);
+  const edited = { ...submitted, programmePolicies: programmePolicies ?? undefined };
+  assert.equal(programmePolicyMode(edited, submitted.programs![0], "applicationFee"), "override");
+  assert.equal(programmePolicyMode(edited, submitted.programs![1], "applicationFee"), "inherit");
+  assert.equal(edited.details?.fees?.applicationFee?.rows[0].amount, "50");
+  assert.equal(submitted.programs![0].values.applicationFee, "75");
+  assert.equal(editPartnerProgrammePolicy(edited, catalogue, id + ":0:99", "applicationFee", request.change), null);
+  assert.equal(editPartnerProgrammePolicy(edited, catalogue, medical, "deposit", request.change), null);
+  assert.equal(editPartnerProgrammePolicy(edited, catalogue, medical, "applicationFee", {
+    mode: "override", values: { applicationFee: { rows: [], none: false } },
+  }), null);
+  assert.equal(editPartnerProgrammePolicy(edited, catalogue, medical, "languageScores", {
+    mode: "override", values: { languageScores: { ...selections.languageExams!, exams: [
+      { ...selections.languageExams!.exams[0], minimum: "121" },
+    ] } },
+  }), null);
+  const required = editPartnerProgrammePolicy(edited, catalogue, medical, "requiredDocuments", { mode: "override",
+    values: { requiredDocuments: { none: false, documents: [{ name: doc.label, optionId: doc.id }], notes: "" } } });
+  assert.equal(required?.[medical].overrides.requiredDocuments?.documents[0].code, doc.value);
+  assert.equal(required?.[medical].overrides.applicationFee?.rows.length, 2);
+  const alternate = { id: 802, value: "programme_credential_check", label: "Programme credential check" };
+  const extended = { ...catalogue, documents: [...catalogue.documents, alternate] };
+  const scoped = { ...submitted, programmePolicies: required! };
+  const row = partnerCatalogueSelections(scoped, extended).find(row => row.programmeId === medical && row.field === "requiredDocuments")!;
+  assert.match(row.key!, /^programme-policy:/);
+  const linked = linkProgrammePolicyCatalogueRow(scoped, extended, row, [alternate.id]);
+  assert.equal(linked?.[medical].overrides.requiredDocuments?.documents[0].optionId, alternate.id);
+  assert.equal(linked?.[nursing], undefined);
+  assert.equal(linkProgrammePolicyCatalogueRow(scoped, extended, { ...row, programmeId: nursing }, [alternate.id]), null);
+
+  const inherit = editPartnerProgrammePolicy(edited, catalogue, medical, "applicationFee", { mode: "inherit" });
+  assert.equal(programmePolicyMode({ ...submitted, programmePolicies: inherit! }, submitted.programs![0], "applicationFee"), "inherit");
+  const restored = editPartnerProgrammePolicy({ ...submitted, programmePolicies: inherit! }, catalogue, medical, "applicationFee", { mode: "source" });
+  assert.equal(programmePolicyMode({ ...submitted, programmePolicies: restored! }, submitted.programs![0], "applicationFee"), "source");
+  const identity = { name: "Medicine", degree: "Bachelor", language: "English", intakes: "", tuitionFee: "5000" };
+  assert.equal(programmeReviewValue(submitted, medical, { ...identity, discountedFee: "5500" }), null);
+  assert.equal(programmeReviewValue(submitted, medical, { ...identity, discountedFee: "4000" })?.success, true);
+});
 
 test("AI, workbook and selected inputs resolve identical live catalogue references while ambiguous exams stay open", () => {
   const ai = viewWithPartnerCatalogue({ ...view, suggestedDocuments: [{ ...source, scope: "bachelor", name: doc.label }],

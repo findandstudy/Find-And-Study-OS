@@ -1,12 +1,15 @@
 import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
 import {
-  catalogueExam, catalogueGrade, catalogueText, partnerDocumentLevel, partnerFeeField, partnerIntakeDetails, partnerIntakeValue,
-  partnerProgramCatalogue, partnerProgramEdit, partnerReviewFields, partnerStudyLevel,
+  catalogueExam, catalogueGrade, catalogueText, partnerCatalogueLevel, partnerDetailsComplete, partnerDocumentLevel, partnerFeeField,
+  partnerIntakeDetails, partnerIntakeValue, partnerProgramCatalogue, partnerProgramEdit, partnerProgrammePolicies,
+  partnerReviewFields, partnerStudyLevel, programmePolicyDetails, programmePolicyFromDetails,
   type PartnerCatalogue, type PartnerCatalogueDefinition, type PartnerCatalogueSelection,
-  type PartnerIntakeDetails, type PartnerIntakeField, type PartnerIntakeView, type PartnerProgramEdit,
+  type PartnerIntakeDetails, type PartnerIntakeField, type PartnerIntakeView, type PartnerProgramEdit, type PartnerProgrammePolicies,
+  type PartnerProgrammePolicyChange,
 } from "@workspace/api-zod/university-partner-intake";
 import { isSafeDocKey } from "./docCatalog";
 import type { CatalogOptionCategory } from "./catalogOptionWrites";
+import { normalizePartnerCatalogueDetails, validPartnerCatalogueDetails } from "./universityPartnerCatalogue";
 
 export const sharedPartnerCategories = {
   academicExams: "academic_exams", exams: "exams", grades: "grading_systems",
@@ -39,10 +42,42 @@ export function catalogueReviewDefinition(category: keyof typeof sharedPartnerCa
 }
 
 export function programmeReviewValue(view: PartnerIntakeView, id: string, values: PartnerProgramEdit) {
-  if (!view.programs?.some(row => row.id === id) || !values.name ||
+  const programme = view.programs?.find(row => row.id === id);
+  if (!programme || !values.name ||
     values.currency && !normalizeCatalogCurrency(values.currency)) return null;
+  const tuition = values.tuitionFee ?? programme.values.tuitionFee;
+  const discount = values.discountedFee ?? programme.values.discountedFee;
+  if ((values.tuitionFee !== undefined || values.discountedFee !== undefined) && tuition && discount &&
+    Number(discount.replace(",", ".")) > Number(tuition.replace(",", "."))) return null;
   const { programEdits } = view.details ?? {};
   return partnerIntakeDetails.safeParse({ ...view.details, programEdits: { ...programEdits, [id]: values } });
+}
+
+export function editPartnerProgrammePolicy(
+  view: PartnerIntakeView, catalogue: PartnerCatalogue, id: string, field: PartnerIntakeField, change: PartnerProgrammePolicyChange,
+): PartnerProgrammePolicies | null {
+  const programme = view.programs?.find(row => row.id === id);
+  if (!programme) return null;
+  const policies = { ...view.programmePolicies };
+  const previous = policies[id];
+  const overrides = { ...previous?.overrides };
+  const inherit = new Set(previous?.inherit);
+  inherit.delete(field);
+  delete overrides[field];
+  if (change.mode === "inherit") inherit.add(field);
+  if (change.mode === "override") {
+    if (Object.keys(change.values).some(key => key !== field) || change.values[field] === undefined ||
+      change.values.requiredDocuments?.none && change.values.requiredDocuments.documents.length) return null;
+    const level = partnerCatalogueLevel(programme.values.degree) ?? "bachelor";
+    const details = normalizePartnerCatalogueDetails(programmePolicyDetails(change.values, field, level), catalogue);
+    const prior = programmePolicyDetails(previous?.overrides ?? {}, field, level);
+    if (!partnerDetailsComplete(details, field) || !validPartnerCatalogueDetails(details, catalogue, prior, true)) return null;
+    Object.assign(overrides, field === "process" || field === "refunds" ? change.values : programmePolicyFromDetails(details, field, level));
+  }
+  if (inherit.size || Object.keys(overrides).length) policies[id] = { overrides, inherit: [...inherit] };
+  else delete policies[id];
+  const parsed = partnerProgrammePolicies.safeParse(policies);
+  return parsed.success ? parsed.data : null;
 }
 
 export function editPartnerCatalogueAnswer(previous: PartnerIntakeDetails, field: PartnerIntakeField, patch: PartnerIntakeDetails) {
@@ -55,6 +90,23 @@ export function editPartnerCatalogueAnswer(previous: PartnerIntakeDetails, field
     return { ...previous, fees: { ...previous.fees, [field]: fee } };
   }
   return { ...previous, ...patch };
+}
+
+export function linkProgrammePolicyCatalogueRow(view: PartnerIntakeView, catalogue: PartnerCatalogue,
+  row: PartnerCatalogueSelection, optionIds: number[]) {
+  const { field, programmeId, key } = row;
+  const programme = view.programs?.find(item => item.id === programmeId);
+  if (!programme || field === "programme" || !key) return null;
+  const prefix = `programme-policy:${programme.id}:`;
+  const policy = view.programmePolicies?.[programme.id];
+  if (!key.startsWith(prefix) || policy?.overrides[field] === undefined) return null;
+  const level = partnerCatalogueLevel(programme.values.degree) ?? "bachelor";
+  const scoped = programmePolicyDetails(policy.overrides, field, level);
+  const updated = linkCatalogueReviewRow({ answers: {}, findings: {}, documents: [], submittedAt: view.submittedAt, details: scoped },
+    catalogue, { ...row, key: key.slice(prefix.length) }, optionIds);
+  return updated ? editPartnerProgrammePolicy(view, catalogue, programme.id, field, {
+    mode: "override", values: programmePolicyFromDetails(updated, field, level),
+  }) : null;
 }
 
 export function linkCatalogueReviewRow(

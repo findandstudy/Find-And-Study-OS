@@ -314,13 +314,25 @@ try {
       ...catalogueExam, updatedAt: "2026-12-09T14:00:00.000Z", rule: { schemaVersion: 1, code: "IELTS_ACADEMIC", kind: "numeric",
         min: 0, max: 9, step: .5, inputMode: "select", sourceUrl: "https://example.org/ielts", checkedAt: "2026-12-09" },
     }];
-    const staffIntake = { submittedAt, documents: [], answers: { process: "Submitted workflow" }, findings: {} };
+    const medicalId = "33b09051-1b9b-4e4f-99fe-cf0c12345678:0:2";
+    const nursingId = "33b09051-1b9b-4e4f-99fe-cf0c12345678:0:3";
+    const staffIntake = {
+      submittedAt, documents: [], answers: { process: "Submitted workflow" }, findings: {},
+      programs: [
+        { id: medicalId, issues: [], values: { name: "Medicine", degree: "Bachelor", language: "English", intakes: "Autumn",
+          tuitionFee: "4500", discountedFee: "4100", currency: "EUR", applicationFee: "70" } },
+        { id: nursingId, issues: [], values: { name: "Nursing", degree: "Bachelor", language: "English", intakes: "Spring" } },
+      ],
+      details: { fees: { applicationFee: { none: false, rows: [{ title: "All applicants", amount: "50", currency: "EUR", due: "" }] } } },
+      programmePolicies: {},
+    };
     const intakeOptions = ["Spring", "Autumn"].map((label, index) => ({
       id: 71 + index, label, value: label, updatedAt: "2026-12-09T14:00:00.000Z",
     }));
     const cataloguePreview = {
       university: university.name, academicYear: 2029, revision: 5, published: false, reviewed: false,
-      documentEvidenceOnly: false, programs: [], packagePrograms: { matched: 0, unresolved: 0 },
+      documentEvidenceOnly: false, programs: [{ id: 100, name: "Medicine", degree: "Bachelor", language: "English" }],
+      packagePrograms: { matched: 1, unresolved: 1 }, programmeMatches: { [medicalId]: 100 },
       selections: [
         { field: "languageScores", category: "exams", value: "IELTS Academic · 6.5", key: "exams:0", options: [catalogueExam] },
         { field: "languageScores", category: "exams", value: "External exam · 70", key: "exams:1", suppliedName: "External exam", options: [] },
@@ -329,12 +341,15 @@ try {
       ],
       changes: [{ field: "process", target: "universityProcess", status: "proposed", current: [{ values: ["Current workflow"] }],
         proposed: ["Submitted workflow"], sources: ["Admissions policy.pdf"], reasons: [] },
-      { field: "calendar", target: "universityCalendar", status: "missing", current: [], proposed: [], sources: [], reasons: ["calendarDetails"] }],
-      review: { catalogue: { exams: catalogueOptions, intake: intakeOptions }, countries: [], originalAnswers: { process: "Submitted workflow" } },
+      { field: "calendar", target: "universityCalendar", status: "missing", current: [], proposed: [], sources: [], reasons: ["calendarDetails"] },
+      { field: "applicationFee", target: "programFees", programmeId: medicalId, label: "Medicine", status: "review",
+        current: [{ values: ["70 EUR"], programIds: [100] }], proposed: ["70 EUR"], sources: [], reasons: ["programException"] }],
+      review: { catalogue: { ...catalogue, exams: catalogueOptions, intake: intakeOptions }, countries: [], originalAnswers: { process: "Submitted workflow" } },
     };
     let previewReads = 0;
     let approvalWrites = 0;
     const reviewActions = [];
+    const policyActions = [];
     await admin.route("**/*", async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -366,6 +381,17 @@ try {
           assert.equal(input.field, "process");
           staffIntake.answers.process = input.value;
           cataloguePreview.changes[0].proposed = [input.value];
+        } else if (input.action === "programme-policy") {
+          assert.equal(input.id, medicalId);
+          assert.equal(input.change.mode, "override");
+          const policy = staffIntake.programmePolicies[input.id] ?? { overrides: {}, inherit: [] };
+          staffIntake.programmePolicies[input.id] = policy;
+          Object.assign(policy.overrides, input.change.values);
+          policyActions.push(input.field);
+          if (input.field === "applicationFee") cataloguePreview.changes[2].proposed =
+            input.change.values.applicationFee.rows.map(row => `${row.title} · ${row.amount} ${row.currency}`);
+          cataloguePreview.revision++;
+          return route.fulfill({ json: { revision: cataloguePreview.revision } });
         }
         cataloguePreview.revision++;
         return route.fulfill({ status: 204 });
@@ -475,10 +501,53 @@ try {
     await answer.getByRole("button", { name: tr ? "Paket değerini kaydet" : "Save package value", exact: true }).click();
     await answer.waitFor({ state: "hidden" });
     await dialog.getByText("Reviewed workflow", { exact: true }).waitFor();
+    const programmeTab = dialog.getByRole("tab", { name: tr ? "Program önerileri" : "Programme proposals", exact: true });
+    await programmeTab.click();
+    const programmeSearch = dialog.getByRole("searchbox", { name: tr ? "Program önerilerini ara" : "Search programme proposals" });
+    await programmeSearch.fill("Medicine");
+    assert.equal(await dialog.getByRole("heading", { name: "Nursing", exact: true }).count(), 0);
+    await dialog.getByRole("button", { name: tr ? "Medicine programını düzenle" : "Edit programme Medicine", exact: true }).click();
+    const programmeEditor = editor(tr ? "Program önerisini düzenle" : "Edit programme proposal");
+    assert.equal(await programmeEditor.getByLabel(tr ? "İndirimli öğrenim ücreti" : "Discounted tuition", { exact: true }).inputValue(), "4100");
+    await programmeEditor.getByRole("tab", { name: tr ? "Ücretler ve iade" : "Fees and refunds", exact: true }).click();
+    await programmeEditor.getByText("All applicants · 50 EUR", { exact: true }).waitFor();
+    await programmeEditor.getByText("70 EUR", { exact: true }).waitFor();
+    const addProgrammeValue = programmeEditor.getByRole("button", { name: tr ? "Programa özel değer gir" : "Set programme value", exact: true });
+    const saveProgrammeValue = programmeEditor.getByRole("button", { name: tr ? "Program değerini kaydet" : "Save programme value", exact: true });
+    await addProgrammeValue.click();
+    await programmeEditor.getByLabel(copy("partnerIntake.feeTitle"), { exact: true }).fill("Non-EU applicants");
+    await programmeEditor.getByLabel(copy("financePage.amount"), { exact: true }).fill("110");
+    await saveProgrammeValue.click();
+    await programmeEditor.getByText("Non-EU applicants · 110 EUR", { exact: true }).waitFor();
+    await programmeEditor.getByRole("button", { name: tr ? /^Depozito/ : /^Deposit/ }).click();
+    await addProgrammeValue.click();
+    await programmeEditor.getByRole("checkbox", { name: copy("partnerIntake.noFee"), exact: true }).check();
+    await saveProgrammeValue.click();
+    await programmeEditor.getByText(tr ? "Ücret yok" : "No fee", { exact: true }).waitFor();
+    await programmeEditor.getByRole("tab", { name: tr ? "Kabul ve takvim" : "Admissions and intake", exact: true }).click();
+    await programmeEditor.getByRole("button", { name: tr ? "Gerekli belgeler" : "Required documents", exact: true }).click();
+    await addProgrammeValue.click();
+    await programmeEditor.getByRole("checkbox", { name: "Passport", exact: true }).check();
+    await saveProgrammeValue.click();
+    await programmeEditor.getByText("Passport", { exact: true }).first().waitFor();
+    await programmeEditor.getByRole("button", { name: tr ? "Düzenlemeyi kapat" : "Close editor", exact: true }).click();
+    await programmeEditor.waitFor({ state: "hidden" });
+    await programmeSearch.fill("");
+    const nursing = dialog.getByRole("listitem").filter({ has: admin.getByRole("heading", { name: "Nursing", exact: true }) });
+    await nursing.getByText(tr ? "Üniversitenin genel kabul ve ücret kurallarını kullanır." : "Uses the university’s general admissions and fees.", { exact: true }).waitFor();
+    assert.equal(staffIntake.programmePolicies[nursingId], undefined);
+    await previewTab.click();
+    const medicineChange = dialog.locator("section").filter({ has: admin.getByRole("heading", { name: /Medicine$/ }) });
+    await medicineChange.getByText("Non-EU applicants · 110 EUR", { exact: true }).waitFor();
+    await medicineChange.getByRole("button", { name: tr ? "Program değerini düzenle" : "Edit programme value", exact: true }).click();
+    assert.equal(await programmeEditor.getByRole("tab", { name: tr ? "Ücretler ve iade" : "Fees and refunds", exact: true }).getAttribute("aria-selected"), "true");
+    await programmeEditor.getByText("Medicine", { exact: true }).waitFor();
+    await programmeEditor.getByRole("button", { name: tr ? "Düzenlemeyi kapat" : "Close editor", exact: true }).click();
     assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
     assert.ok(previewReads >= 5);
     assert.equal(approvalWrites, 0);
-    assert.deepEqual(reviewActions, ["create", "update", "link", "answer"]);
+    assert.deepEqual(policyActions, ["applicationFee", "deposit", "requiredDocuments"]);
+    assert.deepEqual(reviewActions, ["create", "update", "link", "answer", ...policyActions.map(() => "programme-policy")]);
     console.log(JSON.stringify({ locale, width, adminPreviewBeforeApproval: true, matchingQueue: true, changeFilters: true,
       menuChoices: 2, previewReads, reviewActions, approvalWrites }));
     await admin.close();
