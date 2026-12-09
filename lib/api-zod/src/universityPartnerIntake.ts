@@ -96,7 +96,10 @@ export const partnerAcademicExam = z.strictObject({
   optionId: catalogId.optional(),
   original: z.string().trim().max(100).optional(),
 });
-export const partnerAcademicExams = z.strictObject({ exams: z.array(partnerAcademicExam).max(16), notRequired: z.boolean() });
+export const partnerAcademicExams = z.strictObject({
+  exams: z.array(partnerAcademicExam).max(16), notRequired: z.boolean(),
+  requirement: z.enum(["optional", "one_of", "all"]).optional(),
+});
 export const partnerLanguageExam = partnerAcademicExam.extend({
   exam: z.string().trim().max(100),
   sectionScores: z.string().trim().max(130),
@@ -162,12 +165,38 @@ export const partnerProgrammePolicyValues = z.strictObject({
   calendar: z.array(partnerCalendarRow).max(partnerCalendarLimit),
   excludedNationalities: partnerNationalitySelection,
 }).partial();
-export const partnerProgrammePolicies = z.record(programRowId, z.strictObject({
+const programmePolicyScope = z.strictObject({
   overrides: partnerProgrammePolicyValues,
   inherit: z.array(partnerIntakeField).max(partnerIntakeFields.length),
+});
+const periodPolicyKey = z.string().regex(/^[1-9]\d{0,9}$/);
+export const partnerProgrammePolicies = z.record(programRowId, programmePolicyScope.extend({
+  periods: z.record(periodPolicyKey, programmePolicyScope).refine(value => Object.keys(value).length <= partnerCalendarLimit).optional(),
 })).refine(value => Object.keys(value).length <= 750);
 export type PartnerProgrammePolicyValues = z.infer<typeof partnerProgrammePolicyValues>;
 export type PartnerProgrammePolicies = z.infer<typeof partnerProgrammePolicies>;
+export const programmeAdmissionFields = ["requiredDocuments", "minimumGrade", "academicExams", "languageScores", "excludedNationalities", "ageLimit"] as const;
+export const programmeAdmissionField = z.enum(programmeAdmissionFields);
+export const programmeAdmissionValues = partnerProgrammePolicyValues.pick({
+  requiredDocuments: true, minimumGrade: true, academicExams: true, languageScores: true, excludedNationalities: true, ageLimit: true,
+});
+const publishedProgrammeRules = z.strictObject({
+  values: programmeAdmissionValues,
+  review: z.array(programmeAdmissionField).max(programmeAdmissionFields.length),
+});
+export const publishedProgrammeAdmissionSource = "partner-intake-programme-admission";
+export const publishedProgrammeAdmissionKey = (programId: number) => `_publishedProgrammeAdmission:${programId}`;
+export const publishedProgrammeAdmission = z.strictObject({
+  schemaVersion: z.literal(1), universityId: catalogId, programId: catalogId,
+  academicYear: z.number().int().min(2000).max(2200), revision: z.number().int().positive(),
+  publishedAt: z.iso.datetime(),
+  general: publishedProgrammeRules,
+  periods: z.array(publishedProgrammeRules.extend({
+    id: catalogId, term: z.string().trim().min(1).max(70), campus: z.string().trim().max(120).nullable(),
+  })).max(partnerCalendarLimit),
+});
+export type PublishedProgrammeAdmission = z.infer<typeof publishedProgrammeAdmission>;
+export type PublishedProgrammeRules = z.infer<typeof publishedProgrammeRules>;
 const programmePolicyChange = z.discriminatedUnion("mode", [
   z.strictObject({ mode: z.literal("override"), values: partnerProgrammePolicyValues }),
   z.strictObject({ mode: z.literal("inherit") }),
@@ -204,7 +233,8 @@ export const partnerCatalogueReviewInput = z.discriminatedUnion("action", [
   z.strictObject({ ...catalogReviewBase, action: z.literal("answer"), field: partnerIntakeField,
     value: partnerIntakeValue, details: partnerIntakeDetails }),
   z.strictObject({ ...catalogReviewBase, action: z.literal("programme"), id: programRowId, values: partnerProgramEdit }),
-  z.strictObject({ ...catalogReviewBase, action: z.literal("programme-policy"), id: programRowId, field: partnerIntakeField, change: programmePolicyChange }),
+  z.strictObject({ ...catalogReviewBase, action: z.literal("programme-policy"), id: programRowId, field: partnerIntakeField,
+    periodId: catalogId.optional(), change: programmePolicyChange }),
 ]);
 export type PartnerCatalogueReviewAction = z.infer<typeof partnerCatalogueReviewInput> extends infer T
   ? T extends { revision: number } ? Omit<T, "revision"> : never : never;
@@ -368,6 +398,7 @@ export type PartnerIntakeView = {
   reviewedAt?: string;
   staffReviewedFields?: PartnerIntakeField[];
   programmePolicies?: PartnerProgrammePolicies;
+  programmePeriods?: { id: number; term: string; campus?: string | null }[];
 };
 
 export type PartnerCatalogField = PartnerIntakeField;
@@ -383,6 +414,7 @@ export type PartnerCatalogChange = {
   level?: PartnerDocumentLevel;
   label?: string;
   programmeId?: string;
+  programmePeriodId?: number;
   programmeMode?: "override" | "source" | "inherit";
   current: { values: string[]; programIds?: number[] }[];
   proposed: string[];

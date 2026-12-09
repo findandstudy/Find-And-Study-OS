@@ -1047,7 +1047,9 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
 
   if (!program) { res.status(404).json({ error: "Program not found" }); return; }
 
-  const eligibilityPreview = await assessStudentApplicationEligibility(student.id, program.id);
+  const currentYear = await getCurrentSeason();
+  const admissionScope = { academicYear: currentYear };
+  const eligibilityPreview = await assessStudentApplicationEligibility(student.id, program.id, undefined, false, undefined, admissionScope);
   assertReviewableApplicationIntent(eligibilityPreview.assessment);
 
   const docStatus = await checkMandatoryDocsForStudent(
@@ -1106,7 +1108,6 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     catch { res.status(422).json({ error: "Program service fee is outside the supported monetary precision", code: "PROGRAM_SERVICE_FEE_INVALID" }); return; }
   }
   const effectiveFee = program.discountedFee ?? program.tuitionFee;
-  const currentYear = await getCurrentSeason();
   const studentName = `${student.firstName || ""} ${student.lastName || ""}`.trim();
 
   // Business state and its receipts commit together. In particular, no portal
@@ -1124,7 +1125,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     if (!currentProgramSnapshot || JSON.stringify(currentProgramSnapshot) !== JSON.stringify(program)) {
       throw Object.assign(new Error("Program details changed; refresh before applying"), { status: 409 });
     }
-    const eligibility = await assessStudentApplicationEligibility(student.id, program.id, tx, true);
+    const eligibility = await assessStudentApplicationEligibility(student.id, program.id, tx, true, undefined, admissionScope);
     assertReviewableApplicationIntent(eligibility.assessment);
     // A prior failed readiness check cannot become submission-ready merely
     // because the catalogue changed between preview and this transaction.
@@ -1170,7 +1171,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
       advancedFee: program.advancedFee ?? null,
       languageFee: program.languageFee ?? null,
       currency: applicationCurrency,
-      intake: program.intakes || null,
+      intake: eligibility.program?.publishedAdmission?.term ?? (program.intakes || null),
       notes: notes || null,
     }).returning();
 

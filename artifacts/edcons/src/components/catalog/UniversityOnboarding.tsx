@@ -233,6 +233,12 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
         setError(lang === "tr" ? "Bu bilgi paketi tek seferde metin hazırlamak için çok büyük." : "This information package is too large to prepare in one request.");
       } else if (code === "ONBOARDING_INVALID_CATALOG_OPTION") {
         setError(lang === "tr" ? "Katalog seçeneğini ve puan ölçeğini kontrol edin." : "Check the catalogue option and score scale.");
+      } else if (code === "ONBOARDING_PROGRAMME_MATCH_REQUIRED") {
+        setError(lang === "tr" ? "Yayımlamadan önce özel kabul koşulu olan programların Katalog eşleşmelerini kontrol edin."
+          : "Review the catalogue matches for programmes with specific admission rules before publishing.");
+      } else if (code === "ONBOARDING_PROGRAMME_PERIOD_UNAVAILABLE") {
+        setError(lang === "tr" ? "Döneme özel koşullardan biri artık etkin olmayan bir Katalog dönemine bağlı."
+          : "An intake rule refers to a catalogue period that is no longer active.");
       } else { setError(problem(error, t)); }
     }
     finally { setBusy(false); }
@@ -415,6 +421,9 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
             (lang === "tr" ? "Genel bilgileri yayımla" : "Publish general information")}</DialogTitle></DialogHeader>
           {partnerAction === "approve" ? <p className="text-sm text-muted-foreground">{lang === "tr" ? "Bu karar onaylı Excel’i ve ayrı yayın adımını açar." : "Approval unlocks the approved workbook and the separate publication step."}</p> :
             <div className="max-h-60 space-y-3 overflow-auto text-sm">
+              <p className="text-muted-foreground">{lang === "tr" ?
+                "Eşleşen programların onaylı kabul koşulları ilgili akademik yıl ve dönem için başvuru uygunluğunda kullanılır." :
+                "Approved admission rules for matched programmes will apply to eligibility for the corresponding year and intake."}</p>
               <p className="text-muted-foreground">{data.audienceDraftEnabled ?
                 (lang === "tr" ? "Öğrenci görünümündeki başvuru süreci ve varsa depozito metni üniversite kaydına işlenir." : "This updates the university record with the student draft of the admissions process and, when available, the deposit.") :
                 (lang === "tr" ? "Başvuru süreci ve depozito açıklaması üniversite kaydına işlenir. Programları onaylı Excel ile Katalog’daki içe aktarma önizlemesinden geçirin." :

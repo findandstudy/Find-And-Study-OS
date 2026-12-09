@@ -25,6 +25,7 @@ type Change = {
   label?: string;
   programmeId?: string;
   programmeMode?: PartnerCatalogChange["programmeMode"];
+  programmePeriodId?: number;
   current: PartnerCatalogChange["current"];
   proposed: string[];
   documentIds?: Evidence[];
@@ -45,6 +46,31 @@ const identity = (name: string | null | undefined, degree: string | null | undef
   const parts = [literal(name), levelOf(degree) ?? literal(degree), literal(language)];
   return parts.every(Boolean) ? JSON.stringify(parts) : null;
 };
+type ProgrammeIdentity = Pick<Program, "id" | "name" | "degree" | "language">;
+export function matchPartnerProgrammes<T extends ProgrammeIdentity>(view: PartnerIntakeView, programs: T[], evidenceOnly = false) {
+  const readable = new Set(view.documents.filter(file => file.state === "read").map(file => file.id));
+  const approved = new Set(view.details?.approvedProgramIds);
+  const extracted = (view.programs ?? []).filter(row => readable.has(row.id.split(":")[0]));
+  const current = new Map<string, T[]>();
+  const occurrences = new Map<string, number>();
+  for (const program of programs) {
+    const key = identity(program.name, program.degree, program.language);
+    if (key) current.set(key, [...(current.get(key) ?? []), program]);
+  }
+  for (const row of extracted) {
+    const key = identity(row.values.name, row.values.degree, row.values.language);
+    if (key) occurrences.set(key, (occurrences.get(key) ?? 0) + 1);
+  }
+  const matches = new Map<string, T>();
+  for (const row of extracted) {
+    if ((!evidenceOnly && !approved.has(row.id) && !view.programmePolicies?.[row.id]) ||
+      row.issues.some(issue => issue === "identity" || issue === "duplicate")) continue;
+    const key = identity(row.values.name, row.values.degree, row.values.language);
+    const records = key && occurrences.get(key) === 1 && current.get(key);
+    if (records && records.length === 1) matches.set(row.id, records[0]);
+  }
+  return { extracted, matches };
+}
 const compact = (values: (string | null | undefined)[]) => [...new Set(values.filter((value): value is string => Boolean(value?.trim())))];
 const feeColumn = { applicationFee: "applicationFee", enrollmentFee: "enrollmentFee", deposit: "depositFee" } as const;
 const programmeDestinations: Record<PartnerCatalogField, PartnerCatalogTarget> = {
@@ -116,25 +142,7 @@ export function previewPartnerCatalog(input: {
     },
   };
   const read = new Map(view.documents.filter(file => file.state === "read").map(file => [file.id, file.name]));
-  const approvedPrograms = new Set(submitted?.approvedProgramIds ?? []);
-  const extractedPrograms = (view.programs ?? []).filter(row => read.has(row.id.split(":")[0]));
-  const catalogueIdentities = new Map<string, Program[]>();
-  for (const program of programs) {
-    const id = identity(program.name, program.degree, program.language);
-    if (id) catalogueIdentities.set(id, [...(catalogueIdentities.get(id) ?? []), program]);
-  }
-  const matched = new Map<string, Program>();
-  const extractedIdentities = new Map<string, number>();
-  for (const row of extractedPrograms) {
-    const id = identity(row.values.name, row.values.degree, row.values.language);
-    if (id) extractedIdentities.set(id, (extractedIdentities.get(id) ?? 0) + 1);
-  }
-  for (const row of extractedPrograms) {
-    if ((!documentEvidenceOnly && !approvedPrograms.has(row.id)) || row.issues.some(issue => issue === "identity" || issue === "duplicate")) continue;
-    const id = identity(row.values.name, row.values.degree, row.values.language);
-    const records = id && extractedIdentities.get(id) === 1 && catalogueIdentities.get(id);
-    if (records && records.length === 1) matched.set(row.id, records[0]);
-  }
+  const { extracted: extractedPrograms, matches: matched } = matchPartnerProgrammes(view, programs, documentEvidenceOnly);
   const matchedProgramIds = new Set([...matched.values()].map(program => program.id));
   const targets = extractedPrograms.length ? programs.filter(program => matchedProgramIds.has(program.id)) : programs;
   const importedByTarget = new Map<number, PartnerProgramRow>();
@@ -365,6 +373,17 @@ export function previewPartnerCatalog(input: {
       add({ field, programmeId: row.id, programmeMode, target: programmeDestinations[field], label: row.values.name,
         current: target ? currentByProgram([target], item => currentProgrammePolicy(item, field, programDocs.get(item.id) ?? [])) : [],
         proposed, documentIds: source.length ? [{ documentId: sourceId }] : [], reasons });
+    }
+    for (const [id, scope] of Object.entries(policy?.periods ?? {})) {
+      const periodId = Number(id);
+      const period = input.catalogue?.periods.find(item => item.id === periodId);
+      for (const field of partnerIntakeFields) {
+        if (scope.overrides[field] === undefined) continue;
+        add({ field, programmeId: row.id, programmePeriodId: periodId, programmeMode: "override",
+          target: programmeDestinations[field], label: [row.values.name, period?.term, period?.campus].filter(Boolean).join(" · "),
+          current: target ? currentByProgram([target], item => currentProgrammePolicy(item, field, programDocs.get(item.id) ?? [])) : [],
+          proposed: programmePolicyLines(scope.overrides, field, input.catalogue), reasons: ["programException"] });
+      }
     }
   }
 

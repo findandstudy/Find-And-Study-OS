@@ -431,10 +431,12 @@ function ExamEditor({ props, language }: { props: Props; language: boolean }) {
   const languageConditions = language ? distinct(data.suggestedLanguageConditions ?? [], item => comparable(item.value)).map(item => item.value).join("\n") : "";
   const documentCondition = languageConditions.length <= 300 ? languageConditions : "";
   const conditional = language ? details.languageExams?.conditional ?? documentCondition : "";
+  const examRequirement = details.academicExams?.requirement;
   const patch = (exams: PartnerLanguageExam[], none: boolean, note: string): Partial<PartnerIntakeDetails> => {
     const unique = distinct(exams, examIdentity);
     return language ? { languageExams: { exams: unique, notRequired: none, conditional: note } } :
-      { academicExams: { exams: unique.map(({ sectionScores: _sections, ...exam }) => partnerAcademicExam.parse(exam)), notRequired: none } };
+      { academicExams: { exams: unique.map(({ sectionScores: _sections, ...exam }) => partnerAcademicExam.parse(exam)),
+        notRequired: none, requirement: examRequirement } };
   };
   const change = (exams: PartnerLanguageExam[]) => update(patch(exams, false, conditional));
   const notes = conditional ? text([t("universityOnboarding.conditional"), conditional]) : "";
@@ -454,6 +456,18 @@ function ExamEditor({ props, language }: { props: Props; language: boolean }) {
     </p>}
     <Choice checked={notRequired} disabled={disabled} change={none => update(patch(none ? [] : rows, none, conditional))}>{t("partnerIntake.noExam")}</Choice>
     {!notRequired && <>
+      {!language && props.programmeLevel && <Field label={locale === "tr" ? "Sınav koşulu" : "Exam requirement"}>
+        <select className={selectClass} value={examRequirement ?? ""} onChange={event => {
+          const next = patch(rows, false, "");
+          if (next.academicExams) update({ academicExams: { ...next.academicExams,
+            requirement: (event.target.value || undefined) as typeof examRequirement } });
+        }}>
+          <option value="">{locale === "tr" ? "Teyit gerekli" : "Needs confirmation"}</option>
+          <option value="optional">{locale === "tr" ? "İsteğe bağlı" : "Optional"}</option>
+          <option value="one_of">{locale === "tr" ? "Bir sınav zorunlu" : "One accepted exam required"}</option>
+          <option value="all">{locale === "tr" ? "Tüm sınavlar zorunlu" : "All listed exams required"}</option>
+        </select>
+      </Field>}
       {rows.map((row, index) => {
         const selected = options.find(option => option.id === row.optionId);
         const rule = selected?.rule;

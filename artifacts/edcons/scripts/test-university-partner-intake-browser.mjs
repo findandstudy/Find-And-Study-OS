@@ -344,7 +344,9 @@ try {
       { field: "calendar", target: "universityCalendar", status: "missing", current: [], proposed: [], sources: [], reasons: ["calendarDetails"] },
       { field: "applicationFee", target: "programFees", programmeId: medicalId, label: "Medicine", status: "review",
         current: [{ values: ["70 EUR"], programIds: [100] }], proposed: ["70 EUR"], sources: [], reasons: ["programException"] }],
-      review: { catalogue: { ...catalogue, exams: catalogueOptions, intake: intakeOptions }, countries: [], originalAnswers: { process: "Submitted workflow" } },
+      review: { catalogue: { ...catalogue, exams: catalogueOptions, intake: intakeOptions, periods: [
+        { id: 801, term: "Spring", campus: "Riga", opensOn: null, deadline: null, timeZone: "Europe/Riga" },
+      ] }, countries: [], originalAnswers: { process: "Submitted workflow" } },
     };
     let previewReads = 0;
     let approvalWrites = 0;
@@ -386,7 +388,11 @@ try {
           assert.equal(input.change.mode, "override");
           const policy = staffIntake.programmePolicies[input.id] ?? { overrides: {}, inherit: [] };
           staffIntake.programmePolicies[input.id] = policy;
-          Object.assign(policy.overrides, input.change.values);
+          if (input.periodId) {
+            assert.equal(input.periodId, 801);
+            policy.periods ??= {};
+            policy.periods[input.periodId] = { overrides: input.change.values, inherit: [] };
+          } else Object.assign(policy.overrides, input.change.values);
           policyActions.push(input.field);
           if (input.field === "applicationFee") cataloguePreview.changes[2].proposed =
             input.change.values.applicationFee.rows.map(row => `${row.title} · ${row.amount} ${row.currency}`);
@@ -530,6 +536,16 @@ try {
     await programmeEditor.getByRole("checkbox", { name: "Passport", exact: true }).check();
     await saveProgrammeValue.click();
     await programmeEditor.getByText("Passport", { exact: true }).first().waitFor();
+    const intakeRule = programmeEditor.getByRole("combobox", { name: tr ? "Kabul koşulunun dönemi" : "Admission rule intake", exact: true });
+    await intakeRule.selectOption("801");
+    await programmeEditor.getByRole("button", { name: tr ? "Diploma ve minimum not" : "Diploma and minimum grade", exact: true }).click();
+    await addProgrammeValue.click();
+    await programmeEditor.getByRole("combobox", { name: copy("universityOnboarding.diploma"), exact: true }).selectOption("high_school");
+    await programmeEditor.getByRole("combobox", { name: copy("universityOnboarding.gradeScale"), exact: true }).selectOption("51");
+    await programmeEditor.getByRole("textbox", { name: copy("universityOnboarding.minimumGrade"), exact: true }).fill("85");
+    await saveProgrammeValue.click();
+    await programmeEditor.getByText(/85 \/ 100/).first().waitFor();
+    assert.equal(staffIntake.programmePolicies[medicalId].periods[801].overrides.minimumGrade.minimum, "85");
     await programmeEditor.getByRole("button", { name: tr ? "Düzenlemeyi kapat" : "Close editor", exact: true }).click();
     await programmeEditor.waitFor({ state: "hidden" });
     await programmeSearch.fill("");
@@ -560,7 +576,7 @@ try {
     assert.equal(await programmeTab.getAttribute("aria-selected"), "true");
     assert.ok(previewReads >= 5);
     assert.equal(approvalWrites, 0);
-    assert.deepEqual(policyActions, ["applicationFee", "deposit", "requiredDocuments"]);
+    assert.deepEqual(policyActions, ["applicationFee", "deposit", "requiredDocuments", "minimumGrade"]);
     assert.deepEqual(reviewActions, ["create", "update", "link", "answer", ...policyActions.map(() => "programme-policy")]);
     console.log(JSON.stringify({ locale, width, adminPreviewBeforeApproval: true, matchingQueue: true, changeFilters: true,
       menuChoices: 2, previewReads, reviewActions, approvalWrites }));

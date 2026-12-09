@@ -2,7 +2,7 @@ import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
 import {
   catalogueExam, catalogueGrade, catalogueText, partnerCatalogueLevel, partnerDetailsComplete, partnerDocumentLevel, partnerFeeField,
   partnerIntakeDetails, partnerIntakeValue, partnerProgramCatalogue, partnerProgramEdit, partnerProgrammePolicies,
-  partnerReviewFields, partnerStudyLevel, programmePolicyDetails, programmePolicyFromDetails,
+  partnerReviewFields, partnerStudyLevel, programmeAdmissionField, programmePolicyDetails, programmePolicyFromDetails,
   type PartnerCatalogue, type PartnerCatalogueDefinition, type PartnerCatalogueSelection,
   type PartnerIntakeDetails, type PartnerIntakeField, type PartnerIntakeView, type PartnerProgramEdit, type PartnerProgrammePolicies,
   type PartnerProgrammePolicyChange,
@@ -55,16 +55,21 @@ export function programmeReviewValue(view: PartnerIntakeView, id: string, values
 
 export function editPartnerProgrammePolicy(
   view: PartnerIntakeView, catalogue: PartnerCatalogue, id: string, field: PartnerIntakeField, change: PartnerProgrammePolicyChange,
+  periodId?: number,
 ): PartnerProgrammePolicies | null {
   const programme = view.programs?.find(row => row.id === id);
   if (!programme) return null;
   const policies = { ...view.programmePolicies };
-  const previous = policies[id];
+  const general = policies[id] ?? { overrides: {}, inherit: [] };
+  const periods = { ...general.periods };
+  if (periodId !== undefined && (!programmeAdmissionField.safeParse(field).success || change.mode === "source" ||
+    (!catalogue.periods.some(period => period.id === periodId) && !(change.mode === "inherit" && periods[String(periodId)])))) return null;
+  const previous = periodId === undefined ? general : periods[String(periodId)];
   const overrides = { ...previous?.overrides };
   const inherit = new Set(previous?.inherit);
   inherit.delete(field);
   delete overrides[field];
-  if (change.mode === "inherit") inherit.add(field);
+  if (change.mode === "inherit" && periodId === undefined) inherit.add(field);
   if (change.mode === "override") {
     if (Object.keys(change.values).some(key => key !== field) || change.values[field] === undefined ||
       change.values.requiredDocuments?.none && change.values.requiredDocuments.documents.length) return null;
@@ -74,8 +79,15 @@ export function editPartnerProgrammePolicy(
     if (!partnerDetailsComplete(details, field) || !validPartnerCatalogueDetails(details, catalogue, prior, true)) return null;
     Object.assign(overrides, field === "process" || field === "refunds" ? change.values : programmePolicyFromDetails(details, field, level));
   }
-  if (inherit.size || Object.keys(overrides).length) policies[id] = { overrides, inherit: [...inherit] };
-  else delete policies[id];
+  const scope = { overrides, inherit: [...inherit] };
+  if (periodId !== undefined) {
+    if (Object.keys(overrides).length) periods[String(periodId)] = scope;
+    else delete periods[String(periodId)];
+  }
+  const next = periodId === undefined ? scope : general;
+  if (next.inherit.length || Object.keys(next.overrides).length || Object.keys(periods).length) {
+    policies[id] = { ...next, periods: Object.keys(periods).length ? periods : undefined };
+  } else delete policies[id];
   const parsed = partnerProgrammePolicies.safeParse(policies);
   return parsed.success ? parsed.data : null;
 }
@@ -94,11 +106,12 @@ export function editPartnerCatalogueAnswer(previous: PartnerIntakeDetails, field
 
 export function linkProgrammePolicyCatalogueRow(view: PartnerIntakeView, catalogue: PartnerCatalogue,
   row: PartnerCatalogueSelection, optionIds: number[]) {
-  const { field, programmeId, key } = row;
+  const { field, programmeId, key, periodId } = row;
   const programme = view.programs?.find(item => item.id === programmeId);
   if (!programme || field === "programme" || !key) return null;
-  const prefix = `programme-policy:${programme.id}:`;
-  const policy = view.programmePolicies?.[programme.id];
+  const prefix = `programme-policy:${programme.id}:${periodId === undefined ? "" : `${periodId}:`}`;
+  const general = view.programmePolicies?.[programme.id];
+  const policy = periodId === undefined ? general : general?.periods?.[String(periodId)];
   if (!key.startsWith(prefix) || policy?.overrides[field] === undefined) return null;
   const level = partnerCatalogueLevel(programme.values.degree) ?? "bachelor";
   const scoped = programmePolicyDetails(policy.overrides, field, level);
@@ -106,7 +119,7 @@ export function linkProgrammePolicyCatalogueRow(view: PartnerIntakeView, catalog
     catalogue, { ...row, key: key.slice(prefix.length) }, optionIds);
   return updated ? editPartnerProgrammePolicy(view, catalogue, programme.id, field, {
     mode: "override", values: programmePolicyFromDetails(updated, field, level),
-  }) : null;
+  }, periodId) : null;
 }
 
 export function linkCatalogueReviewRow(
@@ -173,7 +186,7 @@ export function linkCatalogueReviewRow(
       if (suggested) {
         for (const [i, { documentId: _id, ...row }] of (view.suggestedExams ?? []).entries()) exams.push(i === index ? exam : row);
       } else exams[index] = exam;
-      details.academicExams = { exams, notRequired: false };
+      details.academicExams = { exams, notRequired: false, requirement: details.academicExams?.requirement };
     } else {
       const exams = details.languageExams?.exams ?? [];
       const languageExam = { ...exam, sectionScores: "sectionScores" in source && typeof source.sectionScores === "string" ? source.sectionScores : "" };

@@ -1,9 +1,10 @@
 import { ApplicationEligibilityError } from "./applicationEligibilityErrors";
-import { and, eq, isNull, sql, or, gt, type SQL } from "drizzle-orm";
-import { db, studentsTable, studentRegistrationProfilesTable, programsTable, universitiesTable, countriesTable, catalogOptionsTable, } from "@workspace/db";
+import { and, eq, isNull, sql, or, gt, ne, type SQL } from "drizzle-orm";
+import { db, studentsTable, studentRegistrationProfilesTable, programsTable, universitiesTable, countriesTable, catalogOptionsTable, documentsTable } from "@workspace/db";
 import { applicationEligibilityAnswers, effectiveAdmissionRequirements } from "./applicationEligibilityContext";
 import { evaluateProgramEligibility, type AlternativeProgram, type EligibilityCatalogs, type ProgramEligibility } from "./programEligibility";
 import { readVerifiedStudentSat } from "./verifiedStudentSat";
+import { loadPublishedProgrammeAdmission, type ProgrammeApplicationScope } from "./publishedProgrammeAdmission";
 export { readVerifiedStudentSat, satDocumentVersion, verifiedSatDocument } from "./verifiedStudentSat";
 type ReadExecutor = Pick<typeof db, "select">;
 const boundedJson = (column: import("drizzle-orm/pg-core").AnyPgColumn, max = 8192) => sql<unknown> `CASE WHEN ${column} IS NULL THEN NULL WHEN octet_length(${column}::text) <= ${max} THEN ${column} ELSE '{"requiresReview":true}'::jsonb END`;
@@ -44,6 +45,8 @@ const programSelection = {
         language: sql<string | null>`left(${programsTable.language},81)`, field: sql<string | null>`left(${programsTable.field},161)`,
         feeType: sql<string | null>`left(${programsTable.feeType},81)`, tuitionFee: programsTable.tuitionFee,
         discountedFee: programsTable.discountedFee, currency: sql<string | null>`left(${programsTable.currency},5)`,
+        offeredIntakes: boundedText(programsTable.intakes, 190),
+        linkedPeriodId: programsTable.universityApplicationPeriodId,
         requiredEducationLevel: boundedText(programsTable.requiredEducationLevel, 80, "__review_required__"),
         minGradeValue: programsTable.minGradeValue, gradeScale: boundedText(programsTable.gradeScale, 40, "__REVIEW_REQUIRED__"),
         languageRequirements: boundedJson(programsTable.languageRequirements),
@@ -80,19 +83,22 @@ export async function readEligibilityCatalogs(executor: ReadExecutor = db, lock 
     const scoreProjection = { id: catalogOptionsTable.id, value: sql<string>`CASE WHEN octet_length(${catalogOptionsTable.value}) <= 160 THEN ${catalogOptionsTable.value} ELSE '__REVIEW_REQUIRED__' END`, isActive: catalogOptionsTable.isActive, metadata: boundedJson(catalogOptionsTable.metadata) };
     const gradeQuery = executor.select(scoreProjection).from(catalogOptionsTable).where(eq(catalogOptionsTable.category, "grading_systems")).limit(501);
     const examQuery = executor.select(scoreProjection).from(catalogOptionsTable).where(eq(catalogOptionsTable.category, "exams")).limit(501);
+    const academicExamQuery = executor.select(scoreProjection).from(catalogOptionsTable).where(eq(catalogOptionsTable.category, "academic_exams")).limit(501);
     const currencyQuery = executor.select({ value: catalogOptionsTable.value }).from(catalogOptionsTable)
         .where(and(eq(catalogOptionsTable.category, "currency"), eq(catalogOptionsTable.isActive, true))).limit(501);
     const grades = await (lock ? gradeQuery.for("share") : gradeQuery);
     const exams = await (lock ? examQuery.for("share") : examQuery);
+    const academicExams = await (lock ? academicExamQuery.for("share") : academicExamQuery);
     const currencies = await (lock ? currencyQuery.for("share") : currencyQuery);
-    if (grades.length > 500 || exams.length > 500 || currencies.length > 500)
+    if (grades.length > 500 || exams.length > 500 || academicExams.length > 500 || currencies.length > 500)
         throw new ApplicationEligibilityError("ELIGIBILITY_CATALOG_REVIEW_REQUIRED");
-    return { countries, catalogs: { grades, exams, currencies: currencies.map(x => x.value) } satisfies EligibilityCatalogs };
+    return { countries, catalogs: { grades, exams, academicExams, currencies: currencies.map(x => x.value) } satisfies EligibilityCatalogs };
 }
 /** Mutation callers use their transaction with lock=true after current auth
  * and historical idempotency replay. This read is not an authorization check.
  */
-export async function readProgramEligibilityCandidate(programId: number, executor: ReadExecutor = db, lock = false): Promise<AlternativeProgram | null> {
+export async function readProgramEligibilityCandidate(programId: number, executor: ReadExecutor = db, lock = false,
+    scope?: ProgrammeApplicationScope, now = new Date()): Promise<AlternativeProgram | null> {
     if (!Number.isSafeInteger(programId) || programId <= 0)
         return null;
     const query = executor.select(programSelection).from(programsTable)
@@ -103,12 +109,15 @@ export async function readProgramEligibilityCandidate(programId: number, executo
         || (row.program.degree?.length ?? 0) > 80 || (row.program.language?.length ?? 0) > 80
         || (row.program.feeType?.length ?? 0) > 80 || (row.institution.city?.length ?? 0) > 160)
         return null;
+    const publishedAdmission = await loadPublishedProgrammeAdmission(executor, lock, row.program.id, row.institution.id,
+        { linkedPeriodId: row.program.linkedPeriodId, offeredIntakes: row.program.offeredIntakes, scope }, now);
     return {
         id: row.program.id, name: row.program.name, degree: row.program.degree,
         language: row.program.language, field: row.program.field,
         feeType: row.program.feeType, fee: row.program.discountedFee ?? row.program.tuitionFee,
         currency: row.program.currency, universityId: row.institution.id,
         universityName: row.institution.name, country: row.institution.country, city: row.institution.city,
+        publishedAdmission,
         ...effectiveAdmissionRequirements(row.program, row.institution),
     };
 }
@@ -139,13 +148,15 @@ export async function readAlternativeEligibilityCandidates(selected: Alternative
     });
     return { candidates, limited: rows.length > 1000 };
 }
-export async function assessStudentApplicationEligibility(studentId: number, programId: number | null, executor: ReadExecutor = db, lock = false, now = new Date()) {
-    const query = executor.select({ userId: studentsTable.userId, nationality: boundedText(studentsTable.nationality, 160), gpa: boundedText(studentsTable.gpa, 160), languageScore: boundedText(studentsTable.languageScore, 160) })
+export async function assessStudentApplicationEligibility(studentId: number, programId: number | null, executor: ReadExecutor = db, lock = false,
+    now = new Date(), scope?: ProgrammeApplicationScope) {
+    const query = executor.select({ userId: studentsTable.userId, nationality: boundedText(studentsTable.nationality, 160), gpa: boundedText(studentsTable.gpa, 160),
+        languageScore: boundedText(studentsTable.languageScore, 160), dateOfBirth: boundedText(studentsTable.dateOfBirth, 20), graduationYear: studentsTable.graduationYear })
         .from(studentsTable).where(and(eq(studentsTable.id, studentId), isNull(studentsTable.deletedAt))).limit(1);
     const [person] = await (lock ? query.for("share") : query);
     if (!person)
         throw new ApplicationEligibilityError("ELIGIBILITY_STUDENT_UNAVAILABLE");
-    const program = programId == null ? null : await readProgramEligibilityCandidate(programId, executor, lock);
+    const program = programId == null ? null : await readProgramEligibilityCandidate(programId, executor, lock, scope, now);
     if (programId != null && !program)
         throw new ApplicationEligibilityError("ELIGIBILITY_PROGRAM_UNAVAILABLE");
     const declarationQuery = person.userId == null ? null : executor.select({
@@ -161,9 +172,22 @@ export async function assessStudentApplicationEligibility(studentId: number, pro
     // Alternatives can require SAT even if the selected programme has no SAT threshold.
     const sat = program ? await readVerifiedStudentSat(executor, studentId, lock) : null;
     if (sat) answers.satTotal = sat.total;
+    const published = program?.publishedAdmission?.rules?.values;
+    if (published?.ageLimit) {
+        answers.dateOfBirth = person.dateOfBirth ?? undefined;
+        answers.graduationYear = person.graduationYear ?? undefined;
+    }
+    if (published?.requiredDocuments?.documents.length) {
+        const documents = executor.select({ type: documentsTable.type }).from(documentsTable)
+            .where(and(eq(documentsTable.studentId, studentId), isNull(documentsTable.deletedAt),
+                or(isNull(documentsTable.status), ne(documentsTable.status, "rejected")))).limit(501);
+        const rows = await (lock ? documents.for("share") : documents);
+        if (rows.length <= 500) answers.documentTypes = rows.map(row => row.type.trim().toLowerCase());
+    }
     const assessment: ProgramEligibility = program ? evaluateProgramEligibility(answers, program, catalogs, now)
         : { schemaVersion: 1, decision: answers.nationalityCode ? "review_required" : "nationality_required", academicStatus: "review_required", reasons: [{ code: "manual_program_requires_review", outcome: "review" }, ...(!answers.nationalityCode ? [{ code: "nationality_missing", outcome: "review" as const }] : [])] };
-    return { program, answers, assessment, assessedAt: now.toISOString(), authorizationEffect: "NONE" as const };
+    const { dateOfBirth: _birth, graduationYear: _graduationYear, documentTypes: _documentTypes, ...recordedAnswers } = answers;
+    return { program, answers: recordedAnswers, assessment, assessedAt: now.toISOString(), authorizationEffect: "NONE" as const };
 }
 export function assertReviewableApplicationIntent(assessment: {
     decision: string;

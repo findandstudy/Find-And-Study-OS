@@ -53,6 +53,7 @@ export type PartnerCatalogueSelection = {
   programme?: string;
   key?: string;
   programmeId?: string;
+  periodId?: number;
   suppliedName?: string;
   options: Pick<PartnerCatalogChoice, "id" | "value" | "label">[];
 };

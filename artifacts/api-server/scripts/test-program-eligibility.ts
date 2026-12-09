@@ -6,12 +6,48 @@ import { hasCurrentAdmissionEvidence } from "../src/lib/studentRegistrationMatch
 import { GRADE_DEFAULTS } from "@workspace/api-zod/grades";
 import { EXAM_DEFAULTS } from "@workspace/api-zod/exams";
 import { nationalityCodeFromCatalog } from "@workspace/api-zod/nationalities";
+import { prepareProgrammeAdmissionPublication } from "../src/lib/universityPartnerAdmissionPublication";
+import { publishedProgrammeAdmission, publishedProgrammeAdmissionKey, type PartnerCatalogue, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
 const now = new Date("2026-12-05T12:00:00Z");
 const catalogs = { grades: GRADE_DEFAULTS.map((row,id)=>({...row,id,isActive:true})), exams: EXAM_DEFAULTS.map((row,id)=>({...row,id,isActive:true})), currencies: ["USD","EUR"] };
 const answers: EligibilityAnswers = { nationalityCode:"TR",targetEducationLevel:"bachelor",completedEducationLevel:"high_school",gradeScale:"gpa_4",gradeValue:3.5,languageTest:"IELTS_ACADEMIC",languageOverall:7 };
 const selected: AlternativeProgram = { id:1,name:"Computer Engineering",language:"English",city:"Istanbul",country:"Türkiye",countryCode:"TR",degree:"Bachelor",universityId:1,universityName:"Synthetic University",feeType:"Per Year",fee:10000,currency:"USD",nationalityPolicy:"restricted",acceptedNationalityCodes:["TR"],nationalitySourceUrl:"https://example.org/admissions",nationalityVerifiedAt:"2026-01-01T00:00:00Z",nationalityValidUntil:"2027-01-01T00:00:00Z",requiredEducationLevel:"high_school",minGradeValue:3,gradeScale:"4",languageRequirements:[{test:"IELTS_ACADEMIC",overall:6.5}],requirementSourceUrl:"https://example.org/admissions",requirementVerifiedAt:"2026-01-01T00:00:00Z",requirementValidUntil:"2027-01-01T00:00:00Z" };
 const evaluate = (input:Partial<EligibilityAnswers>={},program:Partial<AlternativeProgram>={},rules=catalogs)=>evaluateProgramEligibility({...answers,...input},{...selected,...program},rules,now);
 const option=(id:number,extra:Partial<AlternativeProgram>={}):AlternativeProgram=>({...selected,id,universityId:id,...extra});
+
+test("published programme and intake rules use the same catalogue and assess an identical score differently", () => {
+ const id = "33b09051-1b9b-4e4f-99fe-cf0c12345678";
+ const rowId = id + ":0:2";
+ const grades = GRADE_DEFAULTS.map(({ value: label, metadata: rule }, index) =>
+  ({ id: index + 1, value: String(rule.scale), label, rule }));
+ const grade = grades.find(row => row.value === "100")!;
+ const cutoff = (minimum: string) => ({ minimum, scale: "100", scaleOptionId: grade.id, qualification: "high_school" });
+ const programme = { id:5, name:"Business", degree:"Bachelor", language:"English", intakes:"Autumn, Spring",
+  grade:{qualification:null,minimum:null,scale:null}, documents:[] };
+ const catalogue: PartnerCatalogue = { documents:[], exams:[], academicExams:[], grades, degree:[], language:[], field:[], duration:[],
+  currency:[], fee_type:[], intake:[], levelDocuments:{}, programs:[programme], periods:[{ id:30, term:"Spring", campus:"Riga",
+   opensOn:null, deadline:null, timeZone:"Europe/Riga" }],
+  current:{grade:{qualification:null,minimum:null,scale:null},language:[],conditionalLanguage:false,nationalityPolicy:"unknown",acceptedNationalities:[],excludedNationalities:[]} };
+ const view: PartnerIntakeView = { answers:{}, findings:{}, submittedAt:now.toISOString(), documents:[{id,name:"EKA test.xlsx",bytes:1,state:"read"}],
+  programs:[{id:rowId,values:{name:"Business",degree:"Bachelor",language:"English"},issues:[]}], details:{approvedProgramIds:[rowId]},
+  programmePolicies:{[rowId]:{overrides:{minimumGrade:cutoff("65")},inherit:[],periods:{"30":{overrides:{minimumGrade:cutoff("85")},inherit:[]}}}} };
+ const args = { view, catalogue, universityId:1, academicYear:2026, revision:3, publishedAt:now, actorId:2 };
+ const prepared = prepareProgrammeAdmissionPublication(args);
+ assert.ok(prepared.entries);
+ const publication = publishedProgrammeAdmission.parse(JSON.parse(prepared.entries[publishedProgrammeAdmissionKey(5)].value));
+ const { general, periods, publishedAt } = publication;
+ const current = { ...catalogs, grades: grades.map(row => ({id:row.id,value:row.label,metadata:row.rule,isActive:true})) };
+ const answer = { ...answers, gradeScale:"100",gradeValue:78 };
+ const candidate = { ...selected, id:5 };
+ const context = { publishedAt, validUntil:"2027-12-31T23:59:59Z" };
+ const defaultResult = evaluateProgramEligibility(answer,{ ...candidate,publishedAdmission:{...context,rules:general} },current,now);
+ const springResult = evaluateProgramEligibility(answer,{ ...candidate,publishedAdmission:{...context,rules:periods[0]} },current,now);
+ assert.ok(defaultResult.reasons.some(reason => reason.code === "grade_met"));
+ assert.equal(springResult.academicStatus, "not_met");
+ assert.ok(springResult.reasons.some(reason => reason.code === "grade_not_met" && reason.detail === "85"));
+ assert.equal(prepareProgrammeAdmissionPublication({ ...args, catalogue:{ ...catalogue, programs:[] } }).error, "ONBOARDING_PROGRAMME_MATCH_REQUIRED");
+ assert.equal(prepareProgrammeAdmissionPublication({ ...args, catalogue:{ ...catalogue, periods:[] } }).error, "ONBOARDING_PROGRAMME_PERIOD_UNAVAILABLE");
+});
 
 test("same original grade scale and current catalog exam match without rewriting input",()=>{
  const before=structuredClone({answers,selected,catalogs});assert.equal(evaluate().decision,"compatible");assert.equal(evaluate().academicStatus,"met");assert.deepEqual({answers,selected,catalogs},before);

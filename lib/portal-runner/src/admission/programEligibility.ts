@@ -4,14 +4,20 @@ import { evaluateRegistrationCandidate, currentRequirementEvidence, hasCurrentAd
 import { validSatTotal } from "./onboardingAdmissionRules";
 import { gradeScale, validGpa, type GradeOption } from "@workspace/api-zod/grades";
 import { examRule, validExamScore, type ExamOption } from "@workspace/api-zod/exams";
+import { applyPublishedProgrammeRules } from "./programmeAdmissionEvaluation";
+import type { PublishedAdmissionSelection } from "./publishedProgrammeAdmission";
 export type EligibilityCatalogs = {
     grades: GradeOption[];
     exams: ExamOption[];
+    academicExams?: ExamOption[];
     currencies: readonly string[];
 };
 export type EligibilityAnswers = RegistrationAnswers & {
     languageTestDate?: string;
     languageSubscores?: Record<string, number>;
+    documentTypes?: string[];
+    dateOfBirth?: string;
+    graduationYear?: number;
 };
 export type ProgramEligibility = {
     schemaVersion: 1;
@@ -59,11 +65,12 @@ function expiryMonth(date: Date, months: number): Date {
     return expiry;
 }
 /** Academic mismatch is a reviewable intent, never admission or authority to submit. */
-export function evaluateProgramEligibility(answers: EligibilityAnswers, candidate: MatchCandidate, catalogs: EligibilityCatalogs, now = new Date()): ProgramEligibility {
+export function evaluateProgramEligibility(answers: EligibilityAnswers, candidate: MatchCandidate & { publishedAdmission?: PublishedAdmissionSelection }, catalogs: EligibilityCatalogs, now = new Date()): ProgramEligibility {
     if (!Number.isFinite(now.getTime()))
         throw new Error("INVALID_ASSESSMENT_TIME");
     const input = { ...answers }, rule = { ...candidate };
-    const additional: MatchReason[] = [];
+    const published = applyPublishedProgrammeRules(rule, input, catalogs, candidate.publishedAdmission, now);
+    const additional: MatchReason[] = published.reasons;
     // Reserved overflow markers are missing evidence, never a real education
     // level that a matching client declaration can turn into a passing rule.
     if (rule.requiredEducationLevel === "__review_required__") {
@@ -153,12 +160,12 @@ export function evaluateProgramEligibility(answers: EligibilityAnswers, candidat
         else
             additional.push({ code: input.satTotal >= sat.minimum ? "sat_met" : "sat_not_met", outcome: input.satTotal >= sat.minimum ? "pass" : "fail", detail: String(sat.minimum) });
     }
-    const reasons = [...match.reasons, ...additional];
+    const reasons = [...match.reasons.filter(reason => !published.languageWaived || reason.code !== "language_requirement_unverified"), ...additional];
     const academic = reasons.filter(reason => !reason.code.startsWith("nationality_") && !reason.code.endsWith("preference_not_met") && !/^(budget_|currency_|fee_)/.test(reason.code));
     const academicStatus = academic.some(reason => reason.outcome === "fail") ? "not_met" : academic.some(reason => reason.outcome === "review") ? "review_required" : "met";
     const decision = reasons.some(reason => reason.code === "nationality_missing") ? "nationality_required"
         : reasons.some(reason => reason.code === "nationality_not_accepted") ? "nationality_blocked"
-            : match.status === "compatible" && additional.every(reason => reason.outcome === "pass") ? "compatible" : "review_required";
+            : reasons.every(reason => reason.outcome === "pass") ? "compatible" : "review_required";
     return { schemaVersion: 1, decision, academicStatus, reasons };
 }
 export type AlternativeProgram = MatchCandidate & {
@@ -169,6 +176,7 @@ export type AlternativeProgram = MatchCandidate & {
     feeType: string | null;
     universityName: string;
     universityId: number;
+    publishedAdmission?: PublishedAdmissionSelection;
 };
 const key = (value: unknown) => typeof value === "string" ? value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim() : "";
 const money = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100000000 && Math.abs(value * 100 - Math.round(value * 100)) < 1e-6 ? Math.round(value * 100) : null;

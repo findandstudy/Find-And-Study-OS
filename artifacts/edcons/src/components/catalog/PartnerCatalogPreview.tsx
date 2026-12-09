@@ -109,7 +109,7 @@ function MatchActions({ row, programme, text, edit }: {
   const shared = row.key && row.category !== "periods";
   const packageEditable = row.programmeId ? Boolean(programme) : field !== "programme";
   const editPackage = () => {
-    if (programme) edit({ mode: "programme", row: programme, field: field === "programme" ? undefined : field });
+    if (programme) edit({ mode: "programme", row: programme, field: field === "programme" ? undefined : field, periodId: row.periodId });
     else if (field !== "programme" && !row.programmeId) edit({ mode: "answer", field });
   };
   return <div className="flex items-center justify-end gap-1 border-t pt-2 md:border-0 md:pt-0">
@@ -266,7 +266,7 @@ function ChangeCard({ change, programmes, proposal, text, tr, edit }: {
   const attention = change.status === "review" || change.status === "missing";
   const reasons = change.reasons.filter(reason => reason !== "missingEvidence" && reason !== "noProgram");
   const title = [partnerIntakeFieldTitle(change.field, tr), change.level && text(levels[change.level]), change.label].filter(Boolean).join(" · ");
-  const target: PartnerCatalogEdit | undefined = proposal ? { mode: "programme", row: proposal, field: change.field } :
+  const target: PartnerCatalogEdit | undefined = proposal ? { mode: "programme", row: proposal, field: change.field, periodId: change.programmePeriodId } :
     change.programmeId ? undefined : { mode: "answer", field: change.field };
   return <section className="min-w-0 overflow-hidden rounded-xl border bg-card">
     <header className="flex flex-wrap items-start justify-between gap-2 border-b bg-muted/25 px-4 py-3">
@@ -375,7 +375,7 @@ function RecordPreview({ preview, proposals, text, tr, edit }: { preview: Previe
       </div>
     </div>
     {visible.length ? <div className="space-y-3">
-      {visible.slice(start, start + pageSize).map((change, index) => <ChangeCard key={`${change.field}-${change.target}-${change.programmeId ?? ""}-${change.level ?? ""}-${start + index}`}
+      {visible.slice(start, start + pageSize).map((change, index) => <ChangeCard key={`${change.field}-${change.target}-${change.programmeId ?? ""}-${change.programmePeriodId ?? ""}-${change.level ?? ""}-${start + index}`}
         change={change} programmes={programmes} proposal={change.programmeId ? proposalById.get(change.programmeId) : undefined}
         text={text} tr={tr} edit={edit} />)}
       {lastPage > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">

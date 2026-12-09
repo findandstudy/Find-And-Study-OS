@@ -36,7 +36,8 @@ function targetIdentity(raw: unknown): PortalSubmissionTargetIdentityV1 | null {
  * enqueue transaction and again before external execution, not just in the UI.
  */
 export async function applicationSubmissionAdmissionGate(applicationId: number, targetUniversityId: number | null, executor: Executor = db, lock = false): Promise<AdmissionGate> {
-    const query = executor.select({ studentId: applicationsTable.studentId, programId: applicationsTable.programId, universityId: applicationsTable.universityId, stage: applicationsTable.stage })
+    const query = executor.select({ studentId: applicationsTable.studentId, programId: applicationsTable.programId, universityId: applicationsTable.universityId,
+        stage: applicationsTable.stage, intake: applicationsTable.intake, season: applicationsTable.season })
         .from(applicationsTable).where(and(eq(applicationsTable.id, applicationId), isNull(applicationsTable.deletedAt))).limit(1);
     const [app] = await (lock ? query.for("share") : query);
     if (!app)
@@ -46,7 +47,8 @@ export async function applicationSubmissionAdmissionGate(applicationId: number, 
     if (!app.programId || !targetUniversityId)
         return { ready: false, code: "ADMISSION_TARGET_REQUIRES_REVIEW" };
     try {
-        const context = await assessStudentApplicationEligibility(app.studentId, app.programId, executor, lock);
+        const context = await assessStudentApplicationEligibility(app.studentId, app.programId, executor, lock, undefined,
+            { academicYear: app.season, intake: app.intake });
         if (context.program?.universityId !== targetUniversityId || app.universityId !== targetUniversityId)
             return { ready: false, code: "ADMISSION_TARGET_REQUIRES_REVIEW" };
         return context.assessment.decision === "compatible" ? { ready: true } : { ready: false, code: context.assessment.decision === "nationality_blocked" ? "NATIONALITY_NOT_ACCEPTED" : "ADMISSION_REVIEW_REQUIRED" };
@@ -89,7 +91,8 @@ export async function portalExecutionAdmissionGate(submissionId: number, univers
         if (!gate.ready)
             return gate;
         try {
-            const context = await assessStudentApplicationEligibility(app.studentId, app.programId, tx, true);
+            const context = await assessStudentApplicationEligibility(app.studentId, app.programId, tx, true, undefined,
+                { academicYear: app.season, intake: app.intake });
             const { countries } = await readEligibilityCatalogs(tx, true);
             if (nationalityCodeFromCatalog(profile.nationality, countries) !== context.answers.nationalityCode)
                 return { ready: false, code: "ADMISSION_PROFILE_CHANGED" };

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Pencil, Search } from "lucide-react";
 import {
-  catalogueText, matchCatalogueChoice, partnerCatalogueLevel, programmeFeeColumns, programmePolicyDetails,
+  catalogueText, matchCatalogueChoice, partnerCatalogueLevel, programmeAdmissionField, programmeFeeColumns, programmePolicyDetails,
   programmePolicyFromDetails, programmePolicyLines, programmePolicyMode, programmeSourceLines, programmeUniversityLines,
   type PartnerCatalogPreviewResponse, type PartnerCatalogueReviewAction, type PartnerFeeField, type PartnerIntakeField,
   type PartnerIntakeView, type PartnerProgrammePolicyValues, type PartnerProgramRow,
@@ -58,11 +58,16 @@ export function PartnerProgrammeList({ view, preview, tr, edit }: {
       if (mode === "inherit" && !policy?.inherit.includes(field)) return [];
       return [{ field, mode }];
     });
-    return { row, match, specific };
+    const intakeRules = Object.entries(policy?.periods ?? {}).flatMap(([id, scope]) => {
+      const period = view.programmePeriods?.find(item => item.id === Number(id));
+      const label = period ? [period.term, period.campus].filter(Boolean).join(" · ") : `#${id}`;
+      return policyFields.filter(field => scope.overrides[field] !== undefined).map(field => ({ id, field, label, values: scope.overrides }));
+    });
+    return { row, match, specific, intakeRules };
   }), [view, preview?.programmeMatches]);
   const keyword = catalogueText(search);
-  const visible = rows.filter(({ row, match, specific }) => {
-    if (filter === "specific" && specific.every(entry => entry.mode === "inherit")) return false;
+  const visible = rows.filter(({ row, match, specific, intakeRules }) => {
+    if (filter === "specific" && !intakeRules.length && specific.every(entry => entry.mode === "inherit")) return false;
     if (filter === "unmatched" && match) return false;
     const values = row.values;
     return catalogueText([values.name, values.degree, values.language, values.intakes].filter(Boolean).join(" ")).includes(keyword);
@@ -95,7 +100,7 @@ export function PartnerProgrammeList({ view, preview, tr, edit }: {
       </select>
     </div>
     <ul className="space-y-2" aria-label={copy("Programme proposals", "Program önerileri")}>
-      {visible.slice(start, start + pageSize).map(({ row, match, specific }) => {
+      {visible.slice(start, start + pageSize).map(({ row, match, specific, intakeRules }) => {
         const { name, degree, language, intakes, duration, tuitionFee, discountedFee, currency, feeType } = row.values;
         const title = name || copy("Unnamed programme", "Adı eksik program");
         return <li key={row.id} className="space-y-3 rounded-xl border bg-card p-4">
@@ -122,9 +127,9 @@ export function PartnerProgrammeList({ view, preview, tr, edit }: {
             {universityConfirmed.has(row.id) && <Badge variant="outline" className="font-medium text-emerald-700 dark:text-emerald-300">{t("partnerIntake.programmeConfirmed")}</Badge>}
           </div>
           {!!row.issues.length && <p className="break-words text-xs text-amber-800 dark:text-amber-300">{partnerProgramWarnings(row, copy).join(" · ")}</p>}
-          {specific.length ? <details className="rounded-lg border bg-muted/20 px-3 py-2 text-sm">
+          {specific.length + intakeRules.length > 0 ? <details className="rounded-lg border bg-muted/20 px-3 py-2 text-sm">
             <summary className="cursor-pointer font-medium">
-              {copy("Programme policy decisions", "Program koşulu seçimleri")} · {specific.length}
+              {copy("Programme policy decisions", "Program koşulu seçimleri")} · {specific.length + intakeRules.length}
             </summary>
             <ul className="mt-2 grid gap-2 sm:grid-cols-2">
               {specific.map(({ field, mode }) => <li key={field} className="min-w-0">
@@ -132,6 +137,10 @@ export function PartnerProgrammeList({ view, preview, tr, edit }: {
                   values={mode === "override" ? programmePolicyLines(view.programmePolicies?.[row.id]?.overrides ?? {}, field, catalogue, tr) :
                     mode === "source" ? programmeSourceLines(view, row, field, match) :
                       programmeUniversityLines(view, row, field, catalogue, tr)} empty={empty} />
+              </li>)}
+              {intakeRules.map(({ label, id, field, values }) => <li key={`${id}:${field}`} className="min-w-0">
+                <PolicyValues title={`${label} · ${partnerIntakeFieldTitle(field, tr)}`}
+                  values={programmePolicyLines(values, field, catalogue, tr)} empty={empty} />
               </li>)}
             </ul>
           </details> : <p className="text-xs text-muted-foreground">{copy("Uses the university’s general admissions and fees.", "Üniversitenin genel kabul ve ücret kurallarını kullanır.")}</p>}
@@ -157,19 +166,39 @@ type PolicyEditorProps = {
   save: (action: PartnerCatalogueReviewAction) => void;
 };
 
-export function PartnerProgrammePolicies({ group, initialField, ...props }: PolicyEditorProps & {
-  group: "admission" | "fees"; initialField?: PartnerIntakeField;
+export function PartnerProgrammePolicies({ group, initialField, initialPeriodId, ...props }: PolicyEditorProps & {
+  group: "admission" | "fees"; initialField?: PartnerIntakeField; initialPeriodId?: number;
 }) {
-  const fields = group === "fees" ? feeFields : admissionFields;
+  const [periodId, setPeriodId] = useState(initialPeriodId);
+  const periodOptions = props.preview.review?.catalogue.periods ?? [];
+  const fields = group === "fees" ? feeFields : periodId === undefined ? admissionFields : admissionFields.filter(item => programmeAdmissionField.safeParse(item).success);
   const [field, setField] = useState<PartnerIntakeField>(() =>
     initialField && fields.some(item => item === initialField) ? initialField : fields[0]);
   const match = props.preview.programmeMatches?.[props.row.id];
-  const mode = programmePolicyMode(props.view, props.row, field, match);
-  const raw = props.view.programmePolicies?.[props.row.id]?.overrides[field];
+  const general = props.view.programmePolicies?.[props.row.id];
+  const period = periodId === undefined ? undefined : general?.periods?.[String(periodId)];
+  const retiredPeriods = Object.keys(general?.periods ?? {}).filter(id => !periodOptions.some(item => String(item.id) === id));
+  const raw = periodId === undefined ? general?.overrides[field] : period?.overrides[field];
+  const mode = periodId === undefined ? programmePolicyMode(props.view, props.row, field, match) : raw === undefined ? "inherit" : "override";
   return <div className="space-y-3">
+    {group === "admission" && (periodOptions.length > 0 || retiredPeriods.length > 0) && <label className="grid gap-1.5 text-sm font-medium">
+      {props.tr ? "Kabul koşulunun dönemi" : "Admission rule intake"}
+      <select className="h-9 w-full rounded-md border bg-background px-2 text-sm sm:max-w-sm" value={periodId ?? ""} disabled={props.busy}
+        onChange={event => {
+          const id = event.target.value ? Number(event.target.value) : undefined;
+          setPeriodId(id);
+          if (id && !programmeAdmissionField.safeParse(field).success) setField("minimumGrade");
+        }}>
+        <option value="">{props.tr ? "Program geneli" : "Programme default"}</option>
+        {periodOptions.map(item => <option key={item.id} value={item.id}>
+          {[item.term, item.campus, props.preview.academicYear].filter(Boolean).join(" · ")}
+        </option>)}
+        {retiredPeriods.map(id => <option key={id} value={id}>{props.tr ? "Arşivlenen dönem" : "Inactive intake"} #{id}</option>)}
+      </select>
+    </label>}
     <div className="flex flex-wrap gap-1.5" role="group" aria-label={props.tr ? "Program koşulu" : "Programme condition"}>
       {fields.map(item => {
-        const specific = programmePolicyMode(props.view, props.row, item, match) !== "inherit";
+        const specific = periodId === undefined ? programmePolicyMode(props.view, props.row, item, match) !== "inherit" : period?.overrides[item] !== undefined;
         return <Button key={item} type="button" disabled={props.busy} variant="outline" size="sm" aria-pressed={field === item}
           className="h-auto min-h-8 whitespace-normal px-2.5 py-1 text-start aria-pressed:border-primary/45 aria-pressed:bg-primary/10 aria-pressed:text-primary"
           onClick={() => setField(item)}>
@@ -178,21 +207,26 @@ export function PartnerProgrammePolicies({ group, initialField, ...props }: Poli
         </Button>;
       })}
     </div>
-    <ProgrammePolicyField key={JSON.stringify([field, mode, raw])} {...props} field={field} mode={mode} />
+    <ProgrammePolicyField key={JSON.stringify([field, periodId, mode, raw])} {...props} field={field} mode={mode} periodId={periodId} />
   </div>;
 }
 
-function ProgrammePolicyField({ row, view, preview, tr, busy, save, field, mode }: PolicyEditorProps & {
-  field: PartnerIntakeField; mode: PolicyMode;
+function ProgrammePolicyField({ row, view, preview, tr, busy, save, field, mode, periodId }: PolicyEditorProps & {
+  field: PartnerIntakeField; mode: PolicyMode; periodId?: number;
 }) {
   const { t, lang } = useI18n();
   const copy: Copy = (en, turkish) => tr ? turkish : en;
   const catalogue = preview.review?.catalogue;
   const match = preview.programmeMatches?.[row.id];
-  const scoped = view.programmePolicies?.[row.id]?.overrides ?? {};
+  const policy = view.programmePolicies?.[row.id];
+  const scoped = (periodId === undefined ? policy?.overrides : policy?.periods?.[String(periodId)]?.overrides) ?? {};
   const level = partnerCatalogueLevel(row.values.degree) ?? "bachelor";
   const source = programmeSourceLines(view, row, field, match);
   const university = programmeUniversityLines(view, row, field, catalogue, tr);
+  const programmeDefaultMode = programmePolicyMode(view, row, field, match);
+  const programmeDefault = programmeDefaultMode === "override" ? programmePolicyLines(policy?.overrides ?? {}, field, catalogue, tr) :
+    programmeDefaultMode === "source" ? source : university;
+  const inherited = periodId === undefined ? university : programmeDefault;
   const [details, setDetails] = useState(() => {
     const initial = programmePolicyDetails(scoped, field, level);
     if (scoped[field] !== undefined || mode !== "source" || !Object.hasOwn(programmeFeeColumns, field)) return initial;
@@ -204,23 +238,25 @@ function ProgrammePolicyField({ row, view, preview, tr, busy, save, field, mode 
   });
   const [answer, setAnswer] = useState(field === "process" || field === "refunds" ? scoped[field] ?? (mode === "source" ? source[0] : "") ?? "" : "");
   const [editing, setEditing] = useState(mode === "override");
-  const active = mode === "override" ? programmePolicyLines(scoped, field, catalogue, tr) : mode === "source" ? source : university;
+  const active = mode === "override" ? programmePolicyLines(scoped, field, catalogue, tr) : mode === "source" ? source : inherited;
   const savePolicy = (change: { mode: "override"; values: PartnerProgrammePolicyValues } | { mode: "inherit" } | { mode: "source" }) =>
-    save({ action: "programme-policy", id: row.id, field, change });
+    save({ action: "programme-policy", id: row.id, field, change, periodId });
   const label = partnerIntakeFieldTitle(field, tr);
 
   return <section className="space-y-3 rounded-lg border p-3 sm:p-4">
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-sm font-semibold">{label}</h3>
-      <Badge variant="outline">{programmeViewTitle(copy, mode)}</Badge>
+      <Badge variant="outline">{periodId === undefined ? programmeViewTitle(copy, mode) : mode === "override" ?
+        copy("Intake override", "Döneme özel kural") : copy("Programme default", "Programın genel kuralı")}</Badge>
     </header>
     <div className="grid gap-2 sm:grid-cols-2">
-      <PolicyValues title={copy("University default", "Üniversitenin genel kuralı")} values={university}
+      <PolicyValues title={periodId === undefined ? copy("University default", "Üniversitenin genel kuralı") :
+        copy("Programme default", "Programın genel kuralı")} values={inherited}
         empty={copy("No general value recorded.", "Genel bir değer girilmemiş.")} />
       <PolicyValues title={copy("Proposed programme value", "Program için önerilen değer")} values={active}
         empty={copy("No programme value recorded.", "Program için değer girilmemiş.")} />
     </div>
-    {source.length > 0 && mode !== "source" && <details className="text-sm">
+    {periodId === undefined && source.length > 0 && mode !== "source" && <details className="text-sm">
       <summary className="cursor-pointer text-muted-foreground">{copy("View programme source value", "Program belgesindeki değeri göster")}</summary>
       <div className="mt-2"><PolicyValues title={copy("Programme source", "Program belgesinden")} values={source} empty="" /></div>
     </details>}
@@ -229,9 +265,10 @@ function ProgrammePolicyField({ row, view, preview, tr, busy, save, field, mode 
         <Pencil className="size-3.5" />{copy("Set programme value", "Programa özel değer gir")}
       </Button>}
       {mode !== "inherit" && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => savePolicy({ mode: "inherit" })}>
-        {copy("Use university default", "Üniversitenin genel kuralını kullan")}
+        {periodId === undefined ? copy("Use university default", "Üniversitenin genel kuralını kullan") :
+          copy("Use programme default", "Programın genel kuralını kullan")}
       </Button>}
-      {mode !== "source" && source.length > 0 && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => savePolicy({ mode: "source" })}>
+      {periodId === undefined && mode !== "source" && source.length > 0 && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => savePolicy({ mode: "source" })}>
         {copy("Use programme source", "Program belgesindeki değeri kullan")}
       </Button>}
     </div>

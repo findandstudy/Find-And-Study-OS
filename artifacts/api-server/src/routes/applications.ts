@@ -1268,7 +1268,8 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
   // Topkapı needs its four core files. Safe values are recovered from existing
   // documents first; unresolved items block creation before an Inquiry row is
   // written.
-  const eligibilityPreview = await assessStudentApplicationEligibility(resolvedStudentId, resolvedProgramId);
+  const admissionScope = { academicYear: season || currentYear, intake: snapshotIntake };
+  const eligibilityPreview = await assessStudentApplicationEligibility(resolvedStudentId, resolvedProgramId, undefined, false, undefined, admissionScope);
   assertReviewableApplicationIntent(eligibilityPreview.assessment);
   const routedPreflight = await prepareRoutedPortalDraftPreflight({
     universityId: snapshotUniversityId ? Number(snapshotUniversityId) : null,
@@ -1381,7 +1382,7 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
       const [currentInstitution] = await tx.select().from(universitiesTable).where(eq(universitiesTable.id,currentProgram.universityId)).for("share");
       if (!currentInstitution || JSON.stringify(currentInstitution) !== observedInstitutionSnapshot) throw Object.assign(new Error("Institution details changed; refresh before applying"),{status:409});
     }
-    const eligibility = await assessStudentApplicationEligibility(resolvedStudentId,resolvedProgramId,tx,true);
+    const eligibility = await assessStudentApplicationEligibility(resolvedStudentId,resolvedProgramId,tx,true,undefined,admissionScope);
     assertReviewableApplicationIntent(eligibility.assessment);
     if (routedPreflight?.preflight.supported && !routedPreflight.preflight.ready) eligibility.assessment = {...eligibility.assessment,decision:"review_required",reasons:[...eligibility.assessment.reasons,{code:"portal_preflight_requires_review",outcome:"review"}]};
     const resolvedStage = eligibility.assessment.decision === "review_required" ? await applicationIntentStage(tx,"review_required") : stage;
@@ -1398,7 +1399,7 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
     universityName: snapshotUniversityName,
     country: snapshotCountry,
     programName: snapshotProgramName,
-    intake: snapshotIntake,
+    intake: eligibility.program?.publishedAdmission?.term ?? snapshotIntake,
     level: snapshotLevel,
     instructionLanguage: snapshotLanguage,
     deadline: deadline || null,
@@ -2739,13 +2740,14 @@ router.post("/applications/eligibility-preview", requireAuth, requireRole("super
     res.status(400).json({error: "Select between 1 and 50 application IDs."}); return;
   }
   const ids = [...new Set(raw.map(value => positiveApplicationCommandId(value)!))];
-  const applications = await db.select({id:applicationsTable.id, studentId:applicationsTable.studentId, programId:applicationsTable.programId})
+  const applications = await db.select({id:applicationsTable.id, studentId:applicationsTable.studentId, programId:applicationsTable.programId,
+    academicYear:applicationsTable.season, intake:applicationsTable.intake})
     .from(applicationsTable).where(and(inArray(applicationsTable.id,ids),isNull(applicationsTable.deletedAt))).limit(50);
   if (applications.length !== ids.length) { res.status(404).json({error:"One or more selected applications are unavailable."}); return; }
   const results = [];
   for (const application of applications) {
     try {
-      const snapshot = await assessStudentApplicationEligibility(application.studentId, application.programId);
+      const snapshot = await assessStudentApplicationEligibility(application.studentId, application.programId, undefined, false, undefined, application);
       results.push({applicationId:application.id, assessment:snapshot.assessment, assessedAt:snapshot.assessedAt});
     } catch (error) {
       if (!(error instanceof ApplicationEligibilityError)) throw error;

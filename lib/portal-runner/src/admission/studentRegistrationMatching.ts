@@ -61,10 +61,12 @@ export type AdmissionRequirementEvidence = {
     sourceUrl: string | null;
     verifiedAt: Date | string | null;
     validUntil: Date | string | null;
+    programmePublished?: true;
 };
 export function currentRequirementEvidence(candidate: MatchCandidate, kind: "education" | "grade" | "language", now: Date): boolean {
     const specific = kind === "education" ? candidate.educationRequirementEvidence
         : kind === "grade" ? candidate.gradeRequirementEvidence : candidate.languageRequirementEvidence;
+    if (specific?.programmePublished) return validAdmissionEvidenceDates(specific.verifiedAt, specific.validUntil, now);
     return specific ? hasCurrentAdmissionEvidence(specific.sourceUrl, specific.verifiedAt, specific.validUntil, now)
         : hasCurrentAdmissionEvidence(candidate.requirementSourceUrl, candidate.requirementVerifiedAt, candidate.requirementValidUntil, now);
 }
@@ -118,6 +120,9 @@ export function hasCurrentAdmissionEvidence(source: unknown, verifiedAt: unknown
     catch {
         return false;
     }
+    return validAdmissionEvidenceDates(verifiedAt, validUntil, now);
+}
+function validAdmissionEvidenceDates(verifiedAt: unknown, validUntil: unknown, now: Date): boolean {
     if (!(verifiedAt instanceof Date || typeof verifiedAt === "string" && verifiedAt.trim())
         || !(validUntil instanceof Date || typeof validUntil === "string" && validUntil.trim()))
         return false;

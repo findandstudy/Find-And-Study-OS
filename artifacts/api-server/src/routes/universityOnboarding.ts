@@ -10,6 +10,7 @@ import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFi
 import { extractPartnerOfficeText } from "../lib/universityPartnerOffice";
 import { parsePartnerAudienceDraft, partnerAudienceBlocks, partnerAudienceDraftKey, partnerAudienceEvidence, storedPartnerAudienceDrafts } from "../lib/universityPartnerAudience";
 import { previewPartnerCatalog } from "../lib/universityPartnerCatalogPreview";
+import { prepareProgrammeAdmissionPublication } from "../lib/universityPartnerAdmissionPublication";
 import { parsePartnerProgramMapping, partnerCatalogueWorksheet, partnerProgramMappingBlocks, projectPartnerPrograms, readPartnerCatalogueWorksheet, readPartnerProgramSheets } from "../lib/universityPartnerPrograms";
 import { linkPartnerCatalogueOption, normalizePartnerCatalogueDetails, partnerCatalogueMappingRows, partnerCatalogueReview, partnerCatalogueSelections, validPartnerCatalogueDetails, viewWithPartnerCatalogue } from "../lib/universityPartnerCatalogue";
 import { loadPartnerCatalogue } from "../lib/universityPartnerCatalogueContext";
@@ -292,7 +293,8 @@ router.get(protectedPath, endpoint(async (req, res) => {
       audienceDrafts: audienceDraftEnabled ? storedPartnerAudienceDrafts(ctx.row?.entries[partnerAudienceDraftKey]?.value) : undefined,
       canPublish: ctx.manager && !ctx.row?.entries[partnerIntakeKey] && (!isSetup || !!setupAllowed),
       canCollectPartnerDocuments: partnerIntakeEnabled() && ctx.manager && ctx.school.isActive && !isSetup && !ctx.row?.publishedAt && !ctx.row?.submittedAt,
-      partnerIntake: intake && catalogue ? viewWithPartnerCatalogue(intake, catalogue) : intake,
+      partnerIntake: intake && catalogue ? { ...viewWithPartnerCatalogue(intake, catalogue),
+        programmePeriods: canReviewPartnerIntake ? catalogue.periods.map(({ id, term, campus }) => ({ id, term, campus })) : undefined } : intake,
       catalogueReview: canReviewPartnerIntake && intake?.submittedAt && !intake.reviewedAt && intake.details && catalogue ?
         partnerCatalogueReview(intake.details, catalogue) : undefined,
       partnerCurrent: ctx.row?.entries[partnerIntakeKey] ? { process: ctx.school.admissionProcess, deposit: ctx.school.initialDepositOptions } : null,
@@ -655,9 +657,11 @@ router.post(protectedPath + "/partner-intake/catalog-review", endpoint(async (re
     let programmeId: string | undefined;
     const actor = { id: ctx.actor.id, ip: req.ip };
     if (input.action === "programme-policy") {
-      const programmePolicies = editPartnerProgrammePolicy(view, catalogue, input.id, input.field, input.change);
+      const programmePolicies = editPartnerProgrammePolicy(view, catalogue, input.id, input.field, input.change, input.periodId);
       check(programmePolicies, 422, "ONBOARDING_INVALID_PROGRAMME_POLICY");
-      const codes = programmePolicies[input.id]?.overrides.excludedNationalities?.codes;
+      const policy = programmePolicies[input.id];
+      const selected = input.periodId === undefined ? policy : policy?.periods?.[String(input.periodId)];
+      const codes = selected?.overrides.excludedNationalities?.codes;
       if (input.field === "excludedNationalities" && codes?.length) {
         const unique = [...new Set(codes)];
         const known = await tx.select({ code: countriesTable.code }).from(countriesTable).where(inArray(countriesTable.code, unique));
@@ -667,7 +671,7 @@ router.post(protectedPath + "/partner-intake/catalog-review", endpoint(async (re
         entries: { ...row.entries, [partnerIntakeReviewKey]: staffPartnerReviewEntry({ ...view, programmePolicies }, previous, actor.id) },
       });
       await writeAuditInTransaction(tx, actor.id, "university_partner_programme_policy_saved", "university_onboarding", row.id,
-        { programme: input.id, field: input.field, mode: input.change.mode, year: ctx.academicYear, fromRevision: input.revision });
+        { programme: input.id, periodId: input.periodId, field: input.field, mode: input.change.mode, year: ctx.academicYear, fromRevision: input.revision });
       return { revision: saved.revision };
     }
     if (input.action === "answer") {
@@ -806,10 +810,21 @@ router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res)
     const admissionsProcess = editorial ? editorial.student.process?.join("\n\n") : view.answers.process || view.findings.process?.[0]?.value;
     const deposit = editorial ? editorial.student.deposit?.join("\n\n") : view.answers.deposit || view.findings.deposit?.[0]?.value;
     check(admissionsProcess && (editorial || deposit), 409, "ONBOARDING_INCOMPLETE");
+    const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
+    check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+    const publishedAt = new Date();
+    const publication = prepareProgrammeAdmissionPublication({
+      view: viewWithPartnerCatalogue(view, catalogue), catalogue, universityId: ctx.universityId,
+      academicYear: ctx.academicYear, revision: row.revision, publishedAt, actorId: ctx.actor.id,
+    });
+    check(publication.entries, 409, publication.error ?? "ONBOARDING_INCOMPLETE");
     await tx.update(universitiesTable).set({ admissionProcess: admissionsProcess, ...(deposit ? { initialDepositOptions: deposit } : {}) })
       .where(eq(universitiesTable.id, ctx.universityId));
-    await persist(tx, row, { publishedAt: new Date() });
+    await persist(tx, row, { publishedAt, entries: { ...row.entries, ...publication.entries } });
     await audit(tx, ctx.actor.id, ctx.universityId, "university_partner_intake_general_published", deposit ? 2 : 1);
+    if (Object.keys(publication.entries).length) await writeAuditInTransaction(tx, ctx.actor.id,
+      "university_partner_programme_admissions_published", "university_onboarding", row.id,
+      { year: ctx.academicYear, programmes: Object.keys(publication.entries).length, approvedRevision: row.revision });
   });
   invalidatePublicCatalogRenderCache();
   invalidatePublicWebDiscoveryCache();
@@ -885,7 +900,16 @@ router.get(protectedPath + "/partner-intake/excel", endpoint(async (req, res) =>
       value: values.join("\n"), structuredValue: override === undefined ? "" : JSON.stringify(override),
       sourceFile: source.length ? fileNames.get(programme.id.split(":")[0]) ?? "" : "" }];
   }));
-  if (policies.length) XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(policies), "Programme policies");
+  const periodPolicies = programs.flatMap(programme => Object.entries(view.programmePolicies?.[programme.id]?.periods ?? {})
+    .flatMap(([id, scope]) => partnerIntakeFields.flatMap(field => {
+      const override = scope.overrides[field];
+      if (override === undefined) return [];
+      const period = catalogue.periods.find(item => item.id === Number(id));
+      return [{ programmeId: programme.id, programme: programme.values.name, level: programme.values.degree, language: programme.values.language,
+        intakeId: Number(id), intake: [period?.term, period?.campus].filter(Boolean).join(" · "), field, mode: "intake_override",
+        value: programmePolicyLines(scope.overrides, field, catalogue).join("\n"), structuredValue: JSON.stringify(override), sourceFile: "" }];
+    })));
+  if (policies.length || periodPolicies.length) XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet([...policies, ...periodPolicies]), "Programme policies");
   XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet([
     ...view.documents.filter(file => file.kind === "gallery" || file.kind === "logo" || file.kind === "brochure").map(file => ({ kind: file.kind, title: file.name, url: "" })),
     ...(view.progress?.mediaLinks ?? []),

@@ -156,12 +156,17 @@ export function partnerCatalogueSelections(view: PartnerIntakeView, catalogue: P
     const policy = view.programmePolicies?.[programme.id];
     if (!policy) continue;
     const level = partnerCatalogueLevel(programme.values.degree) ?? "bachelor";
-    for (const field of partnerIntakeFields) {
-      if (policy.overrides[field] === undefined) continue;
-      const details = programmePolicyDetails(policy.overrides, field, level);
-      for (const row of packageCatalogueSelections({ answers: {}, findings: {}, documents: [], submittedAt: view.submittedAt, details }, catalogue)) {
-        if (row.key) rows.push({ ...row, level, programme: programme.values.name, programmeId: programme.id,
-          key: `programme-policy:${programme.id}:${row.key}` });
+    const scopes = [{ periodId: undefined, overrides: policy.overrides }, ...Object.entries(policy.periods ?? {})
+      .map(([id, scope]) => ({ periodId: Number(id), overrides: scope.overrides }))];
+    for (const { periodId, overrides } of scopes) {
+      const period = catalogue.periods.find(item => item.id === periodId);
+      for (const field of partnerIntakeFields) {
+        if (overrides[field] === undefined) continue;
+        const details = programmePolicyDetails(overrides, field, level);
+        for (const row of packageCatalogueSelections({ answers: {}, findings: {}, documents: [], submittedAt: view.submittedAt, details }, catalogue)) {
+          if (row.key) rows.push({ ...row, level, programme: [programme.values.name, period?.term, period?.campus].filter(Boolean).join(" · "),
+            programmeId: programme.id, periodId, key: `programme-policy:${programme.id}:${periodId === undefined ? "" : `${periodId}:`}${row.key}` });
+        }
       }
     }
   }
