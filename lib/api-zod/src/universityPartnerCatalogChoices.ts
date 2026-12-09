@@ -1,6 +1,6 @@
 import { scoreValid, type ExamRule } from "./exams";
 import { gradeScale, splitGpa, validGpa, type GradeRule } from "./grades";
-import type { PartnerAcademicExam, PartnerDocumentLevel, PartnerGradeRule, PartnerProgramKey } from "./universityPartnerIntake";
+import type { PartnerAcademicExam, PartnerDocumentLevel, PartnerGradeRule, PartnerIntakeField, PartnerProgramKey } from "./universityPartnerIntake";
 
 export type PartnerCatalogChoice = { id: number; value: string; label: string; aliases?: string[] };
 export type PartnerExamChoice = PartnerCatalogChoice & { rule: ExamRule };
@@ -40,6 +40,14 @@ export type PartnerCatalogueReview = {
   documents: PartnerCatalogChoice[];
   academic: PartnerExamChoice[];
   language: PartnerExamChoice[];
+};
+export type PartnerCatalogueSelection = {
+  field: PartnerIntakeField | "programme";
+  category: keyof Omit<PartnerCatalogue, "programs" | "levelDocuments" | "current">;
+  value: string;
+  level?: PartnerDocumentLevel | "all" | "unspecified";
+  programme?: string;
+  options: Pick<PartnerCatalogChoice, "id" | "value" | "label">[];
 };
 
 export function catalogueText(value: string) {
@@ -99,7 +107,8 @@ export function catalogueGrade(rule: PartnerGradeRule, options: readonly Partner
 
 export function catalogueExam(raw: PartnerAcademicExam, choices: readonly PartnerExamChoice[]) {
   const original = raw.original || (raw.exam && raw.exam !== "other" ? raw.exam : raw.name);
-  const inputScore = raw.minimum.trim().replace(",", ".");
+  const rawScore = raw.minimum.trim().replace(",", ".");
+  const inputScore = /^(?:≥\s*|>=\s*)?(\d+(?:\.\d+)?)\s*\+?$/.exec(rawScore)?.[1] ?? rawScore;
   const fraction = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+)$/.exec(inputScore);
   const score = fraction?.[1] ?? inputScore;
   const choicesForName = matchingCatalogueChoices(choices, original);

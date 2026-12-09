@@ -25,7 +25,7 @@ type InternalField = BaseField & { current: string | null; source: string | null
 type SetupDocument = { id: string; name: string; type: string; size: number };
 type Answer = { key: string; value: string; source: string };
 type PublicField = BaseField & Answer & { document?: string };
-type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; canPublish?: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null; canCollectPartnerDocuments?: boolean; partnerIntake?: PartnerIntakeView | null; canReviewPartnerIntake?: boolean; catalogueReview?: PartnerCatalogueReview; partnerCurrent?: { process: string | null; deposit: string | null }; audienceDraftEnabled?: boolean; audienceDrafts?: PartnerAudienceDrafts };
+type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; canPublish?: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null; canCollectPartnerDocuments?: boolean; partnerIntake?: PartnerIntakeView | null; canReviewPartnerIntake?: boolean; canPreviewPartnerCatalogue?: boolean; catalogueReview?: PartnerCatalogueReview; partnerCurrent?: { process: string | null; deposit: string | null }; audienceDraftEnabled?: boolean; audienceDrafts?: PartnerAudienceDrafts };
 type PublicData = { university: { name: string }; academicYear: number; revision: number; expiresAt: string; submittedAt: string | null; fields: PublicField[]; choices: OnboardingChoices };
 type WorkbookPreview = { revision: number; changes: { key: string; scope: string; current: string | null; answer: Answer }[] };
 type AiPolicy = { hash: string; providers: { provider: string; model: string }[] };
@@ -349,10 +349,10 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {data.canManage && data.activeLink && !data.partnerIntake.submittedAt && <Button variant="outline" size="sm" disabled={busy} onClick={() => void mutate("revoke", {}, () => setPartnerInvitation(""))}>{t("universityOnboarding.revoke")}</Button>}
+            {data.canPreviewPartnerCatalogue && <PartnerCatalogPreview path={path} revision={data.revision} tr={lang === "tr"} />}
             {data.canReviewPartnerIntake && data.partnerIntake.submittedAt && !data.partnerIntake.reviewedAt &&
               <Button size="sm" disabled={busy} onClick={() => setPartnerAction("approve")}><Check className="size-4" />{lang === "tr" ? "Paketi onayla" : "Approve package"}</Button>}
             {data.canReviewPartnerIntake && data.partnerIntake.reviewedAt && <>
-              {data.audienceDraftEnabled && <PartnerCatalogPreview path={path} revision={data.revision} tr={lang === "tr"} />}
               <Button variant="outline" size="sm" disabled={busy} onClick={() => void download(undefined, true)}><FileSpreadsheet className="size-4" />{lang === "tr" ? "Onaylı Excel’i indir" : "Download approved Excel"}</Button>
               {!data.publishedAt && <Button size="sm" disabled={busy || data.audienceDraftEnabled && !audienceDraft?.student.process?.length}
                 onClick={() => setPartnerAction("publish")}>{lang === "tr" ? "Genel bilgileri yayımla" : "Publish general information"}</Button>}

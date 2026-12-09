@@ -10,7 +10,8 @@ import type { programsTable, universitiesTable, universityApplicationPeriodsTabl
 type Program = Pick<typeof programsTable.$inferSelect, "id" | "name" | "degree" | "language" | "currency" |
   "requiredEducationLevel" | "minGradeValue" | "gradeScale" | "requirements" | "satRequirement" |
   "applicationFee" | "enrollmentFee" | "depositFee" | "refundProcess">;
-type University = Pick<typeof universitiesTable.$inferSelect, "name" | "nationalityExclusions" | "defaultLanguageRequirements">;
+type University = Pick<typeof universitiesTable.$inferSelect,
+  "name" | "nationalityExclusions" | "defaultLanguageRequirements" | "admissionProcess" | "initialDepositOptions">;
 type Period = Pick<typeof universityApplicationPeriodsTable.$inferSelect, "termName" | "campusName" |
   "applicationsOpenAt" | "applicationDeadlineAt" | "sourceTimezone">;
 type Options = { id: number; category: string; value: string; metadata: unknown }[];
@@ -120,6 +121,15 @@ export function previewPartnerCatalog(input: {
   const gradeOptions = options.filter(row => row.category === "grading_systems").map(row => ({ ...row, isActive: true }));
   const exceptions = details?.gradeExceptions ?? [];
   const exceptionPrograms = new Set(exceptions.flatMap(row => [...(row.catalogProgramIds ?? []), ...row.programIds.flatMap(id => matched.get(id)?.id ?? [])]));
+  const process = findings("process");
+  const completeProcess = process.filter(row => !row.missing?.length);
+  add({ field: "process", target: "universityProcess", current: [{ values: compact([school.admissionProcess]) }],
+    proposed: !documentEvidenceOnly && view.answers.process ? [view.answers.process] : (completeProcess.length ? completeProcess : process).map(row => row.value),
+    documentIds: process, reasons: process.length && !completeProcess.length ? ["missingEvidence"] : [] });
+  const ages = findings("ageLimit");
+  add({ field: "ageLimit", target: "onboardingAge", current: [],
+    proposed: !documentEvidenceOnly && view.answers.ageLimit ? [view.answers.ageLimit] : ages.map(row => row.value),
+    documentIds: ages, reasons: ["packageOnly"] });
   for (const level of partnerDocumentLevels) {
     const scoped = targets.filter(program => levelOf(program.degree) === level);
     const checklist = details?.checklist?.[level];
@@ -257,13 +267,16 @@ export function previewPartnerCatalog(input: {
           ? ["feeCurrency" as const] : []),
         ...(!fees.length && feeFindings.length && !approved?.none ? ["policyScope" as const] : [])] });
   }
+  const deposit = findings("deposit");
+  add({ field: "deposit", target: "universityDeposit", current: [{ values: compact([school.initialDepositOptions]) }],
+    proposed: !documentEvidenceOnly && view.answers.deposit ? [view.answers.deposit] : deposit.map(row => row.value), documentIds: deposit });
   const refunds = findings("refunds");
   const refundAnswer = documentEvidenceOnly ? undefined : view.answers.refunds;
   add({ field: "refunds", target: "programFees", current: currentByProgram(targets, row => compact([row.refundProcess])),
     proposed: refundAnswer ? [refundAnswer] : refunds.map(row => row.value), documentIds: refunds,
     reasons: !refundAnswer && compact(refunds.map(row => row.value)).length > 1 ? ["sourceConflict"] : [] });
 
-  return { university: school.name, academicYear, revision, published, documentEvidenceOnly,
+  return { university: school.name, academicYear, revision, published, reviewed: Boolean(view.reviewedAt), documentEvidenceOnly,
     programs: programs.map(({ id, name, degree, language }) => ({ id, name, degree, language })),
     packagePrograms: { matched: matched.size, unresolved: extractedPrograms.length - matched.size }, changes };
 }

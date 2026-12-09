@@ -300,12 +300,12 @@ export type PartnerIntakeView = {
   reviewedAt?: string;
 };
 
-export type PartnerCatalogField = Exclude<PartnerIntakeField, "process" | "ageLimit">;
+export type PartnerCatalogField = PartnerIntakeField;
 export type PartnerCatalogReviewReason = "missingEvidence" | "noProgram" | "officialSource" | "policyScope" |
   "invalidGrade" | "examScale" | "languageAlternative" | "calendarDetails" | "calendarMatch" |
-  "feeCurrency" | "feeVariants" | "programException" | "documentConditions" | "sourceConflict";
+  "feeCurrency" | "feeVariants" | "programException" | "documentConditions" | "sourceConflict" | "packageOnly";
 export type PartnerCatalogTarget = "programDocuments" | "programAdmission" | "programNotes" | "universityLanguage" |
-  "universityNationality" | "universityCalendar" | "programFees";
+  "universityNationality" | "universityCalendar" | "programFees" | "universityProcess" | "universityDeposit" | "onboardingAge";
 export type PartnerCatalogChange = {
   field: PartnerCatalogField;
   target: PartnerCatalogTarget;
@@ -322,10 +322,15 @@ export type PartnerCatalogPreview = {
   academicYear: number;
   revision: number;
   published: boolean;
+  reviewed: boolean;
   documentEvidenceOnly: boolean;
   programs: { id: number; name: string; degree: string | null; language: string | null }[];
   packagePrograms: { matched: number; unresolved: number };
   changes: PartnerCatalogChange[];
+};
+
+export type PartnerCatalogPreviewResponse = PartnerCatalogPreview & {
+  selections: import("./universityPartnerCatalogChoices").PartnerCatalogueSelection[];
 };
 
 export * from "./universityPartnerCatalogChoices";

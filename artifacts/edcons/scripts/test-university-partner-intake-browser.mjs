@@ -8,10 +8,12 @@ import path from "node:path";
 const { chromium } = createRequire(new URL("../../api-server/package.json", import.meta.url))("playwright-core");
 const dist = path.resolve(fileURLToPath(new URL("../dist/public/", import.meta.url)));
 const types = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml" };
+const staffPath = "/staff/university-onboarding/1/2029";
+const staffApi = "/api/universities/1/onboarding/2029";
 const server = createServer(async (req, res) => {
   try {
     const pathname = new URL(req.url, "http://localhost").pathname;
-    const file = path.resolve(dist, pathname === "/university-onboarding" ? "index.html" : pathname.slice(1));
+    const file = path.resolve(dist, pathname === "/university-onboarding" || pathname === staffPath ? "index.html" : pathname.slice(1));
     if (!file.startsWith(dist + path.sep)) return res.writeHead(404).end();
     res.setHeader("Content-Type", types[path.extname(file)] || "application/octet-stream");
     res.setHeader("Content-Security-Policy", "img-src 'self' data:");
@@ -299,6 +301,66 @@ try {
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ locale, width, files: draft.documents.length, finds: reads, steps: 7, receipt: true, exceptions: 2, externalRequests: 0 }));
     await page.close();
+
+    const admin = await browser.newPage({ viewport: { width, height: 900 } });
+    const adminErrors = [];
+    admin.on("pageerror", error => adminErrors.push(error.message));
+    admin.on("console", message => { if (message.type() === "error") adminErrors.push(message.text()); });
+    await admin.addInitScript(locale => localStorage.setItem("edcons_lang", locale), locale);
+    const submittedAt = "2026-12-09T14:00:00Z";
+    const university = { id: 1, name: "Synthetic University" };
+    const cataloguePreview = {
+      university: university.name, academicYear: 2029, revision: 5, published: false, reviewed: false,
+      documentEvidenceOnly: false, programs: [], packagePrograms: { matched: 0, unresolved: 0 },
+      selections: [
+        { field: "languageScores", category: "exams", value: "IELTS Academic · 6.5", options: [{ id: 31, label: "IELTS Academic", value: "IELTS_ACADEMIC" }] },
+        { field: "languageScores", category: "exams", value: "External exam · 70", options: [] },
+      ],
+      changes: [{ field: "process", target: "universityProcess", status: "proposed", current: [{ values: ["Current workflow"] }],
+        proposed: ["Submitted workflow"], sources: [], reasons: [] }],
+    };
+    let previewReads = 0;
+    let approvalWrites = 0;
+    await admin.route("**/*", async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith("/api/")) return route.continue();
+      if (url.pathname.startsWith(staffApi) && request.method() !== "GET") approvalWrites++;
+      if (url.pathname === "/api/auth/me") return route.fulfill({ json: { id: 1, firstName: "Test", lastName: "Admin", role: "super_admin", language: locale, isActive: true, emailVerified: true } });
+      if (url.pathname.endsWith("/onboarding-periods")) return route.fulfill({ json: [{ year: 2029, pending: true }] });
+      if (url.pathname === staffApi) return route.fulfill({ json: { university, academicYear: 2029, revision: 5, canManage: true, canReviewPartnerIntake: true,
+        canPreviewPartnerCatalogue: true, canPublish: false, fields: [], choices: {}, requested: [], activeLink: false, setupDocuments: null,
+        partnerIntake: { submittedAt, documents: [], answers: {}, findings: {} } } });
+      if (url.pathname === staffApi + "/partner-intake/catalog-preview") {
+        previewReads++;
+        return route.fulfill({ json: cataloguePreview });
+      }
+      if (url.pathname === "/api/settings/available-years") return route.fulfill({ json: { years: [2029] } });
+      if (url.pathname === "/api/notification-preferences") return route.fulfill({ json: { preferences: { popup: false, sound: false, browser: false } } });
+      if (url.pathname.includes("popup") || url.pathname.includes("notifications")) return route.fulfill({ json: [] });
+      return route.fulfill({ json: {} });
+    });
+    await admin.goto(origin + staffPath);
+    await admin.getByRole("button", { name: tr ? "Paketi onayla" : "Approve package", exact: true }).waitFor({ timeout: 9000 }).catch(async error => {
+      const details = admin.getByText(/Technical details|Teknik ayrıntılar/);
+      if (await details.isVisible()) await details.click();
+      throw new Error(`Admin fixture failed at ${admin.url()}: ${adminErrors.join("; ")} ${await admin.locator("body").textContent()}`, { cause: error });
+    });
+    await admin.getByRole("button", { name: tr ? "Katalog eşleşmeleri" : "Catalogue matches", exact: true }).click();
+    const dialog = admin.getByRole("dialog");
+    await dialog.getByText("IELTS_ACADEMIC", { exact: true }).waitFor();
+    await dialog.getByText(tr ? "Eşleşme bekliyor" : "Awaiting a match", { exact: true }).waitFor();
+    await dialog.getByRole("checkbox", { name: tr ? "Teyit gerekenler" : "Needs review", exact: true }).check();
+    assert.equal(await dialog.getByText("IELTS_ACADEMIC", { exact: true }).count(), 0);
+    await dialog.getByRole("tab", { name: tr ? "Kayıt önizlemesi" : "Record preview", exact: true }).click();
+    await dialog.getByText("Current workflow", { exact: true }).waitFor();
+    await dialog.getByText("Submitted workflow", { exact: true }).waitFor();
+    assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
+    assert.equal(previewReads, 1);
+    assert.equal(approvalWrites, 0);
+    console.log(JSON.stringify({ locale, width, adminPreviewBeforeApproval: true, previewReads, approvalWrites }));
+    await admin.close();
   }
 } finally {
   await browser?.close();

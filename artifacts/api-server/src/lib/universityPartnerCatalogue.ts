@@ -1,7 +1,8 @@
 import { scoreValid } from "@workspace/api-zod/exams";
 import {
-  catalogueExam, catalogueGrade, catalogueProgrammeFields, catalogueText, matchCatalogueChoice, partnerProgramKeys,
-  type PartnerAcademicExam, type PartnerCatalogue, type PartnerCatalogueReview, type PartnerExamChoice, type PartnerGradeRule, type PartnerIntakeDetails,
+  catalogueExam, catalogueGrade, catalogueProgrammeFields, catalogueText, matchCatalogueChoice, partnerDocumentLevels, partnerFeeFields,
+  partnerProgramCatalogue, partnerProgramKeys, type PartnerAcademicExam, type PartnerCatalogChoice, type PartnerCatalogue,
+  type PartnerCatalogueReview, type PartnerCatalogueSelection, type PartnerExamChoice, type PartnerGradeRule, type PartnerIntakeDetails,
   type PartnerIntakeView, type PartnerProgramKey, type PartnerProgramRow, type PartnerRequiredDocument,
 } from "@workspace/api-zod/university-partner-intake";
 
@@ -147,6 +148,88 @@ export function partnerCatalogueReview(details: PartnerIntakeDetails, catalogue:
       }),
     ],
   };
+}
+
+export function partnerCatalogueSelections(view: PartnerIntakeView, catalogue: PartnerCatalogue): PartnerCatalogueSelection[] {
+  const details = view.details;
+  const rows: PartnerCatalogueSelection[] = [];
+  const add = (field: PartnerCatalogueSelection["field"], category: PartnerCatalogueSelection["category"], value: string,
+    options: readonly PartnerCatalogChoice[], scope: Pick<PartnerCatalogueSelection, "level" | "programme"> = {}) => {
+    if (value) rows.push({ field, category, value, ...scope, options: options.map(({ id, label, value }) => ({ id, label, value })) });
+  };
+  const withId = (options: readonly PartnerCatalogChoice[], id?: number) => options.filter(option => option.id === id);
+  const display = (...values: (string | undefined)[]) => values.filter(Boolean).join(" · ");
+  const addDocument = (row: PartnerRequiredDocument, level: PartnerCatalogueSelection["level"]) =>
+    add("requiredDocuments", "documents", row.name, withId(catalogue.documents, matchedDocument(row, catalogue).optionId), { level });
+
+  if (details?.checklist) {
+    for (const level of partnerDocumentLevels) for (const document of details.checklist[level]?.documents ?? []) addDocument(document, level);
+  } else {
+    for (const document of view.suggestedDocuments ?? []) if (!document.stage || document.stage === "application") addDocument(document, document.scope);
+  }
+  for (const [field, category, exams] of [
+    ["academicExams", "academicExams", details?.academicExams?.exams ?? view.suggestedExams],
+    ["languageScores", "exams", details?.languageExams?.exams ?? view.suggestedLanguageExams],
+  ] as const) {
+    for (const row of exams ?? []) {
+      const { option } = catalogueExam(row, catalogue[category]);
+      const title = row.name || row.original || option?.label || row.exam;
+      add(field, category, display(title, row.minimum), option ? [option] : []);
+    }
+  }
+
+  const addGrade = (row: PartnerGradeRule, scope: Pick<PartnerCatalogueSelection, "level" | "programme">) => {
+    const match = matchedGrade(row, catalogue);
+    add("minimumGrade", "grades", display(row.qualification, [row.minimum, row.scale].filter(Boolean).join(" / ")),
+      withId(catalogue.grades, match.scaleOptionId), scope);
+  };
+  if (details?.grades) {
+    for (const level of partnerDocumentLevels) {
+      const row = level === "language_course" ? undefined : details.grades[level];
+      if (row) addGrade(row, { level });
+    }
+  } else {
+    for (const row of view.suggestedGrades ?? []) addGrade(row, { level: row.level });
+  }
+
+  const programmeNames = new Map(view.programs?.map(row => [row.id, row.values.name]));
+  const catalogueProgrammeNames = new Map(catalogue.programs.map(row => [row.id, row.name]));
+  for (const row of details?.gradeExceptions ?? []) {
+    const names = [...new Set([row.programName, ...row.programIds.map(id => programmeNames.get(id)),
+      ...(row.catalogProgramIds ?? []).map(id => catalogueProgrammeNames.get(id))].filter(Boolean))];
+    addGrade(row, { programme: names.join(", ") });
+  }
+
+  for (const field of partnerFeeFields) {
+    const fees = details?.fees?.[field]?.rows ?? view.suggestedFees?.filter(row => row.field === field) ?? [];
+    for (const row of fees) {
+      if (!row.currency) continue;
+      const option = row.currencyOptionId ? catalogue.currency.find(choice => choice.id === row.currencyOptionId) :
+        matchCatalogueChoice(catalogue.currency, row.currency);
+      add(field, "currency", display(row.title, [row.amount, row.currency].filter(Boolean).join(" ")), option ? [option] : []);
+    }
+  }
+  for (const row of details?.calendar ?? view.suggestedCalendar ?? []) {
+    const period = catalogue.periods.find(item => item.id === row.periodId);
+    if (period) {
+      add("calendar", "periods", display(row.term, row.deadline, row.timeZone),
+        [{ id: period.id, value: period.term, label: display(period.term, period.campus ?? undefined) }]);
+    } else {
+      const option = row.intakeOptionId ? catalogue.intake.find(choice => choice.id === row.intakeOptionId) : matchCatalogueChoice(catalogue.intake, row.term);
+      add("calendar", row.periodId ? "periods" : "intake", display(row.term, row.deadline, row.timeZone), !row.periodId && option ? [option] : []);
+    }
+  }
+
+  const confirmedProgrammes = details?.approvedProgramIds && new Set(details.approvedProgramIds);
+  for (const row of view.programs ?? []) {
+    if (confirmedProgrammes && !confirmedProgrammes.has(row.id)) continue;
+    const { mapped } = catalogueProgrammeFields(row.values, catalogue);
+    for (const field of Object.keys(partnerProgramCatalogue) as (keyof typeof partnerProgramCatalogue)[]) {
+      const value = row.catalogueInput?.[field] ?? row.values[field];
+      if (value) add("programme", partnerProgramCatalogue[field], value, mapped[field] ?? [], { programme: row.values.name });
+    }
+  }
+  return rows;
 }
 
 export function linkPartnerCatalogueOption(details: PartnerIntakeDetails, catalogue: PartnerCatalogue, key: string, optionId: number) {

@@ -11,7 +11,7 @@ import { extractPartnerOfficeText } from "../lib/universityPartnerOffice";
 import { parsePartnerAudienceDraft, partnerAudienceBlocks, partnerAudienceDraftKey, partnerAudienceEvidence, storedPartnerAudienceDrafts } from "../lib/universityPartnerAudience";
 import { previewPartnerCatalog } from "../lib/universityPartnerCatalogPreview";
 import { parsePartnerProgramMapping, partnerCatalogueWorksheet, partnerProgramMappingBlocks, projectPartnerPrograms, readPartnerCatalogueWorksheet, readPartnerProgramSheets } from "../lib/universityPartnerPrograms";
-import { linkPartnerCatalogueOption, normalizePartnerCatalogueDetails, partnerCatalogueMappingRows, partnerCatalogueReview, validPartnerCatalogueDetails, viewWithPartnerCatalogue } from "../lib/universityPartnerCatalogue";
+import { linkPartnerCatalogueOption, normalizePartnerCatalogueDetails, partnerCatalogueMappingRows, partnerCatalogueReview, partnerCatalogueSelections, validPartnerCatalogueDetails, viewWithPartnerCatalogue } from "../lib/universityPartnerCatalogue";
 import { loadPartnerCatalogue } from "../lib/universityPartnerCatalogueContext";
 import { gradeRule } from "@workspace/api-zod/grades";
 import { examRule } from "@workspace/api-zod/exams";
@@ -281,6 +281,7 @@ router.get(protectedPath, endpoint(async (req, res) => {
     const catalogue = intake && partnerIntakeEnabled() ? await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear) : null;
     return { university: { id: ctx.school.id, name: ctx.school.name }, academicYear: ctx.academicYear, canManage: ctx.manager,
       canReviewPartnerIntake, audienceDraftEnabled,
+      canPreviewPartnerCatalogue: Boolean(canReviewPartnerIntake && intake?.submittedAt && catalogue),
       audienceDrafts: audienceDraftEnabled ? storedPartnerAudienceDrafts(ctx.row?.entries[partnerAudienceDraftKey]?.value) : undefined,
       canPublish: ctx.manager && !ctx.row?.entries[partnerIntakeKey] && (!isSetup || !!setupAllowed),
       canCollectPartnerDocuments: partnerIntakeEnabled() && ctx.manager && ctx.school.isActive && !isSetup && !ctx.row?.publishedAt && !ctx.row?.submittedAt,
@@ -618,17 +619,17 @@ router.post(protectedPath + "/partner-intake/catalog-match", endpoint(async (req
 }));
 
 router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (req, res) => {
-  check(isStagingOnboardingDocumentAiEnabled(process.env), 404, "ONBOARDING_NOT_FOUND");
+  check(partnerIntakeEnabled(), 404, "ONBOARDING_NOT_FOUND");
   const preview = await db.transaction(async tx => {
     const ctx = await staffContext(tx, req, true, false);
     check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
     const row = ctx.row;
     check(row?.submittedAt && row.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
     const view = partnerIntakeView(row.entries, row.submittedAt);
-    check(view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
 
     const [school] = await tx.select({ name: universitiesTable.name, nationalityExclusions: universitiesTable.nationalityExclusions,
-      defaultLanguageRequirements: universitiesTable.defaultLanguageRequirements })
+      defaultLanguageRequirements: universitiesTable.defaultLanguageRequirements, admissionProcess: universitiesTable.admissionProcess,
+      initialDepositOptions: universitiesTable.initialDepositOptions })
       .from(universitiesTable).where(eq(universitiesTable.id, ctx.universityId));
     check(school, 404, "ONBOARDING_NOT_FOUND");
     const programs = await tx.select({
@@ -658,8 +659,9 @@ router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (re
     check(documents.length <= maxDocumentRows, 409, "ONBOARDING_SCOPE_TOO_LARGE");
     const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
     check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
-    return previewPartnerCatalog({ school, academicYear: ctx.academicYear, revision: row.revision,
+    const comparison = previewPartnerCatalog({ school, academicYear: ctx.academicYear, revision: row.revision,
       published: Boolean(row.publishedAt), view: viewWithPartnerCatalogue(view, catalogue), programs, periods, options, documents });
+    return { ...comparison, selections: partnerCatalogueSelections(view, catalogue) };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   res.json(preview);
 }));

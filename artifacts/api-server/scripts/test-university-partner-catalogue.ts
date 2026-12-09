@@ -3,7 +3,7 @@ import { test } from "node:test";
 import XLSX from "xlsx";
 import { ACADEMIC_EXAM_DEFAULTS, EXAM_DEFAULTS, academicExamRule, examRule } from "@workspace/api-zod/exams";
 import type { PartnerCatalogue, PartnerIntakeDetails, PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
-import { linkPartnerCatalogueOption, normalizePartnerCatalogueDetails, partnerCatalogueMappingRows, partnerCatalogueProgramRows,
+import { linkPartnerCatalogueOption, normalizePartnerCatalogueDetails, partnerCatalogueMappingRows, partnerCatalogueProgramRows, partnerCatalogueSelections,
   validPartnerCatalogueDetails, viewWithPartnerCatalogue } from "../src/lib/universityPartnerCatalogue";
 import { partnerCatalogueWorksheet, projectPartnerPrograms, readPartnerCatalogueWorksheet, readPartnerProgramSheets } from "../src/lib/universityPartnerPrograms";
 
@@ -100,4 +100,31 @@ test("a stated prior diploma selects its own catalogue document without inheriti
     { ...source, scope: "master", code: "diploma", name: "Diploma" },
   ] }, { ...catalogue, documents: options });
   assert.deepEqual(resolved.suggestedDocuments?.map(row => row.optionId), [5, 7, undefined]);
+});
+
+test("review exposes active option labels, selection scope, and unresolved source values", () => {
+  const dates = { term: "Spring", opensOn: "2027-01-12", deadline: "2027-02-20", deadlineTime: "", timeZone: "Europe/Riga", notes: "" };
+  const liveCatalogue: PartnerCatalogue = { ...catalogue, intake: [{ id: 81, value: "Spring", label: "Spring intake" }] };
+  const programmeId = id + ":0:2";
+  const rows = partnerCatalogueSelections({ ...view,
+    details: { ...selections, approvedProgramIds: [programmeId], calendar: [dates],
+      languageExams: { notRequired: false, conditional: "", exams: [
+        { exam: "other", name: "TOEFL iBT", minimum: "72+", sectionScores: "" },
+        { exam: "other", name: "IELTS", minimum: "5.5–6.0", sectionScores: "" },
+        { exam: "other", name: "TOEFL iBT", minimum: "5+", sectionScores: "" },
+      ] }, fees: { enrollmentFee: { none: false, rows: [{ title: "Registration", amount: "300", currency: "EUR", due: "" }] } },
+    }, programs: [{ id: programmeId, values: { name: "Business", degree: "BSc", language: "English" }, issues: [] },
+      { id: id + ":0:3", values: { name: "Unconfirmed duplicate", degree: "BSc" }, issues: [] }],
+  }, liveCatalogue);
+  const document = rows.find(row => row.field === "requiredDocuments")!;
+  assert.equal(document.level, "bachelor");
+  assert.deepEqual(document.options, [doc]);
+  const language = rows.filter(row => row.field === "languageScores");
+  assert.deepEqual(language.map(row => row.options.map(option => option.id)), [[toefl.id], [], []]);
+  assert.equal(language[0].value, "TOEFL iBT · 72+");
+  assert.equal(language[0].options[0].label, toefl.label);
+  assert.equal(rows.find(row => row.field === "enrollmentFee")?.options[0].value, "EUR");
+  assert.equal(rows.find(row => row.field === "calendar")?.options[0].label, "Spring intake");
+  assert.equal(rows.find(row => row.programme === "Business" && row.category === "degree")?.options[0].label, "Bachelor");
+  assert.ok(!rows.some(row => row.programme === "Unconfirmed duplicate"));
 });

@@ -7,7 +7,8 @@ import { previewPartnerCatalog } from "../src/lib/universityPartnerCatalogPrevie
 
 const documentId = "33b09051-1b9b-4e4f-99fe-cf0c12345678";
 const document = { documentId };
-const school = { name: "TEST — University information", nationalityExclusions: null, defaultLanguageRequirements: [] };
+const school = { name: "TEST — University information", nationalityExclusions: null, defaultLanguageRequirements: [],
+  admissionProcess: "Current process", initialDepositOptions: "Current deposit information" };
 const programme = (id: number, name: string, degree: string, currency = "EUR") => ({
   id, name, degree, currency, language: "English", requiredEducationLevel: null, minGradeValue: null, gradeScale: null,
   requirements: null, satRequirement: null, applicationFee: null, enrollmentFee: null, depositFee: null, refundProcess: null,
@@ -64,6 +65,20 @@ test("the approved test projection preserves source, scope, and eligibility unce
   for (const field of ["applicationFee", "deposit", "excludedNationalities"]) {
     assert.equal(preview.changes.find(row => row.field === field)?.status, "missing");
   }
+});
+
+test("a submitted package can be compared before approval without proposing synthetic answers", () => {
+  const preview = previewPartnerCatalog({ school, academicYear: 2026, revision: 5, published: false, options, documents: [], programs: [], periods: [],
+    view: { ...view, reviewedAt: undefined, answers: { process: "Synthetic process", ageLimit: "Synthetic age rule" }, findings: {
+      ...view.findings, process: [{ ...document, value: "Send the application form and required documents to the university." }],
+    } } });
+  assert.equal(preview.reviewed, false);
+  assert.equal(preview.published, false);
+  assert.deepEqual(preview.changes.find(row => row.target === "universityProcess")?.current, [{ values: [school.admissionProcess] }]);
+  assert.deepEqual(preview.changes.find(row => row.target === "universityProcess")?.proposed,
+    ["Send the application form and required documents to the university."]);
+  assert.ok(preview.changes.find(row => row.field === "ageLimit")?.reasons.includes("packageOnly"));
+  assert.equal(preview.changes.find(row => row.field === "ageLimit")?.proposed.length, 0);
 });
 
 test("programme matching requires a readable, unique and complete identity", () => {
