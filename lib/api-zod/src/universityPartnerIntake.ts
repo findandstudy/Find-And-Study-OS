@@ -344,6 +344,7 @@ export const partnerIntakeProgress = z.strictObject({
 });
 export type PartnerIntakeProgress = z.infer<typeof partnerIntakeProgress>;
 export type PartnerProgramRow = z.infer<typeof partnerProgramRows>[number];
+export const existingProgrammeRevisionScope = "existing-programmes";
 export type PartnerProgrammePublication = {
   rows: Record<string, {
     status: "create" | "update" | "blocked" | "saved";
@@ -353,6 +354,7 @@ export type PartnerProgrammePublication = {
     changes?: { field: PartnerProgramKey; current: string | number | null; proposed: string | number }[];
   }>;
   suggestedIds: string[];
+  existingProgrammeIds?: string[];
   approval?: { proposalIds: string[]; current: boolean };
 };
 export function applyPartnerProgramEdits(programs: PartnerProgramRow[], edits: PartnerIntakeDetails["programEdits"]) {

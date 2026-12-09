@@ -1,4 +1,4 @@
-import { partnerIntakeFields, type PartnerAudienceDrafts, type PartnerIntakeView, type PartnerProgrammePublication, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
+import { existingProgrammeRevisionScope, partnerIntakeFields, type PartnerAudienceDrafts, type PartnerIntakeView, type PartnerProgrammePublication, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
 import { PartnerDocumentIntake, partnerIntakeFieldTitle } from "./PartnerDocumentIntake";
 import { PartnerProgrammeList } from "./PartnerProgrammeReview";
 import { PartnerAudiencePreview } from "./PartnerAudiencePreview";
@@ -217,11 +217,16 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
   const programmeRevision = data?.partnerIntake?.programmeRevision;
   const republishingProgrammes = Boolean(data?.publishedAt && programmeRevision);
   const programmeCatalogue = data?.programmeCatalogue;
+  const existingProgrammeIds = programmeCatalogue?.existingProgrammeIds;
+  const existingProgrammeReview = existingProgrammeIds !== undefined;
   const programmesForApproval = (programmeSelection ?? programmeCatalogue?.suggestedIds ?? []).filter(id => {
     const status = programmeCatalogue?.rows[id]?.status;
-    return status === "create" || status === "update";
+    return (!existingProgrammeIds || existingProgrammeIds.includes(id)) && (status === "create" || status === "update");
   });
   const programmeApproval = programmeCatalogue?.approval;
+  const approvedExistingRevision = existingProgrammeReview && !!programmeApproval;
+  const programmeActionIds = partnerAction === "approve" ? programmesForApproval : programmeApproval?.proposalIds ?? [];
+  const programmesInAction = data?.partnerIntake?.programs?.filter(row => programmeActionIds.includes(row.id)) ?? [];
 
   async function mutate<T = void>(operation: string, body: object, finish?: (payload: T) => void) {
     if (!data || busy) return;
@@ -383,6 +388,10 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
             {data.canReviewPartnerIntake && data.partnerIntake.submittedAt && !data.partnerIntake.reviewedAt &&
               <Button size="sm" disabled={busy} onClick={() => setPartnerAction("approve")}><Check className="size-4" />{programmeRevision ?
                 (lang === "tr" ? "Revizyonu onayla" : "Approve revision") : (lang === "tr" ? "Paketi onayla" : "Approve package")}</Button>}
+            {existingProgrammeReview && !!programmesForApproval.length && !programmeApproval?.current &&
+              <Button size="sm" disabled={busy} onClick={() => setPartnerAction("approve")}>
+                <Check className="size-4" />{lang === "tr" ? "Program revizyonunu onayla" : "Approve programme revision"}
+              </Button>}
             {data.canReviewPartnerIntake && (data.partnerIntake.reviewedAt || programmeRevision) &&
               <Button variant="outline" size="sm" disabled={busy} onClick={() => void download(undefined, true)}><FileSpreadsheet className="size-4" />{lang === "tr" ? "Onaylı Excel’i indir" : "Download approved Excel"}</Button>
             }
@@ -390,10 +399,16 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
               <Button size="sm" disabled={busy || programmeApproval?.current === false || !republishingProgrammes && data.audienceDraftEnabled && !audienceDraft?.student.process?.length}
                 onClick={() => setPartnerAction("publish")}>{programmeRevision ?
                   (lang === "tr" ? "Revizyonu yayımla" : "Publish revision") : (lang === "tr" ? "Paketi yayımla" : "Publish package")}</Button>}
+            {approvedExistingRevision && <Button size="sm" disabled={busy || !programmeApproval?.current} onClick={() => setPartnerAction("publish")}>
+              {lang === "tr" ? "Program revizyonunu yayımla" : "Publish programme revision"}
+            </Button>}
           </div>
         </div>
         {programmeApproval?.current === false && <p className="text-sm text-amber-800 dark:text-amber-300" role="status">
           {t("partnerIntake.catalogueProgrammeChanged")}
+        </p>}
+        {approvedExistingRevision && programmeApproval?.current && <p className="text-sm text-emerald-700 dark:text-emerald-300" role="status">
+          {lang === "tr" ? "Program revizyonu onaylandı. Yayımlama bekliyor." : "Programme revision approved. Awaiting publication."}
         </p>}
         {data.audienceDraftEnabled && data.partnerIntake.reviewedAt && <PartnerAudiencePreview
           draft={audienceDraft} locale={audienceLocale} setLocale={setAudienceLocale} tr={lang === "tr"}
@@ -422,8 +437,8 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
           <div className="mt-3 max-h-[35rem] overflow-y-auto overscroll-contain p-1">
             <PartnerProgrammeList view={data.partnerIntake} tr={lang === "tr"}
               publication={programmeCatalogue}
-              selection={programmeCatalogue && data.partnerIntake.submittedAt && !data.partnerIntake.reviewedAt ?
-                { ids: programmesForApproval, change: setProgrammeSelection, busy } : undefined}
+              selection={programmeCatalogue && (data.partnerIntake.submittedAt && !data.partnerIntake.reviewedAt || !!existingProgrammeIds?.length) ?
+                { ids: programmesForApproval, eligibleIds: existingProgrammeIds, change: setProgrammeSelection, busy } : undefined}
               edit={data.canPreviewPartnerCatalogue && !data.partnerIntake.reviewedAt && (!data.publishedAt || programmeRevision) ?
                 row => setProgrammeRequest({ row }) : undefined} />
           </div>
@@ -449,9 +464,9 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
       <Dialog open={!!partnerAction} onOpenChange={open => { if (!open && !busy) setPartnerAction(undefined); }}>
         <DialogContent>
           <DialogHeader><DialogTitle>{partnerAction === "approve" ?
-            (programmeRevision ? (lang === "tr" ? "Program revizyonunu onayla" : "Approve programme revision") : (lang === "tr" ? "Bilgi paketini onayla" : "Approve information package")) :
-            (programmeRevision ? (lang === "tr" ? "Program revizyonunu yayımla" : "Publish programme revision") : (lang === "tr" ? "Bilgi paketini yayımla" : "Publish information package"))}</DialogTitle></DialogHeader>
-          {partnerAction === "approve" ? <div className="space-y-2 text-sm text-muted-foreground"><p>{programmeRevision ?
+            (programmeRevision || existingProgrammeReview ? (lang === "tr" ? "Program revizyonunu onayla" : "Approve programme revision") : (lang === "tr" ? "Bilgi paketini onayla" : "Approve information package")) :
+            (programmeRevision || approvedExistingRevision ? (lang === "tr" ? "Program revizyonunu yayımla" : "Publish programme revision") : (lang === "tr" ? "Bilgi paketini yayımla" : "Publish information package"))}</DialogTitle></DialogHeader>
+          {partnerAction === "approve" ? <div className="space-y-2 text-sm text-muted-foreground"><p>{programmeRevision || existingProgrammeReview ?
             (lang === "tr" ? "Onaydan sonra revizyonu ayrı bir adımda yayımlayabilirsiniz." : "After approval, you can publish the revision in a separate step.") :
             (lang === "tr" ? "Bu karar onaylı Excel’i ve ayrı yayın adımını açar." : "Approval unlocks the approved workbook and the separate publication step.")}</p>
             {!!programmesForApproval.length && <p>{lang === "tr" ?
@@ -461,7 +476,7 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
               {!!programmeApproval?.proposalIds.length && <p className="text-muted-foreground">{lang === "tr" ?
                 `${programmeApproval.proposalIds.length} onaylı program değişikliği Katalog’a işlenir.` :
                 `${programmeApproval.proposalIds.length} approved programme changes will be written to the Catalogue.`}</p>}
-              <p className="text-muted-foreground">{lang === "tr" ?
+              {!approvedExistingRevision && <><p className="text-muted-foreground">{lang === "tr" ?
                 "Eşleşen programların onaylı kabul koşulları ilgili akademik yıl ve dönem için başvuru uygunluğunda kullanılır." :
                 "Approved admission rules for matched programmes will apply to eligibility for the corresponding year and intake."}</p>
               <p className="text-muted-foreground">{lang === "tr" ?
@@ -476,14 +491,19 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
                 <p className="whitespace-pre-line break-words text-muted-foreground">{t("common.current")} · {data.partnerCurrent?.[field] || "—"}</p>
                 <p className="whitespace-pre-line break-words">{t("universityOnboarding.proposed")} · {(data.audienceDraftEnabled ?
                   audienceDraft?.student[field]?.join("\n\n") : data.partnerIntake?.answers[field] || data.partnerIntake?.findings[field]?.[0]?.value) || "—"}</p>
-              </div>)}</>}
+              </div>)}</>}</>}
             </div>}
+          {!!programmesInAction.length && <ul className="max-h-36 list-disc space-y-1 overflow-auto ps-5 text-sm">
+            {programmesInAction.map(row => <li key={row.id}>{row.values.name || "—"}</li>)}
+          </ul>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setPartnerAction(undefined)}>{t("common.cancel")}</Button>
             <Button disabled={busy || !partnerAction || partnerAction === "publish" && programmeApproval?.current === false} onClick={() => void mutate("partner-intake/" + partnerAction,
-              partnerAction === "publish" && data.audienceDraftEnabled ? { locale: audienceLocale } :
-                partnerAction === "approve" && programmesForApproval.length ? { proposalIds: programmesForApproval } : {},
+              partnerAction === "publish" ?
+                (approvedExistingRevision ? { scope: existingProgrammeRevisionScope } : data.audienceDraftEnabled ? { locale: audienceLocale } : {}) :
+                { ...(programmesForApproval.length ? { proposalIds: programmesForApproval } : {}),
+                  ...(existingProgrammeReview ? { scope: existingProgrammeRevisionScope } : {}) },
               () => setPartnerAction(undefined))}>{t("common.confirm")}</Button>
           </DialogFooter>
         </DialogContent>

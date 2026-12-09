@@ -40,6 +40,7 @@ const pageSize = 12;
 
 type ProgrammeSelection = {
   ids: string[];
+  eligibleIds?: string[];
   change: (ids: string[]) => void;
   busy: boolean;
 };
@@ -111,6 +112,7 @@ export function PartnerProgrammeList({ view, preview, tr, edit, publication, sel
   const approved = new Set(approval?.current ? approval.proposalIds : []);
   const selected = new Set(selection?.ids);
   const ready = (id: string) => {
+    if (selection?.eligibleIds && !selection.eligibleIds.includes(id)) return false;
     const status = publication?.rows[id]?.status;
     return status === "create" || status === "update";
   };
@@ -125,7 +127,9 @@ export function PartnerProgrammeList({ view, preview, tr, edit, publication, sel
       "Program bazında ücretleri ve kabul koşullarını inceleyin. Programa özel değer bulunmayan alanlarda üniversitenin genel kuralı geçerli olur.",
     )}</p>
     {selection && <div className="space-y-2 rounded-lg border bg-muted/25 p-3">
-      <p className="text-sm text-muted-foreground">{copy("Select programme changes to include in the package approval.", "Paket onayına dahil edilecek program değişikliklerini seçin.")}</p>
+      <p className="text-sm text-muted-foreground">{selection.eligibleIds ?
+        copy("Select changes to existing Catalogue programmes for approval.", "Onay için mevcut Katalog programlarındaki değişiklikleri seçin.") :
+        copy("Select programme changes to include in the package approval.", "Paket onayına dahil edilecek program değişikliklerini seçin.")}</p>
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 text-sm">
           <Checkbox checked={allVisibleSelected || (someVisibleSelected ? "indeterminate" : false)}

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { eq } from "drizzle-orm";
-import { initialPartnerIntakeProgress } from "@workspace/api-zod/university-partner-intake";
+import { existingProgrammeRevisionScope, initialPartnerIntakeProgress } from "@workspace/api-zod/university-partner-intake";
 import { partnerAudienceDraftKey } from "../src/lib/universityPartnerAudience";
 import { partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeProgressKey, programmeCatalogueReceiptKey } from "../src/lib/universityPartnerIntake";
 
@@ -73,22 +73,44 @@ try {
   const proposalIds = [revisedId, newId];
   await request("/partner-intake/catalog-review", {
     revision: (await read()).revision, action: "programme", id: revisedId,
-    values: { name: "Revised Programme", degree: "Bachelor", language: "English", intakes: "", tuitionFee: "3100", currency: "EUR" },
+    values: { name: "Revised Programme", degree: "Bachelor", language: "English", duration: "1 year", intakes: "", tuitionFee: "3100", currency: "EUR" },
   });
   const draft = await read();
   assert.equal(draft.programmeCatalogue.rows[revisedId].programId, existing.id);
   assert.ok(draft.programmeCatalogue.rows[revisedId].changes.some((change: { field: string }) => change.field === "language"));
   assert.deepEqual(draft.programmeCatalogue.suggestedIds, [revisedId]);
+  assert.deepEqual(draft.programmeCatalogue.existingProgrammeIds, [revisedId]);
   assert.deepEqual((await records()).map(row => row.name), ["Original Programme"]);
   await request("/partner-intake/approve", { revision: draft.revision, proposalIds }, 409);
   await request("/partner-intake/programme-catalogue", { revision: draft.revision, action: "publish" }, 404);
+  const scoped = { scope: existingProgrammeRevisionScope };
+  await request("/partner-intake/publish", { ...scoped, revision: draft.revision }, 409);
+  await request("/partner-intake/approve", { ...scoped, revision: draft.revision, proposalIds }, 409);
+  await request("/partner-intake/approve", { ...scoped, revision: draft.revision, proposalIds: [revisedId] });
+  const approvedRevision = await read();
+  assert.deepEqual(approvedRevision.programmeCatalogue.approval, { proposalIds: [revisedId], current: true });
+  assert.equal(approvedRevision.partnerIntake.submittedAt, null);
+  assert.deepEqual((await records()).map(row => [row.id, row.language, row.duration, row.tuitionFee]), [[existing.id, null, null, 2900]]);
+  await request("/partner-intake/publish", { revision: approvedRevision.revision, locale: "en" }, 409);
+  await request("/partner-intake/publish", { ...scoped, revision: approvedRevision.revision });
+  const savedRevision = await read();
+  assert.equal(savedRevision.programmeCatalogue.approval, undefined);
+  assert.equal(savedRevision.partnerIntake.submittedAt, null);
+  assert.equal(savedRevision.publishedAt, null);
+  assert.deepEqual((await records()).map(row => [row.id, row.language, row.duration, row.tuitionFee]), [[existing.id, "English", "1 year", 3100]]);
+  const [unchangedUniversity] = await db.select().from(universitiesTable).where(eq(universitiesTable.id, school.id));
+  assert.equal(unchangedUniversity.admissionProcess, null);
+  await request("/partner-intake/catalog-review", {
+    revision: savedRevision.revision, action: "programme", id: revisedId,
+    values: { name: "Revised Programme", degree: "Bachelor", language: "English", intakes: "", tuitionFee: "3200", currency: "EUR" },
+  });
 
   await db.update(universityOnboardingTable).set({ submittedAt: new Date() }).where(eq(universityOnboardingTable.id, onboarding.id));
   await request("/partner-intake/publish", { revision: (await read()).revision, locale: "en" }, 409);
   await request("/partner-intake/approve", { revision: (await read()).revision, proposalIds });
   const approved = await read();
   assert.deepEqual(approved.programmeCatalogue.approval, { proposalIds, current: true });
-  assert.deepEqual((await records()).map(row => row.tuitionFee), [2900]);
+  assert.deepEqual((await records()).map(row => row.tuitionFee), [3100]);
 
   await db.update(programsTable).set({ tuitionFee: 2950 }).where(eq(programsTable.id, existing.id));
   await request("/partner-intake/publish", { revision: approved.revision, locale: "en" }, 409);
@@ -100,10 +122,10 @@ try {
   assert.equal(saved.length, 2);
   const revised = saved.find(row => row.id === existing.id);
   assert.deepEqual([revised?.name, revised?.tuitionFee, revised?.language, revised?.isActive],
-    ["Revised Programme", 3100, "English", false]);
+    ["Revised Programme", 3200, "English", false]);
   assert.equal(saved.find(row => row.name === "New Programme")?.tuitionFee, 3800);
   assert.equal((await read()).programmeCatalogue.rows[revisedId].status, "saved");
-  console.log("PASS: programme edits and approval stay in the package, stale approval is rejected, publication updates the linked row and creates the selected new row");
+  console.log("PASS: scoped approval preserves the catalogue and the university draft; only publication updates the existing programme; normal package review still rejects stale approvals and can create programmes");
 } finally {
   await new Promise<void>(resolve => server.close(() => resolve()));
   await pool.end();

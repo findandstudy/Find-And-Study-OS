@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { programsTable, type UniversityOnboardingEntry } from "@workspace/db/schema";
 import {
-  catalogueProgrammeFields, partnerFeeRow, programRowId, programmeCatalogueFee, programmeFeeColumns, publishableProgrammeFeeFields,
+  catalogueProgrammeFields, existingProgrammeRevisionScope, partnerFeeRow, programRowId, programmeCatalogueFee, programmeFeeColumns, publishableProgrammeFeeFields,
   type PartnerCatalogue, type PartnerIntakeView, type PartnerProgrammePublication,
 } from "@workspace/api-zod/university-partner-intake";
 import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
@@ -22,19 +22,24 @@ export type ProgrammeCatalogueReceipt = z.infer<typeof receiptValue>;
 type Entries = Record<string, UniversityOnboardingEntry>;
 
 const packageCatalogueApprovalSource = "partner-intake-catalogue-package-approval";
+const existingCatalogueApprovalSource = "partner-intake-existing-programme-approval";
+type ProgrammeApprovalScope = typeof existingProgrammeRevisionScope | undefined;
 
-export function readProgrammeCatalogueApproval(entries: Entries, reviewedAt: string | undefined) {
+export function readProgrammeCatalogueApproval(entries: Entries, reviewedAt: string | undefined, scope?: ProgrammeApprovalScope) {
   const entry = entries[programmeCatalogueApprovalKey];
-  if (entry?.source === packageCatalogueApprovalSource &&
-    entry.actor === "staff" && entry.decision === "approve" && entry.reviewerId && entry.baseline && entry.baseline === reviewedAt) {
+  const validSource = scope ? entry?.source === existingCatalogueApprovalSource :
+    entry?.source === packageCatalogueApprovalSource && entry.baseline === reviewedAt;
+  if (validSource && entry?.actor === "staff" && entry.decision === "approve" && entry.reviewerId && entry.baseline) {
     return { ...approvalValue.parse(JSON.parse(entry.value)), reviewerId: entry.reviewerId, approvedAt: entry.baseline };
   }
   return undefined;
 }
 
-export function programmeCatalogueApprovalEntry(proposalIds: string[], plan: PlannedProgramme[], actorId: number, approvedAt: string): UniversityOnboardingEntry {
+export function programmeCatalogueApprovalEntry(proposalIds: string[], plan: PlannedProgramme[], actorId: number, approvedAt: string,
+  scope?: ProgrammeApprovalScope): UniversityOnboardingEntry {
   return { value: JSON.stringify({ proposalIds, hash: programmeCataloguePlanHash(plan) }),
-    baseline: approvedAt, source: packageCatalogueApprovalSource, actor: "staff", actorId, reviewerId: actorId, decision: "approve", draft: false };
+    baseline: approvedAt, source: scope ? existingCatalogueApprovalSource : packageCatalogueApprovalSource,
+    actor: "staff", actorId, reviewerId: actorId, decision: "approve", draft: false };
 }
 
 export function readProgrammeCatalogueReceipt(entries: Entries): ProgrammeCatalogueReceipt {
@@ -68,6 +73,10 @@ type PlannedProgramme = {
 };
 const moneyFields = ["tuitionFee", "discountedFee", "applicationFee", "enrollmentFee", "depositFee"] as const;
 type ReviewRow = PartnerProgrammePublication["rows"][string];
+
+export function targetsPublishedProgramme(item: PlannedProgramme, receipt: ProgrammeCatalogueReceipt) {
+  return !!item.target && receipt[item.proposalId] === item.target.id;
+}
 
 export function planProgrammeCatalogue(view: PartnerIntakeView, catalogue: PartnerCatalogue, records: CatalogueRecord[],
   receipt: ProgrammeCatalogueReceipt, original: PartnerIntakeView = view) {

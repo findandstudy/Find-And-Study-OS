@@ -535,7 +535,7 @@ export function PartnerCatalogPreview({ path, tr, revision, view, programmeCatal
           {saved ? <p role="status" className="flex items-start gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
             <CircleCheck className="size-3.5 shrink-0" aria-hidden="true" />{savedLabel}
           </p> : preview && (!preview.published || view.programmeRevision) &&
-            <p>{view.submittedAt ?
+            <p>{view.submittedAt || programmeCatalogue?.existingProgrammeIds?.length ?
               text(["Paket onayı ve yayımlama Onboarding ekranından yapılır.", "Approve and publish the package from the Onboarding page."]) :
               text(["Düzenlemeler taslağa kaydedilir. Onay, üniversite paketi gönderince açılır.", "Edits are saved to the draft. Approval opens after the university submits the package."])}</p>}
         </div>
