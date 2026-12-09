@@ -1,6 +1,6 @@
-import { partnerIntakeFields, type PartnerAudienceDrafts, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
+import { partnerIntakeFields, type PartnerAudienceDrafts, type PartnerIntakeView, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
 import { PartnerDocumentIntake, partnerIntakeFieldTitle } from "./PartnerDocumentIntake";
-import { partnerProgramWarnings } from "./PartnerIntakeExtras";
+import { PartnerProgrammeList } from "./PartnerProgrammeReview";
 import { PartnerAudiencePreview } from "./PartnerAudiencePreview";
 import { PartnerCatalogPreview } from "./PartnerCatalogPreview";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -159,6 +159,7 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
   });
   const [modal, setModal] = useState<"request" | "publish" | "excel" | "import" | null>(null);
   const [partnerAction, setPartnerAction] = useState<"approve" | "publish">();
+  const [programmeRequest, setProgrammeRequest] = useState<{ row: PartnerProgramRow }>();
   const [preferredAudienceLocale, setAudienceLocale] = useState<"en" | "tr">();
   const [preparingAudience, setPreparingAudience] = useState(false);
   const [publishRevision, setPublishRevision] = useState<number>();
@@ -350,7 +351,7 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
           <div className="flex flex-wrap items-center gap-2">
             {data.canManage && data.activeLink && !data.partnerIntake.submittedAt && <Button variant="outline" size="sm" disabled={busy} onClick={() => void mutate("revoke", {}, () => setPartnerInvitation(""))}>{t("universityOnboarding.revoke")}</Button>}
             {data.canPreviewPartnerCatalogue && <PartnerCatalogPreview path={path} revision={data.revision} tr={lang === "tr"}
-              view={data.partnerIntake} refreshPackage={() => queryClient.invalidateQueries({ queryKey })} />}
+              view={data.partnerIntake} programmeRequest={programmeRequest} refreshPackage={() => queryClient.invalidateQueries({ queryKey })} />}
             {data.canReviewPartnerIntake && data.partnerIntake.submittedAt && !data.partnerIntake.reviewedAt &&
               <Button size="sm" disabled={busy} onClick={() => setPartnerAction("approve")}><Check className="size-4" />{lang === "tr" ? "Paketi onayla" : "Approve package"}</Button>}
             {data.canReviewPartnerIntake && data.partnerIntake.reviewedAt && <>
@@ -384,19 +385,11 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
         })}</dl>
         {!!data.partnerIntake.programs?.length && <details open className="rounded-lg border p-3 text-sm">
           <summary className="cursor-pointer font-semibold">{data.partnerIntake.programs.length} {lang === "tr" ? "program önerisi" : "programme proposals"} · {data.partnerIntake.programs.filter(row => row.issues.length).length} {lang === "tr" ? "incelenecek" : "to review"}</summary>
-          <div className="mt-2 max-h-72 space-y-2 overflow-auto">{data.partnerIntake.programs.map(row => <div className="border-b py-2" key={row.id}>
-            <p className="whitespace-pre-wrap break-words font-medium">{[row.values.name || (lang === "tr" ? "Program adı eksik" : "Programme name missing"), row.values.degree, row.values.language].filter(Boolean).join(" · ")}</p>
-            <p className="break-words text-muted-foreground">{[
-              row.values.tuitionFee !== undefined && [lang === "tr" ? "Öğrenim ücreti" : "Tuition", row.values.tuitionFee, row.values.currency, row.values.feeType].filter(Boolean).join(" · "),
-              row.values.discountedFee !== undefined && (lang === "tr" ? "İndirimli " : "Discounted ") + row.values.discountedFee,
-              row.values.applicationFee !== undefined && (lang === "tr" ? "Başvuru " : "Application ") + row.values.applicationFee,
-              row.values.enrollmentFee !== undefined && (lang === "tr" ? "Kayıt " : "Enrollment ") + row.values.enrollmentFee,
-              row.values.depositFee !== undefined && (lang === "tr" ? "Depozito " : "Deposit ") + row.values.depositFee,
-              row.values.duration, row.values.intakes,
-            ].filter(Boolean).join(" · ")}</p>
-            {data.partnerIntake?.details?.approvedProgramIds?.includes(row.id) && <p className="text-emerald-700 dark:text-emerald-300">{t("partnerIntake.programmeConfirmed")}</p>}
-            {row.issues.length > 0 && <p className="break-words text-amber-800 dark:text-amber-300">{partnerProgramWarnings(row, (en, tr) => lang === "tr" ? tr : en).join(" · ")}</p>}
-          </div>)}</div>
+          <div className="mt-3 max-h-[35rem] overflow-y-auto overscroll-contain p-1">
+            <PartnerProgrammeList view={data.partnerIntake} tr={lang === "tr"}
+              edit={data.canPreviewPartnerCatalogue && !data.partnerIntake.reviewedAt && !data.publishedAt ?
+                row => setProgrammeRequest({ row }) : undefined} />
+          </div>
         </details>}
         {!!data.partnerIntake.details?.gradeExceptions?.length && <details className="rounded-lg border p-3 text-sm">
           <summary className="cursor-pointer font-semibold">{t("partnerIntake.programExceptions")}</summary>

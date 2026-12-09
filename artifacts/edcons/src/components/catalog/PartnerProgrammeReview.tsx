@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/hooks/use-i18n";
 import { partnerIntakeFieldTitle } from "./PartnerDocumentIntake";
+import { partnerProgramWarnings } from "./PartnerIntakeExtras";
 import { PartnerStructuredField } from "./PartnerStructuredFields";
 
 type Copy = (en: string, tr: string) => string;
@@ -41,15 +42,16 @@ function PolicyValues({ title, values, empty }: { title: string; values: string[
 }
 
 export function PartnerProgrammeList({ view, preview, tr, edit }: {
-  view: PartnerIntakeView; preview: Preview; tr: boolean;
+  view: PartnerIntakeView; preview?: Preview; tr: boolean;
   edit?: (row: PartnerProgramRow, field?: PartnerIntakeField) => void;
 }) {
+  const { t } = useI18n();
   const copy: Copy = (en, turkish) => tr ? turkish : en;
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ProgrammeFilter>("all");
   const [page, setPage] = useState(0);
   const rows = useMemo(() => (view.programs ?? []).map(row => {
-    const match = preview.programmeMatches?.[row.id];
+    const match = preview?.programmeMatches?.[row.id];
     const policy = view.programmePolicies?.[row.id];
     const specific = policyFields.flatMap<{ field: PartnerIntakeField; mode: PolicyMode }>(field => {
       const mode = programmePolicyMode(view, row, field, match);
@@ -57,7 +59,7 @@ export function PartnerProgrammeList({ view, preview, tr, edit }: {
       return [{ field, mode }];
     });
     return { row, match, specific };
-  }), [view, preview.programmeMatches]);
+  }), [view, preview?.programmeMatches]);
   const keyword = catalogueText(search);
   const visible = rows.filter(({ row, match, specific }) => {
     if (filter === "specific" && specific.every(entry => entry.mode === "inherit")) return false;
@@ -68,7 +70,8 @@ export function PartnerProgrammeList({ view, preview, tr, edit }: {
   const lastPage = Math.max(0, Math.ceil(visible.length / pageSize) - 1);
   const currentPage = Math.min(page, lastPage);
   const start = currentPage * pageSize;
-  const catalogue = preview.review?.catalogue;
+  const catalogue = preview?.review?.catalogue;
+  const universityConfirmed = new Set(view.details?.approvedProgramIds);
   const empty = copy("No value in the package", "Pakette değer yok");
 
   return <div className="space-y-3">
@@ -88,18 +91,18 @@ export function PartnerProgrammeList({ view, preview, tr, edit }: {
         onChange={event => { setFilter(event.target.value as ProgrammeFilter); setPage(0); }}>
         <option value="all">{copy("All programmes", "Tüm programlar")} ({rows.length})</option>
         <option value="specific">{copy("Programme-specific values", "Programa özel değerler")}</option>
-        <option value="unmatched">{copy("Awaiting a catalogue match", "Katalog eşleşmesi bekleyenler")}</option>
+        {preview && <option value="unmatched">{copy("Awaiting a catalogue match", "Katalog eşleşmesi bekleyenler")}</option>}
       </select>
     </div>
     <ul className="space-y-2" aria-label={copy("Programme proposals", "Program önerileri")}>
       {visible.slice(start, start + pageSize).map(({ row, match, specific }) => {
-        const { name, degree, language, intakes, tuitionFee, discountedFee, currency, feeType } = row.values;
+        const { name, degree, language, intakes, duration, tuitionFee, discountedFee, currency, feeType } = row.values;
         const title = name || copy("Unnamed programme", "Adı eksik program");
         return <li key={row.id} className="space-y-3 rounded-xl border bg-card p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
               <h3 className="break-words text-sm font-semibold">{title}</h3>
-              <p className="mt-1 break-words text-xs text-muted-foreground">{[degree, language, intakes].filter(Boolean).join(" · ")}</p>
+              <p className="mt-1 break-words text-xs text-muted-foreground">{[degree, language, duration, intakes].filter(Boolean).join(" · ")}</p>
             </div>
             {edit && <Button type="button" size="sm" variant="outline" onClick={() => edit(row)}
               aria-label={copy(`Edit programme ${title}`, `${title} programını düzenle`)}>
@@ -113,11 +116,12 @@ export function PartnerProgrammeList({ view, preview, tr, edit }: {
             {discountedFee && <p className="font-medium">
               <span className="text-muted-foreground">{copy("Discounted", "İndirimli")}</span> {currencyAmount(discountedFee, currency)}
             </p>}
-            <Badge variant="outline" className={match ? "text-emerald-700 dark:text-emerald-300" : "border-amber-200 text-amber-800 dark:border-amber-800 dark:text-amber-200"}>
+            {preview && <Badge variant="outline" className={match ? "text-emerald-700 dark:text-emerald-300" : "border-amber-200 text-amber-800 dark:border-amber-800 dark:text-amber-200"}>
               {match ? copy("Catalogue match", "Katalog eşleşmesi var") : copy("Awaiting catalogue match", "Katalog eşleşmesi bekliyor")}
-            </Badge>
-            {!!row.issues.length && <Badge variant="outline">{copy("Fields to review", "Kontrol edilecek alanlar")}</Badge>}
+            </Badge>}
+            {universityConfirmed.has(row.id) && <Badge variant="outline" className="font-medium text-emerald-700 dark:text-emerald-300">{t("partnerIntake.programmeConfirmed")}</Badge>}
           </div>
+          {!!row.issues.length && <p className="break-words text-xs text-amber-800 dark:text-amber-300">{partnerProgramWarnings(row, copy).join(" · ")}</p>}
           {specific.length ? <details className="rounded-lg border bg-muted/20 px-3 py-2 text-sm">
             <summary className="cursor-pointer font-medium">
               {copy("Programme policy decisions", "Program koşulu seçimleri")} · {specific.length}

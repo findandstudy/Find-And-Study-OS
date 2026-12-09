@@ -544,6 +544,20 @@ try {
     await programmeEditor.getByText("Medicine", { exact: true }).waitFor();
     await programmeEditor.getByRole("button", { name: tr ? "Düzenlemeyi kapat" : "Close editor", exact: true }).click();
     assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
+    await dialog.getByRole("button", { name: tr ? "Onboarding’e dön" : "Back to Onboarding", exact: true }).click();
+    const overview = admin.getByRole("list", { name: tr ? "Program önerileri" : "Programme proposals", exact: true });
+    const overviewMedicine = overview.getByRole("listitem").filter({ has: admin.getByRole("heading", { name: "Medicine", exact: true }) });
+    await overviewMedicine.locator("summary").click();
+    await overviewMedicine.getByText("Non-EU applicants · 110 EUR", { exact: true }).waitFor();
+    assert.equal(await overviewMedicine.getByText("70 EUR", { exact: true }).count(), 0);
+    await overviewMedicine.getByRole("button", { name: tr ? "Medicine programını düzenle" : "Edit programme Medicine", exact: true }).click();
+    await programmeEditor.getByText("Medicine", { exact: true }).waitFor({ timeout: 9000 }).catch(async error => {
+      const dialogs = await admin.locator("[role=dialog]").evaluateAll(elements =>
+        elements.map(dialog => [dialog.getAttribute("aria-hidden"), dialog.querySelector("h2")?.textContent]));
+      throw new Error(`Programme overview editor failed in ${locale}: ${JSON.stringify(dialogs)} ${adminErrors.join("; ")}`, { cause: error });
+    });
+    await programmeEditor.getByRole("button", { name: tr ? "Düzenlemeyi kapat" : "Close editor", exact: true }).click();
+    assert.equal(await programmeTab.getAttribute("aria-selected"), "true");
     assert.ok(previewReads >= 5);
     assert.equal(approvalWrites, 0);
     assert.deepEqual(policyActions, ["applicationFee", "deposit", "requiredDocuments"]);

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown, ArrowRight, BookOpen, Check, CircleAlert, CircleCheck, ClipboardList, FileText, GitCompareArrows, Link2,
@@ -394,16 +394,27 @@ function RecordPreview({ preview, proposals, text, tr, edit }: { preview: Previe
   </div>;
 }
 
-export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage }: {
+export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage, programmeRequest }: {
   path: string; tr: boolean; revision: number; view: PartnerIntakeView; refreshPackage: () => Promise<void>;
+  programmeRequest?: { row: PartnerProgramRow };
 }) {
+  const [tab, setTab] = useState(() => {
+    const initial = new URLSearchParams(window.location.search).get("tab");
+    return initial === "programmes" || initial === "changes" ? initial : "options";
+  });
   const [open, setOpen] = useState(() => new URLSearchParams(window.location.search).get("preview") === "catalog");
   const [target, setTarget] = useState<PartnerCatalogEdit>();
   const [saved, setSaved] = useState<PartnerCatalogEdit["mode"]>();
+  const handledProgramme = useRef<typeof programmeRequest>(undefined);
+  useEffect(() => {
+    if (!programmeRequest) return;
+    setOpen(true);
+    setTab("programmes");
+    setSaved(undefined);
+  }, [programmeRequest]);
   const client = useQueryClient();
   const text: Copy = pair => pair[tr ? 0 : 1];
   const title = text(["Katalog eşleşmeleri", "Catalogue matches"]);
-  const initialTab = new URLSearchParams(window.location.search).get("tab");
   const query = useQuery({
     queryKey: [path, "catalog-preview", revision],
     queryFn: async (): Promise<Preview> => {
@@ -414,6 +425,15 @@ export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage
     enabled: open, retry: false, refetchOnMount: "always", placeholderData: keepPreviousData,
   });
   const preview = query.data;
+  useEffect(() => {
+    if (!open || !programmeRequest || handledProgramme.current === programmeRequest || !preview?.review || preview.revision !== revision) return;
+    // Let the parent dialog establish its focus scope before opening the editor.
+    const frame = requestAnimationFrame(() => {
+      handledProgramme.current = programmeRequest;
+      setTarget({ mode: "programme", row: programmeRequest.row });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, programmeRequest, preview, revision]);
   const edit: Edit | undefined = preview?.review && preview.revision === revision ? next => {
     setSaved(undefined);
     setTarget(next);
@@ -434,7 +454,7 @@ export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage
 
   return <Dialog open={open} onOpenChange={next => {
     setOpen(next);
-    if (!next) { setSaved(undefined); setTarget(undefined); }
+    if (!next) { setSaved(undefined); setTarget(undefined); handledProgramme.current = programmeRequest; }
   }}>
     <DialogTrigger asChild><Button size="sm" variant="outline"><GitCompareArrows className="size-4" />{title}</Button></DialogTrigger>
     <DialogContent className="flex h-[min(52rem,calc(100dvh_-_1rem))] w-[calc(100%-1rem)] max-w-6xl flex-col gap-0 overflow-hidden rounded-xl p-0"
@@ -460,8 +480,7 @@ export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage
         <p className="text-sm text-destructive">{text(["Önizleme yüklenemedi.", "The preview could not be loaded."])}</p>
         <Button size="sm" variant="outline" onClick={() => void query.refetch()}>{text(["Tekrar dene", "Try again"])}</Button>
       </div>}
-      {preview && <Tabs defaultValue={initialTab === "changes" || initialTab === "programmes" ? initialTab : "options"}
-        className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      {preview && <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="shrink-0 border-b bg-background px-4 py-2.5 sm:px-6">
           <TabsList className="grid h-auto w-full max-w-2xl grid-cols-3 gap-1">
             <TabsTrigger value="options" className="min-h-9 gap-1.5 whitespace-normal px-1.5 text-xs sm:text-sm">
