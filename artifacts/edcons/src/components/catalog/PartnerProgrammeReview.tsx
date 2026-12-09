@@ -286,6 +286,10 @@ function ProgrammePolicyField({ row, view, preview, tr, busy, save, field, mode,
         {copy("Use programme source", "Program belgesindeki değeri kullan")}
       </Button>}
     </div>
+    {editing && (field === "applicationFee" || field === "deposit") && <p className="text-xs text-muted-foreground">{copy(
+      "To publish a fee to the Catalogue, enter one All applicants amount in the programme’s currency and leave the payment timing blank.",
+      "Ücreti Katalog’a aktarmak için Tüm başvuranlar adıyla programın para biriminde tek tutar girin ve ödeme zamanı alanını boş bırakın.",
+    )}</p>}
     {editing && (field === "process" || field === "refunds" ? <form className="space-y-2" onSubmit={event => {
       event.preventDefault();
       savePolicy({ mode: "override", values: { [field]: answer } });

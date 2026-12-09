@@ -3288,8 +3288,8 @@ function ProgramsTab() {
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">{t("catalogPage.additionalFees")} ({form?.currency ?? "USD"})</p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <Label className="text-xs">{t("catalogPage.applicationFee")}</Label>
-                  <Input className="mt-1" type="number" placeholder={t("catalogPage.zeroNone")} value={form?.applicationFee ?? ""} onChange={e => setForm(f => ({ ...f, applicationFee: e.target.value ? Number(e.target.value) : null }))} />
+                  <Label htmlFor="catalog-programme-application-fee" className="text-xs">{t("catalogPage.applicationFee")}</Label>
+                  <Input id="catalog-programme-application-fee" className="mt-1" type="number" placeholder={t("catalogPage.zeroNone")} value={form?.applicationFee ?? ""} onChange={e => setForm(f => ({ ...f, applicationFee: e.target.value ? Number(e.target.value) : null }))} />
                 </div>
                 <div>
                   <Label className="text-xs">{t("catalogPage.enrollmentFee")}</Label>
@@ -3304,8 +3304,8 @@ function ProgramsTab() {
                   <Input className="mt-1" type="number" placeholder={t("catalogPage.zeroNone")} value={form?.advancedFee ?? ""} onChange={e => setForm(f => ({ ...f, advancedFee: e.target.value ? Number(e.target.value) : null }))} />
                 </div>
                 <div>
-                  <Label className="text-xs">{t("catalogPage.depositFee")}</Label>
-                  <Input className="mt-1" type="number" placeholder={t("catalogPage.zeroNone")} value={form?.depositFee ?? ""} onChange={e => setForm(f => ({ ...f, depositFee: e.target.value ? Number(e.target.value) : null }))} />
+                  <Label htmlFor="catalog-programme-deposit-fee" className="text-xs">{t("catalogPage.depositFee")}</Label>
+                  <Input id="catalog-programme-deposit-fee" className="mt-1" type="number" placeholder={t("catalogPage.zeroNone")} value={form?.depositFee ?? ""} onChange={e => setForm(f => ({ ...f, depositFee: e.target.value ? Number(e.target.value) : null }))} />
                 </div>
                 <div>
                   <Label className="text-xs">{t("catalogPage.serviceFee")}</Label>

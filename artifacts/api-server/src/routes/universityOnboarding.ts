@@ -5,11 +5,11 @@ import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, gte, sql } fro
 import { z } from "zod/v4";
 import XLSX from "xlsx";
 import { db, catalogOptionsTable, countriesTable, programDocumentRequirementsTable, programsTable, universityApplicationPeriodsTable, universityContractsTable, universitiesTable, universityOnboardingTable, type UniversityOnboardingEntry } from "@workspace/db";
-import { partnerAudienceLocale, partnerCatalogueReviewInput, partnerDetailsComplete, partnerDocumentKind, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeUploadTypes, partnerProgrammeRevisionKey, programmeFeeColumns, programmePolicyLines, programmeSourceLines, programmeUniversityLines, publishedProgrammeAdmissionSource, type PartnerIntakeDetails, type PartnerIntakeField, type PartnerIntakeView, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
+import { partnerAudienceLocale, partnerCatalogueReviewInput, partnerDetailsComplete, partnerDocumentKind, partnerIntakeAnswers, partnerIntakeDetails, partnerIntakeFields, partnerIntakeMaxFiles, partnerIntakeProgress, partnerIntakeTypes, partnerIntakeUploadTypes, partnerProgrammeRevisionKey, programmeCatalogueFee, programmeFeeColumns, programmePolicyLines, programmeSourceLines, programmeUniversityLines, publishableProgrammeFeeFields, publishedProgrammeAdmissionSource, type PartnerCatalogue, type PartnerIntakeDetails, type PartnerIntakeField, type PartnerIntakeView, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
 import { buildPartnerIntakeBlocks, incompletePartnerProcess, missingPartnerFeeFields, parsePartnerIntakeAnalysis, partnerIntakeAnalysisRevision, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeMetadata, partnerIntakeProgressKey, partnerIntakeReviewKey, partnerIntakeVersion, partnerIntakeView, partnerProgrammeRevisionReviewKey, recoverPartnerWordLanguageDocument, sameIntakeFinding, storedPartnerIntakeDocument } from "../lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../lib/universityPartnerOffice";
 import { parsePartnerAudienceDraft, partnerAudienceBlocks, partnerAudienceDraftKey, partnerAudienceEvidence, storedPartnerAudienceDrafts } from "../lib/universityPartnerAudience";
-import { previewPartnerCatalog } from "../lib/universityPartnerCatalogPreview";
+import { matchPartnerProgrammes, previewPartnerCatalog } from "../lib/universityPartnerCatalogPreview";
 import { prepareProgrammeAdmissionPublication } from "../lib/universityPartnerAdmissionPublication";
 import { parsePartnerProgramMapping, partnerCatalogueWorksheet, partnerProgramMappingBlocks, projectPartnerPrograms, readPartnerCatalogueWorksheet, readPartnerProgramSheets } from "../lib/universityPartnerPrograms";
 import { linkPartnerCatalogueOption, normalizePartnerCatalogueDetails, partnerCatalogueMappingRows, partnerCatalogueReview, partnerCatalogueSelections, validPartnerCatalogueDetails, viewWithPartnerCatalogue } from "../lib/universityPartnerCatalogue";
@@ -619,6 +619,44 @@ router.post(protectedPath + "/partner-intake/programme-revision", endpoint(async
   res.status(204).end();
 }));
 
+const partnerProgrammeFeeApprovalKey = "_universityPartnerProgrammeFeeApproval";
+
+async function programmeFeeChanges(tx: AuditTransaction, universityId: number, view: PartnerIntakeView, catalogue: PartnerCatalogue, lock: boolean) {
+  const { matches } = matchPartnerProgrammes(view, catalogue.programs);
+  const targets = new Map([...matches].flatMap(([id, programme]) => {
+    const overrides = view.programmePolicies?.[id]?.overrides;
+    return overrides && publishableProgrammeFeeFields.some(field => overrides[field]) ? [[programme.id, { programme, overrides }] as const] : [];
+  }));
+  if (!targets.size) return [];
+  const query = tx.select({ id: programsTable.id, name: programsTable.name, degree: programsTable.degree, language: programsTable.language,
+    currency: programsTable.currency, applicationFee: programsTable.applicationFee, depositFee: programsTable.depositFee,
+    sourceMetadata: programsTable.sourceMetadata }).from(programsTable)
+    .where(and(eq(programsTable.universityId, universityId), eq(programsTable.isActive, true), inArray(programsTable.id, [...targets.keys()])))
+    .orderBy(asc(programsTable.id));
+  const records = await (lock ? query.for("update") : query);
+  check(records.length === targets.size, 409, "ONBOARDING_PROGRAMME_FEES_CHANGED");
+  return records.flatMap(record => {
+    const target = targets.get(record.id)!;
+    check(target.programme.name === record.name && target.programme.degree === record.degree && target.programme.language === record.language,
+      409, "ONBOARDING_PROGRAMME_FEES_CHANGED");
+    const changes = publishableProgrammeFeeFields.flatMap(field => {
+      const fee = target.overrides[field];
+      if (!fee) return [];
+      const projection = programmeCatalogueFee(fee, record.currency, catalogue.currency);
+      const column = programmeFeeColumns[field];
+      const previous = record[column];
+      return projection.amount === undefined || projection.amount === previous ? [] :
+        [{ column, previous, amount: projection.amount }];
+    });
+    return changes.length ? [{ record, changes }] : [];
+  });
+}
+
+function programmeFeePlanHash(plan: Awaited<ReturnType<typeof programmeFeeChanges>>) {
+  return createHash("sha256").update(JSON.stringify(plan.map(({ record, changes }) =>
+    [record.id, record.currency, changes]))).digest("hex");
+}
+
 router.post(protectedPath + "/partner-intake/approve", endpoint(async (req, res) => {
   const input = z.strictObject({ revision: version }).parse(req.body);
   await db.transaction(async tx => {
@@ -630,19 +668,32 @@ router.post(protectedPath + "/partner-intake/approve", endpoint(async (req, res)
     check(!row.publishedAt || revision, 409, "ONBOARDING_ALREADY_PUBLISHED");
     const view = partnerIntakeView(row.entries, row.submittedAt, true);
     check(!view.reviewedAt, 409, "ONBOARDING_DECISION_UNAVAILABLE");
+    const approvedAt = new Date().toISOString();
+    const entries = { ...row.entries };
+    delete entries[partnerProgrammeFeeApprovalKey];
+    if (Object.values(view.programmePolicies ?? {}).some(policy => publishableProgrammeFeeFields.some(field => policy.overrides[field]))) {
+      check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
+      const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
+      check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+      const plan = await programmeFeeChanges(tx, ctx.universityId, viewWithPartnerCatalogue(view, catalogue), catalogue, false);
+      if (plan.length) entries[partnerProgrammeFeeApprovalKey] = {
+        value: programmeFeePlanHash(plan), baseline: approvedAt, source: "partner-intake-programme-fee-approval",
+        actor: "staff", actorId: ctx.actor.id, reviewerId: ctx.actor.id, decision: "approve", draft: false,
+      };
+    }
     if (revision) {
       check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
-      const approved: UniversityOnboardingEntry = { ...revision, baseline: new Date().toISOString(), draft: false,
+      const approved: UniversityOnboardingEntry = { ...revision, baseline: approvedAt, draft: false,
         decision: "approve", reviewerId: ctx.actor.id };
-      await persist(tx, row, { entries: { ...row.entries, [partnerProgrammeRevisionKey]: approved } });
+      await persist(tx, row, { entries: { ...entries, [partnerProgrammeRevisionKey]: approved } });
       await writeAuditInTransaction(tx, ctx.actor.id, "university_partner_programme_revision_approved", "university_onboarding", row.id,
         { year: ctx.academicYear, fromRevision: row.revision });
       return;
     }
     const approved = { ...(row.entries[partnerIntakeProgressKey] ?? {
       value: JSON.stringify(view.progress), source: "partner-intake", actor: "partner" as const, actorId: null,
-    }), source: partnerPublicationBaseline(ctx.school), baseline: new Date().toISOString(), draft: false, decision: "approve" as const, reviewerId: ctx.actor.id };
-    await persist(tx, row, { entries: { ...row.entries, [partnerIntakeProgressKey]: approved } });
+    }), source: partnerPublicationBaseline(ctx.school), baseline: approvedAt, draft: false, decision: "approve" as const, reviewerId: ctx.actor.id };
+    await persist(tx, row, { entries: { ...entries, [partnerIntakeProgressKey]: approved } });
     await audit(tx, ctx.actor.id, ctx.universityId, "university_partner_intake_approved", Object.keys(view.answers).length);
   });
   res.status(204).end();
@@ -882,8 +933,9 @@ router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res)
     const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
     check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
     const publishedAt = new Date();
+    const matchedView = viewWithPartnerCatalogue(view, catalogue);
     const publication = prepareProgrammeAdmissionPublication({
-      view: viewWithPartnerCatalogue(view, catalogue), catalogue, universityId: ctx.universityId,
+      view: matchedView, catalogue, universityId: ctx.universityId,
       academicYear: ctx.academicYear, revision: row.revision, publishedAt, actorId: ctx.actor.id,
     });
     check(publication.entries, 409, publication.error ?? "ONBOARDING_INCOMPLETE");
@@ -891,13 +943,30 @@ router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res)
       const previouslyPublished = Object.entries(row.entries).filter(([, entry]) => entry.source === publishedProgrammeAdmissionSource);
       check(previouslyPublished.every(([key]) => Object.hasOwn(publication.entries, key)), 409, "ONBOARDING_PROGRAMME_MATCH_REQUIRED");
     }
+    const fees = await programmeFeeChanges(tx, ctx.universityId, matchedView, catalogue, true);
+    const feeApproval = row.entries[partnerProgrammeFeeApprovalKey];
+    if (fees.length || feeApproval) {
+      check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
+      check(feeApproval?.actor === "staff" && feeApproval.decision === "approve" && feeApproval.baseline === view.reviewedAt &&
+        feeApproval.value === programmeFeePlanHash(fees), 409, "ONBOARDING_PROGRAMME_FEES_CHANGED");
+    }
+    for (const { record, changes } of fees) {
+      const amounts = Object.fromEntries(changes.map(({ column, amount }) => [column, amount]));
+      const source = { sourceName: `University onboarding · ${ctx.academicYear}–${ctx.academicYear + 1}`, verifiedAt: view.reviewedAt };
+      const sources = Object.fromEntries(changes.map(({ column }) => [column, source]));
+      await tx.update(programsTable).set({ ...amounts, sourceMetadata: { ...record.sourceMetadata, ...sources }, updatedAt: publishedAt })
+        .where(and(eq(programsTable.id, record.id), eq(programsTable.universityId, ctx.universityId)));
+      await writeAuditInTransaction(tx, ctx.actor.id, "university_partner_programme_fees_published", "program", record.id,
+        { year: ctx.academicYear, currency: record.currency, changes, approvedBy: feeApproval?.reviewerId });
+    }
     if (!republishing) {
       await tx.update(universitiesTable).set({ admissionProcess: admissionsProcess, ...(deposit ? { initialDepositOptions: deposit } : {}) })
         .where(eq(universitiesTable.id, ctx.universityId));
       await audit(tx, ctx.actor.id, ctx.universityId, "university_partner_intake_general_published", deposit ? 2 : 1);
     }
     const entries = Object.fromEntries(Object.entries(row.entries).filter(([key, entry]) =>
-      key !== partnerProgrammeRevisionKey && key !== partnerProgrammeRevisionReviewKey && entry.source !== publishedProgrammeAdmissionSource));
+      key !== partnerProgrammeRevisionKey && key !== partnerProgrammeRevisionReviewKey && key !== partnerProgrammeFeeApprovalKey &&
+      entry.source !== publishedProgrammeAdmissionSource));
     if (revision) {
       const review = row.entries[partnerProgrammeRevisionReviewKey];
       if (review) entries[partnerIntakeReviewKey] = review;

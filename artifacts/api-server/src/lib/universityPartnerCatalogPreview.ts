@@ -2,7 +2,7 @@ import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
 import { examRule, scoreValid } from "@workspace/api-zod/exams";
 import { gradeRule, splitGpa, validGpa } from "@workspace/api-zod/grades";
 import {
-  partnerDocumentLevels, partnerFeeFields, partnerIntakeFields, programmePolicyLines, programmePolicyMode, programmeSourceLines,
+  partnerDocumentLevels, partnerFeeFields, partnerIntakeFields, programmeCatalogueFee, programmePolicyLines, programmePolicyMode, programmeSourceLines,
   programmeUniversityLines, type PartnerCatalogChange, type PartnerCatalogField, type PartnerCatalogue, type PartnerProgramRow,
   type PartnerCatalogPreview, type PartnerCatalogReviewReason, type PartnerCatalogTarget, type PartnerDocumentLevel, type PartnerIntakeView,
 } from "@workspace/api-zod/university-partner-intake";
@@ -25,6 +25,7 @@ type Change = {
   label?: string;
   programmeId?: string;
   programmeMode?: PartnerCatalogChange["programmeMode"];
+  publishesToCatalogue?: boolean;
   programmePeriodId?: number;
   current: PartnerCatalogChange["current"];
   proposed: string[];
@@ -366,13 +367,19 @@ export function previewPartnerCatalog(input: {
       const proposed = override !== undefined ? programmePolicyLines(policy!.overrides, field, input.catalogue) :
         inherit ? programmeUniversityLines(view, row, field, input.catalogue) : source;
       const fee = field === "applicationFee" || field === "enrollmentFee" || field === "deposit" ? policy?.overrides[field] : undefined;
-      const reasons: PartnerCatalogReviewReason[] = ["programException"];
+      const projection = fee && target && (field === "applicationFee" || field === "deposit")
+        ? programmeCatalogueFee(fee, target.currency, input.catalogue?.currency ?? []) : undefined;
+      const catalogueAmount = projection?.amount;
+      const publishesToCatalogue = catalogueAmount !== undefined;
+      const reasons: PartnerCatalogReviewReason[] = publishesToCatalogue ? [] : ["programException"];
       if (programmeDestinations[field] === "programPolicy") reasons.push("packageOnly");
       if (fee?.rows.some(item => item.currency && target && item.currency !== normalizeCatalogCurrency(target.currency))) reasons.push("feeCurrency");
       if (fee && fee.rows.length > 1) reasons.push("feeVariants");
+      if (projection?.reason) reasons.push(projection.reason);
       add({ field, programmeId: row.id, programmeMode, target: programmeDestinations[field], label: row.values.name,
         current: target ? currentByProgram([target], item => currentProgrammePolicy(item, field, programDocs.get(item.id) ?? [])) : [],
-        proposed, documentIds: source.length ? [{ documentId: sourceId }] : [], reasons });
+        proposed: publishesToCatalogue ? [feeValue(catalogueAmount, target?.currency ?? null) ?? "0"] : proposed,
+        publishesToCatalogue, documentIds: source.length ? [{ documentId: sourceId }] : [], reasons });
     }
     for (const [id, scope] of Object.entries(policy?.periods ?? {})) {
       const periodId = Number(id);

@@ -421,6 +421,7 @@ export type PartnerCatalogChange = {
   programmeId?: string;
   programmePeriodId?: number;
   programmeMode?: "override" | "source" | "inherit";
+  publishesToCatalogue?: boolean;
   current: { values: string[]; programIds?: number[] }[];
   proposed: string[];
   sources: string[];

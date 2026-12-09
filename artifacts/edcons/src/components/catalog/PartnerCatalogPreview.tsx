@@ -279,6 +279,8 @@ function ChangeCard({ change, programmes, proposal, text, tr, edit }: {
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         {change.programmeMode && <Badge variant="outline" className={statusColor.all}>{text(policyLabels[change.programmeMode])}</Badge>}
+        {change.publishesToCatalogue && change.status === "proposed" &&
+          <Badge variant="outline" className={statusColor.matched}>{text(["Yayımla ile Katalog’a işlenir", "Published to Catalogue on confirmation"])}</Badge>}
         <Badge variant="outline" className={cn("font-medium", attention ? statusColor.attention : statusColor.all)}>{text(labels[change.status])}</Badge>
         {edit && target && <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-primary" onClick={() => edit(target)}>
           <Pencil className="size-3.5" />{proposal ? text(["Program değerini düzenle", "Edit programme value"]) : text(["Paket değerini düzenle", "Edit package value"])}
@@ -297,7 +299,10 @@ function ChangeCard({ change, programmes, proposal, text, tr, edit }: {
             <ul className="mt-1 max-h-32 space-y-1 overflow-y-auto ps-3">
               {group.programIds.map(id => {
                 const row = programmes.get(id);
-                return row && <li key={id} className="break-words">{[row.name, row.degree, row.language].filter(Boolean).join(" · ")}</li>;
+                return row && <li key={id} className="break-words">
+                  <a className="text-primary underline" href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/admin/catalog?tab=programs&sourceId=${id}`}
+                    target="_blank" rel="noreferrer">{[row.name, row.degree, row.language].filter(Boolean).join(" · ")}</a>
+                </li>;
               })}
             </ul>
           </details>}

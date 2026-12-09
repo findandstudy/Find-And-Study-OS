@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EXAM_DEFAULTS } from "@workspace/api-zod/exams";
 import { GRADE_DEFAULTS } from "@workspace/api-zod/grades";
-import type { PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
+import { programmeCatalogueFee, type PartnerCatalogue, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
 import { previewPartnerCatalog } from "../src/lib/universityPartnerCatalogPreview";
 
 const documentId = "33b09051-1b9b-4e4f-99fe-cf0c12345678";
@@ -79,6 +79,38 @@ test("programme preview compares the specific fees, admissions and inherited val
   const proposal = preview.changes.find(row => row.field === "deposit" && row.programmeId === unmatched)!;
   assert.deepEqual(proposal.proposed, ["No fee"]);
   assert.ok(proposal.reasons.includes("noProgram"));
+});
+
+test("only programme-wide fee overrides with a compatible catalogue destination can be published", () => {
+  const currencies = [{ value: "EUR", label: "Euro", id: 1 }, { value: "USD", label: "US Dollar", id: 2 }];
+  const fee = { title: "All applicants", amount: "125,50", currency: "EUR", currencyOptionId: 1, due: "" };
+  assert.deepEqual(programmeCatalogueFee({ rows: [fee], none: false }, "EUR", currencies), { amount: 125.5 });
+  assert.deepEqual(programmeCatalogueFee({ rows: [], none: true }, "EUR", currencies), { amount: 0 });
+  assert.deepEqual(programmeCatalogueFee({ rows: [fee], none: false }, "USD", currencies), { reason: "feeCurrency" });
+  assert.deepEqual(programmeCatalogueFee({ rows: [{ ...fee, currencyOptionId: 2 }], none: false }, "EUR", currencies), { reason: "feeCurrency" });
+  assert.deepEqual(programmeCatalogueFee({ rows: [{ ...fee, title: "EU applicants" }], none: false }, "EUR", currencies), { reason: "feeVariants" });
+  assert.deepEqual(programmeCatalogueFee({ rows: [{ ...fee, due: "Only for self-funded applicants" }], none: false }, "EUR", currencies), { reason: "policyScope" });
+  assert.deepEqual(programmeCatalogueFee({ rows: [{ ...fee, amount: "999999999.99" }], none: false }, "EUR", currencies), { reason: "policyScope" });
+
+  const medicine = documentId + ":0:2";
+  const programmes = [{ ...programme(1, "Medicine", "Bachelor"), applicationFee: 75, depositFee: 500 }, programme(2, "Nursing", "Bachelor")];
+  const catalogue: PartnerCatalogue = {
+    documents: [], exams: [], academicExams: [], grades: [], degree: [], language: [], field: [], duration: [],
+    currency: currencies, fee_type: [], intake: [], periods: [], programs: [], levelDocuments: {},
+    current: { grade: { qualification: null, minimum: null, scale: null }, language: [], conditionalLanguage: false,
+      nationalityPolicy: "unknown", acceptedNationalities: [], excludedNationalities: [] },
+  };
+  const draft = { ...view, programs: [{ id: medicine, issues: [], values: { name: "Medicine", degree: "Bachelor", language: "English" } }],
+    programmePolicies: { [medicine]: { inherit: [], overrides: {
+      applicationFee: { none: false, rows: [fee] }, deposit: { none: true, rows: [] },
+      enrollmentFee: { none: false, rows: [fee] },
+    } } } } satisfies PartnerIntakeView;
+  const preview = previewPartnerCatalog({ school, academicYear: 2026, revision: 3, catalogue, published: false,
+    options, programs: programmes, periods: [], documents: [], view: draft });
+  const publishedFees = preview.changes.filter(row => row.publishesToCatalogue).sort((left, right) => left.field.localeCompare(right.field));
+  assert.deepEqual(publishedFees.map(row => [row.field, row.current[0].programIds, row.proposed, row.status]), [
+    ["applicationFee", [1], ["125.5 EUR"], "proposed"], ["deposit", [1], ["0 EUR"], "proposed"],
+  ]);
 });
 
 test("the approved test projection preserves source, scope, and eligibility uncertainty", () => {

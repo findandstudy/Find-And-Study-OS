@@ -224,7 +224,8 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
       const payload = await result<T>(await apiFetch(`${path}/${operation}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, revision: data.revision }) }));
       finish?.(payload);
       await Promise.all([queryClient.invalidateQueries({ queryKey }),
-        queryClient.invalidateQueries({ queryKey: ["university-onboarding-periods", universityId] })]);
+        queryClient.invalidateQueries({ queryKey: ["university-onboarding-periods", universityId] }),
+        operation === "partner-intake/publish" && queryClient.invalidateQueries({ queryKey: ["programs"] })]);
     } catch (error) {
       const code = error instanceof RequestError ? error.code : "";
       if (code === "ONBOARDING_AUDIENCE_UNAVAILABLE") {
@@ -241,6 +242,9 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
       } else if (code === "ONBOARDING_PROGRAMME_PERIOD_UNAVAILABLE") {
         setError(lang === "tr" ? "Döneme özel koşullardan biri artık etkin olmayan bir Katalog dönemine bağlı."
           : "An intake rule refers to a catalogue period that is no longer active.");
+      } else if (code === "ONBOARDING_PROGRAMME_FEES_CHANGED") {
+        setError(lang === "tr" ? "Program ücretlerinin Katalog karşılığını kontrol edin, revizyonu açıp yeniden onaylayın."
+          : "Review the programme fees against the Catalogue, reopen the revision, and approve it again.");
       } else { setError(problem(error, t)); }
     }
     finally { setBusy(false); }
@@ -437,6 +441,9 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
               <p className="text-muted-foreground">{lang === "tr" ?
                 "Eşleşen programların onaylı kabul koşulları ilgili akademik yıl ve dönem için başvuru uygunluğunda kullanılır." :
                 "Approved admission rules for matched programmes will apply to eligibility for the corresponding year and intake."}</p>
+              <p className="text-muted-foreground">{lang === "tr" ?
+                "Değişiklik önizlemesinde işaretlenen başvuru ücreti ve depozito tutarları eşleşen Katalog programlarına yazılır." :
+                "Application fees and deposits marked in the change preview are written to the matched Catalogue programmes."}</p>
               {!republishingProgrammes && <><p className="text-muted-foreground">{data.audienceDraftEnabled ?
                 (lang === "tr" ? "Öğrenci görünümündeki başvuru süreci ve varsa depozito metni üniversite kaydına işlenir." : "This updates the university record with the student draft of the admissions process and, when available, the deposit.") :
                 (lang === "tr" ? "Başvuru süreci ve depozito açıklaması üniversite kaydına işlenir. Programları onaylı Excel ile Katalog’daki içe aktarma önizlemesinden geçirin." :

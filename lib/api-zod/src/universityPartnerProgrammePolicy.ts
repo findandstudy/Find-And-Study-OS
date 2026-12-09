@@ -1,4 +1,5 @@
-import { partnerCatalogueLevel } from "./universityPartnerCatalogChoices";
+import { normalizeCatalogCurrency } from "./currencies";
+import { catalogueText, partnerCatalogueLevel } from "./universityPartnerCatalogChoices";
 import {
   type PartnerDocumentLevel, type PartnerFeeField, type PartnerIntakeDetails, type PartnerIntakeField,
   type PartnerIntakeView, type PartnerProgrammePolicyValues, type PartnerProgramRow,
@@ -6,6 +7,25 @@ import {
 import type { PartnerCatalogue } from "./universityPartnerCatalogChoices";
 
 export const programmeFeeColumns = { applicationFee: "applicationFee", enrollmentFee: "enrollmentFee", deposit: "depositFee" } as const;
+export const publishableProgrammeFeeFields = ["applicationFee", "deposit"] as const;
+
+export function programmeCatalogueFee(
+  fee: NonNullable<PartnerProgrammePolicyValues["applicationFee"]>, currency: string | null, currencies: PartnerCatalogue["currency"],
+) {
+  if (fee.none && !fee.rows.length) return { amount: 0 } as const;
+  const [row] = fee.rows;
+  if (fee.none || fee.rows.length !== 1 || !row || !["all applicants", "tüm başvuranlar", "tüm adaylar"].includes(catalogueText(row.title))) {
+    return { reason: "feeVariants" } as const;
+  }
+  if (row.due || !row.amount) return { reason: "policyScope" } as const;
+  const code = normalizeCatalogCurrency(currency);
+  if (!code || row.currency !== code || !currencies.some(option => option.value === code &&
+    (row.currencyOptionId === undefined || option.id === row.currencyOptionId))) return { reason: "feeCurrency" } as const;
+  const amount = Number(row.amount.replace(",", "."));
+  // The catalogue stores real values. Preserve the precision entered in the fee form.
+  return Number(Math.fround(amount).toFixed(3)) === amount && amount >= 0 ? { amount } : { reason: "policyScope" } as const;
+}
+
 const join = (...values: (string | undefined | null)[]) => values.filter(value => value?.trim()).join(" · ");
 const studyLevel = (level: PartnerDocumentLevel) => level === "language_course" ? "bachelor" : level;
 
