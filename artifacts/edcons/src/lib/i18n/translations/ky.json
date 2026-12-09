@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "Программа сунуштарын тандап, бекитип, анан каталогго сактаңыз.",
+    "approveCatalogueProgrammes": "Тандалган программаларды бекитүү",
+    "saveCatalogueProgrammes": "Каталогго сактоо",
+    "openCatalogueProgramme": "Каталогдон ачуу",
+    "confirmCatalogueProgrammes": "Бекитилген тандоону ({count}) каталогго сактайсызбы?",
+    "catalogueProgrammeChanged": "Программа же каталог маалыматтары өзгөрдү. Тандоону кайра карап, бекитиңиз.",
+    "catalogueProgrammeDocument": "Бекитүүдөн мурун баштапкы файл окулушу керек.",
+    "catalogueProgrammeFields": "Программанын маалыматтарын толтуруп, каталог параметрлерине дал келтириңиз.",
+    "catalogueProgrammeDuplicate": "Бекитүүдөн мурун кайталанган программаны тактаңыз.",
+    "catalogueProgrammePrice": "Окуу акысын, арзандатууну жана валютаны текшериңиз.",
+    "selectCatalogueProgramme": "{name} программасын тандоо",
+    "editCatalogueProgramme": "{name} программасын түзөтүү",
     "singleUploadHint": "Программалардын тизмесин, кабыл алуу нускамаларын, төлөмдөрдү жана кошумча документтерди чогуу жүктөңүз.",
     "aiUploadHint": "Сактап улантканда жасалма интеллект текшерүү үчүн жооптордун жана программалардын долбоорун даярдайт. Университеттин документтерин гана жүктөңүз.",
     "chooseDocuments": "Документтерди тандоо",

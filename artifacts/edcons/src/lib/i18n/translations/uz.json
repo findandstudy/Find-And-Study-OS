@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "Taklif qilingan dasturlarni tanlang, tasdiqlang va katalogga saqlang.",
+    "approveCatalogueProgrammes": "Tanlangan dasturlarni tasdiqlash",
+    "saveCatalogueProgrammes": "Katalogga saqlash",
+    "openCatalogueProgramme": "Katalogda ochish",
+    "confirmCatalogueProgrammes": "Tasdiqlangan tanlov ({count}) katalogga saqlansinmi?",
+    "catalogueProgrammeChanged": "Dastur maʼlumotlari yoki katalog yozuvlari o‘zgardi. Tanlovni qayta ko‘rib chiqing va tasdiqlang.",
+    "catalogueProgrammeDocument": "Tasdiqlashdan oldin manba faylini o‘qish kerak.",
+    "catalogueProgrammeFields": "Dastur maʼlumotlarini to‘ldiring va katalog variantlariga moslang.",
+    "catalogueProgrammeDuplicate": "Tasdiqlashdan oldin takroriy dastur yozuvini hal qiling.",
+    "catalogueProgrammePrice": "O‘qish to‘lovi, chegirma va valyutani tekshiring.",
+    "selectCatalogueProgramme": "{name} dasturini tanlash",
+    "editCatalogueProgramme": "{name} dasturini tahrirlash",
     "singleUploadHint": "Dasturlar ro‘yxati, qabul qo‘llanmasi, to‘lovlar va tasdiqlovchi hujjatlarni birga yuklang.",
     "aiUploadHint": "Saqlab davom etganingizda sun’iy intellekt tekshirish uchun javoblar va dasturlar qoralamasini tayyorlaydi. Faqat universitet hujjatlarini yuklang.",
     "chooseDocuments": "Hujjatlarni tanlash",

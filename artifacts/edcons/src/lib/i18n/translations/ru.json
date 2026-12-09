@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "Выберите предложенные программы, утвердите их и сохраните в каталоге.",
+    "approveCatalogueProgrammes": "Утвердить выбранные программы",
+    "saveCatalogueProgrammes": "Сохранить в каталоге",
+    "openCatalogueProgramme": "Открыть в каталоге",
+    "confirmCatalogueProgrammes": "Сохранить утверждённые программы ({count}) в каталоге?",
+    "catalogueProgrammeChanged": "Данные программ или записи каталога изменились. Проверьте и утвердите выбор заново.",
+    "catalogueProgrammeDocument": "Перед утверждением нужно прочитать исходный файл.",
+    "catalogueProgrammeFields": "Заполните данные программы и сопоставьте их с параметрами каталога.",
+    "catalogueProgrammeDuplicate": "Устраните дублирование программы перед утверждением.",
+    "catalogueProgrammePrice": "Проверьте стоимость обучения, скидку и валюту.",
+    "selectCatalogueProgramme": "Выбрать программу {name}",
+    "editCatalogueProgramme": "Изменить программу {name}",
     "singleUploadHint": "Загрузите вместе списки программ, правила приёма, сведения о плате и подтверждающие документы.",
     "aiUploadHint": "После сохранения ИИ подготовит черновики ответов и перечень программ для проверки. Загружайте только материалы университета.",
     "chooseDocuments": "Выбрать документы",

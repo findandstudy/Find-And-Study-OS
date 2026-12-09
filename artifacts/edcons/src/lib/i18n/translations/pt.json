@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "Selecione as propostas de cursos, aprove-as e guarde-as no catálogo.",
+    "approveCatalogueProgrammes": "Aprovar os cursos selecionados",
+    "saveCatalogueProgrammes": "Guardar no catálogo",
+    "openCatalogueProgramme": "Abrir no catálogo",
+    "confirmCatalogueProgrammes": "Guardar a seleção aprovada ({count}) no catálogo?",
+    "catalogueProgrammeChanged": "Os dados dos cursos ou os registos do catálogo foram alterados. Reveja e aprove a seleção novamente.",
+    "catalogueProgrammeDocument": "O ficheiro de origem deve ser lido antes da aprovação.",
+    "catalogueProgrammeFields": "Preencha os dados do curso e associe as opções do catálogo.",
+    "catalogueProgrammeDuplicate": "Resolva o curso duplicado antes da aprovação.",
+    "catalogueProgrammePrice": "Verifique as propinas, o desconto e a moeda.",
+    "selectCatalogueProgramme": "Selecionar o curso {name}",
+    "editCatalogueProgramme": "Editar o curso {name}",
     "singleUploadHint": "Carregue em conjunto as listas de cursos, guias de admissão, valores e documentos de apoio.",
     "aiUploadHint": "Ao guardar e continuar, a IA prepara respostas e cursos para revisão. Envie apenas documentos da universidade.",
     "chooseDocuments": "Escolher documentos",

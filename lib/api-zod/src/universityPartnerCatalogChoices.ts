@@ -143,7 +143,11 @@ export function catalogueProgrammeFields(values: Partial<Record<PartnerProgramKe
     const items = field === "intakes" ? raw.split(/[,;\n]+/).map(value => value.trim()).filter(Boolean) : [raw];
     const found = items.flatMap(value => {
       const choice = matchCatalogueChoice(options, value);
-      return choice ? [choice] : [];
+      if (choice) return [choice];
+      if (field !== "degree" || matchingCatalogueChoices(options, value).length) return [];
+      const level = partnerCatalogueLevel(value);
+      const alternatives = level ? options.filter(option => partnerCatalogueLevel(option.value) === level) : [];
+      return alternatives.length === 1 ? alternatives : [];
     });
     if (found.length === items.length && items.length) mapped[field] = [...new Map(found.map(choice => [choice.id, choice])).values()];
     else unmatched.push(field);

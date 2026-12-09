@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "Пешниҳодҳои барномаҳоро интихоб ва тасдиқ карда, дар каталог сабт кунед.",
+    "approveCatalogueProgrammes": "Тасдиқи барномаҳои интихобшуда",
+    "saveCatalogueProgrammes": "Сабт дар каталог",
+    "openCatalogueProgramme": "Кушодан дар каталог",
+    "confirmCatalogueProgrammes": "Интихоби тасдиқшуда ({count}) дар каталог сабт шавад?",
+    "catalogueProgrammeChanged": "Маълумоти барномаҳо ё сабтҳои каталог тағйир ёфтанд. Интихобро аз нав баррасӣ ва тасдиқ кунед.",
+    "catalogueProgrammeDocument": "Пеш аз тасдиқ файли манбаъ бояд хонда шавад.",
+    "catalogueProgrammeFields": "Маълумоти барномаро пур кунед ва бо имконоти каталог мувофиқ созед.",
+    "catalogueProgrammeDuplicate": "Пеш аз тасдиқ сабти такрории барномаро ҳал кунед.",
+    "catalogueProgrammePrice": "Маблағи таҳсил, тахфиф ва асъорро санҷед.",
+    "selectCatalogueProgramme": "Интихоби барномаи {name}",
+    "editCatalogueProgramme": "Таҳрири барномаи {name}",
     "singleUploadHint": "Рӯйхати барномаҳо, дастурҳои қабул, пардохтҳо ва ҳуҷҷатҳои ёрирасонро якҷоя бор кунед.",
     "aiUploadHint": "Бо сабт ва идома зеҳни сунъӣ тарҳи ҷавобҳо ва барномаҳоро барои баррасӣ омода мекунад. Танҳо ҳуҷҷатҳои донишгоҳро бор кунед.",
     "chooseDocuments": "Интихоби ҳуҷҷатҳо",

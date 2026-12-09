@@ -1,4 +1,4 @@
-import { partnerIntakeFields, type PartnerAudienceDrafts, type PartnerIntakeView, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
+import { partnerIntakeFields, type PartnerAudienceDrafts, type PartnerIntakeView, type PartnerProgrammePublication, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
 import { PartnerDocumentIntake, partnerIntakeFieldTitle } from "./PartnerDocumentIntake";
 import { PartnerProgrammeList } from "./PartnerProgrammeReview";
 import { PartnerAudiencePreview } from "./PartnerAudiencePreview";
@@ -25,7 +25,7 @@ type InternalField = BaseField & { current: string | null; source: string | null
 type SetupDocument = { id: string; name: string; type: string; size: number };
 type Answer = { key: string; value: string; source: string };
 type PublicField = BaseField & Answer & { document?: string };
-type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; canPublish?: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null; canCollectPartnerDocuments?: boolean; partnerIntake?: PartnerIntakeView | null; canReviewPartnerIntake?: boolean; canPreviewPartnerCatalogue?: boolean; partnerCurrent?: { process: string | null; deposit: string | null }; audienceDraftEnabled?: boolean; audienceDrafts?: PartnerAudienceDrafts };
+type InternalData = { university: { name: string }; academicYear: number; revision: number; canManage: boolean; canPublish?: boolean; fields: InternalField[]; choices: OnboardingChoices; requested: string[]; activeLink: boolean; expiresAt?: string; publishedAt?: string; submittedAt?: string; setupDocuments: SetupDocument[] | null; canCollectPartnerDocuments?: boolean; partnerIntake?: PartnerIntakeView | null; canReviewPartnerIntake?: boolean; canPreviewPartnerCatalogue?: boolean; programmeCatalogue?: PartnerProgrammePublication; partnerCurrent?: { process: string | null; deposit: string | null }; audienceDraftEnabled?: boolean; audienceDrafts?: PartnerAudienceDrafts };
 type PublicData = { university: { name: string }; academicYear: number; revision: number; expiresAt: string; submittedAt: string | null; fields: PublicField[]; choices: OnboardingChoices };
 type WorkbookPreview = { revision: number; changes: { key: string; scope: string; current: string | null; answer: Answer }[] };
 type AiPolicy = { hash: string; providers: { provider: string; model: string }[] };
@@ -217,7 +217,7 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
   const republishingProgrammes = Boolean(data?.publishedAt && programmeRevision);
 
   async function mutate<T = void>(operation: string, body: object, finish?: (payload: T) => void) {
-    if (!data || busy) return;
+    if (!data || busy) return false;
     setBusy(true);
     setError("");
     try {
@@ -225,7 +225,9 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
       finish?.(payload);
       await Promise.all([queryClient.invalidateQueries({ queryKey }),
         queryClient.invalidateQueries({ queryKey: ["university-onboarding-periods", universityId] }),
-        operation === "partner-intake/publish" && queryClient.invalidateQueries({ queryKey: ["programs"] })]);
+        ...((operation === "partner-intake/publish" || operation === "partner-intake/programme-catalogue" && "action" in body && body.action === "publish") ?
+          ["programs", "course-finder", "course-finder-filters"].map(key => queryClient.invalidateQueries({ queryKey: [key] })) : [])]);
+      return true;
     } catch (error) {
       const code = error instanceof RequestError ? error.code : "";
       if (code === "ONBOARDING_AUDIENCE_UNAVAILABLE") {
@@ -245,7 +247,11 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
       } else if (code === "ONBOARDING_PROGRAMME_FEES_CHANGED") {
         setError(lang === "tr" ? "Program ücretlerinin Katalog karşılığını kontrol edin, revizyonu açıp yeniden onaylayın."
           : "Review the programme fees against the Catalogue, reopen the revision, and approve it again.");
+      } else if (code === "ONBOARDING_PROGRAMME_CATALOGUE_REVIEW_REQUIRED") {
+        setError(t("partnerIntake.catalogueProgrammeChanged"));
+        await queryClient.invalidateQueries({ queryKey });
       } else { setError(problem(error, t)); }
+      return false;
     }
     finally { setBusy(false); }
   }
@@ -407,6 +413,11 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
           <summary className="cursor-pointer font-semibold">{data.partnerIntake.programs.length} {lang === "tr" ? "program önerisi" : "programme proposals"} · {data.partnerIntake.programs.filter(row => row.issues.length).length} {lang === "tr" ? "incelenecek" : "to review"}</summary>
           <div className="mt-3 max-h-[35rem] overflow-y-auto overscroll-contain p-1">
             <PartnerProgrammeList view={data.partnerIntake} tr={lang === "tr"}
+              publication={data.programmeCatalogue && {
+                state: data.programmeCatalogue, busy, error,
+                approve: proposalIds => mutate("partner-intake/programme-catalogue", { action: "approve", proposalIds }),
+                publish: () => mutate("partner-intake/programme-catalogue", { action: "publish" }),
+              }}
               edit={data.canPreviewPartnerCatalogue && !data.partnerIntake.reviewedAt && (!data.publishedAt || programmeRevision) ?
                 row => setProgrammeRequest({ row }) : undefined} />
           </div>
@@ -446,8 +457,8 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
                 "Application fees and deposits marked in the change preview are written to the matched Catalogue programmes."}</p>
               {!republishingProgrammes && <><p className="text-muted-foreground">{data.audienceDraftEnabled ?
                 (lang === "tr" ? "Öğrenci görünümündeki başvuru süreci ve varsa depozito metni üniversite kaydına işlenir." : "This updates the university record with the student draft of the admissions process and, when available, the deposit.") :
-                (lang === "tr" ? "Başvuru süreci ve depozito açıklaması üniversite kaydına işlenir. Programları onaylı Excel ile Katalog’daki içe aktarma önizlemesinden geçirin." :
-                  "This updates the university's admissions process and deposit explanation. Apply programme changes through the catalogue import preview with the approved workbook.")}</p>
+                (lang === "tr" ? "Başvuru süreci ve depozito açıklaması üniversite kaydına işlenir." :
+                  "This updates the university's admissions process and deposit explanation.")}</p>
               {(["process", "deposit"] as const).map(field => <div className="space-y-1 rounded-md border p-2" key={field}>
                 <p className="font-medium">{partnerIntakeFieldTitle(field, lang === "tr")}</p>
                 <p className="whitespace-pre-line break-words text-muted-foreground">{t("common.current")} · {data.partnerCurrent?.[field] || "—"}</p>

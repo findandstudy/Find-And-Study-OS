@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "Seleziona le proposte dei corsi, approvale e salvale nel catalogo.",
+    "approveCatalogueProgrammes": "Approva i corsi selezionati",
+    "saveCatalogueProgrammes": "Salva nel catalogo",
+    "openCatalogueProgramme": "Apri nel catalogo",
+    "confirmCatalogueProgrammes": "Salvare la selezione approvata ({count}) nel catalogo?",
+    "catalogueProgrammeChanged": "I dati dei corsi o le voci del catalogo sono cambiati. Rivedi e approva di nuovo la selezione.",
+    "catalogueProgrammeDocument": "Il file di origine deve essere letto prima dell’approvazione.",
+    "catalogueProgrammeFields": "Completa i dati del corso e abbina le opzioni del catalogo.",
+    "catalogueProgrammeDuplicate": "Risolvi il duplicato del corso prima di approvare.",
+    "catalogueProgrammePrice": "Verifica le tasse universitarie, lo sconto e la valuta.",
+    "selectCatalogueProgramme": "Seleziona il corso {name}",
+    "editCatalogueProgramme": "Modifica il corso {name}",
     "singleUploadHint": "Carica insieme gli elenchi dei corsi, le guide di ammissione, le tariffe e i documenti di supporto.",
     "aiUploadHint": "Salvando e proseguendo, l’IA prepara risposte e schede dei corsi da verificare. Carica solo documenti dell’università.",
     "chooseDocuments": "Scegli documenti",

@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "پیشنهادهای برنامه را انتخاب و تأیید کنید، سپس در کاتالوگ ذخیره کنید.",
+    "approveCatalogueProgrammes": "تأیید برنامه‌های انتخاب‌شده",
+    "saveCatalogueProgrammes": "ذخیره در کاتالوگ",
+    "openCatalogueProgramme": "باز کردن در کاتالوگ",
+    "confirmCatalogueProgrammes": "انتخاب تأییدشده ({count}) در کاتالوگ ذخیره شود؟",
+    "catalogueProgrammeChanged": "اطلاعات برنامه‌ها یا سوابق کاتالوگ تغییر کرده‌اند. انتخاب را دوباره بررسی و تأیید کنید.",
+    "catalogueProgrammeDocument": "فایل منبع باید پیش از تأیید خوانده شود.",
+    "catalogueProgrammeFields": "اطلاعات برنامه را کامل کنید و گزینه‌های کاتالوگ را تطبیق دهید.",
+    "catalogueProgrammeDuplicate": "پیش از تأیید، مورد تکراری برنامه را رفع کنید.",
+    "catalogueProgrammePrice": "شهریه، تخفیف و ارز را بررسی کنید.",
+    "selectCatalogueProgramme": "انتخاب برنامه {name}",
+    "editCatalogueProgramme": "ویرایش برنامه {name}",
     "singleUploadHint": "فهرست رشته‌ها، راهنمای پذیرش، شهریه‌ها و مدارک پشتیبان را یک‌جا بارگذاری کنید.",
     "aiUploadHint": "با ذخیره و ادامه، هوش مصنوعی پیش‌نویس پاسخ‌ها و فهرست رشته‌ها را برای بازبینی آماده می‌کند. فقط مدارک دانشگاه را بارگذاری کنید.",
     "chooseDocuments": "انتخاب مدارک",

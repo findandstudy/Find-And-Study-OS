@@ -10,6 +10,9 @@ export const partnerIntakeKey = "_universityPartnerIntake";
 export const partnerIntakeDocumentPrefix = "_universityPartnerDocument:";
 export const partnerIntakeProgressKey = "_universityPartnerProgress";
 export const partnerIntakeReviewKey = "_universityPartnerReview";
+export const partnerIntakeProgrammeDraftKey = "_universityPartnerProgrammeDraft";
+export const programmeCatalogueApprovalKey = "_universityPartnerCatalogueApproval";
+export const programmeCatalogueReceiptKey = "_universityPartnerCatalogueReceipt";
 export const partnerProgrammeRevisionReviewKey = "_universityPartnerProgrammeReview";
 export const partnerIntakeVersion = "university-partner-intake-v1";
 export const partnerIntakeAnalysisRevision = 9;
@@ -62,7 +65,9 @@ export function storedPartnerIntakeDocument(entry: PartnerIntakeEntry) {
 }
 
 export function partnerIntakeMetadata(key: string) {
-  return key === partnerIntakeKey || key === partnerIntakeProgressKey || key === partnerIntakeReviewKey || (key.startsWith(partnerIntakeDocumentPrefix) &&
+  return key === partnerIntakeKey || key === partnerIntakeProgressKey || key === partnerIntakeReviewKey ||
+    key === partnerIntakeProgrammeDraftKey || key === programmeCatalogueApprovalKey || key === programmeCatalogueReceiptKey ||
+    (key.startsWith(partnerIntakeDocumentPrefix) &&
     z.uuid().safeParse(key.slice(partnerIntakeDocumentPrefix.length)).success);
 }
 
@@ -72,6 +77,8 @@ export function partnerIntakeView(entries: Entries, submittedAt: Date | null, in
   const reviewed = includeStaffReview && submittedAt &&
     (revision && entries[partnerProgrammeRevisionReviewKey] || entries[partnerIntakeReviewKey]);
   const review = reviewed ? staffReview.parse(JSON.parse(reviewed.value)) : undefined;
+  const programmeDraft = includeStaffReview && !review ? entries[partnerIntakeProgrammeDraftKey] : undefined;
+  const draft = programmeDraft?.actor === "staff" ? staffReview.parse(JSON.parse(programmeDraft.value)) : undefined;
   const answers = review?.answers ?? (stored ? partnerIntakeAnswers.parse(JSON.parse(stored)) : {});
   const documents: PartnerIntakeView["documents"] = [];
   const programs: NonNullable<PartnerIntakeView["programs"]> = [];
@@ -122,7 +129,9 @@ export function partnerIntakeView(entries: Entries, submittedAt: Date | null, in
   const progress = extra ? partnerIntakeProgress.parse(JSON.parse(extra.value)) : initialPartnerIntakeProgress;
   const approval = revision ?? extra;
   const reviewedAt = approval?.decision === "approve" && approval.reviewerId && approval.baseline ? approval.baseline : undefined;
-  const details = review?.details ?? entries[partnerIntakeKey]?.partnerDetails;
+  const originalDetails = review?.details ?? entries[partnerIntakeKey]?.partnerDetails;
+  const programmeEdits = draft?.details.programEdits;
+  const details = programmeEdits ? { ...originalDetails, programEdits: { ...originalDetails?.programEdits, ...programmeEdits } } : originalDetails;
   const edits = details?.programEdits;
   const editedPrograms = applyPartnerProgramEdits(programs, edits);
   const pricedPrograms = applyPartnerProgrammeTuition(editedPrograms, tuitionRules, edits).map(row => {
@@ -137,7 +146,7 @@ export function partnerIntakeView(entries: Entries, submittedAt: Date | null, in
   });
   return { answers, documents, findings, submittedAt: submittedAt?.toISOString() ?? null, progress,
     programs: pricedPrograms, reviewedAt: reviewedAt || undefined, programmeRevision: revision ? { approved: Boolean(reviewedAt) } : undefined,
-    staffReviewedFields: review?.fields, programmePolicies: review?.programmePolicies,
+    staffReviewedFields: review?.fields, programmePolicies: review?.programmePolicies ?? draft?.programmePolicies,
     details, suggestedDocuments, suggestedDocumentNotes, suggestedCalendar, suggestedGrades, suggestedAges, suggestedExams, suggestedLanguageExams,
     suggestedLanguageConditions, suggestedNationalities: [...suggestedNationalities], suggestedFees };
 }

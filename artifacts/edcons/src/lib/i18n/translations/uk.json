@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "Виберіть запропоновані програми, затвердьте їх і збережіть у каталозі.",
+    "approveCatalogueProgrammes": "Затвердити вибрані програми",
+    "saveCatalogueProgrammes": "Зберегти в каталозі",
+    "openCatalogueProgramme": "Відкрити в каталозі",
+    "confirmCatalogueProgrammes": "Зберегти затверджені програми ({count}) у каталозі?",
+    "catalogueProgrammeChanged": "Дані програм або записи каталогу змінилися. Перевірте й затвердьте вибір знову.",
+    "catalogueProgrammeDocument": "Перед затвердженням потрібно прочитати вихідний файл.",
+    "catalogueProgrammeFields": "Заповніть дані програми й зіставте їх із параметрами каталогу.",
+    "catalogueProgrammeDuplicate": "Усуньте дублювання програми перед затвердженням.",
+    "catalogueProgrammePrice": "Перевірте вартість навчання, знижку та валюту.",
+    "selectCatalogueProgramme": "Вибрати програму {name}",
+    "editCatalogueProgramme": "Редагувати програму {name}",
     "singleUploadHint": "Завантажте разом списки програм, правила вступу, відомості про оплату та підтвердні документи.",
     "aiUploadHint": "Після збереження ШІ підготує чернетки відповідей і програм для перевірки. Завантажуйте лише матеріали університету.",
     "chooseDocuments": "Вибрати документи",

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import archiver from "archiver";
 import XLSX from "xlsx";
 import { applyPartnerProgramEdits, initialPartnerIntakeProgress, partnerDetailsComplete, partnerIntakeDetails, partnerProgrammeRevisionKey, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
-import { buildPartnerIntakeBlocks, incompletePartnerProcess, invalidateChangedProgrammeApprovals, missingPartnerFeeFields, parsePartnerIntakeAnalysis, parsePartnerIntakeResult, partnerIntakeAnalysisRevision, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeProgressKey, partnerIntakeReviewKey, partnerIntakeView, partnerProgrammeRevisionReviewKey, recoverPartnerWordLanguageDocument, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
+import { buildPartnerIntakeBlocks, incompletePartnerProcess, invalidateChangedProgrammeApprovals, missingPartnerFeeFields, parsePartnerIntakeAnalysis, parsePartnerIntakeResult, partnerIntakeAnalysisRevision, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeProgrammeDraftKey, partnerIntakeProgressKey, partnerIntakeReviewKey, partnerIntakeView, partnerProgrammeRevisionReviewKey, recoverPartnerWordLanguageDocument, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../src/lib/universityPartnerOffice";
 import { parsePartnerAudienceDraft, partnerAudienceBlocks, partnerAudienceEvidence, storedPartnerAudienceDrafts } from "../src/lib/universityPartnerAudience";
 import { projectPartnerPrograms, readPartnerProgramSheets } from "../src/lib/universityPartnerPrograms";
@@ -120,6 +120,21 @@ test("a programme revision is visible in staff review while the approved workboo
   assert.deepEqual(candidate.programmeRevision, { approved: true });
   assert.equal(candidate.reviewedAt, revisionApprovedAt);
   assert.equal(candidate.details?.programEdits?.[programme].name, "Revised");
+});
+
+test("staff programme edits in a draft do not hide the partner's current answers or appear in the partner invitation", () => {
+  const id = "33b09051-1b9b-4e4f-99fe-cf0c12345678:0:2";
+  const entries: Parameters<typeof partnerIntakeView>[0] = {
+    [partnerIntakeKey]: { value: JSON.stringify({ process: "Latest partner answer" }), source: "partner-intake", actor: "partner", actorId: null, baseline: null },
+    [partnerIntakeProgrammeDraftKey]: { value: JSON.stringify({ answers: { process: "Old answer" }, fields: [], details: {
+      programEdits: { [id]: { name: "MBA Management", degree: "Master", language: "", intakes: "" } },
+    } }), source: "staff-test", actor: "staff", actorId: 2, baseline: null, draft: true },
+  };
+  const staff = partnerIntakeView(entries, null, true);
+  assert.equal(staff.details?.programEdits?.[id]?.name, "MBA Management");
+  assert.deepEqual(staff.answers, { process: "Latest partner answer" });
+  assert.equal(partnerIntakeView(entries, null).details?.programEdits?.[id], undefined);
+  assert.equal(partnerIntakeView(entries, new Date("2026-12-09"), true).details?.programEdits?.[id]?.name, "MBA Management");
 });
 
 test("audience drafts for a test invitation use sourced facts and omit synthetic answers and routing details", () => {

@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "Select the programme proposals, approve them, then save them to the Catalogue.",
+    "approveCatalogueProgrammes": "Approve selected programmes",
+    "saveCatalogueProgrammes": "Save to Catalogue",
+    "openCatalogueProgramme": "Open in Catalogue",
+    "confirmCatalogueProgrammes": "Save the approved selection ({count}) to the Catalogue?",
+    "catalogueProgrammeChanged": "Programme details or Catalogue records changed. Review and approve the selection again.",
+    "catalogueProgrammeDocument": "The source file needs to be read before approval.",
+    "catalogueProgrammeFields": "Complete the programme details and match the Catalogue options.",
+    "catalogueProgrammeDuplicate": "Resolve the duplicate programme before approval.",
+    "catalogueProgrammePrice": "Check the tuition, discount and currency.",
+    "selectCatalogueProgramme": "Select programme {name}",
+    "editCatalogueProgramme": "Edit programme {name}",
     "singleUploadHint": "Upload programme lists, admission guides, fees and supporting documents together.",
     "aiUploadHint": "Save and continue lets AI draft answers and programme rows for you to review. Upload university materials only.",
     "chooseDocuments": "Choose documents",

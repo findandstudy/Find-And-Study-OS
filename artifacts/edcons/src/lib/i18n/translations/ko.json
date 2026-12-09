@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "프로그램 제안을 선택하고 승인한 후 카탈로그에 저장하세요.",
+    "approveCatalogueProgrammes": "선택한 프로그램 승인",
+    "saveCatalogueProgrammes": "카탈로그에 저장",
+    "openCatalogueProgramme": "카탈로그에서 열기",
+    "confirmCatalogueProgrammes": "승인한 항목({count}개)을 카탈로그에 저장하시겠습니까?",
+    "catalogueProgrammeChanged": "프로그램 정보나 카탈로그 기록이 변경되었습니다. 선택 항목을 다시 검토하고 승인하세요.",
+    "catalogueProgrammeDocument": "승인 전에 원본 파일을 읽어야 합니다.",
+    "catalogueProgrammeFields": "프로그램 정보를 입력하고 카탈로그 옵션과 연결하세요.",
+    "catalogueProgrammeDuplicate": "승인 전에 중복 프로그램을 정리하세요.",
+    "catalogueProgrammePrice": "수업료, 할인 및 통화를 확인하세요.",
+    "selectCatalogueProgramme": "{name} 프로그램 선택",
+    "editCatalogueProgramme": "{name} 프로그램 편집",
     "singleUploadHint": "프로그램 목록, 입학 안내서, 비용표, 증빙 서류를 함께 업로드하세요.",
     "aiUploadHint": "저장 후 계속하면 AI가 검토할 답변 초안과 프로그램 목록을 작성합니다. 대학 자료만 업로드하세요.",
     "chooseDocuments": "서류 선택",

@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "Selecciona las propuestas de programas, apruébalas y guárdalas en el catálogo.",
+    "approveCatalogueProgrammes": "Aprobar los programas seleccionados",
+    "saveCatalogueProgrammes": "Guardar en el catálogo",
+    "openCatalogueProgramme": "Abrir en el catálogo",
+    "confirmCatalogueProgrammes": "¿Guardar la selección aprobada ({count}) en el catálogo?",
+    "catalogueProgrammeChanged": "Cambiaron los datos de los programas o los registros del catálogo. Revisa y aprueba de nuevo la selección.",
+    "catalogueProgrammeDocument": "El archivo de origen debe leerse antes de aprobar.",
+    "catalogueProgrammeFields": "Completa los datos del programa y vincula las opciones del catálogo.",
+    "catalogueProgrammeDuplicate": "Resuelve el programa duplicado antes de aprobar.",
+    "catalogueProgrammePrice": "Comprueba el coste de la matrícula, el descuento y la moneda.",
+    "selectCatalogueProgramme": "Seleccionar el programa {name}",
+    "editCatalogueProgramme": "Editar el programa {name}",
     "singleUploadHint": "Sube juntas las listas de programas, guías de admisión, tarifas y documentos de respaldo.",
     "aiUploadHint": "Al guardar y continuar, la IA prepara borradores de respuestas y programas para revisar. Sube solo documentos de la universidad.",
     "chooseDocuments": "Elegir documentos",

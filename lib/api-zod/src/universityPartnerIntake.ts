@@ -82,7 +82,7 @@ export const partnerAgeRule = z.strictObject({
   gap: partnerYears,
   unrestricted: z.boolean(),
 });
-const programRowId = z.string().regex(/^[0-9a-f-]{36}:\d{1,2}:\d{1,4}$/);
+export const programRowId = z.string().regex(/^[0-9a-f-]{36}:\d{1,2}:\d{1,4}$/);
 export const partnerGradeException = partnerGradeRule.extend({
   programIds: z.array(programRowId).max(250),
   catalogProgramIds: z.array(catalogId).max(250).optional(),
@@ -344,6 +344,15 @@ export const partnerIntakeProgress = z.strictObject({
 });
 export type PartnerIntakeProgress = z.infer<typeof partnerIntakeProgress>;
 export type PartnerProgramRow = z.infer<typeof partnerProgramRows>[number];
+export type PartnerProgrammePublication = {
+  rows: Record<string, {
+    status: "create" | "update" | "blocked" | "saved";
+    programId?: number;
+    inactive?: boolean;
+    reason?: "document" | "identity" | "catalog" | "duplicate" | "price";
+  }>;
+  approval?: { proposalIds: string[]; current: boolean };
+};
 export function applyPartnerProgramEdits(programs: PartnerProgramRow[], edits: PartnerIntakeDetails["programEdits"]) {
   const byIdentity = new Map<string, PartnerProgramRow>();
   return programs.map(row => {

@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "Sélectionnez les programmes proposés, approuvez-les, puis enregistrez-les dans le catalogue.",
+    "approveCatalogueProgrammes": "Approuver les programmes sélectionnés",
+    "saveCatalogueProgrammes": "Enregistrer dans le catalogue",
+    "openCatalogueProgramme": "Ouvrir dans le catalogue",
+    "confirmCatalogueProgrammes": "Enregistrer la sélection approuvée ({count}) dans le catalogue ?",
+    "catalogueProgrammeChanged": "Les données des programmes ou du catalogue ont changé. Vérifiez et approuvez de nouveau la sélection.",
+    "catalogueProgrammeDocument": "Le fichier source doit être lu avant l’approbation.",
+    "catalogueProgrammeFields": "Complétez les données du programme et associez les options du catalogue.",
+    "catalogueProgrammeDuplicate": "Résolvez le doublon avant l’approbation.",
+    "catalogueProgrammePrice": "Vérifiez les frais de scolarité, la remise et la devise.",
+    "selectCatalogueProgramme": "Sélectionner le programme {name}",
+    "editCatalogueProgramme": "Modifier le programme {name}",
     "singleUploadHint": "Téléversez ensemble les listes de formations, les guides d’admission, les tarifs et les justificatifs.",
     "aiUploadHint": "En enregistrant pour continuer, l’IA prépare des réponses et des fiches de formation à vérifier. Joignez uniquement des documents de l’établissement.",
     "chooseDocuments": "Choisir des documents",

@@ -4,6 +4,7 @@ import { EXAM_DEFAULTS } from "@workspace/api-zod/exams";
 import { GRADE_DEFAULTS } from "@workspace/api-zod/grades";
 import { programmeCatalogueFee, type PartnerCatalogue, type PartnerIntakeView } from "@workspace/api-zod/university-partner-intake";
 import { previewPartnerCatalog } from "../src/lib/universityPartnerCatalogPreview";
+import { planProgrammeCatalogue, programmeCataloguePlanHash, selectProgrammeCataloguePlan } from "../src/lib/universityPartnerProgrammeCatalogue";
 
 const documentId = "33b09051-1b9b-4e4f-99fe-cf0c12345678";
 const document = { documentId };
@@ -41,6 +42,60 @@ const view: PartnerIntakeView = {
   suggestedLanguageConditions: [{ ...document, value: "A letter confirming English as the medium of instruction may qualify." }],
   suggestedFees: [{ ...document, field: "enrollmentFee", title: "Registration", amount: "300", currency: "EUR", due: "After invoice" }],
 };
+
+const publicationOptions: PartnerCatalogue = {
+  documents: [], exams: [], academicExams: [], grades: [], field: [], duration: [], fee_type: [], intake: [], periods: [], programs: [], levelDocuments: {},
+  degree: [{ id: 1, label: "Bachelor", value: "Bachelor" }, { id: 2, label: "Master", value: "Master" }],
+  language: [{ id: 3, label: "English", value: "English" }],
+  currency: [{ id: 4, label: "EUR", value: "EUR" }],
+  current: { grade: { qualification: null, minimum: null, scale: null }, language: [], conditionalLanguage: false,
+    nationalityPolicy: "unknown", acceptedNationalities: [], excludedNationalities: [] },
+};
+const standardId = documentId + ":0:2";
+const exceptionId = documentId + ":0:3";
+const publicationView: PartnerIntakeView = { ...view, submittedAt: null, reviewedAt: undefined, programs: [
+  { id: standardId, values: { name: "Management", degree: "Bachelor’s", language: "English", tuitionFee: "2900", currency: "EUR", feeType: "per year" }, issues: [] },
+  { id: exceptionId, values: { name: "MBA Management", degree: "Master’s", tuitionFee: "3800", currency: "EUR", feeType: "per year" }, issues: ["identity"] },
+] };
+
+test("approved proposals can create Catalogue rows with verified tuition and keep unknown teaching languages inactive", () => {
+  const preview = planProgrammeCatalogue(publicationView, publicationOptions, [], {});
+  assert.deepEqual(preview.rows[standardId], { status: "create", inactive: false });
+  assert.deepEqual(preview.rows[exceptionId], { status: "create", inactive: true });
+  assert.deepEqual(preview.planned.get(standardId)?.fields, { name: "Management", degree: "Bachelor", language: "English",
+    tuitionFee: 2900, feeType: "per year", currency: "EUR" });
+  assert.equal(preview.planned.get(exceptionId)?.fields.tuitionFee, 3800);
+  assert.equal(preview.planned.get(exceptionId)?.fields.language, null);
+  assert.equal(selectProgrammeCataloguePlan(preview.planned, [standardId, documentId + ":0:99"]), null);
+  const records = [{ id: 27, name: "Management", degree: "Bachelor", language: "English", currency: "EUR",
+    tuitionFee: 2800, discountedFee: null, isActive: true, hasFees: true, updatedAt: new Date("2026-12-01") }];
+  const update = planProgrammeCatalogue(publicationView, publicationOptions, records, {});
+  assert.deepEqual(update.rows[standardId], { status: "update", programId: 27, inactive: false });
+  const hash = programmeCataloguePlanHash(selectProgrammeCataloguePlan(update.planned, [standardId])!);
+  const changed = planProgrammeCatalogue(publicationView, publicationOptions, [{ ...records[0], updatedAt: new Date("2026-12-02") }], {});
+  assert.notEqual(programmeCataloguePlanHash(selectProgrammeCataloguePlan(changed.planned, [standardId])!), hash);
+  const saved = planProgrammeCatalogue(publicationView, publicationOptions, records, { [standardId]: 27 });
+  assert.equal(saved.rows[standardId].status, "saved");
+  assert.equal(selectProgrammeCataloguePlan(saved.planned, [standardId]), null);
+});
+
+test("Catalogue publication rejects duplicates and uses the reviewed fee override for the matching programme", () => {
+  const draft = { ...publicationView, programmePolicies: { [standardId]: { inherit: [], overrides: {
+    applicationFee: { none: false, rows: [{ title: "All applicants", amount: "75", currency: "EUR", due: "" }] },
+    deposit: { none: true, rows: [] },
+  } } } } satisfies PartnerIntakeView;
+  const preview = planProgrammeCatalogue(draft, publicationOptions, [], {});
+  assert.equal(preview.planned.get(standardId)?.fields.applicationFee, 75);
+  assert.equal(preview.planned.get(standardId)?.fields.depositFee, 0);
+  const duplicate = { ...draft, programs: [...draft.programs!, { ...draft.programs![0], id: documentId + ":1:3" }] };
+  assert.deepEqual(planProgrammeCatalogue(duplicate, publicationOptions, [], {}).rows[standardId], { status: "blocked", reason: "duplicate" });
+  const uncertain = { ...draft, programs: [{ ...draft.programs![0], values: { ...draft.programs![0].values, language: undefined } }] };
+  const records = [{ id: 27, name: "Management", degree: "Bachelor", language: "English", currency: "USD",
+    tuitionFee: 2800, discountedFee: null, isActive: true, hasFees: true, updatedAt: new Date("2026-12-01") }];
+  assert.deepEqual(planProgrammeCatalogue(uncertain, publicationOptions, records, {}).rows[standardId], { status: "blocked", reason: "duplicate" });
+  assert.deepEqual(planProgrammeCatalogue(draft, publicationOptions, records, {}).rows[standardId], { status: "blocked", reason: "price" });
+  assert.deepEqual(planProgrammeCatalogue({ ...draft, documents: [] }, publicationOptions, [], {}).rows[standardId], { status: "blocked", reason: "document" });
+});
 
 test("programme preview compares the specific fees, admissions and inherited values with the intended programme only", () => {
   const medicine = documentId + ":0:2";

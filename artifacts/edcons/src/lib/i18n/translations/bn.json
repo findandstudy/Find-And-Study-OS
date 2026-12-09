@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "প্রোগ্রামের প্রস্তাবগুলো বেছে নিয়ে অনুমোদন করুন, তারপর ক্যাটালগে সংরক্ষণ করুন।",
+    "approveCatalogueProgrammes": "নির্বাচিত প্রোগ্রাম অনুমোদন করুন",
+    "saveCatalogueProgrammes": "ক্যাটালগে সংরক্ষণ করুন",
+    "openCatalogueProgramme": "ক্যাটালগে খুলুন",
+    "confirmCatalogueProgrammes": "অনুমোদিত নির্বাচন ({count}) ক্যাটালগে সংরক্ষণ করবেন?",
+    "catalogueProgrammeChanged": "প্রোগ্রামের তথ্য বা ক্যাটালগের রেকর্ড বদলেছে। নির্বাচনটি আবার পর্যালোচনা ও অনুমোদন করুন।",
+    "catalogueProgrammeDocument": "অনুমোদনের আগে উৎস ফাইল পড়তে হবে।",
+    "catalogueProgrammeFields": "প্রোগ্রামের তথ্য পূরণ করে ক্যাটালগের বিকল্পগুলোর সঙ্গে মিলিয়ে নিন।",
+    "catalogueProgrammeDuplicate": "অনুমোদনের আগে অনুলিপি প্রোগ্রামের সমস্যাটি সমাধান করুন।",
+    "catalogueProgrammePrice": "টিউশন ফি, ছাড় ও মুদ্রা যাচাই করুন।",
+    "selectCatalogueProgramme": "{name} প্রোগ্রাম নির্বাচন করুন",
+    "editCatalogueProgramme": "{name} প্রোগ্রাম সম্পাদনা করুন",
     "singleUploadHint": "প্রোগ্রামের তালিকা, ভর্তি নির্দেশিকা, ফি ও সহায়ক নথি একসঙ্গে আপলোড করুন।",
     "aiUploadHint": "সংরক্ষণ করে এগোলে এআই যাচাইয়ের জন্য উত্তর ও প্রোগ্রামের খসড়া তৈরি করবে। শুধু বিশ্ববিদ্যালয়ের নথি আপলোড করুন।",
     "chooseDocuments": "নথি বেছে নিন",

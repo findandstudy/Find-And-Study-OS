@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "选择并批准课程提案，然后保存到目录。",
+    "approveCatalogueProgrammes": "批准所选课程",
+    "saveCatalogueProgrammes": "保存到目录",
+    "openCatalogueProgramme": "在目录中打开",
+    "confirmCatalogueProgrammes": "将已批准的选项（{count} 项）保存到目录吗？",
+    "catalogueProgrammeChanged": "课程详情或目录记录已更改。请重新检查并批准所选项目。",
+    "catalogueProgrammeDocument": "批准前需要读取源文件。",
+    "catalogueProgrammeFields": "请完善课程详情并匹配目录选项。",
+    "catalogueProgrammeDuplicate": "请在批准前处理重复课程。",
+    "catalogueProgrammePrice": "请核对学费、折扣和币种。",
+    "selectCatalogueProgramme": "选择课程 {name}",
+    "editCatalogueProgramme": "编辑课程 {name}",
     "singleUploadHint": "请将专业列表、招生指南、费用表和证明材料一起上传。",
     "aiUploadHint": "保存并继续后，AI 会生成答案草稿和专业信息供您核对。请仅上传学校资料。",
     "chooseDocuments": "选择文件",

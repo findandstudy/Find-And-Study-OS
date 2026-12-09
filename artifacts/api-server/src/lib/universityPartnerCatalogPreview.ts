@@ -2,7 +2,7 @@ import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
 import { examRule, scoreValid } from "@workspace/api-zod/exams";
 import { gradeRule, splitGpa, validGpa } from "@workspace/api-zod/grades";
 import {
-  partnerDocumentLevels, partnerFeeFields, partnerIntakeFields, programmeCatalogueFee, programmePolicyLines, programmePolicyMode, programmeSourceLines,
+  partnerCatalogueLevel, partnerDocumentLevels, partnerFeeFields, partnerIntakeFields, programmeCatalogueFee, programmePolicyLines, programmePolicyMode, programmeSourceLines,
   programmeUniversityLines, type PartnerCatalogChange, type PartnerCatalogField, type PartnerCatalogue, type PartnerProgramRow,
   type PartnerCatalogPreview, type PartnerCatalogReviewReason, type PartnerCatalogTarget, type PartnerDocumentLevel, type PartnerIntakeView,
 } from "@workspace/api-zod/university-partner-intake";
@@ -35,17 +35,13 @@ type Change = {
 
 const key = (value: string | null | undefined) => (value ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const literal = (value: string | null | undefined) => (value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
-const knownLevels: Record<PartnerDocumentLevel, readonly string[]> = {
-  associate: ["associate", "associate degree", "ön lisans", "önlisans"],
-  bachelor: ["bachelor", "bachelor s degree", "bachelor degree", "lisans", "undergraduate"],
-  master: ["master", "master s degree", "master degree", "yüksek lisans"],
-  doctorate: ["ph d", "phd", "doctorate", "doctoral", "doctoral degree", "doktora"],
-  language_course: ["language course", "dil kursu"],
-};
-const levelOf = (degree: string | null | undefined) => partnerDocumentLevels.find(level => knownLevels[level].includes(key(degree)));
-const identity = (name: string | null | undefined, degree: string | null | undefined, language: string | null | undefined) => {
-  const parts = [literal(name), levelOf(degree) ?? literal(degree), literal(language)];
-  return parts.every(Boolean) ? JSON.stringify(parts) : null;
+const levelOf = partnerCatalogueLevel;
+export const partnerProgrammeIdentity = (name: string | null | undefined, degree: string | null | undefined,
+  language: string | null | undefined, allowMissingLanguage = false) => {
+  const parts = [literal(name), levelOf(degree) ?? literal(degree)];
+  const teachingLanguage = literal(language);
+  return parts.every(Boolean) && (teachingLanguage || allowMissingLanguage)
+    ? JSON.stringify([...parts, teachingLanguage]) : null;
 };
 type ProgrammeIdentity = Pick<Program, "id" | "name" | "degree" | "language">;
 export function matchPartnerProgrammes<T extends ProgrammeIdentity>(view: PartnerIntakeView, programs: T[], evidenceOnly = false) {
@@ -55,18 +51,18 @@ export function matchPartnerProgrammes<T extends ProgrammeIdentity>(view: Partne
   const current = new Map<string, T[]>();
   const occurrences = new Map<string, number>();
   for (const program of programs) {
-    const key = identity(program.name, program.degree, program.language);
+    const key = partnerProgrammeIdentity(program.name, program.degree, program.language);
     if (key) current.set(key, [...(current.get(key) ?? []), program]);
   }
   for (const row of extracted) {
-    const key = identity(row.values.name, row.values.degree, row.values.language);
+    const key = partnerProgrammeIdentity(row.values.name, row.values.degree, row.values.language);
     if (key) occurrences.set(key, (occurrences.get(key) ?? 0) + 1);
   }
   const matches = new Map<string, T>();
   for (const row of extracted) {
     if ((!evidenceOnly && !approved.has(row.id) && !view.programmePolicies?.[row.id]) ||
       row.issues.some(issue => issue === "identity" || issue === "duplicate")) continue;
-    const key = identity(row.values.name, row.values.degree, row.values.language);
+    const key = partnerProgrammeIdentity(row.values.name, row.values.degree, row.values.language);
     const records = key && occurrences.get(key) === 1 && current.get(key);
     if (records && records.length === 1) matches.set(row.id, records[0]);
   }

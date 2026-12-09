@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "Maksatnama tekliplerini saýlaň, tassyklaň we kataloga ýazyň.",
+    "approveCatalogueProgrammes": "Saýlanan maksatnamalary tassykla",
+    "saveCatalogueProgrammes": "Kataloga ýaz",
+    "openCatalogueProgramme": "Katalogda aç",
+    "confirmCatalogueProgrammes": "Tassyklanan saýlawy ({count}) kataloga ýazmalymy?",
+    "catalogueProgrammeChanged": "Maksatnama maglumatlary ýa-da katalog ýazgylary üýtgedi. Saýlawy täzeden gözden geçiriň we tassyklaň.",
+    "catalogueProgrammeDocument": "Tassyklamazdan öň çeşme faýly okalmaly.",
+    "catalogueProgrammeFields": "Maksatnama maglumatlaryny dolduryň we katalog saýlawlaryna gabat getiriň.",
+    "catalogueProgrammeDuplicate": "Tassyklamazdan öň gaýtalanýan maksatnamany düzüň.",
+    "catalogueProgrammePrice": "Okuw tölegini, arzanladyşy we walýutany barlaň.",
+    "selectCatalogueProgramme": "{name} maksatnamasyny saýla",
+    "editCatalogueProgramme": "{name} maksatnamasyny üýtget",
     "singleUploadHint": "Maksatnamalaryň sanawyny, kabul ediş gollanmalaryny, tölegleri we goşmaça resminamalary bilelikde ýükläň.",
     "aiUploadHint": "Ýatda saklap dowam edeniňizde emeli aň barlag üçin jogaplaryň we maksatnamalaryň taslamasyny taýýarlar. Diňe uniwersitetiň resminamalaryny ýükläň.",
     "chooseDocuments": "Resminamalary saýlaň",

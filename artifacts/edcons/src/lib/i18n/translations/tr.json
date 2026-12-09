@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "Program önerilerini seçin, onaylayın ve Katalog’a kaydedin.",
+    "approveCatalogueProgrammes": "Seçilen programları onayla",
+    "saveCatalogueProgrammes": "Katalog’a kaydet",
+    "openCatalogueProgramme": "Katalog’da aç",
+    "confirmCatalogueProgrammes": "Onaylanan {count} program Katalog’a kaydedilsin mi?",
+    "catalogueProgrammeChanged": "Program bilgileri veya Katalog kayıtları değişti. Seçimi inceleyip tekrar onaylayın.",
+    "catalogueProgrammeDocument": "Onaydan önce kaynak dosya okunmalı.",
+    "catalogueProgrammeFields": "Program bilgilerini tamamlayıp Katalog seçeneklerini eşleştirin.",
+    "catalogueProgrammeDuplicate": "Onaydan önce mükerrer program kaydını çözün.",
+    "catalogueProgrammePrice": "Öğrenim ücretini, indirimi ve para birimini kontrol edin.",
+    "selectCatalogueProgramme": "{name} programını seç",
+    "editCatalogueProgramme": "{name} programını düzenle",
     "singleUploadHint": "Program listelerini, başvuru rehberlerini, ücret tablolarını ve diğer belgeleri birlikte yükleyin.",
     "aiUploadHint": "Kaydet ve devam et düğmesiyle yapay zekâ belgelerden inceleyebileceğiniz yanıt ve program taslakları hazırlar. Yalnızca üniversite belgelerini yükleyin.",
     "chooseDocuments": "Belge seç",

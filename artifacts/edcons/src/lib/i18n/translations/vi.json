@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "Chọn và phê duyệt các đề xuất chương trình, sau đó lưu vào danh mục.",
+    "approveCatalogueProgrammes": "Phê duyệt chương trình đã chọn",
+    "saveCatalogueProgrammes": "Lưu vào danh mục",
+    "openCatalogueProgramme": "Mở trong danh mục",
+    "confirmCatalogueProgrammes": "Lưu lựa chọn đã phê duyệt ({count}) vào danh mục?",
+    "catalogueProgrammeChanged": "Thông tin chương trình hoặc bản ghi danh mục đã thay đổi. Hãy xem lại và phê duyệt lại lựa chọn.",
+    "catalogueProgrammeDocument": "Cần đọc tệp nguồn trước khi phê duyệt.",
+    "catalogueProgrammeFields": "Hoàn tất thông tin chương trình và đối chiếu các tùy chọn trong danh mục.",
+    "catalogueProgrammeDuplicate": "Xử lý chương trình trùng lặp trước khi phê duyệt.",
+    "catalogueProgrammePrice": "Kiểm tra học phí, mức giảm và đơn vị tiền tệ.",
+    "selectCatalogueProgramme": "Chọn chương trình {name}",
+    "editCatalogueProgramme": "Chỉnh sửa chương trình {name}",
     "singleUploadHint": "Tải cùng lúc danh sách chương trình, hướng dẫn tuyển sinh, bảng phí và tài liệu bổ sung.",
     "aiUploadHint": "Khi lưu và tiếp tục, AI sẽ soạn câu trả lời và chương trình để bạn kiểm tra. Chỉ tải tài liệu của trường.",
     "chooseDocuments": "Chọn tài liệu",

@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "कार्यक्रम प्रस्ताव चुनें, उन्हें मंज़ूरी दें और फिर कैटलॉग में सहेजें।",
+    "approveCatalogueProgrammes": "चुने गए कार्यक्रमों को मंज़ूरी दें",
+    "saveCatalogueProgrammes": "कैटलॉग में सहेजें",
+    "openCatalogueProgramme": "कैटलॉग में खोलें",
+    "confirmCatalogueProgrammes": "मंज़ूर चयन ({count}) कैटलॉग में सहेजें?",
+    "catalogueProgrammeChanged": "कार्यक्रम विवरण या कैटलॉग रिकॉर्ड बदल गए हैं। चयन की फिर से समीक्षा करें और मंज़ूरी दें।",
+    "catalogueProgrammeDocument": "मंज़ूरी से पहले स्रोत फ़ाइल पढ़ी जानी चाहिए।",
+    "catalogueProgrammeFields": "कार्यक्रम विवरण पूरा करें और कैटलॉग विकल्पों से मिलाएँ।",
+    "catalogueProgrammeDuplicate": "मंज़ूरी से पहले डुप्लिकेट कार्यक्रम का समाधान करें।",
+    "catalogueProgrammePrice": "शिक्षण शुल्क, छूट और मुद्रा जाँचें।",
+    "selectCatalogueProgramme": "कार्यक्रम {name} चुनें",
+    "editCatalogueProgramme": "कार्यक्रम {name} संपादित करें",
     "singleUploadHint": "कार्यक्रमों की सूची, प्रवेश मार्गदर्शिका, शुल्क और सहायक दस्तावेज़ साथ अपलोड करें।",
     "aiUploadHint": "सहेजकर आगे बढ़ने पर एआई समीक्षा के लिए उत्तरों और कार्यक्रमों के मसौदे बनाएगा। केवल विश्वविद्यालय के दस्तावेज़ अपलोड करें।",
     "chooseDocuments": "दस्तावेज़ चुनें",

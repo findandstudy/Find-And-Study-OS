@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "حدّد مقترحات البرامج واعتمدها ثم احفظها في الكتالوج.",
+    "approveCatalogueProgrammes": "اعتماد البرامج المحدّدة",
+    "saveCatalogueProgrammes": "الحفظ في الكتالوج",
+    "openCatalogueProgramme": "الفتح في الكتالوج",
+    "confirmCatalogueProgrammes": "هل تريد حفظ الاختيار المعتمد ({count}) في الكتالوج؟",
+    "catalogueProgrammeChanged": "تغيّرت بيانات البرامج أو سجلات الكتالوج. راجع الاختيار واعتمده مجددًا.",
+    "catalogueProgrammeDocument": "يجب قراءة ملف المصدر قبل الاعتماد.",
+    "catalogueProgrammeFields": "أكمل بيانات البرنامج وطابقها مع خيارات الكتالوج.",
+    "catalogueProgrammeDuplicate": "عالج تكرار البرنامج قبل الاعتماد.",
+    "catalogueProgrammePrice": "تحقّق من الرسوم الدراسية والخصم والعملة.",
+    "selectCatalogueProgramme": "تحديد البرنامج {name}",
+    "editCatalogueProgramme": "تعديل البرنامج {name}",
     "singleUploadHint": "ارفع قوائم البرامج وأدلة القبول والرسوم والمستندات الداعمة معًا.",
     "aiUploadHint": "عند الحفظ والمتابعة يُعدّ الذكاء الاصطناعي مسودات الإجابات والبرامج لتراجعها. ارفع مستندات الجامعة فقط.",
     "chooseDocuments": "اختيار المستندات",

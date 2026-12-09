@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TableRowActions } from "@/components/TableRowActions";
 import { apiFetch } from "@/lib/apiFetch";
+import { useI18n } from "@/hooks/use-i18n";
 import { cn } from "@/lib/utils";
 import { partnerIntakeFieldTitle } from "./PartnerDocumentIntake";
 import { PartnerCatalogEditor, type PartnerCatalogEdit } from "./PartnerCatalogEditor";
@@ -404,6 +405,7 @@ export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage
   programmeRequest?: { row: PartnerProgramRow };
   revise?: () => void; busy: boolean; revisionError?: string;
 }) {
+  const { t } = useI18n();
   const [tab, setTab] = useState(() => {
     const initial = new URLSearchParams(window.location.search).get("tab");
     return initial === "programmes" || initial === "changes" ? initial : "options";
@@ -441,11 +443,11 @@ export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage
     return () => cancelAnimationFrame(frame);
   }, [open, programmeRequest, preview, revision]);
   const edit: Edit | undefined = preview?.review && preview.revision === revision ? next => {
-    if (view.programmeRevision && (next.mode === "answer" || next.mode !== "programme" && !next.row.programmeId)) return;
+    if ((!view.submittedAt || view.programmeRevision) && (next.mode === "answer" || next.mode !== "programme" && !next.row.programmeId)) return;
     setSaved(undefined);
     setTarget(next);
   } : undefined;
-  const phase = view.programmeRevision ? view.programmeRevision.approved ?
+  const phase = !view.submittedAt ? t("universityOnboarding.draft") : view.programmeRevision ? view.programmeRevision.approved ?
     text(["Revizyon onaylandı · Yayımlama bekleniyor", "Revision approved · Awaiting publication"]) :
     text(["Program revizyonu · Taslak", "Programme revision · Draft"]) :
     preview?.published ? text(["Paket yayımlandı", "Package published"]) :
@@ -530,7 +532,7 @@ export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage
         <div className="min-w-0 flex-1 text-xs text-muted-foreground">
           {saved ? <p role="status" className="flex items-start gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
             <CircleCheck className="size-3.5 shrink-0" aria-hidden="true" />{savedLabel}
-          </p> : preview && (!preview.published || view.programmeRevision) &&
+          </p> : preview && view.submittedAt && (!preview.published || view.programmeRevision) &&
             <p>{text(["Paket onayı ve yayımlama Onboarding ekranından yapılır.", "Approve and publish the package from the Onboarding page."])}</p>}
         </div>
         <DialogClose asChild><Button size="sm" variant="outline" type="button">{text(["Onboarding’e dön", "Back to Onboarding"])}</Button></DialogClose>

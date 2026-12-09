@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "Pilih dan setujui usulan program, lalu simpan ke katalog.",
+    "approveCatalogueProgrammes": "Setujui program terpilih",
+    "saveCatalogueProgrammes": "Simpan ke katalog",
+    "openCatalogueProgramme": "Buka di katalog",
+    "confirmCatalogueProgrammes": "Simpan pilihan yang disetujui ({count}) ke katalog?",
+    "catalogueProgrammeChanged": "Detail program atau data katalog berubah. Tinjau dan setujui kembali pilihan.",
+    "catalogueProgrammeDocument": "File sumber perlu dibaca sebelum persetujuan.",
+    "catalogueProgrammeFields": "Lengkapi detail program dan cocokkan opsi katalog.",
+    "catalogueProgrammeDuplicate": "Selesaikan duplikasi program sebelum menyetujui.",
+    "catalogueProgrammePrice": "Periksa biaya kuliah, diskon, dan mata uang.",
+    "selectCatalogueProgramme": "Pilih program {name}",
+    "editCatalogueProgramme": "Edit program {name}",
     "singleUploadHint": "Unggah daftar program, panduan penerimaan, biaya, dan dokumen pendukung sekaligus.",
     "aiUploadHint": "Simpan dan lanjutkan agar AI menyiapkan draf jawaban dan program untuk ditinjau. Unggah hanya materi universitas.",
     "chooseDocuments": "Pilih dokumen",

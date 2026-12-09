@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "پروگرام کی تجاویز منتخب کریں، منظور کریں، پھر کیٹلاگ میں محفوظ کریں۔",
+    "approveCatalogueProgrammes": "منتخب پروگرام منظور کریں",
+    "saveCatalogueProgrammes": "کیٹلاگ میں محفوظ کریں",
+    "openCatalogueProgramme": "کیٹلاگ میں کھولیں",
+    "confirmCatalogueProgrammes": "منظور شدہ انتخاب ({count}) کیٹلاگ میں محفوظ کریں؟",
+    "catalogueProgrammeChanged": "پروگرام کی تفصیلات یا کیٹلاگ ریکارڈ بدل گئے ہیں۔ انتخاب کا دوبارہ جائزہ لے کر منظور کریں۔",
+    "catalogueProgrammeDocument": "منظوری سے پہلے ماخذ فائل پڑھنا ضروری ہے۔",
+    "catalogueProgrammeFields": "پروگرام کی تفصیلات مکمل کریں اور کیٹلاگ کے اختیارات سے ملائیں۔",
+    "catalogueProgrammeDuplicate": "منظوری سے پہلے پروگرام کا دہرا اندراج حل کریں۔",
+    "catalogueProgrammePrice": "ٹیوشن فیس، رعایت اور کرنسی چیک کریں۔",
+    "selectCatalogueProgramme": "پروگرام {name} منتخب کریں",
+    "editCatalogueProgramme": "پروگرام {name} میں ترمیم کریں",
     "singleUploadHint": "پروگراموں کی فہرستیں، داخلے کی رہنمائی، فیسیں اور معاون دستاویزات ایک ساتھ اپ لوڈ کریں۔",
     "aiUploadHint": "محفوظ کر کے آگے بڑھنے پر مصنوعی ذہانت جانچ کے لیے جوابات اور پروگراموں کے مسودے بنائے گی۔ صرف یونیورسٹی کی دستاویزات اپ لوڈ کریں۔",
     "chooseDocuments": "دستاویزات منتخب کریں",

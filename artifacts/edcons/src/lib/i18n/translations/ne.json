@@ -1,5 +1,17 @@
 {
   "partnerIntake": {
+    "catalogueProgrammeHint": "कार्यक्रमका प्रस्ताव छान्नुहोस्, स्वीकृत गर्नुहोस् र क्याटलगमा सुरक्षित गर्नुहोस्।",
+    "approveCatalogueProgrammes": "छानिएका कार्यक्रम स्वीकृत गर्नुहोस्",
+    "saveCatalogueProgrammes": "क्याटलगमा सुरक्षित गर्नुहोस्",
+    "openCatalogueProgramme": "क्याटलगमा खोल्नुहोस्",
+    "confirmCatalogueProgrammes": "स्वीकृत छनोट ({count}) क्याटलगमा सुरक्षित गर्ने?",
+    "catalogueProgrammeChanged": "कार्यक्रमका विवरण वा क्याटलग अभिलेख बदलिएका छन्। छनोट पुनः समीक्षा गरी स्वीकृत गर्नुहोस्।",
+    "catalogueProgrammeDocument": "स्वीकृति दिनुअघि स्रोत फाइल पढ्नुपर्छ।",
+    "catalogueProgrammeFields": "कार्यक्रमका विवरण पूरा गरी क्याटलगका विकल्पसँग मिलाउनुहोस्।",
+    "catalogueProgrammeDuplicate": "स्वीकृत गर्नुअघि दोहोरिएको कार्यक्रम मिलाउनुहोस्।",
+    "catalogueProgrammePrice": "शिक्षण शुल्क, छुट र मुद्रा जाँच्नुहोस्।",
+    "selectCatalogueProgramme": "{name} कार्यक्रम छान्नुहोस्",
+    "editCatalogueProgramme": "{name} कार्यक्रम सम्पादन गर्नुहोस्",
     "singleUploadHint": "कार्यक्रम सूची, भर्ना निर्देशिका, शुल्क र सहायक कागजात सँगै अपलोड गर्नुहोस्।",
     "aiUploadHint": "सुरक्षित गरेर अघि बढ्दा एआईले जाँचका लागि उत्तर र कार्यक्रमका मस्यौदा तयार गर्छ। विश्वविद्यालयका कागजात मात्र अपलोड गर्नुहोस्।",
     "chooseDocuments": "कागजात छान्नुहोस्",
