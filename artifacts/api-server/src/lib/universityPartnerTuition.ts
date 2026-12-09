@@ -25,10 +25,16 @@ export const partnerTuitionInstructions = [
   `Return tuitionRules with one row per explicit tuition rate. A row has amount (plain decimal with no thousands separator), currency (ISO code), period if stated (per year, per semester, per term, per month, or total), and location. Levels are ${partnerDocumentLevels.join(", ")}.`,
   'For a named programme use scope "programme", name (the corresponding exact printed programme name), and level if explicitly identified. For a shared study-level price use scope "level" and levels (array). Use scope "all" only for an explicitly university-wide tuition rate. Return both the shared rate and any named exceptions as separate rows, even when they are in the same table.',
   "Keep each rate attached to its actual table row or column heading. A shared period header applies to the rates under it. Do not infer missing amounts or currencies, treat entry fees as tuition, or generalize rates restricted by applicant category, campus, or intake.",
+  "If annual and semester payments are both offered, record each amount with its own period. Read tuition for standalone language and preparatory courses too, including when an entry fee is shown in the same area. Use total for a rate for the entire course when that period is explicit.",
   "If a programme or study level explicitly has a separate tuition rate but that rate is variable or unavailable, include its scope and location and omit the uncertain amount or currency. That exception still overrides any more general rate.",
 ].join("\n");
 
 const programmeName = (name?: string) => name?.normalize("NFKC").trim().toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, " ") ?? "";
+const periodAliases = new Map([
+  ["annual", "per year"], ["yearly", "per year"], ["per annum", "per year"],
+  ["semester", "per semester"], ["term", "per term"], ["monthly", "per month"],
+  ["full course", "total"], ["full programme", "total"], ["full program", "total"],
+]);
 
 export function fillMissingPartnerProgrammeDegrees(rows: PartnerProgramRow[], extracted: Pick<PartnerProgramRow["values"], "name" | "degree">[]) {
   const degreesByName = new Map<string, Map<StudyLevel, string>>();
@@ -90,17 +96,22 @@ export function applyPartnerProgrammeTuition(rows: PartnerProgramRow[], rules: T
 
     const levelRules = level ? byLevel.get(level) : undefined;
     const applicable = scoped.length ? scoped : unscoped.length ? unscoped : levelRules ?? general;
-    const rate = applicable[0];
+    const periods = new Set<string>(applicable.flatMap(rule => rule.period ? [rule.period] : []));
+    const declaredPeriod = catalogueText(values.feeType ?? "");
+    const period = declaredPeriod ? periodAliases.get(declaredPeriod) ?? declaredPeriod :
+      periods.has("per year") ? "per year" : periods.size === 1 ? [...periods][0] : undefined;
+    if (periods.size && (!period || !periods.has(period))) return row;
+
+    // A different billing period is an alternative payment basis, not conflicting evidence.
+    // An unspecified period can still disagree with the selected rate.
+    const candidates = applicable.filter(rule => !rule.period || rule.period === period);
+    const rate = candidates[0];
     if (rate?.amount === undefined || !rate.currency ||
-        applicable.some(rule => rule.amount !== rate.amount || rule.currency !== rate.currency)) return row;
-    const periods = new Set(applicable.flatMap(rule => rule.period ? [rule.period] : []));
-    if (periods.size > 1) return row;
-    const [period] = periods;
+        candidates.some(rule => rule.amount !== rate.amount || rule.currency !== rate.currency)) return row;
 
     // A programme row has one currency shared by all its amounts.
     const otherFees = values.discountedFee || values.applicationFee || values.enrollmentFee || values.depositFee;
     if (values.currency ? values.currency.toUpperCase() !== rate.currency : otherFees || row.issues.includes("currency")) return row;
-    if (period && values.feeType && catalogueText(values.feeType) !== catalogueText(period)) return row;
     return { ...row, values: { ...values, tuitionFee: rate.amount, currency: rate.currency,
       ...(period && !values.feeType ? { feeType: period } : {}) } };
   });

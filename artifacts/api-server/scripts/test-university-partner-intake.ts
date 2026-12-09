@@ -4,7 +4,7 @@ import { test } from "node:test";
 import archiver from "archiver";
 import XLSX from "xlsx";
 import { applyPartnerProgramEdits, initialPartnerIntakeProgress, partnerDetailsComplete, partnerIntakeDetails, partnerProgrammeRevisionKey, type PartnerProgramRow } from "@workspace/api-zod/university-partner-intake";
-import { buildPartnerIntakeBlocks, incompletePartnerProcess, invalidateChangedProgrammeApprovals, missingPartnerFeeFields, parsePartnerIntakeAnalysis, parsePartnerIntakeResult, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeProgressKey, partnerIntakeReviewKey, partnerIntakeView, partnerProgrammeRevisionReviewKey, recoverPartnerWordLanguageDocument, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
+import { buildPartnerIntakeBlocks, incompletePartnerProcess, invalidateChangedProgrammeApprovals, missingPartnerFeeFields, parsePartnerIntakeAnalysis, parsePartnerIntakeResult, partnerIntakeAnalysisRevision, partnerIntakeDocumentPrefix, partnerIntakeKey, partnerIntakeProgressKey, partnerIntakeReviewKey, partnerIntakeView, partnerProgrammeRevisionReviewKey, recoverPartnerWordLanguageDocument, sameIntakeFinding } from "../src/lib/universityPartnerIntake";
 import { extractPartnerOfficeText } from "../src/lib/universityPartnerOffice";
 import { parsePartnerAudienceDraft, partnerAudienceBlocks, partnerAudienceEvidence, storedPartnerAudienceDrafts } from "../src/lib/universityPartnerAudience";
 import { projectPartnerPrograms, readPartnerProgramSheets } from "../src/lib/universityPartnerPrograms";
@@ -15,14 +15,16 @@ test("shared PDF tuition rates fill the right programme rows and named rates tak
   const tariffDoc = "00000000-0000-4000-8000-000000000012";
   const providerRows = [
     { scope: "level", levels: ["bachelor", "master"], amount: 2900, currency: "eur", period: "per year", location: "Page 1" },
+    { scope: "level", levels: ["bachelor", "master"], amount: 1650, currency: "EUR", period: "per semester", location: "Page 1" },
     { scope: "programme", name: "MBA Management", level: "master", amount: "3800.00", currency: "EUR", period: "per year", location: "Page 1" },
+    { scope: "programme", name: "MBA Management", level: "master", amount: 2100, currency: "EUR", period: "per semester", location: "Page 1" },
     { scope: "level", levels: ["language_course"], amount: "2900", currency: "EUR", period: "total", location: "Page 1" },
     { scope: "level", levels: ["doctorate"], amount: "4200", currency: "EUR", period: "per year", location: "Page 2" },
   ];
   const analysis = parsePartnerIntakeAnalysis(JSON.stringify({ findings: [], tuitionRules: providerRows,
     fees: [{ field: "enrollmentFee", title: "Entry", amount: "100", currency: "EUR", location: "Page 1" }],
   }), 1);
-  assert.equal(analysis.tuitionRules.length, 3);
+  assert.equal(analysis.tuitionRules.length, 5);
   const programme = (number: number, name: string, degree: string, rates: PartnerProgramRow["values"] = {}): PartnerProgramRow => ({
     id: programmeDoc + ":0:" + number, values: { name, degree, language: "English", ...rates }, issues: ["tuition"],
   });
@@ -30,6 +32,7 @@ test("shared PDF tuition rates fill the right programme rows and named rates tak
     programme(1, "Management", "Bachelor’s"), programme(2, "Management", "Master’s"),
     programme(3, "MBA Management", "Master"), programme(4, "English preparatory course", ""),
     programme(5, "Computing", "Doctorate"), programme(6, "Design", "Bachelor", { tuitionFee: "3300", currency: "USD" }),
+    programme(7, "Accounting", "Bachelor", { feeType: "Per Semester" }),
   ];
   const enriched = fillMissingPartnerProgrammeDegrees(programs, [{ name: "English preparatory course", degree: "Language Course" }]);
   assert.equal(enriched[3].id, programs[3].id);
@@ -45,13 +48,14 @@ test("shared PDF tuition rates fill the right programme rows and named rates tak
   entries[partnerIntakeDocumentPrefix + tariffDoc] = { ...entry,
     baseline: JSON.stringify({ findings: [], state: "read" }),
     document: { name: "tuition.pdf", bytes: 8, key: "/private/tariff", type: "application/pdf" },
-    partnerAnalysis: { ...analysis, revision: 8 },
+    partnerAnalysis: { ...analysis, revision: partnerIntakeAnalysisRevision },
   };
   invalidateChangedProgrammeApprovals(entries, before);
   const view = partnerIntakeView(entries, null);
   assert.deepEqual(view.programs?.map(row => [row.values.tuitionFee, row.values.currency, row.values.feeType, row.issues.includes("tuition")]), [
     ["2900", "EUR", "per year", false], ["2900", "EUR", "per year", false], ["3800", "EUR", "per year", false],
     ["2900", "EUR", "total", false], [undefined, undefined, undefined, true], ["3300", "USD", undefined, false],
+    ["1650", "EUR", "Per Semester", false],
   ]);
   assert.equal(view.suggestedFees?.[0].amount, "100");
   assert.equal(view.progress?.programsReviewed, false);
