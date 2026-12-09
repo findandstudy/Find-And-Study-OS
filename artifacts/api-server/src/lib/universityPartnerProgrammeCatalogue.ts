@@ -21,12 +21,20 @@ const receiptValue = z.record(programRowId, z.number().int().positive());
 export type ProgrammeCatalogueReceipt = z.infer<typeof receiptValue>;
 type Entries = Record<string, UniversityOnboardingEntry>;
 
-export function readProgrammeCatalogueApproval(entries: Entries) {
+const packageCatalogueApprovalSource = "partner-intake-catalogue-package-approval";
+
+export function readProgrammeCatalogueApproval(entries: Entries, reviewedAt: string | undefined) {
   const entry = entries[programmeCatalogueApprovalKey];
-  if (entry?.actor === "staff" && entry.decision === "approve" && entry.reviewerId && entry.baseline) {
+  if (entry?.source === packageCatalogueApprovalSource &&
+    entry.actor === "staff" && entry.decision === "approve" && entry.reviewerId && entry.baseline && entry.baseline === reviewedAt) {
     return { ...approvalValue.parse(JSON.parse(entry.value)), reviewerId: entry.reviewerId, approvedAt: entry.baseline };
   }
   return undefined;
+}
+
+export function programmeCatalogueApprovalEntry(proposalIds: string[], plan: PlannedProgramme[], actorId: number, approvedAt: string): UniversityOnboardingEntry {
+  return { value: JSON.stringify({ proposalIds, hash: programmeCataloguePlanHash(plan) }),
+    baseline: approvedAt, source: packageCatalogueApprovalSource, actor: "staff", actorId, reviewerId: actorId, decision: "approve", draft: false };
 }
 
 export function readProgrammeCatalogueReceipt(entries: Entries): ProgrammeCatalogueReceipt {
@@ -37,7 +45,9 @@ export function readProgrammeCatalogueReceipt(entries: Entries): ProgrammeCatalo
 export async function loadProgrammeCatalogueRecords(tx: AuditTransaction, universityId: number, lock = false) {
   const query = tx.select({
     id: programsTable.id, name: programsTable.name, degree: programsTable.degree, language: programsTable.language,
+    field: programsTable.field, duration: programsTable.duration, intakes: programsTable.intakes, feeType: programsTable.feeType,
     currency: programsTable.currency, tuitionFee: programsTable.tuitionFee, discountedFee: programsTable.discountedFee,
+    applicationFee: programsTable.applicationFee, enrollmentFee: programsTable.enrollmentFee, depositFee: programsTable.depositFee,
     updatedAt: programsTable.updatedAt, isActive: programsTable.isActive,
     hasFees: sql<boolean>`num_nonnulls(${programsTable.tuitionFee}, ${programsTable.discountedFee}, ${programsTable.scholarship},
       ${programsTable.applicationFee}, ${programsTable.enrollmentFee}, ${programsTable.depositFee}, ${programsTable.adaptationFee},
@@ -52,12 +62,18 @@ type CatalogueRecord = NonNullable<Awaited<ReturnType<typeof loadProgrammeCatalo
 type ProgrammeFields = Pick<typeof programsTable.$inferInsert, "name" | "degree" | "language" |
   "field" | "duration" | "intakes" | "currency" | "feeType" | "tuitionFee" | "discountedFee" |
   "applicationFee" | "depositFee" | "enrollmentFee">;
-type PlannedProgramme = { proposalId: string; fields: ProgrammeFields; target?: CatalogueRecord; isActive: boolean };
+type PlannedProgramme = {
+  proposalId: string; fields: ProgrammeFields; target?: CatalogueRecord; isActive: boolean;
+  changes: NonNullable<PartnerProgrammePublication["rows"][string]["changes"]>;
+};
 const moneyFields = ["tuitionFee", "discountedFee", "applicationFee", "enrollmentFee", "depositFee"] as const;
 type ReviewRow = PartnerProgrammePublication["rows"][string];
 
-export function planProgrammeCatalogue(view: PartnerIntakeView, catalogue: PartnerCatalogue, records: CatalogueRecord[], receipt: ProgrammeCatalogueReceipt) {
+export function planProgrammeCatalogue(view: PartnerIntakeView, catalogue: PartnerCatalogue, records: CatalogueRecord[],
+  receipt: ProgrammeCatalogueReceipt, original: PartnerIntakeView = view) {
   const documents = new Set(view.documents.filter(file => file.state === "read").map(file => file.id));
+  const originals = new Map((original.programs ?? []).map(row => [row.id, row.values]));
+  const previouslyApproved = new Set(view.details?.approvedProgramIds);
   const identityCounts = new Map<string, number>();
   const groupCounts = new Map<string, number>();
   const existing = new Map<string, CatalogueRecord[]>();
@@ -89,18 +105,25 @@ export function planProgrammeCatalogue(view: PartnerIntakeView, catalogue: Partn
   for (const { row, mapped, identity, group, unmatched, readable, name, degree, language } of prepared) {
     const candidates = group ? existing.get(group) ?? [] : [];
     const targets = candidates.filter(record => partnerProgrammeIdentity(record.name, record.degree, record.language, true) === identity);
-    // A missing language can identify a programme only if there is no competing variant.
-    const uncertain = !language || candidates.some(record => !record.language?.trim());
-    const competingVariant = uncertain && (!group || groupCounts.get(group) !== 1 || candidates.length !== targets.length);
-    const saved = byId.get(receipt[row.id]);
+    const source = originals.get(row.id);
+    const sourceGroup = source && partnerProgrammeIdentity(source.name, source.degree, null, true);
+    const sourceIdentity = source && partnerProgrammeIdentity(source.name, source.degree, source.language, true);
+    const origin = sourceGroup && existing.get(sourceGroup);
+    const sourceTargets = origin && sourceIdentity ? origin.filter(record =>
+      partnerProgrammeIdentity(record.name, record.degree, record.language, true) === sourceIdentity) : [];
+    const anchored = byId.get(receipt[row.id]) ?? (sourceTargets.length === 1 && (source?.language || origin && origin.length === 1) ? sourceTargets[0] : undefined);
+    const target = anchored ?? targets[0];
+    const otherCandidates = candidates.filter(record => record.id !== target?.id);
+    const uncertain = !language || otherCandidates.some(record => !record.language?.trim());
+    const competingVariant = uncertain && (!group || groupCounts.get(group) !== 1 || otherCandidates.length > 0);
     let status: ReviewRow;
-    if (saved) status = { status: "saved", programId: saved.id, inactive: !saved.isActive };
-    else if (!readable) status = { status: "blocked", reason: "document" };
+    if (!readable) status = { status: "blocked", reason: "document" };
     else if (!name || name.length > 220 || !row.values.degree) status = { status: "blocked", reason: "identity" };
     else if (!identity || unmatched.some(field => field !== "duration" && field !== "feeType")) status = { status: "blocked", reason: "catalog" };
-    else if (identityCounts.get(identity) !== 1 || targets.length > 1 || competingVariant) status = { status: "blocked", reason: "duplicate" };
+    else if (identityCounts.get(identity) !== 1 || targets.some(record => record.id !== target?.id) || competingVariant) {
+      status = { status: "blocked", reason: "duplicate" };
+    }
     else {
-      const target = targets[0];
       const policies = view.programmePolicies?.[row.id];
       const overriddenFees = publishableProgrammeFeeFields.filter(field => policies?.overrides[field] || policies?.inherit.includes(field));
       const amounts = moneyFields.flatMap(key => {
@@ -127,7 +150,7 @@ export function planProgrammeCatalogue(view: PartnerIntakeView, catalogue: Partn
       if (invalidPrice || inconsistentDiscount || unresolvedOverride) {
         status = { status: "blocked", reason: "price" };
       } else {
-        const fields: ProgrammeFields = { name, degree, language, ...amountValues };
+        const fields: ProgrammeFields = { name, degree, language: language ?? target?.language ?? null, ...amountValues };
         for (const key of ["field", "duration", "feeType", "intakes"] as const) {
           const options = mapped[key];
           if (options?.length) fields[key] = options.map(item => item.value).join(", ");
@@ -137,13 +160,38 @@ export function planProgrammeCatalogue(view: PartnerIntakeView, catalogue: Partn
         if (!fields.feeType && row.values.feeType?.trim()) fields.feeType = row.values.feeType.trim();
         if (currency) fields.currency = currency;
         const isActive = target?.isActive ?? Boolean(language);
-        planned.set(row.id, { proposalId: row.id, fields, target, isActive });
-        status = target ? { status: "update", programId: target.id, inactive: !isActive } : { status: "create", inactive: !isActive };
+        const changes: PlannedProgramme["changes"] = [];
+        for (const key of Object.keys(fields) as (keyof ProgrammeFields)[]) {
+          const value = fields[key];
+          const previous = target?.[key] ?? null;
+          if (value != null && value !== previous) changes.push({ field: key, current: previous, proposed: value });
+        }
+        if (target && !changes.length) status = { status: "saved", programId: target.id, inactive: !isActive };
+        else {
+          planned.set(row.id, { proposalId: row.id, fields, changes, target, isActive });
+          status = target ? { status: "update", programId: target.id, inactive: !isActive, changes } : { status: "create", inactive: !isActive, changes };
+        }
       }
     }
     rows[row.id] = status;
   }
-  return { planned, rows };
+  const proposedTargets = new Map<number, string[]>();
+  for (const [id, row] of Object.entries(rows)) {
+    if (!row.programId) continue;
+    const ids = proposedTargets.get(row.programId) ?? [];
+    ids.push(id);
+    proposedTargets.set(row.programId, ids);
+  }
+  for (const ids of proposedTargets.values()) {
+    if (ids.length < 2) continue;
+    for (const id of ids) {
+      planned.delete(id);
+      rows[id] = { status: "blocked", reason: "duplicate" };
+    }
+  }
+  const suggestedIds = [...planned.keys()].filter(id => previouslyApproved.has(id) ||
+    JSON.stringify(view.details?.programEdits?.[id]) !== JSON.stringify(original.details?.programEdits?.[id]));
+  return { planned, rows, suggestedIds };
 }
 
 export function selectProgrammeCataloguePlan(planned: Map<string, PlannedProgramme>, ids: string[]) {
@@ -153,26 +201,24 @@ export function selectProgrammeCataloguePlan(planned: Map<string, PlannedProgram
 }
 
 export function programmeCataloguePlanHash(rows: PlannedProgramme[]) {
-  return createHash("sha256").update(JSON.stringify(rows.map(({ proposalId, fields, target, isActive }) =>
-    [proposalId, fields, target?.id, target?.updatedAt, isActive]))).digest("hex");
+  return createHash("sha256").update(JSON.stringify(rows.map(({ proposalId, fields, changes, target, isActive }) =>
+    [proposalId, fields, changes, target?.id, target?.updatedAt, isActive]))).digest("hex");
 }
 
 export async function writeProgrammeCatalogue(tx: AuditTransaction, universityId: number, year: number, plan: PlannedProgramme[], approvedAt: string) {
   const source = { sourceName: "University onboarding · " + year + "–" + (year + 1), verifiedAt: approvedAt };
   const saved: ProgrammeCatalogueReceipt = {};
-  for (const { proposalId, target, fields, isActive } of plan) {
-    const { name, degree, language, ...changes } = fields;
+  for (const { proposalId, target, fields, changes, isActive } of plan) {
     if (target) {
-      if (Object.keys(changes).length) {
-        const evidence = Object.fromEntries(Object.keys(changes).map(key => [key, source]));
-        await tx.update(programsTable).set({ ...changes, sourceMetadata: sql`${programsTable.sourceMetadata} || ${JSON.stringify(evidence)}::jsonb` })
-          .where(and(eq(programsTable.id, target.id), eq(programsTable.universityId, universityId)));
-      }
+      const values = Object.fromEntries(changes.map(({ field, proposed }) => [field, proposed]));
+      const evidence = Object.fromEntries(changes.map(({ field }) => [field, source]));
+      await tx.update(programsTable).set({ ...values, sourceMetadata: sql`${programsTable.sourceMetadata} || ${JSON.stringify(evidence)}::jsonb` })
+        .where(and(eq(programsTable.id, target.id), eq(programsTable.universityId, universityId)));
       saved[proposalId] = target.id;
     } else {
       const evidence = Object.fromEntries(Object.keys(fields).map(key => [key, source]));
-      const [record] = await tx.insert(programsTable).values({ universityId, name, degree, language, isActive, currency: null,
-        ...changes, sourceMetadata: evidence }).returning({ id: programsTable.id });
+      const [record] = await tx.insert(programsTable).values({ universityId, isActive, currency: null,
+        ...fields, sourceMetadata: evidence }).returning({ id: programsTable.id });
       saved[proposalId] = record.id;
     }
   }

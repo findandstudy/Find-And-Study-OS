@@ -289,7 +289,7 @@ function ProgrammeForm({ row, catalogue, copy, save, busy, manage }: FormProps &
       })}
     </div>
     {invalid && <p role="alert" className="text-sm text-destructive">{copy("Check the programme fields and tuition amount.", "Program alanlarını ve öğrenim ücretini kontrol edin.")}</p>}
-    <Button type="submit" disabled={busy}>{copy("Save programme proposal", "Program önerisini kaydet")}</Button>
+    <Button type="submit" disabled={busy}>{copy("Save to review draft", "İnceleme taslağına kaydet")}</Button>
   </form>;
 }
 

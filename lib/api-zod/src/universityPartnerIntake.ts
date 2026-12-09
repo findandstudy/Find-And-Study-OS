@@ -350,7 +350,9 @@ export type PartnerProgrammePublication = {
     programId?: number;
     inactive?: boolean;
     reason?: "document" | "identity" | "catalog" | "duplicate" | "price";
+    changes?: { field: PartnerProgramKey; current: string | number | null; proposed: string | number }[];
   }>;
+  suggestedIds: string[];
   approval?: { proposalIds: string[]; current: boolean };
 };
 export function applyPartnerProgramEdits(programs: PartnerProgramRow[], edits: PartnerIntakeDetails["programEdits"]) {

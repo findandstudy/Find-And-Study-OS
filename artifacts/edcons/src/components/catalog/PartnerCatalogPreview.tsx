@@ -400,8 +400,9 @@ function RecordPreview({ preview, proposals, text, tr, edit }: { preview: Previe
   </div>;
 }
 
-export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage, programmeRequest, revise, busy, revisionError }: {
+export function PartnerCatalogPreview({ path, tr, revision, view, programmeCatalogue, refreshPackage, programmeRequest, revise, busy, revisionError }: {
   path: string; tr: boolean; revision: number; view: PartnerIntakeView; refreshPackage: () => Promise<void>;
+  programmeCatalogue?: import("@workspace/api-zod/university-partner-intake").PartnerProgrammePublication;
   programmeRequest?: { row: PartnerProgramRow };
   revise?: () => void; busy: boolean; revisionError?: string;
 }) {
@@ -522,7 +523,8 @@ export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage
             </Button>}
             {revisionError && <p className="w-full text-sm text-destructive" role="alert">{revisionError}</p>}
           </div>}
-          <PartnerProgrammeList view={view} preview={preview} tr={tr} edit={edit ? (row, field) => edit({ mode: "programme", row, field }) : undefined} />
+          <PartnerProgrammeList view={view} preview={preview} tr={tr} publication={programmeCatalogue}
+            edit={edit ? (row, field) => edit({ mode: "programme", row, field }) : undefined} />
         </TabsContent>
         <TabsContent value="changes" forceMount className={scrollPane}>
           <RecordPreview preview={preview} proposals={view.programs ?? []} text={text} tr={tr} edit={view.programmeRevision ? undefined : edit} />
@@ -532,8 +534,10 @@ export function PartnerCatalogPreview({ path, tr, revision, view, refreshPackage
         <div className="min-w-0 flex-1 text-xs text-muted-foreground">
           {saved ? <p role="status" className="flex items-start gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
             <CircleCheck className="size-3.5 shrink-0" aria-hidden="true" />{savedLabel}
-          </p> : preview && view.submittedAt && (!preview.published || view.programmeRevision) &&
-            <p>{text(["Paket onayı ve yayımlama Onboarding ekranından yapılır.", "Approve and publish the package from the Onboarding page."])}</p>}
+          </p> : preview && (!preview.published || view.programmeRevision) &&
+            <p>{view.submittedAt ?
+              text(["Paket onayı ve yayımlama Onboarding ekranından yapılır.", "Approve and publish the package from the Onboarding page."]) :
+              text(["Düzenlemeler taslağa kaydedilir. Onay, üniversite paketi gönderince açılır.", "Edits are saved to the draft. Approval opens after the university submits the package."])}</p>}
         </div>
         <DialogClose asChild><Button size="sm" variant="outline" type="button">{text(["Onboarding’e dön", "Back to Onboarding"])}</Button></DialogClose>
       </footer>

@@ -4,12 +4,11 @@ import {
   catalogueText, matchCatalogueChoice, partnerCatalogueLevel, programmeAdmissionField, programmeFeeColumns, programmePolicyDetails,
   programmePolicyFromDetails, programmePolicyLines, programmePolicyMode, programmeSourceLines, programmeUniversityLines,
   type PartnerCatalogPreviewResponse, type PartnerCatalogueReviewAction, type PartnerFeeField, type PartnerIntakeField,
-  type PartnerIntakeView, type PartnerProgrammePolicyValues, type PartnerProgrammePublication, type PartnerProgramRow,
+  type PartnerIntakeView, type PartnerProgrammePolicyValues, type PartnerProgrammePublication, type PartnerProgramKey, type PartnerProgramRow,
 } from "@workspace/api-zod/university-partner-intake";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/hooks/use-i18n";
@@ -39,12 +38,10 @@ const programmeViewTitle = (copy: Copy, mode: PolicyMode) => mode === "override"
 const currencyAmount = (amount: string | undefined, currency: string | undefined) => [amount, currency].filter(Boolean).join(" ");
 const pageSize = 12;
 
-type CataloguePublicationControls = {
-  state: PartnerProgrammePublication;
+type ProgrammeSelection = {
+  ids: string[];
+  change: (ids: string[]) => void;
   busy: boolean;
-  error?: string;
-  approve: (proposalIds: string[]) => Promise<boolean>;
-  publish: () => Promise<boolean>;
 };
 const publicationMessages = {
   document: "partnerIntake.catalogueProgrammeDocument",
@@ -53,6 +50,14 @@ const publicationMessages = {
   duplicate: "partnerIntake.catalogueProgrammeDuplicate",
   price: "partnerIntake.catalogueProgrammePrice",
 } as const;
+
+const catalogueFieldLabel = {
+  name: "partnerIntake.programName", degree: "catalogPage.degree", language: "catalogPage.language",
+  field: "catalogPage.field", duration: "catalogPage.duration", intakes: "catalogPage.intakePeriods",
+  tuitionFee: "universityOnboarding.tuition", discountedFee: "catalogPage.discountedFee", currency: "catalogPage.currency",
+  feeType: "catalogPage.feeType", applicationFee: "catalogPage.applicationFee", enrollmentFee: "catalogPage.enrollmentFee",
+  depositFee: "catalogPage.depositFee",
+} as const satisfies Partial<Record<PartnerProgramKey, string>>;
 
 function PolicyValues({ title, values, empty }: { title: string; values: string[]; empty: string }) {
   return <div className="min-w-0 rounded-lg border bg-muted/25 px-3 py-2.5 text-sm">
@@ -63,18 +68,17 @@ function PolicyValues({ title, values, empty }: { title: string; values: string[
   </div>;
 }
 
-export function PartnerProgrammeList({ view, preview, tr, edit, publication }: {
+export function PartnerProgrammeList({ view, preview, tr, edit, publication, selection }: {
   view: PartnerIntakeView; preview?: Preview; tr: boolean;
   edit?: (row: PartnerProgramRow, field?: PartnerIntakeField) => void;
-  publication?: CataloguePublicationControls;
+  publication?: PartnerProgrammePublication;
+  selection?: ProgrammeSelection;
 }) {
   const { t } = useI18n();
   const copy: Copy = (en, turkish) => tr ? turkish : en;
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ProgrammeFilter>("all");
   const [page, setPage] = useState(0);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [confirmSave, setConfirmSave] = useState(false);
   const rows = useMemo(() => (view.programs ?? []).map(row => {
     const match = preview?.programmeMatches?.[row.id];
     const policy = view.programmePolicies?.[row.id];
@@ -103,10 +107,11 @@ export function PartnerProgrammeList({ view, preview, tr, edit, publication }: {
   const catalogue = preview?.review?.catalogue;
   const universityConfirmed = new Set(view.details?.approvedProgramIds);
   const empty = copy("No value in the package", "Pakette değer yok");
-  const approval = publication?.state.approval;
+  const approval = publication?.approval;
   const approved = new Set(approval?.current ? approval.proposalIds : []);
+  const selected = new Set(selection?.ids);
   const ready = (id: string) => {
-    const status = publication?.state.rows[id]?.status;
+    const status = publication?.rows[id]?.status;
     return status === "create" || status === "update";
   };
   const selectedReady = [...selected].filter(ready);
@@ -119,33 +124,23 @@ export function PartnerProgrammeList({ view, preview, tr, edit, publication }: {
       "Review fees and admissions for each programme. University defaults apply unless the programme has a specific value.",
       "Program bazında ücretleri ve kabul koşullarını inceleyin. Programa özel değer bulunmayan alanlarda üniversitenin genel kuralı geçerli olur.",
     )}</p>
-    {publication && <div className="space-y-2 rounded-lg border bg-muted/25 p-3">
-      <p className="text-sm text-muted-foreground">{t("partnerIntake.catalogueProgrammeHint")}</p>
+    {selection && <div className="space-y-2 rounded-lg border bg-muted/25 p-3">
+      <p className="text-sm text-muted-foreground">{copy("Select programme changes to include in the package approval.", "Paket onayına dahil edilecek program değişikliklerini seçin.")}</p>
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 text-sm">
           <Checkbox checked={allVisibleSelected || (someVisibleSelected ? "indeterminate" : false)}
-            disabled={publication.busy || !visibleReady.length}
-            onCheckedChange={checked => setSelected(previous => {
-              const next = new Set(previous);
+            disabled={selection.busy || !visibleReady.length}
+            onCheckedChange={checked => {
+              const next = new Set(selected);
               for (const id of visibleReady) {
                 if (checked) next.add(id); else next.delete(id);
               }
-              return next;
-            })} />
+              selection.change([...next]);
+            }} />
           {t("common.selectAll")}
         </label>
         <span className="text-xs text-muted-foreground" role="status">{t("partnerIntake.selectedCount", { count: selectedReady.length })}</span>
-        <Button type="button" size="sm" variant="outline" className="ms-auto" disabled={publication.busy || !selectedReady.length}
-          onClick={() => { void publication.approve(selectedReady).then(saved => { if (saved) setSelected(new Set()); }); }}>
-          {t("partnerIntake.approveCatalogueProgrammes")}
-        </Button>
-        <Button type="button" size="sm" disabled={publication.busy || !approval?.current} onClick={() => setConfirmSave(true)}>
-          {t("partnerIntake.saveCatalogueProgrammes")}
-        </Button>
       </div>
-      {approval && !approval.current && <p className="text-sm text-amber-800 dark:text-amber-300" role="status">
-        {t("partnerIntake.catalogueProgrammeChanged")}
-      </p>}
     </div>}
     <div className="flex flex-col gap-2 sm:flex-row">
       <div className="relative min-w-0 flex-1">
@@ -166,26 +161,26 @@ export function PartnerProgrammeList({ view, preview, tr, edit, publication }: {
       {visible.slice(start, start + pageSize).map(({ row, match, specific, intakeRules }) => {
         const { name, degree, language, intakes, duration, tuitionFee, discountedFee, currency, feeType } = row.values;
         const title = name || copy("Unnamed programme", "Adı eksik program");
-        const destination = publication?.state.rows[row.id];
+        const destination = publication?.rows[row.id];
         return <li key={row.id} className="space-y-3 rounded-xl border bg-card p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            {publication && ready(row.id) && <Checkbox checked={selected.has(row.id)} className="my-0.5"
-              aria-label={t("partnerIntake.selectCatalogueProgramme", { name: title })} disabled={publication.busy}
-              onCheckedChange={checked => setSelected(previous => {
-                const next = new Set(previous);
+            {selection && ready(row.id) && <Checkbox checked={selected.has(row.id)} className="my-0.5"
+              aria-label={t("partnerIntake.selectCatalogueProgramme", { name: title })} disabled={selection.busy}
+              onCheckedChange={checked => {
+                const next = new Set(selected);
                 if (checked) next.add(row.id); else next.delete(row.id);
-                return next;
-              })} />}
+                selection.change([...next]);
+              }} />}
             <div className="min-w-0 flex-1">
               <h3 className="break-words text-sm font-semibold">{title}</h3>
               <p className="mt-1 break-words text-xs text-muted-foreground">{[degree, language, duration, intakes].filter(Boolean).join(" · ")}</p>
             </div>
-            {destination?.status === "saved" && destination.programId && <Button size="sm" variant="outline" asChild>
+            {destination?.programId && <Button size="sm" variant="outline" asChild>
               <a href={import.meta.env.BASE_URL.replace(/\/$/, "") + "/admin/catalog?tab=programs&sourceId=" + destination.programId}>
                 {t("partnerIntake.openCatalogueProgramme")}
               </a>
             </Button>}
-            {edit && destination?.status !== "saved" && <Button type="button" size="sm" variant="outline" disabled={publication?.busy} onClick={() => edit(row)}
+            {edit && <Button type="button" size="sm" variant="outline" disabled={selection?.busy} onClick={() => edit(row)}
               aria-label={t("partnerIntake.editCatalogueProgramme", { name: title })}>
               <Pencil className="size-3.5" />{t("common.edit")}
             </Button>}
@@ -206,6 +201,19 @@ export function PartnerProgrammeList({ view, preview, tr, edit, publication }: {
           </div>
           {!!row.issues.length && <p className="break-words text-xs text-amber-800 dark:text-amber-300">{partnerProgramWarnings(row, copy).join(" · ")}</p>}
           {destination?.reason && <p className="text-xs text-muted-foreground">{t(publicationMessages[destination.reason])}</p>}
+          {!!destination?.changes?.length && <details className="rounded-lg border bg-muted/20 px-3 py-2 text-sm">
+            <summary className="cursor-pointer font-medium">{copy("Catalogue change preview", "Katalog değişiklik önizlemesi")}</summary>
+            <dl className="mt-2 divide-y">
+              {destination.changes.map(({ field, current, proposed }) => {
+                const label = catalogueFieldLabel[field as keyof typeof catalogueFieldLabel];
+                return <div key={field} className="grid gap-1 py-2 sm:grid-cols-3">
+                  <dt className="font-medium">{label ? t(label) : field}</dt>
+                  <dd><span className="text-xs text-muted-foreground">{t("common.current")}</span><br />{current ?? "—"}</dd>
+                  <dd><span className="text-xs text-muted-foreground">{t("universityOnboarding.proposed")}</span><br />{proposed}</dd>
+                </div>;
+              })}
+            </dl>
+          </details>}
           {specific.length + intakeRules.length > 0 ? <details className="rounded-lg border bg-muted/20 px-3 py-2 text-sm">
             <summary className="cursor-pointer font-medium">
               {copy("Programme policy decisions", "Program koşulu seçimleri")} · {specific.length + intakeRules.length}
@@ -226,28 +234,6 @@ export function PartnerProgrammeList({ view, preview, tr, edit, publication }: {
         </li>;
       })}
     </ul>
-    {publication && <Dialog open={confirmSave} onOpenChange={open => { if (!publication.busy) setConfirmSave(open); }}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("partnerIntake.saveCatalogueProgrammes")}</DialogTitle>
-          <DialogDescription>{t("partnerIntake.confirmCatalogueProgrammes", { count: approved.size })}</DialogDescription>
-        </DialogHeader>
-        <ul className="max-h-64 space-y-1 overflow-y-auto text-sm">
-          {rows.filter(({ row }) => approved.has(row.id)).map(({ row }) => <li key={row.id}>
-            {[row.values.name, row.values.degree, row.values.language,
-              currencyAmount(row.values.tuitionFee, row.values.tuitionFee ? row.values.currency : undefined),
-              publication.state.rows[row.id]?.inactive && t("common.inactive")].filter(Boolean).join(" · ")}
-          </li>)}
-        </ul>
-        {publication.error && <p className="text-sm text-destructive" role="alert">{publication.error}</p>}
-        <DialogFooter>
-          <Button type="button" variant="outline" disabled={publication.busy} onClick={() => setConfirmSave(false)}>{t("common.cancel")}</Button>
-          <Button type="button" disabled={publication.busy || !approval?.current} onClick={() => {
-            void publication.publish().then(saved => { if (saved) setConfirmSave(false); });
-          }}>{t("common.confirm")}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>}
     {!visible.length && <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
       {rows.length ? copy("No programme proposals match these filters.", "Bu filtrelere uyan program önerisi yok.") :
         copy("No programme list was supplied in this package.", "Bu pakette program listesi bulunmuyor.")}

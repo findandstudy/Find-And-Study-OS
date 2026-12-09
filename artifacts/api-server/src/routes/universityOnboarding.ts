@@ -14,7 +14,7 @@ import { matchPartnerProgrammes, previewPartnerCatalog } from "../lib/university
 import { prepareProgrammeAdmissionPublication } from "../lib/universityPartnerAdmissionPublication";
 import { parsePartnerProgramMapping, partnerCatalogueWorksheet, partnerProgramMappingBlocks, projectPartnerPrograms, readPartnerCatalogueWorksheet, readPartnerProgramSheets } from "../lib/universityPartnerPrograms";
 import { applyPartnerProgrammeTuition, fillMissingPartnerProgrammeDegrees, partnerTuitionInstructions } from "../lib/universityPartnerTuition";
-import { loadProgrammeCatalogueRecords, planProgrammeCatalogue, programmeCataloguePlanHash, programmeCatalogueProposalIds,
+import { loadProgrammeCatalogueRecords, planProgrammeCatalogue, programmeCatalogueApprovalEntry, programmeCataloguePlanHash, programmeCatalogueProposalIds,
   readProgrammeCatalogueApproval, readProgrammeCatalogueReceipt, selectProgrammeCataloguePlan, writeProgrammeCatalogue } from "../lib/universityPartnerProgrammeCatalogue";
 import { linkPartnerCatalogueOption, normalizePartnerCatalogueDetails, partnerCatalogueMappingRows, partnerCatalogueReview, partnerCatalogueSelections, validPartnerCatalogueDetails, viewWithPartnerCatalogue } from "../lib/universityPartnerCatalogue";
 import { loadPartnerCatalogue } from "../lib/universityPartnerCatalogueContext";
@@ -306,10 +306,11 @@ router.get(protectedPath, endpoint(async (req, res) => {
     if (ctx.row && ctx.school.isActive && canReviewPartnerIntake && catalogue && intake?.programs?.length) {
       const records = await loadProgrammeCatalogueRecords(tx, ctx.universityId);
       if (records) {
-        const { planned, rows } = planProgrammeCatalogue(intake, catalogue, records, readProgrammeCatalogueReceipt(ctx.row.entries));
-        const approval = readProgrammeCatalogueApproval(ctx.row.entries);
+        const { planned, rows, suggestedIds } = planProgrammeCatalogue(intake, catalogue, records,
+          readProgrammeCatalogueReceipt(ctx.row.entries), partnerIntakeView(ctx.row.entries, ctx.row.submittedAt));
+        const approval = readProgrammeCatalogueApproval(ctx.row.entries, intake.reviewedAt);
         const selected = approval && selectProgrammeCataloguePlan(planned, approval.proposalIds);
-        programmeCatalogue = { rows, approval: approval && { proposalIds: approval.proposalIds,
+        programmeCatalogue = { rows, suggestedIds, approval: approval && { proposalIds: approval.proposalIds,
           current: !!selected && programmeCataloguePlanHash(selected) === approval.hash } };
       }
     }
@@ -635,75 +636,31 @@ router.post(protectedPath + "/partner-intake/programme-revision", endpoint(async
   res.status(204).end();
 }));
 
-const programmeCatalogueAction = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("approve"), revision: version, proposalIds: programmeCatalogueProposalIds }),
-  z.strictObject({ action: z.literal("publish"), revision: version }),
-]);
-
-router.post(protectedPath + "/partner-intake/programme-catalogue", endpoint(async (req, res) => {
-  check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
-  check(partnerIntakeEnabled(), 404, "ONBOARDING_NOT_FOUND");
-  const input = programmeCatalogueAction.parse(req.body);
-  await db.transaction(async tx => {
-    // Use the same lock order as the catalogue workbook importer.
-    if (input.action === "publish") await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('program-catalog-import'))`);
-    const ctx = await staffContext(tx, req, true, true);
-    check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
-    const row = ctx.row;
-    check(row?.entries[partnerIntakeKey] && ctx.school.isActive, 409, "ONBOARDING_INCOMPLETE");
-    checkProgrammePackageRevision(row, input.revision);
-    const entries = { ...row.entries };
-    const view = partnerIntakeView(entries, row.submittedAt, true);
-    const approval = readProgrammeCatalogueApproval(entries);
-    const proposalIds = input.action === "approve" ? input.proposalIds : approval?.proposalIds;
-    check(proposalIds, 409, "ONBOARDING_DECISION_UNAVAILABLE");
-    const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
-    const records = await loadProgrammeCatalogueRecords(tx, ctx.universityId, input.action === "publish");
-    check(catalogue && records, 409, "ONBOARDING_SCOPE_TOO_LARGE");
-    const receipt = readProgrammeCatalogueReceipt(entries);
-    const { planned } = planProgrammeCatalogue(view, catalogue, records, receipt);
-    const plan = selectProgrammeCataloguePlan(planned, proposalIds);
-    check(plan, 409, "ONBOARDING_PROGRAMME_CATALOGUE_REVIEW_REQUIRED");
-    check(records.length + plan.filter(item => !item.target).length <= ONBOARDING_MAX_PROGRAMS, 409, "ONBOARDING_SCOPE_TOO_LARGE");
-    const hash = programmeCataloguePlanHash(plan);
-
-    if (input.action === "approve") {
-      entries[programmeCatalogueApprovalKey] = {
-        value: JSON.stringify({ proposalIds, hash }), baseline: new Date().toISOString(),
-        source: "partner-intake-programme-catalogue", actor: "staff", actorId: ctx.actor.id,
-        reviewerId: ctx.actor.id, decision: "approve", draft: false,
-      };
-      await persist(tx, row, { entries });
-      await writeAuditInTransaction(tx, ctx.actor.id, "university_partner_catalogue_programmes_approved", "university_onboarding", row.id,
-        { year: ctx.academicYear, proposalIds });
-      return;
-    }
-    check(approval?.hash === hash, 409, "ONBOARDING_PROGRAMME_CATALOGUE_REVIEW_REQUIRED");
-    const saved = await writeProgrammeCatalogue(tx, ctx.universityId, ctx.academicYear, plan, approval.approvedAt);
-    delete entries[programmeCatalogueApprovalKey];
-    entries[programmeCatalogueReceiptKey] = {
-      value: JSON.stringify({ ...receipt, ...saved }), baseline: new Date().toISOString(),
-      source: "partner-intake-programme-catalogue", actor: "staff", actorId: ctx.actor.id,
-      reviewerId: approval.reviewerId, decision: "approve", draft: false,
-    };
-    await persist(tx, row, { entries });
-    await writeAuditInTransaction(tx, ctx.actor.id, "university_partner_catalogue_programmes_saved", "university_onboarding", row.id,
-      { year: ctx.academicYear, approvedBy: approval.reviewerId, programmes: saved });
-  });
-  if (input.action === "publish") {
-    invalidatePublicCatalogRenderCache({ entityType: "catalog" });
-    invalidatePublicWebDiscoveryCache();
-  }
-  res.status(204).end();
-}));
+async function selectedCatalogueChanges(tx: AuditTransaction, row: Row, view: PartnerIntakeView, catalogue: PartnerCatalogue,
+  proposalIds: string[], lock: boolean) {
+  const records = await loadProgrammeCatalogueRecords(tx, row.universityId, lock);
+  check(records, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+  const receipt = readProgrammeCatalogueReceipt(row.entries);
+  const original = partnerIntakeView(row.entries, row.submittedAt);
+  const { planned } = planProgrammeCatalogue(view, catalogue, records, receipt, original);
+  const plan = selectProgrammeCataloguePlan(planned, proposalIds);
+  check(plan, 409, "ONBOARDING_PROGRAMME_CATALOGUE_REVIEW_REQUIRED");
+  check(records.length + plan.filter(item => !item.target).length <= ONBOARDING_MAX_PROGRAMS, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+  return { plan, receipt };
+}
+function revisedCatalogueIds(plan: Awaited<ReturnType<typeof selectedCatalogueChanges>>["plan"]) {
+  return new Set(plan.flatMap(({ target }) => target ? [target.id] : []));
+}
 
 const partnerProgrammeFeeApprovalKey = "_universityPartnerProgrammeFeeApproval";
 
-async function programmeFeeChanges(tx: AuditTransaction, universityId: number, view: PartnerIntakeView, catalogue: PartnerCatalogue, lock: boolean) {
+async function programmeFeeChanges(tx: AuditTransaction, universityId: number, view: PartnerIntakeView, catalogue: PartnerCatalogue,
+  lock: boolean, revised?: ReadonlySet<number>) {
   const { matches } = matchPartnerProgrammes(view, catalogue.programs);
   const targets = new Map([...matches].flatMap(([id, programme]) => {
     const overrides = view.programmePolicies?.[id]?.overrides;
-    return overrides && publishableProgrammeFeeFields.some(field => overrides[field]) ? [[programme.id, { programme, overrides }] as const] : [];
+    return !revised?.has(programme.id) && overrides && publishableProgrammeFeeFields.some(field => overrides[field]) ?
+      [[programme.id, { programme, overrides }] as const] : [];
   }));
   if (!targets.size) return [];
   const query = tx.select({ id: programsTable.id, name: programsTable.name, degree: programsTable.degree, language: programsTable.language,
@@ -736,7 +693,7 @@ function programmeFeePlanHash(plan: Awaited<ReturnType<typeof programmeFeeChange
 }
 
 router.post(protectedPath + "/partner-intake/approve", endpoint(async (req, res) => {
-  const input = z.strictObject({ revision: version }).parse(req.body);
+  const input = z.strictObject({ revision: version, proposalIds: programmeCatalogueProposalIds.optional() }).parse(req.body);
   await db.transaction(async tx => {
     const ctx = await staffContext(tx, req, true, true);
     check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
@@ -749,13 +706,22 @@ router.post(protectedPath + "/partner-intake/approve", endpoint(async (req, res)
     const approvedAt = new Date().toISOString();
     const entries = { ...row.entries };
     delete entries[partnerProgrammeFeeApprovalKey];
-    if (Object.values(view.programmePolicies ?? {}).some(policy => publishableProgrammeFeeFields.some(field => policy.overrides[field]))) {
+    delete entries[programmeCatalogueApprovalKey];
+    const hasFeeOverrides = Object.values(view.programmePolicies ?? {}).some(policy => publishableProgrammeFeeFields.some(field => policy.overrides[field]));
+    if (input.proposalIds || hasFeeOverrides) {
       check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
       const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
       check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
-      const plan = await programmeFeeChanges(tx, ctx.universityId, viewWithPartnerCatalogue(view, catalogue), catalogue, false);
-      if (plan.length) entries[partnerProgrammeFeeApprovalKey] = {
-        value: programmeFeePlanHash(plan), baseline: approvedAt, source: "partner-intake-programme-fee-approval",
+      let revised: ReadonlySet<number> | undefined;
+      if (input.proposalIds) {
+        check(partnerIntakeEnabled() && ctx.school.isActive, 409, "ONBOARDING_INCOMPLETE");
+        const { plan } = await selectedCatalogueChanges(tx, row, view, catalogue, input.proposalIds, false);
+        revised = revisedCatalogueIds(plan);
+        entries[programmeCatalogueApprovalKey] = programmeCatalogueApprovalEntry(input.proposalIds, plan, ctx.actor.id, approvedAt);
+      }
+      const fees = await programmeFeeChanges(tx, ctx.universityId, viewWithPartnerCatalogue(view, catalogue), catalogue, false, revised);
+      if (fees.length) entries[partnerProgrammeFeeApprovalKey] = {
+        value: programmeFeePlanHash(fees), baseline: approvedAt, source: "partner-intake-programme-fee-approval",
         actor: "staff", actorId: ctx.actor.id, reviewerId: ctx.actor.id, decision: "approve", draft: false,
       };
     }
@@ -994,6 +960,8 @@ router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (re
 router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res) => {
   const input = z.strictObject({ revision: version, locale: partnerAudienceLocale.optional() }).parse(req.body);
   await db.transaction(async tx => {
+    // The workbook importer takes this lock before locking universities or programmes.
+    if (partnerIntakeEnabled()) await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('program-catalog-import'))`);
     const ctx = await staffContext(tx, req, true, true);
     check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
     const row = ctx.row;
@@ -1012,10 +980,32 @@ router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res)
     const admissionsProcess = editorial ? editorial.student.process?.join("\n\n") : view.answers.process || view.findings.process?.[0]?.value;
     const deposit = editorial ? editorial.student.deposit?.join("\n\n") : view.answers.deposit || view.findings.deposit?.[0]?.value;
     check(republishing || admissionsProcess && (editorial || deposit), 409, "ONBOARDING_INCOMPLETE");
-    const catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
+    let catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
     check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
     const publishedAt = new Date();
-    const matchedView = viewWithPartnerCatalogue(view, catalogue);
+    const programmeApproval = readProgrammeCatalogueApproval(row.entries, view.reviewedAt);
+    const selection = programmeApproval && await selectedCatalogueChanges(tx, row, view, catalogue, programmeApproval.proposalIds, true);
+    if (programmeApproval && selection) {
+      check(isTrustedOrigin(req) && partnerIntakeEnabled(), 403, "ONBOARDING_FORBIDDEN");
+      check(ctx.school.isActive && programmeCataloguePlanHash(selection.plan) === programmeApproval.hash,
+        409, "ONBOARDING_PROGRAMME_CATALOGUE_REVIEW_REQUIRED");
+    }
+    const fees = await programmeFeeChanges(tx, ctx.universityId, viewWithPartnerCatalogue(view, catalogue), catalogue,
+      true, selection && revisedCatalogueIds(selection.plan));
+    const feeApproval = row.entries[partnerProgrammeFeeApprovalKey];
+    if (fees.length || feeApproval) {
+      check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
+      check(feeApproval?.actor === "staff" && feeApproval.decision === "approve" && feeApproval.baseline === view.reviewedAt &&
+        feeApproval.value === programmeFeePlanHash(fees), 409, "ONBOARDING_PROGRAMME_FEES_CHANGED");
+    }
+    let savedProgrammes: Awaited<ReturnType<typeof writeProgrammeCatalogue>> | undefined;
+    if (selection && programmeApproval) {
+      savedProgrammes = await writeProgrammeCatalogue(tx, ctx.universityId, ctx.academicYear, selection.plan, programmeApproval.approvedAt);
+      catalogue = await loadPartnerCatalogue(tx, ctx.universityId, ctx.academicYear);
+      check(catalogue, 409, "ONBOARDING_SCOPE_TOO_LARGE");
+    }
+    const matchedView = viewWithPartnerCatalogue(savedProgrammes ? { ...view, details: { ...view.details,
+      approvedProgramIds: [...new Set([...(view.details?.approvedProgramIds ?? []), ...Object.keys(savedProgrammes)])] } } : view, catalogue);
     const publication = prepareProgrammeAdmissionPublication({
       view: matchedView, catalogue, universityId: ctx.universityId,
       academicYear: ctx.academicYear, revision: row.revision, publishedAt, actorId: ctx.actor.id,
@@ -1024,13 +1014,6 @@ router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res)
     if (republishing) {
       const previouslyPublished = Object.entries(row.entries).filter(([, entry]) => entry.source === publishedProgrammeAdmissionSource);
       check(previouslyPublished.every(([key]) => Object.hasOwn(publication.entries, key)), 409, "ONBOARDING_PROGRAMME_MATCH_REQUIRED");
-    }
-    const fees = await programmeFeeChanges(tx, ctx.universityId, matchedView, catalogue, true);
-    const feeApproval = row.entries[partnerProgrammeFeeApprovalKey];
-    if (fees.length || feeApproval) {
-      check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
-      check(feeApproval?.actor === "staff" && feeApproval.decision === "approve" && feeApproval.baseline === view.reviewedAt &&
-        feeApproval.value === programmeFeePlanHash(fees), 409, "ONBOARDING_PROGRAMME_FEES_CHANGED");
     }
     for (const { record, changes } of fees) {
       const amounts = Object.fromEntries(changes.map(({ column, amount }) => [column, amount]));
@@ -1048,7 +1031,17 @@ router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res)
     }
     const entries = Object.fromEntries(Object.entries(row.entries).filter(([key, entry]) =>
       key !== partnerProgrammeRevisionKey && key !== partnerProgrammeRevisionReviewKey && key !== partnerProgrammeFeeApprovalKey &&
+      key !== programmeCatalogueApprovalKey &&
       entry.source !== publishedProgrammeAdmissionSource));
+    if (savedProgrammes && selection && programmeApproval) {
+      entries[programmeCatalogueReceiptKey] = {
+        value: JSON.stringify({ ...selection.receipt, ...savedProgrammes }), baseline: publishedAt.toISOString(),
+        source: "partner-intake-programme-catalogue", actor: "staff", actorId: ctx.actor.id,
+        reviewerId: programmeApproval.reviewerId, decision: "approve", draft: false,
+      };
+      await writeAuditInTransaction(tx, ctx.actor.id, "university_partner_catalogue_programmes_published", "university_onboarding", row.id,
+        { year: ctx.academicYear, approvedBy: programmeApproval.reviewerId, programmes: savedProgrammes });
+    }
     if (revision) {
       const review = row.entries[partnerProgrammeRevisionReviewKey];
       if (review) entries[partnerIntakeReviewKey] = review;
