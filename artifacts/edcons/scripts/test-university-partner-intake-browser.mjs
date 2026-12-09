@@ -315,16 +315,22 @@ try {
         min: 0, max: 9, step: .5, inputMode: "select", sourceUrl: "https://example.org/ielts", checkedAt: "2026-12-09" },
     }];
     const staffIntake = { submittedAt, documents: [], answers: { process: "Submitted workflow" }, findings: {} };
+    const intakeOptions = ["Spring", "Autumn"].map((label, index) => ({
+      id: 71 + index, label, value: label, updatedAt: "2026-12-09T14:00:00.000Z",
+    }));
     const cataloguePreview = {
       university: university.name, academicYear: 2029, revision: 5, published: false, reviewed: false,
       documentEvidenceOnly: false, programs: [], packagePrograms: { matched: 0, unresolved: 0 },
       selections: [
         { field: "languageScores", category: "exams", value: "IELTS Academic · 6.5", key: "exams:0", options: [catalogueExam] },
         { field: "languageScores", category: "exams", value: "External exam · 70", key: "exams:1", suppliedName: "External exam", options: [] },
+        { field: "programme", category: "intake", value: "Spring, Autumn", key: "programme:intakes:demo",
+          programme: "Örnek programme", options: intakeOptions },
       ],
       changes: [{ field: "process", target: "universityProcess", status: "proposed", current: [{ values: ["Current workflow"] }],
-        proposed: ["Submitted workflow"], sources: [], reasons: [] }],
-      review: { catalogue: { exams: catalogueOptions }, countries: [], originalAnswers: { process: "Submitted workflow" } },
+        proposed: ["Submitted workflow"], sources: ["Admissions policy.pdf"], reasons: [] },
+      { field: "calendar", target: "universityCalendar", status: "missing", current: [], proposed: [], sources: [], reasons: ["calendarDetails"] }],
+      review: { catalogue: { exams: catalogueOptions, intake: intakeOptions }, countries: [], originalAnswers: { process: "Submitted workflow" } },
     };
     let previewReads = 0;
     let approvalWrites = 0;
@@ -386,17 +392,24 @@ try {
       throw new Error(`Admin fixture failed at ${admin.url()}: ${adminErrors.join("; ")} ${await admin.locator("body").textContent()}`, { cause: error });
     });
     await admin.getByRole("button", { name: tr ? "Katalog eşleşmeleri" : "Catalogue matches", exact: true }).click();
-    const dialog = admin.getByRole("dialog");
-    await dialog.getByText("IELTS_ACADEMIC", { exact: true }).waitFor();
+    const dialog = admin.getByRole("dialog", { name: tr ? "Katalog eşleşmeleri" : "Catalogue matches", exact: true });
     await dialog.getByText(tr ? "Eşleşme bekliyor" : "Awaiting a match", { exact: true }).waitFor();
-    await dialog.getByRole("checkbox", { name: tr ? "Teyit gerekenler" : "Needs review", exact: true }).check();
     assert.equal(await dialog.getByText("IELTS_ACADEMIC", { exact: true }).count(), 0);
     const row = dialog.getByRole("listitem").filter({ hasText: "External exam · 70" });
+    const matchStatus = dialog.getByRole("group", { name: tr ? "Eşleşme durumu" : "Match status", exact: true });
+    assert.equal(await matchStatus.getByRole("button", { name: tr ? /Eşleşme gerekiyor/ : /Needs matching/ }).getAttribute("aria-pressed"), "true");
+    const matchingTab = dialog.getByRole("tab", { name: tr ? "Eşleştirme" : "Option matches", exact: true });
+    const previewTab = dialog.getByRole("tab", { name: tr ? "Değişiklik önizlemesi" : "Change preview", exact: true });
     const action = async (en, turkish) => {
-      await row.getByRole("button").click();
+      await row.getByRole("button", { name: copy("common.actions") + " · External exam · 70", exact: true }).click();
       await admin.getByRole("menuitem", { name: tr ? turkish : en, exact: true }).click();
     };
     const editor = heading => admin.getByRole("dialog", { name: heading, exact: true });
+    await row.getByRole("button", { name: tr ? "Eşleştir · External exam · 70" : "Match · External exam · 70", exact: true }).click();
+    const quickMatch = editor(tr ? "Katalog seçeneği eşleştir" : "Link catalogue option");
+    await quickMatch.getByRole("textbox", { name: tr ? "Katalog seçeneklerini ara" : "Search catalogue options", exact: true }).waitFor();
+    await quickMatch.getByRole("button", { name: tr ? "Düzenlemeyi kapat" : "Close editor", exact: true }).click();
+    await quickMatch.waitFor({ state: "hidden" });
     const createTitle = tr ? "Yeni Katalog seçeneği" : "New catalogue option";
     await action("New catalogue option", "Yeni Katalog seçeneği");
     const create = editor(createTitle);
@@ -408,7 +421,9 @@ try {
     ]) await create.getByLabel(tr ? turkish : en, { exact: true }).fill(value);
     await create.getByRole("button", { name: tr ? "Oluştur ve eşleştir" : "Create and link", exact: true }).click();
     await create.waitFor({ state: "hidden" });
-    await dialog.getByRole("checkbox", { name: tr ? "Teyit gerekenler" : "Needs review", exact: true }).uncheck();
+    await dialog.getByText(tr ? "Pakette eşleşme bekleyen değer kalmadı." : "Every package value has a catalogue match.", { exact: true }).waitFor();
+    await dialog.getByRole("button", { name: tr ? "Tüm satırları göster" : "Show all rows", exact: true }).click();
+    await dialog.getByText("IELTS_ACADEMIC", { exact: true }).waitFor();
     await row.getByText("TEST_EXTERNAL", { exact: true }).waitFor();
     await action("Edit catalogue option", "Katalog seçeneğini düzenle");
     const updating = editor(tr ? "Katalog seçeneğini düzenle" : "Edit catalogue option");
@@ -424,10 +439,35 @@ try {
     assert.equal(await linking.getByRole("radio").count(), 1);
     await linking.getByRole("button", { name: tr ? "Eşleşmeyi kaydet" : "Save match", exact: true }).click();
     await linking.waitFor({ state: "hidden" });
-    await dialog.getByRole("tab", { name: tr ? "Kayıt önizlemesi" : "Record preview", exact: true }).click();
+    const search = dialog.getByRole("searchbox", { name: tr ? "Katalog eşleşmelerinde ara" : "Search catalogue matches", exact: true });
+    await search.fill("ornek");
+    const multiRow = dialog.getByRole("listitem").filter({ hasText: "Spring, Autumn" });
+    await multiRow.waitFor();
+    assert.equal(await row.count(), 0);
+    await dialog.getByRole("combobox", { name: tr ? "Katalog grubu" : "Catalogue group", exact: true }).selectOption("intake");
+    await previewTab.click();
+    await dialog.getByRole("group", { name: tr ? "Değişiklik durumu" : "Change status", exact: true })
+      .getByRole("button", { name: tr ? /Teyit gerekiyor/ : /Needs attention/ }).click();
+    await dialog.getByText(tr ? "Eksik bilgi" : "Missing evidence", { exact: true }).waitFor();
+    assert.equal(await dialog.getByText("Current workflow", { exact: true }).count(), 0);
+    await matchingTab.click();
+    assert.equal(await search.inputValue(), "ornek");
+    for (const option of intakeOptions) {
+      await multiRow.getByRole("button").click();
+      await admin.getByRole("menuitem", { name: (tr ? "Düzenle · " : "Edit · ") + option.label, exact: true }).click();
+      const scopeEditor = editor(tr ? "Katalog seçeneğini düzenle" : "Edit catalogue option");
+      await scopeEditor.getByText(tr ? "Ortak Katalog" : "Shared catalogue", { exact: true }).waitFor();
+      assert.equal(await scopeEditor.getByLabel(tr ? "Seçenek adı" : "Option name", { exact: true }).inputValue(), option.value);
+      await scopeEditor.getByRole("button", { name: tr ? "Düzenlemeyi kapat" : "Close editor", exact: true }).click();
+    }
+    await previewTab.click();
+    await dialog.getByRole("group", { name: tr ? "Değişiklik durumu" : "Change status", exact: true })
+      .getByRole("button", { name: tr ? /^Tümü/ : /^All/ }).click();
     await dialog.getByText("Current workflow", { exact: true }).waitFor();
     await dialog.getByText("Submitted workflow", { exact: true }).waitFor();
-    await dialog.getByRole("button", { name: tr ? "Paket değerini düzenle" : "Edit package value", exact: true }).click();
+    await dialog.getByText("Admissions policy.pdf", { exact: true }).waitFor();
+    await dialog.locator("section").filter({ hasText: "Current workflow" })
+      .getByRole("button", { name: tr ? "Paket değerini düzenle" : "Edit package value", exact: true }).click();
     const answer = editor(tr ? "Paket değerini düzenle" : "Edit package value");
     await answer.getByText(tr ? "Üniversitenin gönderdiği cevap" : "Original university answer", { exact: true }).click();
     await answer.locator("details").getByText("Submitted workflow", { exact: true }).waitFor();
@@ -439,7 +479,8 @@ try {
     assert.ok(previewReads >= 5);
     assert.equal(approvalWrites, 0);
     assert.deepEqual(reviewActions, ["create", "update", "link", "answer"]);
-    console.log(JSON.stringify({ locale, width, adminPreviewBeforeApproval: true, previewReads, reviewActions, approvalWrites }));
+    console.log(JSON.stringify({ locale, width, adminPreviewBeforeApproval: true, matchingQueue: true, changeFilters: true,
+      menuChoices: 2, previewReads, reviewActions, approvalWrites }));
     await admin.close();
   }
 } finally {

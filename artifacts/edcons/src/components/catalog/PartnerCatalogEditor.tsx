@@ -259,8 +259,11 @@ export function PartnerCatalogEditor({ target, preview, view, tr, path, close, o
     programme: copy("Edit programme proposal", "Program önerisini düzenle"),
   };
   const options = "row" in target && target.mode !== "programme" ? choices(review.catalogue, target.row.category) : [];
+  const selected = target.mode === "update" ? options.find(item => item.id === target.optionId) : undefined;
   const scope = target.mode === "answer" ? partnerIntakeFieldTitle(target.field, tr) :
     target.mode === "programme" ? target.row.values.name : target.row.value;
+  const location = target.mode === "create" || target.mode === "update" ? copy("Shared catalogue", "Ortak Katalog") :
+    copy("This university’s package", "Bu üniversitenin paketi");
   async function save(action: PartnerCatalogueReviewAction) {
     if (busy) return;
     setError("");
@@ -302,15 +305,19 @@ export function PartnerCatalogEditor({ target, preview, view, tr, path, close, o
   return <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
     <DialogContent className="flex max-h-[88dvh] w-[calc(100%-1.25rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0" closeLabel={copy("Close editor", "Düzenlemeyi kapat")}>
       <DialogHeader className="shrink-0 border-b px-5 py-4 pe-10">
+        <p className="text-xs font-semibold text-primary">{location}</p>
         <DialogTitle>{descriptions[target.mode]}</DialogTitle>
-        {scope && <p className="break-words text-sm text-muted-foreground">{scope}</p>}
+        {selected && <p className="break-words text-sm font-medium">
+          {selected.label}{selected.label !== selected.value && <span className="ms-2 break-all font-mono text-xs font-normal text-muted-foreground">{selected.value}</span>}
+        </p>}
+        {scope && scope !== selected?.label && <p className="break-words text-sm text-muted-foreground">{scope}</p>}
       </DialogHeader>
       <div className="min-h-0 space-y-4 overflow-y-auto p-5">
         {error && <p role="alert" className="rounded-md border border-destructive/30 p-3 text-sm text-destructive">{error}</p>}
         {target.mode === "link" ? <LinkForm {...form} row={target.row} options={options} /> :
           target.mode === "answer" ? <AnswerForm {...form} field={target.field} review={review} view={view} preview={preview} /> :
           target.mode === "programme" ? <ProgrammeForm {...form} row={target.row} catalogue={review.catalogue} /> :
-          <DefinitionForm {...form} target={target} existing={target.mode === "update" ? options.find(item => item.id === target.optionId) : undefined} />}
+          <DefinitionForm {...form} target={target} existing={selected} />}
       </div>
     </DialogContent>
   </Dialog>;
