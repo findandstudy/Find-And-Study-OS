@@ -147,6 +147,21 @@ def validate_bundle(pack: Path, plan: dict):
                 fragment = unquote(dst.fragment)
                 if not documents[target].xpath("//*[@id=$fragment]", fragment=fragment):
                     raise ValueError(f"Missing section {path} -> {url}")
+    for locale, directory in plan.get("resourceDirectories", {}).items():
+        doc = documents[directory]
+        home = plan["localeHomes"][locale]
+        listed = doc.xpath("//ul[@class='resource-list']//a/@href")
+        expected = {
+            target for target, page in documents.items()
+            if page.get("lang") == locale and target != home
+            and "noindex" not in page.xpath("string(//meta[@name='robots']/@content)").lower()
+        }
+        if doc.get("lang") != locale or not listed or len(listed) != len(expected) or set(listed) != expected:
+            raise ValueError(f"Incomplete resource directory for {locale}")
+        if not documents[home].xpath(
+            "//section[@class='resource-home']//a[starts-with(@href,$prefix)]", prefix=directory + "#"
+        ):
+            raise ValueError(f"Missing homepage links to resources for {locale}")
     return documents, linked_native, checked_links
 
 
@@ -229,6 +244,12 @@ def main():
             if i % 100==0 or i==len(rows):
                 stream.flush()
                 print(f"{i}/{len(rows)} checked: {passed} PASS, {failed} exceptions",flush=True)
+    for locale, path in plan.get("resourceDirectories", {}).items():
+        status, headers, reply = retrieve(path, pace)
+        if (status != 200 or headers.get("X-FAS-Public-Migration") != "page"
+                or "noindex" not in headers.get("X-Robots-Tag", "").lower()
+                or html.fromstring(reply).get("lang") != locale):
+            raise ValueError(f"Resource directory unavailable for {locale}")
     count = sitemap(("/sitemap.xml", "/sitemap_index.xml"), plan, documents, pace)
     for path in sorted(native_links):
         status, headers, body = retrieve(path, pace)

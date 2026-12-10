@@ -13,6 +13,15 @@ import { CountryFlag } from "@/components/CountryFlag";
 import { CookieBanner } from "@/components/CookieBanner";
 import { STUDENT_SERVICES, serviceCopy, servicePath } from "@/lib/website/studentServices";
 
+const studyResourceLabels = {
+  en: "Universities & Guides",
+  tr: "Üniversiteler ve Rehberler",
+  ru: "Университеты и справочники",
+  fr: "Universités et guides",
+  ar: "الجامعات والأدلة",
+  fa: "دانشگاه‌ها و راهنماها",
+} satisfies Partial<Record<Language, string>>;
+
 export function PublicLayout({ children }: { children: ReactNode }) {
   const { lang: uiLanguage } = useUiLanguage();
   const { t, lang, setLang, localePath, isRTL } = useI18n();
@@ -60,11 +69,18 @@ export function PublicLayout({ children }: { children: ReactNode }) {
   const serviceLocale = lang === 'tr' ? 'tr' : 'en';
   // Let the server resolve the canonical homepage for this locale.
   const homeHref = localePath("/");
+  const resourceLocale = Object.hasOwn(studyResourceLabels, lang)
+    ? lang as keyof typeof studyResourceLabels
+    : "en";
+  const resources = import.meta.env.VITE_LEGACY_STUDY_RESOURCES === "true"
+    ? { href: `/${resourceLocale}/study-resources/`, label: studyResourceLabels[resourceLocale] }
+    : null;
   const navLinks: {href:string;label:string;children?:{href:string;label:string}[]}[] = [
     { href: homeHref, label: t("nav.home") },
     { href: localePath("/about"), label: t("nav.about") },
     { href: localePath("/countries"), label: t("nav.countries") },
     { href: localePath("/programs"), label: t("nav.programs") },
+    ...(resources ? [resources] : []),
     { href: localePath("/blog"), label: t("nav.blog") },
     { href: servicePath("services",serviceLocale), label: translateUi(lang, "Services", "Hizmetler"), children:STUDENT_SERVICES.map(service=>({href:servicePath(service.slug,serviceLocale),label:serviceCopy(service,serviceLocale).name})) },
     { href: localePath("/contact"), label: t("nav.contact") },
@@ -160,8 +176,8 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                 <div className="flex items-center gap-1"><Link href={link.href} onClick={()=>setServicesOpen(false)} className="hover:text-primary transition-colors">{link.label}</Link><button type="button" aria-label={translateUi(lang, "Service options", "Hizmet seçenekleri")} aria-expanded={servicesOpen} onClick={()=>setServicesOpen(!servicesOpen)}><ChevronDown className="h-3.5 w-3.5"/></button></div>
                 {servicesOpen&&<div className="absolute start-0 top-full z-[110] min-w-[250px] rounded-xl border bg-card p-2 shadow-xl">{link.children.map(child=><Link key={child.href} href={child.href} className="block rounded-lg px-4 py-3 text-sm text-foreground transition-colors hover:bg-primary/5 hover:text-primary focus-visible:bg-primary/5" onClick={()=>setServicesOpen(false)}>{child.label}</Link>)}</div>}
               </div>
-            ) : link.href === homeHref ? (
-              <a key={link.href} href={homeHref} className="hover:text-primary transition-colors">
+            ) : link.href === homeHref || link.href === resources?.href ? (
+              <a key={link.href} href={link.href} className="hover:text-primary transition-colors">
                 {link.label}
               </a>
             ) : (
@@ -222,8 +238,8 @@ export function PublicLayout({ children }: { children: ReactNode }) {
             <nav className="max-w-7xl mx-auto px-4 py-4 flex flex-col gap-1">
               {navLinks.map((link) => (
                 <div key={link.href} className="flex flex-col">
-                {link.href === homeHref ? (
-                  <a href={homeHref} className="px-4 py-3 rounded-lg hover:bg-secondary/80 text-foreground font-medium transition-colors">
+                {link.href === homeHref || link.href === resources?.href ? (
+                  <a href={link.href} className="px-4 py-3 rounded-lg hover:bg-secondary/80 text-foreground font-medium transition-colors">
                     {link.label}
                   </a>
                 ) : (
