@@ -67,7 +67,15 @@ def native_shell(dist: Path):
         for dependency in item.get("imports", []):
             collect(dependency)
 
-    collect("src/pages/public/ImportedPublicPage.tsx")
+    entry = "src/pages/public/ImportedPublicPage.tsx"
+    if entry not in build:
+        # Vite uses a chunk key when a lazy page shares exports with its children.
+        chunks = [key for key, item in build.items()
+                  if re.fullmatch(r"assets/ImportedPublicPage-[A-Za-z0-9_-]+\.js", item.get("file", ""))]
+        if len(chunks) != 1:
+            raise ValueError("The imported page entry is missing from the staging asset manifest")
+        entry = chunks[0]
+    collect(entry)
     for path in sorted(stylesheet_paths):
         if not ASSET.fullmatch(path) or not (dist / path[1:]).is_file():
             raise ValueError(f"Staging stylesheet is missing: {path}")
