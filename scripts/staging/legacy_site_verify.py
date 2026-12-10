@@ -234,6 +234,15 @@ def main():
         status, headers, body = retrieve(path, pace)
         if status != 200 or "noindex" not in headers.get("X-Robots-Tag", "").lower() or not body:
             raise ValueError(f"Native destination unavailable: {path} ({status})")
+    for locale, home in plan.get("localeHomes", {}).items():
+        entry = plan["routes"].get(f"/{locale}", {})
+        if entry.get("kind") != "redirect":
+            continue
+        status, headers, _ = retrieve(f"/{locale}", pace)
+        if status != 301 or headers.get("Location") != home:
+            raise ValueError(f"Duplicate language home at /{locale}")
+        if documents[home].get("lang") != locale:
+            raise ValueError(f"Incorrect language home for {locale}")
     robots_status, _, robots = retrieve("/robots.txt", pace)
     if robots_status != 200 or not re.search(rb"(?im)^disallow:\s*/\s*$", robots):
         raise ValueError("Staging robots.txt does not block indexing")

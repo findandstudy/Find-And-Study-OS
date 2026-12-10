@@ -341,8 +341,17 @@ def stage_locale(locale):
     return "tr" if locale == "az" else locale
 
 
-def locale_home(locale, available):
-    return f"/{locale}/" if locale != "en" and f"/{locale}/" in available else "/"
+def source_home_paths(pages):
+    root = pages.get("/")
+    if not root:
+        return {}
+    homes = {"en": "/"}
+    for locale, path in root.alternate_paths.items():
+        translated = pages.get(path)
+        if (locale not in homes and translated and translated.locale == locale
+                and translated.alternate_paths.get("en") == "/"):
+            homes[locale] = path
+    return homes
 
 
 def topic_link(page: Page) -> str:
@@ -439,7 +448,7 @@ def render_link(raw, p: Page, routes, pages, assets):
     return None
 
 
-def page_language_menu(page, available, all_pages):
+def page_language_menu(page, all_pages, homes):
     siblings = {}
     for locale, dest in page.alternate_paths.items():
         alt = all_pages.get(dest)
@@ -450,14 +459,14 @@ def page_language_menu(page, available, all_pages):
     siblings[page.locale] = page.path
     if "en" in siblings:
         siblings["x-default"] = siblings["en"]
-    switcher = {locale: siblings.get(locale, locale_home(locale, available)) for locale in LABELS}
+    switcher = {locale: siblings.get(locale, homes.get(locale)) for locale in LABELS}
     return siblings, switcher
 
 
-def page_menu(page: Page, menus, routes, pages, assets):
+def page_menu(page: Page, menus, routes, pages, assets, home_path):
     home, programs, contact, *_ = LABELS[page.locale]
     locale = stage_locale(page.locale)
-    primary = [(locale_home(page.locale, pages), home), (f"/{locale}/programs", programs),
+    primary = [(home_path, home), (f"/{locale}/programs", programs),
                (f"/{locale}/contact", contact)]
     extra = {}
     core = {path for path, _label in primary}
@@ -483,8 +492,8 @@ def preferred_cover(page: Page, assets):
     return "", ""
 
 
-def render(page, menus, routes, pages, assets):
-    available = pages.keys()
+def render(page, menus, routes, pages, assets, homes):
+    home_path = homes.get(page.locale, "/")
     cover, cover_alt = preferred_cover(page, assets)
     share_image = cover or (page.image if assets.get(page.image, {}).get("file") else "")
     brand = (f'<img src="{BRAND_LOGO}" alt="Find &amp; Study" width="154" height="42">'
@@ -510,8 +519,8 @@ def render(page, menus, routes, pages, assets):
         else:
             used_assets.add(src)
     canonical = ORIGIN + page.path
-    alternates, switcher = page_language_menu(page, available, pages)
-    nav, extra_nav = page_menu(page, menus, routes, pages, assets)
+    alternates, switcher = page_language_menu(page, pages, homes)
+    nav, extra_nav = page_menu(page, menus, routes, pages, assets, home_path)
     var_home, var_program, var_contact, var_cta, var_languages, var_explore = LABELS[page.locale]
     org_schema = {"@context": "https://schema.org", "@graph": [
         {"@type": "Organization", "@id": ORIGIN + "/#organization", "name": "Find And Study", "url": ORIGIN + "/"},
@@ -529,7 +538,7 @@ def render(page, menus, routes, pages, assets):
         for lang, path in sorted(alternates.items()) if pages[path].indexable)
     locale_links = "".join(
         f'<a lang="{lang}" hreflang="{lang}" href="{escaped(path)}"{ " aria-current=\"page\"" if page.locale == lang else ""}>{escaped(LANG_LABELS[lang])}</a>'
-        for lang, path in switcher.items() if path in available)
+        for lang, path in switcher.items() if path in pages)
     nav_links = "".join(f'<a href="{escaped(href)}">{escaped(label)}</a>' for href, label in nav)
     extra_links = "".join(f'<a href="{escaped(href)}">{escaped(label)}</a>' for href, label in extra_nav)
     site_menu = (f'<details class="more"><summary>{escaped(var_explore)}</summary><div class="menu-list">{extra_links}</div></details>'
@@ -564,7 +573,7 @@ def render(page, menus, routes, pages, assets):
 <body>
 <header class="top">
 <div class="shell bar">
-<a class="brand" href="{locale_home(page.locale, available)}">{brand}</a>
+<a class="brand" href="{escaped(home_path)}">{brand}</a>
 <nav class="menu" aria-label="{escaped(var_explore)}">{nav_links}{site_menu}</nav>
 <details class="languages"><summary>{escaped(var_languages)}</summary><div class="menu-list">{locale_links}</div></details>
 <a class="action" href="{escaped(call_to_action)}">{escaped(var_cta)}</a>
@@ -574,7 +583,7 @@ def render(page, menus, routes, pages, assets):
 <div class="hero"><div class="{'hero-wrap' if hero_image else ''}"><div><h1>{escaped(page.heading)}</h1><p>{escaped(page.description)}</p></div>{hero_image}</div></div>
 <div class="content">{body}<p class="foot-action"><a class="action" href="{escaped(call_to_action)}">{escaped(var_cta)}</a></p></div>
 </main>
-<footer class="footer"><div class="shell"><a href="{locale_home(page.locale, available)}">Find &amp; Study</a><a href="/{stage_locale(page.locale)}/programs">{escaped(var_program)}</a><a href="/{stage_locale(page.locale)}/contact">{escaped(var_contact)}</a></div></footer>
+<footer class="footer"><div class="shell"><a href="{escaped(home_path)}">Find &amp; Study</a><a href="/{stage_locale(page.locale)}/programs">{escaped(var_program)}</a><a href="/{stage_locale(page.locale)}/contact">{escaped(var_contact)}</a></div></footer>
 </body>
 </html>""").encode("utf-8"), alternates, used_assets
 
@@ -624,7 +633,6 @@ def build(rows, source_root, output, media_rate, upper):
     excluded = {map_path(r["old_url"]) for r in rows if private_or_application(r, map_path(r["old_url"])) == "gone"}
     routes, dispositions, pages, unconfirmed = {}, {}, {}, []
     images = {BRAND_LOGO}
-    all_anchors = {}
     asset_aliases = {}
     details = {}
     for row in rows:
@@ -689,9 +697,8 @@ def build(rows, source_root, output, media_rate, upper):
             path = safe_media_path(node.get("data-source-href", ""), ORIGIN+page.path, excluded)
             if path:
                 images.add(path)
-    for page in pages.values():
-        if page.path == locale_home(page.locale, pages):
-            all_anchors[page.locale] = page.original_anchors
+    homes = source_home_paths(pages)
+    all_anchors = {locale: pages[path].original_anchors for locale, path in homes.items()}
     for old,state in unconfirmed:
         if old + "/" in pages or (old.endswith("/") and old.rstrip("/") in pages):
             final = old + "/" if old + "/" in pages else old.rstrip("/")
@@ -708,6 +715,10 @@ def build(rows, source_root, output, media_rate, upper):
             else:
                 routes[old] = {"kind":"not-found"}
                 dispositions[old] = ("review","",f"Source {state}")
+    for locale, target in homes.items():
+        for home_alias in (f"/{locale}", f"/{locale}/"):
+            if home_alias not in pages and home_alias not in routes:
+                routes[home_alias] = {"kind": "redirect", "target": target}
     originals = list(pages)
     for key in originals:
         if key == "/":
@@ -742,7 +753,7 @@ def build(rows, source_root, output, media_rate, upper):
     discovery = defaultdict(list)
     per_page = {}
     for p in pages.values():
-        html_bytes, alternate, media = render(p, all_anchors, routes, pages, assets)
+        html_bytes, alternate, media = render(p, all_anchors, routes, pages, assets, homes)
         routes[p.path] = {"kind":"page","type":"text/html","file":seal(output,"pages","html",html_bytes)}
         if p.indexable:
             discovery[p.locale].append((p, {lang:dest for lang,dest in alternate.items() if pages[dest].indexable}, media))
@@ -758,7 +769,7 @@ def build(rows, source_root, output, media_rate, upper):
         "formSourcesRoutedToNative":sum(p.forms for p in pages.values()),
         "pagesByLanguage":dict(Counter(p.locale for p in pages.values())),
     }
-    (output / "routes.json").write_text(json.dumps({"version":1,"inventoryCount":len(rows),"routes":routes},ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (output / "routes.json").write_text(json.dumps({"version":1,"inventoryCount":len(rows),"localeHomes":homes,"routes":routes},ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     audit = output.parent / "reports"
     audit.mkdir(exist_ok=True, parents=True)
     with (audit / "url-gecis-haritasi.csv").open("w", encoding="utf-8-sig", newline="") as fp:
