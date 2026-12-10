@@ -8,12 +8,12 @@ import type { ImportedPublicPage as Page } from "@/lib/website/importedPublicPag
 import { DetailBreadcrumbs } from "./DetailEditorial";
 import { detailCopy } from "./detailPresentation";
 import { PublicPageHeader } from "./PublicPageHeader";
+import { ImportedUniversityDetail } from "./UniversityDetail";
 import "./innerPagesVistara.css";
 
 export default function ImportedPublicPage({ page }: { page: Page }) {
   const { lang, t, localePath } = useI18n();
   const { kind, heading, description, cover, action } = page;
-  const isCatalogue = kind === "university" || kind === "program";
   const copy = detailCopy(lang);
 
   useEffect(() => {
@@ -24,6 +24,14 @@ export default function ImportedPublicPage({ page }: { page: Page }) {
       // Malformed fragments can be ignored without affecting the page.
     }
   }, []);
+
+  if (kind === "university") {
+    return (
+      <PublicLayout pageLanguages={page.alternates} pageLanguage={page.locale}>
+        <ImportedUniversityDetail profile={page.university ?? { name: heading, overview: [description].filter(Boolean) }} />
+      </PublicLayout>
+    );
+  }
 
   const content = (
     <div className="guide-html prose prose-slate max-w-none break-words dark:prose-invert"
@@ -37,21 +45,21 @@ export default function ImportedPublicPage({ page }: { page: Page }) {
 
   return (
     <PublicLayout pageLanguages={page.alternates} pageLanguage={page.locale}>
-      {isCatalogue ? (
-        <div className={`public-detail detail-${kind}`}>
+      {kind === "program" ? (
+        <div className="public-detail detail-program">
           <section data-detail-section="hero">
             <div className="detail-hero">
               <div className="detail-wrap detail-hero-top">
                 <DetailBreadcrumbs label={copy.catalogue} items={[
                   { label: t("nav.home"), path: localePath("/") },
-                  { label: kind === "university" ? t("nav.countries") : t("nav.programs"), path: localePath(kind === "university" ? "/countries" : "/programs") },
+                  { label: t("nav.programs"), path: localePath("/programs") },
                   { label: heading },
                 ]} />
               </div>
               <div className="detail-wrap detail-hero-main">
                 <div className="detail-hero-content">
                   <div className="detail-identity">
-                    <p className="detail-eyebrow">{copy[kind === "university" ? "institution" : "program"]}</p>
+                    <p className="detail-eyebrow">{copy.program}</p>
                   </div>
                   <h1>{heading}</h1>
                   {description && <p className="detail-hero-lead">{description}</p>}

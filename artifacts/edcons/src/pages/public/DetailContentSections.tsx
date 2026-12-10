@@ -78,7 +78,9 @@ function publicDetailSection(section: DetailContentSection): DetailContentSectio
   return publicSection;
 }
 
-function hasPublicSectionContent(section: DetailContentSection): boolean {
+type PublicDetailSection = Omit<DetailContentSection, "sources" | "reviewedOn">;
+
+function hasPublicSectionContent(section: PublicDetailSection): boolean {
   return !!section.body?.trim()
     || !!section.hero
     || !!section.cards?.length
@@ -91,7 +93,7 @@ function hasPublicSectionContent(section: DetailContentSection): boolean {
 /** Text-only sections need reading rhythm, not the large stage reserved for
  * galleries, cards, tables and step-based modules. Keep this content-driven so
  * every current and future detail template receives the same compact treatment. */
-function isProseOnlySection(section: DetailContentSection): boolean {
+function isProseOnlySection(section: PublicDetailSection): boolean {
   const hasCards = section.cards?.some(card => !!card.title.trim() || !!card.body.trim() || !!card.href?.trim()) ?? false;
   const hasTable = !!section.table && (section.table.columns.some(column => !!column.trim()) || section.table.rows.some(row => row.some(cell => !!cell.trim())));
   const hasSteps = section.steps?.some(step => !!step.title.trim() || !!step.body.trim()) ?? false;
@@ -108,6 +110,12 @@ function isProseOnlySection(section: DetailContentSection): boolean {
 
 function publicDetailSections(content: DetailContent | null): DetailContentSection[] {
   return effectiveDetailContentSections(content).map(publicDetailSection);
+}
+
+function visibleDetailSections(content: DetailContent | null, supplementary: readonly PublicDetailSection[]) {
+  const published = publicDetailSections(content).filter(hasPublicSectionContent);
+  return [...published, ...supplementary.filter(section =>
+    hasPublicSectionContent(section) && !published.some(current => current.key === section.key))];
 }
 
 function Gallery({ images, title, locale }: { images: NonNullable<DetailContentSection["images"]>; title: string; locale: string }) {
@@ -214,7 +222,7 @@ export function detailContentSummary(content: DetailContent | null, key: string,
   return cardTitles.length ? compactEditorialSummary(cardTitles.slice(0, 3).join(" · "), maxLength) : compactEditorialSummary(fallback, maxLength);
 }
 
-function detailContentSectionBody(section: DetailContentSection, locale: string, _correctionPath: string): ReactNode {
+function detailContentSectionBody(section: PublicDetailSection, locale: string, _correctionPath: string): ReactNode {
   const heading = section.key === "hero" ? null : <><div className="detail-editorial-heading"><span lang={locale}>{detailSectionKicker(section.key, locale)}</span><h2>{section.title}</h2></div>
     {section.body && <p className="detail-prose detail-editorial-intro">{section.body}</p>}</>;
 
@@ -319,16 +327,14 @@ export function detailContentIntro(
 }
 
 /** Returned as direct children so the existing CMS layout can order/hide each standalone section. */
-export function detailContentSections(content: DetailContent | null, locale: string, correctionPath: string, exclude: readonly string[] = []): ReactNode[] {
-  if (!content) return [];
-  return publicDetailSections(content).filter(section => hasPublicSectionContent(section) && !exclude.includes(section.key) && !DETAIL_GENERATED_CONTENT_KEYS.includes(section.key as (typeof DETAIL_GENERATED_CONTENT_KEYS)[number])).map(section => <section key={section.key} data-detail-section={`editorial-${section.key}`} id={`editorial-${section.key}`} className={`detail-section detail-editorial-section is-${section.key}${isProseOnlySection(section) ? " is-prose-only" : ""}${section.key === "services" || section.key === "support" ? " detail-band" : ""}`}>
+export function detailContentSections(content: DetailContent | null, locale: string, correctionPath: string, exclude: readonly string[] = [], supplementary: readonly PublicDetailSection[] = []): ReactNode[] {
+  return visibleDetailSections(content, supplementary).filter(section => !exclude.includes(section.key) && !DETAIL_GENERATED_CONTENT_KEYS.includes(section.key as (typeof DETAIL_GENERATED_CONTENT_KEYS)[number])).map(section => <section key={section.key} data-detail-section={`editorial-${section.key}`} id={`editorial-${section.key}`} className={`detail-section detail-editorial-section is-${section.key}${isProseOnlySection(section) ? " is-prose-only" : ""}${section.key === "services" || section.key === "support" ? " detail-band" : ""}`}>
     {detailContentSectionBody(section, locale, correctionPath)}
   </section>);
 }
 
-export function detailContentNavigation(content: DetailContent | null, options: { include?: readonly string[]; exclude?: readonly string[] } = {}): ReactNode[] {
-  return publicDetailSections(content).filter(section => hasPublicSectionContent(section)
-    && !["hero", "overview", "requirements"].includes(section.key)
+export function detailContentNavigation(content: DetailContent | null, options: { include?: readonly string[]; exclude?: readonly string[]; supplementary?: readonly PublicDetailSection[] } = {}): ReactNode[] {
+  return visibleDetailSections(content, options.supplementary ?? []).filter(section => !["hero", "overview", "requirements"].includes(section.key)
     && !DETAIL_GENERATED_CONTENT_KEYS.includes(section.key as (typeof DETAIL_GENERATED_CONTENT_KEYS)[number])
     && (!options.include || options.include.includes(section.key))
     && !options.exclude?.includes(section.key))

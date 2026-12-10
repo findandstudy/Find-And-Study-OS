@@ -18,6 +18,7 @@ from legacy_site_additions import available_page, load_manifest
 from legacy_site_capture import RateLimit, read_inventory
 from legacy_site_prepare import LANGUAGES, ORIGIN, map_path, seal
 from legacy_site_verify import retrieve
+from legacy_university_profiles import CATALOGUE_KEY, match_universities, profile_text
 
 
 NONCE = "__FAS_LEGACY_PAGE_NONCE__"
@@ -80,7 +81,7 @@ def native_shell(dist: Path):
     return document
 
 
-def compose_page(template, original, path: str, kind: str, paths: set[str], assets: dict) -> bytes:
+def compose_page(template, original, path: str, kind: str, paths: set[str], assets: dict, catalogue_key: str | None = None) -> bytes:
     old = original.getroot()
     heading = old.xpath("string(//main//h1)").strip()
     canonical = old.xpath('string(//link[@rel="canonical"]/@href)')
@@ -129,7 +130,21 @@ def compose_page(template, original, path: str, kind: str, paths: set[str], asse
     root = document.xpath('//*[@id="root"]')[0]
     root.set("data-public-render-shell-root", "true")
     main = add(root, "main", id="main-content")
-    if kind in {"university", "program"}:
+    university = None
+    if kind == "university":
+        university = profile_text(content, description)
+        if catalogue_key:
+            university["catalogueKey"] = catalogue_key
+        article = add(main, "article", **{"class": "detail-wrap detail-section"})
+        add(article, "h1", heading)
+        archive = add(article, "div", **{"class": "detail-prose", "data-imported-content": ""})
+        for paragraph in university["overview"]:
+            add(archive, "p", paragraph)
+        for key in ("campus", "education"):
+            if university.get(key):
+                add(archive, "p", university[key])
+        cover = action = None
+    elif kind == "program":
         shell = add(main, "div", **{"class": f"public-detail detail-{kind}"})
         hero = add(shell, "section", **{"class": "detail-hero"})
         wrap = add(hero, "div", **{"class": "detail-wrap detail-hero-main"})
@@ -152,14 +167,17 @@ def compose_page(template, original, path: str, kind: str, paths: set[str], asse
         if description:
             add(article, "p", description, **{"class": "inner-guide-lead"})
 
-    content.set("data-imported-content", "")
-    content.set("class", "guide-html prose prose-slate max-w-none break-words")
-    article.append(content)
-    if action:
-        add(add(article, "p"), "a", action["label"], href=action["href"])
+    if kind != "university":
+        content.set("data-imported-content", "")
+        content.set("class", "guide-html prose prose-slate max-w-none break-words")
+        article.append(content)
+        if action:
+            add(add(article, "p"), "a", action["label"], href=action["href"])
 
     payload = {"version": 1, "path": path, "kind": kind, "locale": locale, "description": description,
                "alternates": alternates, "cover": cover, "action": action}
+    if university is not None:
+        payload["university"] = university
     add(document.find("body"), "script", json_for_html(payload),
         id="staging-imported-page", type="application/json", nonce=NONCE)
     return html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>")
@@ -169,13 +187,21 @@ def json_for_html(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
 
 
-def build(source: Path, dist: Path, inventory: Path, output: Path):
+def inventory_types(inventory: Path) -> dict:
+    return {map_path(urlsplit(row["old_url"]).path): row["type"] for row in read_inventory(inventory)}
+
+
+def build(source: Path, dist: Path, inventory: Path, output: Path, university_matches: Path | None = None):
     source_routes = load_manifest(source)
     pages = {path: route for path, route in source_routes["routes"].items() if route["kind"] == "page"}
     assets = {path: route for path, route in source_routes["routes"].items() if route["kind"] == "asset"}
     if not pages or not all(available_page(path) for path in pages):
         raise ValueError("Already verified staging additions are required")
-    types = {map_path(urlsplit(row["old_url"]).path): row["type"] for row in read_inventory(inventory)}
+    types = inventory_types(inventory)
+    matches = json.loads(university_matches.read_text(encoding="utf-8")) if university_matches else {}
+    if any(path not in pages or types.get(path) != "Üniversite" or not CATALOGUE_KEY.fullmatch(key)
+           for path, key in matches.items()):
+        raise ValueError("Catalogue match does not belong to an archived university page")
     template = native_shell(dist)
     output.mkdir(parents=True)
 
@@ -184,7 +210,7 @@ def build(source: Path, dist: Path, inventory: Path, output: Path):
     for path, route in pages.items():
         # The ambassador initiative is an outreach page in the old inventory.
         kind = "page" if "kampus-elcisi" in path else THEMES.get(types.get(path, ""), "page")
-        data = compose_page(template, parse(source / route["file"]), path, kind, pages.keys(), assets)
+        data = compose_page(template, parse(source / route["file"]), path, kind, pages.keys(), assets, matches.get(path))
         routes[path] = {**route, "file": seal(output, "pages", "html", data)}
         counts[kind] += 1
     (output / "media").mkdir()
@@ -199,7 +225,8 @@ def build(source: Path, dist: Path, inventory: Path, output: Path):
 
     manifest = {"version": source_routes["version"], "inventoryCount": source_routes["inventoryCount"], "routes": routes}
     (output / "routes.json").write_text(json.dumps(manifest, separators=(",", ":")), encoding="utf-8")
-    print(json.dumps({"pages": sum(counts.values()), "templates": counts, "assets": len(assets)}))
+    print(json.dumps({"pages": sum(counts.values()), "templates": counts, "assets": len(assets),
+                      "universityCatalogueMatches": len(matches)}))
 
 
 def verify(pack: Path):
@@ -241,10 +268,20 @@ if __name__ == "__main__":
     compile_command = sub.add_parser("build")
     for name in ("source", "dist", "inventory", "output"):
         compile_command.add_argument(name, type=Path)
+    compile_command.add_argument("--university-matches", type=Path)
+    match_command = sub.add_parser("match-universities")
+    for name in ("source", "inventory", "output"):
+        match_command.add_argument(name, type=Path)
     verify_command = sub.add_parser("verify")
     verify_command.add_argument("snapshot", type=Path)
     options = parser.parse_args()
     if options.command == "build":
-        build(options.source, options.dist, options.inventory, options.output)
+        build(options.source, options.dist, options.inventory, options.output, options.university_matches)
+    elif options.command == "match-universities":
+        routes = load_manifest(options.source)["routes"]
+        types = inventory_types(options.inventory)
+        match_universities(options.source, routes,
+                           {path for path, route in routes.items() if route["kind"] == "page" and types.get(path) == "Üniversite"},
+                           options.output)
     else:
         verify(options.snapshot)

@@ -6,11 +6,12 @@ import { useI18n } from "@/hooks/use-i18n";
 import { useSeo } from "@/hooks/use-seo";
 import { SITE_NAME, SITE_URL, useJsonLd } from "@/hooks/use-json-ld";
 import { DetailBreadcrumbs, DetailHeading, DetailIdentity } from "./DetailEditorial";
-import { boundDetailContent, detailContentAddon, detailContentIntro, detailContentNavigation, detailContentSections, detailContentTitle, DetailHeroMedia, DetailMobileActions, detailHeroSection, detailHeroStyle } from "./DetailContentSections";
+import { boundDetailContent, detailContentAddon, detailContentIntro, detailContentNavigation, detailContentSections, detailContentTitle, DetailHeroMedia, DetailMobileActions, detailHeroSection, detailHeroStyle, detailSectionKicker } from "./DetailContentSections";
 import { detailCopy, detailCountLabel, localDetailPath, type DetailTuition } from "./detailPresentation";
 import { DeferredBelowFold } from "./DeferredBelowFold";
 import { Button } from "@/components/ui/button";
-import { detailContentPresentationOverrides, detailDisplayTerm, resolveDetailTemplateContent } from "@/lib/website/detailContentContract";
+import { detailContentPresentationOverrides, detailDisplayTerm, resolveDetailTemplateContent, type DetailContent } from "@/lib/website/detailContentContract";
+import type { ImportedUniversityProfile } from "@/lib/website/importedPublicPage";
 import { detailTemplateVariableValues } from "./detailTemplateVariables";
 import { ArrowLeft, Building2, ArrowUpRight, MapPin, GraduationCap, Award } from "lucide-react";
 import { CityWeatherCard, type CityWeatherSnapshot } from "./CityWeatherCard";
@@ -113,7 +114,6 @@ export default function UniversityDetail({ routeKey }: { routeKey: string }) {
   const displayUniversity = displayTerm(university?.name);
   const displayCountry = displayTerm(university?.country);
   const displayCity = displayTerm(university?.city);
-  const displayUniversityType = displayTerm(university?.universityType);
 
   useSeo({
     title: editorial?.seo?.title || displayUniversity || t("countryDetail.universities"),
@@ -176,24 +176,66 @@ export default function UniversityDetail({ routeKey }: { routeKey: string }) {
     );
   }
 
+  return <UniversityDetailView payload={payload} editorial={editorial} />;
+}
+
+export function ImportedUniversityDetail({ profile }: { profile: ImportedUniversityProfile }) {
+  const { t, lang } = useI18n();
+  const detail = usePublicDetailPayload<UniversityPayload>({
+    kind: "university",
+    identity: profile.catalogueKey ?? "",
+    locale: lang,
+    preview: false,
+    enabled: Boolean(profile.catalogueKey),
+  });
+  const { payload } = detail;
+  const boundEditorial = boundDetailContent(payload?.editorial, "university", payload?.data.id, lang);
+  const editorial = resolveDetailTemplateContent(boundEditorial, detailTemplateVariableValues("university", payload, lang, boundEditorial));
+  useEffect(() => {
+    if (!detail.loading && window.location.hash) {
+      document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+    }
+  }, [detail.loading]);
+  if (detail.loading) return <DetailPageSkeleton label={t("common.loading")} />;
+  return <UniversityDetailView payload={payload} editorial={editorial} profile={profile} />;
+}
+
+function UniversityDetailView({ payload, editorial, profile }: {
+  payload: UniversityPayload | null;
+  editorial: DetailContent | null;
+  profile?: ImportedUniversityProfile;
+}) {
+  const { t, lang, localePath } = useI18n();
+  const university = payload?.data;
+  const displayTerm = (value: string | null | undefined) => detailDisplayTerm(editorial, value, value ?? "");
+  const displayUniversity = displayTerm(profile?.name ?? university?.name);
+  const displayCountry = displayTerm(university?.country);
+  const displayCity = displayTerm(university?.city);
+  const displayUniversityType = displayTerm(university?.universityType);
+  const contactPath = localePath("/contact");
+  const supplementary = (["campus", "education"] as const).flatMap(key => {
+    const body = profile?.[key];
+    return body ? [{ key, title: detailSectionKicker(key, lang), body }] : [];
+  });
+
   const rankings = [
-    ["QS", university.qsRanking],
-    ["Times", university.timesRanking],
-    ["Shanghai", university.shanghaiRanking],
-    ["CWTS Leiden", university.cwtsLeidenRanking],
-  ].filter((entry) => entry[1] !== null);
+    ["QS", university?.qsRanking],
+    ["Times", university?.timesRanking],
+    ["Shanghai", university?.shanghaiRanking],
+    ["CWTS Leiden", university?.cwtsLeidenRanking],
+  ].filter((entry) => entry[1] != null);
 
   const copy = detailCopy(lang);
   const weatherText = weatherCopy(lang);
-  const countryPath = localDetailPath(university.countryPath), cityPath = localDetailPath(university.cityPath);
+  const countryPath = localDetailPath(university?.countryPath), cityPath = localDetailPath(university?.cityPath);
   // Use both the unpaginated server aggregate and the delivered programme
   // sample. A partial aggregate must never hide a level visible on the page.
-  const degrees = [...new Set(
+  const degrees = payload ? [...new Set(
     [...(payload.meta.degreeLevels ?? []), ...payload.programs.map(program => program.degree)]
       .filter((value): value is string => Boolean(value?.trim()))
       .map(normalizeDegreeLevel),
-  )].sort((left, right) => (degreeOrder.get(left) ?? 99) - (degreeOrder.get(right) ?? 99) || left.localeCompare(right));
-  const degreeCounts = [...(payload.meta.degreeLevelCounts ?? [])]
+  )].sort((left, right) => (degreeOrder.get(left) ?? 99) - (degreeOrder.get(right) ?? 99) || left.localeCompare(right)) : [];
+  const degreeCounts = (payload ? payload.meta.degreeLevelCounts ?? [] : [])
     .reduce((counts, item) => {
       const degree = normalizeDegreeLevel(item.degree);
       counts.set(degree, (counts.get(degree) ?? 0) + item.count);
@@ -219,42 +261,51 @@ export default function UniversityDetail({ routeKey }: { routeKey: string }) {
           <div className="detail-wrap detail-hero-main">
             <div className="detail-hero-content">
               <div className="detail-identity">
-                <DetailIdentity src={university.logoUrl} name={displayUniversity} />
+                {university && <DetailIdentity src={university.logoUrl} name={displayUniversity} />}
                 <p className="detail-eyebrow">{hero?.eyebrow || copy.institution}</p>
               </div>
               <h1>{heroSection?.title || displayUniversity}</h1>
-              <p className="detail-hero-lead detail-icon-line"><MapPin size={18} aria-hidden="true" /><span>{location}</span></p>
+              {(displayCity || displayCountry) && <p className="detail-hero-lead detail-icon-line"><MapPin size={18} aria-hidden="true" /><span>{location}</span></p>}
               {heroSection?.body && <p className="detail-hero-lead">{heroSection.body}</p>}
               <div className="detail-meta-pills">
                 {displayUniversityType && <span className="detail-meta-pill"><Building2 size={15} aria-hidden="true" />{displayUniversityType}</span>}
                 {degrees.map(degree => <span className="detail-meta-pill" key={degree}><GraduationCap size={15} aria-hidden="true" />{displayTerm(degree)}</span>)}
               </div>
-              {university.isActive === false && <p className="detail-provenance" role="status">{t("courseFinderPage.apply")} · {t("common.inactive")}</p>}
+              {university?.isActive === false && <p className="detail-provenance" role="status">{t("courseFinderPage.apply")} · {t("common.inactive")}</p>}
             </div>
-            <aside className="detail-hero-card" aria-label={t("catalogDetail.availablePrograms")}>
+            {payload ? <aside className="detail-hero-card" aria-label={t("catalogDetail.availablePrograms")}>
               <p className="detail-eyebrow">{copy.studyOptions}</p>
               <p className="detail-program-total"><strong>{new Intl.NumberFormat(lang).format(payload.meta.programCount)}</strong><span>{detailCountLabel(hero?.programCountLabel, copy.programCount)}</span></p>
               {heroDegreeCounts.length > 0 ? <dl className="detail-program-level-counts">
                 {heroDegreeCounts.map(([degree, count]) => <div key={degree}><dt>{new Intl.NumberFormat(lang).format(count)}</dt><dd>{degreeProgramLabel(degree, count, lang, displayTerm(degree), copy.programCount)}</dd></div>)}
               </dl> : null}
               <div className="detail-actions"><a href={primaryCtaHref} rel="noopener noreferrer" {...(primaryCtaHref.startsWith("https:") ? { target: "_blank" } : {})}>{primaryCtaLabel}<ArrowUpRight size={17} aria-hidden="true" /></a></div>
-            </aside>
+            </aside> : <aside className="detail-hero-card" aria-label={copy.studyOptions}>
+              <p className="detail-eyebrow">{copy.studyOptions}</p>
+              <div className="detail-actions"><Link href={contactPath}>{t("countryDetail.talkToAdvisor")}<ArrowUpRight size={17} aria-hidden="true" /></Link></div>
+            </aside>}
           </div>
         </div>
         {detailContentAddon(editorial, "hero", lang, localePath("/contact"))}
       </section>
       <nav data-detail-section="navigation" className="detail-nav" aria-label={detailContentTitle(editorial, "navigation", displayUniversity)}><div className="detail-wrap">
-        <a href="#overview">{copy.overview}</a><a href="#language-courses">{languageCourseNavigationLabel(lang)}</a><a href="#facts">{t("countryDetail.quickFacts")}</a>{university.weather && <a href="#weather">{weatherText.section}</a>}<a href="#programs">{t("catalogDetail.availablePrograms")}</a>
-        {detailContentNavigation(editorial)}
+        <a href="#overview">{copy.overview}</a><a href="#language-courses">{languageCourseNavigationLabel(lang)}</a>
+        {university && <a href="#facts">{t("countryDetail.quickFacts")}</a>}{university?.weather && <a href="#weather">{weatherText.section}</a>}
+        {payload && <a href="#programs">{t("catalogDetail.availablePrograms")}</a>}
+        {detailContentNavigation(editorial, { supplementary })}
       </div></nav>
       <section data-detail-section="overview" id="overview" className="detail-section">
         <div className="detail-wrap detail-university-overview">
           <DetailHeading number="01" eyebrow={copy.institution} title={t("countryDetail.about", { name: displayUniversity })} locale={lang} />
-          <div>{university.description ? <p className="detail-prose detail-snapshot">{university.description}</p> : <><p className="detail-prose">{t("countryDetail.exploreOpportunities")}</p><div className="detail-actions"><a href="#programs">{t("catalogDetail.availablePrograms")}<ArrowUpRight size={17} aria-hidden="true" /></a></div></>}</div>
+          <div>
+            {university?.description ? <p className="detail-prose detail-snapshot">{university.description}</p>
+              : profile?.overview.length ? <div className="detail-snapshot">{profile.overview.map(paragraph => <p key={paragraph} className="detail-prose">{paragraph}</p>)}</div>
+                : <><p className="detail-prose">{t("countryDetail.exploreOpportunities")}</p>{payload && <div className="detail-actions"><a href="#programs">{t("catalogDetail.availablePrograms")}<ArrowUpRight size={17} aria-hidden="true" /></a></div>}</>}
+          </div>
           {detailContentAddon(editorial, "overview", lang, localePath("/contact"))}
         </div>
       </section>
-      <section data-detail-section="facts" id="facts" className="detail-section is-sky">
+      {university && <section data-detail-section="facts" id="facts" className="detail-section is-sky">
         <div className="detail-wrap detail-university-facts">
           <DetailHeading number="02" eyebrow={copy.overview} title={detailContentTitle(editorial, "facts", t("countryDetail.quickFacts"))} locale={lang} />
           <div className={`detail-university-facts-grid${factsIntro ? "" : " is-single"}`}>
@@ -267,23 +318,23 @@ export default function UniversityDetail({ routeKey }: { routeKey: string }) {
             </dl>
           </div>
         </div>
-      </section>
-      {university.weather && university.city && <section data-detail-section="weather" id="weather" className="detail-section">
+      </section>}
+      {university?.weather && university.city && <section data-detail-section="weather" id="weather" className="detail-section">
         <div className="detail-wrap">
           <DetailHeading number="03" eyebrow={displayCity} title={detailContentTitle(editorial, "weather", weatherText.campusTitle)} locale={lang} />
           <CityWeatherCard cityName={displayCity} locale={lang} weather={university.weather} />
         </div>
       </section>}
-      <section data-detail-section="programs" id="programs" className="detail-section is-sand">
+      {university && payload && <section data-detail-section="programs" id="programs" className="detail-section is-sand">
         <div className="detail-wrap">
           <DetailHeading number={university.weather ? "04" : "03"} eyebrow={copy.studyOptions} title={detailContentTitle(editorial, "programs", t("catalogDetail.availablePrograms"))} locale={lang} />
           {detailContentIntro(editorial, "programs")}
           <DeferredBelowFold minHeight={520}><Suspense fallback={<div className="h-[32rem] animate-pulse rounded-3xl bg-secondary" />}><UniversityProgramBrowser key={`${university.id}:${lang}`} universityId={university.id} admissionsOpen={university.isActive !== false} /></Suspense></DeferredBelowFold>
           <div className="detail-actions detail-programs-footer-actions"><Link href={`${localePath("/programs")}?universityId=${university.id}`}>{t("countryDetail.viewAllPrograms")} · {payload.meta.programCount}<ArrowUpRight size={17} aria-hidden="true" /></Link></div>
         </div>
-      </section>
-      {detailContentSections(editorial, lang, localePath("/contact"), ["hero", "overview"])}
-      <DetailMobileActions data-detail-section="mobileActions"><a href="#programs">{t("catalogDetail.availablePrograms")}</a><Link className="is-secondary" href={localePath("/contact")}>{t("countryDetail.talkToAdvisor")}</Link></DetailMobileActions>
+      </section>}
+      {detailContentSections(editorial, lang, contactPath, ["hero", "overview"], supplementary)}
+      <DetailMobileActions data-detail-section="mobileActions">{payload && <a href="#programs">{t("catalogDetail.availablePrograms")}</a>}<Link className={payload ? "is-secondary" : undefined} href={contactPath}>{t("countryDetail.talkToAdvisor")}</Link></DetailMobileActions>
     </DetailLayout>
   );
 }

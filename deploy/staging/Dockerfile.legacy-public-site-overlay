@@ -10,6 +10,9 @@ COPY --chown=10042:10042 artifacts/edcons/src/components/layout/PublicLayout.tsx
 COPY --chown=10042:10042 artifacts/edcons/src/lib/i18n/context.tsx /app/artifacts/edcons/src/lib/i18n/context.tsx
 COPY --chown=10042:10042 artifacts/edcons/src/lib/website/importedPublicPage.ts /app/artifacts/edcons/src/lib/website/importedPublicPage.ts
 COPY --chown=10042:10042 artifacts/edcons/src/pages/public/ImportedPublicPage.tsx /app/artifacts/edcons/src/pages/public/ImportedPublicPage.tsx
+COPY --chown=10042:10042 artifacts/edcons/src/pages/public/UniversityDetail.tsx /app/artifacts/edcons/src/pages/public/UniversityDetail.tsx
+COPY --chown=10042:10042 artifacts/edcons/src/pages/public/DetailContentSections.tsx /app/artifacts/edcons/src/pages/public/DetailContentSections.tsx
+COPY --chown=10042:10042 artifacts/edcons/src/pages/public/publicDetailQuery.ts /app/artifacts/edcons/src/pages/public/publicDetailQuery.ts
 RUN pnpm --filter @workspace/api-server run build
 RUN pnpm --filter @workspace/edcons run build
 

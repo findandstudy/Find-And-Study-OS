@@ -44,10 +44,11 @@ export function usePublicDetailPayload<T>(input: {
   locale: Language;
   preview: boolean;
   previewPayload?: T | null;
+  enabled?: boolean;
 }) {
   const query = useQuery<T>({
     ...detailQueryOptions<T>(input.kind, input.identity, input.locale),
-    enabled: !input.preview,
+    enabled: !input.preview && input.enabled !== false,
     // A locale switch is prefetched before it is committed. This fallback is
     // still useful for a transient revalidation: keep the complete page on
     // screen instead of replacing it with a full-page skeleton.
@@ -60,7 +61,7 @@ export function usePublicDetailPayload<T>(input: {
 
   return {
     payload,
-    loading: !input.preview && query.isPending && !query.data,
+    loading: !input.preview && input.enabled !== false && query.isPending && !query.data,
     refreshing: !input.preview && query.isFetching && Boolean(query.data),
     error: !input.preview && query.isError && !query.data,
     retry: query.refetch,
