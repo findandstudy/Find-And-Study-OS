@@ -375,24 +375,6 @@ LABELS = {
 }
 LANG_LABELS = {"en": "English", "tr": "Türkçe", "fr": "Français", "ru": "Русский", "az": "Azərbaycanca", "ar": "العربية", "fa": "فارسی"}
 LIVE_APP_LINK = {"apply.findandstudy.com", "portal.findandstudy.com"}
-RESOURCE_COPY = {
-    "en": ("Universities & Guides", "Universities", "Admissions and exam guides", "Other pages"),
-    "tr": ("Üniversiteler ve Rehberler", "Üniversiteler", "Başvuru ve sınav rehberleri", "Diğer sayfalar"),
-    "ru": ("Университеты и справочники", "Университеты", "Поступление и экзамены", "Другие страницы"),
-    "fr": ("Universités et guides", "Universités", "Guides et examens", "Autres pages"),
-    "az": ("Universitetlər və bələdçilər", "Universitetlər", "Qəbul və imtahan bələdçiləri", "Digər səhifələr"),
-    "ar": ("الجامعات والأدلة", "الجامعات", "أدلة القبول والاختبارات", "صفحات أخرى"),
-    "fa": ("دانشگاه‌ها و راهنماها", "دانشگاه‌ها", "راهنمای پذیرش و آزمون", "صفحه‌های دیگر"),
-}
-RESOURCE_GROUPS = ("universities", "guides", "other")
-RESOURCE_TYPES = {
-    "Üniversite": "universities",
-    "Program": "universities",
-    "Rehber": "guides",
-    "Sınav": "guides",
-    "Blog": "guides",
-    "Haber": "guides",
-}
 PUBLIC_STYLE = """html{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#152547;background:#f4f7fd;line-height:1.6}
 body{margin:0}*{box-sizing:border-box}a{color:#183b83}a:focus-visible,summary:focus-visible{outline:3px solid #5276c3;outline-offset:3px}
 .shell{width:min(1180px,100% - 40px);margin:auto}.top{background:#fff;border-bottom:1px solid #dce4f2}
@@ -410,14 +392,6 @@ body{margin:0}*{box-sizing:border-box}a{color:#183b83}a:focus-visible,summary:fo
 .content table{display:block;overflow:auto;border-collapse:collapse;max-width:100%}.content td,.content th{border:1px solid #d8e0ef;padding:.48rem .65rem}
 .content ul,.content ol{padding-inline-start:1.35rem}.content details{margin:.5rem 0}.footer{border-top:1px solid #dce4f2;background:white;padding:20px 0;margin-top:24px}
 .footer .shell{display:flex;flex-wrap:wrap;gap:10px 20px}.foot-action{margin-top:24px}.skip{position:absolute;top:-100px}.skip:focus{top:10px;left:10px}
-.resource-home{margin:0 0 26px}.resource-home h2{font-size:1.25rem;margin:0 0 10px;color:#152a55}
-.resource-jump{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 20px}
-.resource-jump a{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;background:#fff;border:1px solid #dce4f2;border-radius:10px;font-weight:650;text-decoration:none}
-.resource-jump a:hover,.resource-list a:hover{background:#eef3fc;text-decoration:underline}
-.resource-jump a::after{content:"›";font-size:1.35em;line-height:1}[dir=rtl] .resource-jump a::after{content:"‹"}
-.resource-section{scroll-margin-block-start:20px}.resource-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));list-style:none;gap:3px 14px;padding:0!important}
-.resource-list a{display:block;padding:7px 10px;border-radius:6px;text-decoration:none}
-@media(max-width:640px){.resource-jump,.resource-list{grid-template-columns:1fr}.resource-jump{gap:6px}}
 @media(max-width:700px){.shell{width:calc(100% - 24px)}.hero-wrap{display:block}.hero-photo{margin-top:14px}.bar{gap:8px 14px}.menu{font-size:.92rem}.languages .menu-list{inset-inline-start:auto;inset-inline-end:0}}
 """
 
@@ -489,51 +463,11 @@ def page_language_menu(page, all_pages, homes):
     return siblings, switcher
 
 
-def resource_links(path, sections):
-    return '<div class="resource-jump">' + "".join(
-        f'<a href="{escaped(path)}#{section}">{escaped(label)}</a>' for section, label in sections
-    ) + "</div>"
-
-
-def make_resource_directories(pages, page_types, homes, occupied):
-    grouped = defaultdict(lambda: defaultdict(list))
-    for page in pages.values():
-        if page.indexable and page.locale in homes and page.path != homes[page.locale]:
-            group = RESOURCE_TYPES.get(page_types.get(page.path), "other")
-            grouped[page.locale][group].append(page)
-
-    paths = {locale: f"/{locale}/study-resources/" for locale in grouped}
-    directories, shortcuts = {}, {}
-    for locale, groups in grouped.items():
-        path = paths[locale]
-        if path in occupied or path.rstrip("/") in occupied:
-            raise ValueError(f"Study resources conflicts with a legacy route: {path}")
-        heading, *labels = RESOURCE_COPY[locale]
-        sections = [(group, label) for group, label in zip(RESOURCE_GROUPS, labels) if groups[group]]
-        groups_html = []
-        for group, label in sections:
-            links = "".join(
-                f'<li><a href="{escaped(page.path)}">{escaped(page.heading)}</a></li>'
-                for page in sorted(groups[group], key=lambda item: (item.heading.casefold(), item.path))
-            )
-            groups_html.append(
-                f'<section class="resource-section" id="{group}" aria-labelledby="{group}-title">'
-                f'<h2 id="{group}-title">{escaped(label)}</h2><ul class="resource-list">{links}</ul></section>'
-            )
-        body = html.fromstring("<div>" + resource_links("", sections) + "".join(groups_html) + "</div>")
-        directories[path] = Page(path, locale, f"{heading} | Find And Study", heading, heading, body, False,
-                                 alternate_paths=paths)
-        shortcuts[locale] = sections
-    return directories, paths, shortcuts
-
-
-def page_menu(page: Page, menus, routes, pages, assets, home_path, resource_path):
+def page_menu(page: Page, menus, routes, pages, assets, home_path):
     home, programs, contact, *_ = LABELS[page.locale]
     locale = stage_locale(page.locale)
     primary = [(home_path, home), (f"/{locale}/programs", programs),
                (f"/{locale}/contact", contact)]
-    if resource_path:
-        primary.insert(2, (resource_path, RESOURCE_COPY[page.locale][0]))
     extra = {}
     core = {path for path, _label in primary}
     for raw, label in menus.get(page.locale, []):
@@ -558,10 +492,8 @@ def preferred_cover(page: Page, assets):
     return "", ""
 
 
-def render(page, menus, routes, pages, assets, homes, resource_paths, resource_shortcuts):
+def render(page, menus, routes, pages, assets, homes):
     home_path = homes.get(page.locale, "/")
-    resource_path = resource_paths.get(page.locale)
-    is_directory = page.path == resource_path
     cover, cover_alt = preferred_cover(page, assets)
     share_image = cover or (page.image if assets.get(page.image, {}).get("file") else "")
     brand = (f'<img src="{BRAND_LOGO}" alt="Find &amp; Study" width="154" height="42">'
@@ -588,7 +520,7 @@ def render(page, menus, routes, pages, assets, homes, resource_paths, resource_s
             used_assets.add(src)
     canonical = ORIGIN + page.path
     alternates, switcher = page_language_menu(page, pages, homes)
-    nav, extra_nav = page_menu(page, menus, routes, pages, assets, home_path, resource_path)
+    nav, extra_nav = page_menu(page, menus, routes, pages, assets, home_path)
     var_home, var_program, var_contact, var_cta, var_languages, var_explore = LABELS[page.locale]
     org_schema = {"@context": "https://schema.org", "@graph": [
         {"@type": "Organization", "@id": ORIGIN + "/#organization", "name": "Find And Study", "url": ORIGIN + "/"},
@@ -615,12 +547,6 @@ def render(page, menus, routes, pages, assets, homes, resource_paths, resource_s
     hero_image = (f'<img class="hero-photo" src="{escaped(cover)}" alt="{escaped(cover_alt)}" '
                   f'width="800" height="500" fetchpriority="high">' if cover else "")
     body = html.tostring(page.content, encoding="unicode", method="html", with_tail=False)
-    home_resources = ""
-    if resource_path and page.path == home_path:
-        home_resources = (f'<section class="resource-home" aria-labelledby="home-resources">'
-                          f'<h2 id="home-resources">{escaped(RESOURCE_COPY[page.locale][0])}</h2>'
-                          + resource_links(resource_path, resource_shortcuts[page.locale]) + "</section>")
-    introduction = f"<p>{escaped(page.description)}</p>" if not is_directory else ""
     direction = "rtl" if page.locale in {"ar", "fa"} else "ltr"
     call_to_action = topic_link(page)
     search_robots = "index,follow,max-image-preview:large" if page.indexable else "noindex,follow"
@@ -654,8 +580,7 @@ def render(page, menus, routes, pages, assets, homes, resource_paths, resource_s
 </div>
 </header>
 <main id="content" class="shell">
-<div class="hero"><div class="{'hero-wrap' if hero_image else ''}"><div><h1>{escaped(page.heading)}</h1>{introduction}</div>{hero_image}</div></div>
-{home_resources}
+<div class="hero"><div class="{'hero-wrap' if hero_image else ''}"><div><h1>{escaped(page.heading)}</h1><p>{escaped(page.description)}</p></div>{hero_image}</div></div>
 <div class="content">{body}<p class="foot-action"><a class="action" href="{escaped(call_to_action)}">{escaped(var_cta)}</a></p></div>
 </main>
 <footer class="footer"><div class="shell"><a href="{escaped(home_path)}">Find &amp; Study</a><a href="/{stage_locale(page.locale)}/programs">{escaped(var_program)}</a><a href="/{stage_locale(page.locale)}/contact">{escaped(var_contact)}</a></div></footer>
@@ -707,7 +632,6 @@ def build(rows, source_root, output, media_rate, upper):
     output.mkdir(exist_ok=True, parents=True)
     excluded = {map_path(r["old_url"]) for r in rows if private_or_application(r, map_path(r["old_url"])) == "gone"}
     routes, dispositions, pages, unconfirmed = {}, {}, {}, []
-    page_types = {}
     images = {BRAND_LOGO}
     asset_aliases = {}
     details = {}
@@ -766,7 +690,6 @@ def build(rows, source_root, output, media_rate, upper):
             continue
         if final not in pages or final == old:
             pages[final] = page
-            page_types[final] = row.get("type") or page_types.get(final)
         if final != old:
             routes[old] = {"kind":"redirect", "target":final}
             dispositions[old] = ("301", final, "Verified source redirect")
@@ -831,18 +754,10 @@ def build(rows, source_root, output, media_rate, upper):
             routes[path] = {"kind":"not-found"}
             label = "404" if source_status == 404 else "review"
             dispositions[path] = (label, "", f"Asset missing from source ({source_status})")
-    directories, resource_paths, resource_shortcuts = make_resource_directories(
-        pages, page_types, homes, set(pages) | set(routes) | set(details),
-    )
-    pages.update(directories)
-    for path in directories:
-        routes[path.rstrip("/")] = {"kind": "redirect", "target": path}
     discovery = defaultdict(list)
     per_page = {}
     for p in pages.values():
-        html_bytes, alternate, media = render(
-            p, all_anchors, routes, pages, assets, homes, resource_paths, resource_shortcuts,
-        )
+        html_bytes, alternate, media = render(p, all_anchors, routes, pages, assets, homes)
         routes[p.path] = {"kind":"page","type":"text/html","file":seal(output,"pages","html",html_bytes)}
         if p.indexable:
             discovery[p.locale].append((p, {lang:dest for lang,dest in alternate.items() if pages[dest].indexable}, media))
@@ -851,15 +766,14 @@ def build(rows, source_root, output, media_rate, upper):
     make_discovery(output, discovery, routes)
     routes[BASE_CSS_PATH] = {"kind":"style", "type":"text/css","file":seal(output,"style","css",PUBLIC_STYLE.encode("utf-8"))}
     summary = {
-        "urlsInInventory":len(rows), "publishedPages":len(pages) - len(directories), "resourceDirectories":len(directories),
-        "indexablePages":sum(p.indexable for p in pages.values()),
+        "urlsInInventory":len(rows), "publishedPages":len(pages), "indexablePages":sum(p.indexable for p in pages.values()),
         "dispositions":dict(Counter(result[0] for result in dispositions.values())),
         "mediaCopied":sum("file" in entry for entry in assets.values()),
         "mediaSourceExceptions":dict(Counter(str(entry.get("sourceStatus")) for entry in assets.values() if "file" not in entry)),
         "formSourcesRoutedToNative":sum(p.forms for p in pages.values()),
-        "pagesByLanguage":dict(Counter(p.locale for path,p in pages.items() if path not in directories)),
+        "pagesByLanguage":dict(Counter(p.locale for p in pages.values())),
     }
-    (output / "routes.json").write_text(json.dumps({"version":1,"inventoryCount":len(rows),"localeHomes":homes,"resourceDirectories":resource_paths,"routes":routes},ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (output / "routes.json").write_text(json.dumps({"version":1,"inventoryCount":len(rows),"localeHomes":homes,"routes":routes},ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     audit = output.parent / "reports"
     audit.mkdir(exist_ok=True, parents=True)
     with (audit / "url-gecis-haritasi.csv").open("w", encoding="utf-8-sig", newline="") as fp:

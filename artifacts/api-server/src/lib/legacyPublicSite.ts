@@ -59,7 +59,14 @@ function fileRoute(value: Record<string, unknown>, root: string): FileRoute {
   return { kind, file, type: value.type as string };
 }
 
-function loadRoutes(path: string): Map<string, Route> {
+function canAddToStaging(path: string, kind: unknown): boolean {
+  if (kind === "asset") return /^\/legacy-site\/media\/[a-f0-9]{64}$/.test(path);
+  if (kind === "style") return path === "/legacy-site/theme.css";
+  if (kind !== "page" || /^\/(?:[a-z]{2}\/?)?$/i.test(path)) return false;
+  return !/^\/(?:[a-z]{2}\/)?(?:about|agency(?:-application)?|blog|cities|contact|countries|destinations|guides|login|programs|register|services|universities|university-onboarding(?:-setup)?|legacy-site|wp-content|sitemap(?:_index)?\.xml|sitemaps|robots\.txt)(?:\/|$)/i.test(path);
+}
+
+function loadRoutes(path: string, additionsOnly: boolean): Map<string, Route> {
   if (!isAbsolute(path)) throw new Error("legacy snapshot directory must be absolute");
   const root = realpathSync(path);
   const file = join(root, "routes.json");
@@ -73,6 +80,9 @@ function loadRoutes(path: string): Map<string, Route> {
   for (const [key, route] of Object.entries(parsed.routes)) {
     if (routes.size >= 60_000 || key !== canonicalLookup(key) || key.startsWith("//") || isManagedApplicationPath(key)
       || !route || typeof route !== "object" || Array.isArray(route)) throw new Error("unsafe or duplicate legacy route");
+    if (additionsOnly && !canAddToStaging(key, route.kind)) {
+      throw new Error("staging addition conflicts with an existing route");
+    }
     if (route.kind === "gone" || route.kind === "not-found") routes.set(key, { kind: route.kind });
     else if (route.kind === "redirect") {
       if (typeof route.target !== "string" || !validRedirect(route.target)) throw new Error("unsafe legacy redirect");
@@ -93,10 +103,11 @@ export function createLegacyPublicSite(options: {
   robotsMode: string;
 }): RequestHandler {
   if (!options.directory) return (_req, _res, next) => next();
-  const staged = options.mode === "staging";
+  const additionsOnly = options.mode === "staging-additions";
+  const staged = options.mode === "staging" || additionsOnly;
   const published = options.mode === "published" && options.robotsMode === "published";
   if (!staged && !published) throw new Error("legacy snapshot activation mode was not explicitly authorized");
-  const routes = loadRoutes(options.directory);
+  const routes = loadRoutes(options.directory, additionsOnly);
   const hostname = staged ? stagingHost : productionHost;
   return (req, res, next) => {
     if (req.hostname !== hostname || (req.method !== "GET" && req.method !== "HEAD")) return next();
@@ -104,7 +115,7 @@ export function createLegacyPublicSite(options: {
     if (!key) return next();
     const route = routes.get(key);
     if (!route) {
-      if (!key.startsWith("/wp-content/")) return next();
+      if (additionsOnly || !key.startsWith("/wp-content/")) return next();
       res.status(404).set("X-Robots-Tag", "noindex").type("text/plain").send("Not found");
       return;
     }

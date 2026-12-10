@@ -13,15 +13,6 @@ import { CountryFlag } from "@/components/CountryFlag";
 import { CookieBanner } from "@/components/CookieBanner";
 import { STUDENT_SERVICES, serviceCopy, servicePath } from "@/lib/website/studentServices";
 
-const studyResourceLabels = {
-  en: "Universities & Guides",
-  tr: "Üniversiteler ve Rehberler",
-  ru: "Университеты и справочники",
-  fr: "Universités et guides",
-  ar: "الجامعات والأدلة",
-  fa: "دانشگاه‌ها و راهنماها",
-} satisfies Partial<Record<Language, string>>;
-
 export function PublicLayout({ children }: { children: ReactNode }) {
   const { lang: uiLanguage } = useUiLanguage();
   const { t, lang, setLang, localePath, isRTL } = useI18n();
@@ -67,20 +58,11 @@ export function PublicLayout({ children }: { children: ReactNode }) {
   const currentMeta = LANGUAGE_META[lang];
 
   const serviceLocale = lang === 'tr' ? 'tr' : 'en';
-  // Let the server resolve the canonical homepage for this locale.
-  const homeHref = localePath("/");
-  const resourceLocale = Object.hasOwn(studyResourceLabels, lang)
-    ? lang as keyof typeof studyResourceLabels
-    : "en";
-  const resources = import.meta.env.VITE_LEGACY_STUDY_RESOURCES === "true"
-    ? { href: `/${resourceLocale}/study-resources/`, label: studyResourceLabels[resourceLocale] }
-    : null;
   const navLinks: {href:string;label:string;children?:{href:string;label:string}[]}[] = [
-    { href: homeHref, label: t("nav.home") },
+    { href: localePath("/"), label: t("nav.home") },
     { href: localePath("/about"), label: t("nav.about") },
     { href: localePath("/countries"), label: t("nav.countries") },
     { href: localePath("/programs"), label: t("nav.programs") },
-    ...(resources ? [resources] : []),
     { href: localePath("/blog"), label: t("nav.blog") },
     { href: servicePath("services",serviceLocale), label: translateUi(lang, "Services", "Hizmetler"), children:STUDENT_SERVICES.map(service=>({href:servicePath(service.slug,serviceLocale),label:serviceCopy(service,serviceLocale).name})) },
     { href: localePath("/contact"), label: t("nav.contact") },
@@ -146,7 +128,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
       ) : null}
       <header className={`sticky top-0 z-[100] w-full glass border-b public-site-header${isPublicHome ? " public-site-header--home" : ""}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
-          <a href={homeHref} className="group relative flex h-12 w-11 min-w-0 items-center gap-2 sm:w-[220px]">
+          <Link href={localePath("/")} className="group relative flex h-12 w-11 min-w-0 items-center gap-2 sm:w-[220px]">
             <div className={`flex min-w-0 items-center gap-2 ${logoUrl && !headerLogoFailed ? "invisible" : ""}`} aria-hidden={Boolean(logoUrl && !headerLogoFailed)}>
               <div className="w-10 h-10 shrink-0 rounded-xl bg-gradient-to-br from-primary to-accent flex items-center justify-center text-white shadow-lg group-hover:scale-105 transition-transform duration-300">
                 <GraduationCap className="w-6 h-6" />
@@ -168,7 +150,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                 />
               </picture>
             ) : null}
-          </a>
+          </Link>
 
           <nav aria-label={translateUi(uiLanguage, "Main navigation")} className="hidden xl:flex items-center gap-6 font-medium text-sm text-muted-foreground">
             {navLinks.map((link) => link.children ? (
@@ -176,10 +158,6 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                 <div className="flex items-center gap-1"><Link href={link.href} onClick={()=>setServicesOpen(false)} className="hover:text-primary transition-colors">{link.label}</Link><button type="button" aria-label={translateUi(lang, "Service options", "Hizmet seçenekleri")} aria-expanded={servicesOpen} onClick={()=>setServicesOpen(!servicesOpen)}><ChevronDown className="h-3.5 w-3.5"/></button></div>
                 {servicesOpen&&<div className="absolute start-0 top-full z-[110] min-w-[250px] rounded-xl border bg-card p-2 shadow-xl">{link.children.map(child=><Link key={child.href} href={child.href} className="block rounded-lg px-4 py-3 text-sm text-foreground transition-colors hover:bg-primary/5 hover:text-primary focus-visible:bg-primary/5" onClick={()=>setServicesOpen(false)}>{child.label}</Link>)}</div>}
               </div>
-            ) : link.href === homeHref || link.href === resources?.href ? (
-              <a key={link.href} href={link.href} className="hover:text-primary transition-colors">
-                {link.label}
-              </a>
             ) : (
               <Link key={link.href} href={link.href} className="hover:text-primary transition-colors">
                 {link.label}
@@ -238,19 +216,13 @@ export function PublicLayout({ children }: { children: ReactNode }) {
             <nav className="max-w-7xl mx-auto px-4 py-4 flex flex-col gap-1">
               {navLinks.map((link) => (
                 <div key={link.href} className="flex flex-col">
-                {link.href === homeHref || link.href === resources?.href ? (
-                  <a href={link.href} className="px-4 py-3 rounded-lg hover:bg-secondary/80 text-foreground font-medium transition-colors">
-                    {link.label}
-                  </a>
-                ) : (
-                  <Link
-                    href={link.href}
-                    className="px-4 py-3 rounded-lg hover:bg-secondary/80 text-foreground font-medium transition-colors"
-                    onClick={() => setMobileOpen(false)}
-                  >
-                    {link.label}
-                  </Link>
-                )}
+                <Link
+                  href={link.href}
+                  className="px-4 py-3 rounded-lg hover:bg-secondary/80 text-foreground font-medium transition-colors"
+                  onClick={() => setMobileOpen(false)}
+                >
+                  {link.label}
+                </Link>
                 {link.children && <div className="ms-4 border-s ps-2 flex flex-col">{link.children.map(child=><Link key={child.href} href={child.href} className="px-4 py-2 text-sm text-muted-foreground hover:text-primary" onClick={()=>setMobileOpen(false)}>{child.label}</Link>)}</div>}
                 </div>
               ))}

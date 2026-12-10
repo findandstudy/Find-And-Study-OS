@@ -6,11 +6,8 @@ WORKDIR /app
 COPY --chown=10042:10042 artifacts/api-server/src/index.ts /app/artifacts/api-server/src/index.ts
 COPY --chown=10042:10042 artifacts/api-server/src/lib/legacyPublicSite.ts /app/artifacts/api-server/src/lib/legacyPublicSite.ts
 RUN pnpm --filter @workspace/api-server run build
-COPY --chown=10042:10042 artifacts/edcons/src/components/layout/PublicLayout.tsx /app/artifacts/edcons/src/components/layout/PublicLayout.tsx
-RUN VITE_LEGACY_STUDY_RESOURCES=true pnpm --filter @workspace/edcons run build
 
 FROM ${STAGING_BASE_IMAGE} AS runtime
 ARG FASOS_SOURCE_COMMIT
 COPY --from=compiler --chown=10042:10042 /app/artifacts/api-server/dist /app/artifacts/api-server/dist
-COPY --from=compiler --chown=10042:10042 /app/artifacts/edcons/dist/public /app/artifacts/edcons/dist/public
 LABEL org.opencontainers.image.revision=$FASOS_SOURCE_COMMIT

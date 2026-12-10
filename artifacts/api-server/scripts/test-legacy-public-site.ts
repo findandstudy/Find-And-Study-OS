@@ -102,3 +102,32 @@ test("snapshot skips unmanaged modes and rejects protected routes and non-termin
     rmSync(good, { recursive: true, force: true });
   }
 });
+
+test("staging additions cannot replace the homepage, native sections, or redirect rules", () => {
+  for (const routes of [
+    { "/": page() },
+    { "/tr/": page() },
+    { "/en/programs/": page() },
+    { "/fr/contact": page() },
+    { "/former-page/": { kind: "redirect", target: "/en/contact" } },
+    { "/missing/": { kind: "gone" } },
+  ]) {
+    const dir = bundle(routes);
+    try {
+      assert.throws(() => createLegacyPublicSite({
+        directory: dir, mode: "staging-additions", robotsMode: "disallow",
+      }), /staging addition conflicts with an existing route/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  const directory = bundle({ "/tr/yos-tr/": page() });
+  try {
+    assert.doesNotThrow(() => createLegacyPublicSite({
+      directory, mode: "staging-additions", robotsMode: "disallow",
+    }));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
