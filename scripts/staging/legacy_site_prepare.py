@@ -669,8 +669,12 @@ def build(rows, source_root, output, media_rate, upper):
                     images.add(verified_media)
                     continue
             target = urlsplit(row.get("new_url") or "")
-            if state in (301, 302, 307, 308) and target.scheme == "https" and target.hostname in EXTERNAL_REDIRECT_HOSTS:
-                routes[old] = {"kind":"redirect", "target":target.geturl()}
+            replacement = CURATED_ALIASES.get(old)
+            if state in (301, 302, 307, 308) and replacement in NATIVE_TARGETS:
+                routes[old] = {"kind": "redirect", "target": replacement}
+                dispositions[old] = ("301", replacement, "Verified application replacement for a legacy external link")
+            elif state in (301, 302, 307, 308) and target.scheme == "https" and target.hostname in EXTERNAL_REDIRECT_HOSTS:
+                routes[old] = {"kind": "redirect", "target": target.geturl()}
                 dispositions[old] = ("301", target.geturl(), "Existing external service")
             else:
                 unconfirmed.append((old, state))
