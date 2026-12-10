@@ -21,7 +21,7 @@ ORIGIN = "https://www.findandstudy.com"
 SOURCE_HOSTS = {"www.findandstudy.com", "findandstudy.com"}
 USER_AGENT = "FindAndStudy-SiteMigration/1.0 (+https://www.findandstudy.com)"
 HTML_MAX_BYTES = 4_000_000
-ASSET_MAX_BYTES = 24_000_000
+ASSET_MAX_BYTES = 32_000_000
 PRIVATE_PREFIXES = ("/wp-admin", "/wp-login", "/my-account", "/checkout", "/cart", "/sepet")
 FILE_QUERY_EXCLUDE = {"preview", "preview_id", "preview_nonce", "token", "password", "key"}
 

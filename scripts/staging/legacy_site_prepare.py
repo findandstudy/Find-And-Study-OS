@@ -39,8 +39,9 @@ CURATED_ALIASES = {
     "/en/": "/",
     "/find-and-study-study-in-turkiye-guide-ar/": "/ar/study-in-turkiye-guide-ar/",
     "/find-and-study-study-in-turkiye-guide-fr/": "/fr/study-in-turkiye-guide-fr/",
+    "/fr/antalya-bilim-university-fr/": "/fr/antalya-science-university-fr/",
     "/fr/belasian-state-university-fr/": "/fr/belarusian-state-university-fr/",
-    "/how-to-apply/": "/how-to-apply-eng/",
+    "/how-to-apply/": "/apply-now/",
     "/istanbul-gelisim-universitesi-eng/": "/istanbul-gelisim-university-eng/",
     "/izmir-katip-study-eng/": "/izmir-katip-celebi-university-eng/",
     "/search-page/": "/en/programs",
@@ -624,6 +625,7 @@ def build(rows, source_root, output, media_rate, upper):
     routes, dispositions, pages, unconfirmed = {}, {}, {}, []
     images = {BRAND_LOGO}
     all_anchors = {}
+    asset_aliases = {}
     details = {}
     for row in rows:
         old = map_path(row["old_url"])
@@ -651,6 +653,13 @@ def build(rows, source_root, output, media_rate, upper):
             routes[old] = {"kind":"gone"}
             continue
         if not body:
+            if state == 200 and (meta.get("mime", "").startswith("image/")
+                                 or meta.get("mime", "").startswith("application/pdf")):
+                verified_media = safe_media_path(meta.get("final", ""), ORIGIN, excluded)
+                if verified_media and verified_media != old:
+                    asset_aliases[old] = verified_media
+                    images.add(verified_media)
+                    continue
             target = urlsplit(row.get("new_url") or "")
             if state in (301, 302, 307, 308) and target.scheme == "https" and target.hostname in EXTERNAL_REDIRECT_HOSTS:
                 routes[old] = {"kind":"redirect", "target":target.geturl()}
@@ -717,6 +726,13 @@ def build(rows, source_root, output, media_rate, upper):
                 routes[path] = result
             if i % 100 == 0 or i == len(prioritized_images):
                 print(f"Assets {i}/{len(prioritized_images)}", flush=True)
+    for old, target in asset_aliases.items():
+        if assets.get(target, {}).get("file"):
+            routes[old] = {"kind": "redirect", "target": target}
+            dispositions[old] = ("301", target, "Verified WordPress attachment redirect")
+        else:
+            routes[old] = {"kind": "not-found"}
+            dispositions[old] = ("review", "", "Attachment destination could not be restored")
     for path, (status, _target, note) in list(dispositions.items()):
         if status == "asset" and not assets.get(path, {}).get("file"):
             source_status = assets.get(path, {}).get("sourceStatus")
