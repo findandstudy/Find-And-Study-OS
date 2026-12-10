@@ -32,6 +32,29 @@ test("editorial content is bound to the exact kind, entity and locale", () => {
   assert.deepEqual(detailContentSections(null, "en", "/en/contact"), []);
 });
 
+test("archived university prose uses the native chapter and keeps published content first", () => {
+  const published: DetailContent = {
+    ...fixture,
+    kind: "university",
+    sections: [{
+      key: "campus", title: "Published campus", body: "Current campus information.",
+      reviewedOn: "2026-01-01", sources: [{ label: "Source", url: "https://example.org/campus" }],
+    }],
+  };
+  const supplementary = [
+    { key: "campus", title: "Archived campus", body: "Earlier campus information." },
+    { key: "education", title: "Education", body: "The faculty teaches <modern languages>." },
+  ];
+  const sections = detailContentSections(published, "en", "/en/contact", [], supplementary);
+  const navigation = detailContentNavigation(published, { supplementary });
+  const markup = renderToStaticMarkup(React.createElement(React.Fragment, null, ...sections, ...navigation));
+  assert.match(markup, /Current campus information/);
+  assert.doesNotMatch(markup, /Earlier campus information/);
+  assert.match(markup, /data-detail-section="editorial-education"[^>]+is-education is-prose-only/);
+  assert.match(markup, /href="#editorial-education"/);
+  assert.match(markup, /&lt;modern languages&gt;/);
+});
+
 test("public detail binding removes legacy generation and uncertainty caveats", () => {
   const legacy: DetailContent = {
     ...fixture,
@@ -390,7 +413,6 @@ test("public detail presentation retains the approved HTML-reference visual lang
   assert.match(styles, /\.detail-hero-main \{[^}]*grid-template-columns: minmax\(0, 1\.2fr\) 380px/);
   assert.match(styles, /\.detail-section \{ padding-block: 46px/);
   assert.match(styles, /\.detail-program \.detail-section \{ padding-block: 48px/);
-  assert.match(contentSectionsSource, /function isProseOnlySection\(section: DetailContentSection\)/);
   assert.match(contentSectionsSource, /isProseOnlySection\(section\) \? " is-prose-only" : ""/);
   assert.match(styles, /\.public-detail > \.detail-editorial-section\.is-prose-only \{ padding-block: clamp\(24px, 2\.1vw, 30px\); \}/);
   assert.match(styles, /\.detail-editorial-section\.is-prose-only \+ \.detail-editorial-section\.is-prose-only \{ border-top: 1px solid var\(--detail-line-soft\); \}/);

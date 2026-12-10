@@ -333,7 +333,7 @@ function UniversityDetailView({ payload, editorial, profile }: {
           <div className="detail-actions detail-programs-footer-actions"><Link href={`${localePath("/programs")}?universityId=${university.id}`}>{t("countryDetail.viewAllPrograms")} · {payload.meta.programCount}<ArrowUpRight size={17} aria-hidden="true" /></Link></div>
         </div>
       </section>}
-      {detailContentSections(editorial, lang, contactPath, ["hero", "overview"], supplementary)}
+      {detailContentSections(editorial, lang, localePath("/contact"), ["hero", "overview"], supplementary)}
       <DetailMobileActions data-detail-section="mobileActions">{payload && <a href="#programs">{t("catalogDetail.availablePrograms")}</a>}<Link className={payload ? "is-secondary" : undefined} href={contactPath}>{t("countryDetail.talkToAdvisor")}</Link></DetailMobileActions>
     </DetailLayout>
   );
