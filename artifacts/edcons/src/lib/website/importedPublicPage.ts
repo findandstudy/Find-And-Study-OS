@@ -65,6 +65,12 @@ export type ImportedServiceProfile = {
   intro?: string[];
 };
 
+export type ImportedArticleReading = {
+  intro: string;
+  contentsLabel: string;
+  sections: { id: string; title: string }[];
+};
+
 export type ImportedPublicPage = {
   locale: ImportedPageLanguage;
   kind: ArchivedKind | "directory";
@@ -80,6 +86,7 @@ export type ImportedPublicPage = {
   blogIndex?: ImportedBlogIndex;
   articleDirectory?: string;
   service?: ImportedServiceProfile;
+  priorityArticle?: ImportedArticleReading;
   directory?: ImportedDirectoryEntry[];
   originalPath?: string;
   seo?: { issues: ImportedSeoIssue[]; title: string; canonical: string; words: number };
@@ -140,6 +147,20 @@ function readArchiveIntro(value: unknown): string[] | undefined {
   if (!Array.isArray(value) || value.length < 1 || value.length > 3
     || !value.every((line) => typeof line === "string" && line.trim() && line.length <= 1_800)) return undefined;
   return value;
+}
+
+function readArticleReading(value: unknown): ImportedArticleReading | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { intro, contentsLabel, sections } = value as Record<string, unknown>;
+  if (typeof intro !== "string" || intro.length > 1_800 || typeof contentsLabel !== "string"
+    || !contentsLabel.trim() || contentsLabel.length > 60 || !Array.isArray(sections) || sections.length > 40) return undefined;
+  const items = sections.flatMap((section): ImportedArticleReading["sections"] => {
+    if (!section || typeof section.id !== "string" || !/^[\p{L}\p{N}_:.-]{1,120}$/u.test(section.id)
+      || typeof section.title !== "string" || !section.title.trim() || Array.from(section.title).length > 200) return [];
+    return [{ id: section.id, title: section.title }];
+  });
+  if (items.length !== sections.length || new Set(items.map(item => item.id)).size !== items.length) return undefined;
+  return { intro, contentsLabel, sections: items };
 }
 
 function readUniversityProfile(value: unknown, name: string): ImportedUniversityProfile | undefined {
@@ -211,6 +232,8 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
     const slug = data.service?.slug;
     const service = data.kind === "service" && typeof slug === "string" && /^[a-z]+(?:-[a-z]+){0,6}$/.test(slug)
       ? { slug, links: readEditorialLinks(data.service.links, 24), intro: readArchiveIntro(data.service.intro) } : undefined;
+    const priorityArticle = ["guide", "blog", "service", "page"].includes(data.kind)
+      ? readArticleReading(data.priorityArticle) : undefined;
     const directory = data.kind === "directory" ? readDirectory(data.directory) : undefined;
     const seoIssues = readSeoIssues(data.seoIssues);
     const seo = seoIssues && Number.isSafeInteger(data.wordCount) && data.wordCount >= 0 ? {
@@ -232,6 +255,7 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
       blogIndex,
       articleDirectory: isLocalPath(data.articleDirectory) ? data.articleDirectory : undefined,
       service,
+      priorityArticle,
       directory,
       originalPath: isDocumentPath(data.originalPath) ? data.originalPath : undefined,
       seo,

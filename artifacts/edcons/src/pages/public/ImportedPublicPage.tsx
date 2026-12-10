@@ -6,6 +6,7 @@ import { sanitizePublicHtmlContent } from "@/lib/publicHtmlSanitizer";
 import type { ImportedPublicPage as Page } from "@/lib/website/importedPublicPage";
 import { PublicPageHeader } from "./PublicPageHeader";
 import { ImportedPageSeo } from "./ImportedPageSeo";
+import { ImportedPriorityArticle } from "./ImportedPriorityArticle";
 import { ImportedUniversityDetail } from "./UniversityDetail";
 import "./innerPagesVistara.css";
 
@@ -40,6 +41,8 @@ export default function ImportedPublicPage({ page }: { page: Page }) {
     content = <CityDetail routeKey={page.location.catalogueKey} archive={page.location} />;
   } else if (kind === "program" && page.program) {
     content = <ProgramCatalogue archive={page.program} />;
+  } else if (page.priorityArticle) {
+    content = <ImportedPriorityArticle page={page} reading={page.priorityArticle} />;
   } else if (kind === "guide" || kind === "blog") {
     content = <GuideArticle article={{
       title: heading, excerpt: description, body: page.contentHtml, imageUrl: cover?.src, imageAlt: cover?.alt, readTime: null,

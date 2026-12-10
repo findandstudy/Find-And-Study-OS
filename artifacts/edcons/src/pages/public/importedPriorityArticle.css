@@ -1,0 +1,275 @@
+.priority-article {
+  background: #f5f7fb;
+  --priority-ink: #11203d;
+  --priority-muted: #465978;
+  --priority-blue: #143789;
+  --priority-line: #dce5f2;
+  --priority-shadow: 0 12px 36px rgb(18 42 77 / 6%);
+}
+
+.priority-article .public-page-header {
+  min-height: 235px;
+  padding: 46px 24px 52px !important;
+  background-image: linear-gradient(#101828a6, #101828a6), url("/images/about-reference/page-banner.png");
+}
+
+.priority-article .public-page-header h1 {
+  max-width: 28ch !important;
+  font-size: clamp(2rem, 4.25vw, 3.5rem) !important;
+  text-wrap: balance;
+}
+
+.priority-article-grid {
+  display: grid;
+  grid-template-areas: "intro" "content" "related";
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  width: min(820px, calc(100% - 40px));
+  margin-inline: auto;
+  padding-block: clamp(1.5rem, 4vw, 3rem) 4rem;
+}
+
+.priority-article-grid[data-rail="true"] {
+  grid-template-areas: "intro rail" "content rail" "related rail";
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+  width: min(1120px, calc(100% - 40px));
+}
+
+.priority-article-intro,
+.priority-article-content,
+.priority-article-outline,
+.priority-article-related {
+  min-width: 0;
+  border: 1px solid var(--priority-line);
+  border-radius: 1.125rem;
+  background: #fff;
+  box-shadow: var(--priority-shadow);
+}
+
+.priority-article-intro {
+  grid-area: intro;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: clamp(1.15rem, 2.5vw, 1.8rem);
+  background: #edf2fc;
+  color: var(--priority-ink);
+}
+
+.priority-article-intro p {
+  margin: 0;
+  max-width: 62ch;
+  font-size: clamp(1.04rem, 2vw, 1.24rem);
+  font-weight: 550;
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+}
+
+.priority-article-action {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 2.75rem;
+  max-width: 100%;
+  padding-inline: 1.1rem;
+  border-radius: 999px;
+  background: var(--priority-blue);
+  color: #fff;
+  font-weight: 650;
+  text-align: start;
+  white-space: normal;
+}
+
+.priority-article-action:hover {
+  background: #102d74;
+  color: #fff;
+}
+
+.priority-article-action svg { flex: none; }
+
+.priority-article-rail {
+  grid-area: rail;
+  display: flex;
+  flex-direction: column;
+  gap: .95rem;
+  align-self: start;
+  position: sticky;
+  top: 6.25rem;
+  min-width: 0;
+}
+
+.priority-article-cover {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--priority-line);
+  border-radius: 1.125rem;
+  background: #e9effa;
+  box-shadow: var(--priority-shadow);
+}
+
+.priority-article-cover img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 8 / 5;
+  object-fit: cover;
+}
+
+.priority-article-outline > summary {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  cursor: pointer;
+  color: var(--priority-ink);
+  padding: .95rem 1rem;
+  font-weight: 700;
+  list-style: none;
+}
+
+.priority-article-outline summary::-webkit-details-marker { display: none; }
+.priority-article-outline summary > svg:first-child { color: var(--priority-blue); }
+.priority-article-chevron { margin-inline-start: auto; }
+.priority-article-outline[open] .priority-article-chevron { transform: rotate(180deg); }
+
+.priority-article-outline nav {
+  max-height: min(42svh, 23rem);
+  margin: 0 .65rem .7rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.priority-article-outline ul,
+.priority-article-related ul {
+  display: grid;
+  gap: .16rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.priority-article-outline a,
+.priority-article-related a {
+  display: block;
+  padding: .5rem .65rem;
+  border-radius: .5rem;
+  color: var(--priority-muted);
+  font-size: .9rem;
+  font-weight: 550;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.priority-article-outline a:hover,
+.priority-article-related a:hover {
+  background: #edf2fc;
+  color: var(--priority-blue);
+}
+
+.priority-article-content {
+  grid-area: content;
+  padding: clamp(1.2rem, 3.6vw, 2.75rem);
+}
+
+.priority-article-content .guide-html {
+  color: var(--priority-ink);
+  line-height: 1.72;
+}
+
+.priority-article-content .guide-html :is(h2, h3, h4) {
+  color: var(--priority-ink);
+  line-height: 1.24;
+  text-wrap: pretty;
+}
+
+.priority-article-content .guide-html h2 {
+  margin-top: 2rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--priority-line);
+}
+
+.priority-article-content .guide-html > :is(h2, h3, h4):first-child,
+.priority-article-content .guide-html #guide-section-1 {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.priority-article-content .guide-html :is([id], summary) {
+  scroll-margin-top: 6.75rem;
+}
+
+.priority-article-content .guide-html :is(h2, h3, h4):target {
+  color: var(--priority-blue);
+}
+
+.priority-article-content .guide-html img {
+  max-width: 100%;
+  height: auto;
+  border-radius: .75rem;
+}
+
+.priority-article-faq {
+  margin-block: .75rem;
+  padding: .8rem 1rem;
+  border: 1px solid var(--priority-line);
+  border-radius: .75rem;
+}
+
+.priority-article-faq > summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.priority-article-related {
+  grid-area: related;
+  padding: 1.15rem;
+}
+
+.priority-article-related h2 {
+  margin: 0 0 .65rem;
+  color: var(--priority-ink);
+  font-weight: 750;
+}
+
+.priority-article-related ul {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: .35rem;
+}
+
+.priority-article-related a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+
+.priority-article :is(a, summary):focus-visible {
+  outline: 2px solid var(--priority-blue);
+  outline-offset: 2px;
+}
+
+@media (max-width: 767px) {
+  .priority-article .public-page-header {
+    min-height: 180px;
+    padding: 30px 18px 36px !important;
+  }
+
+  .priority-article-grid,
+  .priority-article-grid[data-rail="true"] {
+    display: flex;
+    flex-direction: column;
+    gap: .85rem;
+    width: calc(100% - 28px);
+  }
+
+  .priority-article-rail {
+    position: static;
+    align-self: stretch;
+  }
+
+  .priority-article-cover img {
+    max-height: 200px;
+    object-position: center;
+  }
+}

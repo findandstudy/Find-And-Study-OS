@@ -23,6 +23,7 @@ from legacy_site_verify import NATIVE_LINKS, STAGING, retrieve
 from legacy_university_profiles import CATALOGUE_KEY, match_universities, profile_text, recover_overview
 from legacy_catalogue_profiles import catalogue_copy, catalogue_scope, read_location_keys
 from legacy_editorial_profiles import clean_editorial_body, editorial_metadata
+from legacy_priority_editorial import prepare_priority_article, select_priority_articles
 
 
 NONCE = "__FAS_LEGACY_PAGE_NONCE__"
@@ -131,7 +132,7 @@ def read_edits(addresses: set[str]) -> dict:
 def compose_page(template, original, path: str, kind: str, languages: ImportedPageLanguages, assets: dict,
                  edit: dict,
                  catalogue_key: str | None = None, catalogue_scope_fields: dict | None = None,
-                 editorial: dict | None = None):
+                 editorial: dict | None = None, priority_article: bool = False):
     old = original.getroot()
     heading = old.xpath("string(//main//h1)").strip()
     original_canonical = old.xpath('string(//link[@rel="canonical"]/@href)')
@@ -230,6 +231,9 @@ def compose_page(template, original, path: str, kind: str, languages: ImportedPa
             listing = add(content, "ul")
             for label, href in edit["links"]:
                 add(add(listing, "li"), "a", label, href=href)
+    reading = None
+    if priority_article:
+        reading, action = prepare_priority_article(content, target, kind, locale, description, action)
     body_html = html.tostring(content, encoding="unicode", method="html", with_tail=False)
     if len(body_html.encode("utf-16-le")) > 400_000 or NONCE in body_html:
         raise ValueError(f"Source content exceeds public CMS safety bounds: {path}")
@@ -275,6 +279,30 @@ def compose_page(template, original, path: str, kind: str, languages: ImportedPa
                 if topic["body"]:
                     add(archive, "p", topic["body"])
         cover = action = None
+    elif reading:
+        shell = add(main, "div", **{"class": "priority-article"})
+        hero = add(shell, "section", **{"class": "public-page-header"})
+        add(hero, "h1", heading)
+        topics = reading["sections"]
+        has_rail = bool(cover or len(topics) > 1)
+        stage = add(shell, "div", **{"class": "priority-article-grid", "data-rail": str(has_rail).lower()})
+        intro = add(stage, "div", **{"class": "priority-article-intro"})
+        if reading["intro"]:
+            add(intro, "p", reading["intro"])
+        if action:
+            add(intro, "a", action["label"], href=action["href"], **{"class": "priority-article-action"})
+        if has_rail:
+            rail = add(stage, "aside", **{"class": "priority-article-rail"})
+            if len(topics) > 1:
+                outline = add(rail, "details", open="", **{"class": "priority-article-outline"})
+                add(outline, "summary", reading["contentsLabel"])
+                listing = add(add(outline, "nav", **{"aria-label": reading["contentsLabel"]}), "ul")
+                for topic in topics:
+                    add(add(listing, "li"), "a", topic["title"], href="#" + topic["id"])
+            if cover:
+                figure = add(rail, "figure", **{"class": "priority-article-cover"})
+                add(figure, "img", **cover)
+        article = add(stage, "article", **{"class": "priority-article-content"})
     else:
         shell = add(main, "div", **{"class": "inner-guide-page"})
         hero = add(shell, "section", **{"class": "public-page-header"})
@@ -291,7 +319,7 @@ def compose_page(template, original, path: str, kind: str, languages: ImportedPa
         content.set("data-imported-content", "")
         content.set("class", "guide-html prose prose-slate max-w-none break-words")
         article.append(content)
-        if action:
+        if action and not reading:
             add(add(article, "p"), "a", action["label"], href=action["href"])
 
     payload = {"version": 1, "path": target, "kind": kind, "locale": locale, "description": description,
@@ -302,6 +330,8 @@ def compose_page(template, original, path: str, kind: str, languages: ImportedPa
         payload["university"] = university
     if catalogue is not None:
         payload["catalogue"] = catalogue
+    if reading:
+        payload["priorityArticle"] = reading
     if editorial:
         payload.update((key, value) for key, value in editorial.items() if key not in {"kind", "heading", "displayLocale"})
     return document, payload, RenderedPageSeo.read(document, target, language_review)
@@ -346,7 +376,7 @@ def inventory_types(inventory: Path) -> dict:
 
 
 def build(source: Path, dist: Path, inventory: Path, output: Path, university_matches: Path | None = None,
-          location_keys: Path | None = None, address_audit: Path | None = None):
+          location_keys: Path | None = None, address_audit: Path | None = None, priority_editorials: int = 0):
     source_routes = load_manifest(source)
     pages = {path: route for path, route in source_routes["routes"].items() if route["kind"] == "page"}
     assets = {path: route for path, route in source_routes["routes"].items() if route["kind"] == "asset"}
@@ -355,6 +385,13 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
     inventory_by_path = {map_path(urlsplit(row["old_url"]).path): row for row in read_inventory(inventory)}
     types = {path: row["type"] for path, row in inventory_by_path.items()}
     editorials = editorial_metadata(source, pages, types)
+    scopes = {path: catalogue_scope(path, types.get(path, "")) for path in pages}
+    kinds = {
+        path: scope[0] if scope else editorials[path]["kind"] if path in editorials
+        else "page" if "kampus-elcisi" in path else THEMES.get(types.get(path, ""), "page")
+        for path, scope in scopes.items()
+    }
+    priority_pages = select_priority_articles(kinds, inventory_by_path, priority_editorials)
     sources = {}
     for path, route in pages.items():
         document = parse(source / route["file"])
@@ -386,11 +423,9 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
     pending = {}
     rendered_seo = {}
     for path, route in pages.items():
-        # The ambassador initiative is an outreach page in the old inventory.
-        category = types.get(path, "")
-        scope = catalogue_scope(path, category)
+        scope = scopes[path]
         editorial = editorials.get(path)
-        kind = scope[0] if scope else editorial["kind"] if editorial else "page" if "kampus-elcisi" in path else THEMES.get(category, "page")
+        kind = kinds[path]
         fields = None
         if scope:
             if kind == "program":
@@ -402,7 +437,8 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
         original = parse(source / route["file"])
         target = paths[path]
         document, payload, signals = compose_page(template, original, path, kind, languages, assets,
-                                                  edits.get(target, {}), matches.get(path), fields, editorial)
+                                                  edits.get(target, {}), matches.get(path), fields, editorial,
+                                                  priority_article=path in priority_pages)
         pending[path] = (document, payload)
         rendered_seo[path] = signals
 
@@ -447,6 +483,7 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
     manifest = {"version": source_routes["version"], "inventoryCount": source_routes["inventoryCount"], "routes": routes}
     (output / "routes.json").write_text(json.dumps(manifest, separators=(",", ":")), encoding="utf-8")
     print(json.dumps({"pages": sum(counts.values()), "templates": counts, "assets": len(assets),
+                      "priorityEditorials": len(priority_pages),
                       "universityCatalogueMatches": len(matches), "redirects": len(renames),
                       "addressConflicts": sorted(blocked), "seoIssues": issue_counts,
                       "seoReviewPages": sum(bool(entry["seoIssues"]) for entry in entries)}))
@@ -505,6 +542,7 @@ if __name__ == "__main__":
     compile_command.add_argument("--university-matches", type=Path)
     compile_command.add_argument("--location-keys", type=Path)
     compile_command.add_argument("--address-audit", type=Path)
+    compile_command.add_argument("--priority-editorials", type=int, default=0)
     locations_command = sub.add_parser("location-keys")
     locations_command.add_argument("output", type=Path)
     match_command = sub.add_parser("match-universities")
@@ -518,7 +556,7 @@ if __name__ == "__main__":
     options = parser.parse_args()
     if options.command == "build":
         build(options.source, options.dist, options.inventory, options.output, options.university_matches,
-              options.location_keys, options.address_audit)
+              options.location_keys, options.address_audit, options.priority_editorials)
     elif options.command == "location-keys":
         keys = read_location_keys()
         options.output.write_text(json.dumps(keys, separators=(",", ":")), encoding="utf-8")
