@@ -15,9 +15,9 @@ from urllib.parse import urlsplit
 from lxml import html
 
 from legacy_site_additions import available_page, load_manifest
-from legacy_site_capture import RateLimit, read_inventory
-from legacy_site_prepare import LANGUAGES, ORIGIN, map_path, seal
-from legacy_site_verify import retrieve
+from legacy_site_capture import RateLimit, priority, read_inventory
+from legacy_site_prepare import LANGUAGES, ORIGIN, clean, map_path, seal
+from legacy_site_verify import STAGING, retrieve
 from legacy_university_profiles import CATALOGUE_KEY, match_universities, profile_text
 from legacy_catalogue_profiles import catalogue_copy, catalogue_scope, read_location_keys
 from legacy_editorial_profiles import clean_editorial_body, editorial_metadata
@@ -28,6 +28,7 @@ ASSET = re.compile(r"/assets/[A-Za-z0-9_.-]+\.(?:js|css)\Z")
 MEDIA = re.compile(r"/legacy-site/media/[a-f0-9]{64}\Z")
 THEMES = {"Üniversite": "university", "Program": "guide", "Rehber": "guide",
           "Sınav": "guide", "Blog": "guide", "Haber": "guide"}
+DIRECTORY_PATHS = {locale: f"/{locale}/study-resources/" for locale in ("en", "tr")}
 
 
 def parse(file: Path):
@@ -215,6 +216,34 @@ def json_for_html(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
 
 
+def compose_directory(template, locale: str, entries: list[dict]) -> bytes:
+    path = DIRECTORY_PATHS[locale]
+    heading, description = {
+        "en": ("New Pages", "Find pages added to staging by title, original URL, page type or language."),
+        "tr": ("Yeni Sayfalar", "Staging’e eklenen sayfaları başlık, eski adres, sayfa türü veya dile göre bulun."),
+    }[locale]
+    document = deepcopy(template)
+    document.set("lang", locale)
+    document.set("dir", "ltr")
+    head = document.find("head")
+    add(head, "title", f"{heading} | Find & Study")
+    add(head, "meta", name="description", content=description)
+    add(head, "link", rel="canonical", href=STAGING + path)
+    root = document.xpath('//*[@id="root"]')[0]
+    root.set("data-public-render-shell-root", "true")
+    main = add(root, "main", id="main-content", **{"class": "detail-wrap detail-section"})
+    add(main, "h1", heading)
+    fallback = add(main, "div", **{"data-imported-content": ""})
+    listing = add(fallback, "ul")
+    for entry in entries[:24]:
+        add(add(listing, "li"), "a", entry["title"], href=entry["path"])
+    payload = {"version": 1, "path": path, "kind": "directory", "locale": locale, "description": description,
+               "alternates": DIRECTORY_PATHS, "directory": entries}
+    add(document.find("body"), "script", json_for_html(payload),
+        id="staging-imported-page", type="application/json", nonce=NONCE)
+    return html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>")
+
+
 def inventory_types(inventory: Path) -> dict:
     return {map_path(urlsplit(row["old_url"]).path): row["type"] for row in read_inventory(inventory)}
 
@@ -226,7 +255,8 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
     assets = {path: route for path, route in source_routes["routes"].items() if route["kind"] == "asset"}
     if not pages or not all(available_page(path) for path in pages):
         raise ValueError("Already verified staging additions are required")
-    types = inventory_types(inventory)
+    inventory_by_path = {map_path(urlsplit(row["old_url"]).path): row for row in read_inventory(inventory)}
+    types = {path: row["type"] for path, row in inventory_by_path.items()}
     editorials = editorial_metadata(source, pages, types)
     matches = json.loads(university_matches.read_text(encoding="utf-8")) if university_matches else {}
     locations = json.loads(location_keys.read_text(encoding="utf-8")) if location_keys else {}
@@ -241,6 +271,7 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
 
     counts = Counter()
     routes = dict(assets)
+    entries = []
     for path, route in pages.items():
         # The ambassador initiative is an outreach page in the old inventory.
         category = types.get(path, "")
@@ -255,10 +286,22 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
                 fields = {"catalogueKey": locations[scope[1]]}
             else:
                 raise ValueError(f"Verified catalogue location required for {path}")
-        data = compose_page(template, parse(source / route["file"]), path, kind, pages.keys(), assets,
+        original = parse(source / route["file"])
+        data = compose_page(template, original, path, kind, pages.keys(), assets,
                             matches.get(path), fields, editorial)
         routes[path] = {**route, "file": seal(output, "pages", "html", data)}
         counts[kind] += 1
+        title = (editorial or {}).get("heading") or original.xpath("string(//main//h1)")
+        locale = (editorial or {}).get("displayLocale") or original.getroot().get("lang")
+        entries.append({"path": path, "title": clean(title, 200), "kind": kind, "locale": locale})
+
+    entries.sort(key=lambda entry: (priority(inventory_by_path.get(entry["path"], {})), entry["path"]), reverse=True)
+    for locale, path in DIRECTORY_PATHS.items():
+        if path in routes or not available_page(path):
+            raise ValueError(f"Staging directory route is unavailable: {path}")
+        data = compose_directory(template, locale, entries)
+        routes[path] = {"kind": "page", "type": "text/html", "file": seal(output, "pages", "html", data)}
+        counts["directory"] += 1
     (output / "media").mkdir()
     for route in assets.values():
         file = Path(route["file"])

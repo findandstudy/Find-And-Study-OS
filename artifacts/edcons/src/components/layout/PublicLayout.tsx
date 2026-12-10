@@ -12,7 +12,7 @@ import { prefetchPublicDetailForLanguage } from "@/pages/public/publicDetailQuer
 import { CountryFlag } from "@/components/CountryFlag";
 import { CookieBanner } from "@/components/CookieBanner";
 import { STUDENT_SERVICES, serviceCopy, servicePath } from "@/lib/website/studentServices";
-import type { ImportedPageLanguage, ImportedPageLanguages } from "@/lib/website/importedPublicPage";
+import { isStagingPublicSite, type ImportedPageLanguage, type ImportedPageLanguages } from "@/lib/website/importedPublicPage";
 
 function languageOption(code: ImportedPageLanguage) {
   return code === "az"
@@ -72,6 +72,10 @@ export function PublicLayout({ children, pageLanguages, pageLanguage }: {
     : SUPPORTED_LANGUAGES;
 
   const serviceLocale = lang === 'tr' ? 'tr' : 'en';
+  const stagingDirectory = isStagingPublicSite() ? {
+    href: `/${serviceLocale}/study-resources/`,
+    label: serviceLocale === "tr" ? "Yeni Sayfalar" : "New Pages",
+  } : null;
   const navLinks: {href:string;label:string;children?:{href:string;label:string}[]}[] = [
     { href: localePath("/"), label: t("nav.home") },
     { href: localePath("/about"), label: t("nav.about") },
@@ -183,6 +187,12 @@ export function PublicLayout({ children, pageLanguages, pageLanguage }: {
                 {link.label}
               </Link>
             ))}
+            {stagingDirectory && (
+              <a href={stagingDirectory.href} aria-current={publicPath === stagingDirectory.href ? "page" : undefined}
+                className="whitespace-nowrap hover:text-primary transition-colors aria-[current=page]:text-primary">
+                {stagingDirectory.label}
+              </a>
+            )}
           </nav>
 
           <div className="flex shrink-0 items-center gap-2">
@@ -246,6 +256,12 @@ export function PublicLayout({ children, pageLanguages, pageLanguage }: {
                 {link.children && <div className="ms-4 border-s ps-2 flex flex-col">{link.children.map(child=><Link key={child.href} href={child.href} className="px-4 py-2 text-sm text-muted-foreground hover:text-primary" onClick={()=>setMobileOpen(false)}>{child.label}</Link>)}</div>}
                 </div>
               ))}
+              {stagingDirectory && (
+                <a href={stagingDirectory.href} aria-current={publicPath === stagingDirectory.href ? "page" : undefined}
+                  className="px-4 py-3 rounded-lg hover:bg-secondary/80 text-foreground font-medium transition-colors aria-[current=page]:text-primary">
+                  {stagingDirectory.label}
+                </a>
+              )}
               <div className="border-t mt-2 pt-2">
                 <p className="px-4 py-2 text-xs text-muted-foreground font-semibold uppercase tracking-wider">
                   {t("nav.home") === "Home" ? translateUi(uiLanguage, "Language") : ""}

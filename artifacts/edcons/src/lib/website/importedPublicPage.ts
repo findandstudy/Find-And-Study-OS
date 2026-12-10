@@ -3,6 +3,19 @@ import { isValidLanguage, type Language } from "@/lib/i18n/index";
 export type ImportedPageLanguage = Language | "az";
 export type ImportedPageLanguages = Partial<Record<ImportedPageLanguage, string>>;
 
+const archivedKinds = ["university", "program", "destination", "city", "blog", "blog-index", "guide", "service", "page"] as const;
+type ArchivedKind = (typeof archivedKinds)[number];
+export type ImportedDirectoryEntry = {
+  path: string;
+  title: string;
+  locale: ImportedPageLanguage;
+  kind: ArchivedKind;
+};
+
+export function isStagingPublicSite() {
+  return typeof window !== "undefined" && window.location.hostname === "staging.findandstudy.com";
+}
+
 export type ImportedUniversityProfile = {
   name: string;
   overview: string[];
@@ -44,7 +57,7 @@ export type ImportedServiceProfile = {
 
 export type ImportedPublicPage = {
   locale: ImportedPageLanguage;
-  kind: "university" | "program" | "destination" | "city" | "blog" | "blog-index" | "guide" | "service" | "page";
+  kind: ArchivedKind | "directory";
   heading: string;
   description: string;
   contentHtml: string;
@@ -57,6 +70,7 @@ export type ImportedPublicPage = {
   blogIndex?: ImportedBlogIndex;
   articleDirectory?: string;
   service?: ImportedServiceProfile;
+  directory?: ImportedDirectoryEntry[];
 };
 
 function isPageLanguage(locale: unknown): locale is ImportedPageLanguage {
@@ -68,6 +82,20 @@ function isLocalPath(value: unknown): value is string {
 }
 
 const archivedMedia = /^\/legacy-site\/media\/[a-f0-9]{64}$/;
+
+function readDirectory(value: unknown): ImportedDirectoryEntry[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 5_000) return undefined;
+  const seen = new Set<string>();
+  const entries: ImportedDirectoryEntry[] = [];
+  for (const entry of value) {
+    if (!entry || !isLocalPath(entry.path) || entry.path.length > 4_096 || /[?#]/.test(entry.path)
+      || seen.has(entry.path) || !archivedKinds.includes(entry.kind) || !isPageLanguage(entry.locale)
+      || typeof entry.title !== "string" || !entry.title.trim() || Array.from(entry.title).length > 200) return undefined;
+    seen.add(entry.path);
+    entries.push({ kind: entry.kind, title: entry.title, locale: entry.locale, path: entry.path });
+  }
+  return entries;
+}
 
 function readEditorialLinks(value: unknown, limit: number): ImportedEditorialLink[] {
   if (!Array.isArray(value) || value.length > limit) return [];
@@ -112,7 +140,7 @@ function readCatalogueCopy(value: Record<string, unknown>, title: string): Impor
 }
 
 export function readImportedPublicPage(): ImportedPublicPage | null {
-  if (typeof window === "undefined" || window.location.hostname !== "staging.findandstudy.com") return null;
+  if (!isStagingPublicSite()) return null;
   const marker = document.getElementById("staging-imported-page");
   const main = document.querySelector("#root [data-imported-content]");
   const heading = document.querySelector("#root h1")?.textContent?.trim();
@@ -122,7 +150,7 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
     const data = JSON.parse(marker.textContent);
     const path = window.location.pathname.split("/").map(part => encodeURIComponent(decodeURIComponent(part))).join("/");
     if (data?.version !== 1 || data.path !== path || !isPageLanguage(data.locale)
-      || !["university", "program", "destination", "city", "blog", "blog-index", "guide", "service", "page"].includes(data.kind)
+      || (data.kind !== "directory" && !archivedKinds.includes(data.kind))
       || typeof data.description !== "string") return null;
 
     const alternates: ImportedPageLanguages = {};
@@ -149,6 +177,7 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
     const slug = data.service?.slug;
     const service = data.kind === "service" && typeof slug === "string" && /^[a-z]+(?:-[a-z]+){0,6}$/.test(slug)
       ? { slug, links: readEditorialLinks(data.service.links, 24) } : undefined;
+    const directory = data.kind === "directory" ? readDirectory(data.directory) : undefined;
     return {
       locale: isPageLanguage(data.displayLocale) ? data.displayLocale : data.locale,
       kind: data.kind,
@@ -164,6 +193,7 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
       blogIndex,
       articleDirectory: isLocalPath(data.articleDirectory) ? data.articleDirectory : undefined,
       service,
+      directory,
     };
   } catch {
     return null;

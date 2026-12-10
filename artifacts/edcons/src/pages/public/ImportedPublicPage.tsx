@@ -14,6 +14,7 @@ const ProgramCatalogue = lazy(() => import("./Programs").then(module => ({ defau
 const GuideArticle = lazy(() => import("./GuideDetail").then(module => ({ default: module.GuideArticle })));
 const BlogDirectory = lazy(() => import("./Blog").then(module => ({ default: module.BlogDirectory })));
 const ImportedServicePage = lazy(() => import("./ImportedServicePage"));
+const ImportedPageDirectory = lazy(() => import("./ImportedPageDirectory"));
 
 export default function ImportedPublicPage({ page }: { page: Page }) {
   const { kind, heading, description, cover, action } = page;
@@ -28,7 +29,9 @@ export default function ImportedPublicPage({ page }: { page: Page }) {
   }, []);
 
   let content;
-  if (kind === "university") {
+  if (kind === "directory" && page.directory) {
+    content = <ImportedPageDirectory page={page} entries={page.directory} />;
+  } else if (kind === "university") {
     content = <ImportedUniversityDetail profile={page.university ?? { name: heading, overview: [description].filter(Boolean) }} />;
   } else if (kind === "destination" && page.location) {
     content = <CountryDetail slug={page.location.catalogueKey} archive={page.location} />;
