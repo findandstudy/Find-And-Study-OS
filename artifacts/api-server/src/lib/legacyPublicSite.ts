@@ -1,6 +1,9 @@
 import express, { type RequestHandler } from "express";
+import { randomBytes } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
+import { publicCatalogCsp } from "./publicCatalogRenderContract";
 
 type FileRoute = { kind: "page" | "asset" | "sitemap" | "style"; file: string; type: string };
 type Route = FileRoute | { kind: "redirect"; target: string } | { kind: "gone" } | { kind: "not-found" };
@@ -103,7 +106,8 @@ export function createLegacyPublicSite(options: {
   robotsMode: string;
 }): RequestHandler {
   if (!options.directory) return (_req, _res, next) => next();
-  const additionsOnly = options.mode === "staging-additions";
+  const themed = options.mode === "staging-themed-additions";
+  const additionsOnly = options.mode === "staging-additions" || themed;
   const staged = options.mode === "staging" || additionsOnly;
   const published = options.mode === "published" && options.robotsMode === "published";
   if (!staged && !published) throw new Error("legacy snapshot activation mode was not explicitly authorized");
@@ -143,6 +147,20 @@ export function createLegacyPublicSite(options: {
       const target = !route.target.startsWith("https://") && tracking.size > 0
         ? route.target + "?" + tracking : route.target;
       res.redirect(301, target);
+      return;
+    }
+    if (themed && route.kind === "page") {
+      void readFile(route.file, "utf8").then((html) => {
+        if (!html.includes('id="staging-imported-page"') || !html.includes('nonce="__FAS_LEGACY_PAGE_NONCE__"')) {
+          throw new Error("invalid themed staging page");
+        }
+        const nonce = randomBytes(18).toString("base64");
+        res.set("Content-Security-Policy", publicCatalogCsp(nonce)).type(route.type)
+          .send(html.replaceAll("__FAS_LEGACY_PAGE_NONCE__", nonce));
+      }).catch((error) => {
+        if (!res.headersSent) res.status(503).type("text/plain").send("Content temporarily unavailable");
+        else if (!res.writableEnded) next(error);
+      });
       return;
     }
     if (route.kind === "page" || route.type === "image/svg+xml" || route.type === "application/pdf") {

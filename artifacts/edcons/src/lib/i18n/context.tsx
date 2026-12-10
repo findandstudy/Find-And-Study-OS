@@ -115,9 +115,14 @@ function resolveInitialLang(): Language {
   return detectBrowserLanguage();
 }
 
-export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Language>(resolveInitialLang);
-  const criticalPublic = typeof window !== "undefined" && isCriticalPublicPath(window.location.pathname);
+export function I18nProvider({ children, initialLanguage, documentLanguage }: {
+  children: ReactNode;
+  initialLanguage?: Language;
+  documentLanguage?: string;
+}) {
+  const [lang, setLangState] = useState<Language>(() => initialLanguage ?? resolveInitialLang());
+  const criticalPublic = initialLanguage !== undefined
+    || (typeof window !== "undefined" && isCriticalPublicPath(window.location.pathname));
   // Translations are lazy-loaded per language (bundle-size optimization).
   // `ready` gates the FIRST render only: children mount after the active
   // language's dictionary is in the cache, so t() never shows raw keys.
@@ -205,8 +210,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const isRTL = RTL_LANGUAGES.includes(lang);
     document.documentElement.dir = isRTL ? "rtl" : "ltr";
-    document.documentElement.lang = lang;
-  }, [lang]);
+    document.documentElement.lang = documentLanguage ?? lang;
+  }, [documentLanguage, lang]);
 
   const t = useCallback(
     (key: string, params?: Record<string, string | number>) => getTranslation(lang, key, params),

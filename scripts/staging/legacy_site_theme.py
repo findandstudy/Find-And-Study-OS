@@ -1,0 +1,250 @@
+"""Use the built staging site shell for the already verified additions."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+from urllib.parse import urlsplit
+
+from lxml import html
+
+from legacy_site_additions import available_page, load_manifest
+from legacy_site_capture import RateLimit, read_inventory
+from legacy_site_prepare import LANGUAGES, ORIGIN, map_path, seal
+from legacy_site_verify import retrieve
+
+
+NONCE = "__FAS_LEGACY_PAGE_NONCE__"
+ASSET = re.compile(r"/assets/[A-Za-z0-9_.-]+\.(?:js|css)\Z")
+MEDIA = re.compile(r"/legacy-site/media/[a-f0-9]{64}\Z")
+THEMES = {"Üniversite": "university", "Program": "program", "Rehber": "guide",
+          "Sınav": "guide", "Blog": "guide", "Haber": "guide"}
+
+
+def parse(file: Path):
+    return html.parse(str(file), parser=html.HTMLParser(encoding="utf-8", no_network=True))
+
+
+def add(parent, tag, text=None, **attributes):
+    child = html.Element(tag, attrib=attributes)
+    child.text = text
+    parent.append(child)
+    return child
+
+
+def native_shell(dist: Path):
+    document = parse(dist / "index.html").getroot()
+    head = document.find("head")
+    if head is None or len(document.xpath('//*[@id="root"]')) != 1:
+        raise ValueError("Unexpected staging frontend shell")
+    module = document.xpath('//script[@type="module"]/@src')
+    if len(module) != 1 or not ASSET.fullmatch(module[0]) or not (dist / module[0][1:]).is_file():
+        raise ValueError("Staging application bundle is missing")
+
+    # Include the imported page's existing template styles in the HTML fallback.
+    build = json.loads((dist / ".vite" / "manifest.json").read_text(encoding="utf-8"))
+    stylesheet_paths = set(document.xpath('//link[@rel="stylesheet"]/@href'))
+    visited = set()
+
+    def collect(entry):
+        if entry in visited:
+            return
+        visited.add(entry)
+        item = build[entry]
+        stylesheet_paths.update("/" + path for path in item.get("css", []))
+        for dependency in item.get("imports", []):
+            collect(dependency)
+
+    collect("src/pages/public/ImportedPublicPage.tsx")
+    for path in sorted(stylesheet_paths):
+        if not ASSET.fullmatch(path) or not (dist / path[1:]).is_file():
+            raise ValueError(f"Staging stylesheet is missing: {path}")
+        if not head.xpath('link[@rel="stylesheet" and @href=$path]', path=path):
+            add(head, "link", rel="stylesheet", href=path)
+
+    for node in list(head):
+        name, prop, rel = node.get("name", ""), node.get("property", ""), node.get("rel", "")
+        if (node.tag == "title" or rel in {"canonical", "alternate"} or prop.startswith("og:")
+                or name.startswith("twitter:") or name in {"description", "robots"}):
+            head.remove(node)
+    add(head, "meta", name="robots", content="noindex, nofollow, noarchive")
+    add(head, "meta", name="csp-nonce", content=NONCE)
+    for script in document.xpath("//script"):
+        script.set("nonce", NONCE)
+    return document
+
+
+def compose_page(template, original, path: str, kind: str, paths: set[str], assets: dict) -> bytes:
+    old = original.getroot()
+    heading = old.xpath("string(//main//h1)").strip()
+    canonical = old.xpath('string(//link[@rel="canonical"]/@href)')
+    locale = old.get("lang")
+    body_nodes = old.xpath('//main/div[@class="content"]')
+    if not heading or canonical != ORIGIN + path or locale not in LANGUAGES or len(body_nodes) != 1:
+        raise ValueError(f"Missing source metadata or content: {path}")
+
+    document = deepcopy(template)
+    document.set("lang", locale)
+    document.set("dir", old.get("dir", "ltr"))
+    head = document.find("head")
+    for node in old.xpath('//head/title | //head/meta[@name="description"] | //head/meta[starts-with(@name,"twitter:")]'
+                          ' | //head/meta[starts-with(@property,"og:")] | //head/link[@rel="canonical"]'):
+        head.append(deepcopy(node))
+    alternates = {}
+    for node in old.xpath('//head/link[@rel="alternate"][@hreflang][@href]'):
+        dest = urlsplit(node.get("href"))
+        if f"{dest.scheme}://{dest.netloc}" != ORIGIN or dest.path not in paths:
+            raise ValueError(f"Invalid language counterpart: {path}")
+        head.append(deepcopy(node))
+        if node.get("hreflang") in LANGUAGES:
+            alternates[node.get("hreflang")] = dest.path
+    for schema in old.xpath('//head/script[@type="application/ld+json"]'):
+        node = add(head, "script", json_for_html(json.loads(schema.text)), type="application/ld+json", nonce=NONCE)
+        node.set("data-public-json-ld", "staging-import")
+
+    description = old.xpath('string(//head/meta[@name="description"]/@content)')
+    content = body_nodes[0]
+    action = None
+    for footer in content.xpath('./p[@class="foot-action"]'):
+        href = footer.xpath("string(./a/@href)")
+        if href.startswith("/") and not href.startswith("//"):
+            action = {"href": href, "label": footer.text_content().strip()}
+        content.remove(footer)
+    body_html = html.tostring(content, encoding="unicode", method="html", with_tail=False)
+    if len(body_html.encode("utf-16-le")) > 400_000 or NONCE in body_html:
+        raise ValueError(f"Source content exceeds public CMS safety bounds: {path}")
+    media = old.xpath('//img[@class="hero-photo"]')
+    cover = {"src": media[0].get("src"), "alt": media[0].get("alt", "")} if media else None
+    for image in old.xpath("//main//img[@src]"):
+        src = image.get("src")
+        if not MEDIA.fullmatch(src) or src not in assets:
+            raise ValueError(f"Image is outside the verified staging assets: {path}: {src}")
+
+    root = document.xpath('//*[@id="root"]')[0]
+    root.set("data-public-render-shell-root", "true")
+    main = add(root, "main", id="main-content")
+    if kind in {"university", "program"}:
+        shell = add(main, "div", **{"class": f"public-detail detail-{kind}"})
+        hero = add(shell, "section", **{"class": "detail-hero"})
+        wrap = add(hero, "div", **{"class": "detail-wrap detail-hero-main"})
+        title = add(wrap, "div", **{"class": "detail-hero-content"})
+        add(title, "h1", heading)
+        if description:
+            add(title, "p", description, **{"class": "detail-hero-lead"})
+        if cover:
+            add(wrap, "img", **cover, **{"class": "w-full rounded-2xl"})
+        article = add(add(shell, "section", **{"class": "detail-section"}), "article", **{"class": "detail-wrap"})
+    else:
+        shell = add(main, "div", **{"class": "inner-guide-page"})
+        hero = add(shell, "section", **{"class": "public-page-header"})
+        add(hero, "h1", heading)
+        stage = add(shell, "div", **{"class": "inner-guide-stage"})
+        if cover:
+            figure = add(stage, "figure", **{"class": "inner-guide-cover"})
+            add(figure, "img", **cover)
+        article = add(stage, "article", **{"class": "inner-guide-article"})
+        if description:
+            add(article, "p", description, **{"class": "inner-guide-lead"})
+
+    content.set("data-imported-content", "")
+    content.set("class", "guide-html prose prose-slate max-w-none break-words")
+    article.append(content)
+    if action:
+        add(add(article, "p"), "a", action["label"], href=action["href"])
+
+    payload = {"version": 1, "path": path, "kind": kind, "locale": locale, "description": description,
+               "alternates": alternates, "cover": cover, "action": action}
+    add(document.find("body"), "script", json_for_html(payload),
+        id="staging-imported-page", type="application/json", nonce=NONCE)
+    return html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>")
+
+
+def json_for_html(value) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+
+
+def build(source: Path, dist: Path, inventory: Path, output: Path):
+    source_routes = load_manifest(source)
+    pages = {path: route for path, route in source_routes["routes"].items() if route["kind"] == "page"}
+    assets = {path: route for path, route in source_routes["routes"].items() if route["kind"] == "asset"}
+    if not pages or not all(available_page(path) for path in pages):
+        raise ValueError("Already verified staging additions are required")
+    types = {map_path(urlsplit(row["old_url"]).path): row["type"] for row in read_inventory(inventory)}
+    template = native_shell(dist)
+    output.mkdir(parents=True)
+
+    counts = Counter()
+    routes = dict(assets)
+    for path, route in pages.items():
+        # The ambassador initiative is an outreach page in the old inventory.
+        kind = "page" if "kampus-elcisi" in path else THEMES.get(types.get(path, ""), "page")
+        data = compose_page(template, parse(source / route["file"]), path, kind, pages.keys(), assets)
+        routes[path] = {**route, "file": seal(output, "pages", "html", data)}
+        counts[kind] += 1
+    (output / "media").mkdir()
+    for route in assets.values():
+        file = Path(route["file"])
+        if file.is_absolute() or ".." in file.parts:
+            raise ValueError("Invalid asset path in the staging additions")
+        try:
+            os.link(source / file, output / file)
+        except OSError:
+            shutil.copyfile(source / file, output / file)
+
+    manifest = {"version": source_routes["version"], "inventoryCount": source_routes["inventoryCount"], "routes": routes}
+    (output / "routes.json").write_text(json.dumps(manifest, separators=(",", ":")), encoding="utf-8")
+    print(json.dumps({"pages": sum(counts.values()), "templates": counts, "assets": len(assets)}))
+
+
+def verify(pack: Path):
+    routes = load_manifest(pack)["routes"]
+    pages = {path: route for path, route in routes.items() if route["kind"] == "page"}
+    pace = RateLimit(12)
+
+    def check_page(path: str):
+        status, headers, raw = retrieve(path, pace)
+        csp = headers.get("Content-Security-Policy", "")
+        nonce = re.search(r"script-src 'self' 'nonce-([A-Za-z0-9+/=]+)'", csp)
+        if (status != 200 or headers.get("X-FAS-Public-Migration") != "page" or not nonce
+                or "noindex" not in headers.get("X-Robots-Tag", "").lower()
+                or raw.replace(nonce[1].encode(), NONCE.encode()) != (pack / pages[path]["file"]).read_bytes()):
+            raise ValueError(f"Staging is not serving the expected themed content: {path} ({status})")
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for index, _ in enumerate(pool.map(check_page, pages), 1):
+            if index % 250 == 0 or index == len(pages):
+                print(f"{index}/{len(pages)} themed staging pages verified", flush=True)
+
+    sample = parse(pack / next(iter(pages.values()))["file"])
+    assets = sample.xpath('//script[@type="module"]/@src | //link[@rel="stylesheet"]/@href')
+    assets += [path for path in routes if MEDIA.fullmatch(path)][:2]
+    for path in assets:
+        status, _, raw = retrieve(path, pace)
+        if status != 200 or not raw:
+            raise ValueError(f"Staging asset unavailable: {path} ({status})")
+    for path in ("/", "/tr", "/en/airport-transfer", "/en/programs", "/en/contact", "/sitemap.xml"):
+        status, headers, _ = retrieve(path, pace)
+        if headers.get("X-FAS-Public-Migration") or status >= 500 or status < 200:
+            raise ValueError(f"Existing staging path was affected: {path} ({status})")
+    print(f"Verified {len(pages)} themed pages, staging assets, and existing entry points.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    compile_command = sub.add_parser("build")
+    for name in ("source", "dist", "inventory", "output"):
+        compile_command.add_argument(name, type=Path)
+    verify_command = sub.add_parser("verify")
+    verify_command.add_argument("snapshot", type=Path)
+    options = parser.parse_args()
+    if options.command == "build":
+        build(options.source, options.dist, options.inventory, options.output)
+    else:
+        verify(options.snapshot)

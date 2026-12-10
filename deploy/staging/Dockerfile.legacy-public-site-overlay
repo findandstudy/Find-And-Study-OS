@@ -5,9 +5,16 @@ FROM ${STAGING_BASE_IMAGE} AS compiler
 WORKDIR /app
 COPY --chown=10042:10042 artifacts/api-server/src/index.ts /app/artifacts/api-server/src/index.ts
 COPY --chown=10042:10042 artifacts/api-server/src/lib/legacyPublicSite.ts /app/artifacts/api-server/src/lib/legacyPublicSite.ts
+COPY --chown=10042:10042 artifacts/edcons/src/App.tsx /app/artifacts/edcons/src/App.tsx
+COPY --chown=10042:10042 artifacts/edcons/src/components/layout/PublicLayout.tsx /app/artifacts/edcons/src/components/layout/PublicLayout.tsx
+COPY --chown=10042:10042 artifacts/edcons/src/lib/i18n/context.tsx /app/artifacts/edcons/src/lib/i18n/context.tsx
+COPY --chown=10042:10042 artifacts/edcons/src/lib/website/importedPublicPage.ts /app/artifacts/edcons/src/lib/website/importedPublicPage.ts
+COPY --chown=10042:10042 artifacts/edcons/src/pages/public/ImportedPublicPage.tsx /app/artifacts/edcons/src/pages/public/ImportedPublicPage.tsx
 RUN pnpm --filter @workspace/api-server run build
+RUN pnpm --filter @workspace/edcons run build
 
 FROM ${STAGING_BASE_IMAGE} AS runtime
 ARG FASOS_SOURCE_COMMIT
 COPY --from=compiler --chown=10042:10042 /app/artifacts/api-server/dist /app/artifacts/api-server/dist
+COPY --from=compiler --chown=10042:10042 /app/artifacts/edcons/dist/public /app/artifacts/edcons/dist/public
 LABEL org.opencontainers.image.revision=$FASOS_SOURCE_COMMIT

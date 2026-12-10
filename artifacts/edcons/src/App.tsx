@@ -16,6 +16,7 @@ import { isValidLanguage, DEFAULT_LANGUAGE, type Language } from "@/lib/i18n/ind
 import { useGetMe } from "@workspace/api-client-react";
 import { useAgencyBranding } from "@/hooks/use-agency-branding";
 import { isPersonaWorkspaceLocation } from "@/lib/personaWorkspaceNavigation";
+import { readImportedPublicPage } from "@/lib/website/importedPublicPage";
 
 function lazyRetry<T extends { default: React.ComponentType<any> }>(
   factory: () => Promise<T>,
@@ -971,13 +972,28 @@ function AgencyBrandingApplier() {
   return null;
 }
 
+const importedPublicPage = readImportedPublicPage();
+const ImportedPublicPage = lazyRetry(() => import("@/pages/public/ImportedPublicPage"));
+
+function useImportedDocumentLocation(): [string, (to: string, options?: { replace?: boolean }) => void] {
+  return [window.location.pathname, (to, options) => {
+    if (options?.replace) window.location.replace(to);
+    else window.location.assign(to);
+  }];
+}
+
 function App() {
+  const importedLocale = importedPublicPage?.locale;
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <I18nProvider>
-          <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")} hook={useCustomBrowserLocation as any}>
-            <RouteScopeProviders><Router /></RouteScopeProviders>
+        <I18nProvider initialLanguage={importedLocale === "az" ? "tr" : importedLocale} documentLanguage={importedLocale}>
+          <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")} hook={importedPublicPage ? useImportedDocumentLocation : useCustomBrowserLocation as any}>
+            {importedPublicPage ? (
+              <ErrorBoundary>
+                <Suspense fallback={<PageLoader />}><ImportedPublicPage page={importedPublicPage} /></Suspense>
+              </ErrorBoundary>
+            ) : <RouteScopeProviders><Router /></RouteScopeProviders>}
           </WouterRouter>
         </I18nProvider>
       </ThemeProvider>

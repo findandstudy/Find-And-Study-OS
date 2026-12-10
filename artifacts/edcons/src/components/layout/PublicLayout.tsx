@@ -12,8 +12,19 @@ import { prefetchPublicDetailForLanguage } from "@/pages/public/publicDetailQuer
 import { CountryFlag } from "@/components/CountryFlag";
 import { CookieBanner } from "@/components/CookieBanner";
 import { STUDENT_SERVICES, serviceCopy, servicePath } from "@/lib/website/studentServices";
+import type { ImportedPageLanguage, ImportedPageLanguages } from "@/lib/website/importedPublicPage";
 
-export function PublicLayout({ children }: { children: ReactNode }) {
+function languageOption(code: ImportedPageLanguage) {
+  return code === "az"
+    ? { nativeName: "Azərbaycan dili", country: "az" }
+    : { nativeName: LANGUAGE_META[code].nativeName, country: LANGUAGE_COUNTRY_CODES[code] };
+}
+
+export function PublicLayout({ children, pageLanguages, pageLanguage }: {
+  children: ReactNode;
+  pageLanguages?: ImportedPageLanguages;
+  pageLanguage?: ImportedPageLanguage;
+}) {
   const { lang: uiLanguage } = useUiLanguage();
   const { t, lang, setLang, localePath, isRTL } = useI18n();
   const { settings, resolvedTheme } = useTheme();
@@ -55,7 +66,10 @@ export function PublicLayout({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const currentMeta = LANGUAGE_META[lang];
+  const currentLanguage = pageLanguage ?? lang;
+  const languageOptions: readonly ImportedPageLanguage[] = pageLanguages
+    ? [...SUPPORTED_LANGUAGES, "az" as const].filter((code) => code === currentLanguage || pageLanguages[code])
+    : SUPPORTED_LANGUAGES;
 
   const serviceLocale = lang === 'tr' ? 'tr' : 'en';
   const navLinks: {href:string;label:string;children?:{href:string;label:string}[]}[] = [
@@ -68,11 +82,17 @@ export function PublicLayout({ children }: { children: ReactNode }) {
     { href: localePath("/contact"), label: t("nav.contact") },
   ];
 
-  async function handleLangSwitch(newLang: Language) {
-    if (newLang === lang || switchingTo) {
+  async function handleLangSwitch(newLang: ImportedPageLanguage) {
+    if (newLang === currentLanguage || switchingTo) {
       setLangOpen(false);
       return;
     }
+    if (pageLanguages) {
+      const alternate = pageLanguages[newLang];
+      if (alternate) window.location.assign(alternate);
+      return;
+    }
+    if (newLang === "az") return;
     setSwitchingTo(newLang);
     setLangSwitchFailed(false);
     const currentPath = location || window.location.pathname;
@@ -172,14 +192,14 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                 className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-lg hover:bg-secondary/80 transition-colors text-sm font-medium"
                 aria-label={translateUi(uiLanguage, "Select language")}
               >
-                <CountryFlag code={LANGUAGE_COUNTRY_CODES[lang]} size="sm" alt="" />
-                <span className="text-foreground">{currentMeta.code.toUpperCase()}</span>
+                <CountryFlag code={languageOption(currentLanguage).country} size="sm" alt="" />
+                <span className="text-foreground">{currentLanguage.toUpperCase()}</span>
                 {switchingTo ? <LoaderCircle className="h-3.5 w-3.5 animate-spin text-primary" /> : <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${langOpen ? "rotate-180" : ""}`} />}
               </button>
               {langOpen && (
                 <div className={`absolute top-full mt-2 ${isRTL ? "left-0" : "right-0"} bg-card border border-border rounded-xl shadow-xl py-2 min-w-[200px] z-[110] max-h-[400px] overflow-y-auto`}>
-                  {SUPPORTED_LANGUAGES.map((code) => {
-                    const meta = LANGUAGE_META[code];
+                  {languageOptions.map((code) => {
+                    const meta = languageOption(code);
                     return (
                       <button
                         key={code}
@@ -187,12 +207,12 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                         disabled={Boolean(switchingTo)}
                         aria-busy={switchingTo === code}
                         className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-secondary/80 transition-colors ${
-                          code === lang ? "bg-primary/10 text-primary font-semibold" : "text-foreground"
+                          code === currentLanguage ? "bg-primary/10 text-primary font-semibold" : "text-foreground"
                         }`}
                       >
-                        <CountryFlag code={LANGUAGE_COUNTRY_CODES[code]} size="md" alt="" />
+                        <CountryFlag code={meta.country} size="md" alt="" />
                         <span>{meta.nativeName}</span>
-                        <span className="text-muted-foreground text-xs ms-auto">{meta.code.toUpperCase()}</span>
+                        <span className="text-muted-foreground text-xs ms-auto">{code.toUpperCase()}</span>
                       </button>
                     );
                   })}
@@ -231,17 +251,17 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                   {t("nav.home") === "Home" ? translateUi(uiLanguage, "Language") : ""}
                 </p>
                 <div className="grid grid-cols-2 gap-1">
-                  {SUPPORTED_LANGUAGES.map((code) => {
-                    const meta = LANGUAGE_META[code];
+                  {languageOptions.map((code) => {
+                    const meta = languageOption(code);
                     return (
                       <button
                         key={code}
                         onClick={() => { handleLangSwitch(code); setMobileOpen(false); }}
                         className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm ${
-                          code === lang ? "bg-primary/10 text-primary font-semibold" : "text-foreground hover:bg-secondary/80"
+                          code === currentLanguage ? "bg-primary/10 text-primary font-semibold" : "text-foreground hover:bg-secondary/80"
                         }`}
                       >
-                        <CountryFlag code={LANGUAGE_COUNTRY_CODES[code]} size="sm" alt="" />
+                        <CountryFlag code={meta.country} size="sm" alt="" />
                         <span>{meta.nativeName}</span>
                       </button>
                     );
