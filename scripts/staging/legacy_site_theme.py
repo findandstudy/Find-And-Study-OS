@@ -138,7 +138,7 @@ def compose_page(template, original, path: str, kind: str, paths: set[str], asse
         if description:
             add(title, "p", description, **{"class": "detail-hero-lead"})
         if cover:
-            add(wrap, "img", **cover, **{"class": "w-full rounded-2xl"})
+            add(wrap, "img", **cover, **{"class": "mx-auto h-auto max-h-[320px] max-w-full rounded-2xl object-contain"})
         article = add(add(shell, "section", **{"class": "detail-section"}), "article", **{"class": "detail-wrap"})
     else:
         shell = add(main, "div", **{"class": "inner-guide-page"})

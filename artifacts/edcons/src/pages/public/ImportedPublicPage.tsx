@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/hooks/use-i18n";
 import { sanitizePublicHtmlContent } from "@/lib/publicHtmlSanitizer";
 import type { ImportedPublicPage as Page } from "@/lib/website/importedPublicPage";
-import { DetailBreadcrumbs, DetailIdentity, DetailImage } from "./DetailEditorial";
+import { DetailBreadcrumbs } from "./DetailEditorial";
 import { detailCopy } from "./detailPresentation";
 import { PublicPageHeader } from "./PublicPageHeader";
 import "./innerPagesVistara.css";
@@ -51,14 +51,13 @@ export default function ImportedPublicPage({ page }: { page: Page }) {
               <div className="detail-wrap detail-hero-main">
                 <div className="detail-hero-content">
                   <div className="detail-identity">
-                    <DetailIdentity name={heading} kind={kind} />
                     <p className="detail-eyebrow">{copy[kind === "university" ? "institution" : "program"]}</p>
                   </div>
                   <h1>{heading}</h1>
                   {description && <p className="detail-hero-lead">{description}</p>}
                   {actionButton}
                 </div>
-                {cover && <DetailImage src={cover.src} alt={cover.alt} className="w-full rounded-2xl" priority />}
+                {cover && <img src={cover.src} alt={cover.alt} className="mx-auto h-auto max-h-[320px] max-w-full rounded-2xl object-contain" fetchPriority="high" decoding="async" />}
               </div>
             </div>
           </section>
