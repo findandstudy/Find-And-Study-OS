@@ -192,7 +192,7 @@ export function PublicLayout({ children, pageLanguages, pageLanguage }: {
                 className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-lg hover:bg-secondary/80 transition-colors text-sm font-medium"
                 aria-label={translateUi(uiLanguage, "Select language")}
               >
-                <CountryFlag code={languageOption(currentLanguage).country} size="sm" alt="" />
+                <CountryFlag code={currentLanguage === "az" ? "AZ" : LANGUAGE_COUNTRY_CODES[lang]} size="sm" alt="" />
                 <span className="text-foreground">{currentLanguage.toUpperCase()}</span>
                 {switchingTo ? <LoaderCircle className="h-3.5 w-3.5 animate-spin text-primary" /> : <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${langOpen ? "rotate-180" : ""}`} />}
               </button>
