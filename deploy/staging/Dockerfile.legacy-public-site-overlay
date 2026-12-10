@@ -5,6 +5,9 @@ FROM ${STAGING_BASE_IMAGE} AS compiler
 WORKDIR /app
 COPY --chown=10042:10042 artifacts/api-server/src/index.ts /app/artifacts/api-server/src/index.ts
 COPY --chown=10042:10042 artifacts/api-server/src/lib/legacyPublicSite.ts /app/artifacts/api-server/src/lib/legacyPublicSite.ts
+COPY --chown=10042:10042 artifacts/api-server/src/lib/courseFinderFilterCache.ts /app/artifacts/api-server/src/lib/courseFinderFilterCache.ts
+COPY --chown=10042:10042 artifacts/api-server/src/lib/courseFinderListCache.ts /app/artifacts/api-server/src/lib/courseFinderListCache.ts
+COPY --chown=10042:10042 artifacts/api-server/src/routes/course-finder.ts /app/artifacts/api-server/src/routes/course-finder.ts
 COPY --chown=10042:10042 artifacts/edcons/src/App.tsx /app/artifacts/edcons/src/App.tsx
 COPY --chown=10042:10042 artifacts/edcons/src/hooks/use-seo.ts /app/artifacts/edcons/src/hooks/use-seo.ts
 COPY --chown=10042:10042 artifacts/edcons/src/hooks/use-json-ld.ts /app/artifacts/edcons/src/hooks/use-json-ld.ts

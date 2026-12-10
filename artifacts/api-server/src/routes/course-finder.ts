@@ -101,6 +101,16 @@ async function resolveCourseFinderPolicy(req: Request, publicDetail: boolean): P
   return getPublicCatalogPolicy();
 }
 
+const medicineDentistrySubjects = String.raw`\m(medicine|dentistry|dental|orthodontics|periodont(ology|ics)|endodontics|pedodontics|maxillofacial|anatomy|histology|oncology|medical (biology|biochemistry|genetics|microbiology|pharmacology)|t[ıi]p|di[şs] hekimli[ğg]i|mbbs|mbchb)\M`;
+const separateHealthProfessions = String.raw`\m(nursing|psychology|pharmacy|pharmaceutical|assist(ant|ance)|hem[şs]irelik|psikoloji|eczac[ıi]l[ıi]k)\M`;
+
+function programmeCollectionCondition(collection: string | undefined) {
+  if (collection !== "medicine-dentistry") return undefined;
+  // The broader Medicine category also contains nursing, psychology and pharmacy.
+  return sql`${programsTable.name} !~* ${separateHealthProfessions}
+    AND (${programsTable.name} ~* ${medicineDentistrySubjects} OR lower(${programsTable.field}) = 'dentistry')`;
+}
+
 type CourseFinderFilterPayload = {
   countries: string[];
   cities: string[];
@@ -192,7 +202,7 @@ router.get("/course-finder", async (req, res): Promise<void> => {
     res.status(400).json({ error: "INVALID_DETAIL_UNIVERSITY_CONTEXT" }); return;
   }
   const detailScope = await detailReadScope(req.query);
-  const { country, city, universityType, universityId, programId, level, language, locale, field, search, intake, universityStatus, feeMin, feeMax, enrollmentFee, sort, page, limit, scope } = filters;
+  const { country, city, universityType, universityId, programId, level, language, locale, field, search, intake, universityStatus, feeMin, feeMax, enrollmentFee, sort, page, limit, scope, publicCollection } = filters;
   // Country and city detail templates also request scope=public. They need the
   // same verified/legacy public tuition projection as a university detail,
   // without inheriting any staff-only fee or contact visibility.
@@ -214,6 +224,8 @@ router.get("/course-finder", async (req, res): Promise<void> => {
   if (nationalityScope?.condition) conditions.push(nationalityScope.condition);
   const publicPolicy = await resolveCourseFinderPolicy(req, publicDetailRequest);
   addPublicCatalogConditions(conditions, publicPolicy);
+  const collectionCondition = programmeCollectionCondition(publicCollection);
+  if (collectionCondition) conditions.push(collectionCondition);
   if (detailScope?.eligibility) conditions.push(detailScope.eligibility);
   if (programId) {
     const pid = parseInt(programId, 10);
@@ -317,6 +329,7 @@ router.get("/course-finder", async (req, res): Promise<void> => {
     level,
     language,
     field,
+    publicCollection,
     intake: intakeSearch,
     universityStatus: statusFilter,
     feeMin,
@@ -489,6 +502,8 @@ export function buildProgramFacetConditions(
 ) {
   const conditions = [eq(programsTable.isActive, true)];
   addPublicCatalogConditions(conditions, opts?.publicPolicy ?? null);
+  const collectionCondition = programmeCollectionCondition(params.publicCollection);
+  if (collectionCondition) conditions.push(collectionCondition);
   if (opts?.nationalityCondition) conditions.push(opts.nationalityCondition);
   if (opts?.detailScope) {
     conditions.push(eq(programsTable.universityId, opts.detailScope.universityId));

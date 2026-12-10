@@ -9,6 +9,7 @@ const COURSE_FINDER_LIST_KEYS = [
   "level",
   "language",
   "field",
+  "publicCollection",
   "intake",
   "universityStatus",
   "feeMin",

@@ -51,3 +51,12 @@ test("invalid filter shapes and out-of-range catalogue IDs fail validation", () 
     assert.equal(parseCourseFinderFilters(input), null);
   }
 });
+
+test("the medicine and dentistry collection is a separate, public filter", () => {
+  const query = { scope: "public", publicCollection: "medicine-dentistry", country: "Turkey" };
+  assert.deepEqual(parseCourseFinderFilters(query), query);
+  assert.notEqual(courseFinderFilterCacheKey(query), courseFinderFilterCacheKey({ country: "Turkey" }));
+  assert.equal(parseCourseFinderFilters({ publicCollection: query.publicCollection }), null);
+  assert.equal(parseCourseFinderFilters({ ...query, publicCollection: "other" }), null);
+  assert.equal(parseCourseFinderFilters({ ...query, publicCollection: [query.publicCollection] }), null);
+});

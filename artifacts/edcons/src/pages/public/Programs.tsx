@@ -108,12 +108,12 @@ function canonicalCountrySelection(value: string, options: string[]): string | n
   return aliases ? options.find(option => aliases.some(alias => countryKey(alias) === countryKey(option))) ?? null : null;
 }
 
-const collectionScope: Record<ImportedProgramProfile["collection"], Partial<Record<"country" | "level" | "field", string[]>>> = {
-  associate: { level: ["Associate"] },
-  bachelor: { level: ["Bachelor", "Bachelor (3-Year)"] },
-  masters: { level: ["Master", "MBA"] },
-  doctorate: { level: ["PhD"] },
-  medicine: { country: ["Turkey"], field: ["Medicine"] },
+const archivedProgramCountry = ["Turkey"];
+const archivedProgramLevels: Partial<Record<ImportedProgramProfile["collection"], string[]>> = {
+  associate: ["Associate"],
+  bachelor: ["Bachelor", "Bachelor (3-Year)"],
+  masters: ["Master", "MBA"],
+  doctorate: ["PhD"],
 };
 
 function archiveCopyMarkup(profile: ImportedProgramProfile): string {
@@ -150,11 +150,11 @@ export function ProgramCatalogue({ archive }: { archive?: ImportedProgramProfile
   const [field, setField] = useState<string[]>(() => initialQueryValues("field"));
   const [feeMin, setFeeMin] = useState("");
   const [feeMax, setFeeMax] = useState("");
-  const fixed = archive ? collectionScope[archive.collection] : undefined;
-  const visibleCountry = fixed?.country ?? country;
-  const visibleLevel = fixed?.level ?? level;
-  const visibleField = fixed?.field ?? field;
-  const fixedKeys = (["country", "level", "field"] as const).filter(key => Boolean(fixed?.[key]));
+  const fixedLevel = archive ? archivedProgramLevels[archive.collection] : undefined;
+  const visibleCountry = archive ? archivedProgramCountry : country;
+  const visibleLevel = fixedLevel ?? level;
+  const publicCollection = archive?.collection === "medicine" ? "medicine-dentistry" : undefined;
+  const fixedKeys: Array<"country" | "level"> = archive ? (fixedLevel ? ["country", "level"] : ["country"]) : [];
   const [programResults, setPrograms] = useState<Program[]>([]);
   const [resultContext, setResultContext] = useState("");
   const programs = nationalityContextReady && resultContext === nationalitySearchParams ? programResults : [];
@@ -243,6 +243,7 @@ export function ProgramCatalogue({ archive }: { archive?: ImportedProgramProfile
   const filterParams = useMemo(() => {
     const p = new URLSearchParams(nationalitySearchParams);
     p.set("scope", "public");
+    if (publicCollection) p.set("publicCollection", publicCollection);
     if (debouncedSearch) p.set("search", debouncedSearch);
     if (visibleCountry.length) p.set("country", visibleCountry.join(","));
     if (city.length) p.set("city", city.join(","));
@@ -250,11 +251,11 @@ export function ProgramCatalogue({ archive }: { archive?: ImportedProgramProfile
     if (universityId.length) p.set("universityId", universityId.join(","));
     if (visibleLevel.length) p.set("level", visibleLevel.join(","));
     if (language.length) p.set("language", language.join(","));
-    if (visibleField.length) p.set("field", visibleField.join(","));
+    if (field.length) p.set("field", field.join(","));
     if (debouncedFeeMin) p.set("feeMin", debouncedFeeMin);
     if (debouncedFeeMax) p.set("feeMax", debouncedFeeMax);
     return p.toString();
-  }, [debouncedSearch, visibleCountry, city, universityType, universityId, visibleLevel, language, visibleField, debouncedFeeMin, debouncedFeeMax, nationalitySearchParams]);
+  }, [debouncedSearch, visibleCountry, city, universityType, universityId, visibleLevel, language, field, debouncedFeeMin, debouncedFeeMax, nationalitySearchParams, publicCollection]);
 
   useEffect(() => {
     // Let the first result page settle before loading the seven cascading
@@ -371,7 +372,7 @@ export function ProgramCatalogue({ archive }: { archive?: ImportedProgramProfile
           <PublicProgramFilters
             applicantNationality={applicantNationality}
             filters={filters}
-            selection={{ country: visibleCountry, city, universityType, universityId, level: visibleLevel, language, field: visibleField, feeMin, feeMax }}
+            selection={{ country: visibleCountry, city, universityType, universityId, level: visibleLevel, language, field, feeMin, feeMax }}
             lockedLocationKeys={fixedKeys}
             onSelect={(key, values) => ({ country: setCountry, city: setCity, universityType: setUniversityType, universityId: setUniversityId, level: setLevel, language: setLanguage, field: setField })[key](values)}
             onFeeChange={(key, value) => key === "feeMin" ? setFeeMin(value) : setFeeMax(value)}

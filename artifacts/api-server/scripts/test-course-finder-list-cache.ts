@@ -68,6 +68,11 @@ test("distinct public pricing and regular list projections cannot coalesce", () 
   );
 });
 
+test("the archived medicine collection cannot coalesce with ordinary catalogue requests", () => {
+  const query = { projection: "public-prices", country: "Turkey" };
+  assert.notEqual(courseFinderListCacheKey(query), courseFinderListCacheKey({ ...query, publicCollection: "medicine-dentistry" }));
+});
+
 test("PhD spelling variants are canonicalised and remain searchable", () => {
   assert.equal(canonicalCourseFinderStudyLevel("Ph.D."), "PhD");
   assert.deepEqual(
