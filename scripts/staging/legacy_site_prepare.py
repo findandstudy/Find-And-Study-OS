@@ -63,6 +63,9 @@ SAFE_ID = re.compile(r"^[\w\-:.]{1,120}$", re.UNICODE)
 UPLOAD_DOCUMENT_CONSENT = re.compile(r"(?i)(acceptance[-_ ]letter|official[-_ ]letter|passport|redaksiyon)")
 WORD_SPACE = re.compile(r"\s+")
 BASE_CSS_PATH = "/legacy-site/theme.css"
+BRAND_LOGO = "/wp-content/uploads/2026/07/find-and-study-4.png"
+GENERIC_COVER = re.compile(r"(?i)(?:^find[-_ ]?and[-_ ]?study[-_ ]?\d*\.|logo|arkaplan|background|placeholder)")
+OLD_FORM_FRAGMENT = re.compile(r"(?i)(?:^|[-_])(?:form|apply|application|basvuru|başvuru)(?:[-_]|$)")
 
 
 def clean(value: str, maximum: int = 300) -> str:
@@ -352,13 +355,13 @@ def topic_link(page: Page) -> str:
 
 
 LABELS = {
-    "en": ("Home", "Programs", "Contact", "Apply", "Languages"),
-    "tr": ("Ana sayfa", "Programlar", "İletişim", "Başvur", "Diller"),
-    "ru": ("Главная", "Программы", "Контакты", "Подать заявку", "Языки"),
-    "fr": ("Accueil", "Programmes", "Contact", "Candidater", "Langues"),
-    "az": ("Ana səhifə", "Proqramlar", "Əlaqə", "Müraciət et", "Dillər"),
-    "ar": ("الرئيسية", "البرامج", "اتصل بنا", "قدّم طلبًا", "اللغات"),
-    "fa": ("صفحه اصلی", "برنامه‌ها", "تماس", "درخواست پذیرش", "زبان‌ها"),
+    "en": ("Home", "Programs", "Contact", "Apply", "Languages", "Explore"),
+    "tr": ("Ana sayfa", "Programlar", "İletişim", "Başvur", "Diller", "Keşfet"),
+    "ru": ("Главная", "Программы", "Контакты", "Подать заявку", "Языки", "Разделы"),
+    "fr": ("Accueil", "Programmes", "Contact", "Candidater", "Langues", "Explorer"),
+    "az": ("Ana səhifə", "Proqramlar", "Əlaqə", "Müraciət et", "Dillər", "Kəşf et"),
+    "ar": ("الرئيسية", "البرامج", "اتصل بنا", "قدّم طلبًا", "اللغات", "استكشف"),
+    "fa": ("صفحه اصلی", "برنامه‌ها", "تماس", "درخواست پذیرش", "زبان‌ها", "کاوش"),
 }
 LANG_LABELS = {"en": "English", "tr": "Türkçe", "fr": "Français", "ru": "Русский", "az": "Azərbaycanca", "ar": "العربية", "fa": "فارسی"}
 LIVE_APP_LINK = {"apply.findandstudy.com", "portal.findandstudy.com"}
@@ -366,25 +369,37 @@ PUBLIC_STYLE = """html{font-family:system-ui,-apple-system,BlinkMacSystemFont,"S
 body{margin:0}*{box-sizing:border-box}a{color:#183b83}a:focus-visible,summary:focus-visible{outline:3px solid #5276c3;outline-offset:3px}
 .shell{width:min(1180px,100% - 40px);margin:auto}.top{background:#fff;border-bottom:1px solid #dce4f2}
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;min-height:76px;padding:12px 0}.brand{font-size:1.2rem;font-weight:750;text-decoration:none;white-space:nowrap}
-.brand small{display:block;color:#52709c;font-size:.68rem}.menu{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
-.menu a,.languages a{text-decoration:none;font-weight:600}.action{display:inline-block;background:#173b86;color:white;border-radius:9px;padding:9px 15px;text-decoration:none;font-weight:700}
-.languages summary{cursor:pointer;font-weight:650}.languages a{margin-inline-end:.6rem;white-space:nowrap}.hero{padding:36px 0 25px}
+.brand img{display:block;width:154px;height:42px;object-fit:contain}.menu{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.menu a,.languages a{text-decoration:none;font-weight:600}.more,.languages{position:relative}.more summary,.languages summary{cursor:pointer;font-weight:650}
+.menu-list{position:absolute;z-index:2;inset-inline-start:0;top:calc(100% + 8px);width:max-content;max-width:min(360px,74vw);max-height:60vh;overflow:auto;padding:6px;background:white;border:1px solid #dce4f2;border-radius:10px;box-shadow:0 10px 24px #183b8320}
+.menu-list a{display:block;padding:8px 10px;border-radius:5px;white-space:normal}.menu-list a:hover{background:#f4f7fd}.action{display:inline-block;background:#173b86;color:white;border-radius:9px;padding:9px 15px;text-decoration:none;font-weight:700}
+.hero{padding:36px 0 25px}
 .hero small{color:#566a8b}.hero h1{font-size:clamp(1.9rem,5vw,3.15rem);line-height:1.15;margin:8px 0 13px;max-width:30ch}.hero p{max-width:77ch;margin:0 0 15px;color:#40577b}
-.hero-wrap{display:grid;grid-template-columns:3fr 2fr;gap:24px;align-items:center}.hero-photo{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:15px;background:#dce4f2}
+.hero-wrap{display:grid;grid-template-columns:3fr 2fr;gap:24px;align-items:center}.hero-photo{display:block;width:100%;height:auto;aspect-ratio:16/10;max-height:300px;object-fit:contain;border-radius:15px;background:#e8edf7}
 .content{background:white;border:1px solid #dce4f2;border-radius:15px;padding:clamp(16px,4vw,38px);margin-bottom:28px;overflow-wrap:anywhere}
 .content h2,.content h3,.content h4{color:#152a55;line-height:1.28;margin:1.2em 0 .5em}.content p{margin:.65em 0}
 .content img{display:block;max-width:100%;height:auto;border-radius:8px;margin:.6rem auto}.content figure{margin:1rem auto}
 .content table{display:block;overflow:auto;border-collapse:collapse;max-width:100%}.content td,.content th{border:1px solid #d8e0ef;padding:.48rem .65rem}
 .content ul,.content ol{padding-inline-start:1.35rem}.content details{margin:.5rem 0}.footer{border-top:1px solid #dce4f2;background:white;padding:20px 0;margin-top:24px}
 .footer .shell{display:flex;flex-wrap:wrap;gap:10px 20px}.foot-action{margin-top:24px}.skip{position:absolute;top:-100px}.skip:focus{top:10px;left:10px}
-@media(max-width:700px){.shell{width:calc(100% - 24px)}.hero-wrap{display:block}.hero-photo{margin-top:14px}.bar{gap:8px 14px}.menu{font-size:.92rem}}
+@media(max-width:700px){.shell{width:calc(100% - 24px)}.hero-wrap{display:block}.hero-photo{margin-top:14px}.bar{gap:8px 14px}.menu{font-size:.92rem}.languages .menu-list{inset-inline-start:auto;inset-inline-end:0}}
 """
 
 
 
-def render_link(raw, label, p: Page, routes, available, assets):
+def fragment_link(fragment, target: Page, current: Page, prefix: str) -> str | None:
+    if not SAFE_ID.fullmatch(fragment):
+        return prefix or None
+    if target.forms and OLD_FORM_FRAGMENT.search(fragment):
+        return topic_link(target)
+    if fragment == "content" or target.content.xpath(".//*[@id=$fragment]", fragment=fragment):
+        return prefix + "#" + fragment
+    return prefix if target.path != current.path else None
+
+
+def render_link(raw, p: Page, routes, pages, assets):
     if raw.startswith("#"):
-        return raw if SAFE_ID.fullmatch(raw[1:]) else None
+        return fragment_link(unquote(raw[1:]), p, p, "")
     if raw.lower().startswith(("mailto:", "tel:")) and not re.search(r"[\r\n\x00]", raw):
         return raw if len(raw) < 260 else None
     try:
@@ -404,13 +419,17 @@ def render_link(raw, label, p: Page, routes, available, assets):
     if path in assets:
         return path if "file" in assets[path] else None
     variant = path.rstrip("/") if path.endswith("/") else path + "/"
-    path = path if path in routes or path in available else variant
+    path = path if path in routes or path in pages else variant
     route = routes.get(path)
     if route and route["kind"] == "redirect":
         target = route["target"]
-        return topic_link(p) if urlsplit(target).hostname in LIVE_APP_LINK else target
-    if path in available:
-        return path + ("#" + dest.fragment if SAFE_ID.fullmatch(dest.fragment) else "")
+        if urlsplit(target).hostname in LIVE_APP_LINK:
+            return topic_link(p)
+        path = target
+        if path not in pages:
+            return target
+    if path in pages:
+        return fragment_link(unquote(dest.fragment), pages[path], p, path)
     normalized = unquote(dest.path).lower()
     if any(x in normalized for x in ("apply", "başvuru", "basvuru", "/apply-now", "/register")):
         return topic_link(p)
@@ -434,34 +453,45 @@ def page_language_menu(page, available, all_pages):
     return siblings, switcher
 
 
-def page_menu(page: Page, menus, routes, available, assets):
-    choices = [(locale_home(page.locale, available), LABELS[page.locale][0])]
-    home_links = menus.get(page.locale) or []
-    candidate_links = []
-    for raw, label in home_links:
-        relative = render_link(raw, label, page, routes, available, assets)
-        if relative and relative.startswith("/") and not relative.startswith("//") and not relative.startswith(MEDIA_PREFIX):
-            candidate_links.append((relative, label))
-    choices.extend(candidate_links)
+def page_menu(page: Page, menus, routes, pages, assets):
+    home, programs, contact, *_ = LABELS[page.locale]
     locale = stage_locale(page.locale)
-    choices.extend([(f"/{locale}/programs", LABELS[page.locale][1]),
-                    (f"/{locale}/contact", LABELS[page.locale][2])])
-    unique = []
-    seen = set()
-    for path, label in choices:
-        if path not in seen and label:
-            unique.append((path, label))
-            seen.add(path)
-    return unique[:8]
+    primary = [(locale_home(page.locale, pages), home), (f"/{locale}/programs", programs),
+               (f"/{locale}/contact", contact)]
+    extra = {}
+    core = {path for path, _label in primary}
+    for raw, label in menus.get(page.locale, []):
+        relative = render_link(raw, page, routes, pages, assets)
+        if (relative and relative.startswith("/") and not relative.startswith(MEDIA_PREFIX)
+                and relative not in core):
+            extra.setdefault(relative, label)
+    return primary, extra.items()
+
+
+def preferred_cover(page: Page, assets):
+    def content_image(src: str) -> bool:
+        return bool(assets.get(src, {}).get("file")) and not GENERIC_COVER.search(Path(unquote(src)).name)
+
+    if content_image(page.image):
+        return page.image, ""
+    for image in page.content.xpath(".//img[@src][@width][@height]"):
+        width, height = int(image.get("width")), int(image.get("height"))
+        src = image.get("src")
+        if width >= 650 and 1.2 <= width / height <= 2.7 and content_image(src):
+            return src, image.get("alt", "")
+    return "", ""
 
 
 def render(page, menus, routes, pages, assets):
     available = pages.keys()
-    kept_image = page.image if assets.get(page.image, {}).get("file") else ""
+    cover, cover_alt = preferred_cover(page, assets)
+    share_image = cover or (page.image if assets.get(page.image, {}).get("file") else "")
+    brand = (f'<img src="{BRAND_LOGO}" alt="Find &amp; Study" width="154" height="42">'
+             if assets.get(BRAND_LOGO, {}).get("file") else "Find &amp; Study")
     used_assets = set()
     for node in page.content.xpath(".//a[@data-source-href]"):
         raw = node.attrib.pop("data-source-href")
-        href = render_link(raw, clean(node.text_content()), page, routes, available, assets)
+        href = render_link(raw, page, routes, pages, assets)
         if href:
             node.set("href", href)
             if href.startswith("https://"):
@@ -476,14 +506,12 @@ def render(page, menus, routes, pages, assets):
         src = node.get("src")
         if not assets.get(src, {}).get("file"):
             node.drop_tree()
-        elif src == kept_image:
-            node.drop_tree()
         else:
             used_assets.add(src)
     canonical = ORIGIN + page.path
     alternates, switcher = page_language_menu(page, available, pages)
-    nav = page_menu(page, menus, routes, available, assets)
-    var_home, var_program, var_contact, var_cta, var_languages = LABELS[page.locale]
+    nav, extra_nav = page_menu(page, menus, routes, pages, assets)
+    var_home, var_program, var_contact, var_cta, var_languages, var_explore = LABELS[page.locale]
     org_schema = {"@context": "https://schema.org", "@graph": [
         {"@type": "Organization", "@id": ORIGIN + "/#organization", "name": "Find And Study", "url": ORIGIN + "/"},
         {"@type": "WebPage", "@id": canonical + "#webpage", "url": canonical, "name": page.title,
@@ -491,9 +519,9 @@ def render(page, menus, routes, pages, assets):
          "publisher": {"@id": ORIGIN + "/#organization"},
          **({"dateModified": page.lastmod} if page.lastmod else {})},
     ]}
-    if kept_image:
-        used_assets.add(kept_image)
-        org_schema["@graph"][1]["image"] = ORIGIN + kept_image
+    if share_image:
+        used_assets.add(share_image)
+        org_schema["@graph"][1]["image"] = ORIGIN + share_image
     schema = json.dumps(org_schema, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
     head_alternates = "".join(
         f'<link rel="alternate" hreflang="{lang}" href="{escaped(ORIGIN + path)}">'
@@ -502,8 +530,12 @@ def render(page, menus, routes, pages, assets):
         f'<a lang="{lang}" hreflang="{lang}" href="{escaped(path)}"{ " aria-current=\"page\"" if page.locale == lang else ""}>{escaped(LANG_LABELS[lang])}</a>'
         for lang, path in switcher.items() if path in available)
     nav_links = "".join(f'<a href="{escaped(href)}">{escaped(label)}</a>' for href, label in nav)
-    og_image = f'<meta property="og:image" content="{escaped(ORIGIN + kept_image)}">' if kept_image else ""
-    hero_image = f'<img class="hero-photo" src="{escaped(kept_image)}" alt="{escaped(page.heading)}" width="800" height="500" fetchpriority="high">' if kept_image else ""
+    extra_links = "".join(f'<a href="{escaped(href)}">{escaped(label)}</a>' for href, label in extra_nav)
+    site_menu = (f'<details class="more"><summary>{escaped(var_explore)}</summary><div class="menu-list">{extra_links}</div></details>'
+                 if extra_links else "")
+    og_image = f'<meta property="og:image" content="{escaped(ORIGIN + share_image)}">' if share_image else ""
+    hero_image = (f'<img class="hero-photo" src="{escaped(cover)}" alt="{escaped(cover_alt)}" '
+                  f'width="800" height="500" fetchpriority="high">' if cover else "")
     body = html.tostring(page.content, encoding="unicode", method="html", with_tail=False)
     direction = "rtl" if page.locale in {"ar", "fa"} else "ltr"
     call_to_action = topic_link(page)
@@ -524,16 +556,16 @@ def render(page, menus, routes, pages, assets):
 <meta property="og:url" content="{escaped(canonical)}">
 <meta property="og:site_name" content="Find And Study">
 {og_image}
-<meta name="twitter:card" content="{'summary_large_image' if kept_image else 'summary'}">
+<meta name="twitter:card" content="{'summary_large_image' if cover else 'summary'}">
 <link rel="stylesheet" href="{BASE_CSS_PATH}">
 <script type="application/ld+json">{schema}</script>
 </head>
 <body>
 <header class="top">
 <div class="shell bar">
-<a class="brand" href="{locale_home(page.locale, available)}">Find &amp; Study</a>
-<nav class="menu" aria-label="{escaped(var_home)}">{nav_links}</nav>
-<details class="languages"><summary>{escaped(var_languages)}</summary>{locale_links}</details>
+<a class="brand" href="{locale_home(page.locale, available)}">{brand}</a>
+<nav class="menu" aria-label="{escaped(var_explore)}">{nav_links}{site_menu}</nav>
+<details class="languages"><summary>{escaped(var_languages)}</summary><div class="menu-list">{locale_links}</div></details>
 <a class="action" href="{escaped(call_to_action)}">{escaped(var_cta)}</a>
 </div>
 </header>
@@ -590,7 +622,7 @@ def build(rows, source_root, output, media_rate, upper):
     output.mkdir(exist_ok=True, parents=True)
     excluded = {map_path(r["old_url"]) for r in rows if private_or_application(r, map_path(r["old_url"])) == "gone"}
     routes, dispositions, pages, unconfirmed = {}, {}, {}, []
-    images = set()
+    images = {BRAND_LOGO}
     all_anchors = {}
     details = {}
     for row in rows:
