@@ -35,7 +35,7 @@ LANGUAGE_CORRECTIONS = {
 DISTINCT_ADDRESSES = {
     "/ar/contact-ar/": "/ar/contact-information/",
     "/az/contact-az/": "/az/elaqe-melumatlari/",
-    "/contact-eng/": "/contact-information/",
+    "/contact-eng/": "/en/contact-information/",
     "/contact-tr/": "/tr/iletisim-bilgileri/",
     "/fa/contact-far/": "/fa/contact-information/",
     "/fr/contact-fr/": "/fr/coordonnees/",
@@ -45,7 +45,7 @@ DISTINCT_ADDRESSES = {
     "/tr/blog-tr/": "/tr/blog-arsivi/",
     "/tr/sat-tr/": "/tr/sat-sinavi-rehberi/",
     "/service/flight-ticket-tr/": "/tr/service/flight-ticket/",
-    "/universiteler-eng/": "/universiteler/",
+    "/universiteler-eng/": "/en/universiteler/",
 }
 
 
@@ -64,7 +64,8 @@ def candidate_path(path: str, locale: str) -> str:
         cleaned = SUFFIX.sub(strip_marker, decoded)
         if cleaned != decoded:
             parts[index] = quote(cleaned, safe="-_.!~*'()")
-    return "/".join(parts)
+    candidate = "/".join(parts)
+    return f"/{locale}{candidate}" if start == 1 and candidate != path else candidate
 
 
 def propose_addresses(source: Path, pages: dict, original_paths: set[str]) -> tuple[dict[str, str], set[str]]:
@@ -88,14 +89,19 @@ def propose_addresses(source: Path, pages: dict, original_paths: set[str]) -> tu
 
 def audit_addresses(proposals: dict[str, str], output: Path):
     pace = RateLimit(12)
+    status, headers, shell = retrieve("/legacy-seo-address-probe-20261210", pace)
+    if (status != 200 or headers.get("X-FAS-Public-Migration") or headers.get("X-Public-Render")
+            or b'<div id="root"></div>' not in shell):
+        raise ValueError("Could not identify the unassigned staging application shell")
 
     def probe(item):
         path, target = item
-        status, headers, _ = retrieve(target, pace)
+        status, headers, body = retrieve(target, pace)
         if not 200 <= status < 500 or status == 429:
             raise ValueError(f"Could not confirm the proposed staging address: {target} ({status})")
-        return path, {"target": target, "available": status == 404 and not headers.get("X-FAS-Public-Migration"),
-                      "status": status}
+        empty_shell = status == 200 and not headers.get("X-Public-Render") and body == shell
+        available = (status == 404 or empty_shell) and not headers.get("X-FAS-Public-Migration")
+        return path, {"target": target, "available": available, "status": status}
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         observations = dict(pool.map(probe, sorted(proposals.items())))
@@ -108,7 +114,7 @@ def read_address_audit(proposals: dict[str, str], audit_file: Path) -> dict[str,
     rows = json.loads(audit_file.read_text(encoding="utf-8"))
     if {path: row["target"] for path, row in rows.items()} != proposals:
         raise ValueError("Address audit does not cover the exact current proposals")
-    return {path: row["target"] for path, row in rows.items() if row["status"] == 404 and row["available"] is True}
+    return {path: row["target"] for path, row in rows.items() if row["status"] in {200, 404} and row["available"] is True}
 
 
 def mapped_url(value: str, paths: dict[str, str], *, absolute: bool = False, media: dict | None = None) -> str:
