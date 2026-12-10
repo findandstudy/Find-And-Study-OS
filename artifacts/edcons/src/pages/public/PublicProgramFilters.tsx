@@ -79,7 +79,7 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3">
           {applicantNationality && <ApplicantNationalityFilter value={applicantNationality} appearance="public" allowCatalogueBrowsing triggerRef={nationalityTrigger} />}
           {locationControls.filter(item => !locked.has(item.key)).map(control)}
-          {programControls.map(control)}
+          {programControls.filter(item => !locked.has(item.key)).map(control)}
           <div className="space-y-1.5 min-w-0">
             <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><DollarSign className="w-3 h-3" aria-hidden="true" />{t("programs.filterTuitionFee")}</span>
             <div className="flex items-center gap-2">

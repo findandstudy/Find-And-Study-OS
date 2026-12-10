@@ -857,8 +857,8 @@ test("empty location narratives do not repeat generic SEO copy in an empty overv
   assert.match(country, /\(hasOverview \|\| hasEditorialOverview\) && <a href="#overview"/);
   assert.match(country, /\(hasOverview \|\| hasEditorialOverview\) && <section data-detail-section="overview"/);
   assert.match(country, /overviewDescription && <p className="detail-prose detail-snapshot">\{overviewDescription\}/);
-  assert.match(city, /\(overviewDescription \|\| hasEditorialOverview\) && <a href="#overview"/);
-  assert.match(city, /\(overviewDescription \|\| hasEditorialOverview\) && <section data-detail-section="overview"/);
+  assert.match(city, /\(archiveOverview \|\| overviewDescription \|\| hasEditorialOverview\) && <a href="#overview"/);
+  assert.match(city, /\(archiveOverview \|\| overviewDescription \|\| hasEditorialOverview\) && <section data-detail-section="overview"/);
   assert.doesNotMatch(city, /city\.description \|\| payload\.meta\.description/);
 });
 
@@ -981,7 +981,7 @@ test("city template and destination links stay on governed canonical projections
 });
 
 test("city hero combines catalogue counters and catalogue-owned language facts", () => {
-  assert.match(city, /city\.programLanguages\.length/);
+  assert.match(city, /city\?\.programLanguages\.length/);
   assert.match(city, /hero\?\.programLanguagesLabel \|\| heroCopy\.education/);
   assert.match(city, /hero\?\.climateLabel \|\| weatherText\.section/);
   assert.match(city, /hero\?\.transportLabel \|\| heroCopy\.transport/);
@@ -1044,7 +1044,7 @@ test("city hero combines catalogue counters and catalogue-owned language facts",
 test("city programs use the scope-locked browser while bounded cards retain their modal contract", () => {
   assert.match(city, /programs: CityProgramCardData\[\]/);
   assert.match(city, /<DetailProgramBrowser key=\{`\$\{city\.id\}:\$\{lang\}`\} scope=\{\{ kind: "city", country:/);
-  assert.match(city, /const programsPath = `\$\{localePath\("\/programs"\)\}\?country=/);
+  assert.match(city, /const programsPath = city \? `\$\{localePath\("\/programs"\)\}\?country=/);
   assert.match(city, /<Link href=\{programsPath\}>\{t\("countryDetail.viewAllPrograms"\)\}/);
   assert.match(universityBrowser, /scope\.kind === "city" \? \["country", "city"\]/);
   assert.match(cityProgramCards, /import \{ PublicProgramCard \}/);

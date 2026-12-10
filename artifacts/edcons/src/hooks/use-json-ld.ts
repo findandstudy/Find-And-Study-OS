@@ -4,8 +4,9 @@ import {
   CORPORATE_FACTS,
 } from "@workspace/corporate-facts";
 
-export function useJsonLd(schema: object | object[]) {
+export function useJsonLd(schema: object | object[], enabled = true) {
   useEffect(() => {
+    if (!enabled) return;
     const schemas = (Array.isArray(schema) ? schema : [schema]).filter(Boolean);
     const canonicalHref = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href
       ?? window.location.href.split(/[?#]/, 1)[0];
@@ -45,7 +46,7 @@ export function useJsonLd(schema: object | object[]) {
     return () => {
       if (document.head.contains(el)) document.head.removeChild(el);
     };
-  }, [JSON.stringify(schema)]);
+  }, [JSON.stringify(schema), enabled]);
 }
 
 export const SITE_URL = CORPORATE_FACTS.canonicalUrl;

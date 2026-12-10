@@ -17,6 +17,7 @@ interface SeoOptions {
   twitterImage?: string;
   lang?: Language;
   alternates?: Partial<Record<Language, string>>;
+  enabled?: boolean;
 }
 
 function setMeta(name: string, content: string, isProperty = false) {
@@ -52,7 +53,7 @@ function localeForOpenGraph(lang: Language): string {
   return `${lang}_${LANGUAGE_COUNTRY_CODES[lang]}`;
 }
 
-export function useSeo({ title, description, canonical, noindex = false, nofollow = false, ogImage, ogTitle, ogDescription, ogType = "website", twitterTitle, twitterDescription, twitterImage, lang, alternates }: SeoOptions) {
+export function useSeo({ title, description, canonical, noindex = false, nofollow = false, ogImage, ogTitle, ogDescription, ogType = "website", twitterTitle, twitterDescription, twitterImage, lang, alternates, enabled = true }: SeoOptions) {
   const agencyBusinessName = useSyncExternalStore(
     subscribeAgencyBusinessName,
     getActiveAgencyBusinessName,
@@ -60,6 +61,7 @@ export function useSeo({ title, description, canonical, noindex = false, nofollo
   );
 
   useEffect(() => {
+    if (!enabled) return;
     // White-label: when an agent / sub-agent is logged in, the browser tab
     // shows ONLY their business name — no page title, no site suffix.
     const siteName = agencyBusinessName || "Find And Study";
@@ -129,5 +131,5 @@ export function useSeo({ title, description, canonical, noindex = false, nofollo
     return () => {
       removeHreflangLinks();
     };
-  }, [title, description, canonical, noindex, nofollow, ogImage, ogTitle, ogDescription, ogType, twitterTitle, twitterDescription, twitterImage, lang, alternates, agencyBusinessName]);
+  }, [title, description, canonical, noindex, nofollow, ogImage, ogTitle, ogDescription, ogType, twitterTitle, twitterDescription, twitterImage, lang, alternates, agencyBusinessName, enabled]);
 }

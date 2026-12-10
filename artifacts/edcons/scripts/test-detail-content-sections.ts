@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { inheritEnglishDetailStructure, parseDetailContent, resolveDetailTemplateContent, DETAIL_CONTENT_KEYS, DETAIL_CONTENT_KINDS, DETAIL_CONTENT_LAYOUT_KEYS, DETAIL_CONTENT_LOCALES, DETAIL_GENERATED_CONTENT_KEYS, type DetailContent } from "../src/lib/website/detailContentContract";
 import { defaultDetailLayout, detailTemplateSectionsForLocale } from "../src/lib/website/detailLayoutContract";
 import { resolveCmsValue } from "../src/lib/website/cmsTextVariables";
-import { DetailHeroMedia, boundDetailContent, detailContentAddon, detailContentIntro, detailContentLabels, detailContentNavigation, detailContentSections, detailContentSummary, detailContentTitle, detailSectionKicker, isDetailEditorInstruction } from "../src/pages/public/DetailContentSections";
+import { DetailHeroMedia, ImportedDetailOverview, boundDetailContent, detailContentAddon, detailContentIntro, detailContentLabels, detailContentNavigation, detailContentSections, detailContentSummary, detailContentTitle, detailSectionKicker, isDetailEditorInstruction } from "../src/pages/public/DetailContentSections";
 import { detailTemplateVariableValues } from "../src/pages/public/detailTemplateVariables";
 import { DetailHeading } from "../src/pages/public/DetailEditorial";
 
@@ -53,6 +53,23 @@ test("archived university prose uses the native chapter and keeps published cont
   assert.match(markup, /data-detail-section="editorial-education"[^>]+is-education is-prose-only/);
   assert.match(markup, /href="#editorial-education"/);
   assert.match(markup, /&lt;modern languages&gt;/);
+});
+
+test("archived location copy uses the native overview with readable titles and references", () => {
+  const href = "/legacy-site/media/" + "a".repeat(64);
+  const markup = renderToStaticMarkup(React.createElement(ImportedDetailOverview, {
+    locale: "en",
+    contactPath: "/en/contact",
+    profile: {
+      title: "Places in the city",
+      overview: ["The city has historical districts and public transport."],
+      topics: [{ title: "Guide PDF", body: "", href }, { title: "Old Town", body: "The <historic> district." }],
+    },
+  }));
+  assert.match(markup, /detail-editorial-content/);
+  assert.match(markup, /detail-editorial-cards/);
+  assert.match(markup, /The &lt;historic&gt; district/);
+  assert.ok(markup.includes(`href="${href}"`));
 });
 
 test("public detail binding removes legacy generation and uncertainty caveats", () => {

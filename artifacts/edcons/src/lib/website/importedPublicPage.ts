@@ -11,9 +11,23 @@ export type ImportedUniversityProfile = {
   catalogueKey?: string;
 };
 
+type ImportedCatalogueTopic = { title: string; body: string; href?: string };
+
+export type ImportedCatalogueCopy = {
+  title: string;
+  overview: string[];
+  topics: ImportedCatalogueTopic[];
+};
+
+export type ImportedLocationProfile = ImportedCatalogueCopy & { catalogueKey: string };
+
+export type ImportedProgramProfile = ImportedCatalogueCopy & {
+  collection: "associate" | "bachelor" | "masters" | "doctorate" | "medicine";
+};
+
 export type ImportedPublicPage = {
   locale: ImportedPageLanguage;
-  kind: "university" | "program" | "guide" | "page";
+  kind: "university" | "program" | "destination" | "city" | "guide" | "page";
   heading: string;
   description: string;
   contentHtml: string;
@@ -21,6 +35,8 @@ export type ImportedPublicPage = {
   action?: { href: string; label: string };
   alternates: ImportedPageLanguages;
   university?: ImportedUniversityProfile;
+  location?: ImportedLocationProfile;
+  program?: ImportedProgramProfile;
 };
 
 function isPageLanguage(locale: unknown): locale is ImportedPageLanguage {
@@ -46,6 +62,20 @@ function readUniversityProfile(value: unknown, name: string): ImportedUniversity
   };
 }
 
+function readCatalogueCopy(value: Record<string, unknown>, title: string): ImportedCatalogueCopy | undefined {
+  const { overview, topics } = value;
+  const paragraph = (text: unknown): text is string => typeof text === "string" && text.length <= 2_000;
+  if (!Array.isArray(overview) || overview.length > 5 || !overview.every(paragraph)
+    || !Array.isArray(topics) || topics.length > 24) return undefined;
+  const items = topics.flatMap((topic): ImportedCatalogueTopic[] => {
+    if (!topic || typeof topic.title !== "string" || topic.title.length > 200 || !paragraph(topic.body)) return [];
+    const href = typeof topic.href === "string" && /^\/legacy-site\/media\/[a-f0-9]{64}$/.test(topic.href)
+      ? topic.href : undefined;
+    return [{ title: topic.title, body: topic.body, href }];
+  });
+  return { title, overview, topics: items };
+}
+
 export function readImportedPublicPage(): ImportedPublicPage | null {
   if (typeof window === "undefined" || window.location.hostname !== "staging.findandstudy.com") return null;
   const marker = document.getElementById("staging-imported-page");
@@ -57,7 +87,8 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
     const data = JSON.parse(marker.textContent);
     const path = window.location.pathname.split("/").map(part => encodeURIComponent(decodeURIComponent(part))).join("/");
     if (data?.version !== 1 || data.path !== path || !isPageLanguage(data.locale)
-      || !["university", "program", "guide", "page"].includes(data.kind) || typeof data.description !== "string") return null;
+      || !["university", "program", "destination", "city", "guide", "page"].includes(data.kind)
+      || typeof data.description !== "string") return null;
 
     const alternates: ImportedPageLanguages = {};
     for (const [locale, path] of Object.entries(data.alternates ?? {})) {
@@ -67,6 +98,15 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
       && /^\/legacy-site\/media\/[a-f0-9]{64}$/.test(data.cover.src) ? data.cover : undefined;
     const action = typeof data.action?.label === "string" && isLocalPath(data.action?.href) ? data.action : undefined;
     const university = data.kind === "university" ? readUniversityProfile(data.university, heading) : undefined;
+    const copy = data.catalogue && typeof data.catalogue === "object" ? readCatalogueCopy(data.catalogue, heading) : undefined;
+    const catalogueKey = data.catalogue?.catalogueKey;
+    const location = copy && (data.kind === "destination" || data.kind === "city")
+      && typeof catalogueKey === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(catalogueKey) && catalogueKey.length <= 180
+      ? { ...copy, catalogueKey } : undefined;
+    const collection = data.catalogue?.collection;
+    const program = copy && data.kind === "program"
+      && ["associate", "bachelor", "masters", "doctorate", "medicine"].includes(collection)
+      ? { ...copy, collection: collection as ImportedProgramProfile["collection"] } : undefined;
     return {
       locale: data.locale,
       kind: data.kind,
@@ -77,6 +117,8 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
       action,
       alternates,
       university,
+      location,
+      program,
     };
   } catch {
     return null;

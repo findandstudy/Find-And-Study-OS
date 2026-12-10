@@ -6,11 +6,12 @@ import { useSeo } from "@/hooks/use-seo";
 import { useJsonLd, SITE_URL, SITE_NAME } from "@/hooks/use-json-ld";
 import { Link } from "wouter";
 import { DetailBreadcrumbs, DetailCard, DetailHeading, DetailImage } from "./DetailEditorial";
-import { boundDetailContent, detailContentAddon, detailContentIntro, detailContentNavigation, detailContentSections, detailContentTitle, detailSectionKicker, DetailHeroMedia, detailHeroSection, detailHeroStyle } from "./DetailContentSections";
+import { boundDetailContent, detailContentAddon, detailContentIntro, detailContentNavigation, detailContentSections, detailContentTitle, detailSectionKicker, DetailHeroMedia, detailHeroSection, detailHeroStyle, ImportedDetailOverview } from "./DetailContentSections";
 import { catalogueCount, detailCopy, localizedCountryName, localizedUniversityType } from "./detailPresentation";
 
 import { Button } from "@/components/ui/button";
 import type { Language } from "@/lib/i18n";
+import type { ImportedLocationProfile } from "@/lib/website/importedPublicPage";
 import { detailContentPresentationOverrides, detailDisplayTerm, resolveDetailTemplateContent, type DetailContent } from "@/lib/website/detailContentContract";
 import { detailTemplateVariableValues } from "./detailTemplateVariables";
 import { Globe2, ArrowLeft, ArrowUpRight, Building2, MapPin } from "lucide-react";
@@ -126,7 +127,7 @@ function detailSchemaQuestions(content: DetailContent | null | undefined) {
     .slice(0, 12);
 }
 
-export default function CountryDetail({ slug }: { slug: string }) {
+export default function CountryDetail({ slug, archive }: { slug: string; archive?: ImportedLocationProfile }) {
   const preview = useContext(DetailPreviewContext);
   const { t, lang, localePath } = useI18n();
   const detail = usePublicDetailPayload<DestinationPayload>({
@@ -143,7 +144,7 @@ export default function CountryDetail({ slug }: { slug: string }) {
   const editorial = resolveDetailTemplateContent(boundEditorial, detailTemplateVariableValues("destination", data, lang, boundEditorial));
   const localizedDestinationName = data
     ? detailDisplayTerm(editorial, data.destination.name, localizedCountryName(data.destination.name, data.destination.countryCode, lang))
-    : "";
+    : archive?.title ?? "";
   const heroImage = absoluteSeoImage(fixStorageUrl(
     detailHeroSection(editorial)?.images?.[0]?.src || data?.destination.heroImageUrl,
   ));
@@ -162,6 +163,7 @@ export default function CountryDetail({ slug }: { slug: string }) {
     twitterImage: heroImage,
     canonical: data ? `${SITE_URL}${data.meta.canonicalPath}` : undefined,
     noindex: !data?.meta.indexable,
+    enabled: !archive,
     lang,
     alternates: data?.meta.alternatePaths,
   });
@@ -238,14 +240,15 @@ export default function CountryDetail({ slug }: { slug: string }) {
             })),
           }] : []),
         ]}
-      : []
+      : [],
+    !archive
   );
 
   if (isLoading) {
     return <DetailPageSkeleton label={t("common.loading")} />;
   }
 
-  if (error || !data) {
+  if ((error || !data) && !archive) {
     return (
       <div className="pt-24 pb-16 text-center max-w-7xl mx-auto px-4">
         <Globe2 className="w-16 h-16 text-muted-foreground/30 mx-auto mb-4" />
@@ -259,39 +262,42 @@ export default function CountryDetail({ slug }: { slug: string }) {
     );
   }
 
-  const { destination: dest, universities, stats } = data;
+  const dest = data?.destination;
+  const universities = data?.universities ?? [];
+  const stats = data?.stats;
   const copy = detailCopy(lang);
-  const whyPoints = dest.whyStudyHere?.split(/\.\s+/).filter(p => p.trim().length > 5) || [];
-  const overviewDescription = dest.description?.trim() || dest.shortDescription?.trim();
-  const overviewImage = fixStorageUrl(dest.heroImageUrl);
+  const whyPoints = dest?.whyStudyHere?.split(/\.\s+/).filter(p => p.trim().length > 5) || [];
+  const overviewDescription = dest?.description?.trim() || dest?.shortDescription?.trim();
+  const overviewImage = fixStorageUrl(dest?.heroImageUrl);
   const hasOverviewImage = !!overviewImage && /^(?:https?:\/\/|\/(?!\/))/.test(overviewImage);
-  const hasOverview = !!overviewDescription || whyPoints.length > 0 || hasOverviewImage;
-  const cityNames = dest.popularCities?.split(",").map(c => c.trim()).filter(Boolean) || [];
-  const cityLinks = new Map(data.cities.flatMap((city) => [
+  const archiveOverview = archive && (archive.overview.length > 0 || archive.topics.length > 0);
+  const hasOverview = archiveOverview || !!overviewDescription || whyPoints.length > 0 || hasOverviewImage;
+  const cityNames = dest?.popularCities?.split(",").map(c => c.trim()).filter(Boolean) || [];
+  const cityLinks = new Map((data?.cities ?? []).flatMap((city) => [
     [city.name.toLocaleLowerCase("en-US"), city] as const,
     [city.sourceName.toLocaleLowerCase("en-US"), city] as const,
   ]));
   const destinationDisplayName = localizedDestinationName;
-  const cities = [...data.cities.map(city => ({ name: detailDisplayTerm(editorial, city.sourceName || city.name, city.name), canonicalPath: city.canonicalPath, universityCount: city.universityCount, heroImageUrl: fixStorageUrl(city.cardHeroImageUrl) })), ...cityNames
+  const cities = [...(data?.cities ?? []).map(city => ({ name: detailDisplayTerm(editorial, city.sourceName || city.name, city.name), canonicalPath: city.canonicalPath, universityCount: city.universityCount, heroImageUrl: fixStorageUrl(city.cardHeroImageUrl) })), ...cityNames
     .filter(name => !cityLinks.has(name.toLocaleLowerCase("en-US")))
     .map(name => ({ name: detailDisplayTerm(editorial, name), canonicalPath: null, universityCount: null, heroImageUrl: null }))];
   const facts = [
-    { label: t("countryDetail.language"), value: dest.language },
-    { label: t("countryDetail.currency"), value: dest.currency },
-    { label: t("countryDetail.livingCost"), value: dest.livingCost },
-    { label: t("countryDetail.climate"), value: dest.climate },
-    { label: t("countryDetail.visaInfo"), value: dest.visaInfo },
-    { label: t("countryDetail.workPermit"), value: dest.workPermit },
+    { label: t("countryDetail.language"), value: dest?.language },
+    { label: t("countryDetail.currency"), value: dest?.currency },
+    { label: t("countryDetail.livingCost"), value: dest?.livingCost },
+    { label: t("countryDetail.climate"), value: dest?.climate },
+    { label: t("countryDetail.visaInfo"), value: dest?.visaInfo },
+    { label: t("countryDetail.workPermit"), value: dest?.workPermit },
   ].filter(fact => !!fact.value);
-  const programsPath = localePath(`/programs?country=${encodeURIComponent(dest.filterCountry || dest.country)}`);
+  const programsPath = dest ? localePath(`/programs?country=${encodeURIComponent(dest.filterCountry || dest.country)}`) : localePath("/programs");
   const heroSection = detailHeroSection(editorial);
   const hero = heroSection?.hero;
   // Keep the first-paint SSR heading and the hydrated heading identical. A
   // generated editorial hero supplies the intent-led title; an unpublished or
   // source-thin page falls back to the canonical localized country name rather
   // than briefly showing the SEO title before hydration.
-  const heroTitle = heroSection?.title || localizedDestinationName;
-  const heroBody = heroSection?.body || dest.shortDescription || t("countryDetail.exploreOpportunities");
+  const heroTitle = archive?.title || heroSection?.title || localizedDestinationName;
+  const heroBody = heroSection?.body || dest?.shortDescription || t("countryDetail.exploreOpportunities");
   const primaryCtaHref = hero?.primaryCtaHref || programsPath;
   const primaryCtaLabel = hero?.primaryCtaLabel || t("countryDetail.browsePrograms");
   const secondaryCtaHref = hero?.secondaryCtaHref || localePath("/contact");
@@ -320,12 +326,12 @@ export default function CountryDetail({ slug }: { slug: string }) {
           </div>
         </div>
       </section>
-      <nav data-detail-section="navigation" className="detail-nav is-curated" aria-label={detailContentTitle(editorial, "navigation", dest.name)}><div className="detail-wrap">
+      <nav data-detail-section="navigation" className="detail-nav is-curated" aria-label={detailContentTitle(editorial, "navigation", dest?.name || destinationDisplayName)}><div className="detail-wrap">
         <div className="detail-nav-primary">
           {(hasOverview || hasEditorialOverview) && <a href="#overview">{copy.overview}</a>}
           <a href="#language-courses">{languageCourseNavigationLabel(lang)}</a>
           {cities.length > 0 && <a href="#cities">{t("countryDetail.popularCities")}</a>}
-          {stats.programCount > 0 && <a href="#programs">{t("countryDetail.programs")}</a>}
+          {stats && stats.programCount > 0 && <a href="#programs">{t("countryDetail.programs")}</a>}
           {universities.length > 0 && <a href="#universities">{t("countryDetail.universities")}</a>}
           <a href="#cta">{copy.next}</a>
         </div>
@@ -340,7 +346,8 @@ export default function CountryDetail({ slug }: { slug: string }) {
         </details>
       </div></nav>
       {(hasOverview || hasEditorialOverview) && <section data-detail-section="overview" id="overview" className="detail-section">
-        {hasEditorialOverview ? detailContentAddon(editorial, "overview", lang, localePath("/contact")) : <div className="detail-wrap">
+        {archive && archiveOverview ? <ImportedDetailOverview profile={{ ...archive, title: t("countryDetail.about", { name: destinationDisplayName }) }} locale={lang} contactPath={localePath("/contact")} />
+          : hasEditorialOverview ? detailContentAddon(editorial, "overview", lang, localePath("/contact")) : <div className="detail-wrap">
             <DetailHeading number="01" eyebrow={copy.destination} title={t("countryDetail.about", { name: destinationDisplayName })} locale={lang} />
             <div className={overviewDescription && (whyPoints.length > 0 || hasOverviewImage) ? "detail-split" : "detail-overview-single"}>
               {overviewDescription && <p className="detail-prose detail-snapshot">{overviewDescription}</p>}
@@ -372,12 +379,12 @@ export default function CountryDetail({ slug }: { slug: string }) {
         <div className="detail-wrap">
           <DetailHeading number="04" eyebrow={copy.studyOptions} title={detailContentTitle(editorial, "universities", t("countryDetail.universitiesIn", { name: destinationDisplayName }))} locale={lang} />
           {detailContentIntro(editorial, "universities")}
-          <div className="detail-grid">{universities.map((uni) => <DetailCard key={uni.id} href={uni.canonicalPath} title={detailDisplayTerm(editorial, uni.name)} eyebrow={detailDisplayTerm(editorial, uni.city || dest.name, uni.city || destinationDisplayName)} kind="university" logoUrl={fixStorageUrl(uni.logoUrl)} layout="media" mediaFit="contain">
+          <div className="detail-grid">{universities.map((uni) => <DetailCard key={uni.id} href={uni.canonicalPath} title={detailDisplayTerm(editorial, uni.name)} eyebrow={detailDisplayTerm(editorial, uni.city || dest?.name || destinationDisplayName, uni.city || destinationDisplayName)} kind="university" logoUrl={fixStorageUrl(uni.logoUrl)} layout="media" mediaFit="contain">
             <p>{[localizedUniversityType(uni.universityType, lang), catalogueCount(uni.programCount, t("countryDetail.programs"))].filter(Boolean).join(" · ")}</p>
           </DetailCard>)}</div>
         </div>
       </section>}
-      {stats.programCount > 0 && <section data-detail-section="programs" id="programs" className="detail-section">
+      {dest && data && stats && stats.programCount > 0 && <section data-detail-section="programs" id="programs" className="detail-section">
         <div className="detail-wrap">
           <DetailHeading number="05" eyebrow={copy.studyOptions} title={detailContentTitle(editorial, "programs", t("catalogDetail.availablePrograms"))} locale={lang} />
           {detailContentIntro(editorial, "programs")}

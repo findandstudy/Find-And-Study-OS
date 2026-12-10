@@ -11,7 +11,9 @@ import { PublicProgramFilters } from "./PublicProgramFilters";
 import { PublicProgramCard } from "./PublicProgramCard";
 import { PublicProgramProposalActions } from "./PublicProgramProposalActions";
 import { ManagedPublicPage } from "./ManagedPublicPage";
+import { CmsBlock } from "./PublicPage";
 import { useTemplatePage, useTemplatePageSeo } from "./useTemplatePage";
+import type { ImportedProgramProfile } from "@/lib/website/importedPublicPage";
 import { customFetch } from "@workspace/api-client-react";
 import {
   Search, MapPin, BookOpen, GraduationCap, Globe2, Clock, DollarSign, Users,
@@ -106,15 +108,37 @@ function canonicalCountrySelection(value: string, options: string[]): string | n
   return aliases ? options.find(option => aliases.some(alias => countryKey(alias) === countryKey(option))) ?? null : null;
 }
 
+const collectionScope: Record<ImportedProgramProfile["collection"], Partial<Record<"country" | "level" | "field", string[]>>> = {
+  associate: { level: ["Associate"] },
+  bachelor: { level: ["Bachelor", "Bachelor (3-Year)"] },
+  masters: { level: ["Master", "MBA"] },
+  doctorate: { level: ["PhD"] },
+  medicine: { country: ["Turkey"], field: ["Medicine"] },
+};
+
+function archiveCopyMarkup(profile: ImportedProgramProfile): string {
+  const text = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+  return [
+    ...profile.overview.map(paragraph => `<p>${text(paragraph)}</p>`),
+    ...profile.topics.map(item => item.href
+      ? `<p><a href="${text(item.href)}">${text(item.title)}</a></p>`
+      : `<h2>${text(item.title)}</h2><p>${text(item.body)}</p>`),
+  ].join("");
+}
+
 export default function Programs() {
+  return <ProgramCatalogue />;
+}
+
+export function ProgramCatalogue({ archive }: { archive?: ImportedProgramProfile }) {
   const applicantNationality = useApplicantNationality();
   const nationalityContextReady = applicantNationality.context.isSuccess;
   const nationalitySearchParams = applicantNationality.ready ? applicantNationality.params : "";
   const { t, lang } = useI18n();
   const managedPage = useTemplatePage("programs", lang);
   useSeo({ title: managedPage?.meta.title || t("seo.programsTitle"), description: managedPage?.meta.description || t("seo.programsDesc"), lang,
-    noindex: managedPage ? !managedPage.meta.indexable : false, alternates: managedPage?.meta.alternatePaths });
-  useTemplatePageSeo(managedPage);
+    noindex: managedPage ? !managedPage.meta.indexable : false, alternates: managedPage?.meta.alternatePaths, enabled: !archive });
+  useTemplatePageSeo(archive ? null : managedPage);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [country, setCountry] = useState<string[]>(() => initialQueryValues("country"));
@@ -126,6 +150,11 @@ export default function Programs() {
   const [field, setField] = useState<string[]>(() => initialQueryValues("field"));
   const [feeMin, setFeeMin] = useState("");
   const [feeMax, setFeeMax] = useState("");
+  const fixed = archive ? collectionScope[archive.collection] : undefined;
+  const visibleCountry = fixed?.country ?? country;
+  const visibleLevel = fixed?.level ?? level;
+  const visibleField = fixed?.field ?? field;
+  const fixedKeys = (["country", "level", "field"] as const).filter(key => Boolean(fixed?.[key]));
   const [programResults, setPrograms] = useState<Program[]>([]);
   const [resultContext, setResultContext] = useState("");
   const programs = nationalityContextReady && resultContext === nationalitySearchParams ? programResults : [];
@@ -187,7 +216,7 @@ export default function Programs() {
           },
         ]
       : []),
-  ]);
+  ], !archive);
 
   const [isLoading, setIsLoading] = useState(true);
   const [programsError, setProgramsError] = useState(false);
@@ -215,17 +244,17 @@ export default function Programs() {
     const p = new URLSearchParams(nationalitySearchParams);
     p.set("scope", "public");
     if (debouncedSearch) p.set("search", debouncedSearch);
-    if (country.length) p.set("country", country.join(","));
+    if (visibleCountry.length) p.set("country", visibleCountry.join(","));
     if (city.length) p.set("city", city.join(","));
     if (universityType.length) p.set("universityType", universityType.join(","));
     if (universityId.length) p.set("universityId", universityId.join(","));
-    if (level.length) p.set("level", level.join(","));
+    if (visibleLevel.length) p.set("level", visibleLevel.join(","));
     if (language.length) p.set("language", language.join(","));
-    if (field.length) p.set("field", field.join(","));
+    if (visibleField.length) p.set("field", visibleField.join(","));
     if (debouncedFeeMin) p.set("feeMin", debouncedFeeMin);
     if (debouncedFeeMax) p.set("feeMax", debouncedFeeMax);
     return p.toString();
-  }, [debouncedSearch, country, city, universityType, universityId, level, language, field, debouncedFeeMin, debouncedFeeMax, nationalitySearchParams]);
+  }, [debouncedSearch, visibleCountry, city, universityType, universityId, visibleLevel, language, visibleField, debouncedFeeMin, debouncedFeeMax, nationalitySearchParams]);
 
   useEffect(() => {
     // Let the first result page settle before loading the seven cascading
@@ -342,7 +371,8 @@ export default function Programs() {
           <PublicProgramFilters
             applicantNationality={applicantNationality}
             filters={filters}
-            selection={{ country, city, universityType, universityId, level, language, field, feeMin, feeMax }}
+            selection={{ country: visibleCountry, city, universityType, universityId, level: visibleLevel, language, field: visibleField, feeMin, feeMax }}
+            lockedLocationKeys={fixedKeys}
             onSelect={(key, values) => ({ country: setCountry, city: setCity, universityType: setUniversityType, universityId: setUniversityId, level: setLevel, language: setLanguage, field: setField })[key](values)}
             onFeeChange={(key, value) => key === "feeMin" ? setFeeMin(value) : setFeeMax(value)}
             search={search} onSearchChange={setSearch} onClear={clearAllFilters} total={visibleTotal}
@@ -463,7 +493,10 @@ export default function Programs() {
 
   return (
     <>
-      <ManagedPublicPage template="programs" lang={lang} page={managedPage} slotBlockType="catalog_grid" slotContent={programDirectory} />
+      <ManagedPublicPage template="programs" lang={lang} page={managedPage} slotBlockType="catalog_grid"
+        titleOverride={archive?.title} slotContent={archive ? <>{programDirectory}
+          <CmsBlock block={{ blockType: "rich_text", content: { content: archiveCopyMarkup(archive) }, settings: {}, sortOrder: 0 }} index={0} />
+        </> : programDirectory} />
       {applyProgram && nationalityContextReady ? (
         <Suspense fallback={null}>
           <PublicProgramApplicationDialog

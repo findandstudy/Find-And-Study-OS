@@ -19,12 +19,13 @@ from legacy_site_capture import RateLimit, read_inventory
 from legacy_site_prepare import LANGUAGES, ORIGIN, map_path, seal
 from legacy_site_verify import retrieve
 from legacy_university_profiles import CATALOGUE_KEY, match_universities, profile_text
+from legacy_catalogue_profiles import catalogue_copy, catalogue_scope, read_location_keys
 
 
 NONCE = "__FAS_LEGACY_PAGE_NONCE__"
 ASSET = re.compile(r"/assets/[A-Za-z0-9_.-]+\.(?:js|css)\Z")
 MEDIA = re.compile(r"/legacy-site/media/[a-f0-9]{64}\Z")
-THEMES = {"Üniversite": "university", "Program": "program", "Rehber": "guide",
+THEMES = {"Üniversite": "university", "Program": "guide", "Rehber": "guide",
           "Sınav": "guide", "Blog": "guide", "Haber": "guide"}
 
 
@@ -81,7 +82,8 @@ def native_shell(dist: Path):
     return document
 
 
-def compose_page(template, original, path: str, kind: str, paths: set[str], assets: dict, catalogue_key: str | None = None) -> bytes:
+def compose_page(template, original, path: str, kind: str, paths: set[str], assets: dict,
+                 catalogue_key: str | None = None, catalogue_scope_fields: dict | None = None) -> bytes:
     old = original.getroot()
     heading = old.xpath("string(//main//h1)").strip()
     canonical = old.xpath('string(//link[@rel="canonical"]/@href)')
@@ -131,30 +133,32 @@ def compose_page(template, original, path: str, kind: str, paths: set[str], asse
     root.set("data-public-render-shell-root", "true")
     main = add(root, "main", id="main-content")
     university = None
-    if kind == "university":
-        university = profile_text(content, description)
-        if catalogue_key:
-            university["catalogueKey"] = catalogue_key
+    catalogue = None
+    if kind == "university" or catalogue_scope_fields is not None:
+        if kind == "university":
+            university = profile_text(content, description)
+            if catalogue_key:
+                university["catalogueKey"] = catalogue_key
+            copy = university
+        else:
+            catalogue = {**catalogue_scope_fields, **catalogue_copy(content, description, heading, kind, assets)}
+            copy = catalogue
         article = add(main, "article", **{"class": "detail-wrap detail-section"})
         add(article, "h1", heading)
         archive = add(article, "div", **{"class": "detail-prose", "data-imported-content": ""})
-        for paragraph in university["overview"]:
+        for paragraph in copy["overview"]:
             add(archive, "p", paragraph)
         for key in ("campus", "education"):
-            if university.get(key):
-                add(archive, "p", university[key])
+            if copy.get(key):
+                add(archive, "p", copy[key])
+        for topic in copy.get("topics", []):
+            if href := topic.get("href"):
+                add(add(archive, "p"), "a", topic["title"], href=href)
+            else:
+                add(archive, "h2", topic["title"])
+                if topic["body"]:
+                    add(archive, "p", topic["body"])
         cover = action = None
-    elif kind == "program":
-        shell = add(main, "div", **{"class": f"public-detail detail-{kind}"})
-        hero = add(shell, "section", **{"class": "detail-hero"})
-        wrap = add(hero, "div", **{"class": "detail-wrap detail-hero-main"})
-        title = add(wrap, "div", **{"class": "detail-hero-content"})
-        add(title, "h1", heading)
-        if description:
-            add(title, "p", description, **{"class": "detail-hero-lead"})
-        if cover:
-            add(wrap, "img", **cover, **{"class": "mx-auto h-auto max-h-[320px] max-w-full rounded-2xl object-contain"})
-        article = add(add(shell, "section", **{"class": "detail-section"}), "article", **{"class": "detail-wrap"})
     else:
         shell = add(main, "div", **{"class": "inner-guide-page"})
         hero = add(shell, "section", **{"class": "public-page-header"})
@@ -167,7 +171,7 @@ def compose_page(template, original, path: str, kind: str, paths: set[str], asse
         if description:
             add(article, "p", description, **{"class": "inner-guide-lead"})
 
-    if kind != "university":
+    if university is None and catalogue is None:
         content.set("data-imported-content", "")
         content.set("class", "guide-html prose prose-slate max-w-none break-words")
         article.append(content)
@@ -178,6 +182,8 @@ def compose_page(template, original, path: str, kind: str, paths: set[str], asse
                "alternates": alternates, "cover": cover, "action": action}
     if university is not None:
         payload["university"] = university
+    if catalogue is not None:
+        payload["catalogue"] = catalogue
     add(document.find("body"), "script", json_for_html(payload),
         id="staging-imported-page", type="application/json", nonce=NONCE)
     return html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>")
@@ -191,7 +197,8 @@ def inventory_types(inventory: Path) -> dict:
     return {map_path(urlsplit(row["old_url"]).path): row["type"] for row in read_inventory(inventory)}
 
 
-def build(source: Path, dist: Path, inventory: Path, output: Path, university_matches: Path | None = None):
+def build(source: Path, dist: Path, inventory: Path, output: Path, university_matches: Path | None = None,
+          location_keys: Path | None = None):
     source_routes = load_manifest(source)
     pages = {path: route for path, route in source_routes["routes"].items() if route["kind"] == "page"}
     assets = {path: route for path, route in source_routes["routes"].items() if route["kind"] == "asset"}
@@ -199,6 +206,10 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
         raise ValueError("Already verified staging additions are required")
     types = inventory_types(inventory)
     matches = json.loads(university_matches.read_text(encoding="utf-8")) if university_matches else {}
+    locations = json.loads(location_keys.read_text(encoding="utf-8")) if location_keys else {}
+    if locations and (locations.keys() != {"TR", "istanbul"} or
+                      any(not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", key) for key in locations.values())):
+        raise ValueError("Invalid catalogue location key")
     if any(path not in pages or types.get(path) != "Üniversite" or not CATALOGUE_KEY.fullmatch(key)
            for path, key in matches.items()):
         raise ValueError("Catalogue match does not belong to an archived university page")
@@ -209,8 +220,18 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
     routes = dict(assets)
     for path, route in pages.items():
         # The ambassador initiative is an outreach page in the old inventory.
-        kind = "page" if "kampus-elcisi" in path else THEMES.get(types.get(path, ""), "page")
-        data = compose_page(template, parse(source / route["file"]), path, kind, pages.keys(), assets, matches.get(path))
+        category = types.get(path, "")
+        scope = catalogue_scope(path, category)
+        kind = scope[0] if scope else "page" if "kampus-elcisi" in path else THEMES.get(category, "page")
+        fields = None
+        if scope:
+            if kind == "program":
+                fields = {"collection": scope[1]}
+            elif scope[1] in locations:
+                fields = {"catalogueKey": locations[scope[1]]}
+            else:
+                raise ValueError(f"Verified catalogue location required for {path}")
+        data = compose_page(template, parse(source / route["file"]), path, kind, pages.keys(), assets, matches.get(path), fields)
         routes[path] = {**route, "file": seal(output, "pages", "html", data)}
         counts[kind] += 1
     (output / "media").mkdir()
@@ -269,6 +290,9 @@ if __name__ == "__main__":
     for name in ("source", "dist", "inventory", "output"):
         compile_command.add_argument(name, type=Path)
     compile_command.add_argument("--university-matches", type=Path)
+    compile_command.add_argument("--location-keys", type=Path)
+    locations_command = sub.add_parser("location-keys")
+    locations_command.add_argument("output", type=Path)
     match_command = sub.add_parser("match-universities")
     for name in ("source", "inventory", "output"):
         match_command.add_argument(name, type=Path)
@@ -276,7 +300,11 @@ if __name__ == "__main__":
     verify_command.add_argument("snapshot", type=Path)
     options = parser.parse_args()
     if options.command == "build":
-        build(options.source, options.dist, options.inventory, options.output, options.university_matches)
+        build(options.source, options.dist, options.inventory, options.output, options.university_matches, options.location_keys)
+    elif options.command == "location-keys":
+        keys = read_location_keys()
+        options.output.write_text(json.dumps(keys, separators=(",", ":")), encoding="utf-8")
+        print(json.dumps(keys))
     elif options.command == "match-universities":
         routes = load_manifest(options.source)["routes"]
         types = inventory_types(options.inventory)

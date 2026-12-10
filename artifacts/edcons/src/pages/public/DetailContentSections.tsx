@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { DETAIL_GENERATED_CONTENT_KEYS, effectiveDetailContentSections, parseDetailContent, type DetailContent, type DetailContentKind, type DetailContentSection } from "@/lib/website/detailContentContract";
+import type { ImportedCatalogueCopy } from "@/lib/website/importedPublicPage";
 
 const DetailGalleryDialog = lazy(() => import("./DetailGalleryDialog"));
 
@@ -286,6 +287,20 @@ function detailContentSectionBody(section: PublicDetailSection, locale: string, 
       {!!section.steps?.length && <ol className="detail-editorial-steps">{section.steps.map((step, i) => <li key={i}><span aria-hidden="true">{i + 1}</span><div><h3>{step.title}</h3><p>{step.body}</p></div></li>)}</ol>}
       {!!section.questions?.length && <div className="detail-editorial-faq">{section.questions.map((question, i) => <details key={i}><summary>{question.question}<ChevronDown size={19} aria-hidden="true" /></summary><p>{question.answer}</p></details>)}</div>}
     </div>;
+}
+
+/** Renders imported text and reference links with the native overview layout. */
+export function ImportedDetailOverview({ profile, locale, contactPath }: {
+  profile: ImportedCatalogueCopy;
+  locale: string;
+  contactPath: string;
+}) {
+  return detailContentSectionBody({
+    key: "overview",
+    title: profile.title,
+    body: profile.overview.join("\n\n"),
+    cards: profile.topics,
+  }, locale, contactPath);
 }
 
 /** Adds the static CMS layer inside a factual section without duplicating its catalogue fields. */

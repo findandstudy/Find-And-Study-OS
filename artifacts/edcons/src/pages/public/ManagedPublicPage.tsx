@@ -16,6 +16,7 @@ type ManagedPublicPageProps = {
   slotBlockType?: string;
   slotContent?: ReactNode;
   transformBlock?: (block: PageBlock) => PageBlock;
+  titleOverride?: string;
 };
 
 /**
@@ -31,6 +32,7 @@ export function ManagedPublicPage({
   slotBlockType,
   slotContent,
   transformBlock,
+  titleOverride,
 }: ManagedPublicPageProps) {
   const sourceBlocks = sharedPageHeaderBlocks(page?.data.blocks?.length
     ? enrichManagedPageBlocks(template, page.data.blocks, lang)
@@ -115,7 +117,11 @@ export function ManagedPublicPage({
 
     return block;
   });
-  const blocks = transformBlock ? decoratedBlocks.map(block => isIndependentPreset(block) ? block : transformBlock(block)) : decoratedBlocks;
+  const transformed = transformBlock ? decoratedBlocks.map(block => isIndependentPreset(block) ? block : transformBlock(block)) : decoratedBlocks;
+  const heroIndex = titleOverride ? transformed.findIndex(block => block.blockType === "hero") : -1;
+  const blocks = transformed.map((block, index) => index === heroIndex
+    ? { ...block, content: { ...block.content, title: titleOverride } }
+    : block);
   const hasSlot = Boolean(slotBlockType && blocks.some(block => block.blockType === slotBlockType && !isIndependentPreset(block)));
   let insertedFallbackSlot = false;
 
@@ -126,7 +132,7 @@ export function ManagedPublicPage({
           if (slotBlockType && block.blockType === slotBlockType && !isIndependentPreset(block)) {
             return <div key={`live-slot-${slotBlockType}-${index}`} data-managed-live-slot={slotBlockType}>{slotContent}</div>;
           }
-          const rendered = <CmsBlock block={block} index={index} variables={{ siteName: SITE_NAME, pageTitle: page?.data.title ?? template, pageSlug: page?.data.slug ?? template, pageLocale: lang }} key={`${block.blockType}-${block.sortOrder}-${index}`} />;
+          const rendered = <CmsBlock block={block} index={index} variables={{ siteName: SITE_NAME, pageTitle: titleOverride ?? page?.data.title ?? template, pageSlug: page?.data.slug ?? template, pageLocale: lang }} key={`${block.blockType}-${block.sortOrder}-${index}`} />;
           if (!hasSlot && !insertedFallbackSlot && slotContent && block.blockType === "hero") {
             insertedFallbackSlot = true;
             return <div key={`hero-with-live-slot-${index}`}>{rendered}<div data-managed-live-slot="fallback">{slotContent}</div></div>;
