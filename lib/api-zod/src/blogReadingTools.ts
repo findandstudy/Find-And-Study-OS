@@ -1,6 +1,6 @@
 /** Pure, bounded projection shared by server HTML, React and public downloads.
  * Operates on sanitized HTML; it never treats extracted text as markup. */
-export function blogReadingTools(html: string) {
+export function blogReadingTools(html: string, preserveHeadingIds = false) {
   const text = (value: string) => value.replace(/<[^>]*>/g, ' ').replace(/&(?:nbsp|amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);/gi, entity => {
     const named: Record<string,string> = {'&nbsp;':' ','&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'"};
     if (named[entity.toLowerCase()]) return named[entity.toLowerCase()]!;
@@ -8,12 +8,24 @@ export function blogReadingTools(html: string) {
     return Number.isFinite(code) && code>0 && code<=0x10ffff && !(code>=0xd800 && code<=0xdfff) ? String.fromCodePoint(code) : ' ';
   }).replace(/\s+/g,' ').trim().slice(0,2000);
   const outline: Array<{id:string;title:string;level:number}> = [];
+  const idAttribute = /\s+id\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+  const reservedIds = preserveHeadingIds
+    ? new Set(Array.from(html.matchAll(new RegExp(idAttribute.source, "gi")), match => match[1] ?? match[2] ?? match[3]))
+    : new Set<string>();
+  const usedIds = new Set<string>();
   const body = html.slice(0,200000).replace(/<h([23])\b([^>]*)>([\s\S]*?)<\/h\1>/gi, (whole,level:string,attrs:string,content:string) => {
     const title=text(content);
     if(!title || outline.length>=40) return whole;
-    const id=`guide-section-${outline.length+1}`;
+    const match = preserveHeadingIds ? attrs.match(idAttribute) : null;
+    const previousId = match?.[1] ?? match?.[2] ?? match?.[3];
+    let id = previousId && /^[\p{L}\p{N}_:.-]{1,120}$/u.test(previousId) && !usedIds.has(previousId) ? previousId : "";
+    if (!id) {
+      id = `guide-section-${outline.length + 1}`;
+      while (reservedIds.has(id) || usedIds.has(id)) id += "-section";
+    }
+    usedIds.add(id);
     outline.push({id,title,level:Number(level)});
-    return `<h${level}${attrs.replace(/\s+id\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,'')} id="${id}">${content}</h${level}>`;
+    return `<h${level}${attrs.replace(idAttribute, "")} id="${id}">${content}</h${level}>`;
   });
   // Export exactly the first useful comparison table, otherwise a concrete list.
   // No invented requirements/status columns or embedded personal data.

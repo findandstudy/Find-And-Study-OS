@@ -25,9 +25,26 @@ export type ImportedProgramProfile = ImportedCatalogueCopy & {
   collection: "associate" | "bachelor" | "masters" | "doctorate" | "medicine";
 };
 
+export type ImportedEditorialLink = {
+  title: string;
+  path: string;
+  excerpt?: string;
+  image?: string;
+};
+
+export type ImportedBlogIndex = {
+  posts: ImportedEditorialLink[];
+  pages: ImportedEditorialLink[];
+};
+
+export type ImportedServiceProfile = {
+  slug: string;
+  links: ImportedEditorialLink[];
+};
+
 export type ImportedPublicPage = {
   locale: ImportedPageLanguage;
-  kind: "university" | "program" | "destination" | "city" | "guide" | "page";
+  kind: "university" | "program" | "destination" | "city" | "blog" | "blog-index" | "guide" | "service" | "page";
   heading: string;
   description: string;
   contentHtml: string;
@@ -37,6 +54,9 @@ export type ImportedPublicPage = {
   university?: ImportedUniversityProfile;
   location?: ImportedLocationProfile;
   program?: ImportedProgramProfile;
+  blogIndex?: ImportedBlogIndex;
+  articleDirectory?: string;
+  service?: ImportedServiceProfile;
 };
 
 function isPageLanguage(locale: unknown): locale is ImportedPageLanguage {
@@ -45,6 +65,21 @@ function isPageLanguage(locale: unknown): locale is ImportedPageLanguage {
 
 function isLocalPath(value: unknown): value is string {
   return typeof value === "string" && /^\/(?!\/)/.test(value) && !/[\\\u0000-\u001f\u007f]/.test(value);
+}
+
+const archivedMedia = /^\/legacy-site\/media\/[a-f0-9]{64}$/;
+
+function readEditorialLinks(value: unknown, limit: number): ImportedEditorialLink[] {
+  if (!Array.isArray(value) || value.length > limit) return [];
+  return value.flatMap((item): ImportedEditorialLink[] => {
+    if (!item || !isLocalPath(item.path) || typeof item.title !== "string" || !item.title || item.title.length > 200) return [];
+    return [{
+      path: item.path,
+      title: item.title,
+      excerpt: typeof item.excerpt === "string" ? item.excerpt.slice(0, 500) : undefined,
+      image: typeof item.image === "string" && archivedMedia.test(item.image) ? item.image : undefined,
+    }];
+  });
 }
 
 function readUniversityProfile(value: unknown, name: string): ImportedUniversityProfile | undefined {
@@ -87,7 +122,7 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
     const data = JSON.parse(marker.textContent);
     const path = window.location.pathname.split("/").map(part => encodeURIComponent(decodeURIComponent(part))).join("/");
     if (data?.version !== 1 || data.path !== path || !isPageLanguage(data.locale)
-      || !["university", "program", "destination", "city", "guide", "page"].includes(data.kind)
+      || !["university", "program", "destination", "city", "blog", "blog-index", "guide", "service", "page"].includes(data.kind)
       || typeof data.description !== "string") return null;
 
     const alternates: ImportedPageLanguages = {};
@@ -95,7 +130,7 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
       if (isPageLanguage(locale) && isLocalPath(path)) alternates[locale] = path;
     }
     const cover = typeof data.cover?.alt === "string" && typeof data.cover?.src === "string"
-      && /^\/legacy-site\/media\/[a-f0-9]{64}$/.test(data.cover.src) ? data.cover : undefined;
+      && archivedMedia.test(data.cover.src) ? data.cover : undefined;
     const action = typeof data.action?.label === "string" && isLocalPath(data.action?.href) ? data.action : undefined;
     const university = data.kind === "university" ? readUniversityProfile(data.university, heading) : undefined;
     const copy = data.catalogue && typeof data.catalogue === "object" ? readCatalogueCopy(data.catalogue, heading) : undefined;
@@ -107,6 +142,13 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
     const program = copy && data.kind === "program"
       && ["associate", "bachelor", "masters", "doctorate", "medicine"].includes(collection)
       ? { ...copy, collection: collection as ImportedProgramProfile["collection"] } : undefined;
+    const blogIndex = data.kind === "blog-index" && data.blogIndex ? {
+      posts: readEditorialLinks(data.blogIndex.posts, 80),
+      pages: readEditorialLinks(data.blogIndex.pages, 20),
+    } : undefined;
+    const slug = data.service?.slug;
+    const service = data.kind === "service" && typeof slug === "string" && /^[a-z]+(?:-[a-z]+){0,6}$/.test(slug)
+      ? { slug, links: readEditorialLinks(data.service.links, 24) } : undefined;
     return {
       locale: data.locale,
       kind: data.kind,
@@ -119,6 +161,9 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
       university,
       location,
       program,
+      blogIndex,
+      articleDirectory: isLocalPath(data.articleDirectory) ? data.articleDirectory : undefined,
+      service,
     };
   } catch {
     return null;

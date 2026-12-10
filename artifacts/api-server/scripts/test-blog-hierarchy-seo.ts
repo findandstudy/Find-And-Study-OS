@@ -168,6 +168,12 @@ test('reading outline and downloadable table retain Unicode, CSV escaping and bo
   assert.deepEqual(Object.keys(blogReadingLabels).sort(),Object.keys(contentNetworkTitles).sort());
 });
 
+test("archived article outlines keep heading fragments and avoid collisions", () => {
+  const tools = blogReadingTools('<h2 id="başvuru">Başvuru</h2><h2>Belgeler</h2><h3 id="guide-section-2">Takvim</h3>', true);
+  assert.deepEqual(tools.outline.map(item => item.id), ["başvuru", "guide-section-2-section", "guide-section-2"]);
+  assert.match(tools.body, /<h2 id="başvuru">/);
+});
+
 test('SSR preserves semantic headings, table cells and crawlable anchors while stripping executable markup',()=>{
   const html=renderPublicCatalogHtml({indexHtml:'<html><head></head><body><div id="root"></div></body></html>',siteUrl:'https://example.test',nonce:'test',model:{
     kind:'article_detail',locale:'en',canonicalPath:'/en/guides/test-1',title:'TEST',description:'Test',indexable:false,alternatePaths:{},

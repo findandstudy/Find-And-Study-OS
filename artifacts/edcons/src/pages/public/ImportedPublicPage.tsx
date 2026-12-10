@@ -2,7 +2,6 @@ import { lazy, useEffect } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { Button } from "@/components/ui/button";
-import { useI18n } from "@/hooks/use-i18n";
 import { sanitizePublicHtmlContent } from "@/lib/publicHtmlSanitizer";
 import type { ImportedPublicPage as Page } from "@/lib/website/importedPublicPage";
 import { PublicPageHeader } from "./PublicPageHeader";
@@ -12,9 +11,11 @@ import "./innerPagesVistara.css";
 const CountryDetail = lazy(() => import("./CountryDetail"));
 const CityDetail = lazy(() => import("./CityDetail"));
 const ProgramCatalogue = lazy(() => import("./Programs").then(module => ({ default: module.ProgramCatalogue })));
+const GuideArticle = lazy(() => import("./GuideDetail").then(module => ({ default: module.GuideArticle })));
+const BlogDirectory = lazy(() => import("./Blog").then(module => ({ default: module.BlogDirectory })));
+const ImportedServicePage = lazy(() => import("./ImportedServicePage"));
 
 export default function ImportedPublicPage({ page }: { page: Page }) {
-  const { t, localePath } = useI18n();
   const { kind, heading, description, cover, action } = page;
 
   useEffect(() => {
@@ -35,10 +36,18 @@ export default function ImportedPublicPage({ page }: { page: Page }) {
     content = <CityDetail routeKey={page.location.catalogueKey} archive={page.location} />;
   } else if (kind === "program" && page.program) {
     content = <ProgramCatalogue archive={page.program} />;
+  } else if (kind === "guide" || kind === "blog") {
+    content = <GuideArticle article={{
+      title: heading, excerpt: description, body: page.contentHtml, imageUrl: cover?.src, imageAlt: cover?.alt, readTime: null,
+    }} archive={{ action, directory: page.articleDirectory }} />;
+  } else if (kind === "blog-index" && page.blogIndex) {
+    content = <BlogDirectory archive={{ ...page.blogIndex, heading }} />;
+  } else if (kind === "service" && page.service) {
+    content = <ImportedServicePage page={page} service={page.service} />;
   } else {
     content = (
       <div className="inner-guide-page">
-        <PublicPageHeader title={heading} parents={kind === "guide" ? [{ title: t("nav.blog"), url: localePath("/blog") }] : []} />
+        <PublicPageHeader title={heading} />
         <div className="inner-guide-stage">
           {cover && <figure className="inner-guide-cover"><img src={cover.src} alt={cover.alt} width="800" height="500" loading="lazy" decoding="async" /></figure>}
           <article className="inner-guide-article">

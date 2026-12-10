@@ -16,12 +16,50 @@ export const servicePath=(slug:string,locale:string)=>`/${locale}/${canonicalSer
 export const serviceImage=(s:StudentService)=>`/images/student-services/${s.slug==="accommodation"?"accommodation.png":s.image}`;
 export function serviceMenu(locale:string){return STUDENT_SERVICES.map(s=>({title:serviceCopy(s,locale).name,url:servicePath(s.slug,locale)}));}
 const block=(blockType:string,variant:string,content:Record<string,unknown>,i:number):PageBlock=>({blockType,content:{...content,variant,sectionPreset:variant},settings:{useThemeColors:true},sortOrder:i,isVisible:true});
+export function serviceDetailBlock(slug: string, locale: string, content: Record<string, unknown>): PageBlock {
+  const tr = locale === "tr";
+  return block("rich_text", "service-detail", {
+    sidebarTitle: tr ? "Hizmetlerimizi Keşfedin" : "Explore Our Services",
+    menuItems: serviceMenu(locale),
+    currentUrl: servicePath(slug, locale),
+    contactTitle: tr ? "Birlikte planlayalım" : "Let’s plan your next step",
+    contactText: tr ? "İhtiyaçlarınızı paylaşın; ekibimiz hizmet kapsamını ve süreci sizinle netleştirsin." : "Tell our team what you need and discuss the service scope and next steps.",
+    contactLabel: tr ? "Ekibimizle görüşün" : "Talk to our team",
+    contactUrl: `/${locale}/contact?service=${slug}#contact-form`,
+    contactImage: "/images/student-services/contact-team.png",
+    ...content,
+  }, 1);
+}
 function baseServicePageBlocks(slug:string,locale="en"):PageBlock[]{
  const tr=locale==="tr",service=STUDENT_SERVICES.find(s=>s.slug===slug||canonicalServiceSlug(s.slug)===slug), title=service?serviceCopy(service,locale).name:tr?"Hizmetlerimiz":"Our Services";
  const banner=block("hero","about-banner",{title,breadcrumbLabel:tr?"Ana Sayfa":"Home",breadcrumbUrl:`/${locale}`,backgroundImage:"/images/about-reference/page-banner.png"},0);
  if(!service)return [banner,block("grid_box","service-cards",{eyebrow:tr?"YANINIZDAYIZ":"HERE TO HELP",title:tr?"Eğitiminizin ötesinde, her adımda destek":"Practical support for your student journey",subtitle:tr?"Karşılama, günlük yaşam ve belge ihtiyaçlarınız için hizmetlerimizi keşfedin.":"Explore support for your arrival, everyday essentials and document preparation.",cards:STUDENT_SERVICES.map(s=>({title:serviceCopy(s,locale).name,description:serviceCopy(s,locale).summary,imageUrl:`/images/student-services/${s.image}`,altText:serviceCopy(s,locale).name,linkUrl:servicePath(s.slug,locale)}))},1)];
  const c=serviceCopy(service,locale);
- return [banner,block("rich_text","service-detail",{title:c.name,subtitle:c.summary,imageUrl:`/images/student-services/${service.image}`,altText:c.name,sidebarTitle:tr?"Hizmetlerimizi Keşfedin":"Explore Our Services",menuItems:serviceMenu(locale),currentUrl:servicePath(slug,locale),contactTitle:tr?"Birlikte planlayalım":"Let’s plan your next step",contactText:tr?"İhtiyaçlarınızı paylaşın; ekibimiz hizmet kapsamını ve süreci sizinle netleştirsin.":"Tell our team what you need and discuss the service scope and next steps.",contactLabel:tr?"Ekibimizle görüşün":"Talk to our team",contactUrl:`/${locale}/contact?service=${slug}#contact-form`,contactImage:"/images/student-services/contact-team.png",intro:c.intro,sectionTitle:tr?"Neye ihtiyacınız var?":"What to prepare",body:c.preparation,benefitsTitle:tr?"Size nasıl yardımcı olabiliriz?":"How we can help",benefits:c.benefits.map(title=>({title})),processTitle:tr?"Sonraki adımlarınız":"Your next steps",steps:tr?[{title:"İhtiyacınızı paylaşın",description:"Hizmeti, destinasyonu ve tarihlerinizi belirtin."},{title:"Ayrıntıları netleştirin",description:"Gereken belgeleri, kapsamı ve fiyatı öğrenin."},{title:"Planınızı onaylayın",description:"Düzenlemeleri ve teslim adımlarını ekiple kesinleştirin."}]:[{title:"Share your brief",description:"Tell us the service, destination and dates you need."},{title:"Review the details",description:"Clarify documents, scope and the quoted price."},{title:"Confirm your plan",description:"Agree the arrangements and next steps with the team."}],faqTitle:tr?"Sık Sorulan Sorular":"Frequently Asked Questions",questions:[{question:tr?"Bu hizmeti nasıl talep edebilirim?":"How do I request this service?",answer:tr?"İletişim formunda hizmeti ve planlanan tarihlerinizi belirtin. Ekibimiz sizinle ayrıntıları görüşür.":"Use the contact form to tell us which service you need and your intended dates. Our team will discuss the details with you."},{question:tr?"Fiyat ve kapsam nasıl belirleniyor?":"How are the price and scope confirmed?",answer:tr?"İhtiyacınıza göre teklif isteyin. Bir düzenlemeyi onaylamadan önce dahil olanları, tarihleri ve koşulları kontrol edin.":"Request a proposal for your needs. Review the inclusions, dates and terms before confirming any arrangement."}],sourceUrl:service.source,externalLabel:slug==="accommodation"?(tr?"Dormbooking’i inceleyin":"Explore Dormbooking"):"",externalUrl:slug==="accommodation"?service.source:""},1)];
+ return [banner, serviceDetailBlock(slug, locale, {
+   title: c.name, subtitle: c.summary, imageUrl: `/images/student-services/${service.image}`, altText: c.name,
+   intro: c.intro, sectionTitle: tr ? "Neye ihtiyacınız var?" : "What to prepare", body: c.preparation,
+   benefitsTitle: tr ? "Size nasıl yardımcı olabiliriz?" : "How we can help", benefits: c.benefits.map(title => ({ title })),
+   processTitle: tr ? "Sonraki adımlarınız" : "Your next steps",
+   steps: tr ? [
+     { title: "İhtiyacınızı paylaşın", description: "Hizmeti, destinasyonu ve tarihlerinizi belirtin." },
+     { title: "Ayrıntıları netleştirin", description: "Gereken belgeleri, kapsamı ve fiyatı öğrenin." },
+     { title: "Planınızı onaylayın", description: "Düzenlemeleri ve teslim adımlarını ekiple kesinleştirin." },
+   ] : [
+     { title: "Share your brief", description: "Tell us the service, destination and dates you need." },
+     { title: "Review the details", description: "Clarify documents, scope and the quoted price." },
+     { title: "Confirm your plan", description: "Agree the arrangements and next steps with the team." },
+   ],
+   faqTitle: tr ? "Sık Sorulan Sorular" : "Frequently Asked Questions",
+   questions: [
+     { question: tr ? "Bu hizmeti nasıl talep edebilirim?" : "How do I request this service?",
+       answer: tr ? "İletişim formunda hizmeti ve planlanan tarihlerinizi belirtin. Ekibimiz sizinle ayrıntıları görüşür." : "Use the contact form to tell us which service you need and your intended dates. Our team will discuss the details with you." },
+     { question: tr ? "Fiyat ve kapsam nasıl belirleniyor?" : "How are the price and scope confirmed?",
+       answer: tr ? "İhtiyacınıza göre teklif isteyin. Bir düzenlemeyi onaylamadan önce dahil olanları, tarihleri ve koşulları kontrol edin." : "Request a proposal for your needs. Review the inclusions, dates and terms before confirming any arrangement." },
+   ],
+   sourceUrl: service.source,
+   externalLabel: slug === "accommodation" ? (tr ? "Dormbooking’i inceleyin" : "Explore Dormbooking") : "",
+   externalUrl: slug === "accommodation" ? service.source : "",
+ })];
 }
 export function servicePageBlocks(slug:string,locale="en"):PageBlock[]{
  const blocks=baseServicePageBlocks(slug,locale),service=STUDENT_SERVICES.find(s=>canonicalServiceSlug(s.slug)===canonicalServiceSlug(slug));

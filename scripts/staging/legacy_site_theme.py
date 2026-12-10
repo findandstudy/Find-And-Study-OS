@@ -20,6 +20,7 @@ from legacy_site_prepare import LANGUAGES, ORIGIN, map_path, seal
 from legacy_site_verify import retrieve
 from legacy_university_profiles import CATALOGUE_KEY, match_universities, profile_text
 from legacy_catalogue_profiles import catalogue_copy, catalogue_scope, read_location_keys
+from legacy_editorial_profiles import clean_editorial_body, editorial_metadata
 
 
 NONCE = "__FAS_LEGACY_PAGE_NONCE__"
@@ -83,7 +84,8 @@ def native_shell(dist: Path):
 
 
 def compose_page(template, original, path: str, kind: str, paths: set[str], assets: dict,
-                 catalogue_key: str | None = None, catalogue_scope_fields: dict | None = None) -> bytes:
+                 catalogue_key: str | None = None, catalogue_scope_fields: dict | None = None,
+                 editorial: dict | None = None) -> bytes:
     old = original.getroot()
     heading = old.xpath("string(//main//h1)").strip()
     canonical = old.xpath('string(//link[@rel="canonical"]/@href)')
@@ -91,6 +93,8 @@ def compose_page(template, original, path: str, kind: str, paths: set[str], asse
     body_nodes = old.xpath('//main/div[@class="content"]')
     if not heading or canonical != ORIGIN + path or locale not in LANGUAGES or len(body_nodes) != 1:
         raise ValueError(f"Missing source metadata or content: {path}")
+    if editorial:
+        heading = editorial["heading"] or heading
 
     document = deepcopy(template)
     document.set("lang", locale)
@@ -119,15 +123,29 @@ def compose_page(template, original, path: str, kind: str, paths: set[str], asse
         if href.startswith("/") and not href.startswith("//"):
             action = {"href": href, "label": footer.text_content().strip()}
         content.remove(footer)
-    body_html = html.tostring(content, encoding="unicode", method="html", with_tail=False)
-    if len(body_html.encode("utf-16-le")) > 400_000 or NONCE in body_html:
-        raise ValueError(f"Source content exceeds public CMS safety bounds: {path}")
     media = old.xpath('//img[@class="hero-photo"]')
     cover = {"src": media[0].get("src"), "alt": media[0].get("alt", "")} if media else None
     for image in old.xpath("//main//img[@src]"):
         src = image.get("src")
         if not MEDIA.fullmatch(src) or src not in assets:
             raise ValueError(f"Image is outside the verified staging assets: {path}: {src}")
+    service_directory = editorial and editorial.get("service", {}).get("slug") == "services"
+    if editorial and (kind == "blog-index" or service_directory):
+        group = editorial["blogIndex"] if kind == "blog-index" else editorial["service"]
+        links = [*group.get("posts", []), *group.get("pages", [])] if kind == "blog-index" else group["links"]
+        content = html.Element("div")
+        listing = add(content, "ul")
+        for link in links:
+            add(add(listing, "li"), "a", link["title"], href=link["path"])
+        cover = action = None
+    elif editorial:
+        selected = clean_editorial_body(content, path, heading, cover)
+        if selected is not content:
+            content = html.Element("div")
+            content.append(selected)
+    body_html = html.tostring(content, encoding="unicode", method="html", with_tail=False)
+    if len(body_html.encode("utf-16-le")) > 400_000 or NONCE in body_html:
+        raise ValueError(f"Source content exceeds public CMS safety bounds: {path}")
 
     root = document.xpath('//*[@id="root"]')[0]
     root.set("data-public-render-shell-root", "true")
@@ -168,7 +186,7 @@ def compose_page(template, original, path: str, kind: str, paths: set[str], asse
             figure = add(stage, "figure", **{"class": "inner-guide-cover"})
             add(figure, "img", **cover)
         article = add(stage, "article", **{"class": "inner-guide-article"})
-        if description:
+        if description and not service_directory:
             add(article, "p", description, **{"class": "inner-guide-lead"})
 
     if university is None and catalogue is None:
@@ -184,6 +202,8 @@ def compose_page(template, original, path: str, kind: str, paths: set[str], asse
         payload["university"] = university
     if catalogue is not None:
         payload["catalogue"] = catalogue
+    if editorial:
+        payload.update((key, value) for key, value in editorial.items() if key not in {"kind", "heading"})
     add(document.find("body"), "script", json_for_html(payload),
         id="staging-imported-page", type="application/json", nonce=NONCE)
     return html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>")
@@ -205,6 +225,7 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
     if not pages or not all(available_page(path) for path in pages):
         raise ValueError("Already verified staging additions are required")
     types = inventory_types(inventory)
+    editorials = editorial_metadata(source, pages, types)
     matches = json.loads(university_matches.read_text(encoding="utf-8")) if university_matches else {}
     locations = json.loads(location_keys.read_text(encoding="utf-8")) if location_keys else {}
     if locations and (locations.keys() != {"TR", "istanbul"} or
@@ -222,7 +243,8 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
         # The ambassador initiative is an outreach page in the old inventory.
         category = types.get(path, "")
         scope = catalogue_scope(path, category)
-        kind = scope[0] if scope else "page" if "kampus-elcisi" in path else THEMES.get(category, "page")
+        editorial = editorials.get(path)
+        kind = scope[0] if scope else editorial["kind"] if editorial else "page" if "kampus-elcisi" in path else THEMES.get(category, "page")
         fields = None
         if scope:
             if kind == "program":
@@ -231,7 +253,8 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
                 fields = {"catalogueKey": locations[scope[1]]}
             else:
                 raise ValueError(f"Verified catalogue location required for {path}")
-        data = compose_page(template, parse(source / route["file"]), path, kind, pages.keys(), assets, matches.get(path), fields)
+        data = compose_page(template, parse(source / route["file"]), path, kind, pages.keys(), assets,
+                            matches.get(path), fields, editorial)
         routes[path] = {**route, "file": seal(output, "pages", "html", data)}
         counts[kind] += 1
     (output / "media").mkdir()

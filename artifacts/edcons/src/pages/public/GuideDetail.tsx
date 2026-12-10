@@ -4,7 +4,7 @@ import { blogArticleStructuredData, type BlogEditorial } from "@workspace/api-zo
 import { PublicPageHeader } from "./PublicPageHeader";
 import { useEffect, useState } from "react";
 import { customFetch } from "@workspace/api-client-react";
-import { ArrowLeft, ArrowRight, BookOpen, Calendar, Clock } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BookOpen } from "lucide-react";
 import { Link } from "wouter";
 
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,11 @@ type GuideResponse = {
     twitterDescription?: string | null;
     twitterImageUrl?: string | null;
   };
+};
+
+type GuideArticleData = Pick<GuideResponse["data"], "title" | "body" | "excerpt" | "editorial" | "categories" | "authorName" | "imageUrl" | "readTime"> & {
+  imageAlt?: string;
+  publishedAt?: string;
 };
 
 export default function GuideDetail({ routeKey }: { routeKey: string }) {
@@ -117,31 +122,55 @@ export default function GuideDetail({ routeKey }: { routeKey: string }) {
   }
 
 
-  const reading=blogReadingTools(sanitizePublicHtmlContent(blogPresentation(guide.data.body,guide.data.editorial).body));
-  const labels=blogReadingLabels[lang]!;
   const worksheet="/api/public/web/guides/"+encodeURIComponent(routeKey)+"/worksheet.csv?locale="+encodeURIComponent(lang);
+  return <GuideArticle article={{ ...guide.data, imageUrl: guide.data.imageUrl || guide.meta.ogImageUrl }}
+    worksheetHref={worksheet} />;
+}
+
+export function GuideArticle({ article, worksheetHref, archive }: {
+  article: GuideArticleData;
+  worksheetHref?: string;
+  archive?: { action?: { href: string; label: string }; directory?: string };
+}) {
+  const { t, lang, localePath } = useI18n();
+  const blogLabel = t("blog.badge") === "blog.badge" ? "Blog" : t("blog.badge");
+  const directory = archive?.directory ?? localePath("/blog");
+  const presentation = blogPresentation(article.body, article.editorial);
+  const reading = blogReadingTools(sanitizePublicHtmlContent(presentation.body), Boolean(archive));
+  const labels = blogReadingLabels[lang] ?? blogReadingLabels.en!;
+  const hasDetails = article.authorName || article.publishedAt || article.readTime;
+  const csvHref = reading.csv && (worksheetHref ?? (archive ? `data:text/csv;charset=utf-8,${encodeURIComponent(reading.csv)}` : undefined));
   return (
     <main className="inner-guide-page">
-      <PublicPageHeader title={guide.data.title} parents={[{title:copy("blog.badge","Blog"),url:localePath("/blog")}, ...(guide.data.categories ?? []).map(item => ({title:item.name,url:item.canonicalPath}))]}/>
+      <PublicPageHeader title={article.title} parents={[{ title: blogLabel, url: directory },
+        ...(article.categories ?? []).map(item => ({ title: item.name, url: item.canonicalPath }))]} />
       <div className="inner-guide-stage">
-        {guide.data.imageUrl || guide.meta.ogImageUrl ? <figure className="inner-guide-cover"><img src={guide.data.imageUrl || guide.meta.ogImageUrl || ""} alt={guide.data.editorial?.imageAlt || guide.data.title} /></figure> : null}
+        {article.imageUrl ? <figure className="inner-guide-cover"><img src={article.imageUrl} alt={article.imageAlt || article.editorial?.imageAlt || article.title} /></figure> : null}
         <article className="inner-guide-article">
-          <div className="mb-5 flex flex-wrap gap-4 text-sm text-muted-foreground">
-            {guide.data.authorName ? <span>{guide.data.authorName}</span> : null}
-            <time dateTime={guide.data.publishedAt}>{new Date(guide.data.publishedAt).toLocaleDateString(lang)}</time>
-            {guide.data.readTime ? <span>{guide.data.readTime} {t("blog.minRead")}</span> : null}
-          </div>
-          {guide.data.editorial?.shortAnswer ? <p className="mb-6 text-lg leading-8">{guide.data.editorial.shortAnswer}</p> : null}
-          {!guide.data.editorial?.shortAnswer && guide.data.excerpt ? <p className="inner-guide-lead">{guide.data.excerpt}</p> : null}
-          {reading.outline.length>=3 ? <nav aria-label={labels.contents} className="guide-contents mb-6 rounded-2xl border bg-secondary/30 p-5"><strong>{labels.contents}</strong><ul className="mt-3 grid gap-2 sm:grid-cols-2">{reading.outline.map(item=><li key={item.id}><a className="text-sm underline-offset-4 hover:text-primary hover:underline" href={'#'+item.id}>{item.title}</a></li>)}</ul></nav> : null}
-          {reading.csv ? <a className="mb-6 inline-flex rounded-full border px-5 py-2.5 text-sm font-semibold transition-colors hover:bg-secondary focus-visible:outline focus-visible:outline-2" href={worksheet} download>{labels.download}</a> : null}
+          {hasDetails ? <div className="mb-5 flex flex-wrap gap-4 text-sm text-muted-foreground">
+            {article.authorName ? <span>{article.authorName}</span> : null}
+            {article.publishedAt ? <time dateTime={article.publishedAt}>{new Date(article.publishedAt).toLocaleDateString(lang)}</time> : null}
+            {article.readTime ? <span>{article.readTime} {t("blog.minRead")}</span> : null}
+          </div> : null}
+          {article.editorial?.shortAnswer ? <p className="mb-6 text-lg leading-8">{article.editorial.shortAnswer}</p> : null}
+          {!article.editorial?.shortAnswer && article.excerpt ? <p className="inner-guide-lead">{article.excerpt}</p> : null}
+          {reading.outline.length >= 3 ? <nav aria-label={labels.contents} className="guide-contents mb-6 rounded-2xl border bg-secondary/30 p-5">
+            <strong>{labels.contents}</strong>
+            <ul className="mt-3 grid gap-2 sm:grid-cols-2">{reading.outline.map(item => <li key={item.id}>
+              <a className="text-sm underline-offset-4 hover:text-primary hover:underline" href={`#${item.id}`}>{item.title}</a>
+            </li>)}</ul>
+          </nav> : null}
+          {csvHref ? <a className="mb-6 inline-flex rounded-full border px-5 py-2.5 text-sm font-semibold transition-colors hover:bg-secondary focus-visible:outline focus-visible:outline-2" href={csvHref} download={archive ? "guide-worksheet.csv" : true}>{labels.download}</a> : null}
           <div className="guide-html prose prose-slate max-w-none dark:prose-invert" dangerouslySetInnerHTML={{ __html: reading.body }} />
-          {blogPresentation(guide.data.body, guide.data.editorial).faq.length ? <section className="mt-8 space-y-3">{blogPresentation(guide.data.body, guide.data.editorial).faq.map(item => <details key={item.question} className="rounded-xl border p-4"><summary className="cursor-pointer font-semibold">{item.question}</summary><p className="mt-3 whitespace-pre-line leading-7">{item.answer}</p></details>)}</section> : null}
-          {blogPresentation(guide.data.body, guide.data.editorial).sourceUrls.length ? <ul className="mt-8 space-y-2">{blogPresentation(guide.data.body, guide.data.editorial).sourceUrls.map(url => <li key={url}><a href={url} rel="noopener noreferrer" className="break-all text-primary underline">{guide.data.editorial?.sourceLabels?.[url]||url}</a></li>)}</ul> : null}
-          {guide.data.editorial?.reviewerName ? <p className="mt-6 text-sm text-muted-foreground">{guide.data.editorial.reviewerName}{guide.data.editorial.reviewedOn ? " · " + guide.data.editorial.reviewedOn : ""}</p> : null}
+          {presentation.faq.length ? <section className="mt-8 space-y-3">{presentation.faq.map(item => <details key={item.question} className="rounded-xl border p-4"><summary className="cursor-pointer font-semibold">{item.question}</summary><p className="mt-3 whitespace-pre-line leading-7">{item.answer}</p></details>)}</section> : null}
+          {presentation.sourceUrls.length ? <ul className="mt-8 space-y-2">{presentation.sourceUrls.map(url => <li key={url}><a href={url} rel="noopener noreferrer" className="break-all text-primary underline">{article.editorial?.sourceLabels?.[url] || url}</a></li>)}</ul> : null}
+          {article.editorial?.reviewerName ? <p className="mt-6 text-sm text-muted-foreground">{article.editorial.reviewerName}{article.editorial.reviewedOn ? " · " + article.editorial.reviewedOn : ""}</p> : null}
+          {archive?.action ? <Button asChild className="mt-8 rounded-full"><a href={archive.action.href}>{archive.action.label}<ArrowUpRight aria-hidden="true" /></a></Button> : null}
         </article>
-        <ContentLinks />
-        <Link href={localePath("/blog")} className="inner-guide-back"><ArrowLeft aria-hidden="true" />{copy("blog.badge", "The Blog")}</Link>
+        {archive ? <a href={directory} className="inner-guide-back"><ArrowLeft aria-hidden="true" />{blogLabel}</a> : <>
+          <ContentLinks />
+          <Link href={directory} className="inner-guide-back"><ArrowLeft aria-hidden="true" />{blogLabel}</Link>
+        </>}
       </div>
     </main>
   );

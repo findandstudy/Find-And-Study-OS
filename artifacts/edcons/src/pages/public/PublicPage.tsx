@@ -154,7 +154,9 @@ export function CmsPageCanvas({ children, className = "" }: { children: ReactNod
   const query = useQuery<{ tokens: Record<string, string> }>({ queryKey: ["public-cms-theme"], queryFn: () => customFetch("/api/public/web/theme"), staleTime: 30_000, retry: false });
   return <main className={`public-cms-page ${className}`.trim()} style={themeStyle(query.data?.tokens)}>{children}</main>;
 }
-export function CmsBlock({ block, index, variables, preview = false }: { block: PageBlock; index: number; variables?: CmsTextVariableValues; preview?: boolean }) {
+export function CmsBlock({ block, index, variables, preview = false, serviceArticleHtml }: {
+  block: PageBlock; index: number; variables?: CmsTextVariableValues; preview?: boolean; serviceArticleHtml?: string;
+}) {
   const { lang: uiLanguage } = useUiLanguage();
   const resolved = variables ? { ...block, content: resolveCmsValue(block.content, variables) } : block;
   const variant=String(resolved.content.variant||"");
@@ -163,7 +165,7 @@ export function CmsBlock({ block, index, variables, preview = false }: { block: 
   const home=String(resolved.content.sectionPreset||"").startsWith("home-");
   const collection=about&&["team_grid","office_list"].includes(resolved.blockType)&&resolved.content.dataMode==="live";
   const service=SERVICE_PRESET_VARIANTS.has(variant);
-  const body=<div className="cms-editorial-block" data-section-preset={resolved.content.sectionPreset?String(resolved.content.sectionPreset):about||service?variant:undefined} data-cms-block={resolved.blockType} data-cms-index={index} style={blockStyle(resolved)}>{variant==="contact-workspace"?<ContactWorkspaceSection content={resolved.content} preview={preview}/>:variant==="contact-map"?<ContactMapSection content={resolved.content} preview={preview}/>:service?<ServiceEditorialSection variant={variant} content={resolved.content}/>:customAbout?<ReusableEditorialSection variant={variant} content={resolved.content} preview={preview}/>:about?<div className="about-reference">{collection?<EditorialCollectionBody block={resolved} index={index}/>:<Block block={resolved} index={index}/>}</div>:home?<HomePresetBody block={resolved} index={index}/>:<Block block={resolved} index={index} />}</div>;
+  const body=<div className="cms-editorial-block" data-section-preset={resolved.content.sectionPreset?String(resolved.content.sectionPreset):about||service?variant:undefined} data-cms-block={resolved.blockType} data-cms-index={index} style={blockStyle(resolved)}>{variant==="contact-workspace"?<ContactWorkspaceSection content={resolved.content} preview={preview}/>:variant==="contact-map"?<ContactMapSection content={resolved.content} preview={preview}/>:service?<ServiceEditorialSection variant={variant} content={resolved.content} articleHtml={serviceArticleHtml}/>:customAbout?<ReusableEditorialSection variant={variant} content={resolved.content} preview={preview}/>:about?<div className="about-reference">{collection?<EditorialCollectionBody block={resolved} index={index}/>:<Block block={resolved} index={index}/>}</div>:home?<HomePresetBody block={resolved} index={index}/>:<Block block={resolved} index={index} />}</div>;
   return String(resolved.content.sectionPreset||"").startsWith("home-")?<div className="home-future-page cms-reusable-home">{body}</div>:body;
 }
 function HomePresetBody({block,index}:{block:PageBlock;index:number}) {

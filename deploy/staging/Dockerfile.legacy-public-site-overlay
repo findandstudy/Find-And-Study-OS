@@ -3,6 +3,8 @@
 ARG STAGING_BASE_IMAGE
 FROM ${STAGING_BASE_IMAGE} AS compiler
 WORKDIR /app
+COPY --chown=10042:10042 lib/api-zod/src/blogReadingTools.ts /app/lib/api-zod/src/blogReadingTools.ts
+COPY --chown=10042:10042 lib/api-zod/src/studentServices.ts /app/lib/api-zod/src/studentServices.ts
 COPY --chown=10042:10042 artifacts/api-server/src/index.ts /app/artifacts/api-server/src/index.ts
 COPY --chown=10042:10042 artifacts/api-server/src/lib/legacyPublicSite.ts /app/artifacts/api-server/src/lib/legacyPublicSite.ts
 COPY --chown=10042:10042 artifacts/api-server/src/lib/courseFinderFilterCache.ts /app/artifacts/api-server/src/lib/courseFinderFilterCache.ts
@@ -15,6 +17,11 @@ COPY --chown=10042:10042 artifacts/edcons/src/components/layout/PublicLayout.tsx
 COPY --chown=10042:10042 artifacts/edcons/src/lib/i18n/context.tsx /app/artifacts/edcons/src/lib/i18n/context.tsx
 COPY --chown=10042:10042 artifacts/edcons/src/lib/website/importedPublicPage.ts /app/artifacts/edcons/src/lib/website/importedPublicPage.ts
 COPY --chown=10042:10042 artifacts/edcons/src/pages/public/ImportedPublicPage.tsx /app/artifacts/edcons/src/pages/public/ImportedPublicPage.tsx
+COPY --chown=10042:10042 artifacts/edcons/src/pages/public/ImportedServicePage.tsx /app/artifacts/edcons/src/pages/public/ImportedServicePage.tsx
+COPY --chown=10042:10042 artifacts/edcons/src/pages/public/GuideDetail.tsx /app/artifacts/edcons/src/pages/public/GuideDetail.tsx
+COPY --chown=10042:10042 artifacts/edcons/src/pages/public/Blog.tsx /app/artifacts/edcons/src/pages/public/Blog.tsx
+COPY --chown=10042:10042 artifacts/edcons/src/pages/public/PublicPage.tsx /app/artifacts/edcons/src/pages/public/PublicPage.tsx
+COPY --chown=10042:10042 artifacts/edcons/src/pages/public/ServiceEditorialSection.tsx /app/artifacts/edcons/src/pages/public/ServiceEditorialSection.tsx
 COPY --chown=10042:10042 artifacts/edcons/src/pages/public/CityDetail.tsx /app/artifacts/edcons/src/pages/public/CityDetail.tsx
 COPY --chown=10042:10042 artifacts/edcons/src/pages/public/CountryDetail.tsx /app/artifacts/edcons/src/pages/public/CountryDetail.tsx
 COPY --chown=10042:10042 artifacts/edcons/src/pages/public/ManagedPublicPage.tsx /app/artifacts/edcons/src/pages/public/ManagedPublicPage.tsx
