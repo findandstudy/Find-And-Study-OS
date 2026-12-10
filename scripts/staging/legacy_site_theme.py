@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from lxml import html
 
 from legacy_site_additions import available_page, load_manifest
+from legacy_site_addresses import audit_addresses, propose_addresses
 from legacy_site_capture import RateLimit, priority, read_inventory
 from legacy_site_prepare import LANGUAGES, ORIGIN, clean, map_path, seal
 from legacy_site_verify import STAGING, retrieve
@@ -366,6 +367,9 @@ if __name__ == "__main__":
         match_command.add_argument(name, type=Path)
     verify_command = sub.add_parser("verify")
     verify_command.add_argument("snapshot", type=Path)
+    addresses_command = sub.add_parser("audit-addresses")
+    for name in ("source", "inventory", "output"):
+        addresses_command.add_argument(name, type=Path)
     options = parser.parse_args()
     if options.command == "build":
         build(options.source, options.dist, options.inventory, options.output, options.university_matches, options.location_keys)
@@ -379,5 +383,11 @@ if __name__ == "__main__":
         match_universities(options.source, routes,
                            {path for path, route in routes.items() if route["kind"] == "page" and types.get(path) == "Üniversite"},
                            options.output)
+    elif options.command == "audit-addresses":
+        routes = load_manifest(options.source)["routes"]
+        pages = {path: route for path, route in routes.items() if route["kind"] == "page"}
+        candidates, conflicts = propose_addresses(options.source, pages, set(inventory_types(options.inventory)))
+        print(json.dumps({"sourceConflicts": sorted(conflicts)}), flush=True)
+        audit_addresses(candidates, options.output)
     else:
         verify(options.snapshot)
