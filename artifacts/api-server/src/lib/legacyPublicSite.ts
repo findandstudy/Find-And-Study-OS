@@ -1,0 +1,142 @@
+import express, { type RequestHandler } from "express";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative } from "node:path";
+
+type FileRoute = { kind: "page" | "asset" | "sitemap" | "style"; file: string; type: string };
+type Route = FileRoute | { kind: "redirect"; target: string } | { kind: "gone" };
+
+const stagingHost = "staging.findandstudy.com";
+const productionHost = "www.findandstudy.com";
+const allowedAssetTypes = new Set([
+  "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/x-icon",
+  "image/vnd.microsoft.icon", "image/svg+xml", "application/pdf",
+]);
+const fileTypes = { page: "text/html", sitemap: "application/xml", style: "text/css" } as const;
+
+function canonicalLookup(value: string): string | null {
+  if (!value.startsWith("/") || value.length > 4096 || /[\u0000-\u001f\u007f\\]/.test(value)) return null;
+  const segments = value.split("/");
+  try {
+    return segments.map((segment) => {
+      const decoded = decodeURIComponent(segment);
+      if (decoded === "." || decoded === ".." || /[\\/\u0000-\u001f\u007f]/.test(decoded)) throw new Error("path segment");
+      return encodeURIComponent(decoded);
+    }).join("/");
+  } catch {
+    return null;
+  }
+}
+
+function isManagedApplicationPath(value: string): boolean {
+  return /^\/(?:api|assets|admin|staff|agent|student|institution|embed|uploads|university-onboarding(?:-setup)?)(?:\/|$)/i.test(value);
+}
+
+function validRedirect(target: string): boolean {
+  if (canonicalLookup(target) && !target.startsWith("//") && !isManagedApplicationPath(target)) return true;
+  try {
+    const url = new URL(target);
+    return url.protocol === "https:" && !url.username && !url.password && !url.port
+      && ["portal.findandstudy.com", "www.dormbooking.com"].includes(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function fileRoute(value: Record<string, unknown>, root: string): FileRoute {
+  const kind = value.kind;
+  if (kind !== "page" && kind !== "asset" && kind !== "sitemap" && kind !== "style") throw new Error("legacy file kind");
+  if (typeof value.file !== "string" || !/^(?:pages|media|discovery|style)\/[a-f0-9]{64}\.(?:html|xml|bin|css)$/.test(value.file)) {
+    throw new Error("legacy file name");
+  }
+  if ((kind === "asset" && (typeof value.type !== "string" || !allowedAssetTypes.has(value.type)))
+    || (kind !== "asset" && value.type !== fileTypes[kind])) throw new Error("legacy content type");
+  const file = realpathSync(join(root, value.file));
+  const inside = relative(root, file);
+  if (inside === "" || inside.startsWith("..") || isAbsolute(inside) || !statSync(file).isFile()) {
+    throw new Error("legacy file is outside its sealed snapshot");
+  }
+  return { kind, file, type: value.type as string };
+}
+
+function loadRoutes(path: string): Map<string, Route> {
+  if (!isAbsolute(path)) throw new Error("legacy snapshot directory must be absolute");
+  const root = realpathSync(path);
+  const file = join(root, "routes.json");
+  if (statSync(file).size > 16_000_000) throw new Error("legacy route manifest exceeds byte budget");
+  const parsed = JSON.parse(readFileSync(file, "utf8")) as { version?: number; inventoryCount?: number; routes?: unknown };
+  if (parsed.version !== 1 || typeof parsed.inventoryCount !== "number" || parsed.inventoryCount < 1
+    || !parsed.routes || typeof parsed.routes !== "object" || Array.isArray(parsed.routes)) {
+    throw new Error("legacy route manifest version or shape");
+  }
+  const routes = new Map<string, Route>();
+  for (const [key, route] of Object.entries(parsed.routes)) {
+    if (routes.size >= 60_000 || key !== canonicalLookup(key) || key.startsWith("//") || isManagedApplicationPath(key)
+      || !route || typeof route !== "object" || Array.isArray(route)) throw new Error("unsafe or duplicate legacy route");
+    if (route.kind === "gone") routes.set(key, { kind: "gone" });
+    else if (route.kind === "redirect") {
+      if (typeof route.target !== "string" || !validRedirect(route.target)) throw new Error("unsafe legacy redirect");
+      routes.set(key, { kind: "redirect", target: route.target });
+    } else routes.set(key, fileRoute(route, root));
+  }
+  for (const route of routes.values()) {
+    if (route.kind !== "redirect" || route.target.startsWith("https://")) continue;
+    const target = routes.get(canonicalLookup(route.target)!);
+    if (!target || (target.kind !== "page" && target.kind !== "asset")) throw new Error("legacy redirect does not terminate at served content");
+  }
+  return routes;
+}
+
+export function createLegacyPublicSite(options: {
+  directory?: string;
+  mode?: string;
+  robotsMode: string;
+}): RequestHandler {
+  if (!options.directory) return (_req, _res, next) => next();
+  const staged = options.mode === "staging";
+  const published = options.mode === "published" && options.robotsMode === "published";
+  if (!staged && !published) throw new Error("legacy snapshot activation mode was not explicitly authorized");
+  const routes = loadRoutes(options.directory);
+  const hostname = staged ? stagingHost : productionHost;
+  return (req, res, next) => {
+    if (req.hostname !== hostname || (req.method !== "GET" && req.method !== "HEAD")) return next();
+    const key = canonicalLookup(req.path);
+    if (!key) return next();
+    const route = routes.get(key);
+    if (!route) {
+      if (!key.startsWith("/wp-content/")) return next();
+      res.status(404).set("X-Robots-Tag", "noindex").type("text/plain").send("Not found");
+      return;
+    }
+    res.set({
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "strict-origin-when-cross-origin",
+      "Cache-Control": staged ? "no-store" : "public, max-age=300",
+      "X-FAS-Public-Migration": route.kind,
+    });
+    if (staged || route.kind === "gone") res.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    if (route.kind === "gone") {
+      res.status(410).type("text/plain").send("Gone");
+      return;
+    }
+    if (route.kind === "redirect") {
+      const source = req.originalUrl.indexOf("?");
+      const query = source < 0 ? "" : req.originalUrl.slice(source + 1);
+      const tags = new URLSearchParams(query);
+      const tracking = new URLSearchParams([...tags].filter(([key, value]) =>
+        /^(?:utm_[a-z0-9_]{1,40}|gclid|gbraid|wbraid)$/i.test(key) && value.length <= 512));
+      const target = !route.target.startsWith("https://") && tracking.size > 0
+        ? route.target + "?" + tracking : route.target;
+      res.redirect(301, target);
+      return;
+    }
+    if (route.kind === "page" || route.type === "image/svg+xml" || route.type === "application/pdf") {
+      res.set("Content-Security-Policy", route.kind === "page"
+        ? "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        : "sandbox; default-src 'none'");
+    }
+    res.type(route.type).sendFile(route.file, { cacheControl: false, dotfiles: "deny" }, (error) => {
+      if (error && !res.headersSent) res.status(503).type("text/plain").send("Content temporarily unavailable");
+      else if (error && !res.writableEnded) next(error);
+    });
+  };
+}

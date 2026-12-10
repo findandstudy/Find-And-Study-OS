@@ -46,6 +46,7 @@ import {
   resolvePublicWebRouteAlias,
 } from "./lib/publicWebDiscoveryReadModel";
 import { readWebsiteSeoTechnicalPolicy } from "./lib/websiteSeoTechnicalPolicyStore";
+import { createLegacyPublicSite } from "./lib/legacyPublicSite";
 
 // Local integration credentials must survive an API restart. Production keeps
 // using process-manager supplied secrets; development may load the ignored
@@ -260,6 +261,11 @@ function serveStaticFrontend() {
     return;
   }
 
+  app.use(createLegacyPublicSite({
+    directory: process.env.LEGACY_PUBLIC_SITE_DIRECTORY,
+    mode: process.env.LEGACY_PUBLIC_SITE_MODE,
+    robotsMode: publicWebRobotsConfig.mode,
+  }));
   app.get(
     ["/sitemap.xml", "/sitemaps/:sitemapFile"],
     async (req: express.Request, res: express.Response) => {
