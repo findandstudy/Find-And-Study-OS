@@ -5,11 +5,18 @@ export type ImportedPageLanguages = Partial<Record<ImportedPageLanguage, string>
 
 const archivedKinds = ["university", "program", "destination", "city", "blog", "blog-index", "guide", "service", "page"] as const;
 type ArchivedKind = (typeof archivedKinds)[number];
+const seoIssueCodes = [
+  "missing-title", "shared-title", "missing-description", "shared-description",
+  "main-heading", "canonical", "language-links", "empty-content", "shared-content",
+] as const;
+export type ImportedSeoIssue = (typeof seoIssueCodes)[number];
 export type ImportedDirectoryEntry = {
   path: string;
   title: string;
   locale: ImportedPageLanguage;
   kind: ArchivedKind;
+  originalPath?: string;
+  seoIssues?: ImportedSeoIssue[];
 };
 
 export function isStagingPublicSite() {
@@ -71,6 +78,8 @@ export type ImportedPublicPage = {
   articleDirectory?: string;
   service?: ImportedServiceProfile;
   directory?: ImportedDirectoryEntry[];
+  originalPath?: string;
+  seo?: { issues: ImportedSeoIssue[]; title: string; canonical: string; words: number };
 };
 
 function isPageLanguage(locale: unknown): locale is ImportedPageLanguage {
@@ -81,6 +90,16 @@ function isLocalPath(value: unknown): value is string {
   return typeof value === "string" && /^\/(?!\/)/.test(value) && !/[\\\u0000-\u001f\u007f]/.test(value);
 }
 
+function isDocumentPath(value: unknown): value is string {
+  return isLocalPath(value) && value.length <= 4_096 && !/[?#]/.test(value);
+}
+
+function readSeoIssues(value: unknown): ImportedSeoIssue[] | undefined {
+  if (!Array.isArray(value) || value.length > seoIssueCodes.length
+    || !value.every((issue) => seoIssueCodes.includes(issue)) || new Set(value).size !== value.length) return undefined;
+  return value;
+}
+
 const archivedMedia = /^\/legacy-site\/media\/[a-f0-9]{64}$/;
 
 function readDirectory(value: unknown): ImportedDirectoryEntry[] | undefined {
@@ -88,11 +107,15 @@ function readDirectory(value: unknown): ImportedDirectoryEntry[] | undefined {
   const seen = new Set<string>();
   const entries: ImportedDirectoryEntry[] = [];
   for (const entry of value) {
-    if (!entry || !isLocalPath(entry.path) || entry.path.length > 4_096 || /[?#]/.test(entry.path)
+    if (!entry || !isDocumentPath(entry.path)
       || seen.has(entry.path) || !archivedKinds.includes(entry.kind) || !isPageLanguage(entry.locale)
       || typeof entry.title !== "string" || !entry.title.trim() || Array.from(entry.title).length > 200) return undefined;
     seen.add(entry.path);
-    entries.push({ kind: entry.kind, title: entry.title, locale: entry.locale, path: entry.path });
+    entries.push({
+      kind: entry.kind, title: entry.title, locale: entry.locale, path: entry.path,
+      originalPath: isDocumentPath(entry.originalPath) ? entry.originalPath : undefined,
+      seoIssues: readSeoIssues(entry.seoIssues),
+    });
   }
   return entries;
 }
@@ -178,6 +201,11 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
     const service = data.kind === "service" && typeof slug === "string" && /^[a-z]+(?:-[a-z]+){0,6}$/.test(slug)
       ? { slug, links: readEditorialLinks(data.service.links, 24) } : undefined;
     const directory = data.kind === "directory" ? readDirectory(data.directory) : undefined;
+    const seoIssues = readSeoIssues(data.seoIssues);
+    const seo = seoIssues && Number.isSafeInteger(data.wordCount) && data.wordCount >= 0 ? {
+      issues: seoIssues, words: data.wordCount, title: document.title,
+      canonical: document.querySelector('link[rel="canonical"]')?.getAttribute("href") ?? "",
+    } : undefined;
     return {
       locale: isPageLanguage(data.displayLocale) ? data.displayLocale : data.locale,
       kind: data.kind,
@@ -194,6 +222,8 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
       articleDirectory: isLocalPath(data.articleDirectory) ? data.articleDirectory : undefined,
       service,
       directory,
+      originalPath: isDocumentPath(data.originalPath) ? data.originalPath : undefined,
+      seo,
     };
   } catch {
     return null;

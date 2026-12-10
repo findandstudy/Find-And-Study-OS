@@ -137,9 +137,10 @@ test("staging additions cannot replace the homepage, native sections, or redirec
 });
 
 test("themed additions use the native script policy and remain staging-only", async () => {
-  const path = "/tr/yos-tr/";
+  const path = "/tr/yos/";
+  const previousPath = "/tr/yos-tr/";
   const html = '<div id="root"><h1>TR-YÖS</h1></div><script id="staging-imported-page" type="application/json" nonce="__FAS_LEGACY_PAGE_NONCE__">{"version":1}</script>';
-  const dirs = bundle({ [path]: page() }, html);
+  const dirs = bundle({ [path]: page(), [previousPath]: { kind: "redirect", target: path } }, html);
   const app = express();
   app.use(createLegacyPublicSite({ directory: dirs, mode: "staging-themed-additions", robotsMode: "disallow" }));
   app.use((_req, res) => { res.status(404).send("native route"); });
@@ -159,6 +160,11 @@ test("themed additions use the native script policy and remain staging-only", as
     assert.equal(next.status, 200);
     assert.equal(await next.text(), "");
     assert.notEqual(csp, next.headers.get("content-security-policy"));
+    const redirect = await request(url, previousPath + "?utm_source=migration&session=omit");
+    assert.equal(redirect.status, 301);
+    assert.equal(redirect.headers.get("location"), path + "?utm_source=migration");
+    assert.match(redirect.headers.get("x-robots-tag") ?? "", /noindex/);
+    assert.equal((await request(url, previousPath, {}, production)).status, 404);
     assert.equal((await request(url, path, {}, production)).status, 404);
     assert.equal((await request(url, "/tr")).status, 404);
     writeFileSync(join(dirs, file), "<h1>Old layout</h1>");
@@ -166,5 +172,22 @@ test("themed additions use the native script policy and remain staging-only", as
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     rmSync(dirs, { recursive: true, force: true });
+  }
+});
+
+test("a themed alias must be an available path pointing directly to a page in the same snapshot", () => {
+  const alias = (target: string) => ({ kind: "redirect", target });
+  for (const routes of [
+    { "/en/programs/": alias("/tr/yos/"), "/tr/yos/": page() },
+    { "/staff/": alias("/tr/yos/"), "/tr/yos/": page() },
+    { "/tr/yos-tr/": alias("/tr/yos/") },
+    { "/tr/yos-tr/": alias("/tr/yos-2026/"), "/tr/yos-2026/": alias("/tr/yos/"), "/tr/yos/": page() },
+  ]) {
+    const directory = bundle(routes);
+    try {
+      assert.throws(() => createLegacyPublicSite({ directory, mode: "staging-themed-additions", robotsMode: "disallow" }));
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   }
 });

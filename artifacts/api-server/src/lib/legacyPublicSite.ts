@@ -69,7 +69,7 @@ function canAddToStaging(path: string, kind: unknown): boolean {
   return !/^\/(?:[a-z]{2}\/)?(?:about|agency(?:-application)?|blog|cities|contact|countries|destinations|guides|login|programs|register|services|universities|university-onboarding(?:-setup)?|legacy-site|wp-content|sitemap(?:_index)?\.xml|sitemaps|robots\.txt)(?:\/|$)/i.test(path);
 }
 
-function loadRoutes(path: string, additionsOnly: boolean): Map<string, Route> {
+function loadRoutes(path: string, additionsOnly: boolean, themed: boolean): Map<string, Route> {
   if (!isAbsolute(path)) throw new Error("legacy snapshot directory must be absolute");
   const root = realpathSync(path);
   const file = join(root, "routes.json");
@@ -83,19 +83,24 @@ function loadRoutes(path: string, additionsOnly: boolean): Map<string, Route> {
   for (const [key, route] of Object.entries(parsed.routes)) {
     if (routes.size >= 60_000 || key !== canonicalLookup(key) || key.startsWith("//") || isManagedApplicationPath(key)
       || !route || typeof route !== "object" || Array.isArray(route)) throw new Error("unsafe or duplicate legacy route");
-    if (additionsOnly && !canAddToStaging(key, route.kind)) {
+    const stagingKind = themed && route.kind === "redirect" ? "page" : route.kind;
+    if (additionsOnly && !canAddToStaging(key, stagingKind)) {
       throw new Error("staging addition conflicts with an existing route");
     }
     if (route.kind === "gone" || route.kind === "not-found") routes.set(key, { kind: route.kind });
     else if (route.kind === "redirect") {
       if (typeof route.target !== "string" || !validRedirect(route.target)) throw new Error("unsafe legacy redirect");
+      if (themed && (canonicalLookup(route.target) !== route.target || !canAddToStaging(route.target, "page"))) {
+        throw new Error("staging addition conflicts with an existing route");
+      }
       routes.set(key, { kind: "redirect", target: route.target });
     } else routes.set(key, fileRoute(route, root));
   }
   for (const route of routes.values()) {
-    if (route.kind !== "redirect" || route.target.startsWith("https://") || nativeRedirectTargets.has(route.target)) continue;
+    if (route.kind !== "redirect") continue;
+    if (!themed && (route.target.startsWith("https://") || nativeRedirectTargets.has(route.target))) continue;
     const target = routes.get(canonicalLookup(route.target)!);
-    if (!target || (target.kind !== "page" && target.kind !== "asset")) throw new Error("legacy redirect does not terminate at served content");
+    if (target?.kind !== "page" && (themed || target?.kind !== "asset")) throw new Error("legacy redirect does not terminate at served content");
   }
   return routes;
 }
@@ -111,7 +116,7 @@ export function createLegacyPublicSite(options: {
   const staged = options.mode === "staging" || additionsOnly;
   const published = options.mode === "published" && options.robotsMode === "published";
   if (!staged && !published) throw new Error("legacy snapshot activation mode was not explicitly authorized");
-  const routes = loadRoutes(options.directory, additionsOnly);
+  const routes = loadRoutes(options.directory, additionsOnly, themed);
   const hostname = staged ? stagingHost : productionHost;
   return (req, res, next) => {
     if (req.hostname !== hostname || (req.method !== "GET" && req.method !== "HEAD")) return next();

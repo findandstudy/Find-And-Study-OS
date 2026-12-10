@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LANGUAGE_META } from "@/lib/i18n/index";
 import type { ImportedDirectoryEntry, ImportedPageLanguage, ImportedPublicPage } from "@/lib/website/importedPublicPage";
+import { SeoReviewStatus, seoReviewAnchor } from "./ImportedPageSeo";
 import { PublicPageHeader } from "./PublicPageHeader";
 
 const categories = {
@@ -19,21 +20,23 @@ const categories = {
 
 const labels = {
   en: {
-    search: "Search pages", searchHint: "Search by title or original URL",
+    search: "Search pages", searchHint: "Title, original or new address",
     type: "Page type", allTypes: "All page types", language: "Page language", allLanguages: "All languages",
     result: "page found", results: "pages found", reset: "Clear filters",
     empty: "No pages match your filters.", previous: "Previous", next: "Next", page: "Page",
+    seo: "SEO status", allSeo: "All SEO statuses", checks: "Checks passed", review: "Needs review",
   },
   tr: {
-    search: "Sayfa ara", searchHint: "Başlık veya eski adresle ara",
+    search: "Sayfa ara", searchHint: "Başlık, eski veya yeni adres",
     type: "Sayfa türü", allTypes: "Tüm sayfa türleri", language: "Sayfa dili", allLanguages: "Tüm diller",
     result: "sayfa bulundu", results: "sayfa bulundu", reset: "Filtreleri temizle",
     empty: "Filtrelere uyan sayfa bulunamadı.", previous: "Önceki", next: "Sonraki", page: "Sayfa",
+    seo: "SEO durumu", allSeo: "Tüm SEO durumları", checks: "Kontroller geçti", review: "İnceleme gerekli",
   },
 };
 
 const pageSize = 24;
-const emptyFilters = { query: "", category: "", language: "", page: 1 };
+const emptyFilters = { query: "", category: "", language: "", seo: "", page: 1 };
 
 function languageName(language: ImportedPageLanguage) {
   return language === "az" ? "Azərbaycan dili" : LANGUAGE_META[language].nativeName;
@@ -75,17 +78,19 @@ export default function ImportedPageDirectory({ page, entries }: {
     ...entry,
     category: entry.kind === "blog-index" ? "blog" as const : entry.kind,
     displayPath: decodePath(entry.path),
-    searchText: normalizeSearch(`${entry.title} ${decodePath(entry.path)}`),
+    searchText: normalizeSearch(`${entry.title} ${decodePath(entry.path)} ${decodePath(entry.originalPath ?? "")}`),
   })), [entries]);
   const [filters, setFilters] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const category = params.get("type") ?? "";
     const language = params.get("lang") ?? "";
+    const seo = params.get("seo");
     const number = Number(params.get("page"));
     return {
       query: (params.get("q") ?? "").slice(0, 300),
       category: Object.hasOwn(categories, category) ? category : "",
       language: languages.some((code) => code === language) ? language : "",
+      seo: seo === "pass" || seo === "review" ? seo : "",
       page: Number.isSafeInteger(number) && number > 0 ? number : 1,
     };
   });
@@ -94,8 +99,9 @@ export default function ImportedPageDirectory({ page, entries }: {
     return rows.filter((entry) =>
       (!filters.category || filters.category === entry.category)
       && (!filters.language || filters.language === entry.locale)
+      && (!filters.seo || (entry.seoIssues && filters.seo === (entry.seoIssues.length ? "review" : "pass")))
       && terms.every((term) => entry.searchText.includes(term)));
-  }, [rows, filters.query, filters.category, filters.language]);
+  }, [rows, filters.query, filters.category, filters.language, filters.seo]);
   const lastPage = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(filters.page, lastPage);
   const visible = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
@@ -103,15 +109,16 @@ export default function ImportedPageDirectory({ page, entries }: {
   useEffect(() => {
     const url = new URL(window.location.href);
     for (const [key, value] of Object.entries({
-      q: filters.query, type: filters.category, lang: filters.language, page: currentPage > 1 ? String(currentPage) : "",
+      q: filters.query, type: filters.category, lang: filters.language, seo: filters.seo,
+      page: currentPage > 1 ? String(currentPage) : "",
     })) {
       if (value) url.searchParams.set(key, value);
       else url.searchParams.delete(key);
     }
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
-  }, [filters.query, filters.category, filters.language, currentPage]);
+  }, [filters.query, filters.category, filters.language, filters.seo, currentPage]);
 
-  function changeFilter(key: "query" | "category" | "language", value: string) {
+  function changeFilter(key: "query" | "category" | "language" | "seo", value: string) {
     setFilters((current) => ({ ...current, [key]: value, page: 1 }));
   }
 
@@ -126,7 +133,7 @@ export default function ImportedPageDirectory({ page, entries }: {
       <PublicPageHeader title={page.heading} />
       <section className="mx-auto w-full max-w-6xl space-y-5 px-4 py-8 sm:px-6 sm:py-10" aria-labelledby="directory-results">
         <p className="text-muted-foreground">{page.description}</p>
-        <div className="grid gap-4 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-[2fr_1fr_1fr]">
+        <div className="grid gap-4 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-[2fr_1fr_1fr_1fr]">
           <label className="space-y-1.5 text-sm font-medium sm:col-span-2 lg:col-span-1">
             <span>{copy.search}</span>
             <span className="relative block">
@@ -149,12 +156,20 @@ export default function ImportedPageDirectory({ page, entries }: {
               {languages.map((language) => <option key={language} value={language}>{languageName(language)}</option>)}
             </select>
           </label>
+          <label className="space-y-1.5 text-sm font-medium">
+            <span>{copy.seo}</span>
+            <select className={selectClass} value={filters.seo} onChange={(event) => changeFilter("seo", event.target.value)}>
+              <option value="">{copy.allSeo}</option>
+              <option value="pass">{copy.checks}</option>
+              <option value="review">{copy.review}</option>
+            </select>
+          </label>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="directory-results" ref={resultsHeading} tabIndex={-1} className="scroll-mt-24 font-semibold">
             <span role="status">{filtered.length.toLocaleString(locale)} {filtered.length === 1 ? copy.result : copy.results}</span>
           </h2>
-          {(filters.query || filters.category || filters.language) && (
+          {(filters.query || filters.category || filters.language || filters.seo) && (
             <Button variant="ghost" size="sm" onClick={() => setFilters(emptyFilters)}>{copy.reset}</Button>
           )}
         </div>
@@ -163,10 +178,10 @@ export default function ImportedPageDirectory({ page, entries }: {
         ) : (
           <ul className="divide-y divide-border rounded-xl border border-border bg-card">
             {visible.map((entry) => (
-              <li key={entry.path}>
-                <a href={entry.path} className="group flex items-center justify-between gap-4 rounded-lg px-4 py-3 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5">
+              <li key={entry.path} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
+                <a href={entry.path} className="group flex min-w-0 flex-[1_1_22rem] items-center justify-between gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <span className="min-w-0">
-                    <span lang={entry.locale} dir="auto" className="block font-medium group-hover:text-primary">{entry.title}</span>
+                    <span lang={entry.locale} dir="auto" className="block break-words font-medium group-hover:text-primary">{entry.title}</span>
                     <span dir="ltr" className="block truncate text-xs text-muted-foreground">{entry.displayPath}</span>
                   </span>
                   <span className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
@@ -174,6 +189,14 @@ export default function ImportedPageDirectory({ page, entries }: {
                     <ArrowUpRight className="h-4 w-4 group-hover:text-primary" aria-hidden="true" />
                   </span>
                 </a>
+                {entry.seoIssues && (
+                  <a href={`${entry.path}#${seoReviewAnchor}`}
+                    aria-label={`${entry.title} · ${copy.seo} · ${entry.seoIssues.length ? copy.review : copy.checks}`}
+                    className="inline-flex shrink-0 items-center gap-2 rounded-md text-xs text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <span aria-hidden="true">SEO</span>
+                    <SeoReviewStatus issues={entry.seoIssues} locale={locale} />
+                  </a>
+                )}
               </li>
             ))}
           </ul>

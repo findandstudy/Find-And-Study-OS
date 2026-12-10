@@ -15,9 +15,10 @@ from urllib.parse import urlsplit
 from lxml import html
 
 from legacy_site_additions import available_page, load_manifest
-from legacy_site_addresses import audit_addresses, propose_addresses
+from legacy_site_addresses import LANGUAGE_CORRECTIONS, audit_addresses, mapped_url, propose_addresses, read_address_audit
 from legacy_site_capture import RateLimit, priority, read_inventory
 from legacy_site_prepare import LANGUAGES, ORIGIN, clean, map_path, seal
+from legacy_site_seo import ImportedSeoAudit, SourcePageSeo
 from legacy_site_verify import STAGING, retrieve
 from legacy_university_profiles import CATALOGUE_KEY, match_universities, profile_text
 from legacy_catalogue_profiles import catalogue_copy, catalogue_scope, read_location_keys
@@ -85,47 +86,75 @@ def native_shell(dist: Path):
     return document
 
 
-def compose_page(template, original, path: str, kind: str, paths: set[str], assets: dict,
+def remap_editorial(editorial: dict | None, paths: dict[str, str]) -> dict | None:
+    if not editorial:
+        return None
+    editorial = deepcopy(editorial)
+    if directory := editorial.get("articleDirectory"):
+        editorial["articleDirectory"] = mapped_url(directory, paths)
+    blog = editorial.get("blogIndex", {})
+    service = editorial.get("service", {})
+    for item in [*blog.get("posts", []), *blog.get("pages", []), *service.get("links", [])]:
+        item["path"] = mapped_url(item["path"], paths)
+    return editorial
+
+
+def compose_page(template, original, path: str, kind: str, audit: ImportedSeoAudit, assets: dict,
                  catalogue_key: str | None = None, catalogue_scope_fields: dict | None = None,
-                 editorial: dict | None = None) -> bytes:
+                 editorial: dict | None = None) -> tuple[bytes, list[str]]:
     old = original.getroot()
     heading = old.xpath("string(//main//h1)").strip()
-    canonical = old.xpath('string(//link[@rel="canonical"]/@href)')
-    locale = old.get("lang")
+    original_canonical = old.xpath('string(//link[@rel="canonical"]/@href)')
     body_nodes = old.xpath('//main/div[@class="content"]')
-    if not heading or canonical != ORIGIN + path or locale not in LANGUAGES or len(body_nodes) != 1:
+    if not heading or original_canonical != ORIGIN + path or len(body_nodes) != 1:
         raise ValueError(f"Missing source metadata or content: {path}")
+    paths = audit.addresses
+    locale = audit.sources[path].locale
+    target = paths[path]
+    canonical = STAGING + target
+    editorial = remap_editorial(editorial, paths)
     if editorial:
         heading = editorial["heading"] or heading
 
     document = deepcopy(template)
-    document.set("lang", editorial.get("displayLocale", locale) if editorial else locale)
-    document.set("dir", old.get("dir", "ltr"))
+    document.set("lang", locale)
+    document.set("dir", "rtl" if locale in {"ar", "fa"} else "ltr")
     head = document.find("head")
     for node in old.xpath('//head/title | //head/meta[@name="description"] | //head/meta[starts-with(@name,"twitter:")]'
-                          ' | //head/meta[starts-with(@property,"og:")] | //head/link[@rel="canonical"]'):
-        head.append(deepcopy(node))
-    alternates = {}
-    for node in old.xpath('//head/link[@rel="alternate"][@hreflang][@href]'):
-        dest = urlsplit(node.get("href"))
-        if f"{dest.scheme}://{dest.netloc}" != ORIGIN or dest.path not in paths:
-            raise ValueError(f"Invalid language counterpart: {path}")
-        head.append(deepcopy(node))
-        if node.get("hreflang") in LANGUAGES:
-            alternates[node.get("hreflang")] = dest.path
+                          ' | //head/meta[starts-with(@property,"og:")]'):
+        copied = deepcopy(node)
+        if copied.get("property") == "og:url":
+            copied.set("content", canonical)
+        elif copied.get("property") == "og:image" or copied.get("name") == "twitter:image":
+            copied.set("content", mapped_url(copied.get("content", ""), paths, absolute=True, media=assets))
+        head.append(copied)
+    add(head, "link", rel="canonical", href=canonical)
+    alternates, language_review = audit.language_links(path)
+    for language, alternate in sorted(alternates.items()):
+        add(head, "link", rel="alternate", hreflang=language, href=STAGING + alternate)
+    if "en" in alternates and len(alternates) > 1:
+        add(head, "link", rel="alternate", hreflang="x-default", href=STAGING + alternates["en"])
     for schema in old.xpath('//head/script[@type="application/ld+json"]'):
-        node = add(head, "script", json_for_html(json.loads(schema.text)), type="application/ld+json", nonce=NONCE)
+        data = json.loads(schema.text)
+        for item in data.get("@graph", []):
+            if item.get("@type") == "WebPage":
+                item.update({"@id": canonical + "#webpage", "url": canonical, "inLanguage": locale})
+                if isinstance(item.get("image"), str):
+                    item["image"] = mapped_url(item["image"], paths, absolute=True, media=assets)
+        node = add(head, "script", json_for_html(data), type="application/ld+json", nonce=NONCE)
         node.set("data-public-json-ld", "staging-import")
 
     description = old.xpath('string(//head/meta[@name="description"]/@content)')
     content = body_nodes[0]
+    for anchor in content.xpath(".//a[@href]"):
+        anchor.set("href", mapped_url(anchor.get("href"), paths))
     action = None
     for footer in content.xpath('./p[@class="foot-action"]'):
         href = footer.xpath("string(./a/@href)")
         if href.startswith("/") and not href.startswith("//"):
             action = {"href": href, "label": footer.text_content().strip()}
         content.remove(footer)
-    if editorial and editorial.get("displayLocale") == "tr" and action and action["href"] == "/en/programs":
+    if old.get("lang") != locale == "tr" and action and action["href"] == "/en/programs":
         action = {"href": "/tr/programs", "label": "Programları inceleyin"}
     media = old.xpath('//img[@class="hero-photo"]')
     cover = {"src": media[0].get("src"), "alt": media[0].get("alt", "")} if media else None
@@ -200,17 +229,20 @@ def compose_page(template, original, path: str, kind: str, paths: set[str], asse
         if action:
             add(add(article, "p"), "a", action["label"], href=action["href"])
 
-    payload = {"version": 1, "path": path, "kind": kind, "locale": locale, "description": description,
-               "alternates": alternates, "cover": cover, "action": action}
+    issues, words = audit.review(path, document, language_review)
+    payload = {"version": 1, "path": target, "kind": kind, "locale": locale, "description": description,
+               "alternates": alternates, "cover": cover, "action": action, "seoIssues": issues, "wordCount": words}
+    if target != path:
+        payload["originalPath"] = path
     if university is not None:
         payload["university"] = university
     if catalogue is not None:
         payload["catalogue"] = catalogue
     if editorial:
-        payload.update((key, value) for key, value in editorial.items() if key not in {"kind", "heading"})
+        payload.update((key, value) for key, value in editorial.items() if key not in {"kind", "heading", "displayLocale"})
     add(document.find("body"), "script", json_for_html(payload),
         id="staging-imported-page", type="application/json", nonce=NONCE)
-    return html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>")
+    return html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>"), issues
 
 
 def json_for_html(value) -> str:
@@ -220,8 +252,8 @@ def json_for_html(value) -> str:
 def compose_directory(template, locale: str, entries: list[dict]) -> bytes:
     path = DIRECTORY_PATHS[locale]
     heading, description = {
-        "en": ("New Pages", "Find pages added to staging by title, original URL, page type or language."),
-        "tr": ("Yeni Sayfalar", "Staging’e eklenen sayfaları başlık, eski adres, sayfa türü veya dile göre bulun."),
+        "en": ("New Pages", "Find imported pages and review their SEO checks."),
+        "tr": ("Yeni Sayfalar", "Taşınan sayfaları bulun ve SEO kontrollerini inceleyin."),
     }[locale]
     document = deepcopy(template)
     document.set("lang", locale)
@@ -230,6 +262,8 @@ def compose_directory(template, locale: str, entries: list[dict]) -> bytes:
     add(head, "title", f"{heading} | Find & Study")
     add(head, "meta", name="description", content=description)
     add(head, "link", rel="canonical", href=STAGING + path)
+    for language, alternate in DIRECTORY_PATHS.items():
+        add(head, "link", rel="alternate", hreflang=language, href=STAGING + alternate)
     root = document.xpath('//*[@id="root"]')[0]
     root.set("data-public-render-shell-root", "true")
     main = add(root, "main", id="main-content", **{"class": "detail-wrap detail-section"})
@@ -250,7 +284,7 @@ def inventory_types(inventory: Path) -> dict:
 
 
 def build(source: Path, dist: Path, inventory: Path, output: Path, university_matches: Path | None = None,
-          location_keys: Path | None = None):
+          location_keys: Path | None = None, address_audit: Path | None = None):
     source_routes = load_manifest(source)
     pages = {path: route for path, route in source_routes["routes"].items() if route["kind"] == "page"}
     assets = {path: route for path, route in source_routes["routes"].items() if route["kind"] == "asset"}
@@ -259,6 +293,18 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
     inventory_by_path = {map_path(urlsplit(row["old_url"]).path): row for row in read_inventory(inventory)}
     types = {path: row["type"] for path, row in inventory_by_path.items()}
     editorials = editorial_metadata(source, pages, types)
+    sources = {}
+    for path, route in pages.items():
+        document = parse(source / route["file"])
+        language = LANGUAGE_CORRECTIONS.get(path) or editorials.get(path, {}).get("displayLocale")
+        sources[path] = SourcePageSeo.read(document, language or document.getroot().get("lang"))
+    renames, blocked = {}, set()
+    if address_audit is not None:
+        proposals, blocked = propose_addresses(source, pages, set(inventory_by_path))
+        renames = read_address_audit(proposals, address_audit)
+        blocked.update(proposals.keys() - renames.keys())
+    paths = {path: renames.get(path, path) for path in pages}
+    audit = ImportedSeoAudit(sources, paths)
     matches = json.loads(university_matches.read_text(encoding="utf-8")) if university_matches else {}
     locations = json.loads(location_keys.read_text(encoding="utf-8")) if location_keys else {}
     if locations and (locations.keys() != {"TR", "istanbul"} or
@@ -271,6 +317,7 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
     output.mkdir(parents=True)
 
     counts = Counter()
+    issue_counts = Counter()
     routes = dict(assets)
     entries = []
     for path, route in pages.items():
@@ -288,15 +335,21 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
             else:
                 raise ValueError(f"Verified catalogue location required for {path}")
         original = parse(source / route["file"])
-        data = compose_page(template, original, path, kind, pages.keys(), assets,
-                            matches.get(path), fields, editorial)
-        routes[path] = {**route, "file": seal(output, "pages", "html", data)}
+        target = paths[path]
+        data, issues = compose_page(template, original, path, kind, audit, assets, matches.get(path), fields, editorial)
+        routes[target] = {**route, "file": seal(output, "pages", "html", data)}
+        if target != path:
+            routes[path] = {"kind": "redirect", "target": target}
         counts[kind] += 1
+        issue_counts.update(issues)
         title = (editorial or {}).get("heading") or original.xpath("string(//main//h1)")
-        locale = (editorial or {}).get("displayLocale") or original.getroot().get("lang")
-        entries.append({"path": path, "title": clean(title, 200), "kind": kind, "locale": locale})
+        entry = {"path": target, "title": clean(title, 200), "kind": kind, "locale": sources[path].locale, "seoIssues": issues}
+        if target != path:
+            entry["originalPath"] = path
+        entries.append(entry)
 
-    entries.sort(key=lambda entry: (priority(inventory_by_path.get(entry["path"], {})), entry["path"]), reverse=True)
+    entries.sort(key=lambda entry: (priority(inventory_by_path.get(entry.get("originalPath", entry["path"]), {})),
+                                    entry["path"]), reverse=True)
     for locale, path in DIRECTORY_PATHS.items():
         if path in routes or not available_page(path):
             raise ValueError(f"Staging directory route is unavailable: {path}")
@@ -316,13 +369,16 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
     manifest = {"version": source_routes["version"], "inventoryCount": source_routes["inventoryCount"], "routes": routes}
     (output / "routes.json").write_text(json.dumps(manifest, separators=(",", ":")), encoding="utf-8")
     print(json.dumps({"pages": sum(counts.values()), "templates": counts, "assets": len(assets),
-                      "universityCatalogueMatches": len(matches)}))
+                      "universityCatalogueMatches": len(matches), "redirects": len(renames),
+                      "addressConflicts": sorted(blocked), "seoIssues": issue_counts,
+                      "seoReviewPages": sum(bool(entry["seoIssues"]) for entry in entries)}))
 
 
 def verify(pack: Path):
     routes = load_manifest(pack)["routes"]
     pages = {path: route for path, route in routes.items() if route["kind"] == "page"}
-    pace = RateLimit(12)
+    redirects = {path: route["target"] for path, route in routes.items() if route["kind"] == "redirect"}
+    pace = RateLimit(18)
 
     def check_page(path: str):
         status, headers, raw = retrieve(path, pace)
@@ -333,10 +389,20 @@ def verify(pack: Path):
                 or raw.replace(nonce[1].encode(), NONCE.encode()) != (pack / pages[path]["file"]).read_bytes()):
             raise ValueError(f"Staging is not serving the expected themed content: {path} ({status})")
 
+    def check_redirect(item):
+        path, target = item
+        status, headers, _ = retrieve(path, pace)
+        if (status != 301 or headers.get("Location") != target or headers.get("X-FAS-Public-Migration") != "redirect"
+                or "noindex" not in headers.get("X-Robots-Tag", "").lower() or target not in pages):
+            raise ValueError(f"Incorrect staging redirect: {path} ({status})")
+
     with ThreadPoolExecutor(max_workers=8) as pool:
         for index, _ in enumerate(pool.map(check_page, pages), 1):
             if index % 250 == 0 or index == len(pages):
                 print(f"{index}/{len(pages)} themed staging pages verified", flush=True)
+        for index, _ in enumerate(pool.map(check_redirect, redirects.items()), 1):
+            if index % 250 == 0 or index == len(redirects):
+                print(f"{index}/{len(redirects)} single-hop staging redirects verified", flush=True)
 
     sample = parse(pack / next(iter(pages.values()))["file"])
     assets = sample.xpath('//script[@type="module"]/@src | //link[@rel="stylesheet"]/@href')
@@ -349,7 +415,7 @@ def verify(pack: Path):
         status, headers, _ = retrieve(path, pace)
         if headers.get("X-FAS-Public-Migration") or status >= 500 or status < 200:
             raise ValueError(f"Existing staging path was affected: {path} ({status})")
-    print(f"Verified {len(pages)} themed pages, staging assets, and existing entry points.")
+    print(f"Verified {len(pages)} themed pages, {len(redirects)} redirects, staging assets, and existing entry points.")
 
 
 if __name__ == "__main__":
@@ -360,6 +426,7 @@ if __name__ == "__main__":
         compile_command.add_argument(name, type=Path)
     compile_command.add_argument("--university-matches", type=Path)
     compile_command.add_argument("--location-keys", type=Path)
+    compile_command.add_argument("--address-audit", type=Path)
     locations_command = sub.add_parser("location-keys")
     locations_command.add_argument("output", type=Path)
     match_command = sub.add_parser("match-universities")
@@ -372,7 +439,8 @@ if __name__ == "__main__":
         addresses_command.add_argument(name, type=Path)
     options = parser.parse_args()
     if options.command == "build":
-        build(options.source, options.dist, options.inventory, options.output, options.university_matches, options.location_keys)
+        build(options.source, options.dist, options.inventory, options.output, options.university_matches,
+              options.location_keys, options.address_audit)
     elif options.command == "location-keys":
         keys = read_location_keys()
         options.output.write_text(json.dumps(keys, separators=(",", ":")), encoding="utf-8")

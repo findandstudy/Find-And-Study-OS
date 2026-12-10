@@ -46,6 +46,11 @@ DISTINCT_ADDRESSES = {
     "/tr/sat-tr/": "/tr/sat-sinavi-rehberi/",
     "/service/flight-ticket-tr/": "/tr/service/flight-ticket/",
     "/universiteler-eng/": "/en/universiteler/",
+    "/ar/packages-ar/": "/ar/service-packages/",
+    "/fa/packages-far/": "/fa/service-packages/",
+    "/fr/packages-fr/": "/fr/forfaits-services/",
+    "/ru/packages-ru/": "/ru/service-packages/",
+    "/tr/packages-tr/": "/tr/hizmet-paketleri/",
 }
 
 

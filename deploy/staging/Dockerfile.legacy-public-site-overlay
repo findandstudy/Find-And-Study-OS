@@ -18,6 +18,7 @@ COPY --chown=10042:10042 artifacts/edcons/src/lib/i18n/context.tsx /app/artifact
 COPY --chown=10042:10042 artifacts/edcons/src/lib/website/importedPublicPage.ts /app/artifacts/edcons/src/lib/website/importedPublicPage.ts
 COPY --chown=10042:10042 artifacts/edcons/src/pages/public/ImportedPublicPage.tsx /app/artifacts/edcons/src/pages/public/ImportedPublicPage.tsx
 COPY --chown=10042:10042 artifacts/edcons/src/pages/public/ImportedPageDirectory.tsx /app/artifacts/edcons/src/pages/public/ImportedPageDirectory.tsx
+COPY --chown=10042:10042 artifacts/edcons/src/pages/public/ImportedPageSeo.tsx /app/artifacts/edcons/src/pages/public/ImportedPageSeo.tsx
 COPY --chown=10042:10042 artifacts/edcons/src/pages/public/ImportedServicePage.tsx /app/artifacts/edcons/src/pages/public/ImportedServicePage.tsx
 COPY --chown=10042:10042 artifacts/edcons/src/pages/public/GuideDetail.tsx /app/artifacts/edcons/src/pages/public/GuideDetail.tsx
 COPY --chown=10042:10042 artifacts/edcons/src/pages/public/Blog.tsx /app/artifacts/edcons/src/pages/public/Blog.tsx

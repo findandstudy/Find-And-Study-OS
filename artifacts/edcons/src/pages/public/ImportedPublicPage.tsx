@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { sanitizePublicHtmlContent } from "@/lib/publicHtmlSanitizer";
 import type { ImportedPublicPage as Page } from "@/lib/website/importedPublicPage";
 import { PublicPageHeader } from "./PublicPageHeader";
+import { ImportedPageSeo } from "./ImportedPageSeo";
 import { ImportedUniversityDetail } from "./UniversityDetail";
 import "./innerPagesVistara.css";
 
@@ -67,6 +68,7 @@ export default function ImportedPublicPage({ page }: { page: Page }) {
   return (
     <PublicLayout pageLanguages={page.alternates} pageLanguage={page.locale}>
       {content}
+      <ImportedPageSeo page={page} />
     </PublicLayout>
   );
 }
