@@ -276,10 +276,20 @@
     ]
   },
   "/en/izmir-bakircay-university-3/": {
-    "description": "Explore the academic fields and study choices at İzmir Bakırçay University. Compare the relevant teaching language and entry requirements by programme."
+    "description": "Explore the academic fields and study choices at İzmir Bakırçay University. Compare the relevant teaching language and entry requirements by programme.",
+    "overview": [
+      "İzmir Bakırçay University has faculties in fields including engineering and architecture, law, medicine, health sciences and pharmacy. Its academic structure also includes vocational schools and a graduate institute.",
+      "Compare study options by qualification and department. Check the curriculum and language of instruction for the specific programme before preparing your application."
+    ],
+    "replaceBody": true
   },
   "/en/izmir-bakircay-university/": {
-    "description": "Get to know İzmir Bakırçay University in İzmir. Review the university profile and use the programme information to plan your next step."
+    "description": "Get to know İzmir Bakırçay University in Seyrek, Menemen. Review the university profile and confirm where your programme is taught.",
+    "overview": [
+      "The main campus of İzmir Bakırçay University is in Seyrek, a neighbourhood in the Menemen district of İzmir. Check the campus listed for your department when comparing housing and transport options.",
+      "The university supports international academic cooperation through programmes such as Erasmus+. Ask the relevant department which mobility options apply to your course."
+    ],
+    "replaceBody": true
   },
   "/magaza/": {
     "heading": "Student services shop",
@@ -352,10 +362,20 @@
     ]
   },
   "/tr/izmir-katip-celebi-university-2/": {
-    "description": "İzmir Kâtip Çelebi Üniversitesi’nin bölümlerini araştırın. Eğitim dili, öğrenim düzeyi ve başvuru koşullarını program ayrıntılarından karşılaştırın."
+    "description": "İzmir Kâtip Çelebi Üniversitesi’nin bölümlerini araştırın. Eğitim dili, öğrenim düzeyi ve başvuru koşullarını program ayrıntılarından karşılaştırın.",
+    "overview": [
+      "İzmir Kâtip Çelebi Üniversitesi’nin akademik birimleri arasında tıp, eczacılık, mimarlık ve mühendislik fakülteleri bulunur. İlgilendiğiniz bölümü incelerken ders planına, uygulama olanaklarına ve öğretim diline bakın.",
+      "Lisans ve lisansüstü programlar için başvuru koşulları ayrı olabilir. Belgeleri ve takvimi seçtiğiniz bölümün duyurularından doğrulayın."
+    ],
+    "replaceBody": true
   },
   "/tr/izmir-katip-celebi-university/": {
-    "description": "İzmir Kâtip Çelebi Üniversitesi’nin kurum profilini ve İzmir’deki eğitim ortamını inceleyin. Üniversiteyi araştırmaya kampüs ve fakültelerden başlayın."
+    "description": "İzmir Kâtip Çelebi Üniversitesi’nin kurum profilini, Balatçık Kampüsü’nü ve İzmir’de öğrenciler için ulaşım ve konaklama seçeneklerini inceleyin.",
+    "overview": [
+      "İzmir Kâtip Çelebi Üniversitesi bir devlet üniversitesidir. Balatçık Kampüsü, Çiğli’dedir. Yerleşim planı yaparken kendi fakültenizin adresini ve kampüse ulaşımı birlikte değerlendirin.",
+      "Balatçık Kampüsü ve çevresinde öğrenci yurdu seçenekleri bulunur. Başvuru tarihini ve konaklama koşullarını ilgili yurt üzerinden kontrol edin."
+    ],
+    "replaceBody": true
   },
   "/tr/tobb-university-of-economics-and-technology-3/": {
     "description": "TOBB ETÜ’nün mühendislik ve sosyal bilimler dahil eğitim alanlarını keşfedin. Programların eğitim dili ve güncel başvuru koşullarını karşılaştırın.",
@@ -466,5 +486,103 @@
         "/tr/programs"
       ]
     ]
+  },
+  "/en/antalya-science-university/": {
+    "title": "Antalya Bilim University, Campus and Study Options | Find & Study",
+    "description": "Explore Antalya Bilim University’s Döşemealtı campus and its academic options. Compare programmes by faculty, campus and teaching language.",
+    "overview": [
+      "Antalya Bilim University has a campus in Döşemealtı, Antalya. The Faculty of Economics, Administrative and Social Sciences teaches in English at this campus and brings together several social science disciplines.",
+      "When comparing options at Antalya Bilim University, check the faculty, campus and language listed for your specific programme."
+    ],
+    "replaceBody": true
+  },
+  "/antalya-science-university-eng1/": {
+    "title": "Antalya Bilim University, Tourism and Culinary Arts | Find & Study",
+    "description": "Explore tourism management and gastronomy at Antalya Bilim University, including the difference between management courses and practical culinary study.",
+    "overview": [
+      "Antalya Bilim University’s Faculty of Tourism offers undergraduate study in tourism management and in gastronomy and culinary arts. Both programmes are offered in English.",
+      "Compare the two course plans according to your interests. Tourism management introduces the business of travel and hospitality, while gastronomy includes practical work in culinary arts."
+    ],
+    "replaceBody": true
+  },
+  "/ar/izmir-tinaztepe-university/": {
+    "description": "تعرّف على جامعة إزمير تيناز تبه وتخصصاتها في الطب وطب الأسنان والعلوم الصحية، وقارن الأقسام بحسب المسار الدراسي الذي يناسبك.",
+    "overview": [
+      "تركّز جامعة إزمير تيناز تبه على التعليم في المجالات الصحية. وتضم كليات للطب وطب الأسنان والعلوم الصحية، إلى جانب مدرسة مهنية لخدمات الرعاية الصحية.",
+      "قارن المقررات والتدريب العملي بين الأقسام، وتحقق من لغة التدريس والمتطلبات الأكاديمية للبرنامج الذي ترغب في الالتحاق به."
+    ],
+    "replaceBody": true
+  },
+  "/ar/tinaztepe-universitesi/": {
+    "description": "دليل لاختيار تخصص صحي في جامعة تيناز تبه بإزمير، مع معلومات عن التدريب العملي ومركز صحة الفم والأسنان.",
+    "overview": [
+      "تضم جامعة إزمير تيناز تبه مركزاً لتطبيقات صحة الفم والأسنان وأبحاثها. ويمكن للطالب الذي يقارن برامج طب الأسنان أن يبدأ بخطة المقررات وكيفية تنظيم التدريب العملي.",
+      "تختلف طبيعة الدراسة بين الطب وطب الأسنان وبرامج العلوم الصحية. راجع وصف البرنامج المعني وتحقق من متطلبات كل مسار قبل التقديم."
+    ],
+    "replaceBody": true
+  },
+  "/en/beykent-university/": {
+    "overview": [
+      "Istanbul Beykent University is a foundation university with several campuses in Istanbul, including Beylikdüzü, Hadımköy, Ayazağa–Maslak and Taksim. Different faculties are based at different campuses.",
+      "Its academic fields include engineering and architecture, economics and administrative sciences, medicine and dentistry. Confirm the campus and language of instruction for the programme you want to study."
+    ],
+    "replaceBody": true
+  },
+  "/en/beykoz-universitesi/": {
+    "overview": [
+      "Beykoz University in Istanbul offers undergraduate study in areas including logistics management, computer engineering, animation and psychology. Its programme catalogue identifies the teaching language for each degree.",
+      "Compare the curriculum for the departments you are considering. For an English-taught programme, check the university’s published language requirements and any preparation options for that intake."
+    ],
+    "replaceBody": true
+  },
+  "/fa/azerbaijan-medical-university/": {
+    "description": "با دانشگاه پزشکی آذربایجان در باکو و رشته‌های پزشکی، دندان‌پزشکی، داروسازی و بهداشت عمومی آشنا شوید و برنامه‌های هر دانشکده را بررسی کنید.",
+    "overview": [
+      "دانشگاه پزشکی آذربایجان در باکو قرار دارد و آموزش خود را بر علوم سلامت متمرکز کرده است. پزشکی، دندان‌پزشکی، داروسازی و بهداشت عمومی از حوزه‌های آموزشی این دانشگاه هستند.",
+      "برای مقایسه رشته‌ها، برنامه آموزشی دانشکده مورد نظر را بررسی کنید. زبان تدریس و شرایط پذیرش هر رشته را در راهنمای رسمی دانشگاه بخوانید."
+    ],
+    "replaceBody": true
+  },
+  "/fa/azerbaijan-polytechnic-university/": {
+    "heading": "دانشگاه فنی آذربایجان",
+    "title": "دانشگاه فنی آذربایجان (AzTU) در باکو | Find & Study",
+    "description": "دانشگاه فنی آذربایجان در باکو ادامه‌دهنده مؤسسه پلی‌تکنیک آذربایجان است. حوزه‌های مهندسی، فناوری اطلاعات و انرژی آن را بررسی کنید.",
+    "overview": [
+      "دانشگاه فنی آذربایجان در باکو، ادامه‌دهنده مؤسسه پلی‌تکنیک آذربایجان است. دانشگاه با نام AzTU در حوزه‌هایی مانند مهندسی، فناوری اطلاعات، انرژی و اقتصاد فعالیت دارد.",
+      "اگر به تحصیل در یکی از رشته‌های فنی علاقه دارید، سرفصل‌ها و امکانات آموزشی همان رشته را مقایسه کنید. نام فعلی دانشگاه و شرایط پذیرش را در وب‌سایت رسمی آن بررسی کنید."
+    ],
+    "replaceBody": true
+  },
+  "/fa/mugla-sitki-kocman-university/": {
+    "description": "با دانشگاه موغلا سیتکی کوچمان، پردیس مرکزی کوکتلی در منطقه منتشه و مراکز آموزشی آن در استان موغلا آشنا شوید.",
+    "overview": [
+      "پردیس اصلی دانشگاه موغلا سیتکی کوچمان در کوکتلی، در منطقه منتشه قرار دارد. برخی از دانشکده‌ها و مدارس وابسته در بخش‌های دیگر استان موغلا فعالیت می‌کنند.",
+      "پیش از انتخاب محل سکونت، نشانی دانشکده و محل برگزاری کلاس‌های رشته خود را بررسی کنید. فاصله پردیس‌ها برای برنامه‌ریزی رفت‌وآمد اهمیت دارد."
+    ],
+    "replaceBody": true
+  },
+  "/fa/sirnak-university/": {
+    "description": "دانشگاه شیرناک در جنوب‌شرقی ترکیه را بشناسید و اطلاعات پردیس، دانشکده مهندسی و دیگر واحدهای آموزشی آن را بررسی کنید.",
+    "overview": [
+      "دانشگاه شیرناک در جنوب‌شرقی ترکیه قرار دارد و نشانی مرکزی آن پردیس Mehmet Emin Acar در شهر شیرناک است. مهندسی، علوم سلامت و علوم اقتصادی و اداری از حوزه‌های آموزشی دانشگاه هستند.",
+      "برای برنامه‌ریزی تحصیل، نشانی و اطلاعات دانشکده رشته خود را در وب‌سایت دانشگاه بررسی کنید. بعضی واحدهای دانشگاه در شهرستان‌های دیگر استان قرار دارند."
+    ],
+    "replaceBody": true
+  },
+  "/tr/bilecik-seyh-edebali-university-tr1/": {
+    "description": "Bilecik Şeyh Edebali Üniversitesi’nin Gülümbe Kampüsü’nü ve öğrenci yaşamı için ulaşım, kütüphane ve barınma bilgilerini inceleyin.",
+    "overview": [
+      "Bilecik Şeyh Edebali Üniversitesi’nin Gülümbe Kampüsü’nde kütüphane, laboratuvarlar ve çeşitli fakülteler bulunur. Aday öğrenci sayfasında öğrenci kulüpleri ve barınma olanakları hakkında bilgiler yer alır.",
+      "Şehir dışından gelecek öğrenciler, konaklama kararı vermeden önce kendi fakültelerinin yerleşkesini ve günlük ulaşım seçeneklerini kontrol edebilir."
+    ],
+    "replaceBody": true
+  },
+  "/tr/bilecik-seyhedebali-university/": {
+    "description": "Bilecik Şeyh Edebali Üniversitesi’nin fakülte ve meslek yüksekokulu seçeneklerini öğrenin. Bölümlerin akademik bilgilerini karşılaştırın.",
+    "overview": [
+      "Bilecik Şeyh Edebali Üniversitesi, fakülteler ve meslek yüksekokulları üzerinden farklı düzeylerde eğitim sunar. Mühendislik, sağlık bilimleri ve iktisadi ve idari bilimler, üniversitenin çalışma alanları arasındadır.",
+      "Bölüm seçerken eğitim düzeyi ve ders planını karşılaştırın. Fakülteler ile ilçelerdeki meslek yüksekokullarının program bilgileri ayrı olarak yayımlanır."
+    ],
+    "replaceBody": true
   }
 }
