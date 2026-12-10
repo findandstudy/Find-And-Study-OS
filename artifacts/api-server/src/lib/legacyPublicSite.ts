@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 
 type FileRoute = { kind: "page" | "asset" | "sitemap" | "style"; file: string; type: string };
-type Route = FileRoute | { kind: "redirect"; target: string } | { kind: "gone" };
+type Route = FileRoute | { kind: "redirect"; target: string } | { kind: "gone" } | { kind: "not-found" };
 
 const stagingHost = "staging.findandstudy.com";
 const productionHost = "www.findandstudy.com";
@@ -11,6 +11,7 @@ const allowedAssetTypes = new Set([
   "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/x-icon",
   "image/vnd.microsoft.icon", "image/svg+xml", "application/pdf",
 ]);
+const nativeRedirectTargets = new Set(["/en/contact", "/en/programs", "/en/agency/apply", "/en/login"]);
 const fileTypes = { page: "text/html", sitemap: "application/xml", style: "text/css" } as const;
 
 function canonicalLookup(value: string): string | null {
@@ -72,14 +73,14 @@ function loadRoutes(path: string): Map<string, Route> {
   for (const [key, route] of Object.entries(parsed.routes)) {
     if (routes.size >= 60_000 || key !== canonicalLookup(key) || key.startsWith("//") || isManagedApplicationPath(key)
       || !route || typeof route !== "object" || Array.isArray(route)) throw new Error("unsafe or duplicate legacy route");
-    if (route.kind === "gone") routes.set(key, { kind: "gone" });
+    if (route.kind === "gone" || route.kind === "not-found") routes.set(key, { kind: route.kind });
     else if (route.kind === "redirect") {
       if (typeof route.target !== "string" || !validRedirect(route.target)) throw new Error("unsafe legacy redirect");
       routes.set(key, { kind: "redirect", target: route.target });
     } else routes.set(key, fileRoute(route, root));
   }
   for (const route of routes.values()) {
-    if (route.kind !== "redirect" || route.target.startsWith("https://")) continue;
+    if (route.kind !== "redirect" || route.target.startsWith("https://") || nativeRedirectTargets.has(route.target)) continue;
     const target = routes.get(canonicalLookup(route.target)!);
     if (!target || (target.kind !== "page" && target.kind !== "asset")) throw new Error("legacy redirect does not terminate at served content");
   }
@@ -113,9 +114,13 @@ export function createLegacyPublicSite(options: {
       "Cache-Control": staged ? "no-store" : "public, max-age=300",
       "X-FAS-Public-Migration": route.kind,
     });
-    if (staged || route.kind === "gone") res.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    if (staged || route.kind === "gone" || route.kind === "not-found") res.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     if (route.kind === "gone") {
       res.status(410).type("text/plain").send("Gone");
+      return;
+    }
+    if (route.kind === "not-found") {
+      res.status(404).type("text/plain").send("Not found");
       return;
     }
     if (route.kind === "redirect") {

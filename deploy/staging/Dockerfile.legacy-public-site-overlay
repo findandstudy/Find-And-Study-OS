@@ -1,0 +1,11 @@
+# syntax=docker/dockerfile:1.7
+# Reuse the exact, currently running staging base and its locked dependencies.
+ARG STAGING_BASE_IMAGE
+FROM ${STAGING_BASE_IMAGE} AS compiler
+WORKDIR /app
+COPY --chown=10042:10042 artifacts/api-server/src/index.ts /app/artifacts/api-server/src/index.ts
+COPY --chown=10042:10042 artifacts/api-server/src/lib/legacyPublicSite.ts /app/artifacts/api-server/src/lib/legacyPublicSite.ts
+RUN pnpm --filter @workspace/api-server run build
+
+FROM ${STAGING_BASE_IMAGE} AS runtime
+COPY --from=compiler --chown=10042:10042 /app/artifacts/api-server/dist /app/artifacts/api-server/dist

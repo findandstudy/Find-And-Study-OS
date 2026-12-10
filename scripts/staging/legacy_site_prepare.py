@@ -30,6 +30,25 @@ NATIVE_PATTERN = re.compile(r"^/(api|assets|admin|staff|agent|student|institutio
 MEDIA_PREFIX = "/wp-content/uploads/"
 MEDIA_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".svg", ".ico", ".pdf"}
 EXTERNAL_REDIRECT_HOSTS = {"portal.findandstudy.com", "www.dormbooking.com"}
+# Destinations verified from the source inventory or the existing app.
+CURATED_ALIASES = {
+    "/agent-login/": "/en/login",
+    "/bahcesehir-universitys/": "/bahcesehir-university-eng/",
+    "/contact-us/": "/en/contact",
+    "/contact/": "/en/contact",
+    "/en/": "/",
+    "/find-and-study-study-in-turkiye-guide-ar/": "/ar/study-in-turkiye-guide-ar/",
+    "/find-and-study-study-in-turkiye-guide-fr/": "/fr/study-in-turkiye-guide-fr/",
+    "/fr/belasian-state-university-fr/": "/fr/belarusian-state-university-fr/",
+    "/how-to-apply/": "/how-to-apply-eng/",
+    "/istanbul-gelisim-universitesi-eng/": "/istanbul-gelisim-university-eng/",
+    "/izmir-katip-study-eng/": "/izmir-katip-celebi-university-eng/",
+    "/search-page/": "/en/programs",
+    "/tr/istanbul-bilgi-universitesi-tr/": "/tr/istanbul-bilgi-university-tr/",
+    "/why-turkey/": "/why-turkey-eng/",
+}
+NATIVE_TARGETS = {"/en/contact", "/en/programs", "/en/agency/apply", "/en/login"}
+
 DROP_TAGS = {
     "script", "style", "noscript", "iframe", "object", "embed", "svg", "canvas", "template",
     "form", "input", "button", "textarea", "select", "label", "audio", "video", "source",
@@ -44,7 +63,6 @@ SAFE_ID = re.compile(r"^[\w\-:.]{1,120}$", re.UNICODE)
 UPLOAD_DOCUMENT_CONSENT = re.compile(r"(?i)(acceptance[-_ ]letter|official[-_ ]letter|passport|redaksiyon)")
 WORD_SPACE = re.compile(r"\s+")
 BASE_CSS_PATH = "/legacy-site/theme.css"
-BRAND_MARK = "/images/find-and-study-logo.webp"
 
 
 def clean(value: str, maximum: int = 300) -> str:
@@ -117,7 +135,7 @@ def safe_media_path(value: str, base: str, excluded: set[str]) -> str | None:
     if path is None or path in excluded or not path.startswith(MEDIA_PREFIX):
         return None
     ext = Path(unquote(path)).suffix.lower()
-    if ext not in MEDIA_EXTENSIONS or (ext == ".pdf" and UPLOAD_DOCUMENT_CONSENT.search(unquote(path))):
+    if ext not in MEDIA_EXTENSIONS or (ext in {".pdf", ".jpg", ".jpeg", ".png"} and UPLOAD_DOCUMENT_CONSENT.search(unquote(path))):
         return None
     return path
 
@@ -329,7 +347,7 @@ def topic_link(page: Page) -> str:
     if any(word in url for word in ("become-an-agent", "agency", "acente-ol", "partner")):
         return f"/{locale}/agency/apply"
     if any(word in url for word in ("ambassador", "kampus-elci", "book-a-meeting", "appointment", "consult", "/contact")):
-        return f"/{locale}/contact?" + "topic=" + quote(page.heading)
+        return f"/{locale}/contact#contact-form"
     return f"/{locale}/programs"
 
 
@@ -561,7 +579,7 @@ def make_discovery(root, groups, routes):
 def private_or_application(row, path):
     if NATIVE_PATTERN.match(path):
         return "native"
-    if row.get("http") == "410" and (path.startswith(MEDIA_PREFIX) or re.search(r"(?i)(test|demo|(^|/)wp-|cart|checkout|account|deneme|odeme|sepet|xyz|yanlis)", path)):
+    if row.get("http") == "410" and (path in {"/404/", "/en/41d0128d98/istanbul/"} or path.startswith(MEDIA_PREFIX) or re.search(r"(?i)(test|demo|(^|/)wp-|cart|checkout|account|deneme|odeme|sepet|xyz|yanlis)", path)):
         return "gone"
     return None
 
@@ -639,7 +657,16 @@ def build(rows, source_root, output, media_rate, upper):
             routes[old] = {"kind":"redirect","target":final}
             dispositions[old] = ("301",final,"Canonical trailing-slash variant")
         else:
-            dispositions[old] = ("review","",f"Source {state}")
+            chosen = CURATED_ALIASES.get(old)
+            if chosen and (chosen in pages or chosen in NATIVE_TARGETS) and state in (301, 302, 404, 410):
+                routes[old] = {"kind":"redirect", "target":chosen}
+                dispositions[old] = ("301",chosen,"Verified equivalent page or existing application route")
+            elif state in (404, 410):
+                routes[old] = {"kind":"not-found" if state==404 else "gone"}
+                dispositions[old] = (str(state),"","Unavailable on WordPress, with no equivalent page confirmed")
+            else:
+                routes[old] = {"kind":"not-found"}
+                dispositions[old] = ("review","",f"Source {state}")
     originals = list(pages)
     for key in originals:
         if key == "/":
@@ -660,7 +687,10 @@ def build(rows, source_root, output, media_rate, upper):
                 print(f"Assets {i}/{len(prioritized_images)}", flush=True)
     for path, (status, _target, note) in list(dispositions.items()):
         if status == "asset" and not assets.get(path, {}).get("file"):
-            dispositions[path] = ("review", "", f"Asset missing from source ({assets.get(path, {}).get('sourceStatus')})")
+            source_status = assets.get(path, {}).get("sourceStatus")
+            routes[path] = {"kind":"not-found"}
+            label = "404" if source_status == 404 else "review"
+            dispositions[path] = (label, "", f"Asset missing from source ({source_status})")
     discovery = defaultdict(list)
     per_page = {}
     for p in pages.values():
@@ -690,7 +720,7 @@ def build(rows, source_root, output, media_rate, upper):
             path = map_path(row["old_url"])
             status, target, note = dispositions[path]
             writer.writerow([row["old_url"],status,ORIGIN+target if target.startswith("/") else target,
-                             details[path]["locale"],details[path]["sourceStatus"],note])
+                             (pages[path].locale.upper() if path in pages else details[path]["locale"]),details[path]["sourceStatus"],note])
     (audit / "inventory-summary.json").write_text(json.dumps(summary, indent=2,ensure_ascii=False),encoding="utf-8")
     (audit / "page-audit.json").write_text(json.dumps(per_page,ensure_ascii=False,separators=(",", ":")),encoding="utf-8")
     (audit / "media-exceptions.json").write_text(json.dumps({path:v for path,v in assets.items() if "file" not in v},ensure_ascii=False,indent=2),encoding="utf-8")

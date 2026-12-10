@@ -16,7 +16,7 @@ from xml.etree import ElementTree as ET
 from lxml import html
 
 from legacy_site_capture import RateLimit
-from legacy_site_prepare import map_path
+from legacy_site_prepare import NATIVE_TARGETS, map_path
 
 STAGING = "https://staging.findandstudy.com"
 PRIMARY = "https://www.findandstudy.com"
@@ -75,6 +75,10 @@ def check(row, plan, pace):
         actual=heads.get("Location","")
         if status!=301 or actual!=wanted:
             issue="Redirect status or location differs from the mapping"
+        elif target.netloc==urlsplit(PRIMARY).netloc and target.path in NATIVE_TARGETS:
+            final_status, final_headers, final_content=retrieve(target.path, pace)
+            if final_status!=200 or "noindex" not in final_headers.get("X-Robots-Tag","") or not final_content:
+                issue="Native redirect destination unavailable"
         elif target.netloc==urlsplit(PRIMARY).netloc and plan["routes"].get(target.path,{}).get("kind") not in ("page","asset"):
             issue="Redirect target is not terminal content"
     elif expected=="asset":
