@@ -43,9 +43,9 @@ export function BlogDirectory({ archive }: { archive?: ImportedBlogIndex & { hea
   const { data: postsResponse, isLoading } = useQuery<{ data?: Guide[] }>({
     queryKey: ["public-web-guides", lang, category],
     queryFn: () => customFetch(`/api/public/web/guides?locale=${encodeURIComponent(lang)}&limit=24${category === "All" ? "" : "&category=" + encodeURIComponent(category)}`, { cache: "no-store" }),
-    enabled: !archive || archive.posts.length === 0,
+    enabled: !archive,
   });
-  const posts: Guide[] = archive?.posts.length ? archive.posts.map((post, index) => ({
+  const posts: Guide[] = archive ? archive.posts.map((post, index) => ({
     id: index, title: post.title, excerpt: post.excerpt, featuredImageUrl: post.image, canonicalPath: post.path,
   })) : Array.isArray(postsResponse?.data) ? postsResponse.data : [];
   const { data: categoryRows = [] } = useQuery<BlogCategoryNode[]>({

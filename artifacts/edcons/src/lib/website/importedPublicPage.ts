@@ -150,7 +150,7 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
     const service = data.kind === "service" && typeof slug === "string" && /^[a-z]+(?:-[a-z]+){0,6}$/.test(slug)
       ? { slug, links: readEditorialLinks(data.service.links, 24) } : undefined;
     return {
-      locale: data.locale,
+      locale: isPageLanguage(data.displayLocale) ? data.displayLocale : data.locale,
       kind: data.kind,
       heading,
       description: data.description,

@@ -14,6 +14,7 @@ from legacy_university_profiles import LANGUAGE_SUFFIX
 
 
 BLOG_INDEX = re.compile(r"^/(?:[a-z]{2}/)?(?:blog(?:-(?:tr|fr|ru))?|category/blog(?:-(?:tr|fr|ru)(?:-2)?)?(?:/page/[1-9][0-9]*)?)/$")
+BLOG_TAXONOMY = re.compile(r"^/(?:[a-z]{2}/)?(?:category|tag)/[^/]+(?:/page/[1-9][0-9]*)?/$")
 SERVICE_INDEX = re.compile(r"^/(?:[a-z]{2}/)?(?:service-category/services(?:-(?:en|ar|az|fa|fr|ru|tr)|1)?|urun-kategori/services)/$")
 SERVICE_DETAILS = {
     "airport-transfer", "equivalency-application", "health-insurance", "money-transfer",
@@ -31,6 +32,17 @@ TOOL_TEXT = re.compile(
     r"rezervasyon yap\s*(?:&|ve)\s*öde|sepet[e]? ekle|leave a reply|bir yanıt yazın)$", re.I,
 )
 META_ASIDE = ("comments", "respond", "secondary", "sidebar")
+CONTACT_TITLES = {"contact", "iletişim", "əlaqə", "связаться с", "контакты", "مخاطب", "تماس", "اتصال", "اتصل", "اتصل بنا", "تواصل معنا"}
+TURKISH_ROOT_CONTENT = {
+    "/baskent-universitesi-ingilizce-programlar-2026-rehberi/",
+    "/baskent-universitesi-ingilizce-programlar-2026-rehberi-2/",
+    "/halic-universitesi-2026-basvuru-ve-kampus-rehberi/",
+    "/halic-universitesi-2026-basvuru-ve-kampus-rehberi-3/",
+    "/istanbul-aydin-universitesi-2026-2027-uluslararasi-ogrenci-basvuru-rehberi/",
+    "/selcuk-universitesi-bolumleri-ingilizce-programlar-ve-ucretler/",
+    "/service/flight-ticket-tr/",
+    "/category/genel/",
+}
 
 
 def editorial_scope(path: str, category: str) -> tuple[str, str | None] | None:
@@ -40,7 +52,7 @@ def editorial_scope(path: str, category: str) -> tuple[str, str | None] | None:
         return "guide", None
     if category not in {"Hizmet", "Hub/Kategori"}:
         return None
-    if BLOG_INDEX.fullmatch(path):
+    if BLOG_INDEX.fullmatch(path) or BLOG_TAXONOMY.fullmatch(path):
         return "blog-index", None
     if SERVICE_INDEX.fullmatch(path):
         return "service", "services"
@@ -60,7 +72,7 @@ def page_document(path: Path):
 
 
 def page_heading(document, path: str, kind: str) -> str:
-    if kind == "blog-index":
+    if kind == "blog-index" and BLOG_INDEX.fullmatch(path):
         return "Blog"
     if kind == "service" and "/urun/" in path:
         product = clean(document.xpath("string(//main//h2[1])"), 180)
@@ -88,7 +100,7 @@ def editorial_metadata(source: Path, pages: dict, types: dict) -> dict[str, dict
         image = doc.xpath('string(//main//img[@class="hero-photo"]/@src)')
         if image:
             info["image"] = image
-        return doc.getroot().get("lang"), info
+        return ("tr" if path in TURKISH_ROOT_CONTENT else doc.getroot().get("lang")), info
 
     # Select the original service detail ahead of any separate shop URL.
     service_menus: dict[str, dict[str, dict]] = {}
@@ -99,7 +111,7 @@ def editorial_metadata(source: Path, pages: dict, types: dict) -> dict[str, dict
             menu = service_menus.setdefault(locale, {})
             if slug not in menu or "/service/" in path:
                 menu[slug] = info
-        elif kind == "blog-index" and "/page/" not in path:
+        elif kind == "blog-index" and BLOG_INDEX.fullmatch(path) and "/page/" not in path:
             locale, _ = entry(path)
             if locale not in directory_by_locale or "/category/" not in path:
                 directory_by_locale[locale] = path
@@ -108,6 +120,8 @@ def editorial_metadata(source: Path, pages: dict, types: dict) -> dict[str, dict
     for path, (kind, slug) in scopes.items():
         locale, info = entry(path)
         profile = {"kind": kind, "heading": info["title"]}
+        if path in TURKISH_ROOT_CONTENT:
+            profile["displayLocale"] = locale
         if kind in {"blog", "guide"}:
             if directory := directory_by_locale.get(locale):
                 profile["articleDirectory"] = directory
@@ -121,7 +135,7 @@ def editorial_metadata(source: Path, pages: dict, types: dict) -> dict[str, dict
                     continue
                 target_kind, target_slug = scopes.get(target, ("", None))
                 if kind == "blog-index":
-                    if target_kind == "blog-index" and ("/page/" in target or "/page/" in path):
+                    if target_kind == "blog-index" and target.split("/page/")[0].rstrip("/") == path.split("/page/")[0].rstrip("/"):
                         pagination.append({**entry(target)[1], "title": clean(anchor.text_content(), 80) or "Blog"})
                     elif target_kind in {"blog", "guide"} or catalogue_scope(target, types.get(target, "")):
                         links.append(entry(target)[1])
@@ -145,7 +159,7 @@ def editorial_metadata(source: Path, pages: dict, types: dict) -> dict[str, dict
     return profiles
 
 
-def clean_editorial_body(content, path: str, heading: str, cover: dict | None):
+def clean_editorial_body(content, path: str, kind: str, heading: str, cover: dict | None):
     if "/urun/" in path:
         description = content.xpath('.//*[@id="tab-description"]')
         if description and clean(description[0].text_content(), 120):
@@ -154,6 +168,18 @@ def clean_editorial_body(content, path: str, heading: str, cover: dict | None):
         posts = content.xpath('.//article[starts-with(@id, "post-")]')
         if len(posts) == 1:
             content = posts[0]
+
+    if kind == "service":
+        for title in content.xpath(".//h4"):
+            if content not in title.iterancestors() or clean(title.text_content()).casefold().replace("\u0307", "") not in CONTACT_TITLES:
+                continue
+            candidates = list(title.iterancestors())[:3]
+            for block in candidates:
+                if block is content or block.xpath(".//h1 | .//h2 | .//h3"):
+                    break
+                if block.xpath('.//a[starts-with(@href,"tel:") or starts-with(@href,"mailto:") or contains(@href,"/packages")]'):
+                    block.drop_tree()
+                    break
 
     for node in list(content.iterdescendants()):
         if content not in node.iterancestors():

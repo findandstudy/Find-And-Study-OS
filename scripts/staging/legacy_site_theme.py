@@ -97,7 +97,7 @@ def compose_page(template, original, path: str, kind: str, paths: set[str], asse
         heading = editorial["heading"] or heading
 
     document = deepcopy(template)
-    document.set("lang", locale)
+    document.set("lang", editorial.get("displayLocale", locale) if editorial else locale)
     document.set("dir", old.get("dir", "ltr"))
     head = document.find("head")
     for node in old.xpath('//head/title | //head/meta[@name="description"] | //head/meta[starts-with(@name,"twitter:")]'
@@ -123,6 +123,8 @@ def compose_page(template, original, path: str, kind: str, paths: set[str], asse
         if href.startswith("/") and not href.startswith("//"):
             action = {"href": href, "label": footer.text_content().strip()}
         content.remove(footer)
+    if editorial and editorial.get("displayLocale") == "tr" and action and action["href"] == "/en/programs":
+        action = {"href": "/tr/programs", "label": "Programları inceleyin"}
     media = old.xpath('//img[@class="hero-photo"]')
     cover = {"src": media[0].get("src"), "alt": media[0].get("alt", "")} if media else None
     for image in old.xpath("//main//img[@src]"):
@@ -139,7 +141,7 @@ def compose_page(template, original, path: str, kind: str, paths: set[str], asse
             add(add(listing, "li"), "a", link["title"], href=link["path"])
         cover = action = None
     elif editorial:
-        selected = clean_editorial_body(content, path, heading, cover)
+        selected = clean_editorial_body(content, path, kind, heading, cover)
         if selected is not content:
             content = html.Element("div")
             content.append(selected)
