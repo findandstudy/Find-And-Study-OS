@@ -42,6 +42,8 @@ TURKISH_ROOT_CONTENT = {
     "/selcuk-universitesi-bolumleri-ingilizce-programlar-ve-ucretler/",
     "/service/flight-ticket-tr/",
     "/category/genel/",
+    "/tag/gne-enerjisi/",
+    "/tag/karbon-ayak-izi/",
 }
 
 
@@ -137,7 +139,8 @@ def editorial_metadata(source: Path, pages: dict, types: dict) -> dict[str, dict
                 if kind == "blog-index":
                     if target_kind == "blog-index" and target.split("/page/")[0].rstrip("/") == path.split("/page/")[0].rstrip("/"):
                         pagination.append({**entry(target)[1], "title": clean(anchor.text_content(), 80) or "Blog"})
-                    elif target_kind in {"blog", "guide"} or catalogue_scope(target, types.get(target, "")):
+                    elif (target_kind in {"blog", "guide"} or catalogue_scope(target, types.get(target, ""))
+                          or not target_kind and anchor.xpath("ancestor::h2 | ancestor::h3 | ancestor::h4")):
                         links.append(entry(target)[1])
                     else:
                         continue
