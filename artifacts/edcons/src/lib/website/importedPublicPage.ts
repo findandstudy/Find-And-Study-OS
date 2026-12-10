@@ -29,6 +29,7 @@ export type ImportedUniversityProfile = {
   campus?: string;
   education?: string;
   catalogueKey?: string;
+  showOverview?: boolean;
 };
 
 type ImportedCatalogueTopic = { title: string; body: string; href?: string };
@@ -55,11 +56,13 @@ export type ImportedEditorialLink = {
 export type ImportedBlogIndex = {
   posts: ImportedEditorialLink[];
   pages: ImportedEditorialLink[];
+  intro?: string[];
 };
 
 export type ImportedServiceProfile = {
   slug: string;
   links: ImportedEditorialLink[];
+  intro?: string[];
 };
 
 export type ImportedPublicPage = {
@@ -133,14 +136,21 @@ function readEditorialLinks(value: unknown, limit: number): ImportedEditorialLin
   });
 }
 
+function readArchiveIntro(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 3
+    || !value.every((line) => typeof line === "string" && line.trim() && line.length <= 1_800)) return undefined;
+  return value;
+}
+
 function readUniversityProfile(value: unknown, name: string): ImportedUniversityProfile | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { overview, campus, education, catalogueKey } = value as Record<string, unknown>;
+  const { overview, campus, education, catalogueKey, showOverview } = value as Record<string, unknown>;
   const paragraph = (text: unknown): text is string => typeof text === "string" && text.length <= 2_000;
   if (!Array.isArray(overview) || overview.length > 3 || !overview.every(paragraph)) return undefined;
   return {
     name,
     overview,
+    showOverview: showOverview === true && overview.length > 0,
     campus: paragraph(campus) ? campus : undefined,
     education: paragraph(education) ? education : undefined,
     catalogueKey: typeof catalogueKey === "string" && /^[a-z0-9-]{1,150}-[1-9][0-9]{0,9}$/.test(catalogueKey)
@@ -196,10 +206,11 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
     const blogIndex = data.kind === "blog-index" && data.blogIndex ? {
       posts: readEditorialLinks(data.blogIndex.posts, 80),
       pages: readEditorialLinks(data.blogIndex.pages, 20),
+      intro: readArchiveIntro(data.blogIndex.intro),
     } : undefined;
     const slug = data.service?.slug;
     const service = data.kind === "service" && typeof slug === "string" && /^[a-z]+(?:-[a-z]+){0,6}$/.test(slug)
-      ? { slug, links: readEditorialLinks(data.service.links, 24) } : undefined;
+      ? { slug, links: readEditorialLinks(data.service.links, 24), intro: readArchiveIntro(data.service.intro) } : undefined;
     const directory = data.kind === "directory" ? readDirectory(data.directory) : undefined;
     const seoIssues = readSeoIssues(data.seoIssues);
     const seo = seoIssues && Number.isSafeInteger(data.wordCount) && data.wordCount >= 0 ? {

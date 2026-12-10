@@ -196,7 +196,7 @@ export function ImportedUniversityDetail({ profile }: { profile: ImportedUnivers
       document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
     }
   }, [detail.loading]);
-  if (detail.loading) return <DetailPageSkeleton label={t("common.loading")} />;
+  if (detail.loading && !profile.showOverview) return <DetailPageSkeleton label={t("common.loading")} />;
   return <UniversityDetailView payload={payload} editorial={editorial} profile={profile} />;
 }
 
@@ -298,7 +298,7 @@ function UniversityDetailView({ payload, editorial, profile }: {
         <div className="detail-wrap detail-university-overview">
           <DetailHeading number="01" eyebrow={copy.institution} title={t("countryDetail.about", { name: displayUniversity })} locale={lang} />
           <div>
-            {university?.description ? <p className="detail-prose detail-snapshot">{university.description}</p>
+            {university?.description && !profile?.showOverview ? <p className="detail-prose detail-snapshot">{university.description}</p>
               : profile?.overview.length ? <div className="detail-snapshot">{profile.overview.map(paragraph => <p key={paragraph} className="detail-prose">{paragraph}</p>)}</div>
                 : <><p className="detail-prose">{t("countryDetail.exploreOpportunities")}</p>{payload && <div className="detail-actions"><a href="#programs">{t("catalogDetail.availablePrograms")}<ArrowUpRight size={17} aria-hidden="true" /></a></div>}</>}
           </div>

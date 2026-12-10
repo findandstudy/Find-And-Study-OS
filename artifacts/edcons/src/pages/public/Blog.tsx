@@ -72,6 +72,11 @@ export function BlogDirectory({ archive }: { archive?: ImportedBlogIndex & { hea
   const liveBlog = <section id="articles" className="inner-blog-directory scroll-mt-28 py-14">
     <div className="inner-blog-layout mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
       <div className="inner-blog-results">
+        {archive?.intro?.length ? (
+          <div className="mb-8 space-y-3 text-base leading-relaxed text-foreground">
+            {archive.intro.map(paragraph => <p key={paragraph}>{paragraph}</p>)}
+          </div>
+        ) : null}
         {isLoading ? <div className="inner-blog-grid grid gap-8 md:grid-cols-2">{Array.from({ length: 6 }, (_, index) => <div key={index} className="h-80 animate-pulse rounded-3xl bg-secondary" />)}</div>
           : filtered.length === 0 ? <div className="py-24 text-center"><BookOpen className="mx-auto mb-4 h-16 w-16 text-muted-foreground/30" /><h2 className="text-xl font-bold">{copy("blog.noArticles", "No articles found")}</h2><p className="mt-2 text-muted-foreground">{copy("blog.tryAdjusting", "Try adjusting your search or filters")}</p></div>
           : <div className="inner-blog-grid grid gap-8 md:grid-cols-2">{filtered.map(post => <article key={post.id} className="inner-blog-card group flex flex-col overflow-hidden rounded-[1.75rem] border border-border/50 bg-card shadow-lg shadow-slate-950/5 transition duration-300 hover:-translate-y-1 hover:shadow-xl">

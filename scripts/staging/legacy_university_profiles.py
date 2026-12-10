@@ -24,6 +24,13 @@ TOPICS = {
     "campus": re.compile(r"campus|kampüs|kampus|кампус|студенческ.{0,5} жизн|الحرم|پردیس", re.I),
     "education": re.compile(r"laborator|bilimsel|research|recherche|исследован|أبحاث|پژوهش|академическ|academic|akademik", re.I),
 }
+SENTENCE_BREAK = re.compile(r"(?<=[.!?。؟])\s+")
+PROMOTIONAL_SENTENCE = re.compile(
+    r"find\s*(?:&|and|ve)\s*study|trouver\s+et\s+étudier|найти\s+и\s+учиться|"
+    r"click here|read more|related posts|apply now|published by|"
+    r"\b(?:tuition|fee|scholarship)\b.*\d|[$€£]|(?:\d[\d.,]*\s*(?:usd|eur|try))",
+    re.I,
+)
 
 
 def plain(value: str) -> str:
@@ -50,6 +57,24 @@ def profile_text(content, fallback: str) -> dict:
         elif len(overview) < 2:
             overview.append(paragraph)
     return {"overview": overview or ([fallback] if fallback and not PROMOTIONAL.search(fallback) else []), **sections}
+
+
+def recover_overview(content) -> list[str]:
+    # Older university copy uses both paragraphs and unwrapped text. Recover
+    # complete source sentences when a promotional line invalidated the block.
+    nodes = content.xpath(".//p[not(ancestor::li)]")
+    text = plain(" ".join(node.text_content() for node in nodes)) if nodes else plain(content.text_content())
+    sentences = []
+    seen = set()
+    for sentence in SENTENCE_BREAK.split(text):
+        key = sentence.casefold()
+        if len(sentence) < 30 or len(sentence) > 600 or key in seen or PROMOTIONAL_SENTENCE.search(sentence):
+            continue
+        seen.add(key)
+        sentences.append(sentence)
+        if len(sentences) >= 7:
+            break
+    return [" ".join(sentences[index:index + 3]) for index in range(0, len(sentences), 3)]
 
 
 def normalized(value: str) -> str:

@@ -10,7 +10,7 @@ const issueCopy: Record<ImportedSeoIssue, { en: string; tr: string }> = {
   canonical: { en: "The canonical URL needs review.", tr: "Canonical adresi incelenmeli." },
   "language-links": { en: "At least one language pairing in the source needs review.", tr: "Kaynakta yer alan en az bir dil eşleşmesi incelenmeli." },
   "empty-content": { en: "The initial HTML contains no readable page content.", tr: "İlk HTML yanıtında okunabilir sayfa içeriği yok." },
-  "shared-content": { en: "Another page in this language repeats the source text.", tr: "Aynı kaynak metin bu dilde başka bir sayfada da kullanılıyor." },
+  "shared-content": { en: "Another page in this language repeats this page’s editorial text.", tr: "Bu sayfanın metni aynı dilde başka bir sayfada da kullanılıyor." },
 };
 
 const labels = {

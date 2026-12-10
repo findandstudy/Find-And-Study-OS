@@ -19,7 +19,7 @@ export default function ImportedServicePage({ page, service }: { page: ImportedP
   const labels = serviceLabels[page.locale] ?? serviceLabels.en;
   const [banner, directory] = servicePageBlocks("services", lang);
   const isDirectory = service.slug === "services";
-  const title = isDirectory ? labels.services : page.heading;
+  const title = isDirectory && !service.intro?.length ? labels.services : page.heading;
   const nativeService = STUDENT_SERVICES.find(item => item.slug === service.slug);
   const detail = serviceDetailBlock(service.slug, lang, {
     title,
@@ -48,6 +48,11 @@ export default function ImportedServicePage({ page, service }: { page: ImportedP
   return (
     <CmsPageCanvas>
       <CmsBlock index={0} block={{ ...banner, content: { ...banner.content, title, breadcrumbLabel: t("nav.home") } }} />
+      {isDirectory && service.intro?.length ? (
+        <div className="mx-auto max-w-6xl space-y-3 px-4 pt-8 text-base leading-relaxed sm:px-6">
+          {service.intro.map(paragraph => <p key={paragraph}>{paragraph}</p>)}
+        </div>
+      ) : null}
       {isDirectory ? <CmsBlock index={1} block={serviceCards} />
         : <CmsBlock index={1} block={detail} serviceArticleHtml={page.contentHtml} />}
     </CmsPageCanvas>
