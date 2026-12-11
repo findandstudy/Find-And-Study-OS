@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { sanitizePublicHtmlContent, sanitizePublicRichText } from "../src/lib/publicHtmlSanitizer";
+import { websitePageStructuredData } from "@workspace/api-zod/website-source-page";
 import { catalogueCount, DETAIL_COPY, detailCopy, detailMoney, displayTuition, durationIsAmbiguous, localizedCityName, localizedCountryName, localizedDegreeName, localizedInstitutionName, localizedLanguageNames, localizedUniversityType, splitRequirements, localDetailPath, tuitionOffer } from "../src/pages/public/detailPresentation";
 import { SUPPORTED_LANGUAGES } from "../src/lib/i18n";
 import { defaultDetailLayout, parseDetailLayout } from "../src/lib/website/detailLayoutContract";
@@ -444,7 +445,7 @@ test("long detail navigation exposes a visible horizontal scroll affordance", ()
 test("hydration keeps one authoritative JSON-LD graph and noindex pages keep language identity", () => {
   assert.match(jsonLdHook, /data-public-json-ld="ssr"/);
   assert.match(jsonLdHook, /data-public-json-ld="client"/);
-  assert.match(jsonLdHook, /serverSchema\?\.textContent\?\.includes\(canonicalHref\)/);
+  assert.match(jsonLdHook, /serverSchema\?\.dataset\.publicJsonLdUrl === canonicalHref/);
   assert.match(seoHook, /\[lang\]:\s*alternates\[lang\]\s*\|\|\s*canonicalHref/);
   assert.match(seoHook, /if \(lang\)/);
   assert.doesNotMatch(seoHook, /if \(lang && !noindex\)/);
@@ -937,11 +938,26 @@ test("public CMS pages render hydrated catalogue cards in the SPA fallback", () 
   assert.match(publicPage, /items\(content\.items, 12\)/);
   assert.match(publicPage, /safeUrl\(item\.canonicalPath\)/);
   assert.match(publicPage, /No published catalogue entries are available yet/);
-  assert.match(publicPage, /"@type": "ItemList"/);
-  assert.match(publicPage, /page\.meta\.indexable \? page\.data\.blocks/);
-  // useJsonLd emits arrays as separate scripts, so the catalogue nodes must
-  // share the WebPage's context inside one graph instead of separate scripts.
-  assert.match(publicPage, /return \{ "@context": "https:\/\/schema\.org", "@graph": \[webPage,[^\n]+\.\.\.catalogueLists\] \}/);
+  assert.match(publicPage, /return websitePageStructuredData\(/);
+  const site = "https://staging.findandstudy.com";
+  const schema = websitePageStructuredData({
+    template: "source-programs", canonicalUrl: site + "/en/featured-programs", title: "Featured programmes",
+    description: "Find programmes in the public catalogue.", locale: "en",
+    publisher: { name: "Find And Study", url: site },
+    organization: { "@type": "EducationalOrganization", "@id": site + "/#organization" },
+    blocks: [{ blockType: "catalog_grid", content: { items: [
+      { canonicalPath: "/en/programs/example-1", title: "Example programme" },
+      { canonicalPath: "//example.test/other", title: "Untrusted target" },
+    ] } }, { blockType: "catalog_grid", isVisible: false, content: { items: [
+      { canonicalPath: "/en/programs/example-2", title: "Hidden programme" },
+    ] } }],
+  });
+  const list = schema["@graph"].filter(node => node["@type"] === "ItemList");
+  assert.equal(schema["@context"], "https://schema.org");
+  assert.deepEqual(list, [{
+    "@type": "ItemList", name: "Featured programmes", numberOfItems: 1,
+    itemListElement: [{ "@type": "ListItem", position: 1, url: site + "/en/programs/example-1", name: "Example programme" }],
+  }]);
 });
 
 test("public catalogue blocks keep mobile and keyboard-accessible semantics", () => {

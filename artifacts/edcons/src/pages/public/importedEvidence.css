@@ -32,7 +32,8 @@
 .imported-evidence a { text-underline-offset: .2em; overflow-wrap: anywhere; }
 
 .imported-evidence .imported-evidence-meta {
-  color: hsl(var(--muted-foreground));
+  color: hsl(var(--foreground));
+  color: color-mix(in srgb, hsl(var(--foreground)) 30%, hsl(var(--muted-foreground)));
   font-size: .875rem;
 }
 

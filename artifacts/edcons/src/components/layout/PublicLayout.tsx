@@ -360,7 +360,7 @@ export function PublicLayout({ children, pageLanguages, pageLanguage }: {
               )}
             </div>
             <div>
-              <h4 className="text-white font-bold mb-6 font-display">{t("footer.quickLinks")}</h4>
+              <h2 className="text-white font-bold mb-6 font-display">{t("footer.quickLinks")}</h2>
               <ul className="space-y-3">
                 <li><Link href={localePath("/programs")} className="hover:text-primary transition-colors">{t("footer.findPrograms")}</Link></li>
                 <li><Link href={localePath("/countries")} className="hover:text-primary transition-colors">{t("footer.studyDestinations")}</Link></li>
@@ -370,7 +370,7 @@ export function PublicLayout({ children, pageLanguages, pageLanguage }: {
               </ul>
             </div>
             <div>
-              <h4 className="text-white font-bold mb-6 font-display">{t("footer.contactTitle")}</h4>
+              <h2 className="text-white font-bold mb-6 font-display">{t("footer.contactTitle")}</h2>
               <ul className="space-y-3">
                 {settings.companyEmail && (
                   <li className="flex items-start gap-2">
@@ -398,12 +398,12 @@ export function PublicLayout({ children, pageLanguages, pageLanguage }: {
                   </li>
                 )}
                 {settings.workingHours && (
-                  <li className="text-sm text-white/50">{settings.workingHours}</li>
+                  <li className="text-sm text-white/60">{settings.workingHours}</li>
                 )}
               </ul>
             </div>
           </div>
-          <div className="border-t border-white/10 mt-12 pt-6 text-center text-sm text-white/40">
+          <div className="border-t border-white/10 mt-12 pt-6 text-center text-sm text-white/60">
             {settings.footerCopyright || translateUi(uiLanguage, "© {value0} {value1}. All rights reserved.", undefined, { value0: String(new Date().getFullYear()), value1: String(settings.publicBrandName || companyName) })}
           </div>
         </div>
