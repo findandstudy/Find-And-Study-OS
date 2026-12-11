@@ -1212,6 +1212,13 @@
       "when": 1796688000004,
       "tag": "0172_admin_mfa_pilot",
       "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1796688000005,
+      "tag": "0173_embed_application_requests",
+      "breakpoints": true
     }
   ]
 }

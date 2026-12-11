@@ -16,6 +16,7 @@ const now = Date.UTC(2026, 7, 4, 12, 0, 0);
 
 test("round-trips a slug-bound lead document session", () => {
   const token = createEmbedLeadDocumentSessionToken(secret, "okan-programs", 3399, now);
+  assert.notEqual(createEmbedLeadDocumentSessionToken(secret, "okan-programs", 3399, now), token);
   assert.deepEqual(
     verifyEmbedLeadDocumentSessionToken(secret, token, "okan-programs", now + 1000),
     { leadId: 3399 },
@@ -42,10 +43,10 @@ test("final widget submit reuses persisted documents instead of retransmitting b
   assert.match(routeSource, /embedApplicationSubmitLimiter/);
   assert.match(routeSource, /data\.documentSessionToken=leadDocumentSessionToken;/);
   assert.match(routeSource, /data\.documentLabels=docPayload\.map/);
-  assert.match(routeSource, /readEmbedLeadDraftDocuments\(\{/);
-  assert.match(routeSource, /normalizeEmbedDocumentManifest\(params\.requestedLabels\)/);
-  assert.match(routeSource, /validDocs\.length > 0 && documentSessionLeadId === null/);
-  assert.match(routeSource, /preparedDocuments = await prepareEmbedDocuments\(documents\);/);
+  assert.match(routeSource, /readEmbedLeadDraftDocuments\(tx, lead.id, documentLabels\)/);
+  assert.match(routeSource, /normalizeEmbedDocumentManifest\(requestedLabels\)/);
+  assert.match(routeSource, /if \(!session && documentsByType\.length > 0\)/);
+  assert.match(routeSource, /const legacyDocuments = session \? null : await prepareEmbedDocuments\(documents\);/);
 });
 
 test("document manifest keeps mandatory documents uploaded after the fourth slot", () => {

@@ -13,6 +13,7 @@ const slug = "local-widget";
 const catalogueSlug = "local-catalogue";
 const secret = "synthetic-widget-browser-test";
 const allowlist: string[] = [];
+const applicationSubmissions: Array<Record<string, unknown>> = [];
 const submissions: Array<Record<string, unknown>> = [];
 const savedDocumentLabels: string[] = [];
 const analysisRequests: Array<Record<string, unknown>> = [];
@@ -77,6 +78,16 @@ const widgetServer = createServer(async (req, res) => {
       passportNumber: "STG00081", dateOfBirth: "2004-04-12", gender: "female", nationality: "United States",
       gpa: "3.72 / 4", languageScore: "IELTS_ACADEMIC 6.5", email: "old@example.invalid",
     }, warnings: ["Check the details shown in your document."] });
+  }
+  if (catalogue && pathname.endsWith("/apply") && req.method === "POST") {
+    const parts: Buffer[] = [];
+    for await (const part of req) parts.push(part);
+    applicationSubmissions.push(JSON.parse(Buffer.concat(parts).toString("utf8")));
+    if (applicationSubmissions.length === 1) {
+      // Simulate a proxy failure after the server accepted the application.
+      return json({ error: "Retry your application." }, 503);
+    }
+    return json({ success: true, applicationId: 91, submissionId: 72, status: "inquiry" });
   }
   if (pathname.endsWith("/lead") && req.method === "POST") {
     const parts: Buffer[] = [];
@@ -277,6 +288,26 @@ try {
     assert.equal(command.providerPolicyHash, providerPolicyHash);
     assert.deepEqual((command.documents as Array<{label:string}>).map(doc => doc.label), ["passport"]);
   }
+  await popup.locator('input[name="motherName"]').fill("Taylor Test");
+  await popup.locator('input[name="fatherName"]').fill("Morgan Test");
+  await popup.locator('input[name="passportExpiry"]').fill("2034-01-08");
+  await popup.locator('textarea[name="address"]').fill("Test address");
+  const firstFailure = page.waitForEvent("dialog").then(async dialog => {
+    assert.equal(dialog.message(), "Retry your application.");
+    await dialog.accept();
+  });
+  await Promise.all([firstFailure, popup.getByRole("button", { name: "Submit Application" }).click()]);
+  await popup.getByRole("button", { name: "Submit Application" }).click();
+  await popup.locator(".ew-success").waitFor();
+
+  assert.equal(applicationSubmissions.length, 2);
+  assert.match(String(applicationSubmissions[0].applicationSubmissionKey), /^[a-f0-9-]{36}$/i);
+  assert.deepEqual(applicationSubmissions[0], applicationSubmissions[1]);
+  assert.equal(applicationSubmissions[1].documentSessionToken, documentSession);
+  assert.deepEqual(applicationSubmissions[1].documentLabels, ["passport", "photo"]);
+  assert.equal(applicationSubmissions[1].documents, undefined);
+  assert.deepEqual(savedDocumentLabels, ["passport", "photo"]);
+  console.log("Embed submission retry keeps the original key and document manifest.");
   console.log("Embed document analysis passed: consent, retry, no empty review, native GPA and exam scores, and preserved contact information.");
 } finally {
   await browser?.close();

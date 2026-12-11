@@ -16,6 +16,7 @@ export function createEmbedLeadDocumentSessionToken(
     kind: "embed_lead_documents",
     slug,
     leadId,
+    nonce: crypto.randomBytes(16).toString("base64url"),
     exp: now + EMBED_LEAD_DOCUMENT_TTL_MS,
   })).toString("base64url");
   const signature = crypto

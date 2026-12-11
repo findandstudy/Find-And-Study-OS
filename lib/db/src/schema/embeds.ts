@@ -68,6 +68,15 @@ export const embedSubmissionsTable = pgTable("embed_submissions", {
   index("embed_submissions_lead_id_idx").on(table.leadId),
 ]);
 
+// Private replay receipt. Keep it out of the admin embed-submission payload.
+export const embedApplicationRequestsTable = pgTable("embed_application_requests", {
+  keyHash: text("key_hash").primaryKey(),
+  submissionId: integer("submission_id").notNull().unique()
+    .references(() => embedSubmissionsTable.id, { onDelete: "cascade" }),
+  requestHash: text("request_hash"),
+  response: jsonb("response").$type<Record<string, unknown>>(),
+});
+
 export const insertEmbedWidgetSchema = createInsertSchema(embedWidgetsTable).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertEmbedWidget = z.infer<typeof insertEmbedWidgetSchema>;
 export type EmbedWidget = typeof embedWidgetsTable.$inferSelect;

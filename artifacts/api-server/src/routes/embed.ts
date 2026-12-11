@@ -6,6 +6,7 @@ import { respondApplicationEligibilityProblem, ApplicationEligibilityError } fro
 import { positiveApplicationCommandId } from "../lib/applicationCommandIdentity";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { rejectInvalidExamScores } from "../lib/examCatalog";
+import { canonicalJson } from "../lib/jsonCanonical";
 import { normalizeEmbedEnquiryMessage } from "../lib/embedEnquiryMessage";
 import { canIssueFirstPartyEmbedToken } from "../lib/firstPartyEmbedPolicy";
 import { createEmbedAttribution, recordEmbedAttribution } from "../lib/embedAttribution";
@@ -23,6 +24,7 @@ import {
   db,
   embedWidgetsTable,
   embedSubmissionsTable,
+  embedApplicationRequestsTable,
   leadsTable,
   programsTable,
   universitiesTable,
@@ -67,11 +69,10 @@ import { recomputeStudentPhoto } from "../lib/studentPhoto";
 import { PgRateLimitStore } from "../lib/pgRateLimiter";
 import { getRateLimitIp } from "../lib/clientIp";
 import { createApplicationForStudent, precheckProgramEligibility } from "./public-apply";
-import { checkMandatoryDocs, checkMandatoryDocsForStudent, parkApplicationInMissingDocsStage } from "../lib/mandatoryDocs.js";
-import { dispatchNotification } from "../lib/notificationDispatcher.js";
+import { checkMandatoryDocs } from "../lib/mandatoryDocs.js";
 import { enqueueOnStageChange, maybeEnqueuePortalSubmission } from "../lib/portalAutoTrigger.js";
 import { requestStudentEducationReview } from "../lib/documentProfileReview";
-import { getDocEquivalenceGroup, getRelevantGroupsForLevel, type DocEquivalenceGroupId } from "@workspace/doc-equivalence";
+import { findMissingMandatoryTypes, getDocEquivalenceGroup, getRelevantGroupsForLevel, type DocEquivalenceGroupId } from "@workspace/doc-equivalence";
 import { generateSecureToken } from "../lib/email";
 import { applyLeadAssignmentRules } from "../lib/leadAssignment";
 import { findOrUpsertEmbedLead } from "../lib/embedLeadDedup";
@@ -438,7 +439,7 @@ async function prepareEmbedDocuments(rawDocuments: unknown): Promise<{
       if (!doc.sizeBytes) doc.sizeBytes = buffer.length;
     }
     validDocs.push({
-      label,
+      label: label.toLowerCase(),
       data: doc.data,
       mediaType: doc.mediaType,
       sizeBytes: Number(doc.sizeBytes) || buffer.length,
@@ -454,7 +455,9 @@ async function prepareEmbedDocuments(rawDocuments: unknown): Promise<{
   return { validDocs, warnings, inputCount: docArray.length };
 }
 
-async function persistEmbedLeadDocuments(params: {
+type EmbedApplicationTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function persistEmbedLeadDocuments(tx: EmbedApplicationTx, params: {
   leadId: number;
   firstName: string;
   lastName: string;
@@ -464,7 +467,7 @@ async function persistEmbedLeadDocuments(params: {
   for (const doc of params.documents) {
     const docType = String(doc.label || "other").toLowerCase();
     const docName = buildDocNameFromParts(params.firstName, params.lastName, docType, doc.mediaType);
-    const existing = await db.select({ id: documentsTable.id })
+    const existing = await tx.select({ id: documentsTable.id })
       .from(documentsTable)
       .where(and(
         eq(documentsTable.leadId, params.leadId),
@@ -476,7 +479,7 @@ async function persistEmbedLeadDocuments(params: {
       .orderBy(desc(documentsTable.createdAt), desc(documentsTable.id));
 
     if (existing[0]) {
-      await db.update(documentsTable).set({
+      await tx.update(documentsTable).set({
         name: docName,
         status: "pending",
         fileKey: null,
@@ -487,12 +490,12 @@ async function persistEmbedLeadDocuments(params: {
         updatedAt: new Date(),
       }).where(eq(documentsTable.id, existing[0].id));
       if (existing.length > 1) {
-        await db.update(documentsTable)
+        await tx.update(documentsTable)
           .set({ deletedAt: new Date() })
           .where(inArray(documentsTable.id, existing.slice(1).map((row) => row.id)));
       }
     } else {
-      await db.insert(documentsTable).values({
+      await tx.insert(documentsTable).values({
         leadId: params.leadId,
         name: docName,
         type: docType,
@@ -507,30 +510,17 @@ async function persistEmbedLeadDocuments(params: {
   return saved;
 }
 
-async function readEmbedLeadDraftDocuments(params: {
-  leadId: number;
-  slug: string;
-  email: string;
-  requestedLabels: unknown;
-}): Promise<PreparedEmbedDocument[] | null> {
-  const normalizedEmail = params.email.toLowerCase().trim();
-  const [lead] = await db.select({ id: leadsTable.id })
-    .from(leadsTable)
-    .where(and(
-      eq(leadsTable.id, params.leadId),
-      eq(leadsTable.source, `embed:${params.slug}`),
-      sql`lower(trim(${leadsTable.email})) = ${normalizedEmail}`,
-      isNull(leadsTable.deletedAt),
-    ))
-    .limit(1);
-  if (!lead) return null;
-
+async function readEmbedLeadDraftDocuments(
+  tx: EmbedApplicationTx,
+  leadId: number,
+  requestedLabels: unknown,
+): Promise<PreparedEmbedDocument[]> {
   // The label manifest is deliberately small and contains no file bytes. It
   // ensures a file removed in the UI is not revived from an older draft row.
-  const requestedTypes = normalizeEmbedDocumentManifest(params.requestedLabels);
+  const requestedTypes = normalizeEmbedDocumentManifest(requestedLabels);
   if (requestedTypes.length === 0) return [];
 
-  const rows = await db.select({
+  const rows = await tx.select({
     label: documentsTable.type,
     data: documentsTable.fileData,
     mediaType: documentsTable.mimeType,
@@ -538,13 +528,14 @@ async function readEmbedLeadDraftDocuments(params: {
   })
     .from(documentsTable)
     .where(and(
-      eq(documentsTable.leadId, lead.id),
+      eq(documentsTable.leadId, leadId),
       inArray(documentsTable.type, requestedTypes),
       isNull(documentsTable.studentId),
       isNull(documentsTable.applicationId),
       isNull(documentsTable.deletedAt),
     ))
-    .orderBy(desc(documentsTable.updatedAt), desc(documentsTable.id));
+    .orderBy(desc(documentsTable.updatedAt), desc(documentsTable.id))
+    .for("update");
 
   const byType = new Map<string, PreparedEmbedDocument>();
   for (const row of rows) {
@@ -1974,42 +1965,144 @@ router.post("/public/embed/:slug/lead-documents", embedDocumentSubmitLimiter, em
     return;
   }
 
-  const [lead] = await db.select({
-    id: leadsTable.id,
-    firstName: leadsTable.firstName,
-    lastName: leadsTable.lastName,
-    source: leadsTable.source,
-    convertedStudentId: leadsTable.convertedStudentId,
-  }).from(leadsTable).where(and(
-    eq(leadsTable.id, session.leadId),
-    isNull(leadsTable.deletedAt),
-  ));
-  if (!lead || lead.source !== `embed:${slug}`) {
-    res.status(404).json({ error: "Lead not found" });
-    return;
-  }
-  if (lead.convertedStudentId) {
-    res.status(409).json({ error: "This lead has already been converted" });
-    return;
-  }
-
   const prepared = await prepareEmbedDocuments(req.body?.documents);
-  if (prepared.validDocs.length === 0) {
-    res.status(400).json({
-      error: "No valid documents provided",
-      documentWarnings: prepared.warnings,
-    });
-    return;
-  }
+  const outcome = await db.transaction(async (tx) => {
+    // Take the same lead lock as final submission before touching drafts.
+    const [lead] = await tx.select({
+      id: leadsTable.id,
+      firstName: leadsTable.firstName,
+      lastName: leadsTable.lastName,
+      convertedStudentId: leadsTable.convertedStudentId,
+    }).from(leadsTable).where(and(
+      eq(leadsTable.id, session.leadId),
+      eq(leadsTable.source, `embed:${slug}`),
+      isNull(leadsTable.deletedAt),
+    )).for("update");
+    if (!lead) return { status: 404, body: { error: "Lead not found" } };
+    if (lead.convertedStudentId) {
+      return { status: 409, body: { error: "This lead has already been converted" } };
+    }
+    const documentWarnings = prepared.warnings;
+    if (prepared.validDocs.length === 0) {
+      return { status: 400, body: { error: "No valid documents provided", documentWarnings } };
+    }
 
-  const saved = await persistEmbedLeadDocuments({
-    leadId: lead.id,
-    firstName: lead.firstName,
-    lastName: lead.lastName,
-    documents: prepared.validDocs,
+    const saved = await persistEmbedLeadDocuments(tx, {
+      leadId: lead.id,
+      firstName: lead.firstName,
+      lastName: lead.lastName,
+      documents: prepared.validDocs,
+    });
+    return { status: 200, body: { saved, documentWarnings } };
   });
-  res.json({ saved, documentWarnings: prepared.warnings });
+  res.status(outcome.status).json(outcome.body);
 });
+
+type EmbedApplicationAttempt = {
+  keyHash: string;
+  requestHash: string;
+  widgetId: number;
+  slug: string;
+  email: string;
+  sessionLeadId: number | null;
+};
+
+class EmbedApplicationConflict extends Error {}
+class EmbedDocumentSessionMismatch extends Error {}
+
+function hashEmbedApplicationValue(value: unknown): string {
+  return crypto.createHash("sha256").update(canonicalJson(value)).digest("hex");
+}
+
+async function readEmbedApplicationReceipt(
+  executor: typeof db | EmbedApplicationTx,
+  attempt: EmbedApplicationAttempt | null,
+  lock = false,
+) {
+  if (!attempt) return undefined;
+  if (lock) {
+    const lockKey = `embed-application:${attempt.keyHash}`;
+    await executor.execute(sql`select pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`);
+  }
+  const [receipt] = await executor.select({
+    submissionId: embedSubmissionsTable.id,
+    widgetId: embedSubmissionsTable.widgetId,
+    leadId: embedSubmissionsTable.leadId,
+    email: embedSubmissionsTable.email,
+    leadSource: leadsTable.source,
+    leadEmail: leadsTable.email,
+    leadDeleted: leadsTable.deletedAt,
+    requestHash: embedApplicationRequestsTable.requestHash,
+    response: embedApplicationRequestsTable.response,
+  }).from(embedApplicationRequestsTable)
+    .innerJoin(embedSubmissionsTable, eq(embedSubmissionsTable.id, embedApplicationRequestsTable.submissionId))
+    .leftJoin(leadsTable, eq(leadsTable.id, embedSubmissionsTable.leadId))
+    .where(eq(embedApplicationRequestsTable.keyHash, attempt.keyHash));
+  if (!receipt) return undefined;
+  if (
+    receipt.widgetId !== attempt.widgetId ||
+    receipt.email !== attempt.email ||
+    receipt.leadSource !== `embed:${attempt.slug}` ||
+    receipt.leadEmail?.toLowerCase().trim() !== attempt.email ||
+    receipt.leadDeleted ||
+    receipt.leadId == null ||
+    (attempt.sessionLeadId !== null && receipt.leadId !== attempt.sessionLeadId) ||
+    (receipt.response && receipt.requestHash !== attempt.requestHash)
+  ) {
+    throw new EmbedApplicationConflict();
+  }
+  return { ...receipt, leadId: receipt.leadId };
+}
+
+async function attachEmbedApplicationDocuments(
+  tx: EmbedApplicationTx,
+  binding: {
+    leadId: number;
+    studentId: number;
+    applicationId: number;
+    firstName: string;
+    lastName: string;
+  },
+  documents: PreparedEmbedDocument[],
+): Promise<void> {
+  for (const doc of documents) {
+    const name = buildDocNameFromParts(binding.firstName, binding.lastName, doc.label, doc.mediaType);
+    const [draftDoc] = await tx.select({ id: documentsTable.id })
+      .from(documentsTable)
+      .where(and(
+        eq(documentsTable.leadId, binding.leadId),
+        eq(documentsTable.type, doc.label),
+        isNull(documentsTable.studentId),
+        isNull(documentsTable.applicationId),
+        isNull(documentsTable.deletedAt),
+      ))
+      .orderBy(desc(documentsTable.updatedAt), desc(documentsTable.id))
+      .limit(1)
+      .for("update");
+    if (!draftDoc) throw new Error("EMBED_APPLICATION_DRAFT_DOCUMENT_NOT_FOUND");
+
+    await tx.update(documentsTable).set({
+      studentId: binding.studentId,
+      applicationId: binding.applicationId,
+      name,
+      updatedAt: new Date(),
+    }).where(eq(documentsTable.id, draftDoc.id));
+
+    // A newly created student has no profile documents. Copy one reusable
+    // version of each attached document into the student's own library.
+    await tx.insert(documentsTable).values({
+      studentId: binding.studentId,
+      name,
+      type: doc.label,
+      status: "pending",
+      fileData: doc.data,
+      mimeType: doc.mediaType || null,
+      sizeBytes: doc.sizeBytes || null,
+    });
+  }
+  if (documents.length > 0) await requestStudentEducationReview(tx, binding.studentId, null);
+  await recomputeStudentPhoto(binding.studentId, tx, true);
+}
 
 router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApplyJson, async (req, res): Promise<void> => {
   const slug = String(req.params.slug);
@@ -2023,8 +2116,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
   }
   setEmbedCors(res, widget, origin);
 
-  if (await rejectInvalidExamScores(res, req.body)) return;
-  const { firstName, lastName, email, phone, countryCode, nationality, desiredLevel, desiredProgram, preferredUniversity, message, programId, programName, universityName, _hp, documents, documentSessionToken, documentLabels, aiExtractedData, motherName, fatherName, gender, dateOfBirth, passportNumber, passportIssueDate, passportExpiry, address, addressCity, postalCode, highSchool, graduationYear, gpa, languageScore } = req.body;
+  const { firstName, lastName, email, phone, countryCode, nationality, desiredLevel, desiredProgram, preferredUniversity, message, programId, programName, universityName, _hp, documents, documentSessionToken, documentLabels, applicationSubmissionKey, aiExtractedData, motherName, fatherName, gender, dateOfBirth, passportNumber, passportIssueDate, passportExpiry, address, addressCity, postalCode, highSchool, graduationYear, gpa, languageScore } = req.body;
 
   if (_hp) { res.json({ success: true }); return; }
 
@@ -2058,7 +2150,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
   }
 
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(email)) {
+  if (typeof email !== "string" || email.length > 255 || !emailRegex.test(email)) {
     res.status(400).json({ error: "Invalid email format" });
     return;
   }
@@ -2069,88 +2161,115 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
   // widget can surface an inline error.
   if (rejectInvalidPhone(res, pn(phone, countryCode, 50))) return;
 
-  const attribution = readEmbedAttribution(req, widget);
-
-  const s = (v: any, max: number) => v ? String(v).slice(0, max) : null;
-  const resolvedInterestedLevel = await resolveProgramInterestedLevel(programId, desiredLevel);
-  const residence = resolveResidenceAddress({
-    address,
-    addressCity: addressCity || aiExtractedData?.addressCity,
-    postalCode: postalCode || aiExtractedData?.postalCode,
-    nationality,
-  });
-
+  const normalizedEmail = email.toLowerCase().trim();
   const selectedProgramId = programId == null || programId === "" ? null : positiveApplicationCommandId(programId);
-  if (programId != null && programId !== "" && !selectedProgramId) { res.status(400).json({error:"Invalid programId"}); return; }
-  try {
-    if (selectedProgramId && !(await embedProgramWithinScope(selectedProgramId,widget.presetFilters))) throw new ApplicationEligibilityError("EMBED_PROGRAM_OUTSIDE_SCOPE");
-    const precheck = await precheckProgramEligibility(selectedProgramId, s(gpa,100), s(languageScore,100), nationality);
-    if (precheck?.quotaError) { res.status(422).json({code:"QUOTA_FULL",error:precheck.quotaError}); return; }
-  } catch (error) {
-    if (respondApplicationEligibilityProblem(res,error)) return;
-    throw error;
+  if (programId != null && programId !== "" && !selectedProgramId) {
+    res.status(400).json({ error: "Invalid programId" });
+    return;
   }
 
-  let documentSessionLeadId: number | null = null;
-  let preparedDocuments: Awaited<ReturnType<typeof prepareEmbedDocuments>>;
-  if (documentSessionToken) {
-    const session = verifyEmbedLeadDocumentSessionToken(
-      getEmbedSigningSecret(),
-      documentSessionToken,
-      slug,
-    );
-    if (!session) {
-      res.status(403).json({
-        error: "Your secure document session expired. Please return to the first step and try again.",
-        code: "EMBED_DOCUMENT_SESSION_INVALID",
-      });
-      return;
-    }
-    const draftDocuments = await readEmbedLeadDraftDocuments({
-      leadId: session.leadId,
-      slug,
-      email: String(email),
-      requestedLabels: documentLabels,
+  const session = documentSessionToken
+    ? verifyEmbedLeadDocumentSessionToken(getEmbedSigningSecret(), documentSessionToken, slug)
+    : null;
+  if (documentSessionToken && !session) {
+    res.status(403).json({
+      error: "Your secure document session expired. Please return to the first step and try again.",
+      code: "EMBED_DOCUMENT_SESSION_INVALID",
     });
-    if (draftDocuments === null) {
-      res.status(403).json({
-        error: "The document session does not match this application.",
-        code: "EMBED_DOCUMENT_SESSION_MISMATCH",
-      });
+    return;
+  }
+  const documentSessionLeadId = session?.leadId ?? null;
+  if (applicationSubmissionKey !== undefined && (
+    typeof applicationSubmissionKey !== "string" ||
+    !/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(applicationSubmissionKey)
+  )) {
+    res.status(400).json({ error: "Invalid application submission key" });
+    return;
+  }
+
+  // New clients send a random key per form. Cached clients with a signed
+  // document session can replay that original session. Email alone never
+  // authorizes a replay or discloses an existing application.
+  const retryCredential = applicationSubmissionKey
+    ? ["form", applicationSubmissionKey.toLowerCase()]
+    : session && ["document-session", documentSessionToken.split(".")[0]];
+  const attempt: EmbedApplicationAttempt | null = retryCredential ? {
+    keyHash: hashEmbedApplicationValue([widget.id, retryCredential]),
+    widgetId: widget.id,
+    slug,
+    email: normalizedEmail,
+    sessionLeadId: documentSessionLeadId,
+    requestHash: hashEmbedApplicationValue({
+      firstName, lastName, normalizedEmail, phone, countryCode, nationality, desiredLevel, desiredProgram,
+      preferredUniversity, message, selectedProgramId, programName, universityName, aiExtractedData,
+      motherName, fatherName, gender, dateOfBirth, normalizedPassportNumber, passportIssueDate,
+      passportExpiry, address, addressCity, postalCode, highSchool, graduationYear, gpa, languageScore,
+      documentSessionLeadId,
+      documents: session ? normalizeEmbedDocumentManifest(documentLabels).sort() : documents,
+    }),
+  } : null;
+
+  try {
+    const previous = await readEmbedApplicationReceipt(db, attempt);
+    if (previous?.response) {
+      res.status(200).json(previous.response);
       return;
     }
-    documentSessionLeadId = session.leadId;
-    preparedDocuments = {
-      validDocs: draftDocuments,
-      warnings: [],
-      inputCount: draftDocuments.length,
+    if (await rejectInvalidExamScores(res, req.body)) return;
+    const attribution = readEmbedAttribution(req, widget);
+
+    const s = (v: any, max: number) => v ? String(v).slice(0, max) : null;
+    const resolvedInterestedLevel = await resolveProgramInterestedLevel(programId, desiredLevel);
+    const residence = resolveResidenceAddress({
+      address,
+      addressCity: addressCity || aiExtractedData?.addressCity,
+      postalCode: postalCode || aiExtractedData?.postalCode,
+      nationality,
+    });
+    if (selectedProgramId && !(await embedProgramWithinScope(selectedProgramId, widget.presetFilters))) {
+      throw new ApplicationEligibilityError("EMBED_PROGRAM_OUTSIDE_SCOPE");
+    }
+    const precheck = await precheckProgramEligibility(selectedProgramId, s(gpa, 100), s(languageScore, 100), nationality);
+    if (precheck?.quotaError) {
+      res.status(422).json({ code: "QUOTA_FULL", error: precheck.quotaError });
+      return;
+    }
+
+    const legacyDocuments = session ? null : await prepareEmbedDocuments(documents);
+    const documentWarnings = legacyDocuments?.warnings ?? [];
+    const warningFields = documentWarnings.length > 0 ? { documentWarnings } : {};
+    const { mandatory } = await checkMandatoryDocs(selectedProgramId, []);
+    const partnerExtras = await widgetPartnerExtras(widget.agentId);
+    const submissionValues = {
+      widgetId: widget.id,
+      firstName: tlu(firstName, 100)!,
+      lastName: tlu(lastName, 100)!,
+      email: normalizedEmail,
+      phone: pnOnly(phone, 50),
+      countryCode: s(countryCode, 10),
+      nationality: s(nationality, 100),
+      desiredLevel: s(desiredLevel, 100),
+      desiredProgram: s(desiredProgram, 255),
+      preferredUniversity: s(universityName || preferredUniversity, 255),
+      message: s(message, 2000),
+      programId: selectedProgramId,
+      programName: s(programName, 255),
+      universityName: s(universityName, 255),
+      sourceWebsite: attribution?.origin ?? null,
+      sourcePageUrl: attribution?.sourcePageUrl ?? null,
+      utmSource: attribution?.utmSource ?? null,
+      utmMedium: attribution?.utmMedium ?? null,
+      utmCampaign: attribution?.utmCampaign ?? null,
+      utmTerm: attribution?.utmTerm ?? null,
+      utmContent: attribution?.utmContent ?? null,
+      aiExtractedData: aiExtractedData || null,
     };
-  } else {
-    // Compatibility path for cached/legacy iframes that still send the base64
-    // documents in the final request.
-    preparedDocuments = await prepareEmbedDocuments(documents);
-  }
-  const validDocs = preparedDocuments.validDocs;
-  const documentWarnings = preparedDocuments.warnings;
 
-  if (documentWarnings.length > 0) {
-    console.warn(`[EMBED-APPLY] Dropped ${preparedDocuments.inputCount - validDocs.length} invalid document(s) (slug=${widget.slug}):`, documentWarnings.join(" | "));
-  }
-
-  // SECURITY (Public Intake / IDOR): the embed apply NEVER trusts a
-  // client-supplied leadId. A numeric lead ID is enumerable and the email is
-  // not a secret, so honoring a client-passed ID — even with a source+email
-  // match — is a broken-object-binding primitive that let an off-domain
-  // caller overwrite or convert an arbitrary lead row. Instead we always
-  // re-derive the lead deterministically on the server from
-  // (lower(email), source="embed:<slug>") via the dedup helper. This binds
-  // the write to THIS widget's own lead for this email, prevents a second
-  // row when Step-1 already created one, and preserves the lead-first ->
-  // auto-convert UX. Any client-supplied leadId is intentionally ignored.
-  const partnerExtras = await widgetPartnerExtras(widget.agentId);
-  let result: { leadId: number; submissionId: number };
-  try {
-    result = await db.transaction(async (tx) => {
+    // Preserve the lead and submission even if mandatory documents are
+    // missing. The private receipt reserves just one row for corrected retries.
+    const captured = await db.transaction(async (tx) => {
+      const existing = await readEmbedApplicationReceipt(tx, attempt, true);
+      if (existing) return existing;
       const upsertResult = await findOrUpsertEmbedLead({
         slug: widget.slug,
         ip: req.ip,
@@ -2158,7 +2277,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
         fields: {
           firstName: tlu(firstName, 100)!,
           lastName: tlu(lastName, 100)!,
-          email: s(email, 255)!,
+          email: normalizedEmail,
           phone: pn(phone, countryCode, 50),
           phoneE164: toE164(pn(phone, countryCode, 50)),
           nationality: s(nationality, 100),
@@ -2170,223 +2289,158 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
       });
       const lead = upsertResult.lead;
       if (documentSessionLeadId !== null && lead.id !== documentSessionLeadId) {
-        throw new Error("EMBED_DOCUMENT_SESSION_LEAD_MISMATCH");
+        throw new EmbedDocumentSessionMismatch();
       }
       if (attribution) await recordEmbedAttribution(tx, { leadId: lead.id }, attribution.receipt);
-
       const [submission] = await tx.insert(embedSubmissionsTable).values({
-      widgetId: widget.id,
-      firstName: tlu(firstName, 100)!,
-      lastName: tlu(lastName, 100)!,
-      email: s(email, 255)!,
-      phone: pnOnly(phone, 50),
-      countryCode: s(countryCode, 10),
-      nationality: s(nationality, 100),
-      desiredLevel: s(desiredLevel, 100),
-      desiredProgram: s(desiredProgram, 255),
-      preferredUniversity: s(universityName || preferredUniversity, 255),
-      message: s(message, 2000),
-      programId: programId ? parseInt(String(programId), 10) : null,
-      programName: s(programName, 255),
-      universityName: s(universityName, 255),
-      sourceWebsite: attribution?.origin ?? null,
-      sourcePageUrl: attribution?.sourcePageUrl ?? null,
-      utmSource: attribution?.utmSource ?? null,
-      utmMedium: attribution?.utmMedium ?? null,
-      utmCampaign: attribution?.utmCampaign ?? null,
-      utmTerm: attribution?.utmTerm ?? null,
-      utmContent: attribution?.utmContent ?? null,
-      leadId: lead.id,
-      aiExtractedData: aiExtractedData || null,
-      documentCount: validDocs.length,
-      status: "new",
-      }).returning();
-
-      return { leadId: lead.id, submissionId: submission.id };
+        ...submissionValues,
+        leadId: lead.id,
+        documentCount: 0,
+        status: "new",
+      }).returning({ id: embedSubmissionsTable.id });
+      if (attempt) {
+        await tx.insert(embedApplicationRequestsTable).values({
+          keyHash: attempt.keyHash,
+          submissionId: submission.id,
+        });
+      }
+      return { leadId: lead.id, submissionId: submission.id, response: null };
     });
-  } catch (error) {
-    if (error instanceof Error && error.message === "EMBED_DOCUMENT_SESSION_LEAD_MISMATCH") {
-      res.status(403).json({
-        error: "The document session does not match this application.",
-        code: "EMBED_DOCUMENT_SESSION_MISMATCH",
-      });
+    if (captured.response) {
+      res.status(200).json(captured.response);
       return;
     }
-    throw error;
-  }
 
-  // Step 1 may have created this lead before nationality/full phone details
-  // existed. Re-evaluate only while it is still unassigned; the helper never
-  // overwrites an explicit owner and now checks both phone and phoneE164.
-  let [enrichedLead] = await db.select().from(leadsTable)
-    .where(eq(leadsTable.id, result.leadId)).limit(1);
-  if (enrichedLead?.assignedToId == null) {
-    await applyLeadAssignmentRules(enrichedLead, req.ip);
-    [enrichedLead] = await db.select().from(leadsTable)
-      .where(eq(leadsTable.id, result.leadId)).limit(1);
-  }
+    // Lead assignment owns its transaction. Finish it before taking the
+    // final submission lock and re-read the assigned lead inside that lock.
+    const [unassignedLead] = await db.select().from(leadsTable).where(eq(leadsTable.id, captured.leadId));
+    if (unassignedLead && unassignedLead.assignedToId == null) {
+      await applyLeadAssignmentRules(unassignedLead, req.ip);
+    }
 
-  // Legacy clients still send file bytes only on the final request, so persist
-  // those before any mandatory-document rejection. Session-based clients have
-  // already persisted every file one at a time in /lead-documents; rewriting
-  // the whole set here would add avoidable DB load and could reintroduce an
-  // aggregate-size failure for programs with many document slots.
-  if (validDocs.length > 0 && documentSessionLeadId === null) {
-    await persistEmbedLeadDocuments({
-      leadId: result.leadId,
-      firstName: tlu(firstName, 100)!,
-      lastName: tlu(lastName, 100)!,
-      documents: validDocs,
-    });
-  }
+    const outcome = await db.transaction(async (tx) => {
+      const existing = await readEmbedApplicationReceipt(tx, attempt, true);
+      if (existing?.response) return { status: 200, body: existing.response };
+      if (attempt && !existing) throw new EmbedApplicationConflict();
 
-  // ─── Server-side mandatory-document enforcement ──────────────────────────
-  // The widget blocks submit client-side when required documents are missing,
-  // but a stale cached widget, a disabled-JS client, or a direct API call
-  // could bypass that gate (this is exactly how application #2141 came in with
-  // only 2 of 4 mandatory docs). Enforce the gate on the server too: when the
-  // selected program has mandatory documents that this submission does not
-  // satisfy, refuse to create/convert the student + application. The lead +
-  // submission row committed above is intentionally KEPT, so no contact is
-  // ever lost — staff still see the lead and can follow up — we only decline
-  // to accept an application that is missing its mandatory documents.
-  {
-    const programIdNum = programId ? parseInt(String(programId), 10) : NaN;
-    if (Number.isFinite(programIdNum) && programIdNum > 0) {
-      const uploadedDocTypes = validDocs
-        .map((d: any) => String(d.label || "").toLowerCase())
-        .filter(Boolean);
-      const { missing } = await checkMandatoryDocs(programIdNum, uploadedDocTypes);
+      const [lead] = await tx.select().from(leadsTable).where(and(
+        eq(leadsTable.id, captured.leadId),
+        eq(leadsTable.source, `embed:${slug}`),
+        sql`lower(trim(${leadsTable.email})) = ${normalizedEmail}`,
+        isNull(leadsTable.deletedAt),
+      )).for("update");
+      if (!lead) throw new EmbedDocumentSessionMismatch();
+
+      const [currentWidget] = await tx.select().from(embedWidgetsTable)
+        .where(eq(embedWidgetsTable.id, widget.id)).for("share");
+      if (!currentWidget?.isActive || !checkEmbedAccess(currentWidget, req.query.t as string | undefined) ||
+          canonicalJson(currentWidget.presetFilters) !== canonicalJson(widget.presetFilters)) {
+        throw new ApplicationEligibilityError("EMBED_SCOPE_CHANGED");
+      }
+      if (selectedProgramId && !(await embedProgramWithinScope(selectedProgramId, currentWidget.presetFilters, tx, true))) {
+        throw new ApplicationEligibilityError("EMBED_PROGRAM_OUTSIDE_SCOPE");
+      }
+
+      const validDocs = session
+        ? await readEmbedLeadDraftDocuments(tx, lead.id, documentLabels)
+        : legacyDocuments?.validDocs ?? [];
+      const documentsByType = [...new Map(validDocs.map((doc) => [doc.label, doc])).values()];
+      if (!session && documentsByType.length > 0) {
+        await persistEmbedLeadDocuments(tx, {
+          leadId: lead.id,
+          firstName: submissionValues.firstName,
+          lastName: submissionValues.lastName,
+          documents: documentsByType,
+        });
+      }
+      await tx.update(embedSubmissionsTable).set({
+        ...submissionValues,
+        documentCount: documentsByType.length,
+      }).where(eq(embedSubmissionsTable.id, captured.submissionId));
+
+      const missing = findMissingMandatoryTypes(mandatory, new Set(documentsByType.map((doc) => doc.label)));
       if (missing.length > 0) {
-        // The lead + submission committed above are intentionally KEPT — this
-        // response only declines the application, never the contact.
-        res.status(422).json({
+        return { status: 422, body: {
           error: "Please upload all required documents before submitting your application.",
           missingDocuments: missing,
-          leadId: result.leadId,
-          ...(documentWarnings.length > 0 ? { documentWarnings } : {}),
-        });
-        return;
-      }
-    }
-  }
-
-  // ─────────────────────────────────────────────────────────────────────
-  // After the lead+submission row is saved, create a student account and
-  // application so the embed submission shows up in the same Students /
-  // Applications views as a public-apply submission. Mirrors the
-  // public-apply flow but is more permissive about missing fields (the
-  // embed widget collects fewer data points than the full Programs.tsx
-  // dialog). On any failure we still return success for the lead — the
-  // staff can finish the conversion manually from the lead row.
-  // ─────────────────────────────────────────────────────────────────────
-  let resultStudentId: number | null = null;
-  let resultAppId: number | null = null;
-  let resultApplicationStage = "lead";
-  let resultEligibilityReceipt: { id: number; contentHash: string; decision: string } | undefined;
-  let embedMissingDocTypes: string[] = [];
-  try {
-    const normalizedEmail = String(email).toLowerCase().trim();
-    const [existingUser] = await db.select().from(usersTable).where(eq(usersTable.email, normalizedEmail));
-    const [archivedStudent] = await db.select({ id: studentsTable.id }).from(studentsTable).where(and(
-      sql`lower(trim(${studentsTable.email})) = ${normalizedEmail}`,
-      isNotNull(studentsTable.deletedAt),
-    ));
-
-    // SECURITY (Public Intake — account takeover via email): do NOT write
-    // applications or documents to an existing verified student account
-    // without authentication. An unauthenticated caller who knows the victim's
-    // email and a widget slug could otherwise attach attacker-controlled data
-    // to that student's CRM records. The lead/submission row (captured above
-    // in the transaction) is still created — it is safe, low-sensitivity, and
-    // lets staff handle the conversion manually. Only brand-new accounts (no
-    // existing user row) get the automatic student+application creation path.
-    //
-    // `existingStudentBlocked` prevents the fallthrough new-account path from
-    // running (and failing on the unique-email constraint) when we skip here.
-    let existingStudentBlocked = Boolean(existingUser);
-    if (archivedStudent) {
-      console.warn(`[EMBED-APPLY] Archived student #${archivedStudent.id} requires an administrator restore (slug=${widget.slug})`);
-      existingStudentBlocked = true;
-    }
-    if (existingUser && existingUser.role === "student") {
-      const [existingStudent] = await db.select().from(studentsTable)
-        .where(and(eq(studentsTable.userId, existingUser.id), isNull(studentsTable.deletedAt)));
-      if (existingStudent) {
-        console.warn(`[EMBED-APPLY] Blocked unauthenticated attempt to create application on existing student #${existingStudent.id} (slug=${widget.slug})`);
-        existingStudentBlocked = true;
-        // resultStudentId and resultAppId stay null — auto-convert won't fire.
-        // Fall through to the response at the bottom.
-      }
-    }
-
-    if (!existingStudentBlocked && !resultStudentId && (!existingUser || existingUser.role === "student")) {
-      // Create a placeholder user + student record. Account starts inactive
-      // and unverified; staff can invite the student later when they want
-      // to give them portal access.
-      const created = await db.transaction(async tx => {
-      let userId: number;
-      if (existingUser) {
-        userId = existingUser.id;
-      } else {
-        const passwordToken = generateSecureToken();
-        const [newUser] = await tx.insert(usersTable).values({
-          email: normalizedEmail,
-          firstName: tlu(firstName, 100)!,
-          lastName: tlu(lastName, 100)!,
-          phone: pn(phone, countryCode, 50),
-          phoneE164: toE164(pn(phone, countryCode, 50)),
-          role: "student",
-          isActive: false,
-          emailVerified: false,
-          activationPending: true,
-          language: "en",
-          passwordResetToken: crypto.createHash("sha256").update(passwordToken).digest("hex"),
-          passwordResetExpires: new Date(Date.now() + 48 * 60 * 60 * 1000),
-          createdFromSource: `embed:${widget.slug}`,
-        }).returning();
-        userId = newUser.id;
+          leadId: lead.id,
+          ...warningFields,
+        } };
       }
 
-      let newStudent: typeof studentsTable.$inferSelect;
+      const receipt = { success: true, submissionId: captured.submissionId, leadId: lead.id, ...warningFields };
+      const complete = async (body: Record<string, unknown>) => {
+        if (attempt) {
+          await tx.update(embedApplicationRequestsTable).set({ requestHash: attempt.requestHash, response: body })
+            .where(eq(embedApplicationRequestsTable.keyHash, attempt.keyHash));
+        }
+      };
+
+      // Anonymous embed requests may capture contact details for an existing
+      // email, but cannot attach content to any existing or archived account.
+      const [existingUser] = await tx.select({ id: usersTable.id }).from(usersTable)
+        .where(eq(usersTable.email, normalizedEmail)).limit(1);
+      const [archivedStudent] = await tx.select({ id: studentsTable.id }).from(studentsTable).where(and(
+        sql`lower(trim(${studentsTable.email})) = ${normalizedEmail}`,
+        isNotNull(studentsTable.deletedAt),
+      )).limit(1);
+      if (existingUser || archivedStudent) {
+        const body = { ...receipt, studentId: null, applicationId: null, status: "lead" };
+        await complete(body);
+        return { status: 201, body };
+      }
+
+      const passwordToken = generateSecureToken();
+      const [newUser] = await tx.insert(usersTable).values({
+        email: normalizedEmail,
+        firstName: tlu(firstName, 100)!,
+        lastName: tlu(lastName, 100)!,
+        phone: pn(phone, countryCode, 50),
+        phoneE164: toE164(pn(phone, countryCode, 50)),
+        role: "student",
+        isActive: false,
+        emailVerified: false,
+        activationPending: true,
+        language: "en",
+        passwordResetToken: crypto.createHash("sha256").update(passwordToken).digest("hex"),
+        passwordResetExpires: new Date(Date.now() + 48 * 60 * 60 * 1000),
+        createdFromSource: `embed:${widget.slug}`,
+      }).returning();
       const normalizedGender = gender ? String(gender).toLowerCase() : null;
       const safeGender = (normalizedGender === "female" || normalizedGender === "male") ? normalizedGender : null;
-      [newStudent] = await tx.insert(studentsTable).values({
-          userId,
-          firstName: tlu(firstName, 100)!,
-          lastName: tlu(lastName, 100)!,
-          email: normalizedEmail,
-          phone: pn(phone, countryCode, 50),
-          phoneE164: toE164(pn(phone, countryCode, 50)),
-          nationality: s(nationality, 100),
-          dateOfBirth: s(dateOfBirth, 20),
-          gender: safeGender,
-          motherName: tlu(motherName, 100),
-          fatherName: tlu(fatherName, 100),
-          passportNumber: s(normalizedPassportNumber, 50),
-          passportIssueDate: s(passportIssueDate, 20),
-          passportExpiry: s(passportExpiry, 20),
-          address: s(address, 300),
-          addressCity: residence.addressCity,
-          postalCode: residence.postalCode,
-          highSchool: s(highSchool, 200),
-          interestedLevel: resolvedInterestedLevel,
-          graduationYear: graduationYear ? parseInt(String(graduationYear), 10) || null : null,
-          gpa: s(gpa, 20),
-          languageScore: s(languageScore, 100),
-          agentId: enrichedLead?.agentId ?? null,
-          assignedToId: enrichedLead?.assignedToId ?? null,
-          agencyAssignedToId: enrichedLead?.agencyAssignedToId ?? null,
-          branchId: enrichedLead?.branchId ?? null,
-          originType: enrichedLead?.originType || "direct",
-          originEntityType: enrichedLead?.originEntityType ?? null,
-          originEntityId: enrichedLead?.originEntityId ?? null,
-          originDisplayName: enrichedLead?.originDisplayName ?? null,
-          originLeadId: result.leadId,
-        }).returning();
-      const [currentWidget] = await tx.select().from(embedWidgetsTable).where(eq(embedWidgetsTable.id,widget.id)).for("share");
-      if (!currentWidget?.isActive || !checkEmbedAccess(currentWidget,req.query.t as string | undefined) || JSON.stringify(currentWidget.presetFilters) !== JSON.stringify(widget.presetFilters)) throw new ApplicationEligibilityError("EMBED_SCOPE_CHANGED");
-      if (selectedProgramId && !(await embedProgramWithinScope(selectedProgramId,currentWidget.presetFilters,tx,true))) throw new ApplicationEligibilityError("EMBED_PROGRAM_OUTSIDE_SCOPE");
+      const [newStudent] = await tx.insert(studentsTable).values({
+        userId: newUser.id,
+        firstName: tlu(firstName, 100)!,
+        lastName: tlu(lastName, 100)!,
+        email: normalizedEmail,
+        phone: pn(phone, countryCode, 50),
+        phoneE164: toE164(pn(phone, countryCode, 50)),
+        nationality: s(nationality, 100),
+        dateOfBirth: s(dateOfBirth, 20),
+        gender: safeGender,
+        motherName: tlu(motherName, 100),
+        fatherName: tlu(fatherName, 100),
+        passportNumber: s(normalizedPassportNumber, 50),
+        passportIssueDate: s(passportIssueDate, 20),
+        passportExpiry: s(passportExpiry, 20),
+        address: s(address, 300),
+        addressCity: residence.addressCity,
+        postalCode: residence.postalCode,
+        highSchool: s(highSchool, 200),
+        interestedLevel: resolvedInterestedLevel,
+        graduationYear: graduationYear ? parseInt(String(graduationYear), 10) || null : null,
+        gpa: s(gpa, 20),
+        languageScore: s(languageScore, 100),
+        agentId: lead.agentId ?? null,
+        assignedToId: lead.assignedToId ?? null,
+        agencyAssignedToId: lead.agencyAssignedToId ?? null,
+        branchId: lead.branchId ?? null,
+        originType: lead.originType || "direct",
+        originEntityType: lead.originEntityType ?? null,
+        originEntityId: lead.originEntityId ?? null,
+        originDisplayName: lead.originDisplayName ?? null,
+        originLeadId: lead.id,
+      }).returning();
       const newAppResult = await createApplicationForStudent(
         newStudent.id,
         selectedProgramId,
@@ -2394,7 +2448,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
         s(universityName, 255),
         s(gpa, 20),
         s(languageScore, 100),
-        result.leadId,
+        lead.id,
         "embed",
         tx,
       );
@@ -2404,235 +2458,86 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
       if (applicationAttribution) {
         await recordEmbedAttribution(tx, { applicationId: newAppResult.appId }, applicationAttribution.receipt);
       }
-      return {newStudent,newAppResult};
-      });
-      const {newStudent,newAppResult} = created;
-      resultStudentId = newStudent.id;
-      resultAppId = newAppResult.appId;
-      resultApplicationStage = newAppResult.stage ?? "lead";
-      resultEligibilityReceipt = newAppResult.eligibilityReceipt;
-    }
+      await attachEmbedApplicationDocuments(tx, {
+        leadId: lead.id,
+        studentId: newStudent.id,
+        applicationId: newAppResult.appId,
+        firstName: submissionValues.firstName,
+        lastName: submissionValues.lastName,
+      }, documentsByType);
 
-    // Attach the uploaded documents to the student (and application when one
-    // exists) so they surface in the student/application detail view, not just
-    // on the lead row. When app creation was blocked (eligibility/quota),
-    // resultAppId is null but the docs must still ride with the student so they
-    // are not orphaned on a lead that is about to be converted away.
-    if (validDocs.length > 0 && resultStudentId) {
-      const reviewStudentId = resultStudentId;
-      for (const doc of validDocs) {
-        if (!doc.label || !doc.data) continue;
-        await db.transaction(async tx => {
-          const docType = String(doc.label || "other").toLowerCase();
-          const docName = buildDocNameFromParts(firstName, lastName, docType, doc.mediaType);
-          const [draftDoc] = await tx.select({ id: documentsTable.id })
-            .from(documentsTable)
-            .where(and(
-              eq(documentsTable.leadId, result.leadId),
-              eq(documentsTable.type, docType),
-              isNull(documentsTable.studentId),
-              isNull(documentsTable.applicationId),
-              isNull(documentsTable.deletedAt),
-            ))
-            .orderBy(desc(documentsTable.createdAt), desc(documentsTable.id));
-          if (draftDoc) {
-            await tx.update(documentsTable).set({
-              studentId: reviewStudentId,
-              applicationId: resultAppId,
-              name: docName,
-              fileData: doc.data,
-              mimeType: doc.mediaType || null,
-              sizeBytes: doc.sizeBytes || null,
-              updatedAt: new Date(),
-            }).where(eq(documentsTable.id, draftDoc.id));
-          } else {
-            await tx.insert(documentsTable).values({
-              studentId: reviewStudentId,
-              applicationId: resultAppId,
-              leadId: result.leadId,
-              name: docName,
-              type: docType,
-              status: "pending",
-              fileData: doc.data,
-              mimeType: doc.mediaType || null,
-              sizeBytes: doc.sizeBytes || null,
-            });
-          }
-          // Mirror to the student's own (profile-level) documents when the doc was
-          // attached to an application AND the student has no active profile-level
-          // doc of that type yet. Mirrors the staff upload rule (documents.ts): an
-          // application upload fills the student's reusable document library only
-          // when it is empty for that type, and never overwrites a doc already on
-          // file. When resultAppId is null the doc above is already profile-level,
-          // so no mirror is needed.
-          if (resultAppId) {
-            const [existingProfileDoc] = await tx
-              .select({ id: documentsTable.id })
-              .from(documentsTable)
-              .where(and(
-                eq(documentsTable.studentId, reviewStudentId),
-                eq(documentsTable.type, docType),
-                isNull(documentsTable.applicationId),
-                isNull(documentsTable.deletedAt),
-              ));
-            if (!existingProfileDoc) {
-              await tx.insert(documentsTable).values({
-                studentId: reviewStudentId,
-                applicationId: null,
-                leadId: null,
-                name: docName,
-                type: docType,
-                status: "pending",
-                fileData: doc.data,
-                mimeType: doc.mediaType || null,
-                sizeBytes: doc.sizeBytes || null,
-              });
-            }
-          }
-          await requestStudentEducationReview(tx, reviewStudentId, null);
-        });
+      const [settingsRow] = await tx.select({
+        autoConvertLeadEnabled: settingsTable.autoConvertLeadEnabled,
+        autoConvertStudentStageKey: settingsTable.autoConvertStudentStageKey,
+      }).from(settingsTable);
+      const convertedStage = settingsRow?.autoConvertLeadEnabled !== false
+        ? settingsRow?.autoConvertStudentStageKey || "active"
+        : null;
+      if (convertedStage) {
+        await tx.update(studentsTable).set({ status: convertedStage }).where(eq(studentsTable.id, newStudent.id));
+        await tx.update(leadsTable).set({ status: "converted", convertedStudentId: newStudent.id })
+          .where(eq(leadsTable.id, lead.id));
       }
-    }
 
-    // Sync has_photo + photo_url from the just-inserted (fileData-only) docs so a
-    // photograph uploaded through the embed widget shows on every avatar surface.
-    if (resultStudentId) {
-      await recomputeStudentPhoto(resultStudentId);
-      // Review requests were committed with each document above.
-    }
+      const body = {
+        ...receipt,
+        studentId: newStudent.id,
+        applicationId: newAppResult.appId,
+        status: newAppResult.stage ?? "lead",
+        ...(newAppResult.eligibilityReceipt ? { eligibility: newAppResult.eligibilityReceipt } : {}),
+      };
+      await complete(body);
+      return {
+        status: 201,
+        body,
+        created: { applicationId: newAppResult.appId, studentId: newStudent.id, convertedStage },
+      };
+    });
 
-    // Auto-convert the lead → "converted" + flip student → "active" on
-    // every successful full submit. Spec: hitting Submit at the end of
-    // the widget IS the funnel-closing event for this lead, regardless
-    // of whether every required document group was uploaded OR whether an
-    // application could be created (eligibility/quota may block the app) —
-    // staff handle missing docs and ineligible applications from the
-    // student detail view, not from the leads kanban "new" column.
-    if (resultStudentId) {
-      try {
-        const [settingsRow] = await db.select({
-          autoConvertLeadEnabled: settingsTable.autoConvertLeadEnabled,
-          autoConvertStudentStageKey: settingsTable.autoConvertStudentStageKey,
-        }).from(settingsTable);
-        const autoConvertEnabled = settingsRow?.autoConvertLeadEnabled !== false;
-        const studentStageKey = settingsRow?.autoConvertStudentStageKey || "active";
-
-        if (autoConvertEnabled) {
-          await db.update(studentsTable)
-            .set({ status: studentStageKey })
-            .where(eq(studentsTable.id, resultStudentId));
-          await db.update(leadsTable)
-            .set({ status: "converted", convertedStudentId: resultStudentId })
-            .where(eq(leadsTable.id, result.leadId));
-          console.log(`[EMBED-APPLY] Auto-converted lead #${result.leadId} → student #${resultStudentId} (slug=${widget.slug}, stage=${studentStageKey})`);
-          // Event-driven portal enqueue: student just entered the configured
-          // auto-convert stage. actorUserId is null (public endpoint — no
-          // logged-in user); enqueueOnStageChange handles this gracefully.
-          void enqueueOnStageChange({
-            studentId:  resultStudentId,
-            newStage:   studentStageKey,
-            actorUserId: null,
-            ...(resultAppId !== null ? { applicationId: resultAppId } : {}),
-          });
-        } else {
-          console.log(`[EMBED-APPLY] Auto-convert disabled by settings; lead #${result.leadId} left untouched (slug=${widget.slug})`);
-        }
-      } catch (convertErr) {
-        console.error("[EMBED-APPLY] Failed to auto-convert lead/student:", convertErr);
+    res.status(outcome.status).json(outcome.body);
+    if (outcome.created) {
+      const { studentId, applicationId, convertedStage } = outcome.created;
+      if (convertedStage) {
+        void enqueueOnStageChange({ studentId, newStage: convertedStage, actorUserId: null, applicationId });
       }
-    }
-
-    // ─── Mandatory document gate ─────────────────────────────────────────
-    // Check whether the program requires documents not yet in the student's
-    // library. Park the application in "missing_docs" when any are absent.
-    if (resultStudentId && resultAppId && programId) {
-      const programIdNum = parseInt(String(programId), 10);
-      if (Number.isFinite(programIdNum) && programIdNum > 0) {
-        try {
-          const { missing } = await checkMandatoryDocsForStudent(programIdNum, resultStudentId);
-          if (missing.length > 0) {
-            await parkApplicationInMissingDocsStage(resultAppId);
-            embedMissingDocTypes = missing;
-            const missingStr = missing.join(", ");
-            const appIdForNotif = resultAppId;
-            const studentIdForNotif = resultStudentId;
-            void (async () => {
-              try {
-                const [appRow] = await db.select({ assignedToId: applicationsTable.assignedToId })
-                  .from(applicationsTable).where(eq(applicationsTable.id, appIdForNotif));
-                if (appRow?.assignedToId) {
-                  await dispatchNotification({
-                    event: "mandatory_docs_missing",
-                    title: "Eksik Belgeler",
-                    body: `Başvuru eksik belgeler nedeniyle park edildi: ${missingStr}`,
-                    recipientUserIds: [appRow.assignedToId],
-                    data: { applicationId: appIdForNotif, missing },
-                  });
-                }
-                const [studentRow] = await db.select({ userId: studentsTable.userId })
-                  .from(studentsTable).where(eq(studentsTable.id, studentIdForNotif));
-                if (studentRow?.userId) {
-                  await dispatchNotification({
-                    event: "mandatory_docs_missing_student",
-                    title: "Eksik Belgeler",
-                    body: `Başvurunuz için gerekli belgeler eksik: ${missingStr}`,
-                    recipientUserIds: [studentRow.userId],
-                    data: { applicationId: appIdForNotif, missing },
-                  });
-                }
-              } catch (notifErr) {
-                console.error("[EMBED-APPLY] Mandatory docs notification error:", notifErr);
-              }
-            })();
-          }
-        } catch (gateErr) {
-          console.error("[EMBED-APPLY] Mandatory doc gate error:", gateErr);
-        }
-      }
-    }
-
-    if (resultStudentId && resultAppId && embedMissingDocTypes.length === 0) {
-      const [appForPortal] = await db
-        .select({
-          stage: applicationsTable.stage,
-          universityName: applicationsTable.universityName,
-          universityId: applicationsTable.universityId,
-        })
-        .from(applicationsTable)
-        .where(eq(applicationsTable.id, resultAppId))
-        .limit(1);
-      if (appForPortal && appForPortal.stage !== "eligibility_review") {
+      const [application] = await db.select({
+        stage: applicationsTable.stage,
+        universityName: applicationsTable.universityName,
+        universityId: applicationsTable.universityId,
+      }).from(applicationsTable).where(eq(applicationsTable.id, applicationId));
+      if (application && application.stage !== "eligibility_review") {
         void maybeEnqueuePortalSubmission({
-          applicationId: resultAppId,
-          studentId: resultStudentId,
-          newStage: String(appForPortal.stage),
-          universityName: appForPortal.universityName ?? null,
-          universityId: appForPortal.universityId ?? null,
+          applicationId,
+          studentId,
+          newStage: String(application.stage),
+          universityName: application.universityName ?? null,
+          universityId: application.universityId ?? null,
           actorUserId: null,
         });
       }
     }
-  } catch (postErr) {
-    if (postErr instanceof ApplicationEligibilityError) {
-      // Keep the already captured lead/documents; never claim that an
-      // application exists after a current catalogue/policy race.
-      if (respondApplicationEligibilityProblem(res,postErr)) return;
+  } catch (error) {
+    if (res.headersSent) {
+      console.error("[EMBED-APPLY] Post-submit processing failed", error);
+      return;
     }
-    console.error("[EMBED-APPLY] Post-processing (student/app/auto-convert) failed:", postErr);
+    if (error instanceof EmbedApplicationConflict) {
+      res.status(409).json({
+        error: "This application form was already used for a different submission. Start a new form to submit different information.",
+        code: "EMBED_APPLICATION_SUBMISSION_CONFLICT",
+      });
+      return;
+    }
+    if (error instanceof EmbedDocumentSessionMismatch) {
+      res.status(403).json({
+        error: "The document session does not match this application.",
+        code: "EMBED_DOCUMENT_SESSION_MISMATCH",
+      });
+      return;
+    }
+    if (respondApplicationEligibilityProblem(res, error)) return;
+    throw error;
   }
-
-  res.status(201).json({
-    success: true,
-    submissionId: result.submissionId,
-    leadId: result.leadId,
-    studentId: resultStudentId,
-    applicationId: resultAppId,
-    ...(documentWarnings.length > 0 ? { documentWarnings } : {}),
-    ...(embedMissingDocTypes.length > 0
-      ? { status: "missing_documents", missing: embedMissingDocTypes }
-      : { status: resultApplicationStage }),
-    ...(resultEligibilityReceipt ? { eligibility: resultEligibilityReceipt } : {}),
-  });
 });
 
 type ChatScopeMetadata = {
@@ -5941,6 +5846,7 @@ function showDetailModal(){
     var pid=parseInt(applyBtn.getAttribute('data-apply'));
     closeDetailModal();
     formProgram=programs.find(function(p){return p.id===pid})||null;
+    applicationSessionId=(window.crypto&&window.crypto.randomUUID)?window.crypto.randomUUID():('app-'+Date.now()+'-'+Math.random().toString(36).slice(2));
     formOpen=true;formSubmitted=false;formOutcomeStatus=null;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};ewAnalysisError='';ewAnalysisWarnings=[];savedFormData=nationalityFormDefaults();leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
     showModal();
     loadProgramDocs(pid,function(){if(formOpen)showModal();});
@@ -6740,11 +6646,12 @@ function handleFormSubmit(e){
     return;
   }
   if(!enforceDocGate())return;
-  if(formLoading)return;
+  if(formLoading||formSubmitted)return;
   phoneError=false;
   formLoading=true;
   if(formOpen)showModal();else render(false);
   var data=Object.assign({},savedFormData);
+  if(window.crypto&&window.crypto.randomUUID)data.applicationSubmissionKey=applicationSessionId;
   if(formProgram){
     data.programId=formProgram.id;
     data.programName=formProgram.name;
@@ -6771,8 +6678,8 @@ function handleFormSubmit(e){
       body:JSON.stringify(data)
     });
   }).then(function(r){
-    formLoading=false;
     if(!r.ok)return r.json().then(function(d){
+      formLoading=false;
       // Invalid phone (422 phone.invalid): bounce back to the personal step
       // and show an inline error next to the phone field instead of an alert.
       if(r.status===422&&d&&d.code==='phone.invalid'){
@@ -6788,6 +6695,7 @@ function handleFormSubmit(e){
       throw new Error(d.error||'Submission failed')
     });
     return r.json().then(function(outcome){
+      formLoading=false;
       formOutcomeStatus=outcome&&outcome.status;
       formSubmitted=true;
       if(outcome&&Number.isInteger(outcome.applicationId)&&outcome.applicationId>0){
