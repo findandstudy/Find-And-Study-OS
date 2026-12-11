@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { chromium, type Browser } from "playwright-core";
 import { GRADE_DEFAULTS } from "@workspace/api-zod/grades";
 import { EXAM_DEFAULTS } from "@workspace/api-zod/exams";
-import { isStagingEmbedDocumentAiEnabled } from "../src/lib/documentAiRuntime";
+import { isStagingApplicationDocumentAiEnabled } from "../src/lib/documentAiRuntime";
 import { registeredEmbedMeasurementOrigin, signEmbedMeasurementContext, verifyEmbedMeasurementOrigin } from "../src/lib/embedMeasurementOrigin";
 import { generateEmbedScript, generateWidgetHTML } from "../src/routes/embed";
 
@@ -132,10 +132,17 @@ const stagingPolicyEnvironment = {
   EMAIL_DELIVERY_DISABLED: "true",
   BACKGROUND_JOBS_ENABLED: "false",
 };
-assert.equal(isStagingEmbedDocumentAiEnabled("embed", catalogueSlug, stagingPolicyEnvironment), true);
-assert.equal(isStagingEmbedDocumentAiEnabled("embed", slug, stagingPolicyEnvironment), false);
-assert.equal(isStagingEmbedDocumentAiEnabled("public_apply", catalogueSlug, stagingPolicyEnvironment), false);
-assert.equal(isStagingEmbedDocumentAiEnabled("embed", catalogueSlug, {...stagingPolicyEnvironment, BACKGROUND_JOBS_ENABLED:"true"}), false);
+const embedReview = {scope:"embed",applicationReview:true,verifiedEmbedSlug:catalogueSlug} as const;
+assert.equal(isStagingApplicationDocumentAiEnabled(embedReview, stagingPolicyEnvironment), true);
+assert.equal(isStagingApplicationDocumentAiEnabled({...embedReview,verifiedEmbedSlug:slug}, stagingPolicyEnvironment), false);
+assert.equal(isStagingApplicationDocumentAiEnabled({scope:"public_apply",applicationReview:true}, stagingPolicyEnvironment), false);
+const applicationPolicyEnvironment = {...stagingPolicyEnvironment,STAGING_APPLICATION_DOCUMENT_AI_ENABLED:"true"};
+for (const scope of ["public_apply","staff","agent","student_intake"] as const) {
+  assert.equal(isStagingApplicationDocumentAiEnabled({scope,applicationReview:true}, applicationPolicyEnvironment), true);
+  assert.equal(isStagingApplicationDocumentAiEnabled({scope}, applicationPolicyEnvironment), false);
+}
+assert.equal(isStagingApplicationDocumentAiEnabled({...embedReview,verifiedEmbedSlug:undefined}, applicationPolicyEnvironment), false);
+assert.equal(isStagingApplicationDocumentAiEnabled(embedReview, {...applicationPolicyEnvironment, BACKGROUND_JOBS_ENABLED:"true"}), false);
 let browser: Browser | undefined;
 try {
   widgetOrigin = await listen(widgetServer);

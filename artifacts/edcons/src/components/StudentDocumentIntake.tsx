@@ -38,7 +38,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
   const [approvedTypes,setApprovedTypes]=useState<Record<string,string>>({});
   const [selected,setSelected]=useState<Record<string,boolean>>({}); const [scanner,setScanner]=useState(false);
   const {data:profile}=useQuery<any>({queryKey:["student-intake-profile",user?.id],queryFn:()=>customFetch("/api/students/me"),enabled:open&&user?.role==="student",retry:false});
-  const {data:providerPolicy,isFetching:policyLoading}=useQuery<{hash:string;providers:{provider:string;model:string}[]}>({queryKey:["student-document-provider-policy",user?.id],queryFn:()=>customFetch("/api/students/me/document-intake/provider-policy"),enabled:open&&user?.role==="student"&&!impersonating,retry:false,staleTime:0});
+  const {data:providerPolicy,isFetching:policyLoading,isError:policyFailed,refetch:retryPolicy}=useQuery<{hash:string;providers:{provider:string;model:string}[]}>({queryKey:["student-document-provider-policy",user?.id],queryFn:()=>customFetch("/api/students/me/document-intake/provider-policy"),enabled:open&&user?.role==="student"&&!impersonating,retry:false,staleTime:0});
   useEffect(()=>{setReadConsent(false);},[providerPolicy?.hash]);
   const existingDocumentKey=existingDocuments.map(document=>document.id).join(",");
   useEffect(()=>{if(open){setBoundOwner(user?.id);pendingObjects.current={};setItems([]);setSaved(existingDocumentKey?existingDocumentKey.split(",").map(Number):[]);setReadConsent(false);setApproveConsent(false);setProposal(null);setValues({});setSelected({});setApprovedTypes({});setError("");setDone(false);setScanner(false);}},[open,user?.id,existingDocumentKey]);
@@ -70,7 +70,12 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
       if(mode==="save"){setDone(true);return;}
       const next=await customFetch<Proposal>("/api/students/me/document-intake/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({documentIds:ids,mode,consent:true,...(mode==="ai"?{providerPolicyHash:providerPolicy!.hash}:{})})});assertOwner();
       setProposal(next);setValues(Object.fromEntries(Object.keys(next.mode==="manual"?FIELDS:next.fields).map(k=>[k,String(next.fields[k]??next.current[k]??"")])));setSelected({});setApprovedTypes({});setApproveConsent(false);
-    }catch{if(alive.current&&owner.current===actor)setError(ids.length===items.length?t("studentIntake.unavailable"):t("account.toastUploadFailed"));}
+    }catch(error){
+      if(!alive.current||owner.current!==actor)return;
+      const previewFailed=ids.length>0&&ids.length>=items.length;
+      const noFields=(error as {data?:{error?:string}})?.data?.error==="INTAKE_NO_FIELDS";
+      setError(t(noFields?"studentIntake.noFields":previewFailed?"studentIntake.unavailable":"account.toastUploadFailed"));
+    }
     finally{if(alive.current&&owner.current===actor)setBusy(false);}
   }
   async function approve(){
@@ -99,6 +104,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
             </>}
             <ul className="space-y-2">{items.map((item,i)=><li key={i} className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm"><span className="min-w-0 flex-1 break-words">{item.file.name}</span>{saved[i]?<CheckCircle2 className="w-4 h-4 text-green-600"/>:<><select aria-label={`${t("account.documentType")}: ${item.file.name}`} value={item.type} disabled={busy||!!Object.keys(pendingObjects.current).length} className="max-w-full rounded-lg border p-2" onChange={e=>setItems(xs=>xs.map((x,n)=>n===i?{...x,type:e.target.value}:x))}>{[...new Set([initialType,...TYPES])].map(type=><option key={type} value={type}>{t(`docTypes.${type}`)===`docTypes.${type}`?type:t(`docTypes.${type}`)}</option>)}</select><Button variant="ghost" disabled={busy||!!Object.keys(pendingObjects.current).length} onClick={()=>setItems(xs=>xs.filter((_,n)=>n!==i))}>{t("common.remove")}</Button></>}</li>)}</ul>
             {providerPolicy&&!impersonating&&<div className="rounded-lg border p-3 text-xs space-y-1"><p>{t("studentIntake.providers")}</p>{providerPolicy.providers.map((p,i)=><p key={i}>{i+1}. {p.provider} · {p.model}</p>)}</div>}
+            {policyFailed&&!impersonating&&<div role="alert" className="space-y-2 rounded-lg border p-3 text-sm text-destructive"><p>{t("studentIntake.unavailable")}</p><Button variant="outline" size="sm" onClick={()=>void retryPolicy()} disabled={policyLoading}>{t("common.retry")}</Button></div>}
             <label className="flex gap-2 text-sm"><input type="checkbox" checked={readConsent&&readConsentHash===providerPolicy?.hash} disabled={busy||impersonating||!providerPolicy||policyLoading} onChange={e=>{setReadConsent(e.target.checked);setReadConsentHash(e.target.checked?providerPolicy!.hash:null);}}/><span>{t("studentIntake.readConsent")}</span></label>
             <div className="flex flex-wrap gap-2"><Button disabled={(!items.length&&!saved.length)||!profile?.id||!readConsent||busy||impersonating||!providerPolicy||policyLoading} onClick={()=>void prepare("ai")}>{busy&&<Loader2 className="w-4 h-4 mr-2 animate-spin"/>}{t("studentIntake.read")}</Button>{!existingDocuments.length&&<Button variant="outline" disabled={!items.length||!profile?.id||busy} onClick={()=>void prepare("save")}>{t("studentIntake.saveOnly")}</Button>}{(saved.length===items.length||existingDocuments.length>0)&&saved.length>0&&<Button variant="outline" disabled={busy} onClick={()=>void prepare("manual")}>{t("studentIntake.manual")}</Button>}</div>
           </>}

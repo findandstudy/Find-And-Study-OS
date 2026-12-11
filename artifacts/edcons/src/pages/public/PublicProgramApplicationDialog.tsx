@@ -2,7 +2,7 @@ import { ApplicationReviewNotice } from "@/components/ApplicationReviewNotice";
 import { applicationReviewPending } from "@/lib/applicationEligibilityOutcome";
 import { useDocumentAiDisclosure } from "@/components/DocumentAiDisclosure";
 import { GpaInput } from "@/components/GpaInput";
-import { splitGpa } from "@workspace/api-zod/grades";
+import { applicationAnalysisDocuments, applicationDocumentFields, type ApplicationDocumentResponse } from "@/lib/applicationDocumentReview";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { StudentDocumentIntake } from "@/components/StudentDocumentIntake";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -25,7 +25,7 @@ import {
   sanitizeFileName,
   validateApplicationDocumentFileObj as validateFile,
 } from "@/lib/fileUploadValidation";
-import { PHONE_CODES, normalizeNationality, FALLBACK_COUNTRIES } from "@/lib/nationalities";
+import { PHONE_CODES, FALLBACK_COUNTRIES } from "@/lib/nationalities";
 import { PhoneCodePicker } from "@/components/ui/phone-code-picker";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
@@ -620,9 +620,9 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
   async function analyzeDocuments() {
     if(isLoggedInStudent)return;
     if (!providerDisclosure.accepted) return;
-    const uploadedDocs = Object.values(docs);
+    const uploadedDocs = applicationAnalysisDocuments(docs);
     if (uploadedDocs.length === 0) {
-      toast({ title: t("apply.uploadAtLeastOne"), variant: "destructive" });
+      setAiError(t("studentIntake.noFields"));
       return;
     }
 
@@ -654,10 +654,11 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
         throw new Error(["AI_PROVIDER_POLICY_REFRESH_REQUIRED","AI_PROVIDER_CONSENT_REQUIRED"].includes(err.error) ? providerDisclosure.refreshMessage : err.error || "AI extraction failed");
       }
 
-      const { extracted: data, warnings: serverWarnings } = await resp.json();
+      const { extracted: data, warnings: serverWarnings }: ApplicationDocumentResponse = await resp.json();
+      if (!data) throw new Error(t("studentIntake.noFields"));
 
       if (data.passportExpired === true) {
-        setAiError(t("apply.passportExpired", { date: data.passportExpiry }));
+        setAiError(t("apply.passportExpired", { date: String(data.passportExpiry ?? "") }));
         mergeAiData(data);
         setStep("review");
         return;
@@ -673,70 +674,27 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
       setAiError(err?.name === "AbortError"
         ? "AI analysis is taking longer than expected. Please continue manually."
         : (err.message || "AI extraction failed"));
-      setStep("review");
+      setStep("documents");
     } finally {
       if (timeout !== undefined) window.clearTimeout(timeout);
     }
   }
 
-  function mergeAiData(data: Record<string, any>) {
-    const newForm = { ...form };
-    const newExtracted = new Set<string>();
-
-    const mapping: [keyof typeof EMPTY_FORM, string][] = [
-      ["motherName", "motherName"], ["fatherName", "fatherName"],
-      ["nationality", "nationality"], ["dateOfBirth", "dateOfBirth"],
-      ["gender", "gender"],
-      ["passportNumber", "passportNumber"],
-      ["passportIssueDate", "passportIssueDate"], ["passportExpiry", "passportExpiry"],
-      ["address", "address"], ["highSchool", "highSchool"],
-      ["graduationYear", "graduationYear"], ["gpa", "gpa"],
-      ["languageScore", "languageScore"],
-    ];
-
-    for (const [fk, ek] of mapping) {
-      let val = data[ek];
-      if (val != null && val !== "") {
-        if (fk === "nationality") {
-          const countryNames = allCountries.map(c => c.name);
-          val = normalizeNationality(String(val), countryNames);
-        }
-        if (fk === "gender") {
-          const gl = String(val).trim().toLowerCase();
-          if (gl === "f" || gl === "female") val = "female";
-          else if (gl === "m" || gl === "male") val = "male";
-          else continue;
-        }
-        if (fk === "gpa") {
-          const raw = data.gpaRaw ?? val;
-          const grade = splitGpa(raw, data.gpaRaw != null ? undefined : data.gpaScale);
-          val = grade ? `${grade.score} / ${grade.scale}` : raw;
-        }
-        (newForm as any)[fk] = String(val);
-        newExtracted.add(fk);
-      }
-    }
-
-    if (data.firstName && data.firstName !== "") {
-      newForm.firstName = String(data.firstName);
-      newExtracted.add("firstName");
-    }
-    if (data.lastName && data.lastName !== "") {
-      newForm.lastName = String(data.lastName);
-      newExtracted.add("lastName");
-    }
-
-    if (!studentPortal && data.email && data.email !== "") {
-      newForm.email = String(data.email);
+  function mergeAiData(data: Record<string, unknown>) {
+    const { email, phone: extractedPhone, ...fields } = applicationDocumentFields(data);
+    const newForm = { ...form, ...fields };
+    const newExtracted = new Set(Object.keys(fields));
+    if (!studentPortal && !form.email && email) {
+      newForm.email = email;
       newExtracted.add("email");
     }
-    if (data.phone && data.phone !== "") {
-      const phone = splitPhoneNumber(String(data.phone), newForm.phoneCode);
+    if (!form.phone && extractedPhone) {
+      const phone = splitPhoneNumber(extractedPhone, newForm.phoneCode);
       newForm.phone = phone.number;
       newForm.phoneCode = phone.code;
       newExtracted.add("phone");
     }
-
+    if (!newExtracted.size) throw new Error(t("studentIntake.noFields"));
     setForm(newForm);
     setExtracted(newExtracted);
   }
@@ -764,6 +722,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
       toast({ title: t("apply.uploadRequired", { docs: missingRequired.map(d => t(d.labelKey)).join(", ") }), variant: "destructive" });
       return;
     }
+    setAiError(null);
     setStep("review");
   }
 
@@ -1016,6 +975,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
 
         {step === "documents" && (
           <div className="space-y-5">
+            {aiError && <p role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm text-destructive">{aiError}</p>}
             <div className="bg-primary/5 rounded-xl p-4 border border-primary/20">
               <div className="flex items-center gap-2 mb-2">
                 <Sparkles className="w-4 h-4 text-primary" />
@@ -1165,10 +1125,10 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
           <div className="space-y-4">
             {aiError && (
               <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl p-3 text-sm text-amber-700 dark:text-amber-300">
-                {aiError}. {t("apply.fillManually")}
+                {aiError} {t("apply.fillManually")}
               </div>
             )}
-            {extracted.size > 0 && !aiError && (
+            {extracted.size > 0 && (
               <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-xl p-3 text-sm text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 {t("apply.aiExtracted", { count: extracted.size })}

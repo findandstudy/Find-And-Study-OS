@@ -1,9 +1,11 @@
 import { useDocumentAiDisclosure } from "@/components/DocumentAiDisclosure";
+import { applicationAnalysisDocuments, applicationDocumentFields, type ApplicationDocumentResponse } from "@/lib/applicationDocumentReview";
+import { splitGpa } from "@workspace/api-zod/grades";
 import { GpaPairInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
-import { useCreateStudent } from "@workspace/api-client-react";
+import { useCreateStudent, type Student } from "@workspace/api-client-react";
 import { createDocumentRecord, uploadDocumentFile } from "@/lib/uploadDocumentFile";
 import { useSeason } from "@/contexts/SeasonContext";
 import { useQuery } from "@tanstack/react-query";
@@ -91,15 +93,6 @@ const DOC_TYPE_META: Record<string, { label: string; icon: string; accept: strin
 };
 
 type UploadedDoc = { key: string; label: string; file: File; mediaType: string; isImage: boolean; partCount?: number };
-
-type ExtractedData = {
-  firstName?: string | null; lastName?: string | null; dateOfBirth?: string | null;
-  nationality?: string | null; passportNumber?: string | null; passportIssueDate?: string | null;
-  passportExpiry?: string | null; motherName?: string | null; fatherName?: string | null;
-  email?: string | null; phone?: string | null; address?: string | null;
-  highSchool?: string | null; graduationYear?: number | null; gpa?: string | null;
-  languageScore?: string | null; confidence?: string; extractedNotes?: string | null;
-};
 
 
 function fileToBase64(file: File): Promise<string> {
@@ -342,10 +335,12 @@ const EMPTY_FORM = {
   languageScore: "", notes: "", interestedLevel: "",
 };
 
-export function AddStudentModal({ open, onClose, onSuccess, defaultStatus }: {
+export function AddStudentModal({ open, onClose, onSuccess, defaultStatus, onCreated }: {
   open: boolean; onClose: () => void; onSuccess: () => void; defaultStatus?: string;
+  onCreated?: (studentId: number, student: Student) => void;
 }) {
   const { lang: uiLanguage } = useUiLanguage();
+  const { t } = useI18n();
   const { toast } = useToast();
   const createStudent = useCreateStudent();
   const { season: _season } = useSeason();
@@ -441,88 +436,52 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus }: {
 
   async function analyzeDocuments() {
     if (!providerDisclosure.accepted) return;
-    const uploadedDocs = Object.values(docs);
-    if (uploadedDocs.length === 0) { toast({ title: translateUi(uiLanguage, "Upload at least one document"), variant: "destructive" }); return; }
-    setStep("analyzing"); setAnalysisError(null);
+    const uploadedDocs = applicationAnalysisDocuments(docs);
+    if (!uploadedDocs.length) { setAnalysisError(t("studentIntake.noFields")); return; }
+    setStep("analyzing");
+    setAnalysisError(null);
     try {
-      const docPayload = await Promise.all(uploadedDocs.map(async (d) => ({
-        type: d.isImage ? "image" : "pdf", data: await fileToBase64(d.file), mediaType: d.mediaType, label: d.label,
+      const documents = await Promise.all(uploadedDocs.map(async doc => ({
+        type: doc.isImage ? "image" : "pdf",
+        data: await fileToBase64(doc.file), mediaType: doc.mediaType, label: doc.label,
       })));
-      const res = await fetch(`${BASE_URL}/api/ai/extract-document`, {
+      const response = await fetch(BASE_URL + "/api/ai/extract-document", {
         method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",
-        body: JSON.stringify({ documents: docPayload, scope: "agent", appliedLevel: form.interestedLevel, ...providerDisclosure.consent }),
+        signal: AbortSignal.timeout(125_000),
+        body: JSON.stringify({ documents, appliedLevel: form.interestedLevel || applicationLevel, ...providerDisclosure.consent }),
       });
-      if (!res.ok) {
-        if (res.status === 413) throw new Error("Documents are too large even after compression. Please use smaller files (max ~10MB total).");
-        const err = await res.json().catch(() => ({ error: "AI extraction failed" }));
-        throw new Error(["AI_PROVIDER_POLICY_REFRESH_REQUIRED","AI_PROVIDER_CONSENT_REQUIRED"].includes(err.error) ? providerDisclosure.refreshMessage : err.error || "AI extraction failed");
-      }
-      const { extracted, warnings: serverWarnings }: { extracted: ExtractedData; warnings?: string[] } = await res.json();
-      if ((extracted as any).passportExpired === true) {
-        setAnalysisError(`Passport has expired (${extracted.passportExpiry}). Expired passports cannot be used for applications. Please upload a valid passport.`);
-        setStep("review"); return;
-      }
-      if (serverWarnings?.length) setAnalysisError(serverWarnings.join(" "));
-      const newForm = { ...form };
-      const newExtracted = new Set<string>();
-      const mapping: [keyof typeof EMPTY_FORM, keyof ExtractedData][] = [
-        ["firstName", "firstName"], ["lastName", "lastName"], ["email", "email"], ["phone", "phone"],
-        ["nationality", "nationality"], ["dateOfBirth", "dateOfBirth"], ["passportNumber", "passportNumber"],
-        ["passportIssueDate", "passportIssueDate"], ["passportExpiry", "passportExpiry"],
-        ["motherName", "motherName"], ["fatherName", "fatherName"], ["address", "address"],
-        ["highSchool", "highSchool"], ["gpa", "gpa"], ["languageScore", "languageScore"],
-      ];
-      for (const [fk, ek] of mapping) {
-        const val = extracted[ek];
-        if (val !== null && val !== undefined && val !== "") {
-          if (fk === "phone") {
-            const phoneStr = String(val).replace(/\s+/g, " ").trim();
-            newForm.phone = toPhoneFieldValue(phoneStr);
-            newExtracted.add("phone");
-          } else if (fk === "nationality") {
-            const natVal = String(val).trim(); const lower = natVal.toLowerCase();
-            const exactMatch = allCountries.find(c => c.name.toLowerCase() === lower);
-            if (exactMatch) { newForm.nationality = exactMatch.name; }
-            else {
-              const DEMONYM_MAP: Record<string, string> = {
-                "afghan": "Afghanistan", "turkish": "Turkey", "iranian": "Iran", "pakistani": "Pakistan",
-                "indian": "India", "iraqi": "Iraq", "syrian": "Syria", "jordanian": "Jordan",
-                "lebanese": "Lebanon", "palestinian": "Palestine", "egyptian": "Egypt", "moroccan": "Morocco",
-                "algerian": "Algeria", "tunisian": "Tunisia", "libyan": "Libya", "sudanese": "Sudan",
-                "somali": "Somalia", "nigerian": "Nigeria", "ethiopian": "Ethiopia", "kenyan": "Kenya",
-                "ghanaian": "Ghana", "british": "United Kingdom", "american": "United States", "canadian": "Canada",
-                "french": "France", "german": "Germany", "dutch": "Netherlands", "swedish": "Sweden",
-                "italian": "Italy", "spanish": "Spain", "polish": "Poland", "hungarian": "Hungary",
-                "czech": "Czech Republic", "romanian": "Romania", "ukrainian": "Ukraine", "russian": "Russia",
-                "australian": "Australia", "chinese": "China", "japanese": "Japan", "korean": "South Korea",
-                "malaysian": "Malaysia", "singaporean": "Singapore", "bangladeshi": "Bangladesh",
-                "azerbaijani": "Azerbaijan", "kazakh": "Kazakhstan", "uzbek": "Uzbekistan",
-                "kyrgyz": "Kyrgyzstan", "tajik": "Tajikistan", "turkmen": "Turkmenistan",
-                "saudi": "Saudi Arabia", "emirati": "UAE", "qatari": "Qatar", "kuwaiti": "Kuwait", "yemeni": "Yemen",
-                "afg": "Afghanistan", "tur": "Turkey", "irn": "Iran", "pak": "Pakistan", "ind": "India", "irq": "Iraq", "syr": "Syria",
-              };
-              const mapped = DEMONYM_MAP[lower];
-              if (mapped) { const cm = allCountries.find(c => c.name.toLowerCase() === mapped.toLowerCase()); newForm.nationality = cm ? cm.name : mapped; }
-              else { const cm = allCountries.find(c => c.code?.toLowerCase() === lower); newForm.nationality = cm ? cm.name : natVal; }
-            }
-            newExtracted.add("nationality");
-          } else if (fk === "gpa") {
-            const gpaStr = String((extracted as any).gpaRaw??val).trim();
-            const explicitScale=(extracted as any).gpaRaw!=null?undefined:(extracted as any).gpaScale;
-            const isPct = explicitScale != null && Number(explicitScale)>0;
-            if (isPct) { newForm.gpa = gpaStr; newForm.gradingSystem = String(explicitScale); }
-            else {
-              const gpaMatch = gpaStr.match(/^([\d.]+)\s*\/\s*(\d+)$/);
-              if (gpaMatch) { newForm.gpa = gpaMatch[1]; newForm.gradingSystem = gpaMatch[2]; }
-              else { newForm.gpa = gpaStr; newForm.gradingSystem = ""; }
-            }
-            newExtracted.add("gpa");
-          } else { (newForm as any)[fk] = String(val); newExtracted.add(fk); }
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        if (["AI_PROVIDER_POLICY_REFRESH_REQUIRED", "AI_PROVIDER_CONSENT_REQUIRED"].includes(error?.error)) {
+          throw new Error(providerDisclosure.refreshMessage);
         }
+        throw new Error(response.status === 413 ? t("studentsPage.documentsTooLarge") : t("studentsPage.aiExtractionFailed"));
       }
-      if (extracted.graduationYear != null) { newForm.graduationYear = String(extracted.graduationYear); newExtracted.add("graduationYear"); }
-      setForm(newForm); setExtractedFields(newExtracted); setStep("review");
-    } catch (err: any) { setAnalysisError(err.message || "AI extraction failed"); setStep("review"); }
+      const { extracted, warnings }: ApplicationDocumentResponse = await response.json();
+      if (extracted?.passportExpired === true) throw new Error(t("apply.passportExpired", { date: String(extracted.passportExpiry ?? "") }));
+      const { gpa, email, phone, ...fields } = applicationDocumentFields(extracted);
+      const nextForm = { ...form, ...fields };
+      const found = new Set(Object.keys(fields));
+      const grade = splitGpa(gpa);
+      if (grade) {
+        nextForm.gpa = grade.score;
+        nextForm.gradingSystem = String(grade.scale);
+        found.add("gpa");
+      }
+      if (email && !form.email) { nextForm.email = email; found.add("email"); }
+      if (phone && !form.phone) {
+        nextForm.phone = toPhoneFieldValue(phone);
+        found.add("phone");
+      }
+      if (!found.size) throw new Error(t("studentIntake.noFields"));
+      setAnalysisError(warnings?.length ? warnings.join(" ") : null);
+      setForm(nextForm);
+      setExtractedFields(found);
+      setStep("review");
+    } catch (error) {
+      setAnalysisError(error instanceof Error && error.name !== "TimeoutError" ? error.message : t("studentsPage.aiExtractionFailed"));
+      setStep("upload");
+    }
   }
 
   async function saveDocumentsForStudent(studentId: number, firstName: string, lastName: string) {
@@ -583,7 +542,7 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus }: {
             }
           }
           else { toast({ title: translateUi(uiLanguage, "Student created successfully") }); }
-          handleClose(); onSuccess();
+          handleClose(); onSuccess(); onCreated?.(createdStudent.id, createdStudent);
         },
         onError: (err: any) => { toast({ title: translateUi(uiLanguage, "Failed to create student"), description: err?.message, variant: "destructive" }); },
       }
@@ -618,6 +577,7 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus }: {
         <div className="overflow-y-auto flex-1 px-6 py-5">
           {step === "upload" && (
             <div className="space-y-4">
+              {analysisError && <p role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm text-destructive">{analysisError}</p>}
               <div>
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">{translateUi(uiLanguage, "Application Level")}</p>
                 {studyLevelsLoading && (
@@ -712,7 +672,7 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus }: {
               {analysisError && (
                 <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 flex items-center gap-2 dark:bg-rose-900/20 dark:border-rose-700/40">
                   <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
-                  <p className="text-xs text-rose-700 dark:text-rose-300">{translateUi(uiLanguage, "AI could not read the documents:")} {analysisError}{translateUi(uiLanguage, ". Please fill the form manually.")}</p>
+                  <p role="status" className="text-xs text-rose-700 dark:text-rose-300">{analysisError}</p>
                 </div>
               )}
 
@@ -824,7 +784,7 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus }: {
             <>
               <Button variant="ghost" onClick={handleClose} className="rounded-xl">{translateUi(uiLanguage, "Cancel")}</Button>
               <div className="flex gap-2">
-                <Button variant="outline" onClick={() => setStep("review")} disabled={!canProceedToForm} className="rounded-xl text-muted-foreground">{translateUi(uiLanguage, "Skip AI Analysis")}</Button>
+                <Button variant="outline" onClick={() => { setAnalysisError(null); setStep("review"); }} disabled={!canProceedToForm} className="rounded-xl text-muted-foreground">{translateUi(uiLanguage, "Skip AI Analysis")}</Button>
                 <Button onClick={analyzeDocuments} disabled={!canProceedToForm || !providerDisclosure.accepted}
                   className="rounded-xl gap-2 bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-700 hover:to-blue-700 text-white border-0">
                   <Sparkles className="w-4 h-4" /> {translateUi(uiLanguage, "Analyze")} {uploadedCount > 0 ? translateUi(uiLanguage, "{value0} Doc{value1}", undefined, { value0: String(uploadedCount), value1: String(uploadedCount !== 1 ? "s" : "") }) : translateUi(uiLanguage, "Documents")}

@@ -23,7 +23,7 @@ for(const role of ["super_admin","agent"])for(const [locale,width] of [["en",144
   const method=route.request().method();let body={},status=200;
   if(url.pathname==="/api/auth/me")body={id:99,firstName:"TEST",lastName:"DISCLOSURE",role,isActive:true,emailVerified:true,language:locale,permissions:[],agentStaffPermissions:["students","documents"],agentId:1};
   else if(url.pathname==="/api/ai/document-provider-policy"){metadataRequests++;status=metadataFailure?503:200;body=metadataFailure?{error:"AI_DOCUMENT_UNAVAILABLE"}:{hash:policyHash,providers:[{provider:"anthropic",model:"fixture-primary"},{provider:"openai",model:"fixture-backup"}]};}
-  else if(url.pathname==="/api/ai/extract-document"){commands.push(route.request().postDataJSON());if(rejectNext){rejectNext=false;status=409;body={error:"AI_PROVIDER_POLICY_REFRESH_REQUIRED"};}else body={extracted:{},warnings:[]};}
+  else if(url.pathname==="/api/ai/extract-document"){commands.push(route.request().postDataJSON());if(rejectNext){rejectNext=false;status=409;body={error:"AI_PROVIDER_POLICY_REFRESH_REQUIRED"};}else body={extracted:{passportNumber:"QA0004729",dateOfBirth:"2004-04-12",gender:"female",nationality:"Türkiye",gpa:"3.72 / 4",languageScore:"IELTS_ACADEMIC 6.5"},warnings:[]};}
   else if(url.pathname==="/api/catalog-options")body={grouped:{degree:[{id:1,value:"Bachelor",isActive:true,sortOrder:1}],grading_systems:[],exams:[]}};
   else if(url.pathname.includes("document-requirements"))body=[{documentType:"passport",mandatory:false,sortOrder:0}];
   else if(url.pathname==="/api/countries")body={data:[{id:1,name:"Türkiye",code:"TR"}]};
@@ -55,6 +55,8 @@ for(const role of ["super_admin","agent"])for(const [locale,width] of [["en",144
  await card.scrollIntoViewIfNeeded();const bounds=await card.boundingBox();assert.ok(bounds&&bounds.x>=-1&&bounds.x+bounds.width<=width+1);await page.screenshot({path:`/tmp/document-disclosure-browser/${role}-${locale}-${width}-consent.png`});
  const analyze=dialog.locator('button').filter({has:page.locator('svg.lucide-sparkles')}).last();await analyze.click();
  await page.waitForFunction(()=>!document.querySelector('[data-testid="document-ai-disclosure"]'));
+ await dialog.locator('input[value="QA0004729"]').waitFor();
+ assert.equal(await dialog.locator('input[type="date"]').first().inputValue(),"2004-04-12");
  assert.equal(commands.length,1);assert.equal(commands[0].providerConsent,true);assert.equal(commands[0].providerPolicyHash,"b".repeat(64));assert.equal(commands[0].documents.length,1);
  assert.equal(metadataRequests,3);assert.deepEqual(errors,[]);
  if(role==="super_admin"&&locale==="en"){
@@ -62,6 +64,7 @@ for(const role of ["super_admin","agent"])for(const [locale,width] of [["en",144
   assert.equal(await consent.isChecked(),false);await consent.check();rejectNext=true;
   await dialog.locator('button').filter({has:page.locator('svg.lucide-sparkles')}).last().click();
   await dialog.getByText(copy.studentIntake.refresh,{exact:false}).waitFor();assert.equal(commands.length,2);
+  await card.waitFor();
   assert.equal((await dialog.innerText()).includes("AI_PROVIDER_POLICY_REFRESH_REQUIRED"),false);
  }
 

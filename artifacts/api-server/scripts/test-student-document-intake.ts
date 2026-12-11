@@ -69,7 +69,7 @@ test("expiration, bounded retention and foreign document classification fail clo
 test("routes bind actor, evidence and explicit approval; provider policy is checked before reading bytes",()=>{
   const source=readFileSync(new URL("../src/routes/student-document-intake.ts",import.meta.url),"utf8");
   assert.equal((source.match(/requireAuth,\s*requireRole\("student"\)/g)||[]).length,4);
-  assert.match(source,/!isLiveIntegrationsEnabled\(\)&&!synthetic/);
+  assert.match(source,/!isLiveIntegrationsEnabled\(\)&&!stagingApplication&&!synthetic/);
   assert.match(source,/db.select\(documentMetadata\)/);
   assert.match(source,/length\(\$\{documentsTable.fileData\}\) <= 6990508/);
   const preview=source.slice(source.indexOf('router.post("/students/me/document-intake/preview"'));
@@ -103,8 +103,7 @@ test("synthetic AI permission is staging-only, expiring, actor/student/byte-boun
   const preview=source.slice(source.indexOf('router.post("/students/me/document-intake/preview"'));
   assert.ok(preview.indexOf("synthetic.hashes.includes(hash)")>=0&&preview.indexOf("await resolveDocumentAiPlan(")>preview.indexOf("synthetic.hashes.includes(hash)"));
   assert.match(source,/syntheticAiPreviews>=2/);
-  assert.match(source,/normalizeExtractedGpa\(raw.gpaRaw/);
-  assert.match(source,/normalizeExtractedExamScore\(raw.languageScore/);
+  assert.match(source,/normalizeApplicationDocumentDraft\(raw,exams,grades\)/);
 });
 
 

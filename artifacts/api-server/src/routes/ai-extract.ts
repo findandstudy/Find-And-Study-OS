@@ -28,9 +28,11 @@ import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
 import { logOperationalError } from "../lib/operationalLog";
 import { AiLaneQueueError, documentAiScheduler } from "../lib/aiLaneScheduler";
 import { getDocumentAiConnection } from "../lib/documentAiConnection";
-import { resolveDocumentAiPlan, executeDocumentAi, assertDocumentAiActorCurrent, documentAiRequestSignal } from "../lib/documentAiRuntime";
+import { resolveDocumentAiPlan, executeDocumentAi, assertDocumentAiActorCurrent, documentAiRequestSignal, isStagingApplicationDocumentAiEnabled } from "../lib/documentAiRuntime";
 import { documentAiDisclosure, documentAiDisclosureConsent, documentAiConsentError } from "../lib/documentAiDisclosure";
-import { normalizeInboxStudentExtraction } from "../lib/inboxStudentExtraction";
+import { DOCUMENT_AI_MAX_FILES, DOCUMENT_AI_MAX_TOTAL_BYTES } from "../lib/documentAiTransport";
+import { loadExams } from "../lib/examCatalog";
+import { applicationDocumentInstructions, normalizeApplicationDocumentDraft, parseApplicationDocumentDraft } from "../lib/applicationDocumentReview";
 import {
   DocumentPartMergeError,
   mergeDocumentParts,
@@ -45,29 +47,9 @@ import { getRateLimitIp } from "../lib/clientIp";
 // gated by requireAuth + aiRateLimit so a higher local limit is acceptable.
 const aiJson = json({ limit: "20mb" });
 
-/**
- * Convert whatever GPA string the AI extracted from a diploma/transcript
- * into a 0-100 percentage number. The AI is allowed to return the value
- * in its native scale (e.g. "3.5/4", "85%", "15/20") and we normalize it
- * server-side so every consumer (panel form, public-apply form, widget)
- * sees the same percent value. Returns the original raw string in
- * `gpaRaw` for traceability and a rounded percent string in `gpa`.
- */
-function normalizeExtractedGpa(extracted: Record<string, any>): void {
-  if (extracted.gpa == null || extracted.gpa === "") return;
-  const raw = String(extracted.gpa);
-  const pct = normalizeGpaEvidenceTo100(raw);
-  if (!isNaN(pct)) {
-    extracted.gpaRaw = raw;
-    // Portal compatibility: SIT/Zoho rejects decimal GPA — integer 0–100.
-    extracted.gpa = String(Math.min(100, Math.max(0, Math.round(pct))));
-    extracted.gpaScale = 100;
-  }
-}
-
 function applyExtractorNormalize(extractor: { fields: any[] }, extracted: Record<string, any>): void {
   for (const f of (extractor.fields as any[]) || []) {
-    if (f.normalize === "gpa100" && extracted[f.key] != null && extracted[f.key] !== "") {
+    if (f.key !== "gpa" && f.normalize === "gpa100" && extracted[f.key] != null && extracted[f.key] !== "") {
       const pct = normalizeGpaEvidenceTo100(String(extracted[f.key]));
       if (!isNaN(pct)) {
         extracted[`${f.key}Raw`] = extracted[f.key];
@@ -142,7 +124,11 @@ router.get("/ai/document-provider-policy", requireAuth, requireRole(...STAFF_ROL
   try {
     await assertDocumentAiActorCurrent(req);
     const scope=isAgentRole(req.user!.role)?"agent":"staff";
-    const {plan}=await resolveDocumentAiPlan({scope});
+    const planInput={scope,applicationReview:true as const} as const;
+    if (!isLiveIntegrationsEnabled() && !isStagingApplicationDocumentAiEnabled(planInput)) {
+      res.status(503).json({error:"AI_DOCUMENT_UNAVAILABLE"});return;
+    }
+    const {plan}=await resolveDocumentAiPlan(planInput);
     res.json(documentAiDisclosure(plan,`actor:${req.user!.id}:${req.user!.role}`));
   } catch {res.status(503).json({error:"AI_DOCUMENT_UNAVAILABLE"});}
 });
@@ -173,7 +159,9 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
     }
   }
   // A new-student extraction is a draft; the deployment policy governs provider sends.
-  if(!isLiveIntegrationsEnabled()){res.status(503).json({error:"INTAKE_AI_UNAVAILABLE"});return;}
+  const planInput={scope,applicationReview:true as const};
+  const stagingApplication=isStagingApplicationDocumentAiEnabled(planInput);
+  if(!isLiveIntegrationsEnabled()&&!stagingApplication){res.status(503).json({error:"INTAKE_AI_UNAVAILABLE"});return;}
   const extractor = await getActiveExtractor(scope);
   try {
     const { documents } = req.body as {
@@ -185,22 +173,31 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
       }>;
     };
 
-    if (!documents || !Array.isArray(documents) || documents.length === 0 || documents.length > 5) {
+    if (!documents || !Array.isArray(documents) || documents.length === 0 ||
+      documents.some(doc=>!doc||typeof doc.data!=="string"||typeof doc.label!=="string"||doc.label.length>200)) {
       res.status(400).json({ error: "No documents provided" });
       return;
     }
+    if (documents.length > DOCUMENT_AI_MAX_FILES ||
+      documents.reduce((total,doc)=>total+Buffer.byteLength(doc.data,"base64"),0)>DOCUMENT_AI_MAX_TOTAL_BYTES) {
+      res.status(413).json({ error: "Too many files or documents are too large to analyze together." });
+      return;
+    }
 
-    const configuration=await resolveDocumentAiPlan({scope});
+    const configuration=await resolveDocumentAiPlan(planInput);
     let consentHash:string|undefined;
     try {consentHash=documentAiDisclosureConsent(configuration.plan,`actor:${req.user!.id}:${req.user!.role}`,req.body);}
     catch(error){const code=documentAiConsentError(error);if(code){res.status(code==="AI_PROVIDER_POLICY_REFRESH_REQUIRED"?409:400).json({error:code});return;}throw error;}
+    if(stagingApplication&&!consentHash){res.status(400).json({error:"AI_PROVIDER_CONSENT_REQUIRED"});return;}
     if(configuration.extractor.id!==extractor.id||configuration.extractor.updatedAt.getTime()!==extractor.updatedAt.getTime())throw new Error("AI_EXTRACTOR_REFRESH_REQUIRED");
     // Backward compatibility: when no DB extractor is configured for this scope,
     // keep the exact legacy prompt + token defaults so existing callers see no
     // behavioural change. As soon as an admin defines an extractor, the dynamic
     // prompt + per-extractor model/tokens take over.
     const useLegacy = isFallbackExtractor(extractor);
-    let promptText = useLegacy ? EXTRACT_PROMPT : buildExtractionPrompt(extractor, { lang: requestedLang });
+    const exams=await loadExams();
+    let promptText = (useLegacy ? EXTRACT_PROMPT : buildExtractionPrompt(extractor, { lang: requestedLang }))
+      + "\n" + applicationDocumentInstructions(exams);
 
     // Existing student IDs are handled above without a provider call.
     const explicitLevel=req.body?.appliedLevel;
@@ -243,7 +240,7 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
     }
 
     const maxTokens = useLegacy ? 8192 : (extractor.maxTokens || 8192);
-    const result=await documentAiScheduler.run({laneKey:scope==="agent"?"agent-document":"staff-document",connectionKey:configuration.plan.targets[0].connectionKey},()=>executeDocumentAi({scope,plan:configuration.plan,blocks:contentBlocks,maxTokens,consentHash,signal:documentAiRequestSignal(req,res),
+    const result=await documentAiScheduler.run({laneKey:scope==="agent"?"agent-document":"staff-document",connectionKey:configuration.plan.targets[0].connectionKey},()=>executeDocumentAi({...planInput,plan:configuration.plan,blocks:contentBlocks,maxTokens,consentHash,signal:documentAiRequestSignal(req,res),
       authorize:()=>assertDocumentAiActorCurrent(req),
     }));
     const model=result.model;
@@ -257,29 +254,16 @@ router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authen
 
     let extracted: Record<string, any> = {};
     try {
-      const jsonMatch = textBlock.text.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        extracted = JSON.parse(jsonMatch[0]);
-      }
+      extracted = parseApplicationDocumentDraft(textBlock.text);
     } catch {
       res.status(500).json({ error: "Failed to parse AI response" });
       return;
     }
 
-    if (useLegacy) {
-      normalizeExtractedGpa(extracted);
-    } else {
-      applyExtractorNormalize(extractor, extracted);
-    }
-
-    extracted = normalizeInboxStudentExtraction(extracted) as Record<string, any>;
-    const warnings: string[] = [];
-    if (extracted.passportNumberRejected === true) {
-      warnings.push(
-        "Passport number could not be read reliably. Please enter it manually from the passport; quotation marks are not allowed.",
-      );
-      delete extracted.passportNumberRejected;
-    }
+    if (!useLegacy) applyExtractorNormalize(extractor, extracted);
+    const review = await normalizeApplicationDocumentDraft(extracted, exams);
+    extracted = review.extracted;
+    const { warnings } = review;
 
     if (extracted.passportExpiry) {
       const parts = String(extracted.passportExpiry).split("-").map(Number);

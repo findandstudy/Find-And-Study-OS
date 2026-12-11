@@ -48,6 +48,7 @@ import {
 } from "@/lib/proposalFeeAdjustment";
 import { generateProposalPdf } from "@/lib/generateProposalPdf";
 import { StudentDocumentIntake } from "@/components/StudentDocumentIntake";
+import { ApplicationStudentIntakeButton } from "@/components/ApplicationStudentIntakeButton";
 import { createDocumentRecord, uploadDocumentFile } from "@/lib/uploadDocumentFile";
 import { applicationCreationErrorToast } from "@/components/ApplicationCreationErrorToast";
 import { useI18n } from "@/hooks/use-i18n";
@@ -2717,6 +2718,10 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
 
             {step === "new_student" && (
               <>
+                <ApplicationStudentIntakeButton onCreated={student => {
+                  setSelectedStudent({ ...student, email: student.email ?? "" });
+                  setStep("documents");
+                }} />
                 <div className="flex items-center gap-2 mb-1">
                   <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
                     <UserPlus className="w-4 h-4 text-primary" />

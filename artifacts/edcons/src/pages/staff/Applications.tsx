@@ -79,6 +79,7 @@ import { collectPortalPreflightIssueLabels } from "@/lib/portalBulkRunFeedback";
 import { useDateFormat } from "@/hooks/use-date-format";
 import { LinkedTableCell } from "@/components/LinkedTableCell";
 import { StudentListPhotoAvatar } from "@/components/StudentListPhotoAvatar";
+import { ApplicationStudentIntakeButton } from "@/components/ApplicationStudentIntakeButton";
 
 const BASE_URL = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
 const VIEW_KEY = "edcons_applications_view";
@@ -1475,6 +1476,7 @@ function AddApplicationModal({ open, onClose, onSuccess, defaultStage }: { open:
           <div className="space-y-2">
             <Label className="font-semibold flex items-center gap-1.5"><User className="w-4 h-4 text-primary" /> {translateUi(uiLanguage, "Student")} <span className="text-destructive">*</span></Label>
             <StudentSearchInput value={selectedStudent} onChange={setSelectedStudent} />
+            <ApplicationStudentIntakeButton onCreated={setSelectedStudent} />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
