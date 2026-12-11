@@ -7,6 +7,7 @@ import {
   parsePublicWebRenderMode,
   publicCatalogCsp,
   renderPublicCatalogHtml,
+  resolvePublicRenderOrigin,
   shouldRenderPublicCatalogPath,
   type PublicCatalogRenderModel,
 } from "../src/lib/publicCatalogRenderContract";
@@ -661,6 +662,41 @@ test("CMS page detail renders only the immutable projection and escapes block co
   assert.doesNotMatch(html, /<img src=x/);
   assert.match(html, /"@type":"WebPage"/);
   assert.match(html, /hreflang="x-default"/);
+});
+
+test("source guide canonical tags and JSON-LD share the configured environment origin", () => {
+  const deployment = {
+    releaseId: "staging-20261211T102500Z-example-source-pages",
+    appBaseUrl: "https://staging.findandstudy.com/",
+    publicSiteUrl: "https://findandstudy.com",
+  };
+  assert.equal(resolvePublicRenderOrigin({ ...deployment, releaseId: "production-example" }), "https://findandstudy.com");
+  assert.equal(resolvePublicRenderOrigin({ ...deployment, appBaseUrl: "https://user:password@example.test" }), "https://findandstudy.com");
+  const siteUrl = resolvePublicRenderOrigin(deployment);
+  assert.equal(siteUrl, "https://staging.findandstudy.com");
+  const model: PublicCatalogRenderModel = {
+    kind: "page_detail", locale: "en", canonicalPath: "/en/visa-guide", title: "Visa guide",
+    description: "A source-based guide.", indexable: false, alternatePaths: {},
+    page: {
+      id: 1, title: "Visa guide", slug: "visa-guide", template: "source-guide", versionNumber: 1,
+      publishedAt: "2026-12-11T10:20:00.000Z",
+      blocks: [{ blockType: "source_article", content: {
+        answer: "Start with your acceptance letter.", sources: [{ url: "https://example.org/admissions", title: "Admissions" }],
+      }, settings: {}, sortOrder: 0 }],
+    },
+  };
+  const html = renderPublicCatalogHtml({ indexHtml, model, siteUrl, nonce: "staging-page" });
+  const url = `${siteUrl}/en/visa-guide`;
+  assert.ok(html.includes(`<link rel="canonical" href="${url}"`));
+  assert.ok(html.includes(`<meta name="public-site-origin" content="${siteUrl}"`));
+  assert.match(html, /<meta name="robots" content="noindex, follow"/);
+  const schema = JSON.parse(html.match(/data-public-json-ld="ssr">([^<]+)<\/script>/)![1]);
+  const [page, article] = schema["@graph"];
+  assert.equal(page.url, url);
+  assert.equal(article.url, url);
+  assert.equal(article.publisher.url, siteUrl);
+  assert.equal(page.mainEntity["@id"], article["@id"]);
+  assert.deepEqual(article.citation, ["https://example.org/admissions"]);
 });
 
 test("internal home fallback hero preserves the current React fallback geometry", () => {

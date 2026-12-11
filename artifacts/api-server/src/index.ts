@@ -18,9 +18,12 @@ import { seedAiAgentConfig } from "./lib/inbox/aiAgentConfig";
 import { seedProgramScopeSource } from "./lib/inbox/knowledgeSources";
 import { renderLlmsText } from "@workspace/corporate-facts";
 import {
+  matchPublicCatalogRenderPath,
   publicCatalogCsp,
   renderPublicCatalogHtml,
+  resolvePublicRenderOrigin,
   shouldRenderPublicCatalogPath,
+  withPublicRenderOrigin,
 } from "./lib/publicCatalogRenderContract";
 import {
   readPublicAssetManifest,
@@ -367,20 +370,12 @@ function serveStaticFrontend() {
   const indexPath = path.join(distPath, "index.html");
   const indexHtml = fs.readFileSync(indexPath, "utf8");
   const publicAssetManifest = readPublicAssetManifest(distPath);
-  const configuredSiteUrl = (() => {
-    try {
-      const parsed = new URL(
-        process.env.PUBLIC_SITE_URL || "https://findandstudy.com",
-      );
-      if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
-        throw new Error("unsafe_public_site_url");
-      }
-      return parsed.origin;
-    } catch {
-      console.warn("[public-render] invalid PUBLIC_SITE_URL; using canonical default");
-      return "https://findandstudy.com";
-    }
-  })();
+  const configuredSiteUrl = resolvePublicRenderOrigin({
+    releaseId: process.env.RELEASE_ID,
+    appBaseUrl: process.env.APP_BASE_URL || process.env.BASE_URL,
+    publicSiteUrl: process.env.PUBLIC_SITE_URL,
+  });
+  const publicIndexHtml = withPublicRenderOrigin(indexHtml, configuredSiteUrl);
 
   app.get("/{*splat}", async (req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (req.path.startsWith("/api")) return next();
@@ -482,6 +477,10 @@ function serveStaticFrontend() {
       || shouldNoindexSpaPath(req.path)
     ) {
       res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
+    }
+    if (req.path === "/" || matchPublicCatalogRenderPath(req.path)) {
+      res.type("html").send(publicIndexHtml);
+      return;
     }
     res.sendFile(indexPath);
   });

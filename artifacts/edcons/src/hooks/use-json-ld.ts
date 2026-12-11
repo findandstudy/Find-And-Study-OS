@@ -49,6 +49,21 @@ export function useJsonLd(schema: object | object[], enabled = true) {
   }, [JSON.stringify(schema), enabled]);
 }
 
-export const SITE_URL = CORPORATE_FACTS.canonicalUrl;
+function publicSiteOrigin(): string {
+  if (typeof document === "undefined") return CORPORATE_FACTS.canonicalUrl;
+  const configuredOrigin = document.head.querySelector<HTMLMetaElement>('meta[name="public-site-origin"]')?.content;
+  const importedCanonical = document.getElementById("staging-imported-page")
+    ? document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href
+    : undefined;
+  try {
+    const url = new URL(configuredOrigin || importedCanonical || CORPORATE_FACTS.canonicalUrl);
+    if (url.protocol === "https:" && !url.username && !url.password) return url.origin;
+  } catch {
+    // Use the default public site when there is no valid deployment origin.
+  }
+  return CORPORATE_FACTS.canonicalUrl;
+}
+
+export const SITE_URL = publicSiteOrigin();
 export const SITE_NAME = CORPORATE_FACTS.name;
 export const ORG_SCHEMA = buildOrganizationSchema();

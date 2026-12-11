@@ -1,6 +1,7 @@
 import { blogPresentation, blogReadingTools, blogReadingLabels } from "@workspace/api-zod";
 import { contentNetworkTitles } from "@workspace/api-zod";
 import { blogArticleStructuredData } from "@workspace/api-zod";
+import { CORPORATE_FACTS } from "@workspace/corporate-facts";
 import {
   WEBSITE_SOURCE_BLOCK, renderWebsiteSourceContent, renderWebsiteSourceHeading, websiteSourceSchema,
 } from "@workspace/api-zod/website-source-page";
@@ -471,6 +472,27 @@ const OTHER_OPTIONS_COPY: Record<ProgramSupportedLocale, string> = {
   uz: "Boshqa variantlar", tg: "Имконоти дигар", bn: "অন্যান্য বিকল্প", pt: "Outras opções",
   ne: "अन्य विकल्पहरू", vi: "Lựa chọn khác", ko: "다른 옵션", uk: "Інші варіанти", it: "Altre opzioni",
 };
+
+export function resolvePublicRenderOrigin(config: {
+  releaseId?: string;
+  appBaseUrl?: string;
+  publicSiteUrl?: string;
+}): string {
+  const candidates = /^staging(?:-|$)/i.test(config.releaseId ?? "")
+    ? [config.appBaseUrl, config.publicSiteUrl]
+    : [config.publicSiteUrl];
+
+  for (const value of candidates) {
+    if (!value) continue;
+    try {
+      const url = new URL(value);
+      if (url.protocol === "https:" && !url.username && !url.password) return url.origin;
+    } catch {
+      // Continue to the next deployment setting or the public site default.
+    }
+  }
+  return CORPORATE_FACTS.canonicalUrl;
+}
 
 export function parsePublicWebRenderMode(value: unknown): PublicWebRenderMode {
   const normalized = String(value ?? "").trim().toLocaleLowerCase("en-US");
@@ -1889,6 +1911,10 @@ function structuredData(model: PublicCatalogRenderModel, siteUrl: string): unkno
   };
 }
 
+export function withPublicRenderOrigin(html: string, siteUrl: string): string {
+  return replaceMeta(html, "name", "public-site-origin", siteUrl);
+}
+
 export function renderPublicCatalogHtml(input: {
   indexHtml: string;
   model: PublicCatalogRenderModel;
@@ -1904,7 +1930,7 @@ export function renderPublicCatalogHtml(input: {
     ? { ...input.model, title: detailSeo.title, description: detailSeo.description } as PublicCatalogRenderModel
     : input.model;
   const canonicalUrl = `${siteUrl}${model.canonicalPath}`;
-  let html = input.indexHtml
+  let html = withPublicRenderOrigin(input.indexHtml, siteUrl)
     .replace(/<html\s+lang=["'][^"']+["']([^>]*)>/i, `<html lang="${model.locale}"${["ar", "fa", "ur"].includes(model.locale) ? " dir=\"rtl\"" : ""}$1>`)
     .replace(/<title>[^<]*<\/title>/i, `<title>${escapeHtml(model.title)}</title>`)
     .replace(/<link\s+rel=["']canonical["'][^>]*>/i, `<link rel="canonical" href="${escapeHtml(canonicalUrl)}" />`)

@@ -55,7 +55,8 @@ COPY --chown=10042:10042 artifacts/edcons/src/pages/public/publicDetailQuery.ts 
 COPY --chown=10042:10042 artifacts/edcons/scripts/test-detail-content-sections.ts /app/artifacts/edcons/scripts/test-detail-content-sections.ts
 COPY --chown=10042:10042 artifacts/edcons/scripts/test-public-detail-templates.ts /app/artifacts/edcons/scripts/test-public-detail-templates.ts
 COPY --chown=10042:10042 artifacts/api-server/scripts/test-website-page-authoring.ts /app/artifacts/api-server/scripts/test-website-page-authoring.ts
-RUN pnpm --filter @workspace/api-server exec tsx --test ./scripts/test-website-page-authoring.ts
+COPY --chown=10042:10042 artifacts/api-server/scripts/test-public-catalog-render-contract.ts /app/artifacts/api-server/scripts/test-public-catalog-render-contract.ts
+RUN pnpm --filter @workspace/api-server exec tsx --test ./scripts/test-website-page-authoring.ts ./scripts/test-public-catalog-render-contract.ts
 RUN pnpm --filter @workspace/api-server run build
 RUN pnpm --filter @workspace/edcons run build
 
