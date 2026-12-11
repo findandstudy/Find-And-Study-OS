@@ -1,0 +1,595 @@
+{
+  "reviewedOn": "2026-12-11",
+  "pages": [
+    {
+      "path": "/study-in-turkey/",
+      "template": "Pillar guide",
+      "title": "Study in Turkey 2027 | Universities, Costs & Admission",
+      "heading": "Study in Turkey: The Complete 2027 Guide for International Students",
+      "description": "Plan your studies in Türkiye in 2027. Compare universities, check admission and language requirements, and budget for fees, scholarships and a visa.",
+      "answer": "To study in Türkiye, choose a degree and teaching language, check each university’s international admission requirements, and apply through its official portal. Compare tuition for the same intake, budget for accommodation and preparation, and check visa and residence requirements after receiving an offer. Scholarship applications have their own eligibility and deadlines.",
+      "sources": {
+        "yok": [
+          "Council of Higher Education (YÖK) · international admissions principles",
+          "https://egitim.yok.gov.tr/documentFiles/1759306432459.yurt-disi-ogrenci-kabulune-iliskin-esaslar.pdf"
+        ],
+        "gazi": [
+          "Gazi University · 2026–27 undergraduate international admissions",
+          "https://ogris.gazi.edu.tr/view/announcement/324384?type=1"
+        ],
+        "osym": [
+          "ÖSYM · TR-YÖS exam notices",
+          "https://en.osym.gov.tr/"
+        ],
+        "scholarships": [
+          "Türkiye Scholarships · eligibility criteria",
+          "https://turkiyeburslari.gov.tr/scholarshipsprograms"
+        ],
+        "scholarshipScope": [
+          "Türkiye Scholarships · full-time programme coverage",
+          "https://turkiyeburslari.gov.tr/fulltimeprograms"
+        ],
+        "visa": [
+          "Republic of Türkiye Ministry of Foreign Affairs · visas",
+          "https://www.mfa.gov.tr/visa-information-for-foreigners.en.mfa"
+        ],
+        "residence": [
+          "Presidency of Migration Management · student residence permits",
+          "https://en.goc.gov.tr/residence-permit-types"
+        ],
+        "asbu": [
+          "Social Sciences University of Ankara · 2026–27 undergraduate tuition",
+          "https://uo.asbu.edu.tr/en/tuition-fees-0"
+        ],
+        "baskent": [
+          "Başkent University · 2026–27 international quotas and annual tuition",
+          "https://international.baskent.edu.tr/kw/menu_icerik.php?birim=745&birimid=226072&dil=EN&menu_id=5"
+        ],
+        "bakircay": [
+          "İzmir Bakırçay University · international admissions guide",
+          "https://uop.bakircay.edu.tr/Yuklenenler/2026_2027_International_Student_%20-%20Copy%201.pdf#page=8"
+        ]
+      },
+      "factTable": {
+        "caption": "What to confirm before you apply",
+        "headers": [
+          "Decision",
+          "What to check",
+          "Where to confirm"
+        ],
+        "rows": [
+          [
+            "Degree and teaching language",
+            "Programme, campus, qualification, instruction language and preparation rules",
+            "[Programme catalogue](/en/programs) and the university"
+          ],
+          [
+            "Undergraduate entry route",
+            "Whether the university accepts TR-YÖS, another exam, the diploma or a specific combination",
+            "[YÖK](source:yok) and the current admission notice"
+          ],
+          [
+            "Tuition example · public",
+            "ASBU Sociology in English · TRY 35,000 per semester, 2026–27",
+            "[ASBU fee schedule](source:asbu)"
+          ],
+          [
+            "Tuition example · foundation",
+            "Başkent Business in English · USD 8,000 per year, 2026–27",
+            "[Başkent fee schedule](source:baskent)"
+          ],
+          [
+            "Scholarship",
+            "Eligibility, application window, what the award covers and renewal terms",
+            "[Türkiye Scholarships](source:scholarships) or the university award office"
+          ],
+          [
+            "Entry and stay",
+            "Education visa and the separate residence process for your situation",
+            "[Foreign Affairs Ministry](source:visa) and [Migration Management](source:residence)"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Why study in Türkiye?",
+          "p": [
+            "The first decision is about the degree you want. A student looking for an English-taught engineering course will compare lab access, projects and the language policy. A student planning healthcare practice will weigh clinical placements, the language used with patients and professional recognition in the country where they intend to work. The same university can fit one student well and have a less suitable programme for another.",
+            "Make a shortlist based on the work you want to do after graduation, the cost you can carry through the entire degree and the language you can study in. Start with the programme’s official curriculum and admission page. University names and advertised starting prices rarely answer these questions by themselves. Record the exact programme title, degree, institution, campus and intake so that you can match later documents to the offer.",
+            "Look at the city as part of that shortlist. Find the teaching campus on the institution’s map. Compare how you would travel from a likely dormitory or rental, and make a plan for arrival and the first weeks of term. If two programmes both fit academically, a shorter commute or a written housing offer can matter more than a small difference in annual tuition."
+          ]
+        },
+        {
+          "heading": "What is the difference between public and foundation universities?",
+          "p": [
+            "State and foundation universities announce their international admission criteria and costs for specific programmes or intakes. Compare two actual programmes in the same degree category and year. Put the exact teaching language and the credential used for admission next to each tuition amount. Check whether language preparation is part of the quoted tuition.",
+            "Ask which office administers the application and which institution issues the final diploma. The department handbook is the best place to check course content. For a regulated profession, confirm recognition through the relevant licensing body where you want to practise. For a graduate degree, look for thesis status, supervisor fit and access to research facilities as early as you look at fees.",
+            "Compare availability as well as price. An official fee table may remain online after applications for the listed intake close. Check the faculty’s current admissions notice and retain a copy of the exact programme page. The next admissions cycle can use different dates and payment terms."
+          ]
+        },
+        {
+          "heading": "How much will tuition and living costs be?",
+          "p": [
+            "Request a dated tuition schedule in the original billing currency. Find out whether the published amount relates to one semester, one academic year or the whole programme. For example, ASBU’s 2026–27 schedule lists Sociology in English at TRY 35,000 per semester. Başkent lists Business in English at USD 8,000 per academic year for 2026–27. These are two programme examples and use different payment periods. [ASBU fees](source:asbu) · [Başkent fees](source:baskent)",
+            "Separate tuition from living costs. Your first invoice, housing deposit and travel may fall before the first teaching day. Set aside a term budget for rent or dormitory, utilities, meals, transport and insurance. Ask the international office to identify which arrival costs must be paid in advance and what is refundable if plans change.",
+            "Keep a line for language preparation and a separate line for recurring costs. An English or Turkish preparation period may extend the time you need housing, even if you enrolled in a degree advertised at a particular duration. Ask your university what happens to tuition and any scholarship during preparation or a repeated term. Get the answer in writing.",
+            "If paying in a different currency, save the date used for conversion and leave room for the payment provider’s rate and transfer fees. Keep the university’s original invoice value visible in your comparison. Round numbers for planning only. Use the actual transfer quote to decide how much money to move.",
+            "The [tuition comparison](/cheapest-universities-in-turkey/) shows how to put a semester charge and a yearly fee on the same budgeting worksheet. If a charge is reported as a deposit, ask whether it will be credited to tuition, whether it is transferable between intakes, and under which conditions you can request it back."
+          ]
+        },
+        {
+          "heading": "What are the admission requirements?",
+          "p": [
+            "At undergraduate level, check eligibility under the university’s international intake and read the accepted evidence for the exact programme. Some routes use an exam such as TR-YÖS. Others may consider another exam or a school qualification where the university’s published rules allow it. The university sets programme conditions and deadlines within the admissions framework. [YÖK admissions principles](source:yok) · [ÖSYM notices](source:osym)",
+            "Gather the passport, diploma or provisional school evidence if accepted, and the transcript or detailed marks. Keep original documents ready for registration. Check the university’s instructions on translation, certification and diploma equivalence. If the names on your credentials differ, ask the admissions office which supporting document it will accept before you pay for translations.",
+            "Check how language is assessed. A course name in English tells you about the programme’s intended medium of instruction. Ask the university which certificates, minimum scores, prior education or internal assessment it accepts and what it requires at registration. For a clinical degree, also ask what language is used in placements.",
+            "For master’s and doctoral programmes, verify the previous degree, transcript, supervisor or proposal requirements where applicable and the local department’s admission calendar. Ask whether the programme is thesis-based. If you plan to continue to a doctorate, confirm that the graduate pathway meets the requirements of the institutions where you could apply next.",
+            "Use the written conditions in an offer to decide what remains. Uploading an application, receiving a conditional offer, paying an amount and completing registration are distinct events. Keep the offer, receipts and correspondence in one folder. Confirm the final registration calendar early enough to obtain any originals still needed."
+          ]
+        },
+        {
+          "heading": "How do I apply to a Turkish university?",
+          "steps": [
+            [
+              "Shortlist programmes",
+              "Use the programme catalogue and the university’s current notice. Save the intake, language, campus and original fee."
+            ],
+            [
+              "Check your admission route",
+              "Read the university’s nationality and prior education instructions. List the specific academic and language evidence each programme asks for."
+            ],
+            [
+              "Prepare the file",
+              "Gather passport, diploma and marks, and obtain the translations or document verification that the notice requests. Ask which documents can arrive at registration."
+            ],
+            [
+              "Submit and keep the receipt",
+              "Apply through the university’s official channel for that intake. Save the reference number and use that reference when checking the status."
+            ],
+            [
+              "Review the offer and fee conditions",
+              "Check the exact course, campus, teaching language and remaining conditions. Confirm the amount, refund terms and the official payment instructions before paying."
+            ],
+            [
+              "Check entry and registration requirements",
+              "Use the Turkish mission’s education-visa guidance and the university’s enrolment checklist. Ask the international office how it supports the residence application after arrival."
+            ]
+          ],
+          "p": [
+            "Gazi’s 2026–27 undergraduate notice is an example of a university-specific online application, published requirements and an intake calendar. Consult the current announcement for the course you choose. Download older schedules for planning context and confirm the new cycle before relying on a deadline. [Gazi undergraduate admissions](source:gazi)"
+          ]
+        },
+        {
+          "heading": "Can scholarships reduce the cost of study?",
+          "p": [
+            "Start with the Türkiye Scholarships eligibility page for your degree level. The official full-time programme describes university placement, tuition, a stipend, accommodation, health insurance, Turkish language study and a flight allowance within its coverage. Read the current call, because a particular application route or award may have its own conditions. [Türkiye Scholarships coverage](source:scholarshipScope)",
+            "Compare institutional discounts with national scholarships separately. For a university award, get the percentage or revised tuition stated on the offer, the period it covers, conditions for renewal, and what would happen if the teaching language requires a preparation year. Calculate housing and travel separately unless the award explicitly covers them.",
+            "Prepare academic evidence early. Use the list from the scholarship programme or the institution, since a graduate research proposal and a school applicant’s exam record serve different purposes. Keep the admissions and scholarship deadlines in one calendar. A scholarship deadline can precede a university’s direct application window."
+          ]
+        },
+        {
+          "heading": "How do the student visa and residence permit work?",
+          "p": [
+            "Use the Turkish mission serving your place of residence to check the education-visa route. The Foreign Affairs Ministry states that the e-Visa serves tourism and commerce. The appropriate consular process depends on your situation. Confirm the current education checklist and keep the university contact details accessible while preparing the file. [Foreign Affairs Ministry](source:visa)",
+            "Decide how to handle an offer and its conditions before making non-refundable plans. Ask which document the university issues for the visa application and how to correct it if your name or course differs from the passport or registration record. Check that the dates on the letter and any housing documents are consistent.",
+            "Once enrolled, ask the university’s international office to explain the student residence process. Entry permission, course registration and residence are separate stages. University offices often provide practical guidance on the documents for your case, while the Migration Management authority publishes the official permit rules. [Student residence information](source:residence)",
+            "For a Pakistan-specific checklist covering IBCC, HEC and family budgets in PKR, see the [Pakistan guide](/study-in-turkey-from-pakistan/). For a closer look at the offer letter and visa stage, see the [student visa and acceptance letter guide](/en/student-visa-and-acceptance-letter/)."
+          ]
+        },
+        {
+          "heading": "How can Find And Study help with the shortlist?",
+          "p": [
+            "Use the [programme catalogue](/en/programs) to narrow your options by subject, degree and language. Bring a recent transcript, a list of preferred fields and a realistic budget to a [counselling enquiry](/en/contact). Reviewing those together makes it easier to decide which institutions to contact before you pay an application or reservation fee.",
+            "If you already have an offer, bring the complete conditions and any payment request. The useful comparison is what it costs for you to reach enrolment and how the credentials lead to your next educational or professional step. Confirm the current offer directly with the institution at each decision point."
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "Is Turkey good for studying?",
+          "Türkiye can suit international students who find a suitable programme, can meet its language requirements and have a realistic budget. Compare the teaching language, curriculum, university admission notice, city costs and recognition in the country where you plan to work before putting a programme on your shortlist."
+        ],
+        [
+          "Is studying in Turkey worth it?",
+          "The value depends on the course, the total cost through graduation and what you can do with the qualification. Compare tuition, any preparation year, accommodation, renewal conditions on scholarships and professional recognition for your field. Use the same intake and degree level for each comparison."
+        ],
+        [
+          "Which course is best to study in Turkey?",
+          "Choose the field that fits your prior studies, strengths and intended career. Compare modules and accreditation for engineering, placements and licensing for healthcare, and internships and language requirements for business. Read the department curriculum for each shortlist entry."
+        ],
+        [
+          "What is the best subject to study in Turkey?",
+          "Start with a subject you can connect to a specific career or graduate pathway. Review the curriculum and teaching language, confirm the admission evidence, and ask how graduates qualify for work or further study in your destination. Then compare the cost across programmes in that field."
+        ]
+      ],
+      "links": [
+        [
+          "Apply from Pakistan",
+          "/study-in-turkey-from-pakistan/"
+        ],
+        [
+          "Compare published tuition",
+          "/cheapest-universities-in-turkey/"
+        ],
+        [
+          "Student visa and acceptance letter",
+          "/en/student-visa-and-acceptance-letter/"
+        ],
+        [
+          "Browse programmes",
+          "/en/programs"
+        ]
+      ],
+      "previewPath": "/en/study-in-turkey-2027-preview/"
+    },
+    {
+      "path": "/study-in-turkey-from-pakistan/",
+      "template": "Country guide",
+      "title": "Study in Turkey for Pakistani Students | 2027 Guide",
+      "heading": "Study in Turkey for Pakistani Students (2027 Guide)",
+      "description": "A guide for students in Pakistan on Turkish admissions, SSC or HSSC documents, IBCC attestation, HEC recognition, visas and tuition in PKR.",
+      "answer": "Pakistani students applying to Türkiye should check which school qualifications and exams each programme accepts, prepare their SSC and HSSC records or equivalent credentials, and confirm any attestation and equivalence requirements. Compare tuition in its original currency and in PKR. After an offer, follow the Turkish mission’s current education-visa checklist.",
+      "sources": {
+        "ibcc": [
+          "IBCC Pakistan · attestation requirements",
+          "https://ibcc.edu.pk/attestation/requirements-for-attestation/"
+        ],
+        "ibccEquivalence": [
+          "IBCC Pakistan · qualification equivalence FAQs",
+          "https://ibcc.edu.pk/faqs/equivalence-faqs/"
+        ],
+        "hec": [
+          "Higher Education Commission Pakistan · foreign degree equivalence",
+          "https://www.hec.gov.pk/english/services/students/DES/Pages/Procedure/Procedure-foreign.aspx"
+        ],
+        "pmdc": [
+          "Pakistan Medical and Dental Council · public notices",
+          "https://www.pmdc.pk/home/PublicAnnouncement"
+        ],
+        "embassy": [
+          "Turkish Embassy in Islamabad · official consular announcements",
+          "https://islamabad-emb.mfa.gov.tr/Mission/Index"
+        ],
+        "visa": [
+          "Republic of Türkiye Ministry of Foreign Affairs · education visas",
+          "https://www.mfa.gov.tr/visa-information-for-foreigners.en.mfa"
+        ],
+        "sbp": [
+          "State Bank of Pakistan · indicative rates, 8 December 2026",
+          "https://www.sbp.org.pk/assets/document/weighted-average-customer-exchange-rates-08-Decemeber-2026.pdf"
+        ],
+        "baskent": [
+          "Başkent University · 2026–27 international tuition schedule",
+          "https://international.baskent.edu.tr/kw/menu_icerik.php?birim=745&birimid=226072&dil=EN&menu_id=5"
+        ],
+        "scholarships": [
+          "Türkiye Scholarships · programme eligibility",
+          "https://turkiyeburslari.gov.tr/scholarshipsprograms"
+        ],
+        "bakircay": [
+          "İzmir Bakırçay University · 2026–27 admissions and diploma equivalence example",
+          "https://uop.bakircay.edu.tr/Yuklenenler/2026_2027_International_Student_%20-%20Copy%201.pdf#page=8"
+        ]
+      },
+      "factTable": {
+        "caption": "A checklist for applications from Pakistan",
+        "headers": [
+          "When",
+          "What to prepare",
+          "Who can confirm it"
+        ],
+        "rows": [
+          [
+            "Shortlisting",
+            "SSC and HSSC or equivalent records, degree, teaching language and intake",
+            "University admissions and the [programme catalogue](/en/programs)"
+          ],
+          [
+            "Before submitting",
+            "Board verification and IBCC attestation if requested",
+            "[IBCC](source:ibcc)"
+          ],
+          [
+            "Before registration",
+            "Turkish high-school diploma equivalence where applicable",
+            "University admissions and the issuing Turkish education authority"
+          ],
+          [
+            "Before accepting a regulated degree",
+            "Recognition of the institution, programme and professional pathway",
+            "[HEC](source:hec) and [PM&DC](source:pmdc) for medicine or dentistry"
+          ],
+          [
+            "After the offer",
+            "Education visa route, appointment and document checklist",
+            "[Turkish Embassy in Islamabad](source:embassy)"
+          ],
+          [
+            "Before paying",
+            "Written tuition amount, currency, period, payment and refund terms",
+            "University invoice and [SBP exchange-rate reference](source:sbp)"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Why consider Türkiye from Pakistan?",
+          "p": [
+            "Start with your intended degree and where you want to use it after graduation. English-taught programmes can suit students who meet the stated language requirements. For medicine and dentistry, confirm recognition and any registration requirements directly with PM&DC before accepting. For other degrees, check the HEC recognition and equivalence process when it matters for your plans. [HEC foreign degrees](source:hec) · [PM&DC public notices](source:pmdc)",
+            "Compare the course and the campus together. A parent looking at a tuition quote in USD also needs to know where the student will live, how they will reach campus and when the first and second payments fall. Ask the university for the complete registration calendar before planning travel. Use the [general study guide](/en/study-in-turkey-2027-preview/) for a comparison of admission, costs and scholarships."
+          ]
+        },
+        {
+          "heading": "Which admission documents should Pakistani students prepare?",
+          "p": [
+            "For a school-leaver application, have the passport, Secondary School Certificate or Matric documents, Higher Secondary School Certificate or Intermediate records and detailed marks ready. If you studied through another qualification system, ask which evidence of completed secondary education your Turkish institution accepts. IBCC publishes separate guidance on equivalence for foreign qualifications in Pakistan. [IBCC equivalence FAQs](source:ibccEquivalence)",
+            "Check whether your university will consider an application before final results are available. Ask it to name any provisional documents it accepts and the date when final records are due. Keep the same spelling and date of birth throughout your file. For master’s study, use the bachelor’s degree and transcript requested by the department, plus any programme-specific academic or language evidence.",
+            "If your institution asks for IBCC attestation of SSC or HSSC documents, check the issuing board’s verification process first. IBCC’s requirements say documents from the boards need prior verification. Ask the Turkish university whether it wants this at application or at enrolment and which documents need a certified translation. [IBCC attestation requirements](source:ibcc)"
+          ]
+        },
+        {
+          "heading": "How do IBCC, Turkish denklik and HEC equivalence differ?",
+          "p": [
+            "IBCC’s school-level attestation concerns verification of Pakistani school credentials. Turkish high-school diploma equivalence can be part of the university’s registration process. At İzmir Bakırçay University, the published 2026–27 additional intake guidance explains when candidates without the certificate may apply and what they must later submit. Ask your own institution what applies to your published intake. [Admission guide example](source:bakircay)",
+            "HEC’s foreign-degree equivalence concerns how a completed higher education credential is assessed in Pakistan. If you plan to return after graduation, check the institution and degree level early. For professional programmes, also check the relevant regulator’s recognition process. Keep the exact qualification name, campus and mode of study from your offer. [HEC procedure](source:hec) · [PM&DC notices](source:pmdc)"
+          ]
+        },
+        {
+          "heading": "How do I apply for an education visa from Pakistan?",
+          "steps": [
+            [
+              "Obtain the university’s admission document",
+              "Ask which letter you will receive after meeting the programme’s conditions. Check the programme, campus, intended intake and your passport spelling."
+            ],
+            [
+              "Find the guidance for your place of residence",
+              "Start with the Turkish Embassy in Islamabad’s current consular information and follow the official instructions for your location. Confirm the correct appointment channel before paying or uploading personal documents."
+            ],
+            [
+              "Assemble the checklist for your case",
+              "Use the education-visa instructions to confirm the papers, copies, booking and payment method. Check any finance, accommodation or sponsor evidence the instructions request."
+            ],
+            [
+              "Track the decision and plan arrival",
+              "Keep your reference and official receipt. Once you know the outcome, contact the international office about registration and the student residence procedure."
+            ]
+          ],
+          "p": [
+            "A study visa is processed through the education route. The Turkish Foreign Affairs Ministry describes e-Visas for tourism or commerce. Route, appointments and document requests can change, so use the current instructions rather than copying another applicant’s checklist. [Turkish Embassy in Islamabad](source:embassy) · [Foreign Affairs Ministry](source:visa)"
+          ]
+        },
+        {
+          "heading": "How much should a family budget in Pakistani rupees?",
+          "p": [
+            "Start with the university’s price in its billing currency. The figures below show two undergraduate tuition examples from Başkent’s published 2026–27 schedule. The PKR column uses the State Bank of Pakistan’s indicative USD selling rate of PKR 276.4544 per USD on 8 December 2026, rounded to the nearest rupee. These figures cover annual tuition. Confirm the current offer and ask your bank for its rate and fees before transferring. [University fee schedule](source:baskent) · [SBP rate source](source:sbp)"
+          ],
+          "table": {
+            "caption": "Published annual tuition and dated PKR illustration",
+            "headers": [
+              "Başkent programme",
+              "2026–27 annual fee",
+              "PKR at 8 December 2026 rate"
+            ],
+            "rows": [
+              [
+                "English Language Teaching",
+                "USD 6,000",
+                "PKR 1,658,726"
+              ],
+              [
+                "Business, English",
+                "USD 8,000",
+                "PKR 2,211,635"
+              ]
+            ]
+          },
+          "after": [
+            "Add rent or dormitory, a deposit, meals, local transport, insurance, documents and travel separately. If a parent is paying, agree which costs fall before departure and how to document payments if the education-visa checklist asks for that evidence. If the university invoice is in TRY, obtain the applicable bank conversion for that currency.",
+            "Ask whether a reservation payment will be credited to tuition and which amount can be refunded or carried forward if your intake changes. Keep the written policy and invoice together. The [low-tuition comparison](/cheapest-universities-in-turkey/) explains how to compare figures quoted per term and per year."
+          ]
+        },
+        {
+          "heading": "Can Pakistani students apply for scholarships?",
+          "p": [
+            "Pakistani candidates can check the Türkiye Scholarships eligibility criteria for their intended level and apply during the published application window if eligible. Prepare the requested evidence early. Compare the official award coverage with your remaining costs in PKR, including any costs the award lists separately. [Türkiye Scholarships criteria](source:scholarships)",
+            "Ask universities how they assess internal scholarships. Get the amount and renewal terms in the offer, and check whether the award covers language preparation or only the degree. If you have a fee waiver, ask which items still need separate payments, and set a budget for the whole study period."
+          ]
+        },
+        {
+          "heading": "What should I check before spending on the application?",
+          "p": [
+            "Keep one record with the programme title, degree level, language, campus, dates and responsible university office. Check recognition before investing in a regulated degree. Reply through the official application channel if an admissions officer requests a different document or if the name on your acceptance letter needs correction.",
+            "Bring your marks, intended field and preferred city to a [counselling enquiry](/en/contact) if you want help comparing options. Use your own current fee quote and document requirements when making a final decision. See the [offer and visa guide](/en/student-visa-and-acceptance-letter/) for the checks between admission and arrival."
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "How much does it cost to study in Turkey for Pakistani students?",
+          "Tuition depends on the university, programme and intake. Başkent’s 2026–27 English Business programme lists USD 8,000 per year, about PKR 2,211,635 at the State Bank of Pakistan’s indicative USD selling rate on 8 December 2026. Add accommodation, insurance, food, travel, preparation and bank charges."
+        ],
+        [
+          "Can a Pakistani student get a study visa for Turkey?",
+          "Yes, eligible students can apply through the Turkish education-visa process. Start with the correct university admission letter, use the Turkish mission’s current instructions for your location, prepare the requested documents and track the decision through the official channel."
+        ],
+        [
+          "Is Turkey good for Pakistani students?",
+          "It can suit Pakistani students who find a programme that fits their budget, language and career goals. Check the exact degree, tuition, campus and admission route. Before choosing medicine or dentistry, check current recognition and registration rules with PM&DC."
+        ],
+        [
+          "How to study in Turkey for free from Pakistan?",
+          "Check the published Türkiye Scholarships eligibility and apply during the current call if you qualify. Compare its award terms with university tuition waivers. Confirm in writing whether accommodation, meals, travel and preparation are covered so you can budget for any remaining costs."
+        ]
+      ],
+      "links": [
+        [
+          "Study in Türkiye · general guide",
+          "/en/study-in-turkey-2027-preview/"
+        ],
+        [
+          "Compare tuition examples",
+          "/cheapest-universities-in-turkey/"
+        ],
+        [
+          "Student visa and acceptance letter",
+          "/en/student-visa-and-acceptance-letter/"
+        ],
+        [
+          "Browse programmes",
+          "/en/programs"
+        ]
+      ]
+    },
+    {
+      "path": "/cheapest-universities-in-turkey/",
+      "template": "Tuition comparison",
+      "title": "Cheapest Universities in Turkey | Compare Tuition Fees",
+      "heading": "Cheapest Universities in Turkey for International Students",
+      "description": "Compare verified tuition examples from Turkish public and foundation universities. See the academic year, per-term and annual fees, and extra costs.",
+      "answer": "To find a low-cost university in Türkiye, compare published tuition for the same degree level, language and academic year. Some universities quote tuition per semester and others per year. Check whether a preparation year, deposit or language fee adds to the price, then compare your total budget for studying in each city.",
+      "sources": {
+        "bakircay": [
+          "İzmir Bakırçay University · 2026–27 tuition by semester",
+          "https://uop.bakircay.edu.tr/Yuklenenler/2026_2027_International_Student_%20-%20Copy%201.pdf#page=8"
+        ],
+        "asbu": [
+          "Social Sciences University of Ankara · 2026–27 undergraduate fees",
+          "https://uo.asbu.edu.tr/en/tuition-fees-0"
+        ],
+        "baskent": [
+          "Başkent University · 2026–27 international tuition and quotas",
+          "https://international.baskent.edu.tr/kw/menu_icerik.php?birim=745&birimid=226072&dil=EN&menu_id=5"
+        ],
+        "beykent": [
+          "Beykent University · 2026–27 tuition and preparation calculator",
+          "https://www.beykent.edu.tr/en/exchange/international-students/application-and-registration/international-student-tuition-calculator"
+        ],
+        "scholarships": [
+          "Türkiye Scholarships · full-time scholarship coverage",
+          "https://turkiyeburslari.gov.tr/fulltimeprograms"
+        ],
+        "karabuk": [
+          "Karabük University · international tuition schedules",
+          "https://iso.karabuk.edu.tr/icerikGoster.aspx?BA=en&K=D&id=8261"
+        ]
+      },
+      "factTable": {
+        "caption": "Selected published undergraduate tuition examples for 2026–27",
+        "headers": [
+          "University and programme",
+          "Institution type",
+          "Published fee",
+          "What to budget"
+        ],
+        "rows": [
+          [
+            "[İzmir Bakırçay · Sociology](source:bakircay)",
+            "Public",
+            "TRY 22,873.50 per semester",
+            "TRY 45,747 for the two published semesters"
+          ],
+          [
+            "[İzmir Bakırçay · Computer Engineering](source:bakircay)",
+            "Public",
+            "TRY 34,054.50 per semester",
+            "TRY 68,109 for the two published semesters"
+          ],
+          [
+            "[ASBU · Sociology, English](source:asbu)",
+            "Public",
+            "TRY 35,000 per semester",
+            "Confirm the number of instalments in your offer"
+          ],
+          [
+            "[ASBU · Economics, English](source:asbu)",
+            "Public",
+            "TRY 40,000 per semester",
+            "Confirm the number of instalments in your offer"
+          ],
+          [
+            "[Başkent · English Language Teaching](source:baskent)",
+            "Foundation",
+            "USD 6,000 per academic year",
+            "Check any separate preparation and registration charges"
+          ],
+          [
+            "[Başkent · Business, English](source:baskent)",
+            "Foundation",
+            "USD 8,000 per academic year",
+            "Check any separate preparation and registration charges"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Which public universities should I compare?",
+          "p": [
+            "The fee table gives examples with named programmes and a published academic year. Start with programmes that you would actually study. A lower sociology fee tells you little about what the same institution charges for engineering or whether you meet the engineering intake requirements. Each tuition figure above links to the institution’s official list.",
+            "At İzmir Bakırçay University the two published semester charges for Sociology add up to TRY 45,747 for 2026–27. The two Computer Engineering charges add up to TRY 68,109 for the same year. The ASBU flyer lists charges per semester. Ask for the full-year schedule before comparing it with an annual quote. [İzmir Bakırçay fee table](source:bakircay) · [ASBU fee schedule](source:asbu)",
+            "Extend your shortlist by checking the current international tuition and admissions notices at institutions that offer your programme. Karabük University, for example, has a dedicated international tuition page. Find the line for your exact subject and entry year, and record whether the figure includes both semesters before adding it to the comparison. [Karabük international tuition](source:karabuk)"
+          ]
+        },
+        {
+          "heading": "Which foundation universities should I compare?",
+          "p": [
+            "Compare the actual programme fee with the final amount after any written award. The Başkent schedule shows USD 6,000 a year for English Language Teaching and USD 8,000 for Business in English for 2026–27. These are transparent comparison points. A different field, award or institution may give you a different result. [Başkent tuition](source:baskent)",
+            "Beykent’s official calculator distinguishes annual fees for associate and bachelor’s degrees from its whole-programme billing for graduate programmes. It also provides preparation fee information. If two offers quote different units, first convert them to the same study period, then compare what you would pay through graduation. [Beykent fee calculator](source:beykent)",
+            "Get the programme, academic year, campus, teaching language and scholarship in writing. Clarify whether a reduced rate applies for each year, only to paying by a certain deadline, or only to tuition. Compare any minimum achievement condition for keeping the award. A full-price option with short commuting and confirmed housing can cost less overall than an award with expensive housing."
+          ]
+        },
+        {
+          "heading": "How should I compare fees quoted in different currencies?",
+          "p": [
+            "Keep the original currencies. In one column, record the university’s fee as published. In another, calculate the amount due within the academic year using the stated number of payments. If you convert it into your home currency, include the exchange-rate date and method. Update your conversion near the payment date, because the amount your bank charges will change.",
+            "Decide whether the important comparison is what you must pay before arrival, what you will spend in a full year, or what you will pay through graduation. Keep each figure visible. A small initial deposit can still be attached to a larger invoice. A whole-programme postgraduate fee and a per-semester undergraduate fee describe very different commitments.",
+            "For families paying from Pakistan, see the [Pakistan guide](/study-in-turkey-from-pakistan/) for a dated PKR example. For the broader application sequence, see the [Study in Türkiye guide](/en/study-in-turkey-2027-preview/)."
+          ]
+        },
+        {
+          "heading": "What expenses can change the lowest-cost option?",
+          "p": [
+            "The tuition table covers academic fees as reported by each institution. Create separate lines for a document translation, the optional or required preparation year, application charges, an enrolment deposit, insurance, accommodation, travel and daily expenses. Ask which fees are due together, which are attributable to the programme, and which appear only at arrival.",
+            "Budget for the correct campus. Look up actual housing near the teaching location and include a typical journey to classes. If you find two realistic rents, use a lower and a higher budget to see whether your shortlist changes. Set aside time for registration and consider whether you need temporary accommodation before a dormitory or tenancy starts.",
+            "Check the refund policy before paying. Record what happens if an intake changes, an offer remains conditional, a visa is delayed or you choose to withdraw. Ask who receives the money and which official invoice to use. Save the acknowledgement and payment confirmation for later registration."
+          ]
+        },
+        {
+          "heading": "How do scholarships change the comparison?",
+          "p": [
+            "An award can lower the net cost of tuition, and some programmes cover additional items. Türkiye Scholarships lists the coverage of its full-time programme. Request the detailed award letter when considering a university scholarship. Record the amount after the award, its duration and the conditions for renewal. [Türkiye Scholarships coverage](source:scholarships)",
+            "If your award is conditional, calculate what you would pay if the condition is satisfied and what the full fee would be if it is not. A scholarship written as a percentage should be applied to the amount stated in the offer. Keep living costs outside that calculation unless the written award covers them.",
+            "For your final shortlist, check programme fit and eligibility first. Use the [programme catalogue](/en/programs) to compare courses by language and level. If you need help building a short list, [contact Find And Study](/en/contact) with the programmes, your academic records, preferred intake and budget."
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "Which private university has the lowest fees?",
+          "The lowest foundation-university fee depends on the programme, intake, teaching language and scholarship. Among the fee examples on this page, Başkent lists English Language Teaching at USD 6,000 per academic year in 2026–27. Check official offers for the same degree and compare the written net fee across your options."
+        ],
+        [
+          "What are the cheapest universities in Turkey for international students?",
+          "Start with documented fees for the same subject and intake. The 2026–27 examples here include Sociology at İzmir Bakırçay University at TRY 45,747 for the two published semesters, and English Sociology at ASBU at TRY 35,000 per semester. Compare the full-year fee and city budget before choosing."
+        ]
+      ],
+      "links": [
+        [
+          "Study in Türkiye · full guide",
+          "/en/study-in-turkey-2027-preview/"
+        ],
+        [
+          "Budget in PKR",
+          "/study-in-turkey-from-pakistan/"
+        ],
+        [
+          "Browse programmes",
+          "/en/programs"
+        ],
+        [
+          "Student visa and acceptance letter",
+          "/en/student-visa-and-acceptance-letter/"
+        ]
+      ]
+    }
+  ]
+}
