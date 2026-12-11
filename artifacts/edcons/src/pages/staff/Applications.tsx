@@ -1474,9 +1474,11 @@ function AddApplicationModal({ open, onClose, onSuccess, defaultStage }: { open:
         <DialogHeader><DialogTitle className="text-xl font-display">{translateUi(uiLanguage, "New Application")}</DialogTitle></DialogHeader>
         <div className="space-y-5 py-2">
           <div className="space-y-2">
-            <Label className="font-semibold flex items-center gap-1.5"><User className="w-4 h-4 text-primary" /> {translateUi(uiLanguage, "Student")} <span className="text-destructive">*</span></Label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label className="font-semibold flex items-center gap-1.5"><User className="w-4 h-4 text-primary" /> {translateUi(uiLanguage, "Student")} <span className="text-destructive">*</span></Label>
+              <ApplicationStudentIntakeButton onCreated={setSelectedStudent} />
+            </div>
             <StudentSearchInput value={selectedStudent} onChange={setSelectedStudent} />
-            <ApplicationStudentIntakeButton onCreated={setSelectedStudent} />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
