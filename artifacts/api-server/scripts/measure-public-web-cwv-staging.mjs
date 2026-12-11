@@ -173,6 +173,15 @@ try {
           longTasks: state.longTasks,
           tbtMs: state.longTasks.reduce((total, entry) => total + Math.max(0, entry.duration - 50), 0),
           ttfbMs: navigation?.responseStart || 0,
+          documentTiming: navigation ? {
+            protocol: navigation.nextHopProtocol,
+            preDnsMs: Math.max(0, navigation.domainLookupStart - navigation.fetchStart),
+            dnsMs: navigation.domainLookupEnd - navigation.domainLookupStart,
+            connectMs: navigation.connectEnd - navigation.connectStart,
+            requestToFirstByteMs: navigation.responseStart - navigation.requestStart,
+            originRenderMs: navigation.serverTiming.find(entry =>
+              entry.name === "archive-render" || entry.name === "public-render")?.duration ?? null,
+          } : null,
           transferredBytes: performance.getEntriesByType("resource")
             .reduce((total, entry) => total + (entry.transferSize || 0), 0),
           slowResources: performance.getEntriesByType("resource")
@@ -211,6 +220,8 @@ try {
         })),
         tbtMs: round(metrics.tbtMs),
         ttfbMs: round(metrics.ttfbMs),
+        releaseId: response.headers()["x-release-id"] ?? null,
+        documentTiming: metrics.documentTiming,
         transferredBytes: Math.round(metrics.transferredBytes),
         slowResources: metrics.slowResources.map((resource) => ({
           name: resource.name,

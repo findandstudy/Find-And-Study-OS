@@ -1,9 +1,10 @@
 import { lazy, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { ArrowUpRight } from "lucide-react";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { Button } from "@/components/ui/button";
 import { sanitizePublicHtmlContent } from "@/lib/publicHtmlSanitizer";
-import type { ImportedPublicPage as Page } from "@/lib/website/importedPublicPage";
+import { readImportedReadingSlots, type ImportedPublicPage as Page } from "@/lib/website/importedPublicPage";
 import { PublicPageHeader } from "./PublicPageHeader";
 import { ImportedPageSeo } from "./ImportedPageSeo";
 import { ImportedPriorityArticle } from "./ImportedPriorityArticle";
@@ -20,6 +21,7 @@ const ImportedPageDirectory = lazy(() => import("./ImportedPageDirectory"));
 
 export default function ImportedPublicPage({ page }: { page: Page }) {
   const { kind, heading, description, cover, action } = page;
+  const readingSlots = page.priorityArticle ? readImportedReadingSlots() : null;
 
   useEffect(() => {
     try {
@@ -44,7 +46,7 @@ export default function ImportedPublicPage({ page }: { page: Page }) {
       ? <div className="imported-programme-evidence" dangerouslySetInnerHTML={{ __html: sanitizePublicHtmlContent(page.programmeEvidenceHtml) }} />
       : undefined} />;
   } else if (page.priorityArticle) {
-    content = <ImportedPriorityArticle page={page} reading={page.priorityArticle} />;
+    content = <ImportedPriorityArticle page={page} reading={page.priorityArticle} worksheetSlot={readingSlots?.worksheet} />;
   } else if (kind === "guide" || kind === "blog") {
     content = <GuideArticle article={{
       title: heading, excerpt: description, body: page.contentHtml, imageUrl: cover?.src, imageAlt: cover?.alt, readTime: null,
@@ -71,9 +73,9 @@ export default function ImportedPublicPage({ page }: { page: Page }) {
   }
 
   return (
-    <PublicLayout pageLanguages={page.alternates} pageLanguage={page.locale}>
+    <PublicLayout pageLanguages={page.alternates} pageLanguage={page.locale} slots={readingSlots ?? undefined}>
       {content}
-      <ImportedPageSeo page={page} />
+      {readingSlots ? createPortal(<ImportedPageSeo page={page} />, readingSlots.seo) : <ImportedPageSeo page={page} />}
     </PublicLayout>
   );
 }

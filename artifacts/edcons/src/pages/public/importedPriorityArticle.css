@@ -7,6 +7,15 @@
   --priority-shadow: 0 12px 36px rgb(18 42 77 / 6%);
 }
 
+[data-imported-reading-header],
+[data-imported-reading-footer] {
+  display: contents;
+}
+
+[data-imported-reading-header]:has(.public-site-header) [data-imported-reading-placeholder] {
+  display: none;
+}
+
 .priority-article .public-page-header {
   min-height: 235px;
   padding: 46px 24px 52px !important;
@@ -250,6 +259,10 @@
 }
 
 @media (max-width: 767px) {
+  [data-imported-reading-layout] .priority-article .public-page-header {
+    background-image: linear-gradient(#101828a6, #101828a6), url("/images/about-reference/page-banner-reading-v1.webp");
+  }
+
   .priority-article .public-page-header {
     min-height: 180px;
     padding: 30px 18px 36px !important;

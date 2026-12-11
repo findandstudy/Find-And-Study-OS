@@ -3,6 +3,15 @@ import { isValidLanguage, type Language } from "@/lib/i18n/index";
 export type ImportedPageLanguage = Language | "az";
 export type ImportedPageLanguages = Partial<Record<ImportedPageLanguage, string>>;
 
+export function readImportedReadingSlots() {
+  const root = document.querySelector<HTMLElement>("#root[data-imported-reading-layout]");
+  const header = root?.querySelector<HTMLElement>("[data-imported-reading-header]");
+  const footer = root?.querySelector<HTMLElement>("[data-imported-reading-footer]");
+  const worksheet = root?.querySelector<HTMLElement>("[data-imported-reading-worksheet]");
+  const seo = root?.querySelector<HTMLElement>("[data-imported-reading-seo]");
+  return header && footer && worksheet && seo ? { header, footer, worksheet, seo } : null;
+}
+
 const archivedKinds = ["university", "program", "destination", "city", "blog", "blog-index", "guide", "service", "page"] as const;
 type ArchivedKind = (typeof archivedKinds)[number];
 const seoIssueCodes = [

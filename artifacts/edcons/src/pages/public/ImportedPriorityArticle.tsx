@@ -1,6 +1,7 @@
 import { blogReadingLabels, blogReadingTools } from "@workspace/api-zod";
 import { ArrowUpRight, ChevronDown, FileDown, ListTree } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/hooks/use-i18n";
 import { sanitizePublicHtmlContent } from "@/lib/publicHtmlSanitizer";
@@ -15,10 +16,28 @@ const serviceLabels: Record<string, string> = {
   ru: "Другие услуги",
 };
 
-export function ImportedPriorityArticle({ page, reading }: { page: ImportedPublicPage; reading: ImportedArticleReading }) {
+export function ImportedPriorityArticle({ page, reading, worksheetSlot }: {
+  page: ImportedPublicPage; reading: ImportedArticleReading; worksheetSlot?: HTMLElement;
+}) {
   const { t, localePath } = useI18n();
   const { action, cover, heading } = page;
   const [failedCover, setFailedCover] = useState<string>();
+  useEffect(() => {
+    const grid = worksheetSlot?.closest<HTMLElement>(".priority-article-grid");
+    const image = grid?.querySelector<HTMLImageElement>(".priority-article-cover img");
+    if (!grid || !image) return;
+    const hideCover = () => {
+      const rail = image.closest("aside");
+      image.closest("figure")?.remove();
+      if (rail && !rail.querySelector("details")) {
+        rail.remove();
+        grid.dataset.rail = "false";
+      }
+    };
+    if (image.complete && !image.naturalWidth) hideCover();
+    image.addEventListener("error", hideCover, { once: true });
+    return () => image.removeEventListener("error", hideCover);
+  }, [worksheetSlot]);
   const isGuide = page.kind === "guide" || page.kind === "blog";
   const blog = page.locale === "az" ? "Bloq" : t("nav.blog");
   const blogPath = page.articleDirectory ?? localePath("/blog");
@@ -29,10 +48,20 @@ export function ImportedPriorityArticle({ page, reading }: { page: ImportedPubli
   const displayCover = cover && failedCover !== cover.src ? cover : undefined;
   const hasRail = Boolean(displayCover || outline.length);
   const services = serviceLabels[page.locale] ?? serviceLabels.en;
+  const worksheet = isGuide && csv ? (
+    <Button className="mt-6 rounded-full" asChild variant="outline">
+      <a href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`} download="guide-worksheet.csv">
+        <FileDown aria-hidden="true" className="size-4" />
+        {page.locale === "az" ? "İş vərəqini endirin (CSV)" : labels.download}
+      </a>
+    </Button>
+  ) : null;
+
+  if (worksheetSlot) return createPortal(worksheet, worksheetSlot);
 
   return (
     <div className="priority-article">
-      <PublicPageHeader title={heading} parents={isGuide ? [{ title: blog, url: blogPath }] : []} />
+      <PublicPageHeader title={heading} backgroundImage={null} parents={isGuide ? [{ title: blog, url: blogPath }] : []} />
       <div className="priority-article-grid" data-rail={hasRail}>
         <div className="priority-article-intro">
           {reading.intro && <p>{reading.intro}</p>}
@@ -63,12 +92,7 @@ export function ImportedPriorityArticle({ page, reading }: { page: ImportedPubli
         <article className="priority-article-content">
           <div className="guide-html prose prose-slate max-w-none break-words dark:prose-invert"
             dangerouslySetInnerHTML={{ __html: body }} />
-          {isGuide && csv && <Button className="mt-6 rounded-full" asChild variant="outline">
-            <a href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`} download="guide-worksheet.csv">
-              <FileDown aria-hidden="true" className="size-4" />
-              {page.locale === "az" ? "İş vərəqini endirin (CSV)" : labels.download}
-            </a>
-          </Button>}
+          {worksheet}
         </article>
         {related.length > 0 && <nav className="priority-article-related" aria-label={services}>
           <h2>{services}</h2>

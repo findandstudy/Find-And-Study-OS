@@ -155,13 +155,17 @@ export function createLegacyPublicSite(options: {
       return;
     }
     if (themed && route.kind === "page") {
+      const startedAt = performance.now();
       void readFile(route.file, "utf8").then((html) => {
         if (!html.includes('id="staging-imported-page"') || !html.includes('nonce="__FAS_LEGACY_PAGE_NONCE__"')) {
           throw new Error("invalid themed staging page");
         }
         const nonce = randomBytes(18).toString("base64");
-        res.set("Content-Security-Policy", publicCatalogCsp(nonce)).type(route.type)
-          .send(html.replaceAll("__FAS_LEGACY_PAGE_NONCE__", nonce));
+        const document = html.replaceAll("__FAS_LEGACY_PAGE_NONCE__", nonce);
+        res.set({
+          "Content-Security-Policy": publicCatalogCsp(nonce),
+          "Server-Timing": `archive-render;dur=${(performance.now() - startedAt).toFixed(1)}`,
+        }).type(route.type).send(document);
       }).catch((error) => {
         if (!res.headersSent) res.status(503).type("text/plain").send("Content temporarily unavailable");
         else if (!res.writableEnded) next(error);

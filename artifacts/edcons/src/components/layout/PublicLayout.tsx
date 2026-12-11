@@ -1,5 +1,6 @@
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { ReactNode, useState, useRef, useEffect, startTransition } from "react";
+import { createPortal } from "react-dom";
 import { Link, useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@/hooks/use-i18n";
@@ -20,10 +21,11 @@ function languageOption(code: ImportedPageLanguage) {
     : { nativeName: LANGUAGE_META[code].nativeName, country: LANGUAGE_COUNTRY_CODES[code] };
 }
 
-export function PublicLayout({ children, pageLanguages, pageLanguage }: {
+export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
   children: ReactNode;
   pageLanguages?: ImportedPageLanguages;
   pageLanguage?: ImportedPageLanguage;
+  slots?: { header: HTMLElement; footer: HTMLElement };
 }) {
   const { lang: uiLanguage } = useUiLanguage();
   const { t, lang, setLang, localePath, isRTL } = useI18n();
@@ -123,8 +125,8 @@ export function PublicLayout({ children, pageLanguages, pageLanguage }: {
     }
   }
 
-  return (
-    <div className="min-h-screen flex flex-col font-sans" dir={isRTL ? "rtl" : "ltr"}>
+  const header = (
+    <>
       {switchingTo ? (
         <div className="public-language-transition" role="status" aria-live="polite" aria-label={t("common.loading")}>
           <div className="public-language-transition-pill">
@@ -288,11 +290,10 @@ export function PublicLayout({ children, pageLanguages, pageLanguage }: {
           </div>
         )}
       </header>
-
-      <main id="main-content" className="flex-1">
-        {children}
-      </main>
-
+    </>
+  );
+  const footer = (
+    <>
       <footer className="bg-foreground text-white/70 py-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-12">
@@ -409,6 +410,18 @@ export function PublicLayout({ children, pageLanguages, pageLanguage }: {
         </div>
       </footer>
       <CookieBanner />
+    </>
+  );
+
+  if (slots) return <>{createPortal(header, slots.header)}{children}{createPortal(footer, slots.footer)}</>;
+
+  return (
+    <div className="min-h-screen flex flex-col font-sans" dir={isRTL ? "rtl" : "ltr"}>
+      {header}
+      <main id="main-content" className="flex-1">
+        {children}
+      </main>
+      {footer}
     </div>
   );
 }

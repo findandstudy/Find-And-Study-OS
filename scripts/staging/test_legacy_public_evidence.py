@@ -3,6 +3,7 @@
 from datetime import date
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -11,6 +12,7 @@ from lxml import html
 from legacy_public_evidence import (
     ProgrammeSources, STAGING, enrich_document, official_url, programme_params, read_reviews, tuition_text,
 )
+from legacy_site_theme import PAGE_BANNER, READING_BANNER, apply_reading_layout
 
 
 def document(path, body):
@@ -28,6 +30,48 @@ def schema(root):
 
 
 class PublicEvidenceTest(unittest.TestCase):
+    def test_priority_reading_layout_keeps_the_article_and_redirectable_links(self):
+        root = html.document_fromstring("""
+          <html><head>
+            <link rel="canonical" href="https://staging.findandstudy.com/en/visa/">
+            <meta name="robots" content="noindex, nofollow, noarchive">
+            <link rel="stylesheet" href="/assets/site-a.css">
+            <link rel="modulepreload" href="/assets/vendor-b.js">
+            <script type="module" src="/assets/index-a.js"></script>
+          </head><body><div id="root"><main id="main-content">
+            <div class="priority-article">
+              <section class="public-page-header"><h1>Student visa</h1></section>
+              <details open><summary>On this page</summary><a href="#steps">Steps</a></details>
+              <article class="priority-article-content"><div data-imported-content>
+                <h2 id="steps">Steps</h2><p><a href="/en/programs">Explore programs</a></p>
+              </div></article>
+            </div>
+          </main></div></body></html>
+        """)
+        original_article = html.tostring(root.xpath('//*[@data-imported-content]')[0])
+        original_head = root.xpath('//link[@rel="canonical"]/@href | //meta[@name="robots"]/@content')
+        with TemporaryDirectory() as tmp:
+            dist = Path(tmp)
+            banner = dist / READING_BANNER[1:]
+            banner.parent.mkdir(parents=True)
+            banner.touch()
+            critical = dist / "i18n-critical"
+            critical.mkdir()
+            (critical / "en.json").write_text(json.dumps({"nav": {"home": "Home", "blog": "Blog"}}), encoding="utf-8")
+            page = {"kind": "guide", "locale": "en", "priorityArticle": {"intro": "Student visa"}}
+            self.assertTrue(apply_reading_layout(root, page, dist))
+            self.assertTrue(apply_reading_layout(root, page, dist))
+
+        self.assertEqual(html.tostring(root.xpath('//*[@data-imported-content]')[0]), original_article)
+        self.assertEqual(root.xpath('//link[@rel="canonical"]/@href | //meta[@name="robots"]/@content'), original_head)
+        self.assertEqual(root.xpath("//main//h1/text()"), ["Student visa"])
+        self.assertEqual(root.xpath('//details[@open]/a/@href'), ["#steps"])
+        self.assertEqual(root.xpath('//head/link[@rel="preload"]/@href'), [READING_BANNER, PAGE_BANNER])
+        self.assertEqual(root.xpath('//head/script[@type="module"]/@fetchpriority'), ["low"])
+        self.assertFalse(root.xpath('//head/link[@rel="modulepreload"]'))
+        for slot in ("header", "footer", "worksheet", "seo", "breadcrumbs"):
+            self.assertEqual(len(root.xpath(f'//*[@data-imported-reading-{slot}]')), 1)
+
     def test_only_institution_urls_become_citations(self):
         self.assertEqual(official_url("https://www.osym.gov.tr/news?utm_source=test"), "https://www.osym.gov.tr/news")
         for value in ("http://osym.gov.tr", "https://user@osym.gov.tr", "https://osym.gov.tr.other.test", "/apply"):

@@ -2,6 +2,7 @@ import "./lib/client-state-version";
 import { activateInMemoryRouting, getSavedNavPath } from "./lib/navigation";
 import { getAuthCache } from "./lib/auth-cache";
 import { getPersonaTeamPreviewBridgePath } from "./lib/personaTeamPreviewNavigation";
+import { readImportedReadingSlots } from "./lib/website/importedPublicPage";
 import "./lib/csrfSetup";
 import { createRoot } from "react-dom/client";
 import App, { importedPublicPage } from "./App";
@@ -150,7 +151,14 @@ let appRoot = rootElement;
 // now masks the handoff, so users never mistake loading geometry for the final
 // template. No-JS visitors retain the original semantic HTML unchanged.
 const hasSourcePageShell = rootElement.hasAttribute("data-public-source-render-root");
-if (importedPublicPage || hasSourcePageShell) {
+if (importedPublicPage?.priorityArticle && readImportedReadingSlots()) {
+  // The article already exists in the DOM. React mounts the shared chrome
+  // and secondary controls into slots without replacing the first paint.
+  const readingRuntime = document.createElement("div");
+  readingRuntime.hidden = true;
+  rootElement.after(readingRuntime);
+  appRoot = readingRuntime;
+} else if (importedPublicPage || hasSourcePageShell) {
   // Keep the readable document in place while the interactive template loads.
   // Both roots must not be visible at once, including to assistive technology.
   rootElement.removeAttribute("data-public-render-shell-root");
@@ -166,7 +174,8 @@ if (importedPublicPage || hasSourcePageShell) {
     if (hasSourcePageShell) {
       const opened = new Set([...rootElement.querySelectorAll("main details[open] > summary")].map(item => item.textContent?.trim()));
       for (const item of interactiveRoot.querySelectorAll<HTMLDetailsElement>("main details")) {
-        if (opened.has(item.querySelector("summary")?.textContent?.trim())) item.open = true;
+        const label = item.querySelector("summary")?.textContent?.trim();
+        if (label && opened.has(label)) item.open = true;
       }
     }
     rootElement.replaceWith(interactiveRoot);

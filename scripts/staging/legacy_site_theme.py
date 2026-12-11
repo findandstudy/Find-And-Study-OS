@@ -17,7 +17,7 @@ from lxml import html
 from legacy_site_additions import available_page, load_manifest
 from legacy_site_addresses import LANGUAGE_CORRECTIONS, audit_addresses, mapped_url, propose_addresses, read_address_audit
 from legacy_site_capture import RateLimit, priority, read_inventory
-from legacy_site_prepare import LANGUAGES, ORIGIN, clean, map_path, seal
+from legacy_site_prepare import LANGUAGES, ORIGIN, clean, map_path, seal, stage_locale
 from legacy_site_seo import ImportedPageLanguages, RenderedPageSeo, SourcePageSeo, normalize, review_rendered_pages
 from legacy_site_verify import NATIVE_LINKS, STAGING, retrieve
 from legacy_university_profiles import CATALOGUE_KEY, match_universities, profile_text, recover_overview
@@ -30,6 +30,8 @@ from legacy_public_evidence import ProgrammeSources, enrich_document, read_revie
 NONCE = "__FAS_LEGACY_PAGE_NONCE__"
 ASSET = re.compile(r"/assets/[A-Za-z0-9_.-]+\.(?:js|css)\Z")
 MEDIA = re.compile(r"/legacy-site/media/[a-f0-9]{64}\Z")
+READING_BANNER = "/images/about-reference/page-banner-reading-v1.webp"
+PAGE_BANNER = "/images/about-reference/page-banner.png"
 THEMES = {"Üniversite": "university", "Program": "guide", "Rehber": "guide",
           "Sınav": "guide", "Blog": "guide", "Haber": "guide"}
 DIRECTORY_PATHS = {locale: f"/{locale}/study-resources/" for locale in ("en", "tr")}
@@ -403,12 +405,67 @@ def apply_imported_metadata(document, payload):
         default = alternates.get("en") or alternates[min(alternates)]
         add(head, "link", rel="alternate", hreflang="x-default", href=STAGING + default)
     if payload.get("priorityArticle"):
-        banner = "/images/about-reference/page-banner.png"
+        banner = PAGE_BANNER
         if not head.xpath('link[@rel="preload" and @href=$banner]', banner=banner):
             add(head, "link", rel="preload", href=banner, **{"as": "image", "fetchpriority": "high"})
     add(head, "script", json_for_html({"@context": "https://schema.org",
                                      "@graph": [organization, website, web_page, breadcrumb, *nodes]}),
         type="application/ld+json", nonce=NONCE, **{"data-public-json-ld": "staging-import"})
+
+
+def apply_reading_layout(document, payload, dist: Path):
+    if payload["kind"] not in {"guide", "blog"} or not payload.get("priorityArticle"):
+        return False
+    if not (dist / READING_BANNER[1:]).is_file():
+        raise ValueError("The optimized reading banner is missing from the frontend build")
+
+    root, = document.xpath('//*[@id="root"]')
+    heading, = root.xpath('./main//section[@class="public-page-header"]/h1')
+    article, = root.xpath('./main//article[@class="priority-article-content"]')
+    if "data-imported-reading-layout" not in root.attrib:
+        locale = stage_locale(payload["locale"])
+        dictionary = json.loads((dist / "i18n-critical" / f"{locale}.json").read_text(encoding="utf-8"))
+        navigation = dictionary["nav"]
+        root.set("data-imported-reading-layout", "true")
+        header = add(root, "div", **{"data-imported-reading-header": ""})
+        root.insert(0, header)
+        placeholder = add(header, "header", **{"class": "border-b bg-background", "data-imported-reading-placeholder": ""})
+        brand = add(placeholder, "div", **{"class": "mx-auto flex h-20 max-w-7xl items-center px-4 sm:px-6 lg:px-8"})
+        add(brand, "a", "Find And Study", href="/" + locale, **{"class": "text-lg font-semibold"})
+
+        crumbs = add(heading.getparent(), "nav", **{
+            "aria-label": navigation.get("breadcrumb") or "Breadcrumb", "data-imported-reading-breadcrumbs": "",
+        })
+        heading.addprevious(crumbs)
+        blog_label = "Bloq" if payload["locale"] == "az" else navigation["blog"]
+        for label, link in ((navigation["home"], "/" + locale),
+                            (blog_label, payload.get("articleDirectory") or f"/{locale}/blog")):
+            item = add(crumbs, "span")
+            add(item, "a", label, href=link)
+            add(item, "span", "›", **{"aria-hidden": "true"})
+        add(crumbs, "span", heading.text_content(), **{"aria-current": "page"})
+
+        add(article, "div", **{"data-imported-reading-worksheet": ""})
+        add(root.find("main"), "div", **{"data-imported-reading-seo": ""})
+        add(root, "div", **{"data-imported-reading-footer": ""})
+        for cover in root.xpath('.//figure[@class="priority-article-cover"]/img'):
+            cover.set("width", "480")
+            cover.set("height", "300")
+            cover.set("loading", "lazy")
+            cover.set("decoding", "async")
+
+    head = document.find("head")
+    banners = {PAGE_BANNER, READING_BANNER, "/api/settings/branding/logo?variant=header"}
+    for link in head.xpath('link[@rel="modulepreload"] | link[@rel="preload" and @as="image"]'):
+        if application_asset(link) or link.get("href") in banners:
+            head.remove(link)
+    add(head, "link", rel="preload", href=READING_BANNER, media="(max-width: 767px)",
+        **{"as": "image", "fetchpriority": "high"})
+    add(head, "link", rel="preload", href=PAGE_BANNER, media="(min-width: 768px)",
+        **{"as": "image", "fetchpriority": "high"})
+    for entry in head.xpath('script[@type="module"]'):
+        entry.set("fetchpriority", "low")
+    return True
 
 
 def verify_imported_metadata(pack: Path):
@@ -468,7 +525,8 @@ def application_asset(node):
             and bool(ASSET.fullmatch(node.get("href", ""))))
 
 
-def refresh_evidence(source: Path, dist: Path, output: Path, review_file: Path | None, technical_seo=False):
+def refresh_evidence(source: Path, dist: Path, output: Path, review_file: Path | None, technical_seo=False,
+                     optimize_reading=False):
     """Refresh a themed bundle without changing its routes, alternates or index policy."""
     manifest = load_manifest(source)
     routes = manifest["routes"]
@@ -518,6 +576,8 @@ def refresh_evidence(source: Path, dist: Path, output: Path, review_file: Path |
             stats[payload["kind"]] += 1
         if technical_seo:
             apply_imported_metadata(document, payload)
+        if optimize_reading or roots[0].get("data-imported-reading-layout") == "true":
+            stats["readingLayouts"] += apply_reading_layout(document, payload, dist)
         stats["pages"] += 1
         data = html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>")
         route["file"] = seal(output, "pages", "html", data)
@@ -643,6 +703,7 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
         target, kind = payload["path"], payload["kind"]
         issues = checks[path]
         payload.update({"seoIssues": issues, "wordCount": rendered_seo[path].words})
+        apply_reading_layout(document, payload, dist)
         add(document.find("body"), "script", json_for_html(payload),
             id="staging-imported-page", type="application/json", nonce=NONCE)
         data = html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>")
@@ -751,6 +812,7 @@ if __name__ == "__main__":
     evidence_command = sub.add_parser("refresh-evidence")
     assets_command = sub.add_parser("rebase-assets")
     assets_command.add_argument("--technical-seo", action="store_true")
+    assets_command.add_argument("--optimize-reading", action="store_true")
     for name in ("source", "dist", "output"):
         evidence_command.add_argument(name, type=Path)
         assets_command.add_argument(name, type=Path)
@@ -781,6 +843,6 @@ if __name__ == "__main__":
     elif options.command == "refresh-evidence":
         refresh_evidence(options.source, options.dist, options.output, options.reviews)
     elif options.command == "rebase-assets":
-        refresh_evidence(options.source, options.dist, options.output, None, options.technical_seo)
+        refresh_evidence(options.source, options.dist, options.output, None, options.technical_seo, options.optimize_reading)
     else:
         verify(options.snapshot)
