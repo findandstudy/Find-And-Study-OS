@@ -33,12 +33,23 @@ VISA_NATIONALITY_LABELS = {
 }
 
 
-def select_priority_articles(kinds, inventory, count: int) -> set[str]:
-    candidates = [path for path, kind in kinds.items()
-                  if kind in EDITORIAL_KINDS and path in inventory
-                  and (inventory[path]["type"] not in CATALOGUE_TYPES or path in OUTREACH_ARTICLES)
-                  and priority(inventory[path])[0] > 0]
-    ranked = sorted(candidates, key=lambda path: (*(-value for value in priority(inventory[path])), path))
+def select_priority_articles(kinds, inventory, count: int, *, reviewed_paths: list[str] | None = None) -> set[str]:
+    candidates = {
+        path for path, kind in kinds.items()
+        if kind in EDITORIAL_KINDS and path in inventory
+        and (inventory[path]["type"] not in CATALOGUE_TYPES or path in OUTREACH_ARTICLES)
+    }
+    if reviewed_paths is not None:
+        if not isinstance(reviewed_paths, list) or not reviewed_paths or not all(
+            isinstance(path, str) and path in candidates for path in reviewed_paths
+        ):
+            raise ValueError("The reviewed selection contains a path outside the editorial scope")
+        selected = set(reviewed_paths)
+        if len(selected) != len(reviewed_paths):
+            raise ValueError("The reviewed selection contains duplicate paths")
+        return selected
+    ranked = sorted((path for path in candidates if priority(inventory[path])[0] > 0),
+                    key=lambda path: (*(-value for value in priority(inventory[path])), path))
     if count < 0 or count > len(ranked):
         raise ValueError("The requested number of eligible editorial pages is unavailable")
     return set(ranked[:count])

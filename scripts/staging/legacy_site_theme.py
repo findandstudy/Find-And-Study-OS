@@ -376,7 +376,8 @@ def inventory_types(inventory: Path) -> dict:
 
 
 def build(source: Path, dist: Path, inventory: Path, output: Path, university_matches: Path | None = None,
-          location_keys: Path | None = None, address_audit: Path | None = None, priority_editorials: int = 0):
+          location_keys: Path | None = None, address_audit: Path | None = None, priority_editorials: int = 0,
+          priority_editorial_paths: Path | None = None):
     source_routes = load_manifest(source)
     pages = {path: route for path, route in source_routes["routes"].items() if route["kind"] == "page"}
     assets = {path: route for path, route in source_routes["routes"].items() if route["kind"] == "asset"}
@@ -391,7 +392,10 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
         else "page" if "kampus-elcisi" in path else THEMES.get(types.get(path, ""), "page")
         for path, scope in scopes.items()
     }
-    priority_pages = select_priority_articles(kinds, inventory_by_path, priority_editorials)
+    reviewed = json.loads(priority_editorial_paths.read_text(encoding="utf-8")) if priority_editorial_paths else None
+    if priority_editorial_paths and reviewed is None:
+        raise ValueError("Expected a JSON list of reviewed editorial source paths")
+    priority_pages = select_priority_articles(kinds, inventory_by_path, priority_editorials, reviewed_paths=reviewed)
     sources = {}
     for path, route in pages.items():
         document = parse(source / route["file"])
@@ -542,7 +546,10 @@ if __name__ == "__main__":
     compile_command.add_argument("--university-matches", type=Path)
     compile_command.add_argument("--location-keys", type=Path)
     compile_command.add_argument("--address-audit", type=Path)
-    compile_command.add_argument("--priority-editorials", type=int, default=0)
+    priority_selection = compile_command.add_mutually_exclusive_group()
+    priority_selection.add_argument("--priority-editorials", type=int, default=0)
+    priority_selection.add_argument("--priority-editorial-paths", type=Path,
+                                    help="JSON list of reviewed, case-sensitive editorial source paths")
     locations_command = sub.add_parser("location-keys")
     locations_command.add_argument("output", type=Path)
     match_command = sub.add_parser("match-universities")
@@ -556,7 +563,7 @@ if __name__ == "__main__":
     options = parser.parse_args()
     if options.command == "build":
         build(options.source, options.dist, options.inventory, options.output, options.university_matches,
-              options.location_keys, options.address_audit, options.priority_editorials)
+              options.location_keys, options.address_audit, options.priority_editorials, options.priority_editorial_paths)
     elif options.command == "location-keys":
         keys = read_location_keys()
         options.output.write_text(json.dumps(keys, separators=(",", ":")), encoding="utf-8")
