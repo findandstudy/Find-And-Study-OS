@@ -4,7 +4,7 @@ import { getAuthCache } from "./lib/auth-cache";
 import { getPersonaTeamPreviewBridgePath } from "./lib/personaTeamPreviewNavigation";
 import "./lib/csrfSetup";
 import { createRoot } from "react-dom/client";
-import App from "./App";
+import App, { importedPublicPage } from "./App";
 import "./assets/fonts/inter.css";
 import "./index.css";
 // Public detail pages are route-split, but their visual foundation must be in
@@ -139,6 +139,7 @@ if (import.meta.env.DEV) {
 }
 
 const rootElement = document.getElementById("root")!;
+let appRoot = rootElement;
 // The SSR/ISR pilot emits safe semantic HTML for crawlers and no-JS visitors,
 // but it is not a React hydration payload. Showing that legacy markup and then
 // replacing it with the richer React template caused a visible second layout
@@ -146,7 +147,30 @@ const rootElement = document.getElementById("root")!;
 // documents before first paint. A deliberately non-page-like branded cover
 // now masks the handoff, so users never mistake loading geometry for the final
 // template. No-JS visitors retain the original semantic HTML unchanged.
-if (rootElement.hasAttribute("data-public-render-shell-root")) {
+if (importedPublicPage) {
+  // Keep the readable document in place while the interactive template loads.
+  // Both roots must not be visible at once, including to assistive technology.
+  rootElement.removeAttribute("data-public-render-shell-root");
+  const interactiveRoot = document.createElement("div");
+  interactiveRoot.hidden = true;
+  rootElement.after(interactiveRoot);
+  appRoot = interactiveRoot;
+
+  const observer = new MutationObserver(() => {
+    if (!interactiveRoot.querySelector("main h1")) return;
+    observer.disconnect();
+    rootElement.replaceWith(interactiveRoot);
+    interactiveRoot.id = "root";
+    interactiveRoot.hidden = false;
+    try {
+      const fragment = decodeURIComponent(window.location.hash.slice(1));
+      if (fragment) document.getElementById(fragment)?.scrollIntoView();
+    } catch {
+      // Leave the scroll position alone for a malformed fragment.
+    }
+  });
+  observer.observe(interactiveRoot, { childList: true, subtree: true });
+} else if (rootElement.hasAttribute("data-public-render-shell-root")) {
   const preloader = document.createElement("div");
   preloader.id = "public-app-preloader";
   preloader.className = "public-app-preloader";
@@ -202,4 +226,4 @@ if (rootElement.hasAttribute("data-public-render-shell-root")) {
   observer.observe(rootElement, { childList: true, subtree: true });
   const failSafe = window.setTimeout(handoff, 15_000);
 }
-createRoot(rootElement).render(<App />);
+createRoot(appRoot).render(<App />);

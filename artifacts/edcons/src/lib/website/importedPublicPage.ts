@@ -77,6 +77,7 @@ export type ImportedPublicPage = {
   heading: string;
   description: string;
   contentHtml: string;
+  programmeEvidenceHtml?: string;
   cover?: { src: string; alt: string };
   action?: { href: string; label: string };
   alternates: ImportedPageLanguages;
@@ -246,6 +247,9 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
       heading,
       description: data.description,
       contentHtml: main.innerHTML,
+      programmeEvidenceHtml: data.kind === "program"
+        ? document.querySelector("#root [data-imported-programme-evidence]")?.outerHTML
+        : undefined,
       cover,
       action,
       alternates,

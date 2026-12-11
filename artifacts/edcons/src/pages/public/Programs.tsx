@@ -1,6 +1,6 @@
 import { useApplicantNationality } from "@/hooks/use-applicant-nationality";
 import "./programDirectory.css";
-import { lazy, Suspense, useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { lazy, Suspense, useState, useEffect, useCallback, useRef, useMemo, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { useI18n } from "@/hooks/use-i18n";
 import { useSeo } from "@/hooks/use-seo";
@@ -14,6 +14,7 @@ import { ManagedPublicPage } from "./ManagedPublicPage";
 import { CmsBlock } from "./PublicPage";
 import { useTemplatePage, useTemplatePageSeo } from "./useTemplatePage";
 import type { ImportedProgramProfile } from "@/lib/website/importedPublicPage";
+import importedProgrammeFilters from "@/lib/website/importedProgrammeFilters.json";
 import { customFetch } from "@workspace/api-client-react";
 import {
   Search, MapPin, BookOpen, GraduationCap, Globe2, Clock, DollarSign, Users,
@@ -108,13 +109,8 @@ function canonicalCountrySelection(value: string, options: string[]): string | n
   return aliases ? options.find(option => aliases.some(alias => countryKey(alias) === countryKey(option))) ?? null : null;
 }
 
-const archivedProgramCountry = ["Turkey"];
-const archivedProgramLevels: Partial<Record<ImportedProgramProfile["collection"], string[]>> = {
-  associate: ["Associate"],
-  bachelor: ["Bachelor", "Bachelor (3-Year)"],
-  masters: ["Master", "MBA"],
-  doctorate: ["PhD"],
-};
+const archivedProgramCountry = [importedProgrammeFilters.country];
+const archivedProgramLevels = importedProgrammeFilters.levels;
 
 function archiveCopyMarkup(profile: ImportedProgramProfile): string {
   const text = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -130,7 +126,7 @@ export default function Programs() {
   return <ProgramCatalogue />;
 }
 
-export function ProgramCatalogue({ archive }: { archive?: ImportedProgramProfile }) {
+export function ProgramCatalogue({ archive, archiveEvidence }: { archive?: ImportedProgramProfile; archiveEvidence?: ReactNode }) {
   const applicantNationality = useApplicantNationality();
   const nationalityContextReady = applicantNationality.context.isSuccess;
   const nationalitySearchParams = applicantNationality.ready ? applicantNationality.params : "";
@@ -150,10 +146,11 @@ export function ProgramCatalogue({ archive }: { archive?: ImportedProgramProfile
   const [field, setField] = useState<string[]>(() => initialQueryValues("field"));
   const [feeMin, setFeeMin] = useState("");
   const [feeMax, setFeeMax] = useState("");
-  const fixedLevel = archive ? archivedProgramLevels[archive.collection] : undefined;
+  const archiveLevels = archive ? archivedProgramLevels[archive.collection] : undefined;
+  const fixedLevel = archiveLevels?.length ? archiveLevels : undefined;
   const visibleCountry = archive ? archivedProgramCountry : country;
   const visibleLevel = fixedLevel ?? level;
-  const publicCollection = archive?.collection === "medicine" ? "medicine-dentistry" : undefined;
+  const publicCollection = archive?.collection === "medicine" ? importedProgrammeFilters.medicineCollection : undefined;
   const fixedKeys: Array<"country" | "level"> = archive ? (fixedLevel ? ["country", "level"] : ["country"]) : [];
   const [programResults, setPrograms] = useState<Program[]>([]);
   const [resultContext, setResultContext] = useState("");
@@ -495,7 +492,7 @@ export function ProgramCatalogue({ archive }: { archive?: ImportedProgramProfile
   return (
     <>
       <ManagedPublicPage template="programs" lang={lang} page={managedPage} slotBlockType="catalog_grid"
-        titleOverride={archive?.title} slotContent={archive ? <>{programDirectory}
+        titleOverride={archive?.title} slotContent={archive ? <>{archiveEvidence}{programDirectory}
           <CmsBlock block={{ blockType: "rich_text", content: { content: archiveCopyMarkup(archive) }, settings: {}, sortOrder: 0 }} index={0} />
         </> : programDirectory} />
       {applyProgram && nationalityContextReady ? (

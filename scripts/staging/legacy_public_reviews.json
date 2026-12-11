@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "pages": {
+    "/en/student-visa-and-acceptance-letter/": {
+      "locale": "en",
+      "heading": "How do I apply for a student visa for Türkiye?",
+      "answer": "Start with the acceptance letter from your university. Check the visa requirements for your nationality with the Turkish mission that handles applications where you live. If you need a student visa, follow that mission’s current application instructions and document list.",
+      "reviewedOn": "2026-12-11",
+      "sources": [
+        {
+          "title": "Republic of Türkiye Ministry of Foreign Affairs · Visa information",
+          "url": "https://www.mfa.gov.tr/visa-information-for-foreigners.en.mfa"
+        }
+      ]
+    },
+    "/tr/student-visa-and-acceptance-letter/": {
+      "locale": "tr",
+      "heading": "Türkiye için öğrenci vizesine nasıl başvurulur?",
+      "answer": "Üniversiteden kabul mektubunuzu alın. Uyruğunuza göre geçerli vize koşullarını, yaşadığınız bölgeden sorumlu Türk dış temsilciliğinden kontrol edin. Öğrenci vizesi gerekiyorsa temsilciliğin güncel belge listesine ve başvuru adımlarına göre ilerleyin.",
+      "reviewedOn": "2026-12-11",
+      "sources": [
+        {
+          "title": "T.C. Dışişleri Bakanlığı · Yabancıların tabi olduğu vize rejimi",
+          "url": "https://www.mfa.gov.tr/yabancilarin-tabi-oldugu-vize-rejimi.tr.mfa"
+        }
+      ]
+    },
+    "/en/yos/": {
+      "locale": "en",
+      "heading": "What is TR-YÖS, and how do you use your score?",
+      "answer": "TR-YÖS is an exam administered by ÖSYM for international students applying to higher education in Türkiye. If your chosen university accepts it, submit your result to the university and check the score and application criteria for your programme.",
+      "reviewedOn": "2026-12-11",
+      "sources": [
+        {
+          "title": "ÖSYM · 2026 TR-YÖS guide",
+          "url": "https://dokuman.osym.gov.tr/pdfdokuman/2026/TR-YOS-1/ingilizce_kilavuz14012026.pdf#page=4"
+        }
+      ]
+    },
+    "/ru/yos/": {
+      "locale": "ru",
+      "heading": "Что такое TR-YÖS и как использовать результат?",
+      "answer": "TR-YÖS — экзамен ÖSYM для иностранных абитуриентов, желающих поступить в вуз Турции. Если выбранный вуз принимает TR-YÖS, подайте результат непосредственно в вуз и проверьте требования к баллам и заявке для вашей программы.",
+      "reviewedOn": "2026-12-11",
+      "sources": [
+        {
+          "title": "ÖSYM · руководство TR-YÖS 2026 на английском языке",
+          "url": "https://dokuman.osym.gov.tr/pdfdokuman/2026/TR-YOS-1/ingilizce_kilavuz14012026.pdf#page=4"
+        }
+      ]
+    }
+  }
+}

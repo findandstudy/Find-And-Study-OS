@@ -233,6 +233,29 @@ afterward. Never mount or restore into `fasos_staging_postgres` during a drill.
 
 ## Update and rollback
 
+### Refresh sources on imported public pages
+
+Run the staging template refresh against the current themed snapshot and the
+frontend build for the reviewed commit. Write to a new directory so the
+previous snapshot stays available for rollback.
+
+```sh
+python3 scripts/staging/legacy_site_theme.py refresh-evidence \
+  "$CURRENT_THEMED_SNAPSHOT" artifacts/edcons/dist/public "$NEXT_THEMED_SNAPSHOT"
+```
+
+The refresh uses the public Katalog projection for programme examples. It
+reuses the interactive directory's fixed filters and dates the snapshot.
+For editorial pages it extracts definitions and official links from the
+source. The optional review manifest supplies a reviewed answer, cited source
+links and the date those sources were checked. Published article metadata
+continues to come from the page source. A refresh can be repeated after a new
+catalogue or editorial revision.
+
+Validate the first HTML and interactive view before switching the staging
+mount. The refresh preserves route and redirect decisions, canonicals,
+language alternatives and the existing robots policy.
+
 An update repeats the exact-source build, backup, migration and attestation
 sequence. `docker compose up -d app` may replace only the staging app container;
 do not restart unrelated VPS projects. If application health fails, point

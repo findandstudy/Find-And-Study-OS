@@ -24,6 +24,7 @@ from legacy_university_profiles import CATALOGUE_KEY, match_universities, profil
 from legacy_catalogue_profiles import catalogue_copy, catalogue_scope, read_location_keys
 from legacy_editorial_profiles import clean_editorial_body, editorial_metadata
 from legacy_priority_editorial import prepare_priority_article, select_priority_articles
+from legacy_public_evidence import ProgrammeSources, enrich_document, read_reviews
 
 
 NONCE = "__FAS_LEGACY_PAGE_NONCE__"
@@ -341,6 +342,71 @@ def json_for_html(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
 
 
+def application_asset(node):
+    if node.tag == "script":
+        path = node.get("src", "")
+        return path == "/bootstrap.js" or bool(ASSET.fullmatch(path))
+    return (node.tag == "link" and node.get("rel") in {"stylesheet", "modulepreload"}
+            and bool(ASSET.fullmatch(node.get("href", ""))))
+
+
+def refresh_evidence(source: Path, dist: Path, output: Path, review_file: Path):
+    """Refresh a themed bundle without changing its routes, alternates or index policy."""
+    manifest = load_manifest(source)
+    routes = manifest["routes"]
+    reviews = read_reviews(review_file)
+    if any(routes.get(path, {}).get("kind") != "page" for path in reviews):
+        raise ValueError("A reviewed path is missing from the published bundle")
+    shell = native_shell(dist)
+    shell_assets = [node for node in shell.find("head") if application_asset(node)]
+    output.mkdir(parents=True, exist_ok=False)
+    programme_sources = ProgrammeSources()
+    stats = Counter()
+    source_root = source.resolve()
+    copied = set()
+    for path, route in routes.items():
+        if route["kind"] == "redirect":
+            continue
+        artifact = (source / route["file"]).resolve(strict=True)
+        if not artifact.is_relative_to(source_root) or not artifact.is_file():
+            raise ValueError(f"Snapshot file escaped its bundle: {path}")
+        if route["kind"] != "page":
+            relative = route["file"]
+            if relative not in copied:
+                target = output / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.link(artifact, target)
+                except OSError:
+                    shutil.copyfile(artifact, target)
+                copied.add(relative)
+            continue
+        document = parse(artifact).getroot()
+        markers = document.xpath('//script[@id="staging-imported-page"]')
+        roots = document.xpath('//*[@id="root"]')
+        if len(markers) != 1 or len(roots) != 1:
+            raise ValueError(f"Expected one themed document: {path}")
+        payload = json.loads(markers[0].text)
+        if payload.get("version") != 1 or payload.get("path") != path:
+            raise ValueError(f"The themed document does not match the route: {path}")
+        head = document.find("head")
+        for node in list(head):
+            if application_asset(node):
+                head.remove(node)
+        for node in shell_assets:
+            head.append(deepcopy(node))
+        roots[0].attrib.pop("data-public-render-shell-root", None)
+        if enrich_document(document, payload, reviews.get(path), programme_sources):
+            stats[payload["kind"]] += 1
+        stats["pages"] += 1
+        data = html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>")
+        route["file"] = seal(output, "pages", "html", data)
+    (output / "routes.json").write_text(json_for_html(manifest), encoding="utf-8")
+    print(json.dumps({"appendedEvidence": stats, "reviewed": len(reviews),
+                      "catalogueRequests": len(programme_sources.rows),
+                      "catalogueDate": programme_sources.observed_on}, ensure_ascii=False), flush=True)
+
+
 def compose_directory(template, locale: str, entries: list[dict]) -> bytes:
     path = DIRECTORY_PATHS[locale]
     heading, description = {
@@ -557,6 +623,10 @@ if __name__ == "__main__":
         match_command.add_argument(name, type=Path)
     verify_command = sub.add_parser("verify")
     verify_command.add_argument("snapshot", type=Path)
+    evidence_command = sub.add_parser("refresh-evidence")
+    for name in ("source", "dist", "output"):
+        evidence_command.add_argument(name, type=Path)
+    evidence_command.add_argument("--reviews", type=Path, default=Path(__file__).with_name("legacy_public_reviews.json"))
     addresses_command = sub.add_parser("audit-addresses")
     for name in ("source", "inventory", "output"):
         addresses_command.add_argument(name, type=Path)
@@ -580,5 +650,7 @@ if __name__ == "__main__":
         candidates, conflicts = propose_addresses(options.source, pages, set(inventory_types(options.inventory)))
         print(json.dumps({"sourceConflicts": sorted(conflicts)}), flush=True)
         audit_addresses(candidates, options.output)
+    elif options.command == "refresh-evidence":
+        refresh_evidence(options.source, options.dist, options.output, options.reviews)
     else:
         verify(options.snapshot)

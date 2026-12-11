@@ -9,6 +9,7 @@ import { ImportedPageSeo } from "./ImportedPageSeo";
 import { ImportedPriorityArticle } from "./ImportedPriorityArticle";
 import { ImportedUniversityDetail } from "./UniversityDetail";
 import "./innerPagesVistara.css";
+import "./importedEvidence.css";
 
 const CountryDetail = lazy(() => import("./CountryDetail"));
 const CityDetail = lazy(() => import("./CityDetail"));
@@ -40,7 +41,9 @@ export default function ImportedPublicPage({ page }: { page: Page }) {
   } else if (kind === "city" && page.location) {
     content = <CityDetail routeKey={page.location.catalogueKey} archive={page.location} />;
   } else if (kind === "program" && page.program) {
-    content = <ProgramCatalogue archive={page.program} />;
+    content = <ProgramCatalogue archive={page.program} archiveEvidence={page.programmeEvidenceHtml
+      ? <div className="imported-programme-evidence" dangerouslySetInnerHTML={{ __html: sanitizePublicHtmlContent(page.programmeEvidenceHtml) }} />
+      : undefined} />;
   } else if (page.priorityArticle) {
     content = <ImportedPriorityArticle page={page} reading={page.priorityArticle} />;
   } else if (kind === "guide" || kind === "blog") {

@@ -1,0 +1,11 @@
+{
+  "country": "Turkey",
+  "levels": {
+    "associate": ["Associate"],
+    "bachelor": ["Bachelor", "Bachelor (3-Year)"],
+    "masters": ["Master", "MBA"],
+    "doctorate": ["PhD"],
+    "medicine": []
+  },
+  "medicineCollection": "medicine-dentistry"
+}

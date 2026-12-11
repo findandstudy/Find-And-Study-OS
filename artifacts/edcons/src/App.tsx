@@ -972,7 +972,7 @@ function AgencyBrandingApplier() {
   return null;
 }
 
-const importedPublicPage = readImportedPublicPage();
+export const importedPublicPage = readImportedPublicPage();
 const ImportedPublicPage = lazyRetry(() => import("@/pages/public/ImportedPublicPage"));
 
 function useImportedDocumentLocation(): [string, (to: string, options?: { replace?: boolean }) => void] {
