@@ -41,8 +41,10 @@ export function useZernioWhatsAppSandboxInbox(userId: number | undefined) {
     staleTime: 20_000,
     gcTime: 0,
     retry: false,
-    refetchInterval: query => query.state.data?.configured && !query.state.error ? 30_000 : false,
-    refetchIntervalInBackground: false,
+    refetchInterval: query => query.state.data?.configured === false ? false : 30_000,
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
   });
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");

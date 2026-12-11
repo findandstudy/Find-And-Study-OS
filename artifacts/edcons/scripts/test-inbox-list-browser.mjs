@@ -145,8 +145,10 @@ try {
   const sandboxMessages = [{ id: "synthetic-inbound", direction: "incoming", text: "STAGING OK", sentAt: new Date().toISOString() }];
   const sandboxSends = [];
   const otherMessageSends = [];
+  let rateLimitNextSandboxRead = false;
   const sandboxPage = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
   sandboxPage.setDefaultTimeout(12_000);
+  await sandboxPage.clock.install();
   await sandboxPage.addInitScript(() => {
     localStorage.setItem("edcons_lang", "en");
     localStorage.setItem("inbox.pinnedTab", "mine");
@@ -175,6 +177,10 @@ try {
         sandboxMessages.push({ id: "synthetic-outbound", direction: "outgoing", text: payload.message, sentAt: new Date().toISOString() });
         json = { ok: true };
       } else {
+        if (rateLimitNextSandboxRead) {
+          rateLimitNextSandboxRead = false;
+          return route.fulfill({ status: 429, json: { error: "sandbox_rate_limited" } });
+        }
         json = {
           configured: true, setupId, phoneEnding: "0152", status: "active", senderNumber: "+12025550153",
           conversation: { replyAllowed: true, messages: sandboxMessages },
@@ -218,6 +224,24 @@ try {
   assert.equal(sandboxSends[0].message, "Synthetic reply from Inbox");
   assert.match(sandboxSends[0].requestId, /^[a-f0-9-]{36}$/);
   assert.deepEqual(otherMessageSends, []);
+
+  rateLimitNextSandboxRead = true;
+  await sandboxThread.getByRole("button", { name: "Refresh test conversation" }).click();
+  await sandboxThread.getByRole("alert").getByText("The test conversation could not be refreshed.").waitFor();
+  await sandboxPage.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  sandboxMessages.push({ id: "synthetic-late-reply", direction: "incoming", text: "Reply after a temporary read error", sentAt: new Date().toISOString() });
+  await sandboxPage.clock.runFor(30_500);
+  await sandboxThread.getByText("Reply after a temporary read error", { exact: true }).waitFor();
+  await sandboxRow.getByText("Reply after a temporary read error", { exact: true }).waitFor();
+  assert.equal(await sandboxThread.getByRole("alert").count(), 0);
+  await sandboxPage.evaluate(() => {
+    Reflect.deleteProperty(document, "visibilityState");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+
   await sandboxPage.getByTestId("input-inbox-search").fill("a missing sandbox term");
   await sandboxRow.waitFor({ state: "hidden" });
   await sandboxPage.getByTestId("input-inbox-search").fill("STAGING OK");
@@ -227,7 +251,7 @@ try {
   await sandboxThread.getByRole("button", { name: "Back to conversations" }).click();
   await sandboxRow.waitFor({ state: "visible" });
   await sandboxPage.close();
-  console.log("Sandbox Inbox regression passed: list and search, inline thread, one sandbox-only reply, preview refresh, and mobile return.");
+  console.log("Sandbox Inbox regression passed: list and search, one sandbox-only reply, background refresh after a read error, and mobile return.");
 } catch (error) {
   await page?.getByRole("button", { name: "Technical details" }).click({ timeout: 800 }).catch(() => {});
   console.error("Synthetic Inbox fixture", {
