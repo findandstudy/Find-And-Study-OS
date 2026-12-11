@@ -3589,7 +3589,7 @@ router.get("/public/embed/embed.js", async (_req, res): Promise<void> => {
   res.send(js);
 });
 
-function generateEmbedScript(baseUrl: string): string {
+export function generateEmbedScript(baseUrl: string): string {
   return `(function(){
   var iframeOrigin = new URL(${JSON.stringify(baseUrl)}).origin;
   var containers = document.querySelectorAll('[data-edcons-widget]');
@@ -3667,10 +3667,36 @@ function generateEmbedScript(baseUrl: string): string {
     } catch(e) { mountIframe(''); }
     var savedScroll = null;
     var savedBodyStyle = null;
+    var hostModalBackdrop = null;
     var rafScheduled = false;
     var scrollGuardActive = false;
+    function updateHostModalBackdrop(iframeRect){
+      if (!hostModalBackdrop) return;
+      var bounds = hostModalBackdrop.getBoundingClientRect();
+      function clamp(value, limit){ return Math.max(0, Math.min(value, limit)); }
+      // The iframe already dims its own content. Fill only the area around it.
+      var top = clamp(iframeRect.top - bounds.top, bounds.height);
+      var right = bounds.width - clamp(iframeRect.right - bounds.left, bounds.width);
+      var bottom = bounds.height - clamp(iframeRect.bottom - bounds.top, bounds.height);
+      var left = clamp(iframeRect.left - bounds.left, bounds.width);
+      hostModalBackdrop.style.borderWidth = [top, right, bottom, left].map(function(side){return side + 'px';}).join(' ');
+    }
+    function showHostModalBackdrop(){
+      if (!hostModalBackdrop) {
+        hostModalBackdrop = document.createElement('div');
+        hostModalBackdrop.setAttribute('data-edcons-modal-backdrop', slug);
+        hostModalBackdrop.setAttribute('aria-hidden', 'true');
+        hostModalBackdrop.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;box-sizing:border-box;margin:0;padding:0;background:transparent;border:0 solid rgba(0,0,0,.5);border-radius:0;';
+        document.body.appendChild(hostModalBackdrop);
+      }
+      updateHostModalBackdrop(iframe.getBoundingClientRect());
+    }
     function scrollGuardLoop(){
       if (!scrollGuardActive) return;
+      if (savedBodyStyle !== null && !iframe.isConnected) {
+        unlockScroll();
+        return;
+      }
       if (savedScroll !== null && Math.abs(window.pageYOffset - savedScroll) > 1) {
         window.scrollTo(0, savedScroll);
       }
@@ -3689,6 +3715,7 @@ function generateEmbedScript(baseUrl: string): string {
       try{
         if (!iframe.contentWindow) return;
         var rect = iframe.getBoundingClientRect();
+        updateHostModalBackdrop(rect);
         var scrollY = savedScroll !== null ? savedScroll : (window.pageYOffset || document.documentElement.scrollTop || 0);
         iframe.contentWindow.postMessage({
           type: 'edcons-viewport',
@@ -3736,6 +3763,10 @@ function generateEmbedScript(baseUrl: string): string {
       }
     }
     function unlockScroll(){
+      if (hostModalBackdrop) {
+        hostModalBackdrop.remove();
+        hostModalBackdrop = null;
+      }
       if (savedBodyStyle === null) return;
       var html = document.documentElement;
       var b = document.body;
@@ -3767,6 +3798,7 @@ function generateEmbedScript(baseUrl: string): string {
       if (!d || d.slug !== slug) return;
       if (d.type === 'edcons-resize') {
         iframe.style.height = d.height + 'px';
+        if (hostModalBackdrop) updateHostModalBackdrop(iframe.getBoundingClientRect());
       } else if (d.type === 'edcons-chatbot-ready' || d.type === 'edcons-chatbot-layout') {
         var open = !!d.open;
         iframe.style.position = 'fixed';
@@ -3796,6 +3828,7 @@ function generateEmbedScript(baseUrl: string): string {
           iframe.scrollIntoView({block: 'start'});
         }catch(err){}
         lockScroll();
+        if (d.modal === 'application') showHostModalBackdrop();
         sendViewport();
         setTimeout(sendViewport, 120);
         setTimeout(sendViewport, 400);
@@ -5822,8 +5855,8 @@ function repositionModal(){
   modal.style.maxHeight=posFinal.maxHeight+'px';
 }
 
-function notifyParentModalOpen(){
-  try{window.parent.postMessage({type:'edcons-modal-open',slug:SLUG},'*');}catch(e){}
+function notifyParentModalOpen(modal){
+  try{window.parent.postMessage({type:'edcons-modal-open',slug:SLUG,modal:modal},'*');}catch(e){}
   try{window.parent.postMessage({type:'edcons-viewport-request',slug:SLUG},'*');}catch(e){}
 }
 
@@ -5860,7 +5893,7 @@ function showModal(){
   bindModalEvents(modal,overlay);
   if(!modalNotified){
     modalNotified=true;
-    notifyParentModalOpen();
+    notifyParentModalOpen('application');
   }
   repositionModal();
   setTimeout(repositionModal,60);

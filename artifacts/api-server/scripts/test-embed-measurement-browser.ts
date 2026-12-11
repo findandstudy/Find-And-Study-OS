@@ -4,26 +4,40 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser } from "playwright-core";
 import { registeredEmbedMeasurementOrigin, signEmbedMeasurementContext, verifyEmbedMeasurementOrigin } from "../src/lib/embedMeasurementOrigin";
-import { generateWidgetHTML } from "../src/routes/embed";
+import { generateEmbedScript, generateWidgetHTML } from "../src/routes/embed";
 
 const slug = "local-widget";
+const catalogueSlug = "local-catalogue";
 const secret = "synthetic-widget-browser-test";
 const allowlist: string[] = [];
 const submissions: Array<Record<string, unknown>> = [];
 let widgetOrigin: string;
 const widgetServer = createServer(async (req, res) => {
   const pathname = new URL(req.url!, widgetOrigin).pathname;
+  const catalogue = pathname.startsWith("/api/public/embed/" + catalogueSlug + "/");
+  if (pathname.endsWith("/embed.js")) {
+    return res.writeHead(200, { "Content-Type": "application/javascript" }).end(generateEmbedScript(widgetOrigin));
+  }
   if (pathname.endsWith("/widget")) {
     const parentOrigin = registeredEmbedMeasurementOrigin(req.headers.referer, allowlist);
     const context = parentOrigin ? signEmbedMeasurementContext(secret, slug, parentOrigin) : null;
     return res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(
-      generateWidgetHTML(slug, widgetOrigin, { mode: "lead_form" }, {}, [["+1", "US", "United States"]], "en", false, context),
+      generateWidgetHTML(catalogue ? catalogueSlug : slug, widgetOrigin, { mode: catalogue ? "combined" : "lead_form" },
+        {}, [["+1", "US", "United States"]], "en", false, catalogue ? null : context),
     );
   }
   const json = (data: unknown, code = 200) =>
     res.writeHead(code, { "Content-Type": "application/json" }).end(JSON.stringify(data));
-  if (pathname.endsWith("/config")) return json({ presetFilters: {}, mode: "lead_form", name: "Test lead form" });
+  if (pathname.endsWith("/token")) {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    return json({});
+  }
+  if (pathname.endsWith("/config")) return json({ presetFilters: {}, mode: catalogue ? "combined" : "lead_form", name: "Test widget" });
   if (pathname.endsWith("/applicant-context")) return json({});
+  if (catalogue && pathname.endsWith("/filters")) return json({});
+  if (catalogue && pathname.endsWith("/programs")) {
+    return json({ data: [{ id: 21, name: "Test programme", universityName: "Test university", degree: "Bachelor" }], meta: { totalPages: 1 } });
+  }
   if (pathname.endsWith("/lead") && req.method === "POST") {
     const parts: Buffer[] = [];
     for await (const part of req) parts.push(part);
@@ -36,6 +50,13 @@ const widgetServer = createServer(async (req, res) => {
 function newParent() {
   return createServer((req, res) => {
     const noReferrer = req.url === "/private";
+    if (req.url === "/catalogue") {
+      return res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(`
+        <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>body{margin:0}main{width:76%;margin:0 auto}header{height:180px}footer{height:900px}</style>
+        <header>Header</header><main><div data-edcons-widget="${catalogueSlug}"></div></main><footer>Footer</footer>
+        <script src="${widgetOrigin}/api/public/embed/embed.js"></script>`);
+    }
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(`
       <!doctype html><script>
         window.signals = [];
@@ -113,6 +134,41 @@ try {
   }
   assert.equal(submissions.length, 3);
   console.log("Embed browser regression passed: registered, unregistered and referrer-free forms complete.");
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(partner + "/catalogue");
+  const catalogueFrame = page.frameLocator("main iframe");
+  const backdrop = page.locator('[data-edcons-modal-backdrop="' + catalogueSlug + '"]');
+  const popup = catalogueFrame.locator(".ew-modal");
+  await catalogueFrame.getByRole("button", { name: /Apply Now/i }).click();
+  await backdrop.waitFor();
+  await popup.waitFor();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.waitForFunction(() => {
+      const backdrop = document.querySelector("[data-edcons-modal-backdrop]");
+      const iframe = document.querySelector("main iframe");
+      if (!backdrop || !iframe) return false;
+      const cover = backdrop.getBoundingClientRect();
+      const frame = iframe.getBoundingClientRect();
+      const style = getComputedStyle(backdrop);
+      return cover.left === 0 && Math.abs(cover.right - document.documentElement.clientWidth) <= 1
+        && parseFloat(style.borderLeftWidth) > 0 && parseFloat(style.borderRightWidth) > 0
+        && Math.abs(cover.left + parseFloat(style.borderLeftWidth) - frame.left) <= 1
+        && Math.abs(cover.right - parseFloat(style.borderRightWidth) - frame.right) <= 1;
+    });
+    const popupWidth = await popup.evaluate(element => ({
+      actual: element.getBoundingClientRect().width,
+      expected: Math.min(540, element.ownerDocument.documentElement.clientWidth - 32),
+    }));
+    assert.ok(Math.abs(popupWidth.actual - popupWidth.expected) <= 1, "application popup keeps the existing width");
+  }
+  await catalogueFrame.locator("#ew-modal-close").click();
+  await backdrop.waitFor({ state: "detached" });
+  await popup.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => document.body.style.position), "");
+  assert.equal(submissions.length, 3);
+  console.log("Embed application backdrop passed: full host width, existing popup width, resize and close.");
 } finally {
   await browser?.close();
   widgetServer.close();
