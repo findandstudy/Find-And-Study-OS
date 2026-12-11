@@ -263,6 +263,22 @@
     background-image: linear-gradient(#101828a6, #101828a6), url("/images/about-reference/page-banner-reading-v1.webp");
   }
 
+  [data-imported-reading-layout] .public-page-header [data-imported-reading-breadcrumbs] {
+    min-height: 1.5rem;
+    flex-wrap: nowrap;
+    line-height: 1.5rem;
+  }
+
+  [data-imported-reading-breadcrumbs] > span {
+    white-space: nowrap;
+  }
+
+  [data-imported-reading-breadcrumbs] > span[aria-current="page"] {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .priority-article .public-page-header {
     min-height: 180px;
     padding: 30px 18px 36px !important;
