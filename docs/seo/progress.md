@@ -60,3 +60,31 @@ Varsayılan bağlantıda eski rehberin son üç denemesinde yaklaşık 0,74–0,
 ### URL, 301 ve SEO denetimi
 
 Yayın paketinde 1.987 sayfa adresi ve 1.787 yönlendirme önceki paketle eşleşti. Son staging sürümünde 14 ilk HTML yanıtı, dört 301 ve iki karşılıklı dil eşleşmesi HTTP üzerinden doğrulandı. Kapak, bölüm bağlantıları, dil seçici ve CSV indirme bağlantısı tarayıcıda kontrol edildi. Canonical, hreflang, Open Graph, JSON-LD ve robots meta değerleri paket karşılaştırmasında eşleşti. Sitemap, `robots.txt`, `llms.txt` ve staging’in `noindex` yanıtı önceki davranışı korudu.
+
+## 11 Aralık 2026 · Faz 2 ve Faz 3 staging yayını
+
+Staging sürümü `staging-20261211T123647Z-21d677ff521b-seo-priorities`. Mevcut uygulama imajı, tema, JavaScript ve CSS varlıkları kullanıldı. Yayın, arşiv içerik paketindeki üç önizleme ile 11 öncelikli sayfanın metin ve SEO alanlarını kapsıyor.
+
+### Faz 2 · Üç örnek sayfa
+
+| Örnek | İngilizce hedef sorgu | Staging durumu |
+| --- | --- | --- |
+| [Study in Turkey](https://staging.findandstudy.com/en/study-in-turkey-2027-preview/) | study in turkey | Önizleme açık. Mevcut `/study-in-turkey/` adresi ülke detayını sunmaya devam ediyor. |
+| [Study in Turkey for Pakistani Students](https://staging.findandstudy.com/study-in-turkey-from-pakistan/) | study in turkey for pakistani students | Önizleme açık. IBCC, HEC, vize ve tarihli PKR tablosu var. |
+| [Cheapest Universities in Turkey](https://staging.findandstudy.com/cheapest-universities-in-turkey/) | cheapest universities in turkey for international students | Önizleme açık. Altı ücret örneği, dönem ve para birimi gösteriliyor. CSV indirildi ve tablo satırlarıyla karşılaştırıldı. |
+
+Üç sayfada 40–60 kelimelik giriş, kaynaklar, güncelleme tarihi, tablodaki toplam 10 SSS ve ilgili rehber bağlantıları yer alıyor. İlk HTML’de Article, FAQPage ve BreadcrumbList doğrulandı. Süreç içeren örneklerde HowTo, ücret örneğinde ItemList ve Dataset var. Üç önizleme 390 px genişlikte ekranı taşırmadan açıldı. Tablo kendi alanında yatay kaydırılabiliyor. Örnekler mevcut arşiv rehber şablonuyla sunuluyor. Uzman adıyla imzalanacak sürüm gerçek editoryal inceleme gerektiriyor. [İçerik kaynağı](./phase-2-samples.json)
+
+### Faz 3 · Öncelikli mevcut sayfalar
+
+Sekiz üniversite dil sayfasının ve üç sınav rehberinin içerik ve SEO alanları güncellendi. İlk HTML, canonical, tek H1 ve eski adresten doğru hedefe tek adımlı 301 her sayfada doğrulandı. Gazi’nin Türkçe ve İngilizce eşleşmesi, Hacı Bayram Veli’nin Beşevler bilgisi ve Sabancı’nın mevcut logo ve program bölümü tarayıcıda kontrol edildi. [Güncellenen sayfalar ve resmî kaynakları](./phase-3-priority-edits.json)
+
+Etkin Katalog taramasında yedi üniversiteden Sabancı eşleşti. Dicle, Galatasaray, Ankara Hacı Bayram Veli, Alanya Alaaddin Keykubat, Gazi ve Yıldız Teknik arşiv kayıtları olarak sunuluyor. Bu kurumlar için dinamik program ve ücret bölümü, doğrulanmış Katalog kaydıyla eşleştirme gerektiriyor. 2027–28 ücret ve takvimleri kurumların dönem duyurusuna bağlı.
+
+### Faz 4 · İlk 20 adresin hazırlığı
+
+Excel’de 132 benzersiz URL önerisi var. Bunların 50’si P1, 56’sı P2, 26’sı P3. Araştırmanın ilk 20 adresinin beşi gerçek içerik döndürüyor. Kalan 15 adres genel sayfa kabuğu döndürüyor ve içerik üretimi bekliyor. Adres ve konu sırası [öncelik listesinde](./phase-4-priority-queue.md). Üç örnek üzerindeki editoryal onaydan sonra ilk içerik grubu hazırlanacak.
+
+### URL ve indeksleme kontrolü
+
+Yayın paketindeki 1.987 mevcut sayfa ve 1.787 adet 301 adresi korundu. Eklenen üç örnekle paket 1.990 HTML sayfası sunuyor. Staging’de 14 sayfanın ilk HTML’i ve 11 gerçek 301 doğrulandı. Ülke rehberinin önceki ve sonraki HTML’i, her yanıta özel güvenlik değeri çıkarıldıktan sonra aynı çıktı. Ana sayfa, ülke, üniversite ve program listelerinin mevcut rotaları kontrol edildi. `X-Robots-Tag: noindex, nofollow`, `robots.txt` ve sitemap uçları önceki davranışı korudu.
