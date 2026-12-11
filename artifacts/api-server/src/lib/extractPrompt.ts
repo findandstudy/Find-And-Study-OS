@@ -9,6 +9,7 @@ Extract ALL of the following fields if visible in the document. Return a JSON ob
   "firstName": "string or null - EXACTLY as printed on the document, preserving original spelling and capitalization",
   "lastName": "string or null - EXACTLY as printed on the document, preserving original spelling and capitalization",
   "dateOfBirth": "YYYY-MM-DD format or null",
+  "gender": "male, female, or null - use the explicitly printed sex marker",
   "nationality": "country name string (e.g. 'Afghanistan' not 'Afghan', 'Turkey' not 'Turkish', 'Iran' not 'Iranian', 'Pakistan' not 'Pakistani', 'Uzbekistan' not 'Uzbek', 'India' not 'Indian') or null",
   "passportNumber": "string or null",
   "passportIssueDate": "YYYY-MM-DD format or null",
