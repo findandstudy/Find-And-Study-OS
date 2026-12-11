@@ -33,3 +33,30 @@ CMS rehberinde en büyük içerik öğesi üç denemede de ilk HTML’deki metin
 CMS rehberinin mobil Lighthouse 13.8.0 ölçümünde erişilebilirlik 94’ten 100’e çıktı. Performans 85’ten 80’e indi ve 90 hedefinin altında kaldı. SEO puanı 69. Puanı düşüren taranabilirlik denetimi, staging’in mevcut `noindex` ve robots kurallarını gösterdi. Bunlar laboratuvar sonuçları, saha verisi ayrı ölçüm gerektirir.
 
 Yapılandırılmış veri kapsamındaki `HowTo`, `Dataset` ve `Event` için sırasıyla ayrı ayrı doğrulanmış işlem adımları, yayımlanabilir veri seti ve etkinlik kaydı bekleniyor. Resmî unvan, kuruluş tarihi ve akreditasyon gibi alanlar doğrulanmış kaynak gerektiriyor.
+
+## 11 Aralık 2026 · Faz 1 mobil performans düzeltmesi
+
+Staging sürümü `staging-20261211T115741Z-21d677ff521b-mobile-perf`. Değişiklik, öncelikli 17 arşiv rehberi ve yazısında uygulanıyor. [Taşınan vize rehberi](https://staging.findandstudy.com/en/student-visa-and-acceptance-letter/)
+
+### LCP ve yerleşim
+
+İlk HTML’de çizilen kapak ve yazı, React açılırken yeniden oluşturuluyordu. Tarayıcı ikinci kapağı LCP olarak ölçüyordu. Artık kapak ve yazı ilk HTML’deki öğeler olarak kalıyor. Ortak gezinme ve altbilgi bunların çevresine ekleniyor. Mobil kapak 139.531 baytlık PNG’den 31.482 baytlık WebP’ye geçti. Gezinme yolu tek satırda kalıyor ve yükleme sırasında içeriği aşağı itmiyor.
+
+Ölçümler 390 × 844 piksel, Fast 4G, 4× CPU yavaşlatma ve her profil için üç yeni tarayıcı oturumuyla yapıldı. Değerler medyan laboratuvar ölçümleri.
+
+| Sayfa ve bağlantı | Önceki LCP | Son LCP | Önceki TTFB | Son TTFB | Son CLS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Taşınan vize rehberi, varsayılan bağlantı | 5,90 sn | 2,88 sn | 1,14 sn | 1,11 sn | 0,020 |
+| Taşınan vize rehberi, doğrudan bağlantı | 5,98 sn | 2,06 sn | 286 ms | 263 ms | — |
+| CMS vize rehberi, varsayılan bağlantı | 3,12 sn | 3,08 sn | 1,15 sn | 1,04 sn | 0 |
+| Ana sayfa, varsayılan bağlantı | 5,53 sn | 5,43 sn | 1,15 sn | 1,16 sn | 0 |
+
+Eski rehber doğrudan bağlantıda 2,5 saniyelik LCP hedefini karşıladı. Varsayılan bağlantıda üç örnek de LCP hedefinin üzerinde kaldı. Eski rehberin CLS değeri 0,10 hedefinin altında. Doğrudan tarayıcı denemelerinde başlık ve yazı öğeleri gezinme eklendikten sonra da aynı DOM öğeleri olarak kaldı.
+
+### TTFB
+
+Varsayılan bağlantıda eski rehberin son üç denemesinde yaklaşık 0,74–0,87 saniye DNS sorgusundan önce geçti. Tarayıcı sistem proxy ayarını devre dışı bıraktığında bu süre yaklaşık 1 ms oldu. Staging’in `archive-render` ölçümü son doğrudan denemelerde 0,4–1,5 ms gösterdi. Bu değer arşiv HTML’inin sunucu tarafında hazırlanma süresini ölçüyor.
+
+### URL, 301 ve SEO denetimi
+
+Yayın paketinde 1.987 sayfa adresi ve 1.787 yönlendirme önceki paketle eşleşti. Son staging sürümünde 14 ilk HTML yanıtı, dört 301 ve iki karşılıklı dil eşleşmesi HTTP üzerinden doğrulandı. Kapak, bölüm bağlantıları, dil seçici ve CSV indirme bağlantısı tarayıcıda kontrol edildi. Canonical, hreflang, Open Graph, JSON-LD ve robots meta değerleri paket karşılaştırmasında eşleşti. Sitemap, `robots.txt`, `llms.txt` ve staging’in `noindex` yanıtı önceki davranışı korudu.
