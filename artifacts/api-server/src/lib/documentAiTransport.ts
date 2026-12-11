@@ -6,7 +6,8 @@ import {
 
 const MAX_RESPONSE_BYTES = 262_144;
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
-const MAX_TOTAL_BYTES = 10 * 1024 * 1024;
+export const DOCUMENT_AI_MAX_FILES = 5;
+export const DOCUMENT_AI_MAX_TOTAL_BYTES = 10 * 1024 * 1024;
 const DEFAULT_ATTEMPT_TIMEOUT_MS = 40_000;
 const MAX_ATTEMPT_TIMEOUT_MS = 90_000;
 const mime = z.enum(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -30,7 +31,7 @@ function validateBlocks(input:unknown):DocumentAiBlock[] {
   let files=0,total=0,textBytes=0;
   for(const block of parsed.data){
     if(block.type==="text"){textBytes+=Buffer.byteLength(block.text);if(textBytes>262_144)throw new DocumentAiFailure("POLICY");continue;}
-    if(++files>5)throw new DocumentAiFailure("POLICY");
+    if(++files>DOCUMENT_AI_MAX_FILES)throw new DocumentAiFailure("POLICY");
     const source=block.source;
     if((block.type==="document")!==(source.media_type==="application/pdf") || source.data.length%4!==0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(source.data))throw new DocumentAiFailure("POLICY");
     const bytes=Buffer.from(source.data,"base64");
@@ -41,9 +42,9 @@ function validateBlocks(input:unknown):DocumentAiBlock[] {
       :source.media_type==="image/gif" ? /^(GIF87a|GIF89a)$/.test(bytes.subarray(0,6).toString("ascii"))
       :bytes.subarray(0,4).toString("ascii")==="RIFF"&&bytes.subarray(8,12).toString("ascii")==="WEBP";
     if(!signature)throw new DocumentAiFailure("POLICY");
-    total+=bytes.length;if(total>MAX_TOTAL_BYTES)throw new DocumentAiFailure("POLICY");
+    total+=bytes.length;if(total>DOCUMENT_AI_MAX_TOTAL_BYTES)throw new DocumentAiFailure("POLICY");
   }
-  if(files>5||total>MAX_TOTAL_BYTES||textBytes>262_144)throw new DocumentAiFailure("POLICY");
+  if(textBytes>262_144)throw new DocumentAiFailure("POLICY");
   return parsed.data;
 }
 

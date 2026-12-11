@@ -4803,6 +4803,9 @@ function enforceDocGate(){
 }
 var aiResult=null;
 var extractedFields={};
+var ewAnalysisError='';
+var ewAnalysisWarnings=[];
+var ewAnalysisController=null;
 
 // Comprehensive ITU-T E.164 country dialing codes for the custom flag dropdown.
 // Sorted alphabetically by display name; the dropdown's search input handles
@@ -5202,6 +5205,7 @@ function fileToBase64(file){
 
 function handleDocumentFiles(key,files){
   ewDocumentRevision++;ewProviderApprovedHash=null;ewProviderApprovedRevision=-1;
+  ewAnalysisError='';
   files=Array.prototype.slice.call(files||[]);
   if(files.length===0)return Promise.resolve();
   if(documentMergeInFlight[key])return documentMergeInFlight[key];
@@ -5720,6 +5724,7 @@ function renderFormContent(prog){
     h+='<span class="ew-doc-size-badge">'+esc(${JSON.stringify(APPLICATION_DOCUMENT_HELP_TEXT)})+'</span>';
     h+='</div>';
     h+=ewProviderMarkup();
+    if(ewAnalysisError)h+='<div class="ew-doc-guidance" id="ew-ai-feedback" role="alert">'+esc(ewAnalysisError)+'</div>';
     h+='<div class="ew-form-actions" style="margin-top:16px">';
     h+='<button type="button" class="ew-btn" id="ew-analyze-btn"'+(_gate||!ewProviderAccepted()?' disabled':'')+' style="background:linear-gradient(135deg,${primaryColor},${secondaryColor})">\\u2728 Analyze with AI & Continue</button>';
     h+='<button type="button" class="ew-btn ew-btn-outline" id="ew-skip-btn"'+(_gate?' disabled':'')+'>Skip & Continue</button>';
@@ -5744,6 +5749,9 @@ function renderFormContent(prog){
       h+='<h5>\\u2713 AI extracted '+eKeys.length+' field'+(eKeys.length!==1?'s':'')+'. Please review and complete the form.</h5>';
       h+='</div>';
     }
+    ewAnalysisWarnings.forEach(function(warning){
+      h+='<div class="ew-doc-guidance" role="status">'+esc(warning)+'</div>';
+    });
     h+='<form id="ew-form">';
     h+='<input type="text" name="_hp" class="ew-hp" tabindex="-1" autocomplete="off">';
     h+='<div class="ew-form-grid">';
@@ -5865,6 +5873,10 @@ function notifyParentModalClose(){
 }
 
 function closeModal(){
+  if(ewAnalysisController){
+    ewAnalysisController.abort();
+    ewAnalysisController=null;
+  }
   formOpen=false;
   if(modalElements){
     modalElements.overlay.remove();
@@ -5929,7 +5941,7 @@ function showDetailModal(){
     var pid=parseInt(applyBtn.getAttribute('data-apply'));
     closeDetailModal();
     formProgram=programs.find(function(p){return p.id===pid})||null;
-    formOpen=true;formSubmitted=false;formOutcomeStatus=null;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};savedFormData=nationalityFormDefaults();leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
+    formOpen=true;formSubmitted=false;formOutcomeStatus=null;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};ewAnalysisError='';ewAnalysisWarnings=[];savedFormData=nationalityFormDefaults();leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
     showModal();
     loadProgramDocs(pid,function(){if(formOpen)showModal();});
   });
@@ -6231,12 +6243,6 @@ var handleNextPersonalInFlight=false;
 // True when the early basics-only lead fired without a phone number; the
 // next fully-valid Continue re-fires once so the deduped row gains the phone.
 var leadPhonePending=false;
-// Optional override for where handleAnalyze() should land after the AI
-// extract finishes. Set inside .then() (e.g. expired-passport branch)
-// before returning so the trailing .finally() honors the chosen step
-// instead of unconditionally jumping to 'review'.
-var analyzeNextStep=null;
-
 // Helper: snapshot any currently rendered form fields into savedFormData
 // so back-navigation does not lose user edits. Called before transitions
 // triggered by buttons that live alongside an editable form.
@@ -6633,83 +6639,90 @@ function ewPersistLeadDocuments(docPayload){
   },Promise.resolve());
 }
 function handleAnalyze(){
-  if(!enforceDocGate()||!ewProviderAccepted())return;
+  if(formStep!=='documents'||!enforceDocGate()||!ewProviderAccepted())return;
   var approvedProviderHash=ewProviderPolicy.hash;
-  var docPayload=ewBuildDocumentPayload();
-  if(docPayload.length===0){formStep='review';if(formOpen)showModal();else render(false);return;}
-  var analyzeController=typeof AbortController!=='undefined'?new AbortController():null;
-  var analyzeTimer=analyzeController?setTimeout(function(){analyzeController.abort();},125000):null;
+  var allDocuments=ewBuildDocumentPayload();
+  var docPayload=allDocuments.filter(function(doc){return !isPhotoDocumentKey(doc.label);});
+  ewAnalysisError='';
+  ewAnalysisWarnings=[];
+  if(docPayload.length===0){
+    ewAnalysisError='Upload a document with written information, or continue without AI.';
+    if(formOpen)showModal();else render(false);
+    return;
+  }
+  var session=ewProviderSession();
+  var controller=new AbortController();
+  ewAnalysisController=controller;
+  var analyzeTimer=setTimeout(function(){controller.abort();},125000);
+  var nextStep='documents';
   formStep='analyzing';
   if(formOpen)showModal();else render(false);
   var apiBase=API.replace('/public/embed/'+SLUG,'');
-  ewPersistLeadDocuments(docPayload).then(function(){
+  ewPersistLeadDocuments(allDocuments).then(function(){
     return fetch(apiBase+'/public/ai/extract-document',{
       method:'POST',
-      headers:{'Content-Type':'application/json','X-Application-Session':leadDocumentSessionToken||applicationSessionId},
+      headers:{'Content-Type':'application/json','X-Application-Session':session},
       body:JSON.stringify({documents:docPayload,scope:'embed',widgetSlug:SLUG,providerPolicyHash:approvedProviderHash,providerConsent:true}),
-      signal:analyzeController?analyzeController.signal:undefined
+      signal:controller.signal
     });
   }).then(function(r){
     if(r.ok)return r.json();
-    if(r.status===409){var changed=new Error('AI service details changed. Review them and approve again.');changed.isProviderPolicyError=true;throw changed;}
-    throw new Error('AI analysis failed');
+    return r.json().catch(function(){return {};}).then(function(payload){
+      if(r.status===409||(payload&&payload.error==='AI_PROVIDER_CONSENT_REQUIRED')){
+        var changed=new Error('Review the AI service details and approve them again.');
+        changed.isProviderPolicyError=true;
+        throw changed;
+      }
+      if(r.status===413)throw new Error('There are too many files or they are too large to analyze together. Use fewer or smaller files, or continue without AI.');
+      if(r.status===429)throw new Error('Too many AI attempts. Try again later or continue without AI.');
+      if(r.status===403)throw new Error('This document session has expired. Reopen the form to try again.');
+      throw new Error('AI analysis could not finish. Try again or continue without AI.');
+    });
   }).then(function(data){
-    aiResult=data.extracted||null;
-    if(aiResult){
-      if(aiResult.passportExpired===true){
-        alert('Warning: This passport has expired ('+aiResult.passportExpiry+'). Expired passports cannot be used for applications. Please upload a valid passport.');
-        aiResult=null;
-        // Send the user back to the documents step to re-upload. Mark the
-        // transition so the .finally() below does not override us with
-        // 'review'.
-        analyzeNextStep='documents';
-        return;
-      }
-      extractedFields={};
-      var mapping={firstName:'firstName',lastName:'lastName',email:'email',phone:'phone',nationality:'nationality',dateOfBirth:'dateOfBirth',gender:'gender',motherName:'motherName',fatherName:'fatherName',passportNumber:'passportNumber',passportIssueDate:'passportIssueDate',passportExpiry:'passportExpiry',address:'address',highSchool:'highSchool',graduationYear:'graduationYear',gpa:'gpa',languageScore:'languageScore'};
-      var mKeys=Object.keys(mapping);
-      for(var i=0;i<mKeys.length;i++){
-        var ek=mKeys[i];
-        var fk=mapping[ek];
-        var val=aiResult[ek];
-        if(val&&val!=='null'&&val!=='N/A'&&val!==''){
-          var sval=String(val);
-          // Normalize gender variants (Female/F/M/MALE -> female|male) so the
-          // <select name="gender"> in the review step actually shows the
-          // option as selected. Anything else is dropped to avoid a stale,
-          // non-matching value lurking in savedFormData.
-          if(fk==='gender'){
-            var gl=sval.trim().toLowerCase();
-            if(gl==='f'||gl==='female')sval='female';
-            else if(gl==='m'||gl==='male')sval='male';
-            else continue;
-          }
-          // Clean punctuation from name-like text fields. Some passport/ID
-          // OCR results come back as "AHMET, " or "Ali." — strip surrounding
-          // whitespace, leading/trailing punctuation, and collapse internal
-          // commas/periods that aren't meaningful for proper names.
-          var nameLike={firstName:1,lastName:1,motherName:1,fatherName:1,highSchool:1};
-          if(nameLike[fk]){
-            sval=sval.replace(/^[\\s.,;:!?"'\\u2013\\u2014\\-]+|[\\s.,;:!?"'\\u2013\\u2014\\-]+$/g,'');
-            sval=sval.replace(/[.,;:!?]+/g,' ').replace(/\\s{2,}/g,' ').trim();
-          }
-          if(!sval)continue;
-          savedFormData[fk]=sval;
-          extractedFields[fk]=true;
-        }
-      }
+    if(ewAnalysisController!==controller)return;
+    var extracted=data&&data.extracted;
+    if(extracted&&extracted.passportExpired===true){
+      throw new Error('This passport has expired. Upload a valid passport before continuing.');
     }
+    var suggestions={};
+    var fields=['firstName','lastName','nationality','dateOfBirth','gender','motherName','fatherName','passportNumber','passportIssueDate','passportExpiry','address','highSchool','graduationYear','gpa','languageScore'];
+    var nameFields=['firstName','lastName','motherName','fatherName','highSchool'];
+    fields.forEach(function(field){
+      var value=extracted&&extracted[field];
+      if(typeof value!=='string'&&typeof value!=='number')return;
+      var text=String(value).trim();
+      if(!text||/^(null|n\\/a|unknown)$/i.test(text))return;
+      if(nameFields.indexOf(field)>=0){
+        text=text.replace(/^[\\s.,;:!?"'\\u2013\\u2014\\-]+|[\\s.,;:!?"'\\u2013\\u2014\\-]+$/g,'');
+        text=text.replace(/[.,;:!?]+/g,' ').replace(/\\s{2,}/g,' ').trim();
+      }
+      if(field==='nationality'&&!applicantContext.countries.some(function(country){return country.name===text;}))return;
+      if(field==='gender'&&text!=='female'&&text!=='male')return;
+      if(text)suggestions[field]=text;
+    });
+    var keys=Object.keys(suggestions);
+    if(keys.length===0)throw new Error('AI could not find form details in these files. Try clearer documents or continue without AI.');
+    extractedFields={};
+    keys.forEach(function(field){
+      savedFormData[field]=suggestions[field];
+      extractedFields[field]=true;
+    });
+    aiResult=extracted;
+    ewAnalysisWarnings=Array.isArray(data.warnings)?data.warnings.filter(function(warning){return typeof warning==='string';}):[];
+    nextStep='review';
   }).catch(function(err){
+    if(ewAnalysisController!==controller)return;
     aiResult=null;
-    if(err&&err.isProviderPolicyError){ewProviderPolicy=null;ewProviderApprovedHash=null;ewProviderPolicyState='idle';analyzeNextStep='documents';alert(err.message);}
-    if(err&&err.isDocumentSaveError){
-      analyzeNextStep='documents';
-      alert(err.message||'Documents could not be saved. Please try again.');
+    if(err&&err.isProviderPolicyError){
+      ewProviderPolicy=null;ewProviderApprovedHash=null;ewProviderPolicyState='idle';
     }
+    ewAnalysisError=controller.signal.aborted?'AI analysis took too long. Try again or continue without AI.':
+      err&&err.message?err.message:'AI analysis could not finish. Try again or continue without AI.';
   }).finally(function(){
-    if(analyzeTimer)clearTimeout(analyzeTimer);
-    formStep=analyzeNextStep||'review';
-    analyzeNextStep=null;
+    clearTimeout(analyzeTimer);
+    if(ewAnalysisController!==controller)return;
+    ewAnalysisController=null;
+    formStep=nextStep;
     if(formOpen)showModal();else render(false);
   });
 }
@@ -6896,7 +6909,7 @@ function bindEvents(){
       var pid=parseInt(btn.getAttribute('data-apply'));
       formProgram=programs.find(function(p){return p.id===pid})||null;
       applicationSessionId=(window.crypto&&window.crypto.randomUUID)?window.crypto.randomUUID():('app-'+Date.now()+'-'+Math.random().toString(36).slice(2));
-      formOpen=true;formSubmitted=false;formOutcomeStatus=null;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};savedFormData=nationalityFormDefaults();leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
+      formOpen=true;formSubmitted=false;formOutcomeStatus=null;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};ewAnalysisError='';ewAnalysisWarnings=[];savedFormData=nationalityFormDefaults();leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
       loadProgramDocs(pid,function(){if(formOpen)showModal();else render(false);});
       showModal();
     });

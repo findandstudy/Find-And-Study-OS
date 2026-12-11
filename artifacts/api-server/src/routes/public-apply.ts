@@ -6,7 +6,10 @@ import { evaluateProgramEligibility } from "../lib/programEligibility";
 import { recordApplicationEligibility, applicationIntentStage } from "../lib/applicationEligibilityReceipt";
 import { normalizeCourseFinderCurrency } from "../lib/courseFinderVisibility";
 import { splitEvenMoneyInstallments } from "../lib/moneyInstallments";
-import { rejectInvalidExamScores } from "../lib/examCatalog";
+import { loadExams, normalizeExtractedExamScore, normalizeExtractedGpa, rejectInvalidExamScores } from "../lib/examCatalog";
+import { examRule } from "@workspace/api-zod/exams";
+import { splitGpa } from "@workspace/api-zod/grades";
+import { nationalityCodeFromCatalog, type NationalityCatalogCountry } from "@workspace/api-zod/nationalities";
 import { Router, type IRouter, type Request, type Response, json } from "express";
 import crypto from "crypto";
 import { db, usersTable, studentsTable, applicationsTable, programsTable, universitiesTable, commissionsTable, serviceFeesTable, leadsTable, documentsTable, pipelineStagesTable, programDocumentRequirementsTable, settingsTable, educationRecordsTable, embedWidgetsTable, auditLogsTable } from "@workspace/db";
@@ -30,13 +33,13 @@ import { PgRateLimitStore } from "../lib/pgRateLimiter";
 import { getRateLimitIp } from "../lib/clientIp";
 import { normalizeGpaTo100 } from "../lib/gpaNormalize";
 import { normalizeAndValidateNames } from "../lib/textNormalize";
-import { getActiveExtractor, buildExtractionPrompt, isFallbackExtractor, recordExtractorRun } from "../lib/aiExtractorService";
+import { buildExtractionPrompt, isFallbackExtractor, recordExtractorRun } from "../lib/aiExtractorService";
 import { getCurrentSeason } from "../lib/season";
 import { checkMandatoryDocs, checkMandatoryDocsForStudent, parkApplicationInMissingDocsStage } from "../lib/mandatoryDocs.js";
 import { dispatchNotification } from "../lib/notificationDispatcher.js";
 import { maybeEnqueuePortalSubmission } from "../lib/portalAutoTrigger.js";
 import { isPassportExpired } from "../lib/passportValidity";
-import { studentEducationRecordsTable } from "@workspace/db";
+import { countriesTable, studentEducationRecordsTable } from "@workspace/db";
 import { findOrUpsertPublicLead } from "../lib/leadDedup";
 import { directOrigin } from "../lib/originHelper";
 import { getDocLabel } from "../lib/docNaming";
@@ -50,7 +53,8 @@ import {
 } from "../lib/studentEducationInput";
 import { resolveAppliedLevelKey } from "../lib/educationAutoExtract";
 import { AiLaneQueueError, documentAiScheduler } from "../lib/aiLaneScheduler";
-import { resolveDocumentAiPlan, executeDocumentAi, documentAiRequestSignal } from "../lib/documentAiRuntime";
+import { resolveDocumentAiPlan, executeDocumentAi, documentAiRequestSignal, isStagingEmbedDocumentAiEnabled } from "../lib/documentAiRuntime";
+import { DOCUMENT_AI_MAX_FILES, DOCUMENT_AI_MAX_TOTAL_BYTES } from "../lib/documentAiTransport";
 import { documentAiDisclosure, documentAiDisclosureConsent, documentAiConsentError } from "../lib/documentAiDisclosure";
 import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
 import { logOperationalError } from "../lib/operationalLog";
@@ -1339,6 +1343,7 @@ Extract ALL of the following fields if visible in the document. Return a JSON ob
   "firstName": "string or null - EXACTLY as printed on the document, preserving original spelling",
   "lastName": "string or null - EXACTLY as printed on the document, preserving original spelling",
   "dateOfBirth": "YYYY-MM-DD format or null",
+  "gender": "male, female, or null - read the printed sex marker",
   "nationality": "full country name string (e.g. 'Afghanistan' not 'Afghan', 'Turkey' not 'Turkish') or null",
   "passportNumber": "string or null",
   "passportIssueDate": "YYYY-MM-DD format or null",
@@ -1369,7 +1374,8 @@ Rules:
 - CRITICAL - Passport number: Use letters and digits only. Never output apostrophes, quotation marks, backticks or OCR punctuation. If any character is ambiguous, set passportNumber to null instead of guessing or deleting the character.
 - For passport documents: extract all passport fields, name, DOB, nationality, issue/expiry dates, mother name, father name (often listed on passport identity pages)
 - For diplomas: extract school name, graduation year, GPA, student name, parent names if visible
-- For transcripts: extract school name, GPA, graduation year, student name
+- For transcripts: extract school name, GPA, graduation year, student name. Copy the GPA with its printed scale, for example "3.72 / 4" or "84%"; never convert the grade.
+- For language test evidence: read the full exam variant and the overall reported score. Do not use a section score or infer a test from the score alone.
 - For photographs: note that a photo document was received
 - For nationality: always return the full official country name. Convert any nationality adjective or demonym to the country name.
 - Always normalize dates to YYYY-MM-DD format
@@ -1394,7 +1400,9 @@ async function publicDocumentContext(req:Request,input:{scope?:unknown;widgetSlu
       widgetId=widget.id;laneKey=`widget:${widget.id}`;requestedConnectionKey=widget.key||undefined;preferredExtractorId=widget.extractor;
     }else laneKey="widget:legacy";
   }
-  return {ok:true as const,scope,laneKey,requestedConnectionKey,preferredExtractorId,
+  const planInput={scope,connectionKey:requestedConnectionKey,preferredExtractorId,stagingEmbedSlug:widgetId!==null?slug:undefined};
+  return {ok:true as const,scope,laneKey,planInput,
+    stagingEmbed:isStagingEmbedDocumentAiEnabled(scope,planInput.stagingEmbedSlug),
     canDisclose:!!token&&(scope!=="embed"||widgetId!==null),
     disclosureContext:JSON.stringify([scope,widgetId,token]),
     authorize:async()=>{
@@ -1420,7 +1428,8 @@ router.get("/public/ai/document-provider-policy",documentDisclosureLimiter,async
     const context=await publicDocumentContext(req,{scope:req.query.scope,widgetSlug:req.query.widgetSlug});
     if(!context.ok){res.status(context.status).json({error:context.error});return;}
     if(!context.canDisclose){res.status(403).json({error:"AI_PROVIDER_CONSENT_REQUIRED"});return;}
-    const {plan}=await resolveDocumentAiPlan({scope:context.scope,preferredExtractorId:context.preferredExtractorId,connectionKey:context.requestedConnectionKey});
+    if(context.scope==="embed"&&!isLiveIntegrationsEnabled()&&!context.stagingEmbed){res.status(503).json({error:"AI_DOCUMENT_UNAVAILABLE"});return;}
+    const {plan}=await resolveDocumentAiPlan(context.planInput);
     res.json(documentAiDisclosure(plan,context.disclosureContext));
   }catch{res.status(503).json({error:"AI_DOCUMENT_UNAVAILABLE"});}
 });
@@ -1428,7 +1437,10 @@ router.get("/public/ai/document-provider-policy",documentDisclosureLimiter,async
 router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionLimiter, applyJson, async (req: Request, res: Response): Promise<void> => {
   try {
     res.set("Cache-Control","private, no-store");
-    if(!isLiveIntegrationsEnabled()){res.status(503).json({error:"AI_DOCUMENT_UNAVAILABLE"});return;}
+    const context=await publicDocumentContext(req,{scope:req.body?.scope,widgetSlug:req.body?.widgetSlug});
+    if(!context.ok){res.status(context.status).json({error:context.error});return;}
+    if(!isLiveIntegrationsEnabled()&&!context.stagingEmbed){res.status(503).json({error:"AI_DOCUMENT_UNAVAILABLE"});return;}
+    const {scope,laneKey,planInput}=context;
     const { documents } = req.body as {
       documents: Array<{
         type: "image" | "pdf";
@@ -1443,8 +1455,9 @@ router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionL
       return;
     }
 
-    if (documents.length > 4) {
-      res.status(400).json({ error: "Maximum 4 documents allowed" });
+    const maxFiles = scope === "embed" ? DOCUMENT_AI_MAX_FILES : 4;
+    if (documents.length > maxFiles) {
+      res.status(scope === "embed" ? 413 : 400).json({ error: "Maximum " + maxFiles + " documents allowed" });
       return;
     }
 
@@ -1466,6 +1479,7 @@ router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionL
       doc.data = String(doc.data || "").replace(/\s/g, "");
     }
 
+    let totalBytes = 0;
     for (const doc of documents) {
       const mime = doc.mediaType || "";
       if (!mime || !isAllowedMimeType(mime)) {
@@ -1479,6 +1493,11 @@ router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionL
         buffer = Buffer.from(doc.data || "", "base64");
       } catch {
         res.status(400).json({ error: "Invalid base64 file data" });
+        return;
+      }
+      totalBytes += buffer.length;
+      if (scope === "embed" && totalBytes > DOCUMENT_AI_MAX_TOTAL_BYTES) {
+        res.status(413).json({ error: "Documents too large. Please use smaller files." });
         return;
       }
       const intakeValidationError = validateApplicationDocumentFile(syntheticFileName, mime, buffer.length);
@@ -1496,24 +1515,30 @@ router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionL
     }
 
     const totalSize = documents.reduce((sum, d) => sum + (d.data?.length || 0), 0);
-    if (totalSize > 10_000_000) {
+    if (scope !== "embed" && totalSize > 10_000_000) {
       res.status(413).json({ error: "Documents too large. Please use smaller files." });
       return;
     }
 
     const requestedLang = ((req as any).body?.lang || req.headers["accept-language"] || "en").toString().slice(0, 2);
-    const context=await publicDocumentContext(req,{scope:req.body?.scope,widgetSlug:req.body?.widgetSlug});
-    if(!context.ok){res.status(context.status).json({error:context.error});return;}
-    const {scope,laneKey,requestedConnectionKey,preferredExtractorId}=context;
-    const configuration=await resolveDocumentAiPlan({scope,preferredExtractorId,connectionKey:requestedConnectionKey});
+    const configuration=await resolveDocumentAiPlan(planInput);
     let consentHash:string|undefined;
     try {
       consentHash=documentAiDisclosureConsent(configuration.plan,context.disclosureContext,req.body);
       if(consentHash&&!context.canDisclose){res.status(403).json({error:"AI_PROVIDER_CONSENT_REQUIRED"});return;}
+      if(context.stagingEmbed&&!consentHash){res.status(400).json({error:"AI_PROVIDER_CONSENT_REQUIRED"});return;}
     } catch(error){const code=documentAiConsentError(error);if(code){res.status(code==="AI_PROVIDER_POLICY_REFRESH_REQUIRED"?409:400).json({error:code});return;}throw error;}
     const extractor=configuration.extractor;
     const useLegacy=isFallbackExtractor(extractor);
-    const promptText=useLegacy?EXTRACT_PROMPT:buildExtractionPrompt(extractor,{lang:requestedLang});
+    const exams = scope === "embed" ? await loadExams() : [];
+    let promptText=useLegacy?EXTRACT_PROMPT:buildExtractionPrompt(extractor,{lang:requestedLang});
+    if (scope === "embed") {
+      const examChoices = exams.filter(option => option.isActive).flatMap(option => {
+        const rule = examRule(option.metadata);
+        return rule ? [rule.code + " = " + option.value] : [];
+      }).slice(0, 100);
+      promptText += "\nFor languageScore, return the exact test code followed by the overall score, for example IELTS_ACADEMIC 6.5. Match the printed variant and scale. Return null when uncertain. Catalog: " + JSON.stringify(examChoices);
+    }
     const contentBlocks: any[] = [
       { type: "text", text: promptText },
     ];
@@ -1550,7 +1575,7 @@ router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionL
     const maxTokens=useLegacy?4096:(extractor.maxTokens||4096);
     const runStart=Date.now();
     const result=await documentAiScheduler.run({laneKey,connectionKey:configuration.plan.targets[0].connectionKey},()=>executeDocumentAi({
-      scope,preferredExtractorId,connectionKey:requestedConnectionKey,plan:configuration.plan,blocks:contentBlocks,maxTokens,consentHash,signal:documentAiRequestSignal(req,res),
+      ...planInput,plan:configuration.plan,blocks:contentBlocks,maxTokens,consentHash,signal:documentAiRequestSignal(req,res),
       authorize:context.authorize,
     }));
     const model=result.model;
@@ -1564,6 +1589,7 @@ router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionL
     let extracted: Record<string, any> = {};
     try {
       const jsonMatch = textBlock.text.match(/\{[\s\S]*\}/);
+      if (scope === "embed" && !jsonMatch) throw new Error("Document analysis did not return structured data");
       if (jsonMatch) {
         extracted = JSON.parse(jsonMatch[0]);
       }
@@ -1572,6 +1598,8 @@ router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionL
       return;
     }
 
+    const originalGpa = extracted.gpaRaw ?? extracted.gpa;
+    const originalGpaScale = extracted.gpaRaw == null ? extracted.gpaScale : undefined;
     // Legacy fallback: hardcoded GPA normalization. With a DB extractor, apply
     // per-field normalize flags so admins can add more numeric-normalized fields.
     if (useLegacy) {
@@ -1600,6 +1628,30 @@ router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionL
 
     extracted = normalizeInboxStudentExtraction(extracted) as Record<string, any>;
     const warnings: string[] = [];
+    if (scope === "embed") {
+      const originalExam = extracted.languageScore ?? extracted.eduLanguageScore;
+      const countriesQuery: Promise<NationalityCatalogCountry[]> = typeof extracted.nationality === "string"
+        ? db.select({name:countriesTable.name,code:countriesTable.code})
+          .from(countriesTable).where(eq(countriesTable.isActive,true)).execute()
+        : Promise.resolve([]);
+      const [grade, exam, countries] = await Promise.all([
+        originalGpa == null ? null : normalizeExtractedGpa(
+          typeof originalGpa === "string" ? originalGpa.replace(/,/g, ".") : originalGpa,
+          originalGpaScale,
+        ),
+        originalExam == null ? null : normalizeExtractedExamScore(originalExam, exams),
+        countriesQuery,
+      ]);
+      extracted.gpa = grade;
+      extracted.gpaScale = splitGpa(grade)?.scale ?? null;
+      extracted.languageScore = exam;
+      if (originalGpa && !grade) warnings.push("Check the GPA and grading scale from your document.");
+      if (originalExam && !exam) warnings.push("Select the language exam and enter its overall score from your document.");
+      if (countries.length) {
+        const code = nationalityCodeFromCatalog(extracted.nationality,countries);
+        extracted.nationality = countries.find(country => country.code === code)?.name ?? null;
+      }
+    }
     if (extracted.passportNumberRejected === true) {
       warnings.push(
         "Passport number could not be read reliably. Please enter it manually from the passport; quotation marks are not allowed.",

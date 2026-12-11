@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser } from "playwright-core";
+import { GRADE_DEFAULTS } from "@workspace/api-zod/grades";
+import { EXAM_DEFAULTS } from "@workspace/api-zod/exams";
+import { isStagingEmbedDocumentAiEnabled } from "../src/lib/documentAiRuntime";
 import { registeredEmbedMeasurementOrigin, signEmbedMeasurementContext, verifyEmbedMeasurementOrigin } from "../src/lib/embedMeasurementOrigin";
 import { generateEmbedScript, generateWidgetHTML } from "../src/routes/embed";
 
@@ -11,6 +14,10 @@ const catalogueSlug = "local-catalogue";
 const secret = "synthetic-widget-browser-test";
 const allowlist: string[] = [];
 const submissions: Array<Record<string, unknown>> = [];
+const savedDocumentLabels: string[] = [];
+const analysisRequests: Array<Record<string, unknown>> = [];
+const documentSession = "fixture-document-session";
+const providerPolicyHash = "d".repeat(64);
 let widgetOrigin: string;
 const widgetServer = createServer(async (req, res) => {
   const pathname = new URL(req.url!, widgetOrigin).pathname;
@@ -33,16 +40,49 @@ const widgetServer = createServer(async (req, res) => {
     return json({});
   }
   if (pathname.endsWith("/config")) return json({ presetFilters: {}, mode: catalogue ? "combined" : "lead_form", name: "Test widget" });
-  if (pathname.endsWith("/applicant-context")) return json({});
+  if (pathname.endsWith("/applicant-context")) {
+    return json({ countries: [{ name: "United States", code: "US" }] });
+  }
   if (catalogue && pathname.endsWith("/filters")) return json({});
   if (catalogue && pathname.endsWith("/programs")) {
     return json({ data: [{ id: 21, name: "Test programme", universityName: "Test university", degree: "Bachelor" }], meta: { totalPages: 1 } });
+  }
+  if (pathname.endsWith("/document-requirements")) {
+    return json([{ documentType: "passport", mandatory: true }, { documentType: "photo", mandatory: true }]);
+  }
+  if (pathname.endsWith("/catalog-options")) {
+    return json({ grouped: {
+      grading_systems: GRADE_DEFAULTS.map(option => ({ ...option, isActive: true })),
+      exams: EXAM_DEFAULTS.map(option => ({ ...option, isActive: true })),
+    } });
+  }
+  if (pathname.endsWith("/document-provider-policy")) {
+    assert.equal(req.headers["x-application-session"], documentSession);
+    return json({ hash: providerPolicyHash, providers: [{ provider: "openai", model: "fixture" }] });
+  }
+  if (pathname.endsWith("/lead-documents") || pathname.endsWith("/extract-document")) {
+    const parts: Buffer[] = [];
+    for await (const part of req) parts.push(part);
+    const body = JSON.parse(Buffer.concat(parts).toString("utf8"));
+    if (pathname.endsWith("/lead-documents")) {
+      assert.equal(body.documentSessionToken, documentSession);
+      savedDocumentLabels.push(...body.documents.map((doc: {label:string}) => doc.label));
+      return json({ saved: 1 });
+    }
+    assert.equal(req.headers["x-application-session"], documentSession);
+    analysisRequests.push(body);
+    if (analysisRequests.length === 1) return json({ error: "AI_DOCUMENT_UNAVAILABLE" }, 503);
+    if (analysisRequests.length === 2) return json({ extracted: { confidence: "low" } });
+    return json({ extracted: {
+      passportNumber: "STG00081", dateOfBirth: "2004-04-12", gender: "female", nationality: "United States",
+      gpa: "3.72 / 4", languageScore: "IELTS_ACADEMIC 6.5", email: "old@example.invalid",
+    }, warnings: ["Check the details shown in your document."] });
   }
   if (pathname.endsWith("/lead") && req.method === "POST") {
     const parts: Buffer[] = [];
     for await (const part of req) parts.push(part);
     submissions.push(JSON.parse(Buffer.concat(parts).toString("utf8")));
-    return json({ success: true, leadId: 732, created: true }, 201);
+    return json({ success: true, leadId: 732, created: true, ...(catalogue ? {documentSessionToken:documentSession} : {}) }, 201);
   }
   return json({}, 404);
 });
@@ -84,6 +124,18 @@ async function listen(server: Server) {
 
 const registered = newParent();
 const unregistered = newParent();
+const stagingPolicyEnvironment = {
+  STAGING_EMBED_DOCUMENT_AI_SLUG: catalogueSlug,
+  WORK_PIPELINES_ENV: "staging",
+  BASE_URL: "https://staging.findandstudy.com",
+  ALLOW_LIVE_INTEGRATIONS: "false",
+  EMAIL_DELIVERY_DISABLED: "true",
+  BACKGROUND_JOBS_ENABLED: "false",
+};
+assert.equal(isStagingEmbedDocumentAiEnabled("embed", catalogueSlug, stagingPolicyEnvironment), true);
+assert.equal(isStagingEmbedDocumentAiEnabled("embed", slug, stagingPolicyEnvironment), false);
+assert.equal(isStagingEmbedDocumentAiEnabled("public_apply", catalogueSlug, stagingPolicyEnvironment), false);
+assert.equal(isStagingEmbedDocumentAiEnabled("embed", catalogueSlug, {...stagingPolicyEnvironment, BACKGROUND_JOBS_ENABLED:"true"}), false);
 let browser: Browser | undefined;
 try {
   widgetOrigin = await listen(widgetServer);
@@ -169,6 +221,56 @@ try {
   assert.equal(await page.evaluate(() => document.body.style.position), "");
   assert.equal(submissions.length, 3);
   console.log("Embed application backdrop passed: full host width, existing popup width, resize and close.");
+
+  await catalogueFrame.getByRole("button", { name: /Apply Now/i }).click();
+  await popup.locator('input[name="firstName"]').fill("Test");
+  await popup.locator('input[name="lastName"]').fill("Applicant");
+  await popup.locator('input[name="email"]').fill("applicant@example.invalid");
+  await popup.locator(".ew-cc-trigger").click();
+  await popup.getByRole("option", { name: /United States/ }).first().click();
+  await popup.locator('input[name="phone"]').fill("2025550141");
+  await popup.locator("#ew-next-personal").click();
+  for (const label of ["passport", "photo"]) {
+    await popup.locator('[data-doc-input="' + label + '"]').setInputFiles({
+      name: label + ".pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\nTest fixture\n%%EOF"),
+    });
+    await popup.locator('[data-doc-key="' + label + '"].uploaded').waitFor();
+  }
+  const analyze = popup.locator("#ew-analyze-btn");
+  const consent = popup.locator("#ew-provider-consent");
+  assert.equal(await analyze.isEnabled(), false);
+  await consent.check();
+  for (const error of [/could not finish/, /could not find form details/]) {
+    await analyze.click();
+    await popup.getByRole("alert").filter({hasText:error}).waitFor();
+    assert.equal(await popup.locator("#ew-form").count(), 0);
+    assert.equal(await popup.locator(".ew-doc-slot.uploaded").count(), 2);
+    assert.equal(await popup.locator("#ew-skip-btn").isEnabled(), true);
+  }
+  await analyze.click();
+  await popup.getByRole("heading", { name: /Review & Submit/ }).waitFor();
+  await popup.locator("#ew-grade-score:enabled").waitFor();
+  await popup.getByLabel("Score", {exact:true}).waitFor();
+  assert.equal(await popup.locator('input[name="passportNumber"]').inputValue(), "STG00081");
+  assert.equal(await popup.locator('input[name="dateOfBirth"]').inputValue(), "2004-04-12");
+  assert.equal(await popup.locator('select[name="gender"]').inputValue(), "female");
+  assert.equal(await popup.locator('select[name="nationality"]').inputValue(), "United States");
+  assert.equal(await popup.getByLabel("Grading system").inputValue(), "4");
+  assert.equal(await popup.getByLabel("GPA score").inputValue(), "3.72");
+  assert.equal(await popup.getByLabel("Exam", {exact:true}).inputValue(), "IELTS_ACADEMIC");
+  assert.equal(await popup.getByLabel("Score", {exact:true}).inputValue(), "6.5");
+  assert.equal(await popup.locator('input[name="email"]').inputValue(), "applicant@example.invalid");
+  await popup.getByRole("status").filter({hasText:"Check the details shown in your document."}).waitFor();
+  assert.deepEqual(savedDocumentLabels, ["passport", "photo"]);
+  assert.equal(analysisRequests.length, 3);
+  for (const command of analysisRequests) {
+    assert.equal(command.scope, "embed");
+    assert.equal(command.widgetSlug, catalogueSlug);
+    assert.equal(command.providerConsent, true);
+    assert.equal(command.providerPolicyHash, providerPolicyHash);
+    assert.deepEqual((command.documents as Array<{label:string}>).map(doc => doc.label), ["passport"]);
+  }
+  console.log("Embed document analysis passed: consent, retry, no empty review, native GPA and exam scores, and preserved contact information.");
 } finally {
   await browser?.close();
   widgetServer.close();

@@ -11,8 +11,15 @@ import { isLiveIntegrationsEnabled } from "./inbox/liveMode";
 import { getSession, SESSION_COOKIE } from "./replitAuth";
 import { isStagingOnboardingDocumentAiEnabled } from "./universityOnboarding";
 
-type ResolveInput={scope:ExtractorScope;preferredExtractorId?:number|null;connectionKey?:string;testExtractorId?:number;useConfiguredBuiltinProvider?:boolean};
+type ResolveInput={scope:ExtractorScope;preferredExtractorId?:number|null;connectionKey?:string;testExtractorId?:number;useConfiguredBuiltinProvider?:boolean;stagingEmbedSlug?:string};
 const baseKey=(provider:string)=>provider==="anthropic"?"claude":provider;
+
+export function isStagingEmbedDocumentAiEnabled(scope: ExtractorScope, verifiedSlug?: string, env = process.env): boolean {
+  return scope === "embed" && !!verifiedSlug && env.STAGING_EMBED_DOCUMENT_AI_SLUG === verifiedSlug &&
+    env.WORK_PIPELINES_ENV === "staging" && env.BASE_URL === "https://staging.findandstudy.com" &&
+    env.ALLOW_LIVE_INTEGRATIONS === "false" && env.EMAIL_DELIVERY_DISABLED === "true" &&
+    env.BACKGROUND_JOBS_ENABLED === "false";
+}
 
 export function documentAiRequestSignal(req:Request,res:Response):AbortSignal{
   const controller=new AbortController();
@@ -62,7 +69,9 @@ export async function resolveDocumentAiPlan(input:ResolveInput){
   // the chatbot setting is never rewritten or used as cross-provider fallback.
   if(input.scope==="embed"&&provider!=="anthropic"&&input.connectionKey&&connectionMatchesProvider("anthropic",input.connectionKey))key=rules.documentAiConnectionKey??baseKey(provider);
   let legacyGeneration="";
-  if(extractor.id===0&&(input.scope==="student_intake"||input.useConfiguredBuiltinProvider)){
+  const stagingEmbedDefault = isStagingEmbedDocumentAiEnabled(input.scope, input.stagingEmbedSlug) &&
+    (!input.connectionKey || input.connectionKey === "claude");
+  if(extractor.id===0&&(input.scope==="student_intake"||input.useConfiguredBuiltinProvider||stagingEmbedDefault)){
     const config=await resolveWebsiteAiIntegration();
     if(!config)throw new DocumentAiFailure("CONNECTION");
     provider=config.provider;key=baseKey(provider);model=config.model||(provider==="openai"?"gpt-4.1":"claude-sonnet-4-6");
@@ -92,7 +101,8 @@ export async function executeDocumentAi(input:ResolveInput&{
     loadApiKey:loadDocumentAiApiKey,
     authorizeAttempt:async(target)=>{
       const stagingOnboarding=input.purpose==="university-onboarding"&&input.scope==="staff"&&isStagingOnboardingDocumentAiEnabled(process.env);
-      if(!isLiveIntegrationsEnabled()&&!stagingOnboarding&&!input.syntheticAllowed?.())throw new DocumentAiFailure("POLICY");
+      const stagingEmbed = !!input.consentHash && isStagingEmbedDocumentAiEnabled(input.scope, input.stagingEmbedSlug);
+      if(!isLiveIntegrationsEnabled()&&!stagingOnboarding&&!stagingEmbed&&!input.syntheticAllowed?.())throw new DocumentAiFailure("POLICY");
       await input.authorize();
       const current=await resolveDocumentAiPlan(input);
       if(current.plan.hash!==input.plan.hash)throw new DocumentAiFailure("POLICY");

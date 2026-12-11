@@ -20,7 +20,7 @@ try{for(const inline of [false,true])for(const width of [1440,390]){
   else if(u.pathname.endsWith("/lead"))body={leadId:1,created:true,documentSessionToken:"TEST-widget-document-session"};
   else if(u.pathname.endsWith("/lead-documents"))body={saved:1};
   else if(u.pathname.endsWith("/document-provider-policy")){assert.equal(u.searchParams.get("scope"),"embed");assert.equal(route.request().headers()["x-application-session"],"TEST-widget-document-session");body={hash:"d".repeat(64),providers:[{provider:"anthropic",model:"fixture-primary"},{provider:"gemini",model:"fixture-backup"}]};}
-  else if(u.pathname.endsWith("/extract-document")){commands.push(route.request().postDataJSON());body={extracted:{}};}
+  else if(u.pathname.endsWith("/extract-document")){commands.push(route.request().postDataJSON());body={extracted:{passportNumber:"TEST00018"}};}
   else if(u.pathname.endsWith("/catalog-options"))body={grouped:{exams:[],grading_systems:[]}};
   else if(method!=="GET")throw new Error(`Unexpected widget mutation ${method} ${u.pathname}`);
   await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(body),headers:{"Access-Control-Allow-Origin":"*"}});
