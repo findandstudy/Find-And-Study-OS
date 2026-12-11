@@ -1,7 +1,7 @@
 import { TemplateLibraryTools, TemplateRowSelection, useTemplateLibraryTools } from "@/components/TemplateLibraryTools";
 import { EmailAutomationManager } from "@/components/notifications/EmailAutomationManager";
 import { NotificationRulesManager } from "@/components/NotificationRulesManager";
-import { ZernioWhatsAppSandboxChat } from "@/components/ZernioWhatsAppSandbox";
+import { useZernioWhatsAppSandboxInbox, ZernioSandboxInboxRow, ZernioSandboxInboxThread } from "@/components/inbox/ZernioWhatsAppSandboxInbox";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { WorkPipelineInboxSidebar, type WorkConversationState } from "@/components/inbox/WorkPipelineInboxSidebar";
 import { whilePageVisible } from "@/lib/visibleSubscription";
@@ -577,6 +577,10 @@ function InboxTab() {
   const inboxRequestRef = useRef<{ kind: "load" | "refresh" | "append"; controller: AbortController } | null>(null);
   const inboxRefreshPendingRef = useRef(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [sandboxSelectedBy, setSandboxSelectedBy] = useState<number | null>(null);
+  const sandbox = useZernioWhatsAppSandboxInbox(user?.role === "super_admin" ? user.id : undefined);
+  const sandboxSelected = sandbox.available && sandboxSelectedBy !== null && sandboxSelectedBy === user?.id;
+  const hasSelectedConversation = selectedId !== null || sandboxSelected;
   const [detail, setDetail] = useState<InboxConversationDetailResponse | null>(null);
   const staffAssist = useStaffInboxDetails(selectedId, staffInboxFeatures,
     String(staffAssistRefresh) + ":" + (staffInboxFeatures?.snooze ? detail?.messages.at(-1)?.id ?? "" : ""));
@@ -2237,6 +2241,15 @@ function InboxTab() {
     }} /> : null;
   const waitMinutesFormatter = useMemo(() => new Intl.NumberFormat(uiLanguage, { style: "unit", unit: "minute", unitDisplay: "narrow" }), [uiLanguage]);
   const waitHoursFormatter = useMemo(() => new Intl.NumberFormat(uiLanguage, { style: "unit", unit: "hour", unitDisplay: "narrow" }), [uiLanguage]);
+  const sandboxSearch = debouncedInboxSearch.toLocaleLowerCase();
+  const sandboxMatchesSearch = !sandboxSearch || [
+    "WhatsApp Sandbox", sandbox.title,
+    ...(sandbox.chat?.configured ? [sandbox.chat.senderNumber, sandbox.chat.phoneEnding] : []),
+    ...(sandbox.conversation?.messages.map(message => message.text ?? "") ?? []),
+  ].some(value => value.toLocaleLowerCase().includes(sandboxSearch));
+  const showSandboxRow = sandbox.available && !showSnoozed && !selectMode
+    && (tab === "all" || tab === "open") && (channel === "all" || channel === "whatsapp")
+    && assignedStaffId === null && !filterAccountId && sandboxMatchesSearch;
 
   return (
     <>
@@ -2250,7 +2263,7 @@ function InboxTab() {
     >
       <div className="flex h-full min-h-0">
         <div
-          className={`h-full min-h-0 min-w-0 overflow-hidden w-full lg:w-[var(--inbox-list-w)] lg:shrink-0 ${selectedId !== null ? "hidden min-[1180px]:flex min-[1180px]:!w-[220px] min-[1180px]:flex-col min-[1440px]:!w-[var(--inbox-list-w)]" : "flex flex-col"}`}
+          className={`h-full min-h-0 min-w-0 overflow-hidden w-full lg:w-[var(--inbox-list-w)] lg:shrink-0 ${hasSelectedConversation ? "hidden min-[1180px]:flex min-[1180px]:!w-[220px] min-[1180px]:flex-col min-[1440px]:!w-[var(--inbox-list-w)]" : "flex flex-col"}`}
           style={{ "--inbox-list-w": `${listWidth}px` } as React.CSSProperties}
         >
           <div className="p-3 border-b border-border/50 space-y-2">
@@ -2272,7 +2285,7 @@ function InboxTab() {
                   aria-label={t("messagesPage.newConversation")}
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span className={selectedId !== null && staffInboxFeatures?.digest ? "hidden min-[1440px]:inline" : undefined}>{t("messagesPage.newConversation")}</span>
+                  <span className={hasSelectedConversation && staffInboxFeatures?.digest ? "hidden min-[1440px]:inline" : undefined}>{t("messagesPage.newConversation")}</span>
                 </Button>
                 <LiveStatusIndicator
                   status={effectiveLiveStatus}
@@ -2582,6 +2595,10 @@ function InboxTab() {
             )}
           </div>
           <div className="flex-1 overflow-y-auto">
+            {showSandboxRow && <ZernioSandboxInboxRow sandbox={sandbox} selected={sandboxSelected} onOpen={() => {
+              setSelectedId(null);
+              setSandboxSelectedBy(user?.id ?? null);
+            }} />}
             {!loading && inboxLoadFailed && (
               <div role="alert" className="flex flex-wrap items-center justify-center gap-2 px-4 py-5 text-sm text-muted-foreground">
                 {t("common.error")}
@@ -2593,7 +2610,7 @@ function InboxTab() {
                 <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-primary" />
               </div>
             ) : convs.length === 0 ? (
-              !inboxLoadFailed && <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
+              !inboxLoadFailed && !showSandboxRow && <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
                 <InboxIcon className="w-10 h-10 mb-2 opacity-30" />
                 <p className="text-sm">{t("messagesPage.noConversations")}</p>
               </div>
@@ -2619,7 +2636,14 @@ function InboxTab() {
                   data-testid="inbox-conversation-item"
                   data-unread={isUnread ? "true" : "false"}
                   aria-label={isUnread ? `${displayName}, ${unreadCount} ${t("inbox.tabs.unread")}` : displayName}
-                  onClick={() => (selectMode ? toggleSelected(c.id) : setSelectedId(c.id))}
+                  onClick={() => {
+                    if (selectMode) {
+                      toggleSelected(c.id);
+                      return;
+                    }
+                    setSandboxSelectedBy(null);
+                    setSelectedId(c.id);
+                  }}
                   className={`relative flex items-center gap-3 px-4 py-3 cursor-pointer border-b transition-colors ${
                     isSel && !selectMode
                       ? "bg-primary/5 border-b-primary/20 border-l-4 border-l-primary"
@@ -2762,8 +2786,10 @@ function InboxTab() {
           <div className="w-px bg-border/50 group-hover:bg-primary/60 group-active:bg-primary transition-colors" />
         </div>
 
-        <div className={`flex-1 min-w-0 flex flex-col h-full min-h-0 overflow-hidden ${selectedId === null ? "hidden lg:flex lg:items-center lg:justify-center" : ""}`}>
-          {!selectedId ? (
+        <div className={`flex-1 min-w-0 flex flex-col h-full min-h-0 overflow-hidden ${hasSelectedConversation ? "" : "hidden lg:flex lg:items-center lg:justify-center"}`}>
+          {sandboxSelected ? (
+            <ZernioSandboxInboxThread sandbox={sandbox} onBack={() => setSandboxSelectedBy(null)} />
+          ) : !selectedId ? (
             <div className="text-center text-muted-foreground">
               <InboxIcon className="w-16 h-16 mx-auto mb-3 opacity-20" />
               <p className="font-medium">{t("messagesPage.selectConversation")}</p>
@@ -6277,7 +6303,6 @@ export default function MessagesPage() {
           </TabsList>
 
           <TabsContent value="inbox">
-            {user?.role === "super_admin" && <ZernioWhatsAppSandboxChat />}
             <InboxTab />
           </TabsContent>
 

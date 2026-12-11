@@ -137,6 +137,97 @@ try {
   assert.equal(await page.getByTestId("inbox-list-loading").count(), 0);
   assert.equal(await page.getByTestId("button-load-more-conversations").count(), 0);
   console.log("Inbox browser regression passed: Mine, live refresh, retry and filter changes during pagination.");
+
+  // Intercept the staging origin entirely to exercise its Inbox without a real account or a network send.
+  const sandboxOrigin = "https://staging.findandstudy.com";
+  const sandboxPath = "/api/integrations/zernio/whatsapp-sandbox/chat";
+  const setupId = "40adfdec-90ed-4fe2-a45c-793a14b068e3";
+  const sandboxMessages = [{ id: "synthetic-inbound", direction: "incoming", text: "STAGING OK", sentAt: new Date().toISOString() }];
+  const sandboxSends = [];
+  const otherMessageSends = [];
+  const sandboxPage = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+  sandboxPage.setDefaultTimeout(12_000);
+  await sandboxPage.addInitScript(() => {
+    localStorage.setItem("edcons_lang", "en");
+    localStorage.setItem("inbox.pinnedTab", "mine");
+  });
+  await sandboxPage.route("**/*", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== sandboxOrigin) return route.abort();
+    if (!url.pathname.startsWith("/api/")) {
+      const asset = path.resolve(root, path.extname(url.pathname) ? "." + url.pathname : "index.html");
+      if (!asset.startsWith(root + path.sep)) return route.fulfill({ status: 404 });
+      try {
+        return route.fulfill({ body: await readFile(asset), contentType: mime[path.extname(asset)] || "text/html" });
+      } catch {
+        return route.fulfill({ status: 404 });
+      }
+    }
+    if (request.headers().accept === "text/event-stream" || url.pathname === "/api/inbox/events") {
+      return route.fulfill({ status: 204 });
+    }
+    let json = {};
+    if (url.pathname === sandboxPath) {
+      if (request.method() === "POST") {
+        const payload = request.postDataJSON();
+        sandboxSends.push(payload);
+        sandboxMessages.push({ id: "synthetic-outbound", direction: "outgoing", text: payload.message, sentAt: new Date().toISOString() });
+        json = { ok: true };
+      } else {
+        json = {
+          configured: true, setupId, phoneEnding: "0152", status: "active", senderNumber: "+12025550153",
+          conversation: { replyAllowed: true, messages: sandboxMessages },
+        };
+      }
+    } else if (url.pathname === "/api/integrations/live-mode") {
+      json = { live: false, zernioWhatsAppSandbox: true };
+    } else if (url.pathname === "/api/inbox/conversations") {
+      json = rows([row(9, "Ordinary test conversation")]);
+    } else if (url.pathname.startsWith("/api/inbox/conversations/") && request.method() === "POST") {
+      otherMessageSends.push(url.pathname);
+    } else if (url.pathname === "/api/auth/me") {
+      json = { id: 987654, firstName: "Test", lastName: "Admin", role: "super_admin", language: "en", isActive: true, emailVerified: true };
+    } else if (url.pathname === "/api/inbox/filter-accounts") {
+      json = { accounts: [], staffInboxFeatures: { waiting: true, urgency: true } };
+    } else if (url.pathname === "/api/settings/available-years") {
+      json = { years: [2026] };
+    } else if (url.pathname === "/api/notification-preferences") {
+      json = { preferences: { popup: false, sound: false, browser: false } };
+    } else if (url.pathname.includes("popup") || url.pathname.includes("notifications")) {
+      json = [];
+    }
+    return route.fulfill({ json });
+  });
+  await sandboxPage.goto(sandboxOrigin + "/staff/messages");
+  const sandboxRow = sandboxPage.getByTestId("inbox-sandbox-conversation");
+  await sandboxRow.getByText("STAGING OK", { exact: true }).waitFor();
+  await sandboxPage.getByText("Ordinary test conversation", { exact: true }).waitFor();
+  assert.equal(await sandboxRow.evaluate(el => !!el.parentElement?.querySelector('[data-testid="inbox-conversation-item"]')), true);
+  await sandboxRow.click();
+  const sandboxThread = sandboxPage.getByTestId("inbox-sandbox-thread");
+  await sandboxThread.getByText("STAGING OK", { exact: true }).waitFor();
+  assert.equal(await sandboxPage.getByRole("dialog", { name: "WhatsApp Sandbox" }).count(), 0);
+  await sandboxThread.getByRole("textbox", { name: "Test reply" }).fill("Synthetic reply from Inbox");
+  await sandboxThread.getByRole("button", { name: "Send reply" }).click();
+  await sandboxThread.getByText("Synthetic reply from Inbox", { exact: true }).waitFor();
+  await sandboxRow.getByText("Synthetic reply from Inbox", { exact: true }).waitFor();
+  assert.equal(sandboxSends.length, 1);
+  assert.equal(sandboxSends[0].action, "reply");
+  assert.equal(sandboxSends[0].setupId, setupId);
+  assert.equal(sandboxSends[0].message, "Synthetic reply from Inbox");
+  assert.match(sandboxSends[0].requestId, /^[a-f0-9-]{36}$/);
+  assert.deepEqual(otherMessageSends, []);
+  await sandboxPage.getByTestId("input-inbox-search").fill("a missing sandbox term");
+  await sandboxRow.waitFor({ state: "hidden" });
+  await sandboxPage.getByTestId("input-inbox-search").fill("STAGING OK");
+  await sandboxRow.waitFor({ state: "visible" });
+  await sandboxPage.setViewportSize({ width: 390, height: 844 });
+  await sandboxRow.waitFor({ state: "hidden" });
+  await sandboxThread.getByRole("button", { name: "Back to conversations" }).click();
+  await sandboxRow.waitFor({ state: "visible" });
+  await sandboxPage.close();
+  console.log("Sandbox Inbox regression passed: list and search, inline thread, one sandbox-only reply, preview refresh, and mobile return.");
 } catch (error) {
   await page?.getByRole("button", { name: "Technical details" }).click({ timeout: 800 }).catch(() => {});
   console.error("Synthetic Inbox fixture", {
