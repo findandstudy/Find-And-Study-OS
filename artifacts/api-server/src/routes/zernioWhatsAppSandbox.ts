@@ -1,13 +1,14 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { randomUUID } from "node:crypto";
 import { db, auditLogsTable, integrationsTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../lib/auth";
 import { decryptString, encryptString, isEncrypted, isEncryptionKeyConfigured } from "../lib/encryption";
 import { checkAndIncrementRateLimit } from "../lib/pgRateLimiter";
 import {
-  activateZernioSandbox, readZernioSandbox, sandboxApiKey, sandboxPhone, ZernioSandboxError,
+  activateZernioSandbox, readZernioSandbox, readZernioSandboxChat, sandboxApiKey, sandboxPhone,
+  sendZernioSandboxChat, ZernioSandboxError,
   ZERNIO_SANDBOX_KEY, ZERNIO_SANDBOX_STAGING_ORIGIN, zernioSandboxAllowed,
 } from "../lib/inbox/zernioWhatsAppSandbox";
 
@@ -17,6 +18,11 @@ const configSchema = z.object({ apiKey: sandboxApiKey, phone: sandboxPhone }).st
 const setupIdSchema = z.string().uuid();
 const storedConfigSchema = configSchema.extend({ setupId: setupIdSchema });
 const activationSchema = z.object({ setupId: setupIdSchema }).strict();
+const chatCommand = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("start"), setupId: setupIdSchema }).strict(),
+  z.object({ action: z.literal("reply"), setupId: setupIdSchema, requestId: z.string().uuid(),
+    message: z.string().trim().min(1).max(4096) }).strict(),
+]);
 const remoteWindowMs = 60_000;
 
 export function canManageZernioSandbox(req: Request): boolean {
@@ -151,6 +157,49 @@ router.post("/activate", limitProviderRequests, async (req, res) => {
       return;
     }
     res.json(result);
+  } catch (error) {
+    handleProviderError(res, error);
+  }
+});
+
+router.get("/chat", limitProviderRequests, async (_req, res) => {
+  const [row] = await db.select({ config: integrationsTable.config }).from(integrationsTable).where(condition);
+  const config = readConfig(row?.config);
+  if (!config) {
+    res.json({ configured: false });
+    return;
+  }
+  try {
+    const chat = await readZernioSandboxChat(config.apiKey, config.phone);
+    res.json({ configured: true, setupId: config.setupId, phoneEnding: config.phone.slice(-4), ...chat });
+  } catch (error) {
+    handleProviderError(res, error);
+  }
+});
+
+router.post("/chat", limitProviderRequests, async (req, res) => {
+  const command = chatCommand.safeParse(req.body);
+  if (!command.success) {
+    res.status(400).json({ error: "sandbox_chat_input_invalid" });
+    return;
+  }
+  try {
+    const accepted = await db.transaction(async tx => {
+      await tx.execute(sql`SET LOCAL lock_timeout = '2000ms'`);
+      const [row] = await tx.select().from(integrationsTable).where(condition).for("update");
+      const config = readConfig(row?.config);
+      if (!row || !config || command.data.setupId !== config.setupId) return false;
+      await sendZernioSandboxChat(config.apiKey, config.phone, command.data, () =>
+        checkAndIncrementRateLimit("zernio-wa-sandbox:chat-start", 1, remoteWindowMs));
+      await tx.insert(auditLogsTable).values({
+        userId: req.user!.id,
+        action: command.data.action === "start" ? "zernio_sandbox_chat_start" : "zernio_sandbox_chat_reply",
+        resource: "integration", resourceId: row.id, ipAddress: req.ip || null,
+      });
+      return true;
+    });
+    if (!accepted) res.status(409).json({ error: "sandbox_setup_required" });
+    else res.json({ ok: true });
   } catch (error) {
     handleProviderError(res, error);
   }

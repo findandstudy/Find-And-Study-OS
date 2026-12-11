@@ -1,6 +1,7 @@
 import { TemplateLibraryTools, TemplateRowSelection, useTemplateLibraryTools } from "@/components/TemplateLibraryTools";
 import { EmailAutomationManager } from "@/components/notifications/EmailAutomationManager";
 import { NotificationRulesManager } from "@/components/NotificationRulesManager";
+import { ZernioWhatsAppSandboxChat } from "@/components/ZernioWhatsAppSandbox";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { WorkPipelineInboxSidebar, type WorkConversationState } from "@/components/inbox/WorkPipelineInboxSidebar";
 import { whilePageVisible } from "@/lib/visibleSubscription";
@@ -6276,6 +6277,7 @@ export default function MessagesPage() {
           </TabsList>
 
           <TabsContent value="inbox">
+            {user?.role === "super_admin" && <ZernioWhatsAppSandboxChat />}
             <InboxTab />
           </TabsContent>
 

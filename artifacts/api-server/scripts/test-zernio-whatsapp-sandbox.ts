@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activateZernioSandbox, readZernioSandbox, zernioSandboxAllowed } from "../src/lib/inbox/zernioWhatsAppSandbox";
+import {
+  activateZernioSandbox, readZernioSandbox, readZernioSandboxChat, sendZernioSandboxChat, zernioSandboxAllowed,
+} from "../src/lib/inbox/zernioWhatsAppSandbox";
 
 const staging = {
   NODE_ENV: "production",
@@ -24,6 +26,9 @@ const number = {
 
 test("the real test path is bound to staging with all general sends disabled", () => {
   assert.equal(zernioSandboxAllowed(staging), true);
+  assert.equal(zernioSandboxAllowed({ ...staging, RELEASE_ID: staging.RELEASE_ID + "-seo-priorities" }), true);
+  assert.equal(zernioSandboxAllowed({ ...staging, RELEASE_ID: "production-" + staging.RELEASE_ID }), false);
+  assert.equal(zernioSandboxAllowed({ ...staging, RELEASE_ID: staging.RELEASE_ID + "/other" }), false);
   for (const name of Object.keys(staging)) {
     assert.equal(zernioSandboxAllowed({ ...staging, [name]: undefined }), false, name);
   }
@@ -97,4 +102,101 @@ test("an ambiguous activation response is never reported as verified or retried 
   });
   await assert.rejects(activateZernioSandbox(key, phone, async () => true), { code: "sandbox_activation_unknown" });
   assert.equal(sends, 1);
+});
+
+const thread = {
+  id: "sandbox-chat", platform: "whatsapp", accountId: number.accountId, participantId: phone.slice(1),
+};
+const visibleReply = {
+  id: "verified-reply", conversationId: thread.id, accountId: thread.accountId, platform: thread.platform,
+  message: "Sandbox hello", direction: "incoming", createdAt: new Date(Date.now() - 5000).toISOString(),
+};
+
+test("the inbox reads only the active phone's exact sandbox account and thread", async t => {
+  let responseAccount = thread.accountId;
+  const accesses: string[] = [];
+  t.mock.method(globalThis, "fetch", async (raw: string, init: RequestInit) => {
+    assert.equal(init.method, "GET");
+    const url = new URL(raw);
+    accesses.push(url.pathname);
+    if (url.pathname.endsWith("/phone-numbers")) return Response.json({ sandbox: number });
+    if (url.pathname.endsWith("/sandbox/sessions")) {
+      return Response.json({ sessions: [{ phoneE164: thread.participantId, status: "active", expiresAt: expiry() }] });
+    }
+    assert.equal(url.searchParams.get("accountId"), number.accountId);
+    if (url.pathname.endsWith("/inbox/conversations")) {
+      return Response.json({
+        data: [{ ...thread, id: "regular-account", accountId: "non-sandbox" },
+          { ...thread, id: "other-phone", participantId: differentPhone.slice(1) }, thread],
+        pagination: { hasMore: false },
+      });
+    }
+    assert.equal(url.pathname, "/api/v1/inbox/conversations/sandbox-chat/messages");
+    return Response.json({ messages: [{ ...visibleReply, accountId: responseAccount }] });
+  });
+  const chat = await readZernioSandboxChat(key, phone);
+  assert.equal(chat.senderNumber, number.phoneNumber);
+  assert.equal(chat.conversation?.replyAllowed, true);
+  assert.deepEqual(chat.conversation?.messages.map(message => message.text), ["Sandbox hello"]);
+  assert.equal(accesses.length, 4);
+  responseAccount = "non-sandbox";
+  await assert.rejects(readZernioSandboxChat(key, phone), { code: "provider_unavailable" });
+});
+
+test("opening a chat sends only the locked template to the verified phone", async t => {
+  let opened = false;
+  let activePhone = differentPhone;
+  let posts = 0;
+  t.mock.method(globalThis, "fetch", async (raw: string, init: RequestInit) => {
+    const url = new URL(raw);
+    if (url.pathname.endsWith("/phone-numbers")) return Response.json({ sandbox: number });
+    if (url.pathname.endsWith("/sandbox/sessions")) {
+      return Response.json({ sessions: [{ phoneE164: activePhone.slice(1), status: "active", expiresAt: expiry() }] });
+    }
+    if (url.pathname.endsWith("/sandbox-chat/messages")) return Response.json({ messages: [] });
+    assert.equal(url.pathname, "/api/v1/inbox/conversations");
+    if (init.method === "GET") return Response.json({ data: opened ? [thread] : [], pagination: { hasMore: false } });
+    posts++;
+    assert.deepEqual(JSON.parse(String(init.body)), {
+      accountId: number.accountId, participantId: phone.slice(1),
+      templateName: "sandbox_start", templateLanguage: "en", templateParams: [],
+    });
+    opened = true;
+    return Response.json({ success: true, data: { conversationId: thread.id, messageId: "first" } }, { status: 201 });
+  });
+  const start = () => sendZernioSandboxChat(key, phone, { action: "start" }, async () => true);
+  await assert.rejects(start(), { code: "sandbox_session_inactive" });
+  activePhone = phone;
+  await start();
+  await assert.rejects(start(), { code: "sandbox_chat_exists" });
+  assert.equal(posts, 1);
+});
+
+test("replies require a current inbound message and pass a stable provider idempotency key", async t => {
+  let posts = 0;
+  let inboundAt = "2020-01-01T00:00:00Z";
+  const requestId = "0192f653-2867-7497-9d3a-0d786b33779d";
+  t.mock.method(globalThis, "fetch", async (raw: string, init: RequestInit) => {
+    const url = new URL(raw);
+    if (url.pathname.endsWith("/phone-numbers")) return Response.json({ sandbox: number });
+    if (url.pathname.endsWith("/sandbox/sessions")) {
+      return Response.json({ sessions: [{ phoneE164: thread.participantId, status: "active", expiresAt: expiry() }] });
+    }
+    if (url.pathname.endsWith("/inbox/conversations")) {
+      return Response.json({ data: [thread], pagination: { hasMore: false } });
+    }
+    assert.equal(url.pathname, "/api/v1/inbox/conversations/sandbox-chat/messages");
+    if (init.method === "GET") return Response.json({ messages: [{ ...visibleReply, createdAt: inboundAt }] });
+    posts++;
+    assert.equal(new Headers(init.headers).get("Idempotency-Key"), "fas-staging-sandbox-" + requestId);
+    assert.deepEqual(JSON.parse(String(init.body)), { accountId: number.accountId, message: "Test reply" });
+    return Response.json({ success: true, data: { messageId: "reply", conversationId: thread.id } });
+  });
+  const reply = () => sendZernioSandboxChat(key, phone, { action: "reply", message: "Test reply", requestId },
+    async () => assert.fail("Replies must not reserve a template send"));
+  await assert.rejects(reply(), { code: "sandbox_reply_window_closed" });
+  assert.equal(posts, 0);
+  inboundAt = visibleReply.createdAt;
+  await reply();
+  assert.equal(posts, 1);
 });
