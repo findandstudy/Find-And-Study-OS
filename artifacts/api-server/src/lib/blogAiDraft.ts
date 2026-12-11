@@ -65,11 +65,11 @@ function htmlTitle(html: string): string {
   return decodeHtml(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
 }
 
-export function blogSourceText(html: string): string {
+export function blogSourceText(html: string, preserveSectionHeadings = false): string {
   const document=new JSDOM(html).window.document;
   const main=document.querySelector('main')??document.querySelector('article')??document.body;
   main.querySelectorAll('nav,header,footer,aside,script,style,noscript,svg,template').forEach(node=>node.remove());
-  html=main.innerHTML;
+  html=preserveSectionHeadings ? main.innerHTML.replace(/<h[2-6]\b[^>]*>/gi, "\n## ") : main.innerHTML;
   return decodeHtml(html
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<(script|style|noscript|svg|template)[^>]*>[\s\S]*?<\/\1>/gi, " ")
@@ -90,7 +90,7 @@ function safePublicImage(raw: string, baseUrl: string): string | null {
   } catch { return null; }
 }
 
-export async function readBlogAiSource(rawUrl: string): Promise<BlogAiSource> {
+export async function readBlogAiSource(rawUrl: string, options?: { preserveSectionHeadings?: boolean }): Promise<BlogAiSource> {
   const response = await safeOutboundRequest(rawUrl, {
     method: "GET",
     headers: { Accept: "text/html,text/plain;q=0.9" },
@@ -107,7 +107,7 @@ export async function readBlogAiSource(rawUrl: string): Promise<BlogAiSource> {
   const isHtml = contentType.includes("text/html") || /<html[\s>]/i.test(raw);
   const title = isHtml ? meta(raw, "og:title") || htmlTitle(raw) : new URL(response.url).hostname;
   const description = isHtml ? meta(raw, "og:description") || meta(raw, "description") : "";
-  const text=isHtml ? blogSourceText(raw) : raw.trim().slice(0, BLOG_AI_LIMITS.maxSourceText);
+  const text=isHtml ? blogSourceText(raw, options?.preserveSectionHeadings) : raw.trim().slice(0, BLOG_AI_LIMITS.maxSourceText);
   return {
     url: response.url,
     title,

@@ -40,3 +40,10 @@
   width: min(100% - 2rem, 76rem);
   margin-inline: auto;
 }
+
+.website-source-subtitle {
+  max-width: 45rem;
+  margin-block: 1rem 0;
+  color: #fff;
+  font-size: clamp(1rem, 2vw, 1.15rem);
+}

@@ -9,7 +9,6 @@ import { ImportedPageSeo } from "./ImportedPageSeo";
 import { ImportedPriorityArticle } from "./ImportedPriorityArticle";
 import { ImportedUniversityDetail } from "./UniversityDetail";
 import "./innerPagesVistara.css";
-import "./importedEvidence.css";
 
 const CountryDetail = lazy(() => import("./CountryDetail"));
 const CityDetail = lazy(() => import("./CityDetail"));

@@ -5,10 +5,14 @@ import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/compone
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
+import {
+  WEBSITE_SOURCE_TEMPLATES, WEBSITE_SOURCE_TEXT_LIMIT, WEBSITE_SOURCE_URL_LIMIT, findWebsiteSourceTemplate,
+} from "@workspace/api-zod/website-source-page";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FileText, Edit, Search, Globe, Eye, EyeOff, Plus, Download, X, Bookmark, Trash2, ExternalLink, List, Table2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -87,8 +91,16 @@ export default function WebsitePages() {
       return Array.isArray(parsed) ? parsed.filter(view => view && typeof view.id === "string" && typeof view.name === "string").slice(0, 12) : [];
     } catch { return []; }
   });
-  const [draft, setDraft] = useState({ title: "", slug: "", locale: lang as string, starter: "blank", country: "", city: "" });
-  const templateLabel = (template: string) => ({ home: copy("Home", "Ana sayfa"), about: copy("About", "Hakkımızda"), countries: copy("Countries", "Ülkeler"), programs: copy("Programs", "Programlar"), blog: copy("Blog", "Blog"), contact: copy("Contact", "İletişim"), default: copy("Default", "Varsayılan") })[template] ?? template;
+  const [draft, setDraft] = useState({
+    title: "", slug: "", locale: lang as string, starter: "blank", country: "", city: "", sourceUrl: "", sourceText: "",
+  });
+  const sourceTemplate = findWebsiteSourceTemplate(draft.starter);
+  const catalogueStarter = sourceTemplate ? "catalogue" in sourceTemplate : draft.starter !== "blank";
+  const templateLabel = (template: string) => {
+    const source = findWebsiteSourceTemplate(template);
+    if (source) return copy(source.en, source.tr);
+    return ({ home: copy("Home", "Ana sayfa"), about: copy("About", "Hakkımızda"), countries: copy("Countries", "Ülkeler"), programs: copy("Programs", "Programlar"), blog: copy("Blog", "Blog"), contact: copy("Contact", "İletişim"), default: copy("Default", "Varsayılan") })[template] ?? template;
+  };
 
   const { data: pages = [], isLoading, isError, refetch } = useQuery<WebsitePage[]>({
     queryKey: ["website-pages"],
@@ -96,15 +108,28 @@ export default function WebsitePages() {
   });
 
   const createMutation = useMutation({
-    mutationFn: () => customFetch<WebsitePage>("/api/website/pages/drafts", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft),
-    }),
+    mutationFn: () => {
+      const { sourceUrl, sourceText, ...page } = draft;
+      return customFetch<WebsitePage>("/api/website/pages/drafts", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(sourceTemplate ? { ...page, sourceUrl, sourceText } : page),
+      });
+    },
     onSuccess: page => {
       queryClient.invalidateQueries({ queryKey: ["website-pages"] });
       setCreateOpen(false);
+      setDraft(current => ({ ...current, title: "", slug: "", starter: "blank", country: "", city: "", sourceUrl: "", sourceText: "" }));
       setLocation(`/admin/website/pages/${page.id}/edit`);
     },
   });
+  const createErrorCode = (createMutation.error as { data?: { code?: string } } | null)?.data?.code;
+  const createError = createErrorCode === "PAGE_SOURCE_UNAVAILABLE"
+    ? copy("The source could not be read. Paste its text or try another public URL.", "Kaynak okunamadı. Metni yapıştırın veya başka bir herkese açık adres deneyin.")
+    : createErrorCode === "PAGE_SOURCE_INSUFFICIENT"
+      ? copy("The source needs at least one meaningful paragraph.", "Taslak için kaynakta en az bir açıklayıcı paragraf olmalı.")
+      : createErrorCode === "INVALID_PAGE_SOURCE"
+        ? copy("Enter a public HTTPS URL or paste source text.", "Herkese açık bir HTTPS adresi girin veya kaynak metni yapıştırın.")
+        : copy("The draft could not be created. Check the page address and try again.", "Taslak oluşturulamadı. Sayfa adresini kontrol edip yeniden deneyin.");
   const servicePagesMutation = useMutation({
     mutationFn: async () => {
       const existing = await customFetch<WebsitePage[]>("/api/website/pages");
@@ -204,7 +229,10 @@ export default function WebsitePages() {
               <AdminPageDescription>{copy("Manage your website pages and their content.", "Web sitesi sayfalarını ve içeriklerini yönetin.")}</AdminPageDescription>
             </div>
           </div>
-          {area === "managed" && <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={servicePagesMutation.isPending||isLoading} onClick={()=>servicePagesMutation.mutate()}>{servicePagesMutation.isPending?copy("Creating service drafts…","Hizmet taslakları oluşturuluyor…"):copy("Create service pages","Hizmet sayfalarını oluştur")}</Button><Button onClick={() => requestLeave(() => { createMutation.reset(); setCreateOpen(true); })}><Plus className="w-4 h-4 me-2" />{copy("New page", "Yeni sayfa")}</Button></div>}
+          <div className="flex flex-wrap gap-2">
+            {area === "managed" && <Button variant="outline" disabled={servicePagesMutation.isPending || isLoading} onClick={() => servicePagesMutation.mutate()}>{servicePagesMutation.isPending ? copy("Creating service drafts…", "Hizmet taslakları oluşturuluyor…") : copy("Create service pages", "Hizmet sayfalarını oluştur")}</Button>}
+            <Button onClick={() => requestLeave(() => { createMutation.reset(); setCreateOpen(true); })}><Plus className="w-4 h-4 me-2" />{copy("New page", "Yeni sayfa")}</Button>
+          </div>
         </AdminPageHeader>
 
         {servicePagesMutation.isSuccess&&<p role="status" className="text-sm text-muted-foreground">{copy(`${servicePagesMutation.data} service drafts created. Existing pages were preserved. Review each draft before publishing.`,`${servicePagesMutation.data} hizmet taslağı oluşturuldu. Mevcut sayfalar korundu. Yayınlamadan önce taslakları inceleyin.`)}</p>}
@@ -213,18 +241,48 @@ export default function WebsitePages() {
           <DialogContent className="max-h-[90dvh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{copy("Create page draft", "Sayfa taslağı oluştur")}</DialogTitle>
-              <DialogDescription>{copy("Start blank or use a live catalogue layout. No catalogue facts are copied. Nothing is published automatically.", "Boş bir sayfayla veya güncel katalog düzeniyle başlayın. Katalog bilgileri kopyalanmaz. Hiçbir içerik otomatik yayınlanmaz.")}</DialogDescription>
+              <DialogDescription>{copy("Choose a template, then review the result in the page editor.", "Şablonu seçin ve sonucu sayfa editöründe inceleyin.")}</DialogDescription>
             </DialogHeader>
             <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (!createMutation.isPending) createMutation.mutate(); }}>
               <div className="space-y-2"><Label htmlFor="new-page-title">{copy("Title", "Başlık")}</Label><Input id="new-page-title" required maxLength={200} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })} /></div>
               <div className="space-y-2"><Label htmlFor="new-page-slug">{copy("Page address", "Sayfa adresi")}</Label><Input id="new-page-slug" required maxLength={150} pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder={translateUi(uiLanguage, "study-in-turkiye")} value={draft.slug} onChange={event => setDraft({ ...draft, slug: event.target.value })} aria-describedby="new-page-url" /><p id="new-page-url" className="text-xs text-muted-foreground"><span dir="ltr">/{draft.locale}/{draft.slug || translateUi(uiLanguage, "your-page")}</span> — {copy("existing system addresses cannot be replaced.", "mevcut sistem adresleri değiştirilemez.")}</p></div>
               <div className="space-y-2"><Label htmlFor="new-page-locale">{copy("Source language", "Kaynak dil")}</Label><Select value={draft.locale} onValueChange={locale => setDraft({ ...draft, locale })}><SelectTrigger id="new-page-locale"><SelectValue /></SelectTrigger><SelectContent>{SUPPORTED_LANGUAGES.map(locale => <SelectItem key={locale} value={locale}>{LANGUAGE_META[locale].nativeName}</SelectItem>)}</SelectContent></Select></div>
-              <div className="space-y-2"><Label htmlFor="new-page-starter">{copy("Starting layout", "Başlangıç düzeni")}</Label><Select value={draft.starter} onValueChange={starter => setDraft({ ...draft, starter })}><SelectTrigger id="new-page-starter"><SelectValue /></SelectTrigger><SelectContent>{[["blank", copy("Blank page", "Boş sayfa")], ["programs", copy("Live programs", "Güncel programlar")], ["universities", copy("Live universities", "Güncel üniversiteler")], ["destinations", copy("Live destinations", "Güncel destinasyonlar")], ["cities", copy("Live cities", "Güncel şehirler")]].map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>
-              {draft.starter !== "blank" && <>
+              <div className="space-y-2">
+                <Label htmlFor="new-page-starter">{copy("Page template", "Sayfa şablonu")}</Label>
+                <Select value={draft.starter} onValueChange={starter => { createMutation.reset(); setDraft({ ...draft, starter }); }}>
+                  <SelectTrigger id="new-page-starter"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="blank">{copy("Blank page", "Boş sayfa")}</SelectItem>
+                    <SelectGroup>
+                      <SelectLabel>{copy("Source-based templates", "Kaynaktan oluşturulan şablonlar")}</SelectLabel>
+                      {WEBSITE_SOURCE_TEMPLATES.map(template => <SelectItem key={template.id} value={template.id}>{copy(template.en, template.tr)}</SelectItem>)}
+                    </SelectGroup>
+                    <SelectGroup>
+                      <SelectLabel>{copy("Catalogue only", "Yalnızca katalog")}</SelectLabel>
+                      {[["programs", copy("Live programs", "Güncel programlar")], ["universities", copy("Live universities", "Güncel üniversiteler")], ["destinations", copy("Live destinations", "Güncel destinasyonlar")], ["cities", copy("Live cities", "Güncel şehirler")]].map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </div>
+              {sourceTemplate && <fieldset className="space-y-3 rounded-xl border p-3">
+                <legend className="px-1 text-sm font-semibold">{copy("Source", "Kaynak")}</legend>
+                <p className="text-xs text-muted-foreground">{copy("Add a public URL or paste text to draft the page content, short answer, sources and search metadata.", "İçerik, kısa yanıt, kaynaklar ve SEO alanlarını hazırlamak için herkese açık bir bağlantı ekleyin veya metin yapıştırın.")}</p>
+                <div className="space-y-1.5">
+                  <Label htmlFor="new-page-source-url">{copy("Source URL", "Kaynak bağlantısı")}</Label>
+                  <Input id="new-page-source-url" type="url" placeholder="https://" maxLength={WEBSITE_SOURCE_URL_LIMIT} value={draft.sourceUrl}
+                    onChange={event => setDraft({ ...draft, sourceUrl: event.target.value })} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="new-page-source-text">{copy("Source text", "Kaynak metni")}</Label>
+                  <Textarea id="new-page-source-text" rows={4} maxLength={WEBSITE_SOURCE_TEXT_LIMIT} value={draft.sourceText}
+                    onChange={event => setDraft({ ...draft, sourceText: event.target.value })} />
+                </div>
+              </fieldset>}
+              {catalogueStarter && <>
                 <div className="space-y-2"><Label htmlFor="new-page-country">{copy("Country filter (optional)", "Ülke filtresi (isteğe bağlı)")}</Label><Input id="new-page-country" maxLength={120} value={draft.country} onChange={event => setDraft({ ...draft, country: event.target.value })} /></div>
                 <div className="space-y-2"><Label htmlFor="new-page-city">{copy("City filter (optional)", "Şehir filtresi (isteğe bağlı)")}</Label><Input id="new-page-city" maxLength={120} value={draft.city} onChange={event => setDraft({ ...draft, city: event.target.value })} /></div>
               </>}
-              {createMutation.isError && <p role="alert" className="text-sm text-destructive">{copy("Could not create the draft. Check the address is unique and not reserved, then retry. Your entries are preserved.", "Taslak oluşturulamadı. Adresin başka bir sayfada kullanılmadığını veya ayrılmış bir sistem adresi olmadığını kontrol edip yeniden deneyin. Girdileriniz korunuyor.")}</p>}
+              {createMutation.isError && <p role="alert" className="text-sm text-destructive">{createError}</p>}
               <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={createMutation.isPending} onClick={() => setCreateOpen(false)}>{t("common.cancel")}</Button><Button type="submit" disabled={createMutation.isPending}>{createMutation.isPending ? copy("Creating…", "Oluşturuluyor…") : copy("Create draft", "Taslak oluştur")}</Button></div>
             </form>
           </DialogContent>

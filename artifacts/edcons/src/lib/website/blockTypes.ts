@@ -1,4 +1,5 @@
 import { presetFields, SECTION_PRESETS } from "./sectionPresets";
+import { WEBSITE_SOURCE_BLOCK } from "@workspace/api-zod/website-source-page";
 export interface BlockFieldDef {
   key: string;
   label: string;
@@ -75,6 +76,27 @@ export const BLOCK_TYPES: BlockTypeDef[] = [
       { key: "maxWidth", label: "Max Width", type: "select", options: [{ label: "Narrow", value: "narrow" }, { label: "Medium", value: "medium" }, { label: "Wide", value: "wide" }, { label: "Full", value: "full" }] },
     ],
     defaultContent: { content: "<p>Enter your content here...</p>", maxWidth: "medium" },
+  },
+  {
+    type: WEBSITE_SOURCE_BLOCK,
+    label: "Source article",
+    icon: "📄",
+    category: "content",
+    fields: [
+      { key: "title", label: "Answer heading", type: "text" },
+      { key: "answer", label: "Short answer", type: "textarea" },
+      { key: "sections", label: "Article sections", type: "items", itemFields: [
+        { key: "heading", label: "Section Title", type: "text" },
+        { key: "body", label: "Content", type: "textarea" },
+      ] },
+      { key: "sourcesTitle", label: "Sources heading", type: "text" },
+      { key: "sources", label: "Citations", type: "items", itemFields: [
+        { key: "title", label: "Title", type: "text" },
+        { key: "url", label: "Link URL", type: "url" },
+        { key: "accessedOn", label: "Source access date", type: "text", placeholder: "YYYY-MM-DD" },
+      ] },
+    ],
+    defaultContent: { title: "", answer: "", sections: [], sourcesTitle: "", sources: [] },
   },
   {
     type: "html_content",

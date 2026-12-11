@@ -62,7 +62,9 @@ import { safeOutboundRequest } from "../lib/safeOutboundRequest";
 import { buildPublicWebPublicationReadModel } from "../lib/publicWebPublicationReadModel";
 import { invalidatePublicWebDiscoveryCache } from "../lib/publicWebDiscoveryReadModel";
 import { invalidatePublicCatalogRenderCache, readPublicCatalogBlockItems } from "../lib/publicCatalogRenderReadModel";
-import { parseWebsitePageDraft, parseWebsiteCatalogPreview } from "../lib/websitePageAuthoring";
+import { prepareWebsitePageDraft, parseWebsiteCatalogPreview } from "../lib/websitePageAuthoring";
+import { WebsiteSourceDraftError } from "../lib/websiteSourceDraft";
+import { WEBSITE_SOURCE_BLOCK } from "@workspace/api-zod/website-source-page";
 import { createHash } from "node:crypto";
 import { detailLayoutSlug, invalidatePublishedDetailLayout, parseDetailLayout, readDetailLayoutDraft } from "../lib/websiteDetailLayouts";
 import { DETAIL_LAYOUT_KINDS } from "../lib/websiteDetailLayoutContract";
@@ -423,6 +425,7 @@ const VALID_BLOCK_TYPES = new Set([
   "media_text", "image_gallery", "process_steps", "quote_banner",
   "grid_box", "scroll_box", "carousel_box", "column_layout",
   "progress_bars", "counter_grid", "logo_marquee",
+  WEBSITE_SOURCE_BLOCK,
 ]);
 
 function registerCrud(
@@ -499,9 +502,14 @@ const invalidateArticlePublicationCaches = (id: number): void => {
 };
 
 const createPageDraft: RequestHandler = async (req, res): Promise<void> => {
-  let draft: ReturnType<typeof parseWebsitePageDraft>;
-  try { draft = parseWebsitePageDraft(req.body); }
-  catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : "Invalid page draft" }); return; }
+  let draft: Awaited<ReturnType<typeof prepareWebsitePageDraft>>;
+  try { draft = await prepareWebsitePageDraft(req.body); }
+  catch (error) {
+    if (error instanceof WebsiteSourceDraftError) {
+      res.status(error.status).json({ error: error.message, code: error.code }); return;
+    }
+    res.status(400).json({ error: error instanceof Error ? error.message : "Invalid page draft" }); return;
+  }
   try {
     const page = await db.transaction(async tx => {
       const [created] = await tx.insert(websitePagesTable).values({ ...draft.page, createdBy: req.user?.id, updatedBy: req.user?.id }).returning();

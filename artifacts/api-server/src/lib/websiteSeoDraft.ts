@@ -55,7 +55,7 @@ function firstEditorialText(value: unknown, depth = 0): string | null {
     }
   } else if (value && typeof value === "object") {
     const record = value as Record<string, unknown>;
-    for (const key of ["description", "subtitle", "body", "text", "content", "excerpt", "summary"]) {
+    for (const key of ["description", "subtitle", "answer", "body", "text", "content", "excerpt", "summary"]) {
       const result = firstEditorialText(record[key], depth + 1);
       if (result) return result;
     }

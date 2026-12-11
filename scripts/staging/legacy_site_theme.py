@@ -350,17 +350,17 @@ def application_asset(node):
             and bool(ASSET.fullmatch(node.get("href", ""))))
 
 
-def refresh_evidence(source: Path, dist: Path, output: Path, review_file: Path):
+def refresh_evidence(source: Path, dist: Path, output: Path, review_file: Path | None):
     """Refresh a themed bundle without changing its routes, alternates or index policy."""
     manifest = load_manifest(source)
     routes = manifest["routes"]
-    reviews = read_reviews(review_file)
+    reviews = read_reviews(review_file) if review_file else {}
     if any(routes.get(path, {}).get("kind") != "page" for path in reviews):
         raise ValueError("A reviewed path is missing from the published bundle")
     shell = native_shell(dist)
     shell_assets = [node for node in shell.find("head") if application_asset(node)]
     output.mkdir(parents=True, exist_ok=False)
-    programme_sources = ProgrammeSources()
+    programme_sources = ProgrammeSources() if review_file else None
     stats = Counter()
     source_root = source.resolve()
     copied = set()
@@ -396,15 +396,17 @@ def refresh_evidence(source: Path, dist: Path, output: Path, review_file: Path):
         for node in shell_assets:
             head.append(deepcopy(node))
         roots[0].attrib.pop("data-public-render-shell-root", None)
-        if enrich_document(document, payload, reviews.get(path), programme_sources):
+        if programme_sources and enrich_document(document, payload, reviews.get(path), programme_sources):
             stats[payload["kind"]] += 1
         stats["pages"] += 1
         data = html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>")
         route["file"] = seal(output, "pages", "html", data)
     (output / "routes.json").write_text(json_for_html(manifest), encoding="utf-8")
-    print(json.dumps({"appendedEvidence": stats, "reviewed": len(reviews),
-                      "catalogueRequests": len(programme_sources.rows),
-                      "catalogueDate": programme_sources.observed_on}, ensure_ascii=False), flush=True)
+    print(json.dumps({
+        "appendedEvidence": stats, "reviewed": len(reviews),
+        "catalogueRequests": len(programme_sources.rows) if programme_sources else 0,
+        "catalogueDate": programme_sources.observed_on if programme_sources else None,
+    }, ensure_ascii=False), flush=True)
 
 
 def compose_directory(template, locale: str, entries: list[dict]) -> bytes:
@@ -624,8 +626,10 @@ if __name__ == "__main__":
     verify_command = sub.add_parser("verify")
     verify_command.add_argument("snapshot", type=Path)
     evidence_command = sub.add_parser("refresh-evidence")
+    assets_command = sub.add_parser("rebase-assets")
     for name in ("source", "dist", "output"):
         evidence_command.add_argument(name, type=Path)
+        assets_command.add_argument(name, type=Path)
     evidence_command.add_argument("--reviews", type=Path, default=Path(__file__).with_name("legacy_public_reviews.json"))
     addresses_command = sub.add_parser("audit-addresses")
     for name in ("source", "inventory", "output"):
@@ -652,5 +656,7 @@ if __name__ == "__main__":
         audit_addresses(candidates, options.output)
     elif options.command == "refresh-evidence":
         refresh_evidence(options.source, options.dist, options.output, options.reviews)
+    elif options.command == "rebase-assets":
+        refresh_evidence(options.source, options.dist, options.output, None)
     else:
         verify(options.snapshot)

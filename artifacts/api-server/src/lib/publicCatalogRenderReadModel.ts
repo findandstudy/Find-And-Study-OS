@@ -1,4 +1,5 @@
 import { blogPresentation } from "@workspace/api-zod";
+import { WEBSITE_SOURCE_BLOCK, findWebsiteSourceTemplate } from "@workspace/api-zod/website-source-page";
 import {
   db,
   citiesTable,
@@ -289,6 +290,7 @@ const PUBLIC_PAGE_BLOCK_TYPES = new Set([
   "media_text", "image_gallery", "process_steps", "quote_banner",
   "grid_box", "scroll_box", "carousel_box", "column_layout",
   "progress_bars", "counter_grid", "logo_marquee",
+  WEBSITE_SOURCE_BLOCK,
 ]);
 
 function publicPageBlocks(value: unknown): PublicPageBlock[] {
@@ -1831,6 +1833,7 @@ export async function readPageDetail(
       id: websitePagesTable.id,
       title: websitePagesTable.title,
       slug: websitePagesTable.slug,
+      template: websitePagesTable.template,
       locale: websitePagesTable.locale,
       metaTitle: websitePagesTable.metaTitle,
       metaDescription: websitePagesTable.metaDescription,
@@ -1954,6 +1957,7 @@ export async function readPageDetail(
     locale: route.locale,
     slug: page.slug,
   });
+  const sourceTemplate = findWebsiteSourceTemplate(metaSnapshot.template ?? page.template);
   return {
     kind: "page_detail",
     locale: route.locale,
@@ -1966,6 +1970,7 @@ export async function readPageDetail(
       id: page.id,
       title,
       slug: page.slug,
+      ...(sourceTemplate ? { template: sourceTemplate.id } : {}),
       versionNumber: version.versionNumber,
       publishedAt: version.publishedAt.toISOString(),
       blocks,

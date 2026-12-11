@@ -11,6 +11,8 @@ import "./index.css";
 // the render-blocking stylesheet. Otherwise the SSR shell paints before the
 // lazy route discovers this CSS and visitors see a short unstyled flash.
 import "./pages/public/detailEditorial.css";
+import "./pages/public/importedEvidence.css";
+import "./pages/public/publicPageHeader.css";
 
 // ─── Determine the starting in-memory path ───────────────────────────────────
 //

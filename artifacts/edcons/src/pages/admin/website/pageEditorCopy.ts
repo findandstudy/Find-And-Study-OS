@@ -1,6 +1,9 @@
 import { translateUi } from "@/lib/ui-localization";
 // Page-editor copy only; catalogue facts and user-authored content are never translated here.
 const TURKISH: Record<string, string> = {
+  "Source article": "Kaynaktan içerik", "Answer heading": "Yanıt başlığı", "Short answer": "Kısa yanıt",
+  "Article sections": "İçerik bölümleri", "Sources heading": "Kaynak başlığı", Citations: "Kaynak bağlantıları",
+  "Source access date": "Kaynak erişim tarihi",
   Hero: "Üst bölüm", "Rich Text": "Zengin metin", "HTML Content": "HTML içerik", "Stats Strip": "İstatistik şeridi", "Live Catalog Grid": "Güncel katalog listesi",
   "Feature Cards": "Özellik kartları", "Icon Cards": "Simgeli kartlar", "CTA Banner": "Çağrı bandı", FAQ: "Sık sorulan sorular",
   "Team Grid": "Ekip listesi", "Office List": "Ofis listesi", "Logo Grid": "Logo listesi", Testimonials: "Yorumlar",

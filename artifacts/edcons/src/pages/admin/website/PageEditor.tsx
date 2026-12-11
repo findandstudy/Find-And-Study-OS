@@ -3,6 +3,7 @@ import { sharedPageHeaderBlocks } from "@/lib/website/pageHeader";
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiError, customFetch } from "@workspace/api-client-react";
+import { websiteSourceSchema } from "@workspace/api-zod/website-source-page";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -897,6 +898,16 @@ function PageEditorSession({ id }: { id: number }) {
     </div>;
   }
 
+  const sourceSchema = page && websiteSourceSchema({
+    template: page.template,
+    canonicalUrl: window.location.origin + managedPagePublicPath({
+      ...page, slug: seo.slug || page.slug, locale: editLocale,
+    }),
+    title: page.title, description: seo.metaDescription, locale: editLocale,
+    publisher: { name: globalSeo.siteName || "Find & Study", url: window.location.origin },
+    blocks,
+  });
+
   return (
       <div className="flex h-full max-h-full min-h-0 min-w-0 flex-col overflow-hidden bg-muted/20">
         {starterLoaded && <div role="status" className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-950">
@@ -1015,6 +1026,17 @@ function PageEditorSession({ id }: { id: number }) {
                       <p className="text-[10px] text-amber-600 mt-1">{copy("Using global SEO defaults from Settings.", "Ayarlar bölümündeki genel SEO değerleri kullanılıyor.")}</p>
                     )}
                   </div>
+                  {sourceSchema && <details className="rounded border p-3">
+                    <summary className="cursor-pointer text-sm font-medium">{copy("AEO and GEO structured data preview", "AEO ve GEO yapılandırılmış veri önizlemesi")}</summary>
+                    <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify({
+                      "@context": "https://schema.org",
+                      "@graph": [{
+                        "@type": sourceSchema.pageType, "@id": sourceSchema.pageId, name: page?.title,
+                        description: seo.metaDescription, ...(sourceSchema.citation.length ? { citation: sourceSchema.citation } : {}),
+                        ...(sourceSchema.mainEntity ? { mainEntity: { "@id": sourceSchema.mainEntity["@id"] } } : {}),
+                      }, ...(sourceSchema.mainEntity ? [sourceSchema.mainEntity] : [])],
+                    }, null, 2)}</pre>
+                  </details>}
                   <div className="space-y-1.5">
                     <Label htmlFor="page-seo-canonical" className="text-xs font-medium">{copy("Canonical URL", "Kanonik adres")}</Label>
                     <Input id="page-seo-canonical" value={seo.canonicalUrl} onChange={e => setSeo(s => ({ ...s, canonicalUrl: e.target.value }))} placeholder="https://..." className="h-8 text-sm" />

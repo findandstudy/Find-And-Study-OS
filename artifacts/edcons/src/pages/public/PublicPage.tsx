@@ -3,6 +3,9 @@ import { CountryDirectory } from "./CountryDirectory";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
+import {
+  WEBSITE_SOURCE_BLOCK, renderWebsiteSourceContent, renderWebsiteSourceHeading, websiteSourceSchema,
+} from "@workspace/api-zod/website-source-page";
 import { ArrowLeft, ArrowRight, BookOpen, Building2, Compass, FileText, Globe2, GraduationCap, Map, MessageCircle, Plane, Search, ShieldCheck, Sparkles, Star, Users } from "lucide-react";
 import { Link } from "wouter";
 
@@ -36,6 +39,7 @@ export type PageResponse = {
     id: number;
     title: string;
     slug: string;
+    template?: string;
     versionNumber: number;
     publishedAt: string;
     blocks: PageBlock[];
@@ -469,6 +473,7 @@ export function Block({ block, index }: { block: PageBlock; index: number }) {
       );
     }
     case "hero": {
+      if (content.variant === "source-page") return <div dangerouslySetInnerHTML={{ __html: renderWebsiteSourceHeading(content) }} />;
       const background = safeImageUrl(content.backgroundImage);
       return (
         <section className="relative overflow-hidden px-4 py-24 text-center">
@@ -488,6 +493,8 @@ export function Block({ block, index }: { block: PageBlock; index: number }) {
     }
     case "rich_text":
       return <section className="prose prose-slate mx-auto max-w-3xl px-4 py-12 dark:prose-invert" dangerouslySetInnerHTML={{ __html: sanitizePublicRichText(content.content) }} />;
+    case WEBSITE_SOURCE_BLOCK:
+      return <div dangerouslySetInnerHTML={{ __html: renderWebsiteSourceContent(content) }} />;
     case "html_content": {
       const html = sanitizePublicHtmlContent(content.html);
       if (!html && !text(content.title, 500)) return null;
@@ -681,8 +688,13 @@ export default function PublicPage({ slug }: { slug: string }) {
   });
   const schema = useMemo(() => {
     if (!page) return [];
+    const source = websiteSourceSchema({
+      template: page.data.template, canonicalUrl: SITE_URL + page.meta.canonicalPath,
+      title: page.data.title, description: page.meta.description, locale: lang,
+      publisher: { name: SITE_NAME, url: SITE_URL }, publishedAt: page.data.publishedAt, blocks: page.data.blocks,
+    });
     const webPage = {
-      "@type": "WebPage",
+      "@type": source?.pageType ?? "WebPage",
       "@id": `${SITE_URL}${page.meta.canonicalPath}#webpage`,
       name: page.data.title,
       description: page.meta.description,
@@ -690,6 +702,8 @@ export default function PublicPage({ slug }: { slug: string }) {
       datePublished: page.data.publishedAt,
       inLanguage: lang,
       isPartOf: { "@type": "WebSite", name: SITE_NAME, url: SITE_URL },
+      ...(source?.citation.length ? { citation: source.citation } : {}),
+      ...(source?.mainEntity ? { mainEntity: { "@id": source.mainEntity["@id"] } } : {}),
     };
     const catalogueLists = page.meta.indexable ? page.data.blocks.flatMap((block) => {
       if (block.blockType !== "catalog_grid") return [];
@@ -706,7 +720,7 @@ export default function PublicPage({ slug }: { slug: string }) {
         itemListElement: entries.map((entry, index) => ({ ...entry, position: index + 1 })),
       }];
     }) : [];
-    return { "@context": "https://schema.org", "@graph": [webPage, ...catalogueLists] };
+    return { "@context": "https://schema.org", "@graph": [webPage, ...(source?.mainEntity ? [source.mainEntity] : []), ...catalogueLists] };
   }, [lang, page]);
   useJsonLd(schema);
 

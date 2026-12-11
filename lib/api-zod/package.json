@@ -10,7 +10,8 @@
     "./grades": "./src/grades.ts",
     "./nationalities": "./src/nationalities.ts",
     "./currencies": "./src/currencies.ts",
-    "./university-partner-intake": "./src/universityPartnerIntake.ts"
+    "./university-partner-intake": "./src/universityPartnerIntake.ts",
+    "./website-source-page": "./src/websiteSourcePage.ts"
   },
   "dependencies": {
     "zod": "catalog:"

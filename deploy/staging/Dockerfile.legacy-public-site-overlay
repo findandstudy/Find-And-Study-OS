@@ -1,14 +1,24 @@
 # syntax=docker/dockerfile:1.7
 # Reuse the exact, currently running staging base and its locked dependencies.
 ARG STAGING_BASE_IMAGE
-FROM ${STAGING_BASE_IMAGE} AS compiler
+FROM ${STAGING_BASE_IMAGE} AS staging_base
+FROM staging_base AS compiler
 WORKDIR /app
+COPY --chown=10042:10042 lib/api-zod/package.json /app/lib/api-zod/package.json
+COPY --chown=10042:10042 lib/api-zod/src/websiteSourcePage.ts /app/lib/api-zod/src/websiteSourcePage.ts
 COPY --chown=10042:10042 lib/api-zod/src/blogReadingTools.ts /app/lib/api-zod/src/blogReadingTools.ts
 COPY --chown=10042:10042 lib/api-zod/src/studentServices.ts /app/lib/api-zod/src/studentServices.ts
 COPY --chown=10042:10042 artifacts/api-server/src/index.ts /app/artifacts/api-server/src/index.ts
 COPY --chown=10042:10042 artifacts/api-server/src/lib/legacyPublicSite.ts /app/artifacts/api-server/src/lib/legacyPublicSite.ts
 COPY --chown=10042:10042 artifacts/api-server/src/lib/courseFinderFilterCache.ts /app/artifacts/api-server/src/lib/courseFinderFilterCache.ts
 COPY --chown=10042:10042 artifacts/api-server/src/lib/courseFinderListCache.ts /app/artifacts/api-server/src/lib/courseFinderListCache.ts
+COPY --chown=10042:10042 artifacts/api-server/src/lib/blogAiDraft.ts /app/artifacts/api-server/src/lib/blogAiDraft.ts
+COPY --chown=10042:10042 artifacts/api-server/src/lib/websitePageAuthoring.ts /app/artifacts/api-server/src/lib/websitePageAuthoring.ts
+COPY --chown=10042:10042 artifacts/api-server/src/lib/websiteSourceDraft.ts /app/artifacts/api-server/src/lib/websiteSourceDraft.ts
+COPY --chown=10042:10042 artifacts/api-server/src/lib/websiteSeoDraft.ts /app/artifacts/api-server/src/lib/websiteSeoDraft.ts
+COPY --chown=10042:10042 artifacts/api-server/src/lib/publicCatalogRenderContract.ts /app/artifacts/api-server/src/lib/publicCatalogRenderContract.ts
+COPY --chown=10042:10042 artifacts/api-server/src/lib/publicCatalogRenderReadModel.ts /app/artifacts/api-server/src/lib/publicCatalogRenderReadModel.ts
+COPY --chown=10042:10042 artifacts/api-server/src/routes/website.ts /app/artifacts/api-server/src/routes/website.ts
 COPY --chown=10042:10042 artifacts/api-server/src/routes/course-finder.ts /app/artifacts/api-server/src/routes/course-finder.ts
 COPY --chown=10042:10042 artifacts/edcons/src/App.tsx /app/artifacts/edcons/src/App.tsx
 COPY --chown=10042:10042 artifacts/edcons/src/main.tsx /app/artifacts/edcons/src/main.tsx
@@ -17,6 +27,10 @@ COPY --chown=10042:10042 artifacts/edcons/src/hooks/use-json-ld.ts /app/artifact
 COPY --chown=10042:10042 artifacts/edcons/src/components/layout/PublicLayout.tsx /app/artifacts/edcons/src/components/layout/PublicLayout.tsx
 COPY --chown=10042:10042 artifacts/edcons/src/lib/i18n/context.tsx /app/artifacts/edcons/src/lib/i18n/context.tsx
 COPY --chown=10042:10042 artifacts/edcons/src/lib/website/importedPublicPage.ts /app/artifacts/edcons/src/lib/website/importedPublicPage.ts
+COPY --chown=10042:10042 artifacts/edcons/src/lib/website/blockTypes.ts /app/artifacts/edcons/src/lib/website/blockTypes.ts
+COPY --chown=10042:10042 artifacts/edcons/src/pages/admin/website/Pages.tsx /app/artifacts/edcons/src/pages/admin/website/Pages.tsx
+COPY --chown=10042:10042 artifacts/edcons/src/pages/admin/website/PageEditor.tsx /app/artifacts/edcons/src/pages/admin/website/PageEditor.tsx
+COPY --chown=10042:10042 artifacts/edcons/src/pages/admin/website/pageEditorCopy.ts /app/artifacts/edcons/src/pages/admin/website/pageEditorCopy.ts
 COPY --chown=10042:10042 artifacts/edcons/src/lib/website/importedProgrammeFilters.json /app/artifacts/edcons/src/lib/website/importedProgrammeFilters.json
 COPY --chown=10042:10042 artifacts/edcons/src/lib/publicHtmlSanitizer.ts /app/artifacts/edcons/src/lib/publicHtmlSanitizer.ts
 COPY --chown=10042:10042 artifacts/edcons/src/pages/public/ImportedPublicPage.tsx /app/artifacts/edcons/src/pages/public/ImportedPublicPage.tsx
@@ -40,11 +54,14 @@ COPY --chown=10042:10042 artifacts/edcons/src/pages/public/DetailContentSections
 COPY --chown=10042:10042 artifacts/edcons/src/pages/public/publicDetailQuery.ts /app/artifacts/edcons/src/pages/public/publicDetailQuery.ts
 COPY --chown=10042:10042 artifacts/edcons/scripts/test-detail-content-sections.ts /app/artifacts/edcons/scripts/test-detail-content-sections.ts
 COPY --chown=10042:10042 artifacts/edcons/scripts/test-public-detail-templates.ts /app/artifacts/edcons/scripts/test-public-detail-templates.ts
+COPY --chown=10042:10042 artifacts/api-server/scripts/test-website-page-authoring.ts /app/artifacts/api-server/scripts/test-website-page-authoring.ts
+RUN pnpm --filter @workspace/api-server exec tsx --test ./scripts/test-website-page-authoring.ts
 RUN pnpm --filter @workspace/api-server run build
 RUN pnpm --filter @workspace/edcons run build
 
-FROM ${STAGING_BASE_IMAGE} AS runtime
+FROM staging_base AS runtime
 ARG FASOS_SOURCE_COMMIT
 COPY --from=compiler --chown=10042:10042 /app/artifacts/api-server/dist /app/artifacts/api-server/dist
 COPY --from=compiler --chown=10042:10042 /app/artifacts/edcons/dist/public /app/artifacts/edcons/dist/public
+COPY --from=staging_base --chown=10042:10042 /app/artifacts/edcons/dist/public/sitemap.xml /app/artifacts/edcons/dist/public/sitemap.xml
 LABEL org.opencontainers.image.revision=$FASOS_SOURCE_COMMIT

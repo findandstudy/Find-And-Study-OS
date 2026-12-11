@@ -1,6 +1,9 @@
 import { blogPresentation, blogReadingTools, blogReadingLabels } from "@workspace/api-zod";
 import { contentNetworkTitles } from "@workspace/api-zod";
 import { blogArticleStructuredData } from "@workspace/api-zod";
+import {
+  WEBSITE_SOURCE_BLOCK, renderWebsiteSourceContent, renderWebsiteSourceHeading, websiteSourceSchema,
+} from "@workspace/api-zod/website-source-page";
 import { projectPublicTuition, publicMinorAmount, publicCurrency } from "./publicCatalogTuition";
 import { JSDOM } from "jsdom";
 import { renderReusableEditorial } from "./reusableEditorialRender";
@@ -412,6 +415,7 @@ type PublicCatalogRenderModelData =
         id: number;
         title: string;
         slug: string;
+        template?: string;
         versionNumber: number;
         publishedAt: string;
         blocks: PublicPageBlock[];
@@ -1275,6 +1279,8 @@ function spacerHeightClass(value: unknown): string {
 
 function renderPublicPageBlockBody(block: PublicPageBlock, index: number): string {
   const content = block.content;
+  if (block.blockType === WEBSITE_SOURCE_BLOCK) return renderWebsiteSourceContent(content);
+  if (block.blockType === "hero" && content.variant === "source-page") return renderWebsiteSourceHeading(content);
   const serviceEditorial = renderServiceEditorial(content, { escape: escapeHtml, image: safePublicImageUrl, url: safePublicUrl });
   if (serviceEditorial !== null) return serviceEditorial;
   const editorial = renderReusableEditorial(content, { escape: escapeHtml, image: safePublicImageUrl, url: safePublicUrl });
@@ -1829,9 +1835,14 @@ function structuredData(model: PublicCatalogRenderModel, siteUrl: string): unkno
       siteUrl, canonicalPath: model.canonicalPath, locale: model.locale, description: model.description });
   }
   if (model.kind === "page_detail") {
+    const source = websiteSourceSchema({
+      template: model.page.template, canonicalUrl: siteUrl + model.canonicalPath, title: model.page.title,
+      description: model.description, locale: model.locale, publisher: { name: "Find And Study", url: siteUrl },
+      publishedAt: model.page.id > 0 ? model.page.publishedAt : undefined, blocks: model.page.blocks,
+    });
     const webPage = {
-      "@type": model.page.slug === "about" ? "AboutPage" : model.page.slug === "contact" ? "ContactPage" :
-        model.page.slug === "blog" ? "Blog" : "WebPage",
+      "@type": source?.pageType ?? (model.page.slug === "about" ? "AboutPage" : model.page.slug === "contact" ? "ContactPage" :
+        model.page.slug === "blog" ? "Blog" : "WebPage"),
       name: model.page.title,
       description: model.description,
       url: `${siteUrl}${model.canonicalPath}`,
@@ -1842,6 +1853,9 @@ function structuredData(model: PublicCatalogRenderModel, siteUrl: string): unkno
         name: "Find And Study",
         url: siteUrl,
       },
+      ...(source ? { "@id": source.pageId } : {}),
+      ...(source?.citation.length ? { citation: source.citation } : {}),
+      ...(source?.mainEntity ? { mainEntity: { "@id": source.mainEntity["@id"] } } : {}),
     };
     // Catalogue cards are hydrated from the canonical read model immediately
     // before rendering.  Expose only those already-delivered, safe canonical
@@ -1861,9 +1875,10 @@ function structuredData(model: PublicCatalogRenderModel, siteUrl: string): unkno
         itemListElement: entries.map((entry, index) => ({ ...entry, position: index + 1 })),
       }];
     });
-    return catalogueLists.length > 0 ? {
+    const entities = [...(source?.mainEntity ? [source.mainEntity] : []), ...catalogueLists];
+    return entities.length > 0 ? {
       "@context": "https://schema.org",
-      "@graph": [webPage, ...catalogueLists],
+      "@graph": [webPage, ...entities],
     } : { "@context": "https://schema.org", ...webPage };
   }
   return {

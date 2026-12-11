@@ -1,10 +1,78 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseWebsitePageDraft, parseWebsiteCatalogPreview } from "../src/lib/websitePageAuthoring";
+import { parseWebsitePageDraft, parseWebsiteCatalogPreview, prepareWebsitePageDraft } from "../src/lib/websitePageAuthoring";
 import { inspectWebsitePageBlockLinks, inspectWebsitePageTranslations } from "../src/lib/websitePagePublicationPreflight";
+import { __setSafeOutboundRequestOverrideForTests } from "../src/lib/safeOutboundRequest";
+import { WEBSITE_SOURCE_TEMPLATES, renderWebsiteSourceContent, websiteSourceSchema } from "@workspace/api-zod/website-source-page";
 
 const base = { title: "Study in Türkiye", slug: "study-in-turkiye", locale: "tr" };
+
+test("all source templates remain ordinary drafts and catalogue templates reference live data", async () => {
+  for (const template of WEBSITE_SOURCE_TEMPLATES) {
+    const draft = await prepareWebsitePageDraft({
+      ...base, starter: template.id, country: "Turkey",
+      sourceText: "## Başvuru takvimi\nÜniversitenin yayımladığı takvimi kontrol ederek güncel başvuru dönemini seçin.\nAdayların program sayfasında belirtilen belgeleri başvuruya eklemesi gerekir.",
+    });
+    assert.equal(draft.page.template, template.id);
+    assert.equal(draft.page.status, "draft");
+    assert.equal(draft.page.robotsIndex, false);
+    const grid = draft.blocks.find(block => block.blockType === "catalog_grid");
+    if ("catalogue" in template) {
+      assert.deepEqual(grid?.content, { title: "Kataloğu inceleyin", source: template.catalogue, limit: 6, country: "Turkey", city: "" });
+    } else {
+      assert.equal(grid, undefined);
+    }
+    assert.match(renderWebsiteSourceContent(draft.blocks[1].content), /Kısa yanıt/);
+    assert.match(draft.page.metaDescription!, /başvuru dönemini seçin/);
+    assert.doesNotMatch(renderWebsiteSourceContent(draft.blocks[1].content), /Erişim tarihi/);
+  }
+});
+
+test("a fetched source yields linked evidence, a direct answer and an editable FAQ", async () => {
+  const url = "https://school.example/admission";
+  __setSafeOutboundRequestOverrideForTests(async (requested, policy) => {
+    assert.equal(requested, url);
+    assert.deepEqual(policy.allowedProtocols, ["https:"]);
+    assert.deepEqual(policy.allowedPorts, [443]);
+    return {
+      ok: true, status: 200, headers: { "content-type": "text/html" }, url,
+      body: Buffer.from("<title>Example University · Admission</title><main><nav>Unrelated menu</nav>"
+        + "<h2>How do students apply?</h2><p>Applicants send their completed form and a current transcript to the admissions office.</p>"
+        + "<h2>Application calendar</h2><p>The admissions office confirms document requirements for each intake before the application opens.</p></main>"),
+    };
+  });
+  try {
+    const draft = await prepareWebsitePageDraft({ ...base, locale: "en", starter: "source-guide", sourceUrl: url });
+    const evidence = draft.blocks.find(block => block.blockType === "source_article")!;
+    const markup = renderWebsiteSourceContent(evidence.content);
+    assert.match(markup, /current transcript/);
+    assert.match(markup, /<h[2-6]>Application calendar<\/h[2-6]>/);
+    assert.match(markup, /href="https:\/\/school\.example\/admission"/);
+    assert.match(markup, /<time datetime="\d{4}-\d{2}-\d{2}">/);
+    assert.doesNotMatch(markup, /Unrelated menu/);
+    const faq = draft.blocks.find(block => block.blockType === "faq")!;
+    assert.equal((faq.content.items as { question: string }[])[0].question, "How do students apply?");
+    const schema = websiteSourceSchema({
+      template: draft.page.template, title: draft.page.title, locale: "en", description: draft.page.metaDescription!,
+      canonicalUrl: "https://staging.findandstudy.com/en/study-in-turkiye",
+      publisher: { name: "Find & Study", url: "https://staging.findandstudy.com" }, blocks: draft.blocks,
+    });
+    assert.equal(schema?.mainEntity?.["@type"], "Article");
+    assert.deepEqual(schema?.citation, [url]);
+    assert.ok(!Object.hasOwn(schema!.mainEntity!, "datePublished"));
+  } finally {
+    __setSafeOutboundRequestOverrideForTests(null);
+  }
+});
+
+test("bad or insufficient source material fails without a draft and unsafe citation data is excluded", async () => {
+  await assert.rejects(prepareWebsitePageDraft({ ...base, starter: "source-service", sourceUrl: "http://school.example/info" }), { code: "INVALID_PAGE_SOURCE" });
+  await assert.rejects(prepareWebsitePageDraft({ ...base, starter: "source-guide", sourceText: "Tiny note." }), { code: "PAGE_SOURCE_INSUFFICIENT" });
+  await assert.rejects(prepareWebsitePageDraft({ ...base, starter: "source-guide", status: "published" }), /Unsupported page field/);
+  assert.equal(renderWebsiteSourceContent({ sources: [{ title: "Invalid", url: "mailto:hello@example.test" }] }), "");
+  assert.match(renderWebsiteSourceContent({ answer: "A < B" }), /A &lt; B/);
+});
 test("new pages always start draft and noindex, with no fabricated catalogue facts or SEO copy", () => {
   const result = parseWebsitePageDraft({ ...base, starter: "programs", country: "Turkey" });
   assert.equal(result.page.status, "draft");

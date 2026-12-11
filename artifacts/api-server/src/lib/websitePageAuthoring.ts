@@ -1,12 +1,17 @@
 import { isReservedPublicPageSlug, parsePublicCatalogPageBlockSource } from "./publicCatalogRenderContract";
 import { PROGRAM_SUPPORTED_LOCALES, type ProgramSupportedLocale } from "./programTranslationContract";
 import { STUDENT_SERVICES, canonicalServiceSlug, serviceCopy, servicePageBlocks } from "@workspace/api-zod/student-services";
+import { findWebsiteSourceTemplate } from "@workspace/api-zod/website-source-page";
+import { buildWebsiteSourceDraft } from "./websiteSourceDraft";
 
 /** Authoring input only: never accepts catalogue facts, publication state or actor IDs. */
 export function parseWebsitePageDraft(input: unknown) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid page draft");
   const body = input as Record<string, unknown>;
-  const allowed = new Set(["title", "slug", "locale", "starter", "country", "city"]);
+  const starter = body.starter ?? "blank";
+  const sourceTemplate = findWebsiteSourceTemplate(starter);
+  const allowed = new Set(["title", "slug", "locale", "starter", "country", "city",
+    ...(sourceTemplate ? ["sourceUrl", "sourceText"] : [])]);
   if (Object.keys(body).some(key => !allowed.has(key))) throw new Error("Unsupported page field");
   const title = text(body.title, 200);
   const slug = text(body.slug, 150);
@@ -16,7 +21,6 @@ export function parseWebsitePageDraft(input: unknown) {
     throw new Error("Use a unique lowercase page address; system routes are reserved");
   }
   const locale = authoringLocale(body.locale ?? "en");
-  const starter = body.starter ?? "blank";
   const serviceSlug = starter === "student-services" ? "services" : typeof starter === "string" && starter.startsWith("student-service:") ? starter.slice("student-service:".length) : null;
   if (serviceSlug !== null) {
     const service = STUDENT_SERVICES.find(s=>canonicalServiceSlug(s.slug)===serviceSlug);
@@ -27,8 +31,8 @@ export function parseWebsitePageDraft(input: unknown) {
     const translatedDescription=service?serviceCopy(service,other).summary:other==="tr"?"Find And Study öğrenci hizmetlerini keşfedin: karşılama, konaklama, sigorta, iletişim ve belge desteği.":"Explore Find And Study support for your arrival, accommodation, insurance, connectivity and document preparation.";
     return {page:{title,slug,locale,template:"default",status:"draft",robotsIndex:false,robotsFollow:true,metaTitle:`${title} | Find And Study`,metaDescription:description,translationsJson:{[other]:{title:translatedTitle,metaTitle:`${translatedTitle} | Find And Study`,metaDescription:translatedDescription,blocks:servicePageBlocks(serviceSlug,other)}}},blocks:servicePageBlocks(serviceSlug,locale)};
   }
-  const source = starter === "blank" ? null : parsePublicCatalogPageBlockSource(starter);
-  if (starter !== "blank" && !source) throw new Error("Invalid page starter");
+  const source = starter === "blank" || sourceTemplate ? null : parsePublicCatalogPageBlockSource(starter);
+  if (starter !== "blank" && !source && !sourceTemplate) throw new Error("Invalid page starter");
   const country = text(body.country ?? "", 120);
   const city = text(body.city ?? "", 120);
   const blocks = source ? [{
@@ -42,13 +46,25 @@ export function parseWebsitePageDraft(input: unknown) {
       title,
       slug,
       locale,
-      template: "default",
+      template: sourceTemplate?.id ?? "default",
       status: "draft",
       robotsIndex: false,
       robotsFollow: true,
     },
     blocks,
   };
+}
+
+export async function prepareWebsitePageDraft(input: unknown) {
+  const draft = parseWebsitePageDraft(input);
+  const template = findWebsiteSourceTemplate(draft.page.template);
+  if (!template) return draft;
+  const request = input as Record<string, unknown>;
+  const { blocks, seo } = await buildWebsiteSourceDraft({
+    request, template, title: draft.page.title, locale: draft.page.locale,
+    country: text(request.country ?? "", 120), city: text(request.city ?? "", 120),
+  });
+  return { page: { ...draft.page, ...seo }, blocks };
 }
 
 function text(value: unknown, max: number): string {
