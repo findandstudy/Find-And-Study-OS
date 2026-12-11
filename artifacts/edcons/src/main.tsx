@@ -149,7 +149,8 @@ let appRoot = rootElement;
 // documents before first paint. A deliberately non-page-like branded cover
 // now masks the handoff, so users never mistake loading geometry for the final
 // template. No-JS visitors retain the original semantic HTML unchanged.
-if (importedPublicPage) {
+const hasSourcePageShell = rootElement.hasAttribute("data-public-source-render-root");
+if (importedPublicPage || hasSourcePageShell) {
   // Keep the readable document in place while the interactive template loads.
   // Both roots must not be visible at once, including to assistive technology.
   rootElement.removeAttribute("data-public-render-shell-root");
@@ -160,7 +161,14 @@ if (importedPublicPage) {
 
   const observer = new MutationObserver(() => {
     if (!interactiveRoot.querySelector("main h1")) return;
+    if (hasSourcePageShell && !interactiveRoot.querySelector("[data-public-page-version]")) return;
     observer.disconnect();
+    if (hasSourcePageShell) {
+      const opened = new Set([...rootElement.querySelectorAll("main details[open] > summary")].map(item => item.textContent?.trim()));
+      for (const item of interactiveRoot.querySelectorAll<HTMLDetailsElement>("main details")) {
+        if (opened.has(item.querySelector("summary")?.textContent?.trim())) item.open = true;
+      }
+    }
     rootElement.replaceWith(interactiveRoot);
     interactiveRoot.id = "root";
     interactiveRoot.hidden = false;

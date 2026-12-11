@@ -1853,6 +1853,7 @@ export function renderPublicCatalogHtml(input: {
   siteUrl: string;
   nonce: string;
   preloadHrefs?: string[];
+  pageStyleHrefs?: string[];
   seoTechnicalPolicy?: WebsiteSeoTechnicalPolicy;
 }): string {
   const siteUrl = input.siteUrl.replace(/\/$/, "");
@@ -1993,10 +1994,18 @@ export function renderPublicCatalogHtml(input: {
   const deliveryScript = delivery && delivery.length <= 48_000
     ? `  <script id="public-source-page-delivery" nonce="${escapeHtml(input.nonce)}" type="application/json">${delivery}</script>\n`
     : "";
-  const extraHead = `  <meta name="csp-nonce" content="${escapeHtml(input.nonce)}" />\n  <meta name="public-render" content="ssr-isr-pilot" />\n${imagePreload}${preloadLinks.join("\n")}${preloadLinks.length ? "\n" : ""}${hreflangLinks.join("\n")}${hreflangLinks.length ? "\n" : ""}${appearanceStyle}${deliveryScript}  <script nonce="${escapeHtml(input.nonce)}" type="application/ld+json" data-public-json-ld-url="${escapeHtml(canonicalUrl)}" data-public-json-ld="ssr">${safeJson(structuredData(model, siteUrl))}</script>\n`;
+  const sourceStyles = deliveryScript ? [...new Set(input.pageStyleHrefs ?? [])]
+    .filter(href => /^\/assets\/[A-Za-z0-9._-]+\.css$/.test(href) && !html.includes(`href="${href}"`))
+    .slice(0, 6).map(href => `  <link rel="stylesheet" href="${href}" />\n`).join("") : "";
+  const extraHead = `  <meta name="csp-nonce" content="${escapeHtml(input.nonce)}" />\n  <meta name="public-render" content="ssr-isr-pilot" />\n${imagePreload}${preloadLinks.join("\n")}${preloadLinks.length ? "\n" : ""}${hreflangLinks.join("\n")}${hreflangLinks.length ? "\n" : ""}${appearanceStyle}${sourceStyles}${deliveryScript}  <script nonce="${escapeHtml(input.nonce)}" type="application/ld+json" data-public-json-ld-url="${escapeHtml(canonicalUrl)}" data-public-json-ld="ssr">${safeJson(structuredData(model, siteUrl))}</script>\n`;
+  const rootMarker = deliveryScript ? "data-public-source-render-root" : "data-public-render-shell-root";
+  if (deliveryScript) {
+    const brand = escapeHtml(CORPORATE_FACTS.name);
+    shell = `<header class="border-b bg-background"><div class="mx-auto flex h-20 max-w-7xl items-center px-4 sm:px-6 lg:px-8"><a href="/${model.locale}" class="inline-flex items-center"><img src="/api/settings/branding/logo?variant=header" alt="${brand}" width="220" height="48" class="h-12 w-40 object-contain sm:w-[220px]" /></a></div></header>${shell}`;
+  }
   return html
     .replace("</head>", `${extraHead}${model.detailLayout ? `<script id="public-detail-layout" nonce="${escapeHtml(input.nonce)}" type="application/json">${safeJson(model.detailLayout)}</script>` : ""}</head>`)
-    .replace(/<div\s+id=["']root["']\s*><\/div>/i, `<div id="root" data-public-render-shell-root="true">${shell}${renderConsentShell(model)}</div>`);
+    .replace(/<div\s+id=["']root["']\s*><\/div>/i, `<div id="root" ${rootMarker}="true">${shell}${renderConsentShell(model)}</div>`);
 }
 
 export function publicCatalogCsp(nonce: string): string {

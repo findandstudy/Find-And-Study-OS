@@ -20,6 +20,7 @@ COPY --chown=10042:10042 artifacts/api-server/src/lib/websiteSourceDraft.ts /app
 COPY --chown=10042:10042 artifacts/api-server/src/lib/websiteSeoDraft.ts /app/artifacts/api-server/src/lib/websiteSeoDraft.ts
 COPY --chown=10042:10042 artifacts/api-server/src/lib/publicCatalogRenderContract.ts /app/artifacts/api-server/src/lib/publicCatalogRenderContract.ts
 COPY --chown=10042:10042 artifacts/api-server/src/lib/publicCatalogRenderReadModel.ts /app/artifacts/api-server/src/lib/publicCatalogRenderReadModel.ts
+COPY --chown=10042:10042 artifacts/api-server/src/lib/publicAssetPreloads.ts /app/artifacts/api-server/src/lib/publicAssetPreloads.ts
 COPY --chown=10042:10042 artifacts/api-server/src/routes/website.ts /app/artifacts/api-server/src/routes/website.ts
 COPY --chown=10042:10042 artifacts/api-server/src/routes/course-finder.ts /app/artifacts/api-server/src/routes/course-finder.ts
 COPY --chown=10042:10042 artifacts/edcons/src/App.tsx /app/artifacts/edcons/src/App.tsx

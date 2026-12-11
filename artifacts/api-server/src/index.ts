@@ -28,6 +28,7 @@ import {
 import {
   readPublicAssetManifest,
   resolvePublicAssetPreloads,
+  resolvePublicPageStyles,
 } from "./lib/publicAssetPreloads";
 import { shouldNoindexSpaPath } from "./lib/spaRobotsPolicy";
 import { setupPreviewEnabled } from "./lib/universitySetupPreview";
@@ -429,6 +430,8 @@ function serveStaticFrontend() {
         siteUrl: configuredSiteUrl,
         nonce,
         preloadHrefs: resolvePublicAssetPreloads(publicAssetManifest, rendered.value),
+        pageStyleHrefs: rendered.value.kind === "page_detail" && rendered.value.page.template?.startsWith("source-")
+          ? resolvePublicPageStyles(publicAssetManifest) : undefined,
         seoTechnicalPolicy,
       });
       const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;

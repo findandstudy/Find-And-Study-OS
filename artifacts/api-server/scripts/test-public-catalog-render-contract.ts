@@ -685,7 +685,9 @@ test("source guide canonical tags and JSON-LD share the configured environment o
       }, settings: {}, sortOrder: 0 }],
     },
   };
-  const html = renderPublicCatalogHtml({ indexHtml, model, siteUrl, nonce: "staging-page" });
+  const html = renderPublicCatalogHtml({ indexHtml, model, siteUrl, nonce: "staging-page", pageStyleHrefs: [
+    "/assets/example-source.css", "/assets/example-source.css", "https://example.test/external.css",
+  ] });
   const url = `${siteUrl}/en/visa-guide`;
   assert.ok(html.includes(`<link rel="canonical" href="${url}"`));
   assert.ok(html.includes(`<meta name="public-site-origin" content="${siteUrl}"`));
@@ -710,6 +712,9 @@ test("source guide canonical tags and JSON-LD share the configured environment o
   assert.equal(delivery.data.versionNumber, 1);
   assert.equal(delivery.meta.canonicalPath, model.canonicalPath);
   assert.equal(delivery.meta.indexable, false);
+  assert.match(html, /id="root" data-public-source-render-root="true"/);
+  assert.equal(html.match(/rel="stylesheet" href="\/assets\/example-source.css"/g)?.length, 1);
+  assert.doesNotMatch(html, /external.css/);
 });
 
 test("internal home fallback hero preserves the current React fallback geometry", () => {
