@@ -175,6 +175,8 @@ function PageEditorSession({ id }: { id: number }) {
     SLUG_REQUIRED: copy("Page address is required.", "Sayfa adresi zorunludur."),
     LOCALE_REQUIRED: copy("Page language is required.", "Sayfa dili zorunludur."),
     VISIBLE_CONTENT_REQUIRED: copy("At least one visible content block is required.", "En az bir görünür içerik bloğu zorunludur."),
+    NEEDS_DATA: copy(issue.message, issue.message.split(" ", 1)[0] + " alanında doğrulama bekleyen bilgi var."),
+    MAIN_HEADING_REQUIRED: copy("Add one visible main heading.", "Sayfaya bir görünür ana başlık ekleyin."),
     META_TITLE_MISSING: copy("SEO title is empty.", "SEO başlığı boş."),
     META_DESCRIPTION_MISSING: copy("SEO description is empty.", "SEO açıklaması boş."),
     NOINDEX_ENABLED: copy("This page is currently noindex.", "Bu sayfa şu anda noindex."),

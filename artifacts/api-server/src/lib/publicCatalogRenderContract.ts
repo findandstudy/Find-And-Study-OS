@@ -1,9 +1,10 @@
 import { blogPresentation, blogReadingTools, blogReadingLabels } from "@workspace/api-zod";
 import { contentNetworkTitles } from "@workspace/api-zod";
 import { blogArticleStructuredData } from "@workspace/api-zod";
-import { CORPORATE_FACTS } from "@workspace/corporate-facts";
+import { buildOrganizationSchema, CORPORATE_FACTS } from "@workspace/corporate-facts";
 import {
-  WEBSITE_SOURCE_BLOCK, renderWebsiteSourceContent, renderWebsiteSourceHeading, websiteSourceSchema,
+  WEBSITE_SOURCE_BLOCK, findWebsiteSourceTemplate, renderWebsiteSourceContent, renderWebsiteSourceHeading,
+  websiteBreadcrumbNode, websiteFaqNode, websitePageStructuredData, websiteSiteSchemaNodes,
 } from "@workspace/api-zod/website-source-page";
 import { projectPublicTuition, publicMinorAmount, publicCurrency } from "./publicCatalogTuition";
 import { JSDOM } from "jsdom";
@@ -1191,7 +1192,7 @@ function renderArticleDetail(model: Extract<PublicCatalogRenderModel, { kind: "a
         <p class="mt-3 text-sm text-muted-foreground"><time datetime="${escapeHtml(article.publishedAt)}">${escapeHtml(article.publishedAt.slice(0, 10))}</time>${article.readTime ? ` · ${article.readTime} min` : ""}</p>
         ${!article.editorial?.shortAnswer && article.excerpt ? `<p class="mt-5 text-lg text-muted-foreground">${escapeHtml(article.excerpt)}</p>` : ""}
       </header>
-      ${article.imageUrl && safePublicImageUrl(article.imageUrl) ? `<img src="${escapeHtml(article.imageUrl)}" alt="${escapeHtml(article.editorial?.imageAlt || article.title)}" class="mt-6 w-full rounded-2xl" />` : ""}
+      ${article.imageUrl && safePublicImageUrl(article.imageUrl) ? `<img src="${escapeHtml(article.imageUrl)}" alt="${escapeHtml(article.editorial?.imageAlt || article.title)}" width="1200" height="675" fetchpriority="high" class="mt-6 aspect-video w-full rounded-2xl object-cover" />` : ""}
       ${article.authorName ? `<p>${escapeHtml(article.authorName)}</p>` : ""}
       ${article.editorial?.shortAnswer ? `<p class="mt-6 text-lg">${escapeHtml(article.editorial.shortAnswer)}</p>` : ""}
       ${reading.outline.length>=3 ? `<nav aria-label="${escapeHtml(labels.contents)}" class="guide-contents mt-7 rounded-2xl border p-5"><strong>${escapeHtml(labels.contents)}</strong><ul>${reading.outline.map(item=>`<li><a href="#${item.id}">${escapeHtml(item.title)}</a></li>`).join('')}</ul></nav>` : ''}
@@ -1539,17 +1540,8 @@ function detailFaqNode(model: PublicCatalogRenderModel, pageUrl: string): Record
   const questions = detailContentForModel(model)?.sections
     .filter(section => !hidden.has(section.key) && !hidden.has(`editorial-${section.key}`))
     .flatMap(section => section.questions ?? [])
-    .filter(item => item.question.trim() && item.answer.trim())
-    .slice(0, 12) ?? [];
-  return questions.length ? {
-    "@type": "FAQPage",
-    "@id": `${pageUrl}#faq`,
-    mainEntity: questions.map(item => ({
-      "@type": "Question",
-      name: item.question.trim(),
-      acceptedAnswer: { "@type": "Answer", text: item.answer.trim() },
-    })),
-  } : null;
+    .map(item => ({ question: item.question.trim(), answer: item.answer.trim() })) ?? [];
+  return websiteFaqNode(pageUrl, questions);
 }
 
 function detailBreadcrumbNode(model: Extract<PublicCatalogRenderModel, { kind: "program_detail" | "university_detail" | "destination_detail" | "city_detail" }>, siteUrl: string, entityName: string) {
@@ -1557,14 +1549,10 @@ function detailBreadcrumbNode(model: Extract<PublicCatalogRenderModel, { kind: "
   const collection = model.kind === "program_detail"
     ? { name: RENDER_COPY[model.locale].programs, path: `/${model.locale}/programs` }
     : { name: RENDER_COPY[model.locale].countries, path: `/${model.locale}/countries` };
-  return {
-    "@type": "BreadcrumbList",
-    "@id": `${pageUrl}#breadcrumb`,
-    itemListElement: [
-      { "@type": "ListItem", position: 1, name: collection.name, item: `${siteUrl}${collection.path}` },
-      { "@type": "ListItem", position: 2, name: entityName, item: pageUrl },
-    ],
-  };
+  return websiteBreadcrumbNode(pageUrl, [
+    { name: collection.name, url: siteUrl + collection.path },
+    { name: entityName, url: pageUrl },
+  ]);
 }
 
 function detailWebPageNode(input: {
@@ -1601,18 +1589,7 @@ function detailWebPageNode(input: {
 }
 
 function detailSiteNodes(siteUrl: string) {
-  return [{
-    "@type": "EducationalOrganization",
-    "@id": `${siteUrl}/#organization`,
-    name: "Find And Study",
-    url: siteUrl,
-  }, {
-    "@type": "WebSite",
-    "@id": `${siteUrl}/#website`,
-    name: "Find And Study",
-    url: siteUrl,
-    publisher: { "@id": `${siteUrl}/#organization` },
-  }];
+  return websiteSiteSchemaNodes(siteUrl, buildOrganizationSchema(siteUrl));
 }
 
 function detailMachineProvenance(model: PublicCatalogRenderModel): {
@@ -1697,42 +1674,31 @@ function structuredData(model: PublicCatalogRenderModel, siteUrl: string): unkno
       ],
     };
   }
-  if (model.kind === "program_list") {
+  if (model.kind === "program_list" || model.kind === "country_list") {
+    const canonicalUrl = siteUrl + model.canonicalPath;
+    const listId = canonicalUrl + "#catalogue";
+    const entries = model.kind === "program_list"
+      ? model.programs.map(program => ({ name: ssrProgramName(program.name, model.locale), path: program.canonicalPath }))
+      : model.countries.map(country => ({ name: country.name, path: country.canonicalPath }));
+    const page = websitePageStructuredData({
+      template: null, canonicalUrl, title: model.title,
+      pageType: "CollectionPage", description: model.description, locale: model.locale,
+      publisher: { name: CORPORATE_FACTS.name, url: siteUrl }, organization: buildOrganizationSchema(siteUrl), blocks: [],
+    });
+    const [webPage, ...related] = page["@graph"];
     return {
-      "@context": "https://schema.org",
-      "@type": "CollectionPage",
-      name: model.title,
-      description: model.description,
-      url: `${siteUrl}${model.canonicalPath}`,
-      mainEntity: {
+      ...page,
+      "@graph": [{ ...webPage, mainEntity: { "@id": listId } }, {
         "@type": "ItemList",
-        numberOfItems: model.total,
-        itemListElement: model.programs.map((program, index) => ({
+        "@id": listId,
+        numberOfItems: model.kind === "program_list" ? model.total : entries.length,
+        itemListElement: entries.map((entry, index) => ({
           "@type": "ListItem",
           position: index + 1,
-          url: `${siteUrl}${program.canonicalPath}`,
-          name: ssrProgramName(program.name, model.locale),
+          url: siteUrl + entry.path,
+          name: entry.name,
         })),
-      },
-    };
-  }
-  if (model.kind === "country_list") {
-    return {
-      "@context": "https://schema.org",
-      "@type": "CollectionPage",
-      name: model.title,
-      description: model.description,
-      url: `${siteUrl}${model.canonicalPath}`,
-      mainEntity: {
-        "@type": "ItemList",
-        numberOfItems: model.countries.length,
-        itemListElement: model.countries.map((country, index) => ({
-          "@type": "ListItem",
-          position: index + 1,
-          url: `${siteUrl}${country.canonicalPath}`,
-          name: country.name,
-        })),
-      },
+      }, ...related],
     };
   }
   if (model.kind === "university_detail") {
@@ -1853,55 +1819,21 @@ function structuredData(model: PublicCatalogRenderModel, siteUrl: string): unkno
     };
   }
   if (model.kind === "article_detail") {
-    return blogArticleStructuredData({ ...model.article, title: model.article.title,
+    const article = blogArticleStructuredData({ ...model.article, title: model.article.title,
       siteUrl, canonicalPath: model.canonicalPath, locale: model.locale, description: model.description });
+    return { ...article, "@graph": [...article["@graph"], ...detailSiteNodes(siteUrl)] };
   }
   if (model.kind === "page_detail") {
-    const source = websiteSourceSchema({
+    return websitePageStructuredData({
       template: model.page.template, canonicalUrl: siteUrl + model.canonicalPath, title: model.page.title,
-      description: model.description, locale: model.locale, publisher: { name: "Find And Study", url: siteUrl },
-      publishedAt: model.page.id > 0 ? model.page.publishedAt : undefined, blocks: model.page.blocks,
+      pageType: model.page.slug === "about" ? "AboutPage" : model.page.slug === "contact" ? "ContactPage" :
+        model.page.slug === "blog" ? "Blog" : undefined,
+      description: model.description, locale: model.locale, publisher: { name: CORPORATE_FACTS.name, url: siteUrl },
+      organization: buildOrganizationSchema(siteUrl), publishedAt: model.page.id > 0 ? model.page.publishedAt : undefined,
+      blocks: model.page.blocks.map(block => ({ ...block, content: resolvePublicPageValue(block.content, {
+        title: model.page.title, slug: model.page.slug, locale: model.locale,
+      }) })),
     });
-    const webPage = {
-      "@type": source?.pageType ?? (model.page.slug === "about" ? "AboutPage" : model.page.slug === "contact" ? "ContactPage" :
-        model.page.slug === "blog" ? "Blog" : "WebPage"),
-      name: model.page.title,
-      description: model.description,
-      url: `${siteUrl}${model.canonicalPath}`,
-      ...(model.page.id > 0 ? { datePublished: model.page.publishedAt } : {}),
-      inLanguage: model.locale,
-      isPartOf: {
-        "@type": "WebSite",
-        name: "Find And Study",
-        url: siteUrl,
-      },
-      ...(source ? { "@id": source.pageId } : {}),
-      ...(source?.citation.length ? { citation: source.citation } : {}),
-      ...(source?.mainEntity ? { mainEntity: { "@id": source.mainEntity["@id"] } } : {}),
-    };
-    // Catalogue cards are hydrated from the canonical read model immediately
-    // before rendering.  Expose only those already-delivered, safe canonical
-    // links as ItemList JSON-LD; the CMS never supplies factual list data.
-    const catalogueLists = model.page.blocks.flatMap((block) => {
-      if (block.blockType !== "catalog_grid") return [];
-      const entries = pageItems(block.content.items, 12).flatMap((item) => {
-        const url = safePublicUrl(item.canonicalPath);
-        const name = pageText(item.title, 500);
-        return url && name ? [{ "@type": "ListItem", position: 0, url: `${siteUrl}${url}`, name }] : [];
-      });
-      if (entries.length === 0) return [];
-      return [{
-        "@type": "ItemList",
-        name: pageText(block.content.title, 500) || "Catalogue",
-        numberOfItems: entries.length,
-        itemListElement: entries.map((entry, index) => ({ ...entry, position: index + 1 })),
-      }];
-    });
-    const entities = [...(source?.mainEntity ? [source.mainEntity] : []), ...catalogueLists];
-    return entities.length > 0 ? {
-      "@context": "https://schema.org",
-      "@graph": [webPage, ...entities],
-    } : { "@context": "https://schema.org", ...webPage };
   }
   return {
     "@context": "https://schema.org",
@@ -1947,19 +1879,21 @@ export function renderPublicCatalogHtml(input: {
   html = replaceMeta(html, "property", "og:description", detailSeo?.ogDescription || (typeof managedSeo?.ogDescription === "string" ? managedSeo.ogDescription : model.description));
   html = replaceMeta(html, "property", "og:url", canonicalUrl);
   html = replaceMeta(html, "property", "og:locale", `${model.locale}_${OG_LOCALE_COUNTRY[model.locale]}`);
-  html = replaceMeta(html, "property", "og:type", "website");
+  const template = model.kind === "page_detail" ? findWebsiteSourceTemplate(model.page.template) : undefined;
+  const isArticle = model.kind === "article_detail" || (template && "schema" in template && template.schema !== "Service");
+  html = replaceMeta(html, "property", "og:type", isArticle ? "article" : "website");
   html = replaceMeta(html, "name", "twitter:card", "summary_large_image");
   html = replaceMeta(html, "name", "twitter:title", detailSeo?.twitterTitle || (typeof managedSeo?.twitterTitle === "string" ? managedSeo.twitterTitle : model.title));
   html = replaceMeta(html, "name", "twitter:description", detailSeo?.twitterDescription || (typeof managedSeo?.twitterDescription === "string" ? managedSeo.twitterDescription : model.description));
-  const detailHeroImage = absolutePublicImage(detailContentForModel(model)?.sections.find(section => section.key === "hero")?.images?.[0]?.src, siteUrl);
-  if (detailHeroImage) {
-    const heroMedia = detailContentForModel(model)?.sections.find(section => section.key === "hero")?.images?.[0];
-    const imageAlt = heroMedia?.alt?.trim() || `${model.title} — Find And Study`;
-    html = replaceMeta(html, "property", "og:image", detailHeroImage);
-    html = replaceMeta(html, "property", "og:image:alt", imageAlt);
-    html = replaceMeta(html, "name", "twitter:image", detailHeroImage);
-    html = replaceMeta(html, "name", "twitter:image:alt", imageAlt);
-  }
+  const heroMedia = detailContentForModel(model)?.sections.find(section => section.key === "hero")?.images?.[0];
+  const articleImage = model.kind === "article_detail" ? safePublicImageUrl(model.article.imageUrl) : null;
+  const ogImage = absolutePublicImage(safePublicImageUrl(managedSeo?.ogImageUrl) || articleImage || heroMedia?.src, siteUrl)
+    || siteUrl + "/opengraph.jpg";
+  const imageAlt = heroMedia?.alt?.trim() || `${model.title} — Find And Study`;
+  html = replaceMeta(html, "property", "og:image", ogImage);
+  html = replaceMeta(html, "property", "og:image:alt", imageAlt);
+  html = replaceMeta(html, "name", "twitter:image", absolutePublicImage(safePublicImageUrl(managedSeo?.twitterImageUrl) || undefined, siteUrl) || ogImage);
+  html = replaceMeta(html, "name", "twitter:image:alt", imageAlt);
 
   let shell = model.kind === "country_list"
     ? renderCountryList(model)
@@ -2047,7 +1981,19 @@ export function renderPublicCatalogHtml(input: {
     .slice(0, 16)
     .map((href) => `  <link rel="modulepreload" crossorigin href="${escapeHtml(href)}" />`);
   const appearanceStyle = appearanceRules.length ? `  <style nonce="${escapeHtml(input.nonce)}" data-detail-appearance>${appearanceRules.join("")}</style>\n` : "";
-  const extraHead = `  <meta name="csp-nonce" content="${escapeHtml(input.nonce)}" />\n  <meta name="public-render" content="ssr-isr-pilot" />\n${preloadLinks.join("\n")}${preloadLinks.length ? "\n" : ""}${hreflangLinks.join("\n")}${hreflangLinks.length ? "\n" : ""}${appearanceStyle}  <script nonce="${escapeHtml(input.nonce)}" type="application/ld+json" data-public-json-ld="ssr">${safeJson(structuredData(model, siteUrl))}</script>\n`;
+  const priorityImage = articleImage || (model.kind === "page_detail" && model.page.slug === "home"
+    ? "/images/hero-world-map.svg" : null);
+  const imagePreload = priorityImage ? `  <link rel="preload" as="image" href="${escapeHtml(priorityImage)}" fetchpriority="high" />\n` : "";
+  // Reuse the public, published projection on the first client mount.
+  const delivery = template && model.kind === "page_detail" && model.page.id > 0 ? safeJson({
+    data: model.page,
+    meta: { locale: model.locale, title: model.title, description: model.description,
+      indexable: model.indexable, canonicalPath: model.canonicalPath, alternatePaths: model.alternatePaths },
+  }) : "";
+  const deliveryScript = delivery && delivery.length <= 48_000
+    ? `  <script id="public-source-page-delivery" nonce="${escapeHtml(input.nonce)}" type="application/json">${delivery}</script>\n`
+    : "";
+  const extraHead = `  <meta name="csp-nonce" content="${escapeHtml(input.nonce)}" />\n  <meta name="public-render" content="ssr-isr-pilot" />\n${imagePreload}${preloadLinks.join("\n")}${preloadLinks.length ? "\n" : ""}${hreflangLinks.join("\n")}${hreflangLinks.length ? "\n" : ""}${appearanceStyle}${deliveryScript}  <script nonce="${escapeHtml(input.nonce)}" type="application/ld+json" data-public-json-ld-url="${escapeHtml(canonicalUrl)}" data-public-json-ld="ssr">${safeJson(structuredData(model, siteUrl))}</script>\n`;
   return html
     .replace("</head>", `${extraHead}${model.detailLayout ? `<script id="public-detail-layout" nonce="${escapeHtml(input.nonce)}" type="application/json">${safeJson(model.detailLayout)}</script>` : ""}</head>`)
     .replace(/<div\s+id=["']root["']\s*><\/div>/i, `<div id="root" data-public-render-shell-root="true">${shell}${renderConsentShell(model)}</div>`);

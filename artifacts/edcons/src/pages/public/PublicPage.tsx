@@ -4,14 +4,14 @@ import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useStat
 import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import {
-  WEBSITE_SOURCE_BLOCK, renderWebsiteSourceContent, renderWebsiteSourceHeading, websiteSourceSchema,
+  WEBSITE_SOURCE_BLOCK, findWebsiteSourceTemplate, renderWebsiteSourceContent, renderWebsiteSourceHeading, websitePageStructuredData,
 } from "@workspace/api-zod/website-source-page";
 import { ArrowLeft, ArrowRight, BookOpen, Building2, Compass, FileText, Globe2, GraduationCap, Map, MessageCircle, Plane, Search, ShieldCheck, Sparkles, Star, Users } from "lucide-react";
 import { Link } from "wouter";
 
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/hooks/use-i18n";
-import { SITE_NAME, SITE_URL, useJsonLd } from "@/hooks/use-json-ld";
+import { ORG_SCHEMA, SITE_NAME, SITE_URL, useJsonLd } from "@/hooks/use-json-ld";
 import { useSeo } from "@/hooks/use-seo";
 import type { Language } from "@/lib/i18n";
 import { sanitizePublicHtmlContent, sanitizePublicRichText } from "@/lib/publicHtmlSanitizer";
@@ -53,6 +53,18 @@ export type PageResponse = {
     alternatePaths: Partial<Record<Language, string>>;
   };
 };
+
+function readDeliveredSourcePage(slug: string, lang: string): PageResponse | null {
+  const snapshot = document.getElementById("public-source-page-delivery");
+  if (!snapshot?.textContent) return null;
+  try {
+    const page = JSON.parse(snapshot.textContent) as (PageResponse & { meta: { locale: string } });
+    if (page.data.slug === slug && page.meta.locale === lang && page.meta.canonicalPath === window.location.pathname) return page;
+  } catch {
+    // The public endpoint is the fallback for a missing or malformed snapshot.
+  }
+  return null;
+}
 
 type CmsStyle = CSSProperties & Record<`--cms-${string}`, string>;
 function safeColor(value: unknown): string | null { const color = text(value, 32); return /^#[0-9a-f]{6}$/i.test(color) ? color : null; }
@@ -656,11 +668,18 @@ export function Block({ block, index }: { block: PageBlock; index: number }) {
 export default function PublicPage({ slug }: { slug: string }) {
   const { lang: uiLanguage } = useUiLanguage();
   const { lang, localePath } = useI18n();
-  const [page, setPage] = useState<PageResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [deliveredPage] = useState(() => readDeliveredSourcePage(slug, lang));
+  const leftDeliveredPage = useRef(false);
+  const [page, setPage] = useState<PageResponse | null>(deliveredPage);
+  const [loading, setLoading] = useState(!deliveredPage);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (deliveredPage?.data.slug === slug && deliveredPage.meta.canonicalPath === window.location.pathname && !leftDeliveredPage.current) {
+      document.getElementById("public-source-page-delivery")?.remove();
+      return;
+    }
+    leftDeliveredPage.current = true;
     let active = true;
     setLoading(true);
     setFailed(false);
@@ -670,9 +689,11 @@ export default function PublicPage({ slug }: { slug: string }) {
       .catch(() => { if (active) setFailed(true); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [lang, slug]);
+  }, [lang, slug, deliveredPage]);
 
+  const template = findWebsiteSourceTemplate(page?.data.template);
   useSeo({
+    enabled: Boolean(page),
     title: page?.meta.title || SITE_NAME,
     description: page?.meta.description || "",
     canonical: page ? `${SITE_URL}${page.meta.canonicalPath}` : undefined,
@@ -681,6 +702,7 @@ export default function PublicPage({ slug }: { slug: string }) {
     alternates: page?.meta.alternatePaths,
     ogTitle: typeof page?.data.seo?.ogTitle === "string" ? page.data.seo.ogTitle : undefined,
     ogDescription: typeof page?.data.seo?.ogDescription === "string" ? page.data.seo.ogDescription : undefined,
+    ogType: template && "schema" in template && template.schema !== "Service" ? "article" : "website",
     ogImage: typeof page?.data.seo?.ogImageUrl === "string" ? page.data.seo.ogImageUrl : undefined,
     twitterTitle: typeof page?.data.seo?.twitterTitle === "string" ? page.data.seo.twitterTitle : undefined,
     twitterDescription: typeof page?.data.seo?.twitterDescription === "string" ? page.data.seo.twitterDescription : undefined,
@@ -688,41 +710,16 @@ export default function PublicPage({ slug }: { slug: string }) {
   });
   const schema = useMemo(() => {
     if (!page) return [];
-    const source = websiteSourceSchema({
+    return websitePageStructuredData({
       template: page.data.template, canonicalUrl: SITE_URL + page.meta.canonicalPath,
       title: page.data.title, description: page.meta.description, locale: lang,
-      publisher: { name: SITE_NAME, url: SITE_URL }, publishedAt: page.data.publishedAt, blocks: page.data.blocks,
+      publisher: { name: SITE_NAME, url: SITE_URL }, publishedAt: page.data.publishedAt, organization: ORG_SCHEMA,
+      blocks: page.data.blocks.map(block => ({ ...block, content: resolveCmsValue(block.content, {
+        siteName: SITE_NAME, pageTitle: page.data.title, pageSlug: page.data.slug, pageLocale: lang,
+      }) })),
     });
-    const webPage = {
-      "@type": source?.pageType ?? "WebPage",
-      "@id": `${SITE_URL}${page.meta.canonicalPath}#webpage`,
-      name: page.data.title,
-      description: page.meta.description,
-      url: `${SITE_URL}${page.meta.canonicalPath}`,
-      datePublished: page.data.publishedAt,
-      inLanguage: lang,
-      isPartOf: { "@type": "WebSite", name: SITE_NAME, url: SITE_URL },
-      ...(source?.citation.length ? { citation: source.citation } : {}),
-      ...(source?.mainEntity ? { mainEntity: { "@id": source.mainEntity["@id"] } } : {}),
-    };
-    const catalogueLists = page.meta.indexable ? page.data.blocks.flatMap((block) => {
-      if (block.blockType !== "catalog_grid") return [];
-      const entries = items(block.content.items, 12).flatMap((item) => {
-        const href = safeUrl(item.canonicalPath);
-        const name = text(item.title, 500);
-        return href && name ? [{ "@type": "ListItem", url: href.startsWith("/") ? `${SITE_URL}${href}` : href, name }] : [];
-      });
-      if (entries.length === 0) return [];
-      return [{
-        "@type": "ItemList",
-        name: text(block.content.title, 500) || "Catalogue",
-        numberOfItems: entries.length,
-        itemListElement: entries.map((entry, index) => ({ ...entry, position: index + 1 })),
-      }];
-    }) : [];
-    return { "@context": "https://schema.org", "@graph": [webPage, ...(source?.mainEntity ? [source.mainEntity] : []), ...catalogueLists] };
   }, [lang, page]);
-  useJsonLd(schema);
+  useJsonLd(schema, Boolean(page));
 
   if (loading) return <main className="mx-auto max-w-6xl px-4 py-28" aria-busy="true" aria-live="polite"><div role="status" aria-label={translateUi(uiLanguage, "Loading page")} className="h-12 w-2/3 animate-pulse rounded bg-secondary" /><div className="mt-8 h-80 animate-pulse rounded-3xl bg-secondary" /></main>;
   if (failed || !page) {

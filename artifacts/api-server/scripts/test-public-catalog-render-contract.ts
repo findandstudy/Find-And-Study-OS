@@ -697,6 +697,19 @@ test("source guide canonical tags and JSON-LD share the configured environment o
   assert.equal(article.publisher.url, siteUrl);
   assert.equal(page.mainEntity["@id"], article["@id"]);
   assert.deepEqual(article.citation, ["https://example.org/admissions"]);
+  const breadcrumb = schema["@graph"].find((item: Record<string, unknown>) => item["@type"] === "BreadcrumbList");
+  const organization = schema["@graph"].find((item: Record<string, unknown>) => item["@type"] === "EducationalOrganization");
+  const website = schema["@graph"].find((item: Record<string, unknown>) => item["@type"] === "WebSite");
+  assert.equal(page.breadcrumb["@id"], breadcrumb["@id"]);
+  assert.deepEqual(breadcrumb.itemListElement.map((item: { item: string }) => item.item), [siteUrl + "/en", url]);
+  assert.equal(article.publisher["@id"], organization["@id"]);
+  assert.equal(page.isPartOf["@id"], website["@id"]);
+  assert.equal(website.publisher["@id"], organization["@id"]);
+  assert.match(html, /property="og:type" content="article"/);
+  const delivery = JSON.parse(html.match(/id="public-source-page-delivery"[^>]+>([^<]+)<\/script>/)![1]);
+  assert.equal(delivery.data.versionNumber, 1);
+  assert.equal(delivery.meta.canonicalPath, model.canonicalPath);
+  assert.equal(delivery.meta.indexable, false);
 });
 
 test("internal home fallback hero preserves the current React fallback geometry", () => {

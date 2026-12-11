@@ -18,7 +18,7 @@ from legacy_site_additions import available_page, load_manifest
 from legacy_site_addresses import LANGUAGE_CORRECTIONS, audit_addresses, mapped_url, propose_addresses, read_address_audit
 from legacy_site_capture import RateLimit, priority, read_inventory
 from legacy_site_prepare import LANGUAGES, ORIGIN, clean, map_path, seal
-from legacy_site_seo import ImportedPageLanguages, RenderedPageSeo, SourcePageSeo, review_rendered_pages
+from legacy_site_seo import ImportedPageLanguages, RenderedPageSeo, SourcePageSeo, normalize, review_rendered_pages
 from legacy_site_verify import NATIVE_LINKS, STAGING, retrieve
 from legacy_university_profiles import CATALOGUE_KEY, match_universities, profile_text, recover_overview
 from legacy_catalogue_profiles import catalogue_copy, catalogue_scope, read_location_keys
@@ -335,11 +335,129 @@ def compose_page(template, original, path: str, kind: str, languages: ImportedPa
         payload["priorityArticle"] = reading
     if editorial:
         payload.update((key, value) for key, value in editorial.items() if key not in {"kind", "heading", "displayLocale"})
+    apply_imported_metadata(document, payload)
     return document, payload, RenderedPageSeo.read(document, target, language_review)
 
 
 def json_for_html(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+
+
+def apply_imported_metadata(document, payload):
+    path, locale = payload["path"], payload["locale"]
+    canonical = STAGING + path
+    head = document.find("head")
+    title = document.xpath("normalize-space(//head/title)")
+    description = document.xpath('normalize-space(//head/meta[@name="description"]/@content)')
+    heading = document.xpath("normalize-space(//main//h1)")
+    scripts = head.xpath('script[@type="application/ld+json"]')
+    nodes = []
+    for script in scripts:
+        data = json.loads(script.text)
+        old_graph = data.get("@graph", [data])
+        nodes.extend({key: value for key, value in node.items() if key != "@context"} for node in old_graph)
+        head.remove(script)
+
+    organization_id = STAGING + "/#organization"
+    website_id = STAGING + "/#website"
+    organization = next((node for node in nodes if node.get("@type") in {"Organization", "EducationalOrganization"}
+                         and node.get("name") in {"Find And Study", "Find & Study"}), {})
+    old_id = organization.get("@id")
+    organization.update({"@type": "EducationalOrganization", "@id": organization_id,
+                         "name": "Find And Study", "url": STAGING})
+    for node in nodes:
+        for field in ("publisher", "author", "provider"):
+            if old_id and node.get(field) == {"@id": old_id}:
+                node[field] = {"@id": organization_id}
+    web_page = next((node for node in nodes if node.get("@id") == canonical + "#webpage"), {})
+    web_page.update({"@type": "CollectionPage" if payload["kind"] == "directory" else "WebPage",
+                     "@id": canonical + "#webpage", "url": canonical, "name": title, "description": description,
+                     "inLanguage": locale, "isPartOf": {"@id": website_id}, "breadcrumb": {"@id": canonical + "#breadcrumb"}})
+    breadcrumb = {"@type": "BreadcrumbList", "@id": canonical + "#breadcrumb",
+                  "itemListElement": [
+                      {"@type": "ListItem", "position": 1, "name": "Find And Study",
+                       "item": STAGING + "/" + ("en" if locale == "az" else locale)},
+                      {"@type": "ListItem", "position": 2, "name": heading, "item": canonical},
+                  ]}
+    website = {"@type": "WebSite", "@id": website_id, "name": "Find And Study", "url": STAGING,
+               "publisher": {"@id": organization_id}}
+    nodes = [node for node in nodes if node.get("@type") not in {"WebSite", "BreadcrumbList"}
+             and node is not organization and node is not web_page]
+    article = next((node for node in nodes if node.get("@type") in {"Article", "BlogPosting", "NewsArticle"}), None)
+    image = document.xpath('string(//head/meta[@property="og:image"]/@content)') or STAGING + "/opengraph.jpg"
+    if article and article.get("url") == canonical:
+        article["image"] = image
+    if "image" in web_page:
+        web_page["image"] = image
+    for key, value in {"type": "article" if article else "website", "title": title, "description": description,
+                       "url": canonical, "site_name": "Find And Study", "image": image}.items():
+        existing = head.xpath('meta[@property=$property]', property="og:" + key)
+        if existing:
+            existing[0].set("content", value)
+            for duplicate in existing[1:]:
+                head.remove(duplicate)
+        else:
+            add(head, "meta", property="og:" + key, content=value)
+    if not head.xpath('link[@rel="alternate" and @hreflang="x-default"]'):
+        alternates = payload["alternates"]
+        default = alternates.get("en") or alternates[min(alternates)]
+        add(head, "link", rel="alternate", hreflang="x-default", href=STAGING + default)
+    if payload.get("priorityArticle"):
+        banner = "/images/about-reference/page-banner.png"
+        if not head.xpath('link[@rel="preload" and @href=$banner]', banner=banner):
+            add(head, "link", rel="preload", href=banner, **{"as": "image", "fetchpriority": "high"})
+    add(head, "script", json_for_html({"@context": "https://schema.org",
+                                     "@graph": [organization, website, web_page, breadcrumb, *nodes]}),
+        type="application/ld+json", nonce=NONCE, **{"data-public-json-ld": "staging-import"})
+
+
+def verify_imported_metadata(pack: Path):
+    """Check the emitted HTML together with the full staging route manifest."""
+    routes = load_manifest(pack)["routes"]
+    signals = {}
+    titles, descriptions, headings = set(), set(), Counter()
+    for path, route in routes.items():
+        if route["kind"] != "page":
+            continue
+        document = parse(pack / route["file"])
+        locale = document.getroot().get("lang")
+        canonical = STAGING + path
+        title, description = (normalize(document.xpath(expression)) for expression in
+                              ("normalize-space(//head/title)", 'normalize-space(//head/meta[@name="description"]/@content)'))
+        if (not title or not description or (locale, title) in titles or (locale, description) in descriptions
+                or document.xpath('//head/link[@rel="canonical"]/@href') != [canonical]
+                or len(document.xpath("//main//h1")) != 1
+                or document.xpath('//head/meta[@property="og:url"]/@content') != [canonical]):
+            raise ValueError(f"Invalid or duplicate first HTML metadata: {path}")
+        if not document.xpath('normalize-space(//main)'):
+            raise ValueError(f"No visible first HTML content: {path}")
+        for prop in ("title", "description", "type", "site_name", "image"):
+            values = document.xpath('//head/meta[@property=$property]/@content', property="og:" + prop)
+            if len(values) != 1 or not values[0].strip():
+                raise ValueError(f"Incomplete Open Graph metadata: {path}")
+        titles.add((locale, title))
+        descriptions.add((locale, description))
+        headings[locale, normalize(document.xpath("normalize-space(//main//h1)"))] += 1
+        graph = json.loads(document.xpath('string(//head/script[@data-public-json-ld="staging-import"])'))["@graph"]
+        breadcrumb = next((node for node in graph if node.get("@type") == "BreadcrumbList"), {})
+        if len(breadcrumb.get("itemListElement", [])) != 2 or breadcrumb["itemListElement"][-1]["item"] != canonical:
+            raise ValueError(f"Invalid BreadcrumbList: {path}")
+        links = document.xpath('//head/link[@rel="alternate"][@hreflang]')
+        alternates = {link.get("hreflang"): link.get("href") for link in links}
+        if (len(links) != len(alternates) or alternates.get(locale) != canonical
+                or alternates.get("x-default") not in {href for lang, href in alternates.items() if lang != "x-default"}):
+            raise ValueError(f"Invalid hreflang metadata: {path}")
+        signals[path] = (locale, alternates)
+    for path, (locale, alternates) in signals.items():
+        for language, url in alternates.items():
+            if language == "x-default":
+                continue
+            target = signals.get(urlsplit(url).path)
+            if (not url.startswith(STAGING + "/") or not target or target[0] != language
+                    or target[1].get(locale) != STAGING + path):
+                raise ValueError(f"Non-reciprocal hreflang: {path} → {url}")
+    print(json.dumps({"metadataPages": len(signals),
+                      "sharedExistingHeadings": sum(count for count in headings.values() if count > 1)}), flush=True)
 
 
 def application_asset(node):
@@ -350,7 +468,7 @@ def application_asset(node):
             and bool(ASSET.fullmatch(node.get("href", ""))))
 
 
-def refresh_evidence(source: Path, dist: Path, output: Path, review_file: Path | None):
+def refresh_evidence(source: Path, dist: Path, output: Path, review_file: Path | None, technical_seo=False):
     """Refresh a themed bundle without changing its routes, alternates or index policy."""
     manifest = load_manifest(source)
     routes = manifest["routes"]
@@ -398,10 +516,14 @@ def refresh_evidence(source: Path, dist: Path, output: Path, review_file: Path |
         roots[0].attrib.pop("data-public-render-shell-root", None)
         if programme_sources and enrich_document(document, payload, reviews.get(path), programme_sources):
             stats[payload["kind"]] += 1
+        if technical_seo:
+            apply_imported_metadata(document, payload)
         stats["pages"] += 1
         data = html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>")
         route["file"] = seal(output, "pages", "html", data)
     (output / "routes.json").write_text(json_for_html(manifest), encoding="utf-8")
+    if technical_seo:
+        verify_imported_metadata(output)
     print(json.dumps({
         "appendedEvidence": stats, "reviewed": len(reviews),
         "catalogueRequests": len(programme_sources.rows) if programme_sources else 0,
@@ -434,6 +556,7 @@ def compose_directory(template, locale: str, entries: list[dict]) -> bytes:
         add(add(listing, "li"), "a", entry["title"], href=entry["path"])
     payload = {"version": 1, "path": path, "kind": "directory", "locale": locale, "description": description,
                "alternates": DIRECTORY_PATHS, "directory": entries}
+    apply_imported_metadata(document, payload)
     add(document.find("body"), "script", json_for_html(payload),
         id="staging-imported-page", type="application/json", nonce=NONCE)
     return html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>")
@@ -627,6 +750,7 @@ if __name__ == "__main__":
     verify_command.add_argument("snapshot", type=Path)
     evidence_command = sub.add_parser("refresh-evidence")
     assets_command = sub.add_parser("rebase-assets")
+    assets_command.add_argument("--technical-seo", action="store_true")
     for name in ("source", "dist", "output"):
         evidence_command.add_argument(name, type=Path)
         assets_command.add_argument(name, type=Path)
@@ -657,6 +781,6 @@ if __name__ == "__main__":
     elif options.command == "refresh-evidence":
         refresh_evidence(options.source, options.dist, options.output, options.reviews)
     elif options.command == "rebase-assets":
-        refresh_evidence(options.source, options.dist, options.output, None)
+        refresh_evidence(options.source, options.dist, options.output, None, options.technical_seo)
     else:
         verify(options.snapshot)

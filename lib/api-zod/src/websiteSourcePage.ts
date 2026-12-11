@@ -125,7 +125,10 @@ export function websiteSourceSchema(input: {
   const citation = [...new Set(sources.map(source => source.url))];
   const pageId = input.canonicalUrl + "#webpage";
   if ("catalogue" in template) return { pageType: "CollectionPage", pageId, citation, mainEntity: null };
-  const organisation = { "@type": "Organization", name: input.publisher.name, url: input.publisher.url };
+  const organisation = {
+    "@type": "EducationalOrganization", "@id": input.publisher.url + "/#organization",
+    name: input.publisher.name, url: input.publisher.url,
+  };
   const isService = template.schema === "Service";
   const mainEntity = {
     "@type": template.schema,
@@ -140,4 +143,86 @@ export function websiteSourceSchema(input: {
     }),
   };
   return { pageType: "WebPage", pageId, citation, mainEntity };
+}
+
+export function websiteSiteSchemaNodes(siteUrl: string, organization: Record<string, unknown>) {
+  const { "@context": _context, ...organizationNode } = organization;
+  return [organizationNode, {
+    "@type": "WebSite", "@id": siteUrl + "/#website",
+    name: organizationNode.name, url: siteUrl, publisher: { "@id": organizationNode["@id"] },
+  }];
+}
+
+export function websiteBreadcrumbNode(pageUrl: string, trail: ReadonlyArray<{ name: string; url: string }>) {
+  return {
+    "@type": "BreadcrumbList", "@id": pageUrl + "#breadcrumb",
+    itemListElement: trail.map((item, index) => ({
+      "@type": "ListItem", position: index + 1, name: item.name, item: item.url,
+    })),
+  };
+}
+
+export function websiteFaqNode(pageUrl: string, items: ReadonlyArray<{ question: string; answer: string }>) {
+  const questions = items.filter(item => item.question.trim() && item.answer.trim()).slice(0, 12);
+  return questions.length ? {
+    "@type": "FAQPage", "@id": pageUrl + "#faq",
+    mainEntity: questions.map(item => ({
+      "@type": "Question", name: item.question,
+      acceptedAnswer: { "@type": "Answer", text: item.answer },
+    })),
+  } : null;
+}
+
+export function websitePageStructuredData(input: Parameters<typeof websiteSourceSchema>[0] & {
+  pageType?: string;
+  organization: Record<string, unknown>;
+}) {
+  const { canonicalUrl, title, description, locale, publisher, publishedAt, organization } = input;
+  const source = websiteSourceSchema(input);
+  const blocks = input.blocks.filter(block => block.isVisible !== false);
+  const homeUrl = publisher.url + "/" + locale;
+  const breadcrumb = canonicalUrl === homeUrl ? null : websiteBreadcrumbNode(canonicalUrl, [
+    { name: publisher.name, url: homeUrl }, { name: title, url: canonicalUrl },
+  ]);
+  const lists = blocks.flatMap(block => {
+    const content = record(block.content);
+    if (block.blockType !== "catalog_grid" || !Array.isArray(content.items)) return [];
+    const items = content.items.slice(0, 12).flatMap(value => {
+      const item = record(value);
+      const name = text(item.title, 500);
+      const path = typeof item.canonicalPath === "string" ? item.canonicalPath : "";
+      return name && /^\/(?!\/)[^\\\s?#]+$/u.test(path) ? [{ url: publisher.url + path, name }] : [];
+    });
+    if (!items.length) return [];
+    return [{
+      "@type": "ItemList", name: text(content.title, 500) || title, numberOfItems: items.length,
+      itemListElement: items.map((item, index) => ({ "@type": "ListItem", position: index + 1, ...item })),
+    }];
+  });
+  const faq = websiteFaqNode(canonicalUrl, blocks.flatMap(block => {
+    const content = record(block.content);
+    if (block.blockType !== "faq" || !Array.isArray(content.items)) return [];
+    return content.items.slice(0, 50).map(value => {
+      const item = record(value);
+      return { question: text(item.question, 500), answer: text(item.answer, 4_000) };
+    });
+  }));
+  const webPage = {
+    "@type": source?.pageType ?? input.pageType ?? "WebPage", "@id": canonicalUrl + "#webpage",
+    name: title, description, url: canonicalUrl, inLanguage: locale,
+    isPartOf: { "@id": publisher.url + "/#website" },
+    ...(publishedAt ? { datePublished: publishedAt } : {}),
+    ...(source?.citation.length ? { citation: source.citation } : {}),
+    ...(source?.mainEntity ? { mainEntity: { "@id": source.mainEntity["@id"] } } : {}),
+    ...(breadcrumb ? { breadcrumb: { "@id": breadcrumb["@id"] } } : {}),
+    ...(faq ? { hasPart: { "@id": faq["@id"] } } : {}),
+  };
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      webPage, ...(source?.mainEntity ? [source.mainEntity] : []), ...lists,
+      ...(breadcrumb ? [breadcrumb] : []), ...(faq ? [faq] : []),
+      ...websiteSiteSchemaNodes(publisher.url, organization),
+    ],
+  };
 }

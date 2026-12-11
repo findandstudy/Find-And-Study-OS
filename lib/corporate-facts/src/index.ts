@@ -57,19 +57,19 @@ export const CORPORATE_FACTS = Object.freeze({
   ]),
 });
 
-export function buildOrganizationSchema() {
+export function buildOrganizationSchema(siteUrl: string = CORPORATE_FACTS.canonicalUrl) {
   const facts = CORPORATE_FACTS;
   return {
     "@context": "https://schema.org",
     "@type": "EducationalOrganization",
-    "@id": `${facts.canonicalUrl}/#organization`,
+    "@id": `${siteUrl}/#organization`,
     name: facts.name,
     alternateName: facts.alternateName,
-    url: facts.canonicalUrl,
+    url: siteUrl,
     description: facts.description,
     logo: {
       "@type": "ImageObject",
-      url: facts.logoUrl,
+      url: siteUrl === facts.canonicalUrl ? facts.logoUrl : `${siteUrl}/api/settings/branding/logo?variant=header`,
     },
     contactPoint: {
       "@type": "ContactPoint",

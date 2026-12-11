@@ -1,6 +1,27 @@
 export type PublicationPreflightIssue = { code: string; message: string };
 
 const FACTUAL_CATALOG_KEYS = ["source", "country", "city", "countryId", "cityId", "universityId", "programId", "degree", "language", "limit"] as const;
+const PAGE_METADATA_FIELDS = ["title", "metaTitle", "metaDescription", "ogTitle", "ogDescription",
+  "ogImageUrl", "twitterTitle", "twitterDescription", "twitterImageUrl", "canonicalUrl"] as const;
+
+function hasUnverifiedPlaceholder(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const decoded = value
+    .replace(/&(?:#0*123|#x0*7b|lbrace|lcub);/gi, "{")
+    .replace(/&(?:#0*125|#x0*7d|rbrace|rcub);/gi, "}");
+  return /\{\{\s*VERIFY(?:\s*:[^{}]*)?\s*\}\}/iu.test(decoded);
+}
+
+function evidenceIssue(path: string): PublicationPreflightIssue {
+  return { code: "NEEDS_DATA", message: path + " still contains a verification placeholder." };
+}
+
+export function inspectWebsitePageMetadata(value: unknown, prefix = "metadata") {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  const fields = value as Record<string, unknown>;
+  return PAGE_METADATA_FIELDS.filter(field => hasUnverifiedPlaceholder(fields[field]))
+    .map(field => evidenceIssue(prefix + "." + field));
+}
 
 function translationBlocks(value: unknown): Array<{ blockType?: unknown; content: unknown }> | null {
   if (Array.isArray(value)) return value as Array<{ blockType?: unknown; content: unknown }>;
@@ -13,6 +34,11 @@ export function inspectWebsitePageTranslations(sourceBlocks: Array<{ blockType?:
   const warnings: PublicationPreflightIssue[] = [];
   if (!translations || typeof translations !== "object" || Array.isArray(translations)) return { blockers, warnings };
   for (const [locale, value] of Object.entries(translations as Record<string, unknown>)) {
+    const prefix = "translations." + locale;
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      const translated = value as Record<string, unknown>;
+      blockers.push(...inspectWebsitePageMetadata(translated.fields ?? translated, prefix + ".fields"));
+    }
     const blocks = translationBlocks(value);
     if (!blocks) continue;
     const inspection = inspectWebsitePageBlockLinks(blocks);
@@ -39,6 +65,7 @@ export function inspectWebsitePageBlockLinks(blocks: Array<{ content: unknown }>
   const visit = (value: unknown, path: string) => {
     visited += 1;
     if (visited > 500) return;
+    if (hasUnverifiedPlaceholder(value)) blockers.push(evidenceIssue(path));
     if (Array.isArray(value)) return value.forEach((item, index) => visit(item, `${path}[${index}]`));
     if (!value || typeof value !== "object") return;
     const record = value as Record<string, unknown>;

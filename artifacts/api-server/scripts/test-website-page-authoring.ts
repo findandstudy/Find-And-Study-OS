@@ -2,11 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseWebsitePageDraft, parseWebsiteCatalogPreview, prepareWebsitePageDraft } from "../src/lib/websitePageAuthoring";
-import { inspectWebsitePageBlockLinks, inspectWebsitePageTranslations } from "../src/lib/websitePagePublicationPreflight";
+import { inspectWebsitePageBlockLinks, inspectWebsitePageMetadata, inspectWebsitePageTranslations } from "../src/lib/websitePagePublicationPreflight";
 import { __setSafeOutboundRequestOverrideForTests } from "../src/lib/safeOutboundRequest";
 import { WEBSITE_SOURCE_TEMPLATES, renderWebsiteSourceContent, websiteSourceSchema } from "@workspace/api-zod/website-source-page";
 
 const base = { title: "Study in Türkiye", slug: "study-in-turkiye", locale: "tr" };
+
+test("publication identifies facts awaiting verification in content, metadata and translations", () => {
+  const proof = inspectWebsitePageBlockLinks([
+    { content: { answer: "Confirm {{VERIFY: date}} with the institution." } },
+    { content: { html: "<p>&#123;&#123;verify&#125;&#125;</p>" } },
+    { content: { title: "{{page.title}} and the verification process" } },
+  ]);
+  assert.deepEqual(proof.blockers.map(issue => issue.code), ["NEEDS_DATA", "NEEDS_DATA"]);
+  assert.equal(inspectWebsitePageMetadata({ metaDescription: "{{VERIFY: amount}}" })[0]?.code, "NEEDS_DATA");
+  const translation = inspectWebsitePageTranslations([], { tr: {
+    fields: { metaTitle: "{{VERIFY: resmî ad}}" }, blocks: [{ content: { description: "{{VERIFY}}" } }],
+  } });
+  assert.deepEqual(translation.blockers.map(issue => issue.code), ["NEEDS_DATA", "NEEDS_DATA"]);
+  assert.match(translation.blockers[0].message, /^translations\.tr\.fields\.metaTitle/);
+});
 
 test("all source templates remain ordinary drafts and catalogue templates reference live data", async () => {
   for (const template of WEBSITE_SOURCE_TEMPLATES) {

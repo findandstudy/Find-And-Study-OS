@@ -145,7 +145,7 @@ export function GuideArticle({ article, worksheetHref, archive }: {
       <PublicPageHeader title={article.title} parents={[{ title: blogLabel, url: directory },
         ...(article.categories ?? []).map(item => ({ title: item.name, url: item.canonicalPath }))]} />
       <div className="inner-guide-stage">
-        {article.imageUrl ? <figure className="inner-guide-cover"><img src={article.imageUrl} alt={article.imageAlt || article.editorial?.imageAlt || article.title} /></figure> : null}
+        {article.imageUrl ? <figure className="inner-guide-cover"><img src={article.imageUrl} alt={article.imageAlt || article.editorial?.imageAlt || article.title} width={1200} height={675} fetchPriority="high" /></figure> : null}
         <article className="inner-guide-article">
           {hasDetails ? <div className="mb-5 flex flex-wrap gap-4 text-sm text-muted-foreground">
             {article.authorName ? <span>{article.authorName}</span> : null}

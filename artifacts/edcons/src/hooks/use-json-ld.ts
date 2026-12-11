@@ -16,7 +16,7 @@ export function useJsonLd(schema: object | object[], enabled = true) {
     // direct request. Hydration must not append a second WebPage or entity
     // node. On client-side navigation the canonical changes, so the stale SSR
     // graph is removed and replaced by one client-owned graph.
-    if (serverSchema?.textContent?.includes(canonicalHref)) {
+    if (serverSchema?.dataset.publicJsonLdUrl === canonicalHref) {
       document.querySelectorAll('script[type="application/ld+json"][data-public-json-ld="client"]')
         .forEach((element) => element.remove());
       return;
@@ -66,4 +66,4 @@ function publicSiteOrigin(): string {
 
 export const SITE_URL = publicSiteOrigin();
 export const SITE_NAME = CORPORATE_FACTS.name;
-export const ORG_SCHEMA = buildOrganizationSchema();
+export const ORG_SCHEMA = buildOrganizationSchema(SITE_URL);

@@ -75,7 +75,8 @@ import { parseCatalogInventoryQuery } from "../lib/websiteCatalogInventoryContra
 import { readWebsiteCatalogInventory } from "../lib/websiteCatalogInventory";
 import detailContentRouter from "./website-detail-content";
 import translationJobsRouter from "./website-translation-jobs";
-import { inspectWebsitePageBlockLinks, inspectWebsitePageTranslations, type PublicationPreflightIssue } from "../lib/websitePagePublicationPreflight";
+import { inspectWebsitePageBlockLinks, inspectWebsitePageMetadata, inspectWebsitePageTranslations, type PublicationPreflightIssue } from "../lib/websitePagePublicationPreflight";
+import { findWebsiteSourceTemplate } from "@workspace/api-zod/website-source-page";
 import { BLOG_AI_LIMITS, parseBlogAiDraft, readBlogAiSources, bindBlogInternalLinks, blogLinkedReferences, blogLinkBindings } from "../lib/blogAiDraft";
 import { regenerateDetailContentDraft } from "../lib/websiteDetailRegeneration";
 import { decryptConfig, isEncrypted } from "../lib/encryption";
@@ -170,6 +171,7 @@ function buildPagePublicationPreflight(
   const contentInspection = inspectWebsitePageBlockLinks(blocks);
   const translationInspection = inspectWebsitePageTranslations(blocks, page.translationsJson);
   blockers.push(...contentInspection.blockers);
+  blockers.push(...inspectWebsitePageMetadata(page));
   blockers.push(...translationInspection.blockers);
   warnings.push(...contentInspection.warnings);
   warnings.push(...translationInspection.warnings);
@@ -177,8 +179,17 @@ function buildPagePublicationPreflight(
   if (!page.slug.trim()) blockers.push({ code: "SLUG_REQUIRED", message: "Page address is required." });
   if (!page.locale.trim()) blockers.push({ code: "LOCALE_REQUIRED", message: "Page language is required." });
   if (!blocks.some(block => block.isVisible !== false)) blockers.push({ code: "VISIBLE_CONTENT_REQUIRED", message: "At least one visible content block is required." });
-  if (!page.metaTitle?.trim()) warnings.push({ code: "META_TITLE_MISSING", message: "SEO title is empty." });
-  if (!page.metaDescription?.trim()) warnings.push({ code: "META_DESCRIPTION_MISSING", message: "SEO description is empty." });
+  const sourceTemplate = findWebsiteSourceTemplate(page.template);
+  const metadataIssues = sourceTemplate ? blockers : warnings;
+  if (!page.metaTitle?.trim()) metadataIssues.push({ code: "META_TITLE_MISSING", message: "SEO title is empty." });
+  if (!page.metaDescription?.trim()) metadataIssues.push({ code: "META_DESCRIPTION_MISSING", message: "SEO description is empty." });
+  if (sourceTemplate) {
+    const headedBlocks = blocks.filter(block => block.isVisible && block.blockType === "hero");
+    const content = headedBlocks[0]?.content as { title?: unknown } | undefined;
+    if (headedBlocks.length !== 1 || typeof content?.title !== "string" || !content.title.trim()) {
+      blockers.push({ code: "MAIN_HEADING_REQUIRED", message: "A source page must have one visible main heading." });
+    }
+  }
   if (page.robotsIndex === false) warnings.push({ code: "NOINDEX_ENABLED", message: "Search engines are currently asked not to index this page." });
   const route = managedPagePublicPath(page);
   const canonical = page.canonicalUrl?.trim() || route;
@@ -200,6 +211,7 @@ function buildPagePublicationPreflight(
   const checkedAt = new Date();
   return {
     eligible: blockers.length === 0,
+    contentStatus: blockers.some(issue => issue.code === "NEEDS_DATA") ? "needs_data" : blockers.length ? "blocked" : "ready_for_review",
     revision: page.updatedAt.toISOString(),
     digest: createHash("sha256").update(JSON.stringify(snapshot)).digest("hex"),
     checkedAt: checkedAt.toISOString(),
