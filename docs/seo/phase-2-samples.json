@@ -3,6 +3,7 @@
   "pages": [
     {
       "path": "/study-in-turkey/",
+      "breadcrumb": "Study in Türkiye",
       "template": "Pillar guide",
       "title": "Study in Turkey 2027 | Universities, Costs & Admission",
       "heading": "Study in Turkey: The Complete 2027 Guide for International Students",
@@ -224,6 +225,7 @@
     },
     {
       "path": "/study-in-turkey-from-pakistan/",
+      "breadcrumb": "Pakistani students",
       "template": "Country guide",
       "title": "Study in Turkey for Pakistani Students | 2027 Guide",
       "heading": "Study in Turkey for Pakistani Students (2027 Guide)",
@@ -442,6 +444,7 @@
     },
     {
       "path": "/cheapest-universities-in-turkey/",
+      "breadcrumb": "Compare tuition",
       "template": "Tuition comparison",
       "title": "Cheapest Universities in Turkey | Compare Tuition Fees",
       "heading": "Cheapest Universities in Turkey for International Students",

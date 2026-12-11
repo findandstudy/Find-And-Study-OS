@@ -1,0 +1,270 @@
+{
+  "reviewedOn": "2026-12-11",
+  "sources": {
+    "dicle": [
+      "Dicle Üniversitesi · uluslararası öğrenci ek yerleştirme duyurusu",
+      "https://dicle.edu.tr/duyurular/uluslararasi-ogrenci-kabul-duyurusu-1ek-duyuru-24852"
+    ],
+    "gsu": [
+      "Galatasaray Üniversitesi · uluslararası öğrenci kabulü",
+      "https://gsu.edu.tr/tr/ogrenci-kabul-yabanci-uyruklu"
+    ],
+    "hacibayram": [
+      "Ankara Hacı Bayram Veli Üniversitesi · kampüsler ve ulaşım",
+      "https://aday.hacibayram.edu.tr/iletisim.php"
+    ],
+    "hacibayramAdmission": [
+      "Ankara Hacı Bayram Veli Üniversitesi · 2026–27 uluslararası ek başvuru",
+      "https://hacibayram.edu.tr/iso/ankara-haci-bayram-veli-universitesinin-kendi-imkanlariyla-ogrenim-gorecek-uluslararasi-ogrencilerin-2026-2027-akademik-yili-on-lisans-ve-lisans-programlarina-ek-basvurulari-hakkinda-duyuru"
+    ],
+    "sabanci": [
+      "Sabancı University · international undergraduate application requirements",
+      "https://iro.sabanciuniv.edu/en/application-requirements"
+    ],
+    "sabanciFees": [
+      "Sabancı University · international tuition and scholarship information",
+      "https://iro.sabanciuniv.edu/en/tuition-fee"
+    ],
+    "alanya": [
+      "ALKÜ · объявления для иностранных студентов",
+      "https://internationalstudent.alanya.edu.tr/en/announcements/"
+    ],
+    "gazi": [
+      "Gazi University · 2026–27 undergraduate international admissions",
+      "https://ogris.gazi.edu.tr/view/announcement/324384?type=1"
+    ],
+    "ytu": [
+      "Yıldız Teknik Üniversitesi · 2026–27 yurt dışından lisans başvurusu",
+      "https://mim.yildiz.edu.tr/tr/duyurular/2026-2027-egitim-ogretim-yili-ytu-yurt-disindan-lisans-programlarina-ogrenci-kabulu"
+    ],
+    "sat": [
+      "College Board · шкала баллов Digital SAT",
+      "https://satsuite.collegeboard.org/scores/what-scores-mean/how-scores-calculated"
+    ],
+    "ales": [
+      "ÖSYM · ALES official notices and guides",
+      "https://osym.gov.tr/SinavGrubu/Index/5"
+    ],
+    "yos": [
+      "ÖSYM · официальные объявления о TR-YÖS",
+      "https://en.osym.gov.tr/"
+    ]
+  },
+  "pages": [
+    {
+      "path": "/tr/dicle-university/",
+      "oldPath": "/tr/dicle-university-tr/",
+      "locale": "tr",
+      "kind": "university",
+      "title": "Dicle Üniversitesi | Bölümler ve Uluslararası Başvuru",
+      "description": "Diyarbakır’daki Dicle Üniversitesi için uluslararası lisans ve ön lisans kabul koşullarını, bölüm duyurularını ve kayıt belgelerini inceleyin.",
+      "sources": [
+        "dicle"
+      ],
+      "overview": "Dicle Üniversitesi, uluslararası adaylar için ön lisans ve lisans kontenjanlarını dönem duyurusunda yayımlar. Başvurmadan önce bölümün güncel kontenjanını, kabul edilen eğitim belgelerini ve başvuru takvimini kontrol edin.",
+      "education": "2026–27 ek yerleştirme ilanı lise son sınıfta okuyan veya mezun olan adayların başvuru şartlarını ayrı ayrı açıklıyor. Sonraki dönem için ilgili kontenjan ve ücret duyurusunu üniversitenin öğrenci işleri sayfasından kontrol edin."
+    },
+    {
+      "path": "/tr/galatasaray-university/",
+      "oldPath": "/tr/galatasaray-university-tr/",
+      "locale": "tr",
+      "kind": "university",
+      "title": "Galatasaray Üniversitesi | Lisans ve Kabul Koşulları",
+      "description": "Galatasaray Üniversitesi’nde lisans başvurusu, yurt dışından öğrenci kabulü ve güncel sınav koşulları için resmî ilanları inceleyin.",
+      "sources": [
+        "gsu"
+      ],
+      "overview": "Galatasaray Üniversitesi, yurt dışından lisans başvuruları için program koşullarını ve değerlendirme usulünü resmî kabul sayfasında duyurur. Adaylar, geçerli yıldaki belgeleri ve sınav koşullarını burada kontrol edebilir."
+    },
+    {
+      "path": "/tr/ankara-haci-bayram-veli-university/",
+      "oldPath": "/tr/ankara-haci-bayram-veli-university-tr/",
+      "locale": "tr",
+      "kind": "university",
+      "title": "Ankara Hacı Bayram Veli Üniversitesi Nerede?",
+      "description": "Ankara Hacı Bayram Veli Üniversitesi’nin Beşevler ve diğer yerleşkelerini, fakülte adreslerini ve uluslararası öğrenci başvurusunu inceleyin.",
+      "sources": [
+        "hacibayram",
+        "hacibayramAdmission"
+      ],
+      "overview": "Ankara Hacı Bayram Veli Üniversitesi’nin bölümleri birden fazla yerleşkededir. Başvurmayı düşündüğünüz fakültenin adresini ve ulaşım seçeneklerini üniversitenin aday öğrenci sayfasından kontrol edin.",
+      "campus": "Beşevler yerleşkesi, Emniyet Mahallesi’nde Yenimahalle, Ankara’dadır. Üniversitenin resmî ulaşım sayfasında İktisadi ve İdari Bilimler Fakültesi, Gölbaşı ve Polatlı için ayrı adresler yer alır."
+    },
+    {
+      "path": "/en/sabanci-university/",
+      "oldPath": "/sabanci-university-eng/",
+      "locale": "en",
+      "kind": "university",
+      "title": "Sabancı University | Programmes, Tuition and Scholarships",
+      "description": "Explore Sabancı University programmes, international undergraduate admission rules, published tuition and conditions for scholarship awards.",
+      "sources": [
+        "sabanci",
+        "sabanciFees"
+      ],
+      "overview": "Sabancı University publishes a separate admission checklist for international undergraduate applicants. Check the accepted qualifications and language evidence for your intake, then read the published tuition schedule and any scholarship terms in your offer.",
+      "education": "Use the catalogue to compare currently listed programmes. Consult the university’s dated undergraduate fee page for the official published tuition and scholarship conditions for your entry year."
+    },
+    {
+      "path": "/ru/alanya-alaaddin-keykubat-university/",
+      "oldPath": "/ru/alanya-alaaddin-keykubat-university-ru/",
+      "locale": "ru",
+      "kind": "university",
+      "title": "Университет Алания Алааддин Кейкубат | Поступление",
+      "description": "Как подать документы в Университет Алааддина Кейкубата в Аланье. Где искать программы, сроки и требования для иностранных абитуриентов.",
+      "sources": [
+        "alanya"
+      ],
+      "overview": "Университет Алааддина Кейкубата в Аланье (ALKÜ, также встречается написание «Алаэддин Кейкубат») публикует отдельные объявления для иностранных абитуриентов. Сверьте направление, язык обучения, требования к документам и этап приёма в объявлении нужного года."
+    },
+    {
+      "path": "/en/gazi-university/",
+      "oldPath": "/gazi-university-eng/",
+      "locale": "en",
+      "kind": "university",
+      "title": "Gazi University | Programmes and International Admission",
+      "description": "Check Gazi University’s undergraduate admission notices, programme quotas and accepted qualifications for international applicants in Ankara.",
+      "sources": [
+        "gazi"
+      ],
+      "overview": "Gazi University lists international associate and undergraduate quotas in its admissions announcement. The published 2026–27 notice describes the evidence it considered for candidates whose secondary education was in countries where TR-YÖS is offered and for candidates elsewhere. Check the current notice for your intake.",
+      "education": "For applications, use the university’s official student information system. Record your chosen programme, its language of instruction and any documents requested by the relevant intake announcement."
+    },
+    {
+      "path": "/tr/gazi-university/",
+      "oldPath": "/tr/gazi-university-tr/",
+      "locale": "tr",
+      "kind": "university",
+      "title": "Gazi Üniversitesi | Bölümler ve Uluslararası Başvuru",
+      "description": "Gazi Üniversitesi ön lisans ve lisans programları için uluslararası kabul duyurusunu, kontenjanları ve kabul edilen sınavları kontrol edin.",
+      "sources": [
+        "gazi"
+      ],
+      "overview": "Gazi Üniversitesi uluslararası ön lisans ve lisans programlarının kontenjanlarını kabul ilanında yayımlar. Başvuruyu üniversitenin öğrenci bilgi sistemi üzerinden yapın ve ilgili dönemde hangi belgenin kabul edildiğini kontrol edin.",
+      "education": "2026–27 ilanı, ortaöğretimini TR-YÖS yapılan bir ülkede tamamlayan adaylarla diğer adayların kullanabileceği sınav ve diploma belgelerini ayrı ayrı açıklıyor. Yeni dönemin ilanı, başvuru süresi ve geçerli belgeler için esas alınır."
+    },
+    {
+      "path": "/tr/yildiz-teknik-university/",
+      "oldPath": "/tr/yildiz-teknik-university-tr/",
+      "locale": "tr",
+      "kind": "university",
+      "title": "Yıldız Teknik Üniversitesi | Bölümler ve Başvuru",
+      "description": "YTÜ’nün lisans programları, yurt dışından öğrenci kabulü, başvuru sistemi ve dönem duyuruları hakkında resmî kaynakları inceleyin.",
+      "sources": [
+        "ytu"
+      ],
+      "overview": "Yıldız Teknik Üniversitesi, yurt dışından lisans öğrenci alımı için çevrim içi başvuru duyurusu yayımlar. Başvurmayı düşündüğünüz lisans programının kontenjanını, eğitim dilini ve güncel başvuru belgelerini ilgili yılın ilanında kontrol edin."
+    },
+    {
+      "path": "/ru/sat/",
+      "oldPath": "/ru/sat-ru/",
+      "locale": "ru",
+      "kind": "guide",
+      "title": "SAT для поступления в Турцию | Баллы и требования",
+      "heading": "SAT для поступления в университеты Турции",
+      "description": "Когда турецкий вуз принимает SAT, как читать результат Digital SAT и где подтвердить порог, срок действия и требования выбранной программы.",
+      "sources": [
+        "sat",
+        "sabanci"
+      ],
+      "overview": "SAT можно использовать в Турции, если он указан среди документов выбранной программы и набора. College Board публикует общий результат Digital SAT по шкале 400–1600. Вуз определяет свои правила приёма, порог и способ отправки результата.",
+      "sections": [
+        [
+          "Что проверить перед регистрацией на SAT?",
+          "Начните с сайта выбранного университета. Уточните, принимает ли он SAT для вашего года и уровня обучения, указывает ли минимальный общий балл или балл по математике, и как подать официальный результат. Сабанджи публикует отдельные правила для иностранных абитуриентов."
+        ],
+        [
+          "Как читать результаты Digital SAT?",
+          "Общий балл объединяет результаты по чтению и письму и по математике. Используйте официальный отчёт College Board и сравните каждую требуемую часть с правилами вуза."
+        ],
+        [
+          "Когда понадобится TR-YÖS?",
+          "Требования зависят от учебного заведения и программы. Проверьте допустимый вступительный документ в объявлении для своего набора, а затем сравните условия с руководством TR-YÖS."
+        ]
+      ],
+      "links": [
+        [
+          "Руководство по TR-YÖS",
+          "/ru/yos/"
+        ],
+        [
+          "Список программ",
+          "/ru/programs"
+        ]
+      ]
+    },
+    {
+      "path": "/en/ales/",
+      "oldPath": "/ales-eng/",
+      "locale": "en",
+      "kind": "guide",
+      "title": "ALES Exam in Türkiye | Graduate Admission Guide",
+      "heading": "ALES for Graduate Admission in Türkiye",
+      "description": "What ALES is, where to check ÖSYM dates and how to confirm the score type, eligibility or exemption for your Turkish graduate programme.",
+      "sources": [
+        "ales"
+      ],
+      "overview": "ALES is the Turkish Academic Personnel and Graduate Education Entrance Examination administered by ÖSYM. For master’s or doctoral study, check the current institute notice for whether it requires ALES, the accepted score type, and whether an alternative qualification or exemption applies to your application.",
+      "sections": [
+        [
+          "Who should check the ALES requirement?",
+          "Start with the specific graduate programme, degree track and intake. The institute sets out the admission documents for that application round. Look for the score category, minimum and any stated exceptions before you register for an exam."
+        ],
+        [
+          "Where can I find dates and the application guide?",
+          "Use ÖSYM’s official ALES page for each sitting’s announcement, application dates, candidate guide and exam documents. Separately record the graduate programme’s own submission deadline."
+        ],
+        [
+          "What is the difference between ALES and TR-YÖS?",
+          "ALES is associated with graduate education and academic personnel selection. TR-YÖS is an examination for applicants to higher education in Türkiye through the international admission route. Follow the admission notice stated for your level."
+        ]
+      ],
+      "links": [
+        [
+          "Explore graduate programmes",
+          "/en/programs"
+        ],
+        [
+          "Ask a counsellor",
+          "/en/contact"
+        ]
+      ]
+    },
+    {
+      "path": "/ru/yos/",
+      "oldPath": "/ru/yos-ru/",
+      "locale": "ru",
+      "kind": "guide",
+      "title": "TR-YÖS | Вступительный экзамен в Турции",
+      "heading": "TR-YÖS для поступления в университеты Турции",
+      "description": "Где узнать даты TR-YÖS, как использовать результат и какие документы проверять перед подачей в турецкий университет.",
+      "sources": [
+        "yos"
+      ],
+      "overview": "TR-YÖS — экзамен ÖSYM для поступающих в Турцию по международному набору. Университет указывает в объявлении, принимает ли он TR-YÖS для выбранной программы и какие условия действуют. Регистрация на экзамен и подача документов в университет проходят отдельно.",
+      "sections": [
+        [
+          "Где проверить даты TR-YÖS?",
+          "Смотрите объявления ÖSYM для конкретной сессии. Сверьте даты регистрации, правила оплаты и требования к документам по руководству этой сессии."
+        ],
+        [
+          "Как использовать результат?",
+          "Выберите программу и проверьте её требования для международных абитуриентов. Уточните сроки, минимальный балл, допустимый срок действия результата и способ его подачи."
+        ],
+        [
+          "Когда университет принимает другие документы?",
+          "Некоторые правила предусматривают альтернативные экзамены или дипломы. Проверяйте список для конкретного набора и программы. Руководство для другого вуза не устанавливает условия вашего поступления."
+        ]
+      ],
+      "links": [
+        [
+          "Экзамен SAT",
+          "/ru/sat/"
+        ],
+        [
+          "Программы в каталоге",
+          "/ru/programs"
+        ]
+      ]
+    }
+  ]
+}
