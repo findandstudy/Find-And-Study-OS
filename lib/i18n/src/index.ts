@@ -165,3 +165,4 @@ export function formatRelativeTime(
 }
 
 export * from "./systemLanguages";
+export { PASSPORT_RENEWAL_LABELS } from "./passportRenewal";

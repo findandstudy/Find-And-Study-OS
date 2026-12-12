@@ -2,6 +2,7 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   db, applicationPassportRenewalsTable as renewals, applicationPassportRenewalDeliveriesTable as deliveries,
+  applicationPassportRenewalReadsTable as reads,
   applicationStageDocumentsTable, applicationsTable, auditLogsTable, documentsTable, notificationsTable, studentsTable, tasksTable, usersTable,
 } from "@workspace/db";
 import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
@@ -138,9 +139,30 @@ export function verifyPassportRenewalTicket(token: unknown, now = Date.now()) {
   return actual.length === expected.length && timingSafeEqual(actual, expected) ? { applicationId, expiresAt } : null;
 }
 
+type RenewalTicket = { applicationId: number; expiresAt: number };
+
+function ticketMatches(renewal: { createdAt: Date; resolvedAt: Date | null } | undefined, ticket: RenewalTicket) {
+  return !!renewal && !renewal.resolvedAt && renewal.createdAt.getTime() + LINK_LIFETIME === ticket.expiresAt &&
+    ticket.expiresAt > Date.now();
+}
+
+export async function isPassportRenewalTicketOpen(ticket: RenewalTicket) {
+  const [renewal] = await db.select({createdAt: renewals.createdAt, resolvedAt: renewals.resolvedAt}).from(renewals)
+    .innerJoin(applicationsTable, eq(applicationsTable.id, renewals.applicationId))
+    .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
+    .where(and(eq(renewals.applicationId, ticket.applicationId), isNull(applicationsTable.deletedAt), isNull(studentsTable.deletedAt)));
+  return ticketMatches(renewal, ticket);
+}
+
+async function queuePassportRead(tx: Tx, applicationId: number, documentId: number, policyHash?: string) {
+  if (!policyHash) return;
+  await tx.insert(reads).values({applicationId, documentId, policyHash}).onConflictDoNothing();
+}
+
 export async function storePassportReplacement(
-  ticket: { applicationId: number; expiresAt: number },
+  ticket: RenewalTicket,
   file: { base64: string; mime: string; size: number },
+  policyHash?: string,
 ) {
   return db.transaction(async tx => {
     const [app] = await tx.select({ studentId: applicationsTable.studentId }).from(applicationsTable)
@@ -148,16 +170,19 @@ export async function storePassportReplacement(
     if (!app) return false;
     const [renewal] = await tx.select().from(renewals)
       .where(eq(renewals.applicationId, ticket.applicationId)).for("update");
-    if (!renewal || renewal.resolvedAt || renewal.createdAt.getTime() + LINK_LIFETIME !== ticket.expiresAt ||
-        ticket.expiresAt <= Date.now()) return false;
+    if (!renewal || !ticketMatches(renewal, ticket)) return false;
     const [student] = await tx.select({ id: studentsTable.id }).from(studentsTable)
       .where(and(eq(studentsTable.id, app.studentId), isNull(studentsTable.deletedAt))).for("share");
     if (!student) return false;
     if (renewal.replacementDocumentId) {
-      const [previous] = await tx.select({ fileData: documentsTable.fileData, status: documentsTable.status }).from(documentsTable)
+      const [previous] = await tx.select({ id: documentsTable.id, fileData: documentsTable.fileData, status: documentsTable.status }).from(documentsTable)
         .where(and(eq(documentsTable.id, renewal.replacementDocumentId), eq(documentsTable.applicationId, ticket.applicationId),
           eq(documentsTable.studentId, app.studentId), isNull(documentsTable.deletedAt))).for("share");
-      if (previous && previous.status !== "rejected") return previous.fileData === file.base64 ? "received" : "awaiting_review";
+      if (previous && previous.status !== "rejected") {
+        if (previous.fileData !== file.base64) return "awaiting_review";
+        if (previous.status === "pending") await queuePassportRead(tx, ticket.applicationId, previous.id, policyHash);
+        return "received";
+      }
     }
     const extension = { "application/pdf":"pdf", "image/png":"png", "image/jpeg":"jpg" }[file.mime] ?? "jpg";
     const [replacement] = await tx.insert(documentsTable).values({
@@ -167,6 +192,7 @@ export async function storePassportReplacement(
     }).returning({ id: documentsTable.id });
     await tx.update(renewals).set({ replacementDocumentId: replacement.id })
       .where(eq(renewals.applicationId, ticket.applicationId));
+    await queuePassportRead(tx, ticket.applicationId, replacement.id, policyHash);
     await tx.insert(auditLogsTable).values({
       action: "passport_renewal_upload_received", resource: "application", resourceId: ticket.applicationId,
       changes: JSON.stringify({ documentId: replacement.id }),

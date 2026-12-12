@@ -23,3 +23,22 @@ export const applicationPassportRenewalDeliveriesTable = pgTable("application_pa
   operationId: uuid("operation_id").notNull().unique(),
   providerReceipt: text("provider_receipt"),
 }, (t) => [primaryKey({ columns: [t.applicationId, t.channel] })]);
+
+export type PassportRenewalSuggestion = {
+  passportNumber: string | null;
+  issueDate: string | null;
+  expiry: string | null;
+  identityMismatch: boolean;
+  expired: boolean;
+  inconsistentDates: boolean;
+};
+
+export const applicationPassportRenewalReadsTable = pgTable("application_passport_renewal_reads", {
+  documentId: integer("document_id").primaryKey().references(() => documentsTable.id, { onDelete: "cascade" }),
+  applicationId: integer("application_id").notNull().references(() => applicationPassportRenewalsTable.applicationId, { onDelete: "cascade" }),
+  policyHash: text("policy_hash").notNull(),
+  state: text("state").$type<"queued" | "reading" | "ready" | "manual">().notNull().default("queued"),
+  suggestion: jsonb("suggestion").$type<PassportRenewalSuggestion>(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+});

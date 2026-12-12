@@ -1,11 +1,14 @@
-import { LANGUAGE_META, RTL_LANGUAGES, SUPPORTED_LANGUAGES, type Language } from "@workspace/i18n";
+import { LANGUAGE_META, PASSPORT_RENEWAL_LABELS, RTL_LANGUAGES, SUPPORTED_LANGUAGES, type Language } from "@workspace/i18n";
 import { APPLICATION_DOCUMENT_MAX_SIZE } from "./fileUploadValidation";
 import { passportRenewalUploadCopy } from "./passportRenewalUploadCopy";
 
 const maxSizeMb = Math.floor(APPLICATION_DOCUMENT_MAX_SIZE / (1024 * 1024));
-const serializedCopy = JSON.stringify(passportRenewalUploadCopy).replaceAll("<", "\\u003c");
+const uploadCopyByLanguage = Object.fromEntries(SUPPORTED_LANGUAGES.map(language => [
+  language, { ...passportRenewalUploadCopy[language], readConsent: PASSPORT_RENEWAL_LABELS[language].readConsent },
+]));
+const serializedCopy = JSON.stringify(uploadCopyByLanguage).replaceAll("<", "\\u003c");
 
-export function renderPassportRenewalUpload(language: Language, nonce: string): string {
+export function renderPassportRenewalUpload(language: Language, nonce: string, aiAvailable: boolean): string {
   const copy = passportRenewalUploadCopy[language];
   const size = new Intl.NumberFormat(language).format(maxSizeMb);
   const languageOptions = SUPPORTED_LANGUAGES.map((code) => {
@@ -131,6 +134,16 @@ export function renderPassportRenewalUpload(language: Language, nonce: string): 
       overflow-wrap: anywhere;
     }
     #file-limits { margin: .625rem 0 1rem; color: #43546e; font-size: .875rem; }
+    #ai-option {
+      margin: 0 0 1rem;
+      padding: .75rem;
+      border: 1px solid #dbe4f2;
+      border-radius: .625rem;
+      font-size: .875rem;
+    }
+    #ai-option label { display: flex; align-items: flex-start; gap: .55rem; cursor: pointer; }
+    #allow-ai { margin: .2em 0 0; width: 1rem; height: 1rem; flex-shrink: 0; accent-color: #153579; }
+    #ai-providers { color: #43546e; margin: .375rem 0 0; overflow-wrap: anywhere; }
     #send {
       min-height: 48px;
       width: 100%;
@@ -174,6 +187,13 @@ export function renderPassportRenewalUpload(language: Language, nonce: string): 
         <p id="file-name" aria-live="polite" dir="auto" hidden></p>
       </div>
       <p id="file-limits" data-copy="limits">${copy.limits.replace("{size}", size)}</p>
+      <div id="ai-option" hidden>
+        <label>
+          <input id="allow-ai" type="checkbox" aria-describedby="ai-providers">
+          <span data-copy="readConsent">${PASSPORT_RENEWAL_LABELS[language].readConsent}</span>
+        </label>
+        <p id="ai-providers" dir="ltr"></p>
+      </div>
       <button id="send" type="submit" data-copy="upload" disabled>${copy.upload}</button>
       <p class="next-step" data-copy="next">${copy.next}</p>
     </form>
@@ -183,6 +203,7 @@ export function renderPassportRenewalUpload(language: Language, nonce: string): 
   <script nonce="${nonce}">
     const copies = ${serializedCopy};
     const rtlLanguages = ${JSON.stringify(RTL_LANGUAGES)};
+    const aiAvailable = ${aiAvailable};
     const maxMb = ${maxSizeMb};
     const maxBytes = ${APPLICATION_DOCUMENT_MAX_SIZE};
     const mimeByExtension = new Map([
@@ -202,11 +223,15 @@ export function renderPassportRenewalUpload(language: Language, nonce: string): 
     const fileName = document.getElementById('file-name');
     const button = document.getElementById('send');
     const status = document.getElementById('status');
+    const aiOption = document.getElementById('ai-option');
+    const allowAi = document.getElementById('allow-ai');
+    const aiProviders = document.getElementById('ai-providers');
 
     let language = document.documentElement.lang;
     let statusKey = null;
     let submitting = false;
     let selectedMime = null;
+    let providerPolicyHash = null;
 
     function showStatus(key) {
       statusKey = key;
@@ -252,6 +277,26 @@ export function renderPassportRenewalUpload(language: Language, nonce: string): 
       });
     }
 
+    async function loadAiPolicy() {
+      try {
+        const response = await fetch(location.pathname + '/ai-policy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token }),
+          redirect: 'error',
+        });
+        if (!response.ok) return;
+        const policy = await response.json();
+        if (typeof policy.hash !== 'string' || !Array.isArray(policy.providers) || !policy.providers.length) return;
+        providerPolicyHash = policy.hash;
+        const names = new Map([['anthropic', 'Anthropic'], ['openai', 'OpenAI'], ['gemini', 'Google Gemini']]);
+        aiProviders.textContent = policy.providers.map(provider => (names.get(provider.provider) || provider.provider) + ' · ' + provider.model).join(' / ');
+        aiOption.hidden = !selectedMime;
+      } catch {
+        // Manual upload stays available.
+      }
+    }
+
     const logo = document.getElementById('brand-logo');
     function displayLogo() {
       if (logo.naturalWidth > 0) {
@@ -264,8 +309,10 @@ export function renderPassportRenewalUpload(language: Language, nonce: string): 
 
     languageSelect.addEventListener('change', () => setLanguage(languageSelect.value));
     languageSelect.hidden = false;
-    if (token) form.hidden = false;
-    else showResult('closedTitle', 'missing');
+    if (token) {
+      form.hidden = false;
+      if (aiAvailable) void loadAiPolicy();
+    } else showResult('closedTitle', 'missing');
     window.addEventListener('hashchange', () => {
       if (location.hash && !submitting) location.reload();
     });
@@ -277,6 +324,8 @@ export function renderPassportRenewalUpload(language: Language, nonce: string): 
       fileName.textContent = selectedMime ? file.name : '';
       fileName.hidden = !selectedMime;
       button.disabled = !selectedMime;
+      allowAi.checked = false;
+      aiOption.hidden = !selectedMime || !providerPolicyHash;
       showStatus(file && !selectedMime ? 'invalid' : null);
     });
 
@@ -285,7 +334,9 @@ export function renderPassportRenewalUpload(language: Language, nonce: string): 
       const file = input.files[0];
       if (!file || !selectedMime || submitting) return;
       submitting = true;
-      input.disabled = button.disabled = true;
+      input.disabled = button.disabled = allowAi.disabled = true;
+      const aiConsent = providerPolicyHash && allowAi.checked
+        ? { providerPolicyHash, providerConsent: true } : {};
       form.setAttribute('aria-busy', 'true');
       button.dataset.copy = 'uploading';
       showStatus(null);
@@ -296,7 +347,7 @@ export function renderPassportRenewalUpload(language: Language, nonce: string): 
         const response = await fetch(location.pathname, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token, mime: selectedMime, base64 }),
+          body: JSON.stringify({ token, mime: selectedMime, base64, ...aiConsent }),
           redirect: 'error',
         });
         if (response.ok) showResult('successTitle', 'success');
@@ -312,7 +363,7 @@ export function renderPassportRenewalUpload(language: Language, nonce: string): 
           return;
         }
         submitting = false;
-        input.disabled = button.disabled = false;
+        input.disabled = button.disabled = allowAi.disabled = false;
         form.removeAttribute('aria-busy');
         button.dataset.copy = 'upload';
         setLanguage(language);
