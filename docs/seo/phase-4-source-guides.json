@@ -1,0 +1,1564 @@
+{
+  "reviewedOn": "2026-12-12",
+  "pages": [
+    {
+      "path": "/tuition-fees-in-turkey/",
+      "template": "Guide",
+      "title": "Tuition Fees in Türkiye for International Students",
+      "heading": "Tuition fees in Türkiye for international students",
+      "description": "Compare official 2026–27 international tuition examples in Türkiye and learn to read the currency, billing period and conditions before paying.",
+      "answer": "Tuition in Türkiye depends on the programme, university, teaching language and intake. Compare the official fee schedules for the same year and record the currency and billing period. The 2026–27 examples below show semester charges at a public university and annual fees at a foundation university, alongside the costs to confirm in writing.",
+      "sources": {
+        "asbu": [
+          "Social Sciences University of Ankara · undergraduate tuition 2026–27",
+          "https://uo.asbu.edu.tr/en/tuition-fees-0"
+        ],
+        "baskent": [
+          "Başkent University · international quotas and annual fees 2026–27",
+          "https://international.baskent.edu.tr/kw/menu_icerik.php?birim=745&birimid=226072&dil=EN&menu_id=5"
+        ],
+        "yok": [
+          "Council of Higher Education (YÖK) · international student admissions principles",
+          "https://egitim.yok.gov.tr/documentFiles/1759306432459.yurt-disi-ogrenci-kabulune-iliskin-esaslar.pdf"
+        ]
+      },
+      "factTable": {
+        "caption": "Published international undergraduate tuition for 2026–27",
+        "headers": [
+          "Programme",
+          "Teaching language",
+          "Published fee",
+          "Schedule"
+        ],
+        "rows": [
+          [
+            "ASBU Sociology",
+            "English",
+            "TRY 35,000 per semester",
+            "[ASBU fees](source:asbu)"
+          ],
+          [
+            "ASBU Economics",
+            "English",
+            "TRY 40,000 per semester",
+            "[ASBU fees](source:asbu)"
+          ],
+          [
+            "Başkent Computer Engineering",
+            "English",
+            "USD 10,000 per academic year",
+            "[Başkent fees](source:baskent)"
+          ],
+          [
+            "Başkent Medicine",
+            "English",
+            "USD 27,000 per academic year",
+            "[Başkent fees](source:baskent)"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Compare the same billing period",
+          "p": [
+            "Use a separate column for the original quote and an annual estimate. For example, two semesters at the listed ASBU Sociology rate would be TRY 70,000 if the same rate applies to both. Ask the university to confirm the second invoice and budget for a possible change when setting aside funds.",
+            "Başkent’s 2026–27 notice already quotes an annual amount for Computer Engineering. The listed charges use different currencies and cover different periods. Use a dated exchange quote and account for transfer charges when you compare the two. [ASBU schedule](source:asbu) · [Başkent schedule](source:baskent)"
+          ]
+        },
+        {
+          "heading": "Read the offer beside the fee schedule",
+          "p": [
+            "Match the campus, study language and intake on the written offer to the table. Confirm whether preparation, required materials, registration charges or a reservation payment appear on separate bills. Ask when each amount is due and which payments can be credited to tuition.",
+            "If the offer contains a discount, record the amount, how long it applies, and the rules for keeping it in later years. A reduced first invoice can have different terms from the fee for the rest of the degree. Request the university’s published instalment and refund rules before committing to a payment."
+          ]
+        },
+        {
+          "heading": "Budget through graduation",
+          "p": [
+            "Make one row for each expected academic year, from preparation if needed through the final year. Enter only the amounts you can verify. Keep an unpriced line for future tuition revisions and list the institution’s policy for repeat or extended terms.",
+            "Review [living costs](/cost-of-studying-in-turkey/) alongside the written offer. Housing, insurance and travel arrive on their own timetable. The [medical tuition comparison](/mbbs-in-turkey-fees/) has programme-specific examples for applicants budgeting for clinical study."
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "Are the figures quoted for 2027–28?",
+          "The examples are from official 2026–27 schedules. Confirm the published tariff for your own intake before paying."
+        ],
+        [
+          "Can I compare a Turkish lira fee with a US dollar fee?",
+          "Keep each official amount and billing period visible first. Convert to one budgeting currency with the same dated rate and include conversion and transfer charges."
+        ],
+        [
+          "How should I record an advance payment?",
+          "Ask the university whether the payment reduces the amount due for tuition and what refund rules apply if your enrolment changes."
+        ]
+      ],
+      "links": [
+        [
+          "Living costs and accommodation",
+          "/cost-of-studying-in-turkey/"
+        ],
+        [
+          "Compare lower tuition examples",
+          "/cheapest-universities-in-turkey/"
+        ],
+        [
+          "Browse programmes",
+          "/en/programs"
+        ]
+      ]
+    },
+    {
+      "path": "/cost-of-studying-in-turkey/",
+      "template": "Guide",
+      "title": "Cost of Studying in Türkiye | Student Budget Guide",
+      "heading": "The cost of studying in Türkiye",
+      "description": "Build a student budget for Türkiye with published dormitory examples, tuition billing periods and first-month expenses.",
+      "answer": "To budget for study in Türkiye, put tuition and accommodation on separate lines, then add food, transport, insurance and arrival costs. Use the exact campus and room type when you estimate rent. Published university dormitory fees can anchor your plan, while a written housing offer tells you what you will actually pay.",
+      "sources": {
+        "bilkent": [
+          "Bilkent University · dormitory tariffs by term",
+          "https://yurtlar.bilkent.edu.tr/tr/ucretler/"
+        ],
+        "sabanciDorm": [
+          "Sabancı University · fall 2026–27 dormitory fees and terms",
+          "https://dorm.sabanciuniv.edu/en/announcements/detail/105226"
+        ],
+        "metuArrival": [
+          "METU International Students Office · 2026 pre-arrival guide",
+          "https://iso.metu.edu.tr/en/system/files/pre-arrival_guideline_2026.pdf"
+        ],
+        "asbu": [
+          "Social Sciences University of Ankara · undergraduate tuition 2026–27",
+          "https://uo.asbu.edu.tr/en/tuition-fees-0"
+        ]
+      },
+      "factTable": {
+        "caption": "Published campus housing examples, per person",
+        "headers": [
+          "Campus housing",
+          "Amount",
+          "Period",
+          "Source"
+        ],
+        "rows": [
+          [
+            "Bilkent standard room for four, Ankara",
+            "TRY 54,950",
+            "Spring semester 2026–27",
+            "[Bilkent dormitory fees](source:bilkent)"
+          ],
+          [
+            "Bilkent standard room for three, Ankara",
+            "TRY 80,730",
+            "Spring semester 2026–27",
+            "[Bilkent dormitory fees](source:bilkent)"
+          ],
+          [
+            "Sabancı study room for four, İstanbul",
+            "TRY 114,825",
+            "Fall semester 2026–27",
+            "[Sabancı fall housing notice](source:sabanciDorm)"
+          ],
+          [
+            "Sabancı dormitory deposit",
+            "TRY 34,000",
+            "Fall 2026–27 notice, subject to its deposit rules",
+            "[Sabancı fall housing notice](source:sabanciDorm)"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Start with confirmed accommodation",
+          "p": [
+            "Use the campus where you will attend classes. Ask housing staff whether the listed rate covers your level of study and the number of months you need. Keep a backup for the arrival period while your dormitory allocation is pending. The [METU arrival guide](source:metuArrival) explains how new students can plan around that wait.",
+            "The dormitory examples reflect specific room categories, campuses and terms. For a private room, get a current written quote and include the deposit, utilities, commute and how long the contract binds you. Compare the full commitment before using a headline monthly rate in your budget."
+          ]
+        },
+        {
+          "heading": "Separate arrival cash from recurring costs",
+          "p": [
+            "List one-time costs such as travel, temporary accommodation and deposits under arrival. If the university applies a deposit to rent or returns it under certain conditions, keep it visible in the cash you will need to transfer. In your monthly budget, include food, transport, phone and study supplies.",
+            "A simple planning total is tuition due before arrival, housing and deposits, monthly costs multiplied by the months you expect to stay, and a reserve. Use only the bills actually due within your period. Add tuition for both semesters when the university bills each separately."
+          ]
+        },
+        {
+          "heading": "Check the year you will need to fund",
+          "p": [
+            "Compare financial commitments for a preparation year, a regular academic year and any months outside a dormitory’s term. Ask which costs a scholarship covers, whether it guarantees a room, and what you pay during breaks.",
+            "Record the original currencies next to each charge. Offer and scholarship letters are the best way to replace estimates with confirmed figures before you book travel. See the [tuition comparison](/tuition-fees-in-turkey/) for examples of annual and semester billing."
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "Does university tuition usually include housing?",
+          "Check the offer and housing contract separately. A scholarship may support housing when its written terms say so."
+        ],
+        [
+          "What should I budget before the first day?",
+          "Include the first invoice, travel, the housing payment and deposit due by check-in, and enough for temporary accommodation and meals."
+        ],
+        [
+          "Can I use the dormitory figures for a different city?",
+          "Use them as examples of billing units. Replace them with a current quote for your campus, room category and study period."
+        ]
+      ],
+      "links": [
+        [
+          "Tuition and billing periods",
+          "/tuition-fees-in-turkey/"
+        ],
+        [
+          "Compare scholarships",
+          "/scholarships-in-turkey/"
+        ]
+      ]
+    },
+    {
+      "path": "/scholarships-in-turkey/",
+      "template": "Guide",
+      "title": "Scholarships in Türkiye for International Students",
+      "heading": "Scholarships in Türkiye for international students",
+      "description": "Compare Türkiye Scholarships, university tuition discounts and graduate funding, and check what an award pays for before you accept.",
+      "answer": "International students can look for national Türkiye Scholarships, university tuition awards and graduate funding in Türkiye. Compare eligibility, deadlines, coverage and renewal conditions for each award. Full-time Türkiye Scholarships include several costs beyond tuition. University awards can reduce tuition or add support, depending on the programme and the written offer.",
+      "sources": {
+        "awards": [
+          "Türkiye Scholarships · full-time programme coverage",
+          "https://turkiyeburslari.gov.tr/fulltimeprograms"
+        ],
+        "criteria": [
+          "Türkiye Scholarships · application criteria",
+          "https://turkiyeburslari.gov.tr/scholarshipsprograms"
+        ],
+        "calendar": [
+          "Türkiye Scholarships · application calendar",
+          "https://turkiyeburslari.gov.tr/calendar"
+        ],
+        "sabanciFees": [
+          "Sabancı University · international undergraduate fees and scholarships",
+          "https://iro.sabanciuniv.edu/en/tuition-fee"
+        ],
+        "graduateAward": [
+          "Sabancı University · graduate awards and tuition",
+          "https://www.sabanciuniv.edu/en/graduate-scholarships"
+        ],
+        "scholarshipCall": [
+          "Türkiye Scholarships · 2026 application announcement",
+          "https://turkiyeburslari.gov.tr/announcements/turkiye-scholarships-2026-applications-121"
+        ]
+      },
+      "factTable": {
+        "caption": "Three routes to funding",
+        "headers": [
+          "Funding route",
+          "What to compare",
+          "Official example"
+        ],
+        "rows": [
+          [
+            "Türkiye Scholarships full-time programme",
+            "Placement, tuition, payment, housing, insurance and programme conditions",
+            "[Full-time coverage](source:awards)"
+          ],
+          [
+            "University undergraduate award",
+            "Tuition percentage, period and terms for renewal",
+            "[Sabancı undergraduate funding](source:sabanciFees)"
+          ],
+          [
+            "Graduate university funding",
+            "Tuition waiver and any stipend, room or separate allowance",
+            "[Sabancı graduate awards](source:graduateAward)"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Compare net cost after the award",
+          "p": [
+            "Use the original tuition quote and written award amount to calculate what will remain payable. Budget for housing, deposits and travel in separate lines. If the award letter lists a stipend, compare the first payment date to the costs you will incur on arrival.",
+            "National full-time awards describe tuition, university placement and other benefits on their official site. University awards can cover a percentage of tuition, with separate conditions for accommodation. In graduate study, funding may depend on the award category, programme and academic duties. [National programme](source:awards) · [Graduate funding](source:graduateAward)"
+          ]
+        },
+        {
+          "heading": "Keep separate calendars for different routes",
+          "p": [
+            "The national award uses its published call and application route. University scholarships may be part of the university application or have a separate form. Check the dates for the degree and intake you want and note when references, test scores or transcripts must arrive.",
+            "The 2026 Türkiye Scholarships call opened on 10 January and closed on 20 February. Use the current announcement to confirm dates and programme eligibility for your cycle. The [application guide](/turkiye-burslari-application-guide/) explains how to organise the evidence for the national route. [2026 announcement](source:scholarshipCall)"
+          ]
+        },
+        {
+          "heading": "Verify how an award continues",
+          "p": [
+            "Read the terms for preparation, minimum academic progress, acceptable course load and any change of programme. Ask the award office how the benefit applies in a repeated semester and when renewals are confirmed. Compare the award for the full degree with the cash you need for the first year."
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "Does a tuition scholarship pay for accommodation?",
+          "Housing is covered when the written award lists it. Check the room or allowance it provides and when it begins."
+        ],
+        [
+          "Can I apply directly to universities while looking for national funding?",
+          "Track each application separately and read the rules of both offers before accepting or paying a deposit."
+        ],
+        [
+          "Does meeting the academic minimum guarantee funding?",
+          "The minimum is an eligibility condition. The national announcement describes a competitive selection process."
+        ]
+      ],
+      "links": [
+        [
+          "Türkiye Scholarships application guide",
+          "/turkiye-burslari-application-guide/"
+        ],
+        [
+          "Estimate your costs",
+          "/cost-of-studying-in-turkey/"
+        ],
+        [
+          "Graduate programme guide",
+          "/masters-in-turkey/"
+        ]
+      ]
+    },
+    {
+      "path": "/turkiye-burslari-application-guide/",
+      "template": "Guide",
+      "title": "Türkiye Scholarships Application Guide",
+      "heading": "How to apply for Türkiye Scholarships",
+      "description": "Check Türkiye Scholarships eligibility, organise your academic documents and submit through the official application system.",
+      "answer": "Apply for Türkiye Scholarships through its official application system during the published call. Check the academic, age and programme criteria before selecting degrees and institutions. Prepare identification and academic records first, then add required test results or a research sample for your degree. Save the submission confirmation and follow the official calendar.",
+      "sources": {
+        "criteria": [
+          "Türkiye Scholarships · application criteria",
+          "https://turkiyeburslari.gov.tr/scholarshipsprograms"
+        ],
+        "applyAward": [
+          "Türkiye Scholarships · official application instructions",
+          "https://turkiyeburslari.gov.tr/applysteps"
+        ],
+        "calendar": [
+          "Türkiye Scholarships · application calendar",
+          "https://turkiyeburslari.gov.tr/calendar"
+        ],
+        "scholarshipCall": [
+          "Türkiye Scholarships · 2026 application announcement",
+          "https://turkiyeburslari.gov.tr/announcements/turkiye-scholarships-2026-applications-121"
+        ],
+        "awards": [
+          "Türkiye Scholarships · full-time programme coverage",
+          "https://turkiyeburslari.gov.tr/fulltimeprograms"
+        ]
+      },
+      "factTable": {
+        "caption": "Published academic and age criteria",
+        "headers": [
+          "Route",
+          "Minimum academic achievement",
+          "Age criterion",
+          "Source"
+        ],
+        "rows": [
+          [
+            "Associate or bachelor’s",
+            "70% for the general route",
+            "Under 21",
+            "[Official criteria](source:criteria)"
+          ],
+          [
+            "Master’s",
+            "75% for graduate applicants",
+            "Under 30",
+            "[Official criteria](source:criteria)"
+          ],
+          [
+            "Doctoral",
+            "75% for graduate applicants",
+            "Under 35",
+            "[Official criteria](source:criteria)"
+          ],
+          [
+            "Medicine, dentistry and pharmacy",
+            "90% for health sciences applicants",
+            "Check the applicable degree criterion",
+            "[Official criteria](source:criteria)"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Check the call for your study level",
+          "p": [
+            "Read the academic and age criteria together with the year’s eligibility and publication calendar. The 2026 full-time application period was 10 January through 20 February. Check the next official call for its exact opening, closing and eligible awards. Other scholarship categories have their own schedules. [Official calendar](source:calendar) · [2026 call](source:scholarshipCall)"
+          ]
+        },
+        {
+          "heading": "Build a complete application file",
+          "p": [
+            "Have current identification, a recent photograph, your diploma or provisional certificate and a complete transcript ready. Match the institution and programme title on each document. If your programme requires an exam or language score, include the result for the exact test variant it accepts. Doctoral applicants should prepare the research materials specified in the instructions. [Application instructions](source:applyAward)",
+            "Use official grade documents. Follow the application system’s instructions for grades recorded on a different scale. Prepare programme preferences before filling in the form so you can compare teaching language and degree conditions side by side."
+          ]
+        },
+        {
+          "heading": "Review your preferences and save the submission",
+          "p": [
+            "Recheck each programme’s language, qualifications and supporting documents in the application system. Review the full-time award conditions, including the programme’s Turkish-language study requirement where applicable. Submit through the official application channel and keep the confirmation and follow-up dates. [Full-time programme](source:awards)"
+          ]
+        },
+        {
+          "heading": "Application steps",
+          "steps": [
+            [
+              "Confirm the current call",
+              "Check your degree level, eligibility and submission window on the official website."
+            ],
+            [
+              "Gather the evidence",
+              "Prepare identification and academic records, then add the items requested for your chosen programme."
+            ],
+            [
+              "Submit through TBBS",
+              "Check programme preferences and file completeness, submit and retain the confirmation."
+            ]
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "When is the next deadline?",
+          "Use the next official call for the exact calendar. The 2026 full-time call was open from 10 January through 20 February."
+        ],
+        [
+          "Can I apply before receiving my final diploma?",
+          "The application instructions list a provisional graduation certificate as an option. Review eligibility for the current call and follow the document instructions for your case."
+        ],
+        [
+          "Are document requirements the same for every degree?",
+          "The base application file is shared. Programme-specific tests and the research materials for doctoral applications depend on the selected route."
+        ]
+      ],
+      "links": [
+        [
+          "Compare national and university funding",
+          "/scholarships-in-turkey/"
+        ],
+        [
+          "Compare programmes",
+          "/en/programs"
+        ]
+      ]
+    },
+    {
+      "path": "/study-medicine-in-turkey/",
+      "template": "Guide",
+      "title": "Study Medicine in Türkiye | Admission and Training",
+      "heading": "Study medicine in Türkiye",
+      "description": "Compare medical programmes in Türkiye by admission route, teaching language, clinical placement and the fee schedule for your intake.",
+      "answer": "When comparing medicine programmes in Türkiye, check the exact faculty, teaching language, clinical placement sites and international admission route. Medical study commonly spans six academic years, with preparation when required by the university. Confirm the language used with patients, the price for your intake and professional recognition where you plan to work.",
+      "sources": {
+        "medicine": [
+          "Istanbul Medipol University · School of Medicine curriculum",
+          "https://www.medipol.edu.tr/en/academics/undergraduate-schools/school-of-medicine"
+        ],
+        "medicineClinical": [
+          "Istanbul Medipol University · International School of Medicine teaching and exams",
+          "https://www.medipol.edu.tr/sites/default/files/document/international-school-of-medicine-education-and-exam-instruction_0.pdf"
+        ],
+        "medipol": [
+          "Istanbul Medipol University · 2026–27 international tuition schedule",
+          "https://mio.medipol.edu.tr/sites/mio.medipol.edu.tr/files/document/2026-2027%20Academic%20Intake%20Tuition%20Fee%20List_0.pdf"
+        ],
+        "baskent": [
+          "Başkent University · international quotas and annual fees 2026–27",
+          "https://international.baskent.edu.tr/kw/menu_icerik.php?birim=745&birimid=226072&dil=EN&menu_id=5"
+        ],
+        "yok": [
+          "Council of Higher Education (YÖK) · international student admissions principles",
+          "https://egitim.yok.gov.tr/documentFiles/1759306432459.yurt-disi-ogrenci-kabulune-iliskin-esaslar.pdf"
+        ]
+      },
+      "factTable": {
+        "caption": "What to verify before choosing a medical programme",
+        "headers": [
+          "Decision",
+          "What to confirm",
+          "Where to check"
+        ],
+        "rows": [
+          [
+            "Programme duration",
+            "Six academic years at the Medipol School of Medicine, with preparation if required",
+            "[Faculty curriculum](source:medicine)"
+          ],
+          [
+            "Clinical setting",
+            "Hospital, clerkship years and assessment language for the named faculty",
+            "[Clinical teaching rules](source:medicineClinical)"
+          ],
+          [
+            "Application evidence",
+            "Eligibility, accepted scores and international quota for your programme",
+            "[YÖK admissions principles](source:yok)"
+          ],
+          [
+            "Fee and faculty match",
+            "Use the exact row for your school and language",
+            "[Medipol tariff](source:medipol) · [Başkent tariff](source:baskent)"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Match your application to the right faculty",
+          "p": [
+            "An institution can list distinct medicine programmes with separate terms. Write down the exact school and teaching language before comparing requirements or sending documents. Read the university’s international admission notice for the academic or examination evidence it will consider in your intake.",
+            "Confirm whether your results and certificate need translation or certification and when originals must be presented. If you have not received your final marks, ask the admissions office whether a provisional document is accepted during the application."
+          ]
+        },
+        {
+          "heading": "Check clinical languages and placements",
+          "p": [
+            "Ask where students complete clinical rotations, what patients commonly speak and how clinical skills are assessed. At Medipol the School of Medicine describes teaching at its hospital. The International School of Medicine has a separate directive covering the clinical years and use of language in practice assessments. These are faculty-level details to compare before enrolment. [Medipol curriculum](source:medicine) · [Clinical directive](source:medicineClinical)",
+            "Confirm any language threshold you must reach before patient contact. If you plan to practise abroad, obtain recognition and licensing information from the authority in the country where you intend to work. Show them the exact institution, campus and qualification."
+          ]
+        },
+        {
+          "heading": "Budget a complete course of study",
+          "p": [
+            "Save the official fee row for your planned intake and ask which items are charged during preparation or extended terms. Include housing near clinical sites and any moving or commuting costs across the degree. [Medical tuition examples](/mbbs-in-turkey-fees/) show how the faculty name changes the comparison."
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "How long is a medicine degree?",
+          "The Medipol School of Medicine describes six academic years and English preparation for students who need it. Verify duration for the faculty you choose."
+        ],
+        [
+          "Does an English-taught programme use English in every clinical setting?",
+          "Confirm the clinical and assessment language with the faculty. Patient communication can require Turkish even where classroom instruction is in English."
+        ],
+        [
+          "Does an offer establish professional recognition overseas?",
+          "Check the exact qualification with the licensing authority where you plan to practise and ask what evidence it requires."
+        ]
+      ],
+      "links": [
+        [
+          "Medical tuition examples",
+          "/mbbs-in-turkey-fees/"
+        ],
+        [
+          "Dentistry programmes",
+          "/study-dentistry-in-turkey/"
+        ],
+        [
+          "International admissions steps",
+          "/how-to-apply-turkish-universities/"
+        ]
+      ]
+    },
+    {
+      "path": "/study-dentistry-in-turkey/",
+      "template": "Guide",
+      "title": "Study Dentistry in Türkiye | Clinical Study Guide",
+      "heading": "Study dentistry in Türkiye",
+      "description": "Check dentistry duration, teaching language, clinical training, tuition and professional recognition before selecting a programme in Türkiye.",
+      "answer": "When choosing dentistry in Türkiye, compare the exact teaching language, simulation facilities, clinical placements and recognition of the qualification. Look up the international admission requirements and written tuition for the same intake. Ask the faculty what students pay for instruments and when they need Turkish for supervised patient care.",
+      "sources": {
+        "dentistry": [
+          "Istanbul Medipol University · School of Dentistry",
+          "https://www.medipol.edu.tr/en/academics/undergraduate-schools/dentistry"
+        ],
+        "dentistryClinical": [
+          "Istanbul Medipol University · Dentistry teaching and examination directive",
+          "https://www.medipol.edu.tr/sites/default/files/2022-08/SCHOOL%20OF%20DENTISTRY-EDUCATION%20AND%20EXAMINATION%20DIRECTIVE-44b25216-8385-42a4-a133-c029e728dc53.pdf"
+        ],
+        "medipol": [
+          "Istanbul Medipol University · 2026–27 international tuition schedule",
+          "https://mio.medipol.edu.tr/sites/mio.medipol.edu.tr/files/document/2026-2027%20Academic%20Intake%20Tuition%20Fee%20List_0.pdf"
+        ],
+        "baskent": [
+          "Başkent University · international quotas and annual fees 2026–27",
+          "https://international.baskent.edu.tr/kw/menu_icerik.php?birim=745&birimid=226072&dil=EN&menu_id=5"
+        ],
+        "yok": [
+          "Council of Higher Education (YÖK) · international student admissions principles",
+          "https://egitim.yok.gov.tr/documentFiles/1759306432459.yurt-disi-ogrenci-kabulune-iliskin-esaslar.pdf"
+        ]
+      },
+      "factTable": {
+        "caption": "Dentistry programme checks",
+        "headers": [
+          "Topic",
+          "Example or question",
+          "Source"
+        ],
+        "rows": [
+          [
+            "Clinical progression",
+            "Ask when laboratory practice and supervised clinical work start",
+            "[Faculty teaching directive](source:dentistryClinical)"
+          ],
+          [
+            "İstanbul Medipol fees",
+            "The 2026–27 English and partly Turkish routes have separate prices",
+            "[International fee schedule](source:medipol)"
+          ],
+          [
+            "Başkent fees",
+            "English and Turkish Dentistry each list USD 23,000 per academic year for 2026–27",
+            "[University tariff](source:baskent)"
+          ],
+          [
+            "International admission",
+            "Match the quota and accepted academic evidence to the faculty",
+            "[YÖK admissions principles](source:yok)"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Compare the clinical sequence",
+          "p": [
+            "Read the curriculum by year. Check how students move from basic sciences and laboratory training to supervised work with patients. Medipol’s dentistry faculty publishes its study and assessment arrangements. Ask for the current clinical schedule, simulation facilities, supervision arrangements and rules for completing required work. [Medipol Dentistry](source:dentistry) · [Teaching directive](source:dentistryClinical)",
+            "Ask which campus or clinics students use in the later years. Include commuting time and transport in your comparison. When two degrees have the same classroom language, verify any difference in the language used for practical assessment and patient care."
+          ]
+        },
+        {
+          "heading": "Calculate the cost of practical training",
+          "p": [
+            "Start with the international fee schedule for the exact language route. Ask for a written list of instruments, materials or clothing that students must purchase. Confirm the term when those costs arise and which equipment the clinic supplies.",
+            "Başkent lists a 2026–27 annual tuition figure of USD 23,000 for both named routes. Medipol’s 2026–27 tariff distinguishes its English and partly Turkish routes. Review the offer for payment periods, any discount and the treatment of a repeated term. [Başkent quotas and fees](source:baskent) · [Medipol fees](source:medipol)"
+          ]
+        },
+        {
+          "heading": "Verify the qualification for your plans",
+          "p": [
+            "Ask the institution for the degree name, transcript format and records of supervised clinical study. Take that information to the licensing authority for your intended country of practice. Make the recognition check before you rely on a pathway to professional registration."
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "Can I study dentistry in English?",
+          "Both example institutions publish an English route. Confirm the exact programme availability and practical language requirements for your intake."
+        ],
+        [
+          "Are dental instruments included in tuition?",
+          "Ask for a written list of included materials, required personal instruments and the purchase schedule for your faculty."
+        ],
+        [
+          "What should I ask about clinical placements?",
+          "Ask when placements begin, how patients and work are allocated, which language you must use and what records the institution supplies."
+        ]
+      ],
+      "links": [
+        [
+          "Tuition fee comparison",
+          "/tuition-fees-in-turkey/"
+        ],
+        [
+          "Medical programmes",
+          "/study-medicine-in-turkey/"
+        ],
+        [
+          "Find programmes",
+          "/en/programs"
+        ]
+      ]
+    },
+    {
+      "path": "/mbbs-in-turkey-fees/",
+      "template": "Guide",
+      "title": "Medicine Fees in Türkiye | MBBS Tuition Comparison",
+      "heading": "Medicine tuition fees in Türkiye",
+      "description": "Compare published 2026–27 medicine tuition in Türkiye by exact medical school and teaching language, including list and advance-payment amounts.",
+      "answer": "Medicine tuition in Türkiye varies by faculty, language and intake. Başkent’s 2026–27 schedule lists USD 27,000 per academic year for Medicine in English. İstanbul Medipol publishes separate list and advance-payment amounts for its medical schools. Check the exact school on your offer before building a budget for the full programme.",
+      "sources": {
+        "baskent": [
+          "Başkent University · international quotas and annual fees 2026–27",
+          "https://international.baskent.edu.tr/kw/menu_icerik.php?birim=745&birimid=226072&dil=EN&menu_id=5"
+        ],
+        "medipol": [
+          "Istanbul Medipol University · 2026–27 international tuition schedule",
+          "https://mio.medipol.edu.tr/sites/mio.medipol.edu.tr/files/document/2026-2027%20Academic%20Intake%20Tuition%20Fee%20List_0.pdf"
+        ],
+        "medipolProgrammes": [
+          "Istanbul Medipol University · international programme listings",
+          "https://mio.medipol.edu.tr/apply-now"
+        ],
+        "medicine": [
+          "Istanbul Medipol University · School of Medicine curriculum",
+          "https://www.medipol.edu.tr/en/academics/undergraduate-schools/school-of-medicine"
+        ]
+      },
+      "factTable": {
+        "caption": "Published 2026–27 international medicine fees",
+        "headers": [
+          "Programme",
+          "Language",
+          "Official price",
+          "Price basis"
+        ],
+        "rows": [
+          [
+            "Başkent Medicine",
+            "English",
+            "USD 27,000",
+            "Annual tuition · [Başkent](source:baskent)"
+          ],
+          [
+            "İstanbul Medipol International School of Medicine",
+            "English",
+            "USD 44,000 list / USD 39,600 advance",
+            "Separate prices in the [Medipol intake schedule](source:medipol)"
+          ],
+          [
+            "İstanbul Medipol School of Medicine",
+            "English",
+            "USD 40,000 list / USD 36,000 advance",
+            "Separate prices in the [Medipol intake schedule](source:medipol)"
+          ],
+          [
+            "İstanbul Medipol School of Medicine",
+            "30% English, 70% Turkish",
+            "USD 34,000 list / USD 30,600 advance",
+            "Separate prices in the [Medipol intake schedule](source:medipol)"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Identify the fee row before comparing offers",
+          "p": [
+            "Students searching for MBBS will often find programmes labelled Medicine in Turkish university listings. Compare the exact faculty and qualification. Some institutions have two English-taught medicine rows with different official prices, as the İstanbul Medipol tariff illustrates. [Programme listings](source:medipolProgrammes) · [Medipol fee schedule](source:medipol)",
+            "Use the same tuition period for the calculation. The Başkent tariff labels its figure as annual tuition. Ask the other institution to confirm how its list or advance figure maps to the invoice in your offer. Keep the amount in the billing currency."
+          ]
+        },
+        {
+          "heading": "Treat advance payment as an offer condition",
+          "p": [
+            "Record the list and the advance option in separate columns. Ask what must be paid, by which date, and what happens to the discount if your payment arrives late. Review written refund conditions for deferral or a change of plan before transferring funds.",
+            "Budget for the fee arrangement you can actually meet. An advertised advance figure may depend on the payment terms in the offer. Confirm the official account with the institution and save the invoice, payment receipt and any confirmation of enrolment."
+          ]
+        },
+        {
+          "heading": "Budget for clinical years and variable costs",
+          "p": [
+            "The Medipol School of Medicine describes a six-year programme with preparation when required. Extend your plan for any language preparation and ask how the university sets later-year fees. Add accommodation, transport to clinical sites and academic materials to separate lines. [Faculty description](source:medicine)",
+            "Use the [medicine admissions guide](/study-medicine-in-turkey/) to compare the clinical and recognition questions beyond price. Start with the 2026–27 examples and replace them with the published tariff for your own intake as soon as it is available."
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "Are list and advance-payment fees charged together?",
+          "They are separate options in the cited Medipol schedule. Use the period and conditions stated on your own official invoice."
+        ],
+        [
+          "Can I multiply these fees by six to get a guaranteed total?",
+          "A multiplication gives a planning scenario at a constant rate. Confirm how the university announces later-year tuition and any preparation charges."
+        ],
+        [
+          "When can I use the published numbers?",
+          "They are comparable examples from 2026–27 university schedules. Confirm your exact intake, school and language before budgeting for enrolment."
+        ]
+      ],
+      "links": [
+        [
+          "Study medicine in Türkiye",
+          "/study-medicine-in-turkey/"
+        ],
+        [
+          "Campus living costs",
+          "/cost-of-studying-in-turkey/"
+        ]
+      ]
+    },
+    {
+      "path": "/study-in-turkey-from-nigeria/",
+      "template": "Guide",
+      "title": "Study in Türkiye from Nigeria | Admission Guide",
+      "heading": "Study in Türkiye from Nigeria",
+      "description": "Check WAEC, WASSCE and NECO routes, match your Nigerian qualifications to the university and prepare for the visa and registration stages.",
+      "answer": "Applicants from Nigeria can begin by comparing the qualifications accepted for each programme in Türkiye. Some universities publish WAEC, WASSCE or NECO routes with different subject and grade rules. Prepare your official results and passport, then follow the institution’s application calendar and check education visa instructions with the Turkish Embassy in Abuja.",
+      "sources": {
+        "nigeriaFbu": [
+          "Fenerbahçe University · international admissions directive, Nigeria qualifications",
+          "https://www.fbu.edu.tr/media/universitemiz/Y%C3%96N.REK.03_6_EN%202025%20Directive%20on%20Admission%20of%20International%20Students%20to%20Associate%20and%20Undergraduate%20Degree%20Programmes_1754033498.pdf#page=16"
+        ],
+        "nigeriaNisantasi": [
+          "İstanbul Nişantaşı University · international admission regulations",
+          "https://apply.nisantasi.edu.tr/international-admission/regulations/"
+        ],
+        "nigeriaVisa": [
+          "Turkish Embassy in Abuja · mission announcements",
+          "https://abuja-emb.mfa.gov.tr/Mission"
+        ],
+        "yok": [
+          "Council of Higher Education (YÖK) · international student admissions principles",
+          "https://egitim.yok.gov.tr/documentFiles/1759306432459.yurt-disi-ogrenci-kabulune-iliskin-esaslar.pdf"
+        ],
+        "residence": [
+          "Presidency of Migration Management · residence permit types",
+          "https://en.goc.gov.tr/residence-permit-types"
+        ]
+      },
+      "factTable": {
+        "caption": "Examples of published Nigeria entry routes",
+        "headers": [
+          "Institution",
+          "Published example",
+          "Where to verify"
+        ],
+        "rows": [
+          [
+            "Fenerbahçe University",
+            "WAEC or WASSCE route lists grade C in at least five relevant subjects",
+            "[Admissions directive](source:nigeriaFbu)"
+          ],
+          [
+            "İstanbul Nişantaşı University",
+            "The WAEC or WASSCE route lists grade C in at least six relevant subjects",
+            "[Admission regulations](source:nigeriaNisantasi)"
+          ],
+          [
+            "Education visa",
+            "Check the current appointment channel and education checklist from Nigeria",
+            "[Turkish Embassy in Abuja](source:nigeriaVisa)"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Compare your actual results with the course requirements",
+          "p": [
+            "List the examination board, sitting, subjects and grades from your official results. Ask the admissions office which subjects it assesses for your intended course and whether it accepts the combination of sittings you hold. Two university directives list different numbers of relevant subjects, so use the institution’s rules for the exact programme. [Fenerbahçe directive](source:nigeriaFbu) · [İstanbul Nişantaşı regulations](source:nigeriaNisantasi)",
+            "Check whether your programme needs further evidence such as an approved entrance test or proof of the teaching language. Ask how the institution wants to receive certificates or verification records and what it requires at registration."
+          ]
+        },
+        {
+          "heading": "Prepare an offer and payment checklist",
+          "p": [
+            "Match your name, programme, campus and start date on the official offer to your passport and application. Ask the university which academic and language conditions remain. Record the first payment and refund terms and verify the official recipient before transferring money.",
+            "For budgeting from Nigeria, retain the institution’s original amount and currency. Compare the current bank or payment provider’s quote in naira, including transfer costs, and budget separately for travel and accommodation."
+          ]
+        },
+        {
+          "heading": "Check the route from Nigeria before travelling",
+          "p": [
+            "Use the Turkish Embassy in Abuja’s current announcements to find the designated education visa process and checklist. Take the full offer and registration instructions to the university’s international office if the mission requests a clarification. After arrival, confirm the university’s process for student residence with official guidance. [Embassy notices](source:nigeriaVisa) · [Residence permit authority](source:residence)"
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "Do all universities accept WAEC or NECO?",
+          "Consult each programme’s current international admissions notice. The cited university examples illustrate different requirements."
+        ],
+        [
+          "How many subjects do I need?",
+          "Use the university’s exact subject and grade requirements. Also ask whether it accepts your examination sitting or combination of sittings."
+        ],
+        [
+          "Which document should I check after receiving an offer?",
+          "Check the official offer, unresolved conditions, tuition invoice and the current education visa checklist for Nigeria."
+        ]
+      ],
+      "links": [
+        [
+          "Turkish university application steps",
+          "/how-to-apply-turkish-universities/"
+        ],
+        [
+          "Student visa checklist",
+          "/turkey-student-visa/"
+        ],
+        [
+          "Student budget",
+          "/cost-of-studying-in-turkey/"
+        ]
+      ]
+    },
+    {
+      "path": "/turkey-student-visa/",
+      "template": "Guide",
+      "title": "Türkiye Student Visa | Application Checklist",
+      "heading": "Türkiye student visa application checklist",
+      "description": "Prepare for a Turkish education visa appointment, verify official instructions for your country and plan registration and student residence.",
+      "answer": "Start a Türkiye student visa application by checking the education route with the Turkish mission serving your place of residence. Use the mission’s current instructions for the appointment and documents. Review your university offer and remaining conditions, then plan enrolment and ask the university how to complete any separate student residence process after arrival.",
+      "sources": {
+        "visas": [
+          "Republic of Türkiye Ministry of Foreign Affairs · visa information",
+          "https://www.mfa.gov.tr/visa-information-for-foreigners.en.mfa"
+        ],
+        "residence": [
+          "Presidency of Migration Management · residence permit types",
+          "https://en.goc.gov.tr/residence-permit-types"
+        ],
+        "metuArrival": [
+          "METU International Students Office · 2026 pre-arrival guide",
+          "https://iso.metu.edu.tr/en/system/files/pre-arrival_guideline_2026.pdf"
+        ]
+      },
+      "factTable": {
+        "caption": "Planning an education visa appointment",
+        "headers": [
+          "Stage",
+          "What to have ready",
+          "Where to verify"
+        ],
+        "rows": [
+          [
+            "Identify the route",
+            "Country of residence, passport and study purpose",
+            "[Foreign Affairs visa guidance](source:visas)"
+          ],
+          [
+            "Confirm the offer",
+            "Official university document with exact programme, intake and student details",
+            "[Offer and acceptance letter guide](/en/student-visa-and-acceptance-letter/)"
+          ],
+          [
+            "Prepare appointment evidence",
+            "Use the checklist and instructions issued by the relevant mission",
+            "[Foreign Affairs guidance](source:visas)"
+          ],
+          [
+            "Plan arrival and residence",
+            "Enrolment, accommodation and current residence requirements",
+            "[Student residence authority](source:residence)"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Before booking an appointment",
+          "p": [
+            "Find the education visa route for the country where you will apply. The Foreign Affairs Ministry describes the e-Visa for tourism and commerce. Use the appropriate mission instructions for education and check its current booking process, required supporting documents and payment method. [Foreign Affairs Ministry](source:visas)",
+            "Review the exact university document the mission requests. Check the spelling of your name, passport details and programme dates before you book. Ask the institution for a clear official document if your offer or enrolment information has a discrepancy."
+          ]
+        },
+        {
+          "heading": "Prepare one coherent document file",
+          "p": [
+            "Use the mission’s checklist to record the original, copy, translation and certification requirements for your case. Keep a copy of the submitted file and the appointment or application reference. If the mission requests proof of funding or accommodation, make sure the details align with your written study plan.",
+            "Keep your university informed about a late appointment or pending decision. Ask what happens to the registration date or housing booking if the travel schedule changes, and review the written refund rules before you pay non-refundable charges."
+          ]
+        },
+        {
+          "heading": "Plan what happens after entry",
+          "p": [
+            "Ask your international office how to complete registration, obtain a student certificate and prepare the residence application if needed. Entry, enrolment and residence are separate procedures. The institution’s arrival guide helps you plan campus steps, and the migration authority publishes the applicable residence rules. [Arrival guidance](source:metuArrival) · [Residence permit types](source:residence)"
+          ]
+        },
+        {
+          "heading": "Application steps",
+          "steps": [
+            [
+              "Find the official education route",
+              "Read the relevant Turkish mission's instructions for your country of residence."
+            ],
+            [
+              "Match your documents to the appointment",
+              "Check the official checklist and resolve any inconsistencies between your passport and university offer."
+            ],
+            [
+              "Save the application reference",
+              "Keep a copy of the submission and ask your university how to plan registration while awaiting the decision."
+            ]
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "Can I use Türkiye’s tourist e-Visa for study?",
+          "Check the education route with the relevant Turkish mission. The ministry lists tourism and commerce as the e-Visa purposes."
+        ],
+        [
+          "Does an acceptance letter guarantee a visa?",
+          "The letter is evidence of your study plans. The relevant authority determines the visa outcome from the application."
+        ],
+        [
+          "When do I check student residence requirements?",
+          "Check the official requirements before travel and ask your university which documents it supplies through registration."
+        ]
+      ],
+      "links": [
+        [
+          "Acceptance letter and visa guide",
+          "/en/student-visa-and-acceptance-letter/"
+        ],
+        [
+          "How to apply to a university",
+          "/how-to-apply-turkish-universities/"
+        ],
+        [
+          "Planning from Nigeria",
+          "/study-in-turkey-from-nigeria/"
+        ]
+      ]
+    },
+    {
+      "path": "/universities-in-turkey-without-ielts/",
+      "template": "Guide",
+      "title": "Study in Türkiye Without IELTS | English Evidence",
+      "heading": "Studying in Türkiye without IELTS",
+      "description": "Find alternative English evidence and university proficiency routes in Türkiye. Check what your course accepts for admission and preparation.",
+      "answer": "An English-taught programme in Türkiye may accept a university proficiency exam, a specific external test or previous education evidence under its own rules. Check eligibility at application and again at enrolment. A preparation exemption can have different requirements from admission. Ask the university to confirm the exact test, score and route for your intake.",
+      "sources": {
+        "metuArrival": [
+          "METU International Students Office · 2026 pre-arrival guide",
+          "https://iso.metu.edu.tr/en/system/files/pre-arrival_guideline_2026.pdf"
+        ],
+        "metuGrad": [
+          "METU International Students Office · graduate admissions guide",
+          "https://iso.metu.edu.tr/tr/system/files/grad-handout-eng.pdf"
+        ],
+        "nigeriaNisantasi": [
+          "İstanbul Nişantaşı University · international admission regulations",
+          "https://apply.nisantasi.edu.tr/international-admission/regulations/"
+        ],
+        "yosNotices": [
+          "ÖSYM · TR-YÖS notices and session guides",
+          "https://www.osym.gov.tr/SinavGrubu/Index/13"
+        ]
+      },
+      "factTable": {
+        "caption": "English evidence routes to check",
+        "headers": [
+          "Route",
+          "Example or question",
+          "Source"
+        ],
+        "rows": [
+          [
+            "University proficiency exam",
+            "METU’s 2026 arrival guide describes a test for newly admitted undergraduates",
+            "[METU arrival guide](source:metuArrival)"
+          ],
+          [
+            "Programme-approved external test",
+            "Verify test version, accepted scores, date and test centre if required",
+            "[METU graduate guidance](source:metuGrad)"
+          ],
+          [
+            "Prior English-medium education",
+            "Ask whether the university accepts your records and what it requires as proof",
+            "[METU arrival guide](source:metuArrival)"
+          ],
+          [
+            "Preparation programme",
+            "Check entry, progression and exemption rules for your level",
+            "[İstanbul Nişantaşı admission directive](source:nigeriaNisantasi)"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Identify the decision the evidence supports",
+          "p": [
+            "Universities can assess English at the application stage, for admission, at registration or for exemption from preparation. Ask which stage your chosen programme is describing. A conditional offer can still require an approved result before you begin the degree or allow you to enter a preparation programme.",
+            "Confirm the acceptable exam version, date, test-centre policy, overall and section scores, and the deadline for official reporting. Save the exact language policy attached to the programme and intake."
+          ]
+        },
+        {
+          "heading": "Compare institution-specific alternatives",
+          "p": [
+            "METU’s 2026 undergraduate arrival guide describes its own proficiency examination and lists conditions for the external tests and exceptions it accepts. Its graduate guidance covers separate evidence and scores. Use the current rule for your department and level, particularly when guidance pages and older documents have different wording. [Undergraduate arrival guide](source:metuArrival) · [Graduate guidance](source:metuGrad)",
+            "If you completed secondary or higher education in English, ask whether your institution and qualification meet the published rules. Obtain the precise school letter or exam result the university requests before relying on an exemption."
+          ]
+        },
+        {
+          "heading": "Include preparation in your timetable",
+          "p": [
+            "Ask when the university exam takes place, whether a second sitting is possible, and what happens if you need preparation. Include the extra housing and fee period in your budget. Choose an application route you can document before the relevant deadline."
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "Can I apply without an IELTS result?",
+          "Check the programme for approved alternatives and the date it requires acceptable English evidence."
+        ],
+        [
+          "Does a previous English-medium degree give an automatic exemption?",
+          "Ask how your programme assesses prior study and what official evidence it accepts."
+        ],
+        [
+          "Can I submit TR-YÖS as proof of English?",
+          "TR-YÖS is an admissions examination. Follow the programme’s separate instructions for English proficiency."
+        ]
+      ],
+      "links": [
+        [
+          "University application steps",
+          "/how-to-apply-turkish-universities/"
+        ],
+        [
+          "Master’s admissions",
+          "/masters-in-turkey/"
+        ],
+        [
+          "Budget for preparation and living costs",
+          "/cost-of-studying-in-turkey/"
+        ]
+      ]
+    },
+    {
+      "path": "/masters-in-turkey/",
+      "template": "Guide",
+      "title": "Master’s Degrees in Türkiye | Admissions Guide",
+      "heading": "Study for a master’s degree in Türkiye",
+      "description": "Compare thesis and non-thesis master’s programmes in Türkiye, check graduate entry evidence and review tuition or funding before applying.",
+      "answer": "To apply for a master’s in Türkiye, choose a thesis or non-thesis programme that matches your goals and review the graduate school’s intake notice. Prepare your previous degree and transcript, then check references, language proof and any academic test or research requirement. Confirm tuition, scholarship conditions and the deadline with the department.",
+      "sources": {
+        "metuGrad": [
+          "METU International Students Office · graduate admissions guide",
+          "https://iso.metu.edu.tr/tr/system/files/grad-handout-eng.pdf"
+        ],
+        "graduateAward": [
+          "Sabancı University · graduate awards and tuition",
+          "https://www.sabanciuniv.edu/en/graduate-scholarships"
+        ],
+        "residence": [
+          "Presidency of Migration Management · residence permit types",
+          "https://en.goc.gov.tr/residence-permit-types"
+        ]
+      },
+      "factTable": {
+        "caption": "Graduate programme comparison",
+        "headers": [
+          "Decision",
+          "What to check",
+          "Source or next step"
+        ],
+        "rows": [
+          [
+            "Thesis route",
+            "Research fit, supervision, coursework and thesis schedule",
+            "[Graduate admissions guide](source:metuGrad)"
+          ],
+          [
+            "Non-thesis route",
+            "Course structure, final project and later degree progression",
+            "Department’s current programme handbook"
+          ],
+          [
+            "Entry evidence",
+            "Previous degree, transcript, references and department-specific tests",
+            "[METU graduate guidance](source:metuGrad)"
+          ],
+          [
+            "Funding",
+            "Written tuition waiver, allowance, housing and award renewal",
+            "[Sabancı graduate funding](source:graduateAward)"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Choose the programme structure first",
+          "p": [
+            "Compare the research or professional outcome you want with the actual degree structure. Find the curriculum, stated period and completion requirements in the graduate school’s programme pages. For a thesis degree, read the department’s research areas and ask how it matches students with supervisors.",
+            "If you may apply for a doctorate later, ask the prospective doctoral programme which master’s routes it accepts. Get written guidance before committing to a course based on a general degree label."
+          ]
+        },
+        {
+          "heading": "Build an intake-specific application",
+          "p": [
+            "Use the current graduate notice to create a personal checklist. Keep official versions of your previous degree and transcript ready. Ask how the school handles certified translations and any degree verification. Leave enough time for references and official test reporting.",
+            "METU’s graduate guidance lists different requirements by programme, including English test choices and academic evidence. Confirm whether a specific department requires a statement of purpose, interview, portfolio or academic exam in the current intake. [METU graduate guide](source:metuGrad)"
+          ]
+        },
+        {
+          "heading": "Compare funding and total study costs",
+          "p": [
+            "Ask for the programme’s fee, billing period and what is charged in extended terms. Separate a tuition waiver from a stipend or dormitory support on your budget. Sabancı lists different graduate funding benefits according to its award categories. Confirm the details for your written offer. [Sabancı funding](source:graduateAward)",
+            "Check whether your planned schedule and immigration documents will align with registration and residence. Ask the graduate school when you can obtain the enrolment document used for the relevant administrative steps. [Residence information](source:residence)"
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "Is GRE required for every master’s degree?",
+          "Check the graduate school and exact programme. Departments can publish different academic-test requirements and evidence routes."
+        ],
+        [
+          "How do I compare thesis and non-thesis programmes?",
+          "Compare supervision, coursework, final requirements and eligibility for any doctorate you may pursue."
+        ],
+        [
+          "What should I ask about graduate funding?",
+          "Ask which costs are paid by the award, its duration and the academic or other conditions that govern renewal."
+        ]
+      ],
+      "links": [
+        [
+          "Language evidence",
+          "/universities-in-turkey-without-ielts/"
+        ],
+        [
+          "Compare funding routes",
+          "/scholarships-in-turkey/"
+        ],
+        [
+          "Browse programmes",
+          "/en/programs"
+        ]
+      ]
+    },
+    {
+      "path": "/yos-exam/",
+      "template": "Guide",
+      "title": "TR-YÖS Exam in 2027 | Registration and Score Guide",
+      "heading": "TR-YÖS exam dates and application guide",
+      "description": "Check ÖSYM’s published 2027 TR-YÖS dates, registration steps and how universities use the score in international undergraduate admissions.",
+      "answer": "TR-YÖS is ÖSYM’s exam for students applying to higher education in Türkiye through international admission. Check the session guide and register through the official channel. Then use the score according to each university’s rules and intake deadlines. The published 2027 calendar lists sessions in April and October, with separate application windows.",
+      "sources": {
+        "yosCal": [
+          "ÖSYM · official exam calendar",
+          "https://www.osym.gov.tr/Sayfa/SinavTakvimi?hl=tr-TR"
+        ],
+        "yosNotices": [
+          "ÖSYM · TR-YÖS notices and session guides",
+          "https://www.osym.gov.tr/SinavGrubu/Index/13"
+        ],
+        "yok": [
+          "Council of Higher Education (YÖK) · international student admissions principles",
+          "https://egitim.yok.gov.tr/documentFiles/1759306432459.yurt-disi-ogrenci-kabulune-iliskin-esaslar.pdf"
+        ]
+      },
+      "factTable": {
+        "caption": "ÖSYM’s published 2027 TR-YÖS calendar",
+        "headers": [
+          "Session",
+          "Standard application window",
+          "Exam date",
+          "Scheduled result"
+        ],
+        "rows": [
+          [
+            "2027 TR-YÖS/1",
+            "14 January–3 February 2027",
+            "11 April 2027",
+            "6 May 2027"
+          ],
+          [
+            "2027 TR-YÖS/2",
+            "7 July–2 August 2027",
+            "10 October 2027",
+            "4 November 2027"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Choose a session that reaches your intake",
+          "p": [
+            "Compare the scheduled score date with the international application deadline for each university. Choose a session early enough for the university to receive the result. The calendar can change. Check the [ÖSYM exam calendar](source:yosCal) and the latest [TR-YÖS notices](source:yosNotices) before planning travel or payment."
+          ]
+        },
+        {
+          "heading": "Register using the official session guide",
+          "p": [
+            "Check the instructions for identity, registration, test-centre selection, languages and the published fee for the centre or country. Save the application confirmation, official payment record and entry document. Compare the identification you will bring against the guide’s requirements before leaving for the test centre.",
+            "Use ÖSYM’s published candidate materials to understand the examination. Practise under the format and timing stated in the current guide. Check the result through the official announcement and retain a copy for the universities you apply to."
+          ]
+        },
+        {
+          "heading": "Apply separately to each university",
+          "p": [
+            "The examination and the university admission decision are separate steps. Check whether the programme accepts TR-YÖS and whether it lists a minimum, a score validity period or additional evidence. The Council of Higher Education publishes the general international admissions principles. [YÖK principles](source:yok)",
+            "Keep your score, school records, proof of teaching-language proficiency if requested and preferred intake together so you can submit the correct documents by the university’s deadline."
+          ]
+        },
+        {
+          "heading": "Application steps",
+          "steps": [
+            [
+              "Select a session",
+              "Match the published score date to the international application deadlines on your shortlist."
+            ],
+            [
+              "Follow the session guide",
+              "Use ÖSYM's instructions to register, pay the published examination fee and obtain your entry document."
+            ],
+            [
+              "Submit results to each university",
+              "Follow the selected programme's separate application channel and deadline."
+            ]
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "When is the first 2027 TR-YÖS exam?",
+          "ÖSYM’s calendar lists 11 April 2027. Check the current official calendar and session guide for updates."
+        ],
+        [
+          "Can all universities use the same score?",
+          "Check whether each programme accepts TR-YÖS in its current intake and how it uses the score."
+        ],
+        [
+          "Where do I find the exam fee?",
+          "Use the relevant session guide for the official fee and payment instructions."
+        ]
+      ],
+      "links": [
+        [
+          "How to apply to universities",
+          "/how-to-apply-turkish-universities/"
+        ],
+        [
+          "Programmes catalogue",
+          "/en/programs"
+        ],
+        [
+          "Russian TR-YÖS guide",
+          "/ru/yos/"
+        ]
+      ]
+    },
+    {
+      "path": "/how-to-apply-turkish-universities/",
+      "template": "Guide",
+      "title": "How to Apply to Turkish Universities | Intake Guide",
+      "heading": "How to apply to Turkish universities",
+      "description": "A step-by-step guide to international university applications in Türkiye, from choosing an intake to completing registration.",
+      "answer": "To apply to a Turkish university as an international student, choose the exact programme and intake, then check the university’s published eligibility rules. Prepare your academic records and any required test or language evidence. Submit through the official admissions channel, save the application reference and confirm the conditions for final registration.",
+      "sources": {
+        "yok": [
+          "Council of Higher Education (YÖK) · international student admissions principles",
+          "https://egitim.yok.gov.tr/documentFiles/1759306432459.yurt-disi-ogrenci-kabulune-iliskin-esaslar.pdf"
+        ],
+        "gazi": [
+          "Gazi University · international undergraduate admissions notice",
+          "https://ogris.gazi.edu.tr/view/announcement/324384?type=1"
+        ],
+        "yosNotices": [
+          "ÖSYM · TR-YÖS notices and session guides",
+          "https://www.osym.gov.tr/SinavGrubu/Index/13"
+        ],
+        "visas": [
+          "Republic of Türkiye Ministry of Foreign Affairs · visa information",
+          "https://www.mfa.gov.tr/visa-information-for-foreigners.en.mfa"
+        ],
+        "residence": [
+          "Presidency of Migration Management · residence permit types",
+          "https://en.goc.gov.tr/residence-permit-types"
+        ]
+      },
+      "factTable": {
+        "caption": "The evidence to keep at each stage",
+        "headers": [
+          "Stage",
+          "Save a copy of",
+          "Where to check"
+        ],
+        "rows": [
+          [
+            "Shortlist",
+            "Programme, degree, campus, language and intake",
+            "[Programme catalogue](/en/programs)"
+          ],
+          [
+            "Check entry",
+            "Applicable eligibility, accepted tests and submission dates",
+            "[YÖK admissions principles](source:yok) · [Gazi intake example](source:gazi)"
+          ],
+          [
+            "Submit",
+            "Uploaded records, payment receipt if applicable and application reference",
+            "University’s official application portal"
+          ],
+          [
+            "Register",
+            "Final offer, outstanding conditions and originals checklist",
+            "Institution’s registration instructions"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Create a dated intake shortlist",
+          "p": [
+            "Find the official international admissions notice for the institution. Save the exact programme, language, campus, degree and dates. Some programmes have additional instructions or limited places. Use the older published notices to understand the process and the current notice to decide whether you can apply. [Gazi intake example](source:gazi)"
+          ]
+        },
+        {
+          "heading": "Check the admission route and prepare documents",
+          "p": [
+            "Confirm which qualifications and examinations the university will assess for your background. Collect your passport, diploma or accepted provisional record, transcript and any requested official score reports. Ask which originals or translations are required before the deadline and which may be supplied at registration. [YÖK admission principles](source:yok)"
+          ]
+        },
+        {
+          "heading": "Submit and follow the same application reference",
+          "p": [
+            "Make sure you selected the right campus and programme before submission. Save the confirmation and note how the university communicates a request for missing documents. Attach follow-up evidence to the original application when the university directs you to do so.",
+            "When you receive an offer, compare the programme and intake to your submitted application. Ask which conditions remain, what is due before registration and how refunds or deferral work. Keep the records and messages together."
+          ]
+        },
+        {
+          "heading": "Plan the move from offer to enrolment",
+          "p": [
+            "Use the education visa guidance for your country and the university’s instructions to prepare registration. After arrival, ask the international office about student residence where applicable and the evidence it provides. [Official visa guidance](source:visas) · [Student residence guidance](source:residence)"
+          ]
+        },
+        {
+          "heading": "Application steps",
+          "steps": [
+            [
+              "Find the current admissions notice",
+              "Match the faculty, language, campus and intake to the programme you want."
+            ],
+            [
+              "Prepare the required academic file",
+              "Check which original documents, translations, exam results and other evidence are due."
+            ],
+            [
+              "Send the application and record the reference",
+              "Use the institution’s official channel and save the confirmation and any receipts."
+            ],
+            [
+              "Check the offer and register",
+              "Confirm the conditions, payment schedule and documents needed for enrolment."
+            ]
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "Is there one application for all Turkish universities?",
+          "Use the official application channel for each programme and intake. Keep each university’s reference and deadline separate."
+        ],
+        [
+          "Can I submit before my diploma arrives?",
+          "Ask which provisional qualification documents the programme accepts and when you must present the final original."
+        ],
+        [
+          "Do I need to pay when I apply?",
+          "Confirm when the university charges an application, tuition or reservation amount, and use its written payment terms."
+        ]
+      ],
+      "links": [
+        [
+          "Check tuition examples",
+          "/tuition-fees-in-turkey/"
+        ],
+        [
+          "TR-YÖS registration and dates",
+          "/yos-exam/"
+        ],
+        [
+          "Student visa checklist",
+          "/turkey-student-visa/"
+        ]
+      ]
+    },
+    {
+      "path": "/how-to-choose-education-consultant-turkey/",
+      "template": "Guide",
+      "title": "Choose an Education Consultant in Türkiye",
+      "heading": "How to choose an education consultant in Türkiye",
+      "description": "Compare education consultants by written scope, university verification, fees, refund terms and access to your application records.",
+      "answer": "Choose an education consultant by checking who will manage your application, what services are included and how each fee is billed. Verify any university partnership through the institution and ask for written refund terms. Keep access to your records and application references throughout the process, especially after an offer or payment.",
+      "sources": {
+        "icef": [
+          "ICEF · agency status verification directory",
+          "https://www.icef.com/ias-directory/"
+        ],
+        "yok": [
+          "Council of Higher Education (YÖK) · international student admissions principles",
+          "https://egitim.yok.gov.tr/documentFiles/1759306432459.yurt-disi-ogrenci-kabulune-iliskin-esaslar.pdf"
+        ]
+      },
+      "factTable": {
+        "caption": "Questions to ask before you hire a consultant",
+        "headers": [
+          "Question",
+          "What to request"
+        ],
+        "rows": [
+          [
+            "Who will handle my application?",
+            "A named point of contact, the service scope and how you can reach them"
+          ],
+          [
+            "How can I verify the university relationship?",
+            "Institution contact details and any current authorisation for your programme or region"
+          ],
+          [
+            "What am I paying for?",
+            "An itemised agency quote and the university’s own fee and payment instructions"
+          ],
+          [
+            "How do I see my application progress?",
+            "A way to access submitted documents, official receipts and the university’s reference"
+          ],
+          [
+            "What happens if plans change?",
+            "Written cancellation, refund and complaint procedures"
+          ]
+        ]
+      },
+      "sections": [
+        {
+          "heading": "Check where decisions are made",
+          "p": [
+            "Ask which admissions decisions and official documents come from the university. Ask the consultant how they verify programme requirements and refer uncertain cases. Read the institution’s own notice and compare it with the guidance you received. [YÖK admissions principles](source:yok)",
+            "If a consultant cites accreditation, ask for the issuer and identifier. Use the issuing organisation’s verification method for any specific claim. ICEF provides a public agency verification directory for participating organisations. Ask the university to confirm any institution-specific representation independently. [ICEF directory](source:icef)"
+          ]
+        },
+        {
+          "heading": "Get the service and charges in writing",
+          "p": [
+            "Compare written quotes for the same scope. Identify whether the adviser will help with shortlisting, documents, submitting applications, responding to requests and follow-up after the offer. List the institution’s fees separately from advice or administration fees.",
+            "Ask when payments are due and what records you receive. Confirm who refunds each cost if the applicant withdraws, the university defers the intake or a service is incomplete. Keep receipts and policy copies where you can access them."
+          ]
+        },
+        {
+          "heading": "Protect access to your application and evidence",
+          "p": [
+            "Agree who has permission to upload your documents and how you can review the submitted file. Keep original records and the university reference. Ask how to transfer your case if your contact leaves or you decide to continue with the institution directly.",
+            "A clear operating process should tell you what has happened, who is waiting on evidence and when the next action is due. Ask the adviser to demonstrate that process with an example before sharing identity or academic records."
+          ]
+        }
+      ],
+      "faq": [
+        [
+          "How can I verify a claimed university partnership?",
+          "Contact the university’s international office through its official website and ask about the specific agency, intake and programme."
+        ],
+        [
+          "What should a written quote include?",
+          "The agreed service, each charge and its recipient, dates and payment conditions, and the refund rules that apply."
+        ],
+        [
+          "Should I retain my application records?",
+          "Keep the university reference, a copy of your submitted documents and the official offer and payment information."
+        ]
+      ],
+      "links": [
+        [
+          "University application steps",
+          "/how-to-apply-turkish-universities/"
+        ],
+        [
+          "Compare official tuition figures",
+          "/tuition-fees-in-turkey/"
+        ],
+        [
+          "Contact Find And Study",
+          "/en/contact"
+        ]
+      ]
+    }
+  ]
+}
