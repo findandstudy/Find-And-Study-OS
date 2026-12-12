@@ -107,6 +107,9 @@ interface MessageAttachment {
 }
 
 type InboxConversationDetailResponse = ApiInboxDetail & {
+  conversation: ApiInboxDetail["conversation"] & {
+    channelAccount?: (NonNullable<ApiInboxDetail["conversation"]["channelAccount"]> & { provider?: string }) | null;
+  };
   workPipeline?: WorkConversationState;
   providerBlock?: { blocked: boolean; confirmedAt: string } | null;
 };
