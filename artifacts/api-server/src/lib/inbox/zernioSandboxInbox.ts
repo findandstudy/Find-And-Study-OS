@@ -13,6 +13,12 @@ import {
 
 const storage = new ObjectStorageService();
 const settingsCondition = eq(integrationsTable.key, ZERNIO_SANDBOX_KEY);
+export const activeSandboxInboxConversation = sql`
+  ${conversationsTable.metadata}->>'sandboxSetupId' = (
+    SELECT ${integrationsTable.config}->>'setupId' FROM ${integrationsTable}
+    WHERE ${settingsCondition}
+  )
+`;
 export const ordinaryInboxConversation = sql`${conversationsTable.metadata}->>'sandboxSetupId' IS NULL`;
 const sandboxMetadata = z.object({ sandboxSetupId: z.string().uuid() });
 const mediaReference = z.object({

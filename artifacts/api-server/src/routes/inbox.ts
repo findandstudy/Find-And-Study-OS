@@ -183,7 +183,7 @@ import {
 } from "../lib/inboxConversationIndicators";
 
 import {
-  canManageZernioSandbox, loadSandboxInboxMedia, ordinaryInboxConversation, presentSandboxInboxAttachments,
+  activeSandboxInboxConversation, canManageZernioSandbox, loadSandboxInboxMedia, ordinaryInboxConversation, presentSandboxInboxAttachments,
   sandboxInboxAttachment, sandboxInboxSetupId,
 } from "../lib/inbox/zernioSandboxInbox";
 import { ZernioSandboxError, ZERNIO_SANDBOX_STAGING_ORIGIN } from "../lib/inbox/zernioWhatsAppSandbox";
@@ -1246,8 +1246,9 @@ router.get(
       return;
     }
 
+    const canSeeSandbox = canManageZernioSandbox(req);
     const where: SQL[] = [
-      ...(canManageZernioSandbox(req) ? [] : [ordinaryInboxConversation]),
+      ...(canSeeSandbox ? [] : [ordinaryInboxConversation]),
       tab === "archived"
         ? eq(conversationsTable.isArchived, true)
         : eq(conversationsTable.isArchived, false),
@@ -1256,7 +1257,13 @@ router.get(
       where.push(req.query.snoozed === "true" ? sql`${snoozedUntil} IS NOT NULL` : sql`${snoozedUntil} IS NULL`);
     }
     const effectiveAssignedTo = inboxEffectiveAssignedToSql();
-    if (assignment === "mine") where.push(sql`${effectiveAssignedTo} = ${userId}`);
+    const mine = sql`${effectiveAssignedTo} = ${userId}`;
+    // The active verified Sandbox is shared by authorized staging admins.
+    // An explicit staff or receiving-account filter still applies normally.
+    const myInbox = canSeeSandbox && assignedToId === null && accountId === null
+      ? sql`(${mine} OR ${activeSandboxInboxConversation})`
+      : mine;
+    if (assignment === "mine") where.push(myInbox);
     if (assignment === "unassigned") where.push(sql`${effectiveAssignedTo} IS NULL`);
     if (accountId !== null) where.push(accountId === 0 ? isNull(conversationsTable.channelAccountId) : eq(conversationsTable.channelAccountId, accountId));
     // Use the same timestamp expression for ordering and the keyset cursor so
@@ -1316,7 +1323,7 @@ router.get(
       if (searchCondition) where.push(searchCondition);
     }
 
-    if (tab === "mine") where.push(sql`${effectiveAssignedTo} = ${userId}`);
+    if (tab === "mine") where.push(myInbox);
     else if (tab === "unassigned") where.push(sql`${effectiveAssignedTo} IS NULL`);
     else if (tab === "unmatched") where.push(eq(conversationsTable.unmatched, true));
     else if (tab === "unanswered") {
