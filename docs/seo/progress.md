@@ -83,8 +83,16 @@ Etkin Katalog taramasında yedi üniversiteden Sabancı eşleşti. Dicle, Galata
 
 ### Faz 4 · İlk 20 adresin hazırlığı
 
-Excel’de 132 benzersiz URL önerisi var. Bunların 50’si P1, 56’sı P2, 26’sı P3. Araştırmanın ilk 20 adresinin beşi gerçek içerik döndürüyor. Kalan 15 adres genel sayfa kabuğu döndürüyor ve içerik üretimi bekliyor. Adres ve konu sırası [öncelik listesinde](./phase-4-priority-queue.md). Üç örnek üzerindeki editoryal onaydan sonra ilk içerik grubu hazırlanacak.
+Excel’de 132 benzersiz URL önerisi var. Bunların 50’si P1, 56’sı P2, 26’sı P3. İlk kontrolde araştırmanın ilk 20 adresinin beşi gerçek içerik, 15’i genel sayfa kabuğu döndürdü. Adresler ve o günkü sonuçlar [öncelik listesinde](./phase-4-priority-queue.md).
 
 ### URL ve indeksleme kontrolü
 
 Yayın paketindeki 1.987 mevcut sayfa ve 1.787 adet 301 adresi korundu. Eklenen üç örnekle paket 1.990 HTML sayfası sunuyor. Staging’de 14 sayfanın ilk HTML’i ve 11 gerçek 301 doğrulandı. Ülke rehberinin önceki ve sonraki HTML’i, her yanıta özel güvenlik değeri çıkarıldıktan sonra aynı çıktı. Ana sayfa, ülke, üniversite ve program listelerinin mevcut rotaları kontrol edildi. `X-Robots-Tag: noindex, nofollow`, `robots.txt` ve sitemap uçları önceki davranışı korudu.
+
+## 12 Aralık 2026 · Faz 4 içerik paketi
+
+[14 rehberin kaynak metinleri](./phase-4-source-guides.json) resmî kurum ve üniversite sayfalarıyla doğrulandı. Ayrı staging paketi mevcut rehber şablonuyla üretildi. Aday pakette 2.004 HTML sayfası var. Önceki 1.990 sayfa, 1.787 yönlendirme ve 3.647 varlık kaydı rota bazında birebir eşleşti.
+
+Her yeni sayfanın ilk HTML’inde tek H1, staging canonical adresi, kısa cevap, kaynaklı tablo, Article, FAQPage ve BreadcrumbList doğrulandı. Dört uygulama rehberinde sıralı adımlar ve HowTo da doğrulandı. `/about/accreditations/` doğrulanabilir şirket ve yetki belgelerini bekliyor.
+
+Aday paket VPS üzerinde `staging-20261212T180017Z-7a00a7f72ed2-seo-phase4` adıyla hazır. Hostinger web konsolu bir VPS işlemi sırasında kapandı ve SSH anahtarı kabul edilmedi. Etkin staging sürümü `staging-20261212T175257Z-7a00a7f72ed2-staff-storage`. Etkin sürümde 14 hedef adres hâlâ genel HTML kabuğu döndürüyor. İki dil yönlendirmesi 301, sitemap 404 ve robots.txt tüm taramayı kapalı tutuyor. Yayın komutu çalıştırılmadı. Konsol erişimi döndüğünde komut ve geri dönüş yolu doğrulanarak aday paket etkinleştirilecek.
