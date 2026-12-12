@@ -163,3 +163,5 @@ export function formatRelativeTime(
   if (abs < 31536000) return rtf.format(Math.round(diffSec / 2592000), "month");
   return rtf.format(Math.round(diffSec / 31536000), "year");
 }
+
+export * from "./systemLanguages";

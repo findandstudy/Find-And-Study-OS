@@ -100,6 +100,10 @@ WhatsApp/Meta integrations, portal automation, scheduled jobs, and cron tasks.
 - Do not test live integrations using production recipients.
 - Keep live integrations disabled in local development.
 
+## Multilingual interfaces
+
+Use the shared system language registry for user-facing screens and messages. Translate new instructions, controls, validation messages, and success states into every supported locale. Check right-to-left layouts and language switching as part of UI verification.
+
 ## Local development safeguards
 
 - Use only the local PostgreSQL endpoint on `127.0.0.1:5433` and database
