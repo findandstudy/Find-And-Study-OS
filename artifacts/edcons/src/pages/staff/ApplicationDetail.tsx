@@ -1,4 +1,5 @@
 import { AdminPageTitle } from "@/components/layout/AdminPage";
+import { PassportRenewalReview } from "@/components/PassportRenewalReview";
 import { ApplicationAlternativesPanel } from "@/components/ApplicationAlternativesPanel";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useEffect } from "react";
@@ -419,6 +420,7 @@ export default function ApplicationDetail({ id, basePath = "/staff" }: Props) {
               </div>
             )}
 
+            {app && authUser && !["agent", "agent_staff", "sub_agent"].includes(authUser.role) && <PassportRenewalReview applicationId={id} />}
             {app && authUser && ["super_admin","admin","manager"].includes(authUser.role) && <VisaApplicationBridge applicationId={id}/>}
             {app && authUser && hasAgentStaffPermission("documents") && (
               <>

@@ -49,7 +49,7 @@ async function getStageBehavior(stageKey: string): Promise<StageBehavior | null>
   };
 }
 
-async function verifyApplicationAccess(req: Request, applicationId: number): Promise<boolean> {
+export async function verifyApplicationAccess(req: Request, applicationId: number): Promise<boolean> {
   const user = req.user!;
   const [app] = await db.select().from(applicationsTable).where(and(eq(applicationsTable.id, applicationId), isNull(applicationsTable.deletedAt)));
   if (!app) return false;

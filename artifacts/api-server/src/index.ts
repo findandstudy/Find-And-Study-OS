@@ -1,4 +1,5 @@
 import { startLegacyNotificationOutbox } from "./lib/legacyNotificationOutbox";
+import { startStagingPassportRenewalNotices } from "./lib/passportRenewalStagingDelivery";
 import express from "express";
 import app from "./app";
 import { db, pool, usersTable, integrationsTable, applicationsTable, commissionsTable, serviceFeesTable, studentsTable, agentsTable, pipelineStagesTable } from "@workspace/db";
@@ -3513,6 +3514,7 @@ async function seedClaudeIntegration() {
   const { startWorkPipelineReminderWorker } = await import("./lib/workPipelineReminderWorker");
   const stopWorkPipelineReminders = startWorkPipelineReminderWorker();
   const stopLegacyNotificationOutbox = startLegacyNotificationOutbox();
+  const stopPassportRenewalNotices = startStagingPassportRenewalNotices();
   const { startAlternativePreparation } = await import("./lib/alternativePreparation");
   const stopAlternativePreparation = startAlternativePreparation();
   const { startStaffInboxScheduledWork } = await import("./lib/inbox/staffInboxScheduledWork");
@@ -3566,6 +3568,7 @@ async function seedClaudeIntegration() {
       }
     }
     stopLegacyNotificationOutbox();
+    stopPassportRenewalNotices();
     stopStaffInboxScheduledWork();
     await stopAlternativePreparation();
     if (stopWorkPipelineReminders) await stopWorkPipelineReminders();

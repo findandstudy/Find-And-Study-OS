@@ -36,7 +36,10 @@ import { getCurrentSeason } from "../lib/season";
 import { checkMandatoryDocs, checkMandatoryDocsForStudent, parkApplicationInMissingDocsStage } from "../lib/mandatoryDocs.js";
 import { dispatchNotification } from "../lib/notificationDispatcher.js";
 import { maybeEnqueuePortalSubmission } from "../lib/portalAutoTrigger.js";
-import { isPassportExpired } from "../lib/passportValidity";
+import {
+  createPassportRenewalHold, findWebPassportRenewalAttempt, passportRenewalConsent, passportRenewalReason,
+  passportRenewalResponse, webPassportRenewalAttempt, type PassportRenewalHold,
+} from "../lib/passportRenewal";
 import { studentEducationRecordsTable } from "@workspace/db";
 import { findOrUpsertPublicLead } from "../lib/leadDedup";
 import { directOrigin } from "../lib/originHelper";
@@ -255,7 +258,7 @@ export async function precheckProgramEligibility(
 
 type ApplicationCreationTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-export async function createApplicationForStudent(studentId: number, programId: number | null, programName: string | null, universityName: string | null, studentGpa?: string | null, studentLanguageScore?: string | null, sourceLeadId?: number | null, eligibilitySource: "public_apply" | "embed" = "public_apply", executor?: ApplicationCreationTx): Promise<{ appId: number | null; eligibilityErrors?: string[]; quotaError?: string; stage?: string; eligibilityReceipt?: { id: number; contentHash: string; decision: string } }> {
+export async function createApplicationForStudent(studentId: number, programId: number | null, programName: string | null, universityName: string | null, studentGpa?: string | null, studentLanguageScore?: string | null, sourceLeadId?: number | null, eligibilitySource: "public_apply" | "embed" = "public_apply", executor?: ApplicationCreationTx, passportHold?: PassportRenewalHold): Promise<{ appId: number | null; eligibilityErrors?: string[]; quotaError?: string; stage?: string; eligibilityReceipt?: { id: number; contentHash: string; decision: string } }> {
   try {
     const command = async (tx: ApplicationCreationTx) => {
     const eligibility = await assessStudentApplicationEligibility(studentId, programId, tx, true);
@@ -332,7 +335,8 @@ export async function createApplicationForStudent(studentId: number, programId: 
     }
 
     const currentYear = await getCurrentSeason();
-    const stage = await applicationIntentStage(tx, eligibility.assessment.decision);
+    const resumeStage = await applicationIntentStage(tx, eligibility.assessment.decision);
+    const stage = passportHold ? "missing_docs" : resumeStage;
 
     const [studentRec] = await tx.select({
       firstName: studentsTable.firstName,
@@ -382,6 +386,7 @@ export async function createApplicationForStudent(studentId: number, programId: 
       currency: snapshotCurrency,
     }).returning();
 
+    if (passportHold) await createPassportRenewalHold(tx, app, resumeStage, passportHold);
     const eligibilityReceipt = await recordApplicationEligibility(tx, {applicationId:app.id,studentId,actorUserId:null,source:eligibilitySource,purpose:"creation",assessment:eligibility});
     await tx.insert(auditLogsTable).values({userId:null,action:"create_application",resource:"application",resourceId:app.id,changes:JSON.stringify({studentId,programId,source:eligibilitySource,eligibilityReceiptId:eligibilityReceipt.id})});
 
@@ -444,7 +449,7 @@ export async function createApplicationForStudent(studentId: number, programId: 
 
       // Review intents do not mark the student as having completed an application.
       await (async () => {
-        if (eligibility.assessment.decision !== "compatible") return;
+        if (passportHold || eligibility.assessment.decision !== "compatible") return;
           const appMadeStages = await tx.select({ key: pipelineStagesTable.key, label: pipelineStagesTable.label })
             .from(pipelineStagesTable)
             .where(eq(pipelineStagesTable.entityType, "student"));
@@ -508,13 +513,28 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
     fatherName = normNames.fatherName as string;
   }
 
-  // FAZ 2 — passport hard-block: an expired passport cannot start an
-  // application. Runs BEFORE any student/application insert. Unparseable
-  // or missing expiry dates pass (fail-open by design).
-  if (isPassportExpired(passportExpiry)) {
-    res.status(422).json({ error: "PASSPORT_EXPIRED", message: "Passport has expired. Application cannot be submitted." });
-    return;
+  const passportSupplied = Boolean(passportNumber) || (Array.isArray(documents) && documents.some(
+    doc => String(doc?.key || doc?.label || "").trim().toLowerCase() === "passport",
+  ));
+  const renewalReason = passportRenewalReason(passportExpiry, passportSupplied);
+  const webAttempt = renewalReason ? webPassportRenewalAttempt(req.body) : undefined;
+  const passportHold = renewalReason ? {
+    reason: renewalReason, consent: passportRenewalConsent(req.body), webAttempt,
+  } : undefined;
+
+  async function respondToWebReplay(): Promise<boolean> {
+    if (!webAttempt) return false;
+    const replay = await findWebPassportRenewalAttempt(webAttempt);
+    if (!replay) return false;
+    if (replay.bodyHash !== webAttempt.bodyHash) {
+      res.status(409).json({ code: "APPLICATION_SUBMISSION_CONFLICT", error: "Start a new form to submit different information." });
+    } else {
+      res.status(200).json({ success: true, applicationId: replay.applicationId, ...passportRenewalResponse(replay.reason) });
+    }
+    return true;
   }
+
+  if (await respondToWebReplay()) return;
 
   const s = (v: any, max: number) => v ? String(v).slice(0, max) : null;
 
@@ -754,7 +774,7 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
           universityName,
           gpa || null,
           languageScore || null,
-          leadId,
+          leadId, "public_apply", undefined, passportHold,
         );
         if (reApplyResult.eligibilityErrors) {
           res.status(422).json({ error: "Student does not meet program eligibility requirements", eligibilityErrors: reApplyResult.eligibilityErrors, code: "ELIGIBILITY_FAILED" });
@@ -825,7 +845,7 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
           branchId: websiteLead?.branchId ?? null,
         }).returning();
 
-      const newAppResult = await createApplicationForStudent(newStudent.id, programIdNum, programName, universityName, gpa || null, languageScore || null, leadId,"public_apply",tx);
+      const newAppResult = await createApplicationForStudent(newStudent.id, programIdNum, programName, universityName, gpa || null, languageScore || null, leadId, "public_apply", tx, passportHold);
       if (newAppResult.quotaError) throw new ApplicationEligibilityError("QUOTA_FULL");
       if (!newAppResult.appId) throw new Error("APPLICATION_CREATION_FAILED");
       return {newUser,newStudent,newAppResult,verificationToken};
@@ -1296,7 +1316,7 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
     // Documents have now been persisted and re-read successfully. Only at
     // this point may portal automation see the new application; this removes
     // the former create-before-document-save race.
-    if (resultStudentId && resultAppId && missingDocTypes.length === 0) {
+    if (!passportHold && resultStudentId && resultAppId && missingDocTypes.length === 0) {
       const [appForPortal] = await db
         .select({
           stage: applicationsTable.stage,
@@ -1320,12 +1340,16 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
 
     res.status(201).json({
       success: true,
-      ...(missingDocTypes.length > 0
-        ? { status: "missing_documents", missing: missingDocTypes }
-        : { status: resultApplicationStage }),
+      ...(passportHold && resultAppId
+        ? { applicationId: resultAppId, ...passportRenewalResponse(passportHold.reason) }
+        : missingDocTypes.length > 0
+          ? { status: "missing_documents", missing: missingDocTypes }
+          : { status: resultApplicationStage }),
       ...(resultEligibilityReceipt ? { eligibility: resultEligibilityReceipt } : {}),
     });
   } catch (err) {
+    const fault = err as { code?: string; cause?: { code?: string } };
+    if ((fault.code === "23505" || fault.cause?.code === "23505") && await respondToWebReplay()) return;
     if (respondApplicationEligibilityProblem(res, err)) return;
     logOperationalError("http.request_failed", err, 500);
     res.status(500).json({ error: "An error occurred while processing your application. Please try again." });
@@ -1608,7 +1632,7 @@ router.post("/public/ai/extract-document", aiExtractIpLimiter, aiExtractSessionL
       today.setHours(0, 0, 0, 0);
       if (!isNaN(expiryDate.getTime()) && expiryDate < today) {
         extracted.passportExpired = true;
-        warnings.push(`Passport has expired on ${extracted.passportExpiry}. This passport cannot be used for applications.`);
+        warnings.push(`Passport has expired on ${extracted.passportExpiry}. You can submit the application and provide a renewed passport before university submission.`);
       } else if (!isNaN(expiryDate.getTime())) {
         extracted.passportExpired = false;
       }

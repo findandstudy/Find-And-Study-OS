@@ -1,3 +1,4 @@
+import { decryptString, isEncrypted } from "../encryption";
 import { z } from "zod";
 
 export const ZERNIO_SANDBOX_KEY = "zernio_whatsapp_sandbox";
@@ -21,6 +22,20 @@ export function zernioSandboxAllowed(env: NodeJS.ProcessEnv = process.env): bool
 
 export const sandboxPhone = z.string().regex(/^\+[1-9]\d{6,14}$/);
 export const sandboxApiKey = z.string().regex(/^[A-Za-z0-9_-]{16,256}$/);
+
+const storedConfigSchema = z.object({ apiKey:sandboxApiKey, phone:sandboxPhone, setupId:z.string().uuid() }).strict();
+
+export function parseStoredZernioSandboxConfig(config: unknown) {
+  if (!config || typeof config !== "object") return null;
+  const { apiKey, phone, setupId } = config as Record<string, unknown>;
+  if (typeof apiKey !== "string" || !isEncrypted(apiKey) || typeof phone !== "string" || !isEncrypted(phone)) return null;
+  try {
+    const result = storedConfigSchema.safeParse({ apiKey: decryptString(apiKey), phone: decryptString(phone), setupId });
+    return result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}
 
 const base = "https://zernio.com/api/v1";
 const numbersPath = "/phone-numbers";
@@ -241,14 +256,14 @@ export async function sendZernioSandboxChat(
       accountId: sender.accountId, participantId: phone.slice(1),
       templateName: sender.template.name, templateLanguage: sender.template.language, templateParams: [],
     }));
-    if (opened.success) return;
+    if (opened.success) return opened.data.data.messageId;
   } else {
     if (!thread) throw new ZernioSandboxError("sandbox_chat_missing", 409);
     if (!thread.replyAllowed) throw new ZernioSandboxError("sandbox_reply_window_closed", 409);
     const sent = receiptSchema.safeParse(await providerJson(apiKey, thread.messagePath, {
       accountId: sender.accountId, message: command.message,
     }, "fas-staging-sandbox-" + command.requestId));
-    if (sent.success && sent.data.data.conversationId === thread.id) return;
+    if (sent.success && sent.data.data.conversationId === thread.id) return sent.data.data.messageId;
   }
   throw new ZernioSandboxError("sandbox_send_unconfirmed", 502);
 }

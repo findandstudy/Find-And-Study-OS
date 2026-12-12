@@ -4,10 +4,10 @@ import { db, auditLogsTable, integrationsTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../lib/auth";
-import { decryptString, encryptString, isEncrypted, isEncryptionKeyConfigured } from "../lib/encryption";
+import { encryptString, isEncryptionKeyConfigured } from "../lib/encryption";
 import { checkAndIncrementRateLimit } from "../lib/pgRateLimiter";
 import {
-  activateZernioSandbox, readZernioSandbox, readZernioSandboxChat, sandboxApiKey, sandboxPhone,
+  activateZernioSandbox, parseStoredZernioSandboxConfig, readZernioSandbox, readZernioSandboxChat, sandboxApiKey, sandboxPhone,
   sendZernioSandboxChat, ZernioSandboxError,
   ZERNIO_SANDBOX_KEY, ZERNIO_SANDBOX_STAGING_ORIGIN, zernioSandboxAllowed,
 } from "../lib/inbox/zernioWhatsAppSandbox";
@@ -16,7 +16,6 @@ const router: IRouter = Router();
 const condition = eq(integrationsTable.key, ZERNIO_SANDBOX_KEY);
 const configSchema = z.object({ apiKey: sandboxApiKey, phone: sandboxPhone }).strict();
 const setupIdSchema = z.string().uuid();
-const storedConfigSchema = configSchema.extend({ setupId: setupIdSchema });
 const activationSchema = z.object({ setupId: setupIdSchema }).strict();
 const chatCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start"), setupId: setupIdSchema }).strict(),
@@ -51,17 +50,6 @@ async function limitProviderRequests(_req: Request, res: Response, next: () => v
   next();
 }
 
-function readConfig(config: unknown) {
-  if (!config || typeof config !== "object") return null;
-  const { apiKey, phone, setupId } = config as Record<string, unknown>;
-  if (typeof apiKey !== "string" || !isEncrypted(apiKey) || typeof phone !== "string" || !isEncrypted(phone)) return null;
-  try {
-    const result = storedConfigSchema.safeParse({ apiKey: decryptString(apiKey), phone: decryptString(phone), setupId });
-    return result.success ? result.data : null;
-  } catch {
-    return null;
-  }
-}
 
 function handleProviderError(res: Response, error: unknown) {
   if (!(error instanceof ZernioSandboxError)) throw error;
@@ -70,7 +58,7 @@ function handleProviderError(res: Response, error: unknown) {
 
 router.get("/", async (_req, res) => {
   const [row] = await db.select({ config: integrationsTable.config }).from(integrationsTable).where(condition);
-  const config = readConfig(row?.config);
+  const config = parseStoredZernioSandboxConfig(row?.config);
   res.json(config
     ? { configured: true, setupId: config.setupId, phoneEnding: config.phone.slice(-4), status: "unchecked" }
     : { configured: false });
@@ -115,7 +103,7 @@ router.put("/", limitProviderRequests, async (req, res) => {
 
 router.post("/check", limitProviderRequests, async (_req, res) => {
   const [row] = await db.select({ config: integrationsTable.config }).from(integrationsTable).where(condition);
-  const config = readConfig(row?.config);
+  const config = parseStoredZernioSandboxConfig(row?.config);
   if (!config) {
     res.status(409).json({ error: "sandbox_setup_required" });
     return;
@@ -138,7 +126,7 @@ router.post("/activate", limitProviderRequests, async (req, res) => {
     const result = await db.transaction(async tx => {
       // Serialize activation with credential changes and other activations for this one sandbox.
       const [row] = await tx.select().from(integrationsTable).where(condition).for("update");
-      const config = readConfig(row?.config);
+      const config = parseStoredZernioSandboxConfig(row?.config);
       if (!row || !config || config.setupId !== activation.data.setupId) return null;
       const status = await activateZernioSandbox(config.apiKey, config.phone, async () => {
         const reserved = await checkAndIncrementRateLimit("zernio-wa-sandbox:activation", 1, remoteWindowMs);
@@ -164,7 +152,7 @@ router.post("/activate", limitProviderRequests, async (req, res) => {
 
 router.get("/chat", limitProviderRequests, async (_req, res) => {
   const [row] = await db.select({ config: integrationsTable.config }).from(integrationsTable).where(condition);
-  const config = readConfig(row?.config);
+  const config = parseStoredZernioSandboxConfig(row?.config);
   if (!config) {
     res.json({ configured: false });
     return;
@@ -187,7 +175,7 @@ router.post("/chat", limitProviderRequests, async (req, res) => {
     const accepted = await db.transaction(async tx => {
       await tx.execute(sql`SET LOCAL lock_timeout = '2000ms'`);
       const [row] = await tx.select().from(integrationsTable).where(condition).for("update");
-      const config = readConfig(row?.config);
+      const config = parseStoredZernioSandboxConfig(row?.config);
       if (!row || !config || command.data.setupId !== config.setupId) return false;
       await sendZernioSandboxChat(config.apiKey, config.phone, command.data, () =>
         checkAndIncrementRateLimit("zernio-wa-sandbox:chat-start", 1, remoteWindowMs));

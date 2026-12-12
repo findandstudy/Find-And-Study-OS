@@ -77,6 +77,7 @@ const widgetServer = createServer(async (req, res) => {
     return json({ extracted: {
       passportNumber: "STG00081", dateOfBirth: "2004-04-12", gender: "female", nationality: "United States",
       gpa: "3.72 / 4", languageScore: "IELTS_ACADEMIC 6.5", email: "old@example.invalid",
+      passportExpiry: "2025-01-08", passportExpired: true,
     }, warnings: ["Check the details shown in your document."] });
   }
   if (catalogue && pathname.endsWith("/apply") && req.method === "POST") {
@@ -87,7 +88,7 @@ const widgetServer = createServer(async (req, res) => {
       // Simulate a proxy failure after the server accepted the application.
       return json({ error: "Retry your application." }, 503);
     }
-    return json({ success: true, applicationId: 91, submissionId: 72, status: "inquiry" });
+    return json({ success: true, applicationId: 91, submissionId: 72, status: "missing_documents", passportRenewal: "expired" });
   }
   if (pathname.endsWith("/lead") && req.method === "POST") {
     const parts: Buffer[] = [];
@@ -290,7 +291,9 @@ try {
   }
   await popup.locator('input[name="motherName"]').fill("Taylor Test");
   await popup.locator('input[name="fatherName"]').fill("Morgan Test");
-  await popup.locator('input[name="passportExpiry"]').fill("2034-01-08");
+  assert.equal(await popup.locator('input[name="passportExpiry"]').inputValue(), "2025-01-08");
+  await popup.getByLabel("Email me if my passport needs attention").check();
+  await popup.getByLabel("Message me on WhatsApp if my passport needs attention").check();
   await popup.locator('textarea[name="address"]').fill("Test address");
   const firstFailure = page.waitForEvent("dialog").then(async dialog => {
     assert.equal(dialog.message(), "Retry your application.");
@@ -300,6 +303,9 @@ try {
   await popup.getByRole("button", { name: "Submit Application" }).click();
   await popup.locator(".ew-success").waitFor();
 
+  await popup.getByRole("heading",{name:"We received your application."}).waitFor();
+  assert.equal(applicationSubmissions[1].passportRenewalEmail,true);
+  assert.equal(applicationSubmissions[1].passportRenewalWhatsApp,true);
   assert.equal(applicationSubmissions.length, 2);
   assert.match(String(applicationSubmissions[0].applicationSubmissionKey), /^[a-f0-9-]{36}$/i);
   assert.deepEqual(applicationSubmissions[0], applicationSubmissions[1]);

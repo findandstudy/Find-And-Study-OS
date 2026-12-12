@@ -85,3 +85,4 @@ export * from "./applicationAlternativeDecisions";
 export * from "./universityOnboarding";
 export * from "./embedAttribution";
 export * from "./adminMfa";
+export * from "./applicationPassportRenewals";

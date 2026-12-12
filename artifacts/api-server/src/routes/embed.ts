@@ -7,6 +7,7 @@ import { positiveApplicationCommandId } from "../lib/applicationCommandIdentity"
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { canonicalJson } from "../lib/jsonCanonical";
+import { passportRenewalConsent, passportRenewalReason, passportRenewalResponse } from "../lib/passportRenewal";
 import { normalizeEmbedEnquiryMessage } from "../lib/embedEnquiryMessage";
 import { canIssueFirstPartyEmbedToken } from "../lib/firstPartyEmbedPolicy";
 import { createEmbedAttribution, recordEmbedAttribution } from "../lib/embedAttribution";
@@ -2204,7 +2205,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
       preferredUniversity, message, selectedProgramId, programName, universityName, aiExtractedData,
       motherName, fatherName, gender, dateOfBirth, normalizedPassportNumber, passportIssueDate,
       passportExpiry, address, addressCity, postalCode, highSchool, graduationYear, gpa, languageScore,
-      documentSessionLeadId,
+      passportRenewalConsent: passportRenewalConsent(req.body), documentSessionLeadId,
       documents: session ? normalizeEmbedDocumentManifest(documentLabels).sort() : documents,
     }),
   } : null;
@@ -2441,6 +2442,8 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
         originDisplayName: lead.originDisplayName ?? null,
         originLeadId: lead.id,
       }).returning();
+      const renewalReason = passportRenewalReason(passportExpiry, Boolean(normalizedPassportNumber) ||
+        documentsByType.some(doc => doc.label === "passport"));
       const newAppResult = await createApplicationForStudent(
         newStudent.id,
         selectedProgramId,
@@ -2451,6 +2454,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
         lead.id,
         "embed",
         tx,
+        renewalReason ? { reason: renewalReason, consent: passportRenewalConsent(req.body) } : undefined,
       );
       if (newAppResult.quotaError) throw new ApplicationEligibilityError("QUOTA_FULL");
       if (!newAppResult.appId) throw new Error("APPLICATION_CREATION_FAILED");
@@ -2483,14 +2487,14 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
         ...receipt,
         studentId: newStudent.id,
         applicationId: newAppResult.appId,
-        status: newAppResult.stage ?? "lead",
+        ...(renewalReason ? passportRenewalResponse(renewalReason) : { status: newAppResult.stage ?? "lead" }),
         ...(newAppResult.eligibilityReceipt ? { eligibility: newAppResult.eligibilityReceipt } : {}),
       };
       await complete(body);
       return {
         status: 201,
         body,
-        created: { applicationId: newAppResult.appId, studentId: newStudent.id, convertedStage },
+        created: renewalReason ? undefined : { applicationId: newAppResult.appId, studentId: newStudent.id, convertedStage },
       };
     });
 
@@ -4579,7 +4583,7 @@ var applicantContext={countries:[],nationalityCode:null,source:'missing'}, appli
 var NS=${JSON.stringify(applicantSearchCopy(locale)).replace(/</g, "\\u003c")};
 function nationalityFormDefaults(){var country=(applicantContext.countries||[]).find(function(c){return c.code===applicantNationality;});return country?{nationality:country.name}:{};}
 
-var formOpen=false, formProgram=null, formSubmitted=false, formLoading=false, formOutcomeStatus=null;
+var formOpen=false, formProgram=null, formSubmitted=false, formLoading=false, formOutcomeStatus=null, formPassportRenewal=null;
 var programDocs=null;
 var programDocsLoadError=false;
 // Tracks which program ID the current programDocs cache belongs to.
@@ -5709,7 +5713,10 @@ function renderFormContent(prog){
     if(docCount>0){
       h+='<div style="font-size:0.8rem;color:#64748b;margin-bottom:8px">\\ud83d\\udcc4 '+docCount+' document'+(docCount!==1?'s':'')+' will be submitted with your application</div>';
     }
-    h+='<div class="ew-form-actions">';
+    h+='<div class="ew-form-group full" style="display:grid;gap:6px;margin:12px 0">';
+    h+='<label><input type="checkbox" name="passportRenewalEmail"'+(fv2.passportRenewalEmail===true?' checked':'')+'> '+(FORM_LANGUAGE==='tr'?'Pasaportla ilgili başvuru bildirimi e-postayla gelsin':'Email me if my passport needs attention')+'</label>';
+    h+='<label><input type="checkbox" name="passportRenewalWhatsApp"'+(fv2.passportRenewalWhatsApp===true?' checked':'')+'> '+(FORM_LANGUAGE==='tr'?'Pasaportla ilgili başvuru bildirimi WhatsApp’tan gelsin':'Message me on WhatsApp if my passport needs attention')+'</label>';
+    h+='</div><div class="ew-form-actions">';
     h+='<button type="submit" class="ew-btn"'+(formLoading?' disabled':'')+'>'+(formLoading?'Submitting...':'Submit Application')+'</button>';
     h+='<button type="button" class="ew-btn-back" id="ew-back-upload">\\u2190 Back to Documents</button>';
     if(formOpen)h+='<button type="button" class="ew-btn ew-btn-outline" id="ew-cancel">Cancel</button>';
@@ -5719,6 +5726,13 @@ function renderFormContent(prog){
 }
 
 function renderSuccess(){
+  if(formPassportRenewal&&Number.isInteger(formPassportRenewal.id)){
+    var copy=FORM_LANGUAGE==='tr'?'Başvurunuzu aldık.':'We received your application.';
+    var next=formPassportRenewal.reason==='expired'
+      ? (FORM_LANGUAGE==='tr'?'Güncel pasaport bekleniyor.':'A current passport is needed.')
+      : (FORM_LANGUAGE==='tr'?'Pasaport incelemesi bekleniyor.':'Passport review is pending.');
+    return '<div class="ew-success"><h3>'+copy+'</h3><p>#'+formPassportRenewal.id+' · '+next+'</p></div>';
+  }
   if(MODE==='lead_form'||formOutcomeStatus==='lead')return '<div class="ew-success"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><h3>'+esc(LC.successTitle)+'</h3><p>'+esc(LC.successText)+'</p></div>';
   var docCount=Object.keys(uploadedDocs).length;
   var docMsg=docCount>0?' with '+docCount+' document'+(docCount!==1?'s':''):'';
@@ -5847,7 +5861,7 @@ function showDetailModal(){
     closeDetailModal();
     formProgram=programs.find(function(p){return p.id===pid})||null;
     applicationSessionId=(window.crypto&&window.crypto.randomUUID)?window.crypto.randomUUID():('app-'+Date.now()+'-'+Math.random().toString(36).slice(2));
-    formOpen=true;formSubmitted=false;formOutcomeStatus=null;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};ewAnalysisError='';ewAnalysisWarnings=[];savedFormData=nationalityFormDefaults();leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
+    formOpen=true;formSubmitted=false;formOutcomeStatus=null;formPassportRenewal=null;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};ewAnalysisError='';ewAnalysisWarnings=[];savedFormData=nationalityFormDefaults();leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
     showModal();
     loadProgramDocs(pid,function(){if(formOpen)showModal();});
   });
@@ -6587,9 +6601,6 @@ function handleAnalyze(){
   }).then(function(data){
     if(ewAnalysisController!==controller)return;
     var extracted=data&&data.extracted;
-    if(extracted&&extracted.passportExpired===true){
-      throw new Error('This passport has expired. Upload a valid passport before continuing.');
-    }
     var suggestions={};
     var fields=['firstName','lastName','nationality','dateOfBirth','gender','motherName','fatherName','passportNumber','passportIssueDate','passportExpiry','address','highSchool','graduationYear','gpa','languageScore'];
     var nameFields=['firstName','lastName','motherName','fatherName','highSchool'];
@@ -6637,6 +6648,8 @@ function handleFormSubmit(e){
   e.preventDefault();
   var form=e.target;
   new FormData(form).forEach(function(v,k){savedFormData[k]=v});
+  savedFormData.passportRenewalEmail=!!(form.elements.passportRenewalEmail&&form.elements.passportRenewalEmail.checked);
+  savedFormData.passportRenewalWhatsApp=!!(form.elements.passportRenewalWhatsApp&&form.elements.passportRenewalWhatsApp.checked);
   if(!savedFormData.firstName||!savedFormData.lastName||!savedFormData.email){
     alert(MODE==='lead_form'?LC.requiredAlert:'Please fill in all required fields.');
     return;
@@ -6697,6 +6710,7 @@ function handleFormSubmit(e){
     return r.json().then(function(outcome){
       formLoading=false;
       formOutcomeStatus=outcome&&outcome.status;
+      formPassportRenewal=outcome&&outcome.passportRenewal?{reason:outcome.passportRenewal,id:outcome.applicationId}:null;
       formSubmitted=true;
       if(outcome&&Number.isInteger(outcome.applicationId)&&outcome.applicationId>0){
         ewNotifyFormStep('edcons-application-submitted');
@@ -6817,7 +6831,7 @@ function bindEvents(){
       var pid=parseInt(btn.getAttribute('data-apply'));
       formProgram=programs.find(function(p){return p.id===pid})||null;
       applicationSessionId=(window.crypto&&window.crypto.randomUUID)?window.crypto.randomUUID():('app-'+Date.now()+'-'+Math.random().toString(36).slice(2));
-      formOpen=true;formSubmitted=false;formOutcomeStatus=null;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};ewAnalysisError='';ewAnalysisWarnings=[];savedFormData=nationalityFormDefaults();leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
+      formOpen=true;formSubmitted=false;formOutcomeStatus=null;formPassportRenewal=null;formStep='personal';phoneError=false;uploadedDocs={};ewProviderPolicy=null;ewProviderPolicyState='idle';ewProviderContext='';ewProviderApprovedHash=null;ewDocumentRevision++;persistedDocumentFingerprints={};aiResult=null;extractedFields={};ewAnalysisError='';ewAnalysisWarnings=[];savedFormData=nationalityFormDefaults();leadId=null;leadDocumentSessionToken=null;leadCreating=false;handleNextPersonalInFlight=false;
       loadProgramDocs(pid,function(){if(formOpen)showModal();else render(false);});
       showModal();
     });

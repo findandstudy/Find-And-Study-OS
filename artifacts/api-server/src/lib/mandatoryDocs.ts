@@ -1,4 +1,5 @@
 import { writeAuditInTransaction } from "./transactionAudit";
+import { hasOpenPassportRenewal } from "./passportRenewal";
 import {
   db,
   applicationsTable,
@@ -134,7 +135,11 @@ export async function checkMandatoryDocsForApplication(
     .limit(1);
 
   if (!app) return null;
-  return checkMandatoryDocsForStudent(app.programId, app.studentId, app.level);
+  const result = await checkMandatoryDocsForStudent(app.programId, app.studentId, app.level);
+  if (await hasOpenPassportRenewal(applicationId)) {
+    return { ...result, missing: [...new Set([...result.missing, "passport"])], mandatory: [...new Set([...result.mandatory, "passport"])] };
+  }
+  return result;
 }
 
 /**
@@ -180,7 +185,7 @@ export async function reEvaluateMandatoryDocs(
     .from(applicationsTable)
     .where(eq(applicationsTable.id, applicationId));
 
-  if (!app || app.stage !== "missing_docs") return false;
+  if (!app || app.stage !== "missing_docs" || await hasOpenPassportRenewal(applicationId)) return false;
 
   // Generic program requirements must not close independent catalog requests
   // created by a pipeline action. Those rows are fulfilled one by one by the

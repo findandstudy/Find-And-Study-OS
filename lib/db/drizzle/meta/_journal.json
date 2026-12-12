@@ -1219,6 +1219,13 @@
       "when": 1796688000005,
       "tag": "0173_embed_application_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "7",
+      "when": 1797033600000,
+      "tag": "0174_application_passport_renewals",
+      "breakpoints": true
     }
   ]
 }

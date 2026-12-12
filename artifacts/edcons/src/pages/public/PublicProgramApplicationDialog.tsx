@@ -376,6 +376,9 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
   const isLoggedInStudent = !!user && user.role === "student";
   const [step, setStep] = useState<ApplyStep>(studentPortal ? "documents" : "personal");
   const [reviewPending,setReviewPending] = useState(false);
+  const [passportRenewal, setPassportRenewal] = useState<{ applicationId: number; reason: string } | null>(null);
+  const [passportUpdates, setPassportUpdates] = useState({ email: false, whatsapp: false });
+  const isTurkish = uiLanguage === "tr";
   const [docs, setDocs] = useState<Record<string, UploadedDoc>>({});
   const [form, setForm] = useState({ ...EMPTY_FORM, nationality: initialNationality });
   // SIT student-information questions (Review & Submit step only).
@@ -542,6 +545,8 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
     applicationSessionRef.current = globalThis.crypto?.randomUUID?.() || `app-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     setStep("personal");
     setDocs({});
+    setPassportRenewal(null);
+    setPassportUpdates({ email: false, whatsapp: false });
     setForm({ ...EMPTY_FORM, nationality: initialNationality });
     setSitInfo({ transferStudent: false, hasTcId: false, hasBlueCard: false });
     setExtracted(new Set());
@@ -658,7 +663,9 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
       if (!data) throw new Error(t("studentIntake.noFields"));
 
       if (data.passportExpired === true) {
-        setAiError(t("apply.passportExpired", { date: String(data.passportExpiry ?? "") }));
+        setAiError(isTurkish
+          ? "Bu pasaportun süresi dolmuş. Başvurunu gönderebilir ve güncel pasaportu daha sonra yükleyebilirsin."
+          : "This passport has expired. You can submit the application now and upload a current passport later.");
         mergeAiData(data);
         setStep("review");
         return;
@@ -791,6 +798,9 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
+          applicationSubmissionKey: applicationSessionRef.current,
+          passportRenewalEmail: passportUpdates.email,
+          passportRenewalWhatsApp: passportUpdates.whatsapp,
           transferStudent: sitInfo.transferStudent,
           hasTcId: sitInfo.hasTcId,
           hasBlueCard: sitInfo.hasBlueCard,
@@ -832,7 +842,11 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
         return;
       }
 
-      setReviewPending(applicationReviewPending(await resp.json()));
+      const outcome = await resp.json();
+      setReviewPending(applicationReviewPending(outcome));
+      if (outcome.passportRenewal && Number.isInteger(outcome.applicationId)) {
+        setPassportRenewal({ applicationId: outcome.applicationId, reason: outcome.passportRenewal });
+      }
       setStep("success");
     } catch (error) {
       toast(studentPortal ? applicationCreationErrorToast(error, t('apply.failedToSubmit')) : { title: t("apply.failedToSubmit"), variant: "destructive" });
@@ -1101,8 +1115,14 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
                 {studentPortal ? translateUi(uiLanguage, 'Your application has been submitted for review.') : t("apply.appSubmittedDesc")}
               </p>
             </div>
+            {passportRenewal && <div role="status" className="w-full rounded-xl border bg-muted/40 p-4 text-left">
+              <p className="font-semibold">{isTurkish ? "Başvuru numarası" : "Application number"} #{passportRenewal.applicationId}</p>
+              <p className="text-sm text-muted-foreground">{passportRenewal.reason === "expired"
+                ? isTurkish ? "Üniversiteye iletim için güncel pasaport bekleniyor." : "We need a current passport before sending the application to the university."
+                : isTurkish ? "Pasaport bilgilerini ekibimiz kontrol edecek." : "Our team will check your passport details."}</p>
+            </div>}
             {reviewPending && <ApplicationReviewNotice/>}
-            {!studentPortal && <div className="bg-primary/5 border border-primary/20 rounded-xl p-4 w-full text-left">
+            {!studentPortal && !passportRenewal && <div className="bg-primary/5 border border-primary/20 rounded-xl p-4 w-full text-left">
               <p className="text-sm font-semibold text-foreground mb-2">{t("apply.whatHappensNext")}</p>
               <ul className="text-xs text-muted-foreground space-y-1.5">
                 <li className="flex items-start gap-2"><span className="text-primary font-bold mt-0.5">1.</span> {t("apply.step1")}</li>
@@ -1389,6 +1409,17 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
               <p className="text-muted-foreground">{program.name} — {program.universityName}</p>
             </div>
 
+            {!studentPortal && <fieldset className="grid gap-2 rounded-xl border p-3 text-sm">
+              <legend className="px-1 font-medium">{isTurkish ? "Pasaport bildirimi" : "Passport updates"}</legend>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={passportUpdates.email} onChange={e => setPassportUpdates(current => ({ ...current, email: e.target.checked }))} />
+                {isTurkish ? "Pasaportumla ilgili e-posta almak istiyorum." : "Email me if my passport needs attention."}
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={passportUpdates.whatsapp} onChange={e => setPassportUpdates(current => ({ ...current, whatsapp: e.target.checked }))} />
+                {isTurkish ? "Pasaportumla ilgili WhatsApp mesajı almak istiyorum." : "Message me on WhatsApp if my passport needs attention."}
+              </label>
+            </fieldset>}
             <div className="flex gap-3">
               <Button onClick={() => setStep("documents")} variant="outline" className="rounded-xl">
                 {t("common.back")}

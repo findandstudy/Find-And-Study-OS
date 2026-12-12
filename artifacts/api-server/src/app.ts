@@ -204,6 +204,7 @@ const LARGE_BODY_PATHS = [
   "/api/universities/bulk",
   "/api/programs/bulk",
   "/api/public/apply",
+  "/api/public/passport-renewal",
   "/api/public/ai/extract-document",
   "/api/public/embed",
   "/api/ai/extract-document",

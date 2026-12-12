@@ -30,6 +30,7 @@ import { findActiveCampaign, applyCampaignToFees } from "../lib/campaigns";
 import { parsePaginationParams, buildPageMeta } from "@workspace/pagination";
 import { getCurrentSeason } from "../lib/season";
 import { maybeEnqueuePortalSubmission } from "../lib/portalAutoTrigger.js";
+import { syncPassportRenewalTask } from "../lib/passportRenewal";
 import { maybeFanOutSitStudentForApplication } from "./portalAutomation.js";
 import { enqueuePortalSubmissions } from "../lib/portalManualEnqueue.js";
 import { getDocLabel } from "../lib/docNaming";
@@ -1958,6 +1959,7 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
         const [updatedApp] = await tx.update(applicationsTable).set(updates).where(and(...conditions)).returning();
         if (!updatedApp) return null;
         const newAssignedToId = typeof updatedApp.assignedToId === "number" ? updatedApp.assignedToId : null;
+        if (appAssignmentChanged) await syncPassportRenewalTask(tx, updatedApp.id, newAssignedToId);
         if (appAssignmentChanged && (canCascadeAssignment || newAssignedToId !== null)) {
           await cascadeApplicationAssignment({
             applicationId: updatedApp.id,
@@ -2274,6 +2276,7 @@ router.post("/applications/bulk-action", requireAuth, requireRole(...STAFF_ROLES
         .where(and(selectionScope, isAdmin ? undefined : eq(applicationsTable.assignedToId, user.id)))
         .returning({ id: applicationsTable.id, studentId: applicationsTable.studentId });
       if (!affectedApps.length) return 0;
+      for (const app of affectedApps) await syncPassportRenewalTask(tx, app.id, newAssignedToId);
       const firstByStudent = new Map<number, number>();
       for (const app of affectedApps) if (!firstByStudent.has(app.studentId)) firstByStudent.set(app.studentId, app.id);
       for (const [studentId, applicationId] of firstByStudent) {
