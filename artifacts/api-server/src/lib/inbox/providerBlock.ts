@@ -1,5 +1,28 @@
 import { META_API_VERSION } from "./channels/meta-shared";
 
+export type WhatsAppBlockConfirmation = { blocked: boolean; confirmedAt: string };
+
+export function latestWhatsAppBlockConfirmation(
+  attempts: ReadonlyArray<{ changes: string | null; createdAt: Date }>,
+  channelAccountId: number,
+  externalContactId: number,
+): WhatsAppBlockConfirmation | null {
+  for (const attempt of attempts) {
+    if (!attempt.changes || attempt.changes.length > 1024) continue;
+    try {
+      const result = JSON.parse(attempt.changes);
+      if (result?.channelAccountId !== channelAccountId || result?.externalContactId !== externalContactId) continue;
+      if (result.confirmed === true && result.reason === "PROVIDER_CONFIRMED" && typeof result.blocked === "boolean") {
+        return { blocked: result.blocked, confirmedAt: attempt.createdAt.toISOString() };
+      }
+      if (result.reason === "PROVIDER_RESULT_UNKNOWN" || result.reason === "PROVIDER_NOT_CONFIRMED") return null;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
 /** No simulation, account fallback, or implicit switch from native to local blocking. */
 export async function changeWhatsAppProviderBlock(input: {
   liveEnabled: boolean;

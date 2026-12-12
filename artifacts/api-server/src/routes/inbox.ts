@@ -54,7 +54,7 @@ import { dispatchNotification } from "../lib/notificationDispatcher";
 import { sendEmail } from "../lib/email";
 import { safeOutboundRequest } from "../lib/safeOutboundRequest";
 import { resolveOutboundConfig, parseAccountConfig } from "../lib/inbox/channelAccountConfig";
-import { changeWhatsAppProviderBlock } from "../lib/inbox/providerBlock";
+import { changeWhatsAppProviderBlock, latestWhatsAppBlockConfirmation } from "../lib/inbox/providerBlock";
 import { parseInboxAccountFilter } from "../lib/inbox/accountFilter";
 import { decryptConfig } from "../lib/encryption";
 import { sendViaZernio, getZernioApiKey, resolveZernioAccount, sendZernioTemplate } from "../lib/inbox/zernioSend";
@@ -1776,6 +1776,16 @@ router.get(
     }
 
     const aiSummary = readAiSummary(conv.metadata);
+    const providerBlock = !sandboxSetup && conv.channel === "whatsapp" && channelAccount && externalContact
+      && (channelAccount.provider === "direct" || channelAccount.provider === "zernio")
+      ? latestWhatsAppBlockConfirmation(
+        await db.select({ changes: auditLogsTable.changes, createdAt: auditLogsTable.createdAt }).from(auditLogsTable)
+          .where(and(eq(auditLogsTable.resource, "conversation"), eq(auditLogsTable.resourceId, id), eq(auditLogsTable.action, "provider_block_result")))
+          .orderBy(desc(auditLogsTable.id)).limit(20),
+        channelAccount.id,
+        externalContact.id,
+      )
+      : null;
 
     res.json({
       conversation: {
@@ -1792,6 +1802,7 @@ router.get(
       agent: agent ?? null,
       stage,
       aiSummary,
+      providerBlock,
       ...(workPipeline.linked ? { workPipeline } : {}),
     });
   },
@@ -2280,9 +2291,14 @@ router.patch(
       zernioAccountId: account.externalAccountId ?? undefined, zernioApiKey,
       recipient: contact.externalId, blocked: parsed.data.blocked,
     });
-    await logAudit(req.user!.id, "provider_block_result", "conversation", id, { blocked: parsed.data.blocked, channelAccountId: account.id, ...result }, req.ip);
+    const confirmedAt = new Date().toISOString();
+    await logAudit(req.user!.id, "provider_block_result", "conversation", id, {
+      blocked: parsed.data.blocked, channelAccountId: account.id, externalContactId: contact.id, ...result,
+    }, req.ip);
     res.setHeader("Cache-Control", "private, no-store");
-    res.status(result.confirmed ? 200 : 409).json(result.confirmed ? result : { ...result, error: result.reason });
+    res.status(result.confirmed ? 200 : 409).json(result.confirmed
+      ? { ...result, confirmation: { blocked: parsed.data.blocked, confirmedAt } }
+      : { ...result, error: result.reason });
   },
 );
 

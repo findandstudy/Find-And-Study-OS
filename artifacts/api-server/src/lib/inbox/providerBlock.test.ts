@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changeWhatsAppProviderBlock } from "./providerBlock";
+import { changeWhatsAppProviderBlock, latestWhatsAppBlockConfirmation } from "./providerBlock";
 
 const input = { liveEnabled: true, channel: "whatsapp", provider: "direct", active: true, phoneNumberId: "123456", accessToken: "test-only", recipient: "905551234567", blocked: true };
 const receipt = (key = "added_users", recipient = input.recipient) => ({ messaging_product: "whatsapp", block_users: { [key]: [{ input: `+${recipient}`, wa_id: recipient }] } });
@@ -62,4 +62,25 @@ test("Zernio per-user failure, conflicting receipt and wrong recipient never cou
     const result = await changeWhatsAppProviderBlock({ ...input, provider: "zernio", zernioAccountId: "account-7", zernioApiKey: "test-only" }, (async () => Response.json(body)) as typeof fetch);
     assert.equal(result.confirmed, false);
   }
+});
+
+
+test("the displayed WhatsApp block uses the exact confirmed account and contact", () => {
+  const createdAt = new Date("2026-12-13T10:15:00.000Z");
+  const confirmation = (channelAccountId: number, externalContactId: number, values = {}) => ({
+    createdAt,
+    changes: JSON.stringify({
+      confirmed: true, reason: "PROVIDER_CONFIRMED", blocked: true, channelAccountId, externalContactId, ...values,
+    }),
+  });
+  const earlier = confirmation(4, 15);
+  const unrelated = [confirmation(4, 16), confirmation(7, 15)];
+  assert.equal(latestWhatsAppBlockConfirmation(unrelated, 4, 15), null);
+  assert.deepEqual(latestWhatsAppBlockConfirmation([...unrelated, earlier], 4, 15), {
+    blocked: true, confirmedAt: createdAt.toISOString(),
+  });
+  assert.equal(latestWhatsAppBlockConfirmation([
+    confirmation(4, 15, { confirmed: false, reason: "PROVIDER_RESULT_UNKNOWN" }), earlier,
+  ], 4, 15), null);
+  assert.equal(latestWhatsAppBlockConfirmation([confirmation(4, 15, { blocked: false }), earlier], 4, 15)?.blocked, false);
 });

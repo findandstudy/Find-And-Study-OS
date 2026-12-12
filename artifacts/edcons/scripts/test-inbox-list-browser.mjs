@@ -170,7 +170,10 @@ try {
   let savedDocument = null;
   let savedApplication = null;
   let failedSync = false;
-  const calls = { replies: [], extracts: [], apps: [], documentSaves: [], generalMessages: [] };
+  const calls = { replies: [], extracts: [], apps: [], documentSaves: [], generalMessages: [], providerBlocks: [], localBlocks: [] };
+  const testAccount = { id: 28, channel: "whatsapp", provider: "zernio", displayName: "Synthetic receiving line", isActive: true };
+  const ordinaryConversation = { ...row(9, "Ordinary test conversation"), channel: "whatsapp", channelAccountId: testAccount.id, channelAccount: testAccount };
+  let providerBlock = null;
   sandboxPage = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
   sandboxPage.on("pageerror", error => pageErrors.push(error.message));
   sandboxPage.on("console", message => { if (message.type() === "error") pageErrors.push(message.text()); });
@@ -226,7 +229,18 @@ try {
     } else if (pathname === "/api/inbox/conversations") {
       const search = url.searchParams.get("search");
       const matching = !search || messages.some(message => message.content.includes(search));
-      json = rows([row(9, "Ordinary test conversation"), ...(synced && matching ? [conversation()] : [])]);
+      json = rows([ordinaryConversation, ...(synced && matching ? [conversation()] : [])]);
+    } else if (pathname === "/api/inbox/conversations/9") {
+      json = { conversation: ordinaryConversation, externalContact: { id: 308, displayName: "Synthetic Contact", isBlocked: false },
+        withinWindow: true, messages: [], providerBlock };
+    } else if (pathname === "/api/inbox/conversations/9/provider-block") {
+      assert.equal(request.method(), "PATCH");
+      const payload = request.postDataJSON();
+      calls.providerBlocks.push(payload);
+      providerBlock = { blocked: payload.blocked, confirmedAt: new Date().toISOString() };
+      json = { confirmed: true, confirmation: providerBlock };
+    } else if (pathname.endsWith("/block") && request.method() === "PATCH") {
+      calls.localBlocks.push(pathname);
     } else if (pathname === thread) {
       json = {
         conversation: conversation(),
@@ -288,7 +302,7 @@ try {
     } else if (pathname === "/api/auth/me") {
       json = { id: 987654, firstName: "Test", lastName: "Admin", role: "super_admin", language: "en", isActive: true, emailVerified: true };
     } else if (pathname === "/api/inbox/filter-accounts") {
-      json = { accounts: [], staffInboxFeatures: {} };
+      json = { accounts: [testAccount], providerBlockEnabled: true, staffInboxFeatures: {} };
     } else if (pathname === "/api/settings/available-years") {
       json = { years: [2026] };
     } else if (pathname === "/api/notification-preferences") {
@@ -304,8 +318,24 @@ try {
   const sandboxRow = sandboxPage.getByTestId("inbox-conversation-item").filter({ hasText: "WhatsApp Sandbox" });
   await sandboxRow.waitFor();
   assert.equal(await sandboxRow.count(), 1);
-  await sandboxPage.getByText("Ordinary test conversation", { exact: true }).waitFor();
+  await sandboxPage.getByText("Ordinary test conversation", { exact: true }).click();
+  const blockOnWhatsApp = sandboxPage.getByRole("button", { name: "Block on WhatsApp", exact: true });
+  const unblockOnWhatsApp = sandboxPage.getByRole("button", { name: "Unblock on WhatsApp", exact: true });
+  sandboxPage.once("dialog", (dialog) => dialog.accept());
+  await blockOnWhatsApp.click();
+  await unblockOnWhatsApp.waitFor({ state: "visible" });
+  sandboxPage.once("dialog", (dialog) => dialog.accept());
+  await unblockOnWhatsApp.click();
+  await blockOnWhatsApp.waitFor({ state: "visible" });
+  assert.deepEqual(calls.providerBlocks, [
+    { blocked: true, confirm: "PROVIDER_BLOCK_CHANGE" },
+    { blocked: false, confirm: "PROVIDER_BLOCK_CHANGE" },
+  ]);
+  assert.deepEqual(calls.localBlocks, []);
+
   await sandboxRow.click();
+  await sandboxPage.getByTestId("button-toggle-whatsapp-block").waitFor({ state: "visible" });
+  assert.equal(await sandboxPage.getByTestId("button-toggle-whatsapp-block").isDisabled(), true);
   const sidebar = sandboxPage.getByTestId("lead-detail-sidebar").filter({ visible: true });
   // An unmatched test phone stays unlinked until staff chooses a record by name.
   await sandboxPage.getByTestId("lead-detail-sidebar-unmatched").waitFor();

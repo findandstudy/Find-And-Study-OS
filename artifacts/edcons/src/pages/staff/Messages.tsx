@@ -106,7 +106,10 @@ interface MessageAttachment {
   voiceNote?: boolean;
 }
 
-type InboxConversationDetailResponse = ApiInboxDetail & { workPipeline?: WorkConversationState };
+type InboxConversationDetailResponse = ApiInboxDetail & {
+  workPipeline?: WorkConversationState;
+  providerBlock?: { blocked: boolean; confirmedAt: string } | null;
+};
 
 const TRANSIENT_MEDIA_STATUSES = new Set([502, 503, 504]);
 const WHATSAPP_TEMPLATE_BODY_MAX_CHARACTERS = 1024;
@@ -1478,6 +1481,39 @@ function InboxTab() {
     }
   }
 
+  async function toggleWhatsAppBlock(blocked: boolean) {
+    if (!selectedId || detail?.conversation.id !== selectedId || !canBlockOnWhatsApp || blockingContact) return;
+    const id = selectedId;
+    const target = [receivingAccount?.displayName, ext?.displayName || ext?.phone].filter(Boolean).join(" · ");
+    if (!window.confirm(t("inboxActions.providerConfirm", { count: 1 }) + "\n\n" + target)) return;
+    setBlockingContact(true);
+    try {
+      const result = await customFetch<{ confirmed: boolean; confirmation?: NonNullable<InboxConversationDetailResponse["providerBlock"]> }>(
+        "/api/inbox/conversations/" + id + "/provider-block",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ blocked, confirm: "PROVIDER_BLOCK_CHANGE" }),
+        },
+      );
+      if (result.confirmed !== true || result.confirmation?.blocked !== blocked) {
+        throw new Error("WhatsApp did not confirm the block change");
+      }
+      if (selectedIdRef.current === id) {
+        setDetail(current => current?.conversation.id === id ? { ...current, providerBlock: result.confirmation } : current);
+        setPendingFiles([]);
+        setReply("");
+      }
+      toast({ title: blocked ? t("messagesPage.contactBlocked") : t("messagesPage.contactUnblocked"), description: t("inboxActions.providerScope") });
+      await fetchInbox();
+    } catch {
+      if (selectedIdRef.current === id) await fetchDetail(id);
+      toast({ title: t("messagesPage.contactBlockFailed"), description: t("inboxActions.failureHelp"), variant: "destructive" });
+    } finally {
+      setBlockingContact(false);
+    }
+  }
+
   async function uploadFileForInbox(file: File): Promise<{
     url: string;
     type: string;
@@ -2262,7 +2298,13 @@ function InboxTab() {
     !detail.withinWindow
   );
   const ext = detail?.externalContact;
-  const contactBlocked = Boolean((ext as any)?.isBlocked);
+  const receivingAccount = filterAccounts.find(account => account.id === conv?.channelAccountId);
+  const canBlockOnWhatsApp = providerBlockEnabled && conv?.channel === "whatsapp" && !isSandboxConversation
+    && Boolean(receivingAccount?.isActive)
+    && (conv.channelAccount?.provider === "direct" || conv.channelAccount?.provider === "zernio");
+  const providerContactBlocked = conv?.channel === "whatsapp" && detail?.providerBlock?.blocked === true;
+  const localContactBlocked = Boolean((ext as { isBlocked?: boolean } | null | undefined)?.isBlocked);
+  const contactBlocked = localContactBlocked || providerContactBlocked;
   composer.current = { selectedId, reply, pendingFiles, replyToMsg, blocked: contactBlocked, windowClosed: metaReplyWindowClosed };
   const linked = ext && (ext.leadId || ext.studentId || ext.agentId);
   // Student wins over lead (converted leads have both leadId and studentId set).
@@ -2926,19 +2968,39 @@ function InboxTab() {
                       <Bot className="w-3 h-3" /> {conv.botEnabled ? t("messagesPage.aiOn") : t("messagesPage.aiOff")}
                     </Button>
                   )}
-                  {conv.channel !== "internal" && ext && (
+                  {conv.channel === "whatsapp" && ext && (
+                    <span title={canBlockOnWhatsApp
+                      ? [t(providerContactBlocked ? "inboxActions.providerUnblock" : "inboxActions.providerBlock"), receivingAccount?.displayName].filter(Boolean).join(" · ")
+                      : t("inboxActions.providerDisabled")}>
+                      <Button
+                        size="sm"
+                        variant={providerContactBlocked ? "outline" : "destructive"}
+                        onClick={() => void toggleWhatsAppBlock(!providerContactBlocked)}
+                        disabled={blockingContact || !canBlockOnWhatsApp}
+                        className="h-7 text-xs gap-1"
+                        data-testid="button-toggle-whatsapp-block"
+                        aria-label={t(providerContactBlocked ? "inboxActions.providerUnblock" : "inboxActions.providerBlock")}
+                      >
+                        {blockingContact ? <Loader2 className="w-3 h-3 animate-spin" /> : providerContactBlocked ? <ShieldCheck className="w-3 h-3" /> : <Ban className="w-3 h-3" />}
+                        <span className="hidden min-[1800px]:inline">
+                          {t(providerContactBlocked ? "inboxActions.providerUnblock" : "inboxActions.providerBlock")}
+                        </span>
+                      </Button>
+                    </span>
+                  )}
+                  {conv.channel !== "whatsapp" && conv.channel !== "internal" && ext && (
                     <Button
                       size="sm"
-                      variant={contactBlocked ? "outline" : "destructive"}
-                      onClick={() => toggleContactBlock(!contactBlocked)}
+                      variant={localContactBlocked ? "outline" : "destructive"}
+                      onClick={() => void toggleContactBlock(!localContactBlocked)}
                       disabled={blockingContact}
                       className="h-7 text-xs gap-1"
                       title={t("inboxActions.localScope")}
                       data-testid="button-toggle-contact-block"
                     >
-                      {blockingContact ? <Loader2 className="w-3 h-3 animate-spin" /> : contactBlocked ? <ShieldCheck className="w-3 h-3" /> : <Ban className="w-3 h-3" />}
+                      {blockingContact ? <Loader2 className="w-3 h-3 animate-spin" /> : localContactBlocked ? <ShieldCheck className="w-3 h-3" /> : <Ban className="w-3 h-3" />}
                       <span className="hidden min-[1800px]:inline">
-                        {contactBlocked ? t("messagesPage.unblock") : t("inboxActions.localBlock")}
+                        {localContactBlocked ? t("messagesPage.unblock") : t("inboxActions.localBlock")}
                       </span>
                     </Button>
                   )}
@@ -3008,10 +3070,15 @@ function InboxTab() {
               {contactBlocked && (
                 <div className="m-3 flex items-center gap-2 rounded-lg border border-red-300 bg-red-50 p-3 text-red-900">
                   <Ban className="h-4 w-4 shrink-0" />
-                  <p className="flex-1 text-xs">{t("messagesPage.blockedContactNotice")}</p>
-                  <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => toggleContactBlock(false)} disabled={blockingContact}>
-                    {t("messagesPage.unblock")}
-                  </Button>
+                  <p className="flex-1 text-xs">
+                    {providerContactBlocked && <span className="block">{t("messagesPage.contactBlocked")} · WhatsApp</span>}
+                    {localContactBlocked && <span className="block">{t("messagesPage.blockedContactNotice")}</span>}
+                  </p>
+                  {localContactBlocked && (
+                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => void toggleContactBlock(false)} disabled={blockingContact}>
+                      {t("messagesPage.unblock")}
+                    </Button>
+                  )}
                 </div>
               )}
 
