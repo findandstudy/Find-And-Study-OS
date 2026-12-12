@@ -37,7 +37,7 @@ interface LeadDetailSidebarProps {
   documentLevel?: string | null;
   onDocumentLevelChange?: (level: string) => void;
   onOpenMatchDialog?: () => void;
-  onSummarize: () => void;
+  onSummarize?: () => void;
   isSummarizing: boolean;
   onUpdated?: () => void;
   onSendApplicationDocument?: (document: {
@@ -774,13 +774,13 @@ export function LeadDetailSidebar({
         )}
 
         {/* AI Summary */}
-        <AiSummaryCard
+        {onSummarize && <AiSummaryCard
           summary={detail.aiSummary ?? null}
           hasLink={true}
           hasMessages={(detail.messages?.length ?? 0) > 0}
           isSummarizing={isSummarizing}
           onSummarize={onSummarize}
-        />
+        />}
 
         {/* Contact / identity info */}
         {editable ? (

@@ -1,0 +1,217 @@
+import { createHash } from "node:crypto";
+import type { Request, RequestHandler } from "express";
+import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { conversationsTable, db, documentsTable, externalContactsTable, integrationsTable, messagesTable } from "@workspace/db";
+import { ObjectStorageService } from "../objectStorage";
+import { ensureAttachmentFilenameExtension } from "../inboxAttachmentMetadata";
+import { z } from "zod";
+import { decryptString, encryptString } from "../encryption";
+import {
+  parseStoredZernioSandboxConfig, readScopedZernioSandboxChat, readStoredZernioSandboxMedia,
+  ZernioSandboxError, ZERNIO_SANDBOX_KEY, ZERNIO_SANDBOX_STAGING_ORIGIN, zernioSandboxAllowed,
+} from "./zernioWhatsAppSandbox";
+
+const storage = new ObjectStorageService();
+const settingsCondition = eq(integrationsTable.key, ZERNIO_SANDBOX_KEY);
+export const ordinaryInboxConversation = sql`${conversationsTable.metadata}->>'sandboxSetupId' IS NULL`;
+const sandboxMetadata = z.object({ sandboxSetupId: z.string().uuid() });
+const mediaReference = z.object({
+  accountId: z.string().min(1).max(160),
+  mediaId: z.string().regex(/^[A-Za-z0-9_-]{1,160}$/),
+});
+const storedAttachment = z.object({
+  id: z.string().regex(/^[a-f0-9]{64}$/),
+  name: z.string().nullable(),
+  mimeType: z.string().nullable(),
+  type: z.enum(["file", "image"]),
+  encryptedMedia: z.string().min(1),
+});
+const storedAttachments = z.object({ attachments: z.array(storedAttachment).max(32) });
+type StoredAttachment = z.infer<typeof storedAttachment>;
+
+export function sandboxInboxSetupId(metadata: unknown) {
+  const parsed = sandboxMetadata.safeParse(metadata);
+  return parsed.success ? parsed.data.sandboxSetupId : null;
+}
+
+export function canManageZernioSandbox(req: Request): boolean {
+  return req.user?.isActive === true && req.user.role === "super_admin"
+    && !req.apiTokenAuth && zernioSandboxAllowed();
+}
+
+export async function getSandboxInboxSettings() {
+  const [row] = await db.select({ config: integrationsTable.config }).from(integrationsTable).where(settingsCondition);
+  return parseStoredZernioSandboxConfig(row?.config);
+}
+
+type ScopedSnapshot = Awaited<ReturnType<typeof readScopedZernioSandboxChat>>;
+type Settings = NonNullable<Awaited<ReturnType<typeof getSandboxInboxSettings>>>;
+
+export async function importSandboxInbox(settings: Settings, snapshot: ScopedSnapshot, actorId: number) {
+  const contactKey = "zernio-sandbox:" + settings.setupId;
+  if (!zernioSandboxAllowed() || snapshot.connection.status !== "active" || !snapshot.chat) {
+    return null;
+  }
+  const chat = snapshot.chat;
+  return db.transaction(async tx => {
+    // A credential replacement can happen while the provider responds.
+    // Serialize imports and recheck that the same setup is active before any write.
+    const [integration] = await tx.select({ config: integrationsTable.config }).from(integrationsTable)
+      .where(settingsCondition).for("update");
+    if (parseStoredZernioSandboxConfig(integration?.config)?.setupId !== settings.setupId) {
+      throw new ZernioSandboxError("sandbox_setup_required", 409);
+    }
+    await tx.insert(externalContactsTable).values({
+      channel: "whatsapp", externalId: contactKey, displayName: "WhatsApp Sandbox",
+      metadata: { sandboxSetupId: settings.setupId },
+    }).onConflictDoNothing({ target: [externalContactsTable.channel, externalContactsTable.externalId] });
+    const [contact] = await tx.select({ id: externalContactsTable.id }).from(externalContactsTable)
+      .where(and(eq(externalContactsTable.channel, "whatsapp"), eq(externalContactsTable.externalId, contactKey)));
+    if (!contact) throw new Error("Sandbox inbox contact could not be opened");
+    const [existing] = await tx.select().from(conversationsTable).where(and(
+      eq(conversationsTable.externalContactId, contact.id), eq(conversationsTable.externalThreadId, contactKey),
+    )).limit(1);
+    const [created] = existing ? [] : await tx.insert(conversationsTable).values({
+      type: "external", channel: "whatsapp", title: "WhatsApp Sandbox",
+      createdById: actorId, assignedToId: actorId, externalContactId: contact.id, externalThreadId: contactKey,
+      unmatched: true, readReceiptsEnabled: false,
+      metadata: { sandboxSetupId: settings.setupId },
+    }).returning();
+    const conversation = existing ?? created;
+    if (!conversation || sandboxInboxSetupId(conversation.metadata) !== settings.setupId) {
+      throw new Error("Sandbox inbox conversation does not match the active setup");
+    }
+
+    let lastMessageAt = conversation.lastMessageAt;
+    let lastInboundAt = conversation.lastInboundAt;
+    let lastMessagePreview = conversation.lastMessagePreview;
+    let changed = false;
+    for (const row of chat.messages) {
+      const externalMessageId = "zernio-sandbox:" + createHash("sha256")
+        .update(JSON.stringify([settings.setupId, chat.id, row.id])).digest("hex");
+      const incoming = row.direction === "incoming";
+      const sentAt = new Date(row.sentAt);
+      const [prior] = await tx.select({ id: messagesTable.id, metadata: messagesTable.metadata }).from(messagesTable)
+        .where(and(eq(messagesTable.channel, "whatsapp"), eq(messagesTable.externalMessageId, externalMessageId)));
+      const existingMetadata = storedAttachments.safeParse(prior?.metadata);
+      const attachments = existingMetadata.success ? [...existingMetadata.data.attachments] : [];
+      const documentCount = attachments.length;
+      for (const doc of row.documents) {
+        if (attachments.length >= 32 || attachments.some(previous => previous.id === doc.id)) continue;
+        attachments.push({
+          id: doc.id, name: doc.name, mimeType: doc.mimeType, type: doc.kind,
+          encryptedMedia: encryptString(JSON.stringify({ accountId: snapshot.sender.accountId, mediaId: doc.mediaId })),
+        });
+      }
+      if (prior) {
+        if (attachments.length > documentCount) {
+          await tx.update(messagesTable).set({ metadata: { attachments } })
+            .where(and(eq(messagesTable.id, prior.id), eq(messagesTable.conversationId, conversation.id)));
+          changed = true;
+        }
+        continue;
+      }
+      await tx.insert(messagesTable).values({
+        conversationId: conversation.id, content: row.text ?? "", channel: "whatsapp",
+        direction: incoming ? "inbound" : "outbound", status: incoming ? "received" : "sent",
+        externalMessageId, sentAt, createdAt: sentAt, metadata: { attachments },
+      }).onConflictDoNothing({ target: [messagesTable.channel, messagesTable.externalMessageId] });
+      if (!lastMessageAt || sentAt >= lastMessageAt) {
+        lastMessageAt = sentAt;
+        lastMessagePreview = (row.text?.trim() || attachments[0]?.name || "").slice(0, 200);
+      }
+      if (incoming && (!lastInboundAt || sentAt > lastInboundAt)) lastInboundAt = sentAt;
+      changed = true;
+    }
+    if (!changed) return { id: conversation.id, revision: conversation.updatedAt.toISOString() };
+    const [updated] = await tx.update(conversationsTable).set({ lastMessageAt, lastInboundAt, lastMessagePreview })
+      .where(eq(conversationsTable.id, conversation.id))
+      .returning({ updatedAt: conversationsTable.updatedAt });
+    return { id: conversation.id, revision: updated.updatedAt.toISOString() };
+  });
+}
+
+export function presentSandboxInboxAttachments(messageId: number, metadata: unknown) {
+  const parsed = storedAttachments.safeParse(metadata);
+  return {
+    attachments: parsed.success
+      ? parsed.data.attachments.map(({ name, mimeType, type }, index) => ({
+        name, mimeType, type, url: `/api/inbox/media/${messageId}/${index}`,
+      }))
+      : [],
+  };
+}
+
+export function sandboxInboxAttachment(metadata: unknown, index: number): StoredAttachment | undefined {
+  const parsed = storedAttachments.safeParse(metadata);
+  return parsed.success ? parsed.data.attachments[index] : undefined;
+}
+
+export async function loadSandboxInboxMedia(setupId: string, attachment: StoredAttachment, messageId: number, index: number) {
+  // A lead or student document already saved from the message can outlive the provider link.
+  const [saved] = await db.select({ key: documentsTable.fileKey, mimeType: documentsTable.mimeType })
+    .from(documentsTable).where(and(
+      or(
+        and(eq(documentsTable.sourceMessageId, messageId), eq(documentsTable.sourceAttachmentId, messageId + ":" + index)),
+        and(eq(documentsTable.source, "whatsapp_sandbox"), eq(documentsTable.sourceAttachmentId, "zernio-sandbox:" + attachment.id)),
+      ),
+      isNotNull(documentsTable.fileKey), isNull(documentsTable.deletedAt),
+    )).limit(1);
+  if (saved?.key) {
+    try {
+      const file = await storage.getObjectEntityFile(saved.key);
+      const [information] = await file.getMetadata();
+      if (Number(information.size) <= 25 * 1024 * 1024) {
+        const [bytes] = await file.download();
+        const mimeType = saved.mimeType || information.contentType || "application/octet-stream";
+        if (bytes.length > 0 && bytes.length <= 25 * 1024 * 1024) {
+          return { bytes, mimeType, name: ensureAttachmentFilenameExtension(attachment.name, mimeType) };
+        }
+      }
+    } catch {
+      // A missing stored object can still be recovered through the active verified provider.
+    }
+  }
+  const settings = await getSandboxInboxSettings();
+  if (settings?.setupId !== setupId || !zernioSandboxAllowed()) {
+    throw new ZernioSandboxError("sandbox_setup_required", 409);
+  }
+  let ref: z.infer<typeof mediaReference>;
+  try {
+    ref = mediaReference.parse(JSON.parse(decryptString(attachment.encryptedMedia)));
+  } catch {
+    throw new ZernioSandboxError("sandbox_attachment_missing", 404);
+  }
+  return readStoredZernioSandboxMedia(settings.apiKey, settings.phone, {
+    ...ref, name: attachment.name, mimeType: attachment.mimeType,
+  });
+}
+
+/** Keep the verified test conversation out of generic messaging and within its original admin scope. */
+export const guardSandboxInboxConversation: RequestHandler = async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (process.env.APP_BASE_URL !== ZERNIO_SANDBOX_STAGING_ORIGIN || !req.user
+    || !Number.isSafeInteger(id) || id <= 0) {
+    next();
+    return;
+  }
+  const [sandbox] = await db.select({ metadata: conversationsTable.metadata }).from(conversationsTable)
+    .where(and(eq(conversationsTable.id, id), sql`${conversationsTable.metadata}->>'sandboxSetupId' IS NOT NULL`));
+  if (!sandbox) { next(); return; }
+  if (!canManageZernioSandbox(req) || !req.baseUrl.startsWith("/api/inbox/conversations/")) {
+    res.status(404).json({ error: "Conversation not found" });
+    return;
+  }
+  if (!["GET", "HEAD"].includes(req.method) && req.get("origin") !== ZERNIO_SANDBOX_STAGING_ORIGIN) {
+    res.status(403).json({ error: "sandbox_origin_required" });
+    return;
+  }
+  const path = req.path;
+  if (path === "/lead-suggestion"
+    || (req.method === "POST" && ["/messages", "/templates", "/application-intake/execute", "/summarize"].includes(path))
+    || (req.method !== "GET" && (path === "/bot" || path === "/provider-block"))) {
+    res.status(403).json({ error: "sandbox_unavailable" });
+    return;
+  }
+  next();
+};

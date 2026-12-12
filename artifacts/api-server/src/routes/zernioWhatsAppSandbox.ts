@@ -12,10 +12,14 @@ import { validateStudentDocumentBuffer } from "../lib/fileUploadValidation";
 import { contentDispositionWithFilename } from "../lib/inboxAttachmentMetadata";
 import { ObjectStorageService } from "../lib/objectStorage";
 import {
-  activateZernioSandbox, parseStoredZernioSandboxConfig, readZernioSandbox, readZernioSandboxAttachment, readZernioSandboxChat, sandboxApiKey, sandboxPhone,
+  activateZernioSandbox, parseStoredZernioSandboxConfig, readZernioSandbox, readZernioSandboxAttachment, readZernioSandboxChat, readScopedZernioSandboxChat, sandboxApiKey, sandboxPhone,
   sendZernioSandboxChat, ZernioSandboxError,
-  ZERNIO_SANDBOX_KEY, ZERNIO_SANDBOX_STAGING_ORIGIN, zernioSandboxAllowed,
+  ZERNIO_SANDBOX_KEY, ZERNIO_SANDBOX_STAGING_ORIGIN,
 } from "../lib/inbox/zernioWhatsAppSandbox";
+
+import { canManageZernioSandbox, getSandboxInboxSettings, importSandboxInbox } from "../lib/inbox/zernioSandboxInbox";
+
+export { canManageZernioSandbox };
 
 const router: IRouter = Router();
 const condition = eq(integrationsTable.key, ZERNIO_SANDBOX_KEY);
@@ -41,11 +45,6 @@ const studentDocumentExtensions = new Map<string, ".pdf" | ".jpg" | ".png">([
   ["image/jpeg", ".jpg"],
   ["image/png", ".png"],
 ]);
-
-export function canManageZernioSandbox(req: Request): boolean {
-  return req.user?.isActive === true && req.user.role === "super_admin"
-    && !req.apiTokenAuth && zernioSandboxAllowed();
-}
 
 router.use(requireAuth, requireRole("super_admin"), (req, res, next) => {
   res.setHeader("Cache-Control", "private, no-store");
@@ -178,6 +177,26 @@ router.get("/chat", limitProviderRequests, async (_req, res) => {
   try {
     const chat = await readZernioSandboxChat(config.apiKey, config.phone);
     res.json({ configured: true, setupId: config.setupId, phoneEnding: config.phone.slice(-4), ...chat });
+  } catch (error) {
+    handleProviderError(res, error);
+  }
+});
+
+router.post("/chat/sync", limitProviderRequests, async (req, res) => {
+  const config = await getSandboxInboxSettings();
+  if (!config) {
+    res.json({ configured: false });
+    return;
+  }
+  try {
+    const snapshot = await readScopedZernioSandboxChat(config.apiKey, config.phone);
+    const inbox = await importSandboxInbox(config, snapshot, req.user!.id);
+    res.json({
+      configured: true, setupId: config.setupId, phoneEnding: config.phone.slice(-4),
+      ...snapshot.connection, senderNumber: snapshot.sender.phoneNumber,
+      inbox,
+      conversation: snapshot.chat ? { replyAllowed: snapshot.chat.replyAllowed } : null,
+    });
   } catch (error) {
     handleProviderError(res, error);
   }

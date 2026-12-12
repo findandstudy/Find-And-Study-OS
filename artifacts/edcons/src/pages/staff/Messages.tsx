@@ -1,7 +1,7 @@
 import { TemplateLibraryTools, TemplateRowSelection, useTemplateLibraryTools } from "@/components/TemplateLibraryTools";
 import { EmailAutomationManager } from "@/components/notifications/EmailAutomationManager";
 import { NotificationRulesManager } from "@/components/NotificationRulesManager";
-import { useZernioWhatsAppSandboxInbox, ZernioSandboxInboxRow, ZernioSandboxInboxThread } from "@/components/inbox/ZernioWhatsAppSandboxInbox";
+import { useZernioWhatsAppSandboxInbox, ZernioSandboxInboxRow, ZernioSandboxInboxStarter, ZernioSandboxReply } from "@/components/inbox/ZernioWhatsAppSandboxInbox";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { WorkPipelineInboxSidebar, type WorkConversationState } from "@/components/inbox/WorkPipelineInboxSidebar";
 import { whilePageVisible } from "@/lib/visibleSubscription";
@@ -10,7 +10,8 @@ import { useLocation } from "wouter";
 import { inboxListFilters } from "@/lib/inboxListFilters";
 import { runInboxBulkBlock } from "@/lib/inboxBulkBlock";
 import { uploadAndFinalizeObject } from "@/lib/finalizeObjectUpload";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useDebouncedValue } from "@/hooks/use-countries";
 import { useEntityViewTracker } from "@/hooks/use-entity-view-tracker";
 import {
   customFetch,
@@ -579,9 +580,18 @@ function InboxTab() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [sandboxSelectedBy, setSandboxSelectedBy] = useState<number | null>(null);
   const sandbox = useZernioWhatsAppSandboxInbox(user?.role === "super_admin" ? user.id : undefined);
-  const sandboxSelected = sandbox.available && sandboxSelectedBy !== null && sandboxSelectedBy === user?.id;
+  const sandboxConversationId = sandbox.inbox?.id;
+  const sandboxRevision = sandbox.inbox?.revision;
+  const sandboxSelected = sandbox.available && !sandboxConversationId && sandboxSelectedBy !== null && sandboxSelectedBy === user?.id;
+  useEffect(() => {
+    if (sandboxConversationId && sandboxSelectedBy !== null && sandboxSelectedBy === user?.id) {
+      setSelectedId(sandboxConversationId);
+      setSandboxSelectedBy(null);
+    }
+  }, [sandboxConversationId, sandboxSelectedBy, user?.id]);
   const hasSelectedConversation = selectedId !== null || sandboxSelected;
   const [detail, setDetail] = useState<InboxConversationDetailResponse | null>(null);
+  const isSandboxConversation = typeof detail?.conversation.metadata?.sandboxSetupId === "string";
   const staffAssist = useStaffInboxDetails(selectedId, staffInboxFeatures,
     String(staffAssistRefresh) + ":" + (staffInboxFeatures?.snooze ? detail?.messages.at(-1)?.id ?? "" : ""));
   const detailRequestSequenceRef = useRef(0);
@@ -606,6 +616,25 @@ function InboxTab() {
   const [forwardSearch, setForwardSearch] = useState("");
   const [forwardSending, setForwardSending] = useState(false);
   const [matchSuggestions, setMatchSuggestions] = useState<any | null>(null);
+  const [sandboxMatchSearch, setSandboxMatchSearch] = useState("");
+  const sandboxMatchQuery = useDebouncedValue(sandboxMatchSearch.trim());
+  const sandboxMatches = useQuery({
+    queryKey: ["sandbox-match-search", user?.id, sandboxMatchQuery],
+    enabled: matchOpen && isSandboxConversation && sandboxMatchQuery.length >= 2,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      type RecordRow = { id: number; firstName?: string; lastName?: string; email?: string; phone?: string; convertedStudentId?: number };
+      const params = new URLSearchParams({ search: sandboxMatchQuery, limit: "6" });
+      const [leads, students] = await Promise.all([
+        customFetch<{ data: RecordRow[] }>("/api/leads?" + params, { signal }),
+        customFetch<{ data: RecordRow[] }>("/api/students?" + params, { signal }),
+      ]);
+      return [
+        ...leads.data.filter(lead => !lead.convertedStudentId).map(lead => ({ ...lead, type: "lead" as const })),
+        ...students.data.map(student => ({ ...student, type: "student" as const })),
+      ];
+    },
+  });
   const [sidebarSheetOpen, setSidebarSheetOpen] = useState(false);
   const [createLeadOpen, setCreateLeadOpen] = useState(false);
   const [createLeadLoading, setCreateLeadLoading] = useState(false);
@@ -1062,6 +1091,11 @@ function InboxTab() {
   useEffect(() => { selectedIdRef.current = selectedId; }, [selectedId]);
   useEffect(() => { actorUserIdRef.current = user?.id ?? null; }, [user?.id]);
   useEffect(() => { fetchDetailRef.current = fetchDetail; }, [fetchDetail]);
+  useEffect(() => {
+    if (!sandboxConversationId || !sandboxRevision) return;
+    void fetchInboxRef.current();
+    if (selectedIdRef.current === sandboxConversationId) void fetchDetailRef.current(sandboxConversationId);
+  }, [sandboxConversationId, sandboxRevision]);
 
   useEffect(() => {
     if (emojiPaletteFor === null) return;
@@ -1198,6 +1232,12 @@ function InboxTab() {
 
   async function loadSuggestions() {
     if (!selectedId) return;
+    if (isSandboxConversation) {
+      setSandboxMatchSearch("");
+      setMatchSuggestions(null);
+      setMatchOpen(true);
+      return;
+    }
     try {
       const r = await customFetch(`/api/inbox/conversations/${selectedId}/match-suggestions`);
       setMatchSuggestions(r);
@@ -1291,6 +1331,7 @@ function InboxTab() {
     setCreateLeadDuplicate(null);
     setCreateLeadOpen(true);
     setMatchOpen(false);
+    if (isSandboxConversation) return;
     setCreateLeadLoading(true);
     try {
       const r: any = await customFetch(`/api/inbox/conversations/${selectedId}/lead-suggestion`);
@@ -2209,8 +2250,9 @@ function InboxTab() {
 
   // Safe non-null assertion: `conv` is only read inside the `!detail ? loader : (...)` JSX branch below.
   const conv = detail?.conversation!;
+
   const activeLineBrand = whatsappLineBrand(conv?.channel, conv?.channelAccount);
-  const externalAutoReplyAvailable = isExternalAutoReplyAvailable(
+  const externalAutoReplyAvailable = !isSandboxConversation && isExternalAutoReplyAvailable(
     conv?.channel,
     conv?.channelAccount,
   );
@@ -2245,9 +2287,9 @@ function InboxTab() {
   const sandboxMatchesSearch = !sandboxSearch || [
     "WhatsApp Sandbox", sandbox.title,
     ...(sandbox.chat?.configured ? [sandbox.chat.senderNumber, sandbox.chat.phoneEnding] : []),
-    ...(sandbox.conversation?.messages.map(message => message.text ?? "") ?? []),
+
   ].some(value => value.toLocaleLowerCase().includes(sandboxSearch));
-  const showSandboxRow = sandbox.available && !showSnoozed && !selectMode
+  const showSandboxRow = sandbox.available && !sandboxConversationId && !showSnoozed && !selectMode
     && (tab === "all" || tab === "open") && (channel === "all" || channel === "whatsapp")
     && assignedStaffId === null && !filterAccountId && sandboxMatchesSearch;
 
@@ -2788,7 +2830,7 @@ function InboxTab() {
 
         <div className={`flex-1 min-w-0 flex flex-col h-full min-h-0 overflow-hidden ${hasSelectedConversation ? "" : "hidden lg:flex lg:items-center lg:justify-center"}`}>
           {sandboxSelected ? (
-            <ZernioSandboxInboxThread sandbox={sandbox} onBack={() => setSandboxSelectedBy(null)} />
+            <ZernioSandboxInboxStarter sandbox={sandbox} onBack={() => setSandboxSelectedBy(null)} />
           ) : !selectedId ? (
             <div className="text-center text-muted-foreground">
               <InboxIcon className="w-16 h-16 mx-auto mb-3 opacity-20" />
@@ -2804,7 +2846,7 @@ function InboxTab() {
                 </Button>
                 <div className="flex-1 basis-[18rem] min-w-0">
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <p className="font-semibold text-sm truncate">{ext?.displayName || conv.title || translateUi(uiLanguage, "(unknown)")}</p>
+                    <p className="font-semibold text-sm truncate">{isSandboxConversation ? sandbox.title : ext?.displayName || conv.title || translateUi(uiLanguage, "(unknown)")}</p>
                     <Badge variant="secondary" className={`text-[10px] ${channelColor[conv.channel] || ""}`}>{conv.channel}</Badge>
                     {activeLineBrand && (
                       <Badge
@@ -2973,7 +3015,7 @@ function InboxTab() {
                 </div>
               )}
 
-              {(conv.channel === "whatsapp" || conv.channel === "messenger" || conv.channel === "instagram") && !detail.withinWindow && (
+              {!isSandboxConversation && (conv.channel === "whatsapp" || conv.channel === "messenger" || conv.channel === "instagram") && !detail.withinWindow && (
                 <div className="m-3 p-3 rounded-lg border border-orange-300 bg-orange-50 flex items-center gap-2">
                   <Clock className="w-4 h-4 text-orange-700" />
                   <p className="text-xs text-orange-900 flex-1">
@@ -2987,10 +3029,10 @@ function InboxTab() {
 
               <div
                 className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
-                onDragEnter={handleChatDragEnter}
-                onDragOver={handleChatDragOver}
-                onDragLeave={handleChatDragLeave}
-                onDrop={handleChatDrop}
+                onDragEnter={isSandboxConversation ? undefined : handleChatDragEnter}
+                onDragOver={isSandboxConversation ? undefined : handleChatDragOver}
+                onDragLeave={isSandboxConversation ? undefined : handleChatDragLeave}
+                onDrop={isSandboxConversation ? undefined : handleChatDrop}
               >
               {isDragging && (
                 <div className="absolute inset-0 z-20 flex items-center justify-center bg-primary/10 border-2 border-dashed border-primary rounded-lg pointer-events-none">
@@ -3031,7 +3073,7 @@ function InboxTab() {
                       </div>
                     )}
                     <div className={`relative flex group ${out ? "justify-end" : "justify-start"}`}>
-                      {/* Hover action buttons — reply + react */}
+                      {!isSandboxConversation && (
                       <div className={`flex items-center gap-0.5 self-center flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity ${out ? "order-first mr-1.5" : "order-last ml-1.5"}`}>
                         <Tooltip>
                           <TooltipTrigger asChild>
@@ -3104,6 +3146,7 @@ function InboxTab() {
                           )}
                         </div>
                       </div>
+                      )}
                       <div className="flex max-w-[min(82%,42rem)] flex-col">
                       <div className={`rounded-2xl px-3 py-2 text-sm ${out ? "bg-primary text-primary-foreground" : "bg-secondary"}`}>
                         {(m.metadata as any)?.forwarded && (
@@ -3346,7 +3389,9 @@ function InboxTab() {
               <ChatNoteTaskTabs
                 activeTab={composeTab}
                 onTabChange={setComposeTab}
-                chatSlot={
+                chatSlot={isSandboxConversation ? (
+                  <ZernioSandboxReply key={conv.id} sandbox={sandbox} conversationId={conv.id} blocked={contactBlocked} />
+                ) : (
                   <div className="flex flex-col gap-2 p-2.5 sm:p-3">
                     {selectedId != null && selectedId === conv.id && staffAssist && (
                       <StaffInboxDraftTools key={selectedId} id={selectedId} details={staffAssist} reply={reply}
@@ -3541,7 +3586,7 @@ function InboxTab() {
                       )}
                     </div>
                   </div>
-                }
+                )}
                 noteDraft={noteDraft}
                 onNoteDraftChange={setNoteDraft}
                 onSubmitNote={handleSubmitNote}
@@ -3563,7 +3608,7 @@ function InboxTab() {
             style={{ width: 238 }}
           >
             {urgencyPanel}
-            {detail.workPipeline?.linked ? <WorkPipelineInboxSidebar key={selectedId} state={detail.workPipeline} onUpdated={() => { if (selectedId) { void fetchDetail(selectedId); void fetchInbox(); } }} /> : <LeadDetailSidebar
+            {(!isSandboxConversation && detail.workPipeline?.linked) ? <WorkPipelineInboxSidebar key={selectedId} state={detail.workPipeline} onUpdated={() => { if (selectedId) { void fetchDetail(selectedId); void fetchInbox(); } }} /> : <LeadDetailSidebar
               detail={detail}
               staffAssistDetails={staffAssist}
               conversationId={selectedId}
@@ -3575,11 +3620,11 @@ function InboxTab() {
               }
               onDocumentLevelChange={rememberAssignDocLevel}
               onOpenMatchDialog={loadSuggestions}
-              onSummarize={handleSummarize}
+              onSummarize={isSandboxConversation ? undefined : handleSummarize}
               isSummarizing={summarizeMutation.isPending}
               onUpdated={() => { if (selectedId) fetchDetail(selectedId); }}
               onSendApplicationDocument={sendApplicationDocument}
-              applicationDocumentSendingDisabled={metaReplyWindowClosed || sending || uploading}
+              applicationDocumentSendingDisabled={isSandboxConversation || metaReplyWindowClosed || sending || uploading}
             />}
           </div>
         )}
@@ -3596,7 +3641,7 @@ function InboxTab() {
             </SheetHeader>
             <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
               {urgencyPanel}
-              {detail.workPipeline?.linked ? <WorkPipelineInboxSidebar key={selectedId} state={detail.workPipeline} onUpdated={() => { if (selectedId) { void fetchDetail(selectedId); void fetchInbox(); } }} /> : <LeadDetailSidebar
+              {(!isSandboxConversation && detail.workPipeline?.linked) ? <WorkPipelineInboxSidebar key={selectedId} state={detail.workPipeline} onUpdated={() => { if (selectedId) { void fetchDetail(selectedId); void fetchInbox(); } }} /> : <LeadDetailSidebar
                 detail={detail}
                 staffAssistDetails={staffAssist}
                 conversationId={selectedId}
@@ -3608,11 +3653,11 @@ function InboxTab() {
                 }
                 onDocumentLevelChange={rememberAssignDocLevel}
                 onOpenMatchDialog={() => { setSidebarSheetOpen(false); loadSuggestions(); }}
-                onSummarize={handleSummarize}
+                onSummarize={isSandboxConversation ? undefined : handleSummarize}
                 isSummarizing={summarizeMutation.isPending}
                 onUpdated={() => { if (selectedId) fetchDetail(selectedId); }}
                 onSendApplicationDocument={sendApplicationDocument}
-                applicationDocumentSendingDisabled={metaReplyWindowClosed || sending || uploading}
+                applicationDocumentSendingDisabled={isSandboxConversation || metaReplyWindowClosed || sending || uploading}
               />}
             </div>
           </SheetContent>
@@ -3726,7 +3771,21 @@ function InboxTab() {
             {matchSuggestions?.outcome === "none" && (
               <p className="text-xs text-muted-foreground bg-secondary p-2 rounded">{t("messagesPage.noMatchesCreateLead")}</p>
             )}
-            {(matchSuggestions?.candidates || []).map((c: any, i: number) => (
+            {isSandboxConversation && (
+              <>
+                <Input value={sandboxMatchSearch} maxLength={120} type="search"
+                  aria-label={t("messagesPage.newConvSearchPlaceholder")}
+                  placeholder={t("messagesPage.newConvSearchPlaceholder")}
+                  data-testid="sandbox-match-search"
+                  onChange={event => setSandboxMatchSearch(event.currentTarget.value)} />
+                {sandboxMatchQuery.length >= 2 && sandboxMatches.isFetching && <p role="status">{t("common.loading")}</p>}
+                {sandboxMatchQuery.length >= 2 && sandboxMatches.isError && <p role="alert">{t("common.error")}</p>}
+                {sandboxMatchQuery.length >= 2 && sandboxMatches.isSuccess && sandboxMatches.data.length === 0
+                  && <p className="text-sm text-muted-foreground">{t("common.noResults")}</p>}
+              </>
+            )}
+            {(isSandboxConversation ? sandboxMatchQuery.length >= 2 && sandboxMatchQuery === sandboxMatchSearch.trim()
+              ? sandboxMatches.data ?? [] : [] : matchSuggestions?.candidates ?? []).map((c: any, i: number) => (
               <div key={`${c.type}-${c.id}-${i}`} className="flex items-center justify-between p-2 border rounded-lg">
                 <div>
                   <p className="text-sm font-medium">{c.displayName || `${c.firstName || ""} ${c.lastName || ""}`.trim() || translateUi(uiLanguage, "(unnamed)")} <Badge variant="outline" className="text-[9px] ml-1">{c.type}</Badge></p>

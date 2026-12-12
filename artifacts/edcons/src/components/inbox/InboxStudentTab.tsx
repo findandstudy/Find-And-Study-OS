@@ -1,3 +1,4 @@
+import { useDocumentAiDisclosure } from "@/components/DocumentAiDisclosure";
 import { splitGpa } from "@workspace/api-zod/grades";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useEffect, useMemo, useRef } from "react";
@@ -324,6 +325,8 @@ export function InboxStudentTab({
   // ── Backend docs — pre-populate staging for persistence across reloads ───────
   const leadId = (detail as any).lead?.id as number | undefined;
   const studentId = (detail as any).student?.id as number | undefined;
+  const sandboxConversation = typeof detail.conversation?.metadata?.sandboxSetupId === "string";
+  const disclosure = useDocumentAiDisclosure(sandboxConversation && !studentId && Object.keys(staging).length > 0, staging);
   // Student wins: if both exist, fetch the student's documents (the canonical
   // record after lead→student conversion) instead of the lead's documents.
   const ownerKey = studentId ? `student:${studentId}` : leadId ? `lead:${leadId}` : null;
@@ -643,6 +646,7 @@ export function InboxStudentTab({
   }
 
   async function handleAnalyzeAndCreate() {
+    if (sandboxConversation && !disclosure.consent) return;
     if (docReqsLoading || docReqsError) {
       toast({
         title: t("inbox.studentTab.requiredDocs"),
@@ -680,7 +684,7 @@ export function InboxStudentTab({
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ docType }),
+            body: JSON.stringify({ docType, ...(sandboxConversation ? disclosure.consent : undefined) }),
           }
         )) as any;
         const data = (res?.extracted ?? {}) as Record<string, any>;
@@ -1200,7 +1204,8 @@ export function InboxStudentTab({
       </div>
 
       {/* AI button */}
-      <div className="px-3 py-3 border-t shrink-0">
+      <div className="px-3 py-3 border-t shrink-0 space-y-2">
+        {disclosure.disclosure}
         <Button
           className="w-full h-8 text-xs gap-1.5"
           onClick={() => {
@@ -1208,6 +1213,7 @@ export function InboxStudentTab({
           }}
           disabled={
             stagedCount === 0 ||
+            (sandboxConversation && !disclosure.accepted) ||
             extracting ||
             docReqsLoading ||
             docReqsError ||

@@ -293,9 +293,14 @@ async function readConversation(apiKey: string, accountId: string, phone: string
   };
 }
 
-export async function readZernioSandboxChat(apiKey: string, phone: string) {
+export async function readScopedZernioSandboxChat(apiKey: string, phone: string) {
   const { sender, connection } = await lookupSandbox(apiKey, phone);
   const chat = connection.status === "active" ? await readConversation(apiKey, sender.accountId, phone) : null;
+  return { sender, connection, chat };
+}
+
+export async function readZernioSandboxChat(apiKey: string, phone: string) {
+  const { sender, connection, chat } = await readScopedZernioSandboxChat(apiKey, phone);
   return {
     ...connection, senderNumber: sender.phoneNumber,
     conversation: chat ? {
@@ -314,10 +319,32 @@ export async function readZernioSandboxAttachment(apiKey: string, phone: string,
   const chat = await readConversation(apiKey, sender.accountId, phone);
   const document = chat?.messages.flatMap(message => message.documents).find(attachment => attachment.id === attachmentId);
   if (!document) throw new ZernioSandboxError("sandbox_attachment_missing", 404);
+  return downloadSandboxMedia(apiKey, sender.accountId, document);
+}
 
+/** The account and media reference come from a previously verified server-side inbox snapshot. */
+export async function readStoredZernioSandboxMedia(apiKey: string, phone: string, reference: {
+  accountId: string;
+  mediaId: string;
+  name: string | null;
+  mimeType: string | null;
+}) {
+  const { sender, connection } = await lookupSandbox(apiKey, phone);
+  if (connection.status !== "active") throw new ZernioSandboxError("sandbox_session_inactive", 409);
+  if (sender.accountId !== reference.accountId || !mediaIdentifier.safeParse(reference.mediaId).success) {
+    throw new ZernioSandboxError("sandbox_attachment_missing", 404);
+  }
+  return downloadSandboxMedia(apiKey, sender.accountId, reference);
+}
+
+async function downloadSandboxMedia(apiKey: string, accountId: string, document: {
+  mediaId: string;
+  name: string | null;
+  mimeType: string | null;
+}) {
   const failure = new ZernioSandboxError("sandbox_attachment_unavailable", 502);
   const tooLarge = new ZernioSandboxError("sandbox_attachment_too_large", 413);
-  const query = new URLSearchParams({ accountId: sender.accountId });
+  const query = new URLSearchParams({ accountId });
   let response: Response | undefined;
   try {
     response = await fetch(base + mediaPath + document.mediaId + "?" + query, {

@@ -2,6 +2,8 @@ import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
 import { currentApplicationAgencyAuthority } from "../lib/applicationAgencyAuthority";
 import { positiveApplicationCommandId } from "../lib/applicationCommandIdentity";
 import { assessStudentApplicationEligibility, assertReviewableApplicationIntent } from "../lib/applicationEligibilityRepository";
+import { conversationsTable, externalContactsTable } from "@workspace/db";
+import { canManageZernioSandbox, sandboxInboxSetupId } from "../lib/inbox/zernioSandboxInbox";
 import { applicationIntentStage, recordApplicationEligibility } from "../lib/applicationEligibilityReceipt";
 import { ApplicationEligibilityError, respondApplicationEligibilityProblem } from "../lib/applicationEligibilityErrors";
 import { enqueueLegacyNotification, enqueueLegacyApplicationReconcile } from "../lib/legacyNotificationOutbox";
@@ -1112,12 +1114,24 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
   const {
     studentId, stage = "inquiry", universityId, programId, agentId,
     universityName, country, programName, intake, level, instructionLanguage,
-    deadline, tuitionFee, scholarship, notes, season,
+    deadline, tuitionFee, scholarship, notes, season, sandboxConversationId: requestedSandbox,
   } = req.body;
   const resolvedStudentId = positiveApplicationCommandId(studentId);
   const resolvedProgramId = programId == null || programId === "" ? null : positiveApplicationCommandId(programId);
   if (!resolvedStudentId || programId != null && programId !== "" && !resolvedProgramId) {
     res.status(400).json({ error: "Valid studentId and programId are required" }); return;
+  }
+  const sandboxConversationId = requestedSandbox == null ? null : positiveApplicationCommandId(requestedSandbox);
+  let sandboxSetup: string | null = null;
+  if (requestedSandbox != null) {
+    if (!sandboxConversationId || !resolvedProgramId || stage !== "inquiry" || !canManageZernioSandbox(req)) {
+      res.status(400).json({ error: "Invalid sandbox application" }); return;
+    }
+    const [linked] = await db.select({ metadata: conversationsTable.metadata })
+      .from(conversationsTable).innerJoin(externalContactsTable, eq(externalContactsTable.id, conversationsTable.externalContactId))
+      .where(and(eq(conversationsTable.id, sandboxConversationId), eq(externalContactsTable.studentId, resolvedStudentId)));
+    sandboxSetup = sandboxInboxSetupId(linked?.metadata);
+    if (!sandboxSetup) { res.status(404).json({ error: "No linked student in this sandbox conversation" }); return; }
   }
   const currentYear = await getCurrentSeason();
   let resolvedAgentId = agentId || null;
@@ -1387,6 +1401,22 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
     assertReviewableApplicationIntent(eligibility.assessment);
     if (routedPreflight?.preflight.supported && !routedPreflight.preflight.ready) eligibility.assessment = {...eligibility.assessment,decision:"review_required",reasons:[...eligibility.assessment.reasons,{code:"portal_preflight_requires_review",outcome:"review"}]};
     const resolvedStage = eligibility.assessment.decision === "review_required" ? await applicationIntentStage(tx,"review_required") : stage;
+    const settledIntake = eligibility.program?.publishedAdmission?.term ?? snapshotIntake;
+    if (sandboxConversationId && sandboxSetup && resolvedProgramId) {
+      const [linked] = await tx.select({ metadata: conversationsTable.metadata })
+        .from(conversationsTable).innerJoin(externalContactsTable, eq(externalContactsTable.id, conversationsTable.externalContactId))
+        .where(and(eq(conversationsTable.id, sandboxConversationId), eq(externalContactsTable.studentId, resolvedStudentId))).for("share");
+      if (sandboxInboxSetupId(linked?.metadata) !== sandboxSetup) {
+        throw Object.assign(new Error("Sandbox student match changed"), { status: 409 });
+      }
+      // The student lock above serializes retrying the same programme and intake.
+      const [existing] = await tx.select().from(applicationsTable).where(and(
+        eq(applicationsTable.studentId, resolvedStudentId), eq(applicationsTable.programId, resolvedProgramId),
+        eq(applicationsTable.season, season || currentYear),
+        sql`${applicationsTable.intake} IS NOT DISTINCT FROM ${settledIntake}`, isNull(applicationsTable.deletedAt),
+      )).limit(1);
+      if (existing) return [{ ...existing, alreadySaved: true as const }];
+    }
   const [app] = await tx.insert(applicationsTable).values({
     branchId: inheritedBranchId,
     // Authenticated panel "New Application" create = staff/admin (also agents).
@@ -1400,7 +1430,7 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
     universityName: snapshotUniversityName,
     country: snapshotCountry,
     programName: snapshotProgramName,
-    intake: eligibility.program?.publishedAdmission?.term ?? snapshotIntake,
+    intake: settledIntake,
     level: snapshotLevel,
     instructionLanguage: snapshotLanguage,
     deadline: deadline || null,
@@ -1461,7 +1491,7 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
     return [{...app,eligibility:eligibilityReceipt}];
   });
 
-  res.status(201).json(app);
+  res.status("alreadySaved" in app ? 200 : 201).json(app);
   } catch (error) {
     if (respondApplicationEligibilityProblem(res,error)) return;
     throw error;

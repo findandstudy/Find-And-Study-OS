@@ -57,6 +57,7 @@ import tasksRouter from "./tasks";
 import followUpsRouter from "./followUps";
 import campaignsRouter from "./campaigns";
 import inboxRouter from "./inbox";
+import { guardSandboxInboxConversation } from "../lib/inbox/zernioSandboxInbox";
 import popupsRouter from "./popups";
 import branchesRouter from "./branches";
 import contractTemplatesRouter from "./contractTemplates";
@@ -267,6 +268,12 @@ router.use(pipelineRouter);
 router.use(workPipelinesRouter);
 router.use(courseFinderRouter);
 router.use(rolesRouter);
+router.use([
+  "/inbox/conversations/:id",
+  "/conversations/:id",
+  "/student/conversations/:id",
+  "/agent/conversations/:id",
+], guardSandboxInboxConversation);
 router.use(messagesRouter);
 router.use(messageCampaignsRouter);
 router.use(notificationsRouter);

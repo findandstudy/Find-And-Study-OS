@@ -31,6 +31,7 @@ let initialRequests = 0;
 let retryRequests = 0;
 let browser;
 let page;
+let sandboxPage;
 const pageErrors = [];
 const navigations = [];
 const apiPaths = new Set();
@@ -138,170 +139,225 @@ try {
   assert.equal(await page.getByTestId("button-load-more-conversations").count(), 0);
   console.log("Inbox browser regression passed: Mine, live refresh, retry and filter changes during pagination.");
 
-  // Intercept the staging origin entirely to exercise its Inbox without a real account or a network send.
+  // The sandbox adapter supplies the normal Inbox feed and conversation.
+  // Every request to the staging-shaped origin is intercepted.
   const sandboxOrigin = "https://staging.findandstudy.com";
   const sandboxPath = "/api/integrations/zernio/whatsapp-sandbox/chat";
   const setupId = "40adfdec-90ed-4fe2-a45c-793a14b068e3";
-  const attachmentId = "a".repeat(64);
-  const attachment = { id: attachmentId, name: "Synthetic admission.pdf", mimeType: "application/pdf", kind: "file" };
+  const threadId = 701;
+  const lead = {
+    id: 321, firstName: "Synthetic", lastName: "Lead", email: "sandbox@example.invalid",
+    phone: "+12025550167", interestedLevel: "Bachelor", interestedCountry: "Turkey",
+    interestedUniversity: "Synthetic University", interestedProgram: "Synthetic Management",
+  };
+  const student = { ...lead, id: 322, firstName: "SYNTHETIC", lastName: "REVIEW" };
+  const attachment = { name: "Synthetic admission.pdf", mimeType: "application/pdf", type: "file", url: "/api/inbox/media/703/0" };
+  const policyHash = "a".repeat(64);
   const { PDFDocument } = requireApi("pdf-lib");
   const pdf = await PDFDocument.create();
   pdf.addPage().drawText("Synthetic WhatsApp attachment");
   const pdfBytes = Buffer.from(await pdf.save());
-  const sandboxMessages = [{ id: "synthetic-inbound", direction: "incoming", text: "STAGING OK", sentAt: new Date().toISOString() }];
-  const sandboxSends = [];
-  const sandboxDocumentAdds = [];
-  const otherMessageSends = [];
-  let rateLimitNextSandboxRead = false;
-  const sandboxPage = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+  const messages = [];
+  const addMessage = (id, content, metadata = {}, direction = "inbound") => {
+    messages.push({ id, conversationId: threadId, channel: "whatsapp", content, status: "received",
+      senderId: null, direction, sentAt: new Date().toISOString(), createdAt: new Date().toISOString(), metadata });
+  };
+  addMessage(702, "STAGING OK");
+  addMessage(703, "", { attachments: [attachment] });
+  let synced = false;
+  let linkedLead = false;
+  let linkedStudent = false;
+  let savedDocument = null;
+  let savedApplication = null;
+  let failedSync = false;
+  const calls = { replies: [], extracts: [], apps: [], documentSaves: [], generalMessages: [] };
+  sandboxPage = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+  sandboxPage.on("pageerror", error => pageErrors.push(error.message));
+  sandboxPage.on("console", message => { if (message.type() === "error") pageErrors.push(message.text()); });
   sandboxPage.setDefaultTimeout(12_000);
   await sandboxPage.clock.install();
   await sandboxPage.addInitScript(() => {
+    localStorage.setItem("edcons_client_state_version", "2026-12-01");
+    sessionStorage.setItem("edcons_recover:/staff/messages", String(Date.now()));
     localStorage.setItem("edcons_lang", "en");
     localStorage.setItem("inbox.pinnedTab", "mine");
   });
+  const conversation = () => ({
+    id: threadId, title: "WhatsApp Sandbox", channel: "whatsapp", status: "open", unreadCount: 0,
+    metadata: { sandboxSetupId: setupId }, unmatched: !linkedLead, isArchived: false,
+    lastMessageAt: messages.at(-1).sentAt, lastMessagePreview: messages.at(-1).content || messages.at(-1).metadata.attachments[0].name,
+  });
+
   await sandboxPage.route("**/*", async route => {
     const request = route.request();
     const url = new URL(request.url());
+    const pathname = url.pathname;
     if (url.origin !== sandboxOrigin) return route.abort();
-    if (!url.pathname.startsWith("/api/")) {
-      const asset = path.resolve(root, path.extname(url.pathname) ? "." + url.pathname : "index.html");
+    if (!pathname.startsWith("/api/")) {
+      const asset = path.resolve(root, path.extname(pathname) ? "." + pathname : "index.html");
       if (!asset.startsWith(root + path.sep)) return route.fulfill({ status: 404 });
       try {
         return route.fulfill({ body: await readFile(asset), contentType: mime[path.extname(asset)] || "text/html" });
-      } catch {
-        return route.fulfill({ status: 404 });
-      }
+      } catch { return route.fulfill({ status: 404 }); }
     }
-    if (request.headers().accept === "text/event-stream" || url.pathname === "/api/inbox/events") {
+    if (request.headers().accept === "text/event-stream" || pathname === "/api/inbox/events") {
       return route.fulfill({ status: 204 });
     }
+    apiPaths.add("sandbox " + request.method() + " " + pathname);
+    const posting = request.method() === "POST";
     let json = {};
-    if (url.pathname === sandboxPath) {
-      if (request.method() === "POST") {
-        const payload = request.postDataJSON();
-        sandboxSends.push(payload);
-        sandboxMessages.push({ id: "synthetic-outbound", direction: "outgoing", text: payload.message, sentAt: new Date().toISOString() });
-        json = { ok: true };
-      } else {
-        if (rateLimitNextSandboxRead) {
-          rateLimitNextSandboxRead = false;
-          return route.fulfill({ status: 429, json: { error: "sandbox_rate_limited" } });
-        }
-        json = {
-          configured: true, setupId, phoneEnding: "0152", status: "active", senderNumber: "+12025550153",
-          conversation: { replyAllowed: true, messages: sandboxMessages },
-        };
-      }
-    } else if (url.pathname === sandboxPath + "/attachments/" + attachmentId) {
-      assert.equal(request.method(), "GET");
-      return route.fulfill({ contentType: "application/pdf", body: pdfBytes });
-    } else if (url.pathname === sandboxPath + "/attachments/" + attachmentId + "/save-as-document") {
+    const thread = "/api/inbox/conversations/" + threadId;
+    if (pathname === sandboxPath + "/sync") {
       assert.equal(request.method(), "POST");
-      sandboxDocumentAdds.push(request.postDataJSON());
-      return route.fulfill({ status: 201, json: { id: 17, alreadySaved: false } });
-    } else if (url.pathname === "/api/students") {
-      json = { data: [{ id: 321, firstName: "Synthetic", lastName: "Student" }] };
-    } else if (url.pathname === "/api/leads") {
-      json = { data: [] };
-    } else if (url.pathname === "/api/catalog-options") {
+      if (failedSync) {
+        failedSync = false;
+        return route.fulfill({ status: 429, json: { error: "sandbox_rate_limited" } });
+      }
+      synced = true;
+      json = {
+        configured: true, setupId, phoneEnding: "0152", status: "active", senderNumber: "+12025550153",
+        inbox: { id: threadId, revision: String(messages.length) }, conversation: { replyAllowed: true },
+      };
+    } else if (pathname === sandboxPath && posting) {
+      const payload = request.postDataJSON();
+      calls.replies.push(payload);
+      addMessage(710, payload.message, {}, "outbound");
+      json = { ok: true };
+    } else if (pathname === "/api/inbox/conversations") {
+      const search = url.searchParams.get("search");
+      const matching = !search || messages.some(message => message.content.includes(search));
+      json = rows([row(9, "Ordinary test conversation"), ...(synced && matching ? [conversation()] : [])]);
+    } else if (pathname === thread) {
+      json = {
+        conversation: conversation(),
+        externalContact: { id: 307, displayName: "WhatsApp Sandbox", leadId: linkedLead ? lead.id : null, studentId: linkedStudent ? student.id : null, phone: null },
+        withinWindow: true, messages, lead: linkedLead ? lead : null, student: linkedStudent ? student : null,
+      };
+    } else if (pathname === thread + "/match-suggestions") {
+      json = { candidates: [{ type: "lead", id: lead.id, name: "Synthetic Lead", firstName: "Synthetic", lastName: "Lead" }], outcome: "strong" };
+    } else if (pathname === thread + "/match" && posting) {
+      const body = request.postDataJSON();
+      if (body.entityType === "student" || body.type === "student" || body.studentId === student.id) linkedStudent = true;
+      linkedLead = true;
+    } else if (pathname === "/api/inbox/media/703/0") {
+      return route.fulfill({ contentType: "application/pdf", body: pdfBytes });
+    } else if (pathname === thread + "/messages/703/attachments/0/save-as-document") {
+      calls.documentSaves.push(request.postDataJSON());
+      savedDocument = { id: 17, name: attachment.name, type: "passport", status: "pending", sourceMessageId: 703, sourceAttachmentId: "703:0" };
+      return route.fulfill({ status: 201, json: savedDocument });
+    } else if (pathname === thread + "/messages/703/attachments/0/extract-for-student") {
+      calls.extracts.push(request.postDataJSON());
+      json = { extracted: {
+        firstName: "Synthetic", lastName: "Review", email: "sandbox@example.invalid", passportNumber: "SYNTH1234",
+        dateOfBirth: "2002-05-30", nationality: "Turkey", highSchool: "Synthetic School", graduationYear: 2020, gpa: "88/100",
+      } };
+    } else if (pathname === thread + "/messages" && posting) {
+      calls.generalMessages.push(request.postDataJSON());
+    } else if (pathname === "/api/ai/document-provider-policy") {
+      json = { hash: policyHash, providers: [{ provider: "openai", model: "gpt-4.1" }] };
+    } else if (pathname === "/api/students" && posting) {
+      return route.fulfill({ status: 201, json: student });
+    } else if (pathname === "/api/students") {
+      json = { data: [student] };
+    } else if (pathname === "/api/leads") {
+      json = { data: [lead] };
+    } else if (pathname === "/api/public/countries" || pathname === "/api/countries") {
+      json = [{ id: 1, name: "Turkey", code: "TR" }];
+    } else if (pathname === "/api/catalog-options") {
       json = { grouped: { documents: [{ id: 5, category: "documents", value: "passport", isActive: true, sortOrder: 0 }] } };
-    } else if (url.pathname === "/api/integrations/live-mode") {
+    } else if (pathname === "/api/document-requirements/effective") {
+      json = { requirements: [{ id: 55, documentType: "passport", label: "Passport", mandatory: true, sortOrder: 0 }] };
+    } else if (/^\/api\/(?:students|leads)\/\d+\/documents$/.test(pathname)) {
+      json = savedDocument ? [savedDocument] : [];
+    } else if (pathname.endsWith("/application-doc-preflight")) {
+      json = { missingDocs: savedDocument ? [] : [{ type: "passport", label: "Passport" }], mandatoryCount: 1 };
+    } else if (pathname === "/api/course-finder/filters") {
+      json = { countries: ["Turkey"] };
+    } else if (pathname === "/api/universities") {
+      json = { data: [{ id: 51, name: "Synthetic University" }] };
+    } else if (pathname === "/api/programs") {
+      json = { data: [{ id: 52, name: "Synthetic Management" }] };
+    } else if (pathname === "/api/applications" && posting) {
+      calls.apps.push(request.postDataJSON());
+      savedApplication = { id: 991, programName: "Synthetic Management", universityName: "Synthetic University", stage: "inquiry" };
+      return route.fulfill({ status: 201, json: savedApplication });
+    } else if (pathname === "/api/applications") {
+      json = { data: savedApplication ? [savedApplication] : [] };
+    } else if (pathname === "/api/integrations/live-mode") {
       json = { live: false, zernioWhatsAppSandbox: true };
-    } else if (url.pathname === "/api/inbox/conversations") {
-      json = rows([row(9, "Ordinary test conversation")]);
-    } else if (url.pathname.startsWith("/api/inbox/conversations/") && request.method() === "POST") {
-      otherMessageSends.push(url.pathname);
-    } else if (url.pathname === "/api/auth/me") {
+    } else if (pathname === "/api/auth/me") {
       json = { id: 987654, firstName: "Test", lastName: "Admin", role: "super_admin", language: "en", isActive: true, emailVerified: true };
-    } else if (url.pathname === "/api/inbox/filter-accounts") {
-      json = { accounts: [], staffInboxFeatures: { waiting: true, urgency: true } };
-    } else if (url.pathname === "/api/settings/available-years") {
+    } else if (pathname === "/api/inbox/filter-accounts") {
+      json = { accounts: [], staffInboxFeatures: {} };
+    } else if (pathname === "/api/settings/available-years") {
       json = { years: [2026] };
-    } else if (url.pathname === "/api/notification-preferences") {
+    } else if (pathname === "/api/notification-preferences") {
       json = { preferences: { popup: false, sound: false, browser: false } };
-    } else if (url.pathname.includes("popup") || url.pathname.includes("notifications")) {
+    } else if (pathname.startsWith("/api/pipeline-stages/") || pathname.endsWith("/stage-documents") || pathname.includes("popup") || pathname.includes("notifications")) {
       json = [];
     }
     return route.fulfill({ json });
   });
+
+  sandboxPage.on("requestfailed", request => { if (request.url().startsWith(sandboxOrigin)) pageErrors.push(new URL(request.url()).pathname + " " + request.failure()?.errorText); });
   await sandboxPage.goto(sandboxOrigin + "/staff/messages");
-  const sandboxRow = sandboxPage.getByTestId("inbox-sandbox-conversation");
-  await sandboxRow.getByText("STAGING OK", { exact: true }).waitFor();
+  const sandboxRow = sandboxPage.getByTestId("inbox-conversation-item").filter({ hasText: "WhatsApp Sandbox" });
+  await sandboxRow.waitFor();
+  assert.equal(await sandboxRow.count(), 1);
   await sandboxPage.getByText("Ordinary test conversation", { exact: true }).waitFor();
-  assert.equal(await sandboxRow.evaluate(el => !!el.parentElement?.querySelector('[data-testid="inbox-conversation-item"]')), true);
   await sandboxRow.click();
-  const sandboxThread = sandboxPage.getByTestId("inbox-sandbox-thread");
-  await sandboxThread.getByText("STAGING OK", { exact: true }).waitFor();
-  sandboxMessages.push({ id: "synthetic-document", direction: "incoming", text: "", sentAt: new Date().toISOString(), attachments: [attachment] });
-  await sandboxThread.getByRole("button", { name: "Refresh test conversation" }).click();
-  const documentCard = sandboxThread.getByRole("complementary", { name: "Documents" }).getByTestId("sandbox-document-card");
-  await documentCard.getByText(attachment.name, { exact: true }).waitFor();
-  await sandboxThread.getByRole("list", { name: "Test messages" }).getByText(attachment.name, { exact: true }).waitFor();
-  await documentCard.getByRole("button", { name: "Preview" }).click();
-  const pdfPreview = sandboxPage.getByRole("dialog", { name: attachment.name });
-  await pdfPreview.locator("canvas").first().waitFor();
-  await pdfPreview.getByRole("button", { name: "Close" }).click();
-  const download = sandboxPage.waitForEvent("download");
-  await documentCard.getByRole("button", { name: "Download" }).click();
-  assert.equal((await download).suggestedFilename(), attachment.name);
-  await documentCard.getByRole("button", { name: "Add", exact: true }).click();
-  const addDocument = sandboxPage.getByRole("dialog", { name: "Add to Profile" });
-  assert.equal(await addDocument.getByRole("button", { name: "Add", exact: true }).isDisabled(), true);
-  await addDocument.getByRole("textbox").fill("Synthetic Student");
-  await addDocument.getByRole("button", { name: /Synthetic Student/ }).click();
-  await addDocument.getByRole("combobox", { name: "Select document type" }).click();
-  await sandboxPage.getByRole("option", { name: "Passport", exact: true }).click();
-  await addDocument.getByRole("button", { name: "Add", exact: true }).click();
-  await addDocument.waitFor({ state: "hidden" });
-  assert.deepEqual(sandboxDocumentAdds, [{ setupId, ownerType: "student", ownerId: 321, documentType: "passport" }]);
-  assert.deepEqual(sandboxSends, []);
-  assert.equal(await sandboxPage.getByRole("dialog", { name: "WhatsApp Sandbox" }).count(), 0);
-  await sandboxThread.getByRole("textbox", { name: "Test reply" }).fill("Synthetic reply from Inbox");
-  await sandboxThread.getByRole("button", { name: "Send reply" }).click();
-  await sandboxThread.getByText("Synthetic reply from Inbox", { exact: true }).waitFor();
+  const sidebar = sandboxPage.getByTestId("lead-detail-sidebar").filter({ visible: true });
+  // An unmatched test phone stays unlinked until staff chooses a record by name.
+  await sandboxPage.getByTestId("lead-detail-sidebar-unmatched").waitFor();
+  await sandboxPage.getByRole("button", { name: "Match", exact: true }).click();
+  const matchPanel = sandboxPage.getByRole("dialog").filter({ hasText: /match/i });
+  await matchPanel.getByTestId("sandbox-match-search").fill("Synthetic Lead");
+  await sandboxPage.clock.runFor(350);
+  await matchPanel.getByRole("button", { name: "Link", exact: true }).first().click();
+  await sidebar.getByRole("button", { name: "Documents", exact: true }).waitFor();
+  await sidebar.getByRole("button", { name: "Documents", exact: true }).click();
+  await sidebar.getByText(attachment.name, { exact: true }).waitFor();
+  await sidebar.getByRole("button", { name: "Add", exact: true }).last().click();
+  const assignType = sandboxPage.getByRole("dialog", { name: "What type of document is this?" });
+  await assignType.getByRole("button", { name: "Passport", exact: true }).click();
+  const analyze = sidebar.getByRole("button", { name: "Create Student with AI", exact: true });
+  await sandboxPage.getByTestId("document-ai-disclosure").getByText("openai · gpt-4.1").waitFor();
+  assert.equal(await analyze.isDisabled(), true);
+  await sandboxPage.getByTestId("document-ai-disclosure").getByRole("checkbox").check();
+  await analyze.click();
+  await sidebar.locator("input").filter({ visible: true }).first().waitFor();
+  assert.deepEqual(calls.extracts, [{ docType: "passport", providerPolicyHash: policyHash, providerConsent: true }]);
+  await sidebar.getByRole("button", { name: "Create Student", exact: true }).click();
+  await sidebar.getByText("Synthetic Management", { exact: true }).waitFor();
+  await sidebar.getByRole("button", { name: "Add Application", exact: true }).click();
+  await sidebar.getByText("Synthetic Management", { exact: true }).waitFor();
+  assert.equal(calls.documentSaves[0]?.ownerId, lead.id);
+  assert.equal(calls.apps.length, 1);
+  assert.equal(calls.apps[0].sandboxConversationId, threadId);
+  assert.equal(calls.apps[0].studentId, student.id);
+  assert.equal(calls.apps[0].programId, 52);
+  const reply = sandboxPage.getByTestId("inbox-sandbox-reply");
+  await reply.getByRole("textbox", { name: "Test reply" }).fill("Synthetic reply from Inbox");
+  await reply.getByRole("button", { name: "Send reply" }).click();
   await sandboxRow.getByText("Synthetic reply from Inbox", { exact: true }).waitFor();
-  assert.equal(sandboxSends.length, 1);
-  assert.equal(sandboxSends[0].action, "reply");
-  assert.equal(sandboxSends[0].setupId, setupId);
-  assert.equal(sandboxSends[0].message, "Synthetic reply from Inbox");
-  assert.match(sandboxSends[0].requestId, /^[a-f0-9-]{36}$/);
-  assert.deepEqual(otherMessageSends, []);
-
-  rateLimitNextSandboxRead = true;
-  await sandboxThread.getByRole("button", { name: "Refresh test conversation" }).click();
-  await sandboxThread.getByRole("alert").getByText("The test conversation could not be refreshed.").waitFor();
-  await sandboxPage.evaluate(() => {
-    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-  sandboxMessages.push({ id: "synthetic-late-reply", direction: "incoming", text: "Reply after a temporary read error", sentAt: new Date().toISOString() });
+  assert.equal(calls.replies.length, 1);
+  assert.equal(calls.replies[0].setupId, setupId);
+  assert.match(calls.replies[0].requestId, /^[a-f0-9-]{36}$/);
+  assert.deepEqual(calls.generalMessages, []);
+  failedSync = true;
   await sandboxPage.clock.runFor(30_500);
-  await sandboxThread.getByText("Reply after a temporary read error", { exact: true }).waitFor();
+  await reply.getByRole("alert").waitFor();
+  addMessage(711, "Reply after a temporary read error");
+  await sandboxPage.clock.runFor(30_500);
   await sandboxRow.getByText("Reply after a temporary read error", { exact: true }).waitFor();
-  assert.equal(await sandboxThread.getByRole("alert").count(), 0);
-  await sandboxPage.evaluate(() => {
-    Reflect.deleteProperty(document, "visibilityState");
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-
-  await sandboxPage.getByTestId("input-inbox-search").fill("a missing sandbox term");
-  await sandboxRow.waitFor({ state: "hidden" });
-  await sandboxPage.getByTestId("input-inbox-search").fill("STAGING OK");
-  await sandboxRow.waitFor({ state: "visible" });
-  await sandboxPage.setViewportSize({ width: 390, height: 844 });
-  await sandboxRow.waitFor({ state: "hidden" });
-  await sandboxThread.getByRole("button", { name: "Documents", exact: true }).click();
-  const mobileDocuments = sandboxPage.getByRole("dialog", { name: "Chat Attachments" });
-  await mobileDocuments.getByText(attachment.name, { exact: true }).waitFor();
-  await mobileDocuments.getByRole("button", { name: "Close" }).click();
-  await sandboxThread.getByRole("button", { name: "Back to conversations" }).click();
-  await sandboxRow.waitFor({ state: "visible" });
+  assert.equal(await reply.getByRole("alert").count(), 0);
   await sandboxPage.close();
-  console.log("Sandbox Inbox regression passed: file-only cards, PDF preview and download, explicit profile add, desktop and mobile document panels, and sandbox-only replies.");
+  console.log("Sandbox documents followed normal Inbox matching, disclosure, document assignment, student review and application creation.");
 } catch (error) {
+  await sandboxPage?.getByRole("button", { name: "Technical details" }).click({ timeout: 800 }).catch(() => {});
   await page?.getByRole("button", { name: "Technical details" }).click({ timeout: 800 }).catch(() => {});
   console.error("Synthetic Inbox fixture", {
+    sandboxBody: (await sandboxPage?.locator("body").innerText().catch(() => ""))?.slice(0, 2400),
     initialRequests,
     retryRequests,
     pageErrors,

@@ -229,6 +229,7 @@ export function InboxApplicationTab({
   const [selectedProgramId, setSelectedProgramId] = useState("");
   const [selectedProgramName, setSelectedProgramName] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const sandboxConversation = typeof detail.conversation?.metadata?.sandboxSetupId === "string";
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
   // Student from detail (may be null if not yet linked; use override while detail refreshes)
@@ -360,7 +361,7 @@ export function InboxApplicationTab({
   });
 
   const canAdd =
-    !!selectedCountry && !!studentId && !submitting && !docsBlocked;
+    !!selectedCountry && !!studentId && !submitting && !docsBlocked && (!sandboxConversation || !!selectedProgramId);
 
   // Preserve the original lead intent after lead -> student conversion. Each
   // selector is prefilled only when the catalog contains exactly one canonical
@@ -484,7 +485,7 @@ export function InboxApplicationTab({
   }
 
   async function handleAdd() {
-    if (!studentId || !selectedCountry) return;
+    if (!studentId || !selectedCountry || submitting || (sandboxConversation && !selectedProgramId)) return;
     setSubmitting(true);
     try {
       const season = String(new Date().getFullYear());
@@ -495,6 +496,7 @@ export function InboxApplicationTab({
           studentId,
           stage: "inquiry",
           season,
+          ...(sandboxConversation ? { sandboxConversationId: conversationId } : {}),
           country: selectedCountry || null,
           universityId: selectedUniversityId
             ? parseInt(selectedUniversityId, 10)
