@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  activateZernioSandbox, readZernioSandbox, readZernioSandboxChat, sendZernioSandboxChat, zernioSandboxAllowed,
+  activateZernioSandbox, readZernioSandbox, readZernioSandboxAttachment, readZernioSandboxChat, sendZernioSandboxChat, zernioSandboxAllowed,
 } from "../src/lib/inbox/zernioWhatsAppSandbox";
 
 const staging = {
@@ -141,6 +141,62 @@ test("the inbox reads only the active phone's exact sandbox account and thread",
   assert.equal(accesses.length, 4);
   responseAccount = "non-sandbox";
   await assert.rejects(readZernioSandboxChat(key, phone), { code: "provider_unavailable" });
+});
+
+test("file-only inbound messages expose safe document metadata and fetch the exact account's PDF", async t => {
+  const mediaId = "123456789";
+  const pdf = Buffer.from("%PDF-1.7\n% Synthetic WhatsApp receipt\n%%EOF");
+  let downloads = 0;
+  let expired = false;
+  const mediaUrl = "https://zernio.com/api/v1/whatsapp/media/" + mediaId + "?accountId=" + thread.accountId;
+  const attachment = { type: "file", filename: "Admission sample.pdf", mimeType: "application/pdf", url: mediaUrl };
+  t.mock.method(globalThis, "fetch", async (raw: string, init: RequestInit) => {
+    const url = new URL(raw);
+    assert.equal(url.origin, "https://zernio.com");
+    assert.equal(init.method ?? "GET", "GET");
+    assert.equal(init.redirect, "error");
+    assert.equal(new Headers(init.headers).get("Authorization"), "Bearer " + key);
+    if (url.pathname.endsWith("/phone-numbers")) return Response.json({ sandbox: number });
+    if (url.pathname.endsWith("/sandbox/sessions")) {
+      return Response.json({ sessions: [{ phoneE164: thread.participantId, status: "active", expiresAt: expiry() }] });
+    }
+    assert.equal(url.searchParams.get("accountId"), thread.accountId);
+    if (url.pathname.endsWith("/inbox/conversations")) {
+      return Response.json({ data: [thread], pagination: { hasMore: false } });
+    }
+    if (url.pathname.endsWith("/sandbox-chat/messages")) return Response.json({ messages: [
+      { ...visibleReply, id: "file-only", message: "", createdAt: "2020-01-01T00:00:00Z", attachments: [
+        attachment,
+        { ...attachment, url: mediaUrl.replace(thread.accountId, "different-account") },
+        { ...attachment, url: "https://example.invalid/sample.pdf" },
+      ] },
+      { ...visibleReply, id: "outgoing-file", direction: "outgoing", createdAt: "2020-01-01T00:00:01Z", attachments: [attachment] },
+      { ...visibleReply, id: "not-retained", contentNotRetained: true, message: "", createdAt: "2020-01-01T00:00:02Z", attachments: [attachment] },
+    ] });
+    assert.equal(url.pathname, "/api/v1/whatsapp/media/" + mediaId);
+    downloads++;
+    return expired ? Response.json({ error: "Media expired" }, { status: 400 }) : new Response(pdf, {
+      headers: { "Content-Type": "application/octet-stream" },
+    });
+  });
+  const chat = await readZernioSandboxChat(key, phone);
+  assert.equal(chat.conversation?.replyAllowed, false);
+  const [incoming, outgoing, notRetained] = chat.conversation?.messages ?? [];
+  assert.ok(incoming?.attachments && incoming.attachments.length === 1);
+  const [file] = incoming.attachments;
+  assert.match(file.id, /^[a-f0-9]{64}$/);
+  assert.deepEqual(file, { id: file.id, name: "Admission sample.pdf", mimeType: "application/pdf", kind: "file" });
+  assert.equal(outgoing?.attachments, undefined);
+  assert.equal(notRetained?.attachments, undefined);
+  assert.equal(downloads, 0);
+  await assert.rejects(readZernioSandboxAttachment(key, phone, "0".repeat(64)), { code: "sandbox_attachment_missing" });
+  assert.equal(downloads, 0);
+  assert.deepEqual(await readZernioSandboxAttachment(key, phone, file.id), {
+    bytes: pdf, name: "Admission sample.pdf", mimeType: "application/pdf",
+  });
+  assert.equal(downloads, 1);
+  expired = true;
+  await assert.rejects(readZernioSandboxAttachment(key, phone, file.id), { code: "sandbox_attachment_expired", httpStatus: 410 });
 });
 
 test("opening a chat sends only the locked template to the verified phone", async t => {

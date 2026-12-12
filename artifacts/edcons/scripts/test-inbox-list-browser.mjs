@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const requireApi = createRequire(new URL("../../api-server/package.json", import.meta.url));
 const { chromium } = requireApi("playwright-core");
 const root = fileURLToPath(new URL("../dist/public", import.meta.url));
-const mime = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+const mime = { ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
 const liveReady = Promise.withResolvers();
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
@@ -142,8 +142,15 @@ try {
   const sandboxOrigin = "https://staging.findandstudy.com";
   const sandboxPath = "/api/integrations/zernio/whatsapp-sandbox/chat";
   const setupId = "40adfdec-90ed-4fe2-a45c-793a14b068e3";
+  const attachmentId = "a".repeat(64);
+  const attachment = { id: attachmentId, name: "Synthetic admission.pdf", mimeType: "application/pdf", kind: "file" };
+  const { PDFDocument } = requireApi("pdf-lib");
+  const pdf = await PDFDocument.create();
+  pdf.addPage().drawText("Synthetic WhatsApp attachment");
+  const pdfBytes = Buffer.from(await pdf.save());
   const sandboxMessages = [{ id: "synthetic-inbound", direction: "incoming", text: "STAGING OK", sentAt: new Date().toISOString() }];
   const sandboxSends = [];
+  const sandboxDocumentAdds = [];
   const otherMessageSends = [];
   let rateLimitNextSandboxRead = false;
   const sandboxPage = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
@@ -186,6 +193,19 @@ try {
           conversation: { replyAllowed: true, messages: sandboxMessages },
         };
       }
+    } else if (url.pathname === sandboxPath + "/attachments/" + attachmentId) {
+      assert.equal(request.method(), "GET");
+      return route.fulfill({ contentType: "application/pdf", body: pdfBytes });
+    } else if (url.pathname === sandboxPath + "/attachments/" + attachmentId + "/save-as-document") {
+      assert.equal(request.method(), "POST");
+      sandboxDocumentAdds.push(request.postDataJSON());
+      return route.fulfill({ status: 201, json: { id: 17, alreadySaved: false } });
+    } else if (url.pathname === "/api/students") {
+      json = { data: [{ id: 321, firstName: "Synthetic", lastName: "Student" }] };
+    } else if (url.pathname === "/api/leads") {
+      json = { data: [] };
+    } else if (url.pathname === "/api/catalog-options") {
+      json = { grouped: { documents: [{ id: 5, category: "documents", value: "passport", isActive: true, sortOrder: 0 }] } };
     } else if (url.pathname === "/api/integrations/live-mode") {
       json = { live: false, zernioWhatsAppSandbox: true };
     } else if (url.pathname === "/api/inbox/conversations") {
@@ -213,6 +233,29 @@ try {
   await sandboxRow.click();
   const sandboxThread = sandboxPage.getByTestId("inbox-sandbox-thread");
   await sandboxThread.getByText("STAGING OK", { exact: true }).waitFor();
+  sandboxMessages.push({ id: "synthetic-document", direction: "incoming", text: "", sentAt: new Date().toISOString(), attachments: [attachment] });
+  await sandboxThread.getByRole("button", { name: "Refresh test conversation" }).click();
+  const documentCard = sandboxThread.getByRole("complementary", { name: "Documents" }).getByTestId("sandbox-document-card");
+  await documentCard.getByText(attachment.name, { exact: true }).waitFor();
+  await sandboxThread.getByRole("list", { name: "Test messages" }).getByText(attachment.name, { exact: true }).waitFor();
+  await documentCard.getByRole("button", { name: "Preview" }).click();
+  const pdfPreview = sandboxPage.getByRole("dialog", { name: attachment.name });
+  await pdfPreview.locator("canvas").first().waitFor();
+  await pdfPreview.getByRole("button", { name: "Close" }).click();
+  const download = sandboxPage.waitForEvent("download");
+  await documentCard.getByRole("button", { name: "Download" }).click();
+  assert.equal((await download).suggestedFilename(), attachment.name);
+  await documentCard.getByRole("button", { name: "Add", exact: true }).click();
+  const addDocument = sandboxPage.getByRole("dialog", { name: "Add to Profile" });
+  assert.equal(await addDocument.getByRole("button", { name: "Add", exact: true }).isDisabled(), true);
+  await addDocument.getByRole("textbox").fill("Synthetic Student");
+  await addDocument.getByRole("button", { name: /Synthetic Student/ }).click();
+  await addDocument.getByRole("combobox", { name: "Select document type" }).click();
+  await sandboxPage.getByRole("option", { name: "Passport", exact: true }).click();
+  await addDocument.getByRole("button", { name: "Add", exact: true }).click();
+  await addDocument.waitFor({ state: "hidden" });
+  assert.deepEqual(sandboxDocumentAdds, [{ setupId, ownerType: "student", ownerId: 321, documentType: "passport" }]);
+  assert.deepEqual(sandboxSends, []);
   assert.equal(await sandboxPage.getByRole("dialog", { name: "WhatsApp Sandbox" }).count(), 0);
   await sandboxThread.getByRole("textbox", { name: "Test reply" }).fill("Synthetic reply from Inbox");
   await sandboxThread.getByRole("button", { name: "Send reply" }).click();
@@ -248,10 +291,14 @@ try {
   await sandboxRow.waitFor({ state: "visible" });
   await sandboxPage.setViewportSize({ width: 390, height: 844 });
   await sandboxRow.waitFor({ state: "hidden" });
+  await sandboxThread.getByRole("button", { name: "Documents", exact: true }).click();
+  const mobileDocuments = sandboxPage.getByRole("dialog", { name: "Chat Attachments" });
+  await mobileDocuments.getByText(attachment.name, { exact: true }).waitFor();
+  await mobileDocuments.getByRole("button", { name: "Close" }).click();
   await sandboxThread.getByRole("button", { name: "Back to conversations" }).click();
   await sandboxRow.waitFor({ state: "visible" });
   await sandboxPage.close();
-  console.log("Sandbox Inbox regression passed: list and search, one sandbox-only reply, background refresh after a read error, and mobile return.");
+  console.log("Sandbox Inbox regression passed: file-only cards, PDF preview and download, explicit profile add, desktop and mobile document panels, and sandbox-only replies.");
 } catch (error) {
   await page?.getByRole("button", { name: "Technical details" }).click({ timeout: 800 }).catch(() => {});
   console.error("Synthetic Inbox fixture", {
