@@ -94,7 +94,7 @@ function resolveInitialLang(): Language {
 
   const pathLang = getLanguageFromPath(window.location.pathname);
   if (pathLang) {
-    localStorage.setItem(STORAGE_KEY, pathLang);
+    try { localStorage.setItem(STORAGE_KEY, pathLang); } catch {}
     return pathLang;
   }
 
@@ -107,10 +107,9 @@ function resolveInitialLang(): Language {
       const hint = localStorage.getItem(`${HINT_KEY_PREFIX}${lastUserId}`);
       if (hint && isValidLanguage(hint)) return hint as Language;
     }
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved && isValidLanguage(saved)) return saved;
   } catch {}
-
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (saved && isValidLanguage(saved)) return saved;
 
   return detectBrowserLanguage();
 }
@@ -184,7 +183,7 @@ export function I18nProvider({ children, initialLanguage, documentLanguage }: {
     const commit = () => {
       if (token !== langSwitchToken.current) return false;
       setLangState(newLang);
-      localStorage.setItem(STORAGE_KEY, newLang);
+      try { localStorage.setItem(STORAGE_KEY, newLang); } catch {}
       if (!isLanguageLoaded(newLang)) {
         globalThis.setTimeout(() => {
           void loadLanguage(newLang).then((loaded) => {

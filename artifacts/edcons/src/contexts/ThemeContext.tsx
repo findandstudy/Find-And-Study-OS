@@ -90,15 +90,18 @@ function lockThemeTransitions() {
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>(() => {
-    if (typeof window === "undefined") return "light";
-    return (localStorage.getItem("edcons_theme") as ThemeMode) || "light";
+    try {
+      const stored = window.localStorage.getItem("edcons_theme");
+      if (stored === "dark" || stored === "system") return stored;
+    } catch {
+      // The theme remains usable when browser preferences cannot be stored.
+    }
+    return "light";
   });
 
-  const [resolvedTheme, setResolved] = useState<"light" | "dark">(() => {
-    const stored = typeof window !== "undefined" ? localStorage.getItem("edcons_theme") as ThemeMode : "light";
-    const m = stored || "light";
-    return m === "system" ? getSystemTheme() : m;
-  });
+  const [resolvedTheme, setResolved] = useState<"light" | "dark">(
+    () => mode === "system" ? getSystemTheme() : mode,
+  );
 
   const SETTINGS_DEFAULTS: ThemeSettings = {
     logoUrl: null, logoDarkUrl: null, logoSquareUrl: null, faviconUrl: null, appleTouchIconUrl: null,
@@ -122,7 +125,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const setMode = useCallback((m: ThemeMode) => {
     lockThemeTransitions();
     setModeState(m);
-    localStorage.setItem("edcons_theme", m);
+    try { localStorage.setItem("edcons_theme", m); } catch {}
   }, []);
 
   useLayoutEffect(() => {

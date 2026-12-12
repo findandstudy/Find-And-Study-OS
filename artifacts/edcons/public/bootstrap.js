@@ -1,9 +1,7 @@
 (function () {
   "use strict";
 
-  // Added synchronously in <head>. Public SSR detail pages can therefore keep
-  // their semantic HTML for no-JS visitors and crawlers while JS visitors see
-  // one stable loading geometry until the real React layout is ready.
+  // Mark JS clients before the server-rendered shell paints.
   document.documentElement.classList.add("js-public-app");
 
   try {
@@ -12,9 +10,7 @@
     var dark = mode === "dark" || (mode === "system" && prefersDark);
     document.documentElement.classList.toggle("dark", dark);
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
-  } catch (_) {
-    // Storage may be unavailable in privacy-restricted browsers.
-  }
+  } catch (_) {}
 
   try {
     var consent = localStorage.getItem("cookie_consent");
@@ -33,9 +29,7 @@
       var shell = document.querySelector(".public-consent-shell");
       if (shell) shell.remove();
     });
-  } catch (_) {
-    // Consent remains available through the React control when storage is unavailable.
-  }
+  } catch (_) {}
 
   try {
     var parts = window.location.pathname.split("/").filter(Boolean);
@@ -49,16 +43,13 @@
       preload.href = "/i18n-critical/" + parts[0] + ".json";
       document.head.appendChild(preload);
     }
-  } catch (_) {
-    // A preload hint is optional; the provider retains the full dictionary fallback.
-  }
+  } catch (_) {}
 
   function showBootstrapError() {
     var root = document.getElementById("root");
     if (!root) return;
 
-    // If the React bundle fails before the atomic handoff, fall back to the
-    // semantic server-rendered content instead of leaving the loading frame up.
+    // Restore readable server-rendered content if React fails to start.
     if (root.hasAttribute("data-public-render-shell-root")) {
       document.documentElement.classList.remove("js-public-app");
       document.documentElement.classList.remove("public-preloader-active");
@@ -84,4 +75,23 @@
 
   window.onerror = showBootstrapError;
   window.addEventListener("unhandledrejection", showBootstrapError);
+
+  if (/^\/admin(?:\/|$)/.test(location.pathname)) {
+    // The entry module can disappear between reading the HTML and loading it.
+    window.addEventListener("error", function (event) {
+      var script = event.target;
+      if (!(script instanceof HTMLScriptElement) || script.type !== "module" ||
+          !/^\/assets\/[\w.-]+\.js$/.test(script.getAttribute("src"))) return;
+      var root = document.getElementById("root");
+      if (root && root.children.length) return;
+
+      var url = new URL(location.href);
+      if (url.searchParams.has("_cb")) {
+        showBootstrapError();
+        return;
+      }
+      url.searchParams.set("_cb", Date.now().toString());
+      location.replace(url.toString());
+    }, true);
+  }
 })();
