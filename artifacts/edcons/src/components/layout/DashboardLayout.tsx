@@ -421,10 +421,12 @@ type PanelDensity = "compact" | "comfortable";
 const PANEL_DENSITY_STORAGE_KEY = "edcons:panel-density";
 
 function getInitialPanelDensity(): PanelDensity {
-  if (typeof window === "undefined") return "compact";
-  return window.localStorage.getItem(PANEL_DENSITY_STORAGE_KEY) === "comfortable"
-    ? "comfortable"
-    : "compact";
+  try {
+    if (window.localStorage.getItem(PANEL_DENSITY_STORAGE_KEY) === "comfortable") return "comfortable";
+  } catch {
+    // Use the default when the browser blocks stored preferences.
+  }
+  return "compact";
 }
 
 export function DashboardLayout({ children }: { children: ReactNode }) {
@@ -480,7 +482,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.panelDensity = panelDensity;
-    window.localStorage.setItem(PANEL_DENSITY_STORAGE_KEY, panelDensity);
+    try { window.localStorage.setItem(PANEL_DENSITY_STORAGE_KEY, panelDensity); } catch {}
     return () => {
       delete root.dataset.panelDensity;
     };
