@@ -5405,6 +5405,7 @@ router.post(
       documentType: documentTypeRaw,
       force,
       setAsPhoto = true,
+      inboxReview,
     } = req.body;
     const ownerId = Number(ownerIdRaw);
     const documentType =
@@ -5444,6 +5445,19 @@ router.post(
       and(eq(messagesTable.id, msgId), eq(messagesTable.conversationId, conversationId))
     );
     if (!msg) { res.status(404).json({ error: "Message not found" }); return; }
+
+    if (inboxReview === true) {
+      const link = await loadConversationLink(conversationId);
+      const linkedOwner = ownerType === "student" ? link?.studentId : !link?.studentId ? link?.leadId : null;
+      if (linkedOwner !== ownerId || msg.direction !== "inbound") {
+        res.status(409).json({ error: "The file or linked record changed. Reopen the document review." });
+        return;
+      }
+      if (ownerType === "student") {
+        const scope = await assertCanAccessStudent(req, ownerId);
+        if (!scope.ok) { res.status(scope.status).json({ error: scope.error }); return; }
+      }
+    }
 
     // Extract attachment info from message metadata.
     // For Zernio: metadata.attachment or metadata.attachments[index].url
@@ -5512,7 +5526,7 @@ router.post(
       sourceAttachmentId, "zernio-sandbox:" + sandboxFile.id,
     ]) : eq(documentsTable.sourceAttachmentId, sourceAttachmentId);
     const duplicateDocument = and(sourceCondition, ownerCondition, isNull(documentsTable.deletedAt));
-    const [dupDoc] = await db.select({ id: documentsTable.id })
+    const [dupDoc] = await db.select({ id: documentsTable.id, type: documentsTable.type })
       .from(documentsTable).where(duplicateDocument);
     if (dupDoc) {
       // Not an error from the caller's perspective — the attachment already
@@ -5522,6 +5536,7 @@ router.post(
         error: "This attachment has already been saved as a document for this owner",
         alreadySaved: true,
         existingDocumentId: dupDoc.id,
+        existingDocumentType: dupDoc.type,
       });
       return;
     }
@@ -5751,15 +5766,39 @@ router.post(
       sourceMessageId: msgId,
       sourceAttachmentId,
     };
-    const saved = sandboxSetup ? await db.transaction(async tx => {
+    const saved = sandboxSetup || inboxReview === true ? await db.transaction(async tx => {
+      const lockKey = [ownerType, ownerId, documentType].join(":");
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${sourceAttachmentId}), ${ownerId})`);
-      const [current] = await tx.select({ id: documentsTable.id }).from(documentsTable).where(duplicateDocument);
-      if (current) return { alreadySaved: current.id };
+      if (inboxReview === true) await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
+      const [current] = await tx.select({ id: documentsTable.id, type: documentsTable.type })
+        .from(documentsTable).where(duplicateDocument);
+      if (current) return { existing: current };
+      if (inboxReview === true) {
+        const [sameType] = await tx.select({ id: documentsTable.id }).from(documentsTable).where(and(
+          eq(documentsTable.type, documentType), ownerCondition,
+          isNull(documentsTable.applicationId), isNull(documentsTable.deletedAt),
+        ));
+        if (sameType) return { conflict: sameType.id };
+      }
       const [doc] = await tx.insert(documentsTable).values(documentValues).returning();
       return { doc };
     }) : { doc: (await db.insert(documentsTable).values(documentValues).returning())[0] };
     if (!saved.doc) {
-      res.status(409).json({ alreadySaved: true, existingDocumentId: saved.alreadySaved });
+      if (!reusedFileKey && (saved.existing || saved.conflict)) {
+        const storage = new ObjectStorageService();
+        await storage.getObjectEntityFile(fileKey)
+          .then(file => file.delete({ ignoreNotFound: true }))
+          .catch(() => console.warn("[INBOX] Could not remove a redundant document upload"));
+      }
+      if (saved.conflict) {
+        res.json({ conflict: true, existingDocumentId: saved.conflict });
+        return;
+      }
+      res.status(409).json({
+        alreadySaved: true,
+        existingDocumentId: saved.existing?.id,
+        existingDocumentType: saved.existing?.type,
+      });
       return;
     }
     const { doc } = saved;
@@ -5784,6 +5823,7 @@ router.post(
         documentType,
         ownerType,
         ownerId,
+        ...(inboxReview === true ? { reviewedInInbox: true } : {}),
       },
       ipAddress: req.ip,
     });
@@ -5828,7 +5868,8 @@ Extract ALL of the following fields if visible in the document. Return a JSON ob
   "educationCountry": "country name string or null - country of the awarding institution",
   "graduationYear": "number or null - year the final secondary-school/degree examination was completed",
   "gpa": "string or null - overall marks exactly as numerator/denominator printed, e.g. '955/1200'; use a percentage only if the document itself prints a percentage",
-  "documentType": "passport|diploma|transcript|photo|other",
+  "documentType": "passport|hs_diploma|hs_transcript|bachelor_diploma|bachelor_transcript|master_diploma|master_transcript|diploma|transcript|photo|language_proof|cv|other",
+  "pageNumbers": "object mapping field names to their 1-based source page numbers, or null",
   "confidence": "high|medium|low"
 }
 Rules:
@@ -5840,6 +5881,8 @@ Rules:
 - For a final diploma/certificate/transcript, graduationYear is the final examination or completion year. Do not use an attestation/legalization date.
 - For marks/GPA, read BOTH "Marks obtained" and "Total marks"/"out of". Never return a numerator such as "955" without its printed denominator. Do not invent a 4-point scale.
 - If multiple totals are visible, use the overall/final grand total, not one subject or one part.
+- Identify the education level only when it is printed in the document. Use diploma or transcript when the level is unclear.
+- Include a page number for a field only if you can identify the physical page in the supplied PDF. Omit uncertain pages. Do not use page numbers printed within the document.
 - Return ONLY the JSON object, no other text
 - Set null for fields you cannot find`;
 

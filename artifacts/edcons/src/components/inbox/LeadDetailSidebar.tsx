@@ -26,6 +26,7 @@ import { InboxStudentTab } from "./InboxStudentTab";
 import type { SubmitReadyData } from "./InboxStudentTab";
 import { InboxApplicationTab } from "./InboxApplicationTab";
 import { InboxSubmitTab } from "./InboxSubmitTab";
+import { InboxWorkspaceSummary } from "./InboxWorkspaceSummary";
 import { StaffInboxRecordDetails, type StaffInboxDetails } from "./StaffInboxAssist";
 
 const BASE_URL = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
@@ -187,6 +188,11 @@ export function LeadDetailSidebar({
   const [unmSubmitting, setUnmSubmitting] = useState(false);
   const [submitData, setSubmitData] = useState<SubmitReadyData | null>(null);
   const [pendingStudentId, setPendingStudentId] = useState<number | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [conflictCount, setConflictCount] = useState(0);
+  // English review is the first release. Other locales continue to use the
+  // existing workflow until this copy has been translated and reviewed.
+  const documentReviewEnabled = uiLanguage === "en" && !!conversationId;
   // Program selected in the APPLICATION tab — shared with the DOCUMENTS tab so
   // the requirements list reflects the merged program+degree set.
   const [selectedProgram, setSelectedProgram] = useState<{
@@ -257,13 +263,33 @@ export function LeadDetailSidebar({
 
   const TABS: SidebarTab[] = ["lead", "documents", "student", "application"];
 
+  function closeReview() {
+    setReviewOpen(false);
+    setConflictCount(0);
+  }
+
+  function openReview() {
+    setActiveTab("documents");
+    setReviewOpen(true);
+  }
+
   const tabBar = (
+    <>
+    {documentReviewEnabled && <InboxWorkspaceSummary
+      detail={detail}
+      conflictCount={conflictCount}
+      hasStudentDraft={!!submitData && !detail.student}
+      onReviewDocuments={openReview}
+      onOpenDraft={() => setActiveTab("student")}
+      onOpenApplications={() => setActiveTab("application")}
+      onOpenDocuments={() => setActiveTab("documents")}
+    />}
     <div className="flex shrink-0 border-b">
       {TABS.map((tab) => (
         <button
           key={tab}
           type="button"
-          onClick={() => setActiveTab(tab)}
+          onClick={() => { closeReview(); setActiveTab(tab); }}
           className={`flex-auto whitespace-nowrap px-1 py-2 text-[10px] font-semibold uppercase tracking-normal transition-colors border-b-2 -mb-px ${
             activeTab === tab
               ? "border-primary text-primary bg-background"
@@ -274,6 +300,7 @@ export function LeadDetailSidebar({
         </button>
       ))}
     </div>
+    </>
   );
 
   const placeholder = (
@@ -305,8 +332,16 @@ export function LeadDetailSidebar({
             }
             onLevelChange={onDocumentLevelChange}
             onUpdated={onUpdated}
+            review={documentReviewEnabled ? {
+              open: reviewOpen,
+              onOpen: openReview,
+              onClose: closeReview,
+              onConflictCount: setConflictCount,
+              onOpenStudent: () => { closeReview(); setActiveTab("student"); },
+            } : undefined}
             onReadyToSubmit={(data) => {
               setSubmitData(data);
+              closeReview();
               setActiveTab("student");
             }}
           />

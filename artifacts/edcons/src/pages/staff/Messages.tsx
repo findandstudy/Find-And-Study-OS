@@ -3679,6 +3679,7 @@ function InboxTab() {
           >
             {urgencyPanel}
             {(!isSandboxConversation && detail.workPipeline?.linked) ? <WorkPipelineInboxSidebar key={selectedId} state={detail.workPipeline} onUpdated={() => { if (selectedId) { void fetchDetail(selectedId); void fetchInbox(); } }} /> : <LeadDetailSidebar
+              key={detail.conversation.id}
               detail={detail}
               staffAssistDetails={staffAssist}
               conversationId={selectedId}
@@ -3712,6 +3713,7 @@ function InboxTab() {
             <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
               {urgencyPanel}
               {(!isSandboxConversation && detail.workPipeline?.linked) ? <WorkPipelineInboxSidebar key={selectedId} state={detail.workPipeline} onUpdated={() => { if (selectedId) { void fetchDetail(selectedId); void fetchInbox(); } }} /> : <LeadDetailSidebar
+                key={detail.conversation.id}
                 detail={detail}
                 staffAssistDetails={staffAssist}
                 conversationId={selectedId}

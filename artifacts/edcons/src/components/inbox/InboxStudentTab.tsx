@@ -42,6 +42,9 @@ import {
   X as XIcon,
 } from "lucide-react";
 import { inboxDocumentLabel } from "./documentPresentation";
+import { getInboxAttachmentPreviewKind, type InboxAttachmentPreviewKind } from "./attachmentMediaUrl";
+import { InboxDocumentReviewDialog } from "./InboxDocumentReviewDialog";
+import { reviewableAttachment, reviewAttachmentKey, savedReviewDocuments, type ReviewValues } from "./inboxDocumentReview";
 import {
   normalizeInboxGender,
   normalizeInboxGpaForForm,
@@ -59,6 +62,8 @@ export interface ChatAttachment {
   url: string;
   name: string;
   isImage: boolean;
+  direction?: string;
+  previewKind?: InboxAttachmentPreviewKind;
 }
 
 interface DocReq {
@@ -76,7 +81,7 @@ interface EffectiveDocReqsResponse {
   requirements: DocReq[];
 }
 
-interface PersistedDocument {
+export interface PersistedDocument {
   id: number;
   type: string;
   name?: string | null;
@@ -180,7 +185,7 @@ function resolveAttachmentName(
   return explicitName ?? typedName;
 }
 
-function extractChatAttachments(messages: any[], t: (k: string) => string): ChatAttachment[] {
+export function extractChatAttachments(messages: InboxConversationDetailResponse["messages"], t: (k: string) => string): ChatAttachment[] {
   const result: ChatAttachment[] = [];
   for (const msg of messages ?? []) {
     const meta = (msg?.metadata ?? {}) as Record<string, any>;
@@ -195,7 +200,12 @@ function extractChatAttachments(messages: any[], t: (k: string) => string): Chat
       const mime = String(a?.mimeType ?? a?.mime_type ?? a?.type ?? "").toLowerCase();
       const isImage =
         mime.startsWith("image/") || /\.(jpg|jpeg|png|gif|webp)$/i.test(url);
-      result.push({ msgId: msg.id, attachIdx: idx, url, name, isImage });
+      const previewKind = getInboxAttachmentPreviewKind({
+        type: a?.type ?? a?.fileType,
+        mimeType: a?.mimeType ?? a?.mime_type,
+        name,
+      });
+      result.push({ msgId: msg.id, attachIdx: idx, url, name, isImage, direction: msg.direction, previewKind });
     });
   }
   return result;
@@ -258,6 +268,28 @@ export interface SubmitReadyData {
   persistedDocumentTypes: string[];
 }
 
+export function useInboxProfileDocuments(detail: InboxConversationDetailResponse) {
+  const studentId = detail.student?.id;
+  const leadId = detail.lead?.id;
+  const ownerKey = studentId ? "student:" + studentId : leadId ? "lead:" + leadId : null;
+  const docsEndpoint = studentId
+    ? [BASE_URL, "api/students", studentId, "documents"].join("/")
+    : leadId
+      ? [BASE_URL, "api/leads", leadId, "documents"].join("/")
+      : null;
+  const query = useQuery<PersistedDocument[]>({
+    queryKey: ["inbox-staging-docs", ownerKey],
+    queryFn: async () => {
+      const response = await fetch(docsEndpoint!, { credentials: "include" });
+      if (!response.ok) throw new Error("Documents could not be loaded");
+      return response.json();
+    },
+    enabled: !!docsEndpoint,
+    staleTime: 30_000,
+  });
+  return { ...query, ownerKey };
+}
+
 // ── Main component ────────────────────────────────────────────────────────────
 
 interface InboxStudentTabProps {
@@ -269,6 +301,13 @@ interface InboxStudentTabProps {
   onLevelChange?: (level: string) => void;
   onUpdated?: () => void;
   onReadyToSubmit?: (data: SubmitReadyData) => void;
+  review?: {
+    open: boolean;
+    onOpen: () => void;
+    onClose: () => void;
+    onConflictCount: (count: number) => void;
+    onOpenStudent: () => void;
+  };
 }
 
 export function InboxStudentTab({
@@ -280,6 +319,7 @@ export function InboxStudentTab({
   onLevelChange,
   onUpdated,
   onReadyToSubmit,
+  review,
 }: InboxStudentTabProps) {
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
@@ -323,28 +363,13 @@ export function InboxStudentTab({
   const intakeState = intakeResponse?.state ?? null;
 
   // ── Backend docs — pre-populate staging for persistence across reloads ───────
-  const leadId = (detail as any).lead?.id as number | undefined;
-  const studentId = (detail as any).student?.id as number | undefined;
+  const leadId = detail.lead?.id;
+  const studentId = detail.student?.id;
   const sandboxConversation = typeof detail.conversation?.metadata?.sandboxSetupId === "string";
   const disclosure = useDocumentAiDisclosure(sandboxConversation && !studentId && Object.keys(staging).length > 0, staging);
   // Student wins: if both exist, fetch the student's documents (the canonical
   // record after lead→student conversion) instead of the lead's documents.
-  const ownerKey = studentId ? `student:${studentId}` : leadId ? `lead:${leadId}` : null;
-  const docsEndpoint = studentId
-    ? `${BASE_URL}/api/students/${studentId}/documents`
-    : leadId
-    ? `${BASE_URL}/api/leads/${leadId}/documents`
-    : null;
-
-  const { data: backendDocs = [], refetch: refetchBackendDocs } = useQuery<PersistedDocument[]>({
-    queryKey: ["inbox-staging-docs", ownerKey],
-    queryFn: () =>
-      fetch(docsEndpoint!, { credentials: "include" }).then((r) =>
-        r.ok ? r.json() : []
-      ),
-    enabled: !!docsEndpoint,
-    staleTime: 30_000,
-  });
+  const { data: backendDocs = [], refetch: refetchBackendDocs, ownerKey } = useInboxProfileDocuments(detail);
 
   // Set of doc types already present in the student/lead profile (regardless of
   // how they were uploaded — includes docs with sourceAttachmentId: null).
@@ -361,7 +386,7 @@ export function InboxStudentTab({
     if (initializedOwnerRef.current === ownerKey) return;
     initializedOwnerRef.current = ownerKey;
 
-    const allAtts = extractChatAttachments((detail as any).messages ?? [], t);
+    const allAtts = extractChatAttachments(detail.messages ?? [], t);
     const attMap = new Map<string, ChatAttachment>();
     for (const att of allAtts) {
       attMap.set(`${att.msgId}:${att.attachIdx}`, att);
@@ -430,9 +455,10 @@ export function InboxStudentTab({
 
   // ── Chat attachments from conversation messages ────────────────────────────
   const attachments = useMemo(
-    () => extractChatAttachments((detail as any).messages ?? [], t),
-    [detail, t]
+    () => extractChatAttachments(detail.messages ?? [], t),
+    [detail.messages, t]
   );
+  const reviewAttachments = useMemo(() => attachments.filter(reviewableAttachment), [attachments]);
 
   useEffect(() => {
     const handlePaste = (event: ClipboardEvent) => {
@@ -726,8 +752,18 @@ export function InboxStudentTab({
       }
     }
 
-    const ext = (detail as any).externalContact ?? null;
-    const conv = (detail as any).conversation ?? null;
+    setExtracting(false);
+    prepareStudentDraft(extracted, extractedFieldsSet, staging, Array.from(backendDocTypes));
+  }
+
+  function prepareStudentDraft(
+    extracted: Record<string, any>,
+    extractedFieldsSet: Set<string>,
+    approvedStaging: SubmitReadyData["staging"],
+    persistedDocumentTypes: string[],
+  ) {
+    const ext = detail.externalContact ?? null;
+    const conv = detail.conversation ?? null;
     const displayName = (ext?.displayName || conv?.title || "").trim();
     const parts = displayName.split(/\s+/).filter(Boolean);
 
@@ -740,7 +776,6 @@ export function InboxStudentTab({
     if (extracted.fieldOfStudy) extractedFieldsSet.add("educationProgram");
     if (extracted.educationCountry) extractedFieldsSet.add("educationCountry");
 
-    setExtracting(false);
     onReadyToSubmit?.({
       form: {
         firstName: toLatinUpper(extracted.firstName || parts[0] || ""),
@@ -772,14 +807,24 @@ export function InboxStudentTab({
         languageScore: extracted.languageScore || "",
         notes: "",
       },
-      staging,
+      staging: approvedStaging,
       aiFields: extractedFieldsSet,
       selectedLevel,
       leadId: leadId ?? null,
       mandatoryDocumentTypes,
-      providedDocumentTypes,
-      persistedDocumentTypes: Array.from(backendDocTypes),
+      providedDocumentTypes: Array.from(new Set([...persistedDocumentTypes, ...Object.keys(approvedStaging)])),
+      persistedDocumentTypes,
     });
+  }
+
+  async function prepareReviewedDraft(values: ReviewValues) {
+    const refreshed = await refetchBackendDocs();
+    prepareStudentDraft(
+      values,
+      new Set(Object.keys(values)),
+      {},
+      (refreshed.data ?? backendDocs).map(document => document.type).filter(Boolean),
+    );
   }
 
   // ── Derived ────────────────────────────────────────────────────────────────
@@ -1203,7 +1248,30 @@ export function InboxStudentTab({
         </div>
       </div>
 
-      {/* AI button */}
+      {review && reviewAttachments.length > 0 ? (
+        <div className="shrink-0 border-t px-3 py-3">
+          <Button className="w-full gap-1.5" size="sm" onClick={review.onOpen}>
+            <Sparkles className="size-4" />{translateUi(uiLanguage, "Review documents")}
+          </Button>
+          {review.open && (
+            <InboxDocumentReviewDialog
+              conversationId={conversationId}
+              attachments={reviewAttachments}
+              requirements={sortedDocReqs.map(requirement => ({ type: requirement.documentType, label: docLabel(requirement.documentType) }))}
+              saved={savedReviewDocuments(reviewAttachments, backendDocs)}
+              stagedTypes={new Map(Object.entries(staging).map(([type, attachment]) => [reviewAttachmentKey(attachment), type]))}
+              sandbox={sandboxConversation}
+              owner={studentId ? { type: "student", id: studentId } : leadId ? { type: "lead", id: leadId } : null}
+              canPrepareDraft={!!leadId && !studentId && !!selectedLevel && !docReqsLoading && !docReqsError}
+              onClose={review.onClose}
+              onConflictCount={review.onConflictCount}
+              onDocumentsSaved={async () => { await refetchBackendDocs(); onUpdated?.(); }}
+              onPrepareDraft={prepareReviewedDraft}
+              onOpenStudent={review.onOpenStudent}
+            />
+          )}
+        </div>
+      ) : (
       <div className="px-3 py-3 border-t shrink-0 space-y-2">
         {disclosure.disclosure}
         <Button
@@ -1243,6 +1311,7 @@ export function InboxStudentTab({
           <p className="text-center text-[10px] text-rose-600 mt-1"> {translateUi(uiLanguage, "Document requirements could not be verified.")} </p>
         )}
       </div>
+      )}
 
       {/* ── Doc type picker dialog ──────────────────────────────────────────── */}
       <Dialog

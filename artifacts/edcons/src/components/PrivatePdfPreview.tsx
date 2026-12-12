@@ -14,9 +14,11 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
 export default function PrivatePdfPreview({
   data,
   name,
+  targetPage,
 }: {
   data?: ArrayBuffer;
   name: string;
+  targetPage?: number;
 }) {
   const { t } = useI18n();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -64,6 +66,9 @@ export default function PrivatePdfPreview({
       void loading?.destroy().catch(() => undefined);
     };
   }, [data]);
+  useEffect(() => {
+    if (pages && targetPage && targetPage <= pages) setPage(targetPage);
+  }, [pages, targetPage]);
   useEffect(() => {
     const pdf = doc.current,
       el = canvas.current;

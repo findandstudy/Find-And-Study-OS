@@ -51,6 +51,19 @@ interface AppRow {
   season?: string | null;
 }
 
+export function useInboxStudentApplications(studentId: number | null | undefined) {
+  return useQuery<{ data: AppRow[] }>({
+    queryKey: ["inbox-student-apps", studentId],
+    queryFn: async () => {
+      const response = await fetch(BASE_URL + "/api/applications?studentId=" + studentId + "&limit=100", { credentials: "include" });
+      if (!response.ok) throw new Error("Applications could not be loaded");
+      return response.json();
+    },
+    enabled: !!studentId,
+    staleTime: 15_000,
+  });
+}
+
 interface StageDocumentRow {
   id: number;
   stage: string;
@@ -296,17 +309,7 @@ export function InboxApplicationTab({
   });
 
   // Existing applications for this student
-  const { data: appsData, isLoading: appsLoading } = useQuery<{
-    data: AppRow[];
-  }>({
-    queryKey: ["inbox-student-apps", studentId],
-    queryFn: () =>
-      fetch(`${BASE_URL}/api/applications?studentId=${studentId}&limit=100`, {
-        credentials: "include",
-      }).then((r) => r.json()),
-    enabled: !!studentId,
-    staleTime: 15_000,
-  });
+  const { data: appsData, isLoading: appsLoading } = useInboxStudentApplications(studentId);
 
   // ── Mandatory-document preflight — mirrors the POST /applications gate so
   // staff see the block BEFORE hitting the 422 (includes adoptable lead docs).

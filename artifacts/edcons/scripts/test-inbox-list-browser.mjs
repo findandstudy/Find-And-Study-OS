@@ -1,7 +1,7 @@
 // Run against the local build with synthetic API responses and live events.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,7 @@ const requireApi = createRequire(new URL("../../api-server/package.json", import
 const { chromium } = requireApi("playwright-core");
 const root = fileURLToPath(new URL("../dist/public", import.meta.url));
 const mime = { ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+const screenshotDir = process.env.INBOX_BROWSER_SCREENSHOTS;
 const liveReady = Promise.withResolvers();
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
@@ -152,10 +153,12 @@ try {
   };
   const student = { ...lead, id: 322, firstName: "SYNTHETIC", lastName: "REVIEW" };
   const attachment = { name: "Synthetic admission.pdf", mimeType: "application/pdf", type: "file", url: "/api/inbox/media/703/0" };
+  const transcript = { ...attachment, name: "Synthetic transcript.pdf", url: "/api/inbox/media/704/0" };
   const policyHash = "a".repeat(64);
   const { PDFDocument } = requireApi("pdf-lib");
   const pdf = await PDFDocument.create();
   pdf.addPage().drawText("Synthetic WhatsApp attachment");
+  pdf.addPage().drawText("Synthetic academic evidence");
   const pdfBytes = Buffer.from(await pdf.save());
   const messages = [];
   const addMessage = (id, content, metadata = {}, direction = "inbound") => {
@@ -164,13 +167,14 @@ try {
   };
   addMessage(702, "STAGING OK");
   addMessage(703, "", { attachments: [attachment] });
+  addMessage(704, "", { attachments: [transcript] });
   let synced = false;
   let linkedLead = false;
   let linkedStudent = false;
-  let savedDocument = null;
+  const savedDocuments = [];
   let savedApplication = null;
   let failedSync = false;
-  const calls = { replies: [], extracts: [], apps: [], documentSaves: [], generalMessages: [], providerBlocks: [], localBlocks: [] };
+  const calls = { replies: [], extracts: [], students: [], apps: [], documentSaves: [], generalMessages: [], providerBlocks: [], localBlocks: [] };
   const testAccount = { id: 28, channel: "whatsapp", provider: "zernio", displayName: "Synthetic receiving line", isActive: true };
   const ordinaryConversation = { ...row(9, "Ordinary test conversation"), channel: "whatsapp", channelAccountId: testAccount.id, channelAccount: testAccount };
   let providerBlock = null;
@@ -253,23 +257,32 @@ try {
       const body = request.postDataJSON();
       if (body.entityType === "student" || body.type === "student" || body.studentId === student.id) linkedStudent = true;
       linkedLead = true;
-    } else if (pathname === "/api/inbox/media/703/0") {
+    } else if (/^\/api\/inbox\/media\/70[34]\/0$/.test(pathname)) {
       return route.fulfill({ contentType: "application/pdf", body: pdfBytes });
-    } else if (pathname === thread + "/messages/703/attachments/0/save-as-document") {
-      calls.documentSaves.push(request.postDataJSON());
-      savedDocument = { id: 17, name: attachment.name, type: "passport", status: "pending", sourceMessageId: 703, sourceAttachmentId: "703:0" };
+    } else if (pathname.startsWith(thread) && /\/messages\/70[34]\/attachments\/0\/save-as-document$/.test(pathname)) {
+      const payload = request.postDataJSON();
+      calls.documentSaves.push(payload);
+      const document = pathname.includes("/704/") ? transcript : attachment;
+      const messageId = document === transcript ? 704 : 703;
+      const savedDocument = { id: savedDocuments.length + 17, name: document.name, type: payload.documentType, status: "pending", sourceMessageId: messageId, sourceAttachmentId: messageId + ":0" };
+      savedDocuments.push(savedDocument);
       return route.fulfill({ status: 201, json: savedDocument });
     } else if (pathname === thread + "/messages/703/attachments/0/extract-for-student") {
       calls.extracts.push(request.postDataJSON());
       json = { extracted: {
         firstName: "Synthetic", lastName: "Review", email: "sandbox@example.invalid", passportNumber: "SYNTH1234",
-        dateOfBirth: "2002-05-30", nationality: "Turkey", highSchool: "Synthetic School", graduationYear: 2020, gpa: "88/100",
+        dateOfBirth: "2002-05-30", nationality: "Turkey", highSchool: "Synthetic School", graduationYear: 2020,
+        documentType: "passport", confidence: "high", gpa: "88/100", pageNumbers: { passportNumber: 1, gpa: 1 },
       } };
+    } else if (pathname === thread + "/messages/704/attachments/0/extract-for-student") {
+      calls.extracts.push(request.postDataJSON());
+      json = { extracted: { documentType: "hs_transcript", confidence: "high", gpa: "89/100", pageNumbers: { gpa: 2 } } };
     } else if (pathname === thread + "/messages" && posting) {
       calls.generalMessages.push(request.postDataJSON());
     } else if (pathname === "/api/ai/document-provider-policy") {
       json = { hash: policyHash, providers: [{ provider: "openai", model: "gpt-4.1" }] };
     } else if (pathname === "/api/students" && posting) {
+      calls.students.push(request.postDataJSON());
       return route.fulfill({ status: 201, json: student });
     } else if (pathname === "/api/students") {
       json = { data: [student] };
@@ -278,13 +291,13 @@ try {
     } else if (pathname === "/api/public/countries" || pathname === "/api/countries") {
       json = [{ id: 1, name: "Turkey", code: "TR" }];
     } else if (pathname === "/api/catalog-options") {
-      json = { grouped: { documents: [{ id: 5, category: "documents", value: "passport", isActive: true, sortOrder: 0 }] } };
+      json = { grouped: { documents: ["passport", "diploma_transcript"].map((value, index) => ({ id: index + 5, category: "documents", value, isActive: true, sortOrder: index })) } };
     } else if (pathname === "/api/document-requirements/effective") {
       json = { requirements: [{ id: 55, documentType: "passport", label: "Passport", mandatory: true, sortOrder: 0 }] };
     } else if (/^\/api\/(?:students|leads)\/\d+\/documents$/.test(pathname)) {
-      json = savedDocument ? [savedDocument] : [];
+      json = savedDocuments;
     } else if (pathname.endsWith("/application-doc-preflight")) {
-      json = { missingDocs: savedDocument ? [] : [{ type: "passport", label: "Passport" }], mandatoryCount: 1 };
+      json = { missingDocs: savedDocuments.length ? [] : [{ type: "passport", label: "Passport" }], mandatoryCount: 1 };
     } else if (pathname === "/api/course-finder/filters") {
       json = { countries: ["Turkey"] };
     } else if (pathname === "/api/universities") {
@@ -345,22 +358,48 @@ try {
   await sandboxPage.clock.runFor(350);
   await matchPanel.getByRole("button", { name: "Link", exact: true }).first().click();
   await sidebar.getByRole("button", { name: "Documents", exact: true }).waitFor();
-  await sidebar.getByRole("button", { name: "Documents", exact: true }).click();
-  await sidebar.getByText(attachment.name, { exact: true }).waitFor();
-  await sidebar.getByRole("button", { name: "Add", exact: true }).last().click();
-  const assignType = sandboxPage.getByRole("dialog", { name: "What type of document is this?" });
-  await assignType.getByRole("button", { name: "Passport", exact: true }).click();
-  const analyze = sidebar.getByRole("button", { name: "Create Student with AI", exact: true });
+  const workspace = sidebar.getByTestId("inbox-workspace-summary");
+  await workspace.getByText("2 files received · 2 to review", { exact: true }).waitFor();
+  if (screenshotDir) {
+    await mkdir(screenshotDir, { recursive: true });
+    await sandboxPage.screenshot({ path: path.join(screenshotDir, "conversation-workspace.png") });
+  }
+  await workspace.getByRole("button", { name: "Review documents" }).click();
+  const review = sandboxPage.getByRole("dialog", { name: "Document and AI review" });
+  await review.getByRole("img", { name: attachment.name, exact: true }).waitFor();
+  const analyze = review.getByRole("button", { name: "Read documents with AI", exact: true });
   await sandboxPage.getByTestId("document-ai-disclosure").getByText("openai · gpt-4.1").waitFor();
   assert.equal(await analyze.isDisabled(), true);
   await sandboxPage.getByTestId("document-ai-disclosure").getByRole("checkbox").check();
   await analyze.click();
+  await review.getByText("Different values in the source documents", { exact: true }).waitFor();
+  await review.getByRole("button", { name: "Select values without conflicts" }).click();
+  assert.equal(await review.getByRole("radio", { name: "88 / 100" }).isChecked(), false);
+  assert.equal(await review.getByRole("radio", { name: "89 / 100" }).isChecked(), false);
+  await review.getByRole("button", { name: "Synthetic transcript.pdf · Page 2", exact: true }).click();
+  await review.getByText("2 / 2", { exact: true }).waitFor();
+  if (screenshotDir) {
+    const grade = review.getByRole("group", { name: "Grade average" });
+    await grade.scrollIntoViewIfNeeded();
+    await sandboxPage.screenshot({ path: path.join(screenshotDir, "document-and-ai-review.png") });
+  }
+  assert.equal(await review.getByLabel("Document type", { exact: true }).inputValue(), "diploma_transcript");
+  await review.getByRole("checkbox", { name: "Select file", exact: true }).check();
+  await review.getByRole("button", { name: "Synthetic admission.pdf", exact: true }).and(review.locator("[aria-pressed]")).click();
+  assert.equal(await review.getByLabel("Document type", { exact: true }).inputValue(), "passport");
+  await review.getByRole("checkbox", { name: "Select file", exact: true }).check();
+  await review.getByRole("radio", { name: "89 / 100" }).check();
+  assert.equal(calls.documentSaves.length, 0);
+  await review.getByRole("button", { name: /^Approve \d+ selected$/ }).click();
   await sidebar.locator("input").filter({ visible: true }).first().waitFor();
-  assert.deepEqual(calls.extracts, [{ docType: "passport", providerPolicyHash: policyHash, providerConsent: true }]);
+  assert.deepEqual(calls.extracts, Array.from({ length: 2 }, () => ({ providerPolicyHash: policyHash, providerConsent: true })));
+  assert.deepEqual(calls.documentSaves.map(call => call.documentType), ["diploma_transcript", "passport"]);
   await sidebar.getByRole("button", { name: "Create Student", exact: true }).click();
-  await sidebar.getByText("Synthetic Management", { exact: true }).waitFor();
+  await sidebar.getByRole("button", { name: "Add Application", exact: true }).waitFor();
+  assert.equal(calls.students[0]?.gpa, "89 / 100");
+  await sidebar.getByText("Synthetic Management", { exact: true }).first().waitFor();
   await sidebar.getByRole("button", { name: "Add Application", exact: true }).click();
-  await sidebar.getByText("Synthetic Management", { exact: true }).waitFor();
+  await sidebar.getByText("Synthetic Management", { exact: true }).first().waitFor();
   assert.equal(calls.documentSaves[0]?.ownerId, lead.id);
   assert.equal(calls.apps.length, 1);
   assert.equal(calls.apps[0].sandboxConversationId, threadId);
