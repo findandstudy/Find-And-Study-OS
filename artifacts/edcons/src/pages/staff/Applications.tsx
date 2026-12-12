@@ -1591,7 +1591,14 @@ export default function ApplicationsPage() {
 
   const [search, setSearch] = useState("");
   const [addOpen, setAddOpen] = useState(false);
-  const [viewMode, setViewMode] = useState<"pipeline" | "list">(() => (localStorage.getItem(VIEW_KEY) as "pipeline" | "list") || "list");
+  const [viewMode, setViewMode] = useState<"pipeline" | "list">(() => {
+    try {
+      if (window.localStorage.getItem(VIEW_KEY) === "pipeline") return "pipeline";
+    } catch {
+      // The default view is available without access to stored preferences.
+    }
+    return "list";
+  });
   // Role-based default for the "Assigned to" filter: admins/managers/super admins
   // default to "all", every other role to the restricted value they are allowed to
   // see. Shared between the persisted default and the filter panel's Clear action.
@@ -1908,7 +1915,11 @@ export default function ApplicationsPage() {
   const pagedIds = useMemo(() => new Set(pagedApps.map((a: any) => a.id)), [pagedApps]);
   const allPageSelected = pagedApps.length > 0 && pagedApps.every((a: any) => selectedIds.has(a.id));
 
-  function toggleView(mode: "pipeline" | "list") { setViewMode(mode); localStorage.setItem(VIEW_KEY, mode); setSelectedIds(new Set()); }
+  function toggleView(mode: "pipeline" | "list") {
+    setViewMode(mode);
+    try { window.localStorage.setItem(VIEW_KEY, mode); } catch {}
+    setSelectedIds(new Set());
+  }
   function handleSort(key: SortKey) { setSort(prev => prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }); }
   function toggleSelect(id: number) { setSelectedIds(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }); }
   function toggleSelectAll() {

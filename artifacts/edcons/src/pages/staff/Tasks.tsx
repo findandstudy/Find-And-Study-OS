@@ -229,8 +229,12 @@ function TasksTabContent() {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkArchiving, setBulkArchiving] = useState(false);
   const [viewMode, setViewMode] = useState<"canvas" | "list">(() => {
-    if (typeof window === "undefined") return "canvas";
-    return (localStorage.getItem(TASKS_VIEW_KEY) as "canvas" | "list") || "canvas";
+    try {
+      if (window.localStorage.getItem(TASKS_VIEW_KEY) === "list") return "list";
+    } catch {
+      // The default view is available without access to stored preferences.
+    }
+    return "canvas";
   });
   const [sort, setSort] = useState<{ key: TaskSortKey; dir: "asc" | "desc" }>({ key: "due", dir: "asc" });
   const [editOpen, setEditOpen] = useState(false);
