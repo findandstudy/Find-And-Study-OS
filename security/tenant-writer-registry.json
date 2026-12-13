@@ -855,90 +855,112 @@
     {
       "path": "artifacts/api-server/src/lib/postgresActiveContextIssuanceRateLimiter.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "db_enforced",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "e3d80d251e2cb854ab6255ad76ed863dfcddd6eac045a6fe4a8e8d0e547a53fa",
+      "note": "Tenant-local issuance budget through the rate-limit executor. Transaction-scoped context and PostgreSQL role check. Isolated PostgreSQL 16 test-postgres-active-context-session-gateway.ts exercises the restricted executor and denied or failed operations. No legacy route, live activation or external access approved."
     },
     {
       "path": "artifacts/api-server/src/lib/postgresActiveContextSelectionConsumptionAttemptLedger.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "db_enforced",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "51f526ce62f0dd6b12196e19ead857490713f0c6109321a0ebe98e940bfd2e04",
+      "note": "Tenant-bound start and terminal selection receipts. Transaction-scoped context and PostgreSQL role check. Isolated PostgreSQL 16 test-postgres-active-context-session-gateway.ts exercises the restricted executor and denied or failed operations. No legacy route, live activation or external access approved."
     },
     {
       "path": "artifacts/api-server/src/lib/postgresActiveContextSelectionConsumptionRepairStore.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "db_enforced",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "be9d6533ec2a9ddf51f1c8ffcb224fff392441cb9b849fc981848e065c1daff2",
+      "note": "Dedicated repair claims and receipt verification. Transaction-scoped context and PostgreSQL role check. Isolated PostgreSQL 16 test-postgres-active-context-session-gateway.ts exercises the restricted executor and denied or failed operations. No legacy route, live activation or external access approved."
     },
     {
       "path": "artifacts/api-server/src/lib/postgresActiveContextSelectionConsumptionRepository.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "db_enforced",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "2324a59e17008283fe4ab8ff03fb9b5247bb7977cc5b5b12b88fbbfb5a47d9a2",
+      "note": "Tenant-local, locked selection consumption. Transaction-scoped context and PostgreSQL role check. Isolated PostgreSQL 16 test-postgres-active-context-session-gateway.ts exercises the restricted executor and denied or failed operations. No legacy route, live activation or external access approved."
     },
     {
       "path": "artifacts/api-server/src/lib/postgresActiveContextSelectionLifecycle.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "db_enforced",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "2bfce1f813528f58c980d8c6f3dc9f192a54a1d1aa0d0baf92fd02a7b4882a87",
+      "note": "Actor-bound selection lifecycle and idempotent receipt writes. Transaction-scoped context and PostgreSQL role check. Isolated PostgreSQL 16 test-postgres-active-context-session-gateway.ts exercises the restricted executor and denied or failed operations. No legacy route, live activation or external access approved."
     },
     {
       "path": "artifacts/api-server/src/lib/postgresActiveContextSessionRepository.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "db_enforced",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "395784b910c3ce0458e8a3c6fba1006ee465620b97f2d66a20b159f045b37410",
+      "note": "Session resolver with bound selection and no direct table writes. Transaction-scoped context and PostgreSQL role check. Isolated PostgreSQL 16 test-postgres-active-context-session-gateway.ts exercises the restricted executor and denied or failed operations. No legacy route, live activation or external access approved."
     },
     {
       "path": "artifacts/api-server/src/lib/postgresAuthoritativeActiveContextRepository.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "db_enforced",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "c72afbe68be1e8c2137d283241667196f9d2776577a6e51cc6a531ba02299db7",
+      "note": "Tenant-local context issuance based on current authoritative selection. Transaction-scoped context and PostgreSQL role check. Isolated PostgreSQL 16 test-postgres-change-set-adapter.ts exercises the restricted executor and denied or failed operations. No legacy route, live activation or external access approved."
     },
     {
       "path": "artifacts/api-server/src/lib/postgresChangeSetAuditWriter.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "db_enforced",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "bbe446b6cf0967c89c9faf1ae04c0d0943160a58d4e5cb39ff9cafc19db2c6ad",
+      "note": "Immutable tenant-bound start and terminal audit records. Transaction-scoped context and PostgreSQL role check. Isolated PostgreSQL 16 test-postgres-change-set-audit.ts exercises the restricted executor and denied or failed operations. No legacy route, live activation or external access approved."
     },
     {
       "path": "artifacts/api-server/src/lib/postgresChangeSetCommandStore.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "db_enforced",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "d621cbc7fd1141a8ef8a71b37e03c597389b3e9f77676cadcfe86825951c0ed5",
+      "note": "Tenant-bound commands through fixed command functions and idempotent receipts. Transaction-scoped context and PostgreSQL role check. Isolated PostgreSQL 16 test-postgres-change-set-adapter.ts exercises the restricted executor and denied or failed operations. No legacy route, live activation or external access approved."
     },
     {
       "path": "artifacts/api-server/src/lib/postgresChangeSetEvidenceIssuer.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "db_enforced",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "c844812626132c723c73557b324397f621c5f451c8a5a5f2c7902d2098359606",
+      "note": "Tenant-local evidence verification and receipt issuance through dedicated functions. Transaction-scoped context and PostgreSQL role check. Isolated PostgreSQL 16 test-postgres-change-set-adapter.ts exercises the restricted executor and denied or failed operations. No legacy route, live activation or external access approved."
     },
     {
       "path": "artifacts/api-server/src/lib/postgresChangeSetReconciliationWorker.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "db_enforced",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "35bf14e9d9710a115cfe022dde9960fc00673f5ff1d59abc31b4ee902fd63dc3",
+      "note": "Dedicated tenant-bound repair calls and receipt-only reconciliation. Transaction-scoped context and PostgreSQL role check. Isolated PostgreSQL 16 test-postgres-change-set-audit.ts exercises the restricted executor and denied or failed operations. No legacy route, live activation or external access approved."
     },
     {
       "path": "artifacts/api-server/src/lib/postgresInstitutionCaseIntakeStore.ts",
@@ -981,11 +1003,12 @@
     {
       "path": "artifacts/api-server/src/lib/postgresStudentDocumentRequestResponseStore.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "db_enforced",
       "risk": "high",
       "owner": "Student Experience",
       "externalPilot": "quarantine",
-      "note": "Default-unwired G45 writer; production/live PII adoption remains blocked behind explicit rollout and review gates."
+      "note": "Disabled-by-default G45 path. Dedicated executor, signed document-response revalidation, tenant-local transaction, immutable receipt and ingest binding. test-postgres-student-journey-g45.ts covers foreign tenant, repeated keys, concurrency and failure rollback. No live activation or external sharing.",
+      "reviewSha256": "440d456137d2deef9889db2328d5161d450f190b77049d80f5f1d317255867a2"
     },
     {
       "path": "artifacts/api-server/src/lib/programTranslationQueue.ts",
@@ -1497,10 +1520,12 @@
     {
       "path": "artifacts/api-server/src/routes/apiTokens.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "294df2f1a8a083c1015bf28277df4d9fc51f8e1bac817b97f72b95c51e9e8e26",
+      "note": "Credential writes only. Owner id, active identity and current grants are rechecked in a locked first-party session. Expiry and revocation checks precede single-winner rotation and audit in one transaction. test-privileged-writes-postgres.ts and test-api-token-route-atomicity.ts cover denied sessions, foreign ids, stale grants, concurrent renewal and rollback. No token or external pilot is authorized by this review."
     },
     {
       "path": "artifacts/api-server/src/routes/applicationStageDocuments.ts",

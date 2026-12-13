@@ -16,9 +16,11 @@ let locks = 0, rowLocks = 0;
 const chain = (read: () => any[]) => {
  const result: any = { then: (resolve: any, reject: any) => Promise.resolve().then(read).then(resolve,reject) };
  for (const method of ["where","orderBy","limit","offset","groupBy"]) result[method] = () => result;
- result.for = () => { rowLocks++; return result; }; return result;
+ result.for = (strength: string) => { if (strength === "update") rowLocks++; return result; }; return result;
 };
 mock.method(db,"select", (selection?: any) => ({ from: (table: any) => chain(() => {
+ if (table === schema.usersTable) return [{ id: 1, role: "super_admin", isActive: true, branchId: null, managingAgentId: null, deletedAt: null }];
+ if (table === schema.sessionsTable) return [{ userId: 1, expire: new Date(Date.now() + 60000), sess: { issued_at: Date.now(), user: { id: 1, role: "super_admin" } } }];
  if (table === schema.commissionsTable) return selection?.count ? [{count:commissions.length}] : commissions;
  if (table === schema.serviceFeesTable) return [fee];
  if (table === schema.staffCommissionPayoutsTable) return payouts;
@@ -32,7 +34,7 @@ mock.method(db,"update", () => ({ set: (updates: any) => ({where: () => ({ retur
 mock.method(db,"insert", (table: any) => ({values: async (data: any) => {assert.equal(table,schema.auditLogsTable);if(failAudit)throw Error("AUDIT_FAIL");audits.push(data);} }));
 mock.method(db,"transaction", async (callback: any) => {const snapshot={...fee},oldAudit=[...audits];try{return await callback(db);}catch(e){fee=snapshot;audits=oldAudit;throw e;} });
 const {default: router}=await import("../src/routes/finance");
-const app=express();app.use(express.json());app.use((req,_res,next)=>{(req as any).user={id:1,role:"super_admin",isActive:true};(req as any).cookies={};next();});app.use("/api",router);
+const app=express();app.use(express.json());app.use((req,_res,next)=>{(req as any).user={id:1,role:"super_admin",isActive:true};req.cookies={sid:"fee-fixture"};next();});app.use("/api",router);
 app.use((_e: unknown,_q: express.Request,r: express.Response,_n: express.NextFunction)=>r.status(500).json({error:"fixture"}));
 const server=app.listen(0,"127.0.0.1");await once(server,"listening");const port=(server.address() as any).port;
 function request(method:string,path:string,body?:unknown):Promise<{status:number;data:any;bytes:Buffer}>{return new Promise((resolve,reject)=>{const data=body===undefined?undefined:JSON.stringify(body);const req=http.request({hostname:"127.0.0.1",port,method,path:"/api"+path,headers:{"Content-Type":"application/json",...(data?{"Content-Length":Buffer.byteLength(data)}:{})}},res=>{const chunks:Buffer[]=[];res.on("data",c=>chunks.push(c));res.on("end",()=>{const bytes=Buffer.concat(chunks);resolve({status:res.statusCode!,bytes,data:String(res.headers["content-type"]).includes("json")?JSON.parse(bytes.toString()):null});});});req.on("error",reject);if(data)req.write(data);req.end();});}

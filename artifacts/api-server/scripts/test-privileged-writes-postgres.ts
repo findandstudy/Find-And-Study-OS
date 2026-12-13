@@ -38,6 +38,27 @@ test("transactional authority on an isolated PostgreSQL database", { timeout: 45
   };
   const create = () => request("/api-tokens", { name: "rotation-fixture", scopes: ["students:read"] });
   try {
+    await t.test("verification link reissue serializes by email, never consumes other addresses or manual codes", async () => {
+      const { issueEmailVerificationToken, findEmailVerificationRecipient, consumeEmailVerificationToken } =
+        await import("../src/lib/emailVerificationToken");
+      const { emailVerificationCodesTable: codes } = await import("@workspace/db");
+      const email = `check-${randomUUID()}@example.invalid`;
+      await db.insert(codes).values({email, code:"012345", expiresAt: new Date(Date.now() + 60000)});
+      const links = await Promise.all(Array.from({ length: 8 }, (_, n) =>
+        issueEmailVerificationToken(n % 2 ? email : " " + email.toUpperCase() + " ")));
+      const rows = await db.select().from(codes).where(eq(codes.email, email));
+      assert.equal(rows.filter(row => row.token && !row.used).length, 1);
+      assert.equal(rows.filter(row => !row.token && !row.used).length, 1);
+      assert.ok(rows.every(row => !row.token || !links.includes(row.token)));
+      const recipients = await Promise.all(links.map(link => findEmailVerificationRecipient(link)));
+      assert.equal(recipients.filter(value => value === email).length, 1);
+      const valid = links[recipients.indexOf(email)];
+      assert.equal(await db.transaction(tx => consumeEmailVerificationToken(valid, "other@example.invalid", tx)), false);
+      const wins = await Promise.all(Array.from({ length: 6 }, () => db.transaction(tx =>
+        consumeEmailVerificationToken(valid, email, tx))));
+      assert.equal(wins.filter(Boolean).length, 1);
+      assert.equal(await findEmailVerificationRecipient(valid), null);
+    });
     await t.test("one concurrent rotation wins and only one active credential survives", async () => {
       const issued = await create();
       assert.equal(issued.status, 201); assert.match(issued.cache ?? "", /no-store/);

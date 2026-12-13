@@ -13,11 +13,20 @@ try{
  for(const role of ['agent','sub_agent']){const a=await fixture(role);await db.transaction(tx=>syncAgentAcademyPermission(tx,a));assert.equal((await raw(a.userId!))['academy.access'],true);assert.ok((await getEffectivePermissionSet({id:a.userId!,role})).has('academy.access'));cases++;}
  const provisional=await fixture();await db.update(agentsTable).set({status:'provisional',accessTier:'provisional'}).where(eq(agentsTable.id,provisional.id));await db.transaction(tx=>syncAgentAcademyPermission(tx,{...provisional,status:'provisional',accessTier:'provisional'}));assert.equal((await raw(provisional.userId!))['academy.access'],undefined);await db.transaction(async tx=>{const[a]=await tx.update(agentsTable).set({status:'active',accessTier:'full'}).where(eq(agentsTable.id,provisional.id)).returning();await syncAgentAcademyPermission(tx,a);});assert.equal((await raw(provisional.userId!))['academy.access'],true);cases++;
  const denied=await fixture('agent',{'academy.access':false,'students.view':false});await db.transaction(tx=>syncAgentAcademyPermission(tx,denied));assert.deepEqual(await raw(denied.userId!),{'academy.access':false,'students.view':false});cases++;
- const disabled=await fixture();await db.transaction(tx=>syncAgentAcademyPermission(tx,{...disabled,featureOverrides:{academy:false}}));assert.equal((await raw(disabled.userId!))['academy.access'],false);cases++;
+ const disabled=await fixture();await db.update(agentsTable).set({featureOverrides:{academy:false}}).where(eq(agentsTable.id,disabled.id));await db.transaction(tx=>syncAgentAcademyPermission(tx,disabled));assert.equal((await raw(disabled.userId!))['academy.access'],false);cases++;
  const staff=await fixture('agent_staff');await db.transaction(tx=>syncAgentAcademyPermission(tx,staff));assert.equal((await raw(staff.userId!))['academy.access'],undefined);cases++;
- await db.transaction(tx=>syncAgentAcademyPermission(tx,{...denied,featureOverrides:{academy:true}},'replace'));assert.equal((await raw(denied.userId!))['academy.access'],true);assert.equal((await raw(denied.userId!))['students.view'],false);cases++;
+ await db.transaction(tx=>syncAgentAcademyPermission(tx,denied,'replace'));assert.equal((await raw(denied.userId!))['academy.access'],true);assert.equal((await raw(denied.userId!))['students.view'],false);cases++;
  const rollback=await fixture();await assert.rejects(()=>db.transaction(async tx=>{await syncAgentAcademyPermission(tx,rollback);throw Error('INJECTED_ROLLBACK');}),/INJECTED_ROLLBACK/);assert.equal((await raw(rollback.userId!))['academy.access'],undefined);cases++;
  await db.transaction(tx=>syncAgentAcademyPermission(tx,provisional));assert.equal((await raw(provisional.userId!))['academy.access'],true);cases++;
+ const stale = await fixture(), different = await fixture();
+ await db.transaction(tx => syncAgentAcademyPermission(tx, { ...stale, userId: different.userId }, "replace"));
+ assert.equal((await raw(different.userId!))["academy.access"], undefined); cases++;
+ await db.update(agentsTable).set({ accessTier: "provisional" }).where(eq(agentsTable.id, stale.id));
+ await db.transaction(tx => syncAgentAcademyPermission(tx, stale, "replace"));
+ assert.equal((await raw(stale.userId!))["academy.access"], undefined); cases++;
+ await db.update(usersTable).set({ isActive: false }).where(eq(usersTable.id, different.userId!));
+ await db.transaction(tx => syncAgentAcademyPermission(tx, different));
+ assert.equal((await raw(different.userId!))["academy.access"], undefined); cases++;
  const noLogin={...provisional,userId:null};await db.transaction(tx=>syncAgentAcademyPermission(tx,noLogin));cases++;
  process.env.ALLOW_LIVE_INTEGRATIONS='false';process.env.EMAIL_DELIVERY_DISABLED='true';
  const {default:express}=await import('express');const{default:auth}=await import('../src/routes/auth');const{default:bcrypt}=await import('bcryptjs');

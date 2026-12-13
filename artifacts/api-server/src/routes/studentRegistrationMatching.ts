@@ -1,3 +1,4 @@
+import { publicRegistrationConditions } from "../lib/publicCatalogQueryPolicy";
 import { admissionRuleSelection } from "../lib/applicationEligibilityRepository";
 import { effectiveAdmissionRequirements } from "../lib/applicationEligibilityContext";
 import { rejectInvalidExamScores, loadExams, loadGradingSystems } from "../lib/examCatalog";
@@ -13,9 +14,10 @@ const router: IRouter = Router();
 const code = z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/);
 const answersSchema = z.object({
   nationalityCode: code,
-  selectedProgramId: z.number().int().positive().optional(),
+  selectedProgramId: z.number().int().positive().max(2147483647).optional(),
   languageTestDate: z.string().datetime().optional(),
-  languageSubscores: z.record(z.string(),z.number().finite().min(0).max(1000)).optional(),
+  languageSubscores: z.record(z.string().min(1).max(80),z.number().finite().min(0).max(1000))
+    .refine(scores => Object.keys(scores).length <= 64).optional(),
   educationCountryCode: code.optional(),
   completedEducationLevel: z.string().trim().min(1).max(80).optional(),
   targetEducationLevel: z.string().trim().min(1).max(80).optional(),
@@ -47,17 +49,15 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
   ]);
   const catalogs={grades,exams,currencies:currencies.map(row=>row.value)};
   const evaluatedAt=new Date();
-  const conditions = [
-    eq(programsTable.isActive, true),
-    eq(universitiesTable.isActive, true),
-    eq(universitiesTable.status, "open"),
-  ];
+  const published = await publicRegistrationConditions();
+  const conditions = [...published];
   const targetAliases: Record<string, string[]> = {
     bachelor: ["bachelor", "undergraduate", "lisans"], master: ["master", "postgraduate", "yüksek lisans"],
     doctorate: ["doctorate", "doctoral", "phd", "doktora"], diploma: ["diploma", "associate", "ön lisans"],
   };
   if (answers.targetEducationLevel) {
-    const aliases = targetAliases[answers.targetEducationLevel.toLowerCase()] ?? [answers.targetEducationLevel];
+    const key = answers.targetEducationLevel.toLowerCase();
+    const aliases = Object.hasOwn(targetAliases, key) ? targetAliases[key] : [answers.targetEducationLevel];
     conditions.push(or(...aliases.map(alias => ilike(programsTable.degree, `%${alias}%`)))!);
   }
   if (answers.preferredCountryCodes.length) conditions.push(inArray(countriesTable.code, answers.preferredCountryCodes));
@@ -101,12 +101,12 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
   let preview:ReturnType<typeof freezeProgramAlternatives>|null=null;
   let previewAlternativeSearchLimited=false;
   if (selectedProgramId) {
-    const [selected]=await selectCandidates().where(and(eq(programsTable.id,selectedProgramId),eq(programsTable.isActive,true),eq(universitiesTable.isActive,true),eq(universitiesTable.status,"open"))).limit(1);
+    const [selected]=await selectCandidates().where(and(eq(programsTable.id,selectedProgramId),...published)).limit(1);
     if (!selected) {res.status(422).json({error:"SELECTED_PROGRAM_UNAVAILABLE"});return;}
     const assessment=evaluateProgramEligibility(answers,asProgram(selected),catalogs,evaluatedAt);
     if (assessment.decision==="nationality_blocked"||assessment.decision==="nationality_required") {res.status(422).json({error:"SELECTED_PROGRAM_NATIONALITY_NOT_ACCEPTED"});return;}
     const alternatives=await selectCandidates().where(and(
-      eq(programsTable.isActive,true),eq(universitiesTable.isActive,true),eq(universitiesTable.status,"open"),
+      ...published,
       sql`lower(trim(${programsTable.name})) = lower(trim(${selected.name}))`,
       sql`lower(trim(${programsTable.language})) = lower(trim(${selected.language}))`,
       sql`lower(trim(${universitiesTable.country})) = lower(trim(${selected.country}))`,

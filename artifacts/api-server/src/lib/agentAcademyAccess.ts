@@ -1,17 +1,30 @@
-import { sql, type SQL } from 'drizzle-orm';
-import { resolveAgentFeatures } from './agentFeatures';
+import { agentsTable, db, usersTable } from "@workspace/db";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { resolveAgentFeatures } from "./agentFeatures";
 
-type AcademyAgent = {userId:number|null;status:string;accessTier:string;planTier:string;featureOverrides:unknown};
-type Executor = {execute:(statement:SQL)=>Promise<unknown>};
-/** Called inside the same transaction as provisioning/activation or an explicit
- * administrator entitlement edit. Initial provisioning never overrides a saved
- * per-user grant or denial, never changes role packages and never grants staff. */
-export async function syncAgentAcademyPermission(executor:Executor,agent:AcademyAgent,mode:'initialize'|'replace'='initialize') {
- if(!agent.userId)return;
- if(mode==='initialize'&&(agent.status!=='active'||agent.accessTier!=='full'))return;
- const enabled=resolveAgentFeatures(agent.planTier,agent.featureOverrides).academy;
- await executor.execute(sql`UPDATE users SET permission_overrides=coalesce(permission_overrides,'{}'::jsonb) || ${JSON.stringify({'academy.access':enabled})}::jsonb
- WHERE id=${agent.userId} AND role IN ('agent','sub_agent')
- AND jsonb_typeof(coalesce(permission_overrides,'{}'::jsonb))='object'
- AND (${mode==='replace'} OR NOT (coalesce(permission_overrides,'{}'::jsonb) ? 'academy.access'))`);
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type AcademyAgent = Pick<typeof agentsTable.$inferSelect, "id" | "userId">;
+
+/** Only the current, active agency login may receive its persisted plan grant.
+ * Initialization preserves an explicit decision. Replacement is reserved for
+ * the existing administrator entitlement-edit transaction. */
+export async function syncAgentAcademyPermission(tx: Tx, agent: AcademyAgent, mode: "initialize" | "replace" = "initialize") {
+  if (!agent.userId) return;
+  const [current] = await tx.select({
+    planTier: agentsTable.planTier, featureOverrides: agentsTable.featureOverrides,
+    status: agentsTable.status, accessTier: agentsTable.accessTier,
+  }).from(agentsTable).where(and(
+    eq(agentsTable.id, agent.id), eq(agentsTable.userId, agent.userId), isNull(agentsTable.deletedAt),
+  )).for("share");
+  if (!current || current.status !== "active" || current.accessTier !== "full") return;
+  const enabled = resolveAgentFeatures(current.planTier, current.featureOverrides).academy;
+  const overrides = sql`coalesce(${usersTable.permissionOverrides}, '{}'::jsonb)`;
+  await tx.update(usersTable).set({
+    permissionOverrides: sql`${overrides} || ${JSON.stringify({ "academy.access": enabled })}::jsonb`,
+  }).where(and(
+    eq(usersTable.id, agent.userId), inArray(usersTable.role, ["agent", "sub_agent"]),
+    eq(usersTable.isActive, true), isNull(usersTable.deletedAt),
+    sql`jsonb_typeof(${overrides}) = 'object'`,
+    mode === "replace" ? undefined : sql`NOT (${overrides} ? 'academy.access')`,
+  ));
 }

@@ -1,4 +1,4 @@
-import { db, settingsTable, universitiesTable, catalogOptionsTable } from "@workspace/db";
+import { db, settingsTable, programsTable, universitiesTable, catalogOptionsTable } from "@workspace/db";
 import { and, eq, ilike, inArray, notInArray, or, sql } from "drizzle-orm";
 import {
   normaliseCountryRules,
@@ -141,4 +141,11 @@ export function addPublicCatalogConditions(
   conditions.push(
     visibilityClauses.length > 0 ? or(...visibilityClauses)! : sql`false`,
   );
+}
+
+/** Anonymous previews, alternative candidates and registration must use the same visibility boundary. */
+export async function publicRegistrationConditions() {
+  const conditions = [eq(programsTable.isActive, true), eq(universitiesTable.status, "open")];
+  addPublicCatalogConditions(conditions, await getPublicCatalogPolicy());
+  return conditions;
 }

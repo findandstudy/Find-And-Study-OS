@@ -1,3 +1,4 @@
+import { publicRegistrationConditions } from "../lib/publicCatalogQueryPolicy";
 import { getCurrentSeason } from "../lib/season";
 import { admissionRuleSelection } from "../lib/applicationEligibilityRepository";
 import { effectiveAdmissionRequirements } from "../lib/applicationEligibilityContext";
@@ -68,7 +69,7 @@ const registrationProfileSchema = z.object({
   budgetAmount: z.number().finite().nonnegative().max(10_000_000).optional(),
   budgetCurrency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
   fundingSource: z.string().trim().min(1).max(80).optional(),
-  selectedProgramId: z.number().int().positive().optional(),
+  selectedProgramId: z.number().int().positive().max(2147483647).optional(),
 }).strict();
 
 async function selectedProgramMatchesDeclaration(profile: z.infer<typeof registrationProfileSchema>): Promise<boolean> {
@@ -89,9 +90,7 @@ async function selectedProgramMatchesDeclaration(profile: z.infer<typeof registr
     .leftJoin(countriesTable, sql`lower(trim(${countriesTable.name})) = lower(trim(${universitiesTable.country}))`)
     .where(and(
       eq(programsTable.id, profile.selectedProgramId),
-      eq(programsTable.isActive, true),
-      eq(universitiesTable.isActive, true),
-      eq(universitiesTable.status, "open"),
+      ...await publicRegistrationConditions(),
     )).limit(1);
   if (!program) return false;
   const assessment=evaluateProgramEligibility(profile,{...program,...effectiveAdmissionRequirements(program.programAdmission,program.institutionAdmission)},{grades:await loadGradingSystems(),exams:await loadExams(),currencies:[]});
