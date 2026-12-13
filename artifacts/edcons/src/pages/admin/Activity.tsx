@@ -4,12 +4,8 @@ import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle
 import { formatTimeAgo } from "@/lib/i18n/index";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useEffect, useMemo } from "react";
-import { customFetch } from "@workspace/api-client-react";
-import {
-  useGetActivitySummary,
-  useGetKommoSummary,
-  useListUsers,
-} from "@workspace/api-client-react";
+import { customFetch, useListUsers } from "@workspace/api-client-react";
+import { useActivityReport } from "@/hooks/use-activity-report";
 import { TablePagination, useTablePagination } from "@/components/TablePagination";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +27,9 @@ import {
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { useI18n } from "@/hooks/use-i18n";
+import { activityWindow, businessMidnight, BUSINESS_TIME_ZONE } from "@workspace/i18n";
+import { useSeason } from "@/contexts/SeasonContext";
+import { DashboardQueryError } from "@/components/DashboardOverview";
 import { formatDuration } from "@/lib/formatDuration";
 import { useToast } from "@/hooks/use-toast";
 import { STAFF_ROLES as INTERNAL_STAFF_ROLES } from "@workspace/roles";
@@ -104,29 +103,13 @@ function getDateRange(preset: DatePreset): { from: string; to: string } {
   }
 }
 
-function getPanelKommoRange(preset: PanelPreset, customFrom: string, customTo: string): { from: Date; to: Date } {
-  const now = new Date();
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  switch (preset) {
-    case "today": return { from: todayStart, to: now };
-    case "yesterday": {
-      const ys = new Date(todayStart); ys.setDate(ys.getDate() - 1);
-      return { from: ys, to: todayStart };
-    }
-    case "week": {
-      const w = new Date(todayStart); w.setDate(w.getDate() - 7);
-      return { from: w, to: now };
-    }
-    case "month": {
-      const m = new Date(todayStart); m.setDate(m.getDate() - 30);
-      return { from: m, to: now };
-    }
-    case "custom":
-      return {
-        from: customFrom ? new Date(`${customFrom}T00:00:00`) : todayStart,
-        to: customTo ? new Date(`${customTo}T23:59:59.999`) : now,
-      };
-  }
+function getPanelRange(preset: PanelPreset, customFrom: string, customTo: string, today: string) {
+  if (preset === "yesterday") return { from: businessMidnight(today, -1), to: businessMidnight(today) };
+  if (preset === "custom") return {
+    from: businessMidnight(customFrom || today),
+    to: businessMidnight(customTo || today, 1),
+  };
+  return activityWindow(getPanelActivityRange(preset), today);
 }
 
 function getPanelActivityRange(preset: PanelPreset): "daily" | "weekly" | "monthly" | "yearly" {
@@ -228,24 +211,14 @@ function PanelPage({ staffId, setStaffId, staffList }: StaffFilterProps) {
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
 
+  const { today } = useSeason();
   const { from, to } = useMemo(
-    () => getPanelKommoRange(preset, customFrom, customTo),
-    [preset, customFrom, customTo],
+    () => getPanelRange(preset, customFrom, customTo, today),
+    [preset, customFrom, customTo, today],
   );
   const activityRange = useMemo(() => getPanelActivityRange(preset), [preset]);
 
-  const activityQuery = useGetActivitySummary({
-    range: activityRange,
-    staffId,
-    from: from.toISOString(),
-    to: to.toISOString(),
-  });
-  const kommoQuery = useGetKommoSummary({ from: from.toISOString(), to: to.toISOString(), staffId });
-
-  const act = activityQuery.data;
-  const kom = kommoQuery.data;
-  const loadingAct = activityQuery.isLoading;
-  const loadingKom = kommoQuery.isLoading;
+  const { act, kom, loadingAct, loadingKom, loadError, retry } = useActivityReport(activityRange, from, to, staffId);
 
   return (
     <div className="space-y-6">
@@ -308,6 +281,12 @@ function PanelPage({ staffId, setStaffId, staffList }: StaffFilterProps) {
         </Select>
       </div>
 
+      {from < to && <p className="text-sm text-muted-foreground">
+        {new Intl.DateTimeFormat(uiLanguage, { dateStyle: "medium", timeZone: BUSINESS_TIME_ZONE }).formatRange(from, new Date(to.getTime() - 1))}
+      </p>}
+      {loadError ? (
+        <DashboardQueryError error={loadError} retry={retry} />
+      ) : <>
       {/* Section 1: Record Views */}
       <div>
         <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-2">
@@ -541,6 +520,7 @@ function PanelPage({ staffId, setStaffId, staffList }: StaffFilterProps) {
           {t("adminActivity.measurementNote")}
         </p>
       </Card>
+      </>}
     </div>
   );
 }

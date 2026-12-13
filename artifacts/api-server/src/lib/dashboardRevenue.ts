@@ -1,14 +1,13 @@
 import { singleCurrencyAmount, type CurrencyAmounts } from "@workspace/api-zod";
 import { commissionsTable as commission, db } from "@workspace/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { businessDate, BUSINESS_TIME_ZONE as zone } from "@workspace/i18n";
 
 type RevenueScope = { kind: "company" } | { kind: "agent" | "subAgent"; agentIds: number[] };
-const zone = "Europe/Istanbul";
 
 export async function readDashboardRevenue(scope: RevenueScope, season: string | null, now = new Date()) {
   // One reference instant for the period label and both local-midnight bounds.
-  const parts = new Intl.DateTimeFormat("en", { year: "numeric", month: "2-digit", timeZone: zone }).formatToParts(now);
-  const revenueMonth = `${parts.find(p => p.type === "year")!.value}-${parts.find(p => p.type === "month")!.value}`;
+  const revenueMonth = businessDate(now).slice(0, 7);
   const start = sql`${revenueMonth + "-01"}::date::timestamp`;
   const inMonth = sql`${commission.confirmedAt} >= (${start} AT TIME ZONE ${zone})
     AND ${commission.confirmedAt} < ((${start} + interval '1 month') AT TIME ZONE ${zone})`;

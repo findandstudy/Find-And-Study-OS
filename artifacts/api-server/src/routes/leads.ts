@@ -20,7 +20,7 @@ import { dispatchNotification } from "../lib/notificationDispatcher";
 import { inferOriginFromUser, inferOriginFromAgentId, directOrigin, type OriginMeta } from "../lib/originHelper";
 import { toE164 } from "../lib/inbox/phone";
 import { rejectInvalidPhone } from "../lib/phoneValidation";
-import { getCurrentSeason } from "../lib/season";
+import { getCurrentSeason, isSeason, resolveRecordSeason } from "../lib/season";
 import { enqueueOnStageChange, maybeEnqueuePortalSubmission } from "../lib/portalAutoTrigger.js";
 import { applyLeadAssignmentRules, cascadeLeadAssignment } from "../lib/leadAssignment";
 import { findOrUpsertPublicLead } from "../lib/leadDedup";
@@ -1662,6 +1662,10 @@ router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AG
       return;
     }
   }
+  const selectedSeason = req.body?.season;
+  if (selectedSeason != null && selectedSeason !== "" && !isSeason(selectedSeason)) {
+    res.status(400).json({ error: "Invalid season" }); return;
+  }
   const missingFields: string[] = [];
   if (!lead.firstName?.trim()) missingFields.push("firstName");
   if (!lead.lastName?.trim()) missingFields.push("lastName");
@@ -1793,7 +1797,7 @@ router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AG
       // conversion once; they cannot create parallel students.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(76123, ${lead.id})`);
       const [lockedLead] = await tx.select().from(leadsTable)
-        .where(and(eq(leadsTable.id, lead.id), isNull(leadsTable.deletedAt)));
+        .where(and(eq(leadsTable.id, lead.id), isNull(leadsTable.deletedAt))).for("update");
       if (!lockedLead) throw new Error("Lead disappeared during conversion");
       if (lockedLead.convertedStudentId) {
         const [alreadyStudent] = await tx.select().from(studentsTable).where(and(
@@ -1809,6 +1813,7 @@ router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AG
         await tx.update(leadsTable).set({ convertedStudentId: null }).where(eq(leadsTable.id, lockedLead.id));
       }
 
+      const season = await resolveRecordSeason(selectedSeason, lockedLead.season, tx);
       const normalizedLeadEmail = lockedLead.email?.trim().toLowerCase() ?? "";
       // A per-lead lock prevents repeated clicks for one row. The normalized
       // e-mail lock additionally serializes two different leads representing
@@ -1895,6 +1900,7 @@ router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AG
       } else {
         [student] = await tx.insert(studentsTable).values({
           ...studentValues,
+          season,
           email: normalizedLeadEmail || studentValues.email,
         }).returning();
       }
@@ -1903,7 +1909,7 @@ router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AG
       await tx.update(documentsTable).set({ studentId: student.id })
         .where(and(eq(documentsTable.leadId, lockedLead.id), isNull(documentsTable.studentId)));
       const appResult = submission?.programId
-        ? await createApplicationFromSubmission(student.id, lockedLead.id, submission, tx)
+        ? await createApplicationFromSubmission(student.id, lockedLead.id, submission, season, tx)
         : { app: null, created: false };
       if (submission?.programId && !appResult.app) {
         throw new Error("Application could not be created during lead conversion");
@@ -1950,6 +1956,7 @@ async function createApplicationFromSubmission(
   studentId: number,
   leadId: number,
   submission: any,
+  season: string,
   executor: LeadConversionDb = db,
 ): Promise<{ app: typeof applicationsTable.$inferSelect | null; created: boolean }> {
     const programId = submission.programId;
@@ -1962,6 +1969,7 @@ async function createApplicationFromSubmission(
       .where(and(
         eq(applicationsTable.studentId, studentId),
         eq(applicationsTable.programId, programId),
+        eq(applicationsTable.season, season),
         isNull(applicationsTable.deletedAt),
       ));
     if (existingApp) {
@@ -2003,7 +2011,7 @@ async function createApplicationFromSubmission(
       discountedFee: program.discountedFee || null,
       scholarship: program.scholarship || null,
       stage: "inquiry",
-      season: "2026",
+      season,
       assignedToId: studentRec?.assignedToId ?? null,
       branchId: studentRec?.branchId ?? null,
       agentId: studentRec?.agentId || null,

@@ -1,3 +1,4 @@
+import { useSeason } from "@/contexts/SeasonContext";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -59,6 +60,7 @@ export function InboxStatusControl({
 }: InboxStatusControlProps) {
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
+  const { selectedSeason } = useSeason();
   const { toast } = useToast();
   const { user } = useAuth();
   const { stages, isLoading } = usePipelineStages(entityType);
@@ -101,7 +103,9 @@ export function InboxStatusControl({
         entityType === "lead" &&
         stages.find((stage) => stage.key === nextStatus)?.variant === "won"
       ) {
-        await customFetch(`/api/leads/${entityId}/convert`, { method: "POST" });
+        await customFetch(`/api/leads/${entityId}/convert`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ season: selectedSeason }),
+        });
         toast({ title: t("leadDetailPage.statusUpdated") });
       } else {
         await customFetch(`/api/${entityType === "lead" ? "leads" : "students"}/${entityId}`, {

@@ -1,3 +1,4 @@
+import { useSeason } from "@/contexts/SeasonContext";
 import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { splitGpa } from "@workspace/api-zod/grades";
 import { GpaInput } from "@/components/GpaInput";
@@ -424,6 +425,7 @@ export default function StudentDetail({ id, basePath = "/staff" }: Props) {
 
   const { toast } = useToast();
   const { user, hasPermission } = useAuth();
+  const { season } = useSeason();
   const { data: agencyProfile } = useQuery<any>({
     queryKey: ["/api/agents/me", "student-document-capability"],
     queryFn: () => customFetch("/api/agents/me"),
@@ -794,7 +796,7 @@ export default function StudentDetail({ id, basePath = "/staff" }: Props) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          studentId: id,
+          studentId: id, season,
           programId: Number(appProgramId),
           universityId: prog?.universityId ?? null,
           universityName: prog?.universityName ?? null,

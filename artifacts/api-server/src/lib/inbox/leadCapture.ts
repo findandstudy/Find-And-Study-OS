@@ -23,6 +23,7 @@ import {
   studentsTable,
   documentsTable,
 } from "@workspace/db";
+import { getCurrentSeason } from "../season";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getAnthropicClient } from "@workspace/integrations-anthropic-ai";
@@ -728,6 +729,7 @@ export async function captureLeadFromConversation(opts: {
     const [inserted] = await tx
       .insert(leadsTable)
       .values({
+        season: await getCurrentSeason(tx),
         firstName: toLatinUpper(firstNameRaw).slice(0, 100),
         lastName: toLatinUpper(lastNameRaw).slice(0, 100),
         email: email || null,

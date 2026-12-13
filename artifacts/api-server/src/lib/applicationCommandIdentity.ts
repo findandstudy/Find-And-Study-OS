@@ -9,12 +9,14 @@ export function parseApplicationIdempotencyKey(raw: unknown): string {
 
 export function applicationCommandIdentity(input: {
   actorUserId: number; key: string; studentId: number; programId: number;
-  notes: string | null; uploadedDocumentIds: number[];
+  notes: string | null; uploadedDocumentIds: number[]; season?: string;
 }) {
   const hash = (value: string) => createHash("sha256").update(value).digest("hex");
   return {
     keyHash: hash(`course-finder-apply:v1\0${input.actorUserId}\0${input.key}`),
-    requestHash: hash(JSON.stringify([1, input.studentId, input.programId, input.notes, [...input.uploadedDocumentIds].sort((a,b)=>a-b)])),
+    // Preserve v1 receipts without a season. Never hash a server default that can change on retry.
+    requestHash: hash(JSON.stringify([1, input.studentId, input.programId, input.notes,
+      [...input.uploadedDocumentIds].sort((a,b)=>a-b), ...(input.season ? [input.season] : [])])),
   };
 }
 

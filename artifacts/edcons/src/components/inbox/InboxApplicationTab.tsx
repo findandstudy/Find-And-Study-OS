@@ -1,3 +1,4 @@
+import { useSeason } from "@/contexts/SeasonContext";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -207,6 +208,7 @@ export function InboxApplicationTab({
   onSendDocument,
   documentSendingDisabled,
 }: InboxApplicationTabProps) {
+  const { season } = useSeason();
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
   const { toast } = useToast();
@@ -480,7 +482,6 @@ export function InboxApplicationTab({
     if (!studentId || !canAdd) return;
     setSubmitting(true);
     try {
-      const season = String(new Date().getFullYear());
       await customFetch(`${BASE_URL}/api/applications`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

@@ -1,3 +1,4 @@
+import { useSeason } from "@/contexts/SeasonContext";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ApplicantNationalityFilter } from "@/components/ApplicantNationalityFilter";
@@ -2300,6 +2301,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
   const isStudentUser = currentUser?.role === "student";
+  const { season } = useSeason();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState("");
@@ -2467,6 +2469,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          season,
           firstName: newStudentForm.firstName.trim(),
           lastName: newStudentForm.lastName.trim(),
           email: newStudentForm.email.trim() || undefined,
@@ -2547,6 +2550,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
       const uploadedDocumentIds = [...new Set([...intakeDocumentIds,...legacyDocumentIds])];
       setSubmittedDocumentCount(uploadedDocumentIds.length);
       const body = JSON.stringify({ studentId: selectedStudent.id, programId: p.id,
+        ...(!isStudentUser && { season }),
         notes: notes || null, uploadedDocumentIds: [...uploadedDocumentIds].sort((a,b)=>a-b) });
       if (applicationCommand.current?.body !== body) applicationCommand.current = { body, key: crypto.randomUUID() };
       const outcome = await apiFetch(`${BASE_URL}/api/course-finder/apply`, {

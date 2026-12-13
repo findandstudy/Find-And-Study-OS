@@ -1,3 +1,4 @@
+import { getCurrentSeason } from "../lib/season";
 import { admissionRuleSelection } from "../lib/applicationEligibilityRepository";
 import { effectiveAdmissionRequirements } from "../lib/applicationEligibilityContext";
 import { rejectInvalidExamScores, loadExams, loadGradingSystems } from "../lib/examCatalog";
@@ -586,6 +587,7 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
     }).where(eq(usersTable.id, account.id)).returning();
     let createdLead: typeof leadsTable.$inferSelect | undefined;
     if (user.role === "student" && user.email) {
+      const season = await getCurrentSeason(tx);
       const [profile] = await tx.select().from(studentRegistrationProfilesTable)
         .where(eq(studentRegistrationProfilesTable.userId, user.id)).limit(1);
       if (profile) {
@@ -596,6 +598,7 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
           .where(and(eq(studentsTable.userId, user.id), isNull(studentsTable.deletedAt))).limit(1);
         if (!existingStudent) {
           await tx.insert(studentsTable).values({
+            season,
             userId: user.id,
             firstName: toLatinUpper((user.firstName || "").trim()).slice(0, 100) || "STUDENT",
             lastName: toLatinUpper((user.lastName || "").trim()).slice(0, 100) || "REGISTRATION",
@@ -617,6 +620,7 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
       if (!existingLead) {
         const phone = user.phone ? normalizePhoneField(user.phone).slice(0, 30) : null;
         [createdLead] = await tx.insert(leadsTable).values({
+          season,
           firstName: toLatinUpper((user.firstName || "").trim()).slice(0, 100) || "STUDENT",
           lastName: toLatinUpper((user.lastName || "").trim()).slice(0, 100) || "REGISTRATION",
           email: user.email.slice(0, 255),

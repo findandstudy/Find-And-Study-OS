@@ -1630,7 +1630,7 @@ export default function LeadsPage() {
 
     if (isWonColumn && isMainStaff) {
       try {
-        const result = await customFetch(`/api/leads/${leadId}/convert`, { method: "POST" }) as any;
+        const result = await customFetch(`/api/leads/${leadId}/convert`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ season }) }) as any;
         await Promise.all([
           queryClient.refetchQueries({ queryKey: ["/api/leads"] }),
           queryClient.refetchQueries({ queryKey: ["/api/students"] }),

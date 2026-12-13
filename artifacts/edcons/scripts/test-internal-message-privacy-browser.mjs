@@ -16,7 +16,7 @@ const chats = [11, 22].map(id => ({
 }));
 
 async function fixture(portal, lang = "en") {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, serviceWorkers: "block" });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, serviceWorkers: "block", timezoneId: "America/Los_Angeles" });
   page.setDefaultTimeout(9000);
   const state = { mode: "ok", posts: [], uploads: 0, errors: [], overview: {} };
   page.on("pageerror", error => state.errors.push(error.message));
@@ -50,6 +50,16 @@ async function fixture(portal, lang = "en") {
     } else if (name === "/api/staff-cards/me/revenue-month") {
       if (state.personalStatus) return route.fulfill({ status: state.personalStatus, json: { error: "test" } });
       json = { pendingSalaryByCurrency: { CAD: 12.75 }, potentialBonus: 0 };
+    }
+    else if (name === "/api/v1/activity/summary" || name === "/api/stats/kommo-summary") {
+      const kind = name.includes("/activity/") ? "activity" : "kommo";
+      state[kind] = ["from", "to", "staffId"].map(key => url.searchParams.get(key));
+      if (state.fail === kind) return route.fulfill({ status: state.status, json: state.status === 200 ? {} : { error: "test" } });
+      json = kind === "activity"
+        ? { range: url.searchParams.get("range"), leadsViewed: state.zero ? 0 : 37, studentsViewed: 1, applicationsViewed: 0,
+            messagesViewed: 0, activeDurationSeconds: 20, idleDurationSeconds: 0, totalDurationSeconds: 20 }
+        : { avgReplyTime: 0, medianReplyTime: 0, replySamples: 0, activeLeads: 28, wonLeads: 0, lostLeads: 0,
+            incomingMessages: 0, outgoingMessages: 0 };
     }
     else if (name === "/api/stats/growth/trends") json = { date: "2026-12-13", from: "2026-12-01", through: "2026-12-31", buckets: [] };
     else if (name === "/api/users") json = { data: [] };
@@ -208,7 +218,45 @@ async function checkRevokedRevenue(portal) {
   console.log("PASS", portal, "no stale money after 403/503 and retry");
 }
 
+async function checkActivity() {
+  const { page, state } = await fixture("admin");
+  // Los Angeles still sees the previous day. Both queries must agree on Istanbul.
+  await page.clock.setFixedTime(new Date("2026-12-12T21:05:00Z"));
+  await page.goto(origin + "/admin/dashboard");
+  const card = page.getByTestId("dashboard-user-activity");
+  const metrics = card.getByTestId("user-activity-metrics");
+  for (const [range, date] of [["Monthly", "2026-11-30"], ["Daily", "2026-12-12"], ["Weekly", "2026-12-06"], ["Yearly", "2025-12-31"]]) {
+    if (range !== "Monthly") {
+      await card.getByRole("combobox").first().click();
+      await page.getByRole("option", { name: range, exact: true }).click();
+    }
+    await metrics.getByText("37", { exact: true }).waitFor();
+    await metrics.getByText("28", { exact: true }).waitFor();
+    assert.deepEqual(state.activity, [date + "T21:00:00.000Z", "2026-12-13T21:00:00.000Z", null]);
+    assert.deepEqual(state.activity, state.kommo);
+  }
+  for (const [kind, status] of [["activity", 200], ["activity", 403], ["kommo", 503]]) {
+    state.fail = kind;
+    state.status = status;
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+    const alert = card.getByRole("alert");
+    await alert.waitFor();
+    assert.equal(await metrics.count(), 0);
+    state.fail = null;
+    state.zero = status === 503;
+    await alert.getByRole("button", { name: "Retry" }).click();
+    await alert.waitFor({ state: "detached" });
+    await metrics.getByText("28", { exact: true }).waitFor();
+  }
+  assert.equal(await metrics.getByText("37", { exact: true }).count(), 0);
+  assert.ok(await metrics.getByText("0", { exact: true }).count() > 0);
+  assert.deepEqual(state.errors, []);
+  await page.close();
+  console.log("PASS matched Istanbul activity intervals, failed requests, real zero and recovery");
+}
+
 try {
+  await checkActivity();
   for (const portal of ["staff", "student", "agent"]) await checkThread(portal);
   for (const portal of ["admin", "staff"]) await checkRevokedRevenue(portal);
   for (const lang of ["en", "tr", "ar"]) {

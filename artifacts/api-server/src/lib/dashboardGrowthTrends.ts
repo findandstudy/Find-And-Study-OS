@@ -3,7 +3,7 @@ import { and, eq, isNull, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { applicationAssignedTo } from "./recordReadScope";
 
-const TIME_ZONE = "Europe/Istanbul";
+import { BUSINESS_TIME_ZONE as TIME_ZONE } from "@workspace/i18n";
 
 export const dashboardGrowthQuerySchema = z.object({
   season: z.string().regex(/^[1-9]\d{3}$/),

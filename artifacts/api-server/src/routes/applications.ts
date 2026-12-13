@@ -31,7 +31,7 @@ import { dispatchNotification } from "../lib/notificationDispatcher";
 import { inferOriginFromAgentId, inferOriginFromUser, type OriginMeta } from "../lib/originHelper";
 import { findActiveCampaign, applyCampaignToFees } from "../lib/campaigns";
 import { parsePaginationParams, buildPageMeta } from "@workspace/pagination";
-import { getCurrentSeason } from "../lib/season";
+import { getCurrentSeason, isSeason, resolveRecordSeason } from "../lib/season";
 import { maybeEnqueuePortalSubmission } from "../lib/portalAutoTrigger.js";
 import { syncPassportRenewalTask } from "../lib/passportRenewal";
 import { maybeFanOutSitStudentForApplication } from "./portalAutomation.js";
@@ -1059,7 +1059,7 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
   const {
     studentId, stage = "inquiry", universityId, programId, agentId,
     universityName, country, programName, intake, level, instructionLanguage,
-    deadline, tuitionFee, scholarship, notes, season, sandboxConversationId: requestedSandbox,
+    deadline, tuitionFee, scholarship, notes, season: requestedSeason, sandboxConversationId: requestedSandbox,
   } = req.body;
   const resolvedStudentId = positiveApplicationCommandId(studentId);
   const resolvedProgramId = programId == null || programId === "" ? null : positiveApplicationCommandId(programId);
@@ -1078,7 +1078,9 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
     sandboxSetup = sandboxInboxSetupId(linked?.metadata);
     if (!sandboxSetup) { res.status(404).json({ error: "No linked student in this sandbox conversation" }); return; }
   }
-  const currentYear = await getCurrentSeason();
+  if (requestedSeason != null && requestedSeason !== "" && !isSeason(requestedSeason)) {
+    res.status(400).json({ error: "Invalid season" }); return;
+  }
   let resolvedAgentId = agentId || null;
   if (isAgentRole(user.role)) {
     const [agentRec, visibleIds] = await Promise.all([
@@ -1099,6 +1101,7 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
   const studentAccess = await assertCanAccessStudent(req, resolvedStudentId);
   if (!studentAccess.ok) { res.status(studentAccess.status).json({error:studentAccess.error}); return; }
   const studentFull = studentAccess.student;
+  const season = await resolveRecordSeason(requestedSeason, studentFull.season);
   const missingFields: string[] = [];
   if (!studentFull.firstName) missingFields.push("firstName");
   if (!studentFull.lastName) missingFields.push("lastName");
@@ -1175,12 +1178,11 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
           .where(and(eq(pipelineStagesTable.entityType, "application"), eq(pipelineStagesTable.variant, "won")));
         const wonKeys = wonStages.map(s => s.key);
         if (wonKeys.length > 0) {
-          const currentYear = await getCurrentSeason();
           const [{ cnt }] = await db.select({ cnt: sql<number>`count(*)` })
             .from(applicationsTable)
             .where(and(
               eq(applicationsTable.programId, prog.id),
-              eq(applicationsTable.season, season || currentYear),
+              eq(applicationsTable.season, season),
               inArray(applicationsTable.stage, wonKeys),
               isNull(applicationsTable.deletedAt),
             ));
@@ -1228,7 +1230,7 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
   // Topkapı needs its four core files. Safe values are recovered from existing
   // documents first; unresolved items block creation before an Inquiry row is
   // written.
-  const admissionScope = { academicYear: season || currentYear, intake: snapshotIntake };
+  const admissionScope = { academicYear: season, intake: snapshotIntake };
   const eligibilityPreview = await assessStudentApplicationEligibility(resolvedStudentId, resolvedProgramId, undefined, false, undefined, admissionScope);
   assertReviewableApplicationIntent(eligibilityPreview.assessment);
   const routedPreflight = await prepareRoutedPortalDraftPreflight({
@@ -1334,6 +1336,9 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
     if (!currentActor?.isActive || currentActor.role !== user.role) throw Object.assign(new Error("Application actor authority changed"),{status:403});
     const [currentStudent] = await tx.select().from(studentsTable).where(eq(studentsTable.id,resolvedStudentId)).for("update");
     if (!currentStudent || currentStudent.deletedAt || ["userId","agentId","assignedToId","branchId"].some(key=>currentStudent[key as keyof typeof currentStudent] !== studentFull[key as keyof typeof studentFull])) throw Object.assign(new Error("Student assignment changed; refresh before applying"),{status:409});
+    if (!requestedSeason && currentStudent.season !== studentFull.season) {
+      throw Object.assign(new Error("Student season changed; refresh before applying"), { status: 409 });
+    }
     const currentAgencyId = await currentApplicationAgencyAuthority(tx,{id:user.id,role:currentActor.role,managingAgentId:currentActor.managingAgentId},currentStudent.agentId);
     if (isAgentRole(user.role) && currentAgencyId !== resolvedAgentId) throw Object.assign(new Error("Agency context changed; refresh before applying"),{status:409});
     if (resolvedProgramId) {
@@ -1357,7 +1362,7 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
       // The student lock above serializes retrying the same programme and intake.
       const [existing] = await tx.select().from(applicationsTable).where(and(
         eq(applicationsTable.studentId, resolvedStudentId), eq(applicationsTable.programId, resolvedProgramId),
-        eq(applicationsTable.season, season || currentYear),
+        eq(applicationsTable.season, season),
         sql`${applicationsTable.intake} IS NOT DISTINCT FROM ${settledIntake}`, isNull(applicationsTable.deletedAt),
       )).limit(1);
       if (existing) return [{ ...existing, alreadySaved: true as const }];
@@ -1367,7 +1372,7 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
     // Authenticated panel "New Application" create = staff/admin (also agents).
     createdSource: "staff",
     studentId, stage:resolvedStage,
-    season: season || currentYear,
+    season,
     universityId: snapshotUniversityId || null,
     programId: programId || null,
     agentId: resolvedAgentId,

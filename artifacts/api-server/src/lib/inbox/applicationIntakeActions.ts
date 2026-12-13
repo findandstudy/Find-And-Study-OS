@@ -12,6 +12,7 @@ import {
 import { syncApplicationFinance } from "@workspace/portal-runner";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { normalizePhoneField } from "../textNormalize";
+import { resolveRecordSeason } from "../season";
 import { toE164 } from "./phone";
 import {
   readApplicationIntakeState,
@@ -175,17 +176,19 @@ async function createApplicationFromReadyIntake(state: ApplicationIntakeState): 
   }
   const applicationId = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${ACTION_LOCK_NS}, ${state.studentId})`);
-    const [existing] = await tx.select({ id: applicationsTable.id }).from(applicationsTable).where(and(
-      eq(applicationsTable.studentId, state.studentId!),
-      eq(applicationsTable.programId, state.programCandidate!.programId),
-      isNull(applicationsTable.deletedAt),
-    ));
-    if (existing) return existing.id;
     const [student] = await tx.select().from(studentsTable).where(and(
       eq(studentsTable.id, state.studentId!),
       isNull(studentsTable.deletedAt),
-    ));
+    )).for("share");
     if (!student) throw new Error("Linked student no longer exists");
+    const season = await resolveRecordSeason(undefined, student.season, tx);
+    const [existing] = await tx.select({ id: applicationsTable.id }).from(applicationsTable).where(and(
+      eq(applicationsTable.studentId, state.studentId!),
+      eq(applicationsTable.programId, state.programCandidate!.programId),
+      eq(applicationsTable.season, season),
+      isNull(applicationsTable.deletedAt),
+    ));
+    if (existing) return existing.id;
     const [program] = await tx.select().from(programsTable).where(and(
       eq(programsTable.id, state.programCandidate!.programId),
       eq(programsTable.isActive, true),
@@ -220,7 +223,7 @@ async function createApplicationFromReadyIntake(state: ApplicationIntakeState): 
       languageFee: program.languageFee,
       currency: program.currency,
       stage: "inquiry",
-      season: student.season,
+      season,
       agentId: student.agentId,
       assignedToId: student.assignedToId,
       branchId: student.branchId,

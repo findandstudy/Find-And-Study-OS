@@ -54,14 +54,13 @@ test("task and follow-up success metrics are explicit and completion timestamps 
 test("panel applies the same exact date range and staff filter to activity and performance data", () => {
   assert.match(activitySource, /from: z\.string\(\)\.datetime\(\)\.optional\(\)/);
   assert.match(activitySource, /to: z\.string\(\)\.datetime\(\)\.optional\(\)/);
-  assert.match(
-    activityUiSource,
-    /useGetActivitySummary\(\{[\s\S]*?staffId,[\s\S]*?from: from\.toISOString\(\),[\s\S]*?to: to\.toISOString\(\)/,
-  );
-  assert.match(
-    activityUiSource,
-    /useGetKommoSummary\(\{ from: from\.toISOString\(\), to: to\.toISOString\(\), staffId \}\)/,
-  );
+  const hook = readFileSync(new URL("../../edcons/src/hooks/use-activity-report.ts", import.meta.url), "utf8");
+  const dashboard = readFileSync(new URL("../../edcons/src/pages/admin/Dashboard.tsx", import.meta.url), "utf8");
+  assert.match(activityUiSource, /useActivityReport\(activityRange, from, to, staffId\)/);
+  assert.match(dashboard, /useActivityReport\(localRange, from, to, effectiveStaffId\)/);
+  assert.match(hook, /const bounds = \{ from: from\.toISOString\(\), to: to\.toISOString\(\), staffId \}/);
+  assert.match(hook, /useGetActivitySummary\(\{ range, \.\.\.bounds \},/);
+  assert.match(hook, /useGetKommoSummary\(bounds,/);
   assert.match(activityUiSource, /kom\?\.tasks\?\.completionRate/);
   assert.match(activityUiSource, /kom\?\.followUps\?\.onTimeRate/);
 });

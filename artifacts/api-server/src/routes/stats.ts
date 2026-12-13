@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { activityWindow } from "@workspace/i18n";
 import {
   db,
   leadsTable,
@@ -199,8 +200,10 @@ router.get("/stats/kommo-summary", requireAuth, requireRole(...STAFF_ROLES, ...A
   const user = req.user!;
   const { from: fromStr, to: toStr, staffId: rawStaffId } = getValidated<{ query: typeof kommoQuerySchema }>(req).query;
 
-  const to = toStr ? new Date(toStr) : new Date();
-  const from = fromStr ? new Date(fromStr) : new Date(new Date().setHours(0, 0, 0, 0));
+  res.setHeader("Cache-Control", "private, no-store");
+  const today = activityWindow("daily");
+  const to = toStr ? new Date(toStr) : today.to;
+  const from = fromStr ? new Date(fromStr) : today.from;
   if (isNaN(from.getTime()) || isNaN(to.getTime())) {
     res.status(400).json({ error: "Invalid from/to date" });
     return;
@@ -319,7 +322,7 @@ router.get("/stats/kommo-summary", requireAuth, requireRole(...STAFF_ROLES, ...A
     FROM messages m
     JOIN conversations c ON c.id = m.conversation_id
     WHERE m.created_at >= ${dateFrom}
-      AND m.created_at <= ${dateTo}
+      AND m.created_at < ${dateTo}
       ${messageScopeSql}
   `);
   const msgCounts = (((msgCountResult as any).rows ?? msgCountResult) as any[])?.[0] ?? {};
@@ -337,7 +340,7 @@ router.get("/stats/kommo-summary", requireAuth, requireRole(...STAFF_ROLES, ...A
     FROM messages m
     JOIN conversations c ON c.id = m.conversation_id
     WHERE m.created_at >= ${dateFrom}
-      AND m.created_at <= ${dateTo}
+      AND m.created_at < ${dateTo}
       ${messageScopeSql}
     GROUP BY COALESCE(m.channel, 'other')
   `);
@@ -433,7 +436,7 @@ router.get("/stats/kommo-summary", requireAuth, requireRole(...STAFF_ROLES, ...A
         LIMIT 1
       ) inbound ON true
       WHERE hr.created_at >= ${from}
-        AND hr.created_at <= ${to}
+        AND hr.created_at < ${to}
     ),
     reply_stats AS (
       SELECT
@@ -528,25 +531,25 @@ router.get("/stats/kommo-summary", requireAuth, requireRole(...STAFF_ROLES, ...A
           ${taskOwnerSql}
       )
       SELECT
-        COUNT(*) FILTER (WHERE created_at >= ${from} AND created_at <= ${to}) AS created,
-        COUNT(*) FILTER (WHERE completed_at >= ${from} AND completed_at <= ${to}) AS completed,
+        COUNT(*) FILTER (WHERE created_at >= ${from} AND created_at < ${to}) AS created,
+        COUNT(*) FILTER (WHERE completed_at >= ${from} AND completed_at < ${to}) AS completed,
         COUNT(*) FILTER (WHERE status <> 'done') AS open,
         COUNT(*) FILTER (WHERE status <> 'done' AND due_on < (now() AT TIME ZONE 'Europe/Istanbul')::date) AS overdue,
         COUNT(*) FILTER (
           WHERE due_on >= (${dateFrom}::timestamptz AT TIME ZONE 'Europe/Istanbul')::date
-            AND due_on <= (${dateTo}::timestamptz AT TIME ZONE 'Europe/Istanbul')::date
+            AND due_on <= ((${dateTo}::timestamptz - interval '1 microsecond') AT TIME ZONE 'Europe/Istanbul')::date
         ) AS due_in_period,
         COUNT(*) FILTER (
           WHERE status = 'done'
             AND due_on >= (${dateFrom}::timestamptz AT TIME ZONE 'Europe/Istanbul')::date
-            AND due_on <= (${dateTo}::timestamptz AT TIME ZONE 'Europe/Istanbul')::date
+            AND due_on <= ((${dateTo}::timestamptz - interval '1 microsecond') AT TIME ZONE 'Europe/Istanbul')::date
         ) AS completed_due,
         COUNT(*) FILTER (
           WHERE status = 'done'
             AND completed_at IS NOT NULL
             AND completed_at < ((due_on + 1)::timestamp AT TIME ZONE 'Europe/Istanbul')
             AND due_on >= (${dateFrom}::timestamptz AT TIME ZONE 'Europe/Istanbul')::date
-            AND due_on <= (${dateTo}::timestamptz AT TIME ZONE 'Europe/Istanbul')::date
+            AND due_on <= ((${dateTo}::timestamptz - interval '1 microsecond') AT TIME ZONE 'Europe/Istanbul')::date
         ) AS on_time
       FROM scoped_tasks
     `),
@@ -558,21 +561,21 @@ router.get("/stats/kommo-summary", requireAuth, requireRole(...STAFF_ROLES, ...A
           ${followUpOwnerSql}
       )
       SELECT
-        COUNT(*) FILTER (WHERE scheduled_at >= ${from} AND scheduled_at <= ${to}) AS scheduled,
-        COUNT(*) FILTER (WHERE completed_at >= ${from} AND completed_at <= ${to}) AS completed,
+        COUNT(*) FILTER (WHERE scheduled_at >= ${from} AND scheduled_at < ${to}) AS scheduled,
+        COUNT(*) FILTER (WHERE completed_at >= ${from} AND completed_at < ${to}) AS completed,
         COUNT(*) FILTER (WHERE completed = false) AS pending,
         COUNT(*) FILTER (WHERE completed = false AND scheduled_at < now()) AS overdue,
         COUNT(*) FILTER (
           WHERE completed = true
             AND scheduled_at >= ${from}
-            AND scheduled_at <= ${to}
+            AND scheduled_at < ${to}
         ) AS completed_scheduled,
         COUNT(*) FILTER (
           WHERE completed = true
             AND completed_at IS NOT NULL
             AND completed_at <= scheduled_at
             AND scheduled_at >= ${from}
-            AND scheduled_at <= ${to}
+            AND scheduled_at < ${to}
         ) AS on_time
       FROM scoped_followups
     `),

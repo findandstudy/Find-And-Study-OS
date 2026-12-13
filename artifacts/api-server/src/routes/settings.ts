@@ -4,7 +4,8 @@ import { eq } from "drizzle-orm";
 import { requireAuth, requireRole } from "../lib/auth";
 import { MANAGER_ROLES } from "../lib/roles";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
-import { normalizeYears, invalidateSeasonCache } from "../lib/season";
+import { businessDate } from "@workspace/i18n";
+import { activeSeason, normalizeYears, invalidateSeasonCache } from "../lib/season";
 import { invalidateSuppressAutomationCache } from "../lib/notificationDispatcher";
 import { callerOwnsObject, canonicalizeKey } from "../lib/objectAuthz";
 import { validateUploadedFileBuffer } from "../lib/fileUploadValidation";
@@ -343,9 +344,10 @@ router.patch("/settings", requireAuth, requireRole("super_admin"), async (req, r
 
 router.get("/settings/available-years", requireAuth, async (req, res): Promise<void> => {
   const [settings] = await db.select({ availableYears: settingsTable.availableYears }).from(settingsTable);
+  const today = businessDate();
   let details = normalizeYears(settings?.availableYears ?? null);
   if (details.length === 0) {
-    const currentYear = new Date().getFullYear();
+    const currentYear = Number(today.slice(0, 4));
     details = Array.from({ length: 6 }, (_, i) => {
       const y = currentYear - 2 + i;
       return { year: y, startDate: `${y}-01-01`, endDate: `${y}-12-31` };
@@ -353,6 +355,7 @@ router.get("/settings/available-years", requireAuth, async (req, res): Promise<v
   }
   res.json({
     years: details.map(d => d.year),
+    currentSeason: activeSeason(details, today),
     details,
   });
 });

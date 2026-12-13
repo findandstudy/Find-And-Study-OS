@@ -350,6 +350,7 @@ router.put("/students/me", requireAuth, async (req, res): Promise<void> => {
           updatedAt: sql`greatest(clock_timestamp(), ${studentsTable.updatedAt} + interval '1 microsecond')`,
         }).where(and(eq(studentsTable.id, existing.id), eq(studentsTable.userId, userId), isNull(studentsTable.deletedAt))).returning(returning)
       : await tx.insert(studentsTable).values({
+          season: await getCurrentSeason(tx),
           userId, firstName: (data.firstName as string) || user.firstName || "",
           lastName: (data.lastName as string) || user.lastName || "", email: user.email || "", ...data,
         }).returning(returning);
@@ -1041,6 +1042,7 @@ router.post("/students/bulk", requireAuth, requireRole(...STAFF_ROLES, "agent" a
 
   if (await rejectInvalidExamScores(res, req.body)) return;
   const bulkUser = req.user!;
+  const importSeason = await getCurrentSeason();
   const bulkOrigin = await inferOriginFromUser({ role: bulkUser.role, id: bulkUser.id, managingAgentId: (bulkUser as any).managingAgentId });
   const inserted: any[] = [];
   const errors: any[] = [];
@@ -1066,6 +1068,7 @@ router.post("/students/bulk", requireAuth, requireRole(...STAFF_ROLES, "agent" a
     try {
       const student = await db.transaction(async tx => {
       const [student] = await tx.insert(studentsTable).values({
+        season: typeof s.season === "string" && /^[1-9]\d{3}$/.test(s.season) ? s.season : importSeason,
         firstName: ns.firstName as string,
         lastName: ns.lastName as string,
         status: s.status || "active",

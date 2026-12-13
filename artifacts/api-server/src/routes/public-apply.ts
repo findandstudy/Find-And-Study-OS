@@ -261,7 +261,8 @@ type ApplicationCreationTx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 export async function createApplicationForStudent(studentId: number, programId: number | null, programName: string | null, universityName: string | null, studentGpa?: string | null, studentLanguageScore?: string | null, sourceLeadId?: number | null, eligibilitySource: "public_apply" | "embed" = "public_apply", executor?: ApplicationCreationTx, passportHold?: PassportRenewalHold): Promise<{ appId: number | null; eligibilityErrors?: string[]; quotaError?: string; stage?: string; eligibilityReceipt?: { id: number; contentHash: string; decision: string } }> {
   try {
     const command = async (tx: ApplicationCreationTx) => {
-    const eligibility = await assessStudentApplicationEligibility(studentId, programId, tx, true);
+    const currentYear = await getCurrentSeason(tx);
+    const eligibility = await assessStudentApplicationEligibility(studentId, programId, tx, true, undefined, { academicYear: currentYear });
     assertReviewableApplicationIntent(eligibility.assessment);
     let snapshotTuitionFee: number | null = null;
     let snapshotDiscountedFee: number | null = null;
@@ -291,7 +292,6 @@ export async function createApplicationForStudent(studentId: number, programId: 
             .where(and(eq(pipelineStagesTable.entityType, "application"), eq(pipelineStagesTable.variant, "won")));
           const wonKeys = wonStages.map(s => s.key);
           if (wonKeys.length > 0) {
-            const currentYear = await getCurrentSeason();
             const [{ cnt }] = await tx.select({ cnt: sql<number>`count(*)` })
               .from(applicationsTable)
               .where(and(
@@ -334,7 +334,6 @@ export async function createApplicationForStudent(studentId: number, programId: 
       }
     }
 
-    const currentYear = await getCurrentSeason();
     const resumeStage = await applicationIntentStage(tx, eligibility.assessment.decision);
     const stage = passportHold ? "missing_docs" : resumeStage;
 
@@ -820,6 +819,7 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
 
       let newStudent: any;
       [newStudent] = await tx.insert(studentsTable).values({
+          season: await getCurrentSeason(tx),
           userId: newUser.id,
           firstName: s(firstName, 100)!,
           lastName: s(lastName, 100)!,

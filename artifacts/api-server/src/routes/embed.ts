@@ -1,3 +1,4 @@
+import { getCurrentSeason } from "../lib/season";
 import { applicantSearchCopy } from "../lib/applicantSearchCopy";
 import { applicantNationalityContext, courseFinderNationalityScope, NationalitySearchError } from "../lib/courseFinderNationality";
 import { nationalityCodeFromCatalog } from "@workspace/api-zod/nationalities";
@@ -2410,6 +2411,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
       const normalizedGender = gender ? String(gender).toLowerCase() : null;
       const safeGender = (normalizedGender === "female" || normalizedGender === "male") ? normalizedGender : null;
       const [newStudent] = await tx.insert(studentsTable).values({
+        season: await getCurrentSeason(tx),
         userId: newUser.id,
         firstName: tlu(firstName, 100)!,
         lastName: tlu(lastName, 100)!,

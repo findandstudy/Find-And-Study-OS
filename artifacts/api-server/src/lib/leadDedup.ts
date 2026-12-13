@@ -1,3 +1,4 @@
+import { getCurrentSeason } from "./season";
 import { db, leadsTable, type Lead } from "@workspace/db";
 import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { applyLeadAssignmentRules } from "./leadAssignment";
@@ -172,7 +173,7 @@ export async function findOrUpsertPublicLead(opts: {
       utmContent: opts.fields.utmContent ?? null,
       branchId: extras.branchId ?? null,
       agentId: extras.agentId ?? (opts.uniqueKey.kind === "emailSourceAgent" ? opts.uniqueKey.agentId : null),
-      season: extras.season ?? undefined,
+      season: extras.season || await getCurrentSeason(conn),
       originType: extras.originType ?? "direct",
       originEntityType: extras.originEntityType ?? null,
       originEntityId: extras.originEntityId ?? null,

@@ -2,9 +2,10 @@ import { StudentPhotoAvatar } from "@/components/StudentPhotoAvatar";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi } from "@/lib/ui-localization";
 import { useState, useEffect, useMemo } from "react";
-import { customFetch, useGetActivitySummary, useGetKommoSummary, useListUsers } from "@workspace/api-client-react";
+import { useActivityReport } from "@/hooks/use-activity-report";
+import { customFetch, useListUsers } from "@workspace/api-client-react";
 import { DashboardQueryError, useDashboardOverview } from "@/components/DashboardOverview";
-import { formatDate } from "@workspace/i18n";
+import { activityWindow, BUSINESS_TIME_ZONE, formatDate, type ActivityRange } from "@workspace/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { OfferDeadlinesWidget } from "@/components/OfferDeadlinesWidget";
@@ -96,14 +97,13 @@ const NOTIFICATION_ICONS: Record<string, typeof Bell> = {
   "message.mention": MessageCircle,
 };
 
-type ActivityRange = "daily" | "weekly" | "monthly" | "yearly";
 
 const STAFF_ROLES_SET = new Set(["super_admin","admin","manager","staff","consultant","editor","accountant","agent_staff"]);
 const ADMIN_ROLES_SET = new Set(["super_admin","admin","manager"]);
 
 function fmtSec(sec: number | undefined | null): string {
-  const s = sec ?? 0;
-  if (s === 0) return "—";
+  if (sec == null) return "—";
+  const s = sec;
   if (s < 60) return `${s}s`;
   if (s < 3600) {
     const m = Math.floor(s / 60);
@@ -115,26 +115,6 @@ function fmtSec(sec: number | undefined | null): string {
   return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 
-function kommoRangeDates(range: ActivityRange): { from: string; to: string } {
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  switch (range) {
-    case "daily": return { from: today.toISOString(), to: now.toISOString() };
-    case "weekly": {
-      const d = new Date(today); d.setDate(d.getDate() - 7);
-      return { from: d.toISOString(), to: now.toISOString() };
-    }
-    case "monthly": {
-      const d = new Date(today); d.setDate(d.getDate() - 30);
-      return { from: d.toISOString(), to: now.toISOString() };
-    }
-    case "yearly": {
-      const d = new Date(today); d.setFullYear(d.getFullYear() - 1);
-      return { from: d.toISOString(), to: now.toISOString() };
-    }
-  }
-}
-
 interface UserActivityPanelProps {
   range: ActivityRange;
   currentUserId: number | undefined;
@@ -142,7 +122,8 @@ interface UserActivityPanelProps {
 }
 
 function UserActivityPanel({ range, currentUserId, isAdmin }: UserActivityPanelProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const { today } = useSeason();
   const [localRange, setLocalRange] = useState<ActivityRange>(range);
   const [staffId, setStaffId] = useState<number | undefined>(undefined);
 
@@ -157,40 +138,36 @@ function UserActivityPanel({ range, currentUserId, isAdmin }: UserActivityPanelP
 
   const effectiveStaffId = isAdmin ? staffId : currentUserId;
 
-  const activityQ = useGetActivitySummary({ range: localRange, staffId: effectiveStaffId });
-  const act = activityQ.data as any;
-  const loadingAct = activityQ.isLoading;
-
-  const { from: komFrom, to: komTo } = useMemo(() => kommoRangeDates(localRange), [localRange]);
-  const kommoQ = useGetKommoSummary({ from: komFrom, to: komTo, staffId: effectiveStaffId });
-  const kom = kommoQ.data as any;
-  const loadingKom = kommoQ.isLoading;
+  const { from, to } = useMemo(() => activityWindow(localRange, today), [localRange, today]);
+  const { act, kom, loadingAct, loadingKom, loadError, retry } = useActivityReport(localRange, from, to, effectiveStaffId);
+  const period = new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeZone: BUSINESS_TIME_ZONE })
+    .formatRange(from, new Date(to.getTime() - 1));
 
   const selectedUser = useMemo(
     () => effectiveStaffId ? (staffList.find((u: any) => u.id === effectiveStaffId) ?? null) : null,
     [staffList, effectiveStaffId],
   );
 
-  const topKommo = [
-    { label: t("adminDash.avgReply"),    value: fmtSec(kom?.avgReplyTime),    icon: Zap,    color: "text-amber-500 bg-amber-50 dark:bg-amber-500/10" },
-    { label: t("adminDash.medianReply"), value: fmtSec(kom?.medianReplyTime), icon: Timer,  color: "text-blue-500 bg-blue-50 dark:bg-blue-500/10" },
-    { label: t("adminDash.activeLeads"), value: String(kom?.activeLeads ?? 0), icon: Target, color: "text-green-500 bg-green-50 dark:bg-green-500/10" },
+  const periodMetrics = [
+    { label: t("adminDash.avgReply"), value: fmtSec(kom?.replySamples === 0 ? null : kom?.avgReplyTime), icon: Zap, color: "text-amber-500 bg-amber-50 dark:bg-amber-500/10" },
+    { label: t("adminDash.medianReply"), value: fmtSec(kom?.replySamples === 0 ? null : kom?.medianReplyTime), icon: Timer, color: "text-blue-500 bg-blue-50 dark:bg-blue-500/10" },
+    { label: t("adminDash.totalMsgs"), value: kom ? String(kom.incomingMessages + kom.outgoingMessages) : "—", icon: MessageCircle, color: "text-cyan-500 bg-cyan-50 dark:bg-cyan-500/10" },
   ];
 
-  const outcomeMetrics = [
-    { label: t("adminDash.wonLeads"), value: String(kom?.wonLeads ?? 0), icon: Trophy, color: "text-emerald-500 bg-emerald-50 dark:bg-emerald-500/10" },
-    { label: t("adminDash.lostLeads"), value: String(kom?.lostLeads ?? 0), icon: TrendingDown, color: "text-rose-500 bg-rose-50 dark:bg-rose-500/10" },
-    { label: t("adminDash.totalMsgs"), value: String((kom?.incomingMessages ?? 0) + (kom?.outgoingMessages ?? 0)), icon: MessageCircle, color: "text-cyan-500 bg-cyan-50 dark:bg-cyan-500/10" },
+  const currentMetrics = [
+    { label: t("adminDash.activeLeads"), value: String(kom?.activeLeads ?? "—"), icon: Target, color: "text-green-500 bg-green-50 dark:bg-green-500/10" },
+    { label: t("adminDash.wonLeads"), value: String(kom?.wonLeads ?? "—"), icon: Trophy, color: "text-emerald-500 bg-emerald-50 dark:bg-emerald-500/10" },
+    { label: t("adminDash.lostLeads"), value: String(kom?.lostLeads ?? "—"), icon: TrendingDown, color: "text-rose-500 bg-rose-50 dark:bg-rose-500/10" },
   ];
 
   const viewMetrics = [
-    { label: t("adminDash.leadsViewedMetric"), value: loadingAct ? "…" : (act?.leadsViewed ?? 0), icon: Users, color: "text-blue-500" },
-    { label: t("adminDash.studentsViewedMetric"), value: loadingAct ? "…" : (act?.studentsViewed ?? 0), icon: GraduationCap, color: "text-purple-500" },
-    { label: t("adminDash.appsViewedMetric"), value: loadingAct ? "…" : (act?.applicationsViewed ?? 0), icon: FileText, color: "text-emerald-500" },
-    { label: t("adminDash.msgsNotConnected"), value: "—", icon: MessageCircle, color: "text-cyan-500" },
+    { label: t("adminDash.leadsViewedMetric"), value: act?.leadsViewed, icon: Users, color: "text-blue-500" },
+    { label: t("adminDash.studentsViewedMetric"), value: act?.studentsViewed, icon: GraduationCap, color: "text-purple-500" },
+    { label: t("adminDash.appsViewedMetric"), value: act?.applicationsViewed, icon: FileText, color: "text-emerald-500" },
+    { label: t("adminActivity.messagesViewed"), value: act?.messagesViewed, icon: MessageCircle, color: "text-cyan-500" },
   ];
 
-  const renderSummaryMetrics = (metrics: typeof topKommo) => (
+  const renderSummaryMetrics = (metrics: typeof periodMetrics) => (
     <div className="grid max-h-40 grow grid-cols-3 gap-2">
       {metrics.map(metric => (
         <div key={metric.label} className="flex min-h-24 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-border/40 bg-secondary/30 px-2 py-3 text-center">
@@ -246,10 +223,12 @@ function UserActivityPanel({ range, currentUserId, isAdmin }: UserActivityPanelP
             </Select>
           )}
         </div>
+        <p className="text-sm text-muted-foreground" data-testid="activity-period">{period}</p>
       </div>
 
+      {loadError ? <DashboardQueryError error={loadError} retry={retry} /> : (
       <div className="flex flex-1 flex-col gap-3" data-testid="user-activity-metrics">
-        {renderSummaryMetrics(topKommo)}
+        {renderSummaryMetrics(periodMetrics)}
         <div className="flex min-w-0 items-center gap-3 rounded-xl border border-border/50 bg-secondary/25 p-4">
           {selectedUser ? (
             <div className={`grid size-10 shrink-0 place-items-center rounded-full text-sm font-bold ${AVATAR_COLORS[selectedUser.id % AVATAR_COLORS.length]}`}>
@@ -285,14 +264,16 @@ function UserActivityPanel({ range, currentUserId, isAdmin }: UserActivityPanelP
             <div key={metric.label} className="flex min-w-0 items-center gap-2.5 rounded-xl border border-border/40 bg-secondary/20 px-3 py-3">
               <metric.icon aria-hidden="true" className={`size-4 shrink-0 ${metric.color}`} />
               <div className="min-w-0">
-                <p className="text-lg font-bold tabular-nums leading-tight [overflow-wrap:anywhere]">{metric.value}</p>
+                <p className="text-lg font-bold tabular-nums leading-tight [overflow-wrap:anywhere]">{loadingAct ? "…" : metric.value}</p>
                 <p className="text-sm font-medium leading-snug text-muted-foreground [overflow-wrap:anywhere]">{metric.label}</p>
               </div>
             </div>
           ))}
         </div>
-        {renderSummaryMetrics(outcomeMetrics)}
+        <h4 className="text-sm font-semibold text-muted-foreground">{t("common.current")}</h4>
+        {renderSummaryMetrics(currentMetrics)}
       </div>
+      )}
     </Card>
   );
 }

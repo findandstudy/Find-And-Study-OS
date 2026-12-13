@@ -1,3 +1,4 @@
+import { getCurrentSeason } from "../lib/season";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { workConversationState, assignWorkConversation } from "../lib/workPipelineInbox";
 import { WorkError } from "../lib/workPipelines";
@@ -2597,6 +2598,7 @@ router.post(
       const [inserted] = await tx
         .insert(leadsTable)
         .values({
+          season: await getCurrentSeason(tx),
           firstName: toLatinUpper(firstName).slice(0, 100),
           lastName: toLatinUpper(lastName).slice(0, 100),
           email: email || null,
@@ -2665,6 +2667,7 @@ router.post(
     const [lead] = await db
       .insert(leadsTable)
       .values({
+        season: await getCurrentSeason(),
         firstName: toLatinUpper(firstName).slice(0, 100),
         lastName: toLatinUpper(lastName).slice(0, 100),
         email: contact.email || null,

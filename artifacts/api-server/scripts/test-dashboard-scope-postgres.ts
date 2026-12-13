@@ -13,6 +13,7 @@ assert.deepEqual((await pool.query("SELECT current_database() AS db, current_use
   db: "fasos_apply_local", role: "fas_migrator", port: 5433,
 });
 const { default: app } = await import("../src/app");
+const { activityWindow } = await import("@workspace/i18n");
 const { readDashboardRevenue } = await import("../src/lib/dashboardRevenue");
 const { GetOverviewStatsResponse } = await import("@workspace/api-zod");
 const { createSession } = await import("../src/lib/replitAuth");
@@ -49,7 +50,7 @@ async function get(path: string, cookie: string, expectedStatus = 200) {
   const response = await fetch(origin + path, { headers: { cookie } });
   const data = await response.json();
   assert.equal(response.status, expectedStatus, path);
-  if (path.startsWith("/api/stats/") && expectedStatus === 200) {
+  if ((path.startsWith("/api/stats/") || path.startsWith("/api/v1/activity/")) && expectedStatus === 200) {
     assert.equal(response.headers.get("cache-control"), "private, no-store");
   }
   return data;
@@ -87,6 +88,13 @@ try {
     { firstName: "Local", lastName: tag, season, branchId: localBranch.id, assignedToId: staff.id, createdAt: inSeason },
     { firstName: "Foreign", lastName: tag, season, branchId: foreignBranch.id, assignedToId: otherStaff.id, createdAt: inSeason },
   ]).returning({ id: studentsTable.id });
+  await pool.query(`INSERT INTO audit_logs (user_id, action, resource, resource_id)
+    VALUES ($1, 'update', 'student', $2), ($1, 'update', 'student', $3)`,
+    [admin.id, ownedStudent.id, foreignStudent.id]);
+  const events = await get("/api/audit/dashboard?limit=20", staff.cookie);
+  const studentEvents = events.data.filter((event: { resource: string }) => event.resource === "student");
+  assert.deepEqual(studentEvents.map((event: { resourceId: number }) => event.resourceId), [ownedStudent.id]);
+
   const application = { studentId: ownedStudent.id, season, branchId: localBranch.id, createdAt: inSeason };
   await db.insert(applicationsTable).values([
     { ...application, assignedToId: staff.id },
@@ -201,6 +209,43 @@ try {
   const outside = await trends(manager.cookie, `range=yearly&staffId=${otherStaff.id}`);
   assert.ok(outside.buckets.every((row: { leads: number; applications: number }) => row.leads === 0 && row.applications === 0));
   await get(`/api/stats/growth/trends?season=${season}&staffId=${otherStaff.id}`, staff.cookie, 403);
+  for (const [range, expected] of [
+    ["daily", "2024-02-28"], ["weekly", "2024-02-22"],
+    ["monthly", "2024-01-31"], ["yearly", "2023-12-31"],
+  ] as const) {
+    const dates = activityWindow(range, "2024-02-29");
+    assert.equal(dates.from.toISOString(), expected + "T21:00:00.000Z");
+    assert.equal(dates.to.toISOString(), "2024-02-29T21:00:00.000Z");
+  }
+
+  // Adjacent Istanbul reporting windows must account for a midnight event exactly once.
+  const window = activityWindow("monthly", "2026-12-13");
+  const query = new URLSearchParams({
+    from: window.from.toISOString(), to: window.to.toISOString(), staffId: String(otherStaff.id),
+  });
+  await pool.query(`INSERT INTO entity_view_events (user_id, entity_type, entity_id, viewed_at)
+    VALUES ($1, 'lead', 1, $2), ($1, 'lead', 2, $3), ($4, 'lead', 3, $2),
+           ($1, 'message_thread', 4, $2), ($1, 'lead', 5, $2::timestamptz - interval '1 ms')`,
+    [staff.id, window.from, window.to, otherStaff.id]);
+  const { rows: [conversation] } = await pool.query("INSERT INTO conversations DEFAULT VALUES RETURNING id");
+  await pool.query(`INSERT INTO messages (conversation_id, content, direction, sender_id, created_at)
+    VALUES ($1, 'start', 'outbound', $2, $3), ($1, 'end', 'outbound', $2, $4),
+           ($1, 'other', 'outbound', $5, $3), ($1, 'before', 'outbound', $2, $3::timestamptz - interval '1 ms')`,
+    [conversation.id, staff.id, window.from, window.to, otherStaff.id]);
+  const activity = await get("/api/v1/activity/summary?range=monthly&" + query, staff.cookie);
+  assert.equal(activity.leadsViewed, 1);
+  assert.equal(activity.messagesViewed, 1);
+  const work = await get("/api/stats/kommo-summary?" + query, staff.cookie);
+  assert.equal(work.outgoingMessages, 1);
+  assert.equal(work.incomingMessages, 0);
+  query.set("from", window.to.toISOString());
+  query.set("to", activityWindow("daily", "2026-12-14").to.toISOString());
+  const nextDay = await get("/api/v1/activity/summary?range=daily&" + query, staff.cookie);
+  assert.equal(nextDay.leadsViewed, 1);
+  assert.equal(nextDay.messagesViewed, 0);
+  assert.equal((await get("/api/stats/kommo-summary?" + query, staff.cookie)).outgoingMessages, 1);
+  console.log("PASS activity and message counts, leap day, exclusive period end and staff scope");
+
   const legacy = await get(`/api/stats/growth?season=${season}`, staff.cookie);
   assert.deepEqual(legacy[0], { name: `Dec ${previousYear}`, leads: 1, students: 0, applications: 1 });
   console.log("PASS dashboard financial grants, list counts, staff filters, season and reporting calendar.");

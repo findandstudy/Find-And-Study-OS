@@ -1,3 +1,4 @@
+import { getCurrentSeason } from "../season";
 import {
   db,
   conversationsTable,
@@ -155,6 +156,7 @@ export async function processInboundMessage(opts: {
         const [createdLead] = await db
           .insert(leadsTable)
           .values({
+            season: await getCurrentSeason(),
             firstName,
             lastName,
             email: contact.email ? String(contact.email).toLowerCase() : null,

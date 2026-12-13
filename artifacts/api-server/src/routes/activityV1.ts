@@ -1,11 +1,11 @@
 import { Router, type IRouter } from "express";
 import { db, entityViewEventsTable, userSessionsTable, agentsTable, usersTable } from "@workspace/db";
-import { eq, and, gte, lte, isNull, inArray, sql } from "drizzle-orm";
+import { eq, and, gte, lt, isNull, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { validate, getValidated } from "../middlewares/validate";
 import { requireAuth, requireRole, requireAgentStaffPermission } from "../lib/auth";
 import { STAFF_ROLES, ADMIN_ROLES } from "../lib/roles";
-import { getAgentVisibleIds } from "../lib/agentVisibility";
+import { activityWindow } from "@workspace/i18n";
 import {
   isValidActivityReportRange,
   normalizeActivitySession,
@@ -29,32 +29,6 @@ const summaryQuerySchema = z.object({
   message: "from and to must be provided together",
 });
 
-function getRangeBounds(range: "daily" | "weekly" | "monthly" | "yearly"): { from: Date; to: Date } {
-  const now = new Date();
-  const to = new Date(now);
-  let from: Date;
-  switch (range) {
-    case "daily":
-      from = new Date(now);
-      from.setHours(0, 0, 0, 0);
-      break;
-    case "weekly":
-      from = new Date(now);
-      from.setDate(now.getDate() - 6);
-      from.setHours(0, 0, 0, 0);
-      break;
-    case "monthly":
-      from = new Date(now.getFullYear(), now.getMonth(), 1);
-      break;
-    case "yearly":
-      from = new Date(now.getFullYear(), 0, 1);
-      break;
-    default:
-      from = new Date(now);
-      from.setHours(0, 0, 0, 0);
-  }
-  return { from, to };
-}
 
 router.post(
   "/v1/activity/view",
@@ -120,7 +94,8 @@ router.get(
       from: rawFrom,
       to: rawTo,
     } = getValidated<{ query: typeof summaryQuerySchema }>(req).query;
-    const fallbackBounds = getRangeBounds(range);
+    res.setHeader("Cache-Control", "private, no-store");
+    const fallbackBounds = activityWindow(range);
     const from = rawFrom ? new Date(rawFrom) : fallbackBounds.from;
     const to = rawTo ? new Date(rawTo) : fallbackBounds.to;
     if (!isValidActivityReportRange(from, to)) {
@@ -131,35 +106,13 @@ router.get(
     }
     const periodSeconds = Math.max(0, (to.getTime() - from.getTime()) / 1000);
     const isAdmin = (ADMIN_ROLES as readonly string[]).includes(user.role);
-    const isAgentStaff = user.role === "agent_staff";
-
-    let targetUserIds: number[] | null = null;
-
-    if (isAdmin) {
-      targetUserIds = rawStaffId ? [rawStaffId] : null;
-    } else if (isAgentStaff) {
-      const agentIds = await getAgentVisibleIds(user.id, user.role);
-      if (agentIds.length === 0) {
-        res.json({
-          range,
-          leadsViewed: 0, studentsViewed: 0, applicationsViewed: 0, messagesViewed: 0,
-          activeDurationSeconds: 0, idleDurationSeconds: 0, totalDurationSeconds: 0,
-        });
-        return;
-      }
-      const rows = await db
-        .select({ id: usersTable.id })
-        .from(usersTable)
-        .where(inArray(usersTable.id, agentIds));
-      targetUserIds = rows.map(r => r.id);
-    } else {
-      targetUserIds = [user.id];
-    }
+    // An agency ID is not a user ID. Non-admin summaries always belong to the caller.
+    const targetUserIds = isAdmin ? (rawStaffId ? [rawStaffId] : null) : [user.id];
 
     const viewBaseConditions = [
       isNull(entityViewEventsTable.deletedAt),
       gte(entityViewEventsTable.viewedAt, from),
-      sql`${entityViewEventsTable.viewedAt} <= ${to.toISOString()}`,
+      lt(entityViewEventsTable.viewedAt, to),
     ];
     if (targetUserIds !== null) {
       viewBaseConditions.push(inArray(entityViewEventsTable.userId, targetUserIds));
@@ -180,9 +133,9 @@ router.get(
     }
 
     const sessionBaseConditions = [
-      lte(userSessionsTable.startedAt, to),
-      sql`coalesce(${userSessionsTable.endedAt}, ${userSessionsTable.lastSeenAt}) >= ${from}`,
-      inArray(usersTable.role, STAFF_ROLES),
+      lt(userSessionsTable.startedAt, to),
+      sql`coalesce(${userSessionsTable.endedAt}, ${userSessionsTable.lastSeenAt}) > ${from}`,
+      user.role === "agent_staff" ? eq(usersTable.role, "agent_staff") : inArray(usersTable.role, STAFF_ROLES),
     ];
     if (targetUserIds !== null) {
       sessionBaseConditions.push(inArray(userSessionsTable.userId, targetUserIds));

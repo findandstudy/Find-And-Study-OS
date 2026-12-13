@@ -20,7 +20,7 @@ import { STAFF_ROLES, AGENT_ROLES, ADMIN_ROLES, isAgentRole } from "../lib/roles
 import { usersTable } from "@workspace/db";
 import { splitEvenMoneyInstallments } from "../lib/moneyInstallments";
 import { resolveAgentCommission } from "../lib/agentCommission";
-import { getCurrentSeason } from "../lib/season";
+import { getCurrentSeason, isSeason, resolveRecordSeason } from "../lib/season";
 import { checkMandatoryDocsForStudent } from "../lib/mandatoryDocs.js";
 import { enqueueOnStageChange, maybeEnqueuePortalSubmission } from "../lib/portalAutoTrigger.js";
 import {
@@ -896,6 +896,10 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     res.status(400).json({ error: "Invalid application command" }); return;
   }
   const isStudentRole = req.user!.role === "student";
+  const requestedSeason = req.body.season;
+  if (requestedSeason != null && requestedSeason !== "" && (isStudentRole || !isSeason(requestedSeason))) {
+    res.status(400).json({ error: "Invalid season" }); return;
+  }
 
   let resolvedStudentId = isStudentRole ? null : positiveApplicationCommandId(studentId);
   if (!isStudentRole && !resolvedStudentId) { res.status(400).json({ error: "Invalid studentId" }); return; }
@@ -905,6 +909,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
       const [me] = await db.select().from(usersTable).where(eq(usersTable.id, req.user!.id));
       if (!me) { res.status(404).json({ error: "User not found" }); return; }
       [myStudent] = await db.insert(studentsTable).values({
+        season: await getCurrentSeason(),
         userId: me.id,
         firstName: me.firstName || "",
         lastName: me.lastName || "",
@@ -983,7 +988,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
   }
 
   const command = applicationCommandIdentity({ actorUserId: req.user!.id, key: commandKey,
-    studentId: student.id, programId: Number(programId), notes: notes || null, uploadedDocumentIds });
+    studentId: student.id, programId: Number(programId), notes: notes || null, uploadedDocumentIds, season: requestedSeason || undefined });
 
   async function assertCurrentApplicationAuthority(tx: any) {
     const [actor] = await tx.select({ isActive: usersTable.isActive, role: usersTable.role, managingAgentId: usersTable.managingAgentId })
@@ -1074,8 +1079,9 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
 
   if (!program) { res.status(404).json({ error: "Program not found" }); return; }
 
-  const currentYear = await getCurrentSeason();
-  const admissionScope = { academicYear: currentYear };
+  // Self-service applications use the active intake, not the student's registration year.
+  const season = await resolveRecordSeason(requestedSeason, isStudentRole ? null : student.season);
+  const admissionScope = { academicYear: season };
   const eligibilityPreview = await assessStudentApplicationEligibility(student.id, program.id, undefined, false, undefined, admissionScope);
   assertReviewableApplicationIntent(eligibilityPreview.assessment);
 
@@ -1146,6 +1152,9 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
       serviceFee: concurrentReplay.serviceFee as typeof serviceFeesTable.$inferSelect | null,
       wonStage: null, replayed: true, eligibilityReceipt: concurrentReplay.eligibilityReceipt, frozenResponse: concurrentReplay };
     const currentStudent = await assertCurrentApplicationAuthority(tx);
+    if (!isStudentRole && !requestedSeason && currentStudent.season !== student.season) {
+      throw Object.assign(new Error("Student season changed; refresh before applying"), { status: 409 });
+    }
     const [currentProgramSnapshot] = await tx.select(programSnapshotColumns).from(programsTable)
       .innerJoin(universitiesTable, eq(programsTable.universityId, universitiesTable.id))
       .where(eq(programsTable.id, program.id)).for("share", { of: [programsTable, universitiesTable] });
@@ -1178,7 +1187,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
       // applies through Course Finder. Agency-internal assignment remains on
       // students.agency_assigned_to_id and is intentionally not copied here.
       assignedToId: student.assignedToId || null,
-      season: currentYear,
+      season,
       stage: intentStage,
       // Authenticated panel Course Finder "apply" = staff/admin (also agents).
       createdSource: "staff",
@@ -1247,7 +1256,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
         universityName: program.universityName,
         programName: program.name,
         isStateUniversity: ["public", "state"].includes((program.universityType ?? "").toLowerCase()),
-        season: currentYear,
+        season,
         currency: applicationCurrency,
         programFee: String(effectiveFee),
         universityCommissionRate: String(program.commissionRate),
@@ -1278,7 +1287,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
         universityName: program.universityName,
         isStateUniversity: ["public", "state"].includes((program.universityType ?? "").toLowerCase()),
         payerType: "student",
-        season: currentYear,
+        season,
         currency: applicationCurrency,
         totalAmount: String(total),
         firstInstallmentAmount: installments.firstAmount,
