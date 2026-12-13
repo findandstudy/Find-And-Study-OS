@@ -18,6 +18,7 @@ import { isAgentRole, isAdminRole } from "../lib/roles";
 import { getAgentVisibleIds, getAgentRecord } from "../lib/agentVisibility";
 import { z } from "zod";
 import { validate, getValidated } from "../middlewares/validate";
+import { dashboardGrowthQuery, dashboardGrowthQuerySchema, type DashboardGrowthRow } from "../lib/dashboardGrowthTrends";
 
 const router: IRouter = Router();
 
@@ -172,6 +173,23 @@ router.get("/stats/overview", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_
     enrolledStudents: enrolledStudents,
     monthlyRevenue,
     monthlyRevenueByCurrency,
+  });
+});
+
+router.get("/stats/growth/trends", requireAuth, requireRole(...STAFF_ROLES), validate({ query: dashboardGrowthQuerySchema }), async (req, res): Promise<void> => {
+  const { query } = getValidated<{ query: typeof dashboardGrowthQuerySchema }>(req);
+  const scopedStaffId = isAdminRole(req.user!.role) ? undefined : req.user!.id;
+  if (scopedStaffId !== undefined && query.staffId !== undefined) {
+    res.status(403).json({ error: "Staff filtering is not available to this role" });
+    return;
+  }
+  const { rows } = await db.execute<DashboardGrowthRow>(dashboardGrowthQuery(query, scopedStaffId));
+  const { date, from, through } = rows[0];
+  res.json({
+    date,
+    from,
+    through,
+    buckets: rows.map(({ start, leads, applications }) => ({ start, leads: Number(leads), applications: Number(applications) })),
   });
 });
 

@@ -10,6 +10,7 @@ import { OfferDeadlinesWidget } from "@/components/OfferDeadlinesWidget";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -25,7 +26,7 @@ import {
 } from "lucide-react";
 import { formatMoney } from "@/lib/currency";
 import { formatDuration } from "@/lib/formatDuration";
-import { LeadApplicationTrends } from "@/components/dashboard/LeadApplicationTrends";
+import { LeadApplicationTrends, type GrowthRange, type GrowthTrend } from "@/components/dashboard/LeadApplicationTrends";
 import { Link } from "wouter";
 import { useI18n } from "@/hooks/use-i18n";
 import { useSeason } from "@/contexts/SeasonContext";
@@ -362,14 +363,26 @@ export default function AdminDashboard() {
   const isAdmin = ADMIN_ROLES_SET.has(user?.role || "");
 
   const [followUpFilter, setFollowUpFilter] = useState<string>("all");
+  const [trendRange, setTrendRange] = useState<GrowthRange>("monthly");
+  const [trendStaff, setTrendStaff] = useState("all");
+  const [trendDate, setTrendDate] = useState("");
+  const selectedTrendDate = trendRange !== "yearly" && trendDate.startsWith(`${season}-`) ? trendDate : "";
+  const trendStaffId = isAdmin && trendStaff !== "all" ? trendStaff : "";
 
   const { data: stats, isLoading } = useGetOverviewStats({ season });
 
-  const growthQuery = useQuery<unknown>({
-    queryKey: ["/api/stats/growth", season],
-    queryFn: () => customFetch(`/api/stats/growth?season=${encodeURIComponent(season)}`),
+  const growthQuery = useQuery<GrowthTrend>({
+    queryKey: ["/api/stats/growth/trends", season, trendRange, trendStaffId, selectedTrendDate],
+    queryFn: () => {
+      const params = new URLSearchParams({ season, range: trendRange });
+      if (trendStaffId) params.set("staffId", trendStaffId);
+      if (selectedTrendDate) params.set("date", selectedTrendDate);
+      return customFetch(`/api/stats/growth/trends?${params}`);
+    },
   });
-  const growthData: any[] = toArray(growthQuery.data);
+  const growth = growthQuery.data;
+  const trendPeriod = growth && new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeZone: "UTC" })
+    .formatRange(new Date(growth.from), new Date(growth.through));
 
   const followUpCreatedById = followUpFilter === "all" ? null
     : followUpFilter === "mine" ? (user?.id ?? null)
@@ -676,19 +689,54 @@ export default function AdminDashboard() {
       {/* ── Middle-bottom: Trends | UserActivityPanel | Follow-ups ── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-        {/* Seasonal counts have a fixed-height chart, independent of the activity panel. */}
-        <Card className="min-w-0 self-start p-6 border-none shadow-lg shadow-black/5">
+        <Card className="min-w-0 self-start p-6 border-none shadow-lg shadow-black/5" data-testid="dashboard-growth-trends">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <h3 className="font-display font-bold text-base leading-tight">{t("adminDash.trendsTitle")}</h3>
-            <Badge variant="outline" className="text-xs font-normal">{season} · {t("adminDash.rangeMonthly")}</Badge>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Select value={trendRange} onValueChange={value => setTrendRange(value as GrowthRange)}>
+                <SelectTrigger className="h-7 w-28 rounded-lg text-xs" aria-label={t("staffCards.salary.period")} data-testid="growth-trend-range">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(RANGE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              {isAdmin && (
+                <Select value={trendStaff} onValueChange={setTrendStaff}>
+                  <SelectTrigger className="h-7 w-36 rounded-lg text-xs" aria-label={translateUi(uiLanguage, "Staff", "Personel")} data-testid="growth-trend-staff">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{t("adminDash.staffAll")}</SelectItem>
+                    {toArray(staffUsersRaw).map(u => <SelectItem key={u.id} value={String(u.id)}>{u.firstName} {u.lastName}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+          </div>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            {trendPeriod && <p className="text-xs text-muted-foreground" aria-live="polite">{trendPeriod}</p>}
+            {trendRange !== "yearly" && (
+              <Input
+                type="date"
+                className="h-7 w-36 rounded-lg text-xs"
+                aria-label={t("common.date")}
+                min={`${season}-01-01`}
+                max={`${season}-12-31`}
+                value={selectedTrendDate || growth?.date || ""}
+                onChange={event => {
+                  if (event.currentTarget.validity.valid) setTrendDate(event.currentTarget.value);
+                }}
+              />
+            )}
           </div>
           {growthQuery.isError ? <PanelLoadError message={translateUi(lang, "Trend data could not be loaded.", "Trend verileri yüklenemedi.")} retryLabel={translateUi(lang, "Retry", "Yeniden dene")} onRetry={() => void growthQuery.refetch()} />
-            : growthQuery.isLoading ? <div role="status" className="flex h-80 items-center justify-center text-sm text-muted-foreground">{t("common.loading")}</div>
-            : <LeadApplicationTrends data={growthData} lang={lang} labels={{
+            : !growth ? <div role="status" className="flex h-80 items-center justify-center text-sm text-muted-foreground">{t("common.loading")}</div>
+            : <LeadApplicationTrends key={`${season}:${trendRange}:${trendStaffId}:${selectedTrendDate}`} data={growth.buckets} lang={lang} range={trendRange} labels={{
               leads: t("dashboard.leads"), applications: t("dashboard.applications"),
-              records: t("adminDash.trendRecords"), share: t("adminDash.trendShare"),
-              monthly: t("adminDash.trendMonthly"), viewData: t("adminDash.trendViewData"),
-              month: t("adminDash.trendMonth"), empty: t("adminDash.trendEmpty"),
+              records: t("adminDash.trendRecords"), share: t("adminDash.trendsTitle"),
+              counts: t("reporting.trend"), viewData: t("quality.showDetail"),
+              date: t("common.date"), empty: t("reporting.noData"),
             }} />}
         </Card>
 
