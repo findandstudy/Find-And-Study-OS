@@ -1918,7 +1918,10 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
   const setupToken = generateSecureToken();
   const setupDigest = crypto.createHash("sha256").update(setupToken).digest("hex");
   const parentId = recordId(parentAgentId);
-  const branches = recordIds(branchIds ?? []);
+  // Optional for a manager's own branch, and for unassigned agencies created by a super admin.
+  const branches = branchIds == null || (Array.isArray(branchIds) && branchIds.length === 0)
+    ? []
+    : recordIds(branchIds);
   const assigned = req.body.assignedStaff;
   if (!branches || (parentAgentId != null && parentAgentId !== "" && !parentId) ||
       (assignedStaffId != null && assignedStaffId !== "" && !recordId(assignedStaffId)) ||
@@ -1983,7 +1986,7 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
         })) throw new Error("AGENT_PROFILE_UPLOAD_GRANT_NOT_FINALIZED");
       }
       {
-        const role = parentAgentId ? "sub_agent" : "agent";
+        const role = parentId ? "sub_agent" : "agent";
         const [newUser] = await tx.insert(usersTable).values({
           email: normalizedAccountEmail, firstName, lastName, role,
           phone: phone || null, phoneE164: toE164(phone || null),

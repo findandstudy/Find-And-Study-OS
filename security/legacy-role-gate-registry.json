@@ -110,7 +110,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/agents.ts",
-      "sha256": "f390832f4f6224011d1070957ed98d112ec41b9571d876be627a8b4454b03847",
+      "sha256": "3419ad14b90c6ae809c2a419f028fe2352c6aa01e98aaa50911f4a09caa56426",
       "routeRegistrations": 38,
       "requireAuth": 39,
       "requireRole": 33,
