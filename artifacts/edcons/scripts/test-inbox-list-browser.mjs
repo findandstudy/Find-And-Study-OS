@@ -917,10 +917,11 @@ try {
   await swipe(ordinaryRow, -145);
   await swipeAction(ordinaryRow, "Archive").click();
   await archiveDialog.getByTestId("button-bulk-confirm").click();
+  await archiveDialog.waitFor({ state: "hidden" });
   await ordinaryRow.waitFor({ state: "hidden" });
   const filterSheet = sandboxPage.getByTestId("inbox-filter-sheet");
   async function chooseMobileInboxTab(name) {
-    await sandboxPage.getByTestId("button-inbox-filters").tap();
+    await sandboxPage.getByTestId("button-inbox-filters").click();
     await filterSheet.getByTestId("button-inbox-tab-filter").tap();
     await sandboxPage.getByRole("menuitem", { name, exact: true }).tap();
     await sandboxPage.locator('[role="menu"]').waitFor({ state: "detached" });
@@ -930,7 +931,9 @@ try {
   await chooseMobileInboxTab("Archived");
   await swipe(ordinaryRow, -145);
   await swipeAction(ordinaryRow, "Restore").click();
-  await sandboxPage.getByRole("dialog", { name: "Restore conversations?" }).getByTestId("button-bulk-confirm").click();
+  const restoreDialog = sandboxPage.getByRole("dialog", { name: "Restore conversations?" });
+  await restoreDialog.getByTestId("button-bulk-confirm").click();
+  await restoreDialog.waitFor({ state: "hidden" });
   await ordinaryRow.waitFor({ state: "hidden" });
   assert.deepEqual(swipeRequests.slice(3), [{ action: "archive", ids: [9] }, { action: "restore", ids: [9] }]);
   await chooseMobileInboxTab("All");
@@ -979,7 +982,7 @@ try {
   assert.equal(await conversationList.isVisible(), false);
   await sandboxPage.getByTestId("button-open-lead-info").tap();
   const infoSheet = sandboxPage.getByTestId("inbox-info-sheet");
-  await infoSheet.getByTestId("lead-detail-sidebar").waitFor();
+  await infoSheet.getByRole("button", { name: "Student", exact: true }).waitFor();
   await infoSheet.getByRole("button", { name: "Close", exact: true }).tap();
   await infoSheet.waitFor({ state: "hidden" });
   await sandboxPage.setViewportSize({ width: 1024, height: 768 });
