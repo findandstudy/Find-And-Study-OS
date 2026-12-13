@@ -543,20 +543,16 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
     return () => window.cancelAnimationFrame(frame);
   }, [location]);
 
-  const { data: unreadMsgData } = useQuery<{ total: number; mine: number }>({
-    queryKey: ["unread-messages-count"],
-    enabled: isStaff,
-    queryFn: async () => {
-      const res = await customFetch<{ data: any[] }>("/api/conversations");
-      const convs = (res as any)?.data || res || [];
-      const total = convs.reduce((sum: number, c: any) => sum + (c.unreadCount || 0), 0);
-      const mine = convs.reduce(
-        (sum: number, c: any) =>
-          sum + (c.assignedToId === user?.id ? c.unreadCount || 0 : 0),
-        0,
-      );
-      return { total, mine };
-    },
+  const unread = useQuery({
+    queryKey: ["unread-messages-count", user?.id, user?.role],
+    enabled: !!user && (isStaff || isStudent),
+    queryFn: ({ signal }) => customFetch<{ total: number; mine: number }>(
+      isStudent ? "/api/student/conversations?summary=unread" : "/api/conversations?summary=unread",
+      { signal },
+    ),
+    placeholderData: undefined,
+    gcTime: 0,
+    retry: false,
     refetchInterval: 60000,
     staleTime: 45000,
     refetchOnWindowFocus: true,
@@ -589,23 +585,8 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
     });
   }, [isStaff, queryClient]);
 
-  const { data: studentUnreadData } = useQuery({
-    queryKey: ["student-unread-messages"],
-    enabled: isStudent,
-    queryFn: async () => {
-      const res = await customFetch<{ data: any[] }>("/api/student/conversations");
-      const convs = (res as any)?.data || res || [];
-      const total = convs.reduce((sum: number, c: any) => sum + (c.unreadCount || 0), 0);
-      return total;
-    },
-    refetchInterval: 60000,
-    staleTime: 45000,
-    refetchOnWindowFocus: true,
-  });
-
-  const staffUnreadTotal = isStaff ? unreadMsgData?.total || 0 : 0;
-  const staffUnreadMine = isStaff ? unreadMsgData?.mine || 0 : 0;
-  const totalUnreadMessages = staffUnreadTotal + (isStudent ? studentUnreadData || 0 : 0);
+  const staffUnreadMine = isStaff && unread.isSuccess ? unread.data.mine : 0;
+  const totalUnreadMessages = unread.isSuccess ? unread.data.total : 0;
 
   const { data: sectionCounts } = useQuery<Record<string, number>>({
     queryKey: ["notification-section-counts", user?.id, user?.role],

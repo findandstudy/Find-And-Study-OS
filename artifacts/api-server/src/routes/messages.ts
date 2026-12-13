@@ -22,7 +22,8 @@ import {
   externalContactsTable,
   agentIntegrationsTable,
 } from "@workspace/db";
-import { eq, and, desc, asc, sql, inArray, ilike, or, isNull, ne } from "drizzle-orm";
+import { internalUnreadSummary, portalThreads, unreadByThread, unreadInThread } from "../lib/internalConversations";
+import { eq, and, desc, asc, sql, inArray, ilike, or, isNull, ne, exists } from "drizzle-orm";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { STAFF_ROLES, ADMIN_ROLES, AGENT_ROLES, isAgentRole } from "../lib/roles";
 import { dispatchNotification } from "../lib/notificationDispatcher";
@@ -198,17 +199,29 @@ router.get("/conversations", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_R
       .where(inArray(usersTable.role, audienceRoles))
     : null;
 
-  const unreadExists = sql`EXISTS (
-    SELECT 1
-      FROM conversation_participants current_participant
-      JOIN messages unread_message ON unread_message.conversation_id = current_participant.conversation_id
-     WHERE current_participant.conversation_id = ${conversationsTable.id}
-       AND current_participant.user_id = ${userId}
-       AND unread_message.sender_id IS DISTINCT FROM ${userId}
-       AND (current_participant.last_read_at IS NULL OR unread_message.created_at > current_participant.last_read_at)
-  )`;
+  res.setHeader("Cache-Control", "private, no-store");
+  const unreadExists = exists(unreadInThread(userId));
+  const filters = and(
+    eq(conversationsTable.isArchived, archived),
+    audienceConvIds ? inArray(conversationsTable.id, audienceConvIds) : undefined,
+    readState === "unread" ? unreadExists : readState === "read" ? sql`NOT (${unreadExists})` : undefined,
+    search ? ilike(conversationsTable.title, `%${search}%`) : undefined,
+    // Hide test/junk conversations by default (quick-contact WhatsApp
+    // stubs stuck in 'queued' and e2e-suite artifacts).
+    showTests
+      ? undefined
+      : sql`NOT (
+          COALESCE(${conversationsTable.title}, '') ILIKE 'Playwright Inbox%'
+          OR COALESCE(${conversationsTable.title}, '') ILIKE 'automated e2e webhook%'
+          OR (COALESCE(${conversationsTable.title}, '') ILIKE 'WhatsApp to %' AND ${conversationsTable.status} = 'queued')
+        )`
+  );
+  if (req.query.summary === "unread") {
+    res.json(await internalUnreadSummary(userId, filters));
+    return;
+  }
 
-  let query = db
+  const query = db
     .select({
       id: conversationsTable.id,
       type: conversationsTable.type,
@@ -223,29 +236,8 @@ router.get("/conversations", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_R
       needsHuman: conversationsTable.needsHuman,
     })
     .from(conversationsTable)
-    .where(
-      and(
-        inArray(conversationsTable.id, myConvIds),
-        // Internal messaging list must never surface external-channel
-        // conversations (WhatsApp/Messenger/Instagram/web_form). Staff become
-        // "participants" of external conversations via star/subscribe, which
-        // would otherwise leak them into this list.
-        eq(conversationsTable.channel, "internal"),
-        eq(conversationsTable.isArchived, archived),
-        audienceConvIds ? inArray(conversationsTable.id, audienceConvIds) : undefined,
-        readState === "unread" ? unreadExists : readState === "read" ? sql`NOT (${unreadExists})` : undefined,
-        search ? ilike(conversationsTable.title, `%${search}%`) : undefined,
-        // Hide test/junk conversations by default (quick-contact WhatsApp
-        // stubs stuck in 'queued' and e2e-suite artifacts).
-        showTests
-          ? undefined
-          : sql`NOT (
-              COALESCE(${conversationsTable.title}, '') ILIKE 'Playwright Inbox%'
-              OR COALESCE(${conversationsTable.title}, '') ILIKE 'automated e2e webhook%'
-              OR (COALESCE(${conversationsTable.title}, '') ILIKE 'WhatsApp to %' AND ${conversationsTable.status} = 'queued')
-            )`
-      )
-    )
+    // Subscribing to an external conversation does not make it an internal thread.
+    .where(and(eq(conversationsTable.channel, "internal"), inArray(conversationsTable.id, myConvIds), filters))
     .orderBy(
       order === "asc"
         ? asc(conversationsTable.lastMessageAt)
@@ -288,7 +280,8 @@ router.get("/conversations", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_R
         // from object storage (or legacy fileData) without bloating the JSON
         // payload with megabytes of base64 content per conversation list.
         const photoDocs = await db
-          .select({ studentId: documentsTable.studentId, fileKey: documentsTable.fileKey, fileData: documentsTable.fileData, fileUrl: documentsTable.fileUrl })
+          .select({ studentId: documentsTable.studentId, fileKey: documentsTable.fileKey,
+            hasData: sql<boolean>`coalesce(octet_length(${documentsTable.fileData}), 0) > 0`, fileUrl: documentsTable.fileUrl })
           .from(documentsTable)
           .where(and(
             inArray(documentsTable.studentId, sIds),
@@ -306,7 +299,7 @@ router.get("/conversations", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_R
           // diverge from the endpoint and yield a broken avatar.
           if (!pd.studentId || seen.has(pd.studentId)) continue;
           seen.add(pd.studentId);
-          if (pd.fileKey || pd.fileData || (pd.fileUrl && /^https?:\/\//i.test(pd.fileUrl))) {
+          if (pd.fileKey || pd.hasData || (pd.fileUrl && /^https?:\/\//i.test(pd.fileUrl))) {
             photoMap[pd.studentId] = `/api/students/${pd.studentId}/photo`;
           }
         }
@@ -325,47 +318,12 @@ router.get("/conversations", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_R
     }
   }
 
-  const unreadCounts = await db
-    .select({
-      conversationId: conversationParticipantsTable.conversationId,
-      lastReadAt: conversationParticipantsTable.lastReadAt,
-    })
-    .from(conversationParticipantsTable)
-    .where(
-      and(
-        eq(conversationParticipantsTable.userId, userId),
-        inArray(conversationParticipantsTable.conversationId, convIds)
-      )
-    );
-
-  const lastReadMap: Record<number, Date | null> = {};
-  for (const u of unreadCounts) {
-    lastReadMap[u.conversationId] = u.lastReadAt;
-  }
-
-  let unreadMap: Record<number, number> = {};
-  if (convIds.length > 0) {
-    for (const cid of convIds) {
-      const lr = lastReadMap[cid];
-      const [{ count }] = await db
-        .select({ count: sql<number>`count(*)` })
-        .from(messagesTable)
-        .where(
-          and(
-            eq(messagesTable.conversationId, cid),
-            sql`${messagesTable.senderId} != ${userId}`,
-            lr ? sql`${messagesTable.createdAt} > ${lr}` : sql`1=1`
-          )
-        );
-      unreadMap[cid] = Number(count);
-    }
-  }
-
+  const unreadMap = await unreadByThread(userId, convIds);
   res.json({
     data: conversations.map((c) => ({
       ...c,
       participants: participantsMap[c.id] || [],
-      unreadCount: unreadMap[c.id] || 0,
+      unreadCount: unreadMap.get(c.id) ?? 0,
     })),
   });
 });
@@ -1636,48 +1594,8 @@ router.get("/student/conversations", requireAuth, async (req, res): Promise<void
   const userId = req.user!.id;
   if (req.user!.role !== "student") { res.status(403).json({ error: "Students only" }); return; }
 
-  const myParticipations = await db
-    .select({
-      conversationId: conversationParticipantsTable.conversationId,
-      lastReadAt: conversationParticipantsTable.lastReadAt,
-    })
-    .from(conversationParticipantsTable)
-    .where(eq(conversationParticipantsTable.userId, userId));
-
-  if (myParticipations.length === 0) { res.json({ data: [] }); return; }
-
-  const convIds = myParticipations.map(p => p.conversationId);
-  const conversations = await db
-    .select()
-    .from(conversationsTable)
-    .where(and(inArray(conversationsTable.id, convIds), eq(conversationsTable.channel, "internal")))
-    .orderBy(desc(conversationsTable.lastMessageAt));
-
-  const result = [];
-  for (const conv of conversations) {
-    const myParticipation = myParticipations.find(item => item.conversationId === conv.id);
-    const participants = await db
-      .select({ userId: conversationParticipantsTable.userId, firstName: usersTable.firstName, lastName: usersTable.lastName, role: usersTable.role, avatarUrl: usersTable.avatarUrl })
-      .from(conversationParticipantsTable)
-      .innerJoin(usersTable, eq(conversationParticipantsTable.userId, usersTable.id))
-      .where(eq(conversationParticipantsTable.conversationId, conv.id));
-
-    const lastMsg = await db.select().from(messagesTable)
-      .where(eq(messagesTable.conversationId, conv.id))
-      .orderBy(desc(messagesTable.createdAt)).limit(1);
-
-    const unread = await db.select({ count: sql<number>`count(*)::int` }).from(messagesTable)
-      .where(and(
-        eq(messagesTable.conversationId, conv.id),
-        sql`${messagesTable.senderId} IS DISTINCT FROM ${userId}`,
-        myParticipation?.lastReadAt
-          ? sql`${messagesTable.createdAt} > ${myParticipation.lastReadAt}`
-          : sql`TRUE`,
-      ));
-
-    result.push({ ...conv, participants, lastMessage: lastMsg[0] || null, unreadCount: unread[0]?.count || 0 });
-  }
-  res.json({ data: result });
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(req.query.summary === "unread" ? await internalUnreadSummary(userId) : await portalThreads(userId));
 });
 
 router.get("/student/conversations/:id/messages", requireAuth, async (req, res): Promise<void> => {
@@ -1905,48 +1823,8 @@ router.get("/agent/conversations", requireAuth, requireAgentStaffPermission("mes
   const userId = req.user!.id;
   if (!AGENT_ROLE_LIST.includes(req.user!.role)) { res.status(403).json({ error: "Agents only" }); return; }
 
-  const myParticipations = await db
-    .select({
-      conversationId: conversationParticipantsTable.conversationId,
-      lastReadAt: conversationParticipantsTable.lastReadAt,
-    })
-    .from(conversationParticipantsTable)
-    .where(eq(conversationParticipantsTable.userId, userId));
-
-  if (myParticipations.length === 0) { res.json({ data: [] }); return; }
-
-  const convIds = myParticipations.map(p => p.conversationId);
-  const conversations = await db
-    .select()
-    .from(conversationsTable)
-    .where(and(inArray(conversationsTable.id, convIds), eq(conversationsTable.channel, "internal")))
-    .orderBy(desc(conversationsTable.lastMessageAt));
-
-  const result = [];
-  for (const conv of conversations) {
-    const myParticipation = myParticipations.find(item => item.conversationId === conv.id);
-    const participants = await db
-      .select({ userId: conversationParticipantsTable.userId, firstName: usersTable.firstName, lastName: usersTable.lastName, role: usersTable.role, avatarUrl: usersTable.avatarUrl })
-      .from(conversationParticipantsTable)
-      .innerJoin(usersTable, eq(conversationParticipantsTable.userId, usersTable.id))
-      .where(eq(conversationParticipantsTable.conversationId, conv.id));
-
-    const lastMsg = await db.select().from(messagesTable)
-      .where(eq(messagesTable.conversationId, conv.id))
-      .orderBy(desc(messagesTable.createdAt)).limit(1);
-
-    const unread = await db.select({ count: sql<number>`count(*)::int` }).from(messagesTable)
-      .where(and(
-        eq(messagesTable.conversationId, conv.id),
-        sql`${messagesTable.senderId} IS DISTINCT FROM ${userId}`,
-        myParticipation?.lastReadAt
-          ? sql`${messagesTable.createdAt} > ${myParticipation.lastReadAt}`
-          : sql`TRUE`,
-      ));
-
-    result.push({ ...conv, participants, lastMessage: lastMsg[0] || null, unreadCount: unread[0]?.count || 0 });
-  }
-  res.json({ data: result });
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(req.query.summary === "unread" ? await internalUnreadSummary(userId) : await portalThreads(userId));
 });
 
 router.get("/agent/conversations/:id/messages", requireAuth, requireAgentStaffPermission("messages"), async (req, res): Promise<void> => {

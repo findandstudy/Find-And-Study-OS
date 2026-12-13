@@ -63,7 +63,15 @@ async function fixture(portal, lang = "en") {
     }
     else if (name === "/api/stats/growth/trends") json = { date: "2026-12-13", from: "2026-12-01", through: "2026-12-31", buckets: [] };
     else if (name === "/api/users") json = { data: [] };
-    else if (name.endsWith("/conversations")) json = { data: chats };
+    else if (name.endsWith("/conversations")) {
+      if (url.searchParams.get("summary") === "unread") {
+        state.receivedBadge = true;
+        json = { total: 60, mine: 5 };
+      } else {
+        state.loadedList = true;
+        json = { data: chats };
+      }
+    }
     else if (name.endsWith("/participants")) json = { data: chats.find(c => name.includes("/" + c.id + "/")).participants };
     else if (name.endsWith("/messages")) {
       const id = Number(name.split("/").at(-2));
@@ -224,6 +232,10 @@ async function checkActivity() {
   await page.clock.setFixedTime(new Date("2026-12-12T21:05:00Z"));
   await page.goto(origin + "/admin/dashboard");
   const card = page.getByTestId("dashboard-user-activity");
+  await page.getByTestId("badge-messages-total").filter({ hasText: /^60$/ }).waitFor();
+  assert.equal(await page.getByTestId("badge-messages-mine").innerText(), "5");
+  assert.equal(state.receivedBadge, true);
+  assert.equal(state.loadedList, undefined);
   const metrics = card.getByTestId("user-activity-metrics");
   for (const [range, date] of [["Monthly", "2026-11-30"], ["Daily", "2026-12-12"], ["Weekly", "2026-12-06"], ["Yearly", "2025-12-31"]]) {
     if (range !== "Monthly") {

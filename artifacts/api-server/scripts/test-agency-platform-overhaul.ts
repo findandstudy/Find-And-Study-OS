@@ -203,7 +203,7 @@ test("academy and agency favicon branding are tenant capability scoped", async (
   assert.match(agents, /applyPermissionOverrides/);
   assert.doesNotMatch(agents, /user\.role === "super_admin" \|\| user\.role === "admin"/);
   assert.match(agents, /async function setUserAcademyAccessOverride/);
-  assert.match(agents, /await setUserAcademyAccessOverride\(targetAgent\.userId, parsed\.data\.academyAccess\)/);
+  assert.match(agents, /await db\.transaction\(async tx => \{\s*await setUserAcademyAccessOverride\(targetAgent\.userId!,\s*parsed\.data\.academyAccess,\s*tx\);\s*await writeAuditInTransaction\(tx,\s*actor\.id,\s*"agent\.academy_access\.update"/);
   assert.doesNotMatch(agents, /parsed\.data\.academyAccess === roleDefault/);
   assert.match(agents, /data: dataWithAcademyAccess/);
   assert.match(agents, /Not your sub-agent/);

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { Loader2, Paperclip, Send, X } from "lucide-react";
@@ -28,7 +28,8 @@ export function useMessageDrafts(userId: number | undefined) {
 export function useInternalMessages<T extends { conversationId: number }>(
   portal: Portal, userId: number | undefined, conversationId: number | null,
 ) {
-  return useQuery({
+  const client = useQueryClient();
+  const thread = useQuery({
     queryKey: [portal + "-messages", userId, conversationId],
     enabled: !!userId && !!conversationId,
     // Override the app's keep-previous-data default for sensitive conversations.
@@ -47,6 +48,14 @@ export function useInternalMessages<T extends { conversationId: number }>(
       return result;
     },
   });
+  // Reading the thread moves the server's read marker. Refresh once on open,
+  // without generating an extra count request on every five-second poll.
+  useEffect(() => {
+    if (portal !== "agent" && userId && conversationId && thread.isSuccess) {
+      void client.invalidateQueries({ queryKey: ["unread-messages-count", userId] });
+    }
+  }, [client, portal, userId, conversationId, thread.isSuccess]);
+  return thread;
 }
 
 export function ThreadLoadError({ retry }: { retry: () => void }) {
