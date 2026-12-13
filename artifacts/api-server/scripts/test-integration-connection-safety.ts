@@ -18,6 +18,7 @@ process.env.DATABASE_URL = "postgres://fixture:fixture@127.0.0.1:1/fasos_apply_l
 process.env.ENCRYPTION_KEY = "synthetic-integration-connection-fixture";
 
 let providerCalls = 0, dnsCalls = 0, smtpCreates = 0, smtpVerifies = 0, configReads = 0, dbReads = 0;
+let denyProvider = false;
 let allowProviderDouble = false, integrationExists = true;
 const config = {
   apiKey: "synthetic-only-token", model: "fixture-model", host: "smtp.fixture.test", port: "587",
@@ -41,6 +42,8 @@ mock.method(nodemailer, "createTransport", () => {
 mock.method(globalThis, "fetch", async () => {
   providerCalls++;
   assert.equal(allowProviderDouble, true, "disabled verification must not call providers");
+  if (denyProvider) return new Response(JSON.stringify({ error: { message: "private-provider-detail" } }),
+    { status: 429, headers: { "Content-Type": "application/json" } });
   return new Response(JSON.stringify({
     id: "msg_fixture", type: "message", role: "assistant", model: "fixture-model",
     content: [{ type: "text", text: "Fixture" }], stop_reason: "end_turn", stop_sequence: null,
@@ -67,6 +70,7 @@ async function invoke(key: string, path = "/integrations/:key/test", user: unkno
   let body: any, status = 200;
   const req = { params: { key }, user } as unknown as Request;
   const res = {
+    setHeader() {},
     status(code: number) { status = code; return this; },
     json(value: unknown) { body = value; return this; },
   } as unknown as Response;
@@ -154,4 +158,15 @@ test("SMTP-only diagnostic flag permits verify while other live checks stay disa
   for (const key of ["whatsapp", "instagram", "facebook_messenger", "zernio"])
     assert.equal((await invoke(key)).body.simulated, true);
   assert.equal(providerCalls, 0);
+});
+
+test("provider errors cannot report success or disclose upstream payloads", async () => {
+  allowProviderDouble = true;
+  denyProvider = true;
+  try {
+    const result = await invoke("claude:fixture");
+    assert.equal(result.body.success, false);
+    assert.ok(!JSON.stringify(result.body).includes("private-provider-detail"));
+    assert.equal(providerCalls, 1);
+  } finally { denyProvider = false; }
 });

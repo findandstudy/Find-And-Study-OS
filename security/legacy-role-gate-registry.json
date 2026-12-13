@@ -11,7 +11,7 @@
     "routeRegistrations": 1128,
     "requireAuth": 857,
     "requireRole": 550,
-    "requirePermission": 126,
+    "requirePermission": 141,
     "requireScope": 0,
     "directRoleChecks": 46,
     "authOnlyRouteCandidates": 144,
@@ -350,11 +350,11 @@
     },
     {
       "path": "artifacts/api-server/src/routes/channelAccounts.ts",
-      "sha256": "6e7f7e0fdc643c2e981b165671cfb39671b86ff2e7c3f2cb761238a45636cdbf",
+      "sha256": "995b748eae9173b91d70a4d943143bbf62158d758d5b84fddfdaedb880520c66",
       "routeRegistrations": 7,
       "requireAuth": 8,
       "requireRole": 7,
-      "requirePermission": 0,
+      "requirePermission": 7,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
@@ -380,7 +380,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/companyContracts.ts",
-      "sha256": "ecd3e0483b9ec7f906dd593a6ffacc61521babc1645e8133134beb4bf6b0c11e",
+      "sha256": "a5dedaf46b42c6c85f30b664208dfedb713150b496c93641a71727de42c8734e",
       "routeRegistrations": 7,
       "requireAuth": 8,
       "requireRole": 0,
@@ -410,7 +410,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/contractBrands.ts",
-      "sha256": "1b14cbdaf40a8f1cf26ba686ca5dfcf0f50519f66d461de984196f3413e0b3ea",
+      "sha256": "d1dd51c885d12d5d7f618b3329e8fb6b763393f4e58e5120ea3792ece2c0d5a7",
       "routeRegistrations": 4,
       "requireAuth": 5,
       "requireRole": 0,
@@ -425,7 +425,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/contracts.ts",
-      "sha256": "bbb878dfbe470d9efa48bf22b8dd99c54b4d441a0c7fd860f5a07a7952b7d46c",
+      "sha256": "25715b7866a1a40be7da48b954d1cdb32cca40014bc06b692030c140104fe6f1",
       "routeRegistrations": 13,
       "requireAuth": 14,
       "requireRole": 0,
@@ -440,7 +440,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/contractTemplates.ts",
-      "sha256": "f93680cae423eb4543e66c0cd2eb4dad5c7d311876863afa47bc167aa1ba5d00",
+      "sha256": "bfb29415e7190abda7ad7fabc5ab6c64db927212f83fbd44ffc6e3803498ff23",
       "routeRegistrations": 12,
       "requireAuth": 13,
       "requireRole": 3,
@@ -500,11 +500,11 @@
     },
     {
       "path": "artifacts/api-server/src/routes/degreeDocumentRequirements.ts",
-      "sha256": "e1219f4b81b1e911b0737c9d4f80e231781e7c9abe54b4a9c5350f6caef15a94",
+      "sha256": "3e56c84e0535959cfe0b881988a193b8276a8abdf8941fa25dab0aae05d35170",
       "routeRegistrations": 3,
       "requireAuth": 4,
       "requireRole": 1,
-      "requirePermission": 0,
+      "requirePermission": 1,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 2,
@@ -710,11 +710,11 @@
     },
     {
       "path": "artifacts/api-server/src/routes/integrations.ts",
-      "sha256": "55fd1a7bc40b8ab0a2fc016375bcbe9b235dcdf92a0e1b3166e205d35557ef3b",
+      "sha256": "801aadc92cb13c35440fd9297a6265dded821305675d8985eecd631b625ec03a",
       "routeRegistrations": 6,
       "requireAuth": 7,
       "requireRole": 6,
-      "requirePermission": 0,
+      "requirePermission": 6,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
@@ -965,7 +965,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalProgramFallbacks.ts",
-      "sha256": "1ca87a64996610e8f5e1e9f318afaba61d05be593b4852731963a56f4e635d68",
+      "sha256": "7fed2c5158b3963792815e92a2a82e8910340a32bfadca91a3b9ce5ac7fb495e",
       "routeRegistrations": 4,
       "requireAuth": 5,
       "requireRole": 5,
@@ -980,7 +980,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalUniversityExclusions.ts",
-      "sha256": "516002aa9fd0ae8c83c10888a32e91031efa7f65f73c5485589bd24ece149c9f",
+      "sha256": "2e9e6304ff404af16ec60b9aa3528d01219324c7071cf19c8e569647a97b021e",
       "routeRegistrations": 5,
       "requireAuth": 6,
       "requireRole": 6,
@@ -995,11 +995,11 @@
     },
     {
       "path": "artifacts/api-server/src/routes/programDocumentRequirements.ts",
-      "sha256": "5e5950f67cf587d1fd9ba51401ad5ddfd22448327fcaab1d03f8ed2328fb02b1",
+      "sha256": "8b328ea8d21c6ddf306065a08c4a6b5807f2ee691bfe249b5674087517352cf0",
       "routeRegistrations": 3,
       "requireAuth": 3,
       "requireRole": 1,
-      "requirePermission": 0,
+      "requirePermission": 1,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 1,
@@ -1055,7 +1055,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/publicSigning.ts",
-      "sha256": "424373c4b78050c3fb3dcff2da9e27f9a69b49d5e33b1b714b96e033d59a501c",
+      "sha256": "f542f65311b57023babaf3704666890d22308949dabc1b132c05914bf94ccdd8",
       "routeRegistrations": 8,
       "requireAuth": 0,
       "requireRole": 0,
@@ -1064,9 +1064,9 @@
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 8,
-      "enforcement": "legacy_quarantine",
+      "enforcement": "public_reviewed",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Eight intentional public endpoints use token-scoped signer, recipient, lifecycle and verification checks. test-contract-signing-scope covers expired, revoked, rotated and conflicting recipients, single use verification and PDF ownership."
     },
     {
       "path": "artifacts/api-server/src/routes/quality.ts",
@@ -1280,7 +1280,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/studentVerifiedSat.ts",
-      "sha256": "b0d3db55e48d3eb15d27af03ea4adf988fa362c7d4515c0d2eb9681b00333a2f",
+      "sha256": "517ffe125098d6058184b9e4fb96150f64e50f3d0d50b5c8fe7d958ea6009b29",
       "routeRegistrations": 3,
       "requireAuth": 2,
       "requireRole": 1,
@@ -1325,7 +1325,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/universityContracts.ts",
-      "sha256": "fd469aa2b6a8e4c51acb7d7b87cba6249466026371910e47fb60118d46a3073e",
+      "sha256": "d2ac935476f9c8eacf57f39e1c97d79f78c4b9763de2d987c5e172587c812351",
       "routeRegistrations": 6,
       "requireAuth": 7,
       "requireRole": 0,

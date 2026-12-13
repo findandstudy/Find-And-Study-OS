@@ -1,13 +1,16 @@
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { logOperationalError } from "../lib/operationalLog";
 import { contractStaff } from "../lib/sensitiveRecordAccess";
 import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import express, { Router, type IRouter, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
-import { db, contractTemplatesTable } from "@workspace/db";
+import { db, agentsTable, contractBrandProfilesTable, contractTemplatesTable } from "@workspace/db";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { requireAuth, requirePermission, requireRole } from "../lib/auth";
-import { writeAudit } from "../lib/auditLog";
+import { getEffectivePermissionSet } from "../lib/permissions";
+import { isAgentInScope } from "../lib/branchScope";
 import {
-  contractRequiresEmailVerification,
+  contractRequiresEmailVerification, publicContractBranding, mergeContractBranding,
   hasContractCompanySignature,
   sanitizeContractBranding,
   validateContractBrandingInput,
@@ -20,6 +23,24 @@ import { tryWithRenderLock } from "../lib/renderLock";
 
 const router: IRouter = Router();
 router.use("/contract-templates", express.json({ limit: "3mb" }));
+
+type Template = typeof contractTemplatesTable.$inferSelect;
+function presentTemplate(row: Template) {
+  return { ...row, bodyHtml: sanitizeContractTemplateHtml(row.bodyHtml),
+    signingPageConfig: publicContractBranding(row.signingPageConfig),
+    hasCompanySignature: hasContractCompanySignature(row.signingPageConfig) };
+}
+function templateId(value: unknown) {
+  return typeof value === "string" && /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647
+    ? Number(value) : null;
+}
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+async function lockTemplate(tx: Tx, id: number) {
+  const [row] = await tx.select().from(contractTemplatesTable)
+    .where(and(eq(contractTemplatesTable.id, id), isNull(contractTemplatesTable.deletedAt))).for("update");
+  return row;
+}
+
 
 // One bounded process-local bucket, independent of DB and operator identity.
 // The shared renderer lock below also refuses queued/concurrent PDF requests.
@@ -98,12 +119,10 @@ router.get("/contract-templates", requireAuth, contractStaff, requirePermission(
     const rows = await db.select().from(contractTemplatesTable)
       .where(and(...filters))
       .orderBy(desc(contractTemplatesTable.updatedAt));
-    res.json({ data: rows.map((row) => ({
-      ...row,
-      bodyHtml: sanitizeContractTemplateHtml(row.bodyHtml),
-    })) });
+    res.json({ data: rows.map(presentTemplate) });
   } catch (err) {
-    console.error("[contract-templates] list:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to list contract templates" });
   }
 });
@@ -112,7 +131,7 @@ router.get("/contract-templates", requireAuth, contractStaff, requirePermission(
 // preview the final HTML before sending or saving template edits.
 router.post("/contract-templates/:id/preview", requireAuth, contractStaff, requirePermission("contract_templates.view"), async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
+    const id = templateId(req.params.id);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
     const [row] = await db.select().from(contractTemplatesTable)
       .where(and(eq(contractTemplatesTable.id, id), isNull(contractTemplatesTable.deletedAt)));
@@ -120,13 +139,14 @@ router.post("/contract-templates/:id/preview", requireAuth, contractStaff, requi
     const { renderTemplate, buildAgentContext } = await import("../lib/contractRenderer");
     let agent: any = null;
     const agentIdRaw = req.body?.agentId;
-    if (agentIdRaw) {
-      const aid = parseInt(String(agentIdRaw), 10);
-      if (aid) {
-        const { agentsTable } = await import("@workspace/db");
-        const rows = await db.select().from(agentsTable).where(eq(agentsTable.id, aid));
-        agent = rows[0] || null;
+    if (agentIdRaw !== undefined && agentIdRaw !== null) {
+      const aid = templateId(String(agentIdRaw));
+      if (!aid || !(await getEffectivePermissionSet(req.user!)).has("agents.view") ||
+          !await isAgentInScope(req.user!.id, req.user!.role, aid)) {
+        res.status(404).json({ error: "Agent not found" }); return;
       }
+      [agent] = await db.select().from(agentsTable).where(and(eq(agentsTable.id, aid), isNull(agentsTable.deletedAt)));
+      if (!agent) { res.status(404).json({ error: "Agent not found" }); return; }
     }
     const ctx = buildAgentContext(agent, req.body?.intakeData || null, {
       signerEmail: req.body?.signerEmail || (agent?.email ?? ""),
@@ -135,21 +155,23 @@ router.post("/contract-templates/:id/preview", requireAuth, contractStaff, requi
     const html = renderTemplate(row.bodyHtml, ctx);
     res.json({ data: { html, templateName: row.name, language: row.language, entityType: row.entityType, version: row.version } });
   } catch (err) {
-    console.error("[contract-templates] preview:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to render preview" });
   }
 });
 
 router.get("/contract-templates/:id", requireAuth, contractStaff, requirePermission("contract_templates.view"), async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
+    const id = templateId(req.params.id);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
     const [row] = await db.select().from(contractTemplatesTable)
       .where(and(eq(contractTemplatesTable.id, id), isNull(contractTemplatesTable.deletedAt)));
     if (!row) { res.status(404).json({ error: "Not found" }); return; }
-    res.json({ data: { ...row, bodyHtml: sanitizeContractTemplateHtml(row.bodyHtml) } });
+    res.json({ data: presentTemplate(row) });
   } catch (err) {
-    console.error("[contract-templates] get:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to fetch contract template" });
   }
 });
@@ -175,34 +197,36 @@ router.post("/contract-templates", requireAuth, contractStaff, requirePermission
       publicationStatus: "draft",
     };
     const [row] = await db.transaction(async tx => {
-    const [row] = await tx.insert(contractTemplatesTable).values(norm).returning();
-    await writeAuditObjectInTransaction(tx, {
-      userId: (req as any).user?.id ?? null,
-      action: "contract_template.create",
-      resource: "contract_template",
-      resourceId: row.id,
-      changes: {
-        name: row.name,
-        language: row.language,
-        entityType: row.entityType,
-        version: row.version,
-        emailVerificationRequired: contractRequiresEmailVerification(row.signingPageConfig),
-      },
-      ipAddress: req.ip,
+      await lockWriteActor(tx, req, ["contract_templates.manage"]);
+      const [row] = await tx.insert(contractTemplatesTable).values(norm).returning();
+      await writeAuditObjectInTransaction(tx, {
+        userId: req.user!.id,
+        action: "contract_template.create",
+        resource: "contract_template",
+        resourceId: row.id,
+        changes: {
+          name: row.name,
+          language: row.language,
+          entityType: row.entityType,
+          version: row.version,
+          emailVerificationRequired: contractRequiresEmailVerification(row.signingPageConfig),
+        },
+        ipAddress: req.ip,
+      });
+      return [row];
     });
-    return [row];
-  });
 
-    res.status(201).json({ data: row });
+    res.status(201).json({ data: presentTemplate(row) });
   } catch (err) {
-    console.error("[contract-templates] create:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to create contract template" });
   }
 });
 
 router.patch("/contract-templates/:id", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
+    const id = templateId(req.params.id);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
     const updates: any = {};
     const allowed = ["name", "title", "language", "entityType", "version", "bodyHtml", "intakeSchema", "isActive", "signingPageConfig", "brandProfileId"];
@@ -224,15 +248,10 @@ router.patch("/contract-templates/:id", requireAuth, contractStaff, requirePermi
       updates.signingPageConfig = sanitizeContractBranding(updates.signingPageConfig);
     }
     if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No fields to update" }); return; }
-    const [existing] = await db.select().from(contractTemplatesTable)
-      .where(and(eq(contractTemplatesTable.id, id), isNull(contractTemplatesTable.deletedAt)));
-    if (!existing) { res.status(404).json({ error: "Not found" }); return; }
-    const immutableFields = ["title", "language", "entityType", "bodyHtml", "intakeSchema", "signingPageConfig", "brandProfileId"];
-    if (existing.publicationStatus === "published" && immutableFields.some(key => key in updates)) {
-      res.status(409).json({ error: "Published templates are immutable. Create a new version before changing content, fields, or branding." });
-      return;
-    }
+    const immutableFields = ["version", "title", "language", "entityType", "bodyHtml", "intakeSchema", "signingPageConfig", "brandProfileId"];
     const auditChanges = { ...updates };
+    if ("bodyHtml" in auditChanges) auditChanges.bodyHtml = { changed: true };
+    if ("intakeSchema" in auditChanges) auditChanges.intakeSchema = { changed: true };
     if ("signingPageConfig" in auditChanges) {
       auditChanges.signingPageConfig = {
         configUpdated: true,
@@ -240,134 +259,170 @@ router.patch("/contract-templates/:id", requireAuth, contractStaff, requirePermi
         emailVerificationRequired: contractRequiresEmailVerification(updates.signingPageConfig),
       };
     }
-    const [row] = await db.transaction(async tx => {
-    const [row] = await tx.update(contractTemplatesTable).set(updates)
-      .where(and(eq(contractTemplatesTable.id, id), isNull(contractTemplatesTable.deletedAt)))
-      .returning();
-    if (row) {
-    await writeAuditObjectInTransaction(tx, {
-      userId: (req as any).user?.id ?? null,
-      action: "contract_template.update",
-      resource: "contract_template",
-      resourceId: row.id,
-      changes: auditChanges,
-      ipAddress: req.ip,
+    const result = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["contract_templates.manage"]);
+      const existing = await lockTemplate(tx, id);
+      if (!existing) return { status: 404, error: "Not found" };
+      if (immutableFields.some(key => key in updates)) {
+        if (existing.publicationStatus === "published" || existing.publicationStatus === "archived") {
+          return { status: 409, error: "Create a new version before changing published content" };
+        }
+        if (existing.publicationStatus === "review_pending") updates.publicationStatus = "draft";
+      }
+      // The editor only sees a redacted projection. Preserve the private signature
+      // across ordinary edits unless a different brand is explicitly selected.
+      const priorSignature = sanitizeContractBranding(existing.signingPageConfig)?.companySignatureDataUrl;
+      if ("signingPageConfig" in updates && priorSignature && !updates.signingPageConfig?.companySignatureDataUrl &&
+          (!("brandProfileId" in updates) || updates.brandProfileId === existing.brandProfileId) &&
+          req.body.signingPageConfig?.companySignatureDataUrl !== null && req.body.signingPageConfig !== null) {
+        updates.signingPageConfig = { ...updates.signingPageConfig, companySignatureDataUrl: priorSignature };
+        auditChanges.signingPageConfig.companySignatureConfigured = true;
+      }
+      const [row] = await tx.update(contractTemplatesTable).set(updates)
+        .where(and(eq(contractTemplatesTable.id, id), isNull(contractTemplatesTable.deletedAt)))
+        .returning();
+      if (row) await writeAuditObjectInTransaction(tx, {
+        userId: req.user!.id,
+        action: "contract_template.update",
+        resource: "contract_template",
+        resourceId: row.id,
+        changes: auditChanges,
+        ipAddress: req.ip,
+      });
+      return { status: 200, row };
     });
-    }
-    return [row];
-  });
-    if (!row) { res.status(404).json({ error: "Not found" }); return; }
-
-    res.json({ data: row });
+    if (!result.row) { res.status(result.status).json({ error: result.error }); return; }
+    res.json({ data: presentTemplate(result.row) });
   } catch (err) {
-    console.error("[contract-templates] update:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to update contract template" });
   }
 });
 
 router.post("/contract-templates/:id/submit-review", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
-    const id = Number(req.params.id);
+    const id = templateId(req.params.id);
+    if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
     const [row] = await db.transaction(async tx => {
-    const [row] = await tx.update(contractTemplatesTable).set({ publicationStatus: "review_pending" })
-      .where(and(eq(contractTemplatesTable.id, id), eq(contractTemplatesTable.publicationStatus, "draft"), isNull(contractTemplatesTable.deletedAt))).returning();
-    if (row) await writeAuditObjectInTransaction(tx, { userId: (req as any).user?.id ?? null, action: "contract_template.submit_review", resource: "contract_template", resourceId: id, ipAddress: req.ip });
-    return [row];
-  });
+      await lockWriteActor(tx, req, ["contract_templates.manage"]);
+      const [row] = await tx.update(contractTemplatesTable).set({ publicationStatus: "review_pending" })
+        .where(and(eq(contractTemplatesTable.id, id), eq(contractTemplatesTable.publicationStatus, "draft"), isNull(contractTemplatesTable.deletedAt))).returning();
+      if (row) await writeAuditObjectInTransaction(tx, { userId: req.user!.id, action: "contract_template.submit_review", resource: "contract_template", resourceId: id, ipAddress: req.ip });
+      return [row];
+    });
     if (!row) { res.status(409).json({ error: "Only a draft template can be submitted for review" }); return; }
 
-    res.json({ data: row });
+    res.json({ data: presentTemplate(row) });
   } catch (err) {
-    console.error("[contract-templates] submit review:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to submit template for review" });
   }
 });
 
 router.post("/contract-templates/:id/publish", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
-    const id = Number(req.params.id);
-    const userId = (req as any).user?.id ?? null;
-    const [existing] = await db.select().from(contractTemplatesTable).where(and(eq(contractTemplatesTable.id, id), isNull(contractTemplatesTable.deletedAt)));
-    if (!existing || !["draft", "review_pending"].includes(existing.publicationStatus)) { res.status(409).json({ error: "Only draft or review-pending templates can be published" }); return; }
-    if (!existing.bodyHtml.trim() || !Array.isArray(existing.intakeSchema)) { res.status(400).json({ error: "Contract body and form fields must be valid before publishing" }); return; }
-    const branding = await resolveContractTemplateBranding(existing);
-    if (!hasContractCompanySignature(branding)) {
-      res.status(409).json({ error: "Add an official company signature to the selected brand profile before publishing this template" });
-      return;
-    }
-    const now = new Date();
-    const [row] = await db.transaction(async tx => {
-    const [row] = await tx.update(contractTemplatesTable).set({
-      publicationStatus: "published",
-      isActive: true,
-      reviewedAt: now,
-      reviewedByUserId: userId,
-      publishedAt: now,
-      publishedByUserId: userId,
-    }).where(eq(contractTemplatesTable.id, id)).returning();
-    await writeAuditObjectInTransaction(tx, { userId, action: "contract_template.publish", resource: "contract_template", resourceId: id, changes: { version: row.version }, ipAddress: req.ip });
-    return [row];
-  });
-
-    res.json({ data: row });
+    const id = templateId(req.params.id);
+    if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
+    const userId = req.user!.id;
+    const result = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["contract_templates.manage"]);
+      const existing = await lockTemplate(tx, id);
+      if (!existing || !["draft", "review_pending"].includes(existing.publicationStatus)) {
+        return { status: 409, error: "Only draft or review-pending templates can be published" };
+      }
+      if (!existing.bodyHtml.trim() || !Array.isArray(existing.intakeSchema)) {
+        return { status: 400, error: "Contract body and form fields must be valid before publishing" };
+      }
+      const [brand] = existing.brandProfileId ? await tx.select().from(contractBrandProfilesTable)
+        .where(and(eq(contractBrandProfilesTable.id, existing.brandProfileId),
+          eq(contractBrandProfilesTable.isActive, true))).for("share") : [];
+      if ((existing.brandProfileId && !brand) ||
+          !hasContractCompanySignature(mergeContractBranding(brand?.config, existing.signingPageConfig))) {
+        return { status: 409, error: "Add an official company signature to an active brand before publishing" };
+      }
+      const now = new Date();
+      const [row] = await tx.update(contractTemplatesTable).set({
+        publicationStatus: "published",
+        isActive: true,
+        reviewedAt: now,
+        reviewedByUserId: userId,
+        publishedAt: now,
+        publishedByUserId: userId,
+      }).where(eq(contractTemplatesTable.id, id)).returning();
+      await writeAuditObjectInTransaction(tx, { userId, action: "contract_template.publish", resource: "contract_template", resourceId: id, changes: { version: row.version }, ipAddress: req.ip });
+      return { status: 200, row };
+    });
+    if (!result.row) { res.status(result.status).json({ error: result.error }); return; }
+    res.json({ data: presentTemplate(result.row) });
   } catch (err) {
-    console.error("[contract-templates] publish:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to publish template" });
   }
 });
 
 router.post("/contract-templates/:id/new-version", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
-    const id = Number(req.params.id);
-    const [source] = await db.select().from(contractTemplatesTable).where(and(eq(contractTemplatesTable.id, id), isNull(contractTemplatesTable.deletedAt)));
-    if (!source) { res.status(404).json({ error: "Not found" }); return; }
+    const id = templateId(req.params.id);
+    if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
     const [row] = await db.transaction(async tx => {
-    const [row] = await tx.insert(contractTemplatesTable).values({
-      name: source.name,
-      title: source.title,
-      language: source.language,
-      entityType: source.entityType,
-      version: source.version + 1,
-      bodyHtml: sanitizeContractTemplateHtml(source.bodyHtml),
-      intakeSchema: source.intakeSchema,
-      signingPageConfig: source.signingPageConfig,
-      brandProfileId: source.brandProfileId,
-      publicationStatus: "draft",
-      supersedesTemplateId: source.id,
-      isActive: true,
-    }).returning();
-    await writeAuditObjectInTransaction(tx, { userId: (req as any).user?.id ?? null, action: "contract_template.new_version", resource: "contract_template", resourceId: row.id, changes: { sourceId: id, version: row.version }, ipAddress: req.ip });
-    return [row];
-  });
+      await lockWriteActor(tx, req, ["contract_templates.manage"]);
+      const source = await lockTemplate(tx, id);
+      if (!source) return [];
+      const [row] = await tx.insert(contractTemplatesTable).values({
+        name: source.name,
+        title: source.title,
+        language: source.language,
+        entityType: source.entityType,
+        version: source.version + 1,
+        bodyHtml: sanitizeContractTemplateHtml(source.bodyHtml),
+        intakeSchema: source.intakeSchema,
+        signingPageConfig: source.signingPageConfig,
+        brandProfileId: source.brandProfileId,
+        publicationStatus: "draft",
+        supersedesTemplateId: source.id,
+        isActive: true,
+      }).returning();
+      await writeAuditObjectInTransaction(tx, { userId: req.user!.id, action: "contract_template.new_version", resource: "contract_template", resourceId: row.id, changes: { sourceId: id, version: row.version }, ipAddress: req.ip });
+      return [row];
+    });
 
-    res.status(201).json({ data: row });
+    if (!row) { res.status(404).json({ error: "Not found" }); return; }
+    res.status(201).json({ data: presentTemplate(row) });
   } catch (err) {
-    console.error("[contract-templates] new version:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to create a new template version" });
   }
 });
 
 router.delete("/contract-templates/:id", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
+    const id = templateId(req.params.id);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
-    await db.transaction(async tx => {
-    await tx.update(contractTemplatesTable)
-      .set({ deletedAt: new Date(), isActive: false })
-      .where(eq(contractTemplatesTable.id, id));
-    await writeAuditObjectInTransaction(tx, {
-      userId: (req as any).user?.id ?? null,
-      action: "contract_template.delete",
-      resource: "contract_template",
-      resourceId: id,
-      ipAddress: req.ip,
+    const deleted = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["contract_templates.manage"]);
+      const [removed] = await tx.update(contractTemplatesTable)
+        .set({ deletedAt: new Date(), isActive: false })
+        .where(and(eq(contractTemplatesTable.id, id), isNull(contractTemplatesTable.deletedAt)))
+        .returning({ id: contractTemplatesTable.id });
+      if (!removed) return false;
+      await writeAuditObjectInTransaction(tx, {
+        userId: req.user!.id,
+        action: "contract_template.delete",
+        resource: "contract_template",
+        resourceId: id,
+        ipAddress: req.ip,
+      });
+      return true;
     });
-
-  });
-
+    if (!deleted) { res.status(404).json({ error: "Not found" }); return; }
     res.json({ success: true });
   } catch (err) {
-    console.error("[contract-templates] delete:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to delete contract template" });
   }
 });

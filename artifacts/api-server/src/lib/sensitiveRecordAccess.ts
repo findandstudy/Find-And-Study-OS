@@ -56,9 +56,14 @@ export function recordScope(
   )!;
 }
 
-export async function contractScope(user: Actor) {
-  const branches = await getVisibleBranchIds(user.id, user.role, user);
-  const grants = await getEffectivePermissionSet(user);
+export async function contractScope(user: Actor, locked?: {
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0];
+  grants: ReadonlySet<string>;
+}) {
+  const branches = locked
+    ? (user.role === "super_admin" ? null : user.branchId ? [user.branchId] : [])
+    : await getVisibleBranchIds(user.id, user.role, user);
+  const grants = locked?.grants ?? await getEffectivePermissionSet(user);
   const agents = db.select({ id: agentsTable.id }).from(agentsTable)
     .innerJoin(agentBranchesTable, eq(agentBranchesTable.agentId, agentsTable.id))
     .where(and(isNull(agentsTable.deletedAt), inArray(agentBranchesTable.branchId, branches ?? [])));
@@ -98,7 +103,7 @@ export async function contractScope(user: Actor) {
   async function accepts(input: { subjectType: string | null; subjectId: number | null }) {
     if (!isStaffRole(user.role)) return false;
     if (branches === null || !input.subjectType) return true;
-    const [actor] = await db.select({ id: usersTable.id }).from(usersTable).where(and(
+    const [actor] = await (locked?.tx ?? db).select({ id: usersTable.id }).from(usersTable).where(and(
       eq(usersTable.id, user.id), eq(usersTable.role, user.role), eq(usersTable.isActive, true), isNull(usersTable.deletedAt),
       subject(sql`${input.subjectType}::text`, sql`${input.subjectId}::integer`),
     ));
@@ -108,15 +113,19 @@ export async function contractScope(user: Actor) {
   return { sessions: predicate(signingSessionsTable), signed: predicate(signedContractsTable), accepts };
 }
 
-export async function allowedContractRecipients(user: Actor, ids: number[] | undefined): Promise<boolean> {
+export async function allowedContractRecipients(user: Actor, ids: number[] | undefined,
+  tx?: Parameters<Parameters<typeof db.transaction>[0]>[0]): Promise<boolean> {
   if (!ids?.length) return true;
   if (ids.length > 500) return false;
-  const branches = await getVisibleBranchIds(user.id, user.role, user);
-  const rows = await db.select({ id: usersTable.id }).from(usersTable).where(and(
+  const branches = tx
+    ? (user.role === "super_admin" ? null : user.branchId ? [user.branchId] : [])
+    : await getVisibleBranchIds(user.id, user.role, user);
+  const query = (tx ?? db).select({ id: usersTable.id }).from(usersTable).where(and(
     inArray(usersTable.id, ids), eq(usersTable.isActive, true), isNull(usersTable.deletedAt),
     inArray(usersTable.role, STAFF_ROLES),
     branches === null ? undefined : or(eq(usersTable.id, user.id), inArray(usersTable.branchId, branches)),
-  ));
+  )).orderBy(usersTable.id);
+  const rows = await (tx ? query.for("share") : query);
   return rows.length === ids.length;
 }
 

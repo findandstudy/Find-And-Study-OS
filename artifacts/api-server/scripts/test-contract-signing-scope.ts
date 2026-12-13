@@ -21,6 +21,7 @@
  * Run with:
  *   pnpm --filter @workspace/api-server run test:contract-signing-scope
  */
+import { fixtureSession } from "./privileged-write-fixture";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "http";
@@ -63,12 +64,13 @@ let currentUser: {
   branchId?: number | null;
 } = { id: 0, role: "admin", isActive: true };
 
+let cookie: { sid: string } | undefined;
 function buildApp(): Express {
   const app = express();
   app.use(express.json({ limit: "10mb" }));
   app.use((req, _res, next) => {
     (req as any).user = currentUser;
-    if (!("cookies" in req)) (req as any).cookies = {};
+    req.cookies = cookie ?? {};
     next();
   });
   app.use("/api", publicSigningRouter);
@@ -83,6 +85,9 @@ async function apiReq(
   path: string,
   body?: unknown,
 ): Promise<{ status: number; data: unknown }> {
+  const fixture = path.startsWith("/api/contracts/") && method !== "GET" && currentUser.id
+    ? await fixtureSession(currentUser) : null;
+  cookie = fixture?.cookies;
   const server = http.createServer(app as unknown as (req: Request, res: unknown) => void);
   await new Promise<void>((resolve) => server.listen(0, resolve));
   const addr = server.address();
@@ -100,6 +105,8 @@ async function apiReq(
     return { status: res.status, data: parsed };
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    await fixture?.close();
+    cookie = undefined;
   }
 }
 
@@ -572,6 +579,11 @@ test("standalone signing requests are creator-only, mode-specific and free of se
   assert.ok(record);
   for (const k of ["signatureImageBase64","signatureImageObjectKey","signerIp","signerUserAgent"]) assert.ok(!(k in record));
   currentUser.effectivePermissions = grants;
+  const [persisted] = await db.select().from(usersTable).where(eq(usersTable.id, owner));
+  currentUser.branchId = persisted.branchId;
+  await db.update(usersTable).set({ permissionOverrides: { "self_fill_links.manage": false } }).where(eq(usersTable.id, owner));
+  assert.equal((await apiReq("PATCH",sessionPath,{signerName:"Stale"})).status,403);
+  await db.update(usersTable).set({ permissionOverrides: { "self_fill_links.manage": true } }).where(eq(usersTable.id, owner));
   assert.ok((await ids("/api/contracts/sessions?mode=self_fill")).includes(editable.id));
   const updated = await apiReq("PATCH",sessionPath,{signerName:"Test"});
   assert.equal(updated.status,200);
@@ -589,6 +601,10 @@ test("an expired public URL cannot reopen a signed page, preview or PDF", async 
   await createSignedContract({ sessionId: signed.id, templateId, signerEmail });
   const url = "/api/public/sign/" + signed.rawToken;
   assert.equal((await apiReq("GET", url + "/pdf")).status, 202);
+  for (const key of ["/objects/uploads/other.pdf", "/objects/signed-contracts/abc-contract-0.pdf"]) {
+    await db.update(signedContractsTable).set({ pdfObjectKey: key }).where(eq(signedContractsTable.signingSessionId, signed.id));
+    assert.equal((await apiReq("GET", url + "/pdf")).status, 404);
+  }
   await db.update(signingSessionsTable).set({ expiresAt: new Date(Date.now() - 60000) })
     .where(eq(signingSessionsTable.id, signed.id));
   for (const suffix of ["", "/preview", "/preview.html", "/pdf"]) {

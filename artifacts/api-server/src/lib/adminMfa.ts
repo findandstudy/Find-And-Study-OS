@@ -84,7 +84,7 @@ export async function verifyAdminMfa(input: {
     if (!eligiblePilot(user) || !challenge || challenge.userId !== user.id || challenge.expiresAt.getTime() <= now
       || challenge.passwordFingerprint !== adminMfaDigest(user.passwordHash)) return { status: "expired" };
     const [credential] = await tx.select().from(adminMfaCredentialsTable)
-      .where(eq(adminMfaCredentialsTable.userId, user.id));
+      .where(eq(adminMfaCredentialsTable.userId, user.id)).for("update");
     const setup = !credential;
     if (challenge.credentialVersion !== (credential?.version ?? null)) return { status: "expired" };
     const encryptedSecret = credential?.secretEncrypted ?? challenge.setupSecretEncrypted;
@@ -109,12 +109,17 @@ export async function verifyAdminMfa(input: {
       });
       await deleteSessionsForUser(user.id, undefined, tx);
     } else {
-      await tx.update(adminMfaCredentialsTable).set({
+      const [updated] = await tx.update(adminMfaCredentialsTable).set({
         lastTotpCounter: acceptedCounter ?? credential.lastTotpCounter,
         recoveryHashes: recovered ? credential.recoveryHashes.filter(hash => hash !== recoveryHash) : credential.recoveryHashes,
-      }).where(and(eq(adminMfaCredentialsTable.userId, user.id), eq(adminMfaCredentialsTable.version, version)));
+      }).where(and(eq(adminMfaCredentialsTable.userId, user.id), eq(adminMfaCredentialsTable.version, version)))
+        .returning({ userId: adminMfaCredentialsTable.userId });
+      if (!updated) throw new Error("MFA credential changed");
     }
-    await tx.delete(adminMfaChallengesTable).where(byToken);
+    const [consumed] = await tx.delete(adminMfaChallengesTable).where(and(byToken,
+      eq(adminMfaChallengesTable.userId, user.id), sql`${adminMfaChallengesTable.expiresAt} > clock_timestamp()`))
+      .returning({ userId: adminMfaChallengesTable.userId });
+    if (!consumed) throw new Error("MFA challenge no longer valid");
     await tx.execute(sql`DELETE FROM pg_rate_limits WHERE key = ${rateKey}`);
     const sid = await createSession(input.makeSession(user, version), user.id, tx);
     await auditAdminMfa(tx, user.id, setup ? "auth.mfa.enrolled"

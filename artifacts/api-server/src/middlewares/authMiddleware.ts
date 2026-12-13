@@ -265,6 +265,13 @@ export async function authMiddleware(
   }
   const { dbUser, rolePermissions } = authUserRow;
 
+  // A new role must be bound to a newly authenticated session.
+  if (session.user.role !== dbUser.role) {
+    await clearSession(res, sid, req);
+    res.status(401).json({ error: "Authentication required" });
+    return;
+  }
+
   // a) Soft-deleted account
   if (dbUser.deletedAt !== null) {
     await clearSession(res, sid, req);
@@ -294,13 +301,21 @@ export async function authMiddleware(
     return;
   }
 
+  // Delegated viewing cannot authorize commands under the target identity.
+  const leaveSession = req.method === "POST" &&
+    (req.path === "/api/auth/logout" || req.path === "/api/agents/me/return-to-agent");
+  if (req.impersonatedSession && !leaveSession && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+    res.status(403).json({ error: "A direct user session is required" });
+    return;
+  }
+
   req.user = buildSessionUser(dbUser);
   await enrichWithEffectivePerms(req.user, dbUser, rolePermissions);
 
   // The helper throttles PostgreSQL writes to once per session per five
   // minutes while user status/role remains checked on every request.
   setImmediate(() => {
-    touchSession(sid, resolveSessionIssuedAt(session.issued_at)).catch(() => {});
+    touchSession(sid, resolveSessionIssuedAt(session.issued_at), session).catch(() => {});
   });
 
   // Slide the BROWSER cookie expiry forward to match the server-side session.

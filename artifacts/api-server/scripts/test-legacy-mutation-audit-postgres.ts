@@ -25,6 +25,7 @@ test("legacy real HTTP mutations roll back their business and result audit toget
   const [program]=await db.insert(programsTable).values({name:"TEST",universityId:university.id,degree:"TEST",currency:"USD",isActive:true}).returning();
   const [invoice]=await db.insert(invoicesTable).values({studentId:student.id,amount:"10.00",currency:"USD",status:"draft",invoiceNumber:`TEST-${run}`}).returning();
   const [degree]=await db.insert(catalogOptionsTable).values({category:"degree",value:`TEST ${run}`}).returning();
+  await db.insert(catalogOptionsTable).values({category:"documents",value:"passport",isActive:true});
   const session=await fixtureSession(actor);
   const app=express();app.use(express.json());app.use((req,_res,next)=>{req.user=actor as any;req.cookies=session.cookies;next();});
   for(const module of ["roles","branches","students","applications","finance","users","programDocumentRequirements","degreeDocumentRequirements"])

@@ -19,6 +19,9 @@ const chain = (read: () => Row[]) => {
   return result;
 };
 mock.method(db, "select", () => ({ from: (table: unknown) => chain(() => {
+  if (table === schema.usersTable) return [{ id: 7, role: "super_admin", isActive: true, deletedAt: null, branchId: null, managingAgentId: null }];
+  if (table === schema.sessionsTable) return [{ userId: 7, expire: new Date(Date.now() + 60000),
+    sess: { user: { id: 7, role: "super_admin" }, issued_at: Date.now() } }];
   if (table === schema.portalProgramFallbacksTable) return rows;
   if (table === schema.programsTable) return [{ id: 10, name: "Source" }, { id: 20, name: "Fallback" }];
   return [];
@@ -40,7 +43,7 @@ mock.method(db, "transaction", async (callback: (tx: typeof db) => Promise<unkno
   try { return await callback(db); } catch (error) { rows = rowSnapshot; audits = auditSnapshot; throw error; }
 });
 const app = express(); app.use(express.json());
-app.use((req, _res, next) => { req.user = { id: 7, role: "super_admin", isActive: true } as any; next(); });
+app.use((req, _res, next) => { req.cookies = { sid: "audit-fixture" }; req.user = { id: 7, role: "super_admin", isActive: true } as any; next(); });
 const router = (await import("../src/routes/portalProgramFallbacks")).default;
 app.use("/api", router);
 app.use((_error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => res.status(500).json({ error: "fixture_failure" }));

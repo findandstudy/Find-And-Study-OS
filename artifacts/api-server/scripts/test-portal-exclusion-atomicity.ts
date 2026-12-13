@@ -24,7 +24,13 @@ const chain = (read: () => Row[]) => {
   for (const method of ["where", "orderBy", "limit", "for"]) result[method] = () => result;
   return result;
 };
-mock.method(db, "select", () => ({ from: (table: unknown) => chain(() => table === schema.portalUniversityExclusionsTable ? rows : []) }));
+mock.method(db, "select", () => ({ from: (table: unknown) => chain(() => {
+  if (table === schema.usersTable) return [{ id: 7, role: "super_admin", isActive: true, deletedAt: null, branchId: null, managingAgentId: null }];
+  if (table === schema.sessionsTable) return [{ userId: 7, expire: new Date(Date.now() + 60000),
+    sess: { user: { id: 7, role: "super_admin" }, issued_at: Date.now() } }];
+  if (table === schema.portalUniversityExclusionsTable) return rows;
+  return [];
+}) }));
 mock.method(db, "selectDistinct", () => ({ from: () => chain(() => []) }));
 mock.method(db, "execute", async () => { advisoryLocks++; return []; });
 mock.method(db, "insert", (table: unknown) => ({ values: (values: Row) => {
@@ -45,7 +51,7 @@ mock.method(db, "transaction", async (callback: (tx: typeof db) => Promise<unkno
 
 const app = express();
 app.use(express.json());
-app.use((req, _res, next) => { req.user = { id: 7, role: "super_admin", isActive: true } as any; next(); });
+app.use((req, _res, next) => { req.cookies = { sid: "audit-fixture" }; req.user = { id: 7, role: "super_admin", isActive: true } as any; next(); });
 const router = (await import("../src/routes/portalUniversityExclusions")).default;
 app.use("/api", router);
 app.use((_error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => res.status(500).json({ error: "fixture_failure" }));

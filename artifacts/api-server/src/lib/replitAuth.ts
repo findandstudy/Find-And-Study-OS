@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { type Request, type Response } from "express";
-import { db, sessionsTable } from "@workspace/db";
+import { db, sessionsTable, usersTable } from "@workspace/db";
 import { eq, asc, and, sql } from "drizzle-orm";
 import { getClearCookieOptions } from "./cookieOptions";
 import {
@@ -82,9 +82,23 @@ export interface SessionData {
 export async function createSession(
   data: SessionData,
   userId?: number,
-  executor: Pick<typeof db, "select" | "insert" | "delete"> = db,
+  executor?: Pick<typeof db, "select" | "insert" | "delete">,
 ): Promise<string> {
+  if (!executor) return db.transaction(tx => createSession(data, userId, tx));
+  if (!Number.isSafeInteger(data.user.id) || data.user.id <= 0 || (userId ?? data.user.id) !== data.user.id) {
+    throw new Error("Invalid session subject");
+  }
+  if ((userId !== undefined && data.originalSid !== undefined) ||
+      (userId === undefined && (typeof data.originalSid !== "string" || !/^[a-f0-9]{64}$/.test(data.originalSid) || data.issued_at === undefined)) ||
+      (data.issued_at !== undefined && (!Number.isSafeInteger(data.issued_at) || data.issued_at <= 0 ||
+        data.issued_at > Date.now() || isAbsoluteSessionExpired(data.issued_at)))) {
+    throw new Error("Invalid session binding");
+  }
   if (userId !== undefined) {
+    // Serialize quota checks on a stable row, including the first login.
+    const [owner] = await executor.select({ role: usersTable.role, deletedAt: usersTable.deletedAt })
+      .from(usersTable).where(eq(usersTable.id, userId)).for("update");
+    if (!owner || owner.deletedAt || owner.role !== data.user.role) throw new Error("Session subject changed");
     const existing = await executor
       .select({ sid: sessionsTable.sid })
       .from(sessionsTable)
@@ -118,30 +132,32 @@ export async function createSession(
 }
 
 export async function getSession(sid: string): Promise<SessionData | null> {
-  const [row] = await db
-    .select()
-    .from(sessionsTable)
-    .where(eq(sessionsTable.sid, sid));
+  if (typeof sid !== "string" || !sid || sid.length > 256) return null;
+  const [row] = await db.select().from(sessionsTable).where(eq(sessionsTable.sid, sid));
+  const now = Date.now();
+  if (!row || !(row.expire.getTime() > now)) return null;
+  const data = row.sess as (SessionData & { sessionCreatedAt?: unknown }) | null;
+  if (!data?.user || !Number.isSafeInteger(data.user.id) || data.user.id <= 0 ||
+      typeof data.user.role !== "string" || !data.user.role) return null;
+  if (data.originalSid === undefined) {
+    if (row.userId !== data.user.id) return null;
+  } else if (row.userId !== null || typeof data.originalSid !== "string" ||
+      !/^[a-f0-9]{64}$/.test(data.originalSid) || data.originalSid === sid) return null;
 
-  if (!row || row.expire < new Date()) {
-    if (row) await deleteSession(sid);
-    return null;
-  }
-  const data = row.sess as unknown as SessionData;
-  const issuedAt = resolveSessionIssuedAt(data.issued_at, Date.now(), (data as SessionData & { sessionCreatedAt?: unknown }).sessionCreatedAt);
-  if (isAbsoluteSessionExpired(issuedAt)) {
-    await deleteSession(sid);
-    return null;
-  }
+  // Never renew a missing, malformed or future issue time at first observation.
+  const issued = data.issued_at === undefined ? data.sessionCreatedAt : data.issued_at;
+  if (typeof issued !== "number" || !Number.isSafeInteger(issued) || issued <= 0 || issued > now) return null;
+  const issuedAt = resolveSessionIssuedAt(issued, now, data.sessionCreatedAt);
+  if (!Number.isSafeInteger(issuedAt) || isAbsoluteSessionExpired(issuedAt, now)) return null;
   if (data.issued_at !== issuedAt) {
-    // One-time compatibility upgrade for sessions created before absolute
-    // lifetime tracking. Their 24-hour clock starts at first observation.
-    data.issued_at = issuedAt;
-    await db.update(sessionsTable)
-      .set({ sess: data as unknown as Record<string, unknown> })
-      .where(eq(sessionsTable.sid, sid));
+    const [upgraded] = await db.update(sessionsTable)
+      .set({ sess: { ...data, issued_at: issuedAt } })
+      .where(and(eq(sessionsTable.sid, sid), eq(sessionsTable.sess, row.sess),
+        sql`${sessionsTable.expire} > clock_timestamp()`))
+      .returning({ sid: sessionsTable.sid });
+    if (!upgraded) return null;
   }
-  return data;
+  return { ...data, issued_at: issuedAt };
 }
 
 /**
@@ -154,8 +170,10 @@ const SESSION_TOUCH_INTERVAL = 5 * 60 * 1000;
 const MAX_TRACKED_SESSION_TOUCHES = 10_000;
 const recentSessionTouches = new Map<string, number>();
 
-export async function touchSession(sid: string, issuedAt: number): Promise<void> {
+export async function touchSession(sid: string, issuedAt: number, subject: SessionData): Promise<void> {
   const now = Date.now();
+  if (subject.issued_at !== issuedAt || !Number.isSafeInteger(issuedAt) || issuedAt <= 0 ||
+      issuedAt > now || isAbsoluteSessionExpired(issuedAt, now)) return;
   const lastTouch = recentSessionTouches.get(sid) ?? 0;
   if (now - lastTouch < SESSION_TOUCH_INTERVAL) return;
 
@@ -168,13 +186,22 @@ export async function touchSession(sid: string, issuedAt: number): Promise<void>
       if (touchedAt < cutoff) recentSessionTouches.delete(trackedSid);
       if (recentSessionTouches.size <= MAX_TRACKED_SESSION_TOUCHES) break;
     }
+    if (recentSessionTouches.size > MAX_TRACKED_SESSION_TOUCHES) {
+      const oldest = recentSessionTouches.keys().next();
+      if (!oldest.done) recentSessionTouches.delete(oldest.value);
+    }
   }
 
   try {
     await db
       .update(sessionsTable)
       .set({ expire: new Date(getBoundedSessionExpiry(issuedAt, IDLE_TIMEOUT)) })
-      .where(eq(sessionsTable.sid, sid));
+      .where(and(eq(sessionsTable.sid, sid), sql`${sessionsTable.sess}->>'issued_at' = ${String(issuedAt)}`,
+        sql`${sessionsTable.sess}->'user'->>'id' = ${String(subject.user.id)}`,
+        sql`${sessionsTable.sess}->'user'->>'role' = ${subject.user.role}`,
+        sql`${sessionsTable.sess}->>'originalSid' IS NOT DISTINCT FROM ${subject.originalSid ?? null}::text`,
+        subject.originalSid ? sql`${sessionsTable.userId} IS NULL` : eq(sessionsTable.userId, subject.user.id),
+        sql`${sessionsTable.expire} > clock_timestamp()`));
   } catch (error) {
     recentSessionTouches.delete(sid);
     throw error;
@@ -186,16 +213,19 @@ export async function updateSession(
   data: SessionData,
 ): Promise<void> {
   const current = await getSession(sid);
-  if (!current) return;
-  const issuedAt = resolveSessionIssuedAt(data.issued_at ?? current.issued_at);
-  const storedData: SessionData = { ...data, issued_at: issuedAt };
-  await db
-    .update(sessionsTable)
+  if (!current || current.originalSid !== undefined) return;
+  const issuedAt = data.issued_at ?? current.issued_at;
+  if (!issuedAt || issuedAt !== current.issued_at || data.user.id !== current.user.id ||
+      data.user.role !== current.user.role || data.originalSid !== undefined ||
+      data.adminMfaVersion !== current.adminMfaVersion) return;
+  // A refresh can change tokens only. Never accept a new subject or MFA grant.
+  await db.update(sessionsTable)
     .set({
-      sess: storedData as unknown as Record<string, unknown>,
+      sess: { ...current, access_token: data.access_token, refresh_token: data.refresh_token, expires_at: data.expires_at },
       expire: new Date(getBoundedSessionExpiry(issuedAt, IDLE_TIMEOUT)),
     })
-    .where(eq(sessionsTable.sid, sid));
+    .where(and(eq(sessionsTable.sid, sid), eq(sessionsTable.userId, current.user.id),
+      eq(sessionsTable.sess, current), sql`${sessionsTable.expire} > clock_timestamp()`));
 }
 
 export async function deleteSession(sid: string): Promise<void> {
@@ -216,7 +246,7 @@ export async function deleteSessionsForUser(
   exceptSid?: string,
   executor: Pick<typeof db, "delete"> = db,
 ): Promise<void> {
-  const matchesUser = sql`(${sessionsTable.userId} = ${userId} OR (${sessionsTable.sess}->'user'->>'id')::int = ${userId})`;
+  const matchesUser = sql`(${sessionsTable.userId} = ${userId} OR ${sessionsTable.sess}->'user'->>'id' = ${String(userId)})`;
   const where = exceptSid
     ? and(matchesUser, sql`${sessionsTable.sid} <> ${exceptSid}`)
     : matchesUser;
@@ -239,9 +269,9 @@ export async function clearSession(
 }
 
 export function getSessionId(req: Request): string | undefined {
-  const authHeader = req.headers["authorization"];
-  if (authHeader?.startsWith("Bearer ")) {
-    return authHeader.slice(7);
-  }
-  return req.cookies?.[SESSION_COOKIE];
+  // API credentials are handled separately. Never fall back to a cookie when
+  // another credential was sent, or interpret an arbitrary bearer as a SID.
+  if (req.headers.authorization !== undefined) return undefined;
+  const sid = req.cookies?.[SESSION_COOKIE];
+  return typeof sid === "string" && sid.length > 0 && sid.length <= 256 ? sid : undefined;
 }

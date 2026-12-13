@@ -1,7 +1,9 @@
+import { lockWriteActor, handleWriteAuthorityError } from "../lib/writeAuthority";
+import { privateSession } from "../lib/sensitiveRecordAccess";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db, integrationsTable, auditLogsTable } from "@workspace/db";
 import { and, eq, ne } from "drizzle-orm";
-import { requireAuth, requireRole } from "../lib/auth";
+import { requireAuth, requireRole, requirePermission } from "../lib/auth";
 import { ADMIN_ROLES } from "../lib/roles";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
@@ -66,14 +68,14 @@ async function writeIntegrationAudit(
   });
 }
 
-router.get("/integrations/live-mode", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.get("/integrations/live-mode", requireAuth, requireRole(...ADMIN_ROLES), privateSession, requirePermission("settings.view"), async (req, res): Promise<void> => {
   res.json({ live: isLiveIntegrationsEnabled(), reason: liveModeReason(),
     ...(canManageZernioSandbox(req) ? { zernioWhatsAppSandbox: true } : {}) });
 });
 
 router.use("/integrations/zernio/whatsapp-sandbox", zernioSandboxRouter);
 
-router.get("/integrations", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/integrations", requireAuth, requireRole(...ADMIN_ROLES), privateSession, requirePermission("settings.view"), async (_req, res): Promise<void> => {
   const integrations = await db
     .select()
     .from(integrationsTable)
@@ -85,7 +87,7 @@ router.get("/integrations", requireAuth, requireRole(...ADMIN_ROLES), async (_re
   res.json({ data: masked });
 });
 
-router.get("/integrations/:key", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.get("/integrations/:key", requireAuth, requireRole(...ADMIN_ROLES), privateSession, requirePermission("settings.view"), async (req, res): Promise<void> => {
   const [integration] = await db
     .select()
     .from(integrationsTable)
@@ -99,7 +101,7 @@ router.get("/integrations/:key", requireAuth, requireRole(...ADMIN_ROLES), async
   res.json({ ...integration, ...publicIntegrationConfig(integration.config as Record<string, any>) });
 });
 
-router.put("/integrations/:key", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.put("/integrations/:key", requireAuth, requireRole(...ADMIN_ROLES), privateSession, requirePermission("settings.view", "settings.edit"), async (req, res): Promise<void> => {
   const key = String(req.params.key).trim().toLowerCase();
   if (key === ZERNIO_SANDBOX_KEY) {
     res.status(404).json({ error: "Integration not found" });
@@ -175,6 +177,7 @@ router.put("/integrations/:key", requireAuth, requireRole(...ADMIN_ROLES), async
       throw error;
     }
     result = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       const [updated] = await tx
         .update(integrationsTable)
         .set({
@@ -183,7 +186,9 @@ router.put("/integrations/:key", requireAuth, requireRole(...ADMIN_ROLES), async
           isEnabled: isEnabled ?? existing.isEnabled,
           config: toStore,
         })
-        .where(and(eq(integrationsTable.id, existing.id), eq(integrationsTable.key, key)))
+        .where(and(eq(integrationsTable.id, existing.id), eq(integrationsTable.key, key),
+          eq(integrationsTable.isEnabled, existing.isEnabled), eq(integrationsTable.config, existing.config),
+          eq(integrationsTable.name, existing.name), eq(integrationsTable.category, existing.category)))
         .returning();
       if (!updated) return null;
       await writeIntegrationAudit(tx, req, "update_integration", updated.id, { key, isEnabled: updated.isEnabled });
@@ -203,6 +208,7 @@ router.put("/integrations/:key", requireAuth, requireRole(...ADMIN_ROLES), async
       throw error;
     }
     result = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       const [created] = await tx
         .insert(integrationsTable)
         .values({ key, name, category, isEnabled: isEnabled ?? false, config: toStore })
@@ -224,7 +230,7 @@ router.put("/integrations/:key", requireAuth, requireRole(...ADMIN_ROLES), async
   res.json({ ...result, ...publicIntegrationConfig(result.config as Record<string, any>) });
 });
 
-router.patch("/integrations/:key/toggle", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.patch("/integrations/:key/toggle", requireAuth, requireRole(...ADMIN_ROLES), privateSession, requirePermission("settings.view", "settings.edit"), async (req, res): Promise<void> => {
   const integrationKey = String(req.params.key).trim().toLowerCase();
   const [existing] = await db
     .select()
@@ -259,10 +265,13 @@ router.patch("/integrations/:key/toggle", requireAuth, requireRole(...ADMIN_ROLE
   }
 
   const result = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
     const [updated] = await tx
       .update(integrationsTable)
       .set({ isEnabled: willEnable })
-      .where(and(eq(integrationsTable.id, existing.id), eq(integrationsTable.key, integrationKey)))
+      .where(and(eq(integrationsTable.id, existing.id), eq(integrationsTable.key, integrationKey),
+          eq(integrationsTable.isEnabled, existing.isEnabled), eq(integrationsTable.config, existing.config),
+          eq(integrationsTable.name, existing.name), eq(integrationsTable.category, existing.category)))
       .returning();
     if (!updated) return null;
     await writeIntegrationAudit(tx, req, "toggle_integration", updated.id, { key: integrationKey, isEnabled: updated.isEnabled });
@@ -278,10 +287,10 @@ router.patch("/integrations/:key/toggle", requireAuth, requireRole(...ADMIN_ROLE
     clearConfigCache();
   }
   if (integrationKey === "smtp") invalidateSmtpCache();
-  res.json({ ...result, config: maskSecrets(decryptConfig(result.config as Record<string, any>)) });
+  res.json({ ...result, ...publicIntegrationConfig(result.config as Record<string, any>) });
 });
 
-router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES), privateSession, requirePermission("settings.view", "settings.edit"), async (req, res): Promise<void> => {
   const integrationKey = String(req.params.key).trim().toLowerCase();
   const [integration] = await db
     .select()
@@ -331,11 +340,11 @@ router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES),
       const msg = err?.status === 401
         ? "Invalid OpenAI API key"
         : err?.status === 429
-          ? "Rate limited — but the OpenAI API key was accepted"
+          ? "Rate limited. Try again later."
           : err?.status === 404
             ? "The selected OpenAI model is not available to this project"
-            : `Connection failed: ${err?.message || "Unknown error"}`;
-      res.json({ success: err?.status === 429, message: msg });
+            : "Connection could not be verified";
+      res.json({ success: false, message: msg });
     }
     return;
   }
@@ -349,7 +358,9 @@ router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES),
       await testOpenWeatherConnection(String(config.apiKey));
       res.json({ success: true, message: "OpenWeather connection verified successfully" });
     } catch (error) {
-      const code = error instanceof Error ? error.message : "weather_sync_failed";
+      const detail = error instanceof Error ? error.message : "";
+      const code = ["weather_provider_http_401", "weather_provider_http_429", "weather_hourly_quota_exhausted"].includes(detail)
+        ? detail : "weather_sync_failed";
       const message = code === "weather_provider_http_401"
         ? "OpenWeather rejected the API key"
         : code === "weather_provider_http_429"
@@ -375,12 +386,11 @@ router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES),
       const msg = err?.status === 401
         ? "Invalid API key"
         : err?.status === 429
-          ? "Rate limited — but the Anthropic API key was accepted"
+          ? "Rate limited. Try again later."
           : err?.status === 404
             ? "The selected Anthropic model is not available to this workspace"
-          : `Connection failed: ${err?.message || "Unknown error"}`;
-      const success = err?.status === 429;
-      res.json({ success, message: msg });
+          : "Connection could not be verified";
+      res.json({ success: false, message: msg });
     }
     return;
   }
@@ -417,16 +427,12 @@ router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES),
     try {
       const r = await fetch(
         `https://graph.facebook.com/v20.0/${encodeURIComponent(config.phoneNumberId)}`,
-        { headers: { Authorization: `Bearer ${config.accessToken}` } },
+        { redirect: "error", signal: AbortSignal.timeout(10_000), headers: { Authorization: `Bearer ${config.accessToken}` } },
       );
-      if (r.ok) {
-        res.json({ success: true, message: "WhatsApp Cloud API credentials verified" });
-      } else {
-        const body = await r.text();
-        res.json({ success: false, message: `WhatsApp test failed (${r.status}): ${body.slice(0, 200)}` });
-      }
-    } catch (err: any) {
-      res.json({ success: false, message: `WhatsApp test failed: ${err?.message || "Unknown error"}` });
+      await r.body?.cancel();
+      res.json({ success: r.ok, message: r.ok ? "WhatsApp Cloud API credentials verified" : "WhatsApp credentials could not be verified" });
+    } catch {
+      res.json({ success: false, message: "WhatsApp connection failed" });
     }
     return;
   }
@@ -443,19 +449,12 @@ router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES),
     try {
       const r = await fetch(
         `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(config.pageId)}?fields=name`,
-        { headers: { Authorization: `Bearer ${config.pageAccessToken}` } },
+        { redirect: "error", signal: AbortSignal.timeout(10_000), headers: { Authorization: `Bearer ${config.pageAccessToken}` } },
       );
-      const data: unknown = await r.json().catch(() => ({}));
-      if (r.ok) {
-        const name = typeof (data as { name?: unknown }).name === "string" ? (data as { name: string }).name : undefined;
-        res.json({ success: true, message: name ? `Messenger connected — Page: ${name}` : "Messenger credentials verified" });
-      } else {
-        const errMsg = (data as { error?: { message?: string } })?.error?.message || `HTTP ${r.status}`;
-        res.json({ success: false, message: `Messenger test failed (${r.status}): ${errMsg}` });
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Unknown error";
-      res.json({ success: false, message: `Messenger test failed: ${msg}` });
+      await r.body?.cancel();
+      res.json({ success: r.ok, message: r.ok ? "Messenger credentials verified" : "Messenger credentials could not be verified" });
+    } catch {
+      res.json({ success: false, message: "Messenger connection failed" });
     }
     return;
   }
@@ -472,19 +471,12 @@ router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES),
     try {
       const r = await fetch(
         `https://graph.facebook.com/${META_API_VERSION}/${encodeURIComponent(config.igBusinessAccountId)}?fields=username`,
-        { headers: { Authorization: `Bearer ${config.pageAccessToken}` } },
+        { redirect: "error", signal: AbortSignal.timeout(10_000), headers: { Authorization: `Bearer ${config.pageAccessToken}` } },
       );
-      const data: unknown = await r.json().catch(() => ({}));
-      if (r.ok) {
-        const username = typeof (data as { username?: unknown }).username === "string" ? (data as { username: string }).username : undefined;
-        res.json({ success: true, message: username ? `Instagram connected — @${username}` : "Instagram credentials verified" });
-      } else {
-        const errMsg = (data as { error?: { message?: string } })?.error?.message || `HTTP ${r.status}`;
-        res.json({ success: false, message: `Instagram test failed (${r.status}): ${errMsg}` });
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Unknown error";
-      res.json({ success: false, message: `Instagram test failed: ${msg}` });
+      await r.body?.cancel();
+      res.json({ success: r.ok, message: r.ok ? "Instagram credentials verified" : "Instagram credentials could not be verified" });
+    } catch {
+      res.json({ success: false, message: "Instagram connection failed" });
     }
     return;
   }
@@ -521,13 +513,10 @@ router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES),
       if (outcome.ok) {
         res.json({ success: true, message: "Zernio API key doğrulandı (WhatsApp templates erişilebilir)." });
       } else {
-        const clean = String(outcome.error || "").trim().startsWith("<")
-          ? `HTTP hata (HTML yanıt)`
-          : (outcome.error || "unknown").slice(0, 200);
-        res.json({ success: false, message: `Zernio test failed: ${clean}` });
+        res.json({ success: false, message: "Zernio credentials could not be verified" });
       }
-    } catch (err: any) {
-      res.json({ success: false, message: `Zernio test failed: ${err?.message || "Unknown error"}` });
+    } catch {
+      res.json({ success: false, message: "Zernio connection failed" });
     }
     return;
   }
@@ -535,4 +524,5 @@ router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES),
   res.json(unsupportedIntegrationTestResult("No real connection verifier is implemented for this integration."));
 });
 
+router.use(handleWriteAuthorityError);
 export default router;

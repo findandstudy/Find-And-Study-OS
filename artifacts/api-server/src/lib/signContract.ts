@@ -488,6 +488,7 @@ export async function isStoredSignedPdfHealthy(
 export async function repairSignedContractPdfArtifact(
   signedContractId: number,
   audit: { userId: number | null; reason: string; ipAddress: string | null },
+  authorize: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<void>,
 ): Promise<{
   oldPdfObjectKey: string | null;
   oldEvidenceHash: string | null;
@@ -548,6 +549,7 @@ export async function repairSignedContractPdfArtifact(
       ? eq(signedContractsTable.evidenceHash, row.evidenceHash)
       : isNull(signedContractsTable.evidenceHash);
     await db.transaction(async tx => {
+      await authorize(tx);
       const updated = await tx.update(signedContractsTable)
         .set({ pdfObjectKey, evidenceHash: built.evidenceHash })
         .where(and(eq(signedContractsTable.id, row.id), pdfCondition, evidenceCondition))
@@ -571,20 +573,19 @@ export async function repairSignedContractPdfArtifact(
         }),
         ipAddress: audit.ipAddress,
       });
-    });
-
-    if (row.agentId) {
-      const [newest] = await db.select({ id: signedContractsTable.id })
-        .from(signedContractsTable)
-        .where(eq(signedContractsTable.agentId, row.agentId))
-        .orderBy(desc(signedContractsTable.signedAt), desc(signedContractsTable.id))
-        .limit(1);
-      if (newest?.id === row.id) {
-        await db.update(agentsTable)
-          .set({ contractUrl: objectKeyToStorageUrl(pdfObjectKey) })
-          .where(eq(agentsTable.id, row.agentId));
+      if (row.agentId) {
+        const [newest] = await tx.select({ id: signedContractsTable.id })
+          .from(signedContractsTable)
+          .where(eq(signedContractsTable.agentId, row.agentId))
+          .orderBy(desc(signedContractsTable.signedAt), desc(signedContractsTable.id))
+          .limit(1);
+        if (newest?.id === row.id) {
+          await tx.update(agentsTable)
+            .set({ contractUrl: objectKeyToStorageUrl(pdfObjectKey) })
+            .where(eq(agentsTable.id, row.agentId));
+        }
       }
-    }
+    });
     return {
       oldPdfObjectKey: row.pdfObjectKey,
       oldEvidenceHash: row.evidenceHash,

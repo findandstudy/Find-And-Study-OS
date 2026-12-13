@@ -1,3 +1,5 @@
+import { fixtureSession } from "./privileged-write-fixture";
+let fixture: Awaited<ReturnType<typeof fixtureSession>>;
 /**
  * Portal University Exclusions API — regression tests (Phase 2).
  *
@@ -12,7 +14,7 @@
  * Run:
  *   pnpm --filter @workspace/api-server exec tsx scripts/test-university-exclusions.ts
  */
-import { after, test } from "node:test";
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "http";
 import express, { type Express } from "express";
@@ -27,7 +29,13 @@ const RUN_ID = `ux_${Date.now().toString(36)}_${Math.random().toString(36).slice
 const TEST_UNI_KEY = `test_uni_${RUN_ID}`;
 const NATIONALITY = `Testland_${RUN_ID}`;
 
+before(async () => {
+  fixture = await fixtureSession();
+  currentUser.id = fixture.user.id;
+});
+
 after(async () => {
+  await fixture?.close();
   await db
     .delete(portalUniversityExclusionsTable)
     .where(eq(portalUniversityExclusionsTable.universityKey, TEST_UNI_KEY))
@@ -50,7 +58,7 @@ function buildApp(): Express {
   app.use(express.json());
   app.use((req, _res, next) => {
     (req as any).user = { ...currentUser };
-    if (!("cookies" in req)) (req as any).cookies = {};
+    req.cookies = fixture.cookies;
     next();
   });
   app.use("/api", exclusionsRouter);
@@ -106,7 +114,7 @@ function listen(app: Express): Promise<http.Server> {
 }
 
 const admin = () => {
-  currentUser = { id: 1, role: "super_admin", isActive: true, emailVerified: true };
+  currentUser = { id: fixture.user.id, role: "super_admin", isActive: true, emailVerified: true };
 };
 const agent = () => {
   currentUser = { id: 2, role: "agent", isActive: true, emailVerified: true };

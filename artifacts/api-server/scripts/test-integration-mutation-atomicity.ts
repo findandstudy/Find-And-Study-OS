@@ -29,7 +29,12 @@ const chain = (read: () => Row[]) => {
   return result;
 };
 
-mock.method(db, "select", () => ({ from: (table: unknown) => chain(() => table === schema.integrationsTable ? rows : []) }));
+mock.method(db, "select", () => ({ from: (table: unknown) => chain(() => {
+  const user = { id: 7, role: "super_admin", isActive: true, deletedAt: null, branchId: null, managingAgentId: null };
+  if (table === schema.usersTable) return [user];
+  if (table === schema.sessionsTable) return [{ userId: 7, expire: new Date(Date.now() + 60000), sess: { user, issued_at: Date.now() } }];
+  return table === schema.integrationsTable ? rows : [];
+}) }));
 mock.method(db, "insert", (table: unknown) => ({ values: (values: Row) => {
   if (table === schema.auditLogsTable) {
     if (failAudit) return Promise.reject(new Error("SYNTHETIC_AUDIT_FAILURE"));
@@ -54,7 +59,7 @@ mock.method(db, "transaction", async (callback: (tx: typeof db) => Promise<unkno
 
 const app = express();
 app.use(express.json());
-app.use((req, _res, next) => { req.user = { id: 7, role: "super_admin", isActive: true } as any; next(); });
+app.use((req, _res, next) => { req.cookies = { sid: "audit-fixture" }; req.user = { id: 7, role: "super_admin", isActive: true } as any; next(); });
 const router = (await import("../src/routes/integrations")).default;
 app.use("/api", router);
 app.use((_error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => res.status(500).json({ error: "fixture_failure" }));

@@ -1,3 +1,5 @@
+import { fixtureSession } from "./privileged-write-fixture";
+let fixture: Awaited<ReturnType<typeof fixtureSession>>;
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -38,7 +40,7 @@ function buildApp(): Express {
   app.use(express.json());
   app.use((req, _res, next) => {
     (req as any).user = currentUser;
-    if (!("cookies" in req)) (req as any).cookies = {};
+    req.cookies = fixture.cookies;
     next();
   });
   app.use("/api", universityContractsRouter);
@@ -69,6 +71,7 @@ async function apiReq(method: "GET" | "POST" | "PATCH" | "DELETE", path: string,
 }
 
 before(async () => {
+  assert.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
   const [user] = await db.insert(usersTable).values({
     email: `${RUN_ID}@contract-test.local`,
     firstName: "Contract",
@@ -78,6 +81,7 @@ before(async () => {
   }).returning({ id: usersTable.id });
   userId = user.id;
   currentUser.id = userId;
+  fixture = await fixtureSession(currentUser);
 
   const [university] = await db.insert(universitiesTable).values({
     name: `Contract Test University ${RUN_ID}`,
@@ -89,6 +93,7 @@ before(async () => {
 });
 
 after(async () => {
+  await fixture?.close();
   if (universityContractIds.length) {
     await db.delete(universityContractsTable).where(inArray(universityContractsTable.id, universityContractIds));
   }

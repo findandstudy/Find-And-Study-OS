@@ -1,9 +1,10 @@
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 /** Existing encrypted account registry. SMTP stays exclusively revision-bound under notification-email/senders. */
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { db, channelAccountsTable, conversationsTable, communicationPipelineAccountsTable, pipelineStagesTable,
   pipelineStageMessageDispatchesTable, messageCampaignRecipientsTable, auditLogsTable } from "@workspace/db";
 import { and, eq, ne, asc, sql, or } from "drizzle-orm";
-import { requireAuth, requireRole } from "../lib/auth";
+import { requireAuth, requireRole, requirePermission } from "../lib/auth";
 import { ADMIN_ROLES } from "../lib/roles";
 import { emailAutomationHumanAllowed } from "../lib/notifications/emailAutomationPolicy";
 import { META_API_VERSION } from "../lib/inbox/channels/meta-shared";
@@ -25,13 +26,14 @@ async function humanAdmin(req: Request, res: Response, next: NextFunction): Prom
 const handle = (work: (req: Request, res: Response) => Promise<void>) => async (req: Request, res: Response): Promise<void> => {
   try { await work(req, res); }
   catch (error) {
+    if (error instanceof WriteAuthorityChanged) { res.status(403).json({ error: "ACCOUNT_AUTHORITY_CHANGED" }); return; }
     if (error instanceof ChannelAccountInputError) { res.status(error.status).json({ error: error.code }); return; }
     // Provider/DB/encryption errors may contain secrets. Only stable codes leave this boundary.
     res.status(503).json({ error: "ACCOUNT_OPERATION_UNAVAILABLE" });
   }
 };
 function accountId(raw: unknown): number {
-  if (typeof raw !== "string" || !/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new ChannelAccountInputError("ACCOUNT_ID_INVALID");
+  if (typeof raw !== "string" || !/^[1-9]\d*$/.test(raw) || Number(raw) > 2147483647) throw new ChannelAccountInputError("ACCOUNT_ID_INVALID");
   return Number(raw);
 }
 function safeConfig(row: typeof channelAccountsTable.$inferSelect): Record<string, unknown> {
@@ -61,7 +63,8 @@ function booleanInput(data: Record<string, unknown>, key: string): void {
   if (data[key] !== undefined && typeof data[key] !== "boolean") throw new ChannelAccountInputError("ACCOUNT_BOOLEAN_INVALID");
 }
 type AccountTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-async function managementLock(tx: AccountTransaction): Promise<void> {
+async function managementLock(tx: AccountTransaction, req: Request): Promise<void> {
+  await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
   // Also serializes Zernio account identity across channels, without a new schema/index.
   await tx.execute(sql`SET LOCAL lock_timeout = '2000ms'`);
   await tx.execute(sql`SET LOCAL statement_timeout = '5000ms'`);
@@ -91,7 +94,7 @@ function channelGroup(channel: string) {
 }
 
 /** Existing manager read access remains; no SMTP or unbounded config projection is exposed. */
-router.get("/channel-accounts", requireAuth, requireRole(...ADMIN_ROLES), handle(async (req, res) => {
+router.get("/channel-accounts", requireAuth, requireRole(...ADMIN_ROLES), humanAdmin, requirePermission("settings.view"), handle(async (req, res) => {
   const filter = accountFilter(req.query);
   const rows = await db.select().from(channelAccountsTable).where(and(ne(channelAccountsTable.channel, "email"),
     filter.channel ? channelGroup(filter.channel) : undefined,
@@ -100,7 +103,7 @@ router.get("/channel-accounts", requireAuth, requireRole(...ADMIN_ROLES), handle
   res.json({ accounts: rows.filter(row => row.channel !== "email").slice(0, 1000).map(serializeRow), hasMore: rows.length > 1000 });
 }));
 
-router.post("/channel-accounts", requireAuth, requireRole(...ADMIN_ROLES), humanAdmin, handle(async (req, res) => {
+router.post("/channel-accounts", requireAuth, requireRole(...ADMIN_ROLES), humanAdmin, requirePermission("settings.view", "settings.edit"), handle(async (req, res) => {
   const data = accountRecord(req.body);
   const { channel, provider } = accountKind(data.channel, data.provider);
   const displayName = accountText(data.displayName, 120, "ACCOUNT_NAME_REQUIRED");
@@ -111,7 +114,7 @@ router.post("/channel-accounts", requireAuth, requireRole(...ADMIN_ROLES), human
   const active = channel === "telegram" || channel === "sms" || provider === "zernio" ? false : data.isActive !== false;
   if (active) assertAccountActivation(channel, provider, config, externalAccountId);
   const result = await db.transaction(async tx => {
-    await managementLock(tx);
+    await managementLock(tx, req);
     await assertUniqueIdentity(tx, channel, provider, externalAccountId);
     const [existing] = await tx.select({ id: channelAccountsTable.id }).from(channelAccountsTable).where(channelGroup(channel)).limit(1);
     const makeDefault = !accountCapabilities(channel, provider).configurationOnly && (data.isDefault === true || !existing);
@@ -124,7 +127,7 @@ router.post("/channel-accounts", requireAuth, requireRole(...ADMIN_ROLES), human
   res.status(201).json(serializeRow(result));
 }));
 
-router.put("/channel-accounts/:id", requireAuth, requireRole(...ADMIN_ROLES), humanAdmin, handle(async (req, res) => {
+router.put("/channel-accounts/:id", requireAuth, requireRole(...ADMIN_ROLES), humanAdmin, requirePermission("settings.view", "settings.edit"), handle(async (req, res) => {
   const id = accountId(req.params.id);
   const data = accountRecord(req.body);
   const [existing] = await db.select().from(channelAccountsTable).where(eq(channelAccountsTable.id, id));
@@ -134,7 +137,7 @@ router.put("/channel-accounts/:id", requireAuth, requireRole(...ADMIN_ROLES), hu
   if ((data.channel !== undefined && data.channel !== channel) || (data.provider !== undefined && data.provider !== provider)
     || (data.externalAccountId !== undefined && data.externalAccountId !== existing.externalAccountId)) throw new ChannelAccountInputError("ACCOUNT_IDENTITY_IMMUTABLE", 409);
   const result = await db.transaction(async tx => {
-    await managementLock(tx);
+    await managementLock(tx, req);
     const [current] = await tx.select().from(channelAccountsTable).where(eq(channelAccountsTable.id, id)).for("update");
     if (!current) throw new ChannelAccountInputError("ACCOUNT_NOT_FOUND", 404);
     const config = managedAccountConfig(channel, provider, data.config, safeConfig(current));
@@ -152,14 +155,14 @@ router.put("/channel-accounts/:id", requireAuth, requireRole(...ADMIN_ROLES), hu
   res.json(serializeRow(result));
 }));
 
-router.patch("/channel-accounts/:id/toggle-active", requireAuth, requireRole(...ADMIN_ROLES), humanAdmin, handle(async (req, res) => {
+router.patch("/channel-accounts/:id/toggle-active", requireAuth, requireRole(...ADMIN_ROLES), humanAdmin, requirePermission("settings.view", "settings.edit"), handle(async (req, res) => {
   const id = accountId(req.params.id);
   const [existing] = await db.select().from(channelAccountsTable).where(eq(channelAccountsTable.id, id));
   if (!existing) { res.status(404).json({ error: "ACCOUNT_NOT_FOUND" }); return; }
   if (existing.channel === "email") { res.status(409).json({ error: "managed_email_sender" }); return; }
   const { channel, provider } = accountKind(existing.channel, existing.provider);
   const result = await db.transaction(async tx => {
-    await managementLock(tx);
+    await managementLock(tx, req);
     const [current] = await tx.select().from(channelAccountsTable).where(eq(channelAccountsTable.id, id)).for("update");
     if (!current) throw new ChannelAccountInputError("ACCOUNT_NOT_FOUND", 404);
     const active = !current.isActive;
@@ -177,7 +180,7 @@ router.patch("/channel-accounts/:id/toggle-active", requireAuth, requireRole(...
   res.json(serializeRow(result));
 }));
 
-router.patch("/channel-accounts/:id/set-default", requireAuth, requireRole(...ADMIN_ROLES), humanAdmin, handle(async (req, res) => {
+router.patch("/channel-accounts/:id/set-default", requireAuth, requireRole(...ADMIN_ROLES), humanAdmin, requirePermission("settings.view", "settings.edit"), handle(async (req, res) => {
   const id = accountId(req.params.id);
   const [existing] = await db.select().from(channelAccountsTable).where(eq(channelAccountsTable.id, id));
   if (!existing) { res.status(404).json({ error: "ACCOUNT_NOT_FOUND" }); return; }
@@ -185,7 +188,7 @@ router.patch("/channel-accounts/:id/set-default", requireAuth, requireRole(...AD
   accountKind(existing.channel, existing.provider);
   if (accountCapabilities(existing.channel, existing.provider).configurationOnly) throw new ChannelAccountInputError("ACCOUNT_DELIVERY_UNSUPPORTED", 409);
   const result = await db.transaction(async tx => {
-    await managementLock(tx);
+    await managementLock(tx, req);
     const [current] = await tx.select().from(channelAccountsTable).where(eq(channelAccountsTable.id, id)).for("update");
     if (!current) throw new ChannelAccountInputError("ACCOUNT_NOT_FOUND", 404);
     await tx.update(channelAccountsTable).set({ isDefault: false }).where(and(channelGroup(existing.channel), ne(channelAccountsTable.id, id)));
@@ -196,14 +199,14 @@ router.patch("/channel-accounts/:id/set-default", requireAuth, requireRole(...AD
   res.json(serializeRow(result));
 }));
 
-router.delete("/channel-accounts/:id", requireAuth, requireRole(...ADMIN_ROLES), humanAdmin, handle(async (req, res) => {
+router.delete("/channel-accounts/:id", requireAuth, requireRole(...ADMIN_ROLES), humanAdmin, requirePermission("settings.view", "settings.edit"), handle(async (req, res) => {
   const id = accountId(req.params.id);
   const [existing] = await db.select().from(channelAccountsTable).where(eq(channelAccountsTable.id, id));
   if (!existing) { res.status(404).json({ error: "ACCOUNT_NOT_FOUND" }); return; }
   if (existing.channel === "email") { res.status(409).json({ error: "managed_email_sender" }); return; }
   accountKind(existing.channel, existing.provider);
   await db.transaction(async tx => {
-    await managementLock(tx);
+    await managementLock(tx, req);
     const [current] = await tx.select().from(channelAccountsTable).where(eq(channelAccountsTable.id, id)).for("update");
     if (!current) throw new ChannelAccountInputError("ACCOUNT_NOT_FOUND", 404);
     const [linked] = await tx.select({ id: conversationsTable.id }).from(conversationsTable).where(eq(conversationsTable.channelAccountId, id)).limit(1);
@@ -224,7 +227,7 @@ router.delete("/channel-accounts/:id", requireAuth, requireRole(...ADMIN_ROLES),
 }));
 
 /** Read-only credential check; never sends a message or registers a webhook. */
-router.post("/channel-accounts/:id/test", requireAuth, requireRole(...ADMIN_ROLES), humanAdmin, handle(async (req, res) => {
+router.post("/channel-accounts/:id/test", requireAuth, requireRole(...ADMIN_ROLES), humanAdmin, requirePermission("settings.view", "settings.edit"), handle(async (req, res) => {
   const id = accountId(req.params.id);
   const [existing] = await db.select().from(channelAccountsTable).where(eq(channelAccountsTable.id, id));
   if (!existing) { res.status(404).json({ error: "ACCOUNT_NOT_FOUND" }); return; }

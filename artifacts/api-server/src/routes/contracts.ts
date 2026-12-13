@@ -1,3 +1,6 @@
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
+import type { Request, Response } from "express";
+import { signedPdfPath } from "../lib/signedPdfPath";
 import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter } from "express";
 import { db, contractTemplatesTable, signingSessionsTable, signedContractsTable, agentsTable, usersTable } from "@workspace/db";
@@ -43,14 +46,16 @@ function parseSubject(input: Record<string, unknown>) {
   return { subjectType: rawType, subjectId: parsedId ? Number(parsedId) : null, subjectLabel };
 }
 
-async function markEmailSent(sessionId: number, reminder = false) {
+async function markEmailSent(sessionId: number, tokenHash: string, reminder = false) {
   const now = new Date();
   const updates: Record<string, unknown> = {
     lastSentAt: now,
     sendCount: sql`${signingSessionsTable.sendCount} + 1`,
   };
   if (reminder) updates.lastReminderAt = now;
-  await db.update(signingSessionsTable).set(updates).where(eq(signingSessionsTable.id, sessionId));
+  // A delayed delivery receipt belongs to the invitation that was actually sent.
+  await db.update(signingSessionsTable).set(updates).where(and(eq(signingSessionsTable.id, sessionId),
+    eq(signingSessionsTable.tokenHash, tokenHash)));
 }
 
 async function pickTemplate(language: string, entityType: string) {
@@ -171,7 +176,7 @@ router.get("/contracts/sessions", requireAuth, contractStaff, gateSessionList, a
       .limit(500);
     res.json({ data: rows });
   } catch (err) {
-    console.error("[contracts] sessions list:", err);
+    console.error("[contracts] sessions list");
     res.status(500).json({ error: "Failed to list signing sessions" });
   }
 });
@@ -192,7 +197,7 @@ router.get("/contracts/signed", requireAuth, contractStaff, requirePermission("c
       .where(scope.signed).orderBy(desc(c.signedAt)).limit(500);
     res.json({ data: rows });
   } catch (err) {
-    console.error("[contracts] signed list:", err);
+    console.error("[contracts] signed list");
     res.status(500).json({ error: "Failed to list signed contracts" });
   }
 });
@@ -223,7 +228,9 @@ router.get("/contracts/signed/:id/pdf", requireAuth, contractStaff, requirePermi
     }
     const { ObjectStorageService } = await import("../lib/objectStorage");
     const svc = new ObjectStorageService();
-    const file = await svc.getObjectEntityFile(pdfKey);
+    const path = signedPdfPath(pdfKey, row.signingSessionId);
+    if (!path) { res.status(404).json({ error: "Signed PDF not found" }); return; }
+    const file = await svc.getObjectEntityFile(path);
     // Meaningful, deterministic filename derived from the SAME contractNumber()
     // source as the document body's {{contract_number}} (e.g.
     // FAS-2026-00025_signed.pdf). The storage object key keeps its uuid.
@@ -234,7 +241,7 @@ router.get("/contracts/signed/:id/pdf", requireAuth, contractStaff, requirePermi
       cacheControl: "private, no-store",
     });
   } catch (err) {
-    console.error("[contracts] signed pdf:", err);
+    console.error("[contracts] signed pdf");
     if (!res.headersSent) res.status(500).json({ error: "Failed to download" });
   }
 });
@@ -258,10 +265,12 @@ router.post("/contracts/signed/:id/regenerate", requireAuth, contractStaff, requ
     }, now);
     if (!decision.ok) { res.status(decision.status).json({ error: decision.error, code: decision.code }); return; }
     const recovered = await db.transaction(async tx => {
+      const grants = await lockWriteActor(tx, req, ["contracts.manage"]);
+      const currentScope = await contractScope(req.user!, { tx, grants });
       const updated = await tx.update(signedContractsTable)
         .set(MISSING_PDF_LEASE_RESET)
         .where(and(
-          eq(signedContractsTable.id, id), signedScope,
+          eq(signedContractsTable.id, id), currentScope.signed,
           eq(signedContractsTable.signingSessionId, row.signingSessionId),
           row.agentId === null ? isNull(signedContractsTable.agentId) : eq(signedContractsTable.agentId, row.agentId),
           isNull(signedContractsTable.pdfObjectKey),
@@ -282,7 +291,8 @@ router.post("/contracts/signed/:id/regenerate", requireAuth, contractStaff, requ
 
     res.status(202).json({ status: "pending", message: "The missing PDF is eligible for background recovery. Existing signatures and delivery records were preserved." });
   } catch (err) {
-    console.error("[contracts] regenerate pdf:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    console.error("[contracts] regenerate pdf");
     res.status(500).json({ error: "Failed to queue regeneration" });
   }
 });
@@ -303,17 +313,26 @@ router.post("/contracts/signed/:id/repair-pdf", requireAuth, contractStaff, requ
     const [row] = await db.select({ id: signedContractsTable.id }).from(signedContractsTable)
       .where(and(eq(signedContractsTable.id, id), (await contractScope(req.user!)).signed));
     if (!row) { res.status(403).json({ error: "Contract unavailable" }); return; }
+    const authorizeRepair = async (tx: ContractTx) => {
+      const grants = await lockWriteActor(tx, req, ["contracts.manage"]);
+      const scope = await contractScope(req.user!, { tx, grants });
+      const [allowed] = await tx.select({ id: signedContractsTable.id }).from(signedContractsTable)
+        .where(and(eq(signedContractsTable.id, id), scope.signed)).for("share");
+      if (!allowed) throw new WriteAuthorityChanged();
+    };
+    await db.transaction(authorizeRepair);
     const repaired = await repairSignedContractPdfArtifact(id, {
       userId: (req as any).user?.id ?? null,
       reason,
       ipAddress: Array.isArray(req.ip) ? req.ip[0] : req.ip ?? null,
-    });
+    }, authorizeRepair);
     res.json({
       status: "repaired",
       evidenceHash: repaired.evidenceHash,
       message: "The PDF artefact was rebuilt from frozen signing evidence. The original signature and signing time were preserved.",
     });
   } catch (error) {
+    if (error instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
     const code = String((error as Error)?.message || error);
     if (code === "SIGNED_ARTIFACT_HEALTHY") {
       res.status(409).json({ code, error: "The stored PDF artefact is healthy and cannot be replaced." });
@@ -324,10 +343,26 @@ router.post("/contracts/signed/:id/repair-pdf", requireAuth, contractStaff, requ
       res.status(409).json({ code, error: "The frozen signing evidence is incomplete or changed; the PDF was not repaired." });
       return;
     }
-    console.error("[contracts] repair pdf artifact:", error);
+    console.error("[contracts] repair pdf artifact");
     res.status(500).json({ error: "Failed to repair the PDF artefact" });
   }
 });
+
+type ContractTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function checkInvitation(tx: ContractTx, req: Request, need: string, template: typeof contractTemplatesTable.$inferSelect,
+  subject: ReturnType<typeof parseSubject>, agentId?: number | null) {
+  const grants = await lockWriteActor(tx, req, [need]);
+  const scope = await contractScope(req.user!, { tx, grants });
+  if (!await scope.accepts(subject) || (agentId && !await scope.accepts({ subjectType: "agent", subjectId: agentId }))) {
+    throw new WriteAuthorityChanged();
+  }
+  const t = contractTemplatesTable;
+  const [active] = await tx.select({ id: t.id }).from(t).where(and(eq(t.id, template.id),
+    eq(t.version, template.version), eq(t.publicationStatus, "published"), eq(t.isActive, true),
+    isNull(t.deletedAt), eq(t.bodyHtml, template.bodyHtml))).for("share");
+  if (!active) throw new WriteAuthorityChanged();
+}
 
 router.post("/contracts/admin-send", requireAuth, contractStaff, requirePermission("contracts.manage"), async (req, res): Promise<void> => {
   try {
@@ -433,28 +468,36 @@ router.post("/contracts/admin-send", requireAuth, contractStaff, requirePermissi
       return;
     }
 
-    const [session] = await db.insert(signingSessionsTable).values({
-      templateId: tpl.id,
-      templateVersionSnapshot: tpl.version,
-      templateNameSnapshot: tpl.name,
-      templateLanguageSnapshot: tpl.language,
-      templateEntityTypeSnapshot: tpl.entityType,
-      templateBodyHtmlSnapshot: tpl.bodyHtml,
-      templateIntakeSchemaSnapshot: tpl.intakeSchema,
-      templateSigningPageConfigSnapshot: brandingSnapshot,
-      agentId: aId || null,
-      tokenHash,
-      mode: "admin_driven",
-      status: "review_pending",
-      intakeData: null,
-      signerEmail,
-      signerName,
-      subjectType: subject.subjectType,
-      subjectId: subject.subjectId,
-      subjectLabel: subject.subjectLabel,
-      expiresAt,
-      createdByUserId: (req as any).user?.id ?? null,
-    }).returning();
+    const session = await db.transaction(async tx => {
+      await checkInvitation(tx, req, "contracts.manage", tpl!, subject, aId);
+      const [session] = await tx.insert(signingSessionsTable).values({
+        templateId: tpl.id,
+        templateVersionSnapshot: tpl.version,
+        templateNameSnapshot: tpl.name,
+        templateLanguageSnapshot: tpl.language,
+        templateEntityTypeSnapshot: tpl.entityType,
+        templateBodyHtmlSnapshot: tpl.bodyHtml,
+        templateIntakeSchemaSnapshot: tpl.intakeSchema,
+        templateSigningPageConfigSnapshot: brandingSnapshot,
+        agentId: aId || null,
+        tokenHash,
+        mode: "admin_driven",
+        status: "review_pending",
+        intakeData: null,
+        signerEmail,
+        signerName,
+        subjectType: subject.subjectType,
+        subjectId: subject.subjectId,
+        subjectLabel: subject.subjectLabel,
+        expiresAt,
+        createdByUserId: (req as any).user?.id ?? null,
+      }).returning();
+      await writeAuditObjectInTransaction(tx, {
+        userId: req.user!.id, action: "contract.invitation_issued", resource: "signing_session",
+        resourceId: session.id, changes: { mode: session.mode, templateId: session.templateId }, ipAddress: req.ip,
+      });
+      return session;
+    });
 
     const signUrl = `${getAppBaseUrl()}/sign/${rawToken}`;
     let emailSent = false;
@@ -467,9 +510,9 @@ router.post("/contracts/admin-send", requireAuth, contractStaff, requirePermissi
         expiresAt,
         selfFill: false,
       });
-      emailSent = await recordContractInvitationAcceptance(() => sendEmail(signerEmail, email), () => markEmailSent(session.id));
+      emailSent = await recordContractInvitationAcceptance(() => sendEmail(signerEmail, email), () => markEmailSent(session.id, tokenHash));
     } catch (err) {
-      console.error("[contracts] failed to send sign request email:", err);
+      console.error("[contracts] failed to send sign request email");
     }
 
     const actorUserId = (req as any).user?.id ?? undefined;
@@ -484,7 +527,7 @@ router.post("/contracts/admin-send", requireAuth, contractStaff, requirePermissi
           actorUserId,
           templateVars: sentVars,
         });
-      } catch (e) { console.error("[contracts] contract.sent dispatch:", e); }
+      } catch (e) { console.error("[contracts] contract.sent dispatch"); }
     })();
 
     await writeAudit({
@@ -506,7 +549,8 @@ router.post("/contracts/admin-send", requireAuth, contractStaff, requirePermissi
 
     res.status(201).json({ data: { sessionId: session.id, signUrl, templateId: tpl.id, expiresAt, emailSent } });
   } catch (err) {
-    console.error("[contracts] admin-send:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    console.error("[contracts] admin-send");
     res.status(500).json({ error: "Failed to create signing session" });
   }
 });
@@ -555,33 +599,41 @@ router.post("/contracts/self-fill-link", requireAuth, contractStaff, requirePerm
       });
       return;
     }
-    const [session] = await db.insert(signingSessionsTable).values({
-      templateId: tpl.id,
-      templateVersionSnapshot: tpl.version,
-      templateNameSnapshot: tpl.name,
-      templateLanguageSnapshot: tpl.language,
-      templateEntityTypeSnapshot: tpl.entityType,
-      templateBodyHtmlSnapshot: tpl.bodyHtml,
-      templateIntakeSchemaSnapshot: tpl.intakeSchema,
-      templateSigningPageConfigSnapshot: brandingSnapshot,
-      agentId: null,
-      tokenHash,
-      mode: "self_fill",
-      status: "intake_pending",
-      intakeData: null,
-      signerEmail: normalizedEmail,
-      // Lock the expected email at creation time. send-code/verify-code will
-      // reject any address that doesn't match, preventing a signer from
-      // redirecting the verification code to an arbitrary inbox after the link
-      // has been issued (email rebinding attack).
-      expectedEmail: hasEmail ? normalizedEmail : null,
-      signerName: signerName ? String(signerName).slice(0, 200) : null,
-      subjectType: subject.subjectType,
-      subjectId: subject.subjectId,
-      subjectLabel: subject.subjectLabel,
-      expiresAt,
-      createdByUserId: (req as any).user?.id ?? null,
-    }).returning();
+    const session = await db.transaction(async tx => {
+      await checkInvitation(tx, req, "self_fill_links.manage", tpl!, subject);
+      const [session] = await tx.insert(signingSessionsTable).values({
+        templateId: tpl.id,
+        templateVersionSnapshot: tpl.version,
+        templateNameSnapshot: tpl.name,
+        templateLanguageSnapshot: tpl.language,
+        templateEntityTypeSnapshot: tpl.entityType,
+        templateBodyHtmlSnapshot: tpl.bodyHtml,
+        templateIntakeSchemaSnapshot: tpl.intakeSchema,
+        templateSigningPageConfigSnapshot: brandingSnapshot,
+        agentId: null,
+        tokenHash,
+        mode: "self_fill",
+        status: "intake_pending",
+        intakeData: null,
+        signerEmail: normalizedEmail,
+        // Lock the expected email at creation time. send-code/verify-code will
+        // reject any address that doesn't match, preventing a signer from
+        // redirecting the verification code to an arbitrary inbox after the link
+        // has been issued (email rebinding attack).
+        expectedEmail: hasEmail ? normalizedEmail : null,
+        signerName: signerName ? String(signerName).slice(0, 200) : null,
+        subjectType: subject.subjectType,
+        subjectId: subject.subjectId,
+        subjectLabel: subject.subjectLabel,
+        expiresAt,
+        createdByUserId: (req as any).user?.id ?? null,
+      }).returning();
+      await writeAuditObjectInTransaction(tx, {
+        userId: req.user!.id, action: "contract.invitation_issued", resource: "signing_session",
+        resourceId: session.id, changes: { mode: session.mode, templateId: session.templateId }, ipAddress: req.ip,
+      });
+      return session;
+    });
 
     const signUrl = `${getAppBaseUrl()}/sign/${rawToken}`;
     let emailSent = false;
@@ -595,9 +647,9 @@ router.post("/contracts/self-fill-link", requireAuth, contractStaff, requirePerm
           expiresAt,
           selfFill: true,
         });
-        emailSent = await recordContractInvitationAcceptance(() => sendEmail(session.signerEmail!, email), () => markEmailSent(session.id));
+        emailSent = await recordContractInvitationAcceptance(() => sendEmail(session.signerEmail!, email), () => markEmailSent(session.id, tokenHash));
       } catch (err) {
-        console.error("[contracts] failed to send self-fill email:", err);
+        console.error("[contracts] failed to send self-fill email");
       }
     }
 
@@ -613,7 +665,7 @@ router.post("/contracts/self-fill-link", requireAuth, contractStaff, requirePerm
           actorUserId: sfActorId,
           templateVars: sfVars,
         });
-      } catch (e) { console.error("[contracts] contract.sent dispatch (self_fill):", e); }
+      } catch (e) { console.error("[contracts] contract.sent dispatch (self_fill)"); }
     })();
 
     await writeAudit({
@@ -627,7 +679,8 @@ router.post("/contracts/self-fill-link", requireAuth, contractStaff, requirePerm
 
     res.status(201).json({ data: { sessionId: session.id, signUrl, templateId: tpl.id, expiresAt, emailSent } });
   } catch (err) {
-    console.error("[contracts] self-fill-link:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    console.error("[contracts] self-fill-link");
     res.status(500).json({ error: "Failed to create self-fill link" });
   }
 });
@@ -648,7 +701,15 @@ async function gateSessionMutate(req: any, res: any, next: any) {
     eq(t.signerEmail, row.signerEmail), eq(t.tokenHash, row.tokenHash), isNull(t.signedAt),
     sql`not exists (select 1 from signed_contracts ledger where ledger.signing_session_id = ${id})`);
   const need = row.mode === "self_fill" ? "self_fill_links.manage" : "contracts.manage";
+  res.locals.contractGrant = need;
   return requirePermission(need)(req, res, next);
+}
+
+async function currentSessionCondition(tx: ContractTx, req: Request, res: Response, subject?: ReturnType<typeof parseSubject>) {
+  const grants = await lockWriteActor(tx, req, [res.locals.contractGrant]);
+  const scope = await contractScope(req.user!, { tx, grants });
+  if (subject && !await scope.accepts(subject)) throw new WriteAuthorityChanged();
+  return and(res.locals.sessionCondition, scope.sessions);
 }
 
 // Update signer details on a non-signed session (self_fill only; admin_driven identity is fixed after dispatch).
@@ -703,8 +764,10 @@ router.patch("/contracts/sessions/:id", requireAuth, contractStaff, gateSessionM
     }
     if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No fields to update" }); return; }
     const row = await db.transaction(async tx => {
+      const condition = await currentSessionCondition(tx, req, res,
+        updates.subjectType !== undefined ? parseSubject(req.body) : undefined);
       const [saved] = await tx.update(signingSessionsTable).set(updates)
-        .where(and(res.locals.sessionCondition, redirect ? and(
+        .where(and(condition, redirect ? and(
           isNull(signingSessionsTable.verifiedEmail), isNull(signingSessionsTable.emailVerifiedAt),
           isNull(signingSessionsTable.intakeData),
         ) : undefined)).returning(sessionSummary);
@@ -720,7 +783,8 @@ router.patch("/contracts/sessions/:id", requireAuth, contractStaff, gateSessionM
     }
     res.json({ data: row, resendRequired: redirect });
   } catch (err) {
-    console.error("[contracts] patch session:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    console.error("[contracts] patch session");
     res.status(500).json({ error: "Failed to update session" });
   }
 });
@@ -738,7 +802,7 @@ router.post("/contracts/sessions/:id/revoke", requireAuth, contractStaff, gateSe
     const [row] = await db.transaction(async tx => {
     const [row] = await tx.update(signingSessionsTable)
       .set({ status: "revoked", revokedAt: new Date() })
-      .where(res.locals.sessionCondition)
+      .where(await currentSessionCondition(tx, req, res))
       .returning({ id: signingSessionsTable.id });
     if (row) await writeAuditObjectInTransaction(tx, {
       userId: (req as any).user?.id ?? null,
@@ -753,7 +817,8 @@ router.post("/contracts/sessions/:id/revoke", requireAuth, contractStaff, gateSe
 
     res.json({ success: true });
   } catch (err) {
-    console.error("[contracts] revoke:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    console.error("[contracts] revoke");
     res.status(500).json({ error: "Failed to revoke session" });
   }
 });
@@ -767,7 +832,7 @@ router.delete("/contracts/sessions/:id", requireAuth, contractStaff, gateSession
     if (!existing) { res.status(404).json({ error: "Not found" }); return; }
     if (existing.status === "signed") { res.status(409).json({ error: "Cannot delete a signed session" }); return; }
     const removed = await db.transaction(async tx => {
-      const [saved] = await tx.delete(signingSessionsTable).where(res.locals.sessionCondition)
+      const [saved] = await tx.delete(signingSessionsTable).where(await currentSessionCondition(tx, req, res))
         .returning({ id: signingSessionsTable.id });
       if (saved) await writeAuditObjectInTransaction(tx, {
         userId: req.user!.id, action: "contract.session_deleted", resource: "signing_session",
@@ -778,7 +843,8 @@ router.delete("/contracts/sessions/:id", requireAuth, contractStaff, gateSession
     if (!removed) { res.status(409).json({ error: "Session changed" }); return; }
     res.json({ success: true });
   } catch (err) {
-    console.error("[contracts] delete session:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    console.error("[contracts] delete session");
     res.status(500).json({ error: "Failed to delete session" });
   }
 });
@@ -795,11 +861,19 @@ router.post("/contracts/sessions/:id/resend", requireAuth, contractStaff, gateSe
     // Issue a new token and reset expiry.
     const { rawToken, tokenHash } = createSigningToken();
     const expiresAt = new Date(Date.now() + DEFAULT_EXPIRY_DAYS * 24 * 60 * 60 * 1000);
-    const [rotated] = await db.update(signingSessionsTable)
-      .set({ tokenHash, expiresAt, ...(session.status === "expired" ? {
-        status: session.mode === "self_fill" && !session.intakeData ? "intake_pending" : "review_pending",
-      } : {}) })
-      .where(res.locals.sessionCondition).returning({ id: signingSessionsTable.id });
+    const rotated = await db.transaction(async tx => {
+      const condition = await currentSessionCondition(tx, req, res);
+      const [rotated] = await tx.update(signingSessionsTable)
+        .set({ tokenHash, expiresAt, ...(session.status === "expired" ? {
+          status: session.mode === "self_fill" && !session.intakeData ? "intake_pending" : "review_pending",
+        } : {}) })
+        .where(condition).returning({ id: signingSessionsTable.id });
+      if (rotated) await writeAuditObjectInTransaction(tx, {
+        userId: req.user!.id, action: "contract.invitation_rotated", resource: "signing_session",
+        resourceId: id, changes: { reminder: false }, ipAddress: req.ip,
+      });
+      return rotated;
+    });
     if (!rotated) { res.status(409).json({ error: "Session changed" }); return; }
     const [tpl] = await db.select().from(contractTemplatesTable).where(eq(contractTemplatesTable.id, session.templateId));
     const signUrl = `${getAppBaseUrl()}/sign/${rawToken}`;
@@ -814,9 +888,9 @@ router.post("/contracts/sessions/:id/resend", requireAuth, contractStaff, gateSe
           expiresAt,
           selfFill: session.mode === "self_fill",
         });
-        emailSent = await recordContractInvitationAcceptance(() => sendEmail(session.signerEmail!, email), () => markEmailSent(id));
+        emailSent = await recordContractInvitationAcceptance(() => sendEmail(session.signerEmail!, email), () => markEmailSent(id, tokenHash));
       } catch (err) {
-        console.error("[contracts] failed to resend email:", err);
+        console.error("[contracts] failed to resend email");
       }
     }
     const resendActorId = (req as any).user?.id ?? undefined;
@@ -831,7 +905,7 @@ router.post("/contracts/sessions/:id/resend", requireAuth, contractStaff, gateSe
           actorUserId: resendActorId,
           templateVars: resendVars,
         });
-      } catch (e) { console.error("[contracts] contract.sent dispatch (resend):", e); }
+      } catch (e) { console.error("[contracts] contract.sent dispatch (resend)"); }
     })();
     await writeAudit({
       userId: resendActorId ?? null,
@@ -843,7 +917,8 @@ router.post("/contracts/sessions/:id/resend", requireAuth, contractStaff, gateSe
     });
     res.json({ data: { signUrl, expiresAt, emailSent } });
   } catch (err) {
-    console.error("[contracts] resend:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    console.error("[contracts] resend");
     res.status(500).json({ error: "Failed to resend session" });
   }
 });
@@ -865,10 +940,18 @@ router.post("/contracts/sessions/:id/remind", requireAuth, contractStaff, gateSe
     const { rawToken, tokenHash } = createSigningToken();
     const expired = session.expiresAt.getTime() <= Date.now();
     const expiresAt = expired ? new Date(Date.now() + DEFAULT_EXPIRY_DAYS * 24 * 60 * 60 * 1000) : session.expiresAt;
-    const [rotated] = await db.update(signingSessionsTable).set({
-      tokenHash, expiresAt,
-      ...(expired ? { status: session.mode === "self_fill" ? "intake_pending" : "review_pending" } : {}),
-    }).where(res.locals.sessionCondition).returning({ id: signingSessionsTable.id });
+    const rotated = await db.transaction(async tx => {
+      const condition = await currentSessionCondition(tx, req, res);
+      const [rotated] = await tx.update(signingSessionsTable).set({
+        tokenHash, expiresAt,
+        ...(expired ? { status: session.mode === "self_fill" ? "intake_pending" : "review_pending" } : {}),
+      }).where(condition).returning({ id: signingSessionsTable.id });
+      if (rotated) await writeAuditObjectInTransaction(tx, {
+        userId: req.user!.id, action: "contract.invitation_rotated", resource: "signing_session",
+        resourceId: id, changes: { reminder: true }, ipAddress: req.ip,
+      });
+      return rotated;
+    });
     if (!rotated) { res.status(409).json({ error: "Session changed" }); return; }
 
     const signUrl = `${getAppBaseUrl()}/sign/${rawToken}`;
@@ -880,18 +963,19 @@ router.post("/contracts/sessions/:id/remind", requireAuth, contractStaff, gateSe
       expiresAt,
       selfFill: session.mode === "self_fill",
     });
-    const emailSent = await recordContractInvitationAcceptance(() => sendEmail(session.signerEmail!, email), () => markEmailSent(id, true));
+    const emailSent = await recordContractInvitationAcceptance(() => sendEmail(session.signerEmail!, email), () => markEmailSent(id, tokenHash, true));
     await writeAudit({
       userId: (req as any).user?.id ?? null,
       action: emailSent ? "contract.reminder_sent" : "contract.reminder_delivery_unconfirmed",
       resource: "signing_session",
       resourceId: id,
-      changes: { signerEmail: session.signerEmail, expiresAt: expiresAt.toISOString(), emailSent },
+      changes: { expiresAt: expiresAt.toISOString(), emailSent },
       ipAddress: req.ip,
     });
     res.json({ data: { signUrl, expiresAt, emailSent } });
   } catch (err) {
-    console.error("[contracts] reminder:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    console.error("[contracts] reminder");
     res.status(502).json({ error: "Failed to send contract reminder" });
   }
 });

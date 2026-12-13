@@ -1081,10 +1081,12 @@
     {
       "path": "artifacts/api-server/src/lib/replitAuth.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Direct session ownership, quota serialization, immutable issue/role binding and expiry-conditional refresh or revocation. test-critical-writes-postgres covers concurrent issuance, subject mismatch, stale roles, revocation and expired refresh. Parent authority remains checked in authMiddleware. No external pilot.",
+      "reviewSha256": "6b159f1ec577a46cefad79334d3e35bdc8055491a2b1a3e94f9b9cf34b7c6628"
     },
     {
       "path": "artifacts/api-server/src/lib/requestPerformance.ts",
@@ -1575,10 +1577,12 @@
     {
       "path": "artifacts/api-server/src/routes/channelAccounts.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Active human admin with current settings permissions, serialized channel management and transactional audit. test-channel-account-routes and test-critical-writes-postgres cover denial, provider isolation and rollback. No external pilot.",
+      "reviewSha256": "995b748eae9173b91d70a4d943143bbf62158d758d5b84fddfdaedb880520c66"
     },
     {
       "path": "artifacts/api-server/src/routes/cms.ts",
@@ -1591,10 +1595,12 @@
     {
       "path": "artifacts/api-server/src/routes/companyContracts.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Finance & Contracts",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Live company_contracts.manage, branch-bound actor and recipients, scoped updates and owned upload grant in transaction. test-contract-operations and test-critical-writes-postgres exercise scope and session denials. No external pilot.",
+      "reviewSha256": "a5dedaf46b42c6c85f30b664208dfedb713150b496c93641a71727de42c8734e"
     },
     {
       "path": "artifacts/api-server/src/routes/content.ts",
@@ -1607,18 +1613,22 @@
     {
       "path": "artifacts/api-server/src/routes/contractBrands.ts",
       "ownership": "platform_global",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Finance & Contracts",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Interactive contract_templates.manage and transactional brand lock and audit. test-critical-writes-postgres exercises invalid owner, creation and deactivation. No external pilot.",
+      "reviewSha256": "d1dd51c885d12d5d7f618b3329e8fb6b763393f4e58e5120ea3792ece2c0d5a7"
     },
     {
       "path": "artifacts/api-server/src/routes/contractTemplates.ts",
       "ownership": "platform_global",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Finance & Contracts",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Live contract_templates.manage at each write, template locks, redacted signature projection and protected published versions. test-critical-writes-postgres covers changed authority, privacy and immutable content. No external pilot.",
+      "reviewSha256": "bfb29415e7190abda7ad7fabc5ab6c64db927212f83fbd44ffc6e3803498ff23"
     },
     {
       "path": "artifacts/api-server/src/routes/contracts.ts",
@@ -1647,10 +1657,12 @@
     {
       "path": "artifacts/api-server/src/routes/degreeDocumentRequirements.ts",
       "ownership": "platform_global",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Evidence & Storage",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Degree parent + active document set and live manager catalog.edit checked with transactional audit. test-critical-writes-postgres covers mismatched sessions and replace races. test-legacy-mutation-audit-postgres covers rollback. No external pilot.",
+      "reviewSha256": "3e56c84e0535959cfe0b881988a193b8276a8abdf8941fa25dab0aae05d35170"
     },
     {
       "path": "artifacts/api-server/src/routes/documents.ts",
@@ -1731,10 +1743,12 @@
     {
       "path": "artifacts/api-server/src/routes/integrations.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Direct administrator and current settings grants, locked config version with atomic audit and sanitized provider responses. test-integration-mutation-atomicity, test-integration-connection-safety and test-critical-writes-postgres cover rollback, provider doubles and denied mutations. No external pilot.",
+      "reviewSha256": "801aadc92cb13c35440fd9297a6265dded821305675d8985eecd631b625ec03a"
     },
     {
       "path": "artifacts/api-server/src/routes/leadAssignmentRules.ts",
@@ -1828,26 +1842,32 @@
     {
       "path": "artifacts/api-server/src/routes/portalProgramFallbacks.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Lock settings.view + settings.edit and direct active admin in the rule transaction, serialize rule changes and audit. test-portal-fallbacks, test-portal-fallback-atomicity and test-critical-writes-postgres cover validation, rollback and authority changes. No external pilot.",
+      "reviewSha256": "7fed2c5158b3963792815e92a2a82e8910340a32bfadca91a3b9ce5ac7fb495e"
     },
     {
       "path": "artifacts/api-server/src/routes/portalUniversityExclusions.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Live admin settings grants, stable rule identity lock and audit. test-university-exclusions, test-portal-exclusion-atomicity and test-critical-writes-postgres cover conflicts, rollback and revoked authority. No external pilot.",
+      "reviewSha256": "2e9e6304ff404af16ec60b9aa3528d01219324c7071cf19c8e569647a97b021e"
     },
     {
       "path": "artifacts/api-server/src/routes/programDocumentRequirements.ts",
       "ownership": "platform_global",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Evidence & Storage",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Direct catalog.edit and manager, parent lock, all active types and same-transaction audit. test-critical-writes-postgres rejects stale grants, partial input and mixed concurrent replacements. test-legacy-mutation-audit-postgres covers rollback. No external pilot.",
+      "reviewSha256": "8b328ea8d21c6ddf306065a08c4a6b5807f2ee691bfe249b5674087517352cf0"
     },
     {
       "path": "artifacts/api-server/src/routes/public-apply.ts",
@@ -1860,10 +1880,12 @@
     {
       "path": "artifacts/api-server/src/routes/publicSigning.ts",
       "ownership": "public_ingress",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Eight intentional public endpoints use token-scoped signer, recipient, lifecycle and verification checks. test-contract-signing-scope covers expired, revoked, rotated and conflicting recipients, single use verification and PDF ownership. No external pilot.",
+      "reviewSha256": "f542f65311b57023babaf3704666890d22308949dabc1b132c05914bf94ccdd8"
     },
     {
       "path": "artifacts/api-server/src/routes/quality.ts",
@@ -1893,10 +1915,12 @@
     {
       "path": "artifacts/api-server/src/routes/roles.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Reserved role names, actual super-admin and current users.manage_roles checked under transaction locks with audit. test-privileged-writes-postgres exercises reserved names, invalid grants, assignment and revoked authority. No external pilot.",
+      "reviewSha256": "462d12c168c981b3ece2cc405fff834d390619612395473f6dcbcef7f7d45f6e"
     },
     {
       "path": "artifacts/api-server/src/routes/settings.ts",
@@ -1960,11 +1984,12 @@
     {
       "path": "artifacts/api-server/src/routes/studentVerifiedSat.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Staff permission and scoped student/document checks govern verified score updates. Legacy route stays outside external rollout."
+      "note": "Direct students.edit and documents.view, assignment and student lock, current evidence/version and atomic audit. test-critical-writes-postgres covers stale grants and mismatched session. test-university-onboarding-postgres exercises score lifecycle. No external pilot.",
+      "reviewSha256": "517ffe125098d6058184b9e4fb96150f64e50f3d0d50b5c8fe7d958ea6009b29"
     },
     {
       "path": "artifacts/api-server/src/routes/students.ts",
@@ -2002,10 +2027,12 @@
     {
       "path": "artifacts/api-server/src/routes/universityContracts.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Finance & Contracts",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Live university_contracts.manage, branch-bound actor and recipients, scoped updates and owned upload grant in transaction. test-contract-operations and test-critical-writes-postgres exercise scope and session denials. No external pilot.",
+      "reviewSha256": "d2ac935476f9c8eacf57f39e1c97d79f78c4b9763de2d987c5e172587c812351"
     },
     {
       "path": "artifacts/api-server/src/routes/users.ts",

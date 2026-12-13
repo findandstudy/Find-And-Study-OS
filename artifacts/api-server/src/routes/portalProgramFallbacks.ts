@@ -1,3 +1,4 @@
+import { lockWriteActor, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { portalSettingsRead, portalSettingsWrite } from "../lib/portalAccess";
 /**
  * portalProgramFallbacks.ts — Yedek Program (supersession) Kuralları CRUD
@@ -54,7 +55,7 @@ function isFallbackUniqueViolation(error: unknown): boolean {
   return false;
 }
 
-const idParamsSchema = z.object({ id: z.coerce.number().int().positive() });
+const idParamsSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,9}$/).transform(Number).pipe(z.number().int().max(2147483647)) });
 type IdSchemas = { params: typeof idParamsSchema };
 
 // ---------------------------------------------------------------------------
@@ -154,9 +155,9 @@ router.get(
 // POST /portal-program-fallbacks
 // ---------------------------------------------------------------------------
 const createBodySchema = z.object({
-  universityKey: z.string().trim().min(1).max(200),
-  sourceProgramId: z.number().int().positive(),
-  fallbackProgramIds: z.array(z.number().int().positive()).max(20).default([]),
+  universityKey: z.string().trim().min(1).max(200).regex(/^[^\u0000]+$/),
+  sourceProgramId: z.number().int().positive().max(2147483647),
+  fallbackProgramIds: z.array(z.number().int().positive().max(2147483647)).max(20).default([]),
   autoSubmit: z.boolean().optional(),
   enabled: z.boolean().optional(),
 });
@@ -178,6 +179,7 @@ router.post(
     let row: FallbackRow;
     try {
       row = await db.transaction(async (tx) => {
+        await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
         // Serialize same-key creates before the active-row check. The partial
         // unique index remains the database-level final guard for writers that
         // do not use this route.
@@ -246,7 +248,7 @@ router.post(
 // ---------------------------------------------------------------------------
 const updateBodySchema = z
   .object({
-    fallbackProgramIds: z.array(z.number().int().positive()).max(20).optional(),
+    fallbackProgramIds: z.array(z.number().int().positive().max(2147483647)).max(20).optional(),
     autoSubmit: z.boolean().optional(),
     enabled: z.boolean().optional(),
   })
@@ -264,6 +266,7 @@ router.patch(
     const { id } = getValidated<UpdateSchemas>(req).params;
     const body = getValidated<UpdateSchemas>(req).body;
     const result = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       const [existing] = await tx.select().from(portalProgramFallbacksTable)
         .where(and(
           eq(portalProgramFallbacksTable.id, id),
@@ -321,6 +324,7 @@ router.delete(
   async (req, res): Promise<void> => {
     const { id } = getValidated<IdSchemas>(req).params;
     const deleted = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       const [existing] = await tx.select({ id: portalProgramFallbacksTable.id })
         .from(portalProgramFallbacksTable)
         .where(and(
@@ -347,4 +351,5 @@ router.delete(
   },
 );
 
+router.use(handleWriteAuthorityError);
 export default router;

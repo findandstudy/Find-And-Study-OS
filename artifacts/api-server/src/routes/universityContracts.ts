@@ -1,3 +1,4 @@
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { allowedContractRecipients, contractStaff, managedContractScope } from "../lib/sensitiveRecordAccess";
 import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter } from "express";
@@ -241,11 +242,10 @@ router.post("/university-contracts", requireAuth, contractStaff, requirePermissi
     const preparedFile = fileObjectKey ? await prepareOwnedStoredContract(actorUserId, fileObjectKey) : null;
 
     const assignedUserIds = parseAssignedUserIds(body.assignedUserIds) ?? [];
-    if (!await allowedContractRecipients(req.user!, assignedUserIds)) {
-      res.status(403).json({ error: "Recipient unavailable" }); return;
-    }
 
     const row = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["university_contracts.manage"]);
+      if (!await allowedContractRecipients(req.user!, assignedUserIds, tx)) throw new WriteAuthorityChanged();
       if (preparedFile && !await consumeFinalizedUploadGrantInDrizzle(tx, {
         ...preparedFile, uploadedBy: actorUserId,
       })) throw new Error("CONTRACT_UPLOAD_GRANT_NOT_FINALIZED");
@@ -270,6 +270,7 @@ router.post("/university-contracts", requireAuth, contractStaff, requirePermissi
 
     res.status(201).json({ data: enrichRow(row) });
   } catch (err) {
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
     if (err instanceof InvalidInputError) { res.status(400).json({ error: err.message }); return; }
     if (err instanceof Error && err.message === "CONTRACT_UPLOAD_NOT_OWNED") { res.status(403).json({ error: "Uploaded contract does not belong to this account" }); return; }
     if (err instanceof Error && err.message === "CONTRACT_UPLOAD_GRANT_NOT_FINALIZED") { res.status(409).json({ error: "Uploaded contract is not finalized or has already been used", code: "UPLOAD_GRANT_NOT_FINALIZED" }); return; }
@@ -336,9 +337,6 @@ router.patch("/university-contracts/:id", requireAuth, contractStaff, requirePer
     }
 
     const assignedUserIds = parseAssignedUserIds(body.assignedUserIds);
-    if (!await allowedContractRecipients(req.user!, assignedUserIds)) {
-      res.status(403).json({ error: "Recipient unavailable" }); return;
-    }
     if (assignedUserIds !== undefined) updates.assignedUserIds = assignedUserIds;
 
     if (resetWarnings) {
@@ -359,6 +357,8 @@ router.patch("/university-contracts/:id", requireAuth, contractStaff, requirePer
       updates.fileSize = preparedFile.bytes.length;
     }
     const row = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["university_contracts.manage"]);
+      if (!await allowedContractRecipients(req.user!, assignedUserIds, tx)) throw new WriteAuthorityChanged();
       if (preparedFile && !await consumeFinalizedUploadGrantInDrizzle(tx, {
         ...preparedFile, uploadedBy: actorUserId,
       })) throw new Error("CONTRACT_UPLOAD_GRANT_NOT_FINALIZED");
@@ -374,6 +374,7 @@ router.patch("/university-contracts/:id", requireAuth, contractStaff, requirePer
 
     res.json({ data: enrichRow(row) });
   } catch (err) {
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
     if (err instanceof InvalidInputError) { res.status(400).json({ error: err.message }); return; }
     if (err instanceof Error && err.message === "CONTRACT_UPLOAD_NOT_OWNED") { res.status(403).json({ error: "Uploaded contract does not belong to this account" }); return; }
     if (err instanceof Error && err.message === "CONTRACT_UPLOAD_GRANT_NOT_FINALIZED") { res.status(409).json({ error: "Uploaded contract is not finalized or has already been used", code: "UPLOAD_GRANT_NOT_FINALIZED" }); return; }
@@ -389,6 +390,7 @@ router.delete("/university-contracts/:id", requireAuth, contractStaff, requirePe
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
     const [row] = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["university_contracts.manage"]);
     const [row] = await tx.update(universityContractsTable)
       .set({ deletedAt: new Date() })
       .where(and(eq(universityContractsTable.id, id), isNull(universityContractsTable.deletedAt), managedContractScope(req.user!, universityContractsTable.uploadedByUserId)))
@@ -408,6 +410,7 @@ router.delete("/university-contracts/:id", requireAuth, contractStaff, requirePe
 
     res.sendStatus(204);
   } catch (err) {
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
     console.error("[university-contracts] delete:", err);
     res.status(500).json({ error: "Failed to delete contract" });
   }

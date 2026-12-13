@@ -1,3 +1,5 @@
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { logOperationalError } from "../lib/operationalLog";
 import { contractStaff } from "../lib/sensitiveRecordAccess";
 import express, { Router, type IRouter } from "express";
 import { auditLogsTable, contractBrandProfilesTable, db } from "@workspace/db";
@@ -31,7 +33,8 @@ router.get("/contract-brands", requireAuth, contractStaff, requirePermission("co
     const rows = await db.select().from(contractBrandProfilesTable).orderBy(asc(contractBrandProfilesTable.name));
     res.json({ data: rows.map(presentBrandProfile) });
   } catch (err) {
-    console.error("[contract-brands] list:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to list contract brands" });
   }
 });
@@ -43,8 +46,9 @@ router.post("/contract-brands", requireAuth, contractStaff, requirePermission("c
     if (!key || !name) { res.status(400).json({ error: "A valid key and name are required" }); return; }
     const brandingError = validateContractBrandingInput(req.body?.config);
     if (brandingError) { res.status(400).json({ error: brandingError }); return; }
-    const userId = (req as any).user?.id ?? null;
+    const userId = req.user!.id;
     const row = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["contract_templates.manage"]);
       const [created] = await tx.insert(contractBrandProfilesTable).values({
         key,
         name,
@@ -65,8 +69,9 @@ router.post("/contract-brands", requireAuth, contractStaff, requirePermission("c
     });
     res.status(201).json({ data: presentBrandProfile(row) });
   } catch (err: any) {
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
     if (err?.code === "23505") { res.status(409).json({ error: "Brand key already exists" }); return; }
-    console.error("[contract-brands] create:", err);
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to create contract brand" });
   }
 });
@@ -74,11 +79,12 @@ router.post("/contract-brands", requireAuth, contractStaff, requirePermission("c
 router.patch("/contract-brands/:id", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) { res.status(400).json({ error: "Invalid id" }); return; }
+    if (!/^[1-9]\d{0,9}$/.test(String(req.params.id)) || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
     const row = await db.transaction(async tx => {
-      const [existing] = await tx.select().from(contractBrandProfilesTable).where(eq(contractBrandProfilesTable.id, id));
+      await lockWriteActor(tx, req, ["contract_templates.manage"]);
+      const [existing] = await tx.select().from(contractBrandProfilesTable).where(eq(contractBrandProfilesTable.id, id)).for("update");
       if (!existing) return null;
-      const userId = (req as any).user?.id ?? null;
+      const userId = req.user!.id;
       const updates: Record<string, unknown> = { updatedByUserId: userId };
       const auditChanges: Record<string, unknown> = {};
       if ("key" in (req.body || {})) {
@@ -125,11 +131,12 @@ router.patch("/contract-brands/:id", requireAuth, contractStaff, requirePermissi
     if (!row) { res.status(404).json({ error: "Not found" }); return; }
     res.json({ data: presentBrandProfile(row) });
   } catch (err: any) {
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
     if (err instanceof Error && err.message === "INVALID_BRAND_KEY") { res.status(400).json({ error: "Invalid brand key" }); return; }
     if (err instanceof Error && err.message === "INVALID_BRAND_NAME") { res.status(400).json({ error: "Name is required" }); return; }
     if (err instanceof Error && err.message.startsWith("INVALID_BRAND_CONFIG:")) { res.status(400).json({ error: err.message.slice("INVALID_BRAND_CONFIG:".length) }); return; }
     if (err?.code === "23505") { res.status(409).json({ error: "Brand key already exists" }); return; }
-    console.error("[contract-brands] update:", err);
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to update contract brand" });
   }
 });
@@ -137,9 +144,10 @@ router.patch("/contract-brands/:id", requireAuth, contractStaff, requirePermissi
 router.delete("/contract-brands/:id", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) { res.status(400).json({ error: "Invalid id" }); return; }
-    const userId = (req as any).user?.id ?? null;
+    if (!/^[1-9]\d{0,9}$/.test(String(req.params.id)) || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
+    const userId = req.user!.id;
     const row = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["contract_templates.manage"]);
       const [updated] = await tx.update(contractBrandProfilesTable).set({ isActive: false, updatedByUserId: userId }).where(eq(contractBrandProfilesTable.id, id)).returning();
       if (!updated) return null;
       await tx.insert(auditLogsTable).values({
@@ -154,7 +162,8 @@ router.delete("/contract-brands/:id", requireAuth, contractStaff, requirePermiss
     if (!row) { res.status(404).json({ error: "Not found" }); return; }
     res.json({ success: true });
   } catch (err) {
-    console.error("[contract-brands] deactivate:", err);
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to deactivate contract brand" });
   }
 });

@@ -4,7 +4,8 @@ import { z } from "zod/v4";
 import { db, documentsTable, studentsTable, studentVerifiedSatScoresTable } from "@workspace/db";
 import { readVerifiedStudentSat, satDocumentVersion, verifiedSatDocument } from "@workspace/portal-runner/admission/applicationEligibilityRepository";
 import { requireAuth, requireRole, requirePermission } from "../lib/auth";
-import { STAFF_ROLES } from "../lib/roles";
+import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { ADMIN_ROLES, STAFF_ROLES } from "../lib/roles";
 import { assertCanAccessStudent } from "../lib/studentAccess";
 import { getSessionId, getSession } from "../lib/replitAuth";
 import { writeAuditInTransaction, type AuditTransaction } from "../lib/transactionAudit";
@@ -14,7 +15,7 @@ const router = Router();
 const storage = new ObjectStorageService();
 const path = "/students/:id/sat-score";
 const score = studentVerifiedSatScoresTable;
-const studentId = z.coerce.number().int().positive().max(2_147_483_647);
+const studentId = z.string().regex(/^[1-9]\d{0,9}$/).transform(Number).pipe(z.int().max(2_147_483_647));
 const verifyInput = z.object({
   documentId: z.number().int().positive().max(2_147_483_647),
   documentVersion: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/),
@@ -49,7 +50,13 @@ async function access(req: Request) {
   return result.student;
 }
 
-async function lockStudent(tx: AuditTransaction, expected: typeof studentsTable.$inferSelect) {
+async function lockStudent(tx: AuditTransaction, req: Request, expected: typeof studentsTable.$inferSelect) {
+  const grants = await lockWriteActor(tx, req, ["students.edit", "documents.view"]);
+  // Grade changes require assignment or explicit access to other assignees.
+  if (expected.assignedToId !== null && expected.assignedToId !== req.user!.id &&
+      !(ADMIN_ROLES as readonly string[]).includes(req.user!.role) && !grants.has("records.view_others")) {
+    throw new WriteAuthorityChanged();
+  }
   const [student] = await tx.select({
     id: studentsTable.id, userId: studentsTable.userId, agentId: studentsTable.agentId, assignedToId: studentsTable.assignedToId, branchId: studentsTable.branchId,
   }).from(studentsTable).where(and(eq(studentsTable.id, expected.id), isNull(studentsTable.deletedAt))).for("update");
@@ -88,7 +95,7 @@ router.put(path, ...staff, requirePermission("students.edit", "documents.view"),
     if (!(Number(metadata.size) > 0)) throw new Error("EMPTY_SAT_REPORT");
   } catch { throw new SatError(409, "SAT_REPORT_CHANGED"); }
   await db.transaction(async tx => {
-    await lockStudent(tx, student);
+    await lockStudent(tx, req, student);
     const [report] = await reportQuery(tx).for("share");
     if (!report || report.fileKey !== candidate.fileKey || report.version !== data.documentVersion) throw new SatError(409, "SAT_REPORT_CHANGED");
     if (await currentScoreVersion(tx, student.id) !== data.expectedVersion) throw new SatError(409, "SAT_CHANGED");
@@ -103,7 +110,7 @@ router.post(`${path}/revoke`, ...staff, requirePermission("students.edit", "docu
   const { expectedVersion } = revokeInput.parse(req.body);
   const student = await access(req);
   await db.transaction(async tx => {
-    await lockStudent(tx, student);
+    await lockStudent(tx, req, student);
     if (await currentScoreVersion(tx, student.id) !== expectedVersion) throw new SatError(409, "SAT_CHANGED");
     await tx.update(score).set({ revokedAt: new Date() }).where(eq(score.studentId, student.id));
     await writeAuditInTransaction(tx, req.user!.id, "student_sat_revoked", "student", student.id, {});
@@ -111,4 +118,5 @@ router.post(`${path}/revoke`, ...staff, requirePermission("students.edit", "docu
   res.status(204).end();
 }));
 
+router.use(handleWriteAuthorityError);
 export default router;

@@ -27,7 +27,8 @@ const chain = (get: () => Row[]) => {
   return result;
 };
 mock.method(db, "select", (projection?: unknown) => ({ from: (table: unknown) => chain(() => {
-  if (table === w.sessionsTable) return [{ expire: new Date(Date.now() + 60_000), sess: { user, access_token: "fixture", issued_at: Date.now(), ...(impersonated ? { originalSid: "parent" } : {}) } }];
+  if (table === w.usersTable) return [{ ...user, deletedAt: null, branchId: null, managingAgentId: null }];
+  if (table === w.sessionsTable) return [{ userId: impersonated ? null : user.id, expire: new Date(Date.now() + 60_000), sess: { user, access_token: "fixture", issued_at: Date.now(), ...(impersonated ? { originalSid: "b".repeat(64) } : {}) } }];
   if (table === w.channelAccountsTable) return projection ? [] : rows;
   return table === linked ? [{ id: 44 }] : [];
 }) }));

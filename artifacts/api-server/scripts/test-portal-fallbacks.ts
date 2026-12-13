@@ -1,3 +1,5 @@
+import { fixtureSession } from "./privileged-write-fixture";
+let fixture: Awaited<ReturnType<typeof fixtureSession>>;
 /**
  * Portal Program Fallbacks API — regression tests (Phase 4).
  *
@@ -37,6 +39,7 @@ const SOURCE_ID = 900000 + Math.floor(Math.random() * 90000);
 let testUserId: number | null = null;
 
 before(async () => {
+  assert.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
   const [user] = await db
     .insert(usersTable)
     .values({
@@ -50,9 +53,11 @@ before(async () => {
     .returning({ id: usersTable.id });
   testUserId = user.id;
   currentUser.id = user.id;
+  fixture = await fixtureSession(currentUser);
 });
 
 after(async () => {
+  await fixture?.close();
   await db
     .delete(portalProgramFallbacksTable)
     .where(eq(portalProgramFallbacksTable.universityKey, TEST_UNI_KEY))
@@ -83,7 +88,7 @@ function buildApp(): Express {
   app.use(express.json());
   app.use((req, _res, next) => {
     (req as any).user = { ...currentUser };
-    if (!("cookies" in req)) (req as any).cookies = {};
+    req.cookies = fixture.cookies;
     next();
   });
   app.use("/api", fallbacksRouter);

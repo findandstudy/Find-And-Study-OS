@@ -1,3 +1,4 @@
+import { lockWriteActor, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { portalSettingsRead, portalSettingsWrite } from "../lib/portalAccess";
 /**
  * portalUniversityExclusions.ts — Exclusive Bölge (uyruk istisnası) Kuralları CRUD
@@ -28,7 +29,7 @@ import { getValidated, validate } from "../middlewares/validate";
 
 const router: IRouter = Router();
 
-const idParamsSchema = z.object({ id: z.coerce.number().int().positive() });
+const idParamsSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,9}$/).transform(Number).pipe(z.number().int().max(2147483647)) });
 type IdSchemas = { params: typeof idParamsSchema };
 
 type ExclusionRow = typeof portalUniversityExclusionsTable.$inferSelect;
@@ -129,8 +130,8 @@ router.get(
 // POST /portal-automation/university-exclusions
 // ---------------------------------------------------------------------------
 const createBodySchema = z.object({
-  universityKey: z.string().trim().min(1).max(200),
-  nationality: z.string().trim().min(1).max(200),
+  universityKey: z.string().trim().min(1).max(200).regex(/^[^\u0000]+$/),
+  nationality: z.string().trim().min(1).max(200).regex(/^[^\u0000]+$/),
   agencyName: z.string().trim().min(1).max(300).optional(),
   note: z.string().trim().min(1).max(4_000).optional(),
   enabled: z.boolean().optional(),
@@ -147,7 +148,8 @@ router.post(
     const nationality = body.nationality.trim();
     const universityKey = body.universityKey.trim();
     const result = await db.transaction(async tx => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`${universityKey.toLowerCase()}\u0000${nationality.toLowerCase()}`}))`);
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${JSON.stringify([universityKey.toLowerCase(), nationality.toLowerCase()])}))`);
       const [existing] = await tx.select({ id: portalUniversityExclusionsTable.id })
         .from(portalUniversityExclusionsTable)
         .where(and(
@@ -184,7 +186,7 @@ router.post(
 // ---------------------------------------------------------------------------
 const updateBodySchema = z
   .object({
-    nationality: z.string().trim().min(1).max(200).optional(),
+    nationality: z.string().trim().min(1).max(200).regex(/^[^\u0000]+$/).optional(),
     agencyName: z.string().trim().max(300).nullable().optional(),
     note: z.string().trim().max(4_000).nullable().optional(),
     enabled: z.boolean().optional(),
@@ -206,6 +208,7 @@ router.patch(
     const { id } = getValidated<UpdateSchemas>(req).params;
     const body = getValidated<UpdateSchemas>(req).body;
     const result = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       const [existing] = await tx.select().from(portalUniversityExclusionsTable)
         .where(and(
           eq(portalUniversityExclusionsTable.id, id),
@@ -217,7 +220,7 @@ router.patch(
 
       const nationality = body.nationality !== undefined ? body.nationality.trim() : undefined;
       if (nationality && nationality.toLowerCase() !== existing.nationality.toLowerCase()) {
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`${existing.universityKey.toLowerCase()}\u0000${nationality.toLowerCase()}`}))`);
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${JSON.stringify([existing.universityKey.toLowerCase(), nationality.toLowerCase()])}))`);
         const [clash] = await tx.select({ id: portalUniversityExclusionsTable.id })
           .from(portalUniversityExclusionsTable)
           .where(and(
@@ -271,6 +274,7 @@ router.delete(
   async (req, res): Promise<void> => {
     const { id } = getValidated<IdSchemas>(req).params;
     const deleted = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       const [existing] = await tx.select({ id: portalUniversityExclusionsTable.id })
         .from(portalUniversityExclusionsTable)
         .where(and(
@@ -296,4 +300,5 @@ router.delete(
   },
 );
 
+router.use(handleWriteAuthorityError);
 export default router;

@@ -1,8 +1,10 @@
+import { signedPdfPath } from "../lib/signedPdfPath";
+import { logOperationalError } from "../lib/operationalLog";
 import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import express, { Router, type IRouter } from "express";
 import rateLimit from "express-rate-limit";
 import { agentApplicationsTable, db, contractTemplatesTable, signingSessionsTable, signedContractsTable, agentsTable, emailVerificationCodesTable } from "@workspace/db";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import crypto from "crypto";
 import { hashToken } from "../lib/signingTokens";
 import { renderTemplate, buildAgentContext, cleanupSignatureImages, SIG_PLACEHOLDER, toSignatureDataUrl, contractNumber, signedContractFilename, documentShell } from "../lib/contractRenderer";
@@ -106,28 +108,26 @@ async function resolveByToken(rawToken: string): Promise<ResolvedSession | { err
   // on the session matches that application.
   if (["intake_pending","review_pending"].includes(session.status) && session.expiresAt.getTime() > Date.now()
       && !session.verifiedEmail && session.subjectType === "agent_application" && session.subjectId) {
-    const [application] = await db.select({
-      email: agentApplicationsTable.email,
-      emailVerifiedAt: agentApplicationsTable.emailVerifiedAt,
-    }).from(agentApplicationsTable).where(eq(agentApplicationsTable.id, session.subjectId));
-    const applicationEmail = application?.email.trim().toLowerCase();
-    const signerEmail = session.signerEmail.trim().toLowerCase();
-    const expectedEmail = (session.expectedEmail || session.signerEmail).trim().toLowerCase();
-    if (application?.emailVerifiedAt && applicationEmail && applicationEmail === signerEmail && applicationEmail === expectedEmail) {
-      const [verified] = await db.update(signingSessionsTable).set({
-        verifiedEmail: application.email,
-        emailVerificationMethod: "verified_agent_application",
-        emailVerifiedAt: application.emailVerifiedAt,
-        updatedAt: new Date(),
-      })
-        .where(and(eq(signingSessionsTable.id, session.id), eq(signingSessionsTable.tokenHash, tokenHash),
-          eq(signingSessionsTable.status, session.status), eq(signingSessionsTable.signerEmail, session.signerEmail),
-          eq(signingSessionsTable.subjectId, session.subjectId), eq(signingSessionsTable.subjectType, "agent_application"),
-          isNull(signingSessionsTable.verifiedEmail), gt(signingSessionsTable.expiresAt, new Date())))
-        .returning();
-      if (!verified) return { error: "Signing link changed. Please reload.", status: 409 };
-      session = verified;
-    }
+    const prior = session;
+    const verified = await db.transaction(async tx => {
+      if (!await lockPendingLink(tx, prior)) return null;
+      const [application] = await tx.select({
+        email: agentApplicationsTable.email,
+        emailVerifiedAt: agentApplicationsTable.emailVerifiedAt,
+      }).from(agentApplicationsTable).where(eq(agentApplicationsTable.id, prior.subjectId!)).for("share");
+      const email = application?.email.trim().toLowerCase();
+      if (!application?.emailVerifiedAt || !email || email !== prior.signerEmail.trim().toLowerCase() ||
+          email !== (prior.expectedEmail || prior.signerEmail).trim().toLowerCase()) return prior;
+      const [updated] = await tx.update(signingSessionsTable).set({
+        verifiedEmail: application.email, emailVerifiedAt: application.emailVerifiedAt,
+        emailVerificationMethod: "verified_agent_application", updatedAt: new Date(),
+      }).where(and(eq(signingSessionsTable.id, prior.id), eq(signingSessionsTable.tokenHash, tokenHash),
+        eq(signingSessionsTable.subjectId, prior.subjectId!), eq(signingSessionsTable.subjectType, "agent_application"),
+        isNull(signingSessionsTable.verifiedEmail), gt(signingSessionsTable.expiresAt, new Date()))).returning();
+      return updated;
+    });
+    if (!verified) return { error: "Signing link changed. Please reload.", status: 409 };
+    session = verified;
   }
   // Lazy expire: if past expiresAt and still in a non-terminal state, persist
   // status=expired so admin lists/badges/filters reflect reality without
@@ -138,10 +138,11 @@ async function resolveByToken(rawToken: string): Promise<ResolvedSession | { err
       await db.update(signingSessionsTable).set({ status: "expired" }).where(and(
         eq(signingSessionsTable.id, session.id),
         eq(signingSessionsTable.status, session.status), eq(signingSessionsTable.tokenHash, tokenHash),
+        sql`${signingSessionsTable.expiresAt} <= clock_timestamp()`, isNull(signingSessionsTable.revokedAt),
       ));
       session = { ...session, status: "expired" };
     } catch (e) {
-      console.error("[public-sign] lazy expire failed:", e);
+      logOperationalError("http.request_failed", e);
     }
   }
   // Expire access to the page, previews and PDF together without changing a signed record.
@@ -180,6 +181,7 @@ router.get("/public/sign/:token", signLimiter, async (req, res): Promise<void> =
           const [opened] = await tx.update(signingSessionsTable).set({ openedAt: new Date() }).where(and(
             eq(signingSessionsTable.id, r.session.id), eq(signingSessionsTable.tokenHash, r.session.tokenHash),
             eq(signingSessionsTable.status, r.session.status), isNull(signingSessionsTable.openedAt),
+            isNull(signingSessionsTable.revokedAt), gt(signingSessionsTable.expiresAt, new Date()),
           )).returning({id:signingSessionsTable.id});
           if (opened) await writeAuditObjectInTransaction(tx, {
             userId: r.session.createdByUserId ?? null,
@@ -187,7 +189,7 @@ router.get("/public/sign/:token", signLimiter, async (req, res): Promise<void> =
           });
         });
       } catch (auditErr) {
-        console.error("[public-sign] failed to record open:", auditErr);
+        logOperationalError("http.request_failed", auditErr);
       }
     }
     const intakeRequirements = r.session.status !== 'signed'
@@ -231,7 +233,7 @@ router.get("/public/sign/:token", signLimiter, async (req, res): Promise<void> =
       }
     });
   } catch (err) {
-    console.error("[public-sign] get:", err);
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to resolve signing link" });
   }
 });
@@ -261,7 +263,7 @@ router.get("/public/sign/:token/preview", signLimiter, async (req, res): Promise
     ));
     res.json({ data: { html, templateName: r.template.name } });
   } catch (err) {
-    console.error("[public-sign] preview:", err);
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to render contract preview" });
   }
 });
@@ -305,7 +307,7 @@ router.get("/public/sign/:token/preview.html", signLimiter, async (req, res): Pr
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     res.send(html);
   } catch (err) {
-    console.error("[public-sign] preview.html:", err);
+    logOperationalError("http.request_failed", err);
     sendPlain(500, "Failed to render contract preview");
   }
 });
@@ -403,13 +405,13 @@ router.post("/public/sign/:token/send-code", codeLimiter, async (req, res): Prom
         return;
       }
     } catch (mailErr) {
-      console.error("[public-sign] failed to send verification code:", mailErr);
+      logOperationalError("http.request_failed", mailErr);
       res.status(503).json({ error: "Verification email delivery could not be confirmed.", code: "verification_delivery_unconfirmed" });
       return;
     }
     res.json({ success: true });
   } catch (err) {
-    console.error("[public-sign] send-code:", err);
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to send verification code" });
   }
 });
@@ -477,7 +479,7 @@ router.post("/public/sign/:token/verify-code", codeLimiter, async (req, res): Pr
     }
     res.json({ success: true, verifiedEmail: email });
   } catch (err) {
-    console.error("[public-sign] verify-code:", err);
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to verify code" });
   }
 });
@@ -540,7 +542,7 @@ router.post("/public/sign/:token/intake", signLimiter, async (req, res): Promise
     if (!saved) { res.status(409).json({ error:'Contract details changed. Reload before continuing.' }); return; }
     res.json({ success: true, intakeData:savedIntake });
   } catch (err) {
-    console.error("[public-sign] intake:", err);
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to save intake" });
   }
 });
@@ -614,14 +616,12 @@ router.post("/public/sign/:token/sign", signLimiter, async (req, res): Promise<v
       // The signature is already durably committed. Reconciliation also runs
       // when the applicant/admin reads the application, so never invalidate a
       // successful signature because a secondary lifecycle update failed.
-      console.error("[public-sign] agency application reconciliation failed", lifecycleError);
+      logOperationalError("http.request_failed", lifecycleError);
     }
 
     res.json({ data: { signedContractId: result.signedContractId } });
   } catch (err) {
-    const errMs = Date.now() - signStart;
-    const errRss = Math.round(process.memoryUsage().rss / (1024 * 1024));
-    console.error(`[public-sign] error ms=${errMs} rss=${errRss}MB`, err);
+    logOperationalError("http.request_failed", err);
     res.status(500).json({ error: "Failed to complete signing" });
   }
 });
@@ -643,7 +643,14 @@ router.get("/public/sign/:token/pdf", signLimiter, async (req, res): Promise<voi
     const [signed] = await db.select({
       pdfObjectKey: signedContractsTable.pdfObjectKey,
       signedAt: signedContractsTable.signedAt, createdAt: signedContractsTable.createdAt,
-    }).from(signedContractsTable).where(eq(signedContractsTable.signingSessionId, r.session.id));
+    }).from(signedContractsTable)
+      .innerJoin(signingSessionsTable, eq(signedContractsTable.signingSessionId, signingSessionsTable.id))
+      .where(and(eq(signingSessionsTable.id, r.session.id), eq(signingSessionsTable.tokenHash, r.session.tokenHash),
+        eq(signingSessionsTable.status, "signed"), isNull(signingSessionsTable.revokedAt),
+        gt(signingSessionsTable.expiresAt, new Date()),
+        eq(signedContractsTable.templateId, signingSessionsTable.templateId),
+        eq(signedContractsTable.signerEmail, signingSessionsTable.signerEmail),
+        sql`${signedContractsTable.agentId} IS NOT DISTINCT FROM ${signingSessionsTable.agentId}`));
     if (!signed) { res.status(404).json({ error: "Signed PDF not found" }); return; }
     const pdfKey = signed.pdfObjectKey;
     if (!pdfKey) {
@@ -655,10 +662,9 @@ router.get("/public/sign/:token/pdf", signLimiter, async (req, res): Promise<voi
       res.status(202).json({ status: "pending", message: "The signature is recorded, but the PDF is not ready. If this persists, contact support.", retryAfter: 30 });
       return;
     }
-    let normalizedPath = pdfKey;
-    if (normalizedPath.startsWith("/objects/")) normalizedPath = normalizedPath.slice("/objects/".length);
-    if (normalizedPath.startsWith("objects/")) normalizedPath = normalizedPath.slice("objects/".length);
-    const file = await objectStorage.getObjectEntityFile(`/objects/${normalizedPath}`);
+    const path = signedPdfPath(pdfKey, r.session.id);
+    if (!path) { res.status(404).json({ error: "Signed PDF not found" }); return; }
+    const file = await objectStorage.getObjectEntityFile(path);
     // Same contractNumber() source as the document body's {{contract_number}}
     // (e.g. FAS-2026-00025_signed.pdf), shared with the admin download path.
     const filename = signedContractFilename(r.session.id, signed.signedAt ? new Date(signed.signedAt) : (signed.createdAt ? new Date(signed.createdAt) : undefined));
@@ -668,7 +674,7 @@ router.get("/public/sign/:token/pdf", signLimiter, async (req, res): Promise<voi
       cacheControl: "private, no-store",
     });
   } catch (err) {
-    console.error("[public-sign] pdf download:", err);
+    logOperationalError("http.request_failed", err);
     if (!res.headersSent) res.status(500).json({ error: "Failed to download PDF" });
   }
 });
