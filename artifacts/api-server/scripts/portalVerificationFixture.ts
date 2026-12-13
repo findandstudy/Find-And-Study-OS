@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { encryptString } from "../src/lib/encryption.js";
 import {
   applicationsTable,
   db,
@@ -75,6 +76,7 @@ export async function seedVerifiedPortalPartnerFixture(input: {
   universityKey: string;
   universityName: string;
   adapterKey: string;
+  usableCredentials?: boolean;
 }): Promise<void> {
   assertDisposablePortalVerificationTarget();
   const fixtureKey = `${input.adapterKey}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -91,8 +93,8 @@ export async function seedVerifiedPortalPartnerFixture(input: {
     organizationId: null,
     portalKey: input.adapterKey,
     label: `${input.universityName} verification fixture`,
-    usernameEnc: `enc::v1::${fixtureKey}:user`,
-    passwordEnc: `enc::v1::${fixtureKey}:password`,
+    usernameEnc: input.usableCredentials ? encryptString(`${fixtureKey}:user`) : `enc::v1::${fixtureKey}:user`,
+    passwordEnc: input.usableCredentials ? encryptString(`${fixtureKey}:password`) : `enc::v1::${fixtureKey}:password`,
     isActive: true,
   });
 
@@ -165,4 +167,56 @@ export async function seedCurrentPortalPartnerReceipts(input: {
     portalSubmissionId: submission.id,
     evidence: { fixture: true, finalMutationBlocked: true },
   });
+}
+
+// Real catalog, declaration and eligibility evidence for network-isolated queue tests.
+// These fixtures produce immutable partner receipts and are discarded with the DB.
+export async function seedApplicationTarget(universityName: string, tag: string) {
+  assertDisposablePortalVerificationTarget();
+  assert.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
+  assert.equal(process.env.ALLOW_LIVE_INTEGRATIONS, "false");
+  assert.equal(process.env.EMAIL_DELIVERY_DISABLED, "true");
+  const { countriesTable, catalogOptionsTable, universitiesTable, programsTable,
+    usersTable, studentRegistrationProfilesTable } = await import("@workspace/db");
+  const { eq } = await import("drizzle-orm");
+  const past = new Date(Date.now() - 86400000);
+  await db.insert(countriesTable).values({ name: "Türkiye", code: "TR" }).onConflictDoNothing();
+  const scales = await db.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category, "grading_systems"));
+  if (!scales.some(g => g.isActive && (g.metadata as { scale?: number })?.scale === 100)) {
+    await db.insert(catalogOptionsTable).values({
+      category: "grading_systems", value: "TEST 100 " + tag, isActive: true,
+      metadata: { schemaVersion: 1, min: 0, max: 100, scale: 100, step: 0.01 },
+    });
+  }
+  const exam = "PT_" + tag.split("_").at(-1)!.toUpperCase();
+  await db.insert(catalogOptionsTable).values({
+    category: "exams", value: "Portal exam " + tag, isActive: true,
+    metadata: { schemaVersion: 1, code: exam, kind: "numeric", min: 0, max: 9, step: 0.5,
+      inputMode: "select", sourceUrl: "https://example.org", checkedAt: past.toISOString().slice(0, 10) },
+  });
+  const [uni] = await db.insert(universitiesTable).values({
+    name: universityName, country: "Türkiye", city: "Test", status: "open", isActive: true,
+    nationalityPolicy: "restricted", acceptedNationalityCodes: ["TR"], admissionSourceUrl: "https://example.org",
+    admissionVerifiedAt: past, admissionValidUntil: new Date(Date.now() + 86400000),
+    defaultRequiredEducationLevel: "high_school", defaultMinGradeValue: 65, defaultGradeScale: "100",
+    defaultLanguageRequirements: [{ test: exam, overall: 6 }], defaultConditionalAdmission: false,
+  }).returning();
+  const [program] = await db.insert(programsTable).values({
+    universityId: uni.id, name: "Test degree " + tag, degree: "Bachelor", language: "English",
+    currency: "USD", tuitionFee: 10000, feeType: "Per Year", isActive: true,
+  }).returning();
+  let sequence = 0;
+  return {
+    universityId: uni.id, programId: program.id,
+    async applicant() {
+      const [user] = await db.insert(usersTable).values({
+        email: tag + "-" + (++sequence) + "@example.invalid", role: "student", isActive: true, emailVerified: true,
+      }).returning();
+      await db.insert(studentRegistrationProfilesTable).values({
+        userId: user.id, nationalityCode: "TR", completedEducationLevel: "high_school", gradeValue: 80, gradeScale: "100",
+        languageTest: exam, languageOverall: 7, languageTestDate: past,
+      });
+      return { userId: user.id, nationality: "TR", gpa: "80 / 100", languageScore: exam + " 7" };
+    },
+  };
 }

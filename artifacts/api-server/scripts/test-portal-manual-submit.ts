@@ -35,6 +35,7 @@ import portalAutomationRouter, {
 } from "../src/routes/portalAutomation.js";
 import {
   assertDisposablePortalVerificationTarget,
+  seedApplicationTarget,
   seedVerifiedPortalPartnerFixture,
 } from "./portalVerificationFixture.js";
 
@@ -161,9 +162,10 @@ test("MSUB0: seed fixtures", async () => {
   authUserId = authUser.id;
   rlUserId = authUser.id;
 
+  const catalog = await seedApplicationTarget(UNI_NAME, RUN);
   const [stu] = await db
     .insert(studentsTable)
-    .values({ firstName: `Manual${RUN}`, lastName: "Tester", email: `${RUN}@example.com` })
+    .values({ ...await catalog.applicant(), firstName: "Manual", lastName: "Tester", email: `${RUN}@example.com` })
     .returning({ id: studentsTable.id });
   studentId = stu.id;
 
@@ -183,6 +185,7 @@ test("MSUB0: seed fixtures", async () => {
       .insert(applicationsTable)
       .values({
         studentId,
+        universityId: catalog.universityId, programId: catalog.programId,
         universityName: UNI_NAME,
         stage:          "offer",
         ...(deleted ? { deletedAt: new Date() } : {}),
@@ -399,9 +402,9 @@ test("MSUB7: unknown application id (single) → 404", async () => {
 });
 
 // ---------------------------------------------------------------------------
-// MSUB8 — deleted app: single → 404, bulk → skipped NOT_FOUND
+// MSUB8 — deleted app: single → 404, bulk → 404 NOT_FOUND
 // ---------------------------------------------------------------------------
-test("MSUB8: deleted app single → 404; bulk → skipped NOT_FOUND", async () => {
+test("MSUB8: deleted app single → 404; bulk → 404 NOT_FOUND", async () => {
   const server = await listen(buildApp());
   try {
     const single = await sendReq(server, "POST", "/api/portal-automation/submit", {
@@ -414,9 +417,9 @@ test("MSUB8: deleted app single → 404; bulk → skipped NOT_FOUND", async () =
       applicationIds: [appD, appB],
       mode: "dry",
     });
-    // appB already queued in MSUB4, appD deleted → both skipped
-    assert.equal(bulk.status, 200, JSON.stringify(bulk.body));
-    assert.equal(bulk.body.skipped.find((s: any) => s.applicationId === appD)?.reason, "NOT_FOUND");
+    // Reject the whole batch before submission so it cannot expose other applications.
+    assert.equal(bulk.status, 404);
+    assert.deepEqual(bulk.body, { error: "NOT_FOUND" });
   } finally {
     await close(server);
   }

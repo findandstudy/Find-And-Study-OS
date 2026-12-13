@@ -55,6 +55,7 @@ import {
 import { runPortalAutoDrainTick } from "../src/routes/portalAutomation.js";
 import {
   assertDisposablePortalVerificationTarget,
+  seedApplicationTarget,
   seedVerifiedPortalPartnerFixture,
 } from "./portalVerificationFixture.js";
 
@@ -79,16 +80,7 @@ const AGG_UNI_KEY      = `agg_sit_${RUN}`;
 const AGG_UNI_LABEL    = `TAT Aggregator Portal ${RUN}`;
 const AGG_MEMBER_NAME  = `Istanbul Gelisim University ${RUN}`;
 
-// ---------------------------------------------------------------------------
-// Credential injection — set env vars so hasPortalCredentials() returns true
-// ---------------------------------------------------------------------------
-const ENV_PREFIX = ADAPTER_KEY.toUpperCase().replace(/-/g, "_");
-process.env[`${ENV_PREFIX}_USER`]     = "tat-test-user";
-process.env[`${ENV_PREFIX}_PASSWORD`] = "tat-test-pass";
-
-const AGG_ENV_PREFIX = AGG_ADAPTER_KEY.toUpperCase().replace(/-/g, "_");
-process.env[`${AGG_ENV_PREFIX}_USER`]     = "tat-agg-user";
-process.env[`${AGG_ENV_PREFIX}_PASSWORD`] = "tat-agg-pass";
+let catalog: Awaited<ReturnType<typeof seedApplicationTarget>>;
 
 // ---------------------------------------------------------------------------
 // Saved originals for settings restore
@@ -116,6 +108,7 @@ let aggCatalogUniId: number | null = null;
 // before — create shared fixtures
 // ---------------------------------------------------------------------------
 before(async () => {
+  catalog = await seedApplicationTarget(UNI_NAME, RUN);
   const releaseId = currentPortalRuntimeReleaseId();
   assert.ok(releaseId, "portal auto-trigger fixture requires a release identity");
   await recordPortalWorkerHeartbeat({
@@ -205,6 +198,7 @@ before(async () => {
   cleanupPortalUniIds.push(aggPu.id);
 
   await seedVerifiedPortalPartnerFixture({
+    usableCredentials: true,
     portalUniversityId: pu.id,
     universityKey: UNI_KEY,
     universityName: UNI_NAME,
@@ -300,6 +294,7 @@ after(async () => {
 // ---------------------------------------------------------------------------
 async function seedApp(): Promise<{ studentId: number; appId: number }> {
   const [student] = await db.insert(studentsTable).values({
+    ...await catalog.applicant(),
     firstName: `TAT`,
     lastName:  `Test_${RUN}`,
     email:     `tat_${Date.now()}@test.local`,
@@ -307,9 +302,10 @@ async function seedApp(): Promise<{ studentId: number; appId: number }> {
   cleanupStudentIds.push(student.id);
 
   const [app] = await db.insert(applicationsTable).values({
+    universityId: catalog.universityId, programId: catalog.programId,
     studentId:     student.id,
     universityName: UNI_NAME,
-    stage:         "inquiry",
+    stage:         TRIGGER_STAGE,
     season:        "2026",
   }).returning({ id: applicationsTable.id });
   cleanupAppIds.push(app.id);
@@ -345,7 +341,7 @@ test("TAT1: enqueues when isEnabled + stage in triggerStages + active uni + cred
     studentId,
     newStage:      TRIGGER_STAGE,
     universityName: UNI_NAME,
-    universityId:  null,
+    universityId:  catalog.universityId,
     actorUserId:   authUserId,
   });
 
@@ -371,7 +367,7 @@ test("TAT2: does NOT enqueue when newStage is not in triggerStages", async () =>
     studentId,
     newStage:      "some_other_stage",   // NOT in triggerStages
     universityName: UNI_NAME,
-    universityId:  null,
+    universityId:  catalog.universityId,
     actorUserId:   authUserId,
   });
 
@@ -396,7 +392,7 @@ test("TAT3: scope=selected skips when universityKey is not in selectedUniversity
       studentId,
       newStage:      TRIGGER_STAGE,
       universityName: UNI_NAME,
-      universityId:  null,
+      universityId:  catalog.universityId,
       actorUserId:   authUserId,
     });
 
@@ -422,7 +418,7 @@ test("TAT4: dedup — skips enqueue when an active submission already exists", a
     studentId,
     newStage:      TRIGGER_STAGE,
     universityName: UNI_NAME,
-    universityId:  null,
+    universityId:  catalog.universityId,
     actorUserId:   authUserId,
   });
   const first = await findSub(appId);
@@ -434,7 +430,7 @@ test("TAT4: dedup — skips enqueue when an active submission already exists", a
     studentId,
     newStage:      TRIGGER_STAGE,
     universityName: UNI_NAME,
-    universityId:  null,
+    universityId:  catalog.universityId,
     actorUserId:   authUserId,
   });
 
@@ -478,7 +474,7 @@ test("TAT4b: max_failures — does NOT enqueue after 3 failed submissions for th
     studentId,
     newStage:      TRIGGER_STAGE,
     universityName: UNI_NAME,
-    universityId:  null,
+    universityId:  catalog.universityId,
     actorUserId:   authUserId,
   });
 
@@ -513,7 +509,7 @@ test("TAT5: Scheduled OFF — immediate drain trigger fires after enqueue (not o
       studentId,
       newStage:      TRIGGER_STAGE,
       universityName: UNI_NAME,
-      universityId:  null,
+      universityId:  catalog.universityId,
       actorUserId:   authUserId,
     });
 
@@ -532,7 +528,7 @@ test("TAT5: Scheduled OFF — immediate drain trigger fires after enqueue (not o
       studentId,
       newStage:      TRIGGER_STAGE,
       universityName: UNI_NAME,
-      universityId:  null,
+      universityId:  catalog.universityId,
       actorUserId:   authUserId,
     });
     assert.equal(calls.length, 1, "no drain trigger on a dedup skip");
@@ -564,7 +560,7 @@ test("TAT6: Scheduled ON — no immediate drain; tick drains only after interval
       studentId,
       newStage:      TRIGGER_STAGE,
       universityName: UNI_NAME,
-      universityId:  null,
+      universityId:  catalog.universityId,
       actorUserId:   authUserId,
     });
     const sub = await findSub(appId);
@@ -632,7 +628,7 @@ test("TAT7: Enabled OFF — neither immediate drain nor scheduled drain", async 
       studentId,
       newStage:      TRIGGER_STAGE,
       universityName: UNI_NAME,
-      universityId:  null,
+      universityId:  catalog.universityId,
       actorUserId:   authUserId,
     });
     const sub = await findSub(appId);
@@ -675,7 +671,7 @@ test("TAT7b: a new partner generation revokes old verification receipts", async 
     studentId,
     newStage: TRIGGER_STAGE,
     universityName: UNI_NAME,
-    universityId: null,
+    universityId:  catalog.universityId,
     actorUserId: authUserId,
   });
 

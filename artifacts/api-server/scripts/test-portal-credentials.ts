@@ -22,7 +22,12 @@ import { db, portalCredentialsTable } from "@workspace/db";
 import { encryptString, decryptString } from "../src/lib/encryption.js";
 import { resolvePortalCreds, checkHasPortalCredentials } from "../src/lib/portalCreds.js";
 
-const TEST_PORTAL_KEY = "__test_creds_e2e__";
+import { setPortalCredentials } from "../src/lib/portalCredentials.js";
+import { assertDisposablePortalVerificationTarget } from "./portalVerificationFixture.js";
+
+assertDisposablePortalVerificationTarget();
+assert.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
+const TEST_PORTAL_KEY = "test_creds_" + Date.now().toString(36);
 
 // ---------------------------------------------------------------------------
 // Setup / teardown helpers
@@ -89,18 +94,11 @@ async function t1RoundTrip(): Promise<void> {
 async function t2UpsertCreds(): Promise<void> {
   console.log("\nT2: Upsert encrypted credentials");
   try {
-    const usernameEnc = encryptString("portal_user@example.com");
-    const passwordEnc = encryptString("S3cr3tPa$$w0rd!");
+    const credentials = { username: "portal_user@example.com", password: "S3cr3tPa$$w0rd!" };
+    await db.transaction(tx => setPortalCredentials(null, TEST_PORTAL_KEY, credentials, tx));
+    await db.transaction(tx => setPortalCredentials(null, TEST_PORTAL_KEY, credentials, tx));
 
-    await db
-      .insert(portalCredentialsTable)
-      .values({ portalKey: TEST_PORTAL_KEY, usernameEnc, passwordEnc, isActive: true })
-      .onConflictDoUpdate({
-        target: portalCredentialsTable.portalKey,
-        set: { usernameEnc, passwordEnc, isActive: true, deletedAt: null, updatedAt: new Date() },
-      });
-
-    const [row] = await db
+    const rows = await db
       .select()
       .from(portalCredentialsTable)
       .where(
@@ -110,6 +108,8 @@ async function t2UpsertCreds(): Promise<void> {
         ),
       );
 
+    assert.equal(rows.length, 1, "upsert must reuse a single row");
+    const [row] = rows;
     assert(row, "row must exist after upsert");
     assert(row.usernameEnc.startsWith("enc::v1::"), "usernameEnc must be encrypted");
     assert(row.passwordEnc.startsWith("enc::v1::"), "passwordEnc must be encrypted");

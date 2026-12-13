@@ -43,6 +43,14 @@ import {
   scanAndEnqueueTriggerStageApplications,
 } from "../src/lib/portalAutoTrigger.js";
 import portalAutomationRouter from "../src/routes/portalAutomation.js";
+import { assertDisposablePortalVerificationTarget, seedApplicationTarget, seedVerifiedPortalPartnerFixture } from "./portalVerificationFixture.js";
+import { currentPortalRuntimeReleaseId, recordPortalWorkerHeartbeat } from "@workspace/portal-runner";
+import { portalWorkerHeartbeatsTable } from "@workspace/db";
+import { fixtureSession } from "./privileged-write-fixture";
+import { authMiddleware } from "../src/middlewares/authMiddleware";
+import cookieParser from "cookie-parser";
+
+assertDisposablePortalVerificationTarget();
 
 // ---------------------------------------------------------------------------
 // Run-specific unique keys (avoid cross-run pollution)
@@ -55,10 +63,10 @@ const UNI_NAME      = `RNT Test University ${RUN}`;
 const TRIGGER_STAGE = `rnt_stage_${RUN}`;
 const OTHER_STAGE   = `rnt_other_${RUN}`;
 
-// Credential injection — set env vars so checkHasPortalCredentials() returns true
-const ENV_PREFIX = ADAPTER_KEY.toUpperCase().replace(/-/g, "_");
-process.env[`${ENV_PREFIX}_USER`]     = "rnt-test-user";
-process.env[`${ENV_PREFIX}_PASSWORD`] = "rnt-test-pass";
+const WORKER_ID = "rnt-worker-" + RUN;
+let catalog: Awaited<ReturnType<typeof seedApplicationTarget>>;
+let admin: Awaited<ReturnType<typeof fixtureSession>>;
+let studentActor: Awaited<ReturnType<typeof fixtureSession>>;
 
 // ---------------------------------------------------------------------------
 // Saved originals + cleanup tracking
@@ -85,6 +93,9 @@ async function getSettings(): Promise<PortalSettings> {
 // before — create shared fixtures
 // ---------------------------------------------------------------------------
 before(async () => {
+  catalog = await seedApplicationTarget(UNI_NAME, RUN);
+  admin = await fixtureSession();
+  studentActor = await fixtureSession("student");
   const [triggerStage] = await db.insert(pipelineStagesTable).values({
     entityType: "application",
     key: TRIGGER_STAGE,
@@ -131,6 +142,10 @@ before(async () => {
     })
     .returning({ id: portalUniversitiesTable.id });
   cleanupPortalUniIds.push(pu.id);
+  await seedVerifiedPortalPartnerFixture({
+    portalUniversityId: pu.id, universityKey: UNI_KEY, universityName: UNI_NAME,
+    adapterKey: ADAPTER_KEY, usableCredentials: true,
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -177,6 +192,9 @@ after(async () => {
   for (const id of cleanupPipelineStageIds) {
     await db.delete(pipelineStagesTable).where(eq(pipelineStagesTable.id, id)).catch(() => {});
   }
+  await db.delete(portalWorkerHeartbeatsTable).where(eq(portalWorkerHeartbeatsTable.workerId, WORKER_ID));
+  await studentActor?.close();
+  await admin?.close();
   setImmediate(() => process.exit(process.exitCode ?? 0));
 });
 
@@ -191,6 +209,7 @@ async function seedApp(opts?: {
   const [student] = await db
     .insert(studentsTable)
     .values({
+      ...await catalog.applicant(),
       firstName: "RNT",
       lastName:  `Test_${RUN}`,
       email:     `rnt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}@test.local`,
@@ -202,6 +221,7 @@ async function seedApp(opts?: {
     .insert(applicationsTable)
     .values({
       studentId:      student.id,
+      ...(!opts?.universityName ? { universityId: catalog.universityId, programId: catalog.programId } : {}),
       universityName: opts?.universityName ?? UNI_NAME,
       stage:          opts?.stage ?? TRIGGER_STAGE,
       season:         "2026",
@@ -248,16 +268,11 @@ async function countSubs(appId: number): Promise<number> {
 function buildApp(role = "super_admin"): Express {
   const app = express();
   app.use(express.json());
+  const actor = role === "student" ? studentActor : admin;
   app.use((req, _res, next) => {
-    (req as unknown as { user: unknown }).user = {
-      id: 1,
-      role,
-      isActive: true,
-      emailVerified: true,
-    };
-    if (!("cookies" in req)) (req as unknown as { cookies: unknown }).cookies = {};
+    req.headers.cookie = "sid=" + actor.cookies.sid;
     next();
-  });
+  }, cookieParser(), authMiddleware);
   app.use("/api", portalAutomationRouter);
   return app;
 }
@@ -309,7 +324,7 @@ function sendReq(
 test("RN1: scanAndEnqueueTriggerStageApplications enqueues an eligible application", async () => {
   const { appId } = await seedApp();
 
-  const summary = await scanAndEnqueueTriggerStageApplications(1, await getSettings());
+  const summary = await scanAndEnqueueTriggerStageApplications(admin.user.id, await getSettings());
 
   assert.ok(summary.scanned >= 1, "scanned at least our app");
   assert.ok(summary.queued >= 1, "queued at least one");
@@ -328,10 +343,10 @@ test("RN1: scanAndEnqueueTriggerStageApplications enqueues an eligible applicati
 test("RN2: dedup — re-scanning does not create a duplicate submission", async () => {
   const { appId } = await seedApp();
 
-  await scanAndEnqueueTriggerStageApplications(1, await getSettings());
+  await scanAndEnqueueTriggerStageApplications(admin.user.id, await getSettings());
   assert.equal(await countSubs(appId), 1, "first scan created exactly one submission");
 
-  const second = await scanAndEnqueueTriggerStageApplications(1, await getSettings());
+  const second = await scanAndEnqueueTriggerStageApplications(admin.user.id, await getSettings());
   assert.ok((second.reasons.duplicate ?? 0) >= 1, "duplicate reason surfaced on re-scan");
   assert.equal(await countSubs(appId), 1, "no duplicate submission after re-scan");
 });
@@ -342,7 +357,7 @@ test("RN2: dedup — re-scanning does not create a duplicate submission", async 
 test("RN3: deleted applications are not enqueued by the scan", async () => {
   const { appId } = await seedApp({ deleted: true });
 
-  await scanAndEnqueueTriggerStageApplications(1, await getSettings());
+  await scanAndEnqueueTriggerStageApplications(admin.user.id, await getSettings());
 
   const sub = await findSub(appId);
   assert.equal(sub, null, "deleted application got no submission");
@@ -363,7 +378,7 @@ test("RN4: enqueueIfEligible skips when no active portal university matches", as
       newStage:       TRIGGER_STAGE,
       universityName: `Unmapped University ${RUN}`,
       universityId:   null,
-      actorUserId:    1,
+      actorUserId:    admin.user.id,
     },
     await getSettings(),
   );
@@ -388,8 +403,8 @@ test("RN5: maybeEnqueuePortalSubmission enqueues when stage enters a trigger sta
     studentId,
     newStage:       TRIGGER_STAGE,
     universityName: UNI_NAME,
-    universityId:   null,
-    actorUserId:    1,
+    universityId:   catalog.universityId,
+    actorUserId:    admin.user.id,
   });
 
   const sub = await findSub(appId);
@@ -408,8 +423,8 @@ test("RN6: maybeEnqueuePortalSubmission does not enqueue for a non-trigger stage
     studentId,
     newStage:       OTHER_STAGE,
     universityName: UNI_NAME,
-    universityId:   null,
-    actorUserId:    1,
+    universityId:   catalog.universityId,
+    actorUserId:    admin.user.id,
   });
 
   assert.equal(await findSub(appId), null, "no submission for non-trigger stage");
@@ -426,8 +441,8 @@ test("RN7: maybeEnqueuePortalSubmission is idempotent (dedup on second call)", a
     studentId,
     newStage:       TRIGGER_STAGE,
     universityName: UNI_NAME,
-    universityId:   null,
-    actorUserId:    1,
+    universityId:   catalog.universityId,
+    actorUserId:    admin.user.id,
   };
   await maybeEnqueuePortalSubmission(params);
   await maybeEnqueuePortalSubmission(params);
@@ -447,8 +462,8 @@ test("RN7b: parallel enqueue attempts create exactly one submission (no race dup
     studentId,
     newStage:       TRIGGER_STAGE,
     universityName: UNI_NAME,
-    universityId:   null,
-    actorUserId:    1,
+    universityId:   catalog.universityId,
+    actorUserId:    admin.user.id,
   };
   await Promise.all([
     maybeEnqueuePortalSubmission(params),
@@ -496,23 +511,30 @@ test("RN9: POST /portal-automation/run-now returns 409 when disabled", async () 
 });
 
 // ---------------------------------------------------------------------------
-// RN10 — happy path over HTTP: 200 + correct response shape (admin)
+// RN10 — happy path over HTTP: 202 + correct response shape (admin)
 // ---------------------------------------------------------------------------
-test("RN10: POST /portal-automation/run-now returns 200 with the expected shape", async () => {
-  await seedApp();
+test("RN10: POST /portal-automation/run-now accepts a dry job for this release without executing it", async () => {
+  const releaseId = currentPortalRuntimeReleaseId();
+  assert.ok(releaseId);
+  await recordPortalWorkerHeartbeat({ workerId: WORKER_ID, releaseId, executionModes: new Set(["dry"]) });
+  const { appId } = await seedApp();
 
   const server = await listen(buildApp("super_admin"));
   try {
     const res = await sendReq(server, "POST", "/api/portal-automation/run-now");
-    assert.equal(res.status, 200, `expected 200, got ${res.status}: ${JSON.stringify(res.body)}`);
+    assert.equal(res.status, 202, JSON.stringify(res.body));
+    assert.equal(res.body.accepted, true);
     assert.ok(typeof res.body.scanned === "number", "scanned is a number");
     assert.ok(typeof res.body.queued === "number", "queued is a number");
     assert.ok(typeof res.body.skipped === "number", "skipped is a number");
     assert.ok(res.body.reasons !== null && typeof res.body.reasons === "object", "reasons object");
     assert.ok(Array.isArray(res.body.queuedIds), "queuedIds array");
-    assert.ok(typeof res.body.processed === "number", "processed is a number");
-    assert.ok(typeof res.body.drained === "boolean", "drained is a boolean");
-    assert.ok(Array.isArray(res.body.results), "results array");
+    const submission = await findSub(appId);
+    assert.ok(submission);
+    assert.equal(submission.mode, "dry");
+    assert.equal(submission.status, "queued");
+    assert.ok(res.body.queuedIds.includes(submission.id));
+    assert.equal(res.body.statusUrl, "/api/portal-submissions?status=queued");
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
   }
