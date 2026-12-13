@@ -284,7 +284,10 @@ try {
     lastMessagePreview: "Synthetic preview",
   };
   let providerBlock = null;
-  sandboxPage = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+  let swipeFixtures = [];
+  const swipeRequests = [];
+  let sandboxLanguage = "en";
+  sandboxPage = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block", hasTouch: true });
   await sandboxPage.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: sandboxOrigin });
   sandboxPage.on("pageerror", error => pageErrors.push(error.message));
   sandboxPage.on("console", message => { if (message.type() === "error") pageErrors.push(message.text()); });
@@ -307,7 +310,7 @@ try {
     lastMessageAt: messages.at(-1).sentAt, lastMessagePreview: messages.at(-1).content || messages.at(-1).metadata.attachments[0].name,
   });
 
-  await sandboxPage.route("**/*", async route => {
+  const routeSandbox = async route => {
     const request = route.request();
     const url = new URL(request.url());
     const pathname = url.pathname;
@@ -345,7 +348,29 @@ try {
     } else if (pathname === "/api/inbox/conversations") {
       const search = url.searchParams.get("search");
       const matching = !search || messages.some(message => message.content.includes(search));
-      json = rows([ordinaryConversation, unreadConversation, ...(synced && matching ? [conversation()] : [])]);
+      const archived = url.searchParams.get("tab") === "archived";
+      json = rows([ordinaryConversation, unreadConversation, ...(synced && matching ? [conversation()] : []), ...swipeFixtures]
+        .filter(item => Boolean(item.isArchived) === archived));
+    } else if (pathname === "/api/inbox/conversations/78/read-state" && posting) {
+      const { unread } = request.postDataJSON();
+      unreadConversation.unreadCount = unread ? 1 : 0;
+      swipeRequests.push({ action: "read-state", unread });
+      json = { unreadCount: unreadConversation.unreadCount };
+    } else if (pathname === "/api/inbox/conversations/9/star" && posting) {
+      ordinaryConversation.isStarred = !ordinaryConversation.isStarred;
+      swipeRequests.push({ action: "star" });
+      json = { starred: ordinaryConversation.isStarred };
+    } else if (pathname === "/api/inbox/conversations/9/subscribe" && posting) {
+      ordinaryConversation.isSubscribed = !ordinaryConversation.isSubscribed;
+      swipeRequests.push({ action: "subscribe" });
+      json = { subscribed: ordinaryConversation.isSubscribed };
+    } else if (posting && /^\/api\/inbox\/conversations\/bulk-(?:un)?archive$/.test(pathname)) {
+      const { ids } = request.postDataJSON();
+      const restoring = pathname.endsWith("bulk-unarchive");
+      assert.deepEqual(ids, [ordinaryConversation.id]);
+      ordinaryConversation.isArchived = !restoring;
+      swipeRequests.push({ action: restoring ? "restore" : "archive", ids });
+      json = restoring ? { restored: 1 } : { archived: 1 };
     } else if (pathname === "/api/inbox/conversations/9") {
       json = { conversation: ordinaryConversation, externalContact: { id: 308, displayName: "Synthetic Contact", isBlocked: localBlocksById.get(9) ?? false },
         withinWindow: true, messages: [], providerBlock };
@@ -453,7 +478,7 @@ try {
     } else if (pathname === "/api/integrations/live-mode") {
       json = { live: false, zernioWhatsAppSandbox: true };
     } else if (pathname === "/api/auth/me") {
-      json = { id: 987654, firstName: "Test", lastName: "Admin", role: "super_admin", language: "en", isActive: true, emailVerified: true };
+      json = { id: 987654, firstName: "Test", lastName: "Admin", role: "super_admin", language: sandboxLanguage, isActive: true, emailVerified: true };
     } else if (pathname === "/api/inbox/filter-accounts") {
       json = { accounts: [testAccount], availableChannels: ["whatsapp"], providerBlockEnabled: true, staffInboxFeatures: { source: true, identityReview: true, digest: true, snooze: true } };
     } else if (pathname === "/api/settings/available-years") {
@@ -474,7 +499,8 @@ try {
       json = [];
     }
     return route.fulfill({ json });
-  });
+  };
+  await sandboxPage.route("**/*", routeSandbox);
 
   sandboxPage.on("requestfailed", request => { if (request.url().startsWith(sandboxOrigin)) pageErrors.push(new URL(request.url()).pathname + " " + request.failure()?.errorText); });
   await sandboxPage.goto(sandboxOrigin + "/staff/messages");
@@ -774,6 +800,116 @@ try {
     { id: 78, blocked: true },
   ]);
   assert.equal(calls.providerBlocks.length, 2);
+
+  swipeFixtures = Array.from({ length: 8 }, (_, i) => row(800 + i, "Synthetic mobile row " + i));
+  await sandboxPage.setViewportSize({ width: 375, height: 780 });
+  await sandboxPage.goto(sandboxOrigin + "/staff/messages");
+  const device = await sandboxPage.context().newCDPSession(sandboxPage);
+  await device.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  const ordinaryRow = sandboxPage.getByTestId("inbox-conversation-item").filter({ hasText: ordinaryConversation.title });
+  const swipeRow = rowItem => rowItem.locator("xpath=../..");
+  const swipeAction = (rowItem, name) => swipeRow(rowItem).locator(".inbox-swipe-actions").getByRole("button", { name, exact: true });
+  const nextListResponse = () => sandboxPage.waitForResponse(response =>
+    new URL(response.url()).pathname === "/api/inbox/conversations" && response.ok());
+  async function swipe(rowItem, dx, dy = 0, touchDevice = device) {
+    const wrapper = swipeRow(rowItem);
+    await wrapper.click({ trial: true });
+    const box = await wrapper.boundingBox();
+    assert.ok(box);
+    const x = Math.round(box.x + box.width / 2);
+    const y = Math.round(box.y + 18);
+    await touchDevice.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (let step = 1; step <= 5; step++) {
+      await touchDevice.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: x + dx * step / 5, y: y + dy * step / 5 }],
+      });
+    }
+    await touchDevice.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  await swipe(ordinaryRow, 20);
+  assert.equal(await swipeRow(ordinaryRow).getAttribute("data-swipe-side"), null);
+  await swipe(unreadRow, 1, -100);
+  await sandboxPage.waitForFunction(() => document.querySelector(".inbox-conversation-feed").scrollTop > 0);
+  assert.equal(await swipeRow(unreadRow).getAttribute("data-swipe-side"), null);
+  await swipe(unreadRow, 145);
+  await swipeAction(unreadRow, "Mark as read").waitFor();
+  assert.equal(await swipeRow(unreadRow).getAttribute("data-swipe-side"), "start");
+  assert.equal(await threadActions.count(), 0);
+  assert.deepEqual(swipeRequests, [], "A swipe reveals actions without making a request");
+  await Promise.all([nextListResponse(), swipeAction(unreadRow, "Mark as read").click()]);
+  await unreadRow.getByTestId("button-read-state-78").waitFor();
+  assert.deepEqual(swipeRequests, [{ action: "read-state", unread: false }]);
+  await swipe(unreadRow, 145);
+  await swipeAction(unreadRow, "Mark as unread").waitFor();
+  await swipe(ordinaryRow, 145);
+  await swipeAction(ordinaryRow, "Star").waitFor();
+  assert.equal(await swipeRow(unreadRow).getAttribute("data-swipe-side"), null);
+  await swipeAction(ordinaryRow, "Star").click();
+  await swipe(ordinaryRow, 145);
+  await swipeAction(ordinaryRow, "Unstar").waitFor();
+  await sandboxPage.keyboard.press("Escape");
+  assert.equal(await swipeRow(ordinaryRow).getAttribute("data-swipe-side"), null);
+  await swipe(ordinaryRow, -145);
+  await Promise.all([nextListResponse(), swipeAction(ordinaryRow, "Subscribe").click()]);
+  await ordinaryRow.waitFor();
+  await swipe(ordinaryRow, -145);
+  await swipeAction(ordinaryRow, "Unsubscribe").waitFor();
+  await swipeAction(ordinaryRow, "Archive").click();
+  const archiveDialog = sandboxPage.getByRole("dialog", { name: "Archive conversations?" });
+  await archiveDialog.getByText(ordinaryConversation.title, { exact: true }).waitFor();
+  await archiveDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await sandboxPage.locator('[role="dialog"]').waitFor({ state: "detached" });
+  assert.deepEqual(swipeRequests.slice(1), [{ action: "star" }, { action: "subscribe" }]);
+  await swipe(ordinaryRow, -145);
+  await swipeAction(ordinaryRow, "Archive").click();
+  await archiveDialog.getByTestId("button-bulk-confirm").click();
+  await ordinaryRow.waitFor({ state: "hidden" });
+  const tabFilter = sandboxPage.getByTestId("button-inbox-tab-filter");
+  await tabFilter.click();
+  await sandboxPage.getByRole("menuitem", { name: "Archived", exact: true }).click();
+  await sandboxPage.locator('[role="menu"]').waitFor({ state: "detached" });
+  await swipe(ordinaryRow, -145);
+  await swipeAction(ordinaryRow, "Restore").click();
+  await sandboxPage.getByRole("dialog", { name: "Restore conversations?" }).getByTestId("button-bulk-confirm").click();
+  await ordinaryRow.waitFor({ state: "hidden" });
+  assert.deepEqual(swipeRequests.slice(3), [{ action: "archive", ids: [9] }, { action: "restore", ids: [9] }]);
+  await tabFilter.click();
+  await sandboxPage.getByRole("menuitem", { name: "All", exact: true }).click();
+  await sandboxPage.locator('[role="menu"]').waitFor({ state: "detached" });
+  await selectOnList.click();
+  await swipe(ordinaryRow, 145);
+  assert.equal(await swipeRow(ordinaryRow).getAttribute("data-swipe-side"), null);
+  await ordinaryRow.getByTestId("checkbox-conv-9").tap();
+  assert.equal(await ordinaryRow.getByTestId("checkbox-conv-9").isChecked(), true);
+  await selectOnList.click();
+  await ordinaryRow.getByTestId("inbox-conversation-name").tap();
+  await threadActions.waitFor();
+  await device.detach();
+
+  sandboxLanguage = "ar";
+  const rtlPage = await browser.newPage({ viewport: { width: 375, height: 780 }, serviceWorkers: "block", hasTouch: true });
+  await rtlPage.addInitScript(() => {
+    localStorage.setItem("edcons_client_state_version", "2026-12-01");
+    localStorage.setItem("edcons_lang", "ar");
+    localStorage.setItem("edcons_lang_hint_987654", "ar");
+  });
+  await rtlPage.route("**/*", routeSandbox);
+  await rtlPage.goto(sandboxOrigin + "/staff/messages");
+  await rtlPage.locator('html[dir="rtl"]').waitFor();
+  const rtlDevice = await rtlPage.context().newCDPSession(rtlPage);
+  const rtlRow = rtlPage.getByTestId("inbox-conversation-item").filter({ hasText: ordinaryConversation.title });
+  await swipe(rtlRow, -145, 0, rtlDevice);
+  const rtlRead = swipeAction(rtlRow, "وضع علامة كغير مقروء");
+  await rtlRead.waitFor();
+  await rtlPage.waitForFunction(() => {
+    const activeRow = document.querySelector('.inbox-swipe-row[data-swipe-side="start"]');
+    return activeRow && activeRow.querySelector(".inbox-swipe-content").getBoundingClientRect().left < activeRow.getBoundingClientRect().left;
+  });
+  await rtlPage.close();
+  sandboxLanguage = "en";
+  console.log("Inbox touch swipe passed: read state, star, follow, confirmed archive/restore, scrolling, and selection.");
+
   await sandboxPage.goto(sandboxOrigin + "/staff/tasks");
   const archiveTask = sandboxPage.getByTestId("button-archive-91");
   await archiveTask.click();

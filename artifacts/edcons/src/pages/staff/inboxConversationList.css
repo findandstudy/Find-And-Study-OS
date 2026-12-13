@@ -2,6 +2,66 @@
   container: inbox-conversation-feed / inline-size;
 }
 
+.inbox-swipe-row {
+  --inbox-swipe-width: min(70%, 13rem);
+  --inbox-swipe-direction: 1;
+  position: relative;
+  overflow: hidden;
+}
+
+.inbox-swipe-row:dir(rtl) {
+  --inbox-swipe-direction: -1;
+}
+
+.inbox-swipe-row[data-swipe-enabled="true"] {
+  touch-action: pan-y pinch-zoom;
+}
+
+.inbox-swipe-actions {
+  position: absolute;
+  inset-block: 0;
+  width: var(--inbox-swipe-width);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.inbox-swipe-actions[data-side="start"] {
+  inset-inline-start: 0;
+}
+
+.inbox-swipe-actions[data-side="end"] {
+  inset-inline-end: 0;
+}
+
+.inbox-swipe-actions[inert] {
+  pointer-events: none;
+}
+
+.inbox-swipe-content {
+  position: relative;
+  background-color: hsl(var(--card));
+  transition: transform 160ms ease-out;
+}
+
+.inbox-swipe-row[data-swipe-side="start"] > .inbox-swipe-content {
+  transform: translateX(calc(var(--inbox-swipe-width) * var(--inbox-swipe-direction)));
+}
+
+.inbox-swipe-row[data-swipe-side="end"] > .inbox-swipe-content {
+  transform: translateX(calc(var(--inbox-swipe-width) * var(--inbox-swipe-direction) * -1));
+}
+
+.inbox-swipe-row[data-swipe-dragging="true"] > .inbox-swipe-content {
+  transition: none;
+  user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-swipe-content {
+    transition: none;
+  }
+}
+
 .inbox-conversation-row {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 68px;
