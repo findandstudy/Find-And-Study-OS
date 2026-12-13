@@ -59,11 +59,14 @@ assert.match(
   /action: "bulk_move_application"[\s\S]{0,520}await syncApplicationFinance\(app\.id, tx\);[\s\S]{0,80}\}\);/,
   "bulk stage, audit receipt and canonical finance projection share one transaction",
 );
-assert.match(
-  patch,
-  /post-commit legacy finance reconciliation failed/,
-  "temporary compatibility reconciliation cannot fail an already committed command",
-);
+for (const command of [patch, bulk]) {
+  assert.equal(command.match(/await syncApplicationFinance\(/g)?.length, 1,
+    "exactly one canonical finance reconciliation per stage transition");
+  assert.doesNotMatch(command, /\.(?:insert|update|delete)\((?:commissionsTable|serviceFeesTable)\)/,
+    "no parallel or post-commit direct writes to either finance table");
+}
+assert.match(source, /if \(changed\) await syncApplicationFinance\(changed\.id, tx\)/,
+  "sibling cancellation only reconciles a successful conditional update in its transaction");
 assert.match(
   financeSource,
   /return executor \? reconcile\(executor\) : db\.transaction\(reconcile\)/,

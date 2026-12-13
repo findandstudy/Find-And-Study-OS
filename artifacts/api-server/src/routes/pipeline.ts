@@ -18,7 +18,6 @@ import type { StageAction, StageAutomaticMessage, StageAutomaticEmail } from "@w
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { requireAuth, requireRole } from "../lib/auth";
 import { ADMIN_ROLES, STAFF_ROLES, AGENT_ROLES } from "../lib/roles";
-import { clearStageFinanceCache } from "../lib/stageFinance";
 import {
   normalizeStageAudienceRoles,
   stageAudienceAllows,
@@ -193,7 +192,6 @@ async function legacyPipelineBootMigration(): Promise<void> {
           AND variant = 'won'
           AND auto_cancel_siblings_on_won = false
       `);
-      clearStageFinanceCache();
       console.log("[PIPELINE] Task #134 backfill v3 applied (one-shot).");
     }
   } catch (err) {
@@ -801,7 +799,6 @@ router.put("/pipeline-stages/:entityType", requireAuth, requireRole(...MANAGER_R
       return { rows, triggerStageReconciliation };
     });
 
-    clearStageFinanceCache();
 
     // Non-blocking warnings — surfaced to admin UI as toasts but do not
     // prevent the save (admins can intentionally run pipelines without

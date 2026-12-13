@@ -15,7 +15,7 @@ import { eq, and, isNotNull, inArray, isNull, sql, desc } from "drizzle-orm";
 import { getDocEquivalenceGroup, getRelevantGroupsForLevel, type DocEquivalenceGroupId } from "@workspace/doc-equivalence";
 import rateLimit from "express-rate-limit";
 import { generateSecureToken, buildWelcomeEmail, buildExistingAccountEmail, sendEmail } from "../lib/email";
-import { getCommissionFinanceStatus, getServiceFeeFinanceStatus } from "../lib/stageFinance";
+import { loadStageFinance } from "../lib/stageFinance";
 import { resolveAgentCommission } from "../lib/agentCommission";
 import { recomputeStudentPhoto } from "../lib/studentPhoto";
 import {
@@ -393,10 +393,11 @@ export async function createApplicationForStudent(studentId: number, programId: 
       ? snapshotDiscountedFee
       : snapshotTuitionFee;
 
+    const finance = (await loadStageFinance(tx, stage))(stage);
     // A transaction owns one PostgreSQL client: execute writes in sequence.
       // Chain 1: commission record
       await (async () => {
-        const commFinStatus = await getCommissionFinanceStatus(stage);
+        const commFinStatus = finance.commission;
         if (commFinStatus === "excluded" || !snapshotCurrency || !programId) return;
         const uCommAmount = commissionBaseFee && snapshotCommissionRate
           ? Math.round(commissionBaseFee * snapshotCommissionRate + Number.EPSILON) / 100 : 0;
@@ -425,7 +426,7 @@ export async function createApplicationForStudent(studentId: number, programId: 
 
       // Chain 2: service fee record
       await (async () => {
-        const sfFinStatus = await getServiceFeeFinanceStatus(stage);
+        const sfFinStatus = finance.serviceFee;
         if (sfFinStatus === "excluded" || !snapshotCurrency || !programId) return;
         const sfTotal = snapshotServiceFeeAmount ? String(snapshotServiceFeeAmount) : "0";
         const installments = snapshotServiceFeeAmount ? splitEvenMoneyInstallments(snapshotServiceFeeAmount) : null;

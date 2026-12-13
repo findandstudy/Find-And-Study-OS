@@ -524,7 +524,7 @@ async function backfillConversationChannel() {
 async function backfillMissingCommissions() {
   try {
     const { resolveAgentCommission } = await import("./lib/agentCommission");
-    const { getCommissionFinanceStatus, getServiceFeeFinanceStatus } = await import("./lib/stageFinance");
+    const { loadStageFinance } = await import("./lib/stageFinance");
 
     const appsWithoutComm = await db
       .select({
@@ -549,9 +549,10 @@ async function backfillMissingCommissions() {
         )
       );
 
+    const finance = await loadStageFinance();
     let created = 0;
     for (const app of appsWithoutComm) {
-      const commStatus = await getCommissionFinanceStatus(app.stage);
+      const commStatus = finance(app.stage).commission;
       if (commStatus === "excluded") continue;
 
       const baseFee = (app.discountedFee != null && !isNaN(app.discountedFee))

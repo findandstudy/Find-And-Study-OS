@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { db, integrationsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { decryptConfig } from "./encryption";
+import { decryptConfig, isEncrypted } from "./encryption";
 
 export type DocumentAiConnection = {
   client: Anthropic;
@@ -9,14 +9,6 @@ export type DocumentAiConnection = {
   resolvedConnectionKey: string;
   usedFallback: boolean;
 };
-
-type CachedConnection = {
-  connection: Omit<DocumentAiConnection, "usedFallback">;
-  expiresAt: number;
-};
-
-const CACHE_TTL_MS = 60_000;
-const cache = new Map<string, CachedConnection>();
 
 export function isAnthropicConnectionKey(value: string): boolean {
   return value === "claude" || /^(?:claude|anthropic):[a-z0-9][a-z0-9_-]{0,63}$/.test(value);
@@ -30,17 +22,16 @@ function normalizeConnectionKey(value: string): string {
 
 async function loadExactConnection(connectionKey: string): Promise<Omit<DocumentAiConnection, "usedFallback">> {
   const key = normalizeConnectionKey(connectionKey);
-  const cached = cache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.connection;
-
+  // Resolve the current credential on every job. An integration can be
+  // disabled or rotated on a different API or worker process.
   const [integration] = await db
-    .select({ isEnabled: integrationsTable.isEnabled, config: integrationsTable.config })
+    .select({ category: integrationsTable.category, isEnabled: integrationsTable.isEnabled, config: integrationsTable.config })
     .from(integrationsTable)
     .where(eq(integrationsTable.key, key));
 
   let apiKey: string | undefined;
   let model: string | undefined;
-  if (integration?.isEnabled) {
+  if (integration?.isEnabled && integration.category === "ai") {
     const config = decryptConfig((integration.config as Record<string, unknown>) || {});
     apiKey = typeof config.apiKey === "string" ? config.apiKey.trim() : undefined;
     model = typeof config.model === "string" ? config.model.trim() || undefined : undefined;
@@ -48,15 +39,18 @@ async function loadExactConnection(connectionKey: string): Promise<Omit<Document
     apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   }
 
-  if (!apiKey) throw new Error(`Anthropic connection '${key}' is unavailable or disabled`);
+  if (!integration && key !== "claude") throw new MissingConnection();
+  if (!apiKey || isEncrypted(apiKey)) throw new Error(`Anthropic connection '${key}' is unavailable or disabled`);
 
-  const connection = {
+  return {
     client: new Anthropic({ apiKey, timeout: 45_000, maxRetries: 1 }),
     model,
     resolvedConnectionKey: key,
   };
-  cache.set(key, { connection, expiresAt: Date.now() + CACHE_TTL_MS });
-  return connection;
+}
+
+class MissingConnection extends Error {
+  constructor() { super("The requested AI connection is not configured"); }
 }
 
 export async function getDocumentAiConnection(
@@ -67,11 +61,9 @@ export async function getDocumentAiConnection(
   try {
     return { ...(await loadExactConnection(requestedKey)), usedFallback: false };
   } catch (error) {
-    if (options.fallbackToDefault === false || requestedKey === "claude") throw error;
+    // An explicit opt-in only covers an absent named configuration.
+    // Never switch credentials after a disable, decryption error or DB error.
+    if (!(error instanceof MissingConnection) || options.fallbackToDefault !== true) throw error;
     return { ...(await loadExactConnection("claude")), usedFallback: true };
   }
-}
-
-export function clearDocumentAiConnectionCache(): void {
-  cache.clear();
 }

@@ -13,7 +13,7 @@ import { resolveZernioWhatsAppAccount, listZernioWhatsAppTemplates } from "../li
 import { EncryptionKeyUnavailableError, encryptConfig, decryptConfig, isEncrypted } from "../lib/encryption";
 import { maskSecrets, mergeConfig } from "../lib/configMasking";
 import { META_API_VERSION } from "../lib/inbox/channels/meta-shared";
-import { clearDocumentAiConnectionCache, isAnthropicConnectionKey } from "../lib/documentAiConnection";
+import { isAnthropicConnectionKey } from "../lib/documentAiConnection";
 import { simulatedIntegrationTestResult, unsupportedIntegrationTestResult } from "../lib/integrationTestResult";
 import { cityWeatherOutboundEnabled, testOpenWeatherConnection } from "../lib/cityWeather";
 import { smtpConnectionTestAllowed } from "../lib/smtpConnectionPolicy";
@@ -219,7 +219,6 @@ router.put("/integrations/:key", requireAuth, requireRole(...ADMIN_ROLES), async
 
   if (isAnthropicConnectionKey(key)) {
     clearConfigCache();
-    clearDocumentAiConnectionCache();
   }
   if (key === "smtp") invalidateSmtpCache();
   res.json({ ...result, ...publicIntegrationConfig(result.config as Record<string, any>) });
@@ -277,7 +276,6 @@ router.patch("/integrations/:key/toggle", requireAuth, requireRole(...ADMIN_ROLE
 
   if (isAnthropicConnectionKey(integrationKey)) {
     clearConfigCache();
-    clearDocumentAiConnectionCache();
   }
   if (integrationKey === "smtp") invalidateSmtpCache();
   res.json({ ...result, config: maskSecrets(decryptConfig(result.config as Record<string, any>)) });

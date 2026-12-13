@@ -11,7 +11,7 @@ import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { maybeReconcileVisaApplication } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { exactApplicationVersion } from "../lib/applicationVersion";
-import { db, applicationsTable, notesTable, usersTable, studentsTable, leadsTable, agentsTable, commissionsTable, serviceFeesTable, programsTable, universitiesTable, pipelineStagesTable, applicationStageDocumentsTable, documentsTable, settingsTable, lifecycleCascadeStateTable, auditLogsTable, softDelete } from "@workspace/db";
+import { db, applicationsTable, notesTable, usersTable, studentsTable, leadsTable, agentsTable, commissionsTable, programsTable, universitiesTable, pipelineStagesTable, applicationStageDocumentsTable, documentsTable, settingsTable, lifecycleCascadeStateTable, auditLogsTable, softDelete } from "@workspace/db";
 import { eq, sql, and, inArray, asc, desc, ilike, isNull, isNotNull, ne, lt, gte, getTableColumns } from "drizzle-orm";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import type { SessionUser } from "../lib/replitAuth";
@@ -25,13 +25,12 @@ import { cascadeApplicationAssignment } from "../lib/leadAssignment";
 import { getVisibleBranchIds, resolveCreateBranchId, isInBranchScope } from "../lib/branchScope";
 import { applicationAssignedTo, applicationInStaffBranchScope, GLOBAL_APPLICATION_STAFF_ROLES } from "../lib/recordReadScope";
 import { or as orFn } from "drizzle-orm";
-import { getCommissionFinanceStatus, getServiceFeeFinanceStatus, shouldAutoCancelSiblings, getCancelledStageKey } from "../lib/stageFinance";
-import { resolveAgentCommission } from "../lib/agentCommission";
+import { loadStageFinance } from "../lib/stageFinance";
 import { dispatchNotification } from "../lib/notificationDispatcher";
 import { inferOriginFromAgentId, inferOriginFromUser, type OriginMeta } from "../lib/originHelper";
 import { findActiveCampaign, applyCampaignToFees } from "../lib/campaigns";
 import { parsePaginationParams, buildPageMeta } from "@workspace/pagination";
-import { getCurrentSeason, isSeason, resolveRecordSeason } from "../lib/season";
+import { isSeason, resolveRecordSeason } from "../lib/season";
 import { maybeEnqueuePortalSubmission } from "../lib/portalAutoTrigger.js";
 import { syncPassportRenewalTask } from "../lib/passportRenewal";
 import { maybeFanOutSitStudentForApplication } from "./portalAutomation.js";
@@ -169,8 +168,10 @@ const APP_PATCH_FIELDS = [
   "languageFee", "currency", "notes", "season",
 ];
 
-async function autoCancelSiblingApplications(wonAppId: number, studentId: number) {
-  const cancelledKey = await getCancelledStageKey();
+async function autoCancelSiblingApplications(
+  wonAppId: number, studentId: number, policy: Awaited<ReturnType<typeof loadStageFinance>>,
+) {
+  const cancelledKey = "cancelled";
 
   const siblings = await db.select().from(applicationsTable)
     .where(and(
@@ -180,13 +181,18 @@ async function autoCancelSiblingApplications(wonAppId: number, studentId: number
     ));
 
   for (const sib of siblings) {
-    const sibTriggers = await shouldAutoCancelSiblings(sib.stage);
+    const sibTriggers = policy(sib.stage).cancelSiblings;
     if (sibTriggers) continue;
     const alreadyCancelled = sib.stage === cancelledKey;
     if (alreadyCancelled) continue;
 
-    await db.update(applicationsTable).set({ stage: cancelledKey }).where(eq(applicationsTable.id, sib.id));
-    await syncApplicationFinance(sib.id);
+    await db.transaction(async tx => {
+      const [changed] = await tx.update(applicationsTable).set({ stage: cancelledKey }).where(and(
+        eq(applicationsTable.id, sib.id), eq(applicationsTable.studentId, studentId),
+        eq(applicationsTable.stage, sib.stage), isNull(applicationsTable.deletedAt),
+      )).returning({ id: applicationsTable.id });
+      if (changed) await syncApplicationFinance(changed.id, tx);
+    });
   }
 }
 
@@ -1919,6 +1925,7 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
           eq(pipelineStagesTable.key, String(updates.stage)),
         )))[0]?.mapped ?? null
     : null;
+  const stagePolicy = updates.stage !== undefined ? await loadStageFinance() : undefined;
   const appAssignmentChanged =
     Object.prototype.hasOwnProperty.call(updates, "assignedToId") &&
     preUpdateApp != null &&
@@ -2094,107 +2101,11 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
     res.status(404).json({ error: "Application not found" }); return;
   }
 
-  try {
+  // syncApplicationFinance committed with the versioned stage write. A second
+  // reconciliation here could overwrite a newer stage or a concurrent payment.
   if (updates.stage !== undefined) {
-    const newStage = updates.stage as string;
-    const [commStatus, sfStatus] = await Promise.all([
-      getCommissionFinanceStatus(newStage),
-      getServiceFeeFinanceStatus(newStage),
-    ]);
-
-    const toNum = (v: any) => parseFloat(String(v ?? 0)) || 0;
-
-    const [existingComms, existingSFs] = await Promise.all([
-      db.select().from(commissionsTable).where(eq(commissionsTable.applicationId, id)),
-      db.select().from(serviceFeesTable).where(eq(serviceFeesTable.applicationId, id)),
-    ]);
-    if (existingComms.length === 0 && commStatus !== "excluded") {
-      const [studentRec] = await db.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName }).from(studentsTable).where(eq(studentsTable.id, app.studentId));
-      const sName = studentRec ? `${studentRec.firstName || ""} ${studentRec.lastName || ""}`.trim() : null;
-      const baseFee = (app.discountedFee != null && !isNaN(app.discountedFee))
-        ? app.discountedFee : app.tuitionFee;
-      const uCommAmt = baseFee && app.commissionRate ? (baseFee * app.commissionRate) / 100 : 0;
-      const agentComm = await resolveAgentCommission(app.agentId, uCommAmt);
-      await db.insert(commissionsTable).values({
-        applicationId: id, studentId: app.studentId, agentId: agentComm.agentId,
-        studentName: sName, universityName: app.universityName || null,
-        programName: app.programName || null, season: app.season || (await getCurrentSeason()),
-        currency: app.currency || "USD", status: commStatus,
-        programFee: baseFee ? String(baseFee) : null,
-        universityCommissionRate: app.commissionRate ? String(app.commissionRate) : null,
-        universityCommissionAmount: uCommAmt > 0 ? String(uCommAmt) : null,
-        agentCommissionRate: agentComm.agentCommissionRate,
-        agentCommissionAmount: agentComm.agentCommissionAmount,
-        subAgentId: agentComm.subAgentId,
-        subAgentCommissionRate: agentComm.subAgentCommissionRate,
-        subAgentCommissionAmount: agentComm.subAgentCommissionAmount,
-        ...(commStatus === "confirmed" ? { confirmedAt: new Date() } : {}),
-      });
-    }
-    for (const comm of existingComms) {
-      if (commStatus === "excluded") {
-        if (!["collected_partial", "collected_full", "settled"].includes(comm.status)) {
-          await db.update(commissionsTable).set({ status: "excluded" }).where(eq(commissionsTable.id, comm.id));
-        }
-      } else if (commStatus === "confirmed") {
-        if (comm.status === "potential" || comm.status === "excluded") {
-          await db.update(commissionsTable).set({ status: "confirmed", confirmedAt: new Date() }).where(eq(commissionsTable.id, comm.id));
-        }
-      } else {
-        if (comm.status === "confirmed" && toNum(comm.universityCollected) <= 0) {
-          await db.update(commissionsTable).set({ status: "potential", confirmedAt: null }).where(eq(commissionsTable.id, comm.id));
-        }
-        if (comm.status === "excluded") {
-          await db.update(commissionsTable).set({ status: "potential" }).where(eq(commissionsTable.id, comm.id));
-        }
-      }
-    }
-
-    if (existingSFs.length === 0 && sfStatus !== "excluded") {
-      const [studentRec] = existingComms.length > 0 ? [null] : await db.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName }).from(studentsTable).where(eq(studentsTable.id, app.studentId));
-      const sName2 = studentRec ? `${studentRec.firstName || ""} ${studentRec.lastName || ""}`.trim() : (existingComms[0]?.studentName || null);
-      const sfAmt = app.serviceFeeAmount ? String(app.serviceFeeAmount) : "0";
-      const sfHalf = app.serviceFeeAmount ? String(app.serviceFeeAmount / 2) : null;
-      await db.insert(serviceFeesTable).values({
-        applicationId: id, studentId: app.studentId, agentId: app.agentId,
-        studentName: sName2, universityName: app.universityName || null,
-        season: app.season || (await getCurrentSeason()),
-        currency: app.currency || "USD",
-        totalAmount: sfAmt,
-        firstInstallmentAmount: sfHalf,
-        secondInstallmentAmount: sfHalf,
-        financeStatus: sfStatus, status: "pending",
-      });
-    }
-    for (const sf of existingSFs) {
-      const hasPaid = !!sf.firstInstallmentPaidAt || !!sf.secondInstallmentPaidAt;
-      if (sfStatus === "excluded") {
-        if (!hasPaid) {
-          await db.update(serviceFeesTable).set({ financeStatus: "excluded" }).where(eq(serviceFeesTable.id, sf.id));
-        }
-      } else if (sfStatus === "confirmed") {
-        await db.update(serviceFeesTable).set({ financeStatus: "confirmed" }).where(eq(serviceFeesTable.id, sf.id));
-      } else {
-        if ((sf.financeStatus === "excluded" || sf.financeStatus === "confirmed") && !hasPaid) {
-          await db.update(serviceFeesTable).set({ financeStatus: "potential" }).where(eq(serviceFeesTable.id, sf.id));
-        }
-      }
-    }
-  }
-  } catch (error) {
-    // The canonical finance projection committed atomically with the stage
-    // above. This compatibility reconciliation is temporary and must never
-    // turn an already-committed command into a misleading HTTP failure.
-    console.error("[applications] post-commit legacy finance reconciliation failed", {
-      applicationId: id,
-      message: error instanceof Error ? error.message : "unknown_error",
-    });
-  }
-
-  if (updates.stage !== undefined) {
-    const cancelSiblings = await shouldAutoCancelSiblings(String(updates.stage));
-    if (cancelSiblings) {
-      await autoCancelSiblingApplications(id, app.studentId);
+    if (stagePolicy?.(String(updates.stage)).cancelSiblings) {
+      await autoCancelSiblingApplications(id, app.studentId, stagePolicy);
     }
 
     if (mappedStudentStage) {
@@ -2353,7 +2264,7 @@ router.post("/applications/bulk-action", requireAuth, requireRole(...STAFF_ROLES
       apps.push(app);
     }
     // Hoisted out of the per-app loop: one DB roundtrip vs N when bulk-moving.
-    const fallbackSeason = await getCurrentSeason();
+    const stagePolicy = await loadStageFinance();
     const lostCascadeTargets = await resolveLostCascadeTargets(String(stage));
     const lifecycleTargets = lostCascadeTargets ?? await resolveConfiguredLostCascadeTargets();
     const mappedStudentStage = lostCascadeTargets ? null : targetMappedStudentStage;
@@ -2399,85 +2310,8 @@ router.post("/applications/bulk-action", requireAuth, requireRole(...STAFF_ROLES
         return true;
       });
       if (!moved) { bulkSkipped.push({ id: app.id, reason: "APPLICATION_CHANGED" }); continue; }
-      const [commStatus, sfStatus] = await Promise.all([
-        getCommissionFinanceStatus(stage),
-        getServiceFeeFinanceStatus(stage),
-      ]);
-      const toNum = (v: any) => parseFloat(String(v ?? 0)) || 0;
-      const [existingComms, existingSFs] = await Promise.all([
-        db.select().from(commissionsTable).where(eq(commissionsTable.applicationId, app.id)),
-        db.select().from(serviceFeesTable).where(eq(serviceFeesTable.applicationId, app.id)),
-      ]);
-      if (existingComms.length === 0 && commStatus !== "excluded") {
-        const [studentRec] = await db.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName }).from(studentsTable).where(eq(studentsTable.id, app.studentId));
-        const sName = studentRec ? `${studentRec.firstName || ""} ${studentRec.lastName || ""}`.trim() : null;
-        const baseFee = (app.discountedFee != null && !isNaN(app.discountedFee)) ? app.discountedFee : app.tuitionFee;
-        const uCommAmt = baseFee && app.commissionRate ? (baseFee * app.commissionRate) / 100 : 0;
-        const agentComm = await resolveAgentCommission(app.agentId, uCommAmt);
-        await db.insert(commissionsTable).values({
-          applicationId: app.id, studentId: app.studentId, agentId: agentComm.agentId,
-          studentName: sName, universityName: app.universityName || null,
-          programName: app.programName || null, season: app.season || fallbackSeason,
-          currency: app.currency || "USD", status: commStatus,
-          programFee: baseFee ? String(baseFee) : null,
-          universityCommissionRate: app.commissionRate ? String(app.commissionRate) : null,
-          universityCommissionAmount: uCommAmt > 0 ? String(uCommAmt) : null,
-          agentCommissionRate: agentComm.agentCommissionRate,
-          agentCommissionAmount: agentComm.agentCommissionAmount,
-          subAgentId: agentComm.subAgentId,
-          subAgentCommissionRate: agentComm.subAgentCommissionRate,
-          subAgentCommissionAmount: agentComm.subAgentCommissionAmount,
-          ...(commStatus === "confirmed" ? { confirmedAt: new Date() } : {}),
-        });
-      }
-      for (const comm of existingComms) {
-        if (commStatus === "excluded") {
-          if (!["collected_partial", "collected_full", "settled"].includes(comm.status)) {
-            await db.update(commissionsTable).set({ status: "excluded" }).where(eq(commissionsTable.id, comm.id));
-          }
-        } else if (commStatus === "confirmed") {
-          if (comm.status === "potential" || comm.status === "excluded") {
-            await db.update(commissionsTable).set({ status: "confirmed", confirmedAt: new Date() }).where(eq(commissionsTable.id, comm.id));
-          }
-        } else {
-          if (comm.status === "confirmed" && toNum(comm.universityCollected) <= 0) {
-            await db.update(commissionsTable).set({ status: "potential", confirmedAt: null }).where(eq(commissionsTable.id, comm.id));
-          }
-          if (comm.status === "excluded") {
-            await db.update(commissionsTable).set({ status: "potential" }).where(eq(commissionsTable.id, comm.id));
-          }
-        }
-      }
-      if (existingSFs.length === 0 && sfStatus !== "excluded") {
-        const [studentRec2] = existingComms.length > 0 ? [null] : await db.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName }).from(studentsTable).where(eq(studentsTable.id, app.studentId));
-        const sName2 = studentRec2 ? `${studentRec2.firstName || ""} ${studentRec2.lastName || ""}`.trim() : (existingComms[0]?.studentName || null);
-        const sfAmt = app.serviceFeeAmount ? String(app.serviceFeeAmount) : "0";
-        const sfHalf = app.serviceFeeAmount ? String(app.serviceFeeAmount / 2) : null;
-        await db.insert(serviceFeesTable).values({
-          applicationId: app.id, studentId: app.studentId, agentId: app.agentId,
-          studentName: sName2, universityName: app.universityName || null,
-          season: app.season || fallbackSeason,
-          currency: app.currency || "USD",
-          totalAmount: sfAmt,
-          firstInstallmentAmount: sfHalf, secondInstallmentAmount: sfHalf,
-          financeStatus: sfStatus, status: "pending",
-        });
-      }
-      for (const sf of existingSFs) {
-        const hasPaid = !!sf.firstInstallmentPaidAt || !!sf.secondInstallmentPaidAt;
-        if (sfStatus === "excluded") {
-          if (!hasPaid) await db.update(serviceFeesTable).set({ financeStatus: "excluded" }).where(eq(serviceFeesTable.id, sf.id));
-        } else if (sfStatus === "confirmed") {
-          await db.update(serviceFeesTable).set({ financeStatus: "confirmed" }).where(eq(serviceFeesTable.id, sf.id));
-        } else {
-          if ((sf.financeStatus === "excluded" || sf.financeStatus === "confirmed") && !hasPaid) {
-            await db.update(serviceFeesTable).set({ financeStatus: "potential" }).where(eq(serviceFeesTable.id, sf.id));
-          }
-        }
-      }
-      const cancelSiblings = await shouldAutoCancelSiblings(stage);
-      if (cancelSiblings) {
-        await autoCancelSiblingApplications(app.id, app.studentId);
+      if (stagePolicy(stage).cancelSiblings) {
+        await autoCancelSiblingApplications(app.id, app.studentId, stagePolicy);
       }
 
       await maybeReconcileVisaApplication(app.id,user.id);

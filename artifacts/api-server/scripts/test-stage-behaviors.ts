@@ -40,7 +40,6 @@ import {
   shouldAutoCancelSiblings,
   shouldHaveCommission,
   shouldHaveServiceFee,
-  clearStageFinanceCache,
 } from "../src/lib/stageFinance";
 
 const RUN_ID = `t134_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -137,14 +136,12 @@ async function withStages<T>(
   await db.insert(pipelineStagesTable).values(inserted);
   const keys = rows.map(r => r.key);
   try {
-    clearStageFinanceCache();
     return await fn(keys);
   } finally {
     await db.delete(pipelineStagesTable).where(and(
       eq(pipelineStagesTable.entityType, "application"),
       inArray(pipelineStagesTable.key, keys),
     ));
-    clearStageFinanceCache();
   }
 }
 

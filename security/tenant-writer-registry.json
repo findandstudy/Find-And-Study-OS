@@ -208,14 +208,6 @@
       "externalPilot": "quarantine"
     },
     {
-      "path": "artifacts/api-server/src/lib/documentAiConnection.ts",
-      "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
-      "risk": "critical",
-      "owner": "AI Platform",
-      "externalPilot": "quarantine"
-    },
-    {
       "path": "artifacts/api-server/src/lib/documentAiRuntime.ts",
       "ownership": "mixed_legacy",
       "enforcement": "quarantine_required",
@@ -1195,14 +1187,6 @@
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
       "note": "Release-bound worker heartbeats contain operational metadata only and are tenant/organization scoped by FORCE RLS."
-    },
-    {
-      "path": "artifacts/api-server/src/lib/stageFinance.ts",
-      "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
-      "risk": "critical",
-      "owner": "Finance & Contracts",
-      "externalPilot": "quarantine"
     },
     {
       "path": "artifacts/api-server/src/lib/stuckConversationAssigner.ts",
