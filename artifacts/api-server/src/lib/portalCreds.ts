@@ -11,9 +11,9 @@
  *  - Env fallback tries: ${portalKey}_* then ${adapterKey}_* (legacy).
  */
 
-import { and, eq, isNull } from "drizzle-orm";
+import { isNull, sql } from "drizzle-orm";
 import { db, portalCredentialsTable } from "@workspace/db";
-import { decryptString } from "./encryption.js";
+import { getPortalCredentials } from "./portalCredentials.js";
 
 export interface ResolvedPortalCreds {
   user: string;
@@ -44,27 +44,8 @@ export async function resolvePortalCreds(
     : [portalKey];
 
   for (const key of dbKeys) {
-    const [row] = await db
-      .select()
-      .from(portalCredentialsTable)
-      .where(
-        and(
-          eq(portalCredentialsTable.portalKey, key),
-          isNull(portalCredentialsTable.deletedAt),
-          eq(portalCredentialsTable.isActive, true),
-        ),
-      )
-      .limit(1);
-
-    if (row) {
-      const user     = decryptString(row.usernameEnc);
-      const password = decryptString(row.passwordEnc);
-      let extra: Record<string, unknown> | undefined;
-      if (row.extraEnc) {
-        try { extra = JSON.parse(decryptString(row.extraEnc)); } catch {}
-      }
-      return { user, password, extra };
-    }
+    const row = await getPortalCredentials(null, key);
+    if (row) return { user: row.username, password: row.password, extra: row.extra };
   }
 
   const c = envCreds(adapterKey ?? portalKey) ?? envCreds(portalKey);
@@ -83,51 +64,26 @@ export async function checkHasPortalCredentials(
   portalKey: string,
   adapterKey?: string,
 ): Promise<boolean> {
-  // DB: try adapterKey first (canonical), then portalKey (universityKey) as fallback.
-  const dbKeys = adapterKey && adapterKey !== portalKey
-    ? [adapterKey, portalKey]
-    : [portalKey];
-
   try {
-    for (const key of dbKeys) {
-      const [row] = await db
-        .select({ id: portalCredentialsTable.id })
-        .from(portalCredentialsTable)
-        .where(
-          and(
-            eq(portalCredentialsTable.portalKey, key),
-            isNull(portalCredentialsTable.deletedAt),
-            eq(portalCredentialsTable.isActive, true),
-          ),
-        )
-        .limit(1);
-      if (row) return true;
-    }
-  } catch { /* DB unreachable — fall through to env */ }
-
-  if (adapterKey && envCreds(adapterKey)) return true;
-  if (envCreds(portalKey)) return true;
-  return false;
+    await resolvePortalCreds(portalKey, adapterKey);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-// ---------------------------------------------------------------------------
-// batchHasPortalCredentials — efficient for list endpoints (no N+1)
-// Returns a Set of portalKeys that have DB credentials.
-// Caller must separately check env for keys NOT in this set.
-// ---------------------------------------------------------------------------
-export async function batchPortalCredentialKeys(): Promise<Set<string>> {
-  try {
-    const rows = await db
-      .select({ portalKey: portalCredentialsTable.portalKey })
-      .from(portalCredentialsTable)
-      .where(
-        and(
-          isNull(portalCredentialsTable.deletedAt),
-          eq(portalCredentialsTable.isActive, true),
-        ),
-      );
-    return new Set(rows.map((r) => r.portalKey));
-  } catch {
-    return new Set();
-  }
+// Project presence only. A revoked, ambiguous or unencrypted key is a
+// definitive "no", while a missing key can still have a legacy env binding.
+export async function batchPortalCredentialKeys() {
+  const c = portalCredentialsTable;
+  const rows = await db.select({
+    key: c.portalKey,
+    usable: sql<boolean>`count(*) filter (where ${c.deletedAt} is null) = 1
+      and bool_or(${c.deletedAt} is null and ${c.isActive}
+        and ${c.usernameEnc} like 'enc::v1::%' and ${c.passwordEnc} like 'enc::v1::%'
+        and (${c.extraEnc} is null or ${c.extraEnc} like 'enc::v1::%'))`,
+  }).from(c).where(isNull(c.organizationId)).groupBy(c.portalKey);
+  const keys = new Map(rows.map(row => [row.key, row.usable === true]));
+  return (portalKey: string, adapterKey = portalKey) =>
+    keys.get(adapterKey) ?? keys.get(portalKey) ?? Boolean(envCreds(adapterKey) ?? envCreds(portalKey));
 }

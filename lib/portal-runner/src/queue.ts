@@ -87,7 +87,9 @@ function buildClaimConditions(filters: ClaimFilters): {
   conditions: string[];
   params: unknown[];
 } {
-  const conditions: string[] = ["status = 'queued'", "deleted_at IS NULL"];
+  // This runner has no signed organization grant. A shared adapter key
+  // does not authorize it to claim or repair organization-owned work.
+  const conditions: string[] = ["status = 'queued'", "deleted_at IS NULL", "organization_id IS NULL"];
   const params: unknown[] = [];
   const isManualCond = `(meta->>'manual')::boolean IS TRUE`;
   const gatedConditions: string[] = [];
@@ -253,7 +255,7 @@ export async function claimNext(workerId: string, universityKeys?: string[], tri
            locked_by  = $1,
            attempts   = attempts + 1,
            updated_at = NOW()
-       WHERE id = $2`,
+       WHERE id = $2 AND organization_id IS NULL`,
       [workerId, row.id],
     );
 
@@ -379,7 +381,7 @@ export async function claimNextWithLaneLease(workerId: string, options: PortalLa
              locked_by  = $1,
              attempts   = attempts + 1,
              updated_at = NOW()
-         WHERE id = $2`,
+         WHERE id = $2 AND organization_id IS NULL`,
         [workerId, submission.id],
       );
       await client.query("COMMIT");
@@ -394,7 +396,7 @@ export async function claimNextWithLaneLease(workerId: string, options: PortalLa
           const result = await client.query(
             `UPDATE portal_submissions
              SET locked_at = NOW(), updated_at = NOW()
-             WHERE id = $1
+             WHERE id = $1 AND organization_id IS NULL
                AND status = 'running'
                AND locked_by = $2`,
             [submission.id, workerId],
@@ -454,7 +456,7 @@ export async function claimById(id: number, workerId: string): Promise<ClaimedSu
       `
       SELECT ${CLAIM_COLS}
       FROM portal_submissions
-      WHERE id = $1
+      WHERE id = $1 AND organization_id IS NULL
         AND status = 'queued'
         AND deleted_at IS NULL
         AND (
@@ -504,7 +506,7 @@ export async function claimById(id: number, workerId: string): Promise<ClaimedSu
            locked_by  = $1,
            attempts   = attempts + 1,
            updated_at = NOW()
-       WHERE id = $2`,
+       WHERE id = $2 AND organization_id IS NULL`,
       [workerId, row.id],
     );
 
@@ -609,6 +611,7 @@ export async function releaseStale(thresholdMs: number): Promise<number[]> {
                        ),
          updated_at = NOW()
      WHERE status = 'running'
+       AND organization_id IS NULL
        AND locked_at < NOW() - ($1 || ' milliseconds')::interval
        AND deleted_at IS NULL
      RETURNING id`,
@@ -632,14 +635,14 @@ export async function heartbeat(id: number, workerId?: string): Promise<void> {
     await pool.query(
       `UPDATE portal_submissions
        SET locked_at = NOW(), updated_at = NOW()
-       WHERE id = $1 AND status = 'running' AND locked_by = $2`,
+       WHERE id = $1 AND organization_id IS NULL AND status = 'running' AND locked_by = $2`,
       [id, workerId],
     );
   } else {
     await pool.query(
       `UPDATE portal_submissions
        SET locked_at = NOW(), updated_at = NOW()
-       WHERE id = $1 AND status = 'running'`,
+       WHERE id = $1 AND organization_id IS NULL AND status = 'running'`,
       [id],
     );
   }
@@ -661,7 +664,7 @@ export async function requeueStuck(id: number, workerId: string): Promise<boolea
          locked_at  = NULL,
          locked_by  = NULL,
          updated_at = NOW()
-     WHERE id = $1
+     WHERE id = $1 AND organization_id IS NULL
        AND status   = 'running'
        AND locked_by = $2
        AND deleted_at IS NULL

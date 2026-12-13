@@ -12,7 +12,7 @@
  */
 
 import crypto from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, isNotNull } from "drizzle-orm";
 import { db, pool, portalCredentialsTable } from "@workspace/db";
 
 // ---------------------------------------------------------------------------
@@ -30,7 +30,7 @@ function getKey(): Buffer {
 }
 
 function decrypt(value: string): string {
-  if (!value.startsWith(PREFIX)) return value;
+  if (!value.startsWith(PREFIX)) throw new Error("Invalid portal credential format");
   const key = getKey();
   const buf  = Buffer.from(value.slice(PREFIX.length), "base64");
   const iv   = buf.subarray(0, IV_LEN);
@@ -67,44 +67,32 @@ export async function resolvePortalCreds(
   portalKey: string,
   adapterKey?: string,
 ): Promise<ResolvedCreds> {
-  let [row] = await db
-    .select()
-    .from(portalCredentialsTable)
-    .where(
-      and(
-        eq(portalCredentialsTable.portalKey, portalKey),
-        isNull(portalCredentialsTable.deletedAt),
-        eq(portalCredentialsTable.isActive, true),
-      ),
-    )
-    .limit(1);
-
-  if (!row && adapterKey && adapterKey !== portalKey) {
-    [row] = await db.select().from(portalCredentialsTable).where(and(eq(portalCredentialsTable.portalKey, adapterKey), isNull(portalCredentialsTable.deletedAt), eq(portalCredentialsTable.isActive, true))).limit(1);
+  // Shared management jobs cannot consume a partner organization's account.
+  // Resolve the canonical key first, even for legacy callers without an adapter.
+  let canonical = adapterKey;
+  if (!canonical) {
+    const mapping = await pool.query(
+      "select adapter_key from portal_universities where university_key = $1 and deleted_at is null limit 2",
+      [portalKey],
+    );
+    if (mapping.rows.length > 1) throw new Error("Ambiguous portal binding");
+    canonical = mapping.rows[0]?.adapter_key ?? portalKey;
   }
-  if (!row) {
-    try {
-      const ru = await pool.query(
-        "select adapter_key from portal_universities where university_key = $1 and deleted_at is null limit 1",
-        [portalKey],
-      );
-      const ak = ru.rows && ru.rows[0] && ru.rows[0].adapter_key;
-      if (ak && ak !== portalKey && ak !== adapterKey) {
-        [row] = await db.select().from(portalCredentialsTable).where(and(eq(portalCredentialsTable.portalKey, ak), isNull(portalCredentialsTable.deletedAt), eq(portalCredentialsTable.isActive, true))).limit(1);
-      }
-    } catch (e) { /* ignore */ }
-  }
-  if (row) {
-    const user     = decrypt(row.usernameEnc);
+  for (const key of new Set([canonical || portalKey, portalKey])) {
+    const [row, second] = await db.select().from(portalCredentialsTable)
+      .where(and(isNull(portalCredentialsTable.organizationId), eq(portalCredentialsTable.portalKey, key)))
+      .orderBy(isNotNull(portalCredentialsTable.deletedAt)).limit(2);
+    if (!row) continue;
+    if (row.deletedAt || !row.isActive || second?.deletedAt === null) throw new Error("Portal credentials unavailable");
+    const user = decrypt(row.usernameEnc);
     const password = decrypt(row.passwordEnc);
-    let extra: Record<string, unknown> | undefined;
-    if (row.extraEnc) {
-      try { extra = JSON.parse(decrypt(row.extraEnc)); } catch {}
-    }
+    const extra = row.extraEnc !== null ? JSON.parse(decrypt(row.extraEnc)) : undefined;
+    if (!user.trim() || !password || (extra !== undefined &&
+        (!extra || typeof extra !== "object" || Array.isArray(extra)))) throw new Error("Invalid portal credentials");
     return { user, password, extra };
   }
 
-  const c = envCreds(portalKey) ?? (adapterKey ? envCreds(adapterKey) : null);
+  const c = envCreds(canonical || portalKey) ?? envCreds(portalKey);
   if (c) return c;
 
   throw new Error(

@@ -950,7 +950,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalMgmt.ts",
-      "sha256": "1ac5a046a4d6a7ce6458ea8cc8a016a3dec46ab834d61fed80e6cffac56bb8d8",
+      "sha256": "153ce42794ef85a79d51683b1c54a7b6d8cd174da2ab3ac07bb4442f346da233",
       "routeRegistrations": 25,
       "requireAuth": 26,
       "requireRole": 26,

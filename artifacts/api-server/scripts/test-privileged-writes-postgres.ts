@@ -11,7 +11,7 @@ test("transactional authority on an isolated PostgreSQL database", { timeout: 45
   const other = await fixtureSession();
   const { db, pool, usersTable, apiTokensTable, sessionsTable } = await import("@workspace/db");
   const [admin] = await db.insert(usersTable).values({ role: "admin", isActive: true,
-    permissionOverrides: { "documents.download": false, "finance.commissions_manage": false },
+    permissionOverrides: { "documents.download": false, "finance.commissions_manage": false, "settings.edit": false },
     email: `limited-${randomUUID()}@example.invalid` }).returning();
   const limited = await fixtureSession(admin);
   const app = express();
@@ -19,12 +19,12 @@ test("transactional authority on an isolated PostgreSQL database", { timeout: 45
   let current = owner;
   app.use((req, _res, next) => {
     // Stale claims model a revocation after authentication.
-    req.user = { ...current.user, effectivePermissions: ["users.edit", "users.view", "users.delete", "documents.view", "documents.download", "finance.view",
+    req.user = { ...current.user, effectivePermissions: ["settings.view", "settings.edit", "users.edit", "users.view", "users.delete", "documents.view", "documents.download", "finance.view",
       "finance.commissions_view", "finance.commissions_manage"] } as any;
     req.cookies = current.cookies;
     next();
   });
-  for (const router of [await import("../src/routes/apiTokens"), await import("../src/routes/roles"), await import("../src/routes/finance"), await import("../src/routes/users")]) {
+  for (const router of [await import("../src/routes/apiTokens"), await import("../src/routes/roles"), await import("../src/routes/finance"), await import("../src/routes/users"), await import("../src/routes/portalMgmt")]) {
     app.use("/api", router.default);
   }
   app.use((_e: unknown, _r: express.Request, res: express.Response, _next: express.NextFunction) =>
@@ -241,6 +241,91 @@ test("transactional authority on an isolated PostgreSQL database", { timeout: 45
       } finally {
         await db.update(sessionsTable).set({expire:sid.expire}).where(eq(sessionsTable.sid,owner.cookies.sid));
       }
+    });
+
+    await t.test("portal rotation, lookup and revocation leave the same key in other organizations intact", async () => {
+      process.env.ENCRYPTION_KEY ||= randomUUID();
+      const { portalCredentialsTable: creds, portalUniversitiesTable: partners } = await import("@workspace/db");
+      const { getPortalCredentials, setPortalCredentials } = await import("../src/lib/portalCredentials");
+      const { checkHasPortalCredentials, batchPortalCredentialKeys, resolvePortalCreds } = await import("../src/lib/portalCreds");
+      const worker = await import("../../portal-automation-worker/src/credResolver");
+      const key = "qa" + randomUUID().replaceAll("-", "");
+      const path = "/portal-universities/" + key + "/credentials";
+      const credentials = () => ({ username: randomUUID(), password: randomUUID() });
+      const foreign = credentials();
+      await db.transaction(tx => setPortalCredentials(111, key, foreign, tx));
+      assert.equal((await request(path, {}, "DELETE")).status, 404);
+      await db.insert(partners).values({ universityKey:key, universityName:key, adapterKey:key, isActive:false });
+      assert.equal(await checkHasPortalCredentials(key), false);
+      assert.equal((await batchPortalCredentialKeys())(key), false);
+      await assert.rejects(resolvePortalCreds(key));
+      await assert.rejects(worker.resolvePortalCreds(key));
+      current = limited;
+      try {
+        assert.equal((await request(path, credentials(), "PUT")).status, 403);
+      } finally {
+        current = owner;
+      }
+      assert.equal(await getPortalCredentials(null, key), null);
+      const changes = [credentials(), credentials()];
+      const responses = await Promise.all(changes.map(value => request(path, value, "PUT")));
+      for (const result of responses) {
+        assert.equal(result.status, 200);
+        assert.equal(changes.some(value => JSON.stringify(result.data).includes(value.password)), false);
+      }
+      const rows = await db.select().from(creds).where(eq(creds.portalKey,key));
+      assert.equal(rows.filter(row => row.organizationId === null && !row.deletedAt).length, 1);
+      const api = await resolvePortalCreds(key);
+      assert.ok(changes.some(value => api.password === value.password));
+      assert.ok((await worker.resolvePortalCreds(key)).password === api.password);
+      assert.equal((await batchPortalCredentialKeys())(key), true);
+      assert.equal((await request(path, {}, "DELETE")).status, 200);
+      const env = key.toUpperCase();
+      process.env[env + "_USER"] = randomUUID();
+      process.env[env + "_PASSWORD"] = randomUUID();
+      try {
+        assert.equal(await checkHasPortalCredentials(key), false);
+        assert.equal((await batchPortalCredentialKeys())(key), false);
+        await assert.rejects(resolvePortalCreds(key));
+        await assert.rejects(worker.resolvePortalCreds(key));
+      } finally {
+        delete process.env[env + "_USER"];
+        delete process.env[env + "_PASSWORD"];
+      }
+      assert.ok((await getPortalCredentials(111,key))?.password === foreign.password);
+      assert.equal(await getPortalCredentials(112,key), null);
+      assert.equal((await request(path, credentials(), "PUT")).status, 200);
+      const [live] = rows.filter(row => row.organizationId === null);
+      await db.insert(creds).values({portalKey:key, usernameEnc:live.usernameEnc, passwordEnc:live.passwordEnc});
+      await assert.rejects(resolvePortalCreds(key));
+      await assert.rejects(worker.resolvePortalCreds(key));
+      assert.equal((await request(path, credentials(), "PUT")).status, 409);
+    });
+
+    await t.test("shared portal queue, repair and status polling skip organization-bound submissions", async () => {
+      const { portalUniversitiesTable: partners, portalSubmissionsTable: jobs, studentsTable, applicationsTable } = await import("@workspace/db");
+      const { claimById, claimNext, cancelStaleIneligibleQueued, claimDuePortalStatusChecks } = await import("@workspace/portal-runner");
+      const key = "qa" + randomUUID().replaceAll("-", "");
+      const [student] = await db.insert(studentsTable).values({ firstName:"TEST", lastName:key }).returning();
+      const [application] = await db.insert(applicationsTable).values({ studentId:student.id }).returning();
+      const scope = { applicationId:application.id, universityKey:key, universityName:key, adapterKey:key };
+      await db.insert(partners).values({ universityKey:key, universityName:key, adapterKey:key, isActive:false });
+      const [foreign] = await db.insert(jobs).values({ ...scope, organizationId:111, createdAt:new Date(0) }).returning();
+      assert.equal(await claimById(foreign.id,key), null);
+      assert.equal(await claimNext(key,[key]), null);
+      assert.deepEqual(await cancelStaleIneligibleQueued([key],["submitted"],60000), []);
+      const [shared] = await db.insert(jobs).values(scope).returning();
+      const rotated = await request("/portal-universities/" + key + "/credentials",
+        {username:randomUUID(), password:randomUUID()}, "PUT");
+      assert.equal(rotated.status, 200);
+      const state = async (id:number) => (await db.select().from(jobs).where(eq(jobs.id,id)))[0];
+      assert.equal((await state(foreign.id)).status, "queued");
+      assert.equal((await state(shared.id)).status, "canceled");
+      await db.update(jobs).set({status:"submitted", externalRef:key, statusCheckNextAt:new Date(0)})
+        .where(eq(jobs.universityKey,key));
+      const due = await claimDuePortalStatusChecks({workerId:key});
+      assert.ok(due.some(row => row.id === shared.id));
+      assert.ok(!due.some(row => row.id === foreign.id));
     });
 
     await t.test("expired, impersonated, reassigned or revoked sessions lose access before write", async () => {

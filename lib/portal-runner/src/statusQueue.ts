@@ -246,7 +246,7 @@ export async function releasePortalStatusChecks(input: {
      SET status_check_locked_at = NULL,
          status_check_locked_by = NULL,
          updated_at = now()
-     WHERE id = ANY($1::int[]) AND status_check_locked_by = $2`,
+     WHERE id = ANY($1::int[]) AND organization_id IS NULL AND status_check_locked_by = $2`,
     [input.submissionIds, workerId],
   );
   return result.rowCount ?? 0;
@@ -279,7 +279,7 @@ export async function claimDuePortalStatusChecks(input: {
          lower(university_key) AS university_key,
          min(status_check_next_at) AS oldest_due
        FROM portal_submissions
-       WHERE status = 'submitted'
+       WHERE status = 'submitted' AND organization_id IS NULL
          AND deleted_at IS NULL
          AND external_ref IS NOT NULL
          AND btrim(external_ref) <> ''
@@ -303,7 +303,7 @@ export async function claimDuePortalStatusChecks(input: {
          WHERE lower(submission.adapter_key) = lane.adapter_key
            AND lower(submission.university_key) = lane.university_key
            AND submission.status = 'submitted'
-           AND submission.deleted_at IS NULL
+           AND submission.deleted_at IS NULL AND submission.organization_id IS NULL
            AND submission.external_ref IS NOT NULL
            AND btrim(submission.external_ref) <> ''
            AND submission.status_check_suspended_at IS NULL
@@ -322,7 +322,7 @@ export async function claimDuePortalStatusChecks(input: {
            status_check_locked_by = $1,
            updated_at = now()
        FROM candidates
-       WHERE submission.id = candidates.id
+       WHERE submission.id = candidates.id AND submission.organization_id IS NULL
        RETURNING
          submission.id,
          submission.application_id AS "applicationId",
@@ -358,7 +358,7 @@ export async function completePortalStatusCheck(input: {
          status_check_locked_at = NULL,
          status_check_locked_by = NULL,
          updated_at = now()
-     WHERE id = $1 AND status_check_locked_by = $2`,
+     WHERE id = $1 AND organization_id IS NULL AND status_check_locked_by = $2`,
     [input.submissionId, input.workerId, input.nextCheckAt],
   );
   return (result.rowCount ?? 0) === 1;
@@ -371,7 +371,7 @@ export async function heartbeatPortalStatusCheck(input: {
   const result = await pool.query(
     `UPDATE portal_submissions
      SET status_check_locked_at = now(), updated_at = now()
-     WHERE id = $1
+     WHERE id = $1 AND organization_id IS NULL
        AND status = 'submitted'
        AND status_check_locked_by = $2`,
     [input.submissionId, input.workerId],
@@ -402,7 +402,7 @@ export async function failPortalStatusCheck(input: {
          status_check_locked_at = NULL,
          status_check_locked_by = NULL,
          updated_at = now()
-     WHERE id = $1
+     WHERE id = $1 AND organization_id IS NULL
        AND status_check_locked_by = $2
        AND status_check_attempts = $7`,
     [

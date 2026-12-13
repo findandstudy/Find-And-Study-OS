@@ -49,7 +49,9 @@ import { logAudit, requireAuth, requireRole } from "../lib/auth";
 import { ADMIN_ROLES, STAFF_ROLES } from "../lib/roles";
 import { getValidated, validate } from "../middlewares/validate";
 import { batchPortalCredentialKeys } from "../lib/portalCreds";
-import { setPortalCredentials } from "../lib/portalCredentials.js";
+import { setPortalCredentials, lockPortalCredentialScope, PortalCredentialConflict } from "../lib/portalCredentials.js";
+import { lockWriteActor, handleWriteAuthorityError } from "../lib/writeAuthority";
+import { isEncrypted } from "../lib/encryption";
 import { buildPortalTriggerStageSnapshot } from "../lib/portalTriggerStagePolicy.js";
 import { loadPortalPartnerOnboardingSnapshot } from "../lib/portalPartnerOnboarding.js";
 import {
@@ -126,6 +128,7 @@ async function resetPortalAdapterExecutionStateTx(
     .where(and(
       eq(portalSubmissionsTable.adapterKey, storageKey),
       eq(portalSubmissionsTable.status, "queued"),
+      isNull(portalSubmissionsTable.organizationId),
       isNull(portalSubmissionsTable.deletedAt),
     ))
     .returning({ id: portalSubmissionsTable.id });
@@ -136,6 +139,7 @@ async function resetPortalAdapterExecutionStateTx(
     .where(and(
       eq(portalSubmissionsTable.adapterKey, storageKey),
       eq(portalSubmissionsTable.status, "running"),
+      isNull(portalSubmissionsTable.organizationId),
       isNull(portalSubmissionsTable.deletedAt),
     ));
   const runningCount = Number(inFlight?.total ?? 0);
@@ -189,6 +193,7 @@ async function quarantinePortalPartnerRoutingWorkTx(
     .where(and(
       eq(portalSubmissionsTable.universityKey, universityKey),
       eq(portalSubmissionsTable.status, "queued"),
+      isNull(portalSubmissionsTable.organizationId),
       isNull(portalSubmissionsTable.deletedAt),
     ))
     .returning({ id: portalSubmissionsTable.id });
@@ -199,6 +204,7 @@ async function quarantinePortalPartnerRoutingWorkTx(
     .where(and(
       eq(portalSubmissionsTable.universityKey, universityKey),
       eq(portalSubmissionsTable.status, "running"),
+      isNull(portalSubmissionsTable.organizationId),
       isNull(portalSubmissionsTable.deletedAt),
     ));
   const runningCount = Number(inFlight?.total ?? 0);
@@ -327,6 +333,7 @@ router.put(
     const user = req.user!;
 
     const row = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('portal_automation_trigger_stages_v1'))`);
 
       const stages = await tx
@@ -583,12 +590,7 @@ router.get(
       onboardingSnapshot.partners.map((partner) => [partner.id, partner] as const),
     );
     const rowsWithCreds = rows.map((row) => {
-      const K = row.adapterKey.toUpperCase().replace(/-/g, "_");
-      const envHas = !!(
-        (process.env[`${K}_EMAIL`] || process.env[`${K}_USER`]) &&
-        process.env[`${K}_PASSWORD`]
-      );
-      const hasCredentials = dbCredKeys.has(row.adapterKey) || dbCredKeys.has(row.universityKey) || envHas;
+      const hasCredentials = dbCredKeys(row.universityKey, row.adapterKey);
       const crm = row.crmUniversityId != null ? crmInfo.get(row.crmUniversityId) : undefined;
       const programCount = crm?.programCount ?? 0;
       // linkStatus mirrors the reconciler: a link is "stale" when the CRM row is
@@ -688,6 +690,7 @@ router.post(
     }
 
     const row = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       const [created] = await tx
         .insert(portalUniversitiesTable)
         .values({
@@ -777,6 +780,7 @@ router.patch(
     }
 
     const updated = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       const [saved] = await tx
         .update(portalUniversitiesTable)
         .set({ autoProcess, updatedAt: new Date() })
@@ -844,6 +848,7 @@ router.patch(
     }
 
     const updated = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       const [saved] = await tx
         .update(portalUniversitiesTable)
         .set({ fanOutMode: fanOutMode ?? null, updatedAt: new Date() })
@@ -907,6 +912,7 @@ router.patch(
     }
 
     const updated = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       const [saved] = await tx
         .update(portalUniversitiesTable)
         .set({
@@ -1031,6 +1037,7 @@ router.patch(
     let updated;
     try {
       updated = await db.transaction(async (tx) => {
+        await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
         if (routingChanged) {
           safetyReset = await quarantinePortalPartnerRoutingWorkTx(
             tx,
@@ -1127,6 +1134,7 @@ router.delete(
     }
 
     await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       await tx
         .update(portalUniversitiesTable)
         .set({ deletedAt: new Date() })
@@ -1182,6 +1190,7 @@ router.post(
     }
 
     await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       if (eligibleIds.length > 0) {
         await tx
           .update(portalUniversitiesTable)
@@ -1250,6 +1259,7 @@ router.post(
     const eligibleIds = eligibleRows.map((r) => r.id);
 
     await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       if (eligibleIds.length > 0) {
         await tx
           .update(portalUniversitiesTable)
@@ -1293,6 +1303,7 @@ router.post(
     const eligibleIds = eligible.map((r) => r.id);
 
     await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       if (eligibleIds.length > 0) {
         await tx
           .update(portalUniversitiesTable)
@@ -1505,6 +1516,7 @@ router.put(
     };
 
     const row = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       const affected = await tx
         .select({ adapterKey: portalUniversitiesTable.adapterKey })
         .from(portalUniversitiesTable)
@@ -1610,6 +1622,7 @@ router.post(
     const missingProgramIds = new Set<number>();
 
     await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       for (const r of rows) {
         rowsScanned++;
         const overrides = r.programOverrides ?? {};
@@ -1686,12 +1699,7 @@ router.get(
     const successCounts = await getSuccessCounts(staticExperimentalKeys);
 
     const registry = staticMeta.map(({ key, label, family, experimental, portalUrl }) => {
-      const K = key.toUpperCase().replace(/-/g, "_");
-      const envHas = !!(
-        (process.env[`${K}_EMAIL`] || process.env[`${K}_USER`]) &&
-        process.env[`${K}_PASSWORD`]
-      );
-      const hasCredentials = dbCredKeys.has(key) || envHas;
+      const hasCredentials = dbCredKeys(key);
       const kind: "declarative" | "code" = family === "declarative" ? "declarative" : "code";
       const successCount = experimental ? (successCounts.get(key) ?? 0) : null;
       const graduated = experimental ? successCount! >= GRADUATION_THRESHOLD : null;
@@ -1760,6 +1768,7 @@ router.post(
     }
 
     const row = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       const [created] = await tx
         .insert(portalAdaptersTable)
         .values({
@@ -1833,6 +1842,7 @@ router.patch(
     if (body.isActive   !== undefined) patch.isActive   = body.isActive;
 
     const updated = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       await resetPortalAdapterExecutionStateTx(
         tx,
         row.key,
@@ -1883,6 +1893,7 @@ router.delete(
     }
 
     await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       await resetPortalAdapterExecutionStateTx(
         tx,
         row.key,
@@ -1913,10 +1924,19 @@ router.delete(
 // ===========================================================================
 
 const credentialsBodySchema = z.object({
-  username: z.string().min(1, "username required"),
-  password: z.string().min(1, "password required"),
-  extra: z.record(z.string(), z.unknown()).optional(),
-});
+  username: z.string().trim().min(1).max(512).refine(value => !isEncrypted(value)),
+  password: z.string().min(1).max(4096).refine(value => !isEncrypted(value)),
+  extra: z.record(z.string(), z.unknown()).refine(value => JSON.stringify(value).length <= 16384).optional(),
+}).strict();
+
+async function lockCredentialPartner(tx: PortalMgmtTx, id: number, key: string, adapterKey: string) {
+  await lockPortalCredentialScope(tx, null, adapterKey);
+  const [current] = await tx.select({ id: portalUniversitiesTable.id }).from(portalUniversitiesTable)
+    .where(and(eq(portalUniversitiesTable.id, id), eq(portalUniversitiesTable.universityKey, key),
+      eq(portalUniversitiesTable.adapterKey, adapterKey), isNull(portalUniversitiesTable.deletedAt)))
+    .for("update");
+  if (!current) throw new PortalCredentialConflict();
+}
 type CredentialsBodySchemas = { body: typeof credentialsBodySchema };
 
 // ---------------------------------------------------------------------------
@@ -1962,6 +1982,8 @@ router.put(
     let safetyReset;
     try {
       safetyReset = await db.transaction(async (tx) => {
+        await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+        await lockCredentialPartner(tx, uni.id, portalKey, storageKey);
         const reset = await resetPortalCredentialExecutionStateTx(tx, storageKey);
         await setPortalCredentials(null, storageKey, { username, password, extra }, tx);
         await tx.insert(auditLogsTable).values({
@@ -1975,6 +1997,10 @@ router.put(
         return reset;
       });
     } catch (error) {
+      if (error instanceof PortalCredentialConflict) {
+        res.status(409).json({ error: "PORTAL_CREDENTIAL_CONFLICT" });
+        return;
+      }
       if (error instanceof PortalCredentialsInFlightError) {
         res.status(409).json({
           error: "CREDENTIAL_CHANGE_IN_FLIGHT",
@@ -2009,24 +2035,27 @@ router.delete(
       .where(and(eq(portalUniversitiesTable.universityKey, portalKey), isNull(portalUniversitiesTable.deletedAt)))
       .limit(1);
 
-    const storageKey = uni?.adapterKey ?? portalKey;
+    if (!uni) {
+      res.status(404).json({ error: "NOT_FOUND" });
+      return;
+    }
+    const storageKey = uni.adapterKey;
 
     let mutation;
     try {
       mutation = await db.transaction(async (tx) => {
-        // Delete by adapterKey (canonical) OR universityKey (backward compat).
+        await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+        await lockCredentialPartner(tx, uni.id, portalKey, storageKey);
+        // An old alias can also be a different partner's canonical key.
+        // Never fan deletion out by name across adapters or organizations.
         const result = await tx
           .update(portalCredentialsTable)
-          .set({ deletedAt: new Date() })
-          .where(
-            and(
-              or(
-                eq(portalCredentialsTable.portalKey, storageKey),
-                eq(portalCredentialsTable.portalKey, portalKey),
-              ),
-              isNull(portalCredentialsTable.deletedAt),
-            ),
-          )
+          .set({ deletedAt: new Date(), updatedAt: new Date(), isActive: false })
+          .where(and(
+            isNull(portalCredentialsTable.organizationId),
+            eq(portalCredentialsTable.portalKey, storageKey),
+            isNull(portalCredentialsTable.deletedAt),
+          ))
           .returning({ id: portalCredentialsTable.id });
 
         if (!result.length) return { ok: false as const };
@@ -2048,6 +2077,10 @@ router.delete(
         };
       });
     } catch (error) {
+      if (error instanceof PortalCredentialConflict) {
+        res.status(409).json({ error: "PORTAL_CREDENTIAL_CONFLICT" });
+        return;
+      }
       if (error instanceof PortalCredentialsInFlightError) {
         res.status(409).json({
           error: "CREDENTIAL_CHANGE_IN_FLIGHT",
@@ -2068,4 +2101,5 @@ router.delete(
   },
 );
 
+router.use(handleWriteAuthorityError);
 export default router;

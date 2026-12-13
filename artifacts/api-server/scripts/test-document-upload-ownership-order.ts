@@ -23,12 +23,14 @@ mock.method(globalThis, "fetch", async () => { throw new Error("REAL_FETCH_FORBI
 // Expected denials contain only synthetic fixture IDs; keep test output compact.
 mock.method(console, "warn", () => {});
 
-const { db, pool, usersTable, rolesTable, studentsTable, leadsTable, agentsTable, objectOwnersTable, documentsTable, auditLogsTable, applicationsTable, applicationStageDocumentsTable, notificationRulesTable } = await import("@workspace/db");
+const { db, pool, usersTable, sessionsTable, rolesTable, studentsTable, leadsTable, agentsTable, objectOwnersTable, documentsTable, auditLogsTable, applicationsTable, applicationStageDocumentsTable, notificationRulesTable } = await import("@workspace/db");
 mock.method(pool, "connect", () => { throw new Error("REAL_DATABASE_FORBIDDEN"); });
 mock.method(pool, "query", () => { throw new Error("REAL_DATABASE_FORBIDDEN"); });
 
 const dialect = new PgDialect();
 const userId = 7001;
+let fixtureRole = "student";
+let expired = false;
 const student = { id: 8001, userId, deletedAt: null, branchId: null, assignedToId: userId, firstName: "SYNTHETIC", lastName: "FIXTURE", agentId: 9001 };
 const agent = { id: 9001, userId, parentAgentId: 9000, planTier: "full", featureOverrides: { lead_document_upload: true } };
 const lead = { id: 6001, agentId: agent.id, assignedToId: userId, convertedStudentId: null, firstName: "SYNTHETIC", lastName: "FIXTURE" };
@@ -50,11 +52,13 @@ function queryRows(table: unknown, where: unknown): unknown[] {
     assert.ok(dialect.sqlToQuery(where as Parameters<PgDialect["sqlToQuery"]>[0]).params.includes(canonicalKey));
     return owner === undefined ? [] : [{ uploadedBy: owner }];
   }
-  if (table === usersTable) return [{ id: userId, role: "admin", isActive: true, deletedAt: null, branchId: null, managingAgentId: null }];
+  if (table === sessionsTable) return [{ userId, expire: new Date(expired ? 0 : Date.now() + 60_000),
+    sess: { user: { id: userId, role: fixtureRole }, issued_at: Date.now() - 1000 } }];
+  if (table === usersTable) return [{ id: userId, role: fixtureRole, isActive: true, deletedAt: null, branchId: null, managingAgentId: null }];
   if (table === rolesTable) return [{ permissions: ["documents.view", "documents.upload"] }];
   if (table === studentsTable) return [student];
   if (table === leadsTable) return [lead];
-  if (table === agentsTable) return [agent];
+  if (table === agentsTable) return [{ ...agent, parent: agent.parentAgentId, plan: agent.planTier, flags: agent.featureOverrides }];
   if (table === notificationRulesTable) return [];
   if (table === applicationsTable) return dialect.sqlToQuery(where as any).params.includes(4001) ? [{id:4001,studentId:student.id}] : [];
   if (table === applicationStageDocumentsTable) return requestRow && dialect.sqlToQuery(where as any).params.includes(requestRow.id) ? [requestRow] : [];
@@ -123,7 +127,9 @@ async function invoke(target: "document" | "lead", role: string, userPresent = t
   const route = router.stack.find(layer => layer.route?.path === path && layer.route.methods.post)?.route;
   assert.ok(route);
   let body: any, status = 200;
+  fixtureRole = role;
   const req = {
+    cookies: { sid: "synthetic-upload-session" }, headers: {},
     user: userPresent ? { id: userId, role, isActive: true, branchId: null, effectivePermissions: ["documents.view", "documents.upload"] } : undefined,
     params: { id: String(lead.id) },
     ip: "127.0.0.1",
@@ -144,6 +150,7 @@ async function invoke(target: "document" | "lead", role: string, userPresent = t
 }
 
 beforeEach(() => {
+  expired = false;
   owner = userId + 1;
   storedBody = Buffer.from("not-a-valid-pdf");
   events = [];
@@ -246,3 +253,13 @@ for (const target of ["document", "lead"] as const) {
  });
 
 test('explicit student/application mismatches stop before object access for staff too',async()=>{owner=userId;storedBody=validBody;const response=await invoke('document','admin',true,{applicationId:4001,studentId:8002});assert.equal(response.status,409);assert.equal(response.body.code,'DOCUMENT_APPLICATION_MISMATCH');assert.equal(inserted,undefined);assert.equal(events.includes('read-bytes'),false);});
+
+test("expired upload sessions cannot register or retire document references", async () => {
+  owner = userId;
+  storedBody = validBody;
+  expired = true;
+  const { WriteAuthorityChanged } = await import("../src/lib/writeAuthority");
+  for (const role of ["student","agent","admin"]) await assert.rejects(invoke("document",role), WriteAuthorityChanged);
+  assert.equal(events.includes("insert-reference"),false);
+  assert.equal(events.includes("retire-reference"),false);
+});

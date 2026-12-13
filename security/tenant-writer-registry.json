@@ -794,10 +794,12 @@
     {
       "path": "artifacts/api-server/src/lib/portalCredentials.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Only portalMgmt invokes this transaction-only writer after revalidating settings, session and partner. Locked organization/key, no cross-scope update, serialized shared-key creation, no fallback from ambiguous or revoked records. test-privileged-writes-postgres covers rotation and isolation. No external pilot.",
+      "reviewSha256": "9ecb1c56ce4064c721154b3e67881e83e14960c4d32ce883bea291606173167b"
     },
     {
       "path": "artifacts/api-server/src/lib/portalLifecycleExecution.ts",
