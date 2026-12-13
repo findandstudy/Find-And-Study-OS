@@ -91,10 +91,13 @@ export default function AgentDashboard() {
   const [showAddStudent, setShowAddStudent] = useState(false);
   const { stages: pipelineStages } = usePipelineStages("student");
   const { season } = useSeason();
-  const { data: stats, isLoading: statsLoading } = useGetOverviewStats({ season });
+  const { data: stats, isLoading: statsLoading } = useGetOverviewStats({ season }, {
+    query: { queryKey: ["/api/stats/overview", { season }, user?.id, user?.role], enabled: !!user },
+  });
 
   const { data: growthData = [] } = useQuery<any[]>({
-    queryKey: ["/api/stats/growth", season],
+    queryKey: ["/api/stats/growth", season, user?.id, user?.role],
+    enabled: !!user,
     queryFn: () => fetch(`${BASE}/api/stats/growth?season=${encodeURIComponent(season)}`, { credentials: "include" }).then(r => r.json()),
   });
 

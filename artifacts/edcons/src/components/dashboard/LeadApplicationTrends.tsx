@@ -18,9 +18,12 @@ export function LeadApplicationTrends({ data, lang, range, labels }: { data: Gro
   const number = new Intl.NumberFormat(lang);
   const percent = new Intl.NumberFormat(lang, { style: "percent", maximumFractionDigits: 1 });
   const series = ["leads", "applications"] as const;
+  const spansYears = range === "yearly" && data.some(row => row.start.slice(0, 4) !== data[0]?.start.slice(0, 4));
   const dateFormat = new Intl.DateTimeFormat(lang, {
     timeZone: "UTC",
-    ...(range === "daily" ? { hour: "numeric" } : range === "yearly" ? { month: "short" } : { month: "short", day: "numeric" }),
+    ...(range === "daily" ? { hour: "numeric" } : range === "yearly"
+      ? { month: "short", ...(spansYears ? { year: "numeric" } : {}) }
+      : { month: "short", day: "numeric" }),
   });
   // Bucket labels are reporting-calendar times, without a browser timezone conversion.
   const bucketLabel = (start: string) => dateFormat.format(new Date(`${start}Z`));

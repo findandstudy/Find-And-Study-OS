@@ -67,19 +67,27 @@ export default function StaffDashboard() {
   const dateLoc = getLocale(lang);
   const showOfferDeadlines = user?.role !== "super_admin";
   const { season } = useSeason();
-  const { data: stats, isLoading } = useGetOverviewStats({ season });
+  const { data: stats, isLoading } = useGetOverviewStats({ season }, {
+    query: { queryKey: ["/api/stats/overview", { season }, user?.id, user?.role], enabled: !!user },
+  });
 
-  const { data: revenueMonth } = useQuery<any>({
-    queryKey: ["/api/staff-cards/me/revenue-month"],
+  const { data: revenueMonth, isLoading: revenueLoading } = useQuery<{ pendingSalaryByCurrency: Record<string, number>; potentialBonus: number } | null>({
+    queryKey: ["/api/staff-cards/me/revenue-month", user?.id, user?.role],
+    enabled: !!user,
     queryFn: async () => {
       const r = await fetch(`${BASE}/api/staff-cards/me/revenue-month`, { credentials: "include" });
       if (!r.ok) return null;
       return r.json();
     },
   });
+  const personalRevenue = revenueMonth ? {
+    ...revenueMonth.pendingSalaryByCurrency,
+    USD: (revenueMonth.pendingSalaryByCurrency?.USD ?? 0) + (revenueMonth.potentialBonus ?? 0),
+  } : null;
 
   const { data: growthData = [] } = useQuery<any[]>({
-    queryKey: ["/api/stats/growth", season],
+    queryKey: ["/api/stats/growth", season, user?.id, user?.role],
+    enabled: !!user,
     queryFn: async () => {
       const r = await fetch(`${BASE}/api/stats/growth?season=${encodeURIComponent(season)}`, { credentials: "include" });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -190,7 +198,7 @@ export default function StaffDashboard() {
             { label: t("staffDash.totalLeads"), value: stats?.totalLeads || 0, icon: Users, color: "text-blue-500", bg: "bg-blue-500/10", href: "/staff/leads" },
             { label: t("staffDash.activeApplications"), value: stats?.activeApplications || 0, icon: FileText, color: "text-purple-500", bg: "bg-purple-500/10", href: "/staff/applications" },
             { label: t("staffDash.studentsEnrolled"), value: (stats as any)?.enrolledStudents || 0, icon: GraduationCap, color: "text-green-500", bg: "bg-green-500/10", href: "/staff/students" },
-            { label: t("staffDash.revenueMonth"), value: (() => { if (!revenueMonth) return (stats as any)?.monthlyRevenueByCurrency || { USD: (stats as any)?.monthlyRevenue || 0 }; const combined: Record<string, number> = { ...((revenueMonth.pendingSalaryByCurrency as Record<string, number>) || {}) }; combined["USD"] = (combined["USD"] || 0) + (revenueMonth.potentialBonus || 0); return combined; })(), icon: DollarSign, color: "text-emerald-500", bg: "bg-emerald-500/10", isMoney: true, href: "/staff/finance" },
+            { label: t("staffDash.revenueMonth"), value: personalRevenue, icon: DollarSign, color: "text-emerald-500", bg: "bg-emerald-500/10", isMoney: true, href: "/staff/finance" },
           ].map((stat: any, i) => (
             <Link key={i} href={stat.href}>
               <Card className="p-6 border-none shadow-lg shadow-black/5 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/10 transition-all duration-300 cursor-pointer">
@@ -200,10 +208,11 @@ export default function StaffDashboard() {
                     {stat.isMoney ? (
                       <div className="space-y-0.5">
                         {(() => {
+                          if (stat.value === null) return <h3 className="text-2xl font-display font-bold text-foreground leading-tight">{revenueLoading ? "…" : "—"}</h3>;
                           const entries = Object.entries(stat.value as Record<string, number>).filter(([, v]) => v !== 0);
                           if (entries.length === 0) entries.push(["USD", 0]);
                           return entries.map(([cur, v]) => (
-                            <h3 key={cur} className="text-2xl font-display font-bold text-foreground leading-tight">{isLoading ? "..." : formatMoney(v as number, cur)}</h3>
+                            <h3 key={cur} className="text-2xl font-display font-bold text-foreground leading-tight">{formatMoney(v, cur)}</h3>
                           ));
                         })()}
                       </div>

@@ -23,6 +23,7 @@ import { isAgentSourcedAndBlockedForStaff } from "../lib/rbac/agentSourceScope";
 import { getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission } from "../lib/permissions";
 import { cascadeApplicationAssignment } from "../lib/leadAssignment";
 import { getVisibleBranchIds, resolveCreateBranchId, isInBranchScope } from "../lib/branchScope";
+import { applicationAssignedTo, applicationInStaffBranchScope, GLOBAL_APPLICATION_STAFF_ROLES } from "../lib/recordReadScope";
 import { or as orFn } from "drizzle-orm";
 import { getCommissionFinanceStatus, getServiceFeeFinanceStatus, shouldAutoCancelSiblings, getCancelledStageKey } from "../lib/stageFinance";
 import { resolveAgentCommission } from "../lib/agentCommission";
@@ -115,19 +116,6 @@ function addApplicationDateRangeCondition(conditions: any[], range?: string): vo
   }
 }
 
-// Some applications created through the student/public flow predate direct
-// application ownership. Preserve an explicit application assignment when it
-// exists; otherwise inherit the linked student's assignment for visibility.
-function applicationAssignedTo(userId: number) {
-  return orFn(
-    eq(applicationsTable.assignedToId, userId),
-    and(
-      isNull(applicationsTable.assignedToId),
-      eq(studentsTable.assignedToId, userId),
-    ),
-  )!;
-}
-
 function applicationIsAssigned() {
   return orFn(
     isNotNull(applicationsTable.assignedToId),
@@ -145,7 +133,6 @@ function applicationIsUnassigned() {
   )!;
 }
 
-const GLOBAL_APPLICATION_STAFF_ROLES = new Set(["super_admin", "admin"]);
 /**
  * Commission values are a privileged financial projection. Agent staff use
  * their explicit portal switch; every other caller must have the canonical
@@ -161,48 +148,6 @@ async function canViewApplicationCommission(user: SessionUser): Promise<boolean>
   return userHasPermission(user, "applications.view_commission");
 }
 
-
-/**
- * Application read scope for branch-bound staff.
- *
- * Legacy rows are intentionally fail-open when they have no branch, or when
- * their branch has no active staff (the transitional "Genel Şube" pool).
- * Conflicting legacy application.branch_id values do not hide a record when
- * the linked student or either effective assignee belongs to the caller's
- * branch. This keeps historical applications such as #1977 visible while new
- * records continue to inherit a real branch at creation time.
- */
-function applicationInStaffBranchScope(visibleBranchIds: number[]) {
-  const branchIds = visibleBranchIds.length > 0 ? visibleBranchIds : [-1];
-  return orFn(
-    isNull(applicationsTable.branchId),
-    inArray(applicationsTable.branchId, branchIds),
-    sql`EXISTS (
-      SELECT 1 FROM users application_assignee
-      WHERE application_assignee.id = ${applicationsTable.assignedToId}
-        AND application_assignee.branch_id IN (${sql.join(branchIds.map(id => sql`${id}`), sql`, `)})
-    )`,
-    sql`EXISTS (
-      SELECT 1 FROM students scoped_student
-      LEFT JOIN users student_assignee ON student_assignee.id = scoped_student.assigned_to_id
-      WHERE scoped_student.id = ${applicationsTable.studentId}
-        AND (
-          scoped_student.branch_id IN (${sql.join(branchIds.map(id => sql`${id}`), sql`, `)})
-          OR student_assignee.branch_id IN (${sql.join(branchIds.map(id => sql`${id}`), sql`, `)})
-        )
-    )`,
-    sql`(
-      ${applicationsTable.branchId} IS NOT NULL
-      AND NOT EXISTS (
-        SELECT 1 FROM users branch_staff
-        WHERE branch_staff.branch_id = ${applicationsTable.branchId}
-          AND branch_staff.deleted_at IS NULL
-          AND branch_staff.is_active = true
-          AND branch_staff.role IN ('staff', 'consultant', 'manager', 'admin', 'editor', 'accountant')
-      )
-    )`,
-  )!;
-}
 
 async function isStageFileUploadMandatory(stageKey: string): Promise<boolean> {
   const [row] = await db.select({ isFileUploadMandatory: pipelineStagesTable.isFileUploadMandatory })

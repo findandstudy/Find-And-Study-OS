@@ -44,6 +44,19 @@ test("hour, day and month labels follow the selected period", () => {
   }
 });
 
+test("a season spanning calendar years labels each month with its year", () => {
+  const markup = renderToStaticMarkup(<LeadApplicationTrends
+    data={[
+      { start: "2025-12-01T00:00:00", leads: 1, applications: 1 },
+      { start: january, leads: 2, applications: 1 },
+    ]}
+    lang="en" range="yearly" labels={labels}
+  />);
+  assert.match(markup, /Dec 2025: Leads 1, Applications 1/);
+  assert.match(markup, /Jan 2026: Leads 2, Applications 1/);
+  assert.match(markup, />5<\/text>/);
+});
+
 test("all 23 locales render translated trend labels and localized months and numbers", () => {
   for (const lang of SUPPORTED_LANGUAGES) {
     const pack = JSON.parse(readFileSync(new URL("../src/lib/i18n/translations/" + lang + ".json", import.meta.url), "utf8"));

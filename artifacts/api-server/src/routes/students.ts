@@ -8,12 +8,13 @@ import { eq, ilike, or, sql, and, lt, lte, gte, desc, asc, inArray, isNotNull, i
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { STAFF_ROLES, ADMIN_ROLES, AGENT_ROLES, isAgentRole } from "../lib/roles";
 import { getAgentVisibleIds, getAgentRecord } from "../lib/agentVisibility";
-import { getAssignmentVisibility, getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission } from "../lib/permissions";
+import { getAssignmentVisibility, getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission, type AssignmentVisibility } from "../lib/permissions";
 import { cascadeStudentAssignment } from "../lib/leadAssignment";
 import { detachOpenStudentApplications } from "../lib/studentAgencyUnlink";
 import { resolveAgentCommission } from "../lib/agentCommission";
 import { getAgencyMemberAgentIds, resolveAgencyPlatformAssignee } from "../lib/agencyStaff";
 import { getVisibleBranchIds, isInBranchScope, resolveCreateBranchId, visibleRecordBranches } from "../lib/branchScope";
+import { staffStudentReadScope } from "../lib/recordReadScope";
 import { assertCanAccessStudent } from "../lib/studentAccess";
 import { readVerifiedStudentSat } from "@workspace/portal-runner/admission/applicationEligibilityRepository";
 import { exportStudents } from "../lib/crmExcelExport";
@@ -519,7 +520,7 @@ export async function listStudents(req: Request, res: Response, exportIds?: numb
   const scopeResolveStartedAt = process.hrtime.bigint();
   let agentVisibleIds: number[] | null = null;
   let permissionKeys: string[] | null = null;
-  let assignmentVisibility: string | null = null;
+  let assignmentVisibility: AssignmentVisibility | null = null;
   let agencyAgentIds: number[] = [];
   let visibleBranchIds: number[] | null = null;
 
@@ -543,16 +544,8 @@ export async function listStudents(req: Request, res: Response, exportIds?: numb
     assignmentVisibility = getAssignmentVisibility(perms);
     if (assignmentVisibility !== "all") {
       agencyAgentIds = await getAgencyMemberAgentIds(user.id);
-      const orParts: any[] = assignmentVisibility === "assigned"
-        ? [isNotNull(studentsTable.assignedToId)]
-        : [eq(studentsTable.assignedToId, user.id)];
-      if (assignmentVisibility === "own_or_unassigned") {
-        orParts.push(isNull(studentsTable.assignedToId));
-      }
-      if (agencyAgentIds.length > 0) {
-        orParts.push(inArray(studentsTable.agentId, agencyAgentIds));
-      }
-      conditions.push(or(...orParts)!);
+      const staffScope = staffStudentReadScope(user.id, assignmentVisibility, agencyAgentIds);
+      if (staffScope) conditions.push(staffScope);
     }
   }
   // Branch scoping (super_admin: null = all). Applies to staff AND agents.

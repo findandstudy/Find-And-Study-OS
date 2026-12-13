@@ -14,6 +14,7 @@ import { isAgentSourcedAndBlockedForStaff } from "../lib/rbac/agentSourceScope";
 import { assertCanAccessStudent } from "../lib/studentAccess";
 import { getAssignmentVisibility, getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission } from "../lib/permissions";
 import { getVisibleBranchIds, resolveCreateBranchId, isInBranchScope, visibleRecordBranches } from "../lib/branchScope";
+import { staffLeadReadScope } from "../lib/recordReadScope";
 import { normalizeAndValidateNames, normalizePhoneField, toLatinUpper } from "../lib/textNormalize";
 import { dispatchNotification } from "../lib/notificationDispatcher";
 import { inferOriginFromUser, inferOriginFromAgentId, directOrigin, type OriginMeta } from "../lib/originHelper";
@@ -387,13 +388,6 @@ export async function listLeads(req: Request, res: Response, exportIds?: number[
     : null;
   let agentVisibleIds: number[] | null = null;
 
-  // KURAL 1: non-admin staff cannot see agent-sourced leads
-  // unless they have records.view_others (Task #494)
-  if (staffPerms) {
-    if (!staffPerms.has("records.view_others")) {
-      conditions.push(isNull(leadsTable.agentId));
-    }
-  }
   if (isAgentRole(user.role)) {
     agentVisibleIds = await getAgentVisibleIds(user.id, user.role);
     if (agentVisibleIds.length === 0) {
@@ -414,19 +408,8 @@ export async function listLeads(req: Request, res: Response, exportIds?: number[
   const staffAssignmentVisibility = staffPerms
     ? getAssignmentVisibility(staffPerms)
     : null;
-  if (staffPerms && staffAssignmentVisibility !== "all") {
-    // Non-admin staff: visibility is driven by the records.* permission keys.
-    // They always see their own records; records.view_unassigned adds the
-    // unassigned pool; records.view_others adds records assigned to teammates.
-    // Origin (direct vs agent vs sub_agent) is intentionally NOT a filter here.
-    const orParts: any[] = staffAssignmentVisibility === "assigned"
-      ? [isNotNull(leadsTable.assignedToId)]
-      : [eq(leadsTable.assignedToId, user.id)];
-    if (staffAssignmentVisibility === "own_or_unassigned") {
-      orParts.push(isNull(leadsTable.assignedToId));
-    }
-    conditions.push(or(...orParts)!);
-  }
+  const staffScope = staffLeadReadScope(user.id, staffPerms);
+  if (staffScope) conditions.push(staffScope);
   recordRequestSpan("scopeResolve", Number(process.hrtime.bigint() - scopeResolveStartedAt) / 1_000_000);
   const facetScope = {
     userId: user.id,

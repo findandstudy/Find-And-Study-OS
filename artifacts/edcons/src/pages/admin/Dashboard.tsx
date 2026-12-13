@@ -365,14 +365,17 @@ export default function AdminDashboard() {
   const [followUpFilter, setFollowUpFilter] = useState<string>("all");
   const [trendRange, setTrendRange] = useState<GrowthRange>("monthly");
   const [trendStaff, setTrendStaff] = useState("all");
-  const [trendDate, setTrendDate] = useState("");
-  const selectedTrendDate = trendRange !== "yearly" && trendDate.startsWith(`${season}-`) ? trendDate : "";
+  const [trendDate, setTrendDate] = useState<{ season: string; value: string } | null>(null);
+  const selectedTrendDate = trendRange !== "yearly" && trendDate?.season === season ? trendDate.value : "";
   const trendStaffId = isAdmin && trendStaff !== "all" ? trendStaff : "";
 
-  const { data: stats, isLoading } = useGetOverviewStats({ season });
+  const { data: stats, isLoading } = useGetOverviewStats({ season }, {
+    query: { queryKey: ["/api/stats/overview", { season }, user?.id, user?.role], enabled: !!user },
+  });
 
   const growthQuery = useQuery<GrowthTrend>({
-    queryKey: ["/api/stats/growth/trends", season, trendRange, trendStaffId, selectedTrendDate],
+    queryKey: ["/api/stats/growth/trends", season, trendRange, trendStaffId, selectedTrendDate, user?.id, user?.role],
+    enabled: !!user,
     queryFn: () => {
       const params = new URLSearchParams({ season, range: trendRange });
       if (trendStaffId) params.set("staffId", trendStaffId);
@@ -426,11 +429,12 @@ export default function AdminDashboard() {
   const contractAgents: any[] = toArray(contractAgentsQuery.data);
 
   const s: any = stats || {};
+  const revenue = s.monthlyRevenueByCurrency ?? (typeof s.monthlyRevenue === "number" ? { USD: s.monthlyRevenue } : null);
   const statCards = [
     { label: t("adminDash.totalLeads"), value: s.totalLeads || 0, icon: Users, color: "text-blue-500", bg: "bg-blue-500/10", href: "/staff/leads" },
     { label: t("adminDash.activeApplications"), value: s.activeApplications || 0, icon: FileText, color: "text-purple-500", bg: "bg-purple-500/10", href: "/staff/applications" },
     { label: t("adminDash.studentsEnrolled"), value: s.enrolledStudents || 0, icon: GraduationCap, color: "text-green-500", bg: "bg-green-500/10", href: "/staff/students" },
-    { label: t("adminDash.revenueMonth"), value: s.monthlyRevenueByCurrency || { USD: s.monthlyRevenue || 0 }, icon: DollarSign, color: "text-amber-500", bg: "bg-amber-500/10", isMoney: true, href: "/staff/finance" },
+    ...(revenue ? [{ label: t("adminDash.revenueMonth"), value: revenue, icon: DollarSign, color: "text-amber-500", bg: "bg-amber-500/10", isMoney: true, href: "/staff/finance" }] : []),
   ];
 
   const RANGE_LABELS: Record<ActivityRange, string> = {
@@ -454,7 +458,7 @@ export default function AdminDashboard() {
       </AdminPageHeader>
 
       {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className={`grid grid-cols-1 gap-6 sm:grid-cols-2 ${revenue ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
         {statCards.map((sc: any, i) => (
           <Link key={i} href={sc.href}>
             <Card className="p-6 border-none shadow-lg shadow-black/5 hover:-translate-y-1 transition-transform duration-300 group cursor-pointer">
@@ -721,11 +725,11 @@ export default function AdminDashboard() {
                 type="date"
                 className="h-7 w-36 rounded-lg text-xs"
                 aria-label={t("common.date")}
-                min={`${season}-01-01`}
-                max={`${season}-12-31`}
+                min="1000-01-01"
+                max="9999-12-31"
                 value={selectedTrendDate || growth?.date || ""}
                 onChange={event => {
-                  if (event.currentTarget.validity.valid) setTrendDate(event.currentTarget.value);
+                  if (event.currentTarget.validity.valid) setTrendDate({ season, value: event.currentTarget.value });
                 }}
               />
             )}
