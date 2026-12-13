@@ -1,3 +1,4 @@
+import { contractStaff } from "../lib/sensitiveRecordAccess";
 import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import express, { Router, type IRouter, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
@@ -78,11 +79,11 @@ async function handleUnsignedPreview(req: Request, res: Response): Promise<void>
   }
 }
 
-router.post("/contract-templates/:id/unsigned-preview", requireAuth, requireRole("admin", "super_admin"), requirePermission("contract_templates.view"), unsignedPreviewLimiter, handleUnsignedPreview);
-router.get("/contract-templates/:id/unsigned-preview.html", requireAuth, requireRole("admin", "super_admin"), requirePermission("contract_templates.view"), unsignedPreviewLimiter, handleUnsignedPreview);
-router.get("/contract-templates/:id/unsigned-preview.pdf", requireAuth, requireRole("admin", "super_admin"), requirePermission("contract_templates.view"), unsignedPreviewLimiter, handleUnsignedPreview);
+router.post("/contract-templates/:id/unsigned-preview", requireAuth, contractStaff, requireRole("admin", "super_admin"), requirePermission("contract_templates.view"), unsignedPreviewLimiter, handleUnsignedPreview);
+router.get("/contract-templates/:id/unsigned-preview.html", requireAuth, contractStaff, requireRole("admin", "super_admin"), requirePermission("contract_templates.view"), unsignedPreviewLimiter, handleUnsignedPreview);
+router.get("/contract-templates/:id/unsigned-preview.pdf", requireAuth, contractStaff, requireRole("admin", "super_admin"), requirePermission("contract_templates.view"), unsignedPreviewLimiter, handleUnsignedPreview);
 
-router.get("/contract-templates", requireAuth, requirePermission("contract_templates.view"), async (req, res): Promise<void> => {
+router.get("/contract-templates", requireAuth, contractStaff, requirePermission("contract_templates.view"), async (req, res): Promise<void> => {
   try {
     const filters: any[] = [isNull(contractTemplatesTable.deletedAt)];
     const language = (req.query.language as string) || null;
@@ -109,7 +110,7 @@ router.get("/contract-templates", requireAuth, requirePermission("contract_templ
 
 // Render a template against an arbitrary intake payload — used by admins to
 // preview the final HTML before sending or saving template edits.
-router.post("/contract-templates/:id/preview", requireAuth, requirePermission("contract_templates.view"), async (req, res): Promise<void> => {
+router.post("/contract-templates/:id/preview", requireAuth, contractStaff, requirePermission("contract_templates.view"), async (req, res): Promise<void> => {
   try {
     const id = parseInt(String(req.params.id), 10);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -139,7 +140,7 @@ router.post("/contract-templates/:id/preview", requireAuth, requirePermission("c
   }
 });
 
-router.get("/contract-templates/:id", requireAuth, requirePermission("contract_templates.view"), async (req, res): Promise<void> => {
+router.get("/contract-templates/:id", requireAuth, contractStaff, requirePermission("contract_templates.view"), async (req, res): Promise<void> => {
   try {
     const id = parseInt(String(req.params.id), 10);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -153,7 +154,7 @@ router.get("/contract-templates/:id", requireAuth, requirePermission("contract_t
   }
 });
 
-router.post("/contract-templates", requireAuth, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
+router.post("/contract-templates", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
     const { name, title, language, entityType, version, bodyHtml, intakeSchema, isActive, signingPageConfig, brandProfileId } = req.body || {};
     if (!name || typeof name !== "string") { res.status(400).json({ error: "name is required" }); return; }
@@ -199,7 +200,7 @@ router.post("/contract-templates", requireAuth, requirePermission("contract_temp
   }
 });
 
-router.patch("/contract-templates/:id", requireAuth, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
+router.patch("/contract-templates/:id", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
     const id = parseInt(String(req.params.id), 10);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -264,7 +265,7 @@ router.patch("/contract-templates/:id", requireAuth, requirePermission("contract
   }
 });
 
-router.post("/contract-templates/:id/submit-review", requireAuth, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
+router.post("/contract-templates/:id/submit-review", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
     const id = Number(req.params.id);
     const [row] = await db.transaction(async tx => {
@@ -282,7 +283,7 @@ router.post("/contract-templates/:id/submit-review", requireAuth, requirePermiss
   }
 });
 
-router.post("/contract-templates/:id/publish", requireAuth, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
+router.post("/contract-templates/:id/publish", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
     const id = Number(req.params.id);
     const userId = (req as any).user?.id ?? null;
@@ -315,7 +316,7 @@ router.post("/contract-templates/:id/publish", requireAuth, requirePermission("c
   }
 });
 
-router.post("/contract-templates/:id/new-version", requireAuth, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
+router.post("/contract-templates/:id/new-version", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
     const id = Number(req.params.id);
     const [source] = await db.select().from(contractTemplatesTable).where(and(eq(contractTemplatesTable.id, id), isNull(contractTemplatesTable.deletedAt)));
@@ -346,7 +347,7 @@ router.post("/contract-templates/:id/new-version", requireAuth, requirePermissio
   }
 });
 
-router.delete("/contract-templates/:id", requireAuth, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
+router.delete("/contract-templates/:id", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
     const id = parseInt(String(req.params.id), 10);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }

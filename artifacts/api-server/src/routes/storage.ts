@@ -501,7 +501,7 @@ router.get("/storage/public-objects/*filePath", requireAuth, async (req: Request
     }
 
     const allowed = await canAccessGenericObject(
-      { id: req.user!.id, role: (req.user as { role?: string }).role ?? "" },
+      { ...req.user!, indirect: !!(req.apiTokenAuth || req.impersonatedSession) },
       objectKey,
     );
     if (!allowed) {
@@ -510,7 +510,7 @@ router.get("/storage/public-objects/*filePath", requireAuth, async (req: Request
     }
 
     const objectFile = await objectStorageService.getObjectEntityFile(`/objects/${objectKey}`);
-    await objectStorageService.streamObjectToResponse(req, res, objectFile);
+    await objectStorageService.streamObjectToResponse(req, res, objectFile, { cacheControl: "private, no-store" });
   } catch (error) {
     console.error("Error serving legacy object URL:", error);
     if (error instanceof ObjectNotFoundError) {
@@ -611,7 +611,7 @@ router.get("/storage/objects/*path", requireAuth, async (req: Request, res: Resp
     const isBrandingAsset = wildcardPath.startsWith("branding/") || wildcardPath.startsWith("logo/");
     if (!isBrandingAsset) {
       const allowed = await canAccessGenericObject(
-        { id: req.user!.id, role: (req.user as { role?: string }).role ?? "" },
+        { ...req.user!, indirect: !!(req.apiTokenAuth || req.impersonatedSession) },
         wildcardPath,
       );
       if (!allowed) {
@@ -628,7 +628,7 @@ router.get("/storage/objects/*path", requireAuth, async (req: Request, res: Resp
       res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(downloadName)}"`);
     }
 
-    await objectStorageService.streamObjectToResponse(req, res, objectFile);
+    await objectStorageService.streamObjectToResponse(req, res, objectFile, { cacheControl: "private, no-store" });
   } catch (error) {
     console.error("Error serving object:", error);
     if (error instanceof ObjectNotFoundError) {

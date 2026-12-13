@@ -7,6 +7,7 @@ import {
 import { authorizeInstitutionRouteMutation } from "../lib/institutionAdmissionsAuthorizationRuntime";
 import {
   assertCapability,
+  membershipRequestScopes,
   assertAnyCapability,
   assertInstitutionDataScope,
   assertDecisionCanCreateOffer,
@@ -73,7 +74,7 @@ function institutionPortalGate(req: Request, res: Response, next: NextFunction):
     res.status(403).json({ error: "Institution portal access required", code: "INSTITUTION_PORTAL_REQUIRED" });
     return;
   }
-  if (req.apiTokenAuth) {
+  if (req.apiTokenAuth || req.impersonatedSession) {
     res.status(403).json({ error: "Interactive institution session required", code: "INSTITUTION_SESSION_REQUIRED" });
     return;
   }
@@ -89,7 +90,7 @@ router.use("/institution", requireAuth, institutionPortalGate);
 function statusForError(error: unknown): number {
   const code = error instanceof Error ? error.message : "institution_request_failed";
   if (!/^institution_[a-z0-9_]{2,96}$/.test(code)) return 500;
-  if (code.includes("unavailable") || code.includes("denied") || code.includes("conflict")) return 403;
+  if (code.includes("unavailable") || code.includes("denied") || code.includes("conflict") || code.endsWith("_ambiguous")) return 403;
   if (code.includes("assurance_required")) return 503;
   if (code.endsWith("_invalid") || code.includes("requires_") || code.endsWith("_required") || code.includes("_not_")) return 400;
   return 500;
@@ -171,7 +172,8 @@ router.get("/institution/home", async (req, res) => {
   try {
     const result = await withInstitutionContext(req.user!.id, async (client, context) => {
       const scope = institutionScopeSql(context, 1);
-      if (!hasInstitutionDataScope(context.dataScopes, "analytics.aggregate")) {
+      if (!context.capabilities.has("institution.analytics.read") ||
+          !hasInstitutionDataScope(context.dataScopes, "analytics.aggregate")) {
         return {
           context: toPublicInstitutionContext(context),
           applicationCounts: [],
@@ -189,7 +191,8 @@ router.get("/institution/home", async (req, res) => {
           AND lifecycle_state NOT IN ('ENROLLED','CLOSED')
           AND COALESCE(decision_due_at, review_due_at) < now()`, scope.values),
         client.query(`SELECT count(*)::integer AS count FROM institution_decisions
-          WHERE state = 'SUBMITTED'`),
+          WHERE state = 'SUBMITTED' AND application_case_id IN
+          (SELECT id FROM institution_application_cases WHERE ${scope.sql})`, scope.values),
       ]);
       return {
         context: toPublicInstitutionContext(context),
@@ -796,14 +799,24 @@ router.get("/institution/programs-intakes", async (req, res) => {
       assertCapability(context.capabilities,"institution.catalog.manage");
       assertInstitutionDataScope(context.dataScopes, "catalog.programs");
       const [rows, requests] = await Promise.all([
-        client.query(`SELECT id,name,degree,field,language,duration,intakes,quota,is_active
-        FROM programs WHERE university_id=$1
+        client.query(`SELECT id,name,degree,field,language,duration,
+          CASE WHEN cardinality($3::text[])=0 THEN intakes
+            ELSE array_to_string(ARRAY(SELECT btrim(k) FROM regexp_split_to_table(intakes, '[,;]') AS k
+              WHERE btrim(k)=ANY($3::text[])), ', ') END AS intakes,quota,is_active
+          FROM programs WHERE university_id=$1
           AND (cardinality($2::integer[])=0 OR id=ANY($2::integer[]))
-        ORDER BY name LIMIT 1000`, [context.institutionId,context.programScopeIds]),
-        client.query(`SELECT id,aggregate_id,payload,occurred_at
-          FROM institution_admission_events
-          WHERE aggregate_type='CATALOG_CHANGE_REQUEST'
-          ORDER BY occurred_at DESC LIMIT 100`),
+          AND (cardinality($3::text[])=0 OR EXISTS
+            (SELECT 1 FROM regexp_split_to_table(intakes, '[,;]') AS k WHERE btrim(k)=ANY($3::text[])))
+          ORDER BY name LIMIT 1000`, [context.institutionId,context.programScopeIds,context.intakeScopes]),
+        // A catalog change affects the complete program, across intakes.
+        client.query(`SELECT e.id,e.aggregate_id,e.payload,e.occurred_at
+          FROM institution_admission_events e JOIN programs p ON e.payload->>'programId'=p.id::text
+          WHERE e.aggregate_type='CATALOG_CHANGE_REQUEST' AND p.university_id=$1
+            AND e.tenant_id=$2 AND e.relationship_id=$3
+            AND (cardinality($4::integer[])=0 OR p.id=ANY($4::integer[]))
+            AND cardinality($5::text[])=0
+          ORDER BY e.occurred_at DESC LIMIT 100`,
+          [context.institutionId,context.tenantId,context.relationshipId,context.programScopeIds,context.intakeScopes]),
       ]);
       return { data: rows.rows, changeRequests: requests.rows };
     });
@@ -822,6 +835,7 @@ router.post("/institution/programs-intakes/:id/change-requests", async (req,res)
       assertCapability(context.capabilities,"institution.catalog.manage");
       assertInstitutionDataScope(context.dataScopes, "catalog.programs");
       if(context.programScopeIds.length&&!context.programScopeIds.includes(id)) throw new Error("institution_program_scope_denied");
+      if(context.intakeScopes.length) throw new Error("institution_intake_scope_denied");
       const program=await client.query(`SELECT id,name,intakes,quota,is_active FROM programs
         WHERE id=$1 AND university_id=$2`,[id,context.institutionId]);
       if(program.rowCount!==1) throw new Error("institution_program_unavailable");
@@ -851,7 +865,9 @@ router.get("/institution/requirements", async (req, res) => {
         LEFT JOIN institution_requirements r ON r.requirement_set_id=s.id AND r.tenant_id=s.tenant_id
         WHERE (cardinality($1::integer[])=0 OR s.program_id=ANY($1::integer[]))
           AND (cardinality($2::text[])=0 OR s.intake_key=ANY($2::text[]))
-        GROUP BY s.id,p.name ORDER BY s.created_at DESC LIMIT 300`, [context.programScopeIds,context.intakeScopes]);
+          AND s.tenant_id=$3 AND s.relationship_id=$4 AND p.university_id=$5
+        GROUP BY s.id,p.name ORDER BY s.created_at DESC LIMIT 300`,
+        [context.programScopeIds,context.intakeScopes,context.tenantId,context.relationshipId,context.institutionId]);
       return rows.rows;
     });
     res.json({ data });
@@ -909,7 +925,13 @@ router.post("/institution/requirements/:id/submit", async (req,res) => {
       assertCapability(context.capabilities,"institution.requirements.manage");
       assertInstitutionDataScope(context.dataScopes, "catalog.requirements");
       const updated=await client.query(`UPDATE institution_requirement_sets SET state='IN_REVIEW'
-        WHERE id=$1 AND state='DRAFT' AND created_by_membership_id=$2 RETURNING id,state,version_number`,[id,context.membershipId]);
+        WHERE id=$1 AND state='DRAFT' AND created_by_membership_id=$2
+          AND tenant_id=$3 AND relationship_id=$4
+          AND (cardinality($5::integer[])=0 OR program_id=ANY($5::integer[]))
+          AND (cardinality($6::text[])=0 OR intake_key=ANY($6::text[]))
+          AND program_id IN (SELECT id FROM programs WHERE university_id=$7)
+        RETURNING id,state,version_number`,
+        [id,context.membershipId,context.tenantId,context.relationshipId,context.programScopeIds,context.intakeScopes,context.institutionId]);
       if(updated.rowCount!==1) throw new Error("institution_requirement_set_unavailable");
       return updated.rows[0];
     });
@@ -926,7 +948,12 @@ router.post("/institution/requirements/:id/publish", async (req,res) => {
     const result=await withInstitutionContext(req.user!.id,async(client,context)=>{
       assertCapability(context.capabilities,"institution.requirements.manage");
       assertInstitutionDataScope(context.dataScopes, "catalog.requirements");
-      const current=await client.query(`SELECT * FROM institution_requirement_sets WHERE id=$1 FOR UPDATE`,[id]);
+      const current=await client.query(`SELECT * FROM institution_requirement_sets
+        WHERE id=$1 AND tenant_id=$2 AND relationship_id=$3
+          AND (cardinality($4::integer[])=0 OR program_id=ANY($4::integer[]))
+          AND (cardinality($5::text[])=0 OR intake_key=ANY($5::text[]))
+          AND program_id IN (SELECT id FROM programs WHERE university_id=$6)
+        FOR UPDATE`,[id,context.tenantId,context.relationshipId,context.programScopeIds,context.intakeScopes,context.institutionId]);
       if(current.rowCount!==1||current.rows[0].state!=="IN_REVIEW") throw new Error("institution_requirement_set_unavailable");
       assertIndependentChecker(current.rows[0].created_by_membership_id,context.membershipId);
       const authorization=await authorizeInstitutionRouteMutation({
@@ -1009,7 +1036,8 @@ router.get("/institution/analytics",async(req,res)=>{
           count(*) FILTER(WHERE lifecycle_state NOT IN('ENROLLED','CLOSED'))::integer AS open
           FROM institution_application_cases WHERE ${scope.sql}`,scope.values),
         client.query(`SELECT decision_type,state,count(*)::integer AS count FROM institution_decisions
-          GROUP BY decision_type,state ORDER BY decision_type,state`),
+          WHERE application_case_id IN (SELECT id FROM institution_application_cases WHERE ${scope.sql})
+          GROUP BY decision_type,state ORDER BY decision_type,state`,scope.values),
         client.query(`SELECT intake_key,count(*)::integer AS count FROM institution_application_cases
           WHERE ${scope.sql} GROUP BY intake_key ORDER BY count DESC NULLS LAST LIMIT 20`,scope.values),
       ]);
@@ -1027,7 +1055,10 @@ router.get("/institution/team",async(req,res)=>{
       const rows=await client.query(`SELECT m.id,m.legacy_user_id,m.role_key,m.program_scope_ids,m.intake_scopes,
         m.status,m.valid_from,m.valid_until,m.version,u.first_name,u.last_name,u.email
         FROM institution_memberships m JOIN users u ON u.id=m.legacy_user_id
-        ORDER BY m.status,m.role_key,u.id`);
+        WHERE m.tenant_id=$1 AND m.relationship_id=$2
+          AND (cardinality($3::integer[])=0 OR (cardinality(m.program_scope_ids)>0 AND m.program_scope_ids <@ $3::integer[]))
+          AND (cardinality($4::text[])=0 OR (cardinality(m.intake_scopes)>0 AND m.intake_scopes <@ $4::text[]))
+        ORDER BY m.status,m.role_key,u.id`,[context.tenantId,context.relationshipId,context.programScopeIds,context.intakeScopes]);
       return rows.rows;
     });
     res.json({data});
@@ -1039,15 +1070,23 @@ router.post("/institution/team/memberships",async(req,res)=>{
     const userId=asPositiveInt(req.body?.userId);
     const roleKey=asText(req.body?.roleKey,64).toUpperCase();
     if(!isInstitutionRoleKey(roleKey)) throw new Error("institution_role_invalid");
-    const programScopeIds=Array.isArray(req.body?.programScopeIds)?[...new Set(req.body.programScopeIds.map(asPositiveInt))].slice(0,500):[];
-    const intakeScopes=Array.isArray(req.body?.intakeScopes)?[...new Set(req.body.intakeScopes.map((v:unknown)=>asText(v,120)))].slice(0,100):[];
+    if(userId===req.user!.id) throw new Error("institution_self_membership_denied");
     const result=await withInstitutionContext(req.user!.id,async(client,context)=>{
       assertCapability(context.capabilities,"institution.team.request");
       assertInstitutionDataScope(context.dataScopes, "relationship.membership");
+      const {programScopeIds,intakeScopes}=membershipRequestScopes(context,req.body?.programScopeIds,req.body?.intakeScopes);
+      if(programScopeIds.length) {
+        const programs=await client.query("SELECT id FROM programs WHERE university_id=$1 AND id=ANY($2::integer[])",
+          [context.institutionId,programScopeIds]);
+        if(programs.rowCount!==programScopeIds.length) throw new Error("institution_program_scope_denied");
+      }
       const authority=await client.query(`SELECT p.id AS principal_id,rpv.id AS package_id
-        FROM principals p CROSS JOIN role_definitions rd JOIN role_package_versions rpv ON rpv.role_definition_id=rd.id
-        WHERE p.legacy_user_id=$1 AND p.principal_type='HUMAN' AND p.status='ACTIVE'
-          AND rd.key=$2 AND rd.status='ACTIVE' AND rpv.status='ACTIVE'
+        FROM principals p JOIN users u ON u.id=p.legacy_user_id
+        CROSS JOIN role_definitions rd JOIN role_package_versions rpv ON rpv.role_definition_id=rd.id
+        WHERE p.legacy_user_id=$1 AND p.principal_type='HUMAN' AND p.status='ACTIVE' AND p.risk_state='NORMAL'
+          AND u.role='institution_user' AND u.is_active AND u.email_verified AND u.deleted_at IS NULL
+          AND rd.key=$2 AND rd.status='ACTIVE' AND rd.principal_type='HUMAN' AND rpv.status='ACTIVE'
+          AND rpv.effective_at<=now() AND (rpv.deprecated_at IS NULL OR rpv.deprecated_at>now())
         ORDER BY rpv.version_number DESC LIMIT 1`,[userId,{
           INSTITUTION_ADMIN:"institution.admin",PROGRAM_INTAKE_MANAGER:"institution.program_intake_manager",
           ADMISSIONS_REVIEWER:"institution.admissions_reviewer",DECISION_APPROVER:"institution.decision_approver",
@@ -1100,7 +1139,13 @@ router.get("/institution/audit",async(req,res)=>{
       const rows=await client.query(`SELECT id,event_type,aggregate_type,aggregate_version,
         left(actor_membership_id::text,8) AS actor_ref,previous_hash,event_hash,occurred_at
         FROM institution_admission_events
-        ORDER BY occurred_at DESC,id DESC LIMIT $1`,[limit]);
+        WHERE tenant_id=$2 AND relationship_id=$3 AND (
+          (cardinality($4::integer[])=0 AND cardinality($5::text[])=0)
+          OR application_case_id IN (SELECT id FROM institution_application_cases
+            WHERE (cardinality($4::integer[])=0 OR program_id=ANY($4::integer[]))
+              AND (cardinality($5::text[])=0 OR intake_key=ANY($5::text[]))))
+        ORDER BY occurred_at DESC,id DESC LIMIT $1`,
+        [limit,context.tenantId,context.relationshipId,context.programScopeIds,context.intakeScopes]);
       return rows.rows;
     });
     res.json({data,projection:"MASKED_APPEND_ONLY"});

@@ -1,3 +1,4 @@
+import { portalSettingsRead, portalSettingsWrite } from "../lib/portalAccess";
 /**
  * portalProgramFallbacks.ts — Yedek Program (supersession) Kuralları CRUD
  *
@@ -120,7 +121,7 @@ type ListSchemas = { query: typeof listQuerySchema };
 
 router.get(
   "/portal-program-fallbacks",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   validate({ query: listQuerySchema }),
   async (req, res): Promise<void> => {
@@ -163,7 +164,7 @@ type CreateSchemas = { body: typeof createBodySchema };
 
 router.post(
   "/portal-program-fallbacks",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: createBodySchema }),
   async (req, res): Promise<void> => {
@@ -256,7 +257,7 @@ type UpdateSchemas = { params: typeof idParamsSchema; body: typeof updateBodySch
 
 router.patch(
   "/portal-program-fallbacks/:id",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: updateBodySchema }),
   async (req, res): Promise<void> => {
@@ -314,7 +315,7 @@ router.patch(
 // ---------------------------------------------------------------------------
 router.delete(
   "/portal-program-fallbacks/:id",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
   async (req, res): Promise<void> => {

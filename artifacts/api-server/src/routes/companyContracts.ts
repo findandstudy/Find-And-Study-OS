@@ -1,3 +1,4 @@
+import { allowedContractRecipients, contractStaff, managedContractScope } from "../lib/sensitiveRecordAccess";
 import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter } from "express";
 import {
@@ -56,8 +57,8 @@ function parseAssignedUserIds(input: unknown): number[] | undefined {
   if (!Array.isArray(input)) throw new InvalidInputError("assignedUserIds must be an array of user IDs");
   const out: number[] = [];
   for (const v of input) {
-    const n = typeof v === "number" ? v : parseInt(String(v), 10);
-    if (!Number.isInteger(n) || n <= 0) throw new InvalidInputError("assignedUserIds entries must be positive integers");
+    const n = typeof v === "number" ? v : Number(v);
+    if (!Number.isSafeInteger(n) || n <= 0 || n > 2147483647) throw new InvalidInputError("assignedUserIds entries must be positive integers");
     if (!out.includes(n)) out.push(n);
   }
   return out;
@@ -103,14 +104,14 @@ function enrichRow(row: any): any {
   };
 }
 
-router.get("/company-contracts", requireAuth, requirePermission("company_contracts.view"), async (req, res): Promise<void> => {
+router.get("/company-contracts", requireAuth, contractStaff, requirePermission("company_contracts.view"), async (req, res): Promise<void> => {
   try {
     const { country, year, search, status, company } = req.query as Record<string, string>;
     const page = Math.max(1, parseInt((req.query.page as string) || "1", 10));
     const pageSize = Math.min(100, Math.max(1, parseInt((req.query.pageSize as string) || "25", 10)));
     const offset = (page - 1) * pageSize;
 
-    const filters: SQL<unknown>[] = [isNull(companyContractsTable.deletedAt)];
+    const filters: SQL<unknown>[] = [isNull(companyContractsTable.deletedAt), managedContractScope(req.user!, companyContractsTable.uploadedByUserId)];
     if (country) filters.push(eq(companyContractsTable.country, country));
     if (company && company.trim()) filters.push(eq(companyContractsTable.companyName, company.trim()));
     if (year) {
@@ -177,11 +178,11 @@ router.get("/company-contracts", requireAuth, requirePermission("company_contrac
 
 // Distinct company names for the list's company filter dropdown. Registered
 // BEFORE /:id so "companies" is not captured as an :id param.
-router.get("/company-contracts/companies", requireAuth, requirePermission("company_contracts.view"), async (_req, res): Promise<void> => {
+router.get("/company-contracts/companies", requireAuth, contractStaff, requirePermission("company_contracts.view"), async (req, res): Promise<void> => {
   try {
     const rows = await db.selectDistinct({ companyName: companyContractsTable.companyName })
       .from(companyContractsTable)
-      .where(isNull(companyContractsTable.deletedAt))
+      .where(and(isNull(companyContractsTable.deletedAt), managedContractScope(req.user!, companyContractsTable.uploadedByUserId)))
       .orderBy(companyContractsTable.companyName);
     res.json({ data: rows.map((r) => r.companyName).filter(Boolean) });
   } catch (err) {
@@ -190,12 +191,12 @@ router.get("/company-contracts/companies", requireAuth, requirePermission("compa
   }
 });
 
-router.get("/company-contracts/:id", requireAuth, requirePermission("company_contracts.view"), async (req, res): Promise<void> => {
+router.get("/company-contracts/:id", requireAuth, contractStaff, requirePermission("company_contracts.view"), async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
-    if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
     const [row] = await db.select().from(companyContractsTable)
-      .where(and(eq(companyContractsTable.id, id), isNull(companyContractsTable.deletedAt)));
+      .where(and(eq(companyContractsTable.id, id), isNull(companyContractsTable.deletedAt), managedContractScope(req.user!, companyContractsTable.uploadedByUserId)));
     if (!row) { res.status(404).json({ error: "Not found" }); return; }
 
     let uploader: { id: number; firstName: string | null; lastName: string | null; email: string | null } | null = null;
@@ -212,7 +213,7 @@ router.get("/company-contracts/:id", requireAuth, requirePermission("company_con
   }
 });
 
-router.post("/company-contracts", requireAuth, requirePermission("company_contracts.manage"), async (req, res): Promise<void> => {
+router.post("/company-contracts", requireAuth, contractStaff, requirePermission("company_contracts.manage"), async (req, res): Promise<void> => {
   try {
     const body = req.body || {};
     const companyName = normalizeCompanyName(body.companyName);
@@ -230,6 +231,9 @@ router.post("/company-contracts", requireAuth, requirePermission("company_contra
       : null;
 
     const assignedUserIds = parseAssignedUserIds(body.assignedUserIds) ?? [];
+    if (!await allowedContractRecipients(req.user!, assignedUserIds)) {
+      res.status(403).json({ error: "Recipient unavailable" }); return;
+    }
 
     const row = await db.transaction(async (tx) => {
       if (preparedFile && !await consumeFinalizedUploadGrantInDrizzle(tx, {
@@ -265,12 +269,12 @@ router.post("/company-contracts", requireAuth, requirePermission("company_contra
   }
 });
 
-router.patch("/company-contracts/:id", requireAuth, requirePermission("company_contracts.manage"), async (req, res): Promise<void> => {
+router.patch("/company-contracts/:id", requireAuth, contractStaff, requirePermission("company_contracts.manage"), async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
-    if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
     const [existing] = await db.select().from(companyContractsTable)
-      .where(and(eq(companyContractsTable.id, id), isNull(companyContractsTable.deletedAt)));
+      .where(and(eq(companyContractsTable.id, id), isNull(companyContractsTable.deletedAt), managedContractScope(req.user!, companyContractsTable.uploadedByUserId)));
     if (!existing) { res.status(404).json({ error: "Not found" }); return; }
 
     const body = req.body || {};
@@ -309,6 +313,9 @@ router.patch("/company-contracts/:id", requireAuth, requirePermission("company_c
     }
 
     const assignedUserIds = parseAssignedUserIds(body.assignedUserIds);
+    if (!await allowedContractRecipients(req.user!, assignedUserIds)) {
+      res.status(403).json({ error: "Recipient unavailable" }); return;
+    }
     if (assignedUserIds !== undefined) updates.assignedUserIds = assignedUserIds;
 
     if (resetWarnings) {
@@ -333,7 +340,8 @@ router.patch("/company-contracts/:id", requireAuth, requirePermission("company_c
         ...preparedFile, uploadedBy: actorUserId,
       })) throw new Error("CONTRACT_UPLOAD_GRANT_NOT_FINALIZED");
       const [saved] = await tx.update(companyContractsTable).set(updates)
-        .where(eq(companyContractsTable.id, id)).returning();
+        .where(and(eq(companyContractsTable.id, id), isNull(companyContractsTable.deletedAt), managedContractScope(req.user!, companyContractsTable.uploadedByUserId))).returning();
+      if (!saved) throw new Error("CONTRACT_CHANGED");
       await tx.insert(auditLogsTable).values({
         userId: actorUserId, action: "company_contract.updated", resource: "company_contract",
         resourceId: id, changes: JSON.stringify({ changedFields: Object.keys(updates) }), ipAddress: req.ip ?? null,
@@ -347,19 +355,20 @@ router.patch("/company-contracts/:id", requireAuth, requirePermission("company_c
     if (err instanceof Error && err.message === "CONTRACT_UPLOAD_NOT_OWNED") { res.status(403).json({ error: "Uploaded contract does not belong to this account" }); return; }
     if (err instanceof Error && err.message === "CONTRACT_UPLOAD_GRANT_NOT_FINALIZED") { res.status(409).json({ error: "Uploaded contract is not finalized or has already been used", code: "UPLOAD_GRANT_NOT_FINALIZED" }); return; }
     if (err instanceof Error && err.message.startsWith("CONTRACT_UPLOAD_")) { res.status(err.message === "CONTRACT_UPLOAD_INVALID_SIZE" ? 413 : 400).json({ error: "Uploaded contract content is invalid", code: err.message }); return; }
+    if (err instanceof Error && err.message === "CONTRACT_CHANGED") { res.status(409).json({ error: "Contract changed" }); return; }
     console.error("[company-contracts] update:", err);
     res.status(500).json({ error: "Failed to update contract" });
   }
 });
 
-router.delete("/company-contracts/:id", requireAuth, requirePermission("company_contracts.manage"), async (req, res): Promise<void> => {
+router.delete("/company-contracts/:id", requireAuth, contractStaff, requirePermission("company_contracts.manage"), async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
-    if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
     const [row] = await db.transaction(async tx => {
     const [row] = await tx.update(companyContractsTable)
       .set({ deletedAt: new Date() })
-      .where(and(eq(companyContractsTable.id, id), isNull(companyContractsTable.deletedAt)))
+      .where(and(eq(companyContractsTable.id, id), isNull(companyContractsTable.deletedAt), managedContractScope(req.user!, companyContractsTable.uploadedByUserId)))
       .returning();
     if (row) await writeAuditObjectInTransaction(tx, {
       userId: (req as any).user?.id ?? null,
@@ -381,12 +390,12 @@ router.delete("/company-contracts/:id", requireAuth, requirePermission("company_
   }
 });
 
-router.get("/company-contracts/:id/file", requireAuth, requirePermission("company_contracts.view"), async (req, res): Promise<void> => {
+router.get("/company-contracts/:id/file", requireAuth, contractStaff, requirePermission("company_contracts.view"), async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
-    if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
     const [row] = await db.select().from(companyContractsTable)
-      .where(and(eq(companyContractsTable.id, id), isNull(companyContractsTable.deletedAt)));
+      .where(and(eq(companyContractsTable.id, id), isNull(companyContractsTable.deletedAt), managedContractScope(req.user!, companyContractsTable.uploadedByUserId)));
     if (!row || !row.fileObjectKey) { res.status(404).json({ error: "File not found" }); return; }
 
     const { ObjectStorageService } = await import("../lib/objectStorage");

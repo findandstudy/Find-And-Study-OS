@@ -157,3 +157,13 @@ test("an unbound/unknown key is denied", async () => {
   const ok = await canAccessGenericObject({ id: seeded.ownerUser.id, role: "agent" }, `signed-contracts/${crypto.randomUUID()}-nope.pdf`);
   assert.equal(ok, false);
 });
+
+test("a revoked viewer, unrelated manager, indirect session and raw signature are denied", async () => {
+  const manager = { id: seeded.otherUser.id, role:"manager", effectivePermissions:["contracts.view"] };
+  assert.equal(await canAccessGenericObject(manager, requestPath),false);
+  assert.equal(await canAccessGenericObject({ ...manager, role:"admin",effectivePermissions:[] },requestPath),false);
+  assert.equal(await canAccessGenericObject({ id:seeded.ownerUser.id,role:"agent",indirect:true },requestPath),false);
+  const signatureImageObjectKey = "/objects/uploads/" + crypto.randomUUID();
+  await db.update(signedContractsTable).set({ signatureImageObjectKey }).where(eq(signedContractsTable.id,created.signedIds[0]));
+  assert.equal(await canAccessGenericObject({id:seeded.adminUser.id,role:"super_admin"},signatureImageObjectKey),false);
+});

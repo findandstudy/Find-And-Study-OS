@@ -538,6 +538,50 @@ test("C3-2: admin-send can associate an agent and use its stored identity", asyn
 // ---------------------------------------------------------------------------
 // Teardown
 // ---------------------------------------------------------------------------
+test("standalone signing requests are creator-only, mode-specific and free of secrets", async () => {
+  const templateId = await createTemplate();
+  const owner = await createUser("manager", await createBranch("owner"));
+  const other = await createUser("manager", await createBranch("other"));
+  const signerEmail = "scope@example.test";
+  const editable = await createSession({ templateId, mode: "self_fill", signerEmail });
+  const signed = await createSession({ templateId, mode: "admin_driven", signerEmail, status: "signed" });
+  const doc = await createSignedContract({ sessionId: signed.id, templateId, signerEmail });
+  await db.update(signingSessionsTable).set({ createdByUserId: owner })
+    .where(inArray(signingSessionsTable.id, [editable.id, signed.id]));
+  const grants = ["contracts.view", "contracts.manage", "self_fill_links.view", "self_fill_links.manage"];
+  const sessionPath = "/api/contracts/sessions/" + editable.id;
+  const ids = async (path: string) => {
+    const r = await apiReq("GET", path);
+    assert.equal(r.status, 200);
+    return (r.data as {data:{id:number}[]}).data.map(x => x.id);
+  };
+  currentUser = { id: other, role: "manager", isActive: true, effectivePermissions: grants };
+  assert.ok(!(await ids("/api/contracts/sessions?mode=self_fill")).includes(editable.id));
+  assert.ok(!(await ids("/api/contracts/signed")).includes(doc));
+  for (const [method,path] of [["PATCH",sessionPath],["DELETE",sessionPath],["POST",sessionPath+"/resend"],
+    ["POST",sessionPath+"/remind"],["POST",sessionPath+"/revoke"],["GET","/api/contracts/signed/"+doc+"/pdf"],
+    ["POST","/api/contracts/signed/"+doc+"/regenerate"],["POST","/api/contracts/signed/"+doc+"/repair-pdf"]] as const) {
+    assert.equal((await apiReq(method,path, method === "GET" ? undefined : {reason:"Synthetic scope check"})).status,403);
+  }
+  currentUser = { ...currentUser, id: owner, effectivePermissions: ["contracts.view"] };
+  assert.ok(!(await ids("/api/contracts/sessions")).includes(editable.id));
+  assert.equal((await apiReq("GET","/api/contracts/sessions?mode=self_fill")).status,403);
+  assert.equal((await apiReq("GET","/api/contracts/sessions?mode=invalid")).status,400);
+  const list = await apiReq("GET","/api/contracts/signed");
+  const record = (list.data as any).data.find((r:any) => r.id === doc);
+  assert.ok(record);
+  for (const k of ["signatureImageBase64","signatureImageObjectKey","signerIp","signerUserAgent"]) assert.ok(!(k in record));
+  currentUser.effectivePermissions = grants;
+  assert.ok((await ids("/api/contracts/sessions?mode=self_fill")).includes(editable.id));
+  const updated = await apiReq("PATCH",sessionPath,{signerName:"Test"});
+  assert.equal(updated.status,200);
+  assert.ok(!("tokenHash" in (updated.data as any).data));
+  const foreign = await createAgent(await createUser("agent"));
+  assert.equal((await apiReq("PATCH",sessionPath,{subjectType:"agent",subjectId:foreign})).status,403);
+  assert.equal((await apiReq("POST",sessionPath+"/revoke")).status,200);
+  assert.equal((await apiReq("PATCH",sessionPath,{signerName:"Reopen"})).status,409);
+});
+
 after(async () => {
   try {
     if (cleanupSignedContractIds.length) {

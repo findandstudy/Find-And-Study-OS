@@ -32,6 +32,7 @@ declare global {
       // API token rather than a session cookie. Used to bypass CSRF and to
       // switch on scope enforcement.
       apiTokenAuth?: boolean | undefined;
+      impersonatedSession?: boolean;
     }
 
     interface AuthedRequest {
@@ -224,6 +225,7 @@ export async function authMiddleware(
   }
 
   if (session.originalSid) {
+    req.impersonatedSession = true;
     const parentSession = await getSession(session.originalSid);
     const parentAuthRow = parentSession?.user?.id
       ? await fetchDbUser(parentSession.user.id)

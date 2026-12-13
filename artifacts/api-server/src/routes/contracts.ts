@@ -1,7 +1,7 @@
 import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter } from "express";
-import { db, contractTemplatesTable, signingSessionsTable, signedContractsTable, agentsTable, usersTable, agentBranchesTable } from "@workspace/db";
-import { and, desc, eq, getTableColumns, gte, ilike, inArray, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
+import { db, contractTemplatesTable, signingSessionsTable, signedContractsTable, agentsTable, usersTable } from "@workspace/db";
+import { and, desc, eq, gte, ilike, inArray, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { requireAuth, requirePermission } from "../lib/auth";
 import { writeAudit } from "../lib/auditLog";
 import { createSigningToken } from "../lib/signingTokens";
@@ -9,7 +9,8 @@ import { dispatchNotification } from "../lib/notificationDispatcher";
 import { buildContractSignRequestEmail, sendEmail, getAppBaseUrl } from "../lib/email";
 import { recordContractInvitationAcceptance } from "../lib/contractInvitationReceipt";
 import { signedContractFilename } from "../lib/contractRenderer";
-import { getVisibleBranchIds, isAgentInScope } from "../lib/branchScope";
+import { isAgentInScope } from "../lib/branchScope";
+import { contractScope, contractStaff } from "../lib/sensitiveRecordAccess";
 import { hasContractCompanySignature } from "../lib/contractBranding";
 import { resolveContractTemplateBranding } from "../lib/contractTemplateBranding";
 import { backgroundJobsEnabled } from "../lib/backgroundJobs";
@@ -33,7 +34,7 @@ function parseSubject(input: Record<string, unknown>) {
   const parsedId = input.subjectId === undefined || input.subjectId === null || input.subjectId === ""
     ? null
     : Number(input.subjectId);
-  if (rawType !== "other" && (!Number.isInteger(parsedId) || Number(parsedId) <= 0)) {
+  if (rawType !== "other" && (!Number.isSafeInteger(parsedId) || Number(parsedId) <= 0 || Number(parsedId) > 2147483647)) {
     throw new Error("INVALID_SUBJECT_ID");
   }
   const subjectLabel = typeof input.subjectLabel === "string" && input.subjectLabel.trim()
@@ -93,38 +94,44 @@ async function describeUnavailableTemplate(id: number): Promise<{ status: number
   return { status: 404, error: `Contract template ${id} is unavailable` };
 }
 
-// Mode-aware gate: self-fill listings honor self_fill_links.view, admin-driven listings honor contracts.view.
+// An omitted mode selects the regular contract board only.
 async function gateSessionList(req: any, res: any, next: any) {
-  const mode = (req.query.mode as string) || null;
-  const need = mode === "self_fill" ? "self_fill_links.view" : "contracts.view";
-  return requirePermission(need)(req, res, next);
+  const mode = req.query.mode ?? "admin_driven";
+  if (mode !== "admin_driven" && mode !== "self_fill") {
+    res.status(400).json({ error: "Invalid session mode" }); return;
+  }
+  return requirePermission(mode === "self_fill" ? "self_fill_links.view" : "contracts.view")(req, res, next);
 }
+
+const sessionSummary = {
+  id: signingSessionsTable.id,
+  templateId: signingSessionsTable.templateId,
+  agentId: signingSessionsTable.agentId,
+  mode: signingSessionsTable.mode,
+  status: signingSessionsTable.status,
+  signerEmail: signingSessionsTable.signerEmail,
+  signerName: signingSessionsTable.signerName,
+  expiresAt: signingSessionsTable.expiresAt,
+  openedAt: signingSessionsTable.openedAt,
+  signedAt: signingSessionsTable.signedAt,
+  revokedAt: signingSessionsTable.revokedAt,
+  createdAt: signingSessionsTable.createdAt,
+  isPrimaryOnboarding: signingSessionsTable.isPrimaryOnboarding,
+  subjectType: signingSessionsTable.subjectType,
+  subjectId: signingSessionsTable.subjectId,
+  subjectLabel: signingSessionsTable.subjectLabel,
+  lastSentAt: signingSessionsTable.lastSentAt,
+  lastReminderAt: signingSessionsTable.lastReminderAt,
+  sendCount: signingSessionsTable.sendCount,
+};
 
 type SessionStatus = "intake_pending" | "review_pending" | "signed" | "revoked" | "expired";
 const ALLOWED_STATUSES: readonly SessionStatus[] = ["intake_pending", "review_pending", "signed", "revoked", "expired"] as const;
 
-router.get("/contracts/sessions", requireAuth, gateSessionList, async (req, res): Promise<void> => {
+router.get("/contracts/sessions", requireAuth, contractStaff, gateSessionList, async (req, res): Promise<void> => {
   try {
-    const me = (req as any).user!;
-    const mode = (req.query.mode as string) || null;
-    const filters: SQL<unknown>[] = [];
-    if (mode === "self_fill" || mode === "admin_driven") filters.push(eq(signingSessionsTable.mode, mode));
-    // Branch-scope: non-super_admin users only see sessions whose agent is in
-    // their visible branches. agentId=null (self_fill with no agent) is always visible.
-    const visible = await getVisibleBranchIds(me.id, me.role, me);
-    if (visible !== null) {
-      if (visible.length > 0) {
-        const scopedAgents = await db
-          .select({ agentId: agentBranchesTable.agentId })
-          .from(agentBranchesTable)
-          .where(inArray(agentBranchesTable.branchId, visible));
-        const scopedIds = [...new Set(scopedAgents.map(r => r.agentId))];
-        filters.push(or(isNull(signingSessionsTable.agentId), scopedIds.length ? inArray(signingSessionsTable.agentId, scopedIds) : isNull(signingSessionsTable.agentId))!);
-      } else {
-        // No visible branches → only agentId=null records
-        filters.push(isNull(signingSessionsTable.agentId));
-      }
-    }
+    const mode = req.query.mode === "self_fill" ? "self_fill" : "admin_driven";
+    const filters: SQL[] = [eq(signingSessionsTable.mode, mode), (await contractScope(req.user!)).sessions];
     const statusParam = (req.query.status as string) || "";
     if (statusParam) {
       const wanted = statusParam.split(",").map(s => s.trim()).filter((s): s is SessionStatus => (ALLOWED_STATUSES as readonly string[]).includes(s));
@@ -158,27 +165,7 @@ router.get("/contracts/sessions", requireAuth, gateSessionList, async (req, res)
       if (orExpr) filters.push(orExpr);
     }
     const where = filters.length ? and(...filters) : undefined;
-    const rows = await db.select({
-      id: signingSessionsTable.id,
-      templateId: signingSessionsTable.templateId,
-      agentId: signingSessionsTable.agentId,
-      mode: signingSessionsTable.mode,
-      status: signingSessionsTable.status,
-      signerEmail: signingSessionsTable.signerEmail,
-      signerName: signingSessionsTable.signerName,
-      expiresAt: signingSessionsTable.expiresAt,
-      openedAt: signingSessionsTable.openedAt,
-      signedAt: signingSessionsTable.signedAt,
-      revokedAt: signingSessionsTable.revokedAt,
-      createdAt: signingSessionsTable.createdAt,
-      isPrimaryOnboarding: signingSessionsTable.isPrimaryOnboarding,
-      subjectType: signingSessionsTable.subjectType,
-      subjectId: signingSessionsTable.subjectId,
-      subjectLabel: signingSessionsTable.subjectLabel,
-      lastSentAt: signingSessionsTable.lastSentAt,
-      lastReminderAt: signingSessionsTable.lastReminderAt,
-      sendCount: signingSessionsTable.sendCount,
-    }).from(signingSessionsTable)
+    const rows = await db.select(sessionSummary).from(signingSessionsTable)
       .where(where)
       .orderBy(desc(signingSessionsTable.createdAt))
       .limit(500);
@@ -189,38 +176,20 @@ router.get("/contracts/sessions", requireAuth, gateSessionList, async (req, res)
   }
 });
 
-router.get("/contracts/signed", requireAuth, requirePermission("contracts.view"), async (req, res): Promise<void> => {
+router.get("/contracts/signed", requireAuth, contractStaff, requirePermission("contracts.view"), async (req, res): Promise<void> => {
   try {
-    const me = (req as any).user!;
-    const visible = await getVisibleBranchIds(me.id, me.role, me);
-    const cols = {
-      ...getTableColumns(signedContractsTable),
-      templateTitle: contractTemplatesTable.title,
-    };
-    let rows;
-    if (visible === null) {
-      rows = await db.select(cols).from(signedContractsTable)
-        .leftJoin(contractTemplatesTable, eq(signedContractsTable.templateId, contractTemplatesTable.id))
-        .orderBy(desc(signedContractsTable.signedAt))
-        .limit(500);
-    } else if (visible.length > 0) {
-      const scopedAgents = await db
-        .select({ agentId: agentBranchesTable.agentId })
-        .from(agentBranchesTable)
-        .where(inArray(agentBranchesTable.branchId, visible));
-      const scopedIds = [...new Set(scopedAgents.map(r => r.agentId))];
-      rows = await db.select(cols).from(signedContractsTable)
-        .leftJoin(contractTemplatesTable, eq(signedContractsTable.templateId, contractTemplatesTable.id))
-        .where(scopedIds.length ? or(isNull(signedContractsTable.agentId), inArray(signedContractsTable.agentId, scopedIds)) : isNull(signedContractsTable.agentId))
-        .orderBy(desc(signedContractsTable.signedAt))
-        .limit(500);
-    } else {
-      rows = await db.select(cols).from(signedContractsTable)
-        .leftJoin(contractTemplatesTable, eq(signedContractsTable.templateId, contractTemplatesTable.id))
-        .where(isNull(signedContractsTable.agentId))
-        .orderBy(desc(signedContractsTable.signedAt))
-        .limit(500);
-    }
+    const scope = await contractScope(req.user!);
+    const c = signedContractsTable;
+    const rows = await db.select({
+      id: c.id, signingSessionId: c.signingSessionId, agentId: c.agentId, templateId: c.templateId,
+      signerName: c.signerName, signerEmail: c.signerEmail, signedAt: c.signedAt,
+      subjectType: c.subjectType, subjectId: c.subjectId, subjectLabel: c.subjectLabel,
+      emailedAt: c.emailedAt, evidenceHash: c.evidenceHash, templateTitle: contractTemplatesTable.title,
+      // Legacy UI checks this for presence. Expose only the authorized download route.
+      pdfObjectKey: sql<string | null>`case when ${c.pdfObjectKey} is not null
+        then '/api/contracts/signed/' || ${c.id} || '/pdf' end`,
+    }).from(c).leftJoin(contractTemplatesTable, eq(c.templateId, contractTemplatesTable.id))
+      .where(scope.signed).orderBy(desc(c.signedAt)).limit(500);
     res.json({ data: rows });
   } catch (err) {
     console.error("[contracts] signed list:", err);
@@ -230,21 +199,18 @@ router.get("/contracts/signed", requireAuth, requirePermission("contracts.view")
 
 // Signed contracts are immutable evidence records. They may be downloaded or
 // recovered only when absent, but never overwritten or deleted through the API.
-router.delete("/contracts/signed/:id", requireAuth, requirePermission("contracts.manage"), async (_req, res): Promise<void> => {
+router.delete("/contracts/signed/:id", requireAuth, contractStaff, requirePermission("contracts.manage"), async (_req, res): Promise<void> => {
   res.status(409).json({ error: "Signed contracts are immutable and cannot be deleted." });
 });
 
 // Admin-gated streaming download for a signed contract PDF.
-router.get("/contracts/signed/:id/pdf", requireAuth, requirePermission("contracts.view"), async (req, res): Promise<void> => {
+router.get("/contracts/signed/:id/pdf", requireAuth, contractStaff, requirePermission("contracts.view"), async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
+    const id = Number(req.params.id);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
-    const [row] = await db.select().from(signedContractsTable).where(eq(signedContractsTable.id, id));
-    if (!row) { res.status(404).json({ error: "Not found" }); return; }
-    if (row.agentId) {
-      const inScope = await isAgentInScope((req as any).user!.id, (req as any).user!.role, row.agentId);
-      if (!inScope) { res.status(403).json({ error: "Access denied: agent is outside your branch scope" }); return; }
-    }
+    const signedScope = (await contractScope(req.user!)).signed;
+    const [row] = await db.select().from(signedContractsTable).where(and(eq(signedContractsTable.id, id), signedScope));
+    if (!row) { res.status(403).json({ error: "Contract unavailable" }); return; }
     const pdfKey = row.pdfObjectKey;
     if (!pdfKey) {
       // PDF not yet rendered. The signed-contract delivery worker generates it
@@ -275,16 +241,13 @@ router.get("/contracts/signed/:id/pdf", requireAuth, requirePermission("contract
 
 // Compatibility route: recover a missing artifact only. Never clear an existing
 // final PDF/hash or steal an active worker lease. Rendering stays off HTTP paths.
-router.post("/contracts/signed/:id/regenerate", requireAuth, requirePermission("contracts.manage"), async (req, res): Promise<void> => {
+router.post("/contracts/signed/:id/regenerate", requireAuth, contractStaff, requirePermission("contracts.manage"), async (req, res): Promise<void> => {
   try {
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
-    const [row] = await db.select().from(signedContractsTable).where(eq(signedContractsTable.id, id));
-    if (!row) { res.status(404).json({ error: "Not found" }); return; }
-    if (row.agentId) {
-      const inScope = await isAgentInScope((req as any).user!.id, (req as any).user!.role, row.agentId);
-      if (!inScope) { res.status(403).json({ error: "Access denied: agent is outside your branch scope" }); return; }
-    }
+    const signedScope = (await contractScope(req.user!)).signed;
+    const [row] = await db.select().from(signedContractsTable).where(and(eq(signedContractsTable.id, id), signedScope));
+    if (!row) { res.status(403).json({ error: "Contract unavailable" }); return; }
     const { signedPdfWorkerMode } = await import("../lib/signedContractDelivery");
     const { signedContractRollout } = await import("../lib/signedContractRolloutPolicy");
     const now = new Date();
@@ -298,7 +261,7 @@ router.post("/contracts/signed/:id/regenerate", requireAuth, requirePermission("
       const updated = await tx.update(signedContractsTable)
         .set(MISSING_PDF_LEASE_RESET)
         .where(and(
-          eq(signedContractsTable.id, id),
+          eq(signedContractsTable.id, id), signedScope,
           eq(signedContractsTable.signingSessionId, row.signingSessionId),
           row.agentId === null ? isNull(signedContractsTable.agentId) : eq(signedContractsTable.agentId, row.agentId),
           isNull(signedContractsTable.pdfObjectKey),
@@ -328,23 +291,18 @@ router.post("/contracts/signed/:id/regenerate", requireAuth, requirePermission("
 // does not create a signing session or signature and never changes signed_at,
 // signature bytes or frozen contract inputs. The old object is retained; the
 // new object/evidence pair and its reason are committed with one audit record.
-router.post("/contracts/signed/:id/repair-pdf", requireAuth, requirePermission("contracts.manage"), async (req, res): Promise<void> => {
+router.post("/contracts/signed/:id/repair-pdf", requireAuth, contractStaff, requirePermission("contracts.manage"), async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
+    const id = Number(req.params.id);
     const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
     if (reason.length < 8 || reason.length > 500) {
       res.status(400).json({ error: "A repair reason between 8 and 500 characters is required." });
       return;
     }
-    const [row] = await db.select({ agentId: signedContractsTable.agentId })
-      .from(signedContractsTable)
-      .where(eq(signedContractsTable.id, id));
-    if (!row) { res.status(404).json({ error: "Not found" }); return; }
-    if (row.agentId) {
-      const inScope = await isAgentInScope((req as any).user!.id, (req as any).user!.role, row.agentId);
-      if (!inScope) { res.status(403).json({ error: "Access denied: agent is outside your branch scope" }); return; }
-    }
+    const [row] = await db.select({ id: signedContractsTable.id }).from(signedContractsTable)
+      .where(and(eq(signedContractsTable.id, id), (await contractScope(req.user!)).signed));
+    if (!row) { res.status(403).json({ error: "Contract unavailable" }); return; }
     const repaired = await repairSignedContractPdfArtifact(id, {
       userId: (req as any).user?.id ?? null,
       reason,
@@ -371,7 +329,7 @@ router.post("/contracts/signed/:id/repair-pdf", requireAuth, requirePermission("
   }
 });
 
-router.post("/contracts/admin-send", requireAuth, requirePermission("contracts.manage"), async (req, res): Promise<void> => {
+router.post("/contracts/admin-send", requireAuth, contractStaff, requirePermission("contracts.manage"), async (req, res): Promise<void> => {
   try {
     const body = req.body || {};
     const {
@@ -396,7 +354,7 @@ router.post("/contracts/admin-send", requireAuth, requirePermission("contracts.m
     // as optional and represents an agent association through subjectType/id.
     const legacyAgentId = agentId === undefined || agentId === null || agentId === ""
       ? null
-      : parseInt(String(agentId), 10);
+      : Number(agentId);
     if (legacyAgentId !== null && (!Number.isInteger(legacyAgentId) || legacyAgentId <= 0)) {
       res.status(400).json({ error: "Invalid agentId" }); return;
     }
@@ -405,7 +363,9 @@ router.post("/contracts/admin-send", requireAuth, requirePermission("contracts.m
       res.status(400).json({ error: "agentId and subjectId must reference the same agent" }); return;
     }
     const aId = legacyAgentId || subjectAgentId;
-
+    if (!await (await contractScope(req.user!)).accepts(subject)) {
+      res.status(403).json({ error: "Subject unavailable" }); return;
+    }
     let agent: typeof agentsTable.$inferSelect | null = null;
     if (aId) {
       const rows = await db.select().from(agentsTable).where(eq(agentsTable.id, aId));
@@ -550,7 +510,7 @@ router.post("/contracts/admin-send", requireAuth, requirePermission("contracts.m
   }
 });
 
-router.post("/contracts/self-fill-link", requireAuth, requirePermission("self_fill_links.manage"), async (req, res): Promise<void> => {
+router.post("/contracts/self-fill-link", requireAuth, contractStaff, requirePermission("self_fill_links.manage"), async (req, res): Promise<void> => {
   try {
     const { signerEmail, signerName, language, entityType, expiryDays, templateId } = req.body || {};
     let subject;
@@ -560,6 +520,9 @@ router.post("/contracts/self-fill-link", requireAuth, requirePermission("self_fi
       if (err?.message === "INVALID_SUBJECT_TYPE") { res.status(400).json({ error: "Invalid subjectType" }); return; }
       if (err?.message === "INVALID_SUBJECT_ID") { res.status(400).json({ error: "subjectId is required for the selected subjectType" }); return; }
       throw err;
+    }
+    if (!await (await contractScope(req.user!)).accepts(subject)) {
+      res.status(403).json({ error: "Subject unavailable" }); return;
     }
     const hasEmail = typeof signerEmail === "string" && signerEmail.trim().length > 0;
     let tpl: Awaited<ReturnType<typeof pickTemplate>> | Awaited<ReturnType<typeof loadTemplateById>> | null = null;
@@ -668,28 +631,34 @@ router.post("/contracts/self-fill-link", requireAuth, requirePermission("self_fi
 });
 
 async function gateSessionMutate(req: any, res: any, next: any) {
-  const id = parseInt(String(req.params.id), 10);
-  if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
-  const [row] = await db.select({ mode: signingSessionsTable.mode, agentId: signingSessionsTable.agentId }).from(signingSessionsTable).where(eq(signingSessionsTable.id, id));
-  if (!row) { res.status(404).json({ error: "Not found" }); return; }
-  // Branch-scope check: admin_driven sessions belong to an agent; verify
-  // the caller can see that agent's branch before allowing any mutation.
-  if (row.mode === "admin_driven" && row.agentId) {
-    const inScope = await isAgentInScope(req.user!.id, req.user!.role, row.agentId);
-    if (!inScope) { res.status(403).json({ error: "Access denied: agent is outside your branch scope" }); return; }
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
+  const scope = (await contractScope(req.user)).sessions;
+  const t = signingSessionsTable;
+  const [row] = await db.select({ mode: t.mode, status: t.status, tokenHash: t.tokenHash, signerEmail: t.signerEmail })
+    .from(t).where(and(eq(t.id, id), scope));
+  if (!row || !["self_fill", "admin_driven"].includes(row.mode)) {
+    res.status(403).json({ error: "Session unavailable" }); return;
   }
+  // Repeat authorization and lifecycle checks in the write. A concurrent
+  // signature, revocation, recipient edit or link rotation invalidates this operation.
+  res.locals.sessionCondition = and(scope, eq(t.id, id), eq(t.mode, row.mode), eq(t.status, row.status),
+    eq(t.signerEmail, row.signerEmail), eq(t.tokenHash, row.tokenHash), isNull(t.signedAt),
+    sql`not exists (select 1 from signed_contracts ledger where ledger.signing_session_id = ${id})`);
   const need = row.mode === "self_fill" ? "self_fill_links.manage" : "contracts.manage";
   return requirePermission(need)(req, res, next);
 }
 
 // Update signer details on a non-signed session (self_fill only; admin_driven identity is fixed after dispatch).
-router.patch("/contracts/sessions/:id", requireAuth, gateSessionMutate, async (req, res): Promise<void> => {
+router.patch("/contracts/sessions/:id", requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
+    const id = Number(req.params.id);
     const [existing] = await db.select({ status: signingSessionsTable.status, mode: signingSessionsTable.mode }).from(signingSessionsTable).where(eq(signingSessionsTable.id, id));
     if (!existing) { res.status(404).json({ error: "Not found" }); return; }
     if (existing.mode !== "self_fill") { res.status(409).json({ error: "Signer identity is fixed on admin-driven sessions and cannot be edited" }); return; }
-    if (existing.status === "signed") { res.status(409).json({ error: "Cannot edit a signed session" }); return; }
+    if (existing.status === "signed" || existing.status === "revoked") {
+      res.status(409).json({ error: "This session is final" }); return;
+    }
     const { signerName, signerEmail } = req.body as { signerName?: string; signerEmail?: string };
     const updates: Record<string, any> = {};
     if (signerName !== undefined) updates.signerName = signerName || null;
@@ -701,10 +670,16 @@ router.patch("/contracts/sessions/:id", requireAuth, gateSessionMutate, async (r
       updates.signerEmail = normalizedEmail;
       updates.expectedEmail = normalizedEmail;
       updates.verifiedEmail = null;
+      updates.emailVerifiedAt = null;
+      updates.emailVerificationMethod = null;
     }
     if (req.body.subjectType !== undefined || req.body.subjectId !== undefined || req.body.subjectLabel !== undefined) {
       try {
-        Object.assign(updates, parseSubject(req.body as Record<string, unknown>));
+        const subject = parseSubject(req.body as Record<string, unknown>);
+        if (!await (await contractScope(req.user!)).accepts(subject)) {
+          res.status(403).json({ error: "Subject unavailable" }); return;
+        }
+        Object.assign(updates, subject);
       } catch (err: any) {
         if (err?.message === "INVALID_SUBJECT_TYPE") { res.status(400).json({ error: "Invalid subjectType" }); return; }
         if (err?.message === "INVALID_SUBJECT_ID") { res.status(400).json({ error: "subjectId is required for the selected subjectType" }); return; }
@@ -712,19 +687,16 @@ router.patch("/contracts/sessions/:id", requireAuth, gateSessionMutate, async (r
       }
     }
     if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No fields to update" }); return; }
-    const [row] = await db.transaction(async tx => {
-    const [row] = await tx.update(signingSessionsTable).set(updates).where(eq(signingSessionsTable.id, id)).returning();
-    await writeAuditObjectInTransaction(tx, {
-      userId: (req as any).user?.id ?? null,
-      action: "contract.session_updated",
-      resource: "signing_session",
-      resourceId: id,
-      changes: updates,
-      ipAddress: req.ip,
+    const row = await db.transaction(async tx => {
+      const [saved] = await tx.update(signingSessionsTable).set(updates)
+        .where(res.locals.sessionCondition).returning(sessionSummary);
+      if (saved) await writeAuditObjectInTransaction(tx, {
+        userId: req.user!.id, action: "contract.session_updated", resource: "signing_session",
+        resourceId: id, changes: { changedFields: Object.keys(updates) }, ipAddress: req.ip,
+      });
+      return saved;
     });
-    return [row];
-  });
-
+    if (!row) { res.status(409).json({ error: "Session changed" }); return; }
     res.json({ data: row });
   } catch (err) {
     console.error("[contracts] patch session:", err);
@@ -732,9 +704,9 @@ router.patch("/contracts/sessions/:id", requireAuth, gateSessionMutate, async (r
   }
 });
 
-router.post("/contracts/sessions/:id/revoke", requireAuth, gateSessionMutate, async (req, res): Promise<void> => {
+router.post("/contracts/sessions/:id/revoke", requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
+    const id = Number(req.params.id);
     // Lifecycle guard: a signed session is final and must not be revoked —
     // doing so would orphan the signed_contracts row and break token-gated
     // PDF access. Already-revoked is a no-op.
@@ -745,8 +717,8 @@ router.post("/contracts/sessions/:id/revoke", requireAuth, gateSessionMutate, as
     const [row] = await db.transaction(async tx => {
     const [row] = await tx.update(signingSessionsTable)
       .set({ status: "revoked", revokedAt: new Date() })
-      .where(and(eq(signingSessionsTable.id, id), eq(signingSessionsTable.status, existing.status)))
-      .returning();
+      .where(res.locals.sessionCondition)
+      .returning({ id: signingSessionsTable.id });
     if (row) await writeAuditObjectInTransaction(tx, {
       userId: (req as any).user?.id ?? null,
       action: "contract.revoked",
@@ -767,25 +739,22 @@ router.post("/contracts/sessions/:id/revoke", requireAuth, gateSessionMutate, as
 
 // Hard-delete a non-signed session. Signed sessions are protected because the
 // signed_contracts row holds them as the audit anchor.
-router.delete("/contracts/sessions/:id", requireAuth, gateSessionMutate, async (req, res): Promise<void> => {
+router.delete("/contracts/sessions/:id", requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
+    const id = Number(req.params.id);
     const [existing] = await db.select({ status: signingSessionsTable.status }).from(signingSessionsTable).where(eq(signingSessionsTable.id, id));
     if (!existing) { res.status(404).json({ error: "Not found" }); return; }
     if (existing.status === "signed") { res.status(409).json({ error: "Cannot delete a signed session" }); return; }
-    await db.transaction(async tx => {
-    await tx.delete(signingSessionsTable).where(eq(signingSessionsTable.id, id));
-    await writeAuditObjectInTransaction(tx, {
-      userId: (req as any).user?.id ?? null,
-      action: "contract.session_deleted",
-      resource: "signing_session",
-      resourceId: id,
-      changes: { previousStatus: existing.status },
-      ipAddress: req.ip,
+    const removed = await db.transaction(async tx => {
+      const [saved] = await tx.delete(signingSessionsTable).where(res.locals.sessionCondition)
+        .returning({ id: signingSessionsTable.id });
+      if (saved) await writeAuditObjectInTransaction(tx, {
+        userId: req.user!.id, action: "contract.session_deleted", resource: "signing_session",
+        resourceId: id, changes: { previousStatus: existing.status }, ipAddress: req.ip,
+      });
+      return saved;
     });
-
-  });
-
+    if (!removed) { res.status(409).json({ error: "Session changed" }); return; }
     res.json({ success: true });
   } catch (err) {
     console.error("[contracts] delete session:", err);
@@ -793,9 +762,9 @@ router.delete("/contracts/sessions/:id", requireAuth, gateSessionMutate, async (
   }
 });
 
-router.post("/contracts/sessions/:id/resend", requireAuth, gateSessionMutate, async (req, res): Promise<void> => {
+router.post("/contracts/sessions/:id/resend", requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
+    const id = Number(req.params.id);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
     const [session] = await db.select().from(signingSessionsTable).where(eq(signingSessionsTable.id, id));
     if (!session) { res.status(404).json({ error: "Not found" }); return; }
@@ -805,9 +774,10 @@ router.post("/contracts/sessions/:id/resend", requireAuth, gateSessionMutate, as
     // Issue a new token and reset expiry.
     const { rawToken, tokenHash } = createSigningToken();
     const expiresAt = new Date(Date.now() + DEFAULT_EXPIRY_DAYS * 24 * 60 * 60 * 1000);
-    await db.update(signingSessionsTable)
+    const [rotated] = await db.update(signingSessionsTable)
       .set({ tokenHash, expiresAt })
-      .where(eq(signingSessionsTable.id, id));
+      .where(res.locals.sessionCondition).returning({ id: signingSessionsTable.id });
+    if (!rotated) { res.status(409).json({ error: "Session changed" }); return; }
     const [tpl] = await db.select().from(contractTemplatesTable).where(eq(contractTemplatesTable.id, session.templateId));
     const signUrl = `${getAppBaseUrl()}/sign/${rawToken}`;
     let emailSent = false;
@@ -854,9 +824,9 @@ router.post("/contracts/sessions/:id/resend", requireAuth, gateSessionMutate, as
   }
 });
 
-router.post("/contracts/sessions/:id/remind", requireAuth, gateSessionMutate, async (req, res): Promise<void> => {
+router.post("/contracts/sessions/:id/remind", requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
+    const id = Number(req.params.id);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
     const [session] = await db.select().from(signingSessionsTable).where(eq(signingSessionsTable.id, id));
     if (!session) { res.status(404).json({ error: "Not found" }); return; }
@@ -868,20 +838,14 @@ router.post("/contracts/sessions/:id/remind", requireAuth, gateSessionMutate, as
     const [tpl] = await db.select().from(contractTemplatesTable).where(eq(contractTemplatesTable.id, session.templateId));
     if (!tpl) { res.status(404).json({ error: "Contract template not found" }); return; }
 
-    let rawToken: string;
-    let expiresAt = session.expiresAt;
-    if (new Date(session.expiresAt).getTime() <= Date.now()) {
-      const token = createSigningToken();
-      rawToken = token.rawToken;
-      expiresAt = new Date(Date.now() + DEFAULT_EXPIRY_DAYS * 24 * 60 * 60 * 1000);
-      await db.update(signingSessionsTable)
-        .set({ tokenHash: token.tokenHash, expiresAt, status: "intake_pending" })
-        .where(eq(signingSessionsTable.id, id));
-    } else {
-      const token = createSigningToken();
-      rawToken = token.rawToken;
-      await db.update(signingSessionsTable).set({ tokenHash: token.tokenHash }).where(eq(signingSessionsTable.id, id));
-    }
+    const { rawToken, tokenHash } = createSigningToken();
+    const expired = session.expiresAt.getTime() <= Date.now();
+    const expiresAt = expired ? new Date(Date.now() + DEFAULT_EXPIRY_DAYS * 24 * 60 * 60 * 1000) : session.expiresAt;
+    const [rotated] = await db.update(signingSessionsTable).set({
+      tokenHash, expiresAt,
+      ...(expired ? { status: session.mode === "self_fill" ? "intake_pending" : "review_pending" } : {}),
+    }).where(res.locals.sessionCondition).returning({ id: signingSessionsTable.id });
+    if (!rotated) { res.status(409).json({ error: "Session changed" }); return; }
 
     const signUrl = `${getAppBaseUrl()}/sign/${rawToken}`;
     const email = await buildContractSignRequestEmail({

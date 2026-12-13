@@ -135,3 +135,28 @@ export function projectInstitutionSharedProfile(
   if (roleKey === "INSTITUTION_AUDITOR") return {};
   return sanitizeInstitutionSharedProfile(value);
 }
+
+// Empty scopes mean all programs/intakes. Never silently coerce a malformed,
+// oversized or narrower grant into an unrestricted membership request.
+export function membershipRequestScopes(
+  caller: { programScopeIds: readonly number[]; intakeScopes: readonly string[] },
+  rawPrograms: unknown,
+  rawIntakes: unknown,
+): { programScopeIds: number[]; intakeScopes: string[] } {
+  const programs = rawPrograms === undefined ? [] : rawPrograms;
+  const intakes = rawIntakes === undefined ? [] : rawIntakes;
+  if (!Array.isArray(programs) || programs.length > 500 || !Array.isArray(intakes) || intakes.length > 100 ||
+      programs.some(id => !Number.isSafeInteger(id) || id < 1 || id > 2147483647) ||
+      intakes.some(key => typeof key !== "string" || !key.trim() || Buffer.byteLength(key, "utf8") > 120)) {
+    throw new Error("institution_membership_scope_invalid");
+  }
+  const programScopeIds = Array.from(new Set<number>(programs));
+  const intakeScopes = Array.from(new Set<string>(intakes.map(key => key.trim())));
+  if (caller.programScopeIds.length && (!programScopeIds.length || programScopeIds.some(id => !caller.programScopeIds.includes(id)))) {
+    throw new Error("institution_program_scope_denied");
+  }
+  if (caller.intakeScopes.length && (!intakeScopes.length || intakeScopes.some(key => !caller.intakeScopes.includes(key)))) {
+    throw new Error("institution_intake_scope_denied");
+  }
+  return { programScopeIds, intakeScopes };
+}

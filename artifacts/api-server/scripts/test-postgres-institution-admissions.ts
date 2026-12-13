@@ -262,6 +262,19 @@ test("server resolves one authoritative membership and versioned capability pack
   assert.equal(resolved.visibleCases,1);
 });
 
+test("a revoked or reclassified institution account cannot reuse an active membership", async () => {
+  const { withInstitutionContext } = await import("../src/lib/institutionAdmissionsStore");
+  try {
+    for (const [active,role] of [[false,"institution_user"], [true,"student"]] as const) {
+      await admin.query("UPDATE users SET is_active=$2,role=$3 WHERE id=$1",[reviewerUserId,active,role]);
+      await assert.rejects(withInstitutionContext(reviewerUserId, async () => true), /authority_unavailable/);
+    }
+  } finally {
+    await admin.query("UPDATE users SET is_active=true,role='institution_user' WHERE id=$1",[reviewerUserId]);
+  }
+  assert.equal(await withInstitutionContext(reviewerUserId, async () => true),true);
+});
+
 test("production store accepts only the exact non-bypass executor identity", async () => {
   const previousNodeEnv = process.env.NODE_ENV;
   const previousExpectedRole = process.env.INSTITUTION_DB_EXECUTOR_ROLE;

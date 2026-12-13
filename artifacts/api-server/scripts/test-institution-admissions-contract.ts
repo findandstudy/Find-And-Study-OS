@@ -11,6 +11,7 @@ import {
   assertEnrolmentEvidenceHash,
   assertIndependentChecker,
   assertInstitutionDataScope,
+  membershipRequestScopes,
   canTransitionInstitutionCase,
   projectInstitutionSharedProfile,
   sanitizeInstitutionSharedProfile,
@@ -215,4 +216,15 @@ test("authority hardening migration binds database scope and current actor", () 
   assert.match(source, /institution_evidence_lineage_guard/);
   assert.match(source, /reviewer cannot assign another institution actor/);
   assert.match(source, /current checker/);
+});
+
+test("institution membership requests cannot widen, truncate or coerce a delegated scope", () => {
+  const caller = {programScopeIds:[7,9], intakeScopes:["Fall"]};
+  assert.deepEqual(membershipRequestScopes(caller,[7,7],["Fall"]), {programScopeIds:[7], intakeScopes:["Fall"]});
+  for (const ids of [null,"7",true,["7"],[0],new Array(501).fill(7)]) {
+    assert.throws(()=>membershipRequestScopes(caller,ids,["Fall"]),/scope_invalid/);
+  }
+  for (const ids of [undefined,[],[7,11]]) assert.throws(()=>membershipRequestScopes(caller,ids,["Fall"]),/scope_denied/);
+  for (const intakes of [undefined,[],["Spring"]]) assert.throws(()=>membershipRequestScopes(caller,[7],intakes),/scope_denied/);
+  assert.throws(()=>membershipRequestScopes(caller,[7],new Array(101).fill("Fall")),/scope_invalid/);
 });

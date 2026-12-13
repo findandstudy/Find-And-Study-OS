@@ -59,9 +59,11 @@ import {
   type AdapterSession,
   type PortalStatusArtifactKind,
 } from "@workspace/portal-adapters";
-import { isAgentRole } from "@workspace/roles";
 import { logAudit, requireAuth, requireRole } from "../lib/auth";
-import { getAgentVisibleIds } from "../lib/agentVisibility";
+import {
+  portalRead, portalWrite, portalFanout, portalSettingsRead, portalSettingsWrite,
+  portalOperationsRead, portalOperationsWrite, portalApplicationScope, portalSubmissionScope, portalProjection,
+} from "../lib/portalAccess";
 import { ADMIN_ROLES, STAFF_ROLES } from "../lib/roles";
 import { transliterateToLatin } from "../lib/textNormalize";
 import { checkMandatoryDocsForApplication, checkMandatoryDocsForStudent } from "../lib/mandatoryDocs.js";
@@ -151,7 +153,7 @@ type EnqueueSchemas = { params: typeof enqueueParamsSchema; body: typeof enqueue
 
 router.post(
   "/applications/:appId/portal-submissions",
-  requireAuth,
+  requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: enqueueParamsSchema, body: enqueueBodySchema }),
   async (req, res): Promise<void> => {
@@ -175,7 +177,7 @@ router.post(
         universityId: applicationsTable.universityId,
       })
       .from(applicationsTable)
-      .where(and(eq(applicationsTable.id, appId), isNull(applicationsTable.deletedAt)));
+      .where(and(eq(applicationsTable.id, appId), await portalApplicationScope(req.user!)));
 
     if (!app) {
       res.status(404).json({ error: "NOT_FOUND" });
@@ -413,7 +415,7 @@ type ManualSubmitSchemas = { body: typeof manualSubmitBodySchema };
 
 router.post(
   "/portal-automation/submit",
-  requireAuth,
+  requireAuth, ...portalWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: manualSubmitBodySchema }),
   async (req, res): Promise<void> => {
@@ -434,7 +436,11 @@ router.post(
     }
 
     const uniqueIds = [...new Set(applicationIds)];
-
+    const authorized = await db.select({ id: applicationsTable.id }).from(applicationsTable)
+      .where(and(inArray(applicationsTable.id, uniqueIds), await portalApplicationScope(req.user!)));
+    if (authorized.length !== uniqueIds.length) {
+      res.status(404).json({ error: "NOT_FOUND" }); return;
+    }
     const { queued, skipped } = await enqueuePortalSubmissions({
       applicationIds: uniqueIds,
       mode,
@@ -516,7 +522,7 @@ type EligibleSchemas = { query: typeof eligibleQuerySchema };
 
 router.get(
   "/portal-automation/eligible-applications",
-  requireAuth,
+  requireAuth, ...portalRead,
   requireRole(...ADMIN_ROLES),
   validate({ query: eligibleQuerySchema }),
   async (req, res): Promise<void> => {
@@ -544,7 +550,7 @@ router.get(
     );
 
     const filters = and(
-      isNull(applicationsTable.deletedAt),
+      await portalApplicationScope(req.user!),
       stage !== undefined ? eq(applicationsTable.stage, stage) : undefined,
       universityKey !== undefined ? eq(portalUniversitiesTable.universityKey, universityKey) : undefined,
       q !== undefined
@@ -615,7 +621,7 @@ type ListSchemas = { query: typeof listQuerySchema };
 
 router.get(
   "/portal-submissions",
-  requireAuth,
+  requireAuth, ...portalRead,
   validate({ query: listQuerySchema }),
   async (req, res): Promise<void> => {
     const user = req.user!;
@@ -656,28 +662,6 @@ router.get(
         )`
       : undefined;
 
-    // Agent isolation: restrict to applications visible to this user
-    let visibleAppIds: number[] | null = null;
-    if (isAgentRole(user.role)) {
-      const visibleAgentIds = await getAgentVisibleIds(user.id, user.role);
-      if (visibleAgentIds.length > 0) {
-        const apps = await db
-          .select({ id: applicationsTable.id })
-          .from(applicationsTable)
-          .where(
-            and(
-              isNull(applicationsTable.deletedAt),
-              inArray(applicationsTable.agentId, visibleAgentIds),
-            ),
-          );
-        visibleAppIds = apps.map((a) => a.id);
-        if (visibleAppIds.length === 0) {
-          res.json({ data: [], ...buildPageMeta(0, pageParams) });
-          return;
-        }
-      }
-    }
-
     const where = and(
       isNull(portalSubmissionsTable.deletedAt),
       applicationId !== undefined ? eq(portalSubmissionsTable.applicationId, applicationId) : undefined,
@@ -687,7 +671,7 @@ router.get(
       dateFrom !== undefined ? gte(portalSubmissionsTable.updatedAt, dateFrom) : undefined,
       dateTo !== undefined ? lte(portalSubmissionsTable.updatedAt, dateTo) : undefined,
       studentNameCond,
-      visibleAppIds !== null ? inArray(portalSubmissionsTable.applicationId, visibleAppIds) : undefined,
+      await portalSubmissionScope(req.user!),
     );
 
     const [{ total }] = await db
@@ -747,7 +731,7 @@ router.get(
           (r.mainApplicationId == null || r.mainApplicationId === r.applicationId
             ? "X1"
             : "Y1");
-      return { ...r, fallbackStep };
+      return { ...portalProjection(user, r), fallbackStep };
     });
 
     res.json({ data, ...buildPageMeta(total, pageParams) });
@@ -761,31 +745,8 @@ router.get(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-submissions/universities",
-  requireAuth,
+  requireAuth, ...portalRead,
   async (req, res): Promise<void> => {
-    const user = req.user!;
-
-    let visibleAppIds: number[] | null = null;
-    if (isAgentRole(user.role)) {
-      const visibleAgentIds = await getAgentVisibleIds(user.id, user.role);
-      if (visibleAgentIds.length > 0) {
-        const apps = await db
-          .select({ id: applicationsTable.id })
-          .from(applicationsTable)
-          .where(
-            and(
-              isNull(applicationsTable.deletedAt),
-              inArray(applicationsTable.agentId, visibleAgentIds),
-            ),
-          );
-        visibleAppIds = apps.map((a) => a.id);
-        if (visibleAppIds.length === 0) {
-          res.json({ data: [] });
-          return;
-        }
-      }
-    }
-
     // Job G: source filter options from the canonical portal_universities
     // table so every school appears exactly ONCE with its clean name. The
     // INNER JOIN drops submissions whose universityKey has no canonical row
@@ -805,7 +766,7 @@ router.get(
       .where(
         and(
           isNull(portalSubmissionsTable.deletedAt),
-          visibleAppIds !== null ? inArray(portalSubmissionsTable.applicationId, visibleAppIds) : undefined,
+          await portalSubmissionScope(req.user!),
         ),
       )
       .orderBy(portalSubmissionsTable.universityKey, asc(portalUniversitiesTable.universityName));
@@ -819,7 +780,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-submissions/:id",
-  requireAuth,
+  requireAuth, ...portalRead,
   validate({ params: idParamsSchema }),
   async (req, res): Promise<void> => {
     const user = req.user!;
@@ -828,29 +789,14 @@ router.get(
     const [row] = await db
       .select()
       .from(portalSubmissionsTable)
-      .where(and(eq(portalSubmissionsTable.id, id), isNull(portalSubmissionsTable.deletedAt)));
+      .where(and(eq(portalSubmissionsTable.id, id), await portalSubmissionScope(req.user!)));
 
     if (!row) {
       res.status(404).json({ error: "NOT_FOUND" });
       return;
     }
 
-    // Isolation check for agent roles
-    if (isAgentRole(user.role)) {
-      const visibleAgentIds = await getAgentVisibleIds(user.id, user.role);
-      if (visibleAgentIds.length > 0) {
-        const [app] = await db
-          .select({ agentId: applicationsTable.agentId })
-          .from(applicationsTable)
-          .where(eq(applicationsTable.id, row.applicationId));
-        if (!app || app.agentId == null || !visibleAgentIds.includes(app.agentId)) {
-          res.status(404).json({ error: "NOT_FOUND" });
-          return;
-        }
-      }
-    }
-
-    res.json(row);
+    res.json(portalProjection(user, row));
   },
 );
 
@@ -861,7 +807,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-submissions/:id/ai-diagnose",
-  requireAuth,
+  requireAuth, ...portalWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
   async (req, res): Promise<void> => {
@@ -876,7 +822,7 @@ router.post(
       .where(
         and(
           eq(portalSubmissionsTable.id, id),
-          isNull(portalSubmissionsTable.deletedAt),
+          await portalSubmissionScope(req.user!),
         ),
       );
     if (!row) {
@@ -942,7 +888,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-submissions/:id/retry",
-  requireAuth,
+  requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
   async (req, res): Promise<void> => {
@@ -956,7 +902,7 @@ router.post(
         providerCommittedAt: portalSubmissionsTable.providerCommittedAt,
       })
       .from(portalSubmissionsTable)
-      .where(and(eq(portalSubmissionsTable.id, id), isNull(portalSubmissionsTable.deletedAt)));
+      .where(and(eq(portalSubmissionsTable.id, id), await portalSubmissionScope(req.user!)));
 
     if (!row) {
       res.status(404).json({ error: "NOT_FOUND" });
@@ -985,8 +931,9 @@ router.post(
         adapterKey: portalSubmissionsTable.adapterKey,
       })
       .from(portalSubmissionsTable)
-      .where(eq(portalSubmissionsTable.id, id))
+      .where(and(eq(portalSubmissionsTable.id, id), await portalSubmissionScope(req.user!)))
       .limit(1);
+    if (!retryTarget) { res.status(404).json({ error: "NOT_FOUND" }); return; }
     const docStatus = retryTarget
       ? await checkMandatoryDocsForApplication(retryTarget.applicationId)
       : null;
@@ -1016,8 +963,9 @@ router.post(
       }
     }
 
-    await db.transaction(async (tx) => {
-    await tx.update(portalSubmissionsTable)
+    const scope = await portalSubmissionScope(req.user!);
+    const retried = await db.transaction(async (tx) => {
+      const [saved] = await tx.update(portalSubmissionsTable)
       .set({
         status: "queued",
         lockedAt: null,
@@ -1027,11 +975,13 @@ router.post(
         meta: sql`coalesce(${portalSubmissionsTable.meta}, '{}'::jsonb) || '{"manual":true}'::jsonb`,
         resultJson: sql`coalesce(${portalSubmissionsTable.resultJson}, '{}'::jsonb) - 'aiGuardian'`,
       })
-      .where(eq(portalSubmissionsTable.id, id));
-    await writeAuditInTransaction(tx, user.id, "retry_portal_submission", "portal_submission", id, {}, req.ip);
-
-  });
-
+      .where(and(eq(portalSubmissionsTable.id, id), scope, eq(portalSubmissionsTable.status, row.status),
+        isNull(portalSubmissionsTable.providerCommittedAt), eq(portalSubmissionsTable.applicationId, retryTarget.applicationId)))
+      .returning({ id: portalSubmissionsTable.id });
+      if (saved) await writeAuditInTransaction(tx, user.id, "retry_portal_submission", "portal_submission", id, {}, req.ip);
+      return saved;
+    });
+    if (!retried) { res.status(409).json({ error: "SUBMISSION_CHANGED" }); return; }
     res.json({ ok: true });
   },
 );
@@ -1041,7 +991,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-submissions/:id/cancel",
-  requireAuth,
+  requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
   async (req, res): Promise<void> => {
@@ -1051,7 +1001,7 @@ router.post(
     const [row] = await db
       .select({ id: portalSubmissionsTable.id, status: portalSubmissionsTable.status })
       .from(portalSubmissionsTable)
-      .where(and(eq(portalSubmissionsTable.id, id), isNull(portalSubmissionsTable.deletedAt)));
+      .where(and(eq(portalSubmissionsTable.id, id), await portalSubmissionScope(req.user!)));
 
     if (!row) {
       res.status(404).json({ error: "NOT_FOUND" });
@@ -1074,7 +1024,7 @@ router.post(
       .update(portalSubmissionsTable)
       .set({ status: "canceled", updatedAt: new Date() })
       .where(and(
-        eq(portalSubmissionsTable.id, id),
+        eq(portalSubmissionsTable.id, id), await portalSubmissionScope(req.user!),
         eq(portalSubmissionsTable.status, "queued"),
       ))
       .returning({ id: portalSubmissionsTable.id });
@@ -1100,7 +1050,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-submissions/process-queued",
-  requireAuth,
+  requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
     const user = req.user!;
@@ -1110,7 +1060,7 @@ router.post(
         .from(portalSubmissionsTable)
         .where(and(
           eq(portalSubmissionsTable.status, "queued"),
-          isNull(portalSubmissionsTable.deletedAt),
+          await portalSubmissionScope(req.user!),
         ))
         .groupBy(portalSubmissionsTable.mode);
       for (const row of queuedByMode) await assertPortalWorkerReady(row.mode);
@@ -1148,7 +1098,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-automation/run-now",
-  requireAuth,
+  requireAuth, ...portalOperationsWrite,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {
     const user = req.user!;
@@ -1214,7 +1164,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-submissions/:id/process",
-  requireAuth,
+  requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
   async (req, res): Promise<void> => {
@@ -1225,7 +1175,7 @@ router.post(
     const [row] = await db
       .select({ id: portalSubmissionsTable.id, status: portalSubmissionsTable.status, mode: portalSubmissionsTable.mode })
       .from(portalSubmissionsTable)
-      .where(and(eq(portalSubmissionsTable.id, id), isNull(portalSubmissionsTable.deletedAt)));
+      .where(and(eq(portalSubmissionsTable.id, id), await portalSubmissionScope(req.user!)));
 
     if (!row) {
       res.status(404).json({ error: "NOT_FOUND" });
@@ -1280,7 +1230,7 @@ type ResetStuckSchemas = { body: typeof resetStuckBodySchema };
 
 router.post(
   "/portal-submissions/reset-stuck",
-  requireAuth,
+  requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ body: resetStuckBodySchema }),
   async (req, res): Promise<void> => {
@@ -1305,7 +1255,7 @@ type BulkIdsSchemas = { body: typeof bulkIdsBodySchema };
 
 router.post(
   "/portal-submissions/bulk-retry",
-  requireAuth,
+  requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ body: bulkIdsBodySchema }),
   async (req, res): Promise<void> => {
@@ -1321,7 +1271,7 @@ router.post(
       .from(portalSubmissionsTable)
       .where(and(
         inArray(portalSubmissionsTable.id, ids),
-        isNull(portalSubmissionsTable.deletedAt),
+        await portalSubmissionScope(req.user!), isNull(portalSubmissionsTable.providerCommittedAt),
         or(
           eq(portalSubmissionsTable.status, "failed"),
           eq(portalSubmissionsTable.status, "canceled"),
@@ -1374,10 +1324,9 @@ router.post(
         preflightReady.push(row.id);
       }
     }
-    const eligibleIds = preflightReady;
-
-    if (eligibleIds.length > 0) {
-      await db
+    const eligibleIds: number[] = [];
+    if (preflightReady.length > 0) {
+      const retried = await db
         .update(portalSubmissionsTable)
         .set({
           status: "queued",
@@ -1388,7 +1337,11 @@ router.post(
           meta: sql`coalesce(${portalSubmissionsTable.meta}, '{}'::jsonb) || '{"manual":true}'::jsonb`,
           resultJson: sql`coalesce(${portalSubmissionsTable.resultJson}, '{}'::jsonb) - 'aiGuardian'`,
         })
-        .where(inArray(portalSubmissionsTable.id, eligibleIds));
+        .where(and(inArray(portalSubmissionsTable.id, preflightReady), await portalSubmissionScope(req.user!),
+          isNull(portalSubmissionsTable.providerCommittedAt),
+          inArray(portalSubmissionsTable.status, ["failed", "canceled", "dry_run"])))
+        .returning({ id: portalSubmissionsTable.id });
+      eligibleIds.push(...retried.map(r => r.id));
     }
 
     await logAudit(
@@ -1415,7 +1368,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-submissions/bulk-cancel",
-  requireAuth,
+  requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ body: bulkIdsBodySchema }),
   async (req, res): Promise<void> => {
@@ -1427,19 +1380,19 @@ router.post(
       .from(portalSubmissionsTable)
       .where(and(
         inArray(portalSubmissionsTable.id, ids),
-        isNull(portalSubmissionsTable.deletedAt),
+        await portalSubmissionScope(req.user!),
         eq(portalSubmissionsTable.status, "queued"),
       ));
-    const eligibleIds = eligible.map((r) => r.id);
-
-    if (eligibleIds.length > 0) {
-      await db
+    const eligibleIds: number[] = [];
+    if (eligible.length > 0) {
+      const canceled = await db
         .update(portalSubmissionsTable)
         .set({ status: "canceled", updatedAt: new Date() })
         .where(and(
-          inArray(portalSubmissionsTable.id, eligibleIds),
+          inArray(portalSubmissionsTable.id, eligible.map(r => r.id)), await portalSubmissionScope(req.user!),
           eq(portalSubmissionsTable.status, "queued"),
-        ));
+        )).returning({ id: portalSubmissionsTable.id });
+      eligibleIds.push(...canceled.map(r => r.id));
     }
 
     await logAudit(
@@ -1466,7 +1419,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-submissions/bulk-process",
-  requireAuth,
+  requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ body: bulkIdsBodySchema }),
   async (req, res): Promise<void> => {
@@ -1479,7 +1432,7 @@ router.post(
         .where(and(
           inArray(portalSubmissionsTable.id, ids),
           eq(portalSubmissionsTable.status, "queued"),
-          isNull(portalSubmissionsTable.deletedAt),
+          await portalSubmissionScope(req.user!),
         ));
       for (const mode of [...new Set(queued.map((row) => row.mode))]) {
         await assertPortalWorkerReady(mode);
@@ -2385,7 +2338,7 @@ type FanoutSchemas = { params: typeof fanoutParamsSchema };
 
 router.post(
   "/portal-automation/applications/:id/fanout",
-  requireAuth,
+  requireAuth, ...portalFanout,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: fanoutParamsSchema }),
   async (req, res): Promise<void> => {
@@ -2405,7 +2358,7 @@ router.post(
     const [srcApp] = await db
       .select()
       .from(applicationsTable)
-      .where(and(eq(applicationsTable.id, applicationId), isNull(applicationsTable.deletedAt)))
+      .where(and(eq(applicationsTable.id, applicationId), await portalApplicationScope(req.user!)))
       .limit(1);
     if (!srcApp) {
       res.status(404).json({ error: "NOT_FOUND" });
@@ -2442,7 +2395,7 @@ router.post(
 
 router.post(
   "/portal-automation/apply-to-all",
-  requireAuth,
+  requireAuth, ...portalFanout,
   requireRole(...ADMIN_ROLES),
   validate({ body: applyToAllBodySchema }),
   async (req, res): Promise<void> => {
@@ -2465,7 +2418,7 @@ router.post(
     const [srcApp] = await db
       .select()
       .from(applicationsTable)
-      .where(and(eq(applicationsTable.id, applicationId), isNull(applicationsTable.deletedAt)))
+      .where(and(eq(applicationsTable.id, applicationId), await portalApplicationScope(req.user!)))
       .limit(1);
     if (!srcApp) {
       res.status(404).json({ error: "NOT_FOUND" });
@@ -2500,9 +2453,9 @@ router.post(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/apply-to-all-bulk/count",
-  requireAuth,
+  requireAuth, ...portalOperationsRead,
   requireRole(...ADMIN_ROLES),
-  async (_req, res): Promise<void> => {
+  async (req, res): Promise<void> => {
     const [settings] = await db
       .select()
       .from(portalAutomationSettingsTable)
@@ -2522,7 +2475,7 @@ router.get(
       .from(applicationsTable)
       .where(and(
         inArray(applicationsTable.stage, triggerStages),
-        isNull(applicationsTable.deletedAt),
+        await portalApplicationScope(req.user!),
       ));
 
     const unis = await loadCredentialReadyPortalUniversities(
@@ -2555,7 +2508,7 @@ type ApplyToAllBulkSchemas = { body: typeof applyToAllBulkBodySchema };
 
 router.post(
   "/portal-automation/apply-to-all-bulk",
-  requireAuth,
+  requireAuth, ...portalOperationsWrite, ...portalFanout,
   requireRole(...ADMIN_ROLES),
   validate({ body: applyToAllBulkBodySchema }),
   async (req, res): Promise<void> => {
@@ -2597,7 +2550,7 @@ router.post(
       .from(applicationsTable)
       .where(and(
         inArray(applicationsTable.stage, triggerStages),
-        isNull(applicationsTable.deletedAt),
+        await portalApplicationScope(req.user!),
       ))
       .orderBy(asc(applicationsTable.id));
 
@@ -2643,7 +2596,7 @@ router.post(
 // Used by app-detail Submit dropdown; environment-only credentials and orphan
 // registry adapters cannot unlock a newly onboarded partner.
 // ---------------------------------------------------------------------------
-router.get("/university-portals", requireAuth, async (_req, res): Promise<void> => {
+router.get("/university-portals", requireAuth, ...portalRead, async (_req, res): Promise<void> => {
   const unis = await db
     .select({
       id: portalUniversitiesTable.id,
@@ -2695,7 +2648,7 @@ type RelinkUniversitiesSchemas = { body: typeof relinkUniversitiesBodySchema };
 
 router.post(
   "/portal-automation/relink-universities",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: relinkUniversitiesBodySchema }),
   async (req, res): Promise<void> => {
@@ -3185,7 +3138,7 @@ type LifecycleProposalReviewSchemas = {
 
 router.get(
   "/portal-lifecycle-proposals",
-  requireAuth,
+  requireAuth, ...portalOperationsRead,
   requireRole(...ADMIN_ROLES),
   validate({ query: lifecycleProposalListQuerySchema }),
   async (req, res): Promise<void> => {
@@ -3218,7 +3171,7 @@ router.get(
 
 router.post(
   "/portal-lifecycle-proposals/:id/review",
-  requireAuth,
+  requireAuth, ...portalOperationsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: lifecycleProposalReviewBodySchema }),
   async (req, res): Promise<void> => {
@@ -3337,7 +3290,7 @@ router.post(
 
 router.get(
   "/portal-automation/operations",
-  requireAuth,
+  requireAuth, ...portalOperationsRead,
   requireRole(...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
     const [summaryResult, lanesResult, observationsResult, suspendedResult] =
@@ -3486,7 +3439,7 @@ router.get(
 
 router.post(
   "/portal-automation/status-sync/run",
-  requireAuth,
+  requireAuth, ...portalOperationsWrite,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {
     const requestKey = `manual:${randomUUID()}`;
@@ -3528,7 +3481,7 @@ router.post(
 
 router.post(
   "/portal-submissions/:id/status-check/resume",
-  requireAuth,
+  requireAuth, ...portalWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
   async (req, res): Promise<void> => {
@@ -3548,7 +3501,7 @@ router.post(
         and(
           eq(portalSubmissionsTable.id, id),
           eq(portalSubmissionsTable.status, "submitted"),
-          isNull(portalSubmissionsTable.deletedAt),
+          await portalSubmissionScope(req.user!),
           isNotNull(portalSubmissionsTable.statusCheckSuspendedAt),
         ),
       )
@@ -3636,7 +3589,7 @@ type ProgramOptionsSchemas = {
 
 router.get(
   "/portal-automation/universities/:key/program-options",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema, query: programOptionsQuerySchema }),
   async (req, res): Promise<void> => {
@@ -3716,7 +3669,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/universities/:key/mapping",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema }),
   async (req, res): Promise<void> => {
@@ -3759,7 +3712,7 @@ type PutMappingSchemas = {
 
 router.put(
   "/portal-automation/universities/:key/mapping",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema, body: putMappingBodySchema }),
   async (req, res): Promise<void> => {
@@ -3903,7 +3856,7 @@ function suggestPortalHint(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/universities/:key/program-template.xlsx",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema }),
   async (req, res): Promise<void> => {
@@ -3985,7 +3938,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-automation/universities/:key/program-import",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   raw({ type: XLSX_CONTENT_TYPE, limit: "2mb" }),
   validate({ params: uniKeyParamsSchema }),
@@ -4135,7 +4088,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/multi-portals",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
     const portals = await db
@@ -4206,7 +4159,7 @@ type PutMembersSchemas = {
 
 router.put(
   "/portal-automation/multi-portals/:key/members",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema, body: putMembersBodySchema }),
   async (req, res): Promise<void> => {
@@ -4373,7 +4326,7 @@ type CatalogUniversitiesSchemas = { query: typeof catalogUniversitiesQuerySchema
 
 router.get(
   "/portal-automation/catalog-universities",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   validate({ query: catalogUniversitiesQuerySchema }),
   async (req, res): Promise<void> => {
@@ -4440,7 +4393,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/catalog-university-filters",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
     const [countryRows, typeRows] = await Promise.all([
@@ -4477,7 +4430,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/accounts/:key/members",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema }),
   async (req, res): Promise<void> => {
@@ -4532,7 +4485,7 @@ type PutAccountMembersSchemas = {
 
 router.put(
   "/portal-automation/accounts/:key/members",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema, body: putAccountMembersBodySchema }),
   async (req, res): Promise<void> => {
@@ -4701,7 +4654,7 @@ type ResolveSchemas = { query: typeof resolveQuerySchema };
 
 router.get(
   "/portal-automation/resolve",
-  requireAuth,
+  requireAuth, ...portalOperationsRead,
   requireRole(...ADMIN_ROLES),
   validate({ query: resolveQuerySchema }),
   async (req, res): Promise<void> => {
@@ -4929,7 +4882,7 @@ async function resetAdapterExecutionStateTx(
 // GET /portal-automation/adapter-specs — one entry per key (enabled + latest).
 router.get(
   "/portal-automation/adapter-specs",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   async (_req, res) => {
     let rows: (typeof portalAdapterSpecsTable.$inferSelect)[];
@@ -5000,7 +4953,7 @@ router.get(
 // GET /portal-automation/adapter-specs/:key/versions — full version history.
 router.get(
   "/portal-automation/adapter-specs/:key/versions",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   validate({ params: specKeyParamsSchema }),
   async (req, res) => {
@@ -5034,7 +4987,7 @@ router.get(
 // POST /portal-automation/adapter-specs/validate — validate without persisting.
 router.post(
   "/portal-automation/adapter-specs/validate",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: validateSpecBodySchema }),
   async (req, res) => {
@@ -5074,7 +5027,7 @@ router.post(
 // POST /portal-automation/adapter-specs — create a new, inert version.
 router.post(
   "/portal-automation/adapter-specs",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: upsertSpecBodySchema }),
   async (req, res) => {
@@ -5179,7 +5132,7 @@ router.post(
 // PATCH /portal-automation/adapter-specs/:key — enable/disable/rollback/approve.
 router.patch(
   "/portal-automation/adapter-specs/:key",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: specKeyParamsSchema, body: patchSpecBodySchema }),
   async (req, res) => {

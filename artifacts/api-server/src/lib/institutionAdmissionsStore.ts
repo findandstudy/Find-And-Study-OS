@@ -147,6 +147,10 @@ async function resolveContext(
 
   const row = membership.rows[0];
   if (!isInstitutionRoleKey(row.role_key)) throw new Error("institution_role_invalid");
+  if (!Array.isArray(row.program_scope_ids) || row.program_scope_ids.some(id => !Number.isSafeInteger(id) || id < 1)
+    || !Array.isArray(row.intake_scopes) || row.intake_scopes.some(key => typeof key !== "string" || !key.trim())) {
+    throw new Error("institution_membership_scope_denied");
+  }
   const roleDefinitionKey = {
     INSTITUTION_ADMIN: "institution.admin",
     PROGRAM_INTAKE_MANAGER: "institution.program_intake_manager",
@@ -158,6 +162,8 @@ async function resolveContext(
   const authority = await client.query<AuthorityRow>(`
     SELECT rd.display_name AS role_display_name
     FROM principals p
+    JOIN users actor ON actor.id = p.legacy_user_id AND actor.role = 'institution_user'
+      AND actor.is_active AND actor.email_verified AND actor.deleted_at IS NULL
     JOIN role_package_versions rpv ON rpv.id = $2
     JOIN role_definitions rd ON rd.id = rpv.role_definition_id
     WHERE p.id = $1
@@ -168,7 +174,7 @@ async function resolveContext(
       AND rpv.status = 'ACTIVE'
       AND rpv.effective_at <= now()
       AND (rpv.deprecated_at IS NULL OR rpv.deprecated_at > now())
-      AND rd.status = 'ACTIVE'
+      AND rd.status = 'ACTIVE' AND rd.principal_type = 'HUMAN'
       AND rd.key = $4
   `, [row.principal_id, row.role_package_version_id, legacyUserId, roleDefinitionKey]);
   if (authority.rowCount !== 1) throw new Error("institution_authority_unavailable");
@@ -183,7 +189,7 @@ async function resolveContext(
   const relationship = await client.query<RelationshipRow>(`
     SELECT r.institution_id, u.name AS institution_name, r.purpose_code, r.data_scopes
     FROM institution_relationships r
-    JOIN universities u ON u.id = r.institution_id
+    JOIN universities u ON u.id = r.institution_id AND u.is_active
     JOIN tenants t ON t.id = r.tenant_id AND t.status = 'ACTIVE'
     WHERE r.id = $1
       AND r.tenant_id = $2
@@ -194,6 +200,11 @@ async function resolveContext(
       AND cardinality(r.data_scopes) > 0
   `, [row.relationship_id, row.tenant_id]);
   if (relationship.rowCount !== 1) throw new Error("institution_relationship_unavailable");
+  if (row.program_scope_ids.length) {
+    const programs = await client.query("SELECT id FROM programs WHERE university_id=$1 AND id=ANY($2::integer[])",
+      [relationship.rows[0].institution_id, row.program_scope_ids]);
+    if (programs.rowCount !== row.program_scope_ids.length) throw new Error("institution_program_scope_denied");
+  }
 
   const capabilityRows = await client.query<{ capability_key: string; effect: string }>(`
     SELECT rpc.capability_key, rpc.effect

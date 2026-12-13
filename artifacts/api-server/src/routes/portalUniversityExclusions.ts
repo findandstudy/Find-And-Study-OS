@@ -1,3 +1,4 @@
+import { portalSettingsRead, portalSettingsWrite } from "../lib/portalAccess";
 /**
  * portalUniversityExclusions.ts — Exclusive Bölge (uyruk istisnası) Kuralları CRUD
  *
@@ -69,7 +70,7 @@ async function writeExclusionAudit(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/university-exclusions/nationality-suggestions",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
     const rows = await db
@@ -101,7 +102,7 @@ type ListSchemas = { query: typeof listQuerySchema };
 
 router.get(
   "/portal-automation/university-exclusions",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   validate({ query: listQuerySchema }),
   async (req, res): Promise<void> => {
@@ -138,7 +139,7 @@ type CreateSchemas = { body: typeof createBodySchema };
 
 router.post(
   "/portal-automation/university-exclusions",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: createBodySchema }),
   async (req, res): Promise<void> => {
@@ -198,7 +199,7 @@ type UpdateSchemas = {
 
 router.patch(
   "/portal-automation/university-exclusions/:id",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: updateBodySchema }),
   async (req, res): Promise<void> => {
@@ -264,7 +265,7 @@ router.patch(
 // ---------------------------------------------------------------------------
 router.delete(
   "/portal-automation/university-exclusions/:id",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
   async (req, res): Promise<void> => {

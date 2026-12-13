@@ -1,3 +1,4 @@
+import { contractStaff } from "../lib/sensitiveRecordAccess";
 import express, { Router, type IRouter } from "express";
 import { auditLogsTable, contractBrandProfilesTable, db } from "@workspace/db";
 import { asc, eq } from "drizzle-orm";
@@ -25,7 +26,7 @@ function presentBrandProfile<T extends { config: unknown }>(row: T) {
   };
 }
 
-router.get("/contract-brands", requireAuth, requirePermission("contract_templates.view"), async (_req, res): Promise<void> => {
+router.get("/contract-brands", requireAuth, contractStaff, requirePermission("contract_templates.view"), async (_req, res): Promise<void> => {
   try {
     const rows = await db.select().from(contractBrandProfilesTable).orderBy(asc(contractBrandProfilesTable.name));
     res.json({ data: rows.map(presentBrandProfile) });
@@ -35,7 +36,7 @@ router.get("/contract-brands", requireAuth, requirePermission("contract_template
   }
 });
 
-router.post("/contract-brands", requireAuth, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
+router.post("/contract-brands", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
     const key = normalizeKey(req.body?.key);
     const name = String(req.body?.name || "").trim().slice(0, 120);
@@ -70,7 +71,7 @@ router.post("/contract-brands", requireAuth, requirePermission("contract_templat
   }
 });
 
-router.patch("/contract-brands/:id", requireAuth, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
+router.patch("/contract-brands/:id", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -133,7 +134,7 @@ router.patch("/contract-brands/:id", requireAuth, requirePermission("contract_te
   }
 });
 
-router.delete("/contract-brands/:id", requireAuth, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
+router.delete("/contract-brands/:id", requireAuth, contractStaff, requirePermission("contract_templates.manage"), async (req, res): Promise<void> => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) { res.status(400).json({ error: "Invalid id" }); return; }

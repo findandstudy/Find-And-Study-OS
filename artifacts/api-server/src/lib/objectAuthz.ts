@@ -11,9 +11,13 @@ import {
   conversationParticipantsTable,
   objectOwnersTable,
   signedContractsTable,
+  companyContractsTable,
+  universityContractsTable,
   quickLinksTable,
 } from "@workspace/db";
-import { ADMIN_ROLES, FINANCE_ROLES } from "@workspace/roles";
+import { contractScope } from "./sensitiveRecordAccess";
+import { isAgentInScope } from "./branchScope";
+import { ADMIN_ROLES, FINANCE_ROLES, isStaffRole } from "@workspace/roles";
 import { and, eq, inArray, isNull, or, sql, type SQL, type AnyColumn } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { getEffectivePermissionSet } from "./permissions";
@@ -49,7 +53,7 @@ import { getAgentVisibleIds } from "./agentVisibility";
  * generic endpoint — those flows must use their dedicated routes.
  */
 
-type RequestUser = { id: number; role: string };
+type RequestUser = { id: number; role: string; indirect?: boolean; effectivePermissions?: string[] };
 
 /**
  * Reduce a stored or requested object reference to a canonical entity key.
@@ -172,6 +176,43 @@ export async function canAccessGenericObject(user: RequestUser, wildcardPath: st
     return grants.has("finance.view") && grants.has("finance.commissions_view");
   }
 
+  // Dedicated contract downloads enforce their own lifecycle and viewer grants.
+  // Protect these bindings before uploader and self-writable references, even
+  // if a soft-deleted agreement or another object also points to the same key.
+  const privateOnly = await db.execute(sql`select 1 where
+    exists (select 1 from ${signedContractsTable} where ${matchKey(signedContractsTable.signatureImageObjectKey, key)})
+    or exists (select 1 from ${companyContractsTable} where ${matchKey(companyContractsTable.fileObjectKey, key)})
+    or exists (select 1 from ${universityContractsTable} where ${matchKey(universityContractsTable.fileObjectKey, key)})`);
+  if (privateOnly.rows.length) return false;
+
+  const signed = await db.select({ id: signedContractsTable.id, agentId: signedContractsTable.agentId,
+    key: signedContractsTable.pdfObjectKey }).from(signedContractsTable)
+    .where(matchKey(signedContractsTable.pdfObjectKey, key)).limit(2);
+  if (signed.length) {
+    const [pdf] = signed;
+    if (user.indirect || signed.length !== 1 || canonicalizeKey(pdf.key ?? "") !== key) return false;
+    if (isStaffRole(role)) {
+      if (!(await getEffectivePermissionSet(user)).has("contracts.view")) return false;
+      const scope = await contractScope(user);
+      return exists(and(eq(signedContractsTable.id, pdf.id), scope.signed,
+        eq(signedContractsTable.pdfObjectKey, pdf.key!))!, signedContractsTable);
+    }
+    if (!pdf.agentId || (role !== "agent" && role !== "sub_agent")) return false;
+    return exists(and(eq(agentsTable.id, pdf.agentId), eq(agentsTable.userId, user.id),
+      isNull(agentsTable.deletedAt), eq(agentsTable.status, "active"))!, agentsTable);
+  }
+
+  const [trustDoc] = await db.select({ id: agentsTable.id, owner: agentsTable.userId,
+    contract: agentsTable.contractUrl, deletedAt: agentsTable.deletedAt })
+    .from(agentsTable).where(or(matchKey(agentsTable.contractUrl, key), matchKey(agentsTable.agentIdProofUrl, key))).limit(1);
+  if (trustDoc) {
+    if (user.indirect || trustDoc.deletedAt) return false;
+    if (role === "agent" || role === "sub_agent") return trustDoc.owner === user.id;
+    if (!isStaffRole(role)) return false;
+    const need = canonicalizeKey(trustDoc.contract ?? "") === key ? "contracts.view" : "agents.view";
+    return (await getEffectivePermissionSet(user)).has(need) && isAgentInScope(user.id, role, trustDoc.id);
+  }
+
   const { bound, uploadedBy } = await lookupOwner(key);
 
   // R1. The user who uploaded the object can always download it.
@@ -184,43 +225,6 @@ export async function canAccessGenericObject(user: RequestUser, wildcardPath: st
   // on every new upload). Trusting an unbound self-writable reference is exactly
   // the IDOR the binding was introduced to close.
   const consistent = (refOwnerId: number): boolean => bound && uploadedBy === refOwnerId;
-
-  // 2. Trustworthy agent documents (contract, ID proof) — written by admins /
-  //    the signing flow, so the reference itself is reliable. Admins, or the
-  //    owning agent (and its staff/sub-agents via visibility).
-  const [agentTrustDoc] = await db
-    .select({ id: agentsTable.id })
-    .from(agentsTable)
-    .where(or(matchKey(agentsTable.contractUrl, key), matchKey(agentsTable.agentIdProofUrl, key))!)
-    .limit(1);
-  if (agentTrustDoc) {
-    if (isAdmin) return true;
-    const visibleIds = await getAgentVisibleIds(user.id, role);
-    if (visibleIds.includes(agentTrustDoc.id)) return true;
-  }
-
-  // 2b. Signed contract PDFs — generated server-side by the signing flow and
-  //     referenced by signed_contracts.pdf_object_key (never user-writable, so
-  //     trustworthy like an agent trust doc). Authorize directly against the
-  //     signed_contracts ledger rather than relying on agents.contractUrl
-  //     (section 2): that column only points at the agent's CURRENT contract and
-  //     lags behind after a re-sign/resend, leaving the older—or the newer—signed
-  //     PDF unreachable through this generic route. An agent can have several
-  //     signed contracts over time and must be able to download any of their own.
-  //     Visible to admins, or to the owning agent (plus its staff/sub-agents via
-  //     visibility).
-  const [signedPdf] = await db
-    .select({ agentId: signedContractsTable.agentId })
-    .from(signedContractsTable)
-    .where(matchKey(signedContractsTable.pdfObjectKey, key))
-    .limit(1);
-  if (signedPdf) {
-    if (isAdmin) return true;
-    if (signedPdf.agentId !== null) {
-      const visibleIds = await getAgentVisibleIds(user.id, role);
-      if (visibleIds.includes(signedPdf.agentId)) return true;
-    }
-  }
 
   // 3. Staff / HR documents — admin-written. Admins, or the subject user.
   const [staffDoc] = await db

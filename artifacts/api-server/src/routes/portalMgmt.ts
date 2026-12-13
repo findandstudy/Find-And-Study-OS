@@ -1,3 +1,4 @@
+import { portalSettingsRead, portalSettingsWrite } from "../lib/portalAccess";
 /**
  * portalMgmt.ts — Portal Otomasyon Yönetim Route'ları
  *
@@ -215,7 +216,7 @@ async function quarantinePortalPartnerRoutingWorkTx(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/settings",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
     const [row] = await db
@@ -255,7 +256,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/stage-options",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
     const [stages, settingsRows] = await Promise.all([
@@ -291,7 +292,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/onboarding-readiness",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
     const snapshot = await loadPortalPartnerOnboardingSnapshot();
@@ -318,7 +319,7 @@ type PutSettingsSchemas = { body: typeof putSettingsBodySchema };
 
 router.put(
   "/portal-automation/settings",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: putSettingsBodySchema }),
   async (req, res): Promise<void> => {
@@ -468,7 +469,7 @@ function safePortalUrl(value: unknown): string | null {
 
 router.get(
   "/portal-universities",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ query: listUniversitiesQuerySchema }),
   async (req, res): Promise<void> => {
@@ -650,7 +651,7 @@ type CreateUniSchemas = { body: typeof createUniversityBodySchema };
 
 router.post(
   "/portal-universities",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: createUniversityBodySchema }),
   async (req, res): Promise<void> => {
@@ -727,7 +728,7 @@ type ToggleAutoProcessSchemas = { params: typeof idParamsSchema; body: typeof to
 
 router.patch(
   "/portal-universities/:id/auto-process",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: toggleAutoProcessBodySchema }),
   async (req, res): Promise<void> => {
@@ -805,7 +806,7 @@ type ToggleFanOutModeSchemas = { params: typeof idParamsSchema; body: typeof tog
 
 router.patch(
   "/portal-universities/:id/fan-out-mode",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: toggleFanOutModeBodySchema }),
   async (req, res): Promise<void> => {
@@ -872,7 +873,7 @@ type ToggleSchemas = { params: typeof idParamsSchema; body: typeof toggleActiveB
 
 router.patch(
   "/portal-universities/:id/active",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: toggleActiveBodySchema }),
   async (req, res): Promise<void> => {
@@ -947,7 +948,7 @@ type UpdateUniSchemas = { params: typeof idParamsSchema; body: typeof updateUniv
 
 router.patch(
   "/portal-universities/:id",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: updateUniversityBodySchema }),
   async (req, res): Promise<void> => {
@@ -1105,7 +1106,7 @@ router.patch(
 // ---------------------------------------------------------------------------
 router.delete(
   "/portal-universities/:id",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
   async (req, res): Promise<void> => {
@@ -1157,7 +1158,7 @@ type BulkActiveSchemas = { body: typeof bulkActiveBodySchema };
 
 router.post(
   "/portal-universities/bulk-active",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: bulkActiveBodySchema }),
   async (req, res): Promise<void> => {
@@ -1217,7 +1218,7 @@ type BulkAutoProcessSchemas = { body: typeof bulkAutoProcessBodySchema };
 
 router.post(
   "/portal-universities/bulk-auto-process",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: bulkAutoProcessBodySchema }),
   async (req, res): Promise<void> => {
@@ -1278,7 +1279,7 @@ type BulkUniIdsSchemas = { body: typeof bulkUniIdsBodySchema };
 
 router.post(
   "/portal-universities/bulk-delete",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: bulkUniIdsBodySchema }),
   async (req, res): Promise<void> => {
@@ -1328,7 +1329,7 @@ type TestLoginSchemas = { params: typeof idParamsSchema; body: typeof testLoginB
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-universities/:id/test-login",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: testLoginBodySchema }),
   async (req, res): Promise<void> => {
@@ -1390,7 +1391,7 @@ router.post(
 // page content are intentionally absent from the response.
 router.get(
   "/portal-worker-jobs/:id",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
   async (req, res): Promise<void> => {
@@ -1434,7 +1435,7 @@ type UniKeySchemas = { params: typeof uniKeyParamsSchema };
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-program-mapping/:universityKey",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema }),
   async (req, res): Promise<void> => {
@@ -1481,7 +1482,7 @@ type PutMappingSchemas = { params: typeof uniKeyParamsSchema; body: typeof putMa
 
 router.put(
   "/portal-program-mapping/:universityKey",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema, body: putMappingBodySchema }),
   async (req, res): Promise<void> => {
@@ -1577,7 +1578,7 @@ router.put(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-program-mapping/migrate-ids-to-names",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {
     const user = req.user!;
@@ -1669,7 +1670,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-adapters",
-  requireAuth,
+  requireAuth, ...portalSettingsRead,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
     // Registry (code + declarative from declarativeConfigs.ts) — read-only
@@ -1737,7 +1738,7 @@ type CreateAdapterSchemas = { body: typeof createAdapterBodySchema };
 
 router.post(
   "/portal-adapters",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: createAdapterBodySchema }),
   async (req, res): Promise<void> => {
@@ -1805,7 +1806,7 @@ type UpdateAdapterSchemas = { params: typeof idParamsSchema; body: typeof update
 
 router.patch(
   "/portal-adapters/:id",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: updateAdapterBodySchema }),
   async (req, res): Promise<void> => {
@@ -1864,7 +1865,7 @@ router.patch(
 // ---------------------------------------------------------------------------
 router.delete(
   "/portal-adapters/:id",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
   async (req, res): Promise<void> => {
@@ -1925,7 +1926,7 @@ type CredentialsBodySchemas = { body: typeof credentialsBodySchema };
 // ---------------------------------------------------------------------------
 router.put(
   "/portal-universities/:portalKey/credentials",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: portalKeyParamsSchema, body: credentialsBodySchema }),
   async (req, res): Promise<void> => {
@@ -1995,7 +1996,7 @@ router.put(
 // ---------------------------------------------------------------------------
 router.delete(
   "/portal-universities/:portalKey/credentials",
-  requireAuth,
+  requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: portalKeyParamsSchema }),
   async (req, res): Promise<void> => {

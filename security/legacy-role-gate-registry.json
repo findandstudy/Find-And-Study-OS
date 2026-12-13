@@ -380,7 +380,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/companyContracts.ts",
-      "sha256": "fc593c462bebec5720609303de5bd046fc5e537aa91170cf74813e30c805b50b",
+      "sha256": "ecd3e0483b9ec7f906dd593a6ffacc61521babc1645e8133134beb4bf6b0c11e",
       "routeRegistrations": 7,
       "requireAuth": 8,
       "requireRole": 0,
@@ -410,7 +410,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/contractBrands.ts",
-      "sha256": "8494f00523d67f40d01d49f770d314a7b892e53dffae3bc95011cd4e1cc5b9e5",
+      "sha256": "1b14cbdaf40a8f1cf26ba686ca5dfcf0f50519f66d461de984196f3413e0b3ea",
       "routeRegistrations": 4,
       "requireAuth": 5,
       "requireRole": 0,
@@ -425,7 +425,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/contracts.ts",
-      "sha256": "f08e2111e199ea8feea2b763c0ed6d1895fc18d1ecbde691ce562b5bba7a5df2",
+      "sha256": "fc7cc04921de73f7a278380a3b59b39efb38e54de3c86e03d1d3e44b4b392092",
       "routeRegistrations": 13,
       "requireAuth": 14,
       "requireRole": 0,
@@ -440,7 +440,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/contractTemplates.ts",
-      "sha256": "615ddcabf0761c0d76825961a52c0e4e811062e7c74d917dca739b4684dfafc6",
+      "sha256": "f93680cae423eb4543e66c0cd2eb4dad5c7d311876863afa47bc167aa1ba5d00",
       "routeRegistrations": 12,
       "requireAuth": 13,
       "requireRole": 3,
@@ -695,7 +695,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/institutionAdmissions.ts",
-      "sha256": "fb69b6573b3759a4ddbc4f83ffd07f64a41b795a407efd5b57975e6524765d80",
+      "sha256": "ae2115a900ae414563e8d135ee500fd0dd4c912a2dcb4e7666fdde599383129f",
       "routeRegistrations": 31,
       "requireAuth": 2,
       "requireRole": 0,
@@ -935,7 +935,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalAutomation.ts",
-      "sha256": "8eea9e0888242d8f8daf94c04adb9d46076bd252dd64a09a0a53a9fcda8b9a33",
+      "sha256": "6dc9cb3a54c76f3c20f3163f21dadbc56b88a7b5d399c393ad7da07222b1df92",
       "routeRegistrations": 44,
       "requireAuth": 45,
       "requireRole": 40,
@@ -950,7 +950,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalMgmt.ts",
-      "sha256": "228556cecff1f33f2b3436f763ea7024d7f6e1ce9555ecd4a363d6efb70decd5",
+      "sha256": "1ac5a046a4d6a7ce6458ea8cc8a016a3dec46ab834d61fed80e6cffac56bb8d8",
       "routeRegistrations": 25,
       "requireAuth": 26,
       "requireRole": 26,
@@ -965,7 +965,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalProgramFallbacks.ts",
-      "sha256": "d84aa0cb585003d55a68f388cddd657e28e062147695a78b691fb3d23edcdd40",
+      "sha256": "1ca87a64996610e8f5e1e9f318afaba61d05be593b4852731963a56f4e635d68",
       "routeRegistrations": 4,
       "requireAuth": 5,
       "requireRole": 5,
@@ -980,7 +980,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalUniversityExclusions.ts",
-      "sha256": "ae4036a6b42219d4ef68e8cb29a723dcb772a99d14e5b11db6b0f6429f822ba3",
+      "sha256": "516002aa9fd0ae8c83c10888a32e91031efa7f65f73c5485589bd24ece149c9f",
       "routeRegistrations": 5,
       "requireAuth": 6,
       "requireRole": 6,
@@ -1205,7 +1205,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/storage.ts",
-      "sha256": "dfa84036a95be21f7c55e0ef9ac5a1bb5df094c7b03dcc21f6acd7177a3e541f",
+      "sha256": "3c4fc01bac1352a38f80387a4a7ba13adf3250bd73b48ef79a8969f2659cc060",
       "routeRegistrations": 7,
       "requireAuth": 6,
       "requireRole": 0,
@@ -1325,7 +1325,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/universityContracts.ts",
-      "sha256": "fd2d574be11338eec1991297010e3fe82c82b7805ed41317544916c055fd1cb5",
+      "sha256": "fd469aa2b6a8e4c51acb7d7b87cba6249466026371910e47fb60118d46a3073e",
       "routeRegistrations": 6,
       "requireAuth": 7,
       "requireRole": 0,

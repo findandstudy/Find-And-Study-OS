@@ -1,3 +1,4 @@
+import { allowedContractRecipients, contractStaff, managedContractScope } from "../lib/sensitiveRecordAccess";
 import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter } from "express";
 import {
@@ -58,8 +59,8 @@ function parseAssignedUserIds(input: unknown): number[] | undefined {
   if (!Array.isArray(input)) throw new InvalidInputError("assignedUserIds must be an array of user IDs");
   const out: number[] = [];
   for (const v of input) {
-    const n = typeof v === "number" ? v : parseInt(String(v), 10);
-    if (!Number.isInteger(n) || n <= 0) throw new InvalidInputError("assignedUserIds entries must be positive integers");
+    const n = typeof v === "number" ? v : Number(v);
+    if (!Number.isSafeInteger(n) || n <= 0 || n > 2147483647) throw new InvalidInputError("assignedUserIds entries must be positive integers");
     if (!out.includes(n)) out.push(n);
   }
   return out;
@@ -95,14 +96,14 @@ function enrichRow(row: any): any {
   };
 }
 
-router.get("/university-contracts", requireAuth, requirePermission("university_contracts.view"), async (req, res): Promise<void> => {
+router.get("/university-contracts", requireAuth, contractStaff, requirePermission("university_contracts.view"), async (req, res): Promise<void> => {
   try {
     const { country, year, universityId, search, status } = req.query as Record<string, string>;
     const page = Math.max(1, parseInt((req.query.page as string) || "1", 10));
     const pageSize = Math.min(100, Math.max(1, parseInt((req.query.pageSize as string) || "25", 10)));
     const offset = (page - 1) * pageSize;
 
-    const filters: SQL<unknown>[] = [isNull(universityContractsTable.deletedAt)];
+    const filters: SQL<unknown>[] = [isNull(universityContractsTable.deletedAt), managedContractScope(req.user!, universityContractsTable.uploadedByUserId)];
     if (country) filters.push(eq(universityContractsTable.country, country));
     if (year) {
       const y = parseInt(year, 10);
@@ -182,12 +183,12 @@ router.get("/university-contracts", requireAuth, requirePermission("university_c
   }
 });
 
-router.get("/university-contracts/:id", requireAuth, requirePermission("university_contracts.view"), async (req, res): Promise<void> => {
+router.get("/university-contracts/:id", requireAuth, contractStaff, requirePermission("university_contracts.view"), async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
-    if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
     const [row] = await db.select().from(universityContractsTable)
-      .where(and(eq(universityContractsTable.id, id), isNull(universityContractsTable.deletedAt)));
+      .where(and(eq(universityContractsTable.id, id), isNull(universityContractsTable.deletedAt), managedContractScope(req.user!, universityContractsTable.uploadedByUserId)));
     if (!row) { res.status(404).json({ error: "Not found" }); return; }
 
     const [uni] = row.universityId ? await db.select({
@@ -211,7 +212,7 @@ router.get("/university-contracts/:id", requireAuth, requirePermission("universi
   }
 });
 
-router.post("/university-contracts", requireAuth, requirePermission("university_contracts.manage"), async (req, res): Promise<void> => {
+router.post("/university-contracts", requireAuth, contractStaff, requirePermission("university_contracts.manage"), async (req, res): Promise<void> => {
   try {
     const body = req.body || {};
     const universityId = parseInt(String(body.universityId), 10);
@@ -240,6 +241,9 @@ router.post("/university-contracts", requireAuth, requirePermission("university_
     const preparedFile = fileObjectKey ? await prepareOwnedStoredContract(actorUserId, fileObjectKey) : null;
 
     const assignedUserIds = parseAssignedUserIds(body.assignedUserIds) ?? [];
+    if (!await allowedContractRecipients(req.user!, assignedUserIds)) {
+      res.status(403).json({ error: "Recipient unavailable" }); return;
+    }
 
     const row = await db.transaction(async (tx) => {
       if (preparedFile && !await consumeFinalizedUploadGrantInDrizzle(tx, {
@@ -275,12 +279,12 @@ router.post("/university-contracts", requireAuth, requirePermission("university_
   }
 });
 
-router.patch("/university-contracts/:id", requireAuth, requirePermission("university_contracts.manage"), async (req, res): Promise<void> => {
+router.patch("/university-contracts/:id", requireAuth, contractStaff, requirePermission("university_contracts.manage"), async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
-    if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
     const [existing] = await db.select().from(universityContractsTable)
-      .where(and(eq(universityContractsTable.id, id), isNull(universityContractsTable.deletedAt)));
+      .where(and(eq(universityContractsTable.id, id), isNull(universityContractsTable.deletedAt), managedContractScope(req.user!, universityContractsTable.uploadedByUserId)));
     if (!existing) { res.status(404).json({ error: "Not found" }); return; }
 
     const body = req.body || {};
@@ -332,6 +336,9 @@ router.patch("/university-contracts/:id", requireAuth, requirePermission("univer
     }
 
     const assignedUserIds = parseAssignedUserIds(body.assignedUserIds);
+    if (!await allowedContractRecipients(req.user!, assignedUserIds)) {
+      res.status(403).json({ error: "Recipient unavailable" }); return;
+    }
     if (assignedUserIds !== undefined) updates.assignedUserIds = assignedUserIds;
 
     if (resetWarnings) {
@@ -356,7 +363,8 @@ router.patch("/university-contracts/:id", requireAuth, requirePermission("univer
         ...preparedFile, uploadedBy: actorUserId,
       })) throw new Error("CONTRACT_UPLOAD_GRANT_NOT_FINALIZED");
       const [saved] = await tx.update(universityContractsTable).set(updates)
-        .where(eq(universityContractsTable.id, id)).returning();
+        .where(and(eq(universityContractsTable.id, id), isNull(universityContractsTable.deletedAt), managedContractScope(req.user!, universityContractsTable.uploadedByUserId))).returning();
+      if (!saved) throw new Error("CONTRACT_CHANGED");
       await tx.insert(auditLogsTable).values({
         userId: actorUserId, action: "university_contract.updated", resource: "university_contract",
         resourceId: id, changes: JSON.stringify({ changedFields: Object.keys(updates) }), ipAddress: req.ip ?? null,
@@ -370,19 +378,20 @@ router.patch("/university-contracts/:id", requireAuth, requirePermission("univer
     if (err instanceof Error && err.message === "CONTRACT_UPLOAD_NOT_OWNED") { res.status(403).json({ error: "Uploaded contract does not belong to this account" }); return; }
     if (err instanceof Error && err.message === "CONTRACT_UPLOAD_GRANT_NOT_FINALIZED") { res.status(409).json({ error: "Uploaded contract is not finalized or has already been used", code: "UPLOAD_GRANT_NOT_FINALIZED" }); return; }
     if (err instanceof Error && err.message.startsWith("CONTRACT_UPLOAD_")) { res.status(err.message === "CONTRACT_UPLOAD_INVALID_SIZE" ? 413 : 400).json({ error: "Uploaded contract content is invalid", code: err.message }); return; }
+    if (err instanceof Error && err.message === "CONTRACT_CHANGED") { res.status(409).json({ error: "Contract changed" }); return; }
     console.error("[university-contracts] update:", err);
     res.status(500).json({ error: "Failed to update contract" });
   }
 });
 
-router.delete("/university-contracts/:id", requireAuth, requirePermission("university_contracts.manage"), async (req, res): Promise<void> => {
+router.delete("/university-contracts/:id", requireAuth, contractStaff, requirePermission("university_contracts.manage"), async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
-    if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
     const [row] = await db.transaction(async tx => {
     const [row] = await tx.update(universityContractsTable)
       .set({ deletedAt: new Date() })
-      .where(and(eq(universityContractsTable.id, id), isNull(universityContractsTable.deletedAt)))
+      .where(and(eq(universityContractsTable.id, id), isNull(universityContractsTable.deletedAt), managedContractScope(req.user!, universityContractsTable.uploadedByUserId)))
       .returning();
     if (row) await writeAuditObjectInTransaction(tx, {
       userId: (req as any).user?.id ?? null,
@@ -404,12 +413,12 @@ router.delete("/university-contracts/:id", requireAuth, requirePermission("unive
   }
 });
 
-router.get("/university-contracts/:id/file", requireAuth, requirePermission("university_contracts.view"), async (req, res): Promise<void> => {
+router.get("/university-contracts/:id/file", requireAuth, contractStaff, requirePermission("university_contracts.view"), async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
-    if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
     const [row] = await db.select().from(universityContractsTable)
-      .where(and(eq(universityContractsTable.id, id), isNull(universityContractsTable.deletedAt)));
+      .where(and(eq(universityContractsTable.id, id), isNull(universityContractsTable.deletedAt), managedContractScope(req.user!, universityContractsTable.uploadedByUserId)));
     if (!row || !row.fileObjectKey) { res.status(404).json({ error: "File not found" }); return; }
 
     const { ObjectStorageService } = await import("../lib/objectStorage");
