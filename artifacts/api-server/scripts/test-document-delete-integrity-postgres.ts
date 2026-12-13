@@ -36,6 +36,7 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
   app.use((req, _res, next) => {
     const index = req.header("x-test-admin") ? 1 : req.header("x-branch-admin") ? 2 : 0;
     const permissions = ["documents.view", "documents.download", "documents.upload", "documents.verify", "documents.delete"];
+    if (req.header("x-test-no-view")) permissions.splice(permissions.indexOf("documents.view"), 1);
     if (req.header("x-test-no-download")) permissions.splice(permissions.indexOf("documents.download"), 1);
     if (req.header("x-test-view-others")) permissions.push("records.view_others");
     req.user = { ...[staff, admin, branchAdmin][index], effectivePermissions: permissions } as any;
@@ -43,6 +44,7 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
     next();
   });
   app.use("/api", router);
+  app.use("/api", (await import("../src/routes/applicationStageDocuments")).default);
   app.get("/api/test-unrelated", (_req, res) => res.json({ ok: true }));
   app.use((_err: unknown, _req: any, res: any, _next: any) => res.status(500).json({ error: "TEST INJECTED FAILURE" }));
   const server = app.listen(0, "127.0.0.1"); await once(server, "listening");
@@ -53,6 +55,92 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
   }
   async function row(id: number) { return (await pool.query("SELECT student_id,deleted_at FROM documents WHERE id=$1", [id])).rows[0]; }
   try {
+    const { applicationsTable, applicationStageDocumentsTable } = await import("@workspace/db");
+    async function stageFile(studentId = own.id, branchId = branchA.id, assignedToId = staff.id) {
+      const [application] = await db.insert(applicationsTable).values({ studentId, branchId, assignedToId }).returning();
+      const [file] = await db.insert(applicationStageDocumentsTable).values({
+        applicationId: application.id, stage: "inquiry", fileName: "TEST stage.pdf",
+        fileUrl: "https://example.invalid/stage-private", fileData: "cHJpdmF0ZQ==", uploadedByRole: "staff",
+        uploadedBy: staff.id, isMissingDocNote: false, mimeType: "application/pdf",
+      }).returning();
+      const list = origin + "/api/applications/" + application.id + "/stage-documents";
+      return { application, file, list, url: list + "/" + file.id };
+    }
+    await t.test("stage document lists and download enforce separate grants and never cache responses", async () => {
+      const owned = await stageFile();
+      const others = [await stageFile(own.id, branchB.id), await stageFile(own.id, branchA.id, admin.id)];
+      const headers = { "x-test-no-download": "1" };
+      for (const url of [owned.list, origin + "/api/students/" + own.id + "/application-documents"]) {
+        const response = await fetch(url, { headers });
+        assert.equal(response.status, 200);
+        assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+        const rows = await response.json() as any[];
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].id, owned.file.id);
+        assert.equal(rows[0].fileUrl, null);
+        assert.equal("fileData" in rows[0], false);
+      }
+      for (const entry of others) {
+        assert.equal((await fetch(entry.list)).status, 403);
+        assert.equal((await fetch(entry.url + "/download")).status, 403);
+      }
+      assert.equal((await fetch(owned.list, { headers: { "x-test-no-view": "1" } })).status, 403);
+      assert.equal((await fetch(owned.url + "/download", { headers })).status, 403);
+      const download = await fetch(owned.url + "/download");
+      assert.equal(download.status, 200); assert.equal(await download.text(), "private");
+      assert.match(download.headers.get("cache-control") ?? "", /no-store/);
+    });
+    await t.test("stage uploads, metadata edits, note changes and deletes respect both branch boundaries", async () => {
+      const headers = { "x-branch-admin": "1", "content-type": "application/json" };
+      for (const entry of [await stageFile(otherBranch.id), await stageFile(own.id, branchB.id)]) {
+        const note = entry.list.replace("stage-documents", "missing-doc-notes");
+        for (const [method, url] of [["GET", entry.list], ["GET", entry.url + "/download"],
+          ["POST", entry.list], ["PATCH", entry.url], ["DELETE", entry.url],
+          ["GET", note], ["POST", note], ["PATCH", note + "/1"], ["DELETE", note + "/1"]]) {
+          const response = await fetch(url, { headers, method, body: method === "GET" ? undefined : "{}" });
+          assert.equal(response.status, 403, method + " " + url);
+        }
+        assert.equal((await fetch(entry.url + "/download", { headers: { "x-test-admin": "1" } })).status, 200);
+      }
+      const ownEntry = await stageFile();
+      const edit = await fetch(ownEntry.url, { method: "PATCH", headers: { ...headers, "x-test-no-download": "1" },
+        body: JSON.stringify({ validUntil: "2028-01-01" }) });
+      assert.equal(edit.status, 200);
+      const metadata = await edit.json() as any;
+      assert.ok(metadata.validUntil); assert.ok(!("fileUrl" in metadata) && !("fileData" in metadata));
+      const deletion = await fetch(ownEntry.url, { method: "DELETE", headers: { "x-test-admin": "1" } });
+      assert.equal(deletion.status, 204);
+    });
+    await t.test("stage edit cannot commit after the application's branch changes while waiting", async () => {
+      const entry = await stageFile();
+      const blocker = await pool.connect();
+      let pending: Promise<Response> | undefined;
+      let open = false;
+      try {
+        await blocker.query("BEGIN"); open = true;
+        await blocker.query("SELECT id FROM applications WHERE id=$1 FOR UPDATE", [entry.application.id]);
+        pending = fetch(entry.url, { method: "PATCH", headers: { "x-branch-admin": "1", "content-type": "application/json" },
+          body: JSON.stringify({ validUntil: "2028-01-01" }) });
+        let waiting = false;
+        for (let i = 0; i < 100; i++) {
+          const result = await pool.query("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query ILIKE '%applications%') waiting");
+          if (result.rows[0].waiting) { waiting = true; break; }
+          await delay(25);
+        }
+        assert.ok(waiting, "stage edit must reach the real application lock");
+        await blocker.query("UPDATE applications SET branch_id=$1 WHERE id=$2", [branchB.id, entry.application.id]);
+        await blocker.query("COMMIT"); open = false;
+        assert.equal((await pending).status, 403);
+        const stored = await pool.query("SELECT valid_until FROM application_stage_documents WHERE id=$1", [entry.file.id]);
+        assert.equal(stored.rows[0].valid_until, null);
+        assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE action='update_stage_document' AND resource_id=$1", [entry.application.id])).rows[0].n, 0);
+      } finally {
+        if (open) await blocker.query("ROLLBACK");
+        blocker.release();
+        if (pending) await pending;
+      }
+    });
+
     await t.test("view-only lists, individual responses and edits omit private file contents", async () => {
       const [record] = await db.insert(documentsTable).values({ studentId: own.id,
         name: "TEST metadata", type: "other", fileKey: "uploads/private-ref",

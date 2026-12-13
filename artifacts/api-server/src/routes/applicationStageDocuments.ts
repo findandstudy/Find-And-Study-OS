@@ -1,19 +1,22 @@
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { recordApplicationNotice } from "../lib/notifications/applicationNotice";
 import { maybeReconcileVisaApplication } from "../lib/visaPreparation/lifecycle";
-import { Router, type IRouter, type Request } from "express";
+import { Router, type IRouter, type Request, type RequestHandler } from "express";
 import express from "express";
-import { db, applicationStageDocumentsTable, applicationsTable, studentsTable, usersTable, pipelineStagesTable, universitiesTable, programsTable, documentsTable, auditLogsTable } from "@workspace/db";
+import { db, agencyAssignedStaffTable, applicationStageDocumentsTable, applicationsTable, studentsTable, usersTable, pipelineStagesTable, universitiesTable, programsTable, documentsTable, auditLogsTable } from "@workspace/db";
 import { handleMissingDocFulfillment } from "../lib/missingDocsFulfillment";
 import { checkMandatoryDocsForApplication, reEvaluateMandatoryDocs } from "../lib/mandatoryDocs.js";
-import { eq, and, sql, desc, isNull } from "drizzle-orm";
-import { requireAuth, requireAgentStaffPermission, logAudit } from "../lib/auth";
+import { eq, and, sql, desc, isNull, getTableColumns, inArray, or } from "drizzle-orm";
+import { requireAuth, requireAgentStaffPermission, requirePermission, logAudit } from "../lib/auth";
 import { STAFF_ROLES, ADMIN_ROLES, isAgentRole, isStaffRole } from "../lib/roles";
 import { canUploadStageDocument } from "../lib/stagePermissions";
 import { getAgentVisibleIds } from "../lib/agentVisibility";
 import { validateUploadedFile, validateUploadedFileBuffer, sanitizeFileName } from "../lib/fileUploadValidation";
 import { processUpload, UploadTooLargeError } from "../lib/uploads/processUpload";
 import { buildDocNameFromParts } from "../lib/docNaming";
+import { getVisibleBranchIds, visibleRecordBranches } from "../lib/branchScope";
+import { getEffectivePermissionSet } from "../lib/permissions";
+import { handleWriteAuthorityError, lockWriteActor, lockActorGrants, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { assertCanAccessStudent } from "../lib/studentAccess";
 import { ObjectNotFoundError, ObjectStorageService } from "../lib/objectStorage";
 
@@ -49,35 +52,96 @@ async function getStageBehavior(stageKey: string): Promise<StageBehavior | null>
   };
 }
 
-export async function verifyApplicationAccess(req: Request, applicationId: number): Promise<boolean> {
-  const user = req.user!;
-  const [app] = await db.select().from(applicationsTable).where(and(eq(applicationsTable.id, applicationId), isNull(applicationsTable.deletedAt)));
-  if (!app) return false;
+// A student's dossier and each application have independent scopes.
+// Apply both in the document query, including when a student has several applications.
+const privateStagePaths = ["/applications/:id/stage-documents", "/applications/:id/missing-doc-notes", "/students/:id/application-documents"];
+router.use(privateStagePaths, (_req, res, next) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  next();
+});
 
-  if (STAFF_ROLES.includes(user.role as any)) {
-    // Admin-level staff see all applications unconditionally.
-    if (ADMIN_ROLES.includes(user.role as any)) return true;
-    // Non-admin staff: must be able to access the application's student via the
-    // same assignment/branch/agency rules used by GET /students/:id and
-    // GET /applications/:id. Unconditional true was a bypass for any staff role.
-    const access = await assertCanAccessStudent(req, app.studentId);
-    return access.ok;
-  }
+const editGrants = ["documents.view", "documents.upload"];
+const deleteGrants = ["documents.view", "documents.delete"];
 
-  if (user.role === "student") {
-    const [studentRec] = await db.select().from(studentsTable).where(eq(studentsTable.userId, user.id));
-    return !!studentRec && studentRec.id === app.studentId;
-  }
-
-  if (isAgentRole(user.role)) {
-    const visibleIds = await getAgentVisibleIds(user.id, user.role);
-    return !!app.agentId && visibleIds.includes(app.agentId);
-  }
-
-  return false;
+function staffStageGrant(...keys: string[]): RequestHandler {
+  const check = requirePermission(...keys);
+  return (req, res, next) => isStaffRole(req.user!.role) ? check(req, res, next) : next();
 }
 
-router.get("/applications/:id/stage-documents", requireAuth, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+const { fileData: _data, fileUrl: _url, ...stageMetadata } = getTableColumns(applicationStageDocumentsTable);
+
+async function linkColumn(req: Request) {
+  const user = req.user!;
+  return !isStaffRole(user.role) || (await getEffectivePermissionSet(user)).has("documents.download")
+    ? applicationStageDocumentsTable.fileUrl : sql<null>`null`.as("file_url");
+}
+
+async function stageScope(req: Request, lockedGrants?: ReadonlySet<string>) {
+  const user = req.user!;
+  const active = and(isNull(applicationsTable.deletedAt), isNull(studentsTable.deletedAt));
+  if (isStaffRole(user.role)) {
+    const branches = await getVisibleBranchIds(user.id, user.role, user);
+    const grants = lockedGrants ?? await getEffectivePermissionSet(user);
+    const allAssignees = ADMIN_ROLES.includes(user.role) || grants.has("records.view_others");
+    return and(
+      active,
+      visibleRecordBranches(applicationsTable.branchId, branches),
+      visibleRecordBranches(studentsTable.branchId, branches),
+      allAssignees ? undefined : or(
+        isNull(applicationsTable.assignedToId), eq(applicationsTable.assignedToId, user.id),
+      ),
+      allAssignees ? undefined : or(
+        eq(studentsTable.assignedToId, user.id),
+        grants.has("records.view_unassigned") ? isNull(studentsTable.assignedToId) : undefined,
+        inArray(studentsTable.agentId, db.select({ id: agencyAssignedStaffTable.agentId })
+          .from(agencyAssignedStaffTable).where(eq(agencyAssignedStaffTable.userId, user.id))),
+      ),
+    );
+  }
+  if (user.role === "student") return and(active, eq(studentsTable.userId, user.id));
+  if (isAgentRole(user.role)) {
+    const visible = await getAgentVisibleIds(user.id, user.role);
+    return and(active, inArray(applicationsTable.agentId, visible));
+  }
+  return sql`false`;
+}
+
+export async function verifyApplicationAccess(req: Request, applicationId: number): Promise<boolean> {
+  if (!Number.isSafeInteger(applicationId) || applicationId <= 0 || applicationId > 2147483647) return false;
+  const [app] = await db.select({ id: applicationsTable.id }).from(applicationsTable)
+    .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
+    .where(and(eq(applicationsTable.id, applicationId), await stageScope(req)));
+  return !!app;
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function lockStageWrite(tx: Tx, req: Request, id: number, required: string[]) {
+  const grants = isStaffRole(req.user!.role) ? await lockWriteActor(tx, req, required) : undefined;
+  if (!grants) {
+    const { actor } = await lockActorGrants(tx, req, []);
+    if (actor.role === "agent_staff" && (!Array.isArray(actor.agentStaffPermissions) ||
+        !actor.agentStaffPermissions.includes("documents") ||
+        (actor.permissionOverrides as Record<string, boolean> | null)?.documents === false)) {
+      throw new WriteAuthorityChanged();
+    }
+  }
+  const [binding] = await tx.select({ studentId: applicationsTable.studentId }).from(applicationsTable)
+    .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
+    .where(and(eq(applicationsTable.id, id), await stageScope(req, grants))).for("share");
+  if (!binding) throw new WriteAuthorityChanged();
+  return binding;
+}
+
+async function scopedStageDocuments(req: Request) {
+  return inArray(applicationStageDocumentsTable.applicationId,
+    db.select({ id: applicationsTable.id }).from(applicationsTable)
+      .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
+      .where(await stageScope(req)));
+}
+
+router.get("/applications/:id/stage-documents", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant("documents.view"), async (req, res): Promise<void> => {
   const applicationId = parseInt(String(req.params.id), 10);
   const user = req.user!;
 
@@ -88,7 +152,7 @@ router.get("/applications/:id/stage-documents", requireAuth, requireAgentStaffPe
   const pageNum = Math.max(1, parseInt(page, 10));
   const limitNum = Math.min(200, Math.max(1, parseInt(limit, 10)));
   const offset = (pageNum - 1) * limitNum;
-  const conditions = [eq(applicationStageDocumentsTable.applicationId, applicationId)];
+  const conditions = [eq(applicationStageDocumentsTable.applicationId, applicationId), await scopedStageDocuments(req)];
   if (stage) conditions.push(eq(applicationStageDocumentsTable.stage, stage));
 
   const docs = await db
@@ -97,7 +161,7 @@ router.get("/applications/:id/stage-documents", requireAuth, requireAgentStaffPe
       applicationId: applicationStageDocumentsTable.applicationId,
       stage: applicationStageDocumentsTable.stage,
       fileName: applicationStageDocumentsTable.fileName,
-      fileUrl: applicationStageDocumentsTable.fileUrl,
+      fileUrl: await linkColumn(req),
       mimeType: applicationStageDocumentsTable.mimeType,
       sizeBytes: applicationStageDocumentsTable.sizeBytes,
       uploadedBy: applicationStageDocumentsTable.uploadedBy,
@@ -119,7 +183,7 @@ router.get("/applications/:id/stage-documents", requireAuth, requireAgentStaffPe
   res.json(docs);
 });
 
-router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffPermission("documents"), async (req, res, next): Promise<void> => {
+router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res, next): Promise<void> => {
   const id = String(req.params.id);
   const applicationId = Number(id);
   if (!/^\d{1,10}$/.test(id) || applicationId < 1 || applicationId > 2_147_483_647) {
@@ -278,6 +342,7 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
     ? documentNameOverride.trim()
     : stage;
   const doc = await db.transaction(async (tx) => {
+    const appRow = await lockStageWrite(tx, req, applicationId, editGrants);
     const [inserted] = await tx.insert(applicationStageDocumentsTable).values({
       applicationId,
       stage,
@@ -291,13 +356,8 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
       uploadedByName: uploaderName,
       isMissingDocNote: false,
       validUntil: behavior.tracksOfferExpiry ? validUntilDate : null,
-    }).returning();
+    }).returning(stageMetadata);
 
-    const [appRow] = await tx
-      .select({ studentId: applicationsTable.studentId })
-      .from(applicationsTable)
-      .where(eq(applicationsTable.id, applicationId));
-    if (!appRow?.studentId) throw new Error("STAGE_DOCUMENT_APPLICATION_NOT_FOUND");
     const [existingMirror] = await tx
       .select({ id: documentsTable.id })
       .from(documentsTable)
@@ -330,14 +390,7 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
     await recordApplicationNotice(tx,{applicationId,actorId:user.id,event:"document.received",key:"stage-document:"+inserted.id,title:"Document uploaded",body:"A document is available for this application.",data:{documentId:inserted.id,stage}});
     await recordApplicationNotice(tx,{applicationId,actorId:user.id,event:"document.received",key:"stage-document:"+inserted.id,title:"Application document uploaded",body:"A new document is available for review.",data:{documentId:inserted.id,stage}});
     return inserted;
-  }).catch((error) => {
-    if (error instanceof Error && error.message === "STAGE_DOCUMENT_APPLICATION_NOT_FOUND") return null;
-    throw error;
   });
-  if (!doc) {
-    res.status(404).json({ error: "Application not found" });
-    return;
-  }
 
   // Task #187 — stage uploads may fulfil an open missing-doc request.
   // Use the override name (admin-configured Document Name) when present,
@@ -362,18 +415,21 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
   res.status(201).json(doc);
 });
 
-router.patch("/applications/:id/stage-documents/:docId", requireAuth, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.patch("/applications/:id/stage-documents/:docId", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res): Promise<void> => {
   const applicationId = parseInt(String(req.params.id), 10);
   const docId = parseInt(String(req.params.docId), 10);
   const user = req.user!;
 
+  if (!await verifyApplicationAccess(req, applicationId)) {
+    res.status(403).json({ error: "Access denied" }); return;
+  }
   const isAdmin = ADMIN_ROLES.includes(user.role as any);
   if (!isAdmin) {
     res.status(403).json({ error: "Only administrators can edit document metadata" });
     return;
   }
 
-  const [doc] = await db.select().from(applicationStageDocumentsTable)
+  const [doc] = await db.select(stageMetadata).from(applicationStageDocumentsTable)
     .where(and(eq(applicationStageDocumentsTable.id, docId), eq(applicationStageDocumentsTable.applicationId, applicationId)));
   if (!doc) { res.status(404).json({ error: "Document not found" }); return; }
 
@@ -398,10 +454,14 @@ router.patch("/applications/:id/stage-documents/:docId", requireAuth, requireAge
   }
 
   const updated = await db.transaction(async (tx) => {
+    await lockStageWrite(tx, req, applicationId, editGrants);
     const [saved] = await tx.update(applicationStageDocumentsTable)
       .set(updates)
-      .where(eq(applicationStageDocumentsTable.id, docId))
-      .returning();
+      .where(and(eq(applicationStageDocumentsTable.id, docId),
+        eq(applicationStageDocumentsTable.applicationId, applicationId),
+        eq(applicationStageDocumentsTable.isMissingDocNote, false)))
+      .returning(stageMetadata);
+    if (!saved) throw new WriteAuthorityChanged();
     await tx.insert(auditLogsTable).values({
       userId: user.id,
       action: "update_stage_document",
@@ -415,13 +475,16 @@ router.patch("/applications/:id/stage-documents/:docId", requireAuth, requireAge
   res.json(updated);
 });
 
-router.delete("/applications/:id/stage-documents/:docId", requireAuth, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.delete("/applications/:id/stage-documents/:docId", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant(...deleteGrants), async (req, res): Promise<void> => {
   const applicationId = parseInt(String(req.params.id), 10);
   const docId = parseInt(String(req.params.docId), 10);
   const user = req.user!;
 
+  if (!await verifyApplicationAccess(req, applicationId)) {
+    res.status(403).json({ error: "Access denied" }); return;
+  }
   const isAdmin = ADMIN_ROLES.includes(user.role as any);
-  const [doc] = await db.select().from(applicationStageDocumentsTable)
+  const [doc] = await db.select(stageMetadata).from(applicationStageDocumentsTable)
     .where(and(eq(applicationStageDocumentsTable.id, docId), eq(applicationStageDocumentsTable.applicationId, applicationId)));
 
   if (!doc) { res.status(404).json({ error: "Document not found" }); return; }
@@ -437,8 +500,15 @@ router.delete("/applications/:id/stage-documents/:docId", requireAuth, requireAg
   }
 
   await db.transaction(async (tx) => {
-    await tx.delete(applicationStageDocumentsTable)
-      .where(eq(applicationStageDocumentsTable.id, docId));
+    await lockStageWrite(tx, req, applicationId, deleteGrants);
+    const [removed] = await tx.delete(applicationStageDocumentsTable)
+      .where(and(eq(applicationStageDocumentsTable.id, docId),
+        eq(applicationStageDocumentsTable.applicationId, applicationId),
+        eq(applicationStageDocumentsTable.isMissingDocNote, false),
+        sql`${applicationStageDocumentsTable.sourceType} IS DISTINCT FROM 'portal_automation'`,
+        isAdmin ? undefined : eq(applicationStageDocumentsTable.uploadedBy, user.id)))
+      .returning({ id: applicationStageDocumentsTable.id });
+    if (!removed) throw new WriteAuthorityChanged();
     await tx.update(documentsTable)
       .set({ deletedAt: new Date() })
       .where(and(
@@ -457,7 +527,7 @@ router.delete("/applications/:id/stage-documents/:docId", requireAuth, requireAg
   res.sendStatus(204);
 });
 
-router.get("/applications/:id/missing-doc-notes", requireAuth, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.get("/applications/:id/missing-doc-notes", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant("documents.view"), async (req, res): Promise<void> => {
   const applicationId = parseInt(String(req.params.id), 10);
   const user = req.user!;
 
@@ -473,6 +543,7 @@ router.get("/applications/:id/missing-doc-notes", requireAuth, requireAgentStaff
   // missing_docs action originates from (no longer hardcoded to
   // "missing_docs"). Default = all stages; optional ?stage= filter.
   const wheres = [
+    await scopedStageDocuments(req),
     eq(applicationStageDocumentsTable.applicationId, applicationId),
     eq(applicationStageDocumentsTable.isMissingDocNote, true),
   ];
@@ -481,7 +552,7 @@ router.get("/applications/:id/missing-doc-notes", requireAuth, requireAgentStaff
   }
 
   const notes = await db
-    .select()
+    .select(stageMetadata)
     .from(applicationStageDocumentsTable)
     .where(and(...wheres))
     .orderBy(desc(applicationStageDocumentsTable.createdAt))
@@ -592,7 +663,7 @@ router.post("/applications/:id/missing-doc-notes", requireAuth, (req, res, next)
   // verifyApplicationAccess, which returns true for the student owner.
   if (req.user && req.user.role === "student") { res.status(403).json({ error: "Forbidden" }); return; }
   next();
-}, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+}, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res): Promise<void> => {
   const applicationId = parseInt(String(req.params.id), 10);
   const user = req.user!;
 
@@ -689,6 +760,7 @@ router.post("/applications/:id/missing-doc-notes", requireAuth, (req, res, next)
   }
 
   const result = await db.transaction(async tx=>{
+  await lockStageWrite(tx, req, applicationId, editGrants);
   await tx.delete(applicationStageDocumentsTable).where(and(
     eq(applicationStageDocumentsTable.applicationId, applicationId),
     eq(applicationStageDocumentsTable.stage, stageKey),
@@ -714,7 +786,7 @@ router.post("/applications/:id/missing-doc-notes", requireAuth, (req, res, next)
     await tx.insert(applicationStageDocumentsTable).values(insertValues);
   }
 
-  const saved = await tx.select().from(applicationStageDocumentsTable).where(and(
+  const saved = await tx.select(stageMetadata).from(applicationStageDocumentsTable).where(and(
     eq(applicationStageDocumentsTable.applicationId, applicationId),
     eq(applicationStageDocumentsTable.stage, stageKey),
     eq(applicationStageDocumentsTable.isMissingDocNote, true),
@@ -744,7 +816,7 @@ function requireStaffOrAdmin(req: any, res: any, next: any) {
   }
   next();
 }
-router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, requireStaffOrAdmin, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, requireStaffOrAdmin, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res): Promise<void> => {
   const applicationId = parseInt(String(req.params.id), 10);
   const noteId = parseInt(String(req.params.noteId), 10);
   const user = req.user!;
@@ -752,7 +824,7 @@ router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, require
   const hasAccess = await verifyApplicationAccess(req, applicationId);
   if (!hasAccess) { res.status(403).json({ error: "Access denied" }); return; }
 
-  const [row] = await db.select().from(applicationStageDocumentsTable).where(and(
+  const [row] = await db.select(stageMetadata).from(applicationStageDocumentsTable).where(and(
     eq(applicationStageDocumentsTable.id, noteId),
     eq(applicationStageDocumentsTable.applicationId, applicationId),
     eq(applicationStageDocumentsTable.isMissingDocNote, true),
@@ -761,10 +833,14 @@ router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, require
 
   const fulfilled = !!req.body?.fulfilled;
   const [updated] = await db.transaction(async (tx) => {
+    await lockStageWrite(tx, req, applicationId, editGrants);
     const [updated] = await tx.update(applicationStageDocumentsTable)
     .set({ fulfilledAt: fulfilled ? new Date() : null })
-    .where(eq(applicationStageDocumentsTable.id, noteId))
-    .returning();
+    .where(and(eq(applicationStageDocumentsTable.id, noteId),
+      eq(applicationStageDocumentsTable.applicationId, applicationId),
+      eq(applicationStageDocumentsTable.isMissingDocNote, true)))
+    .returning(stageMetadata);
+    if (!updated) throw new WriteAuthorityChanged();
     await writeAuditInTransaction(tx, user.id, "update_missing_doc_note_fulfilled", "application", applicationId, { noteId, fulfilled }, req.ip);
     return [updated];
   });
@@ -772,7 +848,7 @@ router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, require
 });
 
 // Task #187 — delete a single missing-doc request row (admin / staff).
-router.delete("/applications/:id/missing-doc-notes/:noteId", requireAuth, requireStaffOrAdmin, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.delete("/applications/:id/missing-doc-notes/:noteId", requireAuth, requireStaffOrAdmin, requireAgentStaffPermission("documents"), staffStageGrant(...deleteGrants), async (req, res): Promise<void> => {
   const applicationId = parseInt(String(req.params.id), 10);
   const noteId = parseInt(String(req.params.noteId), 10);
   const user = req.user!;
@@ -780,7 +856,7 @@ router.delete("/applications/:id/missing-doc-notes/:noteId", requireAuth, requir
   const hasAccess = await verifyApplicationAccess(req, applicationId);
   if (!hasAccess) { res.status(403).json({ error: "Access denied" }); return; }
 
-  const [row] = await db.select().from(applicationStageDocumentsTable).where(and(
+  const [row] = await db.select(stageMetadata).from(applicationStageDocumentsTable).where(and(
     eq(applicationStageDocumentsTable.id, noteId),
     eq(applicationStageDocumentsTable.applicationId, applicationId),
     eq(applicationStageDocumentsTable.isMissingDocNote, true),
@@ -788,7 +864,13 @@ router.delete("/applications/:id/missing-doc-notes/:noteId", requireAuth, requir
   if (!row) { res.status(404).json({ error: "Request not found" }); return; }
 
   await db.transaction(async (tx) => {
-    await tx.delete(applicationStageDocumentsTable).where(eq(applicationStageDocumentsTable.id, noteId));
+    await lockStageWrite(tx, req, applicationId, deleteGrants);
+    const [removed] = await tx.delete(applicationStageDocumentsTable)
+      .where(and(eq(applicationStageDocumentsTable.id, noteId),
+        eq(applicationStageDocumentsTable.applicationId, applicationId),
+        eq(applicationStageDocumentsTable.isMissingDocNote, true)))
+      .returning({ id: applicationStageDocumentsTable.id });
+    if (!removed) throw new WriteAuthorityChanged();
     await writeAuditInTransaction(tx, user.id, "delete_missing_doc_note", "application", applicationId, { noteId }, req.ip);
 
   });
@@ -798,7 +880,7 @@ router.delete("/applications/:id/missing-doc-notes/:noteId", requireAuth, requir
 // Task #167 — aggregate every stage-document across all of a student's
 // applications, with university/program/stage context. Powers the
 // "Başvuru Belgeleri" section on the student detail page.
-router.get("/students/:id/application-documents", requireAuth, requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+router.get("/students/:id/application-documents", requireAuth, requireAgentStaffPermission("students", "documents"), staffStageGrant("documents.view"), async (req, res): Promise<void> => {
   const studentId = parseInt(String(req.params.id), 10);
   const access = await assertCanAccessStudent(req, studentId);
   if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
@@ -817,7 +899,7 @@ router.get("/students/:id/application-documents", requireAuth, requireAgentStaff
       sourceType: applicationStageDocumentsTable.sourceType,
       validUntil: applicationStageDocumentsTable.validUntil,
       hasFileData: sql<boolean>`${applicationStageDocumentsTable.fileData} IS NOT NULL`.as("has_file_data"),
-      fileUrl: applicationStageDocumentsTable.fileUrl,
+      fileUrl: await linkColumn(req),
       isMissingDocNote: applicationStageDocumentsTable.isMissingDocNote,
       createdAt: applicationStageDocumentsTable.createdAt,
       universityName: universitiesTable.name,
@@ -826,6 +908,7 @@ router.get("/students/:id/application-documents", requireAuth, requireAgentStaff
     })
     .from(applicationStageDocumentsTable)
     .innerJoin(applicationsTable, eq(applicationsTable.id, applicationStageDocumentsTable.applicationId))
+    .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
     .leftJoin(universitiesTable, eq(universitiesTable.id, applicationsTable.universityId))
     .leftJoin(programsTable, eq(programsTable.id, applicationsTable.programId))
     .leftJoin(pipelineStagesTable, and(
@@ -834,7 +917,7 @@ router.get("/students/:id/application-documents", requireAuth, requireAgentStaff
     ))
     .where(and(
       eq(applicationsTable.studentId, studentId),
-      isNull(applicationsTable.deletedAt),
+      await stageScope(req),
       eq(applicationStageDocumentsTable.isMissingDocNote, false),
     ))
     .orderBy(desc(applicationStageDocumentsTable.createdAt));
@@ -842,7 +925,7 @@ router.get("/students/:id/application-documents", requireAuth, requireAgentStaff
   res.json(rows);
 });
 
-router.get("/applications/:id/stage-documents/:docId/download", requireAuth, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.get("/applications/:id/stage-documents/:docId/download", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant("documents.view", "documents.download"), async (req, res): Promise<void> => {
   const applicationId = parseInt(String(req.params.id), 10);
   const docId = parseInt(String(req.params.docId), 10);
   const user = req.user!;
@@ -851,7 +934,8 @@ router.get("/applications/:id/stage-documents/:docId/download", requireAuth, req
   if (!hasAccess) { res.status(403).json({ error: "Access denied" }); return; }
 
   const [doc] = await db.select().from(applicationStageDocumentsTable)
-    .where(and(eq(applicationStageDocumentsTable.id, docId), eq(applicationStageDocumentsTable.applicationId, applicationId)));
+    .where(and(eq(applicationStageDocumentsTable.id, docId), eq(applicationStageDocumentsTable.applicationId, applicationId),
+      eq(applicationStageDocumentsTable.isMissingDocNote, false), await scopedStageDocuments(req)));
 
   if (!doc) { res.status(404).json({ error: "Document not found" }); return; }
 
@@ -908,4 +992,5 @@ router.get("/applications/:id/stage-documents/:docId/download", requireAuth, req
   }
 });
 
+router.use(handleWriteAuthorityError);
 export default router;
