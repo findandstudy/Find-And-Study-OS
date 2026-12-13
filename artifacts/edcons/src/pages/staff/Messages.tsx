@@ -4369,14 +4369,16 @@ function InboxTab() {
             const returnSelector = blockConfirmation.target === "selection"
               ? '[data-testid="button-inbox-select-mode"]'
               : blockOnWhatsApp ? '[data-testid="button-toggle-whatsapp-block"]' : '[data-testid="button-toggle-contact-block"]';
-            const replacement = viewportRef.current?.querySelector<HTMLButtonElement>(returnSelector);
-            const target = [trigger, replacement, threadActionsTriggerRef.current].find(button =>
-              button?.isConnected && !button.disabled && button.getClientRects().length > 0,
-            );
-            if (target) {
-              event.preventDefault();
-              target.focus();
-            }
+            event.preventDefault();
+            // A viewport resize can replace the trigger as the dialog closes.
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              if (document.activeElement !== document.body) return;
+              const replacement = viewportRef.current?.querySelector<HTMLButtonElement>(returnSelector);
+              const target = [trigger, replacement, threadActionsTriggerRef.current].find(button =>
+                button?.isConnected && !button.disabled && button.getClientRects().length > 0,
+              );
+              target?.focus({ preventScroll: true });
+            }));
           }}>
             <div className="flex items-center gap-3">
               <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", blockConfirmation.blocked ? "bg-destructive/10 text-destructive" : "bg-primary/10 text-primary")}>
