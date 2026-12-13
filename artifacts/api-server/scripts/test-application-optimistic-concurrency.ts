@@ -6,11 +6,11 @@ import { exactApplicationVersion } from "../src/lib/applicationVersion";
 const source = readFileSync(new URL("../src/routes/applications.ts", import.meta.url), "utf8");
 const financeSource = readFileSync(new URL("../../../lib/portal-runner/src/applicationFinanceSync.ts", import.meta.url), "utf8");
 const start = source.indexOf('router.patch("/applications/:id"');
-const end = source.indexOf('router.patch("/applications/:id/origin"', start);
+const end = source.indexOf("\nrouter.", start);
 assert.ok(start >= 0 && end > start, "application PATCH corridor found");
 const patch = source.slice(start, end);
 const bulkStart = source.indexOf('router.post("/applications/bulk-action"');
-const bulkEnd = source.indexOf('router.delete("/applications/:id"', bulkStart);
+const bulkEnd = source.indexOf("\nrouter.", bulkStart);
 assert.ok(bulkStart >= 0 && bulkEnd > bulkStart, "application bulk corridor found");
 const bulk = source.slice(bulkStart, bulkEnd);
 
