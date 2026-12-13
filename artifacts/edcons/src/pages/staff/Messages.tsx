@@ -4366,8 +4366,13 @@ function InboxTab() {
         {blockConfirmation && (
           <AlertDialogContent className="max-w-md gap-5" aria-busy={blockBusy} onCloseAutoFocus={(event) => {
             const trigger = blockTriggerRef.current;
-            const target = trigger?.isConnected && !trigger.disabled
-              ? trigger : listActionsRef.current?.querySelector<HTMLButtonElement>('[data-testid="button-inbox-select-mode"]');
+            const returnSelector = blockConfirmation.target === "selection"
+              ? '[data-testid="button-inbox-select-mode"]'
+              : blockOnWhatsApp ? '[data-testid="button-toggle-whatsapp-block"]' : '[data-testid="button-toggle-contact-block"]';
+            const replacement = viewportRef.current?.querySelector<HTMLButtonElement>(returnSelector);
+            const target = [trigger, replacement, threadActionsTriggerRef.current].find(button =>
+              button?.isConnected && !button.disabled && button.getClientRects().length > 0,
+            );
             if (target) {
               event.preventDefault();
               target.focus();
