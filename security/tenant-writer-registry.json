@@ -1618,7 +1618,7 @@
       "owner": "Finance & Contracts",
       "externalPilot": "quarantine",
       "note": "Interactive contract_templates.manage and transactional brand lock and audit. test-critical-writes-postgres exercises invalid owner, creation and deactivation. No external pilot.",
-      "reviewSha256": "d1dd51c885d12d5d7f618b3329e8fb6b763393f4e58e5120ea3792ece2c0d5a7"
+      "reviewSha256": "ba4e89ba7605f35f3738dce2f77202ee2c5c867e1d8e0c23313c5ee391256c5f"
     },
     {
       "path": "artifacts/api-server/src/routes/contractTemplates.ts",

@@ -52,7 +52,7 @@ router.post("/contract-brands", requireAuth, contractStaff, requirePermission("c
       const [created] = await tx.insert(contractBrandProfilesTable).values({
         key,
         name,
-        config: sanitizeContractBranding(req.body?.config),
+        config: sanitizeContractBranding(req.body?.config) ?? {},
         isActive: req.body?.isActive !== false,
         createdByUserId: userId,
         updatedByUserId: userId,
@@ -109,7 +109,7 @@ router.patch("/contract-brands/:id", requireAuth, contractStaff, requirePermissi
         if (!Object.prototype.hasOwnProperty.call(incoming, "companySignatureDataUrl") && existingConfig.companySignatureDataUrl) {
           incoming.companySignatureDataUrl = existingConfig.companySignatureDataUrl;
         }
-        updates.config = sanitizeContractBranding(incoming);
+        updates.config = sanitizeContractBranding(incoming) ?? {};
         auditChanges.configUpdated = true;
         auditChanges.companySignatureConfigured = hasContractCompanySignature(updates.config);
       }

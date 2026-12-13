@@ -110,6 +110,12 @@ try {
       firstName: "TEST ONLY", lastName: name, role: name === "admin" ? "super_admin" : "agent", isActive: true, emailVerified: true }).returning();
     principals[name] = row;
   }
+  const adminSid = crypto.randomBytes(32).toString("hex");
+  const admin = principals.admin;
+  await db.insert(workspace.sessionsTable).values({
+    sid: adminSid, userId: admin.id, expire: new Date(Date.now() + 120000),
+    sess: { user: { id: admin.id, role: admin.role }, issued_at: Date.now() },
+  });
   const agencies: Record<string, any> = {};
   for (const name of ["ready", "pending", "stranger"]) {
     const [row] = await db.insert(agentsTable).values({ userId: principals[name].id, firstName: "TEST ONLY", lastName: name,
@@ -173,7 +179,7 @@ try {
     if (req.method !== "GET" && !(req.method === "POST" && repairPath)) return res.status(405).json({ error: "BOUNDED_TEST_HARNESS" });
     const name = String(req.headers["x-test-principal"] ?? "");
     if (principals[name]) req.user = principals[name];
-    req.cookies = {};
+    req.cookies = name === "admin" && !req.headers["x-test-without-cookie"] ? { sid: adminSid } : {};
     next();
   });
   app.use("/api", adminRouter, agentRouter, publicRouter);
@@ -185,6 +191,12 @@ try {
     signedAt: repairSigned.signedAt.toISOString(), signerEmail: repairSigned.signerEmail,
     signingSessionId: repairSigned.signingSessionId, templateId: repairSigned.templateId,
   };
+  const denied = await fetch(`http://127.0.0.1:${httpPort}/api/contracts/signed/${repairSigned.id}/repair-pdf`, {
+    method: "POST", headers: { "content-type": "application/json", "x-test-principal": "admin", "x-test-without-cookie": "1" },
+    body: JSON.stringify({ reason: "Synthetic missing session test" }), signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(denied.status, 403);
+  await denied.arrayBuffer();
   const repairResponse = await fetch(`http://127.0.0.1:${httpPort}/api/contracts/signed/${repairSigned.id}/repair-pdf`, {
     method: "POST", headers: { "content-type": "application/json", "x-test-principal": "admin" },
     body: JSON.stringify({ reason: "Synthetic corrupt artifact recovery test" }), signal: AbortSignal.timeout(30_000),

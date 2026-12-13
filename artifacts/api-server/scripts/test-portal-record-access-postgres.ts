@@ -12,6 +12,7 @@ import portal from "../src/routes/portalAutomation.js";
 import management from "../src/routes/portalMgmt.js";
 import contracts from "../src/routes/companyContracts.js";
 import institution from "../src/routes/institutionAdmissions.js";
+import { fixtureSession } from "./privileged-write-fixture";
 import { assertDisposablePortalVerificationTarget } from "./portalVerificationFixture.js";
 
 assertDisposablePortalVerificationTarget();
@@ -46,18 +47,23 @@ test("private portals and contracts use the same scope for lists, counts, detail
     {companyName:tag+"b", uploadedByUserId:foreign.id,assignedUserIds:[staff.id]},
   ]).returning();
   const grants = ["applications.view","applications.edit","company_contracts.manage","company_contracts.view"];
+  const staffSession = await fixtureSession(staff);
   let user = {id:staff.id,role:"manager",isActive:true,effectivePermissions:grants};
   let token = false, impersonating = false;
   const app = express();
   app.use(express.json());
   app.use((req,_res,next)=>{
-    Object.assign(req,{user,apiTokenAuth:token,impersonatedSession:impersonating});
+    Object.assign(req, {
+      user: user.id === staff.id && user.role === staff.role ? { ...user, branchId: a.id } : user,
+      cookies: user.id === staff.id && user.role === staff.role && !token ? staffSession.cookies : {},
+      apiTokenAuth: token, impersonatedSession: impersonating,
+    });
     next();
   });
   app.use("/api",portal,management,contracts,institution);
   const server=app.listen(0,"127.0.0.1");
   await once(server,"listening");
-  t.after(async()=>{ server.close(); await pool.end(); });
+  t.after(async()=>{ server.close(); await staffSession.close(); await pool.end(); });
   const address=server.address();
   if(!address || typeof address==="string") throw new Error("missing listen address");
   const call=async(path:string,method="GET",body?:unknown)=>{
@@ -86,7 +92,10 @@ test("private portals and contracts use the same scope for lists, counts, detail
   await db.update(usersTable).set({permissionOverrides:{"company_contracts.view":false}}).where(eq(usersTable.id,staff.id));
   assert.deepEqual(await visibleNotifications(staff.id,notices),[]);
   assert.deepEqual(await visibleNotifications(staff.id,[{type:"contract.verification_code"},{type:"contract.sent"}]),[]);
-  await db.update(usersTable).set({permissionOverrides:null}).where(eq(usersTable.id,staff.id));
+  await db.update(usersTable).set({permissionOverrides:{"company_contracts.manage":false}}).where(eq(usersTable.id,staff.id));
+  assert.equal((await call("company-contracts/"+mine.id,"PATCH",{notes:"denied"})).status,403);
+  await db.update(usersTable).set({permissionOverrides:{"company_contracts.manage":true}}).where(eq(usersTable.id,staff.id));
+  assert.equal((await call("company-contracts/"+mine.id,"PATCH",{notes:"allowed"})).status,200);
   assert.equal((await call(list+"/"+scoped.id)).status,404);
   assert.equal((await call(list+"/"+remote.id)).status,404);
   assert.equal((await call(list+"/"+remote.id+"/cancel","POST",{})).status,404);
