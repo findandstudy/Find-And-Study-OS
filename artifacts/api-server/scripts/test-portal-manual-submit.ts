@@ -165,7 +165,7 @@ test("MSUB0: seed fixtures", async () => {
   const catalog = await seedApplicationTarget(UNI_NAME, RUN);
   const [stu] = await db
     .insert(studentsTable)
-    .values({ ...await catalog.applicant(), firstName: "Manual", lastName: "Tester", email: `${RUN}@example.com` })
+    .values({ ...await catalog.applicant(), firstName: `Manual${RUN}`, lastName: "Tester", email: `${RUN}@example.com` })
     .returning({ id: studentsTable.id });
   studentId = stu.id;
 

@@ -17,7 +17,7 @@
  * HTTP-level (POST /portal-automation/run-now):
  *   RN8: 403 when caller lacks an admin role (RBAC).
  *   RN9: 409 AUTOMATION_DISABLED when settings.isEnabled = false.
- *   RN10: 200 + correct response shape when enabled (admin); drains in-process.
+ *   RN10: 202 with a queued dry run bound to the current worker release.
  *
  * Run:
  *   pnpm --filter @workspace/api-server run test:portal-trigger
