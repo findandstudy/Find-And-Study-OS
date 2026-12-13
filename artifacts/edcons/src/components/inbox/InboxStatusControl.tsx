@@ -13,14 +13,12 @@ import {
   type InboxStatusEntityType,
 } from "@/lib/inboxStatusPermissions";
 import { PipelineStageBadge } from "./PipelineStageBadge";
-import { CopyableInboxValue } from "./CopyableInboxValue";
 
 interface InboxStatusControlProps {
   entityType: InboxStatusEntityType;
   entityId: number;
   status: string;
   label?: string;
-  copyable?: boolean;
   onUpdated?: () => void;
 }
 
@@ -57,7 +55,6 @@ export function InboxStatusControl({
   entityId,
   status,
   label,
-  copyable = false,
   onUpdated,
 }: InboxStatusControlProps) {
   const { lang: uiLanguage } = useUiLanguage();
@@ -170,14 +167,7 @@ export function InboxStatusControl({
           {label}
         </div>
       )}
-      {copyable && currentStage?.label ? (
-        <div className="flex items-center gap-1.5">
-          <div className="min-w-0 flex-1">{statusControl}</div>
-          <CopyableInboxValue label={label ?? t("common.status")} value={currentStage.label} iconOnly />
-        </div>
-      ) : (
-        statusControl
-      )}
+      {statusControl}
     </div>
   );
 }

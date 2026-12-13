@@ -2,21 +2,18 @@ import { Copy } from "lucide-react";
 import { useI18n } from "@/hooks/use-i18n";
 import { useToast } from "@/hooks/use-toast";
 import { translateUi } from "@/lib/ui-localization";
-import { cn } from "@/lib/utils";
 
 export function CopyableInboxValue({
   label,
   value,
-  iconOnly = false,
 }: {
   label: string;
   value?: string | null;
-  iconOnly?: boolean;
 }) {
   const { lang, t } = useI18n();
   const { toast } = useToast();
   const text = value?.trim();
-  if (!text) return iconOnly ? null : <span className="text-muted-foreground">—</span>;
+  if (!text) return <span className="text-muted-foreground">—</span>;
 
   const copyLabel = [t("common.copy"), label].join(" · ");
 
@@ -53,14 +50,11 @@ export function CopyableInboxValue({
       type="button"
       aria-label={[copyLabel, text].join(" · ")}
       title={copyLabel}
-      className={cn(
-        "group inline-flex max-w-full items-start gap-1.5 rounded-md text-start hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        iconOnly ? "size-8 shrink-0 items-center justify-center border bg-background" : "-ms-1 px-1 py-0.5",
-      )}
+      className="group -ms-1 inline-flex max-w-full items-start gap-1.5 rounded-md px-1 py-0.5 text-start hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onClick={() => void copy()}
     >
-      {!iconOnly && <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>}
-      <Copy aria-hidden="true" className={cn("size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground", !iconOnly && "mt-0.5")} />
+      <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+      <Copy aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" />
     </button>
   );
 }

@@ -489,16 +489,18 @@ try {
     ["Phone", student.phone],
     ["Interested level", student.interestedLevel],
     ["Origin", student.originDisplayName],
-    ["Student · Status", "Active"],
   ]) {
     await verifyCopiedValue(label, value);
   }
-  assert.equal(await sidebar.getByTestId("inbox-student-status-select").textContent(), "Active");
+  const studentStatus = sidebar.getByTestId("inbox-student-status-select");
+  assert.equal(await studentStatus.textContent(), "Active");
+  assert.equal(await sidebar.getByRole("button", { name: /^Copy · Student · Status/ }).count(), 0);
+  await studentStatus.click();
+  await sandboxPage.getByRole("option", { name: "Active", exact: true }).waitFor();
+  await sandboxPage.keyboard.press("Escape");
   await sidebar.getByRole("button", { name: "Lead", exact: true }).click();
   for (const [label, value] of [
     ["Name", "Synthetic Lead"],
-    ["Lead · Status", "New"],
-    ["Student · Status", "Active"],
     ["First Name", lead.firstName],
     ["Last Name", lead.lastName],
     ["Email", lead.email],
@@ -511,7 +513,10 @@ try {
   await sidebar.getByText("Lead source", { exact: true }).click();
   await verifyCopiedValue("Source page", "https://example.invalid/admissions");
   await sidebar.getByText("CRM record check", { exact: true }).click();
-  await verifyCopiedValue("Lead status", "New");
+  assert.equal(await sidebar.getByTestId("inbox-lead-status-select").textContent(), "New");
+  assert.equal(await sidebar.getByTestId("inbox-student-status-select").textContent(), "Active");
+  await sidebar.locator("dd").filter({ hasText: /^New$/ }).waitFor();
+  assert.equal(await sidebar.getByRole("button", { name: /^Copy · (Lead|Student)( · | )Status/i }).count(), 0);
   await sidebar.getByRole("button", { name: "Edit · Email", exact: true }).click();
   const emailInput = sidebar.getByTestId("sidebar-input-email");
   assert.equal(await emailInput.inputValue(), lead.email);

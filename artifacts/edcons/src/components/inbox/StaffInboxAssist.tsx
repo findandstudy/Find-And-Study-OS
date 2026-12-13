@@ -395,7 +395,7 @@ export function StaffInboxRecordDetails({ data }: { data: StaffInboxDetails }) {
           <dl className="mt-2 space-y-1">
             {stages.map(([label, value]) => value && <div key={label}>
               <dt className="inline text-muted-foreground">{label} · </dt>
-              <dd className="inline"><CopyableInboxValue label={label} value={value} /></dd>
+              <dd className="inline">{value}</dd>
             </div>)}
             {name && <div className="rounded-md border border-amber-300 p-2">
               <dt className="font-medium">{tr("Verify the contact name", "İletişim adını doğrulayın")}</dt>

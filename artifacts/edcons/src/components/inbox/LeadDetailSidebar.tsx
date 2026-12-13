@@ -373,7 +373,6 @@ export function LeadDetailSidebar({
                 status={studentForTab.status}
                 label={`${t("inbox.sidebar.tabs.student")} · ${t("common.status")}`}
                 onUpdated={onUpdated}
-                copyable
               />
             </div>
             <div className="space-y-2.5 border-t pt-3">
@@ -771,7 +770,6 @@ export function LeadDetailSidebar({
                 status={lead.status}
                 label={`${t("inbox.sidebar.tabs.lead")} · ${t("common.status")}`}
                 onUpdated={onUpdated}
-                copyable
               />
             )}
             {student && (
@@ -781,7 +779,6 @@ export function LeadDetailSidebar({
                 status={student.status}
                 label={`${t("inbox.sidebar.tabs.student")} · ${t("common.status")}`}
                 onUpdated={onUpdated}
-                copyable
               />
             )}
           </div>
