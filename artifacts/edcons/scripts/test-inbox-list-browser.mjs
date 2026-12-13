@@ -271,6 +271,14 @@ try {
   const calls = { replies: [], extracts: [], apps: [], documentSaves: [], generalMessages: [], providerBlocks: [], localBlocks: [] };
   const testAccount = { id: 28, channel: "whatsapp", provider: "zernio", displayName: "Synthetic receiving line", isActive: true };
   const ordinaryConversation = { ...row(9, "Ordinary test conversation"), channel: "whatsapp", channelAccountId: testAccount.id, channelAccount: testAccount };
+  const unreadConversation = {
+    ...row(78, "Synthetic Applicant With an Exceptionally Long Conversation Name"),
+    unreadCount: 7,
+    awaitingReply: true,
+    staffWaitingSince: new Date(Date.now() - 129 * 60 * 60_000).toISOString(),
+    staffSourceBadge: { domain: "example.invalid", form: null, branded: false },
+    lastMessagePreview: "Synthetic preview",
+  };
   let providerBlock = null;
   sandboxPage = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
   await sandboxPage.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: sandboxOrigin });
@@ -329,7 +337,7 @@ try {
     } else if (pathname === "/api/inbox/conversations") {
       const search = url.searchParams.get("search");
       const matching = !search || messages.some(message => message.content.includes(search));
-      json = rows([ordinaryConversation, ...(synced && matching ? [conversation()] : [])]);
+      json = rows([ordinaryConversation, unreadConversation, ...(synced && matching ? [conversation()] : [])]);
     } else if (pathname === "/api/inbox/conversations/9") {
       json = { conversation: ordinaryConversation, externalContact: { id: 308, displayName: "Synthetic Contact", isBlocked: false },
         withinWindow: true, messages: [], providerBlock };
@@ -459,6 +467,10 @@ try {
   const handle = await sandboxPage.getByTestId("inbox-list-resizer").boundingBox();
   assert.ok(handle);
   assert.ok((await conversationList.boundingBox()).width > compactListWidth);
+  const unreadRow = sandboxPage.getByTestId("inbox-conversation-item").filter({ hasText: unreadConversation.title });
+  await unreadRow.scrollIntoViewIfNeeded();
+  const unreadLabel = unreadRow.getByText("Unread", { exact: true });
+  assert.equal(await unreadLabel.isVisible(), true);
   await sandboxPage.mouse.move(handle.x + handle.width / 2, handle.y + 50);
   await sandboxPage.mouse.down();
   await sandboxPage.mouse.move(Math.max(1, handle.x - 360), handle.y + 50, { steps: 6 });
@@ -466,6 +478,22 @@ try {
   await sandboxPage.waitForFunction(width => localStorage.getItem("inbox.listWidth") === String(width), compactListWidth);
   assert.equal((await conversationList.boundingBox()).width, compactListWidth);
   assert.equal(await listActionsFit(), true, "Select still fits after dragging past the minimum");
+  const name = unreadRow.getByTestId("inbox-conversation-name");
+  const wait = unreadRow.getByTestId("staff-inbox-wait-duration");
+  const count = unreadRow.getByTestId("unread-badge-78");
+  assert.equal(await name.getAttribute("title"), unreadConversation.title);
+  assert.equal(await name.evaluate(element => getComputedStyle(element).webkitLineClamp), "2");
+  assert.equal(await unreadLabel.isVisible(), false);
+  assert.equal(await wait.getAttribute("data-overdue"), "true");
+  assert.equal(await count.textContent(), "7");
+  assert.equal(await unreadRow.getByTestId("button-read-state-78").isVisible(), true);
+  const [rowBounds, nameBounds, waitBounds, countBounds] = await Promise.all(
+    [unreadRow, name, wait, count].map(locator => locator.boundingBox()),
+  );
+  assert.ok(rowBounds && nameBounds && waitBounds && countBounds);
+  assert.ok(nameBounds.width > rowBounds.width * 0.7, "The name occupies most of the compact row");
+  assert.ok(waitBounds.y >= nameBounds.y + nameBounds.height, "Waiting time has a separate line from the name");
+  assert.ok(waitBounds.x + waitBounds.width <= countBounds.x, "Waiting time and unread count do not overlap");
   const blockOnWhatsApp = sandboxPage.getByRole("button", { name: "Block on WhatsApp", exact: true });
   const unblockOnWhatsApp = sandboxPage.getByRole("button", { name: "Unblock on WhatsApp", exact: true });
   const threadActions = sandboxPage.getByTestId("inbox-thread-actions");
@@ -619,7 +647,7 @@ try {
   await sandboxRow.getByText("Reply after a temporary read error", { exact: true }).waitFor();
   assert.equal(await reply.getByRole("alert").count(), 0);
   await sandboxPage.close();
-  console.log("Inbox resizing, draft dismissal, sandbox documents, application creation and card copying passed.");
+  console.log("Inbox resizing and compact rows, draft dismissal, sandbox documents, application creation and card copying passed.");
 } catch (error) {
   await sandboxPage?.getByRole("button", { name: "Technical details" }).click({ timeout: 800 }).catch(() => {});
   await page?.getByRole("button", { name: "Technical details" }).click({ timeout: 800 }).catch(() => {});

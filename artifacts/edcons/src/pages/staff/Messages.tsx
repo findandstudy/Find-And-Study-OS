@@ -83,6 +83,7 @@ import {
 } from "@/components/inbox/attachmentMediaUrl";
 import { WhatsAppTemplatePicker } from "@/components/inbox/WhatsAppTemplatePicker";
 import { SYSTEM_LANGUAGE_OPTIONS } from "@/lib/i18n";
+import "./inboxConversationList.css";
 
 interface Conversation {
   id: number;
@@ -2584,7 +2585,7 @@ function InboxTab() {
               </div>
             )}
           </div>
-          <div className="flex-1 overflow-y-auto">
+          <div className="inbox-conversation-feed flex-1 overflow-y-auto">
             {showSandboxRow && <ZernioSandboxInboxRow sandbox={sandbox} selected={sandboxSelected} onOpen={() => {
               setSelectedId(null);
               setSandboxSelectedBy(user?.id ?? null);
@@ -2622,9 +2623,9 @@ function InboxTab() {
               return (
                 <div
                   key={c.id}
-                  style={{ contentVisibility: "auto", containIntrinsicSize: "68px" }}
                   data-testid="inbox-conversation-item"
                   data-unread={isUnread ? "true" : "false"}
+                  data-selecting={selectMode}
                   aria-label={isUnread ? `${displayName}, ${unreadCount} ${t("inbox.tabs.unread")}` : displayName}
                   onClick={() => {
                     if (selectMode) {
@@ -2634,7 +2635,7 @@ function InboxTab() {
                     setSandboxSelectedBy(null);
                     setSelectedId(c.id);
                   }}
-                  className={`relative flex items-center gap-3 px-4 py-3 cursor-pointer border-b transition-colors ${
+                  className={`inbox-conversation-row relative flex cursor-pointer items-center gap-3 border-b px-4 py-3 transition-colors ${
                     isSel && !selectMode
                       ? "bg-primary/5 border-b-primary/20 border-l-4 border-l-primary"
                       : isChecked
@@ -2659,32 +2660,34 @@ function InboxTab() {
                     />
                   )}
                   <div
-                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                    className={`inbox-conversation-avatar flex size-9 shrink-0 items-center justify-center rounded-full ${
                       lineBrand ? "" : channelColor[c.channel] || ""
                     } ${isUnread ? "ring-2 ring-emerald-500 ring-offset-2 ring-offset-background" : ""}`}
                     style={lineBrand ? { color: lineBrand.color, backgroundColor: `${lineBrand.color}18` } : undefined}
                   >
                     <Icon className="w-4 h-4" />
                   </div>
-                  {c.staffSourceBadge && <StaffInboxSourceIcon source={c.staffSourceBadge} />}
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                        <p className={`text-sm truncate ${isUnread ? "font-extrabold text-foreground" : "font-medium"}`}>
-                          {displayName}
-                        </p>
-                        {isUnread && (
-                          <span className="shrink-0 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9px] font-extrabold uppercase leading-none tracking-wide text-white">
-                            {t("inbox.tabs.unread")}
-                          </span>
-                        )}
-                      </div>
-                      {c.unmatched && <Badge variant="outline" className="text-[9px] h-4 border-amber-300 text-amber-700 px-1">{translateUi(uiLanguage, "unmatched")}</Badge>}
+                    <div className="inbox-conversation-heading flex min-w-0 items-center gap-1.5">
+                      <p
+                        className={cn("inbox-conversation-name min-w-0 flex-1 truncate text-sm leading-snug", isUnread ? "font-extrabold text-foreground" : "font-medium")}
+                        title={displayName}
+                        data-testid="inbox-conversation-name"
+                      >
+                        {displayName}
+                      </p>
+                      {isUnread && (
+                        <span className="inbox-conversation-unread-label max-w-[45%] shrink-0 truncate rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9px] font-extrabold uppercase leading-none tracking-wide text-white">
+                          {t("inbox.tabs.unread")}
+                        </span>
+                      )}
+                      {c.unmatched && <Badge variant="outline" className="block h-4 max-w-full truncate border-amber-300 px-1 text-[9px] text-amber-700">{translateUi(uiLanguage, "unmatched")}</Badge>}
                     </div>
                     <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
+                      {c.staffSourceBadge && <StaffInboxSourceIcon source={c.staffSourceBadge} />}
                       {lineBrand && (
                         <span
-                          className="inline-flex h-4 max-w-[7.5rem] shrink-0 items-center gap-1 rounded-full border px-1.5 text-[9px] font-bold leading-none"
+                          className="inbox-conversation-line inline-flex h-4 max-w-[7.5rem] shrink-0 items-center gap-1 rounded-full border px-1.5 text-[9px] font-bold leading-none"
                           style={{ color: lineBrand.color, borderColor: `${lineBrand.color}59`, backgroundColor: `${lineBrand.color}18` }}
                           title={translateUi(uiLanguage, "Gelen hat: {value0}", undefined, { value0: String(lineBrand.label) })}
                           data-testid={`line-badge-${c.id}`}
@@ -2696,52 +2699,58 @@ function InboxTab() {
                       <p className={`min-w-0 flex-1 truncate text-xs ${isUnread ? "text-foreground font-bold" : "text-muted-foreground"}`}>{c.lastMessagePreview || "—"}</p>
                     </div>
                   </div>
-                  {!selectMode && (c.awaitingReply || isUnread || waitLabel) && (
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {waitLabel && (
-                        <span data-testid="staff-inbox-wait-duration" data-overdue={oldWait} className={cn("text-[10px] tabular-nums", oldWait ? "font-semibold text-destructive" : "text-muted-foreground")}
-                          title={staffInboxCopy("Waiting for a staff reply", "Personel yanıtı bekliyor")}>{waitLabel}</span>
+                  {!selectMode && (
+                    <div className="inbox-conversation-footer flex shrink-0 items-center gap-2">
+                      {(waitLabel || c.awaitingReply || isUnread) && (
+                        <div className="inbox-conversation-meta flex min-w-0 items-center gap-1.5">
+                          {waitLabel ? (
+                            <span
+                              data-testid="staff-inbox-wait-duration"
+                              data-overdue={oldWait}
+                              className={cn("whitespace-nowrap text-[10px] tabular-nums", oldWait ? "font-semibold text-destructive" : "text-muted-foreground")}
+                              title={staffInboxCopy("Waiting for a staff reply", "Personel yanıtı bekliyor")}
+                            >
+                              {waitLabel}
+                            </span>
+                          ) : c.awaitingReply && (
+                            <span
+                              className="size-2 shrink-0 rounded-full bg-orange-500"
+                              title={t("inbox.tabs.awaiting")}
+                              data-testid={`awaiting-dot-${c.id}`}
+                            />
+                          )}
+                          {isUnread && (
+                            <span
+                              className="flex h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded-full bg-emerald-600 px-1.5 text-[10px] font-extrabold text-white shadow-sm ring-2 ring-emerald-200 dark:ring-emerald-900"
+                              title={`${unreadCount} ${t("inbox.tabs.unread")}`}
+                              data-testid={`unread-badge-${c.id}`}
+                            >
+                              {unreadCount > 99 ? "99+" : unreadCount}
+                            </span>
+                          )}
+                        </div>
                       )}
-                      {!waitLabel && c.awaitingReply && (
-                        <span
-                          className="w-2 h-2 rounded-full bg-orange-500 shrink-0"
-                          title={t("inbox.tabs.awaiting")}
-                          data-testid={`awaiting-dot-${c.id}`}
-                        />
-                      )}
-                      {isUnread && (
-                        <span
-                          className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0 shadow-sm ring-2 ring-emerald-200 dark:ring-emerald-900"
-                          data-testid={`unread-badge-${c.id}`}
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          className="shrink-0 rounded p-1 text-muted-foreground/60 hover:bg-muted hover:text-foreground"
+                          onClick={(e) => setConversationReadState(c.id, !isUnread, e)}
+                          title={isUnread ? t("inbox.action.markRead") : t("inbox.action.markUnread")}
+                          aria-label={isUnread ? t("inbox.action.markRead") : t("inbox.action.markUnread")}
+                          data-testid={`button-read-state-${c.id}`}
                         >
-                          {unreadCount > 99 ? "99+" : unreadCount}
-                        </span>
-                      )}
+                          {isUnread ? <CheckCheck aria-hidden="true" className="size-3.5" /> : <Mail aria-hidden="true" className="size-3.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          className="shrink-0 rounded p-1 hover:bg-muted"
+                          onClick={(e) => toggleStar(c.id, e)}
+                          title={c.isStarred ? t("inbox.action.unstar") : t("inbox.action.star")}
+                        >
+                          <Star aria-hidden="true" className={cn("size-3.5", c.isStarred ? "fill-amber-400 text-amber-400" : "text-muted-foreground/40")} />
+                        </button>
+                      </div>
                     </div>
-                  )}
-                  {!selectMode && (
-                    <button
-                      type="button"
-                      className="p-1 rounded hover:bg-muted shrink-0 text-muted-foreground/60 hover:text-foreground"
-                      onClick={(e) => setConversationReadState(c.id, !isUnread, e)}
-                      title={isUnread ? t("inbox.action.markRead") : t("inbox.action.markUnread")}
-                      aria-label={isUnread ? t("inbox.action.markRead") : t("inbox.action.markUnread")}
-                      data-testid={`button-read-state-${c.id}`}
-                    >
-                      {isUnread
-                        ? <CheckCheck className="w-3.5 h-3.5" />
-                        : <Mail className="w-3.5 h-3.5" />}
-                    </button>
-                  )}
-                  {!selectMode && (
-                    <button
-                      type="button"
-                      className="p-1 rounded hover:bg-muted shrink-0"
-                      onClick={(e) => toggleStar(c.id, e)}
-                      title={c.isStarred ? t("inbox.action.unstar") : t("inbox.action.star")}
-                    >
-                      <Star className={`w-3.5 h-3.5 ${c.isStarred ? "fill-amber-400 text-amber-400" : "text-muted-foreground/40"}`} />
-                    </button>
                   )}
                 </div>
               );
