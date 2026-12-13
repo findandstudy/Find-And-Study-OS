@@ -1,7 +1,9 @@
-import { db, signedContractsTable, contractTemplatesTable, agentsTable, emailQueueTable } from "@workspace/db";
+import { db, signedContractsTable, contractTemplatesTable, emailQueueTable } from "@workspace/db";
+import { signedPdfPath } from "./signedPdfPath";
+import { boundSignature } from "./signedArtifactScope";
 import { and, eq, isNull, isNotNull, gt, lt, or, asc } from "drizzle-orm";
 import { buildSignedContractEmail, sendEmail, getAppBaseUrl } from "./email";
-import { ensureSignedContractPdf } from "./signContract";
+import { ensureSignedContractPdf, readObjectBuffer } from "./signContract";
 import { dispatchNotification } from "./notificationDispatcher";
 import { EMAIL_ATTACHMENT_LIMITS, deserializeEmailAttachments, isEmailMailbox } from "./emailDeliveryPolicy";
 import { observeQueueCycle } from "./queueObservations";
@@ -20,9 +22,8 @@ export type SignedContractDeliveryEffects = {
 const deliveryEffects: SignedContractDeliveryEffects = {
   ensurePdf: ensureSignedContractPdf,
   readPdf: async (key) => {
-    const { ObjectStorageService } = await import("./objectStorage");
-    const file = await new ObjectStorageService().getObjectEntityFile(key);
-    const [buffer] = await file.download();
+    const buffer = await readObjectBuffer(key, EMAIL_ATTACHMENT_LIMITS.totalBytes);
+    if (!buffer) throw new Error("SIGNED_CONTRACT_PDF_NOT_READY");
     return buffer;
   },
   buildEmail: buildSignedContractEmail,
@@ -79,7 +80,7 @@ let oomStreak = 0;
  *   2. Renders + uploads the signed PDF via ensureSignedContractPdf() and sets
  *      agents.contractUrl. This is the ONLY place headless Chromium runs for the
  *      in-app / onboarding signing flow — never on a request path.
- *   3. Sets contractStartDate / contractEndDate on the agent row.
+ *   3. Leaves agent dates to the renderer for the newest bound contract.
  *   4. Sends the final PDF attachment to the signer through the durable queue.
  *   5. Fires contract.signed via the notification-rule system (in_app + email
  *      to roles as configured in Settings > Notification Rules).
@@ -136,7 +137,7 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
       deliveryRequestedAt: signedContractsTable.deliveryRequestedAt,
     })
       .from(signedContractsTable)
-      .where(and(isNull(signedContractsTable.emailedAt), or(
+      .where(and(boundSignature, isNull(signedContractsTable.emailedAt), or(
         and(eq(signedContractsTable.deliveryIntentVersion, 1), isNotNull(signedContractsTable.deliveryRequestedAt)),
         gt(signedContractsTable.signedAt, cutoff),
       ), reclaimable, scope))
@@ -157,13 +158,17 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
       // lease to expire and the row to be reclaimed — delivery is never
       // permanently lost.
       const claimedAt = new Date();
+      const owned = and(
+        eq(signedContractsTable.id, row.id), boundSignature, isNull(signedContractsTable.emailedAt),
+        eq(signedContractsTable.signingSessionId, row.signingSessionId),
+        eq(signedContractsTable.templateId, row.templateId),
+        row.agentId === null ? isNull(signedContractsTable.agentId) : eq(signedContractsTable.agentId, row.agentId),
+        eq(signedContractsTable.signerEmail, row.signerEmail),
+      );
+      const lease = and(owned, eq(signedContractsTable.deliveryClaimedAt, claimedAt));
       const claimed = await db.update(signedContractsTable)
         .set({ deliveryClaimedAt: claimedAt })
-        .where(and(
-          eq(signedContractsTable.id, row.id),
-          isNull(signedContractsTable.emailedAt),
-          or(isNull(signedContractsTable.deliveryClaimedAt), lt(signedContractsTable.deliveryClaimedAt, leaseExpiry)),
-        ))
+        .where(and(owned, reclaimable, scope))
         .returning({ id: signedContractsTable.id });
       if (claimed.length === 0) continue;
 
@@ -186,7 +191,7 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
             console.error("[contract-pdf] CRITICAL: 5 consecutive OOMs, manual intervention needed");
           }
         } else {
-          console.error(`[SIGNED-DELIVERY] PDF render failed for signed_contract ${row.id}, releasing lease for retry:`, pdfErr);
+          console.error(`[SIGNED-DELIVERY] PDF render failed for signed_contract ${row.id}, releasing lease for retry`);
         }
         // Both OOM and non-OOM render errors: keep emailed_at NULL and release
         // the lease so the row is retried on a later sweep (still bounded by
@@ -196,7 +201,7 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
             .set({ deliveryClaimedAt: null })
             .where(and(eq(signedContractsTable.id, row.id), isNull(signedContractsTable.emailedAt), eq(signedContractsTable.deliveryClaimedAt, claimedAt)));
         } catch (resetErr) {
-          console.error(`[SIGNED-DELIVERY] failed to release lease for signed_contract ${row.id}:`, resetErr);
+          console.error(`[SIGNED-DELIVERY] failed to release lease for signed_contract ${row.id}`);
         }
         continue;
       }
@@ -215,28 +220,29 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
           .where(eq(contractTemplatesTable.id, row.templateId));
         const templateName = template?.name || "Contract";
 
-        // Populate start/end dates on the agent row. The background PDF renderer
-        // handles agents.contractUrl; download requests never launch Chromium.
-        if (row.agentId) {
-          const startDate = row.signedAt ?? new Date();
-          const endDate = new Date(startDate);
-          endDate.setFullYear(endDate.getFullYear() + 1);
-          await db.update(agentsTable)
-            .set({ contractStartDate: startDate, contractEndDate: endDate })
-            .where(eq(agentsTable.id, row.agentId));
-        }
-
+        // No agent writes from delivery. An old receipt may arrive long after a newer signature.
         const signerEmail = (row.signerEmail || "").trim();
         if (!isEmailMailbox(signerEmail)) throw new Error("SIGNED_CONTRACT_RECIPIENT_INVALID");
+        const [pdfRow] = await db.select({
+          pdfObjectKey: signedContractsTable.pdfObjectKey, evidenceHash: signedContractsTable.evidenceHash,
+          signerName: signedContractsTable.signerName, signedAt: signedContractsTable.signedAt,
+          deliveryRequestedAt: signedContractsTable.deliveryRequestedAt,
+          deliveryIntentVersion: signedContractsTable.deliveryIntentVersion,
+        }).from(signedContractsTable).where(lease);
+        if (!pdfRow?.pdfObjectKey || !pdfRow.evidenceHash || !/^[a-f0-9]{64}$/.test(pdfRow.evidenceHash) ||
+            pdfRow.signerName !== row.signerName || pdfRow.signedAt.getTime() !== row.signedAt.getTime() ||
+            pdfRow.deliveryIntentVersion !== row.deliveryIntentVersion ||
+            pdfRow.deliveryRequestedAt?.getTime() !== row.deliveryRequestedAt?.getTime()) {
+          throw new Error("SIGNED_CONTRACT_PDF_NOT_READY");
+        }
+        const path = signedPdfPath(pdfRow.pdfObjectKey, row.signingSessionId);
+        if (!path) throw new Error("SIGNED_CONTRACT_PDF_SCOPE");
+        const current = and(lease, eq(signedContractsTable.pdfObjectKey, pdfRow.pdfObjectKey),
+          eq(signedContractsTable.evidenceHash, pdfRow.evidenceHash));
         {
           // A completion email must contain the stored final artifact. Storage
           // failures must not silently turn it into an attachment-free email.
-          const [pdfRow] = await db
-            .select({ pdfObjectKey: signedContractsTable.pdfObjectKey, evidenceHash: signedContractsTable.evidenceHash })
-            .from(signedContractsTable)
-            .where(eq(signedContractsTable.id, row.id));
-          if (!pdfRow?.pdfObjectKey || !pdfRow.evidenceHash) throw new Error("SIGNED_CONTRACT_PDF_NOT_READY");
-          const pdfBuffer = await effects.readPdf(pdfRow.pdfObjectKey);
+          const pdfBuffer = await effects.readPdf(path);
           requirePdfAttachment(pdfBuffer);
           const idempotencyKey = `signed-contract:${row.id}:signer:v1`;
           const [receipt] = await db.select({
@@ -267,7 +273,9 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
               language: template?.language,
             });
             const safeSlug = templateName.replace(/[^a-z0-9]/gi, "-").replace(/-+/g, "-").slice(0, 60) || "Contract";
-            if (signedContractRollout(row) !== "send") throw new Error("SIGNED_CONTRACT_ROLLOUT_BLOCKED");
+            const [fresh] = await db.select({ id: signedContractsTable.id }).from(signedContractsTable).where(current);
+            if (!fresh || Date.now() - claimedAt.getTime() >= LEASE_TIMEOUT_MS || signedContractRollout(row) !== "send")
+              throw new Error("SIGNED_CONTRACT_ROLLOUT_BLOCKED");
             sent = await effects.sendEmail(signerEmail, email, {
               // The existing queue's exact-payload replay remains a final race
               // guard if another owner enqueues between the read and insertion.
@@ -281,7 +289,7 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
         // Persist only a confirmed SMTP/durable-queue receipt, under our lease.
         const delivered = await db.update(signedContractsTable)
           .set({ emailedAt: new Date(), deliveryClaimedAt: null })
-          .where(and(eq(signedContractsTable.id, row.id), isNull(signedContractsTable.emailedAt), eq(signedContractsTable.deliveryClaimedAt, claimedAt)))
+          .where(current)
           .returning({ id: signedContractsTable.id });
         if (delivered.length === 0) continue;
 
@@ -302,7 +310,7 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
                 contractLink: adminContractUrl,
               },
             });
-          } catch (e) { console.error(`[SIGNED-DELIVERY] contract.signed dispatch failed for signed_contract ${row.id}:`, e); }
+          } catch (e) { console.error(`[SIGNED-DELIVERY] contract.signed dispatch failed for signed_contract ${row.id}`); }
         })();
 
         console.log(`[SIGNED-DELIVERY] delivered signed_contract ${row.id}`);
@@ -313,19 +321,19 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
         // before a confirmed receipt never marks the row delivered. If storing
         // the marker failed after SMTP accepted it, the durable key reconciles
         // that already-sent result on the next attempt without a second send.
-        console.error(`[SIGNED-DELIVERY] delivery failed for signed_contract ${row.id}, releasing lease for retry:`, err);
+        console.error(`[SIGNED-DELIVERY] delivery failed for signed_contract ${row.id}, releasing lease for retry`);
         try {
           await db.update(signedContractsTable)
             .set({ deliveryClaimedAt: null })
             .where(and(eq(signedContractsTable.id, row.id), isNull(signedContractsTable.emailedAt), eq(signedContractsTable.deliveryClaimedAt, claimedAt)));
         } catch (resetErr) {
-          console.error(`[SIGNED-DELIVERY] failed to release lease for signed_contract ${row.id}:`, resetErr);
+          console.error(`[SIGNED-DELIVERY] failed to release lease for signed_contract ${row.id}`);
         }
       }
     }
     return ok;
   } catch (err) {
-    console.error("[SIGNED-DELIVERY] sweep error:", err);
+    console.error("[SIGNED-DELIVERY] sweep error");
     return false;
   }
 }
@@ -354,6 +362,7 @@ export async function backfillMissingSignedPdfs(): Promise<boolean> {
     const candidates = await db.select({ id: signedContractsTable.id })
       .from(signedContractsTable)
       .where(and(
+        boundSignature,
         isNull(signedContractsTable.pdfObjectKey),
         isNull(signedContractsTable.evidenceHash),
         isNotNull(signedContractsTable.emailedAt),
@@ -372,6 +381,7 @@ export async function backfillMissingSignedPdfs(): Promise<boolean> {
         .set({ deliveryClaimedAt: claimedAt })
         .where(and(
           eq(signedContractsTable.id, row.id),
+          boundSignature,
           isNull(signedContractsTable.pdfObjectKey),
           isNull(signedContractsTable.evidenceHash),
           isNotNull(signedContractsTable.emailedAt),
@@ -398,7 +408,7 @@ export async function backfillMissingSignedPdfs(): Promise<boolean> {
             console.error("[contract-pdf] CRITICAL: 5 consecutive OOMs, manual intervention needed");
           }
         } else {
-          console.error(`[contract-pdf-backfill] render failed row=${row.id}, releasing lease for retry:`, pdfErr);
+          console.error(`[contract-pdf-backfill] render failed row=${row.id}, releasing lease for retry`);
         }
         // Release the lease so the row is retried on a later sweep. emailed_at is
         // already set and must stay set, so the release guards only on the PDF
@@ -408,13 +418,13 @@ export async function backfillMissingSignedPdfs(): Promise<boolean> {
             .set({ deliveryClaimedAt: null })
             .where(and(eq(signedContractsTable.id, row.id), eq(signedContractsTable.deliveryClaimedAt, claimedAt), isNull(signedContractsTable.pdfObjectKey)));
         } catch (resetErr) {
-          console.error(`[contract-pdf-backfill] failed to release lease for row=${row.id}:`, resetErr);
+          console.error(`[contract-pdf-backfill] failed to release lease for row=${row.id}`);
         }
       }
     }
     return ok;
   } catch (err) {
-    console.error("[contract-pdf-backfill] sweep error:", err);
+    console.error("[contract-pdf-backfill] sweep error");
     return false;
   }
 }
@@ -437,6 +447,7 @@ export async function generatePendingSignedContractPdfs(ensurePdf = ensureSigned
     // Older signatures are eligible only with an existing durable request.
     // Never infer intent, modify finalized evidence or authorize a delivery.
     const eligible = and(
+      boundSignature,
       isNull(signedContractsTable.pdfObjectKey),
       isNull(signedContractsTable.evidenceHash),
       or(
@@ -468,7 +479,7 @@ export async function generatePendingSignedContractPdfs(ensurePdf = ensureSigned
         ok = false;
         const msg = String((pdfErr as any)?.message || pdfErr || "");
         if (OOM_PATTERN.test(msg)) oomStreak++;
-        console.error(`[contract-pdf-local] render failed row=${row.id}:`, pdfErr);
+        console.error(`[contract-pdf-local] render failed row=${row.id}`);
       } finally {
         // PDF generation and email delivery are separate concerns. Always
         // release the lease so the normal delivery worker can later claim the
@@ -479,14 +490,14 @@ export async function generatePendingSignedContractPdfs(ensurePdf = ensureSigned
             .where(and(eq(signedContractsTable.id, row.id), eq(signedContractsTable.deliveryClaimedAt, claimedAt)));
         } catch (resetErr) {
           ok = false;
-          console.error(`[contract-pdf-local] failed to release lease for row=${row.id}:`, resetErr);
+          console.error(`[contract-pdf-local] failed to release lease for row=${row.id}`);
         }
       }
     }
     observeQueueCycle("signedPdfs", ok);
   } catch (err) {
     observeQueueCycle("signedPdfs", false);
-    console.error("[contract-pdf-local] sweep error:", err);
+    console.error("[contract-pdf-local] sweep error");
   }
 }
 

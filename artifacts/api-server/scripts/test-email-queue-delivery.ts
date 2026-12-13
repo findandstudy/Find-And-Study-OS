@@ -23,6 +23,18 @@ const workspace = await import("@workspace/db");
 const { pool, db } = workspace;
 const { encryptConfig } = await import("../src/lib/encryption.js");
 const email = await import("../src/lib/email.js");
+const { ObjectStorageService } = await import("../src/lib/objectStorage.js");
+const { Readable } = await import("node:stream");
+const contractPdf = Buffer.from("%PDF-1.4 synthetic");
+const contractOptions = {
+  idempotencyKey:"signed-contract:41:signer:v1",
+  attachments:[{filename:"signed.pdf",content:contractPdf,contentType:"application/pdf"}],
+};
+let mismatchedPdf = false, revoked = false;
+mock.method(ObjectStorageService.prototype, "getObjectEntityFile", async (path:string) => {
+  assert.equal(path, "/objects/signed-contracts/file-contract-72.pdf");
+  return {createReadStream:()=>Readable.from([mismatchedPdf ? Buffer.from("%PDF-old") : contractPdf])} as any;
+});
 const fixtureContent = { subject: "Fixture", html: "<p>Fixture</p>", text: "Fixture" };
 const recipient = "recipient@example.test";
 type Row = Record<string, any>;
@@ -60,9 +72,10 @@ mock.method(nodemailer, "createTransport", (options: unknown) => {
 });
 mock.method(pool, "query", async (sql: string, args: any[] = []) => {
   queries.push(sql);
-  if (sql.startsWith("SELECT sc.id,sc.signer_email,sc.signed_at,sc.delivery_requested_at")) {
+  if (sql.startsWith("SELECT id, signer_email, signed_at, delivery_requested_at")) {
     assert.equal(args[0],41);assert.match(sql,/ss.revoked_at IS NULL/);
-    return {rows:[{id:41,signer_email:recipient,signed_at:new Date(),delivery_requested_at:new Date()}]};
+    return {rows:revoked ? [] : [{id:41,signer_email:recipient,signed_at:new Date(),delivery_requested_at:new Date(),
+      signing_session_id:72, pdf_object_key:"/objects/signed-contracts/file-contract-72.pdf",evidence_hash:"a".repeat(64)}]};
   }
   if (sql.startsWith("INSERT INTO email_queue")) {
     if (insertFailure) throw new Error("synthetic database failure");
@@ -105,6 +118,7 @@ mock.method(pool, "query", async (sql: string, args: any[] = []) => {
 });
 
 beforeEach(() => {
+  mismatchedPdf=false;revoked=false;
   delete process.env.SIGNED_CONTRACT_DELIVERY_MODE;
   email.invalidateSmtpCache(); rows = []; sends = []; queries = []; diagnostics = [];
   smtpFailure = undefined; smtpOptions = undefined; insertFailure = false; receiptFailure = false;
@@ -122,18 +136,18 @@ function contractCanary() {
   Object.assign(process.env,{SIGNED_CONTRACT_DELIVERY_MODE:"send",SIGNED_CONTRACT_SMTP_ENABLED:"true",SIGNED_CONTRACT_SMTP_SCOPE:"canary",SIGNED_CONTRACT_SMTP_CANARY_CONTRACT_ID:"41",SIGNED_CONTRACT_SMTP_CANARY_RECIPIENT:recipient});
 }
 test("contract canary uses the existing queue and module stop does not stop unrelated mail",async()=>{
-  contractCanary();assert.equal(await email.sendEmail(recipient,fixtureContent,{idempotencyKey:"signed-contract:41:signer:v1"}),true);assert.equal(sends.length,1);
+  contractCanary();assert.equal(await email.sendEmail(recipient,fixtureContent,contractOptions),true);assert.equal(sends.length,1);
   process.env.SIGNED_CONTRACT_DELIVERY_MODE="off";
   assert.equal(await email.sendEmail(recipient,fixtureContent,{idempotencyKey:"unrelated:1"}),true);assert.equal(sends.length,2);
 });
 test("contract scope is checked again after DNS and leaves paused work pending",async()=>{
   contractCanary();beforeDnsReturn=()=>{process.env.SIGNED_CONTRACT_DELIVERY_MODE="off";};
-  assert.equal(await email.sendEmail(recipient,fixtureContent,{idempotencyKey:"signed-contract:41:signer:v1"}),false);
+  assert.equal(await email.sendEmail(recipient,fixtureContent,contractOptions),false);
   assert.equal(sends.length,0);assert.equal(rows[0].status,"pending");assert.equal(rows[0].delivery_error_code,"SIGNED_CONTRACT_ROLLOUT_BLOCKED");
 });
 test("wrong canary contract or recipient cannot reach SMTP",async()=>{
   contractCanary();process.env.SIGNED_CONTRACT_SMTP_CANARY_RECIPIENT="different@example.test";
-  assert.equal(await email.sendEmail(recipient,fixtureContent,{idempotencyKey:"signed-contract:41:signer:v1"}),false);assert.equal(sends.length,0);
+  assert.equal(await email.sendEmail(recipient,fixtureContent,contractOptions),false);assert.equal(sends.length,0);
 });
 
 test("durable insertion precedes SMTP; encrypted legacy secret is decrypted; pinned TLS stays enforced", async () => {
@@ -273,4 +287,19 @@ test("sender deactivation, revision or metadata change during DNS blocks generic
     assert.equal(rows.at(-1)?.delivery_error_code, "EMAIL_SENDER_CHANGED_OR_UNVERIFIED");
   }
   assert.equal(sends.length, 0);
+});
+
+test("pending signed documents stop on revocation after DNS even without a rollout flag", async()=>{
+  beforeDnsReturn=()=>{revoked=true;};
+  assert.equal(await email.sendEmail(recipient,fixtureContent,contractOptions),false);
+  assert.equal(sends.length,0);
+});
+test("an obsolete PDF cannot be submitted to the mail transport",async()=>{
+  mismatchedPdf=true;
+  assert.equal(await email.sendEmail(recipient,fixtureContent,contractOptions),false);
+  assert.equal(sends.length,0);
+});
+test("the signed document queue refuses an attachment-free message",async()=>{
+  assert.equal(await email.sendEmail(recipient,fixtureContent,{idempotencyKey:contractOptions.idempotencyKey}),false);
+  assert.equal(sends.length,0);
 });

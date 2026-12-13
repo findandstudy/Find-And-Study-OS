@@ -130,6 +130,66 @@ test("critical writes and session binding on isolated PostgreSQL", { timeout: 60
       assert.equal(row.bodyHtml, template.bodyHtml);
     });
 
+    await t.test("only a current matching signing session authorizes PDF work and durable queue delivery", async () => {
+      const { signedContractsTable: contracts, signingSessionsTable: signing, agentsTable: agencies } = await import("@workspace/db");
+      const { contractQueueRolloutAllowed: allowed } = await import("../src/lib/contractQueueRollout");
+      const { deliverPendingSignedContracts } = await import("../src/lib/signedContractDelivery");
+      const { newestAgentArtifact } = await import("../src/lib/signedArtifactScope");
+      const { and } = await import("drizzle-orm");
+      const [agency] = await db.insert(agencies).values({firstName:"TEST",lastName:run}).returning();
+      const [tpl] = await db.insert(templates).values({name:"TEST "+randomUUID()}).returning();
+      const signerEmail = randomUUID()+"@example.invalid";
+      const base = {templateId:tpl.id,agentId:agency.id,signerEmail,subjectType:"agent",subjectId:agency.id,signedAt:new Date()};
+      const [session] = await db.insert(signing).values({...base,tokenHash:randomUUID(),status:"signed",
+        expiresAt:new Date(Date.now()+60000)}).returning();
+      const key = "/objects/signed-contracts/fixture-contract-"+session.id+".pdf";
+      const [signed] = await db.insert(contracts).values({...base,signingSessionId:session.id,
+        evidenceHash:"a".repeat(64),pdfObjectKey:key}).returning();
+      const queueKey = "signed-contract:"+signed.id+":signer:v1";
+      const mode = process.env.SIGNED_CONTRACT_DELIVERY_MODE;
+      let reads=0, sent=0;
+      const effects = {
+        async ensurePdf(id:number) {
+          assert.equal(id,signed.id);
+          return {pdfObjectKey:key,evidenceHash:"a".repeat(64)};
+        },
+        async readPdf(path:string) {assert.equal(path,key);reads++;return Buffer.from("%PDF-1.4 test");},
+        async buildEmail() {return {subject:"fixture",text:"fixture",html:"fixture"};},
+        async sendEmail() {sent++;return true;},
+        async notify() {return undefined as never;},
+      };
+      try {
+        delete process.env.SIGNED_CONTRACT_DELIVERY_MODE;
+        assert.equal(await allowed(queueKey,signerEmail),true);
+        assert.equal(await allowed(queueKey,"wrong@example.invalid"),false);
+        const publish = () => db.update(agencies).set({contractUrl:key})
+          .where(and(eq(agencies.id,agency.id),newestAgentArtifact(signed.id,key))).returning({id:agencies.id});
+        assert.equal((await publish()).length,1);
+        for (const changed of [{signerEmail:"wrong@example.invalid"},{agentId:null},{templateId:tpl.id+1},
+          {subjectId:null},{revokedAt:new Date()},{status:"expired"}]) {
+          await db.update(signing).set({...base,status:"signed",revokedAt:null,...changed}).where(eq(signing.id,session.id));
+          assert.equal(await allowed(queueKey,signerEmail),false);
+          assert.equal((await publish()).length,0);
+          await deliverPendingSignedContracts(effects);
+          assert.equal(reads+sent,0);
+        }
+        await db.update(signing).set({status:"signed"}).where(eq(signing.id,session.id));
+        await deliverPendingSignedContracts({...effects, async buildEmail(){
+          await db.update(signing).set({revokedAt:new Date()}).where(eq(signing.id,session.id));
+          return effects.buildEmail();
+        }});
+        assert.equal(sent,0);assert.equal(reads,1);
+        await db.update(signing).set({revokedAt:null}).where(eq(signing.id,session.id));
+        assert.equal(await deliverPendingSignedContracts(effects),true);
+        assert.equal(sent,1);
+        assert.equal(await allowed(queueKey,signerEmail),false);
+        assert.ok((await db.select().from(contracts).where(eq(contracts.id,signed.id)))[0].emailedAt);
+      } finally {
+        if (mode === undefined) delete process.env.SIGNED_CONTRACT_DELIVERY_MODE;
+        else process.env.SIGNED_CONTRACT_DELIVERY_MODE=mode;
+      }
+    });
+
     await t.test("session identity, lifetime, quota, read-only impersonation and revocation", async () => {
       const make = (user: typeof owner.user) => ({ user: user as any, access_token: "fixture" });
       const id = owner.user.id;

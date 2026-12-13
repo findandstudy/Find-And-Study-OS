@@ -19,7 +19,7 @@ test("transactional authority on an isolated PostgreSQL database", { timeout: 45
   let current = owner;
   app.use((req, _res, next) => {
     // Stale claims model a revocation after authentication.
-    req.user = { ...current.user, effectivePermissions: ["settings.view", "settings.edit", "users.edit", "users.view", "users.delete", "documents.view", "documents.download", "finance.view",
+    req.user = { ...current.user, emailVerified: true, effectivePermissions: ["settings.view", "settings.edit", "users.edit", "users.view", "users.delete", "documents.view", "documents.download", "finance.view",
       "finance.commissions_view", "finance.commissions_manage"] } as any;
     req.cookies = current.cookies;
     next();
@@ -383,6 +383,70 @@ test("transactional authority on an isolated PostgreSQL database", { timeout: 45
       assert.equal((await db.select().from(sessionsTable).where(eq(sessionsTable.sid,session.cookies.sid))).length,0);
       await db.update(students).set({userId:user.id}).where(eq(students.id,unlinked.id));
       assert.equal((await set(linked.id)).status,403);
+    });
+
+    await t.test("agent onboarding only consumes its own one-time grant on the intended active account", async()=>{
+      const {createHash,randomBytes} = await import("node:crypto");
+      const {emailVerificationCodesTable:codes} = await import("@workspace/db");
+      const email = randomUUID()+"@example.invalid";
+      const [account] = await db.insert(usersTable).values({email,role:"agent",isActive:true,emailVerified:false}).returning();
+      const hash = (value:string) => createHash("sha256").update(value).digest("hex");
+      const token = account.id+"."+randomBytes(24).toString("base64url");
+      const prefix = "agency:"+account.id+":";
+      const expiresAt = new Date(Date.now()+120000);
+      await db.insert(codes).values([{email,code:"123456",expiresAt},{email,code:hash(prefix+"234567"),token:prefix+hash(token),expiresAt}]);
+      const verify = async (body:object) => fetch(base+"/agents/onboarding/verify-with-link",{
+        method:"POST",headers:{"content-type":"application/json",origin:"http://localhost:5173"},body:JSON.stringify(body),
+      });
+      assert.equal((await verify({email,code:"123456"})).status,400);
+      await db.update(usersTable).set({isActive:false}).where(eq(usersTable.id,account.id));
+      assert.equal((await verify({token})).status,400);
+      await db.update(usersTable).set({isActive:true}).where(eq(usersTable.id,account.id));
+      const results = await Promise.all([verify({token}),verify({email,code:"234567"})]);
+      assert.deepEqual(results.map(r=>r.status).sort(),[200,400]);
+      assert.equal(results.filter(r=>r.headers.has("set-cookie")).length,1);
+      assert.equal((await db.select().from(sessionsTable).where(eq(sessionsTable.userId,account.id))).length,1);
+    });
+
+    await t.test("agency creation is atomic and does not generate a reusable password",async()=>{
+      const {agentsTable:agencies,branchesTable:branches} = await import("@workspace/db");
+      const email = randomUUID()+"@example.invalid";
+      const body={email,firstName:"TEST",lastName:"Agency"};
+      const [archived] = await db.insert(branches).values({name:randomUUID(),archivedAt:new Date()}).returning();
+      assert.equal((await request("/agents",{...body,branchIds:[archived.id]})).status,403);
+      assert.equal((await db.select().from(usersTable).where(eq(usersTable.email,email))).length,0);
+      assert.equal((await db.select().from(agencies).where(eq(agencies.email,email))).length,0);
+      const created=await request("/agents",body);
+      assert.equal(created.status,201);
+      const [user]=await db.select().from(usersTable).where(eq(usersTable.email,email));
+      assert.equal(user.passwordHash,null);assert.ok(user.passwordResetToken);
+      assert.equal(user.id,created.data.userId);
+      assert.equal((await request("/agents",body)).status,409);
+    });
+
+    await t.test("only the current agency owner can submit pending contract intake",async()=>{
+      const {agentsTable:agencies,signingSessionsTable:signing,contractTemplatesTable:templates} = await import("@workspace/db");
+      const email=randomUUID()+"@example.invalid";
+      const [account]=await db.insert(usersTable).values({email,role:"agent",emailVerified:true,isActive:true}).returning();
+      const [agency]=await db.insert(agencies).values({firstName:"TEST",lastName:randomUUID(),email,userId:account.id}).returning();
+      const [tpl]=await db.insert(templates).values({name:randomUUID()}).returning();
+      const [session]=await db.insert(signing).values({tokenHash:randomUUID(),templateId:tpl.id,agentId:agency.id,
+        signerEmail:email,status:"intake_pending",isPrimaryOnboarding:true,expiresAt:new Date(Date.now()+60000)}).returning();
+      const [staff]=await db.insert(usersTable).values({email:randomUUID()+"@example.invalid",role:"agent_staff",
+        emailVerified:true,isActive:true,managingAgentId:agency.id}).returning();
+      const intake=()=>request("/contracts/me/intake",{intake:{company:"TEST"}});
+      try {
+        current=await fixtureSession(staff);
+        assert.equal((await intake()).status,403);
+        assert.equal((await request("/contracts/me/pdf",{},"GET")).status,403);
+        current=await fixtureSession(account);
+        assert.equal((await intake()).status,200);
+        await db.update(signing).set({revokedAt:new Date()}).where(eq(signing.id,session.id));
+        assert.equal((await intake()).status,403);
+        await db.update(usersTable).set({emailVerified:false}).where(eq(usersTable.id,account.id));
+        await db.update(signing).set({revokedAt:null}).where(eq(signing.id,session.id));
+        assert.equal((await intake()).status,403);
+      } finally {current=owner;}
     });
 
     await t.test("agency grants are current and staff changes revoke sessions without exposing recovery fields", async () => {

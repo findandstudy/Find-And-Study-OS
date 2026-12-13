@@ -3,7 +3,9 @@ import { and, eq, isNull, desc } from "drizzle-orm";
 import { prepareFrozenContractPdf, preflightUnsignedContractPdf, signingSnapshotIdentity } from "./contractSigningPreflight";
 import { buildSignedPdf } from "./contractPdf";
 import { ObjectStorageService } from "./objectStorage";
-import { writeAudit } from "./auditLog";
+import { boundSignature, newestAgentArtifact } from "./signedArtifactScope";
+import { signedPdfPath } from "./signedPdfPath";
+import { WriteAuthorityChanged } from "./writeAuthority";
 import { getAppBaseUrl } from "./email";
 import { withRenderLock } from "./renderLock";
 import { resolveContractEmailVerificationEvidence } from "./contractBranding";
@@ -30,7 +32,7 @@ export async function loadNewestSignedContractForAgent(agentId: number) {
     .select({ signed: signedContractsTable, session: signingSessionsTable })
     .from(signedContractsTable)
     .innerJoin(signingSessionsTable, eq(signedContractsTable.signingSessionId, signingSessionsTable.id))
-    .where(eq(signedContractsTable.agentId, agentId))
+    .where(and(eq(signedContractsTable.agentId, agentId), boundSignature))
     .orderBy(desc(signedContractsTable.signedAt), desc(signedContractsTable.id))
     .limit(1);
   return row ?? null;
@@ -41,7 +43,8 @@ export async function loadNewestSignedContractForAgent(agentId: number) {
 export async function getNewestSignedContractUrl(agentId: number): Promise<string | null> {
   const row = await loadNewestSignedContractForAgent(agentId);
   if (!row?.signed.pdfObjectKey) return null;
-  return objectKeyToStorageUrl(row.signed.pdfObjectKey);
+  const key = signedPdfPath(row.signed.pdfObjectKey, row.signed.signingSessionId);
+  return key ? objectKeyToStorageUrl(key) : null;
 }
 
 const objectStorage = new ObjectStorageService();
@@ -86,8 +89,10 @@ export function validateSignatureImage(input: string): SignatureValidation {
  */
 export async function finalizeSign(opts: {
   sessionId: number;
-  /** Required by the public route to bind the validated link and signer to the locked write. */
+  /** The caller's authenticated session snapshot must still match under lock. */
   publicSession?: typeof signingSessionsTable.$inferSelect;
+  agentSession?: typeof signingSessionsTable.$inferSelect;
+  authorizeAgent?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<void>;
   signatureImagePngBase64: string;
   signerName: string | null;
   signerIp: string | null;
@@ -97,12 +102,17 @@ export async function finalizeSign(opts: {
 }): Promise<FinalizeSignResult> {
   const [session] = await db.select().from(signingSessionsTable).where(eq(signingSessionsTable.id, opts.sessionId));
   if (!session) return { ok: false, status: 404, error: "Session not found" };
-  if (opts.publicSession && (opts.publicSession.tokenHash !== session.tokenHash ||
-      signingSnapshotIdentity(opts.publicSession) !== signingSnapshotIdentity(session))) {
+  const reviewed = opts.agentSession ?? opts.publicSession;
+  if (!reviewed || (!!opts.agentSession === !!opts.publicSession) ||
+      !!opts.agentSession !== !!opts.authorizeAgent || !!opts.agentSession !== !!opts.triggerUserId) {
+    return { ok: false, status: 403, error: "Signature authorization required" };
+  }
+  if (reviewed.tokenHash !== session.tokenHash || reviewed.isPrimaryOnboarding !== session.isPrimaryOnboarding ||
+      signingSnapshotIdentity(reviewed) !== signingSnapshotIdentity(session)) {
     return { ok: false, status: 409, error: "Signing link changed. Please reload." };
   }
   if (session.status === "signed") return { ok: false, status: 409, error: "Already signed" };
-  if (session.status === "revoked") return { ok: false, status: 410, error: "Session revoked" };
+  if (session.status === "revoked" || session.revokedAt) return { ok: false, status: 410, error: "Session revoked" };
   if (session.status === "expired") return { ok: false, status: 410, error: "Session expired" };
   if (new Date(session.expiresAt).getTime() <= Date.now()) {
     try {
@@ -112,6 +122,9 @@ export async function finalizeSign(opts: {
       ));
     } catch {}
     return { ok: false, status: 410, error: "Session expired" };
+  }
+  if (!["review_pending", "verified"].includes(session.status)) {
+    return { ok: false, status: 409, error: "The agreement is not ready for signing." };
   }
 
   const [template] = await db.select().from(contractTemplatesTable).where(eq(contractTemplatesTable.id, session.templateId));
@@ -157,8 +170,10 @@ export async function finalizeSign(opts: {
   let outcome: Outcome;
   try {
     outcome = await db.transaction(async (tx): Promise<Outcome> => {
+      await opts.authorizeAgent?.(tx);
       const [current] = await tx.select().from(signingSessionsTable).where(eq(signingSessionsTable.id, session.id)).for('update');
       if (!current || current.tokenHash !== session.tokenHash || current.expiresAt.getTime() <= Date.now() ||
+          current.revokedAt || current.isPrimaryOnboarding !== session.isPrimaryOnboarding ||
           signingSnapshotIdentity(current) !== signingSnapshotIdentity(session)) {
         return { ok: false, status: 409, error: 'Contract details changed. Reload and review before signing.' };
       }
@@ -193,11 +208,23 @@ export async function finalizeSign(opts: {
         deliveryIntentVersion: 1,
         deliveryRequestedAt: signedAt,
       }).returning();
+      await tx.insert(auditLogsTable).values({
+        userId: opts.triggerUserId ?? null, action: "contract.signed", resource: "signed_contract",
+        resourceId: row.id, ipAddress: opts.signerIp,
+        changes: JSON.stringify({
+          sessionId: session.id, templateId: session.templateId, agentId: session.agentId,
+          emailVerificationRequired: emailVerificationEvidence.required,
+          emailVerificationMethod: emailVerificationEvidence.method,
+          emailVerifiedAt: emailVerificationEvidence.verifiedAt?.toISOString() ?? null,
+          isPrimaryOnboarding: session.isPrimaryOnboarding,
+        }),
+      });
       return { ok: true, row };
     });
   } catch (txErr: any) {
+    if (txErr instanceof WriteAuthorityChanged) return { ok: false, status: 403, error: "Signing permission changed" };
     if (txErr?.code === "23505") return { ok: false, status: 409, error: "Already signed" };
-    console.error("[signContract] tx failed:", txErr);
+    console.error("[signContract] signing transaction rolled back");
     return { ok: false, status: 500, error: "Failed to complete signing" };
   }
   if (!outcome.ok) return outcome;
@@ -210,22 +237,6 @@ export async function finalizeSign(opts: {
   // so the worker picks this row up. Keeping delivery off the sign hot path
   // avoids running headless Chromium on a user-blocking request, which OOM-kills
   // the autoscale instance and surfaces as an opaque edge-proxy 403.
-
-  await writeAudit({
-    userId: opts.triggerUserId ?? session.createdByUserId ?? null,
-    action: "contract.signed",
-    resource: "signed_contract",
-    resourceId: signed.id,
-    changes: {
-      sessionId: session.id, templateId: template.id, agentId: session.agentId,
-      signerEmail: session.signerEmail,
-      emailVerificationRequired: emailVerificationEvidence.required,
-      emailVerificationMethod: emailVerificationEvidence.method,
-      emailVerifiedAt: emailVerificationEvidence.verifiedAt?.toISOString() ?? null,
-      isPrimaryOnboarding: session.isPrimaryOnboarding,
-    },
-    ipAddress: opts.signerIp,
-  });
 
   // NOTE: we deliberately do NOT render the PDF here. The sign hot path must
   // stay lightweight (signature upload + DB commit). Headless Chromium is run
@@ -259,7 +270,7 @@ export async function readObjectBuffer(key: string, maxBytes = 10 * 1024 * 1024)
     });
     return Buffer.concat(chunks);
   } catch (err) {
-    console.error("[ensureSignedContractPdf] failed to read signature image:", err);
+    console.error("[ensureSignedContractPdf] private object read failed");
     return null;
   }
 }
@@ -315,9 +326,10 @@ function preparePersistedFrozenPdf(
 export async function ensureSignedContractPdf(
   signedContractId: number,
 ): Promise<{ pdfObjectKey: string; evidenceHash: string }> {
-  const [row] = await db.select().from(signedContractsTable).where(eq(signedContractsTable.id, signedContractId));
+  const [row] = await db.select().from(signedContractsTable).where(and(eq(signedContractsTable.id, signedContractId), boundSignature));
   if (!row) throw new Error("Signed contract not found");
   if (row.pdfObjectKey && row.evidenceHash) {
+    if (!signedPdfPath(row.pdfObjectKey, row.signingSessionId)) throw new Error("SIGNED_CONTRACT_PDF_SCOPE");
     return { pdfObjectKey: row.pdfObjectKey, evidenceHash: row.evidenceHash };
   }
   if (row.pdfObjectKey || row.evidenceHash) {
@@ -326,6 +338,10 @@ export async function ensureSignedContractPdf(
 
   const [session] = await db.select().from(signingSessionsTable).where(eq(signingSessionsTable.id, row.signingSessionId));
   if (!session) throw new Error("CONTRACT_FROZEN_INPUT_REQUIRED");
+  const scope = and(eq(signedContractsTable.id, row.id), eq(signedContractsTable.signingSessionId, row.signingSessionId),
+    eq(signedContractsTable.signerEmail, row.signerEmail), eq(signedContractsTable.templateId, row.templateId),
+    row.agentId === null ? isNull(signedContractsTable.agentId) : eq(signedContractsTable.agentId, row.agentId),
+    boundSignature);
 
   // Signature source: new sign attempts store base64 directly in the DB row
   // (signatureImageBase64) to avoid a GCS upload on the hot sign path. Older
@@ -362,9 +378,9 @@ export async function ensureSignedContractPdf(
       });
       await db.update(signedContractsTable)
         .set({ signatureImageObjectKey: uploadedKey })
-        .where(and(eq(signedContractsTable.id, row.id), isNull(signedContractsTable.signatureImageObjectKey)));
+        .where(and(scope, isNull(signedContractsTable.signatureImageObjectKey)));
     } catch (uploadErr) {
-      console.warn(`[ensureSignedContractPdf] background signature GCS upload failed for signed_contract ${row.id} (non-fatal):`, uploadErr);
+      console.warn("[ensureSignedContractPdf] background signature storage unavailable");
     }
   }
 
@@ -376,8 +392,10 @@ export async function ensureSignedContractPdf(
   // the same contract skip the work once the winner has finished, by re-checking
   // the stored key inside the lock.
   return withRenderLock(async () => {
-    const [latest] = await db.select().from(signedContractsTable).where(eq(signedContractsTable.id, row.id));
+    const [latest] = await db.select().from(signedContractsTable).where(scope);
+    if (!latest) throw new Error("SIGNED_CONTRACT_SCOPE_CHANGED");
     if (latest?.pdfObjectKey && latest.evidenceHash) {
+      if (!signedPdfPath(latest.pdfObjectKey, latest.signingSessionId)) throw new Error("SIGNED_CONTRACT_PDF_SCOPE");
       return { pdfObjectKey: latest.pdfObjectKey, evidenceHash: latest.evidenceHash };
     }
 
@@ -400,7 +418,7 @@ export async function ensureSignedContractPdf(
     const updated = await db.update(signedContractsTable)
       .set({ pdfObjectKey, evidenceHash: built.evidenceHash })
       .where(and(
-        eq(signedContractsTable.id, row.id),
+        scope,
         isNull(signedContractsTable.pdfObjectKey),
         isNull(signedContractsTable.evidenceHash),
       ))
@@ -410,51 +428,20 @@ export async function ensureSignedContractPdf(
     let finalEvidenceHash = built.evidenceHash;
 
     if (updated.length === 0) {
-      const [fresh] = await db.select().from(signedContractsTable).where(eq(signedContractsTable.id, row.id));
-      if (fresh?.pdfObjectKey && fresh.evidenceHash) {
-        console.warn(`[ensureSignedContractPdf] race for signed_contract ${row.id}; discarding duplicate object ${pdfObjectKey}`);
-        finalPdfObjectKey = fresh.pdfObjectKey;
-        finalEvidenceHash = fresh.evidenceHash;
-      }
+      const [fresh] = await db.select().from(signedContractsTable).where(scope);
+      if (!fresh?.pdfObjectKey || !fresh.evidenceHash || !signedPdfPath(fresh.pdfObjectKey, fresh.signingSessionId))
+        throw new Error("SIGNED_CONTRACT_SCOPE_CHANGED");
+      finalPdfObjectKey = fresh.pdfObjectKey;
+      finalEvidenceHash = fresh.evidenceHash;
     }
 
-    // Lazy contractUrl hydration: set agents.contractUrl on the first successful
-    // PDF render so the agent's Account "Contract" tile and the staff Agents page
-    // contract link work as soon as someone first downloads the PDF. The delivery
-    // worker sets contractStartDate/contractEndDate without the PDF; this fills
-    // in contractUrl.
-    //
-    // Only the agent's MOST RECENT signed_contract is allowed to set contractUrl.
-    // An earlier `isNull(contractUrl)` guard permanently locked the agent to the
-    // first contract that rendered — so when an agent re-signs (resend creates a
-    // new signing session + signed_contract), the new contract's render became a
-    // no-op and the agent stayed pointed at the stale (possibly broken) PDF.
-    // Gating on "is this the newest signed_contract for the agent" lets a re-sign
-    // win while preventing a late download of an OLD contract's PDF from clobbering
-    // the URL back to a superseded contract.
     if (row.agentId) {
-      try {
-        const [newest] = await db
-          .select({ id: signedContractsTable.id })
-          .from(signedContractsTable)
-          .where(eq(signedContractsTable.agentId, row.agentId))
-          .orderBy(desc(signedContractsTable.signedAt), desc(signedContractsTable.id))
-          .limit(1);
-        if (newest?.id === row.id) {
-          const storageUrl = objectKeyToStorageUrl(finalPdfObjectKey);
-          const startDate = row.signedAt ? new Date(row.signedAt) : new Date();
-          const endDate = new Date(startDate);
-          endDate.setFullYear(endDate.getFullYear() + 1);
-          await db.update(agentsTable)
-            .set({ contractUrl: storageUrl, contractStartDate: startDate, contractEndDate: endDate })
-            .where(eq(agentsTable.id, row.agentId));
-        }
-      } catch (agentErr) {
-        // Non-fatal: contractUrl is cosmetic. Log and continue — the PDF is
-        // already stored and will be downloadable; the tile link just won't
-        // appear until the next successful render (or a manual admin update).
-        console.error(`[ensureSignedContractPdf] failed to set contractUrl for agent ${row.agentId}:`, agentErr);
-      }
+      const startDate = row.signedAt;
+      const endDate = new Date(startDate);
+      endDate.setFullYear(endDate.getFullYear() + 1);
+      await db.update(agentsTable)
+        .set({ contractUrl: objectKeyToStorageUrl(finalPdfObjectKey), contractStartDate: startDate, contractEndDate: endDate })
+        .where(and(eq(agentsTable.id, row.agentId), newestAgentArtifact(row.id, finalPdfObjectKey)));
     }
 
     return { pdfObjectKey: finalPdfObjectKey, evidenceHash: finalEvidenceHash };
@@ -497,7 +484,7 @@ export async function repairSignedContractPdfArtifact(
   signingSessionId: number;
   agentId: number | null;
 }> {
-  const [row] = await db.select().from(signedContractsTable).where(eq(signedContractsTable.id, signedContractId));
+  const [row] = await db.select().from(signedContractsTable).where(and(eq(signedContractsTable.id, signedContractId), boundSignature));
   if (!row) throw new Error("SIGNED_CONTRACT_NOT_FOUND");
   if (await isStoredSignedPdfHealthy(row)) throw new Error("SIGNED_ARTIFACT_HEALTHY");
   const [session] = await db.select().from(signingSessionsTable).where(eq(signingSessionsTable.id, row.signingSessionId));
@@ -550,9 +537,15 @@ export async function repairSignedContractPdfArtifact(
       : isNull(signedContractsTable.evidenceHash);
     await db.transaction(async tx => {
       await authorize(tx);
+      const [lockedSession] = await tx.select().from(signingSessionsTable)
+        .where(eq(signingSessionsTable.id, row.signingSessionId)).for("share");
+      if (!lockedSession || signingSnapshotIdentity(lockedSession) !== sessionIdentity) {
+        throw new Error("SIGNED_ARTIFACT_REPAIR_COMPARE_AND_SET_FAILED");
+      }
       const updated = await tx.update(signedContractsTable)
         .set({ pdfObjectKey, evidenceHash: built.evidenceHash })
-        .where(and(eq(signedContractsTable.id, row.id), pdfCondition, evidenceCondition))
+        .where(and(eq(signedContractsTable.id, row.id), eq(signedContractsTable.signingSessionId, row.signingSessionId),
+          boundSignature, pdfCondition, evidenceCondition))
         .returning({ id: signedContractsTable.id });
       if (updated.length !== 1) throw new Error("SIGNED_ARTIFACT_REPAIR_COMPARE_AND_SET_FAILED");
       await tx.insert(auditLogsTable).values({
@@ -574,16 +567,9 @@ export async function repairSignedContractPdfArtifact(
         ipAddress: audit.ipAddress,
       });
       if (row.agentId) {
-        const [newest] = await tx.select({ id: signedContractsTable.id })
-          .from(signedContractsTable)
-          .where(eq(signedContractsTable.agentId, row.agentId))
-          .orderBy(desc(signedContractsTable.signedAt), desc(signedContractsTable.id))
-          .limit(1);
-        if (newest?.id === row.id) {
-          await tx.update(agentsTable)
-            .set({ contractUrl: objectKeyToStorageUrl(pdfObjectKey) })
-            .where(eq(agentsTable.id, row.agentId));
-        }
+        await tx.update(agentsTable)
+          .set({ contractUrl: objectKeyToStorageUrl(pdfObjectKey) })
+          .where(and(eq(agentsTable.id, row.agentId), newestAgentArtifact(row.id, pdfObjectKey)));
       }
     });
     return {

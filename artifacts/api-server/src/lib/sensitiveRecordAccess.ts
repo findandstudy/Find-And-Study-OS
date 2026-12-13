@@ -6,6 +6,7 @@ import {
 } from "@workspace/db";
 import { and, eq, inArray, isNull, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { getVisibleBranchIds } from "./branchScope";
+import { boundSignature } from "./signedArtifactScope";
 import { getEffectivePermissionSet } from "./permissions";
 
 type Actor = { id: number; role: string; branchId?: number | null; effectivePermissions?: string[] };
@@ -110,7 +111,7 @@ export async function contractScope(user: Actor, locked?: {
     return !!actor;
   }
 
-  return { sessions: predicate(signingSessionsTable), signed: predicate(signedContractsTable), accepts };
+  return { sessions: predicate(signingSessionsTable), signed: and(predicate(signedContractsTable), boundSignature)!, accepts };
 }
 
 export async function allowedContractRecipients(user: Actor, ids: number[] | undefined,

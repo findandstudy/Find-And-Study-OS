@@ -160,10 +160,12 @@
     {
       "path": "artifacts/api-server/src/lib/contractQueueRollout.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Read-only mail authorization now binds queue key, current signed session, template, agency, subject, mailbox and exact stored PDF at provider handoff, including legacy rollout. test-critical-writes-postgres and test-email-queue-delivery exercise revocation and changed artifacts. No external pilot.",
+      "reviewSha256": "9f2dcdd40cc77e50eca0eaca7ca61809e104e2df2d1a5eb61cdc5eedecfbdadb"
     },
     {
       "path": "artifacts/api-server/src/lib/crmExcelExport.ts",
@@ -1118,10 +1120,12 @@
     {
       "path": "artifacts/api-server/src/lib/signedContractDelivery.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Finance & Contracts",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Every claim requires a bound nonrevoked signing session. Delivery rechecks owner lease, signed artifact, recipient, rollout and receipt. No independent agent updates. test-critical-writes-postgres and test-signed-contract-delivery cover stale leases, current authorization and revoked delivery. No external pilot.",
+      "reviewSha256": "c68b9c02ffded923e18277184ff0856971066b33c07f854685b36476a91550fb"
     },
     {
       "path": "artifacts/api-server/src/lib/socialAdvertisingQueue.ts",

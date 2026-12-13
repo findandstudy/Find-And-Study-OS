@@ -1,10 +1,16 @@
+import { recordId } from "../lib/recordId";
+import { signingSnapshotIdentity } from "../lib/contractSigningPreflight";
+import { boundSignature } from "../lib/signedArtifactScope";
+import { signedPdfPath } from "../lib/signedPdfPath";
+import { contractScope, contractStaff, privateSession } from "../lib/sensitiveRecordAccess";
+import { requirePermission } from "../lib/auth";
 import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import express, { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { getRateLimitIp, getClientIp } from "../lib/clientIp";
 import crypto from "crypto";
 import { db, agentsTable, usersTable, signingSessionsTable, signedContractsTable, contractTemplatesTable, settingsTable, emailVerificationCodesTable, agentApplicationsTable } from "@workspace/db";
-import { and, eq, gt, desc, ilike, or, isNull } from "drizzle-orm";
+import { and, eq, gt, desc, sql, or, isNull } from "drizzle-orm";
 import { requireAuth, requireRole } from "../lib/auth";
 import { MANAGER_ROLES } from "../lib/roles";
 import { writeAudit } from "../lib/auditLog";
@@ -19,7 +25,7 @@ import { RateLimiterPostgres } from "rate-limiter-flexible";
 import { pool } from "@workspace/db";
 import bcrypt from "bcryptjs";
 import { validatePassword } from "../lib/passwordPolicy";
-import { createSession, revokeAccountAccess, getSessionId, SESSION_COOKIE, SESSION_TTL, type SessionData, type SessionUser } from "../lib/replitAuth";
+import { createSession, revokeAccountAccess, getSessionId, SESSION_COOKIE, SESSION_TTL, type SessionUser } from "../lib/replitAuth";
 import { isTrustedOrigin } from "../lib/requestOrigin";
 import { getSessionCookieOptions } from "../lib/cookieOptions";
 
@@ -47,14 +53,96 @@ function generateVerificationCode(): string {
   return crypto.randomInt(100000, 999999).toString();
 }
 
-/**
- * URL-safe one-time onboarding token. Embedded in the email CTA so the
- * verify link does not leak the human-friendly 6-digit code via URL logs,
- * referrers, or screenshots. Stored alongside the code; either one (token
- * or code+email) can complete verification.
- */
-function generateOnboardingToken(): string {
-  return crypto.randomBytes(24).toString("base64url");
+// Verification rows are shared with other flows. Bind the digest to both this
+// purpose and this account. Superseded links require a fresh verification.
+type AgencyTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Agency = typeof agentsTable.$inferSelect;
+const verification = emailVerificationCodesTable;
+const emailEquals = (email: string) => sql`lower(btrim(${usersTable.email})) = ${email}`;
+const digest = (input: string) => crypto.createHash("sha256").update(input).digest("hex");
+
+async function issueInvitation(email: string, req?: Request) {
+  return db.transaction(async tx => {
+    const [user, duplicate] = await tx.select().from(usersTable).where(emailEquals(email)).limit(2).for("update");
+    if (!user || duplicate || user.deletedAt || !user.isActive || user.emailVerified || !AGENT_ROLES.includes(user.role)) return null;
+    if (req) {
+      if (user.id !== req.user?.id) throw new WriteAuthorityChanged();
+      await lockWriteActor(tx, req, []);
+    }
+    const code = generateVerificationCode();
+    const token = user.id + "." + crypto.randomBytes(24).toString("base64url");
+    const prefix = "agency:" + user.id + ":";
+    await tx.update(verification).set({ used: true }).where(and(
+      eq(verification.email,email), eq(verification.used,false), sql`${verification.token} LIKE ${prefix+"%"}`));
+    await tx.insert(verification).values({
+      email, code: digest(prefix + code), token: prefix + digest(token), expiresAt: new Date(Date.now()+900000),
+    });
+    return { user, token, code };
+  });
+}
+
+async function confirmInvitation(input: {token?: string; email: string; code: string}, req: Request, signIn: boolean) {
+  const tokenId = input.token ? recordId(input.token.split(".")[0]) : null;
+  if (input.token ? (!tokenId || !/^[1-9]\d{0,9}\.[\w-]{32}$/.test(input.token)) : !/^\d{6}$/.test(input.code)) return null;
+  return db.transaction(async tx => {
+    const [user, duplicate] = await tx.select().from(usersTable)
+      .where(tokenId ? eq(usersTable.id,tokenId) : emailEquals(input.email)).limit(2).for("update");
+    if (!user?.email || duplicate || user.deletedAt || !user.isActive || user.emailVerified || !AGENT_ROLES.includes(user.role)) return null;
+    if (!signIn) {
+      if (user.id !== req.user?.id) throw new WriteAuthorityChanged();
+      await lockWriteActor(tx, req, []);
+    }
+    const prefix = "agency:" + user.id + ":";
+    const email = user.email.toLowerCase().trim();
+    const [consumed] = await tx.update(verification).set({used:true}).where(and(
+      eq(verification.email,email), eq(verification.used,false), gt(verification.expiresAt,sql`clock_timestamp()`),
+      input.token ? eq(verification.token,prefix+digest(input.token))
+        : and(sql`${verification.token} LIKE ${prefix+"%"}`,eq(verification.code,digest(prefix+input.code))),
+    )).returning({id:verification.id});
+    if (!consumed) return null;
+    await tx.update(usersTable).set({emailVerified:true}).where(eq(usersTable.id,user.id));
+    await writeAuditObjectInTransaction(tx, {userId:user.id,action:"agent.email_verified",resource:"user",
+      resourceId:user.id,changes:{via:input.token ? "link" : "code"},ipAddress:req.ip});
+    const sessionUser: SessionUser = {
+      id:user.id, replitId:user.replitId || "local-"+user.id, email:user.email,
+      firstName:user.firstName, lastName:user.lastName, role:user.role, avatarUrl:user.avatarUrl,
+      language:user.language, isActive:true, emailVerified:true, phone:user.phone,
+    };
+    const sid = signIn ? await createSession({
+      user:sessionUser, access_token:"local-"+crypto.randomBytes(16).toString("hex"),
+    },user.id,tx) : null;
+    return {sid, sessionUser, passwordSet:!!user.passwordHash};
+  });
+}
+
+function signerSession(req: Request, res: Response, next: NextFunction) {
+  privateSession(req,res,()=>{
+    if (!req.user || !["agent","sub_agent"].includes(req.user.role) || !req.user.emailVerified ||
+        (req.user.role === "sub_agent" && (req.path.includes("/session/") || req.path.endsWith("/pending")))) {
+      res.status(403).json({error:"A verified agency owner is required"});return;
+    }
+    next();
+  });
+}
+
+async function lockSigner(tx: AgencyTx, req: Request, agency: Agency, session: typeof signingSessionsTable.$inferSelect) {
+  await lockWriteActor(tx, req, []);
+  const [user] = await tx.select().from(usersTable).where(eq(usersTable.id,req.user!.id)).for("share");
+  const [agent,duplicate] = await tx.select().from(agentsTable)
+    .where(and(eq(agentsTable.userId,req.user!.id),isNull(agentsTable.deletedAt))).limit(2).for("share");
+  if (!user?.emailVerified || !agent || duplicate || agent.id !== agency.id ||
+      user.role !== (agent.parentAgentId === null ? "agent" : "sub_agent") || !["active","provisional"].includes(agent.status) ||
+      session.agentId !== agent.id || !session.signerEmail.trim() ||
+      (session.signerEmail.trim().toLowerCase() !== user.email?.trim().toLowerCase() &&
+       session.signerEmail.trim().toLowerCase() !== agent.email?.trim().toLowerCase())) throw new WriteAuthorityChanged();
+  if (!session.isPrimaryOnboarding) {
+    if (user.role !== "agent" || session.mode !== "admin_driven" || agent.accessTier !== "full") throw new WriteAuthorityChanged();
+    return;
+  }
+  const [latest] = await tx.select({id:signingSessionsTable.id}).from(signingSessionsTable)
+    .where(and(eq(signingSessionsTable.agentId,agent.id),eq(signingSessionsTable.isPrimaryOnboarding,true)))
+    .orderBy(desc(signingSessionsTable.createdAt),desc(signingSessionsTable.id)).limit(1);
+  if (latest?.id !== session.id) throw new WriteAuthorityChanged();
 }
 
 async function buildOnboardingVerificationCodeEmail(firstName: string, code: string, email: string, token: string): Promise<{ subject: string; html: string; text: string }> {
@@ -67,17 +155,20 @@ async function loadAgentForUser(userId: number, userRole: string) {
   if (userRole === "agent_staff") {
     const [staffUser] = await db.select({ managingAgentId: usersTable.managingAgentId }).from(usersTable).where(eq(usersTable.id, userId));
     if (!staffUser?.managingAgentId) return null;
-    const [a] = await db.select().from(agentsTable).where(eq(agentsTable.id, staffUser.managingAgentId));
+    const [a] = await db.select().from(agentsTable).where(and(eq(agentsTable.id, staffUser.managingAgentId),isNull(agentsTable.deletedAt)));
     return a || null;
   }
-  const [a] = await db.select().from(agentsTable).where(eq(agentsTable.userId, userId));
-  return a || null;
+  if (!["agent","sub_agent"].includes(userRole)) return null;
+  const [a,duplicate] = await db.select().from(agentsTable)
+    .where(and(eq(agentsTable.userId,userId),isNull(agentsTable.deletedAt))).limit(2);
+  if (!a || duplicate || userRole !== (a.parentAgentId === null ? "agent" : "sub_agent")) return null;
+  return a;
 }
 
 async function loadOnboardingSession(agentId: number) {
   const [s] = await db.select().from(signingSessionsTable)
     .where(and(eq(signingSessionsTable.agentId, agentId), eq(signingSessionsTable.isPrimaryOnboarding, true)))
-    .orderBy(desc(signingSessionsTable.createdAt))
+    .orderBy(desc(signingSessionsTable.createdAt), desc(signingSessionsTable.id))
     .limit(1);
   return s || null;
 }
@@ -106,6 +197,8 @@ async function lazyExpire(session: typeof signingSessionsTable.$inferSelect) {
       await db.update(signingSessionsTable).set({ status: "expired" }).where(and(
         eq(signingSessionsTable.id, session.id),
         eq(signingSessionsTable.status, session.status),
+        eq(signingSessionsTable.tokenHash, session.tokenHash),
+        sql`${signingSessionsTable.expiresAt} <= clock_timestamp()`,
       ));
       return { ...session, status: "expired" as const };
     } catch {}
@@ -125,7 +218,7 @@ router.get("/agents/me/onboarding-status", requireAuth, async (req: Request, res
   }
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, req.user!.id));
   let agent = await loadAgentForUser(req.user!.id, req.user!.role);
-  if (!agent) {
+  if (!agent || req.user!.role === "agent_staff") {
     res.json({
       requiresOnboarding: !user?.emailVerified,
       emailVerified: !!user?.emailVerified,
@@ -139,7 +232,7 @@ router.get("/agents/me/onboarding-status", requireAuth, async (req: Request, res
   // Enforce admin-sent contract deadlines on every panel navigation: expires
   // past-due sessions and suspends the account when a deadline is missed.
   if (agent.accessTier === "full") {
-    try { await syncAdminContracts(agent); } catch (err) { console.error("[onboarding-status] admin contract sync:", err); }
+    try { await syncAdminContracts(agent); } catch (err) { console.error("[onboarding-status] admin contract sync:"); }
   }
 
   let [application] = await db.select().from(agentApplicationsTable)
@@ -216,6 +309,7 @@ router.get("/agents/me/onboarding-status", requireAuth, async (req: Request, res
  * invalidates older codes, emails the agent.
  */
 router.post("/agents/me/resend-verification", requireAuth, async (req: Request, res: Response): Promise<void> => {
+  if (!AGENT_ROLES.includes(req.user!.role)) throw new WriteAuthorityChanged();
   const ip = getRateLimitIp(req);
   try {
     await rateLimiter.consume(`agent-resend:${ip}`);
@@ -229,20 +323,14 @@ router.post("/agents/me/resend-verification", requireAuth, async (req: Request, 
   if (user.emailVerified) { res.status(400).json({ error: "Email already verified" }); return; }
 
   const normalizedEmail = user.email.toLowerCase().trim();
-  await db.update(emailVerificationCodesTable)
-    .set({ used: true })
-    .where(and(eq(emailVerificationCodesTable.email, normalizedEmail), eq(emailVerificationCodesTable.used, false)));
-
-  const code = generateVerificationCode();
-  const token = generateOnboardingToken();
-  await db.insert(emailVerificationCodesTable).values({
-    email: normalizedEmail, code, token, expiresAt: new Date(Date.now() + 15 * 60 * 1000),
-  });
+  const invitation = await issueInvitation(normalizedEmail, req);
+  if (!invitation) { res.status(409).json({error:"Unable to issue a new code"}); return; }
+  const {code,token} = invitation;
   try {
     const email = await buildOnboardingVerificationCodeEmail(user.firstName || "Agent", code, normalizedEmail, token);
     await sendEmail(normalizedEmail, email);
   } catch (err) {
-    console.error("[agent-onboarding] resend code email failed:", err);
+    console.error("[agent-onboarding] resend code email failed:");
   }
   await writeAudit({
     userId: req.user!.id,
@@ -260,6 +348,7 @@ router.post("/agents/me/resend-verification", requireAuth, async (req: Request, 
  * users.emailVerified=true, refreshes the session payload.
  */
 router.post("/agents/me/verify-email", requireAuth, async (req: Request, res: Response): Promise<void> => {
+  if (!AGENT_ROLES.includes(req.user!.role)) throw new WriteAuthorityChanged();
   const { code } = req.body || {};
   if (!code || typeof code !== "string") { res.status(400).json({ error: "Code is required" }); return; }
   const ip = getRateLimitIp(req);
@@ -274,20 +363,8 @@ router.post("/agents/me/verify-email", requireAuth, async (req: Request, res: Re
   if (!user?.email) { res.status(404).json({ error: "User not found" }); return; }
   if (user.emailVerified) { res.json({ success: true, alreadyVerified: true }); return; }
   const normalizedEmail = user.email.toLowerCase().trim();
-  const [record] = await db.select().from(emailVerificationCodesTable).where(and(
-    eq(emailVerificationCodesTable.email, normalizedEmail),
-    eq(emailVerificationCodesTable.code, code.trim()),
-    eq(emailVerificationCodesTable.used, false),
-    gt(emailVerificationCodesTable.expiresAt, new Date()),
-  ));
-  if (!record) { res.status(400).json({ error: "Invalid or expired verification code" }); return; }
-  await db.update(emailVerificationCodesTable).set({ used: true }).where(eq(emailVerificationCodesTable.email, normalizedEmail));
-  await db.update(usersTable).set({ emailVerified: true, isActive: true }).where(eq(usersTable.id, user.id));
-  // Refresh in-memory session user so the next request sees the flag.
-  if (req.user) (req.user as any).emailVerified = true;
-  await writeAudit({
-    userId: user.id, action: "agent.email_verified", resource: "user", resourceId: user.id, ipAddress: req.ip,
-  });
+  const verified = await confirmInvitation({email:normalizedEmail,code:code.trim()},req,false);
+  if (!verified) { res.status(400).json({error:"Invalid or expired verification code"});return; }
   res.json({ success: true });
 });
 
@@ -296,7 +373,7 @@ router.post("/agents/me/verify-email", requireAuth, async (req: Request, res: Re
  * Hit when the agent clicks the verify button in their welcome email
  * (`{ token }` body) OR enters their 6-digit code manually on the public
  * onboarding page (`{ email, code }` body). Validates the credential,
- * marks the user verified+active, and creates a logged-in session so the
+ * verifies an active agency account and creates a logged-in session so the
  * agent can immediately set their password.
  *
  * Returns a uniform error on any failure to prevent account enumeration.
@@ -327,6 +404,7 @@ router.post("/agents/onboarding/verify-with-link", async (req: Request, res: Res
   const ip = getRateLimitIp(req);
   try {
     await rateLimiter.consume(`agent-verify-link:${ip}`);
+    if (!tokenInput) await rateLimiter.consume("agent-verify-code:"+digest(emailInput));
   } catch {
     res.status(429).json({ error: "Too many attempts. Please try again later." });
     return;
@@ -336,80 +414,11 @@ router.post("/agents/onboarding/verify-with-link", async (req: Request, res: Res
   // and to avoid leaking which arm (token vs code) failed.
   const INVALID = { status: 400, body: { error: "Invalid or expired link. Request a new code on the verification page." } };
 
-  // Look up the verification record by token first (preferred), then fall
-  // back to email+code. ALWAYS require a valid, unused, unexpired record —
-  // never bypass on emailVerified=true (that would allow anyone who knows a
-  // verified agent's email to mint a session without a credential).
-  let record:
-    | { id: number; email: string }
-    | undefined;
-  if (tokenInput) {
-    const [r] = await db.select({ id: emailVerificationCodesTable.id, email: emailVerificationCodesTable.email })
-      .from(emailVerificationCodesTable)
-      .where(and(
-        eq(emailVerificationCodesTable.token, tokenInput),
-        eq(emailVerificationCodesTable.used, false),
-        gt(emailVerificationCodesTable.expiresAt, new Date()),
-      ));
-    record = r;
-  } else {
-    const [r] = await db.select({ id: emailVerificationCodesTable.id, email: emailVerificationCodesTable.email })
-      .from(emailVerificationCodesTable)
-      .where(and(
-        eq(emailVerificationCodesTable.email, emailInput),
-        eq(emailVerificationCodesTable.code, codeInput),
-        eq(emailVerificationCodesTable.used, false),
-        gt(emailVerificationCodesTable.expiresAt, new Date()),
-      ));
-    record = r;
-  }
-  if (!record) { res.status(INVALID.status).json(INVALID.body); return; }
-
-  // The verification code row stores the lowercase address. Older agent
-  // user rows may still have mixed-case emails (created before the
-  // normalization fix in agents.ts POST), so look up case-insensitively
-  // to keep legacy accounts able to verify.
-  const normalizedEmail = record.email;
-  const [user] = await db.select().from(usersTable).where(ilike(usersTable.email, normalizedEmail));
-  if (!user || !AGENT_ROLES.includes(user.role)) {
-    res.status(INVALID.status).json(INVALID.body);
-    return;
-  }
-  // Burn the matched record (and any other unused codes for this email) so
-  // it cannot be replayed.
-  await db.update(emailVerificationCodesTable).set({ used: true })
-    .where(and(eq(emailVerificationCodesTable.email, normalizedEmail), eq(emailVerificationCodesTable.used, false)));
-  if (!user.emailVerified || !user.isActive) {
-    await db.update(usersTable).set({ emailVerified: true, isActive: true }).where(eq(usersTable.id, user.id));
-  }
-  const sessionUser: SessionUser = {
-    id: user.id,
-    replitId: user.replitId || `local-${user.id}`,
-    email: user.email,
-    firstName: user.firstName,
-    lastName: user.lastName,
-    role: user.role,
-    avatarUrl: user.avatarUrl,
-    language: user.language,
-    isActive: true,
-    emailVerified: true,
-    phone: user.phone,
-  };
-  const sessionData: SessionData = {
-    user: sessionUser,
-    access_token: `local-${crypto.randomBytes(16).toString("hex")}`,
-  };
-  const sid = await createSession(sessionData, user.id);
-  res.cookie(SESSION_COOKIE, sid, getSessionCookieOptions(req, SESSION_TTL));
-  await writeAudit({
-    userId: user.id, action: "agent.email_verified", resource: "user", resourceId: user.id,
-    changes: { via: "link" }, ipAddress: req.ip,
-  });
-  res.json({
-    success: true,
-    user: sessionUser,
-    passwordSet: !!user.passwordHash,
-  });
+  const verified = await confirmInvitation({token:tokenInput,email:emailInput,code:codeInput},req,true);
+  if (!verified?.sid) { res.status(INVALID.status).json(INVALID.body); return; }
+  res.setHeader("Cache-Control", "private, no-store");
+  res.cookie(SESSION_COOKIE, verified.sid, getSessionCookieOptions(req, SESSION_TTL));
+  res.json({success:true,user:verified.sessionUser,passwordSet:verified.passwordSet});
 });
 
 /**
@@ -427,33 +436,24 @@ router.post("/agents/onboarding/resend-public", async (req: Request, res: Respon
   }
   const ip = getRateLimitIp(req);
   const normalizedEmail = email.toLowerCase().trim();
+  if (normalizedEmail.length > 254) {res.json({success:true});return;}
   try {
     await rateLimiter.consume(`agent-resend-pub:${ip}`);
-    await rateLimiter.consume(`agent-resend-pub:${normalizedEmail}`);
+    await rateLimiter.consume("agent-resend-pub:"+digest(normalizedEmail));
   } catch {
     res.status(429).json({ error: "Too many attempts. Please wait a few minutes before requesting again." });
     return;
   }
   // Generic success — do not reveal whether the address exists or is verified.
   const GENERIC_OK = { success: true };
-  // Case-insensitive — see comment in verify-with-link above.
-  const [user] = await db.select().from(usersTable).where(ilike(usersTable.email, normalizedEmail));
-  if (!user || !AGENT_ROLES.includes(user.role) || user.emailVerified) {
-    res.json(GENERIC_OK);
-    return;
-  }
-  await db.update(emailVerificationCodesTable).set({ used: true })
-    .where(and(eq(emailVerificationCodesTable.email, normalizedEmail), eq(emailVerificationCodesTable.used, false)));
-  const code = generateVerificationCode();
-  const token = generateOnboardingToken();
-  await db.insert(emailVerificationCodesTable).values({
-    email: normalizedEmail, code, token, expiresAt: new Date(Date.now() + 15 * 60 * 1000),
-  });
+  const invitation = await issueInvitation(normalizedEmail);
+  if (!invitation) { res.json(GENERIC_OK);return; }
+  const {code,token,user} = invitation;
   try {
     const emailContent = await buildOnboardingVerificationCodeEmail(user.firstName || "Agent", code, normalizedEmail, token);
     await sendEmail(normalizedEmail, emailContent);
   } catch (err) {
-    console.error("[agent-onboarding] public resend email failed:", err);
+    console.error("[agent-onboarding] public resend email failed:");
   }
   await writeAudit({
     userId: user.id, action: "agent.email_verification_sent", resource: "user", resourceId: user.id,
@@ -512,7 +512,7 @@ router.post("/agents/me/set-password", requireAuth, async (req: Request, res: Re
  * GET /api/contracts/me — primary onboarding session info plus rendered
  * preview HTML for the review step. Returns the signed PDF link if signed.
  */
-router.get("/contracts/me", requireAuth, async (req: Request, res: Response): Promise<void> => {
+router.get("/contracts/me", requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
   const agent = await loadAgentForUser(req.user!.id, req.user!.role);
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
   let session = await loadOnboardingSession(agent.id);
@@ -537,7 +537,7 @@ router.get("/contracts/me", requireAuth, async (req: Request, res: Response): Pr
   const [template] = await db.select().from(contractTemplatesTable).where(eq(contractTemplatesTable.id, session.templateId));
   let signedContract: typeof signedContractsTable.$inferSelect | null = null;
   if (session.status === "signed") {
-    const [s] = await db.select().from(signedContractsTable).where(eq(signedContractsTable.signingSessionId, session.id));
+    const [s] = await db.select().from(signedContractsTable).where(and(eq(signedContractsTable.signingSessionId, session.id),eq(signedContractsTable.agentId,agent.id),boundSignature));
     signedContract = s || null;
   }
   let previewHtml: string | null = null;
@@ -559,7 +559,7 @@ router.get("/contracts/me", requireAuth, async (req: Request, res: Response): Pr
       // rendered by the client in a sandboxed iframe (mirrors public signing).
       previewHtml = documentShell(cleanupSignatureImages(rendered, ""));
     } catch (err) {
-      console.error("[contracts/me] preview render failed:", err);
+      console.error("[contracts/me] preview render failed:");
     }
   }
   res.json({
@@ -599,7 +599,7 @@ router.get("/contracts/me", requireAuth, async (req: Request, res: Response): Pr
  * is ignored), and there is NO separate email verification step. Operates only
  * on the agent's own session.
  */
-router.post("/contracts/me/intake", requireAuth, async (req: Request, res: Response): Promise<void> => {
+router.post("/contracts/me/intake", requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
   const agent = await loadAgentForUser(req.user!.id, req.user!.role);
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
   let session = await loadOnboardingSession(agent.id);
@@ -636,6 +636,12 @@ router.post("/contracts/me/intake", requireAuth, async (req: Request, res: Respo
   }
 
   await db.transaction(async tx => {
+    await lockSigner(tx, req, agent, session);
+    const [fresh] = await tx.select().from(signingSessionsTable)
+      .where(eq(signingSessionsTable.id,session.id)).for("update");
+    if (!fresh || !fresh.isPrimaryOnboarding || fresh.revokedAt || fresh.expiresAt.getTime() <= Date.now() ||
+        !["intake_pending","review_pending"].includes(fresh.status) || fresh.tokenHash !== session.tokenHash ||
+        signingSnapshotIdentity(fresh) !== signingSnapshotIdentity(session)) throw new WriteAuthorityChanged();
     await tx.update(signingSessionsTable).set({
     intakeData: cleaned,
     status: "review_pending",
@@ -662,7 +668,7 @@ router.post("/contracts/me/intake", requireAuth, async (req: Request, res: Respo
  * agentId must match the agent record bound to the current user. This is
  * the agent-side counterpart of the admin-only /api/contracts/signed/:id/pdf.
  */
-router.get("/contracts/me/pdf", requireAuth, async (req: Request, res: Response): Promise<void> => {
+router.get("/contracts/me/pdf", requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
   try {
     const agent = await loadAgentForUser(req.user!.id, req.user!.role);
     if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
@@ -687,10 +693,9 @@ router.get("/contracts/me/pdf", requireAuth, async (req: Request, res: Response)
     }
     const { ObjectStorageService } = await import("../lib/objectStorage");
     const svc = new ObjectStorageService();
-    let normalizedPath = pdfKey;
-    if (normalizedPath.startsWith("/objects/")) normalizedPath = normalizedPath.slice("/objects/".length);
-    if (normalizedPath.startsWith("objects/")) normalizedPath = normalizedPath.slice("objects/".length);
-    const file = await svc.getObjectEntityFile(`/objects/${normalizedPath}`);
+    const path = signedPdfPath(pdfKey, signed.signingSessionId);
+    if (!path) { res.status(404).json({error:"Signed contract not available"});return; }
+    const file = await svc.getObjectEntityFile(path);
     // Same contractNumber() source as the document body's {{contract_number}}
     // (e.g. FAS-2026-00025_signed.pdf), shared with the admin + public download
     // paths. Fallback order (signedAt -> createdAt) is identical everywhere so
@@ -705,7 +710,7 @@ router.get("/contracts/me/pdf", requireAuth, async (req: Request, res: Response)
       cacheControl: "private, no-store",
     });
   } catch (err) {
-    console.error("[contracts/me/pdf]:", err);
+    console.error("[contracts/me/pdf]:");
     if (!res.headersSent) res.status(500).json({ error: "Failed to download signed contract" });
   }
 });
@@ -714,7 +719,7 @@ router.get("/contracts/me/pdf", requireAuth, async (req: Request, res: Response)
  * POST /api/contracts/me/sign — agent draws their signature in the dashboard
  * and finalizes the primary onboarding session (no token).
  */
-router.post("/contracts/me/sign", signBodyParser, requireAuth, async (req: Request, res: Response): Promise<void> => {
+router.post("/contracts/me/sign", signBodyParser, requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
   const signStart = Date.now();
   console.log(`[contracts/sign] start user=${req.user!.id} rss=${Math.round(process.memoryUsage().rss / (1024 * 1024))}MB`);
   const agent = await loadAgentForUser(req.user!.id, req.user!.role);
@@ -742,6 +747,8 @@ router.post("/contracts/me/sign", signBodyParser, requireAuth, async (req: Reque
   try {
     result = await finalizeSign({
       sessionId: session.id,
+      agentSession: session,
+      authorizeAgent: tx => lockSigner(tx, req, agent, session),
       signatureImagePngBase64,
       signerName: signerName ? String(signerName) : (session.signerName || null),
       signerIp,
@@ -755,7 +762,7 @@ router.post("/contracts/me/sign", signBodyParser, requireAuth, async (req: Reque
     // error. Convert it into a clean JSON 500 so the agent sees a real message.
     const errMs = Date.now() - signStart;
     const errRss = Math.round(process.memoryUsage().rss / (1024 * 1024));
-    console.error(`[contracts/sign] error user=${req.user!.id} ms=${errMs} rss=${errRss}MB`, err);
+    console.error(`[contracts/sign] error user=${req.user!.id} ms=${errMs} rss=${errRss}MB`);
     res.status(500).json({ error: "Sözleşme imzalanamadı. Lütfen tekrar deneyin." });
     return;
   }
@@ -795,7 +802,6 @@ async function syncAdminContracts(agent: typeof agentsTable.$inferSelect) {
     eq(signingSessionsTable.mode, "admin_driven"),
   ));
   const now = Date.now();
-  let missedDeadline = false;
   const pending: typeof rows = [];
   for (const s of rows) {
     if (!ADMIN_PENDING_STATUSES.includes(s.status)) continue;
@@ -804,24 +810,28 @@ async function syncAdminContracts(agent: typeof agentsTable.$inferSelect) {
       // session was signed concurrently the predicate won't match and no row is
       // returned, so we must NOT count it as a missed deadline (avoids
       // suspending an account whose contract was actually signed in time).
-      try {
-        const expired = await db.update(signingSessionsTable)
-          .set({ status: "expired" })
-          .where(and(
-            eq(signingSessionsTable.id, s.id),
-            eq(signingSessionsTable.status, s.status),
-          ))
-          .returning({ id: signingSessionsTable.id });
-        if (expired.length > 0) missedDeadline = true;
-      } catch {}
+      if (!agent.userId) continue;
+      await db.transaction(async tx => {
+        const [user] = await tx.select().from(usersTable).where(eq(usersTable.id,agent.userId!)).for("update");
+        if (!user || user.role !== "agent" || user.deletedAt) return;
+        const [owned] = await tx.select().from(agentsTable).where(and(eq(agentsTable.id,agent.id),
+          eq(agentsTable.userId,user.id),isNull(agentsTable.deletedAt),eq(agentsTable.accessTier,"full"))).for("share");
+        if (!owned) return;
+        const [expired] = await tx.update(signingSessionsTable).set({status:"expired"}).where(and(
+          eq(signingSessionsTable.id,s.id),eq(signingSessionsTable.agentId,agent.id),eq(signingSessionsTable.status,s.status),
+          eq(signingSessionsTable.tokenHash,s.tokenHash),eq(signingSessionsTable.mode,"admin_driven"),
+          eq(signingSessionsTable.isPrimaryOnboarding,false),isNull(signingSessionsTable.revokedAt),
+          sql`${signingSessionsTable.expiresAt} < clock_timestamp()`,
+        )).returning({id:signingSessionsTable.id});
+        if (!expired) return;
+        await tx.update(usersTable).set({isActive:false,activationPending:false}).where(eq(usersTable.id,user.id));
+        await revokeAccountAccess(tx,user.id);
+        await writeAuditObjectInTransaction(tx,{userId:null,action:"agent.contract_deadline_missed",resource:"user",
+          resourceId:user.id,changes:{sessionId:s.id,agentId:agent.id}});
+      });
     } else {
       pending.push(s);
     }
-  }
-  if (missedDeadline && agent.userId) {
-    try {
-      await db.update(usersTable).set({ isActive: false }).where(eq(usersTable.id, agent.userId));
-    } catch {}
   }
   return pending;
 }
@@ -831,7 +841,7 @@ async function syncAdminContracts(agent: typeof agentsTable.$inferSelect) {
  * authenticated agent still needs to sign, each with its signing deadline.
  * Enforces the deadline (suspends the account on miss) as a side effect.
  */
-router.get("/contracts/me/pending", requireAuth, async (req: Request, res: Response): Promise<void> => {
+router.get("/contracts/me/pending", requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
   const agent = await loadAgentForUser(req.user!.id, req.user!.role);
   if (!agent) { res.json({ data: [] }); return; }
   const pending = await syncAdminContracts(agent);
@@ -848,10 +858,10 @@ router.get("/contracts/me/pending", requireAuth, async (req: Request, res: Respo
  * GET /api/contracts/me/session/:id — agent-scoped detail (with rendered
  * preview HTML) for one of the agent's own non-onboarding signing sessions.
  */
-router.get("/contracts/me/session/:id", requireAuth, async (req: Request, res: Response): Promise<void> => {
+router.get("/contracts/me/session/:id", requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
   const agent = await loadAgentForUser(req.user!.id, req.user!.role);
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
-  const sid = parseInt(String(req.params.id), 10);
+  const sid = recordId(req.params.id);
   if (!sid) { res.status(400).json({ error: "Invalid session id" }); return; }
   let [session] = await db.select().from(signingSessionsTable).where(eq(signingSessionsTable.id, sid));
   if (!session || session.agentId !== agent.id || session.isPrimaryOnboarding) {
@@ -868,7 +878,7 @@ router.get("/contracts/me/session/:id", requireAuth, async (req: Request, res: R
       });
       previewHtml = documentShell(cleanupSignatureImages(renderTemplate(template.bodyHtml, ctx), ""));
     } catch (err) {
-      console.error("[contracts/me/session] preview render failed:", err);
+      console.error("[contracts/me/session] preview render failed:");
     }
   }
   res.json({
@@ -889,10 +899,10 @@ router.get("/contracts/me/session/:id", requireAuth, async (req: Request, res: R
  * POST /api/contracts/me/session/:id/sign — agent draws their signature in the
  * dashboard and finalizes one of their own non-onboarding signing sessions.
  */
-router.post("/contracts/me/session/:id/sign", signBodyParser, requireAuth, async (req: Request, res: Response): Promise<void> => {
+router.post("/contracts/me/session/:id/sign", signBodyParser, requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
   const agent = await loadAgentForUser(req.user!.id, req.user!.role);
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
-  const sid = parseInt(String(req.params.id), 10);
+  const sid = recordId(req.params.id);
   if (!sid) { res.status(400).json({ error: "Invalid session id" }); return; }
   const [session] = await db.select().from(signingSessionsTable).where(eq(signingSessionsTable.id, sid));
   if (!session || session.agentId !== agent.id || session.isPrimaryOnboarding) {
@@ -911,6 +921,8 @@ router.post("/contracts/me/session/:id/sign", signBodyParser, requireAuth, async
   try {
     result = await finalizeSign({
       sessionId: session.id,
+      agentSession: session,
+      authorizeAgent: tx => lockSigner(tx, req, agent, session),
       signatureImagePngBase64,
       signerName: signerName ? String(signerName) : (session.signerName || null),
       signerIp,
@@ -922,7 +934,7 @@ router.post("/contracts/me/session/:id/sign", signBodyParser, requireAuth, async
     // unhandled rejection: the request hangs and the edge proxy eventually
     // returns its own opaque "403 Forbidden" HTML page instead of a usable
     // error. Convert it into a clean JSON 500 so the agent sees a real message.
-    console.error("[contracts/sign] finalizeSign threw:", err);
+    console.error("[contracts/sign] finalizeSign threw:");
     res.status(500).json({ error: "Sözleşme imzalanamadı. Lütfen tekrar deneyin." });
     return;
   }
@@ -935,15 +947,17 @@ router.post("/contracts/me/session/:id/sign", signBodyParser, requireAuth, async
  * primary onboarding session for an agent whose previous session expired or
  * was revoked. Reuses the originally assigned template if any.
  */
-router.post("/contracts/agent/:agentId/resend-onboarding", requireAuth, requireRole(...MANAGER_ROLES), async (req: Request, res: Response): Promise<void> => {
-  const agentId = parseInt(String(req.params.agentId), 10);
+router.post("/contracts/agent/:agentId/resend-onboarding", requireAuth, requireRole(...MANAGER_ROLES), contractStaff, requirePermission("contracts.manage"), async (req: Request, res: Response): Promise<void> => {
+  const agentId = recordId(req.params.agentId);
   if (!agentId) { res.status(400).json({ error: "Invalid agent id" }); return; }
-  const [agent] = await db.select().from(agentsTable).where(eq(agentsTable.id, agentId));
+  if (req.user!.role !== "super_admin" && !await (await contractScope(req.user!)).accepts({subjectType:"agent",subjectId:agentId})) throw new WriteAuthorityChanged();
+  const [agent] = await db.select().from(agentsTable).where(and(eq(agentsTable.id, agentId),isNull(agentsTable.deletedAt)));
   if (!agent) { res.status(404).json({ error: "Agent not found" }); return; }
   if (!agent.email) { res.status(400).json({ error: "Agent has no email on file" }); return; }
 
   // Pick template: explicit body, then agent's assignment, then strict (lang, entityType).
-  let templateId: number | null = req.body?.templateId ? parseInt(req.body.templateId, 10) : null;
+  let templateId = recordId(req.body?.templateId);
+  if (req.body?.templateId != null && !templateId) { res.status(400).json({error:"Invalid template id"});return; }
   if (!templateId && agent.assignedContractTemplateId) templateId = agent.assignedContractTemplateId;
   let template: typeof contractTemplatesTable.$inferSelect | undefined;
   if (templateId) {
@@ -986,7 +1000,24 @@ router.post("/contracts/agent/:agentId/resend-onboarding", requireAuth, requireR
 
   const { rawToken, tokenHash } = createSigningToken();
   const signerName = `${agent.firstName || ""} ${agent.lastName || ""}`.trim() || agent.businessName || null;
-  const [session] = await db.insert(signingSessionsTable).values({
+  const recipient = agent.email;
+  const session = await db.transaction(async tx => {
+    const grants = await lockWriteActor(tx,req,["contracts.manage"]);
+    const scope = await contractScope(req.user!,{tx,grants});
+    const [fresh] = await tx.select().from(agentsTable).where(eq(agentsTable.id,agentId)).for("update");
+    if (!fresh || fresh.deletedAt || fresh.email !== recipient || fresh.userId !== agent.userId ||
+        fresh.assignedContractTemplateId !== agent.assignedContractTemplateId ||
+        !await scope.accepts({subjectType:"agent",subjectId:agentId})) throw new WriteAuthorityChanged();
+    const [active] = await tx.select().from(contractTemplatesTable).where(and(
+      eq(contractTemplatesTable.id,template.id),eq(contractTemplatesTable.version,template.version),
+      eq(contractTemplatesTable.publicationStatus,"published"),eq(contractTemplatesTable.isActive,true),
+      isNull(contractTemplatesTable.deletedAt))).for("share");
+    if (!active || active.bodyHtml !== template.bodyHtml || active.brandProfileId !== template.brandProfileId ||
+        active.updatedAt.getTime() !== template.updatedAt.getTime()) throw new WriteAuthorityChanged();
+    await tx.update(signingSessionsTable).set({ status:"revoked", revokedAt:new Date() })
+      .where(and(eq(signingSessionsTable.agentId,agentId),eq(signingSessionsTable.isPrimaryOnboarding,true),
+        or(eq(signingSessionsTable.status,"review_pending"),eq(signingSessionsTable.status,"intake_pending"))));
+    const [issued] = await tx.insert(signingSessionsTable).values({
     templateId: template.id,
     templateVersionSnapshot: template.version,
     templateNameSnapshot: template.name,
@@ -998,9 +1029,9 @@ router.post("/contracts/agent/:agentId/resend-onboarding", requireAuth, requireR
     agentId: agent.id,
     tokenHash,
     mode: "admin_driven",
-    status: "review_pending",
+    status: Array.isArray(template.intakeSchema) && template.intakeSchema.length ? "intake_pending" : "review_pending",
     intakeData: null,
-    signerEmail: agent.email,
+    signerEmail: recipient,
     signerName,
     expiresAt,
     isPrimaryOnboarding: true,
@@ -1009,8 +1040,12 @@ router.post("/contracts/agent/:agentId/resend-onboarding", requireAuth, requireR
 
   // Persist the assigned template id on the agent for future re-issues.
   if (agent.assignedContractTemplateId !== template.id) {
-    await db.update(agentsTable).set({ assignedContractTemplateId: template.id }).where(eq(agentsTable.id, agent.id));
+    await tx.update(agentsTable).set({ assignedContractTemplateId: template.id }).where(eq(agentsTable.id, agent.id));
   }
+    await writeAuditObjectInTransaction(tx,{userId:req.user!.id,action:"agent.onboarding_issued",
+      resource:"signing_session",resourceId:issued.id,changes:{agentId,templateId:template.id},ipAddress:req.ip});
+    return issued;
+  });
 
   const baseUrl = getAppBaseUrl();
   let emailSent = false;
@@ -1023,9 +1058,9 @@ router.post("/contracts/agent/:agentId/resend-onboarding", requireAuth, requireR
       expiresAt,
       selfFill: false,
     });
-    emailSent = await sendEmail(agent.email, email);
+    if (process.env.EMAIL_DELIVERY_DISABLED !== "true") emailSent = await sendEmail(recipient, email);
   } catch (err) {
-    console.error("[agent-onboarding] resend email failed:", err);
+    console.error("[agent-onboarding] resend email failed:");
   }
   await writeAudit({
     userId: req.user!.id,
@@ -1035,6 +1070,7 @@ router.post("/contracts/agent/:agentId/resend-onboarding", requireAuth, requireR
     changes: { agentId: agent.id, templateId: template.id, expiresAt: expiresAt.toISOString(), emailSent },
     ipAddress: req.ip,
   });
+  res.setHeader("Cache-Control", "private, no-store");
   res.status(201).json({ data: { sessionId: session.id, expiresAt, emailSent, signUrlIfNeeded: `${baseUrl}/sign/${rawToken}` } });
 });
 
@@ -1048,7 +1084,6 @@ export default router;
 
 export const ONBOARDING_HELPERS = {
   generateVerificationCode,
-  generateOnboardingToken,
   buildOnboardingVerificationCodeEmail,
   loadAgentForUser,
   loadOnboardingSession,

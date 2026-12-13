@@ -1,5 +1,5 @@
 import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
-import { recordId } from "../lib/recordId";
+import { recordId, recordIds } from "../lib/recordId";
 import { buildPasswordResetEmail, generateSecureToken } from "../lib/email";
 import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
@@ -32,7 +32,7 @@ import { readContractDeliveryStatus } from "../lib/contractDeliveryStatus";
 import { eq, sql, isNull, isNotNull, and, or, ilike, inArray, desc, type SQL } from "drizzle-orm";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit, AGENT_STAFF_PERMISSIONS as PERM_KEYS } from "../lib/auth";
 import { writeAudit } from "../lib/auditLog";
-import { assertSafeTenantSmtpDestination, sendEmail, buildAgentCredentialsEmail, getAppBaseUrl } from "../lib/email";
+import { assertSafeTenantSmtpDestination, sendEmail, getAppBaseUrl } from "../lib/email";
 import { createSigningToken } from "../lib/signingTokens";
 import { ONBOARDING_HELPERS } from "./agentOnboarding";
 import { STAFF_ROLES, MANAGER_ROLES, AGENT_ROLES } from "../lib/roles";
@@ -112,28 +112,6 @@ async function prepareAgentProfileUpload(
     throw new Error("AGENT_PROFILE_UPLOAD_SIGNATURE_MISMATCH");
   }
   return { field, objectPath, bytes, contentType };
-}
-
-/**
- * Generate a random login password that satisfies the password policy
- * (min 8 chars, at least one uppercase letter and one digit). Used when an
- * admin creates an agent so the account can be provisioned with credentials
- * emailed to the agent. The agent can change it later from their panel.
- */
-function generateAgentPassword(): string {
-  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-  const lower = "abcdefghijkmnpqrstuvwxyz";
-  const digits = "23456789";
-  const all = upper + lower + digits;
-  const pick = (set: string) => set[crypto.randomInt(0, set.length)];
-  // Guarantee policy coverage, then fill to length 12 and shuffle.
-  const chars = [pick(upper), pick(digits), pick(lower)];
-  while (chars.length < 12) chars.push(pick(all));
-  for (let i = chars.length - 1; i > 0; i--) {
-    const j = crypto.randomInt(0, i + 1);
-    [chars[i], chars[j]] = [chars[j], chars[i]];
-  }
-  return chars.join("");
 }
 
 const AGENT_PATCH_FIELDS = [
@@ -1858,10 +1836,10 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
   // When omitted, no contract/signing session is created and the agent can use
   // the system without signing.
   const ent = entityType === "individual" ? "individual" : "company";
-  const tplId = assignedContractTemplateId ? parseInt(String(assignedContractTemplateId), 10) : null;
+  const tplId = recordId(assignedContractTemplateId);
   // A provided-but-unparseable id is a malformed request, not a "no contract"
   // choice — reject it rather than silently dropping the contract.
-  if (assignedContractTemplateId && (tplId === null || isNaN(tplId))) {
+  if (assignedContractTemplateId != null && assignedContractTemplateId !== "" && !tplId) {
     res.status(400).json({ error: "assignedContractTemplateId is invalid" });
     return;
   }
@@ -1933,22 +1911,22 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
   }
   const normalizedPlanTier = normalizeAgentPlan(planTier);
   const normalizedFeatureOverrides = normalizeFeatureOverrides(featureOverrides);
-  // Normalize at the source: the email_verification_codes row created below
-  // uses the lowercase address, and the public verify-with-link endpoint
-  // resolves the user via that same address. Storing the user with mixed
-  // case here was the root cause of "Invalid or expired link" — the code
-  // was created lowercase, but the user lookup later compared lowercase
-  // against the original case and missed the row. Use a case-insensitive
-  // lookup as well so legacy mixed-case rows are still matched.
   const normalizedAccountEmail = String(email).toLowerCase().trim();
-
-  // Auto-generate a login password for the new agent. The account is
-  // provisioned active + email-verified immediately (no 6-digit code step);
-  // the agent receives these credentials by email and signs in directly,
-  // then is guided to sign their contract. They can change the password
-  // later from their own panel.
-  const generatedPassword = generateAgentPassword();
-  const generatedPasswordHash = await bcrypt.hash(generatedPassword, 10);
+  if (!z.string().email().safeParse(normalizedAccountEmail).success) {
+    res.status(400).json({error:"Invalid agency email"});return;
+  }
+  const setupToken = generateSecureToken();
+  const setupDigest = crypto.createHash("sha256").update(setupToken).digest("hex");
+  const parentId = recordId(parentAgentId);
+  const branches = recordIds(branchIds ?? []);
+  const assigned = req.body.assignedStaff;
+  if (!branches || (parentAgentId != null && parentAgentId !== "" && !parentId) ||
+      (assignedStaffId != null && assignedStaffId !== "" && !recordId(assignedStaffId)) ||
+      (assigned != null && (!Array.isArray(assigned) || assigned.length > 200 ||
+        assigned.some((item: any) => !recordId(typeof item === "number" ? item : item?.userId))))) {
+    res.status(400).json({error:"Invalid agency assignment"});return;
+  }
+  const staff = parseStaffInput(assigned,recordId(assignedStaffId));
 
   // An email address alone is never authority to relink or reset another account.
   const [existingUser] = await db.select({ id: usersTable.id }).from(usersTable)
@@ -1962,7 +1940,40 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
   let agent: typeof agentsTable.$inferSelect;
   try {
     agent = await db.transaction(async (tx) => {
-      await lockWriteActor(tx, req, ["agents.create"]);
+      await lockWriteActor(tx, req, template ? ["agents.create","contracts.manage"] : ["agents.create"]);
+      const admin = req.user!.role === "super_admin";
+      const branchId = req.user!.branchId;
+      if (!admin && (!branchId || branches.some(id => id !== branchId))) throw new WriteAuthorityChanged();
+      const links = !admin && branchId && !branches.length ? [branchId] : branches;
+      if (links.length) {
+        const valid = await tx.select({id:branchesTable.id}).from(branchesTable)
+          .where(and(inArray(branchesTable.id,links),isNull(branchesTable.archivedAt))).for("share");
+        if (valid.length !== links.length) throw new WriteAuthorityChanged();
+      }
+      if (parentId) {
+        const [parent] = await tx.select().from(agentsTable).where(and(eq(agentsTable.id,parentId),
+          isNull(agentsTable.deletedAt),isNull(agentsTable.parentAgentId),eq(agentsTable.status,"active"))).for("share");
+        if (!parent) throw new WriteAuthorityChanged();
+        if (!admin) {
+          const [visible] = await tx.select().from(agentBranchesTable).where(and(eq(agentBranchesTable.agentId,parentId),
+            eq(agentBranchesTable.branchId,branchId!))).for("share");
+          if (!visible) throw new WriteAuthorityChanged();
+        }
+      }
+      if (staff.length) {
+        const available = await tx.select({id:usersTable.id}).from(usersTable).where(and(
+          inArray(usersTable.id,staff.map(s => s.userId)),eq(usersTable.isActive,true),isNull(usersTable.deletedAt),
+          inArray(usersTable.role,[...STAFF_ROLES]),admin ? undefined : eq(usersTable.branchId,branchId!),
+        )).for("share");
+        if (available.length !== staff.length) throw new WriteAuthorityChanged();
+      }
+      if (template) {
+        const [active] = await tx.select().from(contractTemplatesTable).where(and(eq(contractTemplatesTable.id,template.id),
+          eq(contractTemplatesTable.publicationStatus,"published"),eq(contractTemplatesTable.isActive,true),
+          isNull(contractTemplatesTable.deletedAt))).for("share");
+        if (!active || active.version !== template.version || active.updatedAt.getTime() !== template.updatedAt.getTime())
+          throw new WriteAuthorityChanged();
+      }
       for (const upload of preparedProfileUploads) {
         if (!await consumeFinalizedUploadGrantInDrizzle(tx, {
           objectPath: upload.objectPath,
@@ -1976,7 +1987,8 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
         const [newUser] = await tx.insert(usersTable).values({
           email: normalizedAccountEmail, firstName, lastName, role,
           phone: phone || null, phoneE164: toE164(phone || null),
-          emailVerified: true, isActive: true, passwordHash: generatedPasswordHash,
+          emailVerified: true, isActive: true, passwordHash: null,
+          passwordResetToken: setupDigest, passwordResetExpires: new Date(Date.now()+3600000),
         }).returning();
         userId = newUser.id;
       }
@@ -1987,7 +1999,7 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
     taxNumber: taxNumber || null,
     preferredContractLanguage: preferredContractLanguage || template?.language || "en",
     assignedContractTemplateId: template?.id ?? null,
-    email: email || null,
+    email: normalizedAccountEmail,
     phone: phone || null,
     phoneE164: toE164(phone || null),
     companyName: companyName || null,
@@ -2007,7 +2019,7 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
     contractEndDate: parseDate(contractEndDate),
     notes: notes || null,
     branch: branch || null,
-    parentAgentId: parentAgentId ? parseInt(parentAgentId, 10) : null,
+    parentAgentId: parentId,
     subAgentCommissionRate: subAgentCommissionRate ? parseFloat(subAgentCommissionRate) : null,
     hideServiceFees: hideServiceFees === true || hideServiceFees === "true" ? true : false,
     planTier: normalizedPlanTier,
@@ -2024,6 +2036,49 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
         changes: JSON.stringify({ uploadedFields: preparedProfileUploads.map((upload) => upload.field) }),
         ipAddress: req.ip ?? null,
       });
+      if (links.length) await tx.insert(agentBranchesTable).values(links.map(branchId => ({agentId:created.id,branchId})));
+      if (staff.length) await setAgencyStaff(created.id,staff,tx);
+      await tx.update(emailVerificationCodesTable).set({used:true})
+        .where(and(eq(emailVerificationCodesTable.email,normalizedAccountEmail),eq(emailVerificationCodesTable.used,false)));
+      // The primary contract must be present when the portal account becomes visible.
+      if (template) {
+        const [s] = await tx.select({ days: settingsTable.defaultSigningDeadlineDays }).from(settingsTable);
+        const days = Math.max(1, Math.min(365, s?.days || 14));
+        const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+        const { tokenHash } = createSigningToken();
+        const signerName = `${firstName} ${lastName}`.trim() || businessName || null;
+        // Start at the intake ("Your Details") step when the template defines an
+        // intake schema; otherwise jump straight to review.
+        const hasIntake = Array.isArray(template.intakeSchema) && (template.intakeSchema as any[]).length > 0;
+      const [session] = await tx.insert(signingSessionsTable).values({
+          templateId: template.id,
+          templateVersionSnapshot: template.version,
+          templateNameSnapshot: template.name,
+          templateLanguageSnapshot: template.language,
+          templateEntityTypeSnapshot: template.entityType,
+          templateBodyHtmlSnapshot: template.bodyHtml,
+          templateIntakeSchemaSnapshot: template.intakeSchema,
+          templateSigningPageConfigSnapshot: templateBrandingSnapshot,
+          agentId: created.id,
+          tokenHash,
+          mode: "admin_driven",
+          status: hasIntake ? "intake_pending" : "review_pending",
+          intakeData: null,
+          signerEmail: normalizedAccountEmail,
+          signerName,
+          expiresAt,
+          isPrimaryOnboarding: true,
+          createdByUserId: req.user!.id,
+        }).returning();
+      await writeAuditObjectInTransaction(tx, {
+          userId: req.user!.id,
+          action: "agent.contract_auto_assigned",
+          resource: "signing_session",
+          resourceId: session.id,
+          changes: { agentId: created.id, templateId: template.id, expiresAt: expiresAt.toISOString(), days },
+          ipAddress: req.ip,
+        });
+      }
       await syncAgentAcademyPermission(tx,created);
       return created;
     });
@@ -2035,118 +2090,22 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
     throw error;
   }
 
-  // Persist agency-assigned staff (multi). Accepts either the new
-  // `assignedStaff: [{userId, isPrimary}]` array or the legacy single
-  // `assignedStaffId` (treated as the primary contact).
-  {
-    const staff = parseStaffInput(
-      req.body.assignedStaff,
-      assignedStaffId ? parseInt(String(assignedStaffId), 10) : null,
-    );
-    if (staff.length > 0) await setAgencyStaff(agent.id, staff);
-  }
-
-  // Branch links: explicit list, else inherit creator's first visible branch.
-  let finalBranchIds: number[] = Array.isArray(branchIds)
-    ? branchIds.map((x: any) => parseInt(x, 10)).filter((n: number) => !isNaN(n))
-    : [];
-  // Authorization: non-super_admin may only assign visible branches.
-  if (req.user!.role !== "super_admin" && finalBranchIds.length > 0) {
-    const visible = await getVisibleBranchIds(req.user!.id, req.user!.role, req.user!);
-    const allowed = new Set(visible || []);
-    const bad = finalBranchIds.filter(b => !allowed.has(b));
-    if (bad.length > 0) {
-      res.status(403).json({ error: "Cannot assign branches outside your scope", branches: bad });
-      return;
-    }
-  }
-  if (finalBranchIds.length === 0) {
-    const visible = await getVisibleBranchIds(req.user!.id, req.user!.role, req.user!);
-    if (visible && visible.length > 0) finalBranchIds = [visible[0]];
-  }
-  if (finalBranchIds.length > 0) {
-    await db.insert(agentBranchesTable)
-      .values(finalBranchIds.map(bid => ({ agentId: agent.id, branchId: bid })))
-      .onConflictDoNothing();
-  }
-
-  // ── Onboarding: credentials email + admin-driven signing session ──
+  // Deliver a single-use setup link. No reusable password enters the mail queue.
+  let emailSent = false;
   try {
-    const normalizedEmail = normalizedAccountEmail;
-    // Invalidate any stale verification codes for this address (legacy flow).
-    await db.update(emailVerificationCodesTable)
-      .set({ used: true })
-      .where(and(eq(emailVerificationCodesTable.email, normalizedEmail), eq(emailVerificationCodesTable.used, false)));
-
-    try {
-      const emailContent = await buildAgentCredentialsEmail({
-        firstName,
-        email: normalizedEmail,
-        password: generatedPassword,
-        loginUrl: `${getAppBaseUrl()}/login`,
-        hasContract: !!template,
+    if (process.env.EMAIL_DELIVERY_DISABLED !== "true") {
+      const content = await buildPasswordResetEmail({
+        firstName, resetUrl: `${getAppBaseUrl()}/login?token=${setupToken}`,
       });
-      await sendEmail(normalizedEmail, emailContent);
-    } catch (err) {
-      console.error("[agents POST] failed to send credentials email:", err);
+      emailSent = await sendEmail(normalizedAccountEmail,content);
     }
-    await writeAudit({
-      userId: req.user!.id,
-      action: "agent.credentials_sent",
-      resource: "user",
-      resourceId: userId,
-      changes: { agentId: agent.id, initial: true },
-      ipAddress: req.ip,
-    });
-
-    // Only open an admin-driven signing session when a contract template was
-    // selected. With no template the agent has no onboarding contract and is
-    // granted full portal access immediately (no signing gate).
-    if (template) {
-      const [s] = await db.select({ days: settingsTable.defaultSigningDeadlineDays }).from(settingsTable);
-      const days = Math.max(1, Math.min(365, s?.days || 14));
-      const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
-      const { tokenHash } = createSigningToken();
-      const signerName = `${firstName} ${lastName}`.trim() || businessName || null;
-      // Start at the intake ("Your Details") step when the template defines an
-      // intake schema; otherwise jump straight to review.
-      const hasIntake = Array.isArray(template.intakeSchema) && (template.intakeSchema as any[]).length > 0;
-      const [session] = await db.transaction(async tx => {
-    const [session] = await tx.insert(signingSessionsTable).values({
-        templateId: template.id,
-        templateVersionSnapshot: template.version,
-        templateNameSnapshot: template.name,
-        templateLanguageSnapshot: template.language,
-        templateEntityTypeSnapshot: template.entityType,
-        templateBodyHtmlSnapshot: template.bodyHtml,
-        templateIntakeSchemaSnapshot: template.intakeSchema,
-        templateSigningPageConfigSnapshot: templateBrandingSnapshot,
-        agentId: agent.id,
-        tokenHash,
-        mode: "admin_driven",
-        status: hasIntake ? "intake_pending" : "review_pending",
-        intakeData: null,
-        signerEmail: normalizedEmail,
-        signerName,
-        expiresAt,
-        isPrimaryOnboarding: true,
-        createdByUserId: req.user!.id,
-      }).returning();
-    await writeAuditObjectInTransaction(tx, {
-        userId: req.user!.id,
-        action: "agent.contract_auto_assigned",
-        resource: "signing_session",
-        resourceId: session.id,
-        changes: { agentId: agent.id, templateId: template.id, expiresAt: expiresAt.toISOString(), days },
-        ipAddress: req.ip,
-      });
-    return [session];
-  });
-
-    }
-  } catch (err) {
-    console.error("[agents POST] onboarding setup failed:", err);
+  } catch {
+    console.error("[agents POST] setup email unavailable");
   }
+  await writeAudit({
+    userId: req.user!.id, action:"agent.credentials_requested", resource:"user", resourceId:userId,
+    changes:{agentId:agent.id,initial:true,emailSent},ipAddress:req.ip,
+  });
 
   dispatchNotification({
     actorUserId: req.user!.id,

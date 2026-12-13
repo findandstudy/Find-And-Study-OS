@@ -363,3 +363,18 @@ test("invalid signer mailbox cannot be marked delivered", async () => {
   assert.equal(sendCalls.length, 0);
   assert.equal(rows[0].emailedAt, null);
 });
+
+test("an attachment belonging to a different signing session is never read", async()=>{
+  rows[0].pdfObjectKey="/objects/signed-contracts/file-contract-73.pdf";
+  let reads=0;
+  assert.equal(await deliverPendingSignedContracts({...effects,readPdf:async()=>{reads++;return validPdf;}}),false);
+  assert.equal(reads,0);assert.equal(sendCalls.length,0);assert.equal(rows[0].emailedAt,null);
+});
+test("lease loss during email preparation stops the send itself", async()=>{
+  const replacement = new Date(Date.now()+30000);
+  await deliverPendingSignedContracts({...effects,buildEmail:async params=>{
+    rows[0].deliveryClaimedAt=replacement;
+    return effects.buildEmail(params);
+  }});
+  assert.equal(sendCalls.length,0);assert.equal(rows[0].deliveryClaimedAt,replacement);
+});

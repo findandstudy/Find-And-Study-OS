@@ -158,7 +158,7 @@ const PROVISIONAL_WRITE_PREFIX = ["/storage/local-upload/"];
 router.use(async (req, res, next) => {
   // Public/unauth endpoints just pass through.
   if (!req.user || !AGENT_ROLES.has(req.user.role)) { next(); return; }
-  const path = req.path;
+  const path = req.path.replace(/\/+$/, "").toLowerCase();
   if (ALLOWLIST_EXACT.has(path)) { next(); return; }
   for (const p of ALLOWLIST_PREFIX) { if (path.startsWith(p)) { next(); return; } }
   // Email gate.
@@ -169,7 +169,10 @@ router.use(async (req, res, next) => {
   // Contract gate (primary onboarding only).
   try {
     const agent = await ONBOARDING_HELPERS.loadAgentForUser(req.user.id, req.user.role);
-    if (!agent) { next(); return; }
+    if (!agent || !["active","provisional"].includes(agent.status) && agent.accessTier === "full") {
+      res.status(403).json({ error: "Agency access unavailable", code: "AGENT_ACCESS_UNAVAILABLE" });
+      return;
+    }
     const provisionalCommercialRequest = PROVISIONAL_COMMERCIAL_EXACT.has(path)
       || PROVISIONAL_COMMERCIAL_PREFIX.some((prefix) => path.startsWith(prefix));
     const provisionalReadOnlyRequest = req.method === "GET" && !provisionalCommercialRequest;
@@ -214,7 +217,7 @@ router.use(async (req, res, next) => {
     }
     next();
   } catch (err) {
-    console.error("[agent-onboarding-gate]", err);
+    console.error("[agent-onboarding-gate] access check unavailable");
     res.status(503).json({
       error: "Agent onboarding state unavailable",
       code: "AGENT_ONBOARDING_UNAVAILABLE",

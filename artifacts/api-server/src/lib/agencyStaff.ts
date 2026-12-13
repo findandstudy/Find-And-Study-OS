@@ -61,11 +61,12 @@ function dedupeAndEnsurePrimary(list: StaffEntry[]): StaffEntry[] {
  * `agents.assigned_staff_id` synced to the primary user (back-compat for
  * notification/contract checkers). Pass empty array to clear all.
  */
-export async function setAgencyStaff(agentId: number, staff: StaffEntry[]): Promise<void> {
+export async function setAgencyStaff(agentId: number, staff: StaffEntry[], executor?: Parameters<Parameters<typeof db.transaction>[0]>[0]): Promise<void> {
+  if (!executor) return db.transaction(tx => setAgencyStaff(agentId,staff,tx));
+  const tx = executor;
   const normalized = dedupeAndEnsurePrimary(staff);
   const primary = normalized.find(s => s.isPrimary) || normalized[0] || null;
-  await db.transaction(async (tx) => {
-    await tx.delete(agencyAssignedStaffTable).where(eq(agencyAssignedStaffTable.agentId, agentId));
+  await tx.delete(agencyAssignedStaffTable).where(eq(agencyAssignedStaffTable.agentId, agentId));
     if (normalized.length > 0) {
       await tx.insert(agencyAssignedStaffTable).values(
         normalized.map(s => ({ agentId, userId: s.userId, isPrimary: !!s.isPrimary })),
@@ -74,7 +75,6 @@ export async function setAgencyStaff(agentId: number, staff: StaffEntry[]): Prom
     await tx.update(agentsTable)
       .set({ assignedStaffId: primary ? primary.userId : null })
       .where(eq(agentsTable.id, agentId));
-  });
 }
 
 /**

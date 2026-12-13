@@ -192,7 +192,7 @@ export interface EmailAttachment {
 
 async function sendViaSmtp(item: ClaimedEmail, attachments?: EmailAttachment[]): Promise<EmailAttemptResult> {
   if (!emailDeliveryAllowed()) return { status: "pending", code: "EMAIL_DELIVERY_DISABLED" };
-  const { contractQueueRolloutAllowed } = await import("./contractQueueRollout");
+  const { contractQueueRolloutAllowed, contractQueuePayloadAllowed } = await import("./contractQueueRollout");
   if (!await contractQueueRolloutAllowed(item.idempotency_key, item.to_email)) return { status: "pending", code: "SIGNED_CONTRACT_ROLLOUT_BLOCKED" };
   let smtp: Awaited<ReturnType<typeof getTransporter>>;
   let closeAfterSend = false;
@@ -255,7 +255,9 @@ async function sendViaSmtp(item: ClaimedEmail, attachments?: EmailAttachment[]):
     if (!emailDeliveryAllowed()) return { status: "pending", code: "EMAIL_DELIVERY_DISABLED" };
     const messageId = `<fas-email-${item.id}@${smtp.fromEmail.split("@")[1].toLowerCase()}>`;
     // Recheck module scope after DNS/credential resolution, immediately before DATA.
-    if (!await contractQueueRolloutAllowed(item.idempotency_key, item.to_email)) return { status: "pending", code: "SIGNED_CONTRACT_ROLLOUT_BLOCKED" };
+    if (!await contractQueuePayloadAllowed(item.idempotency_key, item.to_email, attachments)) {
+      return { status: "pending", code: "SIGNED_CONTRACT_ROLLOUT_BLOCKED" };
+    }
     if (item.idempotency_key?.startsWith("work-email:")) {
       try {
         const { validateWorkEmailQueueItem } = await import("./workEmailCampaigns");
