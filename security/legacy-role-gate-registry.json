@@ -8,14 +8,14 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1079,
-    "requireAuth": 838,
-    "requireRole": 536,
-    "requirePermission": 89,
+    "routeRegistrations": 1127,
+    "requireAuth": 857,
+    "requireRole": 550,
+    "requirePermission": 90,
     "requireScope": 0,
-    "directRoleChecks": 39,
-    "authOnlyRouteCandidates": 139,
-    "publicRouteCandidates": 340
+    "directRoleChecks": 45,
+    "authOnlyRouteCandidates": 144,
+    "publicRouteCandidates": 372
   },
   "files": [
     {
@@ -50,7 +50,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/activityV1.ts",
-      "sha256": "4c661c211ffcd05e44c89c3d0d4573332d470e0d8306eae07e7b27337f94dac4",
+      "sha256": "e060a1be1bbe99f46d68ca73de61c0e335701604074b5ed21c567909f720eec3",
       "routeRegistrations": 2,
       "requireAuth": 3,
       "requireRole": 1,
@@ -61,7 +61,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Activity reporting retains staff and agency checks. Keep personal activity bound to the session user, including agency staff."
     },
     {
       "path": "artifacts/api-server/src/routes/agentApplications.ts",
@@ -140,7 +140,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/ai-extract.ts",
-      "sha256": "400ae28aeca8947c1c1d84607dab8bf1f19991bfc68fe81efd71b500b30b5796",
+      "sha256": "cf0b27298700f548b3801cb65fed995f09de6647135fc0f1741bc9a73cf5dbec",
       "routeRegistrations": 5,
       "requireAuth": 6,
       "requireRole": 4,
@@ -151,7 +151,7 @@
       "publicRouteCandidates": 2,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Review the requesting actor, document access and AI provider consent together before enabling extraction."
     },
     {
       "path": "artifacts/api-server/src/routes/ai-extractors.ts",
@@ -230,7 +230,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/applications.ts",
-      "sha256": "c1615bfd8675cc81f4ed603e7c1839557dee8d8bab739edf0696f7c057abf907",
+      "sha256": "5789cdf5c2d1bf3bc31c4649d61ab5cd2653b673928dae8276d2fad7593fb879",
       "routeRegistrations": 14,
       "requireAuth": 15,
       "requireRole": 10,
@@ -241,11 +241,11 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Application visibility follows branch and assignment rules. Recheck record access separately from season selection on create and submit."
     },
     {
       "path": "artifacts/api-server/src/routes/applicationStageDocuments.ts",
-      "sha256": "712ad30dd8d637ea601071510ad05055c40858562dc9b400e2089a3afaa06c4d",
+      "sha256": "45524aa169ccf40a3ff36c4ef3727692c286fe8295d041a8009887602f2480d4",
       "routeRegistrations": 10,
       "requireAuth": 11,
       "requireRole": 0,
@@ -256,7 +256,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "The shared verifyApplicationAccess check also guards staff passport review. Include both call sites in access tests."
     },
     {
       "path": "artifacts/api-server/src/routes/audit.ts",
@@ -275,18 +275,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/auth.ts",
-      "sha256": "12dfa15a598b4999575ca2fdaf3c04d591487171864bc6cb614f1bcc9dbf468e",
-      "routeRegistrations": 10,
+      "sha256": "b997b852d790aecae637bbe00e9887336b15b4c255975574300daeae923c1832",
+      "routeRegistrations": 11,
       "requireAuth": 0,
       "requireRole": 0,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
-      "publicRouteCandidates": 10,
+      "publicRouteCandidates": 11,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "The MFA challenge verification endpoint precedes login. Review challenge lifetime, attempt limits and effective permissions on session issuance."
     },
     {
       "path": "artifacts/api-server/src/routes/blogCategories.ts",
@@ -335,18 +335,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/catalog.ts",
-      "sha256": "4fb963404ecb7feb23dafa82c9b95b53f678a0c51546f1ed6b60d64bd4afc93e",
+      "sha256": "e2e94e8935afdd9962a22c76a78da22e4610a9ae25115a00d08e28f7bc73936e",
       "routeRegistrations": 36,
       "requireAuth": 34,
       "requireRole": 32,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 2,
+      "directRoleChecks": 4,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 4,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Review manager-only catalogue filters and defaults alongside the explicit role checks."
     },
     {
       "path": "artifacts/api-server/src/routes/channelAccounts.ts",
@@ -455,7 +455,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/course-finder.ts",
-      "sha256": "818ab365e5f562993b0da3ca2c1c0a8481ea51b945315a111c21626661f2095a",
+      "sha256": "be840729c41f1ee74c1db5b2d15f2cc5ca6b75ccec82682ec1a2885011d4f927",
       "routeRegistrations": 11,
       "requireAuth": 9,
       "requireRole": 3,
@@ -466,7 +466,7 @@
       "publicRouteCandidates": 3,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration. Applicant nationality context is a no-store, minimal read projection; explicit student/lead contexts require active actor and current record/branch/agency authority. Search exclusion grants no application authority. See test-course-finder-nationality-postgres.ts."
+      "note": "Route-local review required before corridor migration. Applicant nationality context is a no-store, minimal read projection; explicit student/lead contexts require active actor and current record/branch/agency authority. Search exclusion grants no application authority. See test-course-finder-nationality-postgres.ts. Keep the selected season in staff and agency replay checks and enforce the active season on student self-service."
     },
     {
       "path": "artifacts/api-server/src/routes/dataQuality.ts",
@@ -590,10 +590,10 @@
     },
     {
       "path": "artifacts/api-server/src/routes/embed.ts",
-      "sha256": "247e362086157196dba1d5c7ab28f9d2b72f197ac3a4cbf69e6cf8045c351492",
-      "routeRegistrations": 31,
-      "requireAuth": 14,
-      "requireRole": 13,
+      "sha256": "2ecdb7cc7f6f187537d6a014283380d77b898f0684a9c80a9b51f37d8cd1f5d9",
+      "routeRegistrations": 32,
+      "requireAuth": 15,
+      "requireRole": 14,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
@@ -601,7 +601,7 @@
       "publicRouteCandidates": 18,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration. Applicant-context/program/facet reads retain active widget HMAC and preset scopes; signed lead read additionally binds current slug/source and rejects converted/deleted records. No arbitrary student/lead IDs accepted. Nationality does not authorize submit."
+      "note": "Route-local review required before corridor migration. Applicant-context/program/facet reads retain active widget HMAC and preset scopes; signed lead read additionally binds current slug/source and rejects converted/deleted records. No arbitrary student/lead IDs accepted. Nationality does not authorize submit. Review staff preview separately from public widget scope and passport holds."
     },
     {
       "path": "artifacts/api-server/src/routes/export.ts",
@@ -665,22 +665,22 @@
     },
     {
       "path": "artifacts/api-server/src/routes/inbox.ts",
-      "sha256": "e15f5ce210b53d22ca311e2b21a8b9d107de319404cee9784b3a395a85aff935",
-      "routeRegistrations": 57,
-      "requireAuth": 58,
-      "requireRole": 56,
+      "sha256": "b2b4164c0f67709137855ed8de645c69cb8e57d79b0b35e612bd33bc25b346ea",
+      "routeRegistrations": 62,
+      "requireAuth": 63,
+      "requireRole": 61,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 3,
+      "directRoleChecks": 5,
       "authOnlyRouteCandidates": 1,
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Review staff digest, urgency, assist and snooze operations against conversation scope and any linked student or lead."
     },
     {
       "path": "artifacts/api-server/src/routes/index.ts",
-      "sha256": "eb4c3b567a7313b0f01b202eea65c12cb3bb9ab82de2bbda3303eba285c95c14",
+      "sha256": "eb9fe178d793049dee859a3eac3b1c259f2605b5ff06811424fafc04a524fe49",
       "routeRegistrations": 0,
       "requireAuth": 0,
       "requireRole": 0,
@@ -691,7 +691,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Include the sandbox conversation restrictions and passport renewal router when reviewing mounted paths."
     },
     {
       "path": "artifacts/api-server/src/routes/institutionAdmissions.ts",
@@ -710,7 +710,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/integrations.ts",
-      "sha256": "b8d4735dcc9600b348d265087d11f8178eacb60369d7380d3207fd4097bf7794",
+      "sha256": "901123c1105cc5f6e5fd414a8c3a28a2aec6ccf606ffeda7066a48da375ebe86",
       "routeRegistrations": 6,
       "requireAuth": 7,
       "requireRole": 6,
@@ -721,7 +721,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "The sandbox key has a separate router. Check that generic integration handlers exclude it."
     },
     {
       "path": "artifacts/api-server/src/routes/leadAssignmentRules.ts",
@@ -740,7 +740,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/leads.ts",
-      "sha256": "383bf42052696e4b3c5eb97c87137234998e87d3fd79def44a9a8f891778cf3f",
+      "sha256": "796575b85aefcadeb0836f41e9cc3fe45bd7b6a593f3cb87a07e94cab6a9d2ff",
       "routeRegistrations": 24,
       "requireAuth": 23,
       "requireRole": 22,
@@ -751,7 +751,7 @@
       "publicRouteCandidates": 2,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Review staff permissions, assignment and branch filtering separately from agency visibility."
     },
     {
       "path": "artifacts/api-server/src/routes/legacyOutboxOperator.ts",
@@ -770,10 +770,10 @@
     },
     {
       "path": "artifacts/api-server/src/routes/messageCampaigns.ts",
-      "sha256": "fd89b69d523df6214c2624298d04d1f35e4420dde62d95d65f496c86b14e640e",
-      "routeRegistrations": 4,
-      "requireAuth": 5,
-      "requireRole": 4,
+      "sha256": "8763bc068d0bc8e340fa4711c0300ed32ce68add553919f3afc8aa2f1f6635e4",
+      "routeRegistrations": 7,
+      "requireAuth": 8,
+      "requireRole": 7,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
@@ -781,11 +781,11 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Check staff roles, creator scope and administrative overrides for email options and delivery."
     },
     {
       "path": "artifacts/api-server/src/routes/messages.ts",
-      "sha256": "9b0821976152a641acb65b5a206be4523c964db467d2cb6963ec64c6a4e21e2f",
+      "sha256": "765854df6614aaeb1502148daf007842886b24d651832aa8dc00b1bc6c3d75ad",
       "routeRegistrations": 24,
       "requireAuth": 25,
       "requireRole": 15,
@@ -796,7 +796,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Keep list and unread queries bound to the same membership and archive rules in staff and partner portals."
     },
     {
       "path": "artifacts/api-server/src/routes/notifications.ts",
@@ -827,6 +827,21 @@
       "enforcement": "legacy_quarantine",
       "owner": "Operations",
       "note": "Unified work actions remain quarantined until signed active-context authorization replaces route-local role checks."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/passportRenewal.ts",
+      "sha256": "9b551cc2f398c7896599da4e73a7208280f15b7d246282100fbc0565939011d5",
+      "routeRegistrations": 5,
+      "requireAuth": 3,
+      "requireRole": 1,
+      "requirePermission": 0,
+      "requireScope": 0,
+      "directRoleChecks": 0,
+      "authOnlyRouteCandidates": 2,
+      "publicRouteCandidates": 3,
+      "enforcement": "legacy_quarantine",
+      "owner": "Platform Engineering",
+      "note": "Separate the public renewal form and restricted ticket operations from staff review. Both staff routes use reviewRoles and verifyApplicationAccess."
     },
     {
       "path": "artifacts/api-server/src/routes/persona-local-panel.ts",
@@ -995,7 +1010,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/public-apply.ts",
-      "sha256": "ead5f9f34f6ca4dea408287d80e87460d6d0b73aa1f577020ec870500a17d663",
+      "sha256": "a7ddad876ee3885c01c55d2f0521b3ae85fda9d490817e0a04ff8e1e064de0de",
       "routeRegistrations": 4,
       "requireAuth": 0,
       "requireRole": 0,
@@ -1006,7 +1021,7 @@
       "publicRouteCandidates": 4,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Review public intake replay and passport holds separately from consent for document processing."
     },
     {
       "path": "artifacts/api-server/src/routes/public-catalog.ts",
@@ -1085,18 +1100,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/reporting.ts",
-      "sha256": "0eb42e0e9fc6f32334c9f581e61e12fc2cb918718d0e0bcfdf89f85834c76a7b",
-      "routeRegistrations": 7,
-      "requireAuth": 8,
-      "requireRole": 0,
-      "requirePermission": 7,
+      "sha256": "2e20b3c713d48eca06448f7805584cdc1472b4b55efb13529151d610f2c46a84",
+      "routeRegistrations": 8,
+      "requireAuth": 9,
+      "requireRole": 1,
+      "requirePermission": 8,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Reporting & Intelligence",
-      "note": "Aggregate-only read surface; canonical active-context migration remains a separate gate."
+      "note": "Aggregate-only read surface; canonical active-context migration remains a separate gate. The attribution report adds an administrative role check and a reporting permission."
     },
     {
       "path": "artifacts/api-server/src/routes/roles.ts",
@@ -1115,7 +1130,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/settings.ts",
-      "sha256": "5a255eab19895142cca62fa418165334d4f9864240687779e25dc9140a0b4002",
+      "sha256": "d381f9020d6b65dd2c982bcf051ce5ebd4e8cf18986176eae5380847de02c23b",
       "routeRegistrations": 8,
       "requireAuth": 7,
       "requireRole": 4,
@@ -1126,7 +1141,7 @@
       "publicRouteCandidates": 2,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "The authenticated years endpoint includes the active season. Season selection confers no record access."
     },
     {
       "path": "artifacts/api-server/src/routes/socialAdvertising.ts",
@@ -1175,10 +1190,10 @@
     },
     {
       "path": "artifacts/api-server/src/routes/stats.ts",
-      "sha256": "df675c7b0c6e071677bb3a8b36f970225ce84af39f1e39c6a44acdf1687f760a",
-      "routeRegistrations": 3,
-      "requireAuth": 4,
-      "requireRole": 3,
+      "sha256": "afbf5b203b3861d496ce0051d45e4f87c086b9248ba7b68134d80b5f7455369c",
+      "routeRegistrations": 4,
+      "requireAuth": 5,
+      "requireRole": 4,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
@@ -1186,7 +1201,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Check scoped trend counts separately from money visibility. Test denied, personal and company-wide summary responses."
     },
     {
       "path": "artifacts/api-server/src/routes/storage.ts",
@@ -1205,7 +1220,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/student-document-intake.ts",
-      "sha256": "320c07a4bbf58b91b1113e3461f638a454c20a68cc507bc0990e2506dcf7e932",
+      "sha256": "3cf8c92fb50419d38fc58bfae82ae1fb101ab827d6f441ea14b7ec3ef930a506",
       "routeRegistrations": 4,
       "requireAuth": 5,
       "requireRole": 4,
@@ -1216,22 +1231,22 @@
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Student Experience",
-      "note": "Two student-only self-owned intake routes; explicit consent and proposal ownership/expiry, row-locked profile/evidence revalidation, transactional audit. Legacy quarantine retained; no role expansion or external rollout."
+      "note": "Two student-only self-owned intake routes; explicit consent and proposal ownership/expiry, row-locked profile/evidence revalidation, transactional audit. Legacy quarantine retained; no role expansion or external rollout. Keep the AI processing plan bound to the consenting student."
     },
     {
       "path": "artifacts/api-server/src/routes/studentMergePreflight.ts",
-      "sha256": "0d9a2322078130852331e09fd2be08947ac405fa8a3fcd2575ee3f64333414b4",
-      "routeRegistrations": 1,
-      "requireAuth": 2,
-      "requireRole": 1,
+      "sha256": "f499329d0701f0360bcb4b0158b38d9bfdea556a33643d48f11950acdde5393d",
+      "routeRegistrations": 4,
+      "requireAuth": 5,
+      "requireRole": 2,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
-      "authOnlyRouteCandidates": 0,
+      "authOnlyRouteCandidates": 3,
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Three review handlers use the super_admin reviewer alias. Check the expected actor, feature flag and review transaction."
     },
     {
       "path": "artifacts/api-server/src/routes/studentRegistrationMatching.ts",
@@ -1250,7 +1265,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/students.ts",
-      "sha256": "752f5304acfd157691ab12461afe68e3e2dda97ee775fa8b6cc7af8cd4b99d75",
+      "sha256": "fedcc32a4da8a415cb9553f1f6a76852c3a0682ea5d95338be6e1e4a3c587277",
       "routeRegistrations": 27,
       "requireAuth": 27,
       "requireRole": 16,
@@ -1261,7 +1276,7 @@
       "publicRouteCandidates": 2,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Review assignment and agency visibility on student records and any related application reads."
     },
     {
       "path": "artifacts/api-server/src/routes/studentVerifiedSat.ts",
@@ -1295,18 +1310,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/universities.ts",
-      "sha256": "5f7a6cc32b111eaa26bb87580df1a174892fe41b23a2ebd283dd974c1aaf1e33",
+      "sha256": "ba9ec699b4cb9b00f0d7139c0884c8e4e501a1809fc7fa03f28720231601341b",
       "routeRegistrations": 27,
       "requireAuth": 21,
       "requireRole": 18,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 2,
+      "directRoleChecks": 4,
       "authOnlyRouteCandidates": 2,
       "publicRouteCandidates": 7,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Include manager-only catalogue filtering in role checks for university metadata."
     },
     {
       "path": "artifacts/api-server/src/routes/universityContracts.ts",
@@ -1325,18 +1340,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/universityOnboarding.ts",
-      "sha256": "1ab654050cef01df05e07d7bd82b60d2adffbd45ec36da23254fd2d07aa309f0",
-      "routeRegistrations": 23,
+      "sha256": "3d285ee7b0ecd85303def62cdb010c75803c5f4819d2d55b1bb459b4300e8cfc",
+      "routeRegistrations": 41,
       "requireAuth": 2,
       "requireRole": 0,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
-      "publicRouteCandidates": 23,
+      "publicRouteCandidates": 41,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Staff paths use router authentication and school-level checks. Review partner intake context, uploads and publication separately."
     },
     {
       "path": "artifacts/api-server/src/routes/users.ts",
@@ -1430,7 +1445,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/website.ts",
-      "sha256": "1994ca87fced6e78357fad30fb05019e1d32dea174fef9d5fc32f48d07e16bb8",
+      "sha256": "d2661a26b77cec86e9c7778dacd4fd54e28abeea40ec50035e2bcffff327a8b9",
       "routeRegistrations": 53,
       "requireAuth": 2,
       "requireRole": 1,
@@ -1441,22 +1456,37 @@
       "publicRouteCandidates": 52,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Review page metadata edits and the publication preflight together."
     },
     {
       "path": "artifacts/api-server/src/routes/workPipelines.ts",
-      "sha256": "89470fd1a86db35bb5865492adeaebabbdd38dc9740d17e0d12fb920d81aad36",
-      "routeRegistrations": 21,
+      "sha256": "bbdb915c1da657d16c19d843b46a09798bca4932b96300948dcdb7887f4674a8",
+      "routeRegistrations": 22,
       "requireAuth": 2,
       "requireRole": 1,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
-      "publicRouteCandidates": 21,
+      "publicRouteCandidates": 22,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Campaign channels rely on router-level staff authentication and requireWorkCampaignSession."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/zernioWhatsAppSandbox.ts",
+      "sha256": "36dfb8461f44e7e6ed5f9b221770779b97f7852f7667fcc28544c1faf8be2fdc",
+      "routeRegistrations": 9,
+      "requireAuth": 2,
+      "requireRole": 1,
+      "requirePermission": 0,
+      "requireScope": 0,
+      "directRoleChecks": 0,
+      "authOnlyRouteCandidates": 0,
+      "publicRouteCandidates": 9,
+      "enforcement": "legacy_quarantine",
+      "owner": "Platform Engineering",
+      "note": "Router middleware requires an authenticated super_admin and sandbox management access. Review origin checks, quotas and document access before any rollout."
     }
   ]
 }
