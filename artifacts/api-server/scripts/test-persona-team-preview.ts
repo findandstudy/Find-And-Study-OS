@@ -185,7 +185,9 @@ test("design preview: staging-only shell handoff, fixed synthetic data and legac
           const { chromium } = requireBrowser("@playwright/test");
           const browser = await chromium.launch({
             headless: true,
-            channel: "msedge",
+            ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+              ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }
+              : { channel: "msedge" }),
           });
           try {
             const context = await browser.newContext({

@@ -26,6 +26,7 @@
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { __setAiAgentConfigOverrideForTests } from "../src/lib/inbox/aiAgentConfig";
 import {
   db,
   conversationsTable,
@@ -93,6 +94,13 @@ const EMPTY: StructuredLeadFields = {
 };
 let nextExtraction: StructuredLeadFields = { ...EMPTY };
 
+assert.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
+assert.equal(process.env.DATABASE_URL, "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
+assert.equal(process.env.ALLOW_LIVE_INTEGRATIONS, "false");
+assert.equal(process.env.EMAIL_DELIVERY_DISABLED, "true");
+__setAiAgentConfigOverrideForTests({
+  enabled: true, externalAutoReplyEnabled: true, scheduleEnabled: false, maxConsecutiveReplies: 6,
+});
 __setStructuredExtractionOverrideForTests(async () => ({ ...nextExtraction }));
 __setBotReplyOverrideForTests(async () => "Mock intake reply");
 __setBotSendOverrideForTests(async (input) => {
@@ -531,10 +539,11 @@ test("guarded intake action creates one Student and one exact Application idempo
     sourceConversationId: conversationId,
   }))).returning({ id: documentsTable.id });
 
+  const inboundMessageId = await seedInbound(conversationId, "Ready for review");
   const initialState: ApplicationIntakeState = {
     version: 1,
     phase: "ready_for_student",
-    lastProcessedInboundMessageId: 1,
+    lastProcessedInboundMessageId: inboundMessageId,
     leadId: lead.id,
     studentId: null,
     applicationId: null,
@@ -560,10 +569,48 @@ test("guarded intake action creates one Student and one exact Application idempo
 
   let studentId: number | null = null;
   let applicationId: number | null = null;
+  const previous = process.env.AI_APPLICATION_INTAKE_AUTO_COMMIT;
   try {
+    process.env.AI_APPLICATION_INTAKE_AUTO_COMMIT = "true";
+    const execute = () => executeApplicationIntakePendingActions({ conversationId, inboundMessageId });
+    await assert.rejects(executeApplicationIntakePendingActions({ conversationId, inboundMessageId: inboundMessageId + 1 }));
+    await db.update(externalContactsTable).set({ isBlocked: true }).where(eq(externalContactsTable.id, contactId));
+    await assert.rejects(execute());
+    await db.update(externalContactsTable).set({ isBlocked: false }).where(eq(externalContactsTable.id, contactId));
+    const [existing] = await db.insert(studentsTable).values({
+      firstName: "Prior", lastName: "Student", email: lead.email!.toUpperCase(), phone: "+12025550003",
+    }).returning();
+    try {
+      for (const field of ["email", "passport"]) {
+        if (field === "passport") {
+          await db.update(studentsTable).set({
+            email: `prior-${RUN_ID}@example.test`, passportNumber: `P${RUN_ID.toUpperCase()}`,
+          }).where(eq(studentsTable.id, existing.id));
+        }
+        const review = await execute();
+        assert.equal(review.state.phase, "needs_review");
+        assert.equal(review.state.pendingAction, null);
+        assert.equal(review.createdStudentId, null);
+        assert.equal(review.createdApplicationId, null);
+        const [stored] = await db.select().from(studentsTable).where(eq(studentsTable.id, existing.id));
+        assert.equal(stored.originLeadId, null);
+        assert.equal(stored.motherName, null);
+        const [unchanged] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, contactId));
+        assert.equal(unchanged.studentId, null);
+        const [original] = await db.select().from(leadsTable).where(eq(leadsTable.id, lead.id));
+        assert.equal(original.convertedStudentId, null);
+        const before = await db.select().from(documentsTable).where(eq(documentsTable.leadId, lead.id));
+        assert.equal(before.length, docs.length);
+        assert.ok(before.every(doc => doc.studentId === null));
+        await db.update(conversationsTable).set({ metadata: { aiApplicationIntake: initialState } })
+          .where(eq(conversationsTable.id, conversationId));
+      }
+    } finally {
+      await db.delete(studentsTable).where(eq(studentsTable.id, existing.id));
+    }
     const first = await executeApplicationIntakePendingActions({
       conversationId,
-      inboundMessageId: 1,
+      inboundMessageId,
     });
     studentId = first.createdStudentId;
     applicationId = first.createdApplicationId;
@@ -574,7 +621,7 @@ test("guarded intake action creates one Student and one exact Application idempo
 
     const second = await executeApplicationIntakePendingActions({
       conversationId,
-      inboundMessageId: 2,
+      inboundMessageId,
     });
     assert.equal(second.createdStudentId, null);
     assert.equal(second.createdApplicationId, null);
@@ -591,6 +638,8 @@ test("guarded intake action creates one Student and one exact Application idempo
     assert.equal(financeRows.length, 1, "central finance sync must create one commission row");
     assert.equal(financeRows[0].status, "potential");
   } finally {
+    if (previous === undefined) delete process.env.AI_APPLICATION_INTAKE_AUTO_COMMIT;
+    else process.env.AI_APPLICATION_INTAKE_AUTO_COMMIT = previous;
     if (applicationId) {
       await db.delete(commissionsTable).where(eq(commissionsTable.applicationId, applicationId));
       await db.delete(serviceFeesTable).where(eq(serviceFeesTable.applicationId, applicationId));
@@ -644,7 +693,7 @@ test("outside 24h window with NO template configured → bot defers", async () =
   await db
     .update(messageTemplatesTable)
     .set({ isActive: false })
-    .where(eq(messageTemplatesTable.category, "reengagement"));
+    .where(eq(messageTemplatesTable.name, `Re-engage ${RUN_ID}`));
 
   const past = new Date(Date.now() - 25 * 60 * 60 * 1000);
   const { conversationId } = await seedConversation({ lastInboundAt: past });
@@ -670,6 +719,7 @@ test("cleanup", async () => {
   }
   await db.delete(leadsTable).where(like(leadsTable.email, `%${RUN_ID}%`));
   await db.delete(messageTemplatesTable).where(eq(messageTemplatesTable.name, `Re-engage ${RUN_ID}`));
+  __setAiAgentConfigOverrideForTests(null);
   __setStructuredExtractionOverrideForTests(null);
   __setBotReplyOverrideForTests(null);
   __setBotSendOverrideForTests(null);

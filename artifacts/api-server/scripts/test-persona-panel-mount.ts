@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -212,7 +213,7 @@ test("staging mock panel mounts without root-path escapes or test-login routes",
       "bundled CJS serves packaged assets without source-tree or cwd fallback",
       async () => {
         temporaryBuild = await mkdtemp(
-          join(apiRoot, ".persona-panel-contract-"),
+          join(process.env.NODE_PATH ? tmpdir() : apiRoot, ".persona-panel-contract-"),
         );
         const output = join(temporaryBuild, "index.cjs");
         await build({

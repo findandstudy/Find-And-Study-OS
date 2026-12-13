@@ -248,6 +248,7 @@ export async function syncApplicationIntakeState(opts: {
   conversationId: number;
   inboundMessageId: number;
   capture: CaptureResult;
+  expectedState?: ApplicationIntakeState;
 }): Promise<ApplicationIntakeState> {
   const [conversation] = await db
     .select({ metadata: conversationsTable.metadata })
@@ -375,13 +376,19 @@ export async function syncApplicationIntakeState(opts: {
     updatedAt: new Date().toISOString(),
   };
 
-  await db.update(conversationsTable).set({
+  const [updated] = await db.update(conversationsTable).set({
     metadata: sql`jsonb_set(
       coalesce(${conversationsTable.metadata}, '{}'::jsonb),
       '{aiApplicationIntake}',
       ${JSON.stringify(state)}::jsonb,
       true
     )`,
-  }).where(eq(conversationsTable.id, opts.conversationId));
+  }).where(and(
+    eq(conversationsTable.id, opts.conversationId),
+    opts.expectedState
+      ? sql`${conversationsTable.metadata}->'aiApplicationIntake' = ${JSON.stringify(opts.expectedState)}::jsonb`
+      : undefined,
+  )).returning({ id: conversationsTable.id });
+  if (!updated) throw new Error("Conversation changed during intake");
   return state;
 }

@@ -35,7 +35,7 @@ import {
   conversationsTable,
   externalContactsTable,
   notificationsTable,
-  notificationRulesTable,
+  notificationRulesTable, DEFAULT_NOTIFICATION_RULES,
   channelAccountsTable,
   usersTable,
 } from "@workspace/db";
@@ -446,6 +446,19 @@ interface ScenarioSpec {
 async function main(): Promise<void> {
   console.log(`[webhook-dedup] starting run ${RUN_ID}`);
 
+  if (process.env.STAGING_AUDIT_DISPOSABLE !== "1" ||
+      process.env.DATABASE_URL !== "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local" ||
+      process.env.ALLOW_LIVE_INTEGRATIONS !== "false" || process.env.EMAIL_DELIVERY_DISABLED !== "true") {
+    throw new Error("Webhook test requires an isolated database and disabled delivery");
+  }
+  const rule = DEFAULT_NOTIFICATION_RULES.find(r => r.event === "inbox.new_message");
+  if (!rule) throw new Error("inbox.new_message must have a default notification rule");
+  const [createdRule] = await db.insert(notificationRulesTable).values(rule).onConflictDoNothing()
+    .returning({ id: notificationRulesTable.id });
+  const cleanupRule = async () => {
+    if (createdRule) await db.delete(notificationRulesTable).where(eq(notificationRulesTable.id, createdRule.id));
+  };
+
   // Seed a guaranteed-eligible staff user BEFORE any scenario runs so the
   // notification dispatch fanout always has at least one target. Stored in
   // a top-level binding so the finally block can tear it down even if a
@@ -457,8 +470,7 @@ async function main(): Promise<void> {
       `[webhook-dedup] seeded recipient userId=${seededRecipient.userId} role=${seededRecipient.role}`,
     );
   } catch (err) {
-    // No outer finally to run yet — seedRecipient() failed before any rows
-    // were inserted, so there's nothing to clean up.
+    await cleanupRule();
     console.error("[webhook-dedup] failed to seed recipient:", err);
     process.exit(1);
   }
@@ -570,6 +582,7 @@ async function main(): Promise<void> {
     // Always tear down the seeded recipient — even when scenarios threw —
     // so reruns stay idempotent and a failed run doesn't leak users.
     await cleanupRecipient(seededRecipient!.userId);
+    await cleanupRule();
   }
 
   // Don't await pool.end() — the inboxBus LISTEN client holds an open

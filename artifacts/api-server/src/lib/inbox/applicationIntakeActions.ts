@@ -1,8 +1,15 @@
+import { isDeepStrictEqual } from "node:util";
+import type { Request } from "express";
+import { lockWriteActor, WriteAuthorityChanged } from "../writeAuthority";
+import { ADMIN_ROLES, STAFF_ROLES } from "../roles";
+import { isInBranchScope } from "../branchScope";
+import { isAgentSourcedAndBlockedForStaff } from "../rbac/agentSourceScope";
 import {
   applicationsTable,
   conversationsTable,
   db,
   documentsTable,
+  messagesTable,
   externalContactsTable,
   leadsTable,
   programsTable,
@@ -10,7 +17,7 @@ import {
   universitiesTable,
 } from "@workspace/db";
 import { syncApplicationFinance } from "@workspace/portal-runner";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { normalizePhoneField } from "../textNormalize";
 import { resolveRecordSeason } from "../season";
 import { toE164 } from "./phone";
@@ -71,16 +78,81 @@ function captureFromState(state: ApplicationIntakeState): CaptureResult {
   };
 }
 
-async function createStudentFromReadyLead(state: ApplicationIntakeState): Promise<number> {
+type IntakeExecution = {
+  conversationId: number;
+  inboundMessageId: number;
+  staff?: { request: Request; authorizedState: ApplicationIntakeState };
+};
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export const intakeReadGrants = ["leads.view", "students.view", "applications.view"] as const;
+
+// A metadata snapshot is never authority to link a contact or move documents.
+// Lock the same identity chain and message for each of the two separate commits.
+async function lockIntake(tx: Tx, opts: IntakeExecution, state: ApplicationIntakeState) {
+  const req = opts.staff?.request;
+  if (req) {
+    const required = [...intakeReadGrants, "applications.create"];
+    if (state.pendingAction === "create_student") {
+      required.push("leads.edit", "leads.change_stage", "students.create");
+    }
+    await lockWriteActor(tx, req, required);
+    if (!STAFF_ROLES.includes(req.user!.role)) throw new WriteAuthorityChanged();
+  } else if (!isApplicationIntakeAutoCommitEnabled()) {
+    throw new WriteAuthorityChanged();
+  }
+  const [conv] = await tx.select().from(conversationsTable)
+    .where(eq(conversationsTable.id, opts.conversationId)).for("update");
+  if (!conv?.externalContactId || conv.isArchived || conv.channel === "internal" ||
+      (!req && !conv.botEnabled) || !isDeepStrictEqual(readApplicationIntakeState(conv.metadata), state) ||
+      state.lastProcessedInboundMessageId !== opts.inboundMessageId) throw new WriteAuthorityChanged();
+  const [inbound] = await tx.select({ id: messagesTable.id }).from(messagesTable).where(and(
+    eq(messagesTable.conversationId, conv.id), eq(messagesTable.direction, "inbound"),
+  )).orderBy(desc(messagesTable.id)).limit(1).for("share");
+  if (inbound?.id !== opts.inboundMessageId) throw new WriteAuthorityChanged();
+
+  const [contact] = await tx.select().from(externalContactsTable)
+    .where(eq(externalContactsTable.id, conv.externalContactId)).for("update");
+  if (!contact || contact.isBlocked || contact.leadId !== state.leadId ||
+      contact.studentId !== state.studentId) throw new WriteAuthorityChanged();
+  const [lead] = state.leadId ? await tx.select().from(leadsTable)
+    .where(and(eq(leadsTable.id, state.leadId), isNull(leadsTable.deletedAt))).for("update") : [];
+  const [student] = state.studentId ? await tx.select().from(studentsTable)
+    .where(and(eq(studentsTable.id, state.studentId), isNull(studentsTable.deletedAt))).for("share") : [];
+  if ((state.leadId && !lead) || (state.studentId && !student) ||
+      (lead && lead.convertedStudentId !== state.studentId) ||
+      (student && lead && (student.agentId !== lead.agentId || student.branchId !== lead.branchId))) {
+    throw new WriteAuthorityChanged();
+  }
+  if (req) {
+    const user = req.user!;
+    const owner = student?.assignedToId ?? lead?.assignedToId ?? conv.assignedToId;
+    if (!ADMIN_ROLES.includes(user.role) && owner !== user.id) throw new WriteAuthorityChanged();
+    for (const row of [lead, student]) {
+      if (row && (isAgentSourcedAndBlockedForStaff(user, row.agentId) ||
+          !await isInBranchScope(user.id, user.role, row.branchId, user))) throw new WriteAuthorityChanged();
+    }
+  }
+  return { contact, lead, student };
+}
+
+async function requireIdentityReview(tx: Tx, conversationId: number, state: ApplicationIntakeState) {
+  const review: ApplicationIntakeState = {
+    ...state, phase: "needs_review", pendingAction: null, updatedAt: new Date().toISOString(),
+    reviewReason: "A student identity needs staff verification before any records can be linked.",
+  };
+  await tx.update(conversationsTable).set({
+    metadata: sql`jsonb_set(${conversationsTable.metadata}, '{aiApplicationIntake}', ${JSON.stringify(review)}::jsonb)`,
+  }).where(eq(conversationsTable.id, conversationId));
+  return review;
+}
+
+async function createStudentFromReadyLead(opts: IntakeExecution, state: ApplicationIntakeState) {
   if (!state.leadId) throw new Error("AI intake has no linked lead");
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${ACTION_LOCK_NS}, ${state.leadId})`);
-    const [lead] = await tx.select().from(leadsTable).where(and(
-      eq(leadsTable.id, state.leadId!),
-      isNull(leadsTable.deletedAt),
-    ));
-    if (!lead) throw new Error("Linked lead no longer exists");
-    if (lead.convertedStudentId) return lead.convertedStudentId;
+    const { lead, contact, student: linked } = await lockIntake(tx, opts, state);
+    if (!lead || linked) throw new WriteAuthorityChanged();
     if (!lead.firstName?.trim() || !lead.lastName?.trim() || !lead.email?.trim() || !lead.phone?.trim()) {
       throw new Error("Lead identity is incomplete");
     }
@@ -88,24 +160,22 @@ async function createStudentFromReadyLead(state: ApplicationIntakeState): Promis
     const profile = objectValue(objectValue(lead.educationData).applicationIntake);
     const normalizedEmail = lead.email.trim().toLowerCase();
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${normalizedEmail}, 0))`);
-    const matchingStudents = await tx.select().from(studentsTable).where(and(
+    const matchingStudents = await tx.select({ id: studentsTable.id }).from(studentsTable).where(and(
       sql`lower(trim(${studentsTable.email})) = ${normalizedEmail}`,
       isNull(studentsTable.deletedAt),
-    )).orderBy(asc(studentsTable.id)).limit(2);
-    if (matchingStudents.length > 1) throw new Error("Multiple active students match the intake email");
+    )).limit(1);
+    if (matchingStudents.length) return requireIdentityReview(tx, opts.conversationId, state);
 
     const passportNumber = text(profile.passportNumber)?.toUpperCase() ?? null;
     if (passportNumber) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${passportNumber}, 1))`);
       const passportMatches = await tx.select({ id: studentsTable.id }).from(studentsTable).where(and(
         sql`upper(trim(${studentsTable.passportNumber})) = ${passportNumber}`,
         isNull(studentsTable.deletedAt),
-      )).limit(2);
-      if (passportMatches.length > 1 || (passportMatches[0] && passportMatches[0].id !== matchingStudents[0]?.id)) {
-        throw new Error("Passport identity conflicts with an existing student");
-      }
+      )).limit(1);
+      if (passportMatches.length) return requireIdentityReview(tx, opts.conversationId, state);
     }
 
-    let student = matchingStudents[0] ?? null;
     const values = {
       branchId: lead.branchId,
       firstName: lead.firstName,
@@ -144,18 +214,7 @@ async function createStudentFromReadyLead(state: ApplicationIntakeState): Promis
       originLeadId: lead.id,
     };
 
-    if (student) {
-      const patch: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(values)) {
-        if (value != null && value !== "" && !(student as Record<string, unknown>)[key]) patch[key] = value;
-      }
-      if (Object.keys(patch).length > 0) {
-        [student] = await tx.update(studentsTable).set(patch)
-          .where(eq(studentsTable.id, student.id)).returning();
-      }
-    } else {
-      [student] = await tx.insert(studentsTable).values(values).returning();
-    }
+    const [student] = await tx.insert(studentsTable).values(values).returning();
     if (!student) throw new Error("Student could not be created");
 
     await tx.update(documentsTable).set({ studentId: student.id })
@@ -165,22 +224,19 @@ async function createStudentFromReadyLead(state: ApplicationIntakeState): Promis
       convertedStudentId: student.id,
     }).where(eq(leadsTable.id, lead.id));
     await tx.update(externalContactsTable).set({ studentId: student.id })
-      .where(eq(externalContactsTable.leadId, lead.id));
+      .where(eq(externalContactsTable.id, contact.id));
     return student.id;
   });
 }
 
-async function createApplicationFromReadyIntake(state: ApplicationIntakeState): Promise<number> {
+async function createApplicationFromReadyIntake(opts: IntakeExecution, state: ApplicationIntakeState): Promise<number> {
   if (!state.studentId || !state.programCandidate) {
     throw new Error("AI intake does not have a confirmed Student and programme");
   }
   const applicationId = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${ACTION_LOCK_NS}, ${state.studentId})`);
-    const [student] = await tx.select().from(studentsTable).where(and(
-      eq(studentsTable.id, state.studentId!),
-      isNull(studentsTable.deletedAt),
-    )).for("share");
-    if (!student) throw new Error("Linked student no longer exists");
+    const { student } = await lockIntake(tx, opts, state);
+    if (!student) throw new WriteAuthorityChanged();
     const season = await resolveRecordSeason(undefined, student.season, tx);
     const [existing] = await tx.select({ id: applicationsTable.id }).from(applicationsTable).where(and(
       eq(applicationsTable.studentId, state.studentId!),
@@ -249,34 +305,37 @@ async function createApplicationFromReadyIntake(state: ApplicationIntakeState): 
  * This deliberately does NOT submit an application to a university portal.
  * Portal submission remains a separate reviewed action with its own preflight.
  */
-export async function executeApplicationIntakePendingActions(opts: {
-  conversationId: number;
-  inboundMessageId: number;
-}): Promise<ApplicationIntakeActionResult> {
+export async function executeApplicationIntakePendingActions(opts: IntakeExecution): Promise<ApplicationIntakeActionResult> {
   if (!isApplicationIntakeActionsEnabled()) {
     throw new Error("AI application intake actions are disabled");
   }
-  let [conversation] = await db.select({ metadata: conversationsTable.metadata })
+  if (!opts.staff && !isApplicationIntakeAutoCommitEnabled()) throw new WriteAuthorityChanged();
+  const [conversation] = await db.select({ metadata: conversationsTable.metadata })
     .from(conversationsTable)
     .where(eq(conversationsTable.id, opts.conversationId));
   let state = readApplicationIntakeState(conversation?.metadata);
   if (!state) throw new Error("Application intake state is not initialized");
+  if (opts.staff && !isDeepStrictEqual(opts.staff.authorizedState, state)) throw new WriteAuthorityChanged();
   let createdStudentId: number | null = null;
   let createdApplicationId: number | null = null;
 
   if (state.pendingAction === "create_student" && state.phase === "ready_for_student") {
-    createdStudentId = await createStudentFromReadyLead(state);
+    const outcome = await createStudentFromReadyLead(opts, state);
+    if (typeof outcome !== "number") return { state: outcome, createdStudentId: null, createdApplicationId: null };
+    createdStudentId = outcome;
     state = await syncApplicationIntakeState({
       conversationId: opts.conversationId,
       inboundMessageId: opts.inboundMessageId,
+      expectedState: state,
       capture: { ...captureFromState(state), studentId: createdStudentId },
     });
   }
   if (state.pendingAction === "create_application" && state.phase === "ready_for_application") {
-    createdApplicationId = await createApplicationFromReadyIntake(state);
+    createdApplicationId = await createApplicationFromReadyIntake(opts, state);
     state = await syncApplicationIntakeState({
       conversationId: opts.conversationId,
       inboundMessageId: opts.inboundMessageId,
+      expectedState: state,
       capture: captureFromState(state),
     });
   }

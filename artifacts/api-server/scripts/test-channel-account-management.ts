@@ -82,7 +82,7 @@ test("names and flat metadata reject header controls or oversized content", () =
 test("all mutations require non-impersonated human authority; SMTP remains separately managed", async () => {
   const source = await readFile(new URL("../src/routes/channelAccounts.ts", import.meta.url), "utf8");
   assert.equal((source.match(/router\.(?:post|put|patch|delete)\(/g) ?? []).length, 6);
-  assert.equal((source.match(/requireAuth, requireRole\(\.\.\.ADMIN_ROLES\), humanAdmin, handle/g) ?? []).length, 6);
+  assert.equal((source.match(/requireAuth, requireRole\(\.\.\.ADMIN_ROLES\), humanAdmin, requirePermission\("settings\.view", "settings\.edit"\), handle/g) ?? []).length, 6);
   assert.match(source, /emailAutomationHumanAllowed\(req\)/);
   assert.equal((source.match(/managed_email_sender/g) ?? []).length, 5);
   assert.match(source, /ne\(channelAccountsTable.channel, "email"\)/);

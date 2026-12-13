@@ -64,7 +64,7 @@ const embedLeadDedupSource = readFileSync(
 test("embed applications keep their source lead when auto-convert is disabled", () => {
   assert.match(publicApplySource, /sourceLeadId\?: number \| null/);
   assert.match(publicApplySource, /leadId: sourceLeadId \?\? null/);
-  assert.match(routeSource, /createApplicationForStudent\([\s\S]*?result\.leadId,[\s\S]*?\);/);
+  assert.match(routeSource, /createApplicationForStudent\([\s\S]*?lead\.id,\s*"embed",\s*tx,\s*\);/);
 });
 
 test("widget partner ownership flows from the lead to student and application", () => {
@@ -72,7 +72,9 @@ test("widget partner ownership flows from the lead to student and application", 
   assert.match(embedLeadDedupSource, /extras: opts\.extras/);
   assert.match(routeSource, /widgetPartnerExtras\(widget\.agentId\)/);
   assert.match(routeSource, /findOrUpsertEmbedLead\([\s\S]*?extras: partnerExtras/);
-  assert.match(routeSource, /agentId: enrichedLead\?\.agentId \?\? null/);
+  assert.match(routeSource, /agentId: lead\.agentId \?\? null/);
+  assert.match(routeSource, /agencyAssignedToId: lead\.agencyAssignedToId \?\? null/);
+  assert.match(routeSource, /originLeadId: lead\.id/);
   assert.match(publicApplySource, /agentId: studentRec\?\.agentId \?\? null/);
 });
 

@@ -1,3 +1,5 @@
+import { getEffectivePermissionSet } from "../lib/permissions";
+import { WriteAuthorityChanged } from "../lib/writeAuthority";
 import { getCurrentSeason } from "../lib/season";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { workConversationState, assignWorkConversation } from "../lib/workPipelineInbox";
@@ -120,6 +122,7 @@ import {
 } from "../lib/inbox/botAutoReply";
 import { readApplicationIntakeState } from "../lib/inbox/applicationIntakeOrchestrator";
 import {
+  intakeReadGrants,
   executeApplicationIntakePendingActions,
   isApplicationIntakeActionsEnabled,
 } from "../lib/inbox/applicationIntakeActions";
@@ -2168,6 +2171,26 @@ router.patch(
   },
 );
 
+async function readScopedIntake(req: Request, id: number) {
+  const user = req.user!;
+  if (req.apiTokenAuth || req.headers.authorization) return null;
+  const permissions = await getEffectivePermissionSet(user);
+  if (!intakeReadGrants.every(grant => permissions.has(grant))) return null;
+  const scope = await loadStaffAssistScope(req, id).catch((error) => {
+    if (error instanceof WorkError) return null;
+    throw error;
+  });
+  if (!scope || scope.record.blocked || scope.record.archived ||
+      (scope.lead && !await isInBranchScope(user.id, user.role, scope.lead.branchId, user))) return null;
+  const [conversation] = await db.select({ metadata: conversationsTable.metadata })
+    .from(conversationsTable).where(eq(conversationsTable.id, id));
+  if (!conversation) return null;
+  const state = readApplicationIntakeState(conversation.metadata);
+  if (state && (state.leadId !== (scope.lead?.id ?? null) ||
+      state.studentId !== (scope.student?.id ?? null))) return null;
+  return { state };
+}
+
 // Persisted admissions-intake state makes the bot's next expected fact,
 // document and CRM action auditable. Mutations are disabled by default and
 // require an explicit environment feature flag.
@@ -2176,21 +2199,20 @@ router.get(
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
-    const conversationId = Number(req.params.id);
-    if (!Number.isInteger(conversationId) || conversationId < 1) {
+    res.setHeader("Cache-Control", "private, no-store");
+    const conversationId = staffAssistId(req.params.id);
+    if (!conversationId) {
       res.status(400).json({ error: "Invalid conversation id" });
       return;
     }
-    const [conversation] = await db.select({ metadata: conversationsTable.metadata })
-      .from(conversationsTable)
-      .where(eq(conversationsTable.id, conversationId));
-    if (!conversation) {
+    const intake = await readScopedIntake(req, conversationId);
+    if (!intake) {
       res.status(404).json({ error: "Conversation not found" });
       return;
     }
     res.json({
       enabled: isApplicationIntakeActionsEnabled(),
-      state: readApplicationIntakeState(conversation.metadata),
+      state: intake.state,
     });
   },
 );
@@ -2200,11 +2222,14 @@ router.post(
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
-    const conversationId = Number(req.params.id);
-    if (!Number.isInteger(conversationId) || conversationId < 1) {
+    res.setHeader("Cache-Control", "private, no-store");
+    const conversationId = staffAssistId(req.params.id);
+    if (!conversationId) {
       res.status(400).json({ error: "Invalid conversation id" });
       return;
     }
+    const intake = await readScopedIntake(req, conversationId);
+    if (!intake) { res.status(404).json({ error: "Conversation not found" }); return; }
     if (!isApplicationIntakeActionsEnabled()) {
       res.status(409).json({
         code: "AI_APPLICATION_INTAKE_ACTIONS_DISABLED",
@@ -2212,6 +2237,7 @@ router.post(
       });
       return;
     }
+    if (!intake.state) { res.status(409).json({ error: "No current intake" }); return; }
     const [latestInbound] = await db.select({ id: messagesTable.id })
       .from(messagesTable)
       .where(and(
@@ -2228,6 +2254,7 @@ router.post(
       const result = await executeApplicationIntakePendingActions({
         conversationId,
         inboundMessageId: latestInbound.id,
+        staff: { request: req, authorizedState: intake.state },
       });
       await writeAudit({
         userId: req.user!.id,
@@ -2243,10 +2270,11 @@ router.post(
       });
       res.json(result);
     } catch (error) {
-      console.error(`[INBOX] application intake execution failed for conversation #${conversationId}:`, error);
-      res.status(409).json({
-        error: error instanceof Error ? error.message : "Application intake action failed",
-      });
+      if (error instanceof WriteAuthorityChanged) {
+        res.status(403).json({ error: "Intake is no longer available" });
+        return;
+      }
+      res.status(409).json({ error: "Application intake action failed" });
     }
   },
 );

@@ -583,6 +583,40 @@ test("POST /students — creates a student with required fields (modal entry poi
 // ---------------------------------------------------------------------------
 // Cleanup
 // ---------------------------------------------------------------------------
+test("intake rechecks assignment, linked CRM identity and current write grants", async () => {
+  const { convId, contactId, msgId } = await seedUnmatchedConversation();
+  const studentId = await seedStudent();
+  const path = `/api/inbox/conversations/${convId}/application-intake`;
+  const before = process.env.AI_APPLICATION_INTAKE_ACTIONS_ENABLED;
+  const metadata = { aiApplicationIntake: {
+    version: 1, phase: "ready_for_application", leadId: null, studentId,
+    lastProcessedInboundMessageId: msgId, programCandidate: { programId: 2147483600 },
+    pendingAction: "create_application",
+  }};
+  try {
+    process.env.AI_APPLICATION_INTAKE_ACTIONS_ENABLED = "true";
+    await db.update(conversationsTable).set({ metadata }).where(eq(conversationsTable.id, convId));
+    assert.equal((await api("GET", path)).status, 404);
+    assert.equal((await api("POST", path + "/execute")).status, 404);
+    await db.update(externalContactsTable).set({ studentId }).where(eq(externalContactsTable.id, contactId));
+    assert.equal((await api("GET", path)).status, 200);
+    await db.update(usersTable).set({ permissionOverrides: { "applications.create": false } })
+      .where(eq(usersTable.id, sharedStaffUserId));
+    assert.equal((await api("POST", path + "/execute")).status, 403);
+    await db.update(usersTable).set({ permissionOverrides: {} }).where(eq(usersTable.id, sharedStaffUserId));
+    await db.update(conversationsTable).set({ assignedToId: null }).where(eq(conversationsTable.id, convId));
+    await db.update(studentsTable).set({ assignedToId: null }).where(eq(studentsTable.id, studentId));
+    assert.equal((await api("GET", path)).status, 404);
+    assert.equal((await api("POST", path + "/execute")).status, 404);
+    const [same] = await db.select().from(conversationsTable).where(eq(conversationsTable.id, convId));
+    assert.deepEqual(same.metadata, metadata);
+  } finally {
+    if (before === undefined) delete process.env.AI_APPLICATION_INTAKE_ACTIONS_ENABLED;
+    else process.env.AI_APPLICATION_INTAKE_ACTIONS_ENABLED = before;
+    await db.update(usersTable).set({ permissionOverrides: {} }).where(eq(usersTable.id, sharedStaffUserId));
+  }
+});
+
 test("cleanup", async () => {
   // Delete documents linked to test students
   for (const id of cleanupStudentIds) {
