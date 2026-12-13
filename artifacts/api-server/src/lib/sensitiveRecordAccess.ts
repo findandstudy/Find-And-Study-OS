@@ -131,7 +131,7 @@ export async function allowedContractRecipients(user: Actor, ids: number[] | und
 }
 
 /** Notifications can be read after a transfer. Reapply the current list policy at dispatch and read time. */
-export async function canReceiveContractNotice(user: Actor, event: string, id: unknown): Promise<boolean> {
+export async function canReceiveContractNotice(user: Actor, event: string, id: unknown, data: Record<string, unknown> = {}): Promise<boolean> {
   if (!isStaffRole(user.role) || typeof id !== "number" || !Number.isSafeInteger(id) || id < 1 || id > 2147483647) return false;
   const grants = await getEffectivePermissionSet(user);
   if (event === "contract.sent" || event === "contract.signed") {
@@ -151,7 +151,42 @@ export async function canReceiveContractNotice(user: Actor, event: string, id: u
   if (!company && !/^university_contract\.(expiring|expired)$/.test(event)) return false;
   if (!grants.has(company ? "company_contracts.view" : "university_contracts.view")) return false;
   const t = company ? companyContractsTable : universityContractsTable;
-  const [record] = await db.select({ id: t.id }).from(t)
-    .where(and(eq(t.id, id), isNull(t.deletedAt), managedContractScope(user, t.uploadedByUserId)));
-  return !!record;
+  const [record] = await db.select({
+    id: t.id, assigned: t.assignedUserIds, expiry: t.expiryDate,
+    universityId: company ? sql<number | null>`null` : universityContractsTable.universityId,
+  }).from(t).where(and(eq(t.id, id), isNull(t.deletedAt), managedContractScope(user, t.uploadedByUserId)));
+  if (!record) return false;
+  // Legacy notices without a date retain the original read policy. New notices
+  // for superseded or reassigned agreements must not travel with the old recipient.
+  if (data.expiryNoticeVersion === undefined && data.expiryDate === undefined) return true;
+  if (!record.expiry || record.expiry.toISOString() !== data.expiryDate ||
+      (!company && data.universityId !== record.universityId)) return false;
+  if (["super_admin", "admin", "manager"].includes(user.role)) return true;
+  if (Array.isArray(record.assigned) && record.assigned.includes(user.id)) return true;
+  if (!record.universityId) return false;
+  const [university] = await db.select({ staff: universitiesTable.assignedStaffIds }).from(universitiesTable)
+    .where(eq(universitiesTable.id, record.universityId));
+  return Array.isArray(university?.staff) && university.staff.includes(user.id);
+}
+
+export async function canReceiveAgencyExpiry(user: Actor, data: Record<string, unknown>): Promise<boolean> {
+  const id = data.agentId;
+  if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1 || id > 2147483647) return false;
+  const a = agentsTable;
+  const [agent] = await db.select({ owner: a.userId, parent: a.parentAgentId,
+    assigned: a.assignedStaffId, end: a.contractEndDate }).from(a)
+    .where(and(eq(a.id, id), eq(a.status, "active"), isNull(a.deletedAt)));
+  if (!agent?.end || agent.end.toISOString() !== data.contractEndDate) return false;
+  if (user.role === "super_admin") return true;
+  if (user.role === "agent") {
+    if (agent.parent === null) return agent.owner === user.id;
+    const [parent] = await db.select({ id: a.id }).from(a).where(and(eq(a.id, agent.parent),
+      eq(a.userId, user.id), isNull(a.deletedAt), eq(a.status, "active"), isNull(a.parentAgentId)));
+    return !!parent;
+  }
+  if (agent.assigned !== user.id || !isStaffRole(user.role) || !user.branchId ||
+      !(await getEffectivePermissionSet(user)).has("agents.view")) return false;
+  const [visible] = await db.select({ id: agentBranchesTable.agentId }).from(agentBranchesTable)
+    .where(and(eq(agentBranchesTable.agentId, id), eq(agentBranchesTable.branchId, user.branchId)));
+  return !!visible;
 }

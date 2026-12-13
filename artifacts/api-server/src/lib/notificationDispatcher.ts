@@ -11,6 +11,7 @@ import { resolveAgentFeatures } from "./agentFeatures";
 import { hasStageEmailForRecipient } from "./notifications/stageEmailAutomation";
 import { renderApprovedEmailVersion } from "./notifications/emailTemplateLibrary";
 import { notificationActionUrl, notificationPreferenceAllows, notificationResource } from "@workspace/api-zod";
+import { expiryNoticeKey, expiryRecipientCurrent } from "./contractNoticeDelivery";
 import { scopedNotificationRecipients } from "./notifications/notificationScope";
 import { notificationDeliveryReceipt, newNotificationDeliveryId, type DeliveryStatus } from "./notifications/notificationDelivery";
 import { emailDeliveryAllowed } from "./emailDeliveryPolicy";
@@ -263,9 +264,9 @@ async function getStudentTenantWhatsApp(userId: number): Promise<WhatsAppConfig 
   };
 }
 
-async function emailOutcome(sent:boolean,operationId:string,userId:number):Promise<DeliveryStatus>{
+async function emailOutcome(sent:boolean,queueKey:string):Promise<DeliveryStatus>{
   if(sent)return "sent";
-  const {rows:[row]}=await pool.query("SELECT status FROM email_queue WHERE idempotency_key=$1",["notification:"+operationId+":"+userId]);
+  const {rows:[row]}=await pool.query("SELECT status FROM email_queue WHERE idempotency_key=$1",[queueKey]);
   return row?.status==="pending"?"queued":row?.status==="failed"?"failed":row?.status==="sent"?"sent":"unknown";
 }
 
@@ -397,6 +398,7 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
 
           for (const user of users) {
             if (!user.email) continue;
+            const queueKey = expiryNoticeKey(ctx, user.id) ?? `notification:${operationId}:${user.id}`;
             if (!notificationPreferenceAllows(ctx.event,user.preferences,"email")) {await receipt(user.id,"email","blocked",undefined,"PREFERENCE_DISABLED");continue;}
             try {
               if (!await allowGeneralStageDelivery(ctx, user, "email")) {await receipt(user.id,"email","blocked",undefined,"RECIPIENT_POLICY");continue;}
@@ -410,8 +412,8 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
                 if (!approved || !template.emailSenderAccountId || !template.emailSenderRevision) {await receipt(user.id,"email","blocked",undefined,"TEMPLATE_UNAVAILABLE");continue;}
                 await receipt(user.id,"email","attempting");
                 const sent = await sendEmail(user.email, approved, { senderAccountId: template.emailSenderAccountId,
-                  senderRevision: template.emailSenderRevision, templateVersionId: template.emailTemplateVersionId, idempotencyKey:`notification:${operationId}:${user.id}` });
-                await receipt(user.id,"email",await emailOutcome(sent,operationId,user.id));
+                  senderRevision: template.emailSenderRevision, templateVersionId: template.emailTemplateVersionId, idempotencyKey:queueKey });
+                await receipt(user.id,"email",await emailOutcome(sent,queueKey));
                 continue;
               }
               let emailContent = ctx.emailOverride;
@@ -433,9 +435,9 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
               }
               const tenantSmtp = user.role === "student" ? await getStudentTenantSmtp(user.id) : null;
               await receipt(user.id,"email","attempting");
-              const sent = tenantSmtp ? await sendTenantEmail(tenantSmtp, user.email, emailContent) : await sendEmail(user.email, emailContent, {idempotencyKey:`notification:${operationId}:${user.id}`});
+              const sent = tenantSmtp ? await sendTenantEmail(tenantSmtp, user.email, emailContent) : await sendEmail(user.email, emailContent, {idempotencyKey:queueKey});
               // false may mean queued or ambiguous; never report false as sent.
-              await receipt(user.id,"email",await emailOutcome(sent,operationId,user.id));
+              await receipt(user.id,"email",await emailOutcome(sent,queueKey));
             } catch (err) {
               await receipt(user.id,"email","unknown",undefined,"DELIVERY_EXCEPTION");
               if (effects?.durable) throw err;
@@ -486,6 +488,11 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
                 const text = stripHtml(rawBody) || ctx.title;
                 if (effects?.durable && !await effects.durable.claimExternal(user.id,"whatsapp")) continue;
                 await receipt(user.id,"whatsapp","attempting");
+                if (expiryNoticeKey(ctx, user.id) &&
+                    !await expiryRecipientCurrent(ctx, user.id, "whatsapp", user.phoneE164!)) {
+                  await receipt(user.id,"whatsapp","blocked",undefined,"RECIPIENT_POLICY");
+                  continue;
+                }
                 const result = await sendWhatsAppText({
                   config,
                   toPhoneE164: user.phoneE164!,

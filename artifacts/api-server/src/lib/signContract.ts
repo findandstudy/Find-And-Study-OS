@@ -1,5 +1,5 @@
 import { db, contractTemplatesTable, signingSessionsTable, signedContractsTable, agentsTable, auditLogsTable } from "@workspace/db";
-import { and, eq, isNull, desc } from "drizzle-orm";
+import { and, eq, isNull, desc, sql } from "drizzle-orm";
 import { prepareFrozenContractPdf, preflightUnsignedContractPdf, signingSnapshotIdentity } from "./contractSigningPreflight";
 import { buildSignedPdf } from "./contractPdf";
 import { ObjectStorageService } from "./objectStorage";
@@ -119,6 +119,8 @@ export async function finalizeSign(opts: {
       await db.update(signingSessionsTable).set({ status: "expired" }).where(and(
         eq(signingSessionsTable.id, session.id), eq(signingSessionsTable.status, session.status),
         eq(signingSessionsTable.tokenHash, session.tokenHash),
+        isNull(signingSessionsTable.revokedAt), isNull(signingSessionsTable.signedAt),
+        sql`${signingSessionsTable.expiresAt} <= clock_timestamp()`,
       ));
     } catch {}
     return { ok: false, status: 410, error: "Session expired" };
@@ -440,7 +442,8 @@ export async function ensureSignedContractPdf(
       const endDate = new Date(startDate);
       endDate.setFullYear(endDate.getFullYear() + 1);
       await db.update(agentsTable)
-        .set({ contractUrl: objectKeyToStorageUrl(finalPdfObjectKey), contractStartDate: startDate, contractEndDate: endDate })
+        .set({ contractUrl: objectKeyToStorageUrl(finalPdfObjectKey), contractStartDate: startDate, contractEndDate: endDate,
+          contractLastNotified: sql`CASE WHEN ${agentsTable.contractEndDate} IS DISTINCT FROM ${endDate.toISOString()}::timestamptz THEN NULL ELSE ${agentsTable.contractLastNotified} END` })
         .where(and(eq(agentsTable.id, row.agentId), newestAgentArtifact(row.id, finalPdfObjectKey)));
     }
 

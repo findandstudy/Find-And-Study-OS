@@ -28,6 +28,10 @@ async function currentArtifact(key: string, recipient: string) {
 
 /** Preflight before transport setup. Non-contract messages have their own policies. */
 export async function contractQueueRolloutAllowed(key: string | null, recipient: string): Promise<boolean> {
+  if (key?.startsWith("expiry:")) {
+    try { return await (await import("./contractNoticeDelivery")).expiryMailCurrent(key, recipient); }
+    catch { return false; }
+  }
   if (!key?.startsWith("signed-contract:")) return true;
   try { return !!await currentArtifact(key, recipient); } catch { return false; }
 }
@@ -37,6 +41,7 @@ export async function contractQueueRolloutAllowed(key: string | null, recipient:
 export async function contractQueuePayloadAllowed(
   key: string | null, recipient: string, attachments: EmailAttachment[] | undefined,
 ): Promise<boolean> {
+  if (key?.startsWith("expiry:")) return !attachments?.length && contractQueueRolloutAllowed(key, recipient);
   if (!key?.startsWith("signed-contract:")) return true;
   try {
     if (attachments?.length !== 1 || attachments[0].contentType !== "application/pdf") return false;

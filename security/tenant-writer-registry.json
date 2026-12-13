@@ -135,18 +135,22 @@
     {
       "path": "artifacts/api-server/src/lib/companyContractChecker.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Finance & Contracts",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Company expiry marks require the scanned PostgreSQL row version, the same deadline, an active record and an unclaimed exact threshold. Delivery and reads recheck current assignment, grants, branch and expiry. test-critical-writes-postgres covers stale data, competing marks and revoked mail. No external pilot.",
+      "reviewSha256": "46e2548f01bb2244e2929b7c74644433cbf014824f0fe435a831494ae7ea9748"
     },
     {
       "path": "artifacts/api-server/src/lib/contractChecker.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Finance & Contracts",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Expiry restriction locks the matching provisional identity, application, agency and unsigned session and revokes access in the audited transaction. Reminder claims and retries recheck deadlines and recipients. Agent notices are limited to the current agency and authorised staff. test-critical-writes-postgres covers concurrent claims, renewal, signing, upgrade, expiry and stale owners. No external pilot.",
+      "reviewSha256": "871968df42253721aafbf44da092b552e2ba7ed8ee71d710c2998eb27ae26673"
     },
     {
       "path": "artifacts/api-server/src/lib/contractDeliveryStatus.ts",
@@ -164,8 +168,8 @@
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Read-only mail authorization now binds queue key, current signed session, template, agency, subject, mailbox and exact stored PDF at provider handoff, including legacy rollout. test-critical-writes-postgres and test-email-queue-delivery exercise revocation and changed artifacts. No external pilot.",
-      "reviewSha256": "9f2dcdd40cc77e50eca0eaca7ca61809e104e2df2d1a5eb61cdc5eedecfbdadb"
+      "note": "Read-only mail authorization now binds queue key, current signed session, template, agency, subject, mailbox and exact stored PDF at provider handoff, including legacy rollout. test-critical-writes-postgres and test-email-queue-delivery exercise revocation and changed artifacts. Expiry notice retries require a current account, matching mailbox and still applicable contract. No external pilot.",
+      "reviewSha256": "45e59f2be0779ef82f93aac344cda89bf0822717a599d9a0ad795b239491b3f4"
     },
     {
       "path": "artifacts/api-server/src/lib/crmExcelExport.ts",
@@ -1112,10 +1116,12 @@
     {
       "path": "artifacts/api-server/src/lib/signContract.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Finance & Contracts",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Finalization rechecks the reviewed session and public/agent authority under lock with the audit. PDF writes are tied to the current signed session and use conditional updates. Repair reauthorizes the operator in its audited transaction. test-contract-signing-preflight, test-contract-signing-scope, test-critical-writes-postgres and test-object-authz-signed-contract cover signing and recovery. No external pilot.",
+      "reviewSha256": "255bef6a6e84781e5eace11ee3a35067ccc6668e993e91fa2befdd383c2278f4"
     },
     {
       "path": "artifacts/api-server/src/lib/signedContractDelivery.ts",
@@ -1258,10 +1264,12 @@
     {
       "path": "artifacts/api-server/src/lib/universityContractChecker.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Finance & Contracts",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "University expiry marks require the scanned PostgreSQL row version, same deadline and unclaimed threshold on an undeleted record. Recheck university, expiry, assignment, branch and grant for notices. test-critical-writes-postgres covers reassignment, deletion and current claims. No external pilot.",
+      "reviewSha256": "82926b18206b6a4d4851ab02fd6b25e3f069e4c164a4eb5d5abb9105cf06f618"
     },
     {
       "path": "artifacts/api-server/src/lib/uploadGrant.ts",

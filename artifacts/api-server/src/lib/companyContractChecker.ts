@@ -1,5 +1,5 @@
 import { db, companyContractsTable, usersTable, settingsTable } from "@workspace/db";
-import { and, eq, isNotNull, isNull, inArray } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, inArray, sql } from "drizzle-orm";
 import { dispatchNotification } from "./notificationDispatcher";
 import { formatDate } from "@workspace/i18n";
 import { getAppBaseUrl } from "./email";
@@ -17,20 +17,13 @@ function daysBetween(future: Date, now: Date): number {
   return Math.ceil((future.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
 }
 
-// Recipients per contract:
-//   * Active admin-level users (super_admin, admin, manager) — they
-//     always receive every expiry notification.
-//   * Active users explicitly assigned to this contract via
-//     `assigned_user_ids`.
-// Unlike university contracts there is no "company" master entity, so there is
-// no per-company assignedStaffIds source — recipients are admins ∪ the
-// contract's own assignedUserIds.
+// Candidates only. The dispatcher checks current role, grant, branch and assignment.
 const ADMIN_ROLES = ["super_admin", "admin", "manager"];
 
 async function getAdminRecipients(): Promise<number[]> {
   const users = await db.select({ id: usersTable.id })
     .from(usersTable)
-    .where(and(inArray(usersTable.role, ADMIN_ROLES), eq(usersTable.isActive, true)));
+    .where(and(inArray(usersTable.role, ADMIN_ROLES), eq(usersTable.isActive, true), isNull(usersTable.deletedAt)));
   return users.map(u => u.id);
 }
 
@@ -42,7 +35,7 @@ async function resolveRecipients(
   if (extra.length === 0) return [...adminIds];
   const activeExtras = await db.select({ id: usersTable.id })
     .from(usersTable)
-    .where(and(inArray(usersTable.id, extra), eq(usersTable.isActive, true)));
+    .where(and(inArray(usersTable.id, extra), eq(usersTable.isActive, true), isNull(usersTable.deletedAt)));
   return Array.from(new Set([...adminIds, ...activeExtras.map(u => u.id)]));
 }
 
@@ -67,10 +60,31 @@ function buildEmail(subject: string, body: string, actionUrl: string): { subject
   return { subject, html, text: body };
 }
 
+// xmin is only a short-lived compare-and-set token for this sweep. Reading it
+// as text preserves changes within the same millisecond, including reassignments.
+export async function claimCompanyExpiryNotice(
+  row: { id: number; revision: string; expiryDate: Date | null },
+  field: typeof THRESHOLDS[number]["field"] | "expiryNoticeSentAt",
+  now: Date,
+) {
+  if (!row.expiryDate) return false;
+  const days = daysBetween(row.expiryDate, now);
+  if (field === "expiryNoticeSentAt" ? days > 0 :
+      !THRESHOLDS.some(item => item.field === field && item.days === days)) return false;
+  const t = companyContractsTable;
+  const [claim] = await db.update(t).set({ [field]: now }).where(and(
+    eq(t.id, row.id), isNull(t.deletedAt), isNull(t[field]),
+    sql`xmin::text = ${row.revision}`,
+    sql`date_trunc('milliseconds', ${t.expiryDate}) = ${row.expiryDate.toISOString()}::timestamptz`,
+  )).returning({ id: t.id });
+  return !!claim;
+}
+
 export async function checkCompanyContractExpiries(): Promise<void> {
   try {
     const rows = await db.select({
       id: companyContractsTable.id,
+      revision: sql<string>`${companyContractsTable}.xmin::text`,
       companyName: companyContractsTable.companyName,
       country: companyContractsTable.country,
       year: companyContractsTable.year,
@@ -113,11 +127,7 @@ export async function checkCompanyContractExpiries(): Promise<void> {
 
       if (daysLeft <= 0) {
         if (row.expiryNoticeSentAt) continue;
-        const claimed = await db.update(companyContractsTable)
-          .set({ expiryNoticeSentAt: now })
-          .where(and(eq(companyContractsTable.id, row.id), isNull(companyContractsTable.expiryNoticeSentAt)))
-          .returning({ id: companyContractsTable.id });
-        if (claimed.length === 0) continue;
+        if (!await claimCompanyExpiryNotice(row, "expiryNoticeSentAt", now)) continue;
 
         const recipientIds = await resolveRecipients(adminIds, row.assignedUserIds as number[] | null);
         if (recipientIds.length === 0) continue;
@@ -131,11 +141,10 @@ export async function checkCompanyContractExpiries(): Promise<void> {
           actionUrl,
           icon: "AlertOctagon",
           recipientUserIds: recipientIds,
-          data: { contractId: row.id, companyName, expiryDate: expiry.toISOString() },
+          data: { contractId: row.id, expiryNoticeVersion: 1, companyName, expiryDate: expiry.toISOString() },
           templateVars: { companyName, country: countryLabel, expiryDate: expiryStr },
           emailOverride: buildEmail(subject, body, actionUrl),
         });
-        console.log(`[COMPANY-CONTRACT] Expiry notice sent for contract ${row.id} (${companyName}) → ${recipientIds.length} recipients`);
         continue;
       }
 
@@ -147,11 +156,7 @@ export async function checkCompanyContractExpiries(): Promise<void> {
       if (!matched) continue;
       if (row[matched.field]) continue;
 
-      const claimed = await db.update(companyContractsTable)
-        .set({ [matched.field]: now })
-        .where(and(eq(companyContractsTable.id, row.id), isNull(companyContractsTable[matched.field])))
-        .returning({ id: companyContractsTable.id });
-      if (claimed.length === 0) continue;
+      if (!await claimCompanyExpiryNotice(row, matched.field, now)) continue;
 
       const recipientIds = await resolveRecipients(adminIds, row.assignedUserIds as number[] | null);
       if (recipientIds.length === 0) continue;
@@ -165,14 +170,13 @@ export async function checkCompanyContractExpiries(): Promise<void> {
         actionUrl,
         icon: "AlertTriangle",
         recipientUserIds: recipientIds,
-        data: { contractId: row.id, companyName, expiryDate: expiry.toISOString(), daysLeft, threshold: matched.days },
+        data: { contractId: row.id, expiryNoticeVersion: 1, companyName, expiryDate: expiry.toISOString(), daysLeft, threshold: matched.days },
         templateVars: { companyName, country: countryLabel, expiryDate: expiryStr, daysLeft: String(daysLeft), threshold: String(matched.days) },
         emailOverride: buildEmail(subject, body, actionUrl),
       });
-      console.log(`[COMPANY-CONTRACT] Notified ${recipientIds.length} for contract ${row.id} (${companyName}) — exactly ${daysLeft}d (threshold ${matched.days})`);
     }
-  } catch (err) {
-    console.error("[COMPANY-CONTRACT] Check error:", err);
+  } catch {
+    console.error("[COMPANY-CONTRACT] Check failed");
   }
 }
 

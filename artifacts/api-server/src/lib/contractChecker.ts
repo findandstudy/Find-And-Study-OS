@@ -1,5 +1,6 @@
 import {
   agentApplicationsTable,
+  auditLogsTable,
   agentsTable,
   db,
   settingsTable,
@@ -7,6 +8,7 @@ import {
   usersTable,
 } from "@workspace/db";
 import { and, eq, isNotNull, isNull, inArray, lt, or, sql } from "drizzle-orm";
+import { revokeAccountAccess } from "./replitAuth";
 import { dispatchNotification } from "./notificationDispatcher";
 import { formatDate } from "@workspace/i18n";
 import { buildAgencyContractReminderEmail, getAppBaseUrl, sendEmail } from "./email";
@@ -38,97 +40,128 @@ export function selectAgentApplicationReminderThreshold(
   return threshold;
 }
 
+// A scheduled job has no staff authority. Its only authority is a current,
+// still-pending application with this exact provisional principal and session.
+function pendingAgreements(tx: Pick<typeof db, "select">, action: "remind" | "restrict", id?: number) {
+  const app = agentApplicationsTable, agency = agentsTable, user = usersTable, session = signingSessionsTable;
+  return tx.select({
+    id: app.id, agencyId: agency.id, userId: user.id, sessionId: session.id, email: app.email,
+    referenceCode: app.referenceCode, firstName: app.firstName, contractDeadlineAt: app.contractDeadlineAt,
+    lastContractReminderAt: app.lastContractReminderAt, revision: sql<string>`${app}.xmin::text`,
+  }).from(app)
+    .innerJoin(agency, eq(agency.id, app.provisionalAgentId))
+    .innerJoin(user, eq(user.id, app.provisionalUserId))
+    .innerJoin(session, eq(session.id, app.signingSessionId))
+    .where(and(
+      id === undefined ? undefined : eq(app.id, id),
+      eq(app.status, "awaiting_signature"), eq(app.portalAccessStatus, "contract_pending"),
+      isNull(app.signedContractId), isNotNull(app.emailVerifiedAt),
+      eq(agency.userId, user.id), isNull(agency.deletedAt), isNull(agency.parentAgentId),
+      eq(agency.status, "provisional"), eq(agency.accessTier, "provisional"),
+      eq(user.role, "agent"), isNull(user.deletedAt), eq(user.isActive, true),
+      eq(user.email, app.email), eq(session.signerEmail, app.email),
+      eq(session.agentId, agency.id), eq(session.templateId, app.contractTemplateId),
+      eq(session.subjectType, "agent_application"), eq(session.subjectId, app.id),
+      eq(session.isPrimaryOnboarding, true), isNull(session.revokedAt), isNull(session.signedAt),
+      eq(session.expiresAt, app.contractDeadlineAt),
+      action === "restrict"
+        ? and(inArray(session.status, ["review_pending", "verified", "intake_pending", "expired"]),
+            sql`${app.contractDeadlineAt} <= clock_timestamp()`)
+        : and(inArray(session.status, ["review_pending", "verified", "intake_pending"]),
+            sql`${app.contractDeadlineAt} > clock_timestamp()`),
+    ));
+}
+
+export async function claimAgencyReminder(id: number) {
+  return db.transaction(async tx => {
+    const [application] = await pendingAgreements(tx, "remind", id).for("update");
+    if (!application?.contractDeadlineAt) return null;
+    const now = new Date();
+    const threshold = selectAgentApplicationReminderThreshold(application.contractDeadlineAt, application.lastContractReminderAt, now);
+    if (!threshold) return null;
+    const [claimed] = await tx.update(agentApplicationsTable)
+      .set({ lastContractReminderAt: now, updatedAt: now })
+      .where(and(eq(agentApplicationsTable.id, id), sql`xmin::text = ${application.revision}`))
+      .returning({ revision: sql<string>`xmin::text` });
+    return claimed && { ...application, threshold, now, revision: claimed.revision };
+  });
+}
+
+export async function currentAgencyReminder(claim: NonNullable<Awaited<ReturnType<typeof claimAgencyReminder>>>) {
+  const [fresh] = await pendingAgreements(db, "remind", claim.id);
+  return !!fresh && fresh.revision === claim.revision && fresh.sessionId === claim.sessionId &&
+    fresh.agencyId === claim.agencyId && fresh.userId === claim.userId && fresh.email === claim.email;
+}
+
+export async function pendingAgencyMail(id: number, userId: number, sessionId: number,
+  at: number, threshold: number, address: string) {
+  const [fresh] = await pendingAgreements(db, "remind", id);
+  return !!fresh?.contractDeadlineAt && fresh.userId === userId && fresh.sessionId === sessionId &&
+    fresh.email === address && fresh.lastContractReminderAt?.getTime() === at &&
+    selectAgentApplicationReminderThreshold(fresh.contractDeadlineAt, null, new Date()) === threshold;
+}
+
 export async function checkAgentApplicationContractReminders(): Promise<void> {
   try {
-    if (process.env.ALLOW_LIVE_INTEGRATIONS !== "true") return;
-    const now = new Date();
-    const applications = await db.select({
-      id: agentApplicationsTable.id,
-      referenceCode: agentApplicationsTable.referenceCode,
-      firstName: agentApplicationsTable.firstName,
-      email: agentApplicationsTable.email,
-      contractDeadlineAt: agentApplicationsTable.contractDeadlineAt,
-      lastContractReminderAt: agentApplicationsTable.lastContractReminderAt,
-    }).from(agentApplicationsTable).where(and(
-      eq(agentApplicationsTable.status, "awaiting_signature"),
-      eq(agentApplicationsTable.portalAccessStatus, "contract_pending"),
-      isNotNull(agentApplicationsTable.contractDeadlineAt),
-      isNull(agentApplicationsTable.signedContractId),
-    ));
-
-    for (const application of applications) {
-      if (!application.contractDeadlineAt) continue;
-      const threshold = selectAgentApplicationReminderThreshold(application.contractDeadlineAt, application.lastContractReminderAt, now);
-      if (!threshold) continue;
-      const windowStart = new Date(application.contractDeadlineAt.getTime() - threshold * 24 * 60 * 60 * 1000);
-      const [claimed] = await db.update(agentApplicationsTable).set({
-        lastContractReminderAt: now,
-        updatedAt: now,
-      }).where(and(
-        eq(agentApplicationsTable.id, application.id),
-        eq(agentApplicationsTable.status, "awaiting_signature"),
-        isNull(agentApplicationsTable.signedContractId),
-        or(isNull(agentApplicationsTable.lastContractReminderAt), lt(agentApplicationsTable.lastContractReminderAt, windowStart))!,
-      )).returning({ id: agentApplicationsTable.id });
-      if (!claimed) continue;
-
+    if (process.env.ALLOW_LIVE_INTEGRATIONS !== "true" || process.env.EMAIL_DELIVERY_DISABLED === "true") return;
+    for (const candidate of await pendingAgreements(db, "remind")) {
+      if (!candidate.contractDeadlineAt ||
+          !selectAgentApplicationReminderThreshold(candidate.contractDeadlineAt, candidate.lastContractReminderAt, new Date())) continue;
+      const application = await claimAgencyReminder(candidate.id);
+      if (!application?.contractDeadlineAt) continue;
       const content = await buildAgencyContractReminderEmail({
         firstName: application.firstName,
         referenceCode: application.referenceCode,
         signUrl: `${getAppBaseUrl()}/agent/my-contract`,
         expiresAt: application.contractDeadlineAt,
-        daysLeft: daysBetween(application.contractDeadlineAt, now),
+        daysLeft: daysBetween(application.contractDeadlineAt, application.now),
       });
-      const sent = await sendEmail(application.email, content);
+      if (!await currentAgencyReminder(application)) continue;
+      const idempotencyKey = ["expiry", "application", application.id, application.userId,
+        application.sessionId, application.now.getTime(), application.threshold].join(":");
+      const sent = await sendEmail(application.email, content, { idempotencyKey });
       if (!sent) {
-        await db.update(agentApplicationsTable).set({ lastContractReminderAt: application.lastContractReminderAt, updatedAt: now })
-          .where(eq(agentApplicationsTable.id, application.id));
-        console.error(`[AGENCY-APPLICATION] Contract reminder delivery failed for application ${application.id}`);
-        continue;
+        // A pending/ambiguous message still owns the claim. Never queue another
+        // copy or overwrite a later claim when the transport result is unknown.
+        const queued = await db.execute(sql`select 1 from email_queue where idempotency_key = ${idempotencyKey}`);
+        if (queued.rows.length) continue;
+        await db.update(agentApplicationsTable).set({ lastContractReminderAt: application.lastContractReminderAt })
+          .where(and(eq(agentApplicationsTable.id, application.id), sql`xmin::text = ${application.revision}`));
+        console.error("[AGENCY-APPLICATION] Contract reminder delivery failed");
       }
-      console.log(`[AGENCY-APPLICATION] Sent contract reminder for application ${application.id} (${threshold}d milestone)`);
     }
-  } catch (err) {
-    console.error("[AGENCY-APPLICATION] Contract reminder check error:", err);
+  } catch {
+    console.error("[AGENCY-APPLICATION] Contract reminder check failed");
   }
 }
 
 export async function restrictExpiredAgentApplications(): Promise<void> {
-  try {
-    const now = new Date();
-    const expired = await db.select({
-      id: agentApplicationsTable.id,
-      provisionalAgentId: agentApplicationsTable.provisionalAgentId,
-    }).from(agentApplicationsTable).where(and(
-      eq(agentApplicationsTable.status, "awaiting_signature"),
-      isNotNull(agentApplicationsTable.contractDeadlineAt),
-      lt(agentApplicationsTable.contractDeadlineAt, now),
-      isNull(agentApplicationsTable.signedContractId),
-    ));
-    let restricted = 0;
-    for (const application of expired) {
-      await db.transaction(async (tx) => {
-        const [claimed] = await tx.update(agentApplicationsTable).set({
-          portalAccessStatus: "restricted",
-          accessRestrictedAt: now,
-          accessRestrictionReason: "contract_expired",
-          updatedAt: now,
-        }).where(and(
-          eq(agentApplicationsTable.id, application.id),
-          eq(agentApplicationsTable.status, "awaiting_signature"),
-          isNull(agentApplicationsTable.signedContractId),
-        )).returning({ id: agentApplicationsTable.id });
-        if (!claimed) return;
-        restricted++;
-        if (application.provisionalAgentId) {
-          await tx.update(agentsTable).set({ accessTier: "restricted", status: "provisional", updatedAt: now })
-            .where(eq(agentsTable.id, application.provisionalAgentId));
-        }
+  const app = agentApplicationsTable;
+  const candidates = await db.select({ id: app.id }).from(app).where(and(
+    eq(app.status, "awaiting_signature"), eq(app.portalAccessStatus, "contract_pending"),
+    lt(app.contractDeadlineAt, new Date()), isNull(app.signedContractId),
+  )).catch(() => { console.error("[AGENCY-APPLICATION] Expiry scan failed"); return []; });
+  for (const { id } of candidates) {
+    try {
+      await db.transaction(async tx => {
+        const [current] = await pendingAgreements(tx, "restrict", id).for("update");
+        if (!current) return;
+        const now = new Date();
+        await tx.update(app).set({
+          portalAccessStatus: "restricted", accessRestrictedAt: now,
+          accessRestrictionReason: "contract_expired", updatedAt: now,
+        }).where(eq(app.id, id));
+        await tx.update(agentsTable).set({ accessTier: "restricted", updatedAt: now })
+          .where(eq(agentsTable.id, current.agencyId));
+        await revokeAccountAccess(tx, current.userId);
+        await tx.insert(auditLogsTable).values({
+          action: "agent.contract_expired", resource: "agent_application", resourceId: id,
+          changes: JSON.stringify({ agentId: current.agencyId, signingSessionId: current.sessionId }),
+        });
       });
+    } catch {
+      console.error("[AGENCY-APPLICATION] Expiry restriction rolled back");
     }
-    if (restricted > 0) console.log(`[AGENCY-APPLICATION] Restricted ${restricted} expired provisional application(s)`);
-  } catch (err) {
-    console.error("[AGENCY-APPLICATION] Expiry restriction error:", err);
   }
 }
 
@@ -141,6 +174,7 @@ export async function checkContractExpiries(): Promise<void> {
 
     const agents = await db.select({
       id: agentsTable.id,
+      revision: sql<string>`xmin::text`,
       userId: agentsTable.userId,
       parentAgentId: agentsTable.parentAgentId,
       firstName: agentsTable.firstName,
@@ -162,7 +196,7 @@ export async function checkContractExpiries(): Promise<void> {
     // Cache super_admin recipient IDs once per run (active only).
     const supers = await db.select({ id: usersTable.id })
       .from(usersTable)
-      .where(and(eq(usersTable.role, "super_admin"), eq(usersTable.isActive, true)));
+      .where(and(eq(usersTable.role, "super_admin"), isNull(usersTable.deletedAt), eq(usersTable.isActive, true)));
     const superIds = supers.map(s => s.id);
 
     const now = new Date();
@@ -195,7 +229,8 @@ export async function checkContractExpiries(): Promise<void> {
       const claimRows = await db.execute(sql`
         UPDATE agents
         SET contract_last_notified = ${updated}
-        WHERE id = ${agent.id}
+        WHERE id = ${agent.id} AND xmin::text = ${agent.revision}
+          AND deleted_at IS NULL AND status = 'active' AND contract_end_date > clock_timestamp()
           AND (
             contract_last_notified IS NULL
             OR (
@@ -222,7 +257,7 @@ export async function checkContractExpiries(): Promise<void> {
       // sub-agents this is the parent agent's user.
       if (agent.parentAgentId) {
         const [parent] = await db.select({ userId: agentsTable.userId })
-          .from(agentsTable).where(eq(agentsTable.id, agent.parentAgentId));
+          .from(agentsTable).where(and(eq(agentsTable.id, agent.parentAgentId), isNull(agentsTable.deletedAt), eq(agentsTable.status,"active")));
         if (parent?.userId) recipientUserIds.add(parent.userId);
       } else if (agent.userId) {
         recipientUserIds.add(agent.userId);
@@ -236,7 +271,7 @@ export async function checkContractExpiries(): Promise<void> {
         .from(usersTable)
         .where(and(
           inArray(usersTable.id, Array.from(recipientUserIds)),
-          eq(usersTable.isActive, true),
+          eq(usersTable.isActive, true), isNull(usersTable.deletedAt),
         ));
       const activeIds = activeRecipients.map(u => u.id);
       if (activeIds.length === 0) continue;
@@ -269,10 +304,9 @@ export async function checkContractExpiries(): Promise<void> {
         },
       });
 
-      console.log(`[CONTRACT] Notified ${activeIds.length} recipient(s) for agent ${agentName} — ${daysLeft}d left, threshold ${matched}`);
     }
-  } catch (err) {
-    console.error("[CONTRACT] Expiry check error:", err);
+  } catch {
+    console.error("[CONTRACT] Expiry check failed");
   }
 }
 
@@ -286,18 +320,19 @@ export async function sweepExpiredSigningSessions(): Promise<void> {
     const updated = await db.update(signingSessionsTable)
       .set({ status: "expired" })
       .where(and(
-        lt(signingSessionsTable.expiresAt, now),
+        lt(signingSessionsTable.expiresAt, now), isNull(signingSessionsTable.signedAt), isNull(signingSessionsTable.revokedAt),
         or(
           eq(signingSessionsTable.status, "intake_pending"),
           eq(signingSessionsTable.status, "review_pending"),
+          eq(signingSessionsTable.status, "verified"),
         )!,
       ))
       .returning({ id: signingSessionsTable.id });
     if (updated.length > 0) {
       console.log(`[CONTRACT] Swept ${updated.length} expired signing session(s)`);
     }
-  } catch (err) {
-    console.error("[CONTRACT] Sweep error:", err);
+  } catch {
+    console.error("[CONTRACT] Sweep failed");
   }
 }
 

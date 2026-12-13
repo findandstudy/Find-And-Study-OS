@@ -4,7 +4,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { notificationResource } from "@workspace/api-zod";
 import { isInBranchScope } from "../branchScope";
 import { getEffectivePermissionSet } from "../permissions";
-import { canReceiveContractNotice } from "../sensitiveRecordAccess";
+import { canReceiveAgencyExpiry, canReceiveContractNotice } from "../sensitiveRecordAccess";
 import { STAFF_ROLES } from "../roles";
 import { workPipelineTenant } from "../workPipelines";
 
@@ -18,7 +18,7 @@ type Viewer = Pick<
   typeof usersTable.$inferSelect,
   "id" | "role" | "branchId" | "managingAgentId" | "notificationPreferences"
 >;
-const contractEvent = (event: string) => /^(contract|company_contract|university_contract)\./.test(event);
+const contractEvent = (event: string) => event === "agent.contract_expiring" || /^(contract|company_contract|university_contract)\./.test(event);
 const dataOf = (row: NoticeScopeInput) =>
   row.data && typeof row.data === "object" && !Array.isArray(row.data)
     ? (row.data as Record<string, unknown>)
@@ -42,7 +42,8 @@ export async function notificationScope(
     return async user => {
       if (rule?.recipient_type === "role" && (!Array.isArray(rule.recipient_roles)
           || !rule.recipient_roles.includes(user.role))) return false;
-      return canReceiveContractNotice(user, event, id);
+      if (event === "agent.contract_expiring") return canReceiveAgencyExpiry(user, data);
+      return canReceiveContractNotice(user, event, id, data);
     };
   }
   if (event.startsWith("task.")) {
