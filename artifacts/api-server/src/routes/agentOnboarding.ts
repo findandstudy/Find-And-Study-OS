@@ -1,3 +1,4 @@
+import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import express, { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { getRateLimitIp, getClientIp } from "../lib/clientIp";
@@ -18,7 +19,7 @@ import { RateLimiterPostgres } from "rate-limiter-flexible";
 import { pool } from "@workspace/db";
 import bcrypt from "bcryptjs";
 import { validatePassword } from "../lib/passwordPolicy";
-import { createSession, deleteSessionsForUser, getSessionId, SESSION_COOKIE, SESSION_TTL, type SessionData, type SessionUser } from "../lib/replitAuth";
+import { createSession, revokeAccountAccess, getSessionId, SESSION_COOKIE, SESSION_TTL, type SessionData, type SessionUser } from "../lib/replitAuth";
 import { isTrustedOrigin } from "../lib/requestOrigin";
 import { getSessionCookieOptions } from "../lib/cookieOptions";
 
@@ -491,14 +492,18 @@ router.post("/agents/me/set-password", requireAuth, async (req: Request, res: Re
     return;
   }
   const hash = await bcrypt.hash(pwd.value, 10);
-  await db.update(usersTable).set({ passwordHash: hash, isActive: true, passwordResetToken: null, passwordResetExpires: null }).where(eq(usersTable.id, user.id));
-  // Setting a password is a credential change: revoke every other session for
-  // this user so a previously-stolen cookie cannot survive it. Keep the
-  // caller's current session so the agent stays logged in to finish onboarding.
-  await deleteSessionsForUser(user.id, getSessionId(req));
-  await writeAudit({
-    userId: user.id, action: "auth.set_password", resource: "user", resourceId: user.id,
-    changes: { via: "agent_onboarding" }, ipAddress: req.ip,
+  await db.transaction(async tx => {
+    const [current] = await tx.select().from(usersTable).where(eq(usersTable.id, user.id)).for("update");
+    if (!current || !current.emailVerified || current.email !== user.email || current.passwordHash ||
+        current.deletedAt || !current.isActive) throw new WriteAuthorityChanged();
+    await lockWriteActor(tx, req, []);
+    await tx.update(usersTable).set({ passwordHash: hash, passwordResetToken: null, passwordResetExpires: null })
+      .where(eq(usersTable.id, current.id));
+    await revokeAccountAccess(tx, current.id, getSessionId(req));
+    await writeAuditObjectInTransaction(tx, {
+      userId: current.id, action: "auth.set_password", resource: "user", resourceId: current.id,
+      changes: { via: "agent_onboarding" }, ipAddress: req.ip,
+    });
   });
   res.json({ success: true });
 });
@@ -1033,6 +1038,7 @@ router.post("/contracts/agent/:agentId/resend-onboarding", requireAuth, requireR
   res.status(201).json({ data: { sessionId: session.id, expiresAt, emailSent, signUrlIfNeeded: `${baseUrl}/sign/${rawToken}` } });
 });
 
+router.use(handleWriteAuthorityError);
 export default router;
 
 // ————————————————————————————————————————————————————————————————————————————

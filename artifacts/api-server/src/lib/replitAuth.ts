@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { type Request, type Response } from "express";
-import { db, sessionsTable, usersTable } from "@workspace/db";
-import { eq, asc, and, sql } from "drizzle-orm";
+import { db, sessionsTable, usersTable, apiTokensTable, adminMfaChallengesTable } from "@workspace/db";
+import { eq, asc, and, sql, isNull } from "drizzle-orm";
 import { getClearCookieOptions } from "./cookieOptions";
 import {
   getBoundedSessionExpiry,
@@ -251,6 +251,21 @@ export async function deleteSessionsForUser(
     ? and(matchesUser, sql`${sessionsTable.sid} <> ${exceptSid}`)
     : matchesUser;
   await executor.delete(sessionsTable).where(where);
+}
+
+type AccountTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Call after locking the target user. Pending challenges are tied to the old
+ * credential. Revocation leaves enrolled factors and other owners untouched. */
+export async function revokeAccountGrants(tx: AccountTx, id: number) {
+  await tx.update(apiTokensTable).set({ revokedAt: new Date() })
+    .where(and(eq(apiTokensTable.userId, id), isNull(apiTokensTable.revokedAt)));
+  await tx.delete(adminMfaChallengesTable).where(eq(adminMfaChallengesTable.userId, id));
+}
+
+export async function revokeAccountAccess(tx: AccountTx, id: number, keepSession?: string) {
+  await deleteSessionsForUser(id, keepSession, tx);
+  await revokeAccountGrants(tx, id);
 }
 
 export async function clearSession(

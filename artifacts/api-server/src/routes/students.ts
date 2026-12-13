@@ -1,3 +1,4 @@
+import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { enqueueLegacyNotification, enqueueLegacyStudentReconcile } from "../lib/legacyNotificationOutbox";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { rejectInvalidExamScores } from "../lib/examCatalog";
@@ -28,7 +29,8 @@ import { parsePaginationParams, buildPageMeta } from "@workspace/pagination";
 import { buildStableSignedStudentPhotoThumbnailPath, verifyStudentPhotoSignature } from "@workspace/portal-adapters";
 import bcrypt from "bcryptjs";
 import { validatePassword } from "../lib/passwordPolicy";
-import { deleteSessionsForUser } from "../lib/replitAuth";
+import { recordId } from "../lib/recordId";
+import { revokeAccountAccess } from "../lib/replitAuth";
 import { getCurrentSeason } from "../lib/season";
 import { enqueueOnStageChange, resolvePortalRouting } from "../lib/portalAutoTrigger.js";
 import { computeReadiness } from "../lib/portalReadiness";
@@ -1833,7 +1835,7 @@ async function softDeleteStudents(studentIds: number[], userIds: number[], actor
   await db.transaction(async tx => {
     await archiveStudentJourneys(tx,studentIds,userIds,actorUserId);
     for (const studentId of studentIds) await writeAuditInTransaction(tx,actorUserId,"delete_student","student",studentId,{soft:true});
-    for (const userId of userIds) await deleteSessionsForUser(userId,undefined,tx);
+    for (const userId of userIds) await revokeAccountAccess(tx,userId);
   });
 }
 
@@ -1976,8 +1978,8 @@ router.patch("/students/:id/origin", requireAuth, requireRole("super_admin", "ad
 });
 
 router.post("/students/:id/set-password", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const id = recordId(req.params.id);
+  if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
   const password = validatePassword(req.body?.password);
   if (!password.ok) {
     res.status(400).json({ error: password.message });
@@ -1989,26 +1991,42 @@ router.post("/students/:id/set-password", requireAuth, requireRole(...ADMIN_ROLE
   const hash = await bcrypt.hash(password.value, 10);
 
   const result = await db.transaction(async tx => {
-    await tx.execute(sql`SELECT id FROM students WHERE id=${id} FOR UPDATE`);
-    const [current] = await tx.select().from(studentsTable).where(and(eq(studentsTable.id,id),isNull(studentsTable.deletedAt)));
-    if (!current) throw Object.assign(new Error("Student not found"),{status:404});
-    let target = current.userId ? (await tx.select().from(usersTable).where(eq(usersTable.id,current.userId)))[0]
-      : current.email ? (await tx.select().from(usersTable).where(eq(usersTable.email,current.email)))[0] : undefined;
+    const permissions = await lockWriteActor(tx, req, ["students.edit", "users.edit"]);
+    const [current] = await tx.select().from(studentsTable)
+      .where(and(eq(studentsTable.id,id),isNull(studentsTable.deletedAt))).for("update");
+    if (!current || current.userId !== student.userId || current.email !== student.email ||
+        (req.user!.role !== "super_admin" && (!current.branchId || current.branchId !== req.user!.branchId ||
+          !canAccessAssignedRecord(permissions, current.assignedToId, req.user!.id)))) {
+      throw new WriteAuthorityChanged();
+    }
+    let target = current.userId ? (await tx.select().from(usersTable)
+      .where(eq(usersTable.id,current.userId)).for("update"))[0] : undefined;
     let userCreated=false;
-    if (target && target.role!=="student") throw Object.assign(new Error("Cannot link a non-student account"),{status:409});
+    if (current.userId && (!target || target.deletedAt || target.role !== "student" ||
+        (req.user!.role !== "super_admin" && target.branchId != null && target.branchId !== current.branchId))) {
+      throw new WriteAuthorityChanged();
+    }
     if (target) {
+      const links = await tx.select({ id: studentsTable.id }).from(studentsTable).where(and(
+        eq(studentsTable.userId, target.id), isNull(studentsTable.deletedAt))).limit(2);
+      if (links.length !== 1 || links[0].id !== id) throw new WriteAuthorityChanged();
       await tx.update(usersTable).set({passwordHash:hash,passwordResetToken:null,passwordResetExpires:null}).where(eq(usersTable.id,target.id));
-      await deleteSessionsForUser(target.id,undefined,tx);
+      await revokeAccountAccess(tx, target.id);
     } else {
       if (!current.email) throw Object.assign(new Error("Student has no email address"),{status:400});
-      [target] = await tx.insert(usersTable).values({email:current.email,passwordHash:hash,firstName:current.firstName||"",lastName:current.lastName||"",
+      const email = current.email.trim().toLowerCase();
+      const [existing] = await tx.select({ id: usersTable.id }).from(usersTable)
+        .where(sql`lower(btrim(${usersTable.email})) = ${email}`).limit(1);
+      if (!email || existing) return null;
+      [target] = await tx.insert(usersTable).values({email,passwordHash:hash,firstName:current.firstName||"",lastName:current.lastName||"",
         role:"student",isActive:true,phone:current.phone||null,phoneE164:current.phoneE164||toE164(current.phone||"")||null}).returning();
       userCreated=true;
     }
     await tx.update(studentsTable).set({userId:target.id}).where(eq(studentsTable.id,id));
-    await writeAuditInTransaction(tx,req.user!.id,"set_password","student",id,{userId:target.id,...(userCreated?{createdUser:true}:current.userId?{}:{linkedExisting:true})},req.ip);
+    await writeAuditInTransaction(tx,req.user!.id,"set_password","student",id,{userId:target.id,createdUser:userCreated},req.ip);
     return {success:true,userId:target.id,...(userCreated?{userCreated:true}:{})};
   });
+  if (!result) { res.status(409).json({error:"Resolve the existing account link before setting a password"}); return; }
   res.json(result);
 });
 
@@ -2211,4 +2229,5 @@ router.post("/students/:id/follow-ups", requireAuth, requireRole(...STAFF_ROLES)
   res.status(201).json(followUp);
 });
 
+router.use(handleWriteAuthorityError);
 export default router;

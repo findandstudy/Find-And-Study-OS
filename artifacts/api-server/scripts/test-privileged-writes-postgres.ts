@@ -24,7 +24,8 @@ test("transactional authority on an isolated PostgreSQL database", { timeout: 45
     req.cookies = current.cookies;
     next();
   });
-  for (const router of [await import("../src/routes/apiTokens"), await import("../src/routes/roles"), await import("../src/routes/finance"), await import("../src/routes/users"), await import("../src/routes/portalMgmt")]) {
+  for (const router of [await import("../src/routes/apiTokens"), await import("../src/routes/roles"), await import("../src/routes/finance"), await import("../src/routes/users"), await import("../src/routes/portalMgmt"),
+    await import("../src/routes/auth"), await import("../src/routes/students"), await import("../src/routes/agents"), await import("../src/routes/agentOnboarding")]) {
     app.use("/api", router.default);
   }
   app.use((_e: unknown, _r: express.Request, res: express.Response, _next: express.NextFunction) =>
@@ -326,6 +327,108 @@ test("transactional authority on an isolated PostgreSQL database", { timeout: 45
       const due = await claimDuePortalStatusChecks({workerId:key});
       assert.ok(due.some(row => row.id === shared.id));
       assert.ok(!due.some(row => row.id === foreign.id));
+    });
+
+    await t.test("password recovery consumes one link and revokes only the subject's old credentials", async () => {
+      const { createHash } = await import("node:crypto");
+      const { adminMfaChallengesTable: challenges } = await import("@workspace/db");
+      const token = randomUUID();
+      const email = randomUUID() + "@example.invalid";
+      const [account] = await db.insert(usersTable).values({ email, role:"student", isActive:true, emailVerified:true,
+        passwordResetToken:createHash("sha256").update(token).digest("hex"), passwordResetExpires:new Date(Date.now()+120000) }).returning();
+      const session = await fixtureSession(account);
+      const [api] = await db.insert(apiTokensTable).values({userId:account.id,createdBy:account.id,name:"recovery",
+        tokenHash:randomUUID().replaceAll("-","").repeat(2),tokenPrefix:"fixture",scopes:["students:read"]}).returning();
+      await db.insert(challenges).values({userId:account.id, tokenHash:randomUUID().replaceAll("-","").repeat(2),
+        passwordFingerprint:randomUUID().replaceAll("-","").repeat(2),credentialVersion:randomUUID(),
+        expiresAt:new Date(Date.now()+120000)});
+      const password = "Test-0-" + randomUUID();
+      const reset = () => request("/auth/set-password", {token,password});
+      const attempts = await Promise.all([reset(),reset()]);
+      assert.deepEqual(attempts.map(r=>r.status).sort(), [200,400]);
+      assert.equal((await db.select().from(sessionsTable).where(eq(sessionsTable.sid,session.cookies.sid))).length,0);
+      assert.equal((await db.select().from(sessionsTable).where(eq(sessionsTable.sid,owner.cookies.sid))).length,1);
+      assert.equal((await db.select().from(challenges).where(eq(challenges.userId,account.id))).length,0);
+      assert.ok((await db.select().from(apiTokensTable).where(eq(apiTokensTable.id,api.id)))[0].revokedAt);
+      const login = await request("/auth/login", {email,password});
+      assert.equal(login.status,200);
+      assert.equal(login.data.user.id,account.id);
+    });
+
+    await t.test("email verification does not mint staff login sessions", async () => {
+      const { emailVerificationCodesTable: codes } = await import("@workspace/db");
+      const email = randomUUID()+"@example.invalid";
+      const [account] = await db.insert(usersTable).values({email, role:"staff",isActive:true,emailVerified:false,passwordHash:"fixture"}).returning();
+      await db.insert(codes).values({email,code:"123456",expiresAt:new Date(Date.now()+120000)});
+      const result = await request("/auth/verify-email",{email,code:"123456"});
+      assert.equal(result.status,200);
+      assert.deepEqual(result.data,{verified:true});
+      assert.equal((await db.select().from(sessionsTable).where(eq(sessionsTable.userId,account.id))).length,0);
+    });
+
+    await t.test("student password changes require the actual account link and refuse ambiguous ownership", async () => {
+      const { studentsTable: students } = await import("@workspace/db");
+      const email = randomUUID()+"@example.invalid";
+      const [user] = await db.insert(usersTable).values({email,role:"student",isActive:true,passwordHash:"fixture"}).returning();
+      const [unlinked, linked] = await db.insert(students).values([
+        {firstName:"TEST",lastName:randomUUID(),email},
+        {firstName:"TEST",lastName:randomUUID(),userId:user.id},
+      ]).returning();
+      const set = (id:number|string) => request("/students/"+id+"/set-password",{password:"Test-0-"+randomUUID()});
+      assert.equal((await set(unlinked.id)).status,409);
+      assert.equal((await set(linked.id+"abc")).status,400);
+      assert.equal((await db.select().from(usersTable).where(eq(usersTable.id,user.id)))[0].passwordHash,"fixture");
+      const session = await fixtureSession(user);
+      assert.equal((await set(linked.id)).status,200);
+      assert.equal((await db.select().from(sessionsTable).where(eq(sessionsTable.sid,session.cookies.sid))).length,0);
+      await db.update(students).set({userId:user.id}).where(eq(students.id,unlinked.id));
+      assert.equal((await set(linked.id)).status,403);
+    });
+
+    await t.test("agency grants are current and staff changes revoke sessions without exposing recovery fields", async () => {
+      const { agentsTable: agencies } = await import("@workspace/db");
+      const [parent,child] = await db.insert(usersTable).values(["agent","sub_agent"].map(role =>
+        ({role,email:randomUUID()+"@example.invalid",isActive:true,emailVerified:true}))).returning();
+      const [agency] = await db.insert(agencies).values({userId:parent.id,firstName:"TEST",lastName:randomUUID()}).returning();
+      const [sub] = await db.insert(agencies).values({userId:child.id,parentAgentId:agency.id,firstName:"TEST",lastName:randomUUID()}).returning();
+      const password = "Test-0-"+randomUUID();
+      const childSession = await fixtureSession(child);
+      const actor = await fixtureSession(parent);
+      current = actor;
+      try {
+        const root = "/agents/me/staff";
+        const created = await request(root,{firstName:"TEST",lastName:"QA",email:randomUUID()+"@example.invalid",password});
+        assert.equal(created.status,201);
+        const path = root+"/"+created.data.id;
+        const staff = await fixtureSession({id:created.data.id,role:"agent_staff"});
+        await db.update(usersTable).set({passwordResetToken:randomUUID()}).where(eq(usersTable.id,created.data.id));
+        const read = await request(path,{},"PATCH");
+        assert.equal(read.status,200);
+        assert.ok(!("passwordResetToken" in read.data));
+        assert.equal((await request(path,{permissions:["unknown"]},"PATCH")).status,400);
+        assert.equal((await request(path,{permissions:["documents"]},"PATCH")).status,200);
+        assert.equal((await db.select().from(sessionsTable).where(eq(sessionsTable.sid,staff.cookies.sid))).length,0);
+        const childPath = "/agents/me/sub-agents/"+sub.id+"/set-password";
+        assert.equal((await request(childPath,{password})).status,200);
+        assert.equal((await db.select().from(sessionsTable).where(eq(sessionsTable.sid,childSession.cookies.sid))).length,0);
+        await db.update(usersTable).set({permissionOverrides:{"agents.manage_sub_agents":false}}).where(eq(usersTable.id,parent.id));
+        assert.equal((await request(childPath,{password})).status,403);
+        await db.update(agencies).set({canManageStaff:false}).where(eq(agencies.id,agency.id));
+        assert.equal((await request(path,{password},"PATCH")).status,404);
+        assert.equal((await request(path,{},"DELETE")).status,404);
+        assert.equal((await db.select().from(usersTable).where(eq(usersTable.id,created.data.id)))[0].deletedAt,null);
+      } finally {current = owner;}
+      const before = (await db.select().from(usersTable).where(eq(usersTable.id,parent.id)))[0];
+      const response = await request("/agents/"+agency.id+"/resend-credentials");
+      assert.equal(response.status,200);
+      assert.equal(response.data.emailSent,false);
+      const after = (await db.select().from(usersTable).where(eq(usersTable.id,parent.id)))[0];
+      assert.ok(after.passwordHash === before.passwordHash && !!after.passwordResetToken);
+      assert.equal((await request("/agents/"+agency.id+"/set-password",{password})).status,200);
+      assert.equal((await db.select().from(sessionsTable).where(eq(sessionsTable.sid,actor.cookies.sid))).length,0);
+      await db.update(agencies).set({userId:other.user.id}).where(eq(agencies.id,agency.id));
+      assert.equal((await request("/agents/"+agency.id+"/set-password",{password})).status,403);
+      assert.equal((await request("/agents/"+agency.id+"/resend-credentials")).status,403);
     });
 
     await t.test("expired, impersonated, reassigned or revoked sessions lose access before write", async () => {

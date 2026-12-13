@@ -1,7 +1,7 @@
 import { handleWriteAuthorityError, lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter, type Request } from "express";
-import { db, usersTable, rolesTable, studentsTable, getAllPermissions, apiTokensTable, agentsTable, branchesTable, auditLogsTable } from "@workspace/db";
+import { db, usersTable, rolesTable, studentsTable, getAllPermissions, agentsTable, branchesTable, auditLogsTable } from "@workspace/db";
 import { eq, ilike, or, sql, and, isNull, desc, inArray, notInArray } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { requireAuth, requireRole, requirePermission, logAudit } from "../lib/auth";
@@ -10,7 +10,7 @@ import { ADMIN_ROLES, MANAGER_ROLES, STAFF_ROLES, AGENT_ROLES, requiresDirectBra
 import { getVisibleBranchIds } from "../lib/branchScope";
 import { toE164 } from "../lib/inbox/phone";
 import { dispatchAgentProfileChangedNotif } from "../lib/agentProfileNotif";
-import { createSession, deleteSessionsForUser, getSession, getSessionId, SESSION_TTL, SESSION_COOKIE, type SessionData } from "../lib/replitAuth";
+import { createSession, revokeAccountAccess, getSession, getSessionId, SESSION_TTL, SESSION_COOKIE, type SessionData } from "../lib/replitAuth";
 import { getSessionCookieOptions } from "../lib/cookieOptions";
 import { validatePassword } from "../lib/passwordPolicy";
 import { parsePaginationParams, buildPageMeta } from "@workspace/pagination";
@@ -116,11 +116,6 @@ async function lockUserChange(
   return target;
 }
 
-async function revokeAccountAccess(tx: UserTx, id: number, keepSession?: string) {
-  await deleteSessionsForUser(id, keepSession, tx);
-  await tx.update(apiTokensTable).set({ revokedAt: new Date() })
-    .where(and(eq(apiTokensTable.userId, id), isNull(apiTokensTable.revokedAt)));
-}
 const userFileObjectStorage = new ObjectStorageService();
 
 type UserUploadField = "avatarUrl" | "contractUrl" | "passportUrl";

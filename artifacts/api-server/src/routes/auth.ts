@@ -17,7 +17,7 @@ import { directOrigin } from "../lib/originHelper";
 import { applyLeadAssignmentRules } from "../lib/leadAssignment";
 import { toE164 } from "../lib/inbox/phone";
 import {
-  clearSession,
+  clearSession, revokeAccountAccess, revokeAccountGrants,
   getSession,
   getSessionId,
   createSession,
@@ -360,15 +360,27 @@ router.post("/auth/login", validate({ body: loginBodySchema }), async (req: Requ
       return;
     }
 
-    const sessionData: SessionData = {
-      user: buildSessionUser(user),
-      access_token: `local-${crypto.randomBytes(16).toString("hex")}`,
-    };
-
-    const sid = await createSession(sessionData, user.id);
-    await finishPasswordLogin(req, res, user, sid);
+    // Serialize session issuance with password changes and account suspension.
+    const login = await db.transaction(async tx => {
+      const [current] = await tx.select().from(usersTable)
+        .where(eq(usersTable.id, user.id)).for("update");
+      if (!current || current.deletedAt || current.role !== user.role || current.email !== normalizedEmail ||
+          current.passwordHash !== user.passwordHash || current.isActive !== user.isActive ||
+          current.activationPending !== user.activationPending || current.emailVerified !== user.emailVerified ||
+          current.createdFromSource !== user.createdFromSource || isAdminMfaPilot(current)) return null;
+      const sid = await createSession({
+        user: buildSessionUser(current),
+        access_token: `local-${crypto.randomBytes(16).toString("hex")}`,
+      }, current.id, tx);
+      return { current, sid };
+    });
+    if (!login) {
+      res.status(401).json({ error: "Invalid email or password" });
+      return;
+    }
+    await finishPasswordLogin(req, res, login.current, login.sid);
   } catch (err) {
-    console.error("[auth/login] error:", err);
+    console.error("[auth/login] authentication could not be completed");
     if (!res.headersSent) {
       res.status(500).json({ error: "Server is temporarily unavailable. Please try again in a moment." });
     }
@@ -450,6 +462,7 @@ router.post("/auth/register", async (req: Request, res: Response) => {
           firstName: toLatinUpper(firstName.trim()), lastName: toLatinUpper(lastName.trim()),
           phone: phone ? normalizePhoneField(phone) : null,
         }).where(eq(usersTable.id, account.id));
+        await revokeAccountAccess(tx, account.id);
         await tx.update(studentsTable).set({ deletedAt: null, deletedBy: null }).where(eq(studentsTable.id, archived.id));
         if (matchingProfile?.success) {
           const profile = {
@@ -538,7 +551,7 @@ router.post("/auth/register", async (req: Request, res: Response) => {
 });
 
 router.post("/auth/verify-email", async (req: Request, res: Response) => {
-  const { email, code } = req.body;
+  const { email, code } = req.body ?? {};
   if (typeof email !== "string" || typeof code !== "string" || !/^\d{6}$/.test(code.trim())) {
     res.status(400).json({ error: "Email and verification code are required" });
     return;
@@ -635,7 +648,12 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
       userId: user.id, action: "auth.email_verify", resource: "user", resourceId: user.id,
       changes: JSON.stringify({ method: "code" }), ipAddress: req.ip ?? null,
     });
-    return { user, createdLead };
+    // Only a verified student can start a session via email code. Other
+    // roles must complete their normal sign-in, including any configured MFA.
+    const sid = user.role === "student" && user.isActive && user.passwordHash
+      ? await createSession({ user: buildSessionUser(user), access_token: "local-" + crypto.randomBytes(16).toString("hex") }, user.id, tx)
+      : null;
+    return { user, createdLead, sid };
   });
   if (!confirmed) {
     res.status(400).json({ error: "Invalid or expired verification code" });
@@ -649,24 +667,16 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
       console.error("[AUTH VERIFY-EMAIL] Lead assignment could not be completed");
     }
   }
-  if (!user.isActive) {
-    res.json({ verified: true });
+  if (confirmed.sid) {
+    setSessionCookie(req, res, confirmed.sid);
+    res.json({ user: buildSessionUser(user), verified: true });
     return;
   }
-
-  const sessionUser = buildSessionUser(user);
-  const sessionData: SessionData = {
-    user: sessionUser,
-    access_token: `local-${crypto.randomBytes(16).toString("hex")}`,
-  };
-
-  const sid = await createSession(sessionData, user.id);
-  setSessionCookie(req, res, sid);
-  res.json({ user: sessionUser, verified: true });
+  res.json({ verified: true });
 });
 
 router.post("/auth/resend-code", async (req: Request, res: Response) => {
-  const { email } = req.body;
+  const { email } = req.body ?? {};
   if (typeof email !== "string" || !email.trim()) {
     res.status(400).json({ error: "Email is required" });
     return;
@@ -724,8 +734,8 @@ router.post("/auth/resend-code", async (req: Request, res: Response) => {
 });
 
 router.post("/auth/forgot-password", async (req: Request, res: Response) => {
-  const { email } = req.body;
-  if (!email) {
+  const email = req.body?.email;
+  if (typeof email !== "string" || !email.trim() || email.length > 320) {
     res.status(400).json({ error: "Email is required" });
     return;
   }
@@ -783,8 +793,8 @@ router.post("/auth/forgot-password", async (req: Request, res: Response) => {
 });
 
 router.post("/auth/set-password", async (req: Request, res: Response) => {
-  const { token, password } = req.body;
-  if (!token || !password) {
+  const { token, password } = req.body ?? {};
+  if (typeof token !== "string" || !token || token.length > 512 || typeof password !== "string" || !password) {
     res.status(400).json({ error: "Token and password are required" });
     return;
   }
@@ -823,6 +833,10 @@ router.post("/auth/set-password", async (req: Request, res: Response) => {
 
   const hash = await bcrypt.hash(password, 10);
   const passwordResetCommitted = await db.transaction(async (tx) => {
+    // Evaluate expiry after obtaining the lock, even if the request waited.
+    const [current] = await tx.select().from(usersTable).where(eq(usersTable.id, user.id)).for("update");
+    if (!current || current.email !== user.email || current.role !== user.role ||
+        current.passwordHash !== user.passwordHash || current.passwordResetToken !== tokenHash) return false;
     const [claimed] = await tx
       .update(usersTable)
       .set({
@@ -835,15 +849,16 @@ router.post("/auth/set-password", async (req: Request, res: Response) => {
       .where(and(
         eq(usersTable.id, user.id),
         eq(usersTable.passwordResetToken, tokenHash),
-        gt(usersTable.passwordResetExpires, new Date()),
+        gt(usersTable.passwordResetExpires, sql`clock_timestamp()`),
         isNull(usersTable.deletedAt),
         or(eq(usersTable.isActive, true), eq(usersTable.activationPending, true)),
       ))
       .returning({ id: usersTable.id });
     if (!claimed) return false;
     await tx.delete(sessionsTable).where(
-      sql`(${sessionsTable.userId} = ${user.id} OR (${sessionsTable.sess}->'user'->>'id')::int = ${user.id})`,
+      sql`(${sessionsTable.userId} = ${user.id} OR ${sessionsTable.sess}->'user'->>'id' = ${String(user.id)})`,
     );
+    await revokeAccountGrants(tx, user.id);
     await tx.insert(auditLogsTable).values([
       {
         userId: user.id,
@@ -949,11 +964,18 @@ router.post("/auth/resend-verification-email", async (req: Request, res: Respons
 
   const { buildVerificationEmail, sendEmail, getAppBaseUrl } = await import("../lib/email");
 
-  const verificationToken = await issueEmailVerificationToken(user.email || "");
-  // Clear legacy raw tokens once a new hashed, expiring link is issued.
-  await db.update(usersTable)
-    .set({ emailVerificationToken: null })
-    .where(eq(usersTable.id, user.id));
+  const verificationToken = await db.transaction(async tx => {
+    const [current] = await tx.select().from(usersTable).where(eq(usersTable.id, user.id)).for("update");
+    if (!current?.email || current.email !== user.email || current.emailVerified ||
+        current.deletedAt || (!current.isActive && !current.activationPending)) return null;
+    const token = await issueEmailVerificationToken(current.email, tx);
+    await tx.update(usersTable).set({ emailVerificationToken: null }).where(eq(usersTable.id, current.id));
+    return token;
+  });
+  if (!verificationToken) {
+    res.json({ message: "If the email is registered and unverified, a verification link has been sent." });
+    return;
+  }
 
   const baseUrl = getAppBaseUrl();
   const verifyEmailUrl = `${baseUrl}/api/auth/verify-email-token/${verificationToken}`;

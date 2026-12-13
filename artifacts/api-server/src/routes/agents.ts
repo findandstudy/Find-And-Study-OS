@@ -1,7 +1,10 @@
+import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { recordId } from "../lib/recordId";
+import { buildPasswordResetEmail, generateSecureToken } from "../lib/email";
 import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { syncAgentAcademyPermission } from "../lib/agentAcademyAccess";
-import { Router, type IRouter, json, raw } from "express";
+import { Router, type IRouter, type Request, json, raw } from "express";
 import crypto from "crypto";
 import { z } from "zod";
 import {
@@ -35,7 +38,7 @@ import { ONBOARDING_HELPERS } from "./agentOnboarding";
 import { STAFF_ROLES, MANAGER_ROLES, AGENT_ROLES } from "../lib/roles";
 import { getVisibleBranchIds, isAgentInScope } from "../lib/branchScope";
 import bcrypt from "bcryptjs";
-import { createSession, getSession, deleteSession, deleteSessionsForUser, SESSION_COOKIE, SESSION_TTL, type SessionData } from "../lib/replitAuth";
+import { createSession, getSession, deleteSession, revokeAccountAccess, SESSION_COOKIE, SESSION_TTL, type SessionData } from "../lib/replitAuth";
 import { getSessionCookieOptions } from "../lib/cookieOptions";
 import { dispatchNotification } from "../lib/notificationDispatcher";
 import { hasContractCompanySignature, type ContractBrandingConfig } from "../lib/contractBranding";
@@ -957,7 +960,7 @@ router.get("/agents/me/sub-agents", requireAuth, requireRole("agent"), async (re
   const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
   const offset = (pageNum - 1) * limitNum;
 
-  const conditions: SQL[] = [eq(agentsTable.parentAgentId, agent.id)];
+  const conditions: SQL[] = [eq(agentsTable.parentAgentId, agent.id), isNull(agentsTable.deletedAt)];
 
   if (status && status !== "all") {
     conditions.push(eq(agentsTable.status, status));
@@ -1039,6 +1042,7 @@ router.post("/agents/me/sub-agents", requireAuth, requireRole("agent"), async (r
   let subAgent: typeof agentsTable.$inferSelect;
   try {
     subAgent = await db.transaction(async (tx) => {
+      await lockOwnAgency(tx, req, parentAgent.id, "children");
       if (preparedLogo && !await consumeFinalizedUploadGrantInDrizzle(tx, {
         objectPath: preparedLogo.objectPath,
         uploadedBy: userId,
@@ -1101,7 +1105,8 @@ router.post("/agents/me/sub-agents", requireAuth, requireRole("agent"), async (r
 
 router.patch("/agents/me/sub-agents/:id", requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
-  const subAgentId = parseInt(String(req.params.id), 10);
+  const subAgentId = recordId(req.params.id);
+  if (!subAgentId) { res.status(400).json({error:"Invalid id"}); return; }
   const [parentAgent] = await db.select().from(agentsTable).where(eq(agentsTable.userId, userId));
   if (!parentAgent) { res.status(404).json({ error: "Agent profile not found" }); return; }
 
@@ -1122,6 +1127,11 @@ router.patch("/agents/me/sub-agents/:id", requireAuth, requireRole("agent"), asy
     }
   }
 
+  if ((updates.status !== undefined && !["active", "inactive"].includes(String(updates.status))) ||
+      (updates.commissionRate != null && (!Number.isFinite(updates.commissionRate) ||
+        Number(updates.commissionRate) < 0 || Number(updates.commissionRate) > 100))) {
+    res.status(400).json({error:"Invalid status or commission rate"}); return;
+  }
   if (Object.keys(updates).length === 0) {
     res.json(subAgent);
     return;
@@ -1155,21 +1165,37 @@ router.patch("/agents/me/sub-agents/:id", requireAuth, requireRole("agent"), asy
   let updated: typeof agentsTable.$inferSelect;
   try {
     updated = await db.transaction(async (tx) => {
+      const account = await lockAgencyAccount(tx, req, subAgent, parentAgent.id);
       if (preparedLogo && !await consumeFinalizedUploadGrantInDrizzle(tx, {
         objectPath: preparedLogo.objectPath, uploadedBy: userId,
         bytes: preparedLogo.bytes, contentType: preparedLogo.contentType,
       })) throw new Error("AGENT_PROFILE_UPLOAD_GRANT_NOT_FINALIZED");
       const [saved] = await tx.update(agentsTable).set(updates).where(eq(agentsTable.id, subAgentId)).returning();
-      if (subAgent.userId && (updates.firstName !== undefined || updates.lastName !== undefined || updates.email !== undefined || updates.phone !== undefined)) {
+      if (account) {
         const userUpdates: Record<string, unknown> = {};
         if (updates.firstName !== undefined) userUpdates.firstName = updates.firstName;
         if (updates.lastName !== undefined) userUpdates.lastName = updates.lastName;
-        if (updates.email !== undefined) userUpdates.email = updates.email;
+        // A profile contact change cannot change the login/recovery email.
+        if (updates.status !== undefined) userUpdates.isActive = updates.status === "active";
+        if (updates.status !== undefined || updates.canManageStaff !== undefined) {
+          userUpdates.passwordResetToken = null;
+          userUpdates.passwordResetExpires = null;
+          await revokeAccountAccess(tx, account.id);
+        }
         if (updates.phone !== undefined) {
           userUpdates.phone = updates.phone;
           userUpdates.phoneE164 = toE164(updates.phone as string | null);
         }
-        if (Object.keys(userUpdates).length > 0) await tx.update(usersTable).set(userUpdates).where(eq(usersTable.id, subAgent.userId));
+        if (Object.keys(userUpdates).length > 0) await tx.update(usersTable).set(userUpdates).where(eq(usersTable.id, account.id));
+      }
+      if (updates.commissionRate !== undefined && updates.commissionRate !== subAgent.commissionRate) {
+        const season = await getCurrentSeason(tx);
+        const rate = saved.commissionRate ?? 0;
+        await tx.update(commissionsTable).set({
+          subAgentCommissionRate: String(rate),
+          subAgentCommissionAmount: sql`round(${commissionsTable.agentCommissionAmount} * ${rate}::numeric / 100, 2)`,
+        }).where(and(eq(commissionsTable.agentId,parentAgent.id), eq(commissionsTable.subAgentId,subAgentId),
+          eq(commissionsTable.season,season), unsettledDraft(), sql`${commissionsTable.agentCommissionAmount} > 0`));
       }
       await tx.insert(auditLogsTable).values({
         userId, action: "agent.sub_agent.update", resource: "agent", resourceId: subAgentId,
@@ -1184,57 +1210,34 @@ router.patch("/agents/me/sub-agents/:id", requireAuth, requireRole("agent"), asy
     throw error;
   }
 
-  const subAgentRateChanged = updates.commissionRate !== undefined && updates.commissionRate !== subAgent.commissionRate;
-  if (subAgentRateChanged) {
-    const newSubRate = updated.commissionRate ?? 0;
-    const currentSeason = await getCurrentSeason();
-
-    const subAgentComms = await db.select().from(commissionsTable)
-      .where(and(
-        eq(commissionsTable.subAgentId, subAgentId),
-        eq(commissionsTable.season, currentSeason),
-        sql`${commissionsTable.agentCommissionAmount} IS NOT NULL`,
-        sql`CAST(${commissionsTable.agentCommissionAmount} AS numeric) > 0`
-      ));
-
-    let recalculated = 0;
-    for (const comm of subAgentComms) {
-      const agentAmount = parseFloat(String(comm.agentCommissionAmount ?? "0")) || 0;
-      const subAmount = (agentAmount * newSubRate) / 100;
-      await db.update(commissionsTable).set({
-        subAgentCommissionRate: String(newSubRate),
-        subAgentCommissionAmount: String(Math.round(subAmount * 100) / 100),
-      }).where(eq(commissionsTable.id, comm.id));
-      recalculated++;
-    }
-
-    if (recalculated > 0) {
-      console.log(`[Commission Recalc] Sub-agent ${subAgentId} rate changed to ${newSubRate}% → recalculated ${recalculated} commission(s) for season ${currentSeason}`);
-    }
-  }
-
   res.json(updated);
 });
 
 router.delete("/agents/me/sub-agents/:id", requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
-  const subAgentId = parseInt(String(req.params.id), 10);
+  const subAgentId = recordId(req.params.id);
+  if (!subAgentId) { res.status(400).json({error:"Invalid id"}); return; }
   const [parentAgent] = await db.select().from(agentsTable).where(eq(agentsTable.userId, userId));
   if (!parentAgent) { res.status(404).json({ error: "Agent profile not found" }); return; }
 
   const [subAgent] = await db.select().from(agentsTable).where(and(eq(agentsTable.id, subAgentId), eq(agentsTable.parentAgentId, parentAgent.id)));
   if (!subAgent) { res.status(404).json({ error: "Sub-agent not found" }); return; }
 
-  if (subAgent.userId) {
-    await db.delete(usersTable).where(eq(usersTable.id, subAgent.userId));
-  }
-  await db.delete(agentsTable).where(eq(agentsTable.id, subAgentId));
+  await db.transaction(async tx => {
+    const account = await lockAgencyAccount(tx, req, subAgent, parentAgent.id);
+    if (account) {
+      await retireAgencyAccount(tx, account.id);
+    }
+    await tx.update(agentsTable).set({ deletedAt:new Date(), status:"inactive" }).where(eq(agentsTable.id, subAgentId));
+    await writeAuditInTransaction(tx, userId, "agent.sub_agent.delete", "agent", subAgentId, {parentAgentId:parentAgent.id}, req.ip);
+  });
   res.json({ success: true });
 });
 
 router.post("/agents/me/sub-agents/:id/set-password", requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
-  const subAgentId = parseInt(String(req.params.id), 10);
+  const subAgentId = recordId(req.params.id);
+  if (!subAgentId) { res.status(400).json({error:"Invalid id"}); return; }
   const [parentAgent] = await db.select().from(agentsTable).where(eq(agentsTable.userId, userId));
   if (!parentAgent) { res.status(404).json({ error: "Agent profile not found" }); return; }
 
@@ -1246,14 +1249,14 @@ router.post("/agents/me/sub-agents/:id/set-password", requireAuth, requireRole("
   const pwd = validatePassword(password);
   if (!pwd.ok) { res.status(400).json({ error: pwd.message }); return; }
   const hash = await bcrypt.hash(pwd.value, 10);
-  await db.update(usersTable).set({ passwordHash: hash, passwordResetToken: null, passwordResetExpires: null }).where(eq(usersTable.id, subAgent.userId));
-  await deleteSessionsForUser(subAgent.userId);
+  await setAgencyPassword(req, subAgent, hash, parentAgent.id);
   res.json({ success: true });
 });
 
 router.patch("/agents/me/sub-agents/:id/status", requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
-  const subAgentId = parseInt(String(req.params.id), 10);
+  const subAgentId = recordId(req.params.id);
+  if (!subAgentId) { res.status(400).json({error:"Invalid id"}); return; }
   const [parentAgent] = await db.select().from(agentsTable).where(eq(agentsTable.userId, userId));
   if (!parentAgent) { res.status(404).json({ error: "Agent profile not found" }); return; }
 
@@ -1265,16 +1268,24 @@ router.patch("/agents/me/sub-agents/:id/status", requireAuth, requireRole("agent
     res.status(400).json({ error: "Status must be 'active' or 'inactive'" });
     return;
   }
-  const [updated] = await db.update(agentsTable).set({ status }).where(eq(agentsTable.id, subAgentId)).returning();
-  if (subAgent.userId) {
-    await db.update(usersTable).set({ isActive: status === "active" }).where(eq(usersTable.id, subAgent.userId));
-  }
+  const updated = await db.transaction(async tx => {
+    const account = await lockAgencyAccount(tx, req, subAgent, parentAgent.id);
+    const [saved] = await tx.update(agentsTable).set({ status }).where(eq(agentsTable.id, subAgentId)).returning();
+    if (account) {
+      await tx.update(usersTable).set({ isActive: status === "active", passwordResetToken:null, passwordResetExpires:null })
+        .where(eq(usersTable.id, account.id));
+      await revokeAccountAccess(tx, account.id);
+    }
+    await writeAuditInTransaction(tx, userId, "agent.sub_agent.status", "agent", subAgentId, {status}, req.ip);
+    return saved;
+  });
   res.json(updated);
 });
 
 router.post("/agents/me/sub-agents/:id/impersonate", requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
-  const subAgentId = parseInt(String(req.params.id), 10);
+  const subAgentId = recordId(req.params.id);
+  if (!subAgentId) { res.status(400).json({error:"Invalid id"}); return; }
   const [parentAgent] = await db.select().from(agentsTable).where(eq(agentsTable.userId, userId));
   if (!parentAgent) { res.status(404).json({ error: "Agent profile not found" }); return; }
 
@@ -1358,16 +1369,89 @@ const AGENT_STAFF_PERMISSIONS = PERM_KEYS.map(key => ({
   label: key.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase()),
 }));
 
+type AgencyWriteTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type AgencyRow = typeof agentsTable.$inferSelect;
+
+async function lockOwnAgency(tx: AgencyWriteTx, req: Request, id: number, operation: "staff" | "children") {
+  await lockWriteActor(tx, req, operation === "children" ? ["agents.manage_sub_agents"] : []);
+  const actor = req.user!;
+  const [agency, duplicate] = await tx.select().from(agentsTable)
+    .where(and(eq(agentsTable.userId, actor.id), isNull(agentsTable.deletedAt))).limit(2).for("share");
+  if (!agency || duplicate || agency.id !== id || agency.status !== "active" ||
+      actor.role !== (agency.parentAgentId === null ? "agent" : "sub_agent") ||
+      (operation === "staff" ? !agency.canManageStaff : actor.role !== "agent")) throw new WriteAuthorityChanged();
+}
+
+async function lockAgencyAccount(tx: AgencyWriteTx, req: Request, snapshot: AgencyRow, parentId?: number) {
+  if (parentId !== undefined) await lockOwnAgency(tx, req, parentId, "children");
+  else {
+    if (!req.user || !MANAGER_ROLES.includes(req.user.role)) throw new WriteAuthorityChanged();
+    await lockWriteActor(tx, req, ["agents.edit", "users.edit"]);
+  }
+  const user = snapshot.userId ? (await tx.select().from(usersTable)
+    .where(eq(usersTable.id, snapshot.userId)).for("update"))[0] : undefined;
+  const [agent] = await tx.select().from(agentsTable).where(eq(agentsTable.id, snapshot.id)).for("update");
+  if (!agent || agent.deletedAt || agent.userId !== snapshot.userId || agent.status !== snapshot.status || agent.email !== snapshot.email ||
+      agent.parentAgentId !== snapshot.parentAgentId || (parentId !== undefined && agent.parentAgentId !== parentId))
+    throw new WriteAuthorityChanged();
+  if (parentId === undefined && req.user!.role !== "super_admin") {
+    const links = await tx.select({ branch: agentBranchesTable.branchId }).from(agentBranchesTable)
+      .where(eq(agentBranchesTable.agentId, agent.id)).for("share");
+    // A branch manager cannot rotate credentials for a shared account.
+    if (!req.user!.branchId || !links.length || links.some(link => link.branch !== req.user!.branchId) ||
+        (user?.branchId != null && user.branchId !== req.user!.branchId)) throw new WriteAuthorityChanged();
+  }
+  if (agent.userId !== null) {
+    if (!user || user.deletedAt || user.id === req.user!.id ||
+        user.role !== (agent.parentAgentId === null ? "agent" : "sub_agent")) throw new WriteAuthorityChanged();
+    const links = await tx.select({ id: agentsTable.id }).from(agentsTable)
+      .where(and(eq(agentsTable.userId, user.id), isNull(agentsTable.deletedAt))).limit(2);
+    if (links.length !== 1 || links[0].id !== agent.id) throw new WriteAuthorityChanged();
+  }
+  return user;
+}
+
+async function setAgencyPassword(req: Request, agency: AgencyRow, hash: string, parentId?: number) {
+  await db.transaction(async tx => {
+    const target = await lockAgencyAccount(tx, req, agency, parentId);
+    if (!target || !target.isActive || agency.status !== "active") throw new WriteAuthorityChanged();
+    await tx.update(usersTable).set({ passwordHash:hash, passwordResetToken:null, passwordResetExpires:null })
+      .where(eq(usersTable.id,target.id));
+    await revokeAccountAccess(tx, target.id);
+    await writeAuditInTransaction(tx, req.user!.id, "auth.set_password", "user", target.id, {agentId:agency.id}, req.ip);
+  });
+}
+
+async function lockAgencyStaff(tx: AgencyWriteTx, req: Request, agentId: number, staffId: number) {
+  await lockOwnAgency(tx, req, agentId, "staff");
+  const [staff] = await tx.select().from(usersTable).where(and(eq(usersTable.id,staffId),
+    eq(usersTable.role,"agent_staff"),eq(usersTable.managingAgentId,agentId),isNull(usersTable.deletedAt))).for("update");
+  if (!staff || staff.id === req.user!.id) throw new WriteAuthorityChanged();
+  return staff;
+}
+
+function unsettledDraft() {
+  return and(eq(commissionsTable.status, "potential"), isNull(commissionsTable.confirmedAt),
+    eq(commissionsTable.universityCollected, "0"), eq(commissionsTable.agentPaid, "0"),
+    eq(commissionsTable.subAgentPaid, "0"), eq(commissionsTable.offsetAmount, "0"));
+}
+
+async function retireAgencyAccount(tx: AgencyWriteTx, id: number) {
+  await tx.update(usersTable).set({isActive:false, deletedAt:new Date(), passwordResetToken:null,
+    passwordResetExpires:null, emailVerificationToken:null, activationPending:false}).where(eq(usersTable.id,id));
+  await revokeAccountAccess(tx, id);
+}
+
 async function resolveManagingAgent(userId: number, userRole: string) {
   if (userRole === "agent" || userRole === "sub_agent") {
     const [agent] = await db.select().from(agentsTable).where(eq(agentsTable.userId, userId));
-    return agent || null;
+    return agent && !agent.deletedAt && agent.status === "active" && agent.canManageStaff ? agent : null;
   }
   if (userRole === "agent_staff") {
     const [staffUser] = await db.select({ managingAgentId: usersTable.managingAgentId }).from(usersTable).where(eq(usersTable.id, userId));
     if (!staffUser?.managingAgentId) return null;
     const [agent] = await db.select().from(agentsTable).where(eq(agentsTable.id, staffUser.managingAgentId));
-    return agent || null;
+    return agent && !agent.deletedAt && agent.status === "active" && agent.canManageStaff ? agent : null;
   }
   return null;
 }
@@ -1384,6 +1468,7 @@ router.get("/agents/me/staff", requireAuth, requireRole("agent", "sub_agent"), a
 
   const conditions: SQL[] = [
     eq(usersTable.role, "agent_staff"),
+    isNull(usersTable.deletedAt),
     eq(usersTable.managingAgentId, agent.id),
   ];
 
@@ -1434,10 +1519,15 @@ router.post("/agents/me/staff", requireAuth, requireRole("agent", "sub_agent"), 
     res.status(400).json({ error: "First name, last name, and email are required" });
     return;
   }
+  if (typeof email !== "string" || !z.string().email().safeParse(email.trim()).success ||
+      (permissions !== undefined && (!Array.isArray(permissions) ||
+        !permissions.every((p:unknown) => AGENT_STAFF_PERMISSIONS.some(asp => asp.key === p))))) {
+    res.status(400).json({error:"Invalid email or permissions"}); return;
+  }
   const pwdNew = validatePassword(password);
   if (!pwdNew.ok) { res.status(400).json({ error: pwdNew.message }); return; }
 
-  const [existingUser] = await db.select().from(usersTable).where(eq(usersTable.email, email));
+  const [existingUser] = await db.select().from(usersTable).where(sql`lower(btrim(${usersTable.email})) = ${email.trim().toLowerCase()}`);
   if (existingUser) {
     res.status(400).json({ error: "A user with this email already exists" });
     return;
@@ -1448,19 +1538,16 @@ router.post("/agents/me/staff", requireAuth, requireRole("agent", "sub_agent"), 
     : ["leads", "students", "applications", "documents", "course_finder"];
 
   const passwordHash = await bcrypt.hash(password, 10);
-  const [newUser] = await db.insert(usersTable).values({
-    email,
-    firstName,
-    lastName,
-    phone: phone || null,
-    phoneE164: toE164(phone || null),
-    role: "agent_staff",
-    passwordHash,
-    managingAgentId: agent.id,
-    agentStaffPermissions: validPerms,
-    isActive: true,
-    emailVerified: true,
-  }).returning();
+  const newUser = await db.transaction(async tx => {
+    await lockOwnAgency(tx, req, agent.id, "staff");
+    const [created] = await tx.insert(usersTable).values({
+      email:email.toLowerCase().trim(), firstName, lastName, phone:phone || null, phoneE164:toE164(phone || null),
+      role:"agent_staff", passwordHash, managingAgentId:agent.id, agentStaffPermissions:validPerms,
+      isActive:true, emailVerified:true,
+    }).returning();
+    await writeAuditInTransaction(tx, userId, "agent.staff.create", "user", created.id, {agentId:agent.id}, req.ip);
+    return created;
+  });
 
   res.status(201).json({
     id: newUser.id,
@@ -1477,7 +1564,8 @@ router.post("/agents/me/staff", requireAuth, requireRole("agent", "sub_agent"), 
 router.patch("/agents/me/staff/:id", requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const userRole = req.user!.role;
-  const staffId = parseInt(String(req.params.id), 10);
+  const staffId = recordId(req.params.id);
+  if (!staffId) { res.status(400).json({error:"Invalid id"}); return; }
   const agent = await resolveManagingAgent(userId, userRole);
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
 
@@ -1493,12 +1581,16 @@ router.patch("/agents/me/staff/:id", requireAuth, requireRole("agent", "sub_agen
     updates.phone = req.body.phone || null;
     (updates as any).phoneE164 = toE164(req.body.phone || null);
   }
-  if (req.body.isActive !== undefined) updates.isActive = req.body.isActive;
+  if (req.body.isActive !== undefined) {
+    if (typeof req.body.isActive !== "boolean") { res.status(400).json({error:"Invalid status"}); return; }
+    updates.isActive = req.body.isActive;
+  }
   if (req.body.permissions !== undefined) {
-    const validPerms = Array.isArray(req.body.permissions)
-      ? req.body.permissions.filter((p: string) => AGENT_STAFF_PERMISSIONS.some(asp => asp.key === p))
-      : [];
-    updates.agentStaffPermissions = validPerms;
+    if (!Array.isArray(req.body.permissions) || !req.body.permissions.every((p:unknown) =>
+        AGENT_STAFF_PERMISSIONS.some(asp => asp.key === p))) {
+      res.status(400).json({error:"Invalid staff permissions"}); return;
+    }
+    updates.agentStaffPermissions = [...new Set(req.body.permissions)];
   }
   if (req.body.password) {
     const pwd = validatePassword(req.body.password);
@@ -1506,16 +1598,18 @@ router.patch("/agents/me/staff/:id", requireAuth, requireRole("agent", "sub_agen
     updates.passwordHash = await bcrypt.hash(pwd.value, 10);
   }
 
-  if (Object.keys(updates).length === 0) {
-    const { passwordHash: _ph, ...safeStaff } = staffUser;
-    res.json(safeStaff);
-    return;
-  }
-
-  const [updated] = await db.update(usersTable).set(updates).where(eq(usersTable.id, staffId)).returning();
-  if (updates.passwordHash) {
-    await deleteSessionsForUser(staffId);
-  }
+  const updated = await db.transaction(async tx => {
+    const member = await lockAgencyStaff(tx, req, agent.id, staffId);
+    const fields = Object.keys(updates);
+    if (!fields.length) return member;
+    const retire = updates.passwordHash || updates.agentStaffPermissions !== undefined || updates.isActive !== undefined;
+    if (retire) Object.assign(updates, {passwordResetToken:null, passwordResetExpires:null});
+    const [changed] = await tx.update(usersTable).set(updates).where(eq(usersTable.id, staffId)).returning();
+    if (retire) await revokeAccountAccess(tx, staffId);
+    await writeAuditInTransaction(tx, userId, "agent.staff.update", "user", staffId,
+      {agentId:agent.id, fields:fields.map(field => field === "passwordHash" ? "password" : field)}, req.ip);
+    return changed;
+  });
   res.json({
     id: updated.id,
     firstName: updated.firstName,
@@ -1531,7 +1625,8 @@ router.patch("/agents/me/staff/:id", requireAuth, requireRole("agent", "sub_agen
 router.delete("/agents/me/staff/:id", requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const userRole = req.user!.role;
-  const staffId = parseInt(String(req.params.id), 10);
+  const staffId = recordId(req.params.id);
+  if (!staffId) { res.status(400).json({error:"Invalid id"}); return; }
   const agent = await resolveManagingAgent(userId, userRole);
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
 
@@ -1540,7 +1635,11 @@ router.delete("/agents/me/staff/:id", requireAuth, requireRole("agent", "sub_age
   );
   if (!staffUser) { res.status(404).json({ error: "Staff member not found" }); return; }
 
-  await db.delete(usersTable).where(eq(usersTable.id, staffId));
+  await db.transaction(async tx => {
+    await lockAgencyStaff(tx, req, agent.id, staffId);
+    await retireAgencyAccount(tx, staffId);
+    await writeAuditInTransaction(tx, userId, "agent.staff.delete", "user", staffId, {agentId:agent.id}, req.ip);
+  });
   res.json({ success: true });
 });
 
@@ -1851,14 +1950,11 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
   const generatedPassword = generateAgentPassword();
   const generatedPasswordHash = await bcrypt.hash(generatedPassword, 10);
 
-  const [existingUser] = await db.select().from(usersTable).where(ilike(usersTable.email, normalizedAccountEmail));
-  // Only reuse an existing account when it already belongs to the agent
-  // family. Refuse to take over (and silently reset the password of) an
-  // internal/staff/student account that merely shares this email — doing
-  // so would let agent creation reset credentials and reactivate unrelated
-  // accounts.
-  if (existingUser && !AGENT_ROLES.includes(existingUser.role)) {
-    res.status(409).json({ error: "An account with this email already exists and is not an agent account. Use a different email." });
+  // An email address alone is never authority to relink or reset another account.
+  const [existingUser] = await db.select({ id: usersTable.id }).from(usersTable)
+    .where(sql`lower(btrim(${usersTable.email})) = ${normalizedAccountEmail}`).limit(1);
+  if (existingUser) {
+    res.status(409).json({ error: "Resolve the existing account link before creating this agent." });
     return;
   }
 
@@ -1866,6 +1962,7 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
   let agent: typeof agentsTable.$inferSelect;
   try {
     agent = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["agents.create"]);
       for (const upload of preparedProfileUploads) {
         if (!await consumeFinalizedUploadGrantInDrizzle(tx, {
           objectPath: upload.objectPath,
@@ -1874,12 +1971,7 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
           contentType: upload.contentType,
         })) throw new Error("AGENT_PROFILE_UPLOAD_GRANT_NOT_FINALIZED");
       }
-      if (existingUser) {
-        userId = existingUser.id;
-        await tx.update(usersTable)
-          .set({ email: normalizedAccountEmail, emailVerified: true, isActive: true, passwordHash: generatedPasswordHash })
-          .where(eq(usersTable.id, existingUser.id));
-      } else {
+      {
         const role = parentAgentId ? "sub_agent" : "agent";
         const [newUser] = await tx.insert(usersTable).values({
           email: normalizedAccountEmail, firstName, lastName, role,
@@ -2289,8 +2381,10 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
         }
       }
 
-      await db.update(commissionsTable).set(commUpdates).where(eq(commissionsTable.id, comm.id));
-      recalculated++;
+      const changed = await db.update(commissionsTable).set(commUpdates).where(and(
+        eq(commissionsTable.id, comm.id),eq(commissionsTable.agentId, id),eq(commissionsTable.season, currentSeason),
+        eq(commissionsTable.updatedAt, comm.updatedAt), unsettledDraft())).returning({id:commissionsTable.id});
+      recalculated += changed.length;
     }
 
     if (recalculated > 0) {
@@ -2455,7 +2549,8 @@ router.post("/agents/:id/set-password", requireAuth, async (req, res, next): Pro
     res.status(403).json({ error: "Unauthorised action: Only an administrator can perform this action." });
     return;
   }
-  const id = parseInt(String(req.params.id), 10);
+  const id = recordId(req.params.id);
+  if (!id) { res.status(400).json({error:"Invalid id"}); return; }
   const { password } = req.body;
   const pwd = validatePassword(password);
   if (!pwd.ok) { res.status(400).json({ error: pwd.message }); return; }
@@ -2470,8 +2565,7 @@ router.post("/agents/:id/set-password", requireAuth, async (req, res, next): Pro
     return;
   }
   const hash = await bcrypt.hash(password, 10);
-  await db.update(usersTable).set({ passwordHash: hash, passwordResetToken: null, passwordResetExpires: null }).where(eq(usersTable.id, agent.userId));
-  await deleteSessionsForUser(agent.userId);
+  await setAgencyPassword(req, agent, hash);
   res.json({ success: true });
 });
 
@@ -2481,7 +2575,8 @@ router.post("/agents/:id/resend-credentials", requireAuth, async (req, res, next
     res.status(403).json({ error: "Unauthorised action: Only an administrator can perform this action." });
     return;
   }
-  const id = parseInt(String(req.params.id), 10);
+  const id = recordId(req.params.id);
+  if (!id) { res.status(400).json({error:"Invalid id"}); return; }
   const [agent] = await db.select().from(agentsTable).where(eq(agentsTable.id, id));
   if (!agent) { res.status(404).json({ error: "Agent not found" }); return; }
   if (!await isAgentInScope(req.user!.id, req.user!.role, id)) {
@@ -2489,72 +2584,43 @@ router.post("/agents/:id/resend-credentials", requireAuth, async (req, res, next
     return;
   }
 
-  const newPassword = generateAgentPassword();
-  const newHash = await bcrypt.hash(newPassword, 10);
-
-  let resolvedUserId: number;
-  let resolvedEmail: string;
-
-  if (!agent.userId) {
-    // Agent was created via bulk import and has no linked user account yet.
-    // Provision one now using the same pattern as manual agent creation:
-    // create or reuse an existing agent-role user, mark email verified + active,
-    // link it to the agent row, and send credentials by email.
-    const agentEmail = agent.email?.toLowerCase().trim();
-    if (!agentEmail) {
-      res.status(400).json({ error: "Agent has no email on file; cannot provision credentials" });
-      return;
+  const token = generateSecureToken();
+  const digest = crypto.createHash("sha256").update(token).digest("hex");
+  const result = await db.transaction(async tx => {
+    const linked = await lockAgencyAccount(tx, req, agent);
+    if (agent.status !== "active" || (linked && !linked.isActive)) throw new WriteAuthorityChanged();
+    const email = (linked ? linked.email : agent.email)?.toLowerCase().trim();
+    if (!email || !z.string().email().safeParse(email).success) return null;
+    let target = linked;
+    if (!target) {
+      const [existing] = await tx.select({id:usersTable.id}).from(usersTable)
+        .where(sql`lower(btrim(${usersTable.email})) = ${email}`).limit(1);
+      if (existing) return null;
+      [target] = await tx.insert(usersTable).values({
+        email, firstName:agent.firstName, lastName:agent.lastName, role:agent.parentAgentId ? "sub_agent" : "agent",
+        emailVerified:true, isActive:true,
+      }).returning();
+      await tx.update(agentsTable).set({ userId:target.id }).where(eq(agentsTable.id, agent.id));
     }
-    const [existingUser] = await db.select().from(usersTable).where(ilike(usersTable.email, agentEmail));
-    let newUserId: number;
-    if (existingUser) {
-      if (!AGENT_ROLES.includes(existingUser.role)) {
-        res.status(409).json({ error: "An account with this email already exists and is not an agent account" });
-        return;
-      }
-      await db.update(usersTable)
-        .set({ email: agentEmail, emailVerified: true, isActive: true, passwordHash: newHash, passwordResetToken: null, passwordResetExpires: null })
-        .where(eq(usersTable.id, existingUser.id));
-      newUserId = existingUser.id;
-    } else {
-      const role = "agent";
-      const [created] = await db.insert(usersTable).values({
-        email: agentEmail,
-        firstName: agent.firstName,
-        lastName: agent.lastName || "",
-        role,
-        emailVerified: true,
-        isActive: true,
-        passwordHash: newHash,
-      }).returning({ id: usersTable.id });
-      newUserId = created.id;
-    }
-    await db.update(agentsTable).set({ userId: newUserId }).where(eq(agentsTable.id, agent.id));
-    resolvedUserId = newUserId;
-    resolvedEmail = agentEmail;
-  } else {
-    const [user] = await db.select({ email: usersTable.email }).from(usersTable).where(eq(usersTable.id, agent.userId));
-    if (!user?.email) { res.status(404).json({ error: "Agent user account not found" }); return; }
-    await db.update(usersTable)
-      .set({ passwordHash: newHash, passwordResetToken: null, passwordResetExpires: null })
-      .where(eq(usersTable.id, agent.userId));
-    resolvedUserId = agent.userId;
-    resolvedEmail = user.email;
-  }
+    // Issuing a link never rotates the current password before delivery.
+    await tx.update(usersTable).set({passwordResetToken:digest, passwordResetExpires:new Date(Date.now()+3600000)})
+      .where(eq(usersTable.id,target.id));
+    await writeAuditInTransaction(tx, req.user!.id, "agent.credentials_requested", "user", target.id,
+      {agentId:agent.id, initial:!linked}, req.ip);
+    return {id:target.id,email};
+  });
+  if (!result) { res.status(409).json({error:"A unique linked agent email is required"}); return; }
+  const resolvedUserId = result.id;
+  const resolvedEmail = result.email;
 
   let emailSent = false;
   try {
-    const emailContent = await buildAgentCredentialsEmail({
-      firstName: agent.firstName,
-      email: resolvedEmail,
-      password: newPassword,
-      loginUrl: `${getAppBaseUrl()}/login`,
-      hasContract: !!agent.assignedContractTemplateId,
+    const emailContent = await buildPasswordResetEmail({
+      firstName:agent.firstName, resetUrl:`${getAppBaseUrl()}/login?token=${token}`,
     });
-    await sendEmail(resolvedEmail, emailContent);
-    emailSent = true;
-  } catch (err) {
-    console.error("[agents resend-credentials] failed to send email:", err);
+    if (process.env.EMAIL_DELIVERY_DISABLED !== "true") emailSent = await sendEmail(resolvedEmail, emailContent);
+  } catch {
+    console.error("[agents resend-credentials] delivery unavailable");
   }
 
   await writeAudit({
@@ -2640,4 +2706,5 @@ router.post("/agents/:id/impersonate", requireAuth, async (req, res, next): Prom
   res.json({ success: true, redirectTo: "/agent" });
 });
 
+router.use(handleWriteAuthorityError);
 export default router;

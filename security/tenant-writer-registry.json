@@ -1087,8 +1087,8 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Direct session ownership, quota serialization, immutable issue/role binding and expiry-conditional refresh or revocation. test-critical-writes-postgres covers concurrent issuance, subject mismatch, stale roles, revocation and expired refresh. Parent authority remains checked in authMiddleware. No external pilot.",
-      "reviewSha256": "6b159f1ec577a46cefad79334d3e35bdc8055491a2b1a3e94f9b9cf34b7c6628"
+      "note": "Direct session ownership, quota serialization, immutable issue/role binding and expiry-conditional refresh or revocation. test-critical-writes-postgres covers concurrent issuance, subject mismatch, stale roles, revocation and expired refresh. Parent authority remains checked in authMiddleware. test-privileged-writes-postgres verifies password recovery, pending challenge and token revocation. No external pilot.",
+      "reviewSha256": "4d8bbb4ca72c52eec731898bf6d981b98ecfeaf1d6201b46508fd78caf5f6988"
     },
     {
       "path": "artifacts/api-server/src/lib/requestPerformance.ts",
@@ -2046,7 +2046,7 @@
       "owner": "Platform Security",
       "externalPilot": "quarantine",
       "note": "All local account mutations hold a direct session, current actor, branch or self scope, target and audit. Prior credentials are retired at effective identity, permission or password changes. test-privileged-writes-postgres and test-legacy-mutation-audit-postgres cover revocation, account tier, stale sessions and audit rollback. No external pilot.",
-      "reviewSha256": "4c12711fede5d10e34bf2cae0227fa1bc0ce7ac86313f5ddc5a804abc93e7425"
+      "reviewSha256": "c9c6e6cc9784a86dbf3aa6dd36e21d78602df390b9701ee1a0d08bc883b31160"
     },
     {
       "path": "artifacts/api-server/src/routes/visaPreparation.ts",
