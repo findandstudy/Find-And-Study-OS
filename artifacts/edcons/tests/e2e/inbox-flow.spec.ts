@@ -6,7 +6,7 @@
  *   2. Sign in as a staff/super_admin user.
  *   3. Open /staff/messages, switch to the "Unmatched" tab, select the
  *      newly-created conversation, and click "Assign to me".
- *   4. Switch to the "Mine" tab and assert the conversation now appears
+ *   4. Choose the "Mine" assignment filter and assert the conversation now appears
  *      there.
  *
  * This file is intentionally framework-light (only depends on
@@ -64,12 +64,13 @@ test.describe("inbox e2e: webhook -> assign -> mine", () => {
       timeout: 15_000,
     });
 
-    // 3. Open the Messages page, expose test-tagged conversations, and switch
-    //    to Unmatched through the current inbox-filter dropdown.
+    // 3. Expose the synthetic fixture for this browser test and open Unmatched.
+    await page.route(url => url.origin === new URL(BASE_URL).origin && url.pathname === "/api/inbox/conversations", async route => {
+      const url = new URL(route.request().url());
+      url.searchParams.set("showTests", "true");
+      await route.continue({ url: url.toString() });
+    });
     await page.goto(`${BASE_URL}/staff/messages`);
-    const showTests = page.getByTestId("button-inbox-show-tests");
-    await expect(showTests).toBeVisible({ timeout: 15_000 });
-    await showTests.click();
     const tabFilter = page.getByTestId("button-inbox-tab-filter");
     await expect(tabFilter).toBeVisible({ timeout: 15_000 });
     await tabFilter.click();
@@ -96,7 +97,9 @@ test.describe("inbox e2e: webhook -> assign -> mine", () => {
     });
 
     await tabFilter.click();
-    await page.getByRole("menuitem", { name: /^mine/i }).click();
+    await page.getByRole("menuitem", { name: "All", exact: true }).click();
+    await page.getByTestId("button-inbox-person-filter").click();
+    await page.getByRole("menuitem", { name: "Mine", exact: true }).click();
     const inMine = page
       .locator('[data-testid="inbox-conversation-item"], li, button')
       .filter({ hasText: TEST_NAME })

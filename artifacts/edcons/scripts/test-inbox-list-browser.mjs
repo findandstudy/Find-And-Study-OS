@@ -13,6 +13,12 @@ const mime = { ".js": "text/javascript", ".mjs": "text/javascript", ".css": "tex
 const liveReady = Promise.withResolvers();
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
+  if (url.pathname === "/api/inbox/events") {
+    await liveReady.promise;
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+    res.write("event: inbox_message\ndata: {}\n\n");
+    return;
+  }
   const asset = path.resolve(root, path.extname(url.pathname) ? "." + url.pathname : "index.html");
   if (!asset.startsWith(root + path.sep)) return res.writeHead(404).end();
   try {
@@ -51,20 +57,19 @@ try {
   await page.addInitScript(() => {
     localStorage.setItem("edcons_lang", "en");
     localStorage.setItem("inbox.pinnedTab", "mine");
+    localStorage.setItem("inbox_show_tests", "true");
   });
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.origin !== base) return route.abort();
     if (!url.pathname.startsWith("/api/")) return route.continue();
     apiPaths.add(url.pathname);
-    if (url.pathname === "/api/inbox/events") {
-      await liveReady.promise;
-      return route.fulfill({ contentType: "text/event-stream", body: "event: inbox_message\ndata: {}\n\n" });
-    }
+    if (url.pathname === "/api/inbox/events") return route.continue();
     if (route.request().headers().accept === "text/event-stream") return route.fulfill({ status: 204 });
     let json = {};
     let status = 200;
     if (url.pathname === "/api/inbox/conversations") {
+      assert.equal(url.searchParams.has("showTests"), false);
       const search = url.searchParams.get("search");
       const cursor = url.searchParams.get("cursor");
       if (search === "temporary failure") {
@@ -118,6 +123,19 @@ try {
   assert.equal(initialRequests, 2, "one coalesced refresh follows the foreground load");
   assert.equal(await page.getByTestId("inbox-list-loading").count(), 0);
 
+  const toolbar = page.getByTestId("inbox-list-toolbar");
+  assert.equal((await toolbar.innerText()).trim(), "All");
+  assert.equal(await page.getByTestId("button-inbox-show-tests").count(), 0);
+  const connection = toolbar.getByRole("button", { name: "Live", exact: true });
+  await connection.waitFor();
+  assert.match(await connection.locator("span").getAttribute("class"), /bg-emerald-600/);
+  assert.equal(await connection.innerText(), "");
+  const newConversation = toolbar.getByRole("button", { name: "New Conversation", exact: true });
+  assert.equal(await newConversation.innerText(), "");
+  await newConversation.click();
+  await page.getByRole("dialog", { name: "New WhatsApp Conversation" }).waitFor();
+  await page.keyboard.press("Escape");
+
   const search = page.getByTestId("input-inbox-search");
   await search.fill("temporary failure");
   const retry = page.getByRole("alert").getByRole("button", { name: "Retry" });
@@ -160,7 +178,14 @@ try {
   assert.deepEqual((await channelMenu.getByRole("menuitem").allTextContents()).map(label => label.trim()), ["All Channels"]);
   await page.keyboard.press("Escape");
   await allChannels.waitFor();
-  console.log("Inbox browser regression passed: Mine, live refresh, retry, pagination and dynamic channel options.");
+  await toolbar.getByTestId("button-inbox-tab-filter").click();
+  const openInboxRequest = page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return url.pathname === "/api/inbox/conversations" && url.searchParams.get("tab") === "open";
+  });
+  await page.getByRole("menuitem", { name: "Open", exact: true }).click();
+  await openInboxRequest;
+  console.log("Inbox browser regression passed: compact toolbar, status filter, live refresh, retry, pagination and dynamic channels.");
 
   // The sandbox adapter supplies the normal Inbox feed and conversation.
   // Every request to the staging-shaped origin is intercepted.
@@ -337,7 +362,7 @@ try {
     } else if (pathname === "/api/auth/me") {
       json = { id: 987654, firstName: "Test", lastName: "Admin", role: "super_admin", language: "en", isActive: true, emailVerified: true };
     } else if (pathname === "/api/inbox/filter-accounts") {
-      json = { accounts: [testAccount], availableChannels: ["whatsapp"], providerBlockEnabled: true, staffInboxFeatures: { source: true, identityReview: true } };
+      json = { accounts: [testAccount], availableChannels: ["whatsapp"], providerBlockEnabled: true, staffInboxFeatures: { source: true, identityReview: true, digest: true } };
     } else if (pathname === "/api/settings/available-years") {
       json = { years: [2026] };
     } else if (pathname === "/api/notification-preferences") {
@@ -358,6 +383,16 @@ try {
   await sandboxRow.waitFor();
   assert.equal(await sandboxRow.count(), 1);
   await sandboxPage.getByText("Ordinary test conversation", { exact: true }).click();
+  await sandboxPage.setViewportSize({ width: 1250, height: 900 });
+  const compactToolbar = sandboxPage.getByTestId("inbox-list-toolbar");
+  const offlineStatus = compactToolbar.getByRole("button", { name: "Offline · Retry", exact: true });
+  await offlineStatus.waitFor();
+  assert.match(await offlineStatus.locator("span").getAttribute("class"), /bg-red-600/);
+  assert.equal(await compactToolbar.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+  const reconnect = sandboxPage.waitForRequest(request => new URL(request.url()).pathname === "/api/inbox/events");
+  await offlineStatus.click();
+  await reconnect;
+  await sandboxPage.setViewportSize({ width: 1440, height: 900 });
   const blockOnWhatsApp = sandboxPage.getByRole("button", { name: "Block on WhatsApp", exact: true });
   const unblockOnWhatsApp = sandboxPage.getByRole("button", { name: "Unblock on WhatsApp", exact: true });
   sandboxPage.once("dialog", (dialog) => dialog.accept());

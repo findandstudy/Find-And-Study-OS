@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { inboxListFilters } from "../lib/inboxListFilters";
 
-const base = { tab: "all", channel: "all", order: "desc", showTests: false, search: "", assignedToId: null, channelAccountId: "", cursor: null };
+const base = { tab: "all", channel: "all", order: "desc", search: "", assignedToId: null, channelAccountId: "", cursor: null };
 test("status, person, channel and receiving account combine across pagination", () => {
   for (const tab of ["open", "unread", "unanswered", "awaiting", "archived"]) {
     for (const channel of ["whatsapp", "instagram"]) {

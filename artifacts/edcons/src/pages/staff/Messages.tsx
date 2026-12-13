@@ -62,7 +62,7 @@ import {
   MessageSquare, Smartphone, Hash, ArrowLeft, Paperclip, ChevronDown, Star, Bell,
   FileText, Edit, Trash2, Copy, Check, CheckCheck, X, Loader2, Eye, EyeOff, Globe, Download,
   Inbox as InboxIcon, AlertTriangle, UserCheck, Link2, Clock, FormInput, RefreshCw, Info, Filter, Bot,
-  Facebook, Instagram, Archive, ArchiveRestore, ArrowDown, ArrowUpDown, ListChecks, FlaskConical,
+  Facebook, Instagram, Archive, ArchiveRestore, ArrowDown, ArrowUpDown, ListChecks,
   UserPlus, FilePlus2, SmilePlus, CornerUpLeft, Pin, Forward, Mic, Square, Ban, ShieldCheck,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -376,7 +376,7 @@ interface InboxStaffOption {
 }
 
 // If no event/heartbeat arrives within this window, the indicator switches
-// from "Live" (green) to "Stalled" (amber) even though the EventSource is
+// from connected to stalled even though the EventSource is
 // still technically open. Heartbeats fire every 25s, so 60s gives a 2x+
 // safety margin before alerting staff.
 const STALE_AFTER_MS = 60_000;
@@ -387,101 +387,45 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function formatLastUpdate(lastEventAt: number | null, now: number): string {
-  if (!lastEventAt) return "no updates received yet";
-  const diffMs = Math.max(0, now - lastEventAt);
-  const seconds = Math.floor(diffMs / 1000);
-  if (seconds < 5) return "last update just now";
-  if (seconds < 60) return `last update ${seconds}s ago`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `last update ${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  return `last update ${hours}h ago`;
-}
-
 function LiveStatusIndicator({
   status,
-  lastEventAt,
-  now,
   onReconnect,
 }: {
   status: "connecting" | "open" | "offline" | "stale";
-  lastEventAt: number | null;
-  now: number;
   onReconnect: () => void;
 }) {
   const { t } = useI18n();
-  const config = {
-    open: {
-      label: t("messagesPage.live"),
-      dotClass: "bg-emerald-500",
-      ringClass: "bg-emerald-500/30",
-      textClass: "text-emerald-700",
-      animate: false,
-    },
-    connecting: {
-      label: t("messagesPage.reconnecting"),
-      dotClass: "bg-amber-500",
-      ringClass: "bg-amber-500/40",
-      textClass: "text-amber-700",
-      animate: true,
-    },
-    stale: {
-      label: t("messagesPage.stalled"),
-      dotClass: "bg-amber-500",
-      ringClass: "bg-amber-500/40",
-      textClass: "text-amber-700",
-      animate: true,
-    },
-    offline: {
-      label: t("messagesPage.offline"),
-      dotClass: "bg-red-500",
-      ringClass: "bg-red-500/30",
-      textClass: "text-red-700",
-      animate: false,
-    },
+  const statusLabel = {
+    open: t("messagesPage.live"),
+    connecting: t("messagesPage.reconnecting"),
+    stale: t("messagesPage.stalled"),
+    offline: t("messagesPage.offline"),
   }[status];
-
-  const lastUpdateText = formatLastUpdate(lastEventAt, now);
-  const tooltip = (() => {
-    if (status === "open") return `Live · ${lastUpdateText}`;
-    if (status === "stale") return `Stalled · ${lastUpdateText} — stream may be stuck`;
-    if (status === "connecting") return `Reconnecting… · ${lastUpdateText}`;
-    return "Offline — click to retry";
-  })();
-
-  const isOffline = status === "offline";
-
-  const content = (
-    <button
-      type="button"
-      onClick={isOffline ? onReconnect : undefined}
-      aria-label={tooltip}
-      aria-disabled={!isOffline}
-      className={`flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors ${config.textClass} border-current/20 ${
-        isOffline ? "cursor-pointer hover:bg-red-500/10" : "cursor-default"
-      }`}
-    >
-      <span className="relative flex h-2 w-2">
-        {config.animate && (
-          <span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${config.ringClass}`} />
-        )}
-        <span className={`relative inline-flex h-2 w-2 rounded-full ${config.dotClass}`} />
-      </span>
-      <span>{config.label}</span>
-      {isOffline && <RefreshCw className="w-3 h-3" />}
-    </button>
-  );
+  const canReconnect = status === "offline" || status === "stale";
+  const label = canReconnect ? [statusLabel, t("common.retry")].join(" · ") : statusLabel;
 
   return (
-    <>
     <Tooltip>
-      <TooltipTrigger asChild>{content}</TooltipTrigger>
-      <TooltipContent side="bottom" className="text-xs">
-        {tooltip}
-      </TooltipContent>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className={cn("h-8 w-8 shrink-0 rounded-full", !canReconnect && "cursor-default")}
+          aria-label={label}
+          aria-disabled={!canReconnect}
+          data-testid="inbox-connection"
+          onClick={canReconnect ? onReconnect : undefined}
+        >
+          <span aria-hidden="true" className={cn(
+            "h-2.5 w-2.5 rounded-full ring-4",
+            status === "open" ? "bg-emerald-600 ring-emerald-500/20" : "bg-red-600 ring-red-500/20",
+            status === "connecting" && "motion-safe:animate-pulse",
+          )} />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="text-xs">{label}</TooltipContent>
     </Tooltip>
-    </>
   );
 }
 
@@ -788,10 +732,6 @@ function InboxTab() {
     } catch { return "desc"; }
   });
   const activeSortOrder = sortOrder === "waiting" && !staffInboxFeatures?.waiting ? "desc" : sortOrder;
-  // Test/junk conversations hidden by default; toggle reveals them for cleanup.
-  const [showTests, setShowTests] = useState<boolean>(() => {
-    try { return localStorage.getItem("inbox_show_tests") === "true"; } catch { return false; }
-  });
   // Multi-select actions. Permanent deletion is guarded by two confirmations
   // in the UI and a separate admin-only server authorization check.
   const [selectMode, setSelectMode] = useState(false);
@@ -813,7 +753,6 @@ function InboxTab() {
   const prevLastMsgIdRef = useRef<number | null>(null);
 
   useEffect(() => { try { localStorage.setItem("inbox_sort_order", sortOrder); } catch {} }, [sortOrder]);
-  useEffect(() => { try { localStorage.setItem("inbox_show_tests", String(showTests)); } catch {} }, [showTests]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedInboxSearch(inboxSearch.trim()), 300);
@@ -865,16 +804,14 @@ function InboxTab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Tick once every 5s so the tooltip's "Xs ago" text stays roughly fresh
-  // and the derived "stale" status flips after the threshold without needing
-  // a separate timer per event.
+  // Refresh waiting times and detect stalled connections between events.
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(t);
   }, []);
 
-  // Even though the EventSource may be technically open, surface a "Stalled"
-  // amber state when no event/heartbeat has arrived in over STALE_AFTER_MS.
+  // Even though the EventSource may be technically open, flag it as stalled
+  // when no event/heartbeat has arrived in over STALE_AFTER_MS.
   // This catches the "looks live but isn't" failure mode where the push
   // pipeline silently stops emitting but the socket stays connected.
   const effectiveLiveStatus: "connecting" | "open" | "offline" | "stale" =
@@ -889,7 +826,7 @@ function InboxTab() {
     const background = options?.background === true;
     const append = options?.append === true;
     const kind = background ? "refresh" : append ? "append" : "load";
-    const filterKey = JSON.stringify([tab, channel, activeSortOrder, showTests, debouncedInboxSearch, assignedStaffId, filterAccountId, assignmentMode, showSnoozed]);
+    const filterKey = JSON.stringify([tab, channel, activeSortOrder, debouncedInboxSearch, assignedStaffId, filterAccountId, assignmentMode, showSnoozed]);
     const queryChanged = inboxFilterKeyRef.current !== filterKey;
     if (queryChanged && kind !== "load") return;
 
@@ -925,7 +862,7 @@ function InboxTab() {
       setInboxLoadFailed(false);
     }
     try {
-      const params = inboxListFilters({ tab, channel, order: activeSortOrder, showTests, search: debouncedInboxSearch, assignedToId: assignedStaffId, channelAccountId: filterAccountId, cursor, assignment: assignmentMode, snoozed: showSnoozed });
+      const params = inboxListFilters({ tab, channel, order: activeSortOrder, search: debouncedInboxSearch, assignedToId: assignedStaffId, channelAccountId: filterAccountId, cursor, assignment: assignmentMode, snoozed: showSnoozed });
       const url = "/api/inbox/conversations?" + params.toString();
       const res: any = await customFetch(url, { signal: request.controller.signal });
       if (inboxRequestRef.current === request) {
@@ -976,7 +913,7 @@ function InboxTab() {
         }
       }
     }
-  }, [tab, channel, activeSortOrder, showTests, debouncedInboxSearch, assignedStaffId, filterAccountId, assignmentMode, showSnoozed, replaceBackgroundPage]);
+  }, [tab, channel, activeSortOrder, debouncedInboxSearch, assignedStaffId, filterAccountId, assignmentMode, showSnoozed, replaceBackgroundPage]);
 
   const fetchInboxRef = useRef(fetchInbox);
   useEffect(() => { fetchInboxRef.current = fetchInbox; }, [fetchInbox]);
@@ -1199,8 +1136,7 @@ function InboxTab() {
         void fetchInboxRef.current({ background: true });
         if (selectedIdRef.current !== null) void fetchDetailRef.current(selectedIdRef.current);
         setLiveStatus("open");
-        // The server emits an initial heartbeat right after connect, but mark
-        // "now" too so a freshly opened indicator never shows "no updates yet".
+        // Start the freshness timer on connect, before the first heartbeat.
         setLastEventAt(Date.now());
       };
 
@@ -2127,6 +2063,8 @@ function InboxTab() {
     { key: "unmatched", label: t("messagesPage.unmatched"), icon: AlertTriangle },
     { key: "archived", label: t("inbox.tabs.archived"), icon: Archive },
   ];
+  const currentTab = tabs.find(item => item.key === tab) ?? tabs[0];
+  const CurrentTabIcon = currentTab.icon;
   const selectedStaff = assignedStaffId === null
     ? null
     : inboxStaff.find((staffUser) => staffUser.id === assignedStaffId) ?? null;
@@ -2364,32 +2302,67 @@ function InboxTab() {
           style={{ "--inbox-list-w": `${listWidth}px` } as React.CSSProperties}
         >
           <div className="p-3 border-b border-border/50 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <InboxIcon className="w-4 h-4 text-muted-foreground shrink-0" />
-                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground truncate">
-                  {t("messagesPage.inbox")}
-                </span>
-              </div>
-              <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5" data-testid="inbox-list-toolbar">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 min-w-0 flex-1 justify-between gap-1.5 px-2"
+                    title={currentTab.label}
+                    data-testid="button-inbox-tab-filter"
+                  >
+                    <CurrentTabIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate text-start">{currentTab.label}</span>
+                    {pinnedTab === tab && <Pin className="!size-3 text-primary fill-current" />}
+                    <ChevronDown className="!size-3 opacity-60" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="min-w-52 w-[var(--radix-dropdown-menu-trigger-width)]">
+                  {tabs.map((tb) => {
+                    const Icon = tb.icon;
+                    const active = tab === tb.key;
+                    const pinned = pinnedTab === tb.key;
+                    return (
+                      <DropdownMenuItem key={tb.key} onClick={() => setTab(tb.key)} className={cn("flex items-center gap-2", active && "bg-accent")}>
+                        <Icon className={cn("w-3.5 h-3.5 shrink-0", !active && "opacity-60")} />
+                        <span className="flex-1 truncate">{tb.label}</span>
+                        {active && <Check className="w-3.5 h-3.5 shrink-0 opacity-70" />}
+                        <button
+                          type="button"
+                          aria-pressed={pinned}
+                          title={pinned ? t("inbox.tabs.unpinDefault") : t("inbox.tabs.pinDefault")}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            togglePinnedTab(tb.key);
+                          }}
+                          className={cn(
+                            "p-1 rounded hover:bg-muted shrink-0",
+                            pinned ? "text-primary" : "text-muted-foreground opacity-50 hover:opacity-100"
+                          )}
+                        >
+                          <Pin className={cn("w-3.5 h-3.5", pinned && "fill-current")} />
+                        </button>
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <div className="flex shrink-0 items-center gap-0.5">
                 {staffInboxFeatures?.digest && <StaffInboxDigestControl />}
                 <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 px-2 text-xs gap-1 text-green-700 hover:text-green-800 hover:bg-green-50"
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="h-8 w-8 shrink-0 text-primary"
                   onClick={() => setNewWaConvOpen(true)}
                   title={t("messagesPage.newConversation")}
                   aria-label={t("messagesPage.newConversation")}
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span className={hasSelectedConversation && staffInboxFeatures?.digest ? "hidden min-[1440px]:inline" : undefined}>{t("messagesPage.newConversation")}</span>
+                  <Plus aria-hidden="true" />
                 </Button>
-                <LiveStatusIndicator
-                  status={effectiveLiveStatus}
-                  lastEventAt={lastEventAt}
-                  now={now}
-                  onReconnect={reconnectLive}
-                />
+                <LiveStatusIndicator status={effectiveLiveStatus} onReconnect={reconnectLive} />
               </div>
             </div>
 
@@ -2415,69 +2388,6 @@ function InboxTab() {
               )}
             </div>
 
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="w-full justify-between gap-2 h-8"
-                  data-testid="button-inbox-tab-filter"
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    {(() => {
-                      const current = tabs.find((tb) => tb.key === tab) ?? tabs[0];
-                      const Icon = current.icon;
-                      return (
-                        <>
-                          <Icon className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">{current.label}</span>
-                          {pinnedTab === tab && (
-                            <Pin className="w-3 h-3 shrink-0 text-primary fill-current" />
-                          )}
-                        </>
-                      );
-                    })()}
-                  </span>
-                  <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-[var(--radix-dropdown-menu-trigger-width)]">
-                {tabs.map((tb) => {
-                  const Icon = tb.icon;
-                  const active = tab === tb.key;
-                  const pinned = pinnedTab === tb.key;
-                  return (
-                    <DropdownMenuItem
-                      key={tb.key}
-                      onClick={() => {
-                        setTab(tb.key);
-                      }}
-                      className={cn("flex items-center gap-2", active && "bg-accent")}
-                    >
-                      <Icon className={cn("w-3.5 h-3.5 shrink-0", !active && "opacity-60")} />
-                      <span className="flex-1 truncate">{tb.label}</span>
-                      {active && <Check className="w-3.5 h-3.5 shrink-0 opacity-70" />}
-                      <button
-                        type="button"
-                        aria-pressed={pinned}
-                        title={pinned ? t("inbox.tabs.unpinDefault") : t("inbox.tabs.pinDefault")}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          togglePinnedTab(tb.key);
-                        }}
-                        className={cn(
-                          "p-1 rounded hover:bg-muted shrink-0",
-                          pinned ? "text-primary" : "text-muted-foreground opacity-50 hover:opacity-100"
-                        )}
-                      >
-                        <Pin className={cn("w-3.5 h-3.5", pinned && "fill-current")} />
-                      </button>
-                    </DropdownMenuItem>
-                  );
-                })}
-              </DropdownMenuContent>
-            </DropdownMenu>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="sm" className="w-full justify-between h-8" data-testid="button-inbox-person-filter">
@@ -2602,19 +2512,6 @@ function InboxTab() {
                   className="h-7 gap-1 px-2 text-xs" onClick={() => setSnoozedOnly(value => !value)}>
                   <Clock className="h-3.5 w-3.5" />{staffInboxCopy("Snoozed", "Ertelenenler")}
                 </Button>
-              )}
-              {["super_admin", "admin"].includes(user?.role || "") && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className={cn("h-7 px-2 text-xs gap-1", showTests ? "text-amber-600" : "text-muted-foreground")}
-                onClick={() => setShowTests((v) => !v)}
-                title={t("inbox.tests.toggleHint")}
-                data-testid="button-inbox-show-tests"
-              >
-                <FlaskConical className="w-3.5 h-3.5" />
-                {showTests ? t("inbox.tests.shown") : t("inbox.tests.hidden")}
-              </Button>
               )}
               <div className="flex-1" />
               <Button
