@@ -16,6 +16,7 @@ const bundled = await build({
   stdin: {
     contents: `export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
+      export { I18nContext } from "./src/lib/i18n/use-i18n-context";
       export { default as Designer } from "./src/pages/admin/TeamDesigner";
       export { default as Tasks } from "./src/pages/admin/TeamWorkspaceTasks";
       export { workspaceFromTemplate } from "./src/lib/personaTeamWorkspace";
@@ -80,7 +81,9 @@ function harness(width = 900) {
   return {
     dom, win, ui, root, set,
     async render(component: any, props: any) {
-      await ui.act(async () => { root.render(ui.createElement(component, props)); });
+      await ui.act(async () => { root.render(ui.createElement(ui.I18nContext.Provider, {
+        value: { lang: "tr", dir: "ltr", isRTL: false, setLang: async () => true, t: (k:string) => k, localePath: (p:string) => p }
+      }, ui.createElement(component, props))); });
     },
     async flush() { await ui.act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); }); },
     async resize(next: number) {

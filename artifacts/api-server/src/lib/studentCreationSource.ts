@@ -23,6 +23,14 @@ export type StudentCreationSourceLeadAccessResult =
 export function authorizeStudentCreationSourceLead(
   input: StudentCreationSourceLeadAccessInput,
 ): StudentCreationSourceLeadAccessResult {
+  if (input.actorIsAgentStaff && !input.agentStaffCanAccessLeads) {
+    return {
+      allowed: false,
+      status: 403,
+      error: "You do not have permission to access this lead",
+    };
+  }
+
   if (input.actorIsAgent) {
     if (
       input.sourceLeadAgentId == null ||
@@ -35,13 +43,6 @@ export function authorizeStudentCreationSourceLead(
 
   if (input.actorIsAdmin) return { allowed: true };
 
-  if (input.actorIsAgentStaff && !input.agentStaffCanAccessLeads) {
-    return {
-      allowed: false,
-      status: 403,
-      error: "You do not have permission to access this lead",
-    };
-  }
 
   if (input.sourceLeadAgentId != null && !input.canViewOthers) {
     return { allowed: false, status: 404, error: "Lead not found" };

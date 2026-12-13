@@ -390,13 +390,13 @@ test("UI separates saving, explicit team submission and existing task operations
     "workspace-command-apply",
     "workspace-command-diff",
     "workspace-submit-team",
-    "window.confirm",
+    "await confirmAction(",
     'setPhase("locked")',
   ])
     assert.ok(ui.includes(marker));
   assert.doesNotMatch(
     ui,
-    /localStorage|sessionStorage|setInterval|\/executions|\/approve|\/install|api\.openai|heygen/i,
+    /window\.confirm|localStorage|sessionStorage|setInterval|\/executions|\/approve|\/install|api\.openai|heygen/i,
   );
   const designer = readFileSync(
     new URL("../src/pages/admin/TeamDesigner.tsx", import.meta.url),

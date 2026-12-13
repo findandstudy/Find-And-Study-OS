@@ -60,7 +60,10 @@ test("Messages owns template authoring; settings only bind, show history or mana
   assert.match(source("pages/staff/Messages.tsx"), /EmailAutomationManager view="templates"/);
   assert.match(source("pages/staff/Messages.tsx"), /mode="templates"/);
   assert.match(source("components/IntegrationsManager.tsx"), /EmailAutomationManager view="senders"/);
-  assert.match(source("pages/staff/Settings.tsx"), /requested === "integrations"/);
+  const settings = source("pages/staff/Settings.tsx");
+  assert.match(settings, /id: "integrations",.*manag/);
+  assert.match(settings, /NAV_ITEMS\.find\(item => item\.id === requested\)/);
+  assert.match(settings, /case "integrations": return isManager \? IntegrationsTab\(\) : null/);
 });
 
 test("existing rule legacy editor preserved; binding nullable and explicit", () => {

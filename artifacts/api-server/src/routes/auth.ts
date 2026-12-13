@@ -432,7 +432,8 @@ router.post("/auth/register", async (req: Request, res: Response) => {
     }
 
     const [archivedStudent] = await db.select().from(studentsTable).where(and(eq(studentsTable.userId, existing.id), isNotNull(studentsTable.deletedAt)));
-    if (archivedStudent && !existing.deletedAt) {
+    if (archivedStudent && !existing.deletedAt && existing.passwordHash &&
+        await bcrypt.compare(password, existing.passwordHash)) {
       const hash = await bcrypt.hash(password, 10);
       const code = generateVerificationCode();
       const restored = await db.transaction(async tx => {
@@ -445,7 +446,10 @@ router.post("/auth/register", async (req: Request, res: Response) => {
           eq(usersTable.id, existing.id), eq(usersTable.email, normalizedEmail),
           eq(usersTable.role, "student"), isNull(usersTable.deletedAt),
         )).for("update");
-        if (!account) return false;
+        if (!account || account.passwordHash !== existing.passwordHash) return false;
+        const [active] = await tx.select({ id: studentsTable.id }).from(studentsTable)
+          .where(and(eq(studentsTable.userId, account.id), isNull(studentsTable.deletedAt))).limit(1);
+        if (active) return false;
         if (!account.isActive && !account.activationPending) {
           const [latestAdminStatus] = await tx.select({
             suspended: sql<boolean>`${auditLogsTable.changes} ~ '"isActive"[[:space:]]*:[[:space:]]*false'`,
@@ -495,7 +499,8 @@ router.post("/auth/register", async (req: Request, res: Response) => {
     return;
   }
 
-  const [archivedStudentByEmail] = await db.select().from(studentsTable).where(and(eq(studentsTable.email, normalizedEmail), isNotNull(studentsTable.deletedAt)));
+  // A matching address alone is not proof of ownership of an archived dossier.
+  // A new registration may create its own profile only after email verification.
 
   const code = generateVerificationCode();
   const hash = await bcrypt.hash(password, 10);
@@ -511,10 +516,10 @@ router.post("/auth/register", async (req: Request, res: Response) => {
       activationPending: true,
       emailVerified: false,
       language: "en",
-    }).returning();
-    if (archivedStudentByEmail) {
-      await tx.update(studentsTable).set({ deletedAt: null, userId: created.id }).where(eq(studentsTable.id, archivedStudentByEmail.id));
-    }
+    }).onConflictDoNothing({ target: usersTable.email }).returning();
+    if (!created) return null;
+    await tx.update(emailVerificationCodesTable).set({ used: true })
+      .where(eq(emailVerificationCodesTable.email, normalizedEmail));
     if (matchingProfile?.success) {
       await tx.insert(studentRegistrationProfilesTable).values({
         userId: created.id,
@@ -529,13 +534,10 @@ router.post("/auth/register", async (req: Request, res: Response) => {
     });
     return created;
   });
-
-  if (archivedStudentByEmail) {
-    console.log(`[AUTH REGISTER] Restored archived student #${archivedStudentByEmail.id} for new user #${user.id}`);
+  if (!user) {
+    res.status(409).json({ error: "An account with this email already exists" });
+    return;
   }
-
-  console.log(`[EMAIL VERIFICATION] Code sent to ${normalizedEmail.replace(/(.{2}).*(@.*)/, "$1***$2")}`);
-
   try {
     const emailContent = buildVerificationCodeEmail(firstName.trim(), code);
     await sendEmail(normalizedEmail, emailContent);

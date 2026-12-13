@@ -12,7 +12,7 @@ const {autoFillMissingProfileFromPassport,autoSyncProfileIdentityFromPassport,au
 const {autoFillMissingAddressCity}=await import("../src/lib/portalAddressAutoExtract");
 const {autoFillMissingBirthCityFromDocuments}=await import("../src/lib/portalBirthCityAutoExtract");
 const {default:intakeRouter}=await import("../src/routes/student-document-intake");
-const {createSession}=await import("../src/lib/replitAuth");
+const {getSession,createSession}=await import("../src/lib/replitAuth");
 const {feedBus}=await import("../src/lib/feedBus");
 const tag=randomUUID().replaceAll("-","").slice(0,12),checks:string[]=[];
 const oldPassport="O"+tag.slice(0,7).toUpperCase(),newPassport="N"+tag.slice(0,7).toUpperCase(),otherPassport="T"+tag.slice(0,7).toUpperCase();
@@ -66,7 +66,7 @@ try{
  try{await assert.rejects(()=>autoSyncProfileIdentityFromPassport(options));check("review insert rolls back with failed audit",(await db.select().from(documentProfileReviewsTable).where(eq(documentProfileReviewsTable.documentId,faultDoc.id))).length,0);}finally{await pool.query(`DROP TRIGGER ${name} ON audit_logs; DROP FUNCTION ${name}()`);}
  check("failed audit never changes profile",await db.select().from(studentsTable).where(eq(studentsTable.id,student.id)),original);
  const sessions=await Promise.all(actors.map(user=>createSession({user:user as any,access_token:"TEST ONLY"},user.id)));
- const delegated=await createSession({user:actors[1] as any,access_token:"TEST ONLY",originalSid:sessions[0]});
+ const delegated=await createSession({user:actors[1] as any,access_token:"TEST ONLY",originalSid:sessions[0],issued_at:(await getSession(sessions[0]))!.issued_at});
  const app=express();app.use(express.json());app.use((req,_res,next)=>{const actor=Number(req.headers["x-fixture-actor"]??1);req.user=actors[actor] as any;req.cookies={sid:req.headers["x-fixture-delegated"]?delegated:sessions[actor]};next();});app.use("/api",intakeRouter);
  server=app.listen(0,"127.0.0.1");await once(server,"listening");base=`http://127.0.0.1:${(server.address() as any).port}`;
  async function call(path:string,body:unknown,actor=1,delegatedSession=false){const response=await fetch(base+path,{method:"POST",headers:{"Content-Type":"application/json","x-fixture-actor":String(actor),...(delegatedSession?{"x-fixture-delegated":"1"}:{})},body:JSON.stringify(body)});return {status:response.status,body:await response.json() as any};}

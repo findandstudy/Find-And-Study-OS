@@ -54,6 +54,14 @@ await admin.query(
 await admin.query(
   `GRANT SELECT ON social_accounts,social_content_briefs TO fas_social_executor`,
 );
+// The scheduler serializes publishing, metrics refreshes and ads per account.
+// Expose only the conflict keys, never the publication payloads or provider tokens.
+await admin.query(
+  "GRANT SELECT (tenant_id,organization_id,id,account_id,status) ON social_publication_intents TO fas_social_executor",
+);
+await admin.query(
+  "GRANT SELECT (tenant_id,organization_id,publication_intent_id,status) ON social_performance_sync_state TO fas_social_executor",
+);
 await admin.query(`GRANT SELECT,INSERT,UPDATE ON
   social_ad_campaigns,social_ad_operations TO fas_social_executor`);
 await admin.query(`GRANT SELECT,INSERT ON

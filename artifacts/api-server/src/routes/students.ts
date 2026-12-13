@@ -4,12 +4,12 @@ import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { maybeReconcileVisaSubject } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
-import { db, auditLogsTable, studentsTable, documentsTable, usersTable, agentsTable, applicationsTable, applicationStageDocumentsTable, pipelineStagesTable, notesTable, followUpsTable, leadsTable, invoicesTable, commissionsTable, serviceFeesTable, settingsTable, softDelete, studentEducationRecordsTable, educationRecordsTable, lifecycleCascadeStateTable } from "@workspace/db";
+import { db, agentBranchesTable, branchesTable, auditLogsTable, studentsTable, documentsTable, usersTable, agentsTable, applicationsTable, applicationStageDocumentsTable, pipelineStagesTable, notesTable, followUpsTable, leadsTable, invoicesTable, commissionsTable, serviceFeesTable, settingsTable, softDelete, studentEducationRecordsTable, educationRecordsTable, lifecycleCascadeStateTable } from "@workspace/db";
 import { eq, ilike, or, sql, and, lt, lte, gte, desc, asc, inArray, isNotNull, isNull, ne, getTableColumns } from "drizzle-orm";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { STAFF_ROLES, ADMIN_ROLES, AGENT_ROLES, isAgentRole } from "../lib/roles";
 import { getAgentVisibleIds, getAgentRecord } from "../lib/agentVisibility";
-import { getAssignmentVisibility, getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission, type AssignmentVisibility } from "../lib/permissions";
+import { applyPermissionOverrides, getAssignmentVisibility, getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission, type AssignmentVisibility } from "../lib/permissions";
 import { cascadeStudentAssignment } from "../lib/leadAssignment";
 import { detachOpenStudentApplications } from "../lib/studentAgencyUnlink";
 import { resolveAgentCommission } from "../lib/agentCommission";
@@ -65,7 +65,7 @@ const STUDENT_PATCH_FIELDS = [
   "firstName", "lastName", "email", "phone", "nationality",
   "dateOfBirth", "passportNumber", "passportIssueDate", "passportExpiry",
   "motherName", "fatherName", "address", "cityOfBirth", "addressCity", "postalCode", "needsVisaSupport", "gender",
-  "status", "agentId", "assignedToId", "userId", "notes",
+  "status", "agentId", "assignedToId", "notes",
   "highSchool", "graduationYear", "gpa", "languageScore",
   "universityBachelor", "universityMaster",
   "photoUrl", "nextFollowup", "interestedLevel",
@@ -738,14 +738,95 @@ export async function listStudents(req: Request, res: Response, exportIds?: numb
   });
 }
 
+const validCreationId = (id: unknown) => typeof id === "number" && Number.isSafeInteger(id) && id > 0 && id <= 2147483647;
+type CreationTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+class DuplicateStudent extends Error {}
+
+async function lockCreationScope(tx: CreationTx, req: Request, agencyId: number | null, branchId: number | null,
+  fromLead: boolean, ownAgencyId: number | null, status: string) {
+  const grants = await lockWriteActor(tx, req, ["students.create"]);
+  const actor = req.user!;
+  const agencyActor = isAgentRole(actor.role);
+  if (status !== "active" && !grants.has(agencyActor ? "applications.change_student_app_stage" : "students.change_stage")) {
+    throw new WriteAuthorityChanged();
+  }
+  if (actor.role === "agent_staff") {
+    const [member] = await tx.select({ switches: usersTable.agentStaffPermissions, overrides: usersTable.permissionOverrides })
+      .from(usersTable).where(eq(usersTable.id, actor.id));
+    const switches = Array.isArray(member?.switches) ? member.switches : [];
+    const allowed = applyPermissionOverrides(switches, member.overrides as Record<string, boolean> | null);
+    if (!["students", ...(fromLead ? ["leads"] : [])].every(p => switches.includes(p) && allowed.has(p))) {
+      throw new WriteAuthorityChanged();
+    }
+  }
+  if (branchId != null) {
+    const [branch] = await tx.select({ id: branchesTable.id }).from(branchesTable)
+      .where(and(eq(branchesTable.id, branchId), isNull(branchesTable.archivedAt))).for("share");
+    if (!branch || (!agencyActor && actor.role !== "super_admin" && actor.branchId !== branchId)) throw new WriteAuthorityChanged();
+  }
+  if (!agencyId) {
+    if (agencyActor) throw new WriteAuthorityChanged();
+    return grants;
+  }
+  const activeAgency = async (id: number) => {
+    const [agency] = await tx.select().from(agentsTable).where(and(eq(agentsTable.id, id), isNull(agentsTable.deletedAt),
+      eq(agentsTable.status, "active"), eq(agentsTable.accessTier, "full"))).for("share");
+    if (!agency) throw new WriteAuthorityChanged();
+    return agency;
+  };
+  const agency = await activeAgency(agencyId);
+  const parent = agency.parentAgentId ? await activeAgency(agency.parentAgentId) : null;
+  if (parent?.parentAgentId || parent?.id === agency.id) throw new WriteAuthorityChanged();
+  if (agencyActor) {
+    // Only the lead's actual owner or its direct parent can carry a child agency forward.
+    const owner = agency.id === ownAgencyId ? agency : fromLead && parent?.id === ownAgencyId ? parent : null;
+    if (!owner || (actor.role === "agent_staff" ? actor.managingAgentId !== owner.id :
+        owner.userId !== actor.id || (actor.role === "sub_agent") !== Boolean(owner.parentAgentId))) {
+      throw new WriteAuthorityChanged();
+    }
+  }
+  const links = await tx.select().from(agentBranchesTable)
+    .where(inArray(agentBranchesTable.agentId, parent ? [parent.id, agency.id] : [agency.id])).for("share");
+  const direct = links.filter(link => link.agentId === agency.id);
+  const permitted = direct.length ? direct : links;
+  const linked = permitted.some(link => link.branchId === branchId);
+  const unlinkedAllowed = agencyActor ? (actor.branchId ?? null) === branchId : actor.role === "super_admin";
+  if (permitted.length ? !linked : !unlinkedAllowed) throw new WriteAuthorityChanged();
+  return grants;
+}
+
+// Serialize single and spreadsheet creates on the same normalized identity, including first insert.
+async function reserveStudentIdentity(tx: CreationTx, email: string, passport: string) {
+  for (const key of [email && "student:email:" + email, passport && "student:passport:" + passport]) {
+    if (key) await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+  }
+  if (!email && !passport) return;
+  const [existing] = await tx.select({ id: studentsTable.id }).from(studentsTable)
+    .where(and(isNull(studentsTable.deletedAt), or(email ? eq(studentsTable.email, email) : undefined,
+      passport ? eq(studentsTable.passportNumber, passport) : undefined))).limit(1);
+  if (existing) throw new DuplicateStudent();
+  if (email) {
+    const [account] = await tx.select({ id: usersTable.id }).from(usersTable)
+      .where(and(eq(usersTable.email, email), ne(usersTable.role, "student"))).limit(1);
+    if (account) throw new DuplicateStudent();
+  }
+}
+
 router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+  if (!req.body || typeof req.body !== "object" || req.body.userId != null ||
+      (req.body.agentId != null && !validCreationId(req.body.agentId)) ||
+      (req.body.branchId != null && !validCreationId(req.body.branchId)) ||
+      (req.body.email != null && typeof req.body.email !== "string")) {
+    res.status(400).json({ error: "Invalid student account or organization" });
+    return;
+  }
   if (await rejectInvalidExamScores(res, req.body)) return;
   const {
     firstName, lastName, status = "active",
     email, phone, nationality,
     dateOfBirth, gender, passportNumber, passportIssueDate, passportExpiry,
     motherName, fatherName, address, cityOfBirth, addressCity, postalCode, needsVisaSupport,
-    agentId, userId, notes,
+    agentId, notes,
     highSchool, graduationYear, gpa, languageScore, season,
     interestedLevel,
     educationRecords: rawEducationRecords,
@@ -821,6 +902,7 @@ router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
   });
 
   let sourceLead: {
+    revision: string;
     id: number;
     branchId: number | null;
     assignedToId: number | null;
@@ -842,6 +924,7 @@ router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
 
     [sourceLead] = await db
       .select({
+        revision: sql<string>`xmin::text`,
         id: leadsTable.id,
         branchId: leadsTable.branchId,
         assignedToId: leadsTable.assignedToId,
@@ -859,13 +942,6 @@ router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
 
     if (!sourceLead) {
       res.status(404).json({ error: "Lead not found" });
-      return;
-    }
-    if (sourceLead.convertedStudentId != null) {
-      res.status(409).json({
-        error: "This lead has already been converted to a student",
-        studentId: sourceLead.convertedStudentId,
-      });
       return;
     }
 
@@ -906,6 +982,10 @@ router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
       res.status(access.status).json({ error: access.error });
       return;
     }
+    if (sourceLead.convertedStudentId != null) {
+      res.status(409).json({ error: "This lead has already been converted to a student" });
+      return;
+    }
   }
 
   if (normalizedPassportNumber) {
@@ -917,14 +997,20 @@ router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
     }
   }
 
-  let resolvedAgentId = sourceLead?.agentId ?? agentId ?? null;
+  let resolvedAgentId = sourceLead ? sourceLead.agentId : agentId ?? null;
+  let ownAgencyId: number | null = null;
   if (isAgentRole(req.user!.role)) {
     const agentRec = await getAgentRecord(req.user!.id, req.user!.role);
     if (!agentRec) {
       res.status(403).json({ error: "No agent record found" });
       return;
     }
-    resolvedAgentId = agentRec.id;
+    ownAgencyId = agentRec.id;
+    if (!sourceLead) resolvedAgentId = ownAgencyId;
+  }
+  if (agentId != null && agentId !== resolvedAgentId) {
+    res.status(403).json({ error: "Agency does not match the student source" });
+    return;
   }
 
   if (email) {
@@ -957,6 +1043,7 @@ router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
   const inheritedBranchId = sourceLead
     ? sourceLead.branchId
     : await resolveCreateBranchId(user.id, user.role, req.body.branchId ?? null, user);
+  if (req.body.branchId != null && req.body.branchId !== inheritedBranchId) throw new WriteAuthorityChanged();
   if (inheritedBranchId == null && !sourceLead && user.role !== "super_admin" && user.role !== "student" && !isAgentRole(user.role)) {
     res.status(403).json({ error: "No accessible branch — cannot create student" });
     return;
@@ -965,6 +1052,18 @@ router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
   const platformAssignedToId = sourceLead?.assignedToId
     ?? (resolvedAgentId ? await resolveAgencyPlatformAssignee(resolvedAgentId) : null);
   const student = await db.transaction(async (tx) => {
+    const grants = await lockCreationScope(tx, req, resolvedAgentId, inheritedBranchId, !!sourceLead, ownAgencyId, status);
+    if (sourceLead) {
+      const [source] = await tx.select({ id: leadsTable.id }).from(leadsTable).where(and(
+        eq(leadsTable.id, sourceLead.id), isNull(leadsTable.deletedAt), isNull(leadsTable.convertedStudentId),
+        sql`xmin::text = ${sourceLead.revision}`,
+      )).for("update");
+      if (!source) return null;
+      if (!isAgentRole(user.role) && !(ADMIN_ROLES as readonly string[]).includes(user.role) &&
+          !grants.has("records.view_others") && (sourceLead.agentId ||
+          (sourceLead.assignedToId != null && sourceLead.assignedToId !== user.id))) throw new WriteAuthorityChanged();
+    }
+    await reserveStudentIdentity(tx, email?.trim().toLowerCase() || "", normalizedPassportNumber);
     const [insertedStudent] = await tx.insert(studentsTable).values({
       branchId: inheritedBranchId,
       firstName: normBody.firstName as string, lastName: normBody.lastName as string, status,
@@ -987,7 +1086,7 @@ router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
       agentId: resolvedAgentId,
       assignedToId: platformAssignedToId,
       agencyAssignedToId: sourceLead?.agencyAssignedToId ?? null,
-      userId: userId || null,
+      userId: null,
       notes: notes || null,
       highSchool: normBody.highSchool ? (normBody.highSchool as string) : null,
       universityBachelor: normBody.universityBachelor ? (normBody.universityBachelor as string) : null,
@@ -1013,6 +1112,11 @@ router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
         ),
       );
     }
+    if (sourceLead) {
+      await tx.update(leadsTable).set({ convertedStudentId: insertedStudent.id, status: "converted" })
+        .where(eq(leadsTable.id, sourceLead.id));
+      await writeAuditInTransaction(tx, user.id, "convert_lead", "lead", sourceLead.id, { studentId: insertedStudent.id }, req.ip);
+    }
     await writeAuditInTransaction(tx, req.user!.id, "create_student", "student", insertedStudent.id, { created: true }, req.ip);
   await enqueueLegacyNotification(tx, {
     actorUserId: req.user!.id,
@@ -1024,9 +1128,14 @@ router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
     templateVars: { firstName: insertedStudent.firstName, lastName: insertedStudent.lastName, email: insertedStudent.email || "", nationality: insertedStudent.nationality || "" },
   });
     return insertedStudent;
+  }).catch(error => {
+    if (error instanceof DuplicateStudent) return null;
+    throw error;
   });
-
-
+  if (!student) {
+    res.status(409).json({ error: "Student already exists or source lead changed. Refresh and try again." });
+    return;
+  }
   res.status(201).json(studentForViewer(student, user.role));
 });
 
@@ -1043,6 +1152,11 @@ router.post("/students/bulk", requireAuth, requireRole(...STAFF_ROLES, "agent" a
 
   if (await rejectInvalidExamScores(res, req.body)) return;
   const bulkUser = req.user!;
+  const bulkAgency = isAgentRole(bulkUser.role) ? await getAgentRecord(bulkUser.id, bulkUser.role) : null;
+  if (isAgentRole(bulkUser.role) && !bulkAgency) throw new WriteAuthorityChanged();
+  const bulkBranch = await resolveCreateBranchId(bulkUser.id, bulkUser.role, null, bulkUser);
+  if (!bulkAgency && bulkBranch == null && bulkUser.role !== "super_admin") throw new WriteAuthorityChanged();
+  const bulkAssignee = bulkAgency ? await resolveAgencyPlatformAssignee(bulkAgency.id) : null;
   const importSeason = await getCurrentSeason();
   const bulkOrigin = await inferOriginFromUser({ role: bulkUser.role, id: bulkUser.id, managingAgentId: (bulkUser as any).managingAgentId });
   const inserted: any[] = [];
@@ -1050,6 +1164,17 @@ router.post("/students/bulk", requireAuth, requireRole(...STAFF_ROLES, "agent" a
 
   for (let i = 0; i < students.length; i++) {
     const s = students[i];
+    if (!s || typeof s !== "object" || s.userId != null || s.sourceLeadId != null ||
+        (s.agentId != null && s.agentId !== bulkAgency?.id) || (s.branchId != null && s.branchId !== bulkBranch) ||
+        (s.email != null && typeof s.email !== "string") || (s.passportNumber != null && typeof s.passportNumber !== "string")) {
+      errors.push({ index: i, error: "Invalid student account or organization" });
+      continue;
+    }
+    const rowIssues = validateStudentCreateFields(s);
+    if (rowIssues.length || (s.passportNumber && validatePassportNumber(s.passportNumber.trim()))) {
+      errors.push({ index: i, error: rowIssues[0]?.message || "Invalid passport number" });
+      continue;
+    }
     if (!s.firstName || !s.lastName) {
       errors.push({ index: i, error: "firstName and lastName are required", row: s });
       continue;
@@ -1068,18 +1193,22 @@ router.post("/students/bulk", requireAuth, requireRole(...STAFF_ROLES, "agent" a
     });
     try {
       const student = await db.transaction(async tx => {
-      const [student] = await tx.insert(studentsTable).values({
+        await lockCreationScope(tx, req, bulkAgency?.id ?? null, bulkBranch, false, bulkAgency?.id ?? null, s.status || "active");
+        const normalizedEmail = s.email?.trim().toLowerCase() || "";
+        await reserveStudentIdentity(tx, normalizedEmail, s.passportNumber?.trim() || "");
+        const [student] = await tx.insert(studentsTable).values({
+        branchId: bulkBranch, agentId: bulkAgency?.id ?? null, assignedToId: bulkAssignee,
         season: typeof s.season === "string" && /^[1-9]\d{3}$/.test(s.season) ? s.season : importSeason,
         firstName: ns.firstName as string,
         lastName: ns.lastName as string,
         status: s.status || "active",
-        email: s.email || null,
+        email: normalizedEmail || null,
         phone: normBulkPhone,
         phoneE164: toE164(normBulkPhone),
         nationality: s.nationality || null,
         dateOfBirth: s.dateOfBirth || null,
         gender: s.gender || null,
-        passportNumber: s.passportNumber || null,
+        passportNumber: s.passportNumber?.trim() || null,
         passportIssueDate: s.passportIssueDate || null,
         passportExpiry: s.passportExpiry || null,
         motherName: ns.motherName ? (ns.motherName as string) : null,
@@ -1097,9 +1226,10 @@ router.post("/students/bulk", requireAuth, requireRole(...STAFF_ROLES, "agent" a
         await writeAuditInTransaction(tx,req.user!.id,"bulk_create_student","student",student.id,{bulk:true},req.ip);
         return student;
       });
-      inserted.push(student);
-    } catch (err: any) {
-      errors.push({ index: i, error: err.message, row: s });
+      inserted.push(studentForViewer(student, bulkUser.role));
+    } catch (err: unknown) {
+      if (err instanceof WriteAuthorityChanged) throw err;
+      errors.push({ index: i, error: err instanceof DuplicateStudent ? "Student already exists" : "Student could not be created" });
     }
   }
 

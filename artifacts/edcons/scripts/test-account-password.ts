@@ -21,7 +21,7 @@ test('admin student reset uses the shared policy and retains transaction-scoped 
   const setPassword = students.slice(students.indexOf('router.post("/students/:id/set-password"'), students.indexOf('router.post("/students/:id/set-password"') + 3000);
   assert.match(setPassword, /validatePassword\(req.body\?\.password\)/);
   assert.match(setPassword, /bcrypt.hash\(password.value, 10\)/);
-  assert.match(setPassword, /await deleteSessionsForUser\(target.id,undefined,tx\)/);
+  assert.match(setPassword, /await revokeAccountAccess\(tx,\s*target\.id\)/);
   assert.match(setPassword, /await writeAuditInTransaction\(tx,req.user!.id,"set_password","student"/);
 });
 test('student, partner and staff surfaces reuse the same accessible credential form', () => {
@@ -60,7 +60,10 @@ test('self change-password API keeps current password, policy, session revocatio
   assert.match(change, /bcrypt.compare\(currentPassword, user.passwordHash\)/);
   assert.match(change, /validatePassword\(newPassword\)/);
   assert.match(change, /await db\.transaction\(async tx =>/);
-  assert.match(change, /await deleteSessionsForUser\(req.user!\.id,\s*getSessionId\(req\),\s*tx\)/);
+  assert.match(change, /await revokeAccountAccess\(tx,\s*req\.user!\.id,\s*getSessionId\(req\)\)/);
+  const grants = read('../../api-server/src/lib/replitAuth.ts');
+  assert.match(grants, /await deleteSessionsForUser\(id, keepSession, tx\);\s*await revokeAccountGrants\(tx, id\)/);
+  assert.match(grants, /tx\.update\(apiTokensTable\)[\s\S]+tx\.delete\(adminMfaChallengesTable\)/);
   assert.match(change, /auth.change_password/);
   assert.doesNotMatch(change, /requireRole|req.body.userId/);
 });

@@ -13,13 +13,13 @@ const {runEducationExtraction}=await import("../src/lib/educationAutoExtract");
 const {default:documentsRouter}=await import("../src/routes/documents");
 const {default:intakeRouter}=await import("../src/routes/student-document-intake");
 const {feedBus}=await import("../src/lib/feedBus");
-const {createSession,deleteSession}=await import("../src/lib/replitAuth");
+const {getSession,createSession,deleteSession}=await import("../src/lib/replitAuth");
 const tag=randomUUID();
 const users=await db.insert(usersTable).values(["super_admin","student","student","staff"].map((role,i)=>({role,isActive:true,email:`TEST-review-${tag}-${i}@findandstudy.com`,firstName:"TEST",lastName:"REVIEW",permissionOverrides:{"records.view_others":false,"records.view_unassigned":false}}))).returning();
 const [student,other]=await db.insert(studentsTable).values([1,2].map(i=>({userId:users[i].id,assignedToId:users[0].id,firstName:"TEST",lastName:"REVIEW",highSchool:"EXISTING SCHOOL",gpa:"3 / 4",languageScore:"IELTS 7"}))).returning();
 const [document,foreign]=await db.insert(documentsTable).values([{studentId:student.id,name:"TEST diploma.pdf",type:"diploma",status:"pending",fileKey:`test/${tag}/a.pdf`,mimeType:"application/pdf"},{studentId:other.id,name:"TEST foreign.pdf",type:"diploma",status:"pending",fileKey:`test/${tag}/b.pdf`,mimeType:"application/pdf"}]).returning();
 const sessions=await Promise.all(users.map(user=>createSession({user:user as any,access_token:"TEST ONLY"},user.id)));
-const impersonated=await createSession({user:users[1] as any,access_token:"TEST ONLY",originalSid:sessions[0]});
+const impersonated=await createSession({user:users[1] as any,access_token:"TEST ONLY",originalSid:sessions[0],issued_at:(await getSession(sessions[0]))!.issued_at});
 const app=express();app.use(express.json());app.use((req,_res,next)=>{
  const index=users.findIndex(u=>String(u.id)===req.headers["x-fixture-user"]);req.user=users[index] as any;
  const variant=req.headers["x-fixture-session"];

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
 import React from "react";
+import { I18nContext } from "../src/lib/i18n/use-i18n-context";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ContractRichTextEditor } from "../src/components/contracts/ContractRichTextEditor";
 import { requiresContractHtmlEditing } from "../src/components/contracts/contractEditorMode";
@@ -13,9 +14,11 @@ const { JSDOM } = requireApi("jsdom");
 
 function inspectEditor(value: string, disabled = false) {
   const changes: string[] = [];
-  const html = renderToStaticMarkup(React.createElement(ContractRichTextEditor, {
+  const html = renderToStaticMarkup(React.createElement(I18nContext.Provider, {
+    value: { lang: "en", dir: "ltr", isRTL: false, setLang: async () => true, t: key => key, localePath: path => path },
+  }, React.createElement(ContractRichTextEditor, {
     value, disabled, onChange: (next: string) => changes.push(next),
-  }));
+  })));
   return { dom: new JSDOM(html), changes };
 }
 

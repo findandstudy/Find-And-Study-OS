@@ -35,7 +35,13 @@ try{
   await db.insert(documentsTable).values({studentId:source.id,name:"TEST merge fixture.pdf",type:"other",status:"pending"});
   await db.insert(serviceFeesTable).values({studentId:source.id,totalAmount:"1000",currency:"USD"});
   await db.insert(externalContactsTable).values({studentId:source.id,channel:"webchat",externalId:`TEST-MERGE-${tag}`});
-  async function cookie(actor:typeof reviewer,extra={}){const csrf=randomUUID(),sid=await createSession({access_token:"synthetic",user:{...actor,replitId:`test-${actor.id}`,language:"en"},...extra},actor.id);return `sid=${sid}; csrf_token=${csrf}`;}
+  async function cookie(actor:typeof reviewer,extra: { originalSid?:string }={}) {
+    const csrf=randomUUID();
+    const sid=await createSession({access_token:"synthetic",user:{...actor,replitId:`test-${actor.id}`,language:"en"}},actor.id);
+    // Seed the inconsistent historical row explicitly. The issuer now rejects this binding.
+    if (extra.originalSid) await pool.query("UPDATE sessions SET sess=sess || $1::jsonb WHERE sid=$2", [JSON.stringify(extra),sid]);
+    return `sid=${sid}; csrf_token=${csrf}`;
+  }
   const reviewerCookie=await cookie(reviewer),adminCookie=await cookie(admin),studentCookie=await cookie(ownerA);
   const body={sourceId:source.id,targetId:target.id,expectedActorId:reviewer.id},path="/api/admin/data-quality/student-merge/preview";
   async function resetRate(){await pool.query("DELETE FROM pg_rate_limits WHERE key=$1",[`student-merge-preflight:user:${reviewer.id}`]);}

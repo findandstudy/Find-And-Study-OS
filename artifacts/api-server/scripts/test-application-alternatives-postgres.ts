@@ -37,7 +37,13 @@ try{
   if(!examRows.some(row=>(row.metadata as any)?.code==="IELTS_ACADEMIC"))await db.insert(catalogOptionsTable).values({category:"exams",...examDefault,isActive:true});
   async function user(role:string){return (await db.insert(usersTable).values({email:`alternative-${role}-${randomUUID()}@findandstudy.com`,role,firstName:"TEST",lastName:"ALTERNATIVES",isActive:true,emailVerified:true}).returning())[0];}
   const studentUser=await user("student"),staff=await user("super_admin"),foreign=await user("student");
-  async function cookie(actor:typeof staff,extra={}){const csrf=randomUUID(),sid=await createSession({access_token:"synthetic",user:{...actor,replitId:`test-${actor.id}`,language:"en"},...extra},actor.id);return `sid=${sid}; csrf_token=${csrf}`;}
+  async function cookie(actor:typeof staff,extra: { originalSid?:string }={}) {
+    const csrf=randomUUID();
+    const sid=await createSession({access_token:"synthetic",user:{...actor,replitId:`test-${actor.id}`,language:"en"}},actor.id);
+    // Seed the inconsistent historical row explicitly. The issuer now rejects this binding.
+    if (extra.originalSid) await pool.query("UPDATE sessions SET sess=sess || $1::jsonb WHERE sid=$2", [JSON.stringify(extra),sid]);
+    return `sid=${sid}; csrf_token=${csrf}`;
+  }
   const staffCookie=await cookie(staff),studentCookie=await cookie(studentUser),foreignCookie=await cookie(foreign);
   const [student]=await db.insert(studentsTable).values({userId:studentUser.id,firstName:"TEST",lastName:"ALTERNATIVES",nationality:"TR",gpa:"64 / 100",languageScore:"IELTS_ACADEMIC 7",email:studentUser.email}).returning();
   await db.insert(studentRegistrationProfilesTable).values({userId:studentUser.id,completedEducationLevel:"high_school"});

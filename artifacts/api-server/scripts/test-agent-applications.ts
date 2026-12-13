@@ -120,7 +120,9 @@ test("agency signing reuses verified application email without a second challeng
   const signingSource = await readFile(path.resolve(here, "../src/routes/publicSigning.ts"), "utf8");
   assert.match(signingSource, /session\.subjectType === "agent_application"/);
   assert.match(signingSource, /application\?\.emailVerifiedAt/);
-  assert.match(signingSource, /applicationEmail === signerEmail && applicationEmail === expectedEmail/);
+  assert.match(signingSource, /email !== prior\.signerEmail\.trim\(\)\.toLowerCase\(\)/);
+  assert.match(signingSource, /email !== \(prior\.expectedEmail \|\| prior\.signerEmail\)\.trim\(\)\.toLowerCase\(\)/);
+  assert.match(signingSource, /await lockPendingLink\(tx, prior\)/);
   assert.match(signingSource, /verifiedEmail: application\.email/);
 });
 

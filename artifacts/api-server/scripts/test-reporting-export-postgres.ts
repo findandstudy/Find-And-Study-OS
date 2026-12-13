@@ -114,10 +114,11 @@ try {
       {
         access_token: "synthetic",
         user: { ...u, replitId: `test-${u.id}`, language: "en" },
-        ...extra,
       },
       u.id,
     );
+    // Simulate persisted expiry and invalid parent linkage without weakening the issuer.
+    if (Object.keys(extra).length) await pool.query("UPDATE sessions SET sess=sess || $1::jsonb WHERE sid=$2", [JSON.stringify(extra), sid]);
     authActors.set(sid, u.id);
     return `sid=${sid}; csrf_token=${randomUUID()}`;
   }

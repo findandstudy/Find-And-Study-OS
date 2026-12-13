@@ -85,3 +85,9 @@ test("admins retain unrestricted source-lead access", () => {
     { allowed: true },
   );
 });
+
+test("agency staff need both the agency relationship and lead access", () => {
+  const input = { ...base, actorIsAgent: true, actorIsAgentStaff: true, visibleAgentIds: [7], sourceLeadAgentId: 7 };
+  assert.equal(authorizeStudentCreationSourceLead({ ...input, agentStaffCanAccessLeads: false }).allowed, false);
+  assert.equal(authorizeStudentCreationSourceLead(input).allowed, true);
+});

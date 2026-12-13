@@ -61,7 +61,7 @@ test("application composition keeps both experiences wired", () => {
   assert.match(app, /agent-team-preview/);
   assert.match(app, /agent-team-workspace/);
   assert.match(menu, /getPersonaTeamPreviewMenuLink/);
-  assert.match(menu, /Takım çalışma alanı/);
+  assert.match(menu, /t\('dashboard\.teamWorkspace'\).*url: '\/admin\/agent-team-workspace'/);
   assert.match(menu, /isAdmin && isPersonaWorkspaceLocation/);
   assert.match(app, /agent-team-workspace\/\:project[^\n]+ProtectedRoute allowedRoles=\{WEBSITE_ADMIN_ROLES\}/);
   assert.match(api, /createPersonaTeamPreview/);
