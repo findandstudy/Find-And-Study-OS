@@ -5,9 +5,9 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/hooks/use-i18n";
 import { cn } from "@/lib/utils";
-import { formatCourseFinderCurrency, normalizeCourseFinderCurrency } from "@/lib/courseFinderCurrency";
+import { normalizeCourseFinderCurrency } from "@/lib/courseFinderCurrency";
 import {
-  getProposalFeeAdjustmentContext, getProposalServiceFee, MAX_PROPOSAL_ADJUSTMENT,
+  formatProposalMoney, getProposalFeeAdjustmentContext, getProposalServiceFee, MAX_PROPOSAL_ADJUSTMENT,
   parseProposalAdjustment, type ProposalAdjustments, type ProposalFeeAdjustmentProgram,
 } from "@/lib/proposalFeeAdjustment";
 
@@ -125,9 +125,9 @@ export function PdfMarkupModal({ programs, adjustments, allowNegative, onClose, 
                             <p className="text-xs text-muted-foreground">{program.universityName}</p>
                           </div>
                           <div className="ms-auto flex items-center gap-2 tabular-nums">
-                            <bdi dir="ltr" className="text-xs text-muted-foreground">{formatCourseFinderCurrency(getProposalServiceFee(program), currency)}</bdi>
+                            <bdi dir="ltr" className="text-xs text-muted-foreground">{formatProposalMoney(getProposalServiceFee(program), currency)}</bdi>
                             <ArrowRight className="size-3.5 text-muted-foreground rtl:rotate-180" />
-                            <bdi dir="ltr" className="font-semibold text-primary">{formatCourseFinderCurrency(fee, currency)}</bdi>
+                            <bdi dir="ltr" className="font-semibold text-primary">{formatProposalMoney(fee, currency)}</bdi>
                           </div>
                         </li>
                       );

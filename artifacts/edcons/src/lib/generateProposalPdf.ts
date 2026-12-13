@@ -1,6 +1,6 @@
-import { getProposalServiceFee } from "./proposalFeeAdjustment";
+import { formatProposalMoney, getProposalServiceFee } from "./proposalFeeAdjustment";
 import type { jsPDF } from "jspdf";
-import { formatCourseFinderCurrency, normalizeCourseFinderCurrency as normalizeCurrency } from "./courseFinderCurrency";
+import { normalizeCourseFinderCurrency as normalizeCurrency } from "./courseFinderCurrency";
 
 export type ProposalProgramData = {
   id: number;
@@ -122,7 +122,7 @@ export function proposalPdfText(value: unknown): string {
 }
 
 function baseFmt(amount: number | null | undefined, currency: unknown): string {
-  return formatCourseFinderCurrency(amount, currency).replace("—", "-");
+  return formatProposalMoney(amount, currency).replace("—", "-");
 }
 function feeOrFree(amount: number | null | undefined, currency: string | null): string {
   if (amount == null || !Number.isFinite(amount) || amount < 0) return "-";
@@ -706,7 +706,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
       top + 34.5,
     );
 
-    drawSectionLabel(options.alternativeOffer ? "Frozen alternative offer" : "Data-driven quick picks", marginX, top + 44);
+    drawSectionLabel(options.alternativeOffer ? "Frozen alternative offer" : sameCurrency ? "Data-driven quick picks" : "Program currencies", marginX, top + 44);
     drawQuickPicks(top + 47);
   }
 

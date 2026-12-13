@@ -78,11 +78,16 @@ async function run(locale, width, mode, role = "super_admin", forced = false) {
   const clear = button(messages.teamPage.deselectAll);
   const readPdf = async () => {
     const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
-    const pdf = await getDocument({ data: new Uint8Array(await readFile(await file.path())) }).promise;
-    const content = await (await pdf.getPage(1)).getTextContent();
-    const text = content.items.map(item => item.str || "").join(" ");
-    await pdf.destroy();
-    return text;
+    const task = getDocument({ data: new Uint8Array(await readFile(await file.path())), useSystemFonts: true });
+    try {
+      const pdf = await task.promise;
+      const pages = [];
+      for (let index = 1; index <= pdf.numPages; index++) {
+        const content = await (await pdf.getPage(index)).getTextContent();
+        pages.push(content.items.map(item => item.str || "").join(" "));
+      }
+      return pages.join("\n");
+    } finally { await task.destroy(); }
   };
   try {
     await page.goto(base + "/" + (role === "super_admin" ? "staff" : role) + "/course-finder");
@@ -90,8 +95,17 @@ async function run(locale, width, mode, role = "super_admin", forced = false) {
     assert.equal(await download.isDisabled(), true);
     await button(ui.first.replace("{n}", "500")).click();
     await toolbar.getByText(messages.common.selectedCount.replace("{n}", "500"), { exact: true }).waitFor();
+    if (locale === "en" && role === "super_admin") {
+      const text = await readPdf();
+      assert.equal((text.match(/Service fee /g) ?? []).length, 500);
+      assert.match(text, /Business 500\b/);
+      assert.doesNotMatch(text, /Business 501\b/);
+    }
     await clear.click();
     if (forced) {
+      await page.getByRole("checkbox", { name: /Business 1$/ }).click();
+      assert.doesNotMatch(await readPdf(), /Service fee|First year|including visible fees/);
+      await clear.click();
       assert.equal(await adjust.count(), 0);
       assert.equal(await toolbar.getByRole("switch").count(), 0);
     } else {
@@ -122,6 +136,10 @@ async function run(locale, width, mode, role = "super_admin", forced = false) {
         await input.fill("125");
       }
       await shot("preview");
+      assert.ok(await dialog.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return rect.x >= -1 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1;
+      }), "dialog outside viewport");
       assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "dialog overflow");
       if (locale === "ar") assert.equal(await dialog.getAttribute("dir"), "rtl");
       await button(ui.apply).click();
@@ -129,6 +147,9 @@ async function run(locale, width, mode, role = "super_admin", forced = false) {
       await shot("selected");
       assert.ok(await toolbar.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "toolbar overflow");
       if (locale === "en" && role === "super_admin") {
+        await button("Grid view").click();
+        await page.getByRole("checkbox", { name: /Business 1$/, checked: true }).waitFor();
+        assert.match(await download.innerText(), /\(2\)/);
         await adjust.click();
         await input.fill("900");
         await button(messages.common.cancel).click();
@@ -144,7 +165,14 @@ async function run(locale, width, mode, role = "super_admin", forced = false) {
         await toolbar.getByRole("switch").click();
         await adjust.click();
         assert.equal(await input.inputValue(), "");
+        await input.fill("-1000");
+        await dialog.getByText(ui.zero).waitFor();
+        await button(messages.columnSettings.reset).click();
+        assert.equal(await input.inputValue(), "");
         await button(messages.common.cancel).click();
+        const original = await readPdf();
+        assert.match(original, /Service fee \$250/);
+        assert.match(original, /Service fee CA\$250/);
       }
       await clear.click();
     }
@@ -162,6 +190,7 @@ async function run(locale, width, mode, role = "super_admin", forced = false) {
 try {
   await run("en", 1440, "list");
   await run("tr", 390, "grid");
+  await run("fr", 360, "grid");
   await run("ar", 768, "grid");
   await run("en", 1024, "grid", "agent");
   await run("en", 1024, "grid", "agent", true);

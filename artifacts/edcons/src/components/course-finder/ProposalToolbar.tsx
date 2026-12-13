@@ -62,12 +62,12 @@ export function ProposalToolbar(props: Props) {
         <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
           {canAdjust && (
             <Button type="button" size="sm" variant="outline"
-              className={cn(button, "grow border-border sm:grow-0", prices.length && "border-primary/30 bg-primary/5 text-primary")}
+              className={cn(button, "grow flex-wrap gap-y-1 border-border sm:grow-0", prices.length > 0 && "border-primary/30 bg-primary/5 text-primary")}
               disabled={busy || !count || hidden} onClick={props.onAdjust} aria-haspopup="dialog">
               <SlidersHorizontal />{t("proposalTools.adjust")}
               {prices.length > 0 && (
                 <bdi className="rounded-md bg-primary px-1.5 py-0.5 text-xs font-semibold tabular-nums text-primary-foreground" dir="ltr" title={prices.join(" · ")}>
-                  {prices[0]}{prices.length > 1 && ` · +${prices.length - 1}`}
+                  {prices.slice(0, 2).join(" · ")}{prices.length > 2 && ` · +${prices.length - 2}`}
                 </bdi>
               )}
             </Button>

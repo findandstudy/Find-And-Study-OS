@@ -36,6 +36,24 @@ export function getProposalFeeAdjustmentContext(
   };
 }
 
+// Built-in PDF fonts cannot reliably render every currency symbol. Keep the
+// ISO code for those currencies and reuse formatters for long proposal lists.
+const moneyFormats = new Map<string, Intl.NumberFormat>();
+export function formatProposalMoney(amount: number | null | undefined, value: unknown): string {
+  const code = normalizeCourseFinderCurrency(value);
+  if (!code || amount == null || !Number.isFinite(amount)) return "—";
+  let format = moneyFormats.get(code);
+  if (!format) {
+    format = new Intl.NumberFormat("en-US", {
+      style: "currency", currency: code, minimumFractionDigits: 0, maximumFractionDigits: 2,
+    });
+    moneyFormats.set(code, format);
+  }
+  const display = format.format(amount);
+  if (/^[\x20-\x7e]+$/.test(display)) return display;
+  return `${code} ${amount.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+}
+
 export const MAX_PROPOSAL_ADJUSTMENT = 100_000;
 export type ProposalAdjustments = Readonly<Record<string, number>>;
 

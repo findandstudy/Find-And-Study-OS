@@ -17,7 +17,7 @@ import {
   collectProposalStudyLevels,
   loadProposalDocumentRequirements,
 } from "../src/lib/proposalDocumentRequirements";
-import { getProposalFeeAdjustmentContext, parseProposalAdjustment, prepareProposalFees } from "../src/lib/proposalFeeAdjustment";
+import { formatProposalMoney, getProposalFeeAdjustmentContext, parseProposalAdjustment, prepareProposalFees } from "../src/lib/proposalFeeAdjustment";
 
 const sampleProgram: ProposalProgramData = {
   id: 1,
@@ -487,4 +487,11 @@ test("compact catalogue proposals print adjusted service fees and do not rank di
   assert.equal((text.match(/Service fee CA\$300/g) ?? []).length, 5);
   assert.match(text, /applicant eligibility has not been checked/);
   assert.doesNotMatch(text, /Lowest listed tuition|Lowest first-year|LOWEST TOTAL|LOWEST TUITION/);
+});
+
+test("proposal prices preserve cents and use printable currency labels", () => {
+  assert.equal(formatProposalMoney(215.75, "USD"), "$215.75");
+  assert.equal(formatProposalMoney(125, "EUR"), "EUR 125");
+  assert.equal(formatProposalMoney(125, "TRY"), "TRY 125");
+  assert.equal(formatProposalMoney(100, null), "—");
 });
