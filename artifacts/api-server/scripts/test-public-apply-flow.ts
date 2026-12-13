@@ -2,7 +2,7 @@
  * Public/Embed Apply flow regression test (Task #135).
  *
  * Verifies the lead-first + auto-convert behavior end-to-end against
- * a disposable staging database with an isolated API. Four flows
+ * a disposable staging database with an isolated API. Five flows
  * are exercised:
  *
  *   (a) Embed widget — POST /public/embed/:slug/lead then
@@ -30,7 +30,7 @@
  *       on exit.
  *
  * Self-seeds its own university/program/widget rows tagged with the
- * RUN_ID so reruns never collide. Cleans up at the end.
+ * RUN_ID. Mandatory immutable receipts are discarded with this disposable database.
  *
  * Requires the disposable staging database. Starts its own loopback API.
  *   pnpm --filter @workspace/api-server test:public-apply-flow
@@ -45,10 +45,12 @@ import {
   studentsTable,
   usersTable,
   applicationsTable,
-  documentsTable,
+  catalogOptionsTable,
   settingsTable,
 } from "@workspace/db";
 import { eq } from "drizzle-orm";
+import { EXAM_DEFAULTS } from "@workspace/api-zod/exams";
+import { GRADE_DEFAULTS } from "@workspace/api-zod/grades";
 
 import { disposableHttpApi } from "./disposableHttpApi";
 const BASE = await disposableHttpApi();
@@ -67,11 +69,23 @@ async function setupFixtures(): Promise<Fixtures> {
   await db.insert(countriesTable).values([
     { name: "Türkiye", code: "TR" }, { name: "United Kingdom", code: "GB" },
   ]).onConflictDoNothing();
+  const checked = new Date(Date.now() - 86400000);
+  const grade = GRADE_DEFAULTS.find(item => item.metadata.scale === 100)!;
+  const exam = EXAM_DEFAULTS.find(item => item.metadata.code === "IELTS_ACADEMIC")!;
+  await db.insert(catalogOptionsTable).values([
+    { ...grade, category: "grading_systems", isActive: true },
+    { ...exam, category: "exams", isActive: true },
+  ]).onConflictDoNothing();
   const [uni] = await db.insert(universitiesTable).values({
     name: `T135 Test University ${RUN_ID}`,
     country: "Turkey",
     city: "Istanbul",
     status: "open",
+    nationalityPolicy: "restricted", acceptedNationalityCodes: ["TR"],
+    admissionSourceUrl: "https://example.org", admissionVerifiedAt: checked,
+    admissionValidUntil: new Date(Date.now() + 86400000), defaultConditionalAdmission: false,
+    defaultRequiredEducationLevel: "high_school", defaultGradeScale: "100", defaultMinGradeValue: 65,
+    defaultLanguageRequirements: [{ test: exam.metadata.code, overall: 6 }],
     isActive: true,
   }).returning();
   const [prog] = await db.insert(programsTable).values({
@@ -80,6 +94,7 @@ async function setupFixtures(): Promise<Fixtures> {
     degree: "Bachelor",
     language: "English",
     currency: "USD",
+    tuitionFee: 10000, feeType: "Per Year",
     isActive: true,
   }).returning();
   const slug = `t135-widget-${RUN_ID}`;
@@ -91,26 +106,6 @@ async function setupFixtures(): Promise<Fixtures> {
     allowedDomains: [],
   }).returning();
   return { uniId: uni.id, progId: prog.id, widgetId: widget.id, slug };
-}
-
-async function teardownFixtures(fx: Fixtures, emails: string[]): Promise<void> {
-  for (const email of emails) {
-    const lc = email.toLowerCase().trim();
-    const [u] = await db.select().from(usersTable).where(eq(usersTable.email, lc));
-    if (u) {
-      const studs = await db.select().from(studentsTable).where(eq(studentsTable.userId, u.id));
-      for (const st of studs) {
-        await db.delete(documentsTable).where(eq(documentsTable.studentId, st.id));
-        await db.delete(applicationsTable).where(eq(applicationsTable.studentId, st.id));
-        await db.delete(studentsTable).where(eq(studentsTable.id, st.id));
-      }
-      await db.delete(usersTable).where(eq(usersTable.id, u.id));
-    }
-    await db.delete(leadsTable).where(eq(leadsTable.email, email));
-  }
-  await db.delete(embedWidgetsTable).where(eq(embedWidgetsTable.id, fx.widgetId));
-  await db.delete(programsTable).where(eq(programsTable.id, fx.progId));
-  await db.delete(universitiesTable).where(eq(universitiesTable.id, fx.uniId));
 }
 
 async function postJson(url: string, body: Record<string, unknown>): Promise<JsonResponse> {
@@ -152,8 +147,8 @@ function buildFullFields(suffix: string) {
     address: "Test Sokak No 1, Istanbul",
     highSchool: "Test Lisesi",
     graduationYear: 2018,
-    gpa: "85",
-    languageScore: "IELTS 7.0",
+    gpa: "85 / 100",
+    languageScore: "IELTS_ACADEMIC 7",
   };
 }
 
@@ -255,7 +250,7 @@ async function runPublicApplyFlow(progId: number): Promise<Section> {
     ok = assert(!usr, `lead-only step did NOT create user account`, details) && ok;
   }
 
-  const r2 = await postJson(`${BASE}/api/public/apply`, {
+  const payload = {
     firstName: "PubFirst",
     lastName: "PubLast",
     email,
@@ -267,7 +262,12 @@ async function runPublicApplyFlow(progId: number): Promise<Section> {
     universityName: "T135 Test University",
     leadId,
     ...FULL,
-  });
+  };
+  const invalid = await postJson(`${BASE}/api/public/apply`, { ...payload, gpa: "85" });
+  const [premature] = await db.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.email, email));
+  ok = assert(invalid.status === 422 && invalid.data?.code === "GPA_INVALID" && !premature,
+    "Unscaled GPA does not create an account", details) && ok;
+  const r2 = await postJson(`${BASE}/api/public/apply`, payload);
   ok = assert(r2.status === 201 || r2.status === 200, `public /apply success (got ${r2.status})`, details) && ok;
 
   if (leadId !== null) {
@@ -599,27 +599,15 @@ async function main() {
   }
 
   const fx = await setupFixtures();
-  const usedEmails: string[] = [
-    `t135-embed-${RUN_ID}@test.local`,
-    `t135-pub-${RUN_ID}@test.local`,
-    ...[0, 1, 2, 3, 4].map(index => `t135-gn-${RUN_ID}-${index}@test.local`),
-    `t135-gn-${RUN_ID}-bad@test.local`,
-    `t135-noconv-${RUN_ID}@test.local`,
-    `t135-ukphone-a-${RUN_ID}@test.local`,
-    `t135-ukphone-${RUN_ID}@test.local`,
-    `t135-ukphone-noph-${RUN_ID}@test.local`,
-    `t135-ukphone-emph-${RUN_ID}@test.local`,
+  // The guarded staging harness owns the database. Never delete an application
+  // independently of its immutable eligibility receipt.
+  const sections = [
+    await runEmbedFlow(fx.slug),
+    await runPublicApplyFlow(fx.progId),
+    await runGenderNormalizationFlow(fx.slug),
+    await runAutoConvertDisabledFlow(fx.slug),
+    await runUkPhoneFlow(fx.slug),
   ];
-  const sections: Section[] = [];
-  try {
-    sections.push(await runEmbedFlow(fx.slug));
-    sections.push(await runPublicApplyFlow(fx.progId));
-    sections.push(await runGenderNormalizationFlow(fx.slug));
-    sections.push(await runAutoConvertDisabledFlow(fx.slug));
-    sections.push(await runUkPhoneFlow(fx.slug));
-  } finally {
-    await teardownFixtures(fx, usedEmails);
-  }
 
   let allOk = true;
   for (const s of sections) {
