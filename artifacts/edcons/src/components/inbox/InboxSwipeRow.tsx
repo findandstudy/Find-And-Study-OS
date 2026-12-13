@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type WheelEvent } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -22,6 +22,8 @@ type SwipeGesture = {
 
 const INTENT_DISTANCE = 10;
 const REVEAL_DISTANCE = 44;
+const HORIZONTAL_INTENT_RATIO = 1.25;
+const WHEEL_GESTURE_GAP_MS = 160;
 
 export function InboxSwipeRow({
   children,
@@ -43,6 +45,7 @@ export function InboxSwipeRow({
   const rowRef = useRef<HTMLDivElement>(null);
   const startRailRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<SwipeGesture | null>(null);
+  const wheelRef = useRef<{ lastAt: number; distance: number; handled: boolean } | null>(null);
   const consumeClick = useRef(false);
   const [dragOffset, setDragOffset] = useState<number | null>(null);
   const side = disabled ? null : openSide;
@@ -68,10 +71,12 @@ export function InboxSwipeRow({
   function start(event: PointerEvent<HTMLDivElement>) {
     if (!event.isPrimary) return;
     consumeClick.current = false;
-    if (disabled || event.button !== 0 || (event.pointerType !== "touch" && event.pointerType !== "pen")) return;
+    wheelRef.current = null;
+    if (disabled || event.button !== 0) return;
     if (!(event.target instanceof Element) || event.target.closest("button, input, a")) return;
     const width = startRailRef.current?.offsetWidth ?? 0;
     if (!width) return;
+    if (event.pointerType === "mouse") event.preventDefault();
     gestureRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -90,10 +95,11 @@ export function InboxSwipeRow({
     if (!gesture.dragging) {
       if (Math.abs(vertical) >= INTENT_DISTANCE && Math.abs(vertical) >= Math.abs(horizontal)) {
         gestureRef.current = null;
+        consumeClick.current = true;
         if (side) onOpenChange(null);
         return;
       }
-      if (Math.abs(horizontal) < INTENT_DISTANCE || Math.abs(horizontal) < Math.abs(vertical) * 1.25) return;
+      if (Math.abs(horizontal) < INTENT_DISTANCE || Math.abs(horizontal) < Math.abs(vertical) * HORIZONTAL_INTENT_RATIO) return;
       gesture.dragging = true;
       consumeClick.current = true;
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -115,11 +121,30 @@ export function InboxSwipeRow({
     }
     setDragOffset(null);
     if (cancelled) return;
-    const distance = (event.clientX - gesture.startX) * direction;
+    reveal(gesture.initialSide, (event.clientX - gesture.startX) * direction);
+  }
+
+  function reveal(initialSide: InboxSwipeSide | null, distance: number) {
     if (Math.abs(distance) < REVEAL_DISTANCE) return;
     const swipedSide = distance > 0 ? "start" : "end";
-    if (!gesture.initialSide) onOpenChange(swipedSide);
-    else if (gesture.initialSide !== swipedSide) onOpenChange(null);
+    if (!initialSide) onOpenChange(swipedSide);
+    else if (initialSide !== swipedSide) onOpenChange(null);
+  }
+
+  function scrollHorizontally(event: WheelEvent<HTMLDivElement>) {
+    if (disabled || gestureRef.current || event.ctrlKey) return;
+    if (Math.abs(event.deltaX) <= Math.abs(event.deltaY) * HORIZONTAL_INTENT_RATIO) {
+      wheelRef.current = null;
+      return;
+    }
+    const previous = wheelRef.current;
+    const continuing = previous && event.timeStamp - previous.lastAt < WHEEL_GESTURE_GAP_MS ? previous : null;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? event.currentTarget.clientWidth : 1;
+    const distance = (continuing?.distance ?? 0) - event.deltaX * unit * direction;
+    const handled = Boolean(continuing?.handled);
+    wheelRef.current = { lastAt: event.timeStamp, distance, handled: handled || Math.abs(distance) >= REVEAL_DISTANCE };
+    // Momentum generated after a trackpad gesture must not open or close the row again.
+    if (!handled) reveal(side, distance);
   }
 
   function renderActions(actions: SwipeAction[]) {
@@ -153,9 +178,13 @@ export function InboxSwipeRow({
       onPointerMove={move}
       onPointerUp={event => finish(event, false)}
       onPointerCancel={event => finish(event, true)}
+      onPointerLeave={event => {
+        if (!gestureRef.current?.dragging) finish(event, true);
+      }}
       onLostPointerCapture={event => {
         if (event.target === event.currentTarget) finish(event, true);
       }}
+      onWheel={scrollHorizontally}
       onClickCapture={event => {
         if (!consumeClick.current || event.detail === 0) return;
         consumeClick.current = false;

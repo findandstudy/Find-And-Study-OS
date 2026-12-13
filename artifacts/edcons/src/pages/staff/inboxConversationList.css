@@ -1,9 +1,10 @@
 .inbox-conversation-feed {
   container: inbox-conversation-feed / inline-size;
+  overscroll-behavior-x: contain;
 }
 
 .inbox-swipe-row {
-  --inbox-swipe-width: min(70%, 13rem);
+  --inbox-swipe-width: min(58%, 10rem);
   --inbox-swipe-direction: 1;
   position: relative;
   overflow: hidden;
@@ -54,6 +55,10 @@
 .inbox-swipe-row[data-swipe-dragging="true"] > .inbox-swipe-content {
   transition: none;
   user-select: none;
+}
+
+.inbox-swipe-row[data-swipe-dragging="true"] .inbox-conversation-row {
+  cursor: grabbing;
 }
 
 @media (prefers-reduced-motion: reduce) {

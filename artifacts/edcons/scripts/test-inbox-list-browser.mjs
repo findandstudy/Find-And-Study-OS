@@ -827,7 +827,6 @@ try {
   await sandboxPage.setViewportSize({ width: 375, height: 780 });
   await sandboxPage.goto(sandboxOrigin + "/staff/messages");
   const device = await sandboxPage.context().newCDPSession(sandboxPage);
-  await device.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
   const ordinaryRow = sandboxPage.getByTestId("inbox-conversation-item").filter({ hasText: ordinaryConversation.title });
   const swipeRow = rowItem => rowItem.locator("xpath=../..");
   const swipeAction = (rowItem, name) => swipeRow(rowItem).locator(".inbox-swipe-actions").getByRole("button", { name, exact: true });
@@ -849,6 +848,37 @@ try {
     }
     await touchDevice.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   }
+
+  await sandboxPage.setViewportSize({ width: 1440, height: 900 });
+  const desktopRow = swipeRow(ordinaryRow);
+  await desktopRow.scrollIntoViewIfNeeded();
+  const desktopBox = await desktopRow.boundingBox();
+  assert.ok(desktopBox);
+  const desktopX = desktopBox.x + desktopBox.width / 2;
+  const desktopY = desktopBox.y + 18;
+  async function dragDesktop(distance) {
+    await sandboxPage.mouse.move(desktopX, desktopY);
+    await sandboxPage.mouse.down();
+    await sandboxPage.mouse.move(desktopX + distance, desktopY, { steps: 6 });
+    await sandboxPage.mouse.up();
+  }
+  await dragDesktop(130);
+  assert.equal(await desktopRow.getAttribute("data-swipe-side"), "start", "A desktop drag reveals read and star actions");
+  await swipeAction(ordinaryRow, "Star").waitFor();
+  await sandboxPage.keyboard.press("Escape");
+  await dragDesktop(-130);
+  await swipeAction(ordinaryRow, "Archive").waitFor();
+  await sandboxPage.keyboard.press("Escape");
+  await sandboxPage.mouse.move(desktopX, desktopY);
+  await sandboxPage.mouse.wheel(130, 0);
+  await swipeAction(ordinaryRow, "Archive").waitFor();
+  assert.equal(await desktopRow.getAttribute("data-swipe-side"), "end");
+  assert.equal(await threadActions.count(), 0, "Dragging or scrolling the row does not open the conversation");
+  assert.deepEqual(swipeRequests, [], "Desktop gestures reveal actions without changing the conversation");
+  await sandboxPage.keyboard.press("Escape");
+
+  await sandboxPage.setViewportSize({ width: 375, height: 780 });
+  await device.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
   await swipe(ordinaryRow, 20);
   assert.equal(await swipeRow(ordinaryRow).getAttribute("data-swipe-side"), null);
   await swipe(unreadRow, 1, -100);
@@ -930,7 +960,7 @@ try {
   });
   await rtlPage.close();
   sandboxLanguage = "en";
-  console.log("Inbox touch swipe passed: read state, star, follow, confirmed archive/restore, scrolling, and selection.");
+  console.log("Inbox mouse drag, horizontal wheel, and touch swipe passed: read state, star, follow, confirmed archive/restore, scrolling, and selection.");
 
   await sandboxPage.goto(sandboxOrigin + "/staff/tasks");
   const archiveTask = sandboxPage.getByTestId("button-archive-91");
