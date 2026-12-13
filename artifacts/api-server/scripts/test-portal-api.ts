@@ -20,7 +20,10 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "http";
-import express, { type Express, type Request, type Response, type NextFunction } from "express";
+import cookieParser from "cookie-parser";
+import { fixtureSession } from "./privileged-write-fixture";
+import { authMiddleware } from "../src/middlewares/authMiddleware";
+import express, { type Express } from "express";
 import { and, eq, isNull } from "drizzle-orm";
 import {
   db,
@@ -29,7 +32,6 @@ import {
   portalUniversitiesTable,
   portalSubmissionsTable,
   portalCredentialsTable,
-  usersTable,
 } from "@workspace/db";
 import portalAutomationRouter from "../src/routes/portalAutomation.js";
 import portalMgmtRouter from "../src/routes/portalMgmt.js";
@@ -49,7 +51,8 @@ const cleanupStudentIds:    number[] = [];
 const cleanupAppIds:        number[] = [];
 const cleanupUniIds:        number[] = [];
 const cleanupCredKeys:      string[] = [];
-let cleanupUserId: number | null = null;
+type TestSession = Awaited<ReturnType<typeof fixtureSession>>;
+let session: TestSession, agent: TestSession;
 
 const RUN = `tpa_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
 
@@ -84,31 +87,16 @@ after(async () => {
       .where(and(eq(studentsTable.id, id), isNull(studentsTable.deletedAt)))
       .catch(() => {});
   }
-  if (cleanupUserId !== null) {
-    await db.delete(usersTable)
-      .where(eq(usersTable.id, cleanupUserId))
-      .catch(() => {});
-  }
+  await agent?.close();
+  await session?.close();
   setImmediate(() => process.exit(process.exitCode ?? 0));
 });
-
-// ---------------------------------------------------------------------------
-// Mutable user — injected per request (no real auth stack needed)
-// ---------------------------------------------------------------------------
-let currentUser: { id: number; role: string; isActive: boolean; emailVerified: boolean } = {
-  id: 1,
-  role: "super_admin",
-  isActive: true,
-  emailVerified: true,
-};
 
 function buildApp(): Express {
   const app = express();
   app.use(express.json());
-  app.use((req: Request, _res: Response, next: NextFunction) => {
-    (req as unknown as { user: typeof currentUser }).user = { ...currentUser };
-    next();
-  });
+  app.use(cookieParser());
+  app.use(authMiddleware);
   app.use("/api", portalAutomationRouter);
   app.use("/api", portalMgmtRouter);
   return app;
@@ -137,7 +125,7 @@ async function req(
   const addr = srv.address() as { port: number };
   const res = await fetch(`http://127.0.0.1:${addr.port}${path}`, {
     method,
-    headers: { "Content-Type": "application/json", "x-csrf-token": "test" },
+    headers: { "Content-Type": "application/json", "x-csrf-token": "test", Cookie: "sid=" + session.cookies.sid },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
@@ -198,16 +186,8 @@ let portalUniKey: string;
 let portalAdapterKey: string;
 
 test("setup", async () => {
-  const [user] = await db.insert(usersTable).values({
-    email: `${RUN}.admin@example.test`,
-    firstName: "Portal",
-    lastName: "API Admin",
-    role: "super_admin",
-    isActive: true,
-    emailVerified: true,
-  }).returning({ id: usersTable.id });
-  cleanupUserId = user.id;
-  currentUser.id = user.id;
+  session = await fixtureSession();
+  agent = await fixtureSession("agent");
 
   srv = await listen(buildApp());
   const fixture = await createTestStudentAndApp();
@@ -225,7 +205,6 @@ test("setup", async () => {
     adapterKey: portalAdapterKey,
   });
 
-  currentUser = { id: user.id, role: "super_admin", isActive: true, emailVerified: true };
 });
 
 // TPA1 — enqueue dry → 201
@@ -259,8 +238,8 @@ test("TPA2: real mode without confirm → 422 CONFIRM_REQUIRED", async () => {
 
 // TPA3 — agent RBAC → 403
 test("TPA3: agent role cannot enqueue → 403", async () => {
-  const savedUser = { ...currentUser };
-  currentUser = { id: 999, role: "agent", isActive: true, emailVerified: true };
+  const savedUser = session;
+  session = agent;
   try {
     const r = await req(srv, "POST", `/api/applications/${testAppId}/portal-submissions`, {
       universityKey: portalUniKey,
@@ -268,7 +247,7 @@ test("TPA3: agent role cannot enqueue → 403", async () => {
     });
     assert.equal(r.status, 403, `Expected 403 for agent role, got ${r.status}: ${JSON.stringify(r.body)}`);
   } finally {
-    currentUser = savedUser;
+    session = savedUser;
   }
 });
 

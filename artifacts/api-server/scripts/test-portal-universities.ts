@@ -30,7 +30,6 @@ import {
   portalAdaptersTable,
   portalSubmissionsTable,
   studentsTable,
-  usersTable,
 } from "@workspace/db";
 import { invalidateDeclarativeAdapterCache } from "@workspace/portal-adapters";
 import portalMgmtRouter from "../src/routes/portalMgmt.js";
@@ -49,7 +48,6 @@ const cleanupApplicationIds: number[] = [];
 const cleanupStudentIds: number[] = [];
 type TestSession = Awaited<ReturnType<typeof fixtureSession>>;
 let admin: TestSession, student: TestSession, staff: TestSession, session: TestSession;
-const limitedIds: number[] = [];
 
 function adapterValues(key: string, matchName: string) {
   return {
@@ -74,15 +72,8 @@ function adapterValues(key: string, matchName: string) {
 before(async () => {
   admin = await fixtureSession();
   session = admin;
-  async function limitedSession(role: "student" | "staff") {
-    const [actor] = await db.insert(usersTable).values({
-      email: `${RUN_ID}-${role}@example.invalid`, role, isActive: true, emailVerified: true,
-    }).returning({ id: usersTable.id, role: usersTable.role });
-    limitedIds.push(actor.id);
-    return fixtureSession(actor);
-  }
-  student = await limitedSession("student");
-  staff = await limitedSession("staff");
+  student = await fixtureSession("student");
+  staff = await fixtureSession("staff");
 
   await db.insert(portalAdaptersTable).values([
     adapterValues(TEST_ADAPTER, `portal test ${RUN_ID}`),
@@ -118,7 +109,6 @@ after(async () => {
   await new Promise<void>((resolve) => setImmediate(resolve));
   await student?.close();
   await staff?.close();
-  if (limitedIds.length) await db.delete(usersTable).where(inArray(usersTable.id, limitedIds));
   await admin?.close();
   invalidateDeclarativeAdapterCache();
   setImmediate(() => process.exit(process.exitCode ?? 0));

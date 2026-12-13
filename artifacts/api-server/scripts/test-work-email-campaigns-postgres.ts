@@ -675,7 +675,13 @@ try {
     await pool.query("UPDATE users SET role='agent' WHERE id=$1", [
       outsider.id,
     ]);
-    check("HTTP agent role denied", await post(outsiderSid), 403);
+    check("role change revokes the previous staff session", await post(outsiderSid), 401);
+    const agentSid = await createSession({
+      access_token: "synthetic",
+      user: { id: outsider.id, role: "agent", isActive: true, language: "en",
+        firstName: "Synthetic", lastName: "Agent", email: "agent@example.invalid" },
+    }, outsider.id);
+    check("HTTP agent role denied", await post(agentSid), 403);
     await pool.query("UPDATE users SET role='staff' WHERE id=$1", [
       outsider.id,
     ]);

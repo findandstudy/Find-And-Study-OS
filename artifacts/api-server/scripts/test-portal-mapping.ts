@@ -13,7 +13,10 @@
  * Run:
  *   pnpm --filter @workspace/api-server run test:portal-mapping
  */
-import { after, test } from "node:test";
+import cookieParser from "cookie-parser";
+import { fixtureSession } from "./privileged-write-fixture";
+import { authMiddleware } from "../src/middlewares/authMiddleware";
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "http";
 import express, { type Express } from "express";
@@ -48,27 +51,23 @@ after(async () => {
       .where(eq(portalUniversitiesTable.id, id))
       .catch(() => {});
   }
+  await staff?.close();
+  await admin?.close();
   setImmediate(() => process.exit(process.exitCode ?? 0));
 });
 
-// ---------------------------------------------------------------------------
-// Auth stub — role is swapped per test via currentUser
-// ---------------------------------------------------------------------------
-let currentUser: { id: number; role: string; isActive: boolean; emailVerified?: boolean } = {
-  id: 1,
-  role: "super_admin",
-  isActive: true,
-  emailVerified: true,
-};
+type TestSession = Awaited<ReturnType<typeof fixtureSession>>;
+let admin: TestSession, staff: TestSession, session: TestSession;
+before(async () => {
+  admin = await fixtureSession();
+  staff = await fixtureSession("staff");
+});
 
 function buildApp(): Express {
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => {
-    (req as any).user = { ...currentUser };
-    if (!("cookies" in req)) (req as any).cookies = {};
-    next();
-  });
+  app.use(cookieParser());
+  app.use(authMiddleware);
   app.use("/api", portalAutomationRouter);
   return app;
 }
@@ -92,6 +91,7 @@ function sendReq(
         path,
         method,
         headers: {
+          Cookie: "sid=" + session.cookies.sid,
           "Content-Type": "application/json",
           ...(json !== undefined ? { "Content-Length": Buffer.byteLength(json) } : {}),
         },
@@ -138,7 +138,7 @@ async function ensureTestUniversity(): Promise<void> {
 // ---------------------------------------------------------------------------
 test("M1: GET mapping returns default-empty shape for a fresh university", async () => {
   await ensureTestUniversity();
-  currentUser = { id: 1, role: "super_admin", isActive: true, emailVerified: true };
+  session = admin;
   const server = await listen(buildApp());
   try {
     const res = await sendReq(
@@ -160,7 +160,7 @@ test("M1: GET mapping returns default-empty shape for a fresh university", async
 // M2 — PUT replaces programOverrides; GET reflects it exactly
 // ---------------------------------------------------------------------------
 test("M2: PUT replaces programOverrides and GET reflects it", async () => {
-  currentUser = { id: 1, role: "super_admin", isActive: true, emailVerified: true };
+  session = admin;
   const server = await listen(buildApp());
   try {
     const first = { "9338": "166", "9303": "111" };
@@ -206,7 +206,7 @@ test("M2: PUT replaces programOverrides and GET reflects it", async () => {
 // M3 — PUT with empty programOverrides is accepted, GET returns {}
 // ---------------------------------------------------------------------------
 test("M3: PUT empty programOverrides clears the map", async () => {
-  currentUser = { id: 1, role: "super_admin", isActive: true, emailVerified: true };
+  session = admin;
   const server = await listen(buildApp());
   try {
     const put = await sendReq(
@@ -233,7 +233,7 @@ test("M3: PUT empty programOverrides clears the map", async () => {
 // M4 — RBAC: non-admin (staff) is rejected on GET and PUT
 // ---------------------------------------------------------------------------
 test("M4: non-admin role is forbidden on GET and PUT", async () => {
-  currentUser = { id: 2, role: "staff", isActive: true, emailVerified: true };
+  session = staff;
   const server = await listen(buildApp());
   try {
     const get = await sendReq(
@@ -267,7 +267,7 @@ test("M4: non-admin role is forbidden on GET and PUT", async () => {
 // M5 — unknown university key → 404 on GET and PUT
 // ---------------------------------------------------------------------------
 test("M5: unknown university key returns 404", async () => {
-  currentUser = { id: 1, role: "super_admin", isActive: true, emailVerified: true };
+  session = admin;
   const server = await listen(buildApp());
   try {
     const unknown = `nope_${RUN_ID}`;
@@ -296,7 +296,7 @@ test("M5: unknown university key returns 404", async () => {
 // M6 — program-options served from cache (no live portal fetch)
 // ---------------------------------------------------------------------------
 test("M6: program-options returns fresh cache without a live fetch", async () => {
-  currentUser = { id: 1, role: "super_admin", isActive: true, emailVerified: true };
+  session = admin;
   const seeded = [
     { v: "166", t: "Computer Engineering" },
     { v: "111", t: "Business Administration" },
@@ -330,7 +330,7 @@ test("M6: program-options returns fresh cache without a live fetch", async () =>
 // M7 — program-options unknown university key → 404
 // ---------------------------------------------------------------------------
 test("M7: program-options unknown university key returns 404", async () => {
-  currentUser = { id: 1, role: "super_admin", isActive: true, emailVerified: true };
+  session = admin;
   const server = await listen(buildApp());
   try {
     const res = await sendReq(

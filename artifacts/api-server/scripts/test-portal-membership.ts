@@ -21,10 +21,13 @@
  *   pnpm --filter @workspace/api-server test:portal-membership
  */
 
+import cookieParser from "cookie-parser";
+import { fixtureSession } from "./privileged-write-fixture";
+import { authMiddleware } from "../src/middlewares/authMiddleware";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "http";
-import express, { type Express } from "express";
+import express from "express";
 import { eq, inArray } from "drizzle-orm";
 import {
   db,
@@ -60,22 +63,23 @@ let catB = 0;
 let catC = 0;
 let companyId = 0;
 
-// ---------------------------------------------------------------------------
-// Auth stubs
-// ---------------------------------------------------------------------------
-const ADMIN_USER = { id: 1, role: "super_admin", isActive: true, emailVerified: true };
-const STUDENT_USER = { id: 2, role: "student", isActive: true, emailVerified: true };
+type TestSession = Awaited<ReturnType<typeof fixtureSession>>;
+let admin: TestSession, student: TestSession;
+const sessions = new WeakMap<http.Server, TestSession>();
 
-function buildApp(user: Record<string, unknown>): Express {
+async function listen(session: TestSession): Promise<http.Server> {
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => {
-    (req as any).user = { ...user };
-    if (!("cookies" in req)) (req as any).cookies = {};
-    next();
-  });
+  app.use(cookieParser());
+  app.use(authMiddleware);
   app.use("/api", portalAutomationRouter);
-  return app;
+  return new Promise((resolve, reject) => {
+    const server = app.listen(0, "127.0.0.1", () => {
+      sessions.set(server, session);
+      resolve(server);
+    });
+    server.once("error", reject);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -97,6 +101,7 @@ function sendReq(
         path,
         method,
         headers: {
+          Cookie: "sid=" + sessions.get(server)!.cookies.sid,
           "Content-Type": "application/json",
           ...(json !== undefined ? { "Content-Length": Buffer.byteLength(json) } : {}),
         },
@@ -121,6 +126,8 @@ function sendReq(
 // Seed / teardown
 // ---------------------------------------------------------------------------
 before(async () => {
+  admin = await fixtureSession();
+  student = await fixtureSession("student");
   const cats = await db
     .insert(universitiesTable)
     .values([
@@ -170,6 +177,8 @@ after(async () => {
     .where(inArray(portalUniversitiesTable.universityKey, ALL_PORTAL_KEYS)).catch(() => {});
   await db.delete(universitiesTable)
     .where(inArray(universitiesTable.id, [catA, catB, catC].filter((x) => x > 0))).catch(() => {});
+  await student?.close();
+  await admin?.close();
   setImmediate(() => process.exit(process.exitCode ?? 0));
 });
 
@@ -192,8 +201,7 @@ test("PM1: resolveAdapterKey with no junction → own adapter, nulls", async () 
 });
 
 test("PM2: GET /catalog-universities returns matching catalog rows", async () => {
-  const app = buildApp(ADMIN_USER);
-  const server = app.listen(0);
+  const server = await listen(admin);
   try {
     const res = await sendReq(
       server,
@@ -210,8 +218,7 @@ test("PM2: GET /catalog-universities returns matching catalog rows", async () =>
 });
 
 test("PM3: PUT members sets the junction for catalog ids", async () => {
-  const app = buildApp(ADMIN_USER);
-  const server = app.listen(0);
+  const server = await listen(admin);
   try {
     const res = await sendReq(
       server,
@@ -229,8 +236,7 @@ test("PM3: PUT members sets the junction for catalog ids", async () => {
 });
 
 test("PM4: GET members lists the account's members", async () => {
-  const app = buildApp(ADMIN_USER);
-  const server = app.listen(0);
+  const server = await listen(admin);
   try {
     const res = await sendReq(server, "GET", `/api/portal-automation/accounts/${COMPANY}/members`);
     assert.equal(res.status, 200);
@@ -264,8 +270,7 @@ test("PM6: loadProgramMapping member row wins; 1:1 row isolated", async () => {
 });
 
 test("PM7: reduced member list removes dropped members from junction", async () => {
-  const app = buildApp(ADMIN_USER);
-  const server = app.listen(0);
+  const server = await listen(admin);
   try {
     const res = await sendReq(
       server,
@@ -281,8 +286,7 @@ test("PM7: reduced member list removes dropped members from junction", async () 
 });
 
 test("PM8: cross-account conflict → 409; force=true moves it", async () => {
-  const app = buildApp(ADMIN_USER);
-  const server = app.listen(0);
+  const server = await listen(admin);
   try {
     // catA is owned by COMPANY (from PM7). Assigning to OTHER without force → 409.
     const conflict = await sendReq(
@@ -312,8 +316,7 @@ test("PM8: cross-account conflict → 409; force=true moves it", async () => {
 });
 
 test("PM9: PUT on a non-multi-portal key → 400 NOT_MULTI_PORTAL", async () => {
-  const app = buildApp(ADMIN_USER);
-  const server = app.listen(0);
+  const server = await listen(admin);
   try {
     const res = await sendReq(
       server,
@@ -329,8 +332,7 @@ test("PM9: PUT on a non-multi-portal key → 400 NOT_MULTI_PORTAL", async () => 
 });
 
 test("PM10: PUT with an unknown catalog id → 404 MEMBER_NOT_FOUND", async () => {
-  const app = buildApp(ADMIN_USER);
-  const server = app.listen(0);
+  const server = await listen(admin);
   try {
     const res = await sendReq(
       server,
@@ -346,8 +348,7 @@ test("PM10: PUT with an unknown catalog id → 404 MEMBER_NOT_FOUND", async () =
 });
 
 test("PM11: non-admin role → 403", async () => {
-  const app = buildApp(STUDENT_USER);
-  const server = app.listen(0);
+  const server = await listen(student);
   try {
     const res = await sendReq(
       server,

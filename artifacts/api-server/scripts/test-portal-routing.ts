@@ -20,10 +20,13 @@
  *   pnpm --filter @workspace/api-server test:portal-routing
  */
 
+import cookieParser from "cookie-parser";
+import { fixtureSession } from "./privileged-write-fixture";
+import { authMiddleware } from "../src/middlewares/authMiddleware";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "http";
-import express, { type Express } from "express";
+import express from "express";
 import { eq, inArray } from "drizzle-orm";
 import { db, portalUniversitiesTable } from "@workspace/db";
 import { resolveAdapterKey } from "@workspace/portal-runner";
@@ -45,23 +48,24 @@ const OWN_A_ADAPTER = `${RUN}_own_a_adapter`;
 
 let companyId = 0;
 
-// ---------------------------------------------------------------------------
-// Auth stubs
-// ---------------------------------------------------------------------------
-const ADMIN_USER = { id: 1, role: "super_admin", isActive: true, emailVerified: true };
-const STUDENT_USER = { id: 2, role: "student", isActive: true, emailVerified: true };
+type TestSession = Awaited<ReturnType<typeof fixtureSession>>;
+let admin: TestSession, student: TestSession;
+const sessions = new WeakMap<http.Server, TestSession>();
 
-function buildApp(user: Record<string, unknown>): Express {
+async function listen(session: TestSession): Promise<http.Server> {
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => {
-    (req as any).user = { ...user };
-    if (!("cookies" in req)) (req as any).cookies = {};
-    next();
-  });
+  app.use(cookieParser());
+  app.use(authMiddleware);
   app.use("/api", portalAutomationRouter);
   app.use("/api", portalMgmtRouter);
-  return app;
+  return new Promise((resolve, reject) => {
+    const server = app.listen(0, "127.0.0.1", () => {
+      sessions.set(server, session);
+      resolve(server);
+    });
+    server.once("error", reject);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -83,6 +87,7 @@ function sendReq(
         path,
         method,
         headers: {
+          Cookie: "sid=" + sessions.get(server)!.cookies.sid,
           "Content-Type": "application/json",
           ...(json !== undefined ? { "Content-Length": Buffer.byteLength(json) } : {}),
         },
@@ -109,6 +114,8 @@ const ALL_KEYS = [COMPANY, OTHER, MEMBER_A, MEMBER_B, MEMBER_C, PLAIN];
 // Seed / teardown
 // ---------------------------------------------------------------------------
 before(async () => {
+  admin = await fixtureSession();
+  student = await fixtureSession("student");
   await db.insert(portalUniversitiesTable).values([
     { universityKey: COMPANY, universityName: `Company ${RUN}`, adapterKey: COMPANY_ADAPTER, isMultiPortal: true },
     { universityKey: OTHER, universityName: `Other ${RUN}`, adapterKey: `${RUN}_other_adapter`, isMultiPortal: true },
@@ -130,6 +137,8 @@ after(async () => {
     .delete(portalUniversitiesTable)
     .where(inArray(portalUniversitiesTable.universityKey, ALL_KEYS))
     .catch(() => {});
+  await student?.close();
+  await admin?.close();
   setImmediate(() => process.exit(process.exitCode ?? 0));
 });
 
@@ -161,8 +170,7 @@ test("MPR1: resolveAdapterKey NULL routes_via → own adapter, routedVia=null", 
 });
 
 test("MPR2: PUT members assigns routes_via on selected members", async () => {
-  const app = buildApp(ADMIN_USER);
-  const server = app.listen(0);
+  const server = await listen(admin);
   try {
     const res = await sendReq(
       server,
@@ -193,8 +201,7 @@ test("MPR4: assigning members does NOT enable auto_process", async () => {
 });
 
 test("MPR5: GET /multi-portals lists company with members", async () => {
-  const app = buildApp(ADMIN_USER);
-  const server = app.listen(0);
+  const server = await listen(admin);
   try {
     const res = await sendReq(server, "GET", "/api/portal-automation/multi-portals");
     assert.equal(res.status, 200);
@@ -208,8 +215,7 @@ test("MPR5: GET /multi-portals lists company with members", async () => {
 });
 
 test("MPR6: reduced member list clears routes_via on dropped members", async () => {
-  const app = buildApp(ADMIN_USER);
-  const server = app.listen(0);
+  const server = await listen(admin);
   try {
     const res = await sendReq(
       server,
@@ -226,8 +232,7 @@ test("MPR6: reduced member list clears routes_via on dropped members", async () 
 });
 
 test("MPR7: double-assign block → 409, original routing untouched", async () => {
-  const app = buildApp(ADMIN_USER);
-  const server = app.listen(0);
+  const server = await listen(admin);
   try {
     const res = await sendReq(
       server,
@@ -246,8 +251,7 @@ test("MPR7: double-assign block → 409, original routing untouched", async () =
 });
 
 test("MPR8: PUT on non-multi-portal key → 400", async () => {
-  const app = buildApp(ADMIN_USER);
-  const server = app.listen(0);
+  const server = await listen(admin);
   try {
     const res = await sendReq(
       server,
@@ -263,8 +267,7 @@ test("MPR8: PUT on non-multi-portal key → 400", async () => {
 });
 
 test("MPR9: PUT with unknown member key → 404", async () => {
-  const app = buildApp(ADMIN_USER);
-  const server = app.listen(0);
+  const server = await listen(admin);
   try {
     const res = await sendReq(
       server,
@@ -280,8 +283,7 @@ test("MPR9: PUT with unknown member key → 404", async () => {
 });
 
 test("MPR10: non-admin role → 403", async () => {
-  const app = buildApp(STUDENT_USER);
-  const server = app.listen(0);
+  const server = await listen(student);
   try {
     const res = await sendReq(
       server,
@@ -296,8 +298,7 @@ test("MPR10: non-admin role → 403", async () => {
 });
 
 test("MPR11b: renaming the company key propagates to members' routes_via", async () => {
-  const app = buildApp(ADMIN_USER);
-  const server = app.listen(0);
+  const server = await listen(admin);
   const NEW_COMPANY = `${COMPANY}_renamed`;
   try {
     // Re-assign A to COMPANY so there's a member to propagate.
@@ -339,8 +340,7 @@ test("MPR11b: renaming the company key propagates to members' routes_via", async
 });
 
 test("MPR11: disabling is_multi_portal cascade-clears members' routes_via", async () => {
-  const app = buildApp(ADMIN_USER);
-  const server = app.listen(0);
+  const server = await listen(admin);
   try {
     // A is currently routed to COMPANY (from MPR6).
     assert.equal(await routesViaOf(MEMBER_A), COMPANY);
