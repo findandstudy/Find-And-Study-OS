@@ -73,6 +73,15 @@ const app = buildApp();
 let port = 0;
 let server: http.Server;
 
+const cleanupStudentIds: number[] = [];
+const cleanupLeadIds: number[] = [];
+const cleanupContactIds: number[] = [];
+const cleanupConvIds: number[] = [];
+const cleanupCatalogOptionIds: number[] = [];
+let sharedChannelAccountId = 0;
+let sharedStaffUserId = 0;
+let seedSeq = 0;
+
 before(async () => {
   assert.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
   assert.equal(process.env.DATABASE_URL, "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
@@ -116,15 +125,6 @@ async function api(
 // ---------------------------------------------------------------------------
 // Seeding helpers
 // ---------------------------------------------------------------------------
-const cleanupStudentIds: number[] = [];
-const cleanupLeadIds: number[] = [];
-const cleanupContactIds: number[] = [];
-const cleanupConvIds: number[] = [];
-const cleanupCatalogOptionIds: number[] = [];
-let sharedChannelAccountId = 0;
-let sharedStaffUserId = 0;
-let seedSeq = 0;
-
 async function ensureChannelAccount(): Promise<number> {
   if (sharedChannelAccountId) return sharedChannelAccountId;
   const [row] = await db
@@ -550,8 +550,8 @@ test("POST /students — creates a student with required fields (modal entry poi
    * Keep the staff identity, branch and session from the preceding match flow.
    */
   const payload = {
-    firstName: `ModalTest_F_${RUN_ID}`,
-    lastName: `ModalTest_L_${RUN_ID}`,
+    firstName: "Modal Test",
+    lastName: "Student",
     motherName: "Test Mother Name",
     fatherName: "Test Father Name",
     email: `modal_test_${RUN_ID}@test.invalid`,

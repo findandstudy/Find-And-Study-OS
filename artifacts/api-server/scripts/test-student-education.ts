@@ -18,7 +18,8 @@ import assert from "node:assert/strict";
 import http from "http";
 import express, { type Express } from "express";
 import { eq, and, isNull } from "drizzle-orm";
-import { db, studentsTable, studentEducationRecordsTable } from "@workspace/db";
+import { GRADE_DEFAULTS, gradeRule } from "@workspace/api-zod/grades";
+import { db, catalogOptionsTable, studentsTable, studentEducationRecordsTable } from "@workspace/db";
 import { fixtureSession } from "./privileged-write-fixture";
 import cookieParser from "cookie-parser";
 import { authMiddleware } from "../src/middlewares/authMiddleware";
@@ -77,11 +78,20 @@ function apiReq(
 }
 
 let studentId: number;
+const gradeIds: number[] = [];
 
 before(async () => {
   educator = await fixtureSession();
   unrelated = await fixtureSession("agent");
   actorSid = educator.cookies.sid;
+  const existing = await db.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category, "grading_systems"));
+  for (const option of GRADE_DEFAULTS.filter(o => [4, 100].includes(o.metadata.scale))) {
+    if (existing.some(o => o.isActive && gradeRule(o.metadata)?.scale === option.metadata.scale)) continue;
+    const [grade] = await db.insert(catalogOptionsTable).values({
+      category: "grading_systems", value: RUN_ID + option.value, isActive: true, metadata: option.metadata,
+    }).returning({ id: catalogOptionsTable.id });
+    gradeIds.push(grade.id);
+  }
   const [s] = await db.insert(studentsTable).values({
     firstName: `EDU${RUN_ID}`,
     lastName: "TEST",
@@ -95,6 +105,7 @@ after(async () => {
     await db.delete(studentEducationRecordsTable).where(eq(studentEducationRecordsTable.studentId, studentId));
     await db.delete(studentsTable).where(eq(studentsTable.id, studentId));
   }
+  for (const id of gradeIds) await db.delete(catalogOptionsTable).where(eq(catalogOptionsTable.id, id));
   await unrelated?.close();
   await educator?.close();
   setImmediate(() => process.exit(process.exitCode ?? 0));
@@ -109,7 +120,7 @@ test("SE-1 GET fresh student → empty records", async () => {
 test("SE-2 PUT 2 records → active + ordered", async () => {
   const r = await apiReq("PUT", `/api/students/${studentId}/education`, {
     records: [
-      { level: "high_school", institution: "HS One", country: "Türkiye", graduationYear: 2018, gpa: "85" },
+      { level: "high_school", institution: "HS One", country: "Türkiye", graduationYear: 2018, gpa: "85", gpaScale: 100 },
       { level: "bachelor", institution: "Uni One", program: "CS", country: "Germany", graduationYear: 2022, gpa: "3.2", gpaRaw: "3.2", gpaScale: 4 },
     ],
   });
@@ -119,6 +130,8 @@ test("SE-2 PUT 2 records → active + ordered", async () => {
   assert.equal(r.body.records[1].level, "bachelor");
   assert.equal(r.body.records[1].program, "CS");
   assert.equal(r.body.records[0].country, "Türkiye");
+  assert.equal(r.body.records[0].gpaScale, 100);
+  assert.equal(r.body.records[1].gpaScale, 4);
 });
 
 test("SE-3 PUT replace-set: old soft-deleted, new active", async () => {
