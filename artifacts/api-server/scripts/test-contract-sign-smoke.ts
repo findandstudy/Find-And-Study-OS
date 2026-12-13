@@ -15,8 +15,8 @@
  *       just before that log line, so its presence is equivalent proof.
  *   (b) signed_contracts DB row — confirms a row was inserted with
  *       signingSessionId, signatureImageBase64 set, pdfObjectKey=NULL (lazy).
- *   (c) GET /api/contracts/me/pdf — triggers ensureSignedContractPdf (headless
- *       Chromium), confirms the response is a valid PDF byte stream (%PDF magic).
+ *   (c) GET /api/contracts/me/pdf returns pending, then a single isolated render
+ *       using ensureSignedContractPdf (Chromium) makes a real PDF available.
  *
  * Self-seeds its own contract template, agent user, agent record, and signing
  * session tagged with RUN_ID so reruns never collide. Full teardown runs even
@@ -28,6 +28,7 @@
  */
 
 import crypto from "crypto";
+import { mkdtemp } from "node:fs/promises";
 import bcrypt from "bcryptjs";
 import {
   db,
@@ -42,6 +43,9 @@ import {
 import { and, eq } from "drizzle-orm";
 
 import { disposableHttpApi } from "./disposableHttpApi";
+process.env.STORAGE_DRIVER = "local";
+process.env.STORAGE_LOCAL_DIR = await mkdtemp("/tmp/fas-smoke-pdf-");
+process.env.SIGNED_CONTRACT_PDF_WORKER_ENABLED = "false";
 const BASE = await disposableHttpApi();
 const RUN_ID = `t364_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
@@ -147,7 +151,7 @@ async function apiPost(
 
 async function setup(): Promise<Fixtures> {
   const agentEmail = `t364-agent-${RUN_ID}@test.local`;
-  const agentPassword = "SmokeTest1!";
+  const agentPassword = crypto.randomBytes(18).toString("hex") + "aA1!";
 
   // Contract template (minimal body with {{signature}} placeholder)
   const [tpl] = await db
@@ -158,7 +162,7 @@ async function setup(): Promise<Fixtures> {
       entityType: "company",
       version: 1,
       isActive: true,
-      bodyHtml: `<p>Test contract body.</p><p>{{signature}}</p>`,
+      bodyHtml: `<h1>Synthetic test only</h1><img src="{{main_agency_signature}}"><img src="{{signature}}">`,
     })
     .returning();
 
@@ -202,7 +206,14 @@ async function setup(): Promise<Fixtures> {
       tokenHash,
       mode: "admin_driven",
       status: "review_pending",
-      intakeData: null,
+      intakeData: {},
+      templateBodyHtmlSnapshot: tpl.bodyHtml,
+      templateNameSnapshot: tpl.name,
+      templateLanguageSnapshot: tpl.language,
+      templateVersionSnapshot: tpl.version,
+      templateIntakeSchemaSnapshot: [],
+      // Intentionally incomplete for the negative preflight check.
+      templateSigningPageConfigSnapshot: {},
       signerEmail: agentEmail,
       signerName: "Smoke Agent",
       expiresAt,
@@ -315,19 +326,23 @@ async function runSignSection(fx: Fixtures): Promise<{
     return { section: { name: "(a+b) Sign + DB assertion", ok: false, details }, jar, signedContractId };
   }
 
-  // ── Step 3: POST sign ────────────────────────────────────────────────────
-  const signResp = await apiPost(
-    "/api/contracts/me/sign",
-    {
-      signatureImagePngBase64: `data:image/png;base64,${SYNTHETIC_SIG_PNG_BASE64}`,
-      signerName: "Smoke Agent",
-    },
-    jar,
-  );
+  const payload = {
+    signatureImagePngBase64: `data:image/png;base64,${SYNTHETIC_SIG_PNG_BASE64}`,
+    signerName: "Smoke Agent",
+  };
+  const incomplete = await apiPost("/api/contracts/me/sign", payload, jar);
+  const before = await db.select({ id: signedContractsTable.id }).from(signedContractsTable)
+    .where(eq(signedContractsTable.signingSessionId, fx.sessionId));
+  ok = assert(incomplete.status === 422 && before.length === 0,
+    "Incomplete document is rejected without storing a signature", details) && ok;
+  await db.update(signingSessionsTable).set({
+    templateSigningPageConfigSnapshot: { companySignatureDataUrl: payload.signatureImagePngBase64 },
+  }).where(eq(signingSessionsTable.id, fx.sessionId));
+  const signResp = await apiPost("/api/contracts/me/sign", payload, jar);
   ok =
     assert(
       signResp.status === 200,
-      `POST /api/contracts/me/sign → 200 (got ${signResp.status}; body=${JSON.stringify(signResp.data)})`,
+      `POST /api/contracts/me/sign → 200 (got ${signResp.status})`,
       details,
     ) && ok;
 
@@ -410,9 +425,7 @@ async function runPdfSection(
     return { name: "(c) PDF download (ensureSignedContractPdf)", ok: false, details };
   }
 
-  // PDF rendering is deliberately asynchronous. The first request normally
-  // returns 202 while the background delivery worker runs Chromium off the
-  // request path, so poll until the file becomes available.
+  // Exercise the actual renderer once without enabling the delivery worker.
   let pdfResponse: Response;
   let attempts = 0;
   try {
@@ -425,10 +438,15 @@ async function runPdfSection(
         headers: { Cookie: cookieHeader(jar), "x-csrf-token": csrfToken },
         signal: AbortSignal.timeout(10_000),
       });
-      if (pdfResponse.status !== 202 || Date.now() >= deadline) break;
-      await pdfResponse.arrayBuffer();
-      await new Promise(resolve => setTimeout(resolve, 2_000));
-    } while (true);
+      if (attempts === 1) {
+        ok = assert(pdfResponse.status === 202 && !!pdfResponse.headers.get("retry-after"),
+          "First download is pending and provides Retry-After", details) && ok;
+        await pdfResponse.arrayBuffer();
+        const { ensureSignedContractPdf } = await import("../src/lib/signContract");
+        const artifact = await ensureSignedContractPdf(signedContractId);
+        ok = assert(/^[a-f0-9]{64}$/.test(artifact.evidenceHash), "PDF evidence hash exists", details) && ok;
+      }
+    } while (attempts < 2 && Date.now() < deadline);
   } catch (err) {
     details.push(`FAIL GET /api/contracts/me/pdf threw: ${err}`);
     return { name: "(c) PDF download (ensureSignedContractPdf)", ok: false, details };
@@ -482,7 +500,7 @@ async function runPdfSection(
   ok =
     assert(
       !!row?.pdfObjectKey,
-      `signed_contracts.pdfObjectKey hydrated after PDF download (got ${row?.pdfObjectKey ?? "null"})`,
+      "signed_contracts.pdfObjectKey hydrated after rendering",
       details,
     ) && ok;
 

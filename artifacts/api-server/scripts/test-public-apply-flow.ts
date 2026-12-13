@@ -32,12 +32,12 @@
  * Self-seeds its own university/program/widget rows tagged with the
  * RUN_ID so reruns never collide. Cleans up at the end.
  *
- * NOT wired into the default `pnpm test` chain on purpose: it depends
- * on a running api-server. Run explicitly with:
+ * Requires the disposable staging database. Starts its own loopback API.
  *   pnpm --filter @workspace/api-server test:public-apply-flow
  */
 import {
   db,
+  countriesTable,
   universitiesTable,
   programsTable,
   embedWidgetsTable,
@@ -64,10 +64,14 @@ function assert(cond: boolean, msg: string, details: string[]): boolean {
 }
 
 async function setupFixtures(): Promise<Fixtures> {
+  await db.insert(countriesTable).values([
+    { name: "Türkiye", code: "TR" }, { name: "United Kingdom", code: "GB" },
+  ]).onConflictDoNothing();
   const [uni] = await db.insert(universitiesTable).values({
     name: `T135 Test University ${RUN_ID}`,
     country: "Turkey",
     city: "Istanbul",
+    status: "open",
     isActive: true,
   }).returning();
   const [prog] = await db.insert(programsTable).values({
@@ -75,6 +79,7 @@ async function setupFixtures(): Promise<Fixtures> {
     name: `T135 Test Program ${RUN_ID}`,
     degree: "Bachelor",
     language: "English",
+    currency: "USD",
     isActive: true,
   }).returning();
   const slug = `t135-widget-${RUN_ID}`;
@@ -122,6 +127,10 @@ async function postJson(url: string, body: Record<string, unknown>): Promise<Jso
     // let the caller assert on status. We don't need to mask anything
     // beyond the parse itself.
     data = null;
+  }
+  if (!r.ok) {
+    const code = typeof data?.code === "string" && /^[A-Za-z0-9_.-]+$/.test(data.code) ? data.code : "unknown";
+    console.error(`[t135] HTTP ${r.status} code=${code}`);
   }
   return { status: r.status, ok: r.ok, data };
 }
@@ -179,7 +188,7 @@ async function runEmbedFlow(slug: string): Promise<Section> {
     email,
     phone: "5551234567",
     countryCode: "+90",
-    nationality: "Turkey",
+    nationality: "TR",
     desiredLevel: "Bachelor",
     leadId,
     ...FULL,
@@ -252,7 +261,7 @@ async function runPublicApplyFlow(progId: number): Promise<Section> {
     email,
     phone: "5557654321",
     phoneCode: "+90",
-    nationality: "Turkey",
+    nationality: "TR",
     programId: progId,
     programName: "T135 Test Program",
     universityName: "T135 Test University",
@@ -308,17 +317,19 @@ async function runGenderNormalizationFlow(slug: string): Promise<Section> {
     { input: "Male",   expected: "male",   label: "Male title-case" },
     { input: "FEMALE", expected: "female", label: "uppercase FEMALE" },
   ];
-  for (const v of variants) {
-    const email = `t135-gn-${RUN_ID}-${v.input}@test.local`;
+  for (const [index, v] of variants.entries()) {
+    // Case-insensitive email matching must not turn a distinct test into a replay.
+    const email = `t135-gn-${RUN_ID}-${index}@test.local`;
     const r = await postJson(`${BASE}/api/public/embed/${slug}/apply`, {
       firstName: "GN", lastName: "Test", email,
-      phone: "5550000000", countryCode: "+90",
-      nationality: "Turkey", desiredLevel: "Bachelor",
+      phone: `555000000${index}`, countryCode: "+90",
+      nationality: "TR", desiredLevel: "Bachelor",
       gender: v.input,
-      passportNumber: `T135GN${v.label.replace(/\s/g, "").toUpperCase()}${Date.now().toString(36).slice(-4)}`,
+      passportNumber: `T135GN00${index}`,
     });
     ok = assert(r.status === 201, `apply with gender="${v.input}" (${v.label}) -> 201 (got ${r.status})`, details) && ok;
     const [u] = await db.select().from(usersTable).where(eq(usersTable.email, email.toLowerCase()));
+    ok = assert(!!u, `created an account for ${v.label}`, details) && ok;
     if (u) {
       const [stu] = await db.select().from(studentsTable).where(eq(studentsTable.userId, u.id));
       ok = assert(stu?.gender === v.expected, `gender "${v.input}" persisted as "${v.expected}" (got "${stu?.gender}")`, details) && ok;
@@ -328,13 +339,14 @@ async function runGenderNormalizationFlow(slug: string): Promise<Section> {
   const badEmail = `t135-gn-${RUN_ID}-bad@test.local`;
   const rBad = await postJson(`${BASE}/api/public/embed/${slug}/apply`, {
     firstName: "GN", lastName: "Bad", email: badEmail,
-    phone: "5550000000", countryCode: "+90",
-    nationality: "Turkey", desiredLevel: "Bachelor",
+    phone: "5550000006", countryCode: "+90",
+    nationality: "TR", desiredLevel: "Bachelor",
     gender: "Other",
-    passportNumber: `T135GNBAD${Date.now().toString(36).slice(-4)}`,
+    passportNumber: "T135GN006",
   });
   ok = assert(rBad.status === 201, `apply with gender="Other" still succeeds (got ${rBad.status})`, details) && ok;
   const [uBad] = await db.select().from(usersTable).where(eq(usersTable.email, badEmail.toLowerCase()));
+  ok = assert(!!uBad, "created an account for the unknown-gender case", details) && ok;
   if (uBad) {
     const [stuBad] = await db.select().from(studentsTable).where(eq(studentsTable.userId, uBad.id));
     ok = assert(stuBad?.gender === null, `unknown gender coerced to NULL (got "${stuBad?.gender}")`, details) && ok;
@@ -385,7 +397,7 @@ async function runAutoConvertDisabledFlow(slug: string): Promise<Section> {
       email,
       phone: "5559998888",
       countryCode: "+90",
-      nationality: "Turkey",
+      nationality: "TR",
       desiredLevel: "Bachelor",
       leadId,
       passportNumber: `T135NC${Date.now().toString(36).slice(-5).toUpperCase()}`,
@@ -527,7 +539,7 @@ async function runUkPhoneFlow(slug: string): Promise<Section> {
     email,
     phone: UK_PHONE_RAW,
     countryCode: UK_DIAL,
-    nationality: "United Kingdom",
+    nationality: "GB",
     desiredLevel: "Bachelor",
     leadId,
     passportNumber: `T135UK${Date.now().toString(36).slice(-5).toUpperCase()}`,
@@ -590,11 +602,7 @@ async function main() {
   const usedEmails: string[] = [
     `t135-embed-${RUN_ID}@test.local`,
     `t135-pub-${RUN_ID}@test.local`,
-    `t135-gn-${RUN_ID}-female@test.local`,
-    `t135-gn-${RUN_ID}-male@test.local`,
-    `t135-gn-${RUN_ID}-Female@test.local`,
-    `t135-gn-${RUN_ID}-Male@test.local`,
-    `t135-gn-${RUN_ID}-FEMALE@test.local`,
+    ...[0, 1, 2, 3, 4].map(index => `t135-gn-${RUN_ID}-${index}@test.local`),
     `t135-gn-${RUN_ID}-bad@test.local`,
     `t135-noconv-${RUN_ID}@test.local`,
     `t135-ukphone-a-${RUN_ID}@test.local`,
