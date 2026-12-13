@@ -1,6 +1,6 @@
 import { StudentPhotoAvatar } from "@/components/StudentPhotoAvatar";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
-import { translateUi, useUiLanguage } from "@/lib/ui-localization";
+import { translateUi } from "@/lib/ui-localization";
 import { useState, useEffect, useMemo } from "react";
 import { customFetch, useGetOverviewStats, useGetActivitySummary, useGetKommoSummary, useListUsers } from "@workspace/api-client-react";
 import { formatDate } from "@workspace/i18n";
@@ -135,58 +135,13 @@ function kommoRangeDates(range: ActivityRange): { from: string; to: string } {
   }
 }
 
-function StaffPersonCard({
-  user,
-  activeSec,
-  idleSec,
-  loading,
-  t,
-}: {
-  user: any;
-  activeSec: number;
-  idleSec: number;
-  loading: boolean;
-  t: (k: any) => string;
-}) {
-  const colorIdx = user ? (user.id % AVATAR_COLORS.length) : 0;
-  return (
-    <div className="flex items-center gap-3 p-3.5 rounded-xl bg-gradient-to-r from-secondary/40 to-secondary/20 border border-border/50">
-      <div className={`w-11 h-11 rounded-full flex items-center justify-center text-sm font-bold shrink-0 ${AVATAR_COLORS[colorIdx]}`}>
-        {getInitials(user?.firstName, user?.lastName)}
-      </div>
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-semibold text-foreground truncate">
-          {user?.firstName} {user?.lastName}
-        </p>
-        <Badge variant="outline" className="text-[10px] capitalize mt-0.5 h-4 px-1.5">{user?.role}</Badge>
-      </div>
-      <div className="text-right shrink-0">
-        <div className="flex items-center justify-end gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-green-500" />
-          <span className="text-xs font-mono font-semibold tabular-nums">
-            {loading ? "…" : fmtSec(activeSec)}
-          </span>
-        </div>
-        <div className="flex items-center justify-end gap-1.5 mt-1">
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-          <span className="text-xs font-mono text-muted-foreground tabular-nums">
-            {loading ? "…" : fmtSec(idleSec)}
-          </span>
-        </div>
-        <p className="text-[9px] text-muted-foreground mt-0.5 text-right">{t("adminDash.activeDur")} / {t("adminDash.idleDur")}</p>
-      </div>
-    </div>
-  );
-}
-
 interface UserActivityPanelProps {
   range: ActivityRange;
   currentUserId: number | undefined;
   isAdmin: boolean;
-  expandable?: boolean;
 }
 
-function UserActivityPanel({ range, currentUserId, isAdmin, expandable = false }: UserActivityPanelProps) {
+function UserActivityPanel({ range, currentUserId, isAdmin }: UserActivityPanelProps) {
   const { t } = useI18n();
   const [localRange, setLocalRange] = useState<ActivityRange>(range);
   const [staffId, setStaffId] = useState<number | undefined>(undefined);
@@ -222,32 +177,47 @@ function UserActivityPanel({ range, currentUserId, isAdmin, expandable = false }
     { label: t("adminDash.activeLeads"), value: String(kom?.activeLeads ?? 0), icon: Target, color: "text-green-500 bg-green-50 dark:bg-green-500/10" },
   ];
 
-  const botKommo = [
-    { label: t("adminDash.wonLeads"),  value: String(kom?.wonLeads ?? 0),  icon: Trophy,      color: "text-emerald-500 bg-emerald-50 dark:bg-emerald-500/10" },
+  const outcomeMetrics = [
+    { label: t("adminDash.wonLeads"), value: String(kom?.wonLeads ?? 0), icon: Trophy, color: "text-emerald-500 bg-emerald-50 dark:bg-emerald-500/10" },
     { label: t("adminDash.lostLeads"), value: String(kom?.lostLeads ?? 0), icon: TrendingDown, color: "text-rose-500 bg-rose-50 dark:bg-rose-500/10" },
     { label: t("adminDash.totalMsgs"), value: String((kom?.incomingMessages ?? 0) + (kom?.outgoingMessages ?? 0)), icon: MessageCircle, color: "text-cyan-500 bg-cyan-50 dark:bg-cyan-500/10" },
   ];
 
   const viewMetrics = [
-    { label: t("adminDash.leadsViewedMetric"),    value: act?.leadsViewed ?? 0,        icon: Users,         color: "text-blue-500" },
-    { label: t("adminDash.studentsViewedMetric"),  value: act?.studentsViewed ?? 0,      icon: GraduationCap, color: "text-purple-500" },
-    { label: t("adminDash.appsViewedMetric"),      value: act?.applicationsViewed ?? 0,  icon: FileText,      color: "text-emerald-500" },
-    { label: t("adminDash.msgsNotConnected"),      value: "—",                           icon: MessageCircle, color: "text-cyan-500" },
+    { label: t("adminDash.leadsViewedMetric"), value: loadingAct ? "…" : (act?.leadsViewed ?? 0), icon: Users, color: "text-blue-500" },
+    { label: t("adminDash.studentsViewedMetric"), value: loadingAct ? "…" : (act?.studentsViewed ?? 0), icon: GraduationCap, color: "text-purple-500" },
+    { label: t("adminDash.appsViewedMetric"), value: loadingAct ? "…" : (act?.applicationsViewed ?? 0), icon: FileText, color: "text-emerald-500" },
+    { label: t("adminDash.msgsNotConnected"), value: "—", icon: MessageCircle, color: "text-cyan-500" },
   ];
 
-  return (
-    <Card className="p-5 border-none shadow-lg shadow-black/5 flex flex-col gap-3">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-            <Activity className="w-3.5 h-3.5 text-primary" />
-          </div>
-          <h3 className="font-display font-bold text-base">{t("adminDash.activityPanelTitle")}</h3>
+  const renderSummaryMetrics = (metrics: typeof topKommo) => (
+    <div className="grid max-h-40 grow grid-cols-3 gap-2">
+      {metrics.map(metric => (
+        <div key={metric.label} className="flex min-h-24 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-border/40 bg-secondary/30 px-2 py-3 text-center">
+          <span className={`mb-0.5 grid size-7 shrink-0 place-items-center rounded-full ${metric.color}`}>
+            <metric.icon aria-hidden="true" className="size-3.5" />
+          </span>
+          <p className="max-w-full text-lg font-bold tabular-nums leading-tight [overflow-wrap:anywhere]">
+            {loadingKom ? "…" : metric.value}
+          </p>
+          <p className="max-w-full text-sm font-medium leading-snug text-muted-foreground [overflow-wrap:anywhere]">{metric.label}</p>
         </div>
-        <div className="flex items-center gap-1.5 flex-wrap">
+      ))}
+    </div>
+  );
+
+  return (
+    <Card className="flex min-w-0 flex-col gap-4 border-none p-5 shadow-lg shadow-black/5 sm:p-6" data-testid="dashboard-user-activity">
+      <div className="space-y-2">
+        <div className="flex min-h-8 items-center gap-2">
+          <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/10">
+            <Activity aria-hidden="true" className="size-3.5 text-primary" />
+          </span>
+          <h3 className="font-display text-base font-bold leading-tight">{t("adminDash.activityPanelTitle")}</h3>
+        </div>
+        <div className="flex flex-wrap gap-2">
           <Select value={localRange} onValueChange={(v) => setLocalRange(v as ActivityRange)}>
-            <SelectTrigger className="h-7 text-xs w-28 rounded-lg">
+            <SelectTrigger className="h-8 min-w-24 flex-[1_1_6rem] rounded-lg text-sm" aria-label={t("staffCards.salary.period")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -262,7 +232,7 @@ function UserActivityPanel({ range, currentUserId, isAdmin, expandable = false }
               value={staffId !== undefined ? String(staffId) : "all"}
               onValueChange={(v) => setStaffId(v === "all" ? undefined : Number(v))}
             >
-              <SelectTrigger className="h-7 text-xs w-36 rounded-lg">
+              <SelectTrigger className="h-8 min-w-28 flex-[1_1_7rem] rounded-lg text-sm" aria-label={t("dashboard.staff")}>
                 <SelectValue placeholder={t("adminDash.staffAll")} />
               </SelectTrigger>
               <SelectContent>
@@ -278,83 +248,56 @@ function UserActivityPanel({ range, currentUserId, isAdmin, expandable = false }
         </div>
       </div>
 
-      {/* Top 3 Kommo metrics */}
-      <div className="grid grid-cols-3 gap-2">
-        {topKommo.map((m, i) => (
-          <div key={i} className="p-2.5 rounded-xl bg-secondary/30 border border-border/40 text-center">
-            <div className={`w-6 h-6 rounded-lg ${m.color} flex items-center justify-center mx-auto mb-1`}>
-              <m.icon className="w-3 h-3" />
+      <div className="flex flex-1 flex-col gap-3" data-testid="user-activity-metrics">
+        {renderSummaryMetrics(topKommo)}
+        <div className="flex min-w-0 items-center gap-3 rounded-xl border border-border/50 bg-secondary/25 p-4">
+          {selectedUser ? (
+            <div className={`grid size-10 shrink-0 place-items-center rounded-full text-sm font-bold ${AVATAR_COLORS[selectedUser.id % AVATAR_COLORS.length]}`}>
+              {getInitials(selectedUser.firstName, selectedUser.lastName)}
             </div>
-            <p className="text-sm font-bold font-mono tabular-nums leading-tight">
-              {loadingKom ? "…" : m.value}
-            </p>
-            <p className="text-[9px] text-muted-foreground leading-tight mt-0.5 truncate">{m.label}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Staff person card */}
-      {selectedUser ? (
-        <StaffPersonCard
-          user={selectedUser}
-          activeSec={act?.activeDurationSeconds ?? 0}
-          idleSec={act?.idleDurationSeconds ?? 0}
-          loading={loadingAct}
-          t={t}
-        />
-      ) : (
-        <div className="flex items-center gap-3 p-3.5 rounded-xl bg-secondary/30 border border-border/50 border-dashed">
-          <div className="w-11 h-11 rounded-full bg-secondary flex items-center justify-center shrink-0">
-            <Users className="w-5 h-5 text-muted-foreground" />
-          </div>
-          <div>
-            <p className="text-sm font-medium text-muted-foreground">
-              {isAdmin ? t("adminDash.staffAll") : t("adminDash.activityPanelTitle")}
-            </p>
-            <p className="text-xs text-muted-foreground/70 mt-0.5">
-              {t("adminDash.activeDur")}: <span className="font-mono font-semibold">{loadingAct ? "…" : fmtSec(act?.activeDurationSeconds)}</span>
-              {" · "}
-              {t("adminDash.idleDur")}: <span className="font-mono">{loadingAct ? "…" : fmtSec(act?.idleDurationSeconds)}</span>
-            </p>
+          ) : (
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary">
+              <Users aria-hidden="true" className="size-5 text-muted-foreground" />
+            </span>
+          )}
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <p className="text-base font-semibold leading-snug [overflow-wrap:anywhere]">
+                {selectedUser ? `${selectedUser.firstName ?? ""} ${selectedUser.lastName ?? ""}`.trim() : t(isAdmin ? "adminDash.staffAll" : "adminDash.activityPanelTitle")}
+              </p>
+              {selectedUser && <Badge variant="outline" className="px-1.5 text-xs capitalize">{selectedUser.role}</Badge>}
+            </div>
+            <dl className="flex flex-wrap gap-x-3 gap-y-1 text-sm leading-snug text-muted-foreground">
+              <div className="flex flex-wrap items-baseline gap-x-1">
+                <dt>{t("adminDash.activeDur")}</dt>
+                <dd className="font-semibold tabular-nums text-foreground">{loadingAct ? "…" : fmtSec(act?.activeDurationSeconds)}</dd>
+              </div>
+              <div className="flex flex-wrap items-baseline gap-x-1">
+                <dt>{t("adminDash.idleDur")}</dt>
+                <dd className="font-semibold tabular-nums text-foreground">{loadingAct ? "…" : fmtSec(act?.idleDurationSeconds)}</dd>
+              </div>
+            </dl>
           </div>
         </div>
-      )}
 
-      {/* View metrics 2x2 */}
-      <div className="grid grid-cols-2 gap-2">
-        {viewMetrics.map((m, i) => (
-          <div key={i} className="flex items-center gap-2 p-2.5 rounded-xl bg-secondary/20 border border-border/30">
-            <m.icon className={`w-3.5 h-3.5 shrink-0 ${m.color}`} />
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold font-mono tabular-nums">
-                {i === 3 ? m.value : (loadingAct ? "…" : String(m.value))}
-              </p>
-              <p className="text-[9px] text-muted-foreground truncate leading-tight">{m.label}</p>
+        <div className="grid grid-cols-2 gap-2">
+          {viewMetrics.map(metric => (
+            <div key={metric.label} className="flex min-w-0 items-center gap-2.5 rounded-xl border border-border/40 bg-secondary/20 px-3 py-3">
+              <metric.icon aria-hidden="true" className={`size-4 shrink-0 ${metric.color}`} />
+              <div className="min-w-0">
+                <p className="text-lg font-bold tabular-nums leading-tight [overflow-wrap:anywhere]">{metric.value}</p>
+                <p className="text-sm font-medium leading-snug text-muted-foreground [overflow-wrap:anywhere]">{metric.label}</p>
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Bottom 3 Kommo metrics */}
-      <div className="grid grid-cols-3 gap-2">
-        {botKommo.map((m, i) => (
-          <div key={i} className="p-2.5 rounded-xl bg-secondary/30 border border-border/40 text-center">
-            <div className={`w-6 h-6 rounded-lg ${m.color} flex items-center justify-center mx-auto mb-1`}>
-              <m.icon className="w-3 h-3" />
-            </div>
-            <p className="text-sm font-bold font-mono tabular-nums leading-tight">
-              {loadingKom ? "…" : m.value}
-            </p>
-            <p className="text-[9px] text-muted-foreground leading-tight mt-0.5 truncate">{m.label}</p>
-          </div>
-        ))}
+          ))}
+        </div>
+        {renderSummaryMetrics(outcomeMetrics)}
       </div>
     </Card>
   );
 }
 
 export default function AdminDashboard() {
-  const { lang: uiLanguage } = useUiLanguage();
   const { t, lang } = useI18n();
   const timeAgo = (d: string) => i18nTimeAgo(lang, d);
   const { user } = useAuth(true);
@@ -445,7 +388,7 @@ export default function AdminDashboard() {
   };
 
   return (
-    <div className="space-y-8">
+    <div className="@container/dashboard space-y-8">
       {/* Header */}
       <AdminPageHeader>
         <div>
@@ -690,24 +633,36 @@ export default function AdminDashboard() {
       {/* Offer Deadlines */}
       {showOfferDeadlines && <OfferDeadlinesWidget detailHrefPrefix="/staff/applications" />}
 
-      {/* ── Middle-bottom: Trends | UserActivityPanel | Follow-ups ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-
-        <Card className="min-w-0 self-start p-6 border-none shadow-lg shadow-black/5" data-testid="dashboard-growth-trends">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <h3 className="font-display font-bold text-base leading-tight">{t("adminDash.trendsTitle")}</h3>
-            <div className="flex flex-wrap items-center gap-1.5">
+      <div className="grid grid-cols-1 gap-6 @min-[650px]/dashboard:grid-cols-2 @min-[1040px]/dashboard:grid-cols-3" data-testid="dashboard-analytics">
+        <Card className="min-w-0 border-none p-5 shadow-lg shadow-black/5 sm:p-6" data-testid="dashboard-growth-trends">
+          <div className="mb-4 space-y-2">
+            <h3 className="flex min-h-8 items-center font-display text-base font-bold leading-tight">{t("adminDash.trendsTitle")}</h3>
+            <div className="flex flex-wrap gap-2" data-testid="growth-trend-filters">
               <Select value={trendRange} onValueChange={value => setTrendRange(value as GrowthRange)}>
-                <SelectTrigger className="h-7 w-28 rounded-lg text-xs" aria-label={t("staffCards.salary.period")} data-testid="growth-trend-range">
+                <SelectTrigger className="h-8 min-w-24 flex-[1_1_6rem] rounded-lg text-sm" aria-label={t("staffCards.salary.period")} data-testid="growth-trend-range">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {Object.entries(RANGE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
                 </SelectContent>
               </Select>
+              {trendRange !== "yearly" && (
+                <Input
+                  type="date"
+                  className="h-8 min-w-32 flex-[1_1_8rem] rounded-lg text-sm"
+                  aria-label={t("common.date")}
+                  data-testid="growth-trend-date"
+                  min="1000-01-01"
+                  max="9999-12-31"
+                  value={selectedTrendDate || growth?.date || ""}
+                  onChange={event => {
+                    if (event.currentTarget.validity.valid) setTrendDate({ season, value: event.currentTarget.value });
+                  }}
+                />
+              )}
               {isAdmin && (
                 <Select value={trendStaff} onValueChange={setTrendStaff}>
-                  <SelectTrigger className="h-7 w-36 rounded-lg text-xs" aria-label={translateUi(uiLanguage, "Staff", "Personel")} data-testid="growth-trend-staff">
+                  <SelectTrigger className="h-8 min-w-28 flex-[1_1_7rem] rounded-lg text-sm" aria-label={t("dashboard.staff")} data-testid="growth-trend-staff">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -718,22 +673,7 @@ export default function AdminDashboard() {
               )}
             </div>
           </div>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            {trendPeriod && <p className="text-xs text-muted-foreground" aria-live="polite">{trendPeriod}</p>}
-            {trendRange !== "yearly" && (
-              <Input
-                type="date"
-                className="h-7 w-36 rounded-lg text-xs"
-                aria-label={t("common.date")}
-                min="1000-01-01"
-                max="9999-12-31"
-                value={selectedTrendDate || growth?.date || ""}
-                onChange={event => {
-                  if (event.currentTarget.validity.valid) setTrendDate({ season, value: event.currentTarget.value });
-                }}
-              />
-            )}
-          </div>
+          {trendPeriod && <p className="mb-3 text-sm text-muted-foreground" aria-live="polite">{trendPeriod}</p>}
           {growthQuery.isError ? <PanelLoadError message={translateUi(lang, "Trend data could not be loaded.", "Trend verileri yüklenemedi.")} retryLabel={translateUi(lang, "Retry", "Yeniden dene")} onRetry={() => void growthQuery.refetch()} />
             : !growth ? <div role="status" className="flex h-80 items-center justify-center text-sm text-muted-foreground">{t("common.loading")}</div>
             : <LeadApplicationTrends key={`${season}:${trendRange}:${trendStaffId}:${selectedTrendDate}`} data={growth.buckets} lang={lang} range={trendRange} labels={{
@@ -744,17 +684,14 @@ export default function AdminDashboard() {
             }} />}
         </Card>
 
-        {/* Col 2: User Activity Panel (center, new) */}
         <UserActivityPanel
           range="monthly"
           currentUserId={user?.id}
           isAdmin={isAdmin}
-          expandable
         />
 
-        {/* Col 3: Upcoming Follow-ups (right, preserved) */}
-        <Card className="p-6 border-none shadow-lg shadow-black/5">
-          <div className="flex items-center justify-between gap-2 mb-4">
+        <Card className="min-w-0 border-none p-5 shadow-lg shadow-black/5 sm:p-6 @min-[650px]/dashboard:col-span-2 @min-[1040px]/dashboard:col-span-1">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <CalendarClock className="w-5 h-5 text-primary" />
               <h3 className="font-display font-bold text-lg">{t("adminDash.upcomingFollowUps")}</h3>
