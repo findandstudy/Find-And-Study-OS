@@ -8,7 +8,7 @@ import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { downloadCrmExcel } from "@/lib/crmExcel";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import * as XLSX from "xlsx";
+import { bulkFileToCsv, downloadSampleWorkbook } from "@/lib/bulkSpreadsheet";
 import { Link, useLocation } from "wouter";
 import { toLatinUpper } from "@/lib/textTransform";
 import { TableSkeleton } from "@/components/ui/page-skeleton";
@@ -1063,22 +1063,12 @@ function LeadBulkImportModal({ open, onClose, onSuccess }: { open: boolean; onCl
     onClose();
   }
 
-  async function fileToCsv(file: File): Promise<string> {
-    const isExcel = /\.(xlsx|xls)$/i.test(file.name);
-    if (!isExcel) return file.text();
-    const buf = await file.arrayBuffer();
-    const wb = XLSX.read(buf, { type: "array" });
-    const firstSheet = wb.SheetNames[0];
-    if (!firstSheet) throw new Error(t("leadsPage.csvParsingFailed"));
-    return XLSX.utils.sheet_to_csv(wb.Sheets[firstSheet]);
-  }
-
   async function parseCSV(file: File) {
     setParsing(true);
     setPreview(null);
     acceptedTotals.current = { success: 0, errors: 0 };
     try {
-      const text = await fileToCsv(file);
+      const text = await bulkFileToCsv(file, t("leadsPage.csvParsingFailed"));
       const data = await customFetch<{ records?: any[]; students?: any[] }>(`${BASE_URL}/api/ai/extract-bulk-csv`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1146,16 +1136,12 @@ function LeadBulkImportModal({ open, onClose, onSuccess }: { open: boolean; onCl
                   <p className="text-sm font-semibold">{t("leadsPage.bulkCsvFile")}</p>
                   <button
                     className="text-xs text-primary hover:underline flex items-center gap-1"
-                    onClick={() => {
-                      const wb = XLSX.read(SAMPLE_CSV_LEADS, { type: "string" });
-                      const out = XLSX.write(wb, { type: "array", bookType: "xlsx" });
-                      const blob = new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement("a");
-                      a.href = url;
-                      a.download = "sample_leads.xlsx";
-                      a.click();
-                      URL.revokeObjectURL(url);
+                    onClick={async () => {
+                      try {
+                        await downloadSampleWorkbook(SAMPLE_CSV_LEADS, "sample_leads.xlsx");
+                      } catch {
+                        toast({ title: t("common.error"), variant: "destructive" });
+                      }
                     }}
                   >
                     <Download className="w-3 h-3" /> {t("leadsPage.bulkDownloadSample")}

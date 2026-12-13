@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
+import { type ApiScope, isScopeList } from "../lib/apiToken";
 
-type ScopeRule = { method: string; pattern: RegExp; scope: string };
+type ScopeRule = { method: string; pattern: RegExp; scope: ApiScope };
 
 // Single source of truth for the API surface reachable via a Bearer API token.
 //
@@ -58,13 +59,12 @@ export function tokenScopeGuard(req: Request, res: Response, next: NextFunction)
     });
     return;
   }
-  const granted = req.tokenScopes ?? [];
-  if (!granted.includes(rule.scope)) {
+  const granted = req.tokenScopes;
+  if (!isScopeList(granted) || !granted.includes(rule.scope)) {
     res.status(403).json({
       error: "Insufficient token scope",
       code: "INSUFFICIENT_SCOPE",
       required: [rule.scope],
-      granted,
     });
     return;
   }

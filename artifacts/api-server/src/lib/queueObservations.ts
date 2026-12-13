@@ -31,9 +31,9 @@ export const operationalQueueSummarySql = `
     FROM website_translation_jobs
     WHERE status IN ('queued','retrying','processing','publish_queued','publishing') OR updated_at >= now()-interval '7 days'
   ), pdf AS (
-    SELECT count(*) FILTER (WHERE pdf_object_key IS NULL)::int AS pending,
-      min(signed_at) FILTER (WHERE pdf_object_key IS NULL) AS oldest_wait
-    FROM signed_contracts WHERE signed_at >= now()-interval '7 days'
+    SELECT count(*)::int AS pending, min(signed_at) AS oldest_wait,
+      count(*) FILTER (WHERE evidence_hash IS NOT NULL)::int AS immutable_missing
+    FROM signed_contracts WHERE pdf_object_key IS NULL
   ) SELECT (SELECT to_jsonb(p) - 'channel' FROM pipeline p WHERE p.channel='email') AS "pipelineEmail",
       (SELECT to_jsonb(p) - 'channel' FROM pipeline p WHERE p.channel='whatsapp') AS "pipelineWhatsApp",
       (SELECT to_jsonb(t) FROM translated t) AS "websiteTranslations",

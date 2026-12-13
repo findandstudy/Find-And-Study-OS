@@ -1,6 +1,15 @@
 import { db, studentsTable, documentsTable } from "@workspace/db";
 import { and, eq, or, isNull, desc, sql } from "drizzle-orm";
 
+/** Avatar signatures are the only query credentials for the photo routes.
+ * Duplicate parameters must not be coerced into a valid expiration timestamp. */
+export function studentPhotoSignatureInput({ query }: { query: Record<string, unknown> }) {
+  const exp = typeof query.exp === "string" && /^[1-9]\d{0,10}$/.test(query.exp)
+    ? Number(query.exp) : NaN;
+  const sig = typeof query.sig === "string" && query.sig.length <= 128 ? query.sig : "";
+  return { exp, sig };
+}
+
 /**
  * Read-side source of truth for whether the latest photo document is servable.
  *

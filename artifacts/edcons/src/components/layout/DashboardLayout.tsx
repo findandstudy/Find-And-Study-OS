@@ -2,6 +2,7 @@ import { accountRoute } from "@/lib/accountRoute";
 import { clearAuthCache } from "@/lib/auth-cache";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { whilePageVisible } from "@/lib/visibleSubscription";
+import { subscribeInboxEvents } from "@/lib/inboxEvents";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { DashboardDialogContext } from "@/components/ui/dashboard-dialog-layout";
@@ -558,32 +559,41 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
     refetchOnWindowFocus: true,
   });
 
-  // Subscribe to the same SSE inbox stream that powers /staff/messages so the
-  // unread badge in the side-nav reflects new inbound messages and assignments
-  // within ~1s, even when staff are on other pages. The EventSource auto-
-  // reconnects; we just need to invalidate the cached count on each event so
-  // the next render picks up the fresh number from /api/conversations.
   useEffect(() => {
-    if (!isStaff) return;
-    if (typeof window === "undefined" || typeof EventSource === "undefined") return;
+    const actorId = user?.id;
+    if (!isStaff || !actorId || typeof EventSource === "undefined") return;
+    let opened = false;
     return whilePageVisible(() => {
-      const es = new EventSource("/api/inbox/events", { withCredentials: true });
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const refresh = () => {
-        queryClient.invalidateQueries({ queryKey: ["unread-messages-count"] });
-        queryClient.invalidateQueries({ queryKey: ["notification-section-counts"] });
+        if (timer !== undefined) return;
+        timer = setTimeout(() => {
+          timer = undefined;
+          for (const key of ["unread-messages-count", "notification-section-counts"]) {
+            void queryClient.invalidateQueries({ queryKey: [key, actorId] });
+          }
+        }, 200);
       };
-      refresh();
-      es.addEventListener("inbox_message", refresh);
-      es.addEventListener("inbox_assigned", refresh);
-      es.addEventListener("inbox_read_state", refresh);
+      const unsubscribe = subscribeInboxEvents(actorId, {
+        open: () => {
+          // Initial counts already load on mount. Catch up after interruptions.
+          if (opened) refresh();
+          opened = true;
+        },
+        inbox_message: refresh,
+        inbox_assigned: refresh,
+        inbox_read_state: event => {
+          try {
+            if (JSON.parse(event.data).actorUserId === actorId) refresh();
+          } catch { /* Ignore malformed read cursors. */ }
+        },
+      });
       return () => {
-        es.removeEventListener("inbox_message", refresh);
-        es.removeEventListener("inbox_assigned", refresh);
-        es.removeEventListener("inbox_read_state", refresh);
-        es.close();
+        clearTimeout(timer);
+        unsubscribe();
       };
     });
-  }, [isStaff, queryClient]);
+  }, [isStaff, user?.id, queryClient]);
 
   const staffUnreadMine = isStaff && unread.isSuccess ? unread.data.mine : 0;
   const totalUnreadMessages = unread.isSuccess ? unread.data.total : 0;
@@ -595,7 +605,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
       const res = await customFetch<Record<string, number>>("/api/notifications/section-counts");
       return (res as any) || {};
     },
-    refetchInterval: 60000,
+    // NotificationCenter owns the refresh interval for this shared key.
     staleTime: 45000,
     refetchOnWindowFocus: true,
   });

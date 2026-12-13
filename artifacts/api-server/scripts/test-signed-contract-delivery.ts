@@ -18,7 +18,8 @@ const workspace = await import("@workspace/db");
 const { db, pool, signedContractsTable, contractTemplatesTable, agentsTable, emailQueueTable } = workspace;
 mock.method(pool, "connect", () => { throw new Error("DATABASE_FORBIDDEN_IN_CONTRACT_DELIVERY_TEST"); });
 mock.method(pool, "query", () => { throw new Error("DATABASE_FORBIDDEN_IN_CONTRACT_DELIVERY_TEST"); });
-const { deliverPendingSignedContracts } = await import("../src/lib/signedContractDelivery.js");
+const { deliverPendingSignedContracts, generatePendingSignedContractPdfs, signedPdfWorkerMode } = await import("../src/lib/signedContractDelivery.js");
+const { queueObservation } = await import("../src/lib/queueObservations.js");
 type Effects = import("../src/lib/signedContractDelivery.js").SignedContractDeliveryEffects;
 
 const dialect = new PgDialect();
@@ -64,7 +65,9 @@ function match(row: Row, condition: SQL): boolean {
       if (actual instanceof Date ? actual.toISOString() !== expected : actual !== expected) return false;
     }
   }
-  if (sql.includes('"emailed_at" is null') && row.emailedAt !== null) return false;
+  if (sql.includes('"emailed_at" is null') && row.emailedAt !== null
+    && !(sql.includes('"evidence_hash" is null') && sql.includes('"signed_at" >') && row.signedAt.getTime() > Date.now() - 3 * 86400000)) return false;
+  if (sql.includes('"evidence_hash" is null') && row.evidenceHash !== null) return false;
   if (sql.includes('"emailed_at" is not null') && row.emailedAt === null) return false;
   if (sql.includes('"pdf_object_key" is null') && row.pdfObjectKey !== null) return false;
   const cutoff = sql.match(/"signed_at" > \$(\d+)/);
@@ -145,6 +148,55 @@ beforeEach(() => {
   receipt = null; templateName = "TEST Agency Agreement"; builtEmails = 0;
 });
 after(() => mock.restoreAll());
+
+test("delivery and render-only modes agree on durable old work and never enroll legacy signatures", async () => {
+  const old = new Date(Date.now() - 30 * 86400000);
+  rows[0].signedAt = old;
+  const current = rows[0];
+  rows.push({ ...current, id: 42, deliveryIntentVersion: 1, deliveryRequestedAt: old },
+    { ...current, id: 43, deliveryIntentVersion: 1, deliveryRequestedAt: old, evidenceHash: "a".repeat(64) });
+  await generatePendingSignedContractPdfs(effects.ensurePdf);
+  assert.equal(renders, 1);
+  assert.equal(rows[0].pdfObjectKey, null);
+  assert.ok(rows[1].pdfObjectKey);
+  assert.equal(rows[2].pdfObjectKey, null);
+  assert.equal(queueObservation("signedPdfs")?.ok, true);
+  assert.equal(rows.every(row => !row.emailedAt && !row.deliveryClaimedAt), true);
+  assert.equal(providerSends + notices, 0);
+});
+
+test("render failure is observable and cannot release another worker's newer lease", async () => {
+  const other = new Date(Date.now() + 10_000);
+  await generatePendingSignedContractPdfs(async () => {
+    rows[0].deliveryClaimedAt = other;
+    throw new Error("SYNTHETIC_RENDER_FAILURE");
+  });
+  assert.equal(queueObservation("signedPdfs")?.ok, false);
+  assert.equal(rows[0].deliveryClaimedAt, other);
+  assert.equal(providerSends, 0);
+  rows[0].deliveryClaimedAt = null;
+  renderError = true;
+  assert.equal(await deliverPendingSignedContracts(effects), false);
+  assert.equal(providerSends, 0);
+});
+
+test("worker selection respects disabled configurations and exclusive startup modes", () => {
+  const previous = process.env.SIGNED_CONTRACT_PDF_WORKER_ENABLED;
+  try {
+    process.env.SIGNED_CONTRACT_PDF_WORKER_ENABLED = "true";
+    for (const mode of ["off", "invalid", "send", "prepare"]) {
+      process.env.SIGNED_CONTRACT_DELIVERY_MODE = mode;
+      assert.equal(signedPdfWorkerMode(false), "render");
+      assert.equal(signedPdfWorkerMode(true), ["send", "prepare"].includes(mode) ? "delivery" : "off");
+    }
+    process.env.SIGNED_CONTRACT_PDF_WORKER_ENABLED = "false";
+    assert.equal(signedPdfWorkerMode(false), "off");
+  } finally {
+    if (previous === undefined) delete process.env.SIGNED_CONTRACT_PDF_WORKER_ENABLED;
+    else process.env.SIGNED_CONTRACT_PDF_WORKER_ENABLED = previous;
+    delete process.env.SIGNED_CONTRACT_DELIVERY_MODE;
+  }
+});
 
 test("new durable intent remains eligible after four days while historical unowned rows stay excluded", async () => {
   rows[0].signedAt = new Date(Date.now()-4*24*3600_000);

@@ -209,7 +209,8 @@ test("academy and agency favicon branding are tenant capability scoped", async (
   assert.match(agents, /Not your sub-agent/);
   assert.match(layout, /academyAvailable/);
   assert.doesNotMatch(layout, /agentIcon/);
-  assert.match(brandingHook, /queryKey:\s*\["agent-me"\]/);
+  assert.match(brandingHook, /queryKey:\s*\["agent-me", user\?\.id\]/);
+  assert.match(brandingHook, /settings: tenantBranding \} = useTheme\(\)/);
   assert.match(brandingHook, /link\[rel="icon"\]/);
   assert.match(brandingHook, /branding\/logo\?variant=favicon/);
   assert.match(brandingHook, /branding\/logo\?variant=apple-touch/);

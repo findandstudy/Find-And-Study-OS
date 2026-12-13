@@ -37,7 +37,7 @@ test("requireRole(...ADMIN_ROLES): unauthenticated request is 401", () => {
 });
 
 test("requireRole(...ADMIN_ROLES): student session is 403 (cannot manage tokens)", () => {
-  const req = { user: { id: 1, role: "student" } } as unknown as Request;
+  const req = { user: { id: 1, role: "student", isActive: true } } as unknown as Request;
   const res = mockRes();
   let nextCalled = false;
   guard(req, res, () => { nextCalled = true; });
@@ -46,7 +46,7 @@ test("requireRole(...ADMIN_ROLES): student session is 403 (cannot manage tokens)
 });
 
 test("requireRole(...ADMIN_ROLES): agent session is 403 (cannot manage tokens)", () => {
-  const req = { user: { id: 2, role: "agent" } } as unknown as Request;
+  const req = { user: { id: 2, role: "agent", isActive: true } } as unknown as Request;
   const res = mockRes();
   let nextCalled = false;
   guard(req, res, () => { nextCalled = true; });
@@ -56,7 +56,7 @@ test("requireRole(...ADMIN_ROLES): agent session is 403 (cannot manage tokens)",
 
 test("requireRole(...ADMIN_ROLES): admin roles pass through", () => {
   for (const role of ADMIN_ROLES) {
-    const req = { user: { id: 3, role } } as unknown as Request;
+    const req = { user: { id: 3, role, isActive: true } } as unknown as Request;
     const res = mockRes();
     let nextCalled = false;
     guard(req, res, () => { nextCalled = true; });

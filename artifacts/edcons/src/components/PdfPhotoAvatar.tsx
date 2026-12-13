@@ -1,11 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import * as pdfjsLib from "pdfjs-dist";
+import { loadPdfRenderer } from "@/lib/loadPdfRenderer";
 import { fetchBoundedPdf, runBoundedPdfPreview } from "@/lib/pdfPreviewRuntime";
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  "pdfjs-dist/build/pdf.worker.min.mjs",
-  import.meta.url,
-).toString();
 
 interface PdfPhotoAvatarProps {
   src: string;
@@ -31,7 +27,8 @@ export default function PdfPhotoAvatar({ src, className, alt, fallback }: PdfPho
           const data = await fetchBoundedPdf(src, signal);
           const signature = new TextDecoder().decode(new Uint8Array(data, 0, Math.min(data.byteLength, 1024)));
           if (!signature.includes("%PDF-")) return;
-          const loadingTask = pdfjsLib.getDocument({ data });
+          const renderer = await loadPdfRenderer(signal);
+          const loadingTask = renderer.getDocument({ data });
           const destroy = () => { void loadingTask.destroy().catch(() => undefined); };
           signal.addEventListener("abort", destroy, { once: true });
           try {

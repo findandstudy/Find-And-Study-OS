@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import * as pdfjs from "pdfjs-dist";
+import type * as pdfjs from "pdfjs-dist";
+import { loadPdfRenderer } from "@/lib/loadPdfRenderer";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { runBoundedPdfPreview } from "@/lib/pdfPreviewRuntime";
 import { useI18n } from "@/hooks/use-i18n";
 import { Button } from "@/components/ui/button";
 
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-  "pdfjs-dist/build/pdf.worker.min.mjs",
-  import.meta.url,
-).toString();
 
 /** Only locally fetched, authorized blobs enter this viewer. No embedded PDF scripts. */
 export default function PrivatePdfPreview({
@@ -38,7 +35,8 @@ export default function PrivatePdfPreview({
       async (signal) => {
         if (!data?.byteLength) throw Error("Private PDF data required");
         if (signal.aborted) return;
-        loading = pdfjs.getDocument({ data: data.slice(0) });
+        const renderer = await loadPdfRenderer(signal);
+        loading = renderer.getDocument({ data: data.slice(0) });
         const destroy = () => {
           void loading?.destroy().catch(() => undefined);
         };

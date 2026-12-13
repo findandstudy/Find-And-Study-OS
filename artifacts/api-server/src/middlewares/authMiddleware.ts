@@ -14,6 +14,7 @@ import { getSessionCookieOptions } from "../lib/cookieOptions";
 import { extractBearerToken, lookupApiToken } from "../lib/apiTokenAuth";
 import { applyPermissionOverrides } from "../lib/permissions";
 import { verifyStudentPhotoSignature } from "@workspace/portal-adapters";
+import { studentPhotoSignatureInput } from "../lib/studentPhoto";
 import { getRemainingSessionCookieTtl, resolveSessionIssuedAt } from "../lib/sessionLifetime";
 import { isAuthoritativeImpersonationParent } from "../lib/impersonationPolicy";
 import { adminMfaSessionAllowed } from "../lib/adminMfa";
@@ -71,7 +72,7 @@ async function resolveRolePerms(
  * see an empty set and therefore no gated menu items.
  *
  * Skipped only for super_admin (the sole all-permission short-circuit).
- * Never throws — on error the existing session value is preserved unchanged.
+ * Resolution errors discard any grants carried over from the session.
  */
 async function enrichWithEffectivePerms(
   user: SessionUser,
@@ -102,12 +103,14 @@ async function enrichWithEffectivePerms(
     // Use the override-aware projection for every role. Agent staff also have
     // their portal-specific switches in the legacy column until that surface
     // is migrated to the versioned package model.
-    const own = Array.isArray(dbUser.agentStaffPermissions)
-      ? (dbUser.agentStaffPermissions as string[])
-      : [];
-    user.agentStaffPermissions = Array.from(new Set([...effective, ...own]));
+    const own = user.role === "agent_staff" && Array.isArray(dbUser.agentStaffPermissions)
+      ? dbUser.agentStaffPermissions : [];
+    const switches = applyPermissionOverrides(own, dbUser.permissionOverrides as Record<string, boolean> | null);
+    user.agentStaffPermissions = Array.from(new Set([...effective, ...own.filter(p => switches.has(p))]));
   } catch {
-    // Preserve whatever buildSessionUser already set on error.
+    // Drop all previously projected grants if the authority cannot be resolved.
+    user.agentStaffPermissions = [];
+    Object.defineProperty(user, "effectivePermissions", { value: [], enumerable: false, configurable: true });
   }
 }
 
@@ -120,6 +123,7 @@ async function fetchDbUser(id: number): Promise<{
   const [row] = await db
     .select({
       dbUser: usersTable,
+      storedRole: rolesTable.name,
       rolePermissions: rolesTable.permissions,
     })
     .from(usersTable)
@@ -129,7 +133,7 @@ async function fetchDbUser(id: number): Promise<{
   return {
     dbUser: row.dbUser,
     // null means there is no stored role row and the static default applies.
-    rolePermissions: row.rolePermissions ?? null,
+    rolePermissions: row.storedRole === null ? null : (row.rolePermissions ?? []),
   };
 }
 
@@ -199,8 +203,7 @@ export async function authMiddleware(
     : null;
   if (signedPhotoMatch) {
     const studentId = Number(signedPhotoMatch[1]);
-    const exp = Number(req.query.exp);
-    const sig = typeof req.query.sig === "string" ? req.query.sig : "";
+    const { exp, sig } = studentPhotoSignatureInput(req);
     if (verifyStudentPhotoSignature(studentId, exp, sig)) {
       next();
       return;
@@ -239,7 +242,7 @@ export async function authMiddleware(
         ? {
             id: parentAuthRow.dbUser.id,
             role: parentAuthRow.dbUser.role,
-            isActive: parentAuthRow.dbUser.isActive !== false,
+            isActive: parentAuthRow.dbUser.isActive === true,
             isDeleted: parentAuthRow.dbUser.deletedAt !== null,
           }
         : null,
@@ -277,7 +280,7 @@ export async function authMiddleware(
     && dbUser.emailVerified === false
     && Boolean(dbUser.passwordHash)
   );
-  if (dbUser.isActive === false && !isPublicApplyPendingVerification) {
+  if (dbUser.isActive !== true && !isPublicApplyPendingVerification) {
     await clearSession(res, sid, req);
     res.status(403).json({ error: "Account deactivated" });
     return;

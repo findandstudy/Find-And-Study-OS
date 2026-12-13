@@ -10,7 +10,7 @@ import { readHealthAggregate, readSystemHealthBackups, readSystemHealthStorage, 
 import { getSystemHealthPerformanceSnapshot } from "../lib/systemHealthPerformance";
 import { operationalQueueSummarySql, queueObservation } from "../lib/queueObservations";
 import { stageEmailRuntime, stageWhatsAppRuntime } from "../lib/notifications/stageEmailPolicy";
-import { signedContractPdfWorkerEnabled } from "../lib/signedContractDelivery";
+import { signedPdfWorkerMode } from "../lib/signedContractDelivery";
 
 const router: IRouter = Router();
 
@@ -88,7 +88,7 @@ const readOperationalQueues = coalesceHealthFileRead(async () => {
     pipelineEmail: jobs && stageEmailRuntime().enabled && process.env.EMAIL_DELIVERY_DISABLED !== "true",
     pipelineWhatsApp: jobs && stageWhatsAppRuntime().enabled && process.env.ALLOW_LIVE_INTEGRATIONS === "true",
     websiteTranslations: jobs || process.env.WEBSITE_TRANSLATION_QUEUE_ENABLED === "true",
-    signedPdfs: !jobs && signedContractPdfWorkerEnabled(),
+    signedPdfs: signedPdfWorkerMode(jobs) !== "off",
   } as const;
   return Object.fromEntries((Object.keys(enabled) as Array<keyof typeof enabled>).map(key => [
     key, {

@@ -277,40 +277,44 @@ router.get("/contracts/signed/:id/pdf", requireAuth, requirePermission("contract
 // final PDF/hash or steal an active worker lease. Rendering stays off HTTP paths.
 router.post("/contracts/signed/:id/regenerate", requireAuth, requirePermission("contracts.manage"), async (req, res): Promise<void> => {
   try {
-    const id = parseInt(String(req.params.id), 10);
-    if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
     const [row] = await db.select().from(signedContractsTable).where(eq(signedContractsTable.id, id));
     if (!row) { res.status(404).json({ error: "Not found" }); return; }
     if (row.agentId) {
       const inScope = await isAgentInScope((req as any).user!.id, (req as any).user!.role, row.agentId);
       if (!inScope) { res.status(403).json({ error: "Access denied: agent is outside your branch scope" }); return; }
     }
-    const { signedContractPdfWorkerEnabled } = await import("../lib/signedContractDelivery");
+    const { signedPdfWorkerMode } = await import("../lib/signedContractDelivery");
+    const { signedContractRollout } = await import("../lib/signedContractRolloutPolicy");
     const now = new Date();
+    const mode = signedPdfWorkerMode(backgroundJobsEnabled());
     const decision = decideMissingPdfRecovery(row, {
-      delivery: backgroundJobsEnabled(),
-      pdfOnly: signedContractPdfWorkerEnabled(),
+      delivery: mode === "delivery" && (!!row.emailedAt || signedContractRollout(row) !== "off"),
+      pdfOnly: mode === "render",
     }, now);
     if (!decision.ok) { res.status(decision.status).json({ error: decision.error, code: decision.code }); return; }
     const recovered = await db.transaction(async tx => {
-    const recovered = await tx.update(signedContractsTable)
-      .set(MISSING_PDF_LEASE_RESET)
-      .where(and(
-        eq(signedContractsTable.id, id),
-        isNull(signedContractsTable.pdfObjectKey),
-        isNull(signedContractsTable.evidenceHash),
-        or(isNull(signedContractsTable.deliveryClaimedAt), lt(signedContractsTable.deliveryClaimedAt, new Date(now.getTime() - PDF_LEASE_MS))),
-      )).returning({ id: signedContractsTable.id });
-    if (!(!recovered.length)) await writeAuditObjectInTransaction(tx, {
-      userId: (req as any).user?.id ?? null,
-      action: "contract.recover_missing_pdf",
-      resource: "signed_contract",
-      resourceId: id,
-      changes: { signingSessionId: row.signingSessionId, agentId: row.agentId },
-      ipAddress: Array.isArray(req.ip) ? req.ip[0] : req.ip,
+      const updated = await tx.update(signedContractsTable)
+        .set(MISSING_PDF_LEASE_RESET)
+        .where(and(
+          eq(signedContractsTable.id, id),
+          eq(signedContractsTable.signingSessionId, row.signingSessionId),
+          row.agentId === null ? isNull(signedContractsTable.agentId) : eq(signedContractsTable.agentId, row.agentId),
+          isNull(signedContractsTable.pdfObjectKey),
+          isNull(signedContractsTable.evidenceHash),
+          or(isNull(signedContractsTable.deliveryClaimedAt), lt(signedContractsTable.deliveryClaimedAt, new Date(now.getTime() - PDF_LEASE_MS))),
+        )).returning({ id: signedContractsTable.id });
+      if (updated.length) await writeAuditObjectInTransaction(tx, {
+        userId: req.user!.id,
+        action: "contract.recover_missing_pdf",
+        resource: "signed_contract",
+        resourceId: id,
+        changes: { signingSessionId: row.signingSessionId, agentId: row.agentId },
+        ipAddress: Array.isArray(req.ip) ? req.ip[0] : req.ip,
+      });
+      return updated;
     });
-    return recovered;
-  });
     if (!recovered.length) { res.status(409).json({ error: "The contract changed or was claimed by a worker. Refresh before retrying." }); return; }
 
     res.status(202).json({ status: "pending", message: "The missing PDF is eligible for background recovery. Existing signatures and delivery records were preserved." });

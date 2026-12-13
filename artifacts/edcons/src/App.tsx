@@ -820,6 +820,12 @@ function AuthPrefetch() {
     query: {
       retry: false,
       staleTime: 30_000,
+      // Keep one permission refresh timer per portal, independent of hook count.
+      refetchInterval: (query: any) => {
+        const role = query.state.data?.role;
+        return role === "agent_staff" ? 5_000 : ["agent", "sub_agent"].includes(role) ? 30_000 : false;
+      },
+      refetchOnWindowFocus: true,
       ...(initialUser !== undefined
         ? {
             initialData: initialUser as any,
@@ -845,67 +851,7 @@ function AuthPrefetch() {
     }
   }, [result.data, result.error]);
 
-  useEffect(() => {
-    const role = (result.data as { role?: string } | null | undefined)?.role;
-    if (!role) return;
-
-    // Do not eagerly download the whole application after login. The previous
-    // implementation imported every staff, admin, website, student and agent
-    // route at once. That defeated route-level lazy loading and pulled large
-    // PDF/Excel/chart chunks into the network and JS heap even when the user
-    // could never visit those routes.
-    //
-    // Warm only the small, high-frequency routes for the authenticated role,
-    // and do it while the browser is idle. All other routes remain true lazy
-    // imports and are fetched on navigation.
-    const prefetchForRole = async (): Promise<void> => {
-      if (STUDENT_ROLES.includes(role)) {
-        await Promise.allSettled([
-          import("@/pages/student/Dashboard"),
-          import("@/pages/student/Applications"),
-          import("@/pages/student/Messages"),
-        ]);
-        return;
-      }
-      if (AGENT_ROLES.includes(role)) {
-        await Promise.allSettled([
-          import("@/pages/agent/Dashboard"),
-          import("@/pages/agent/AgentApps"),
-          import("@/pages/agent/Messages"),
-        ]);
-        return;
-      }
-      if (INSTITUTION_ROLES.includes(role)) {
-        await import("@/pages/institution/Workspace");
-        return;
-      }
-      if (STAFF_ROLES.includes(role)) {
-        await Promise.allSettled([
-          import("@/pages/staff/Dashboard"),
-          import("@/pages/staff/Applications"),
-          import("@/pages/staff/Messages"),
-        ]);
-      }
-    };
-
-    let cancelled = false;
-    const run = () => {
-      if (!cancelled) void prefetchForRole();
-    };
-    const idleWindow = window as Window & {
-      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
-      cancelIdleCallback?: (handle: number) => void;
-    };
-    const idleHandle = idleWindow.requestIdleCallback?.(run, { timeout: 4000 });
-    const timeoutHandle =
-      idleHandle === undefined ? window.setTimeout(run, 2500) : undefined;
-
-    return () => {
-      cancelled = true;
-      if (idleHandle !== undefined) idleWindow.cancelIdleCallback?.(idleHandle);
-      if (timeoutHandle !== undefined) window.clearTimeout(timeoutHandle);
-    };
-  }, [result.data]);
+  // Route components load on navigation, without speculative post-login downloads.
 
   return null;
 }

@@ -134,7 +134,7 @@ export default function AgentAccount() {
   }, [user]);
 
   const { data: agentProfile, isLoading: agentLoading } = useQuery({
-    queryKey: ["agent-me"],
+    queryKey: ["agent-me", user?.id],
     enabled: !!user,
     queryFn: () => customFetch<any>("/api/agents/me"),
     // Re-fetch when the tab regains focus so admin-side changes (e.g.

@@ -94,10 +94,11 @@ let oomStreak = 0;
  * released and emailed_at stays NULL so the row is retried on a later sweep —
  * the instance restarting mid-render never permanently loses delivery.
  */
-export async function deliverPendingSignedContracts(effects: SignedContractDeliveryEffects = deliveryEffects): Promise<void> {
+export async function deliverPendingSignedContracts(effects: SignedContractDeliveryEffects = deliveryEffects): Promise<boolean> {
+  let ok = true;
   try {
     const mode = process.env.SIGNED_CONTRACT_DELIVERY_MODE;
-    if (mode !== undefined && !["prepare", "send"].includes(mode)) return;
+    if (mode !== undefined && !["prepare", "send"].includes(mode)) return false;
     // Scope before LIMIT: unrelated older rows must not starve a selected canary
     // or future cohort. Policy checks below remain the execution-time authority.
     let scope;
@@ -105,14 +106,14 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
     if (mode === "send") {
       if (process.env.SIGNED_CONTRACT_SMTP_SCOPE === "canary") {
         const id = process.env.SIGNED_CONTRACT_SMTP_CANARY_CONTRACT_ID ?? "";
-        if (!/^[1-9]\d{0,9}$/.test(id) || Number(id) > 2147483647) return;
+        if (!/^[1-9]\d{0,9}$/.test(id) || Number(id) > 2147483647) return false;
         scope = eq(signedContractsTable.id, Number(id));
       } else if (process.env.SIGNED_CONTRACT_SMTP_SCOPE === "future") {
         const value = process.env.SIGNED_CONTRACT_SMTP_FUTURE_FROM ?? "";
         const time = Date.parse(value);
-        if (!Number.isFinite(time) || new Date(time).toISOString() !== value) return;
+        if (!Number.isFinite(time) || new Date(time).toISOString() !== value) return false;
         scope = and(gt(signedContractsTable.signedAt, new Date(time - 1)), gt(signedContractsTable.deliveryRequestedAt, new Date(time - 1)));
-      } else return;
+      } else return false;
     }
     const cutoff = new Date(Date.now() - RECENT_WINDOW_DAYS * 24 * 60 * 60 * 1000);
     const leaseExpiry = new Date(Date.now() - LEASE_TIMEOUT_MS);
@@ -142,7 +143,7 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
       .orderBy(asc(signedContractsTable.signedAt))
       .limit(BATCH_SIZE);
 
-    if (pending.length === 0) return;
+    if (pending.length === 0) return true;
 
     const portalUrl = `${getAppBaseUrl()}/login`;
     const adminContractUrl = `${getAppBaseUrl()}/admin/contracts`;
@@ -176,6 +177,7 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
         await effects.ensurePdf(row.id);
         oomStreak = 0;
       } catch (pdfErr) {
+        ok = false;
         const msg = String((pdfErr as any)?.message || pdfErr || "");
         if (OOM_PATTERN.test(msg)) {
           oomStreak++;
@@ -304,6 +306,7 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
 
         console.log(`[SIGNED-DELIVERY] delivered signed_contract ${row.id}`);
       } catch (err) {
+        ok = false;
         // Release the lease so the row is retried on the next sweep (still bounded
         // by RECENT_WINDOW_DAYS). emailed_at stays NULL, so a partial failure
         // before a confirmed receipt never marks the row delivered. If storing
@@ -319,8 +322,10 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
         }
       }
     }
+    return ok;
   } catch (err) {
     console.error("[SIGNED-DELIVERY] sweep error:", err);
+    return false;
   }
 }
 
@@ -337,7 +342,8 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
  * considers emailed_at IS NULL rows, so the two candidate sets are disjoint and
  * can never contend for the same row. No new column / migration is required.
  */
-export async function backfillMissingSignedPdfs(): Promise<void> {
+export async function backfillMissingSignedPdfs(): Promise<boolean> {
+  let ok = true;
   try {
     const leaseExpiry = new Date(Date.now() - LEASE_TIMEOUT_MS);
     const reclaimable = or(
@@ -348,22 +354,25 @@ export async function backfillMissingSignedPdfs(): Promise<void> {
       .from(signedContractsTable)
       .where(and(
         isNull(signedContractsTable.pdfObjectKey),
+        isNull(signedContractsTable.evidenceHash),
         isNotNull(signedContractsTable.emailedAt),
         reclaimable,
       ))
       .orderBy(asc(signedContractsTable.signedAt))
       .limit(BACKFILL_BATCH_SIZE);
 
-    if (candidates.length === 0) return;
+    if (candidates.length === 0) return true;
 
     for (const row of candidates) {
       // Atomically claim via delivery_claimed_at. Reusing this column is safe:
       // emailed rows are never primary-sweep candidates, so there is no contention.
+      const claimedAt = new Date();
       const claimed = await db.update(signedContractsTable)
-        .set({ deliveryClaimedAt: new Date() })
+        .set({ deliveryClaimedAt: claimedAt })
         .where(and(
           eq(signedContractsTable.id, row.id),
           isNull(signedContractsTable.pdfObjectKey),
+          isNull(signedContractsTable.evidenceHash),
           isNotNull(signedContractsTable.emailedAt),
           or(isNull(signedContractsTable.deliveryClaimedAt), lt(signedContractsTable.deliveryClaimedAt, leaseExpiry)),
         ))
@@ -379,6 +388,7 @@ export async function backfillMissingSignedPdfs(): Promise<void> {
         oomStreak = 0;
         console.log(`[contract-pdf-backfill] done row=${row.id}`);
       } catch (pdfErr) {
+        ok = false;
         const msg = String((pdfErr as any)?.message || pdfErr || "");
         if (OOM_PATTERN.test(msg)) {
           oomStreak++;
@@ -395,14 +405,16 @@ export async function backfillMissingSignedPdfs(): Promise<void> {
         try {
           await db.update(signedContractsTable)
             .set({ deliveryClaimedAt: null })
-            .where(and(eq(signedContractsTable.id, row.id), isNull(signedContractsTable.pdfObjectKey)));
+            .where(and(eq(signedContractsTable.id, row.id), eq(signedContractsTable.deliveryClaimedAt, claimedAt), isNull(signedContractsTable.pdfObjectKey)));
         } catch (resetErr) {
           console.error(`[contract-pdf-backfill] failed to release lease for row=${row.id}:`, resetErr);
         }
       }
     }
+    return ok;
   } catch (err) {
     console.error("[contract-pdf-backfill] sweep error:", err);
+    return false;
   }
 }
 
@@ -412,7 +424,8 @@ export async function backfillMissingSignedPdfs(): Promise<void> {
  * notifications, or marks a contract delivered. The existing database lease
  * keeps this safe if two local API processes briefly overlap.
  */
-export async function generatePendingSignedContractPdfs(): Promise<void> {
+export async function generatePendingSignedContractPdfs(ensurePdf = ensureSignedContractPdf): Promise<void> {
+  let ok = true;
   try {
     const cutoff = new Date(Date.now() - RECENT_WINDOW_DAYS * 24 * 60 * 60 * 1000);
     const leaseExpiry = new Date(Date.now() - LEASE_TIMEOUT_MS);
@@ -420,32 +433,38 @@ export async function generatePendingSignedContractPdfs(): Promise<void> {
       isNull(signedContractsTable.deliveryClaimedAt),
       lt(signedContractsTable.deliveryClaimedAt, leaseExpiry),
     );
+    // Older signatures are eligible only with an existing durable request.
+    // Never infer intent, modify finalized evidence or authorize a delivery.
+    const eligible = and(
+      isNull(signedContractsTable.pdfObjectKey),
+      isNull(signedContractsTable.evidenceHash),
+      or(
+        gt(signedContractsTable.signedAt, cutoff),
+        and(isNull(signedContractsTable.emailedAt), eq(signedContractsTable.deliveryIntentVersion, 1),
+          isNotNull(signedContractsTable.deliveryRequestedAt)),
+      ),
+      reclaimable,
+    );
     const candidates = await db.select({ id: signedContractsTable.id })
       .from(signedContractsTable)
-      .where(and(
-        isNull(signedContractsTable.pdfObjectKey),
-        gt(signedContractsTable.signedAt, cutoff),
-        reclaimable,
-      ))
+      .where(eligible)
       .orderBy(asc(signedContractsTable.signedAt))
       .limit(PDF_ONLY_BATCH_SIZE);
 
     for (const row of candidates) {
+      const claimedAt = new Date();
       const claimed = await db.update(signedContractsTable)
-        .set({ deliveryClaimedAt: new Date() })
-        .where(and(
-          eq(signedContractsTable.id, row.id),
-          isNull(signedContractsTable.pdfObjectKey),
-          or(isNull(signedContractsTable.deliveryClaimedAt), lt(signedContractsTable.deliveryClaimedAt, leaseExpiry)),
-        ))
+        .set({ deliveryClaimedAt: claimedAt })
+        .where(and(eq(signedContractsTable.id, row.id), eligible))
         .returning({ id: signedContractsTable.id });
       if (claimed.length === 0) continue;
 
       try {
-        await ensureSignedContractPdf(row.id);
+        await ensurePdf(row.id);
         oomStreak = 0;
         console.log(`[contract-pdf-local] ready row=${row.id}`);
       } catch (pdfErr) {
+        ok = false;
         const msg = String((pdfErr as any)?.message || pdfErr || "");
         if (OOM_PATTERN.test(msg)) oomStreak++;
         console.error(`[contract-pdf-local] render failed row=${row.id}:`, pdfErr);
@@ -456,13 +475,14 @@ export async function generatePendingSignedContractPdfs(): Promise<void> {
         try {
           await db.update(signedContractsTable)
             .set({ deliveryClaimedAt: null })
-            .where(eq(signedContractsTable.id, row.id));
+            .where(and(eq(signedContractsTable.id, row.id), eq(signedContractsTable.deliveryClaimedAt, claimedAt)));
         } catch (resetErr) {
+          ok = false;
           console.error(`[contract-pdf-local] failed to release lease for row=${row.id}:`, resetErr);
         }
       }
     }
-    observeQueueCycle("signedPdfs", true);
+    observeQueueCycle("signedPdfs", ok);
   } catch (err) {
     observeQueueCycle("signedPdfs", false);
     console.error("[contract-pdf-local] sweep error:", err);
@@ -480,6 +500,13 @@ export function signedContractPdfWorkerEnabled(
     return false;
   }
   return nodeEnv === "development" || nodeEnv === "test";
+}
+
+/** Match startup precedence. A disabled delivery sweep does not run a second worker. */
+export function signedPdfWorkerMode(jobs: boolean): "delivery" | "render" | "off" {
+  if (!jobs) return signedContractPdfWorkerEnabled() ? "render" : "off";
+  const mode = process.env.SIGNED_CONTRACT_DELIVERY_MODE;
+  return mode === undefined || mode === "prepare" || mode === "send" ? "delivery" : "off";
 }
 
 let pdfOnlyInterval: ReturnType<typeof setInterval> | null = null;
@@ -529,14 +556,15 @@ let sweeping = false;
 
 async function runSweep(): Promise<void> {
   if (sweeping) return;
-  if (process.env.SIGNED_CONTRACT_DELIVERY_MODE !== undefined && !["prepare", "send"].includes(process.env.SIGNED_CONTRACT_DELIVERY_MODE)) return;
+  if (signedPdfWorkerMode(true) !== "delivery") return;
   sweeping = true;
   try {
     // Primary flow first (freshly-signed deliveries), then drain a small batch
     // of legacy rows that predate worker-side rendering. Both have their own
     // internal try/catch and never throw, so one can't starve the other.
-    await deliverPendingSignedContracts();
-    await backfillMissingSignedPdfs();
+    const deliveryOk = await deliverPendingSignedContracts();
+    const backfillOk = await backfillMissingSignedPdfs();
+    observeQueueCycle("signedPdfs", deliveryOk && backfillOk);
   } finally {
     sweeping = false;
   }

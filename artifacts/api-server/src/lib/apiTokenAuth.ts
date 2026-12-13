@@ -1,6 +1,6 @@
 import { db, apiTokensTable, usersTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
-import { hashToken } from "./apiToken";
+import { and, eq, exists, gt, isNull, lt, or, sql } from "drizzle-orm";
+import { hashToken, isScopeList } from "./apiToken";
 
 // Pull the plain API token out of an "Authorization: Bearer <token>" header.
 // Only our own token format ("fas_live_…") is intercepted; any other Bearer
@@ -25,20 +25,26 @@ export type ApiTokenLookup = {
 // the plain value is never stored. last_used_at is touched fire-and-forget.
 export async function lookupApiToken(plain: string): Promise<ApiTokenLookup | null> {
   const hash = hashToken(plain);
-  const [token] = await db.select().from(apiTokensTable).where(eq(apiTokensTable.tokenHash, hash));
-  if (!token) return null;
-  if (token.revokedAt) return null;
-  if (token.expiresAt && token.expiresAt.getTime() <= Date.now()) return null;
+  const validToken = and(eq(apiTokensTable.tokenHash, hash), isNull(apiTokensTable.revokedAt),
+    or(isNull(apiTokensTable.expiresAt), gt(apiTokensTable.expiresAt, sql`now()`)));
+  const activeOwner = and(eq(usersTable.id, apiTokensTable.userId),
+    isNull(usersTable.deletedAt), eq(usersTable.isActive, true));
+  const [match] = await db.select({ token: apiTokensTable, dbUser: usersTable })
+    .from(apiTokensTable).innerJoin(usersTable, activeOwner).where(validToken).limit(1);
+  if (!match || !isScopeList(match.token.scopes)) return null;
+  const { token, dbUser } = match;
 
-  const [dbUser] = await db.select().from(usersTable).where(eq(usersTable.id, token.userId));
-  if (!dbUser || dbUser.deletedAt !== null || dbUser.isActive === false) return null;
-
-  setImmediate(() => {
-    db.update(apiTokensTable)
-      .set({ lastUsedAt: new Date() })
-      .where(eq(apiTokensTable.id, token.id))
-      .catch(() => {});
-  });
-
-  return { token, dbUser, scopes: (token.scopes as string[] | null) ?? [] };
+  // Telemetry is approximate to one minute. An old callback must never touch a
+  // rotated/revoked token or a deactivated or reassigned owner, even in a race.
+  if (!token.lastUsedAt || Date.now() - token.lastUsedAt.getTime() >= 60_000) {
+    setImmediate(() => {
+      db.update(apiTokensTable)
+        .set({ lastUsedAt: sql`now()` })
+        .where(and(validToken, eq(apiTokensTable.id, token.id), eq(apiTokensTable.userId, dbUser.id),
+          exists(db.select({ id: usersTable.id }).from(usersTable).where(activeOwner)),
+          or(isNull(apiTokensTable.lastUsedAt), lt(apiTokensTable.lastUsedAt, sql`now() - interval '1 minute'`))))
+        .catch(() => {});
+    });
+  }
+  return { token, dbUser, scopes: token.scopes };
 }

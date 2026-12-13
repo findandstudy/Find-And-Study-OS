@@ -10,6 +10,8 @@ export function decideMissingPdfRecovery(
     deliveryClaimedAt: Date | null;
     emailedAt: Date | null;
     signedAt: Date;
+    deliveryIntentVersion?: number | null;
+    deliveryRequestedAt?: Date | null;
   },
   workers: { delivery: boolean; pdfOnly: boolean },
   now = new Date(),
@@ -23,7 +25,9 @@ export function decideMissingPdfRecovery(
   if (!workers.delivery && !workers.pdfOnly) {
     return { ok: false, status: 503, code: "PDF_WORKER_UNAVAILABLE", error: "PDF processing is not enabled. Ask an administrator to check the document worker." };
   }
-  if (!(workers.delivery && row.emailedAt) && row.signedAt.getTime() <= now.getTime() - RECENT_EMAIL_WINDOW_MS) {
+  const durable = !row.emailedAt && row.deliveryIntentVersion === 1 && row.deliveryRequestedAt instanceof Date
+    && Number.isFinite(row.deliveryRequestedAt.getTime());
+  if (!durable && !(workers.delivery && row.emailedAt) && row.signedAt.getTime() <= now.getTime() - RECENT_EMAIL_WINDOW_MS) {
     return { ok: false, status: 409, code: "CONTROLLED_PDF_RECOVERY_REQUIRED", error: "This historical contract needs controlled PDF-only recovery. No email has been queued." };
   }
   return { ok: true };

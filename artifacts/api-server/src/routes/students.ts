@@ -53,7 +53,7 @@ import { recordRequestSpan } from "../lib/requestTelemetry";
 import { buildFacetFilterInput, loadFacetValue } from "../lib/facetCache";
 import { readRecordListFilters, recordAssignmentOptions } from "../lib/recordListMultiFilters";
 import { getStudentPhotoThumbnail, studentPhotoThumbnailResponsePolicy } from "../lib/studentPhotoThumbnail";
-import { studentHasServablePhotoSql } from "../lib/studentPhoto";
+import { studentHasServablePhotoSql, studentPhotoSignatureInput } from "../lib/studentPhoto";
 import { buildStudentJourneyProjection } from "../lib/studentJourneyProjection";
 import { isStudentJourneyEnabled } from "../lib/studentJourneyFeature";
 
@@ -367,8 +367,7 @@ router.put("/students/me", requireAuth, async (req, res): Promise<void> => {
 // session cookie — most photos are base64 in the DB with no public object URL.
 function photoAccessGuard(req: Request, res: Response, next: NextFunction): void {
   const studentId = parseInt(String(req.params.id), 10);
-  const exp = Number(req.query.exp);
-  const sig = typeof req.query.sig === "string" ? req.query.sig : "";
+  const { exp, sig } = studentPhotoSignatureInput(req);
   if (sig && verifyStudentPhotoSignature(studentId, exp, sig)) {
     (req as Request & { __photoSignedAccess?: boolean }).__photoSignedAccess = true;
     next();

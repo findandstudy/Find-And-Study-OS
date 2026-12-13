@@ -170,8 +170,10 @@ export function NotificationCenter() {
           });
       },
     );
+    let connected = false;
     const stop = whilePageVisible(() => {
-      refresh();
+      if (connected) refresh();
+      connected = true;
       let stream: EventSource | null = null,
         timer: ReturnType<typeof setTimeout> | undefined;
       const connect = () => {

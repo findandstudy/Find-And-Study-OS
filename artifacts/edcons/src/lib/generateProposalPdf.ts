@@ -1,4 +1,4 @@
-import { jsPDF } from "jspdf";
+import type { jsPDF } from "jspdf";
 import { formatCourseFinderCurrency, normalizeCourseFinderCurrency as normalizeCurrency } from "./courseFinderCurrency";
 
 export type ProposalProgramData = {
@@ -398,6 +398,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
   const accentSoft = mix(accent, WHITE, 0.9);
   const successSoft = mix(success, WHITE, 0.9);
 
+  const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({
     orientation: "portrait",
     unit: "mm",

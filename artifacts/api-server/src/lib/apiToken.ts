@@ -64,6 +64,11 @@ export function isValidScope(scope: string): scope is ApiScope {
   return (AVAILABLE_SCOPES as readonly string[]).includes(scope);
 }
 
+/** Persisted JSON must be a list of exact catalog entries, never a substring match. */
+export function isScopeList(value: unknown): value is ApiScope[] {
+  return Array.isArray(value) && value.length > 0 && value.every(isValidScope);
+}
+
 // Validate a requested scope list; returns the set of unknown scopes (if any).
 export function validateScopes(scopes: string[]): { valid: boolean; invalid: string[] } {
   const invalid = scopes.filter((s) => !isValidScope(s));

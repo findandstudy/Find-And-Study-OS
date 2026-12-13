@@ -4,7 +4,8 @@ import { NotificationRulesManager } from "@/components/NotificationRulesManager"
 import { useZernioWhatsAppSandboxInbox, ZernioSandboxInboxRow, ZernioSandboxInboxStarter, ZernioSandboxReply } from "@/components/inbox/ZernioWhatsAppSandboxInbox";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { WorkPipelineInboxSidebar, type WorkConversationState } from "@/components/inbox/WorkPipelineInboxSidebar";
-import { whilePageVisible } from "@/lib/visibleSubscription";
+import { pollWhileVisible, whilePageVisible } from "@/lib/visibleSubscription";
+import { subscribeInboxEvents } from "@/lib/inboxEvents";
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useId } from "react";
 import { useLocation } from "wouter";
 import { inboxListFilters } from "@/lib/inboxListFilters";
@@ -1126,14 +1127,14 @@ function InboxTab() {
   }, [emojiPaletteFor]);
 
   useEffect(() => {
-    if (typeof window === "undefined" || typeof EventSource === "undefined") return;
+    const actorId = user?.id;
+    if (!actorId || typeof window === "undefined" || typeof EventSource === "undefined") return;
+    if (!navigator.onLine) setLiveStatus("offline");
     return whilePageVisible(() => {
       setLiveStatus("connecting");
-      let failureCount = 0;
       let inboxRefreshTimer: ReturnType<typeof setTimeout> | null = null;
       let detailRefreshTimer: ReturnType<typeof setTimeout> | null = null;
       let pendingDetailConversationId: number | null = null;
-      const es = new EventSource("/api/inbox/events", { withCredentials: true });
 
       // One inbound action can emit message, assignment and read-state events.
       // The inbox list is an enriched query of up to 200 conversations, so
@@ -1196,50 +1197,28 @@ function InboxTab() {
         setLastEventAt(Date.now());
       };
 
-      es.onopen = () => {
-        failureCount = 0;
-        void fetchInboxRef.current({ background: true });
-        if (selectedIdRef.current !== null) void fetchDetailRef.current(selectedIdRef.current);
-        setLiveStatus("open");
-        // Start the freshness timer on connect, before the first heartbeat.
-        setLastEventAt(Date.now());
-      };
-
-      es.onerror = () => {
-        // The browser auto-reconnects EventSource while readyState is CONNECTING.
-        // Give it a few attempts before declaring the stream offline and forcing
-        // a manual retry, so a single proxy hiccup doesn't scare staff.
-        if (es.readyState === EventSource.CLOSED) {
-          setLiveStatus("offline");
-          return;
-        }
-        failureCount += 1;
-        if (failureCount >= 4) {
-          es.close();
-          setLiveStatus("offline");
-        } else {
-          setLiveStatus("connecting");
-        }
-      };
-
-      es.addEventListener("inbox_message", refresh);
-      es.addEventListener("inbox_assigned", refresh);
-      es.addEventListener("inbox_pipeline", refresh);
-      es.addEventListener("inbox_read_state", refreshReadState);
-      es.addEventListener("heartbeat", onHeartbeat);
-
+      const unsubscribe = subscribeInboxEvents(actorId, {
+        open: () => {
+          void fetchInboxRef.current({ background: true });
+          if (selectedIdRef.current !== null) void fetchDetailRef.current(selectedIdRef.current);
+          setLiveStatus("open");
+          setLastEventAt(Date.now());
+        },
+        error: offline => setLiveStatus(offline ? "offline" : "connecting"),
+        inbox_message: refresh,
+        inbox_assigned: refresh,
+        inbox_pipeline: refresh,
+        inbox_read_state: refreshReadState,
+        heartbeat: onHeartbeat,
+      });
       return () => {
         if (inboxRefreshTimer !== null) clearTimeout(inboxRefreshTimer);
         if (detailRefreshTimer !== null) clearTimeout(detailRefreshTimer);
-        es.removeEventListener("inbox_message", refresh);
-        es.removeEventListener("inbox_assigned", refresh);
-        es.removeEventListener("inbox_pipeline", refresh);
-        es.removeEventListener("inbox_read_state", refreshReadState);
-        es.removeEventListener("heartbeat", onHeartbeat);
-        es.close();
+        unsubscribe();
+        if (!navigator.onLine) setLiveStatus("offline");
       };
     });
-  }, [reconnectKey]);
+  }, [reconnectKey, user?.id]);
 
   const reconnectLive = useCallback(() => {
     setLiveStatus("connecting");
@@ -5089,12 +5068,14 @@ function BroadcastTab() {
     }).catch(() => {}).finally(() => setLoading(false));
   }, []);
 
-  const loadCampaigns = useCallback(async (quiet = false) => {
+  const loadCampaigns = useCallback(async (quiet = false, signal?: AbortSignal) => {
     if (!quiet) setCampaignsLoading(true);
     try {
-      const response = await customFetch("/api/message-campaigns") as any;
+      const response = await customFetch("/api/message-campaigns", { signal }) as any;
+      if (signal?.aborted) return;
       setCampaigns(response?.data || response || []);
     } catch (error: any) {
+      if (signal?.aborted) return;
       if (!quiet) {
         toast({
           title: translateUi(uiLanguage, "CRM campaigns could not be loaded"),
@@ -5107,11 +5088,7 @@ function BroadcastTab() {
     }
   }, [toast]);
 
-  useEffect(() => {
-    void loadCampaigns();
-    const timer = window.setInterval(() => void loadCampaigns(true), 10_000);
-    return () => window.clearInterval(timer);
-  }, [loadCampaigns]);
+  useEffect(() => pollWhileVisible((signal, quiet) => loadCampaigns(quiet, signal), 10_000), [loadCampaigns]);
 
   const sendBroadcast = async () => {
     if (!title.trim() || !content.trim()) {
@@ -6436,7 +6413,7 @@ export default function MessagesPage() {
 
   useEffect(() => { try { localStorage.setItem("internal_sort_order", internalSort); } catch {} }, [internalSort]);
 
-  const fetchConversations = useCallback(async () => {
+  const fetchConversations = useCallback(async (signal?: AbortSignal) => {
     try {
       const params = new URLSearchParams({
         order: internalSort,
@@ -6445,7 +6422,8 @@ export default function MessagesPage() {
         archived: String(internalArchived),
       });
       if (search) params.set("search", search);
-      const res = await customFetch(`/api/conversations?${params}`);
+      const res = await customFetch(`/api/conversations?${params}`, { signal });
+      if (signal?.aborted) return;
       setConversations((res as any)?.data || res || []);
     } catch {}
   }, [search, internalSort, internalAudience, internalReadState, internalArchived]);
@@ -6488,12 +6466,7 @@ export default function MessagesPage() {
     }
   }
 
-  useEffect(() => { fetchConversations(); }, [fetchConversations]);
-
-  useEffect(() => {
-    const interval = setInterval(fetchConversations, 10000);
-    return () => clearInterval(interval);
-  }, [fetchConversations]);
+  useEffect(() => pollWhileVisible(fetchConversations, 10_000), [fetchConversations]);
 
   useEffect(() => {
     if (userSearch.length < 2) { setUserResults([]); return; }

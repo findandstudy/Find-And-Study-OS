@@ -1,12 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import * as pdfjsLib from "pdfjs-dist";
+import { loadPdfRenderer } from "@/lib/loadPdfRenderer";
 import { useI18n } from "@/hooks/use-i18n";
 import { fetchBoundedBytes, fetchBoundedPdf, runBoundedPdfPreview } from "@/lib/pdfPreviewRuntime";
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  "pdfjs-dist/build/pdf.worker.min.mjs",
-  import.meta.url,
-).toString();
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -109,26 +105,38 @@ export default function PdfAttachmentCard({ url, serverThumbUrl, name, fileSize,
           const data = await fetchBoundedPdf(url, signal);
           if (cancelled) return;
           if (fileSize == null && data.byteLength > 0) setSizeBytes(data.byteLength);
-          const loadingTask = pdfjsLib.getDocument({ data });
-          signal.addEventListener("abort", () => loadingTask.destroy(), { once: true });
-          const pdf = await loadingTask.promise;
-          if (cancelled) return;
-          setPageCount(pdf.numPages);
-          const page = await pdf.getPage(1);
-          if (cancelled) return;
-          const canvas = canvasRef.current;
-          if (!canvas) return;
-          const unscaled = page.getViewport({ scale: 1 });
-          const viewport = page.getViewport({ scale: 480 / unscaled.width });
-          canvas.width = viewport.width;
-          canvas.height = Math.min(viewport.height, Math.round(viewport.width / 2.2));
-          const ctx = canvas.getContext("2d")!;
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          const renderTask = page.render({ canvas, canvasContext: ctx, viewport });
-          signal.addEventListener("abort", () => renderTask.cancel(), { once: true });
-          await renderTask.promise;
-          if (!cancelled) setRendered(true);
+          const renderer = await loadPdfRenderer(signal);
+          const loadingTask = renderer.getDocument({ data });
+          const destroy = () => { void loadingTask.destroy().catch(() => undefined); };
+          signal.addEventListener("abort", destroy, { once: true });
+          try {
+            const pdf = await loadingTask.promise;
+            if (cancelled) return;
+            setPageCount(pdf.numPages);
+            const page = await pdf.getPage(1);
+            if (cancelled) return;
+            const canvas = canvasRef.current;
+            if (!canvas) return;
+            const unscaled = page.getViewport({ scale: 1 });
+            const viewport = page.getViewport({ scale: 480 / unscaled.width });
+            canvas.width = viewport.width;
+            canvas.height = Math.min(viewport.height, Math.round(viewport.width / 2.2));
+            const ctx = canvas.getContext("2d")!;
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            const renderTask = page.render({ canvas, canvasContext: ctx, viewport });
+            const cancel = () => renderTask.cancel();
+            signal.addEventListener("abort", cancel, { once: true });
+            try {
+              await renderTask.promise;
+              if (!cancelled) setRendered(true);
+            } finally {
+              signal.removeEventListener("abort", cancel);
+            }
+          } finally {
+            signal.removeEventListener("abort", destroy);
+            await loadingTask.destroy().catch(() => undefined);
+          }
         });
       } catch {
         if (!cancelled) setFailed(true);

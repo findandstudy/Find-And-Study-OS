@@ -5,7 +5,7 @@ import {
   DEFAULT_ROLE_PERMISSIONS,
   getAllPermissions,
 } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 type PermUser = {
   id: number;
@@ -22,6 +22,12 @@ export function applyPermissionOverrides(
   base: Iterable<string>,
   overrides: Record<string, boolean> | null | undefined,
 ): Set<string> {
+  // The database contains JSON. A cast must never turn a string such as
+  // "false" into a grant or a malformed revocation into an inherited right.
+  if ((!Array.isArray(base) && !(base instanceof Set)) ||
+    Array.from(base).some(key => typeof key !== "string" || !key.trim())) return new Set();
+  if (overrides != null && (typeof overrides !== "object" || Array.isArray(overrides)
+    || Object.entries(overrides).some(([key, value]) => !key.trim() || typeof value !== "boolean"))) return new Set();
   const set = new Set(base);
   for (const [key, granted] of Object.entries(overrides ?? {})) {
     if (granted) set.add(key);
@@ -51,8 +57,9 @@ export async function getEffectivePermissionSet(user: PermUser): Promise<Set<str
   // loads for every authenticated request. Reusing it removes two repeated DB
   // round-trips per permission check while preserving per-request revocation
   // semantics. Non-request callers safely fall back to the canonical DB path.
-  if (Array.isArray(user.effectivePermissions)) {
-    return new Set(user.effectivePermissions);
+  if (user.effectivePermissions !== undefined) {
+    return Array.isArray(user.effectivePermissions)
+      ? applyPermissionOverrides(user.effectivePermissions, null) : new Set();
   }
 
   const [roleRow] = await db
@@ -67,7 +74,9 @@ export async function getEffectivePermissionSet(user: PermUser): Promise<Set<str
   const [u] = await db
     .select({ overrides: usersTable.permissionOverrides })
     .from(usersTable)
-    .where(eq(usersTable.id, user.id));
+    .where(and(eq(usersTable.id, user.id), eq(usersTable.role, user.role),
+      eq(usersTable.isActive, true), isNull(usersTable.deletedAt)));
+  if (!u) return new Set();
 
   return applyPermissionOverrides(
     base,

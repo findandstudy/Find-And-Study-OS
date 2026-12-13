@@ -59,6 +59,7 @@ let currentUser: {
   role: string;
   isActive: boolean;
   permissions?: string[];
+  effectivePermissions?: string[];
   branchId?: number | null;
 } = { id: 0, role: "admin", isActive: true };
 
@@ -425,6 +426,32 @@ test("C2-4: GET /contracts/signed — branch-limited manager sees only own branc
   const ids = ((r.data as any)?.data ?? []).map((s: any) => s.id) as number[];
   assert.ok(ids.includes(scG), `BranchG signed contract ${scG} should be visible`);
   assert.ok(!ids.includes(scH), `BranchH signed contract ${scH} should NOT be visible`);
+
+  // A valid package is necessary but cannot widen the manager's branch.
+  const recover = (id: number) => apiReq("POST", `/api/contracts/signed/${id}/regenerate`);
+  currentUser.effectivePermissions = ["contracts.view"];
+  assert.equal((await recover(scG)).status, 403);
+  currentUser.effectivePermissions = ["contracts.manage"];
+  assert.equal((await recover(scH)).status, 403);
+  const previous = process.env.SIGNED_CONTRACT_PDF_WORKER_ENABLED;
+  const jobs = process.env.BACKGROUND_JOBS_ENABLED;
+  try {
+    process.env.BACKGROUND_JOBS_ENABLED = "false";
+    process.env.SIGNED_CONTRACT_PDF_WORKER_ENABLED = "false";
+    assert.equal((await recover(scG)).status, 503);
+    process.env.SIGNED_CONTRACT_PDF_WORKER_ENABLED = "true";
+    assert.equal((await recover(scG)).status, 202);
+    const [current] = await db.select().from(signedContractsTable).where(eq(signedContractsTable.id, scG));
+    assert.equal(current.emailedAt, null);
+    assert.equal(current.deliveryRequestedAt, null);
+    assert.equal(current.pdfObjectKey, null);
+    assert.equal(current.evidenceHash, null);
+  } finally {
+    if (previous === undefined) delete process.env.SIGNED_CONTRACT_PDF_WORKER_ENABLED;
+    else process.env.SIGNED_CONTRACT_PDF_WORKER_ENABLED = previous;
+    if (jobs === undefined) delete process.env.BACKGROUND_JOBS_ENABLED;
+    else process.env.BACKGROUND_JOBS_ENABLED = jobs;
+  }
 });
 
 test("C2-5: GET /contracts/signed/:id/pdf — cross-branch signed contract → 403", async () => {

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { useAuth } from "@/hooks/use-auth";
+import { useTheme } from "@/contexts/ThemeContext";
 import { setActiveAgencyBusinessName } from "@/lib/agency-branding-store";
 
 import { AGENT_ROLES as _AGENT_ROLES_ARR } from "@workspace/roles";
@@ -45,19 +46,14 @@ export function useAgencyBranding() {
   const role = (user as any)?.role as string | undefined;
   const isAgent = !!role && AGENT_ROLES.has(role);
 
-  // Tenant branding (public endpoint, safe for any role and even logged out).
-  const { data: tenantBranding } = useQuery({
-    queryKey: ["settings", "branding", "tab"],
-    queryFn: () => customFetch<any>("/api/settings/branding"),
-    staleTime: 5 * 60_000,
-  });
+  const { settings: tenantBranding } = useTheme();
 
   // Agent's own profile only when the logged-in user is an agent role.
   const { data: agentProfile } = useQuery({
     // Share the same cache entry as the dashboard/account screens. Besides
     // avoiding a duplicate request, this makes a newly uploaded logo update
     // the tab branding as soon as those screens invalidate `agent-me`.
-    queryKey: ["agent-me"],
+    queryKey: ["agent-me", user?.id],
     queryFn: () => customFetch<any>("/api/agents/me"),
     enabled: isAgent,
     staleTime: 30_000,
@@ -87,7 +83,12 @@ export function useAgencyBranding() {
 
     // Agent role — wait until we know their profile before swapping anything,
     // so we don't briefly show tenant branding then flicker to the agent's.
-    if (!agentProfile) return;
+    if (!agentProfile) {
+      setActiveAgencyBusinessName(null);
+      document.title = tenantTitle;
+      setIcons(tenantFavicon, tenantFaviconType, tenantAppleTouch);
+      return;
+    }
     const businessName = (agentProfile.businessName || "").trim();
     if (businessName) {
       setActiveAgencyBusinessName(businessName);

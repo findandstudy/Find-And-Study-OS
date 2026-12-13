@@ -1,7 +1,8 @@
 import { Request, Response, NextFunction } from "express";
 import { db, auditLogsTable, usersTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
-import { getEffectivePermissionSet } from "./permissions";
+import { and, eq, isNull } from "drizzle-orm";
+import { isScopeList } from "./apiToken";
+import { applyPermissionOverrides, getEffectivePermissionSet } from "./permissions";
 import { logOperationalError } from "./operationalLog";
 
 export type AuthUser = {
@@ -16,26 +17,25 @@ export type AuthUser = {
   isActive: boolean;
 };
 
-export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
+function activeActor(req: Request, res: Response): req is Request & { user: NonNullable<Request["user"]> } {
   if (!req.user) {
     res.status(401).json({ error: "Authentication required" });
-    return;
+    return false;
   }
-
-  if (!req.user.isActive) {
+  if (req.user.isActive !== true || !Number.isSafeInteger(req.user.id) || req.user.id <= 0) {
     res.status(403).json({ error: "Account is pending activation. Contact your administrator." });
-    return;
+    return false;
   }
+  return true;
+}
 
-  next();
+export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
+  if (activeActor(req, res)) next();
 }
 
 export function requireRole(...roles: string[]) {
   return (req: Request, res: Response, next: NextFunction): void => {
-    if (!req.user) {
-      res.status(401).json({ error: "Authentication required" });
-      return;
-    }
+    if (!activeActor(req, res)) return;
     if (!roles.includes(req.user.role)) {
       res.status(403).json({ error: "Unauthorised action: Only an administrator can perform this action." });
       return;
@@ -52,22 +52,27 @@ export const AGENT_STAFF_PERMISSIONS = [
 
 export function requireAgentStaffPermission(...requiredPerms: string[]) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    if (!req.user) {
-      res.status(401).json({ error: "Authentication required" });
-      return;
-    }
+    if (!activeActor(req, res)) return;
     if (req.user.role !== "agent_staff") {
       next();
       return;
     }
-    const [staffUser] = await db
-      .select({ agentStaffPermissions: usersTable.agentStaffPermissions })
-      .from(usersTable)
-      .where(eq(usersTable.id, req.user.id));
-    const perms = (staffUser?.agentStaffPermissions as string[] | null) || [];
-    const hasAll = requiredPerms.every(p => perms.includes(p));
-    if (!hasAll) {
-      res.status(403).json({ error: "You do not have permission to access this resource" });
+    try {
+      const [staffUser] = await db.select({ agentStaffPermissions: usersTable.agentStaffPermissions, overrides: usersTable.permissionOverrides })
+        .from(usersTable)
+        .where(and(eq(usersTable.id, req.user.id), eq(usersTable.role, "agent_staff"),
+          eq(usersTable.isActive, true), isNull(usersTable.deletedAt)));
+      const perms = staffUser?.agentStaffPermissions;
+      const allowed = applyPermissionOverrides(Array.isArray(perms) ? perms : [],
+        staffUser?.overrides as Record<string, boolean> | null);
+      if (!Array.isArray(perms) || !requiredPerms.length
+        || !requiredPerms.every(p => p.length > 0 && perms.includes(p) && allowed.has(p))) {
+        res.status(403).json({ error: "You do not have permission to access this resource" });
+        return;
+      }
+    } catch (err) {
+      logOperationalError("http.request_failed", err);
+      res.status(500).json({ error: "Permission check failed" });
       return;
     }
     next();
@@ -90,10 +95,9 @@ export function requireScope(...required: string[]) {
       next();
       return;
     }
-    const granted = req.tokenScopes ?? [];
-    const ok = required.every((s) => granted.includes(s));
-    if (!ok) {
-      res.status(403).json({ error: "Insufficient token scope", required, granted });
+    const granted = req.tokenScopes;
+    if (!isScopeList(granted) || !isScopeList(required) || !required.every(s => granted.includes(s))) {
+      res.status(403).json({ error: "Insufficient token scope", required });
       return;
     }
     next();
@@ -107,20 +111,17 @@ export function requireScope(...required: string[]) {
  */
 export function requirePermission(...required: string[]) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    if (!req.user) {
-      res.status(401).json({ error: "Authentication required" });
-      return;
-    }
+    if (!activeActor(req, res)) return;
     try {
       const have = await getEffectivePermissionSet(req.user);
-      const ok = required.every(p => have.has(p));
+      const ok = required.length > 0 && required.every(p => p.length > 0 && have.has(p));
       if (!ok) {
         res.status(403).json({ error: "You do not have permission to perform this action" });
         return;
       }
       next();
     } catch (err) {
-      console.error("[requirePermission] error:", err);
+      logOperationalError("http.request_failed", err);
       res.status(500).json({ error: "Permission check failed" });
     }
   };
