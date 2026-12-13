@@ -283,6 +283,7 @@ try {
     sessionStorage.setItem("edcons_recover:/staff/messages", String(Date.now()));
     localStorage.setItem("edcons_lang", "en");
     localStorage.setItem("inbox.pinnedTab", "mine");
+    localStorage.setItem("inbox.listWidth", "400");
   });
   const conversation = () => ({
     id: threadId, title: "WhatsApp Sandbox", channel: "whatsapp", status: "open", unreadCount: 0,
@@ -333,7 +334,10 @@ try {
       json = { conversation: ordinaryConversation, externalContact: { id: 308, displayName: "Synthetic Contact", isBlocked: false },
         withinWindow: true, messages: [], providerBlock };
     } else if (pathname === "/api/inbox/conversations/9/staff-assist") {
-      json = { draft: false, review: false, snooze: { until: null, lastInboundId: 1 }, requests: null, source: null, identity: null };
+      json = {
+        draft: false, review: false, snooze: { until: null, lastInboundId: 1 }, source: null, identity: null,
+        requests: { applications: [{ id: 83, program: "Synthetic Management", university: null, documents: ["Academic transcript"] }], tooMany: false },
+      };
     } else if (pathname === "/api/inbox/conversations/9/provider-block") {
       assert.equal(request.method(), "PATCH");
       const payload = request.postDataJSON();
@@ -432,6 +436,18 @@ try {
   await sandboxPage.getByText("Ordinary test conversation", { exact: true }).click();
   await sandboxPage.setViewportSize({ width: 1250, height: 900 });
   const compactToolbar = sandboxPage.getByTestId("inbox-list-toolbar");
+  const conversationList = sandboxPage.getByTestId("inbox-conversation-list");
+  const selectOnList = sandboxPage.getByTestId("button-inbox-select-mode");
+  const listActionsFit = () => conversationList.evaluate(list => {
+    const actions = list.querySelector('[data-testid="inbox-list-actions"]');
+    const bounds = actions.getBoundingClientRect();
+    const buttons = Array.from(actions.children).map(button => button.getBoundingClientRect());
+    return buttons.every(button => button.left >= bounds.left - 0.5 && button.right <= bounds.right + 0.5
+      && Math.abs(button.top - buttons[0].top) < 1);
+  });
+  await selectOnList.waitFor();
+  assert.equal(await listActionsFit(), true, "Select fits at the compact breakpoint");
+  const compactListWidth = (await conversationList.boundingBox()).width;
   const offlineStatus = compactToolbar.getByRole("button", { name: "Offline · Retry", exact: true });
   await offlineStatus.waitFor();
   assert.match(await offlineStatus.locator("span").getAttribute("class"), /bg-red-600/);
@@ -440,6 +456,16 @@ try {
   await offlineStatus.click();
   await reconnect;
   await sandboxPage.setViewportSize({ width: 1440, height: 900 });
+  const handle = await sandboxPage.getByTestId("inbox-list-resizer").boundingBox();
+  assert.ok(handle);
+  assert.ok((await conversationList.boundingBox()).width > compactListWidth);
+  await sandboxPage.mouse.move(handle.x + handle.width / 2, handle.y + 50);
+  await sandboxPage.mouse.down();
+  await sandboxPage.mouse.move(Math.max(1, handle.x - 360), handle.y + 50, { steps: 6 });
+  await sandboxPage.mouse.up();
+  await sandboxPage.waitForFunction(width => localStorage.getItem("inbox.listWidth") === String(width), compactListWidth);
+  assert.equal((await conversationList.boundingBox()).width, compactListWidth);
+  assert.equal(await listActionsFit(), true, "Select still fits after dragging past the minimum");
   const blockOnWhatsApp = sandboxPage.getByRole("button", { name: "Block on WhatsApp", exact: true });
   const unblockOnWhatsApp = sandboxPage.getByRole("button", { name: "Unblock on WhatsApp", exact: true });
   const threadActions = sandboxPage.getByTestId("inbox-thread-actions");
@@ -476,6 +502,25 @@ try {
     { blocked: false, confirm: "PROVIDER_BLOCK_CHANGE" },
   ]);
   assert.deepEqual(calls.localBlocks, []);
+
+  const draftTools = sandboxPage.getByTestId("inbox-draft-tools");
+  const requestDocuments = draftTools.getByRole("button", { name: "Request missing documents", exact: true });
+  const dismissDraft = draftTools.getByRole("button", { name: "Dismiss", exact: true });
+  const suggestionPanel = draftTools.getByTestId("inbox-draft-suggestion");
+  const replyEditor = sandboxPage.getByPlaceholder("Type a reply…", { exact: true });
+  await requestDocuments.click();
+  await dismissDraft.waitFor();
+  const documentDraft = await replyEditor.inputValue();
+  assert.match(documentDraft, /Academic transcript/);
+  assert.equal(await suggestionPanel.count(), 0);
+  assert.ok(Math.abs((await dismissDraft.boundingBox()).y - (await requestDocuments.boundingBox()).y) < 2);
+  await dismissDraft.click();
+  await dismissDraft.waitFor({ state: "detached" });
+  assert.equal(await replyEditor.inputValue(), documentDraft);
+  await requestDocuments.click();
+  await suggestionPanel.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await suggestionPanel.waitFor({ state: "detached" });
+  assert.equal(await replyEditor.inputValue(), documentDraft);
 
   await sandboxRow.click();
   await sandboxPage.getByTestId("button-toggle-whatsapp-block").waitFor({ state: "visible" });
@@ -574,7 +619,7 @@ try {
   await sandboxRow.getByText("Reply after a temporary read error", { exact: true }).waitFor();
   assert.equal(await reply.getByRole("alert").count(), 0);
   await sandboxPage.close();
-  console.log("Sandbox documents, application creation and one-click Lead and Student card copying passed.");
+  console.log("Inbox resizing, draft dismissal, sandbox documents, application creation and card copying passed.");
 } catch (error) {
   await sandboxPage?.getByRole("button", { name: "Technical details" }).click({ timeout: 800 }).catch(() => {});
   await page?.getByRole("button", { name: "Technical details" }).click({ timeout: 800 }).catch(() => {});

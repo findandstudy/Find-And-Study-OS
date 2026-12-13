@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Clock, FileText, Globe, Loader2, Sparkles } from "lucide-react";
+import { AlertCircle, Clock, FileText, Globe, Loader2, Sparkles, X } from "lucide-react";
 import { customFetch } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -270,8 +270,22 @@ export function StaffInboxDraftTools({
     </Button>
   ) : null;
 
+  const showSuggestionPanel = suggestion && (!inserted || suggestion.checks.length > 0 || suggestion.sources.length > 0);
+  const dismissLabel = tr("Dismiss", "Kapat");
+  const dismissSuggestion = suggestion && (
+    <InboxActionButton
+      size="icon"
+      className={showSuggestionPanel ? "absolute end-2 top-2" : undefined}
+      aria-label={dismissLabel}
+      title={dismissLabel}
+      onClick={() => setSuggestion(null)}
+    >
+      <X aria-hidden="true" />
+    </InboxActionButton>
+  );
+
   return (
-    <div className="space-y-2" aria-busy={Boolean(pending)}>
+    <div className="space-y-2" aria-busy={Boolean(pending)} data-testid="inbox-draft-tools">
       <div className="flex flex-wrap items-center gap-2">
         {details.draft && (
           <Button type="button" size="sm" variant="outline" onClick={() => void prepare("draft")}
@@ -295,13 +309,15 @@ export function StaffInboxDraftTools({
             {tr("Request missing documents", "Eksik belgeleri iste")}
           </Button>
         )}
+        {!showSuggestionPanel && dismissSuggestion}
       </div>
       {details.requests?.tooMany && (
         <p className="text-xs text-muted-foreground">{tr("Review document requests in Applications.", "Belge taleplerini Başvurular ekranından inceleyin.")}</p>
       )}
       {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
-      {suggestion && (
-        <div className="space-y-2 rounded-md border bg-muted/30 px-3 py-2 text-xs">
+      {suggestion && showSuggestionPanel && (
+        <div className="relative min-h-12 space-y-2 rounded-md border bg-muted/30 py-2 ps-3 pe-12 text-xs" data-testid="inbox-draft-suggestion">
+          {dismissSuggestion}
           {!inserted && <p className="max-h-28 overflow-y-auto whitespace-pre-wrap">{suggestion.text}</p>}
           {suggestion.checks.length > 0 && (
             <ul className="space-y-1 text-amber-800 dark:text-amber-200" aria-label={tr("Check before sending", "Göndermeden önce kontrol et")}>
@@ -311,15 +327,11 @@ export function StaffInboxDraftTools({
           {suggestion.sources.length > 0 && (
             <p className="text-muted-foreground">{tr("Sources", "Kaynaklar")} · {suggestion.sources.join(" · ")}</p>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            {!inserted && (
-              <Button type="button" size="sm" className="h-7 px-2 text-xs" disabled={busy} onClick={() => {
-                onDraft(suggestion.text); setInserted(true);
-              }}>{tr("Use draft", "Taslağı kullan")}</Button>
-            )}
-            <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs"
-              onClick={() => setSuggestion(null)}>{tr("Dismiss", "Kapat")}</Button>
-          </div>
+          {!inserted && (
+            <Button type="button" size="sm" className="h-7 px-2 text-xs" disabled={busy} onClick={() => {
+              onDraft(suggestion.text); setInserted(true);
+            }}>{tr("Use draft", "Taslağı kullan")}</Button>
+          )}
         </div>
       )}
     </div>

@@ -5,7 +5,7 @@ import { useZernioWhatsAppSandboxInbox, ZernioSandboxInboxRow, ZernioSandboxInbo
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { WorkPipelineInboxSidebar, type WorkConversationState } from "@/components/inbox/WorkPipelineInboxSidebar";
 import { whilePageVisible } from "@/lib/visibleSubscription";
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "react";
 import { useLocation } from "wouter";
 import { inboxListFilters } from "@/lib/inboxListFilters";
 import { runInboxBulkBlock } from "@/lib/inboxBulkBlock";
@@ -494,6 +494,8 @@ function InboxTab() {
   const initialTab = pinnedTab ?? "mine";
   const [tab, setTab] = useState<InboxTabKey>(initialTab === "mine" || initialTab === "unassigned" ? "all" : initialTab);
   const [listWidth, setListWidth] = useState<number>(() => readInboxListWidth());
+  const [listMinWidth, setListMinWidth] = useState(INBOX_LIST_MIN_WIDTH);
+  const listActionsRef = useRef<HTMLDivElement>(null);
   const listResizeCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     const clampListWidth = () => {
@@ -523,6 +525,28 @@ function InboxTab() {
     placeholderData: undefined,
   });
   const { accounts: filterAccounts = [], availableChannels, providerBlockEnabled = false, staffInboxFeatures } = inboxFilterOptions.data ?? {};
+  const showSnoozeAction = Boolean(staffInboxFeatures?.snooze) && tab !== "archived";
+  useLayoutEffect(() => {
+    const actions = listActionsRef.current;
+    const header = actions?.parentElement;
+    if (!actions || !header) return;
+    const buttons = Array.from(actions.children);
+    const measure = () => {
+      if (!actions.getClientRects().length) return;
+      const padding = getComputedStyle(header);
+      const gap = parseFloat(getComputedStyle(actions).columnGap) || 0;
+      const buttonWidth = buttons.reduce((width, button) => width + button.getBoundingClientRect().width, 0);
+      const required = Math.ceil(buttonWidth + gap * (buttons.length - 1)
+        + parseFloat(padding.paddingInlineStart) + parseFloat(padding.paddingInlineEnd));
+      setListMinWidth(Math.max(INBOX_LIST_MIN_WIDTH, required));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    // Each button keeps its natural width while the sidebar is resized.
+    buttons.forEach(button => observer.observe(button));
+    return () => observer.disconnect();
+  }, [showSnoozeAction]);
   useEffect(() => {
     if (channel !== "all" && availableChannels && !availableChannels.includes(channel)) {
       setChannel("all");
@@ -2000,15 +2024,15 @@ function InboxTab() {
     e.preventDefault();
     if (listResizeCleanupRef.current) listResizeCleanupRef.current();
     const startX = e.clientX;
-    const startW = listWidth;
-    const maxW = inboxListMaxWidth();
+    const startW = Math.max(listMinWidth, listWidth);
+    const maxW = Math.max(listMinWidth, inboxListMaxWidth());
     const prevCursor = document.body.style.cursor;
     const prevSelect = document.body.style.userSelect;
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
     const onMove = (ev: PointerEvent) => {
       const delta = isRTL ? startX - ev.clientX : ev.clientX - startX;
-      setListWidth(Math.min(maxW, Math.max(INBOX_LIST_MIN_WIDTH, startW + delta)));
+      setListWidth(Math.min(maxW, Math.max(listMinWidth, startW + delta)));
     };
     const cleanup = () => {
       document.removeEventListener("pointermove", onMove);
@@ -2037,9 +2061,10 @@ function InboxTab() {
 
   function resetListWidth() {
     if (listResizeCleanupRef.current) listResizeCleanupRef.current();
-    setListWidth(INBOX_LIST_DEFAULT_WIDTH);
+    const width = Math.max(INBOX_LIST_DEFAULT_WIDTH, listMinWidth);
+    setListWidth(width);
     try {
-      localStorage.setItem(INBOX_LIST_WIDTH_STORAGE_KEY, String(INBOX_LIST_DEFAULT_WIDTH));
+      localStorage.setItem(INBOX_LIST_WIDTH_STORAGE_KEY, String(width));
     } catch {
       // localStorage unavailable — width just won't persist
     }
@@ -2324,8 +2349,9 @@ function InboxTab() {
     >
       <div className="flex h-full min-h-0">
         <div
-          className={`h-full min-h-0 min-w-0 overflow-hidden w-full lg:w-[var(--inbox-list-w)] lg:shrink-0 ${hasSelectedConversation ? "hidden min-[1180px]:flex min-[1180px]:!w-[220px] min-[1180px]:flex-col min-[1440px]:!w-[var(--inbox-list-w)]" : "flex flex-col"}`}
-          style={{ "--inbox-list-w": `${listWidth}px` } as React.CSSProperties}
+          className={`h-full min-h-0 min-w-0 overflow-hidden w-full lg:w-[var(--inbox-list-w)] lg:shrink-0 ${hasSelectedConversation ? "hidden min-[1180px]:flex min-[1180px]:!w-[var(--inbox-list-min-w)] min-[1180px]:flex-col min-[1440px]:!w-[var(--inbox-list-w)]" : "flex flex-col"}`}
+          style={{ "--inbox-list-w": `${Math.max(listWidth, listMinWidth)}px`, "--inbox-list-min-w": `${listMinWidth}px` } as React.CSSProperties}
+          data-testid="inbox-conversation-list"
         >
           <div className="p-3 border-b border-border/50 space-y-2">
             <div className="flex items-center gap-1.5" data-testid="inbox-list-toolbar">
@@ -2466,11 +2492,11 @@ function InboxTab() {
               ))}
             </InboxFilterMenu>
             {inboxFilterOptions.isError && <p role="alert" className="text-xs text-destructive">{t("inboxActions.accountsFailed")}</p>}
-            <div className="flex items-center gap-1">
+            <div ref={listActionsRef} className="flex flex-wrap items-center gap-1" data-testid="inbox-list-actions">
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-7 px-2 text-xs gap-1 text-muted-foreground"
+                className="h-7 shrink-0 gap-1 px-2 text-xs text-muted-foreground"
                 onClick={() => setSortOrder(activeSortOrder === "desc" ? "asc" : activeSortOrder === "asc" && staffInboxFeatures?.waiting ? "waiting" : "desc")}
                 title={t("inbox.sort.toggle")}
                 data-testid="button-inbox-sort"
@@ -2478,17 +2504,16 @@ function InboxTab() {
                 <ArrowUpDown className="w-3.5 h-3.5" />
                 {activeSortOrder === "waiting" ? staffInboxCopy("Longest waiting", "En uzun bekleyen") : activeSortOrder === "desc" ? t("inbox.sort.newestFirst") : t("inbox.sort.oldestFirst")}
               </Button>
-              {staffInboxFeatures?.snooze && tab !== "archived" && (
+              {showSnoozeAction && (
                 <Button type="button" size="sm" variant={showSnoozed ? "secondary" : "ghost"} aria-pressed={showSnoozed}
-                  className="h-7 gap-1 px-2 text-xs" onClick={() => setSnoozedOnly(value => !value)}>
+                  className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={() => setSnoozedOnly(value => !value)}>
                   <Clock className="h-3.5 w-3.5" />{staffInboxCopy("Snoozed", "Ertelenenler")}
                 </Button>
               )}
-              <div className="flex-1" />
               <Button
                 variant={selectMode ? "secondary" : "ghost"}
                 size="sm"
-                className="h-7 px-2 text-xs gap-1 text-muted-foreground"
+                className="ms-auto h-7 shrink-0 gap-1 px-2 text-xs text-muted-foreground"
                 onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
                 data-testid="button-inbox-select-mode"
               >
@@ -2743,6 +2768,7 @@ function InboxTab() {
         <div
           role="separator"
           aria-orientation="vertical"
+          data-testid="inbox-list-resizer"
           onPointerDown={startListResize}
           onDoubleClick={resetListWidth}
           title={t("inbox.resizer.resetHint")}
