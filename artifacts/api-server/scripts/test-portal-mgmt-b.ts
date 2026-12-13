@@ -13,6 +13,9 @@
  *   pnpm --filter @workspace/api-server test:portal-mgmt-b
  */
 
+import cookieParser from "cookie-parser";
+import { fixtureSession } from "./privileged-write-fixture";
+import { authMiddleware } from "../src/middlewares/authMiddleware";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "http";
@@ -23,7 +26,6 @@ import {
   portalProgramMappingTable,
   portalAdaptersTable,
   portalUniversitiesTable,
-  usersTable,
 } from "@workspace/db";
 import portalMgmtRouter from "../src/routes/portalMgmt.js";
 
@@ -40,22 +42,10 @@ const ADP_KEY = `adp_${RUN}`;
 const cleanupMappingKeys: string[] = [];
 const cleanupAdapterIds:  number[] = [];
 const cleanupUniIds:      number[] = [];
-let cleanupUserId: number | null = null;
+let session: Awaited<ReturnType<typeof fixtureSession>>;
 
 before(async () => {
-  const [user] = await db
-    .insert(usersTable)
-    .values({
-      email: `${RUN}.admin@example.test`,
-      firstName: "Portal",
-      lastName: "Management Admin",
-      role: "super_admin",
-      isActive: true,
-      emailVerified: true,
-    })
-    .returning({ id: usersTable.id });
-  cleanupUserId = user.id;
-  MOCK_USER.id = user.id;
+  session = await fixtureSession();
 });
 
 after(async () => {
@@ -80,25 +70,15 @@ after(async () => {
       .catch(() => {});
   }
   await new Promise<void>((resolve) => setImmediate(resolve));
-  if (cleanupUserId !== null) {
-    await db.delete(usersTable).where(eq(usersTable.id, cleanupUserId)).catch(() => {});
-  }
+  await session?.close();
   setImmediate(() => process.exit(process.exitCode ?? 0));
 });
-
-// ---------------------------------------------------------------------------
-// Auth stub
-// ---------------------------------------------------------------------------
-const MOCK_USER = { id: 0, role: "super_admin", isActive: true, emailVerified: true };
 
 function buildApp(): Express {
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => {
-    (req as any).user = { ...MOCK_USER };
-    if (!("cookies" in req)) (req as any).cookies = {};
-    next();
-  });
+  app.use(cookieParser());
+  app.use(authMiddleware);
   app.use("/api", portalMgmtRouter);
   return app;
 }
@@ -122,6 +102,7 @@ function sendReq(
         path,
         method,
         headers: {
+          Cookie: "sid=" + session.cookies.sid,
           "Content-Type": "application/json",
           ...(json !== undefined ? { "Content-Length": Buffer.byteLength(json) } : {}),
         },

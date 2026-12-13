@@ -14,6 +14,9 @@
  * Run:
  *   pnpm --filter @workspace/api-server run test:portal-universities
  */
+import cookieParser from "cookie-parser";
+import { fixtureSession } from "./privileged-write-fixture";
+import { authMiddleware } from "../src/middlewares/authMiddleware";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "http";
@@ -44,9 +47,9 @@ const credKeys: string[] = [TEST_KEY, TEST_ADAPTER, ALT_ADAPTER];
 const cleanupSubmissionIds: number[] = [];
 const cleanupApplicationIds: number[] = [];
 const cleanupStudentIds: number[] = [];
-let fixtureUserId = 0;
-
-const ADMIN = { id: 0, role: "super_admin", isActive: true, emailVerified: true };
+type TestSession = Awaited<ReturnType<typeof fixtureSession>>;
+let admin: TestSession, student: TestSession, staff: TestSession, session: TestSession;
+const limitedIds: number[] = [];
 
 function adapterValues(key: string, matchName: string) {
   return {
@@ -69,18 +72,17 @@ function adapterValues(key: string, matchName: string) {
 }
 
 before(async () => {
-  const [user] = await db
-    .insert(usersTable)
-    .values({
-      email: `${RUN_ID}@portal-universities.test`,
-      role: "super_admin",
-      isActive: true,
-      emailVerified: true,
-    })
-    .returning({ id: usersTable.id });
-  fixtureUserId = user.id;
-  ADMIN.id = user.id;
-  currentUser = { ...ADMIN };
+  admin = await fixtureSession();
+  session = admin;
+  async function limitedSession(role: "student" | "staff") {
+    const [actor] = await db.insert(usersTable).values({
+      email: `${RUN_ID}-${role}@example.invalid`, role, isActive: true, emailVerified: true,
+    }).returning({ id: usersTable.id, role: usersTable.role });
+    limitedIds.push(actor.id);
+    return fixtureSession(actor);
+  }
+  student = await limitedSession("student");
+  staff = await limitedSession("staff");
 
   await db.insert(portalAdaptersTable).values([
     adapterValues(TEST_ADAPTER, `portal test ${RUN_ID}`),
@@ -114,28 +116,19 @@ after(async () => {
     .where(inArray(portalAdaptersTable.key, [TEST_ADAPTER, ALT_ADAPTER]))
     .catch(() => {});
   await new Promise<void>((resolve) => setImmediate(resolve));
-  if (fixtureUserId) {
-    await db.delete(usersTable).where(eq(usersTable.id, fixtureUserId)).catch(() => {});
-  }
+  await student?.close();
+  await staff?.close();
+  if (limitedIds.length) await db.delete(usersTable).where(inArray(usersTable.id, limitedIds));
+  await admin?.close();
   invalidateDeclarativeAdapterCache();
   setImmediate(() => process.exit(process.exitCode ?? 0));
 });
 
-// ---------------------------------------------------------------------------
-// Auth stub — role is swapped per test via currentUser
-// ---------------------------------------------------------------------------
-let currentUser: { id: number; role: string; isActive: boolean; emailVerified?: boolean } = {
-  ...ADMIN,
-};
-
 function buildApp(): Express {
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => {
-    (req as unknown as { user: typeof currentUser }).user = { ...currentUser };
-    if (!("cookies" in req)) (req as unknown as { cookies: Record<string, string> }).cookies = {};
-    next();
-  });
+  app.use(cookieParser());
+  app.use(authMiddleware);
   app.use("/api", portalMgmtRouter);
   return app;
 }
@@ -159,6 +152,7 @@ function sendReq(
         path,
         method,
         headers: {
+          Cookie: "sid=" + session.cookies.sid,
           "Content-Type": "application/json",
           ...(json !== undefined ? { "Content-Length": Buffer.byteLength(json) } : {}),
         },
@@ -198,7 +192,7 @@ let createdId = 0;
 // U1 — POST create → 201; list reflects it with hasCredentials=false
 // ---------------------------------------------------------------------------
 test("U1: POST creates a university and it appears in the list", async () => {
-  currentUser = { ...ADMIN };
+  session = admin;
   const server = await listen(buildApp());
   try {
     const res = await sendReq(server, "POST", "/api/portal-universities", {
@@ -222,7 +216,7 @@ test("U1: POST creates a university and it appears in the list", async () => {
 });
 
 test("U1b: POST fails closed when no registered adapter matches", async () => {
-  currentUser = { ...ADMIN };
+  session = admin;
   const server = await listen(buildApp());
   try {
     const missingKey = `no_adapter_${RUN_ID}`;
@@ -243,7 +237,7 @@ test("U1b: POST fails closed when no registered adapter matches", async () => {
 // U2 — PATCH /:id updates name + adapter + defaults
 // ---------------------------------------------------------------------------
 test("U2: PATCH updates universityName, adapterKey and defaults", async () => {
-  currentUser = { ...ADMIN };
+  session = admin;
   const server = await listen(buildApp());
   try {
     const newName = `Renamed University ${RUN_ID}`;
@@ -272,7 +266,7 @@ test("U2: PATCH updates universityName, adapterKey and defaults", async () => {
 // U3 — Credentials lifecycle + no plaintext leak
 // ---------------------------------------------------------------------------
 test("U3: credentials set→hasCredentials→clear, never leaks plaintext", async () => {
-  currentUser = { ...ADMIN };
+  session = admin;
   const server = await listen(buildApp());
   try {
     const put = await sendReq(server, "PUT", `/api/portal-universities/${TEST_KEY}/credentials`, {
@@ -314,7 +308,7 @@ test("U3: credentials set→hasCredentials→clear, never leaks plaintext", asyn
 });
 
 test("U3b: credential mutation is rejected while an adapter submission is running", async () => {
-  currentUser = { ...ADMIN };
+  session = admin;
   const server = await listen(buildApp());
   try {
     const put = await sendReq(server, "PUT", `/api/portal-universities/${TEST_KEY}/credentials`, {
@@ -377,7 +371,7 @@ test("U4: non-staff is forbidden; credentials routes are admin-only", async () =
   const server = await listen(buildApp());
   try {
     // student has neither STAFF nor ADMIN — blocked on every CRUD route.
-    currentUser = { id: 9, role: "student", isActive: true, emailVerified: true };
+    session = student;
     const list = await sendReq(server, "GET", "/api/portal-universities");
     assert.equal(list.status, 403, `list: expected 403 got ${list.status}`);
 
@@ -397,7 +391,7 @@ test("U4: non-staff is forbidden; credentials routes are admin-only", async () =
     assert.equal(del.status, 403, `delete: expected 403 got ${del.status}`);
 
     // staff CAN do CRUD but credentials are ADMIN-only → 403.
-    currentUser = { id: 10, role: "staff", isActive: true, emailVerified: true };
+    session = staff;
     const credPut = await sendReq(server, "PUT", `/api/portal-universities/${TEST_KEY}/credentials`, {
       username: "u",
       password: "p",
@@ -415,7 +409,7 @@ test("U4: non-staff is forbidden; credentials routes are admin-only", async () =
 // U5 — unknown id → 404
 // ---------------------------------------------------------------------------
 test("U5: unknown id returns 404 on PATCH and DELETE", async () => {
-  currentUser = { ...ADMIN };
+  session = admin;
   const server = await listen(buildApp());
   try {
     const missing = 2147483000;
@@ -437,7 +431,7 @@ test("U5: unknown id returns 404 on PATCH and DELETE", async () => {
 // U6 — duplicate universityKey → 409 DUPLICATE_KEY
 // ---------------------------------------------------------------------------
 test("U6: duplicate universityKey is rejected with 409", async () => {
-  currentUser = { ...ADMIN };
+  session = admin;
   const server = await listen(buildApp());
   try {
     const res = await sendReq(server, "POST", "/api/portal-universities", {
@@ -456,7 +450,7 @@ test("U6: duplicate universityKey is rejected with 409", async () => {
 // U7 — soft DELETE removes the row from the list
 // ---------------------------------------------------------------------------
 test("U7: soft DELETE removes the university from the list", async () => {
-  currentUser = { ...ADMIN };
+  session = admin;
   const server = await listen(buildApp());
   try {
     const del = await sendReq(server, "DELETE", `/api/portal-universities/${createdId}`);

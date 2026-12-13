@@ -13,6 +13,9 @@
  *   pnpm --filter @workspace/api-server test:portal-mgmt
  */
 
+import cookieParser from "cookie-parser";
+import { fixtureSession } from "./privileged-write-fixture";
+import { authMiddleware } from "../src/middlewares/authMiddleware";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "http";
@@ -23,7 +26,6 @@ import {
   portalAutomationSettingsTable,
   portalUniversitiesTable,
   pipelineStagesTable,
-  usersTable,
 } from "@workspace/db";
 import portalMgmtRouter from "../src/routes/portalMgmt.js";
 
@@ -34,7 +36,7 @@ const cleanupUniIds:      number[] = [];
 const cleanupPipelineStageIds: number[] = [];
 let   savedSettingsId:    number | null = null;
 let   savedSettingsRow:   Record<string, unknown> | null = null;
-let   mockUserId = 0;
+let session: Awaited<ReturnType<typeof fixtureSession>>;
 
 // ---------------------------------------------------------------------------
 // Run-specific tag (prevents collisions between parallel runs)
@@ -45,16 +47,7 @@ const TEST_STAGE_ONE = `tau_ready_${RUN}`;
 const TEST_STAGE_TWO = `tau_submit_${RUN}`;
 
 before(async () => {
-  const [user] = await db
-    .insert(usersTable)
-    .values({
-      email: `${RUN}@portal-mgmt.test`,
-      role: "super_admin",
-      isActive: true,
-      emailVerified: true,
-    })
-    .returning({ id: usersTable.id });
-  mockUserId = user.id;
+  session = await fixtureSession();
 
   const stages = await db.insert(pipelineStagesTable).values([
     { entityType: "application", key: TEST_STAGE_ONE, label: "Ready", sortOrder: 90_010 },
@@ -103,29 +96,16 @@ after(async () => {
   // logAudit is intentionally asynchronous. Let its immediate callbacks settle
   // before removing the fixture principal (audit rows follow the user FK).
   await new Promise<void>((resolve) => setImmediate(resolve));
-  if (mockUserId) {
-    await db.delete(usersTable).where(eq(usersTable.id, mockUserId)).catch(() => {});
-  }
+  await session?.close();
 
   setImmediate(() => process.exit(process.exitCode ?? 0));
 });
 
-// ---------------------------------------------------------------------------
-// Auth stub (super_admin to satisfy requireRole)
-// ---------------------------------------------------------------------------
 function buildApp(): Express {
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => {
-    (req as any).user = {
-      id: mockUserId,
-      role: "super_admin",
-      isActive: true,
-      emailVerified: true,
-    };
-    if (!("cookies" in req)) (req as any).cookies = {};
-    next();
-  });
+  app.use(cookieParser());
+  app.use(authMiddleware);
   app.use("/api", portalMgmtRouter);
   return app;
 }
@@ -149,6 +129,7 @@ function sendReq(
         path,
         method,
         headers: {
+          Cookie: "sid=" + session.cookies.sid,
           "Content-Type": "application/json",
           ...(json !== undefined ? { "Content-Length": Buffer.byteLength(json) } : {}),
         },

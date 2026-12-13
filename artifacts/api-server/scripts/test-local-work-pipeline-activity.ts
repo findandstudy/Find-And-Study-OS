@@ -224,7 +224,7 @@ try {
     ).rows[0],
     crm,
   );
-  const revoked = await admin("/work-pipelines/" + bid, "PUT", {
+  const withoutTeam = {
     revision: board.revision,
     data: {
       name: board.document.name,
@@ -234,21 +234,40 @@ try {
       archived: false,
       memberIds: [],
     },
+  };
+  const boardPath = "/work-pipelines/" + bid;
+  const cardPath = baseCard + "/" + card.document.id;
+  // Neither the assigned card nor its open follow-up may be orphaned.
+  await admin(boardPath, "PUT", withoutTeam, 409);
+  assert.equal((await team(cardPath)).revision, card.revision);
+  const ownerId = board.document.createdBy;
+  card = await admin(cardPath, "PATCH", {
+    revision: card.revision, patch: { assigneeId: ownerId },
   });
-  await team(baseCard + "/" + card.document.id, "GET", undefined, 404);
+  assert.equal(card.document.assigneeId, ownerId);
+  assert.equal(card.document.followUps[0].assigneeId, 2);
+  await admin(boardPath, "PUT", withoutTeam, 409);
+  card = await admin(endpoint, "POST", {
+    revision: card.revision,
+    activity: {
+      action: "followup", id: fid, title: "TEST devir",
+      scheduledAt: card.document.followUps[0].scheduledAt, assigneeId: ownerId,
+    },
+  });
+  assert.equal(card.document.followUps[0].assigneeId, ownerId);
+  const revoked = await admin(boardPath, "PUT", withoutTeam);
+  await team(cardPath, "GET", undefined, 404);
   const revokedDash = await team("/work-pipelines/dashboard");
   assert.ok(!revokedDash.notes.some((r: any) => r.boardId === bid));
   assert.ok(!revokedDash.followUps.some((r: any) => r.boardId === bid));
-  await runWorkReminders(new Date(Date.now() + 259200000), bid);
-  assert.equal(
-    (
-      await pool.query(
-        "SELECT count(*)::int n FROM notifications WHERE data->>'followUpId'=$1 AND type='pipeline.follow_up_due'",
-        [fid],
-      )
-    ).rows[0].n,
-    1,
+  const due = new Date(Date.now() + 259200000);
+  await runWorkReminders(due, bid);
+  await runWorkReminders(due, bid);
+  const recipients = await pool.query(
+    "SELECT user_id FROM notifications WHERE data->>'followUpId'=$1 AND type='pipeline.follow_up_due' ORDER BY id",
+    [fid],
   );
+  assert.deepEqual(recipients.rows.map(row => row.user_id), [2, ownerId]);
   await admin("/work-pipelines/" + bid, "PUT", {
     revision: revoked.revision,
     data: {
@@ -277,7 +296,8 @@ try {
         "completion clears reminder/unread",
         "rescheduling cancels old due",
         "CRM unchanged",
-        "revoked membership hides dashboard/card and prevents reminders",
+        "card and open follow-up must both be reassigned before revocation",
+        "revocation hides dashboard/card and reminders follow the new assignee once",
         "archived fixture excluded",
       ],
       boardId: bid,
