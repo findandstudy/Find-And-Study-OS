@@ -204,7 +204,9 @@ test("source-specific selectors load live definitions and show unmatched legacy 
   assert.match(preview, /Preview unavailable/);
   assert.match(preview, /validPreview\(result\)/);
   assert.doesNotMatch(preview, /error\.message|error.*data.*error/);
-  assert.match(source("pages/admin/website/PageEditor.tsx"), /window.confirm/);
+  const editor = source("pages/admin/website/PageEditor.tsx");
+  assert.match(editor, /const \{ confirmAction \} = useAppDialogs\(\)/);
+  assert.match(editor, /if \(unsavedRef\.current && !\(await confirmAction\(leaveMessageRef\.current\)\)\) return;/);
 });
 
 test("the exact legacy staging About composition upgrades without replacing arbitrary custom pages", () => {

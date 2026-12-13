@@ -35,8 +35,9 @@ try {
     { kind: "malformed", accepted: ["INVALID"], expiry: future, policy: "restricted" },
   ];
   const ids: Record<string, number> = {};
+  const legacyTypes: Record<string, string> = { reject: "private", unknown: "Özel" };
   for (const candidate of candidates) {
-    const [uni] = await db.insert(universitiesTable).values({ name: `TEST Nat ${candidate.kind} ${tag}`, country: "Türkiye", city: "TEST City", universityType: "Private", isActive: true, status: "open", nationalityPolicy: candidate.policy, acceptedNationalityCodes: candidate.accepted as string[], admissionSourceUrl: "https://example.org/admissions", admissionVerifiedAt: past, admissionValidUntil: candidate.expiry }).returning();
+    const [uni] = await db.insert(universitiesTable).values({ name: `TEST Nat ${candidate.kind} ${tag}`, country: "Türkiye", city: "TEST City", universityType: legacyTypes[candidate.kind] ?? "Private", isActive: true, status: "open", nationalityPolicy: candidate.policy, acceptedNationalityCodes: candidate.accepted as string[], admissionSourceUrl: "https://example.org/admissions", admissionVerifiedAt: past, admissionValidUntil: candidate.expiry }).returning();
     ids[candidate.kind] = uni.id;
     await db.insert(programsTable).values({ universityId: uni.id, name: `TEST Nat ${tag}`, degree: `TEST-NAT-${tag}`, language: "English", tuitionFee: candidate.kind === "reject" ? 999999 : 100, currency: "USD", isActive: true });
   }
@@ -47,6 +48,13 @@ try {
   x = await get(base + "&applicationSearch=1&nationalityCode=XX"); check("unknown catalog code rejected", x.status, 400);
   x = await get(base + "&applicationSearch=1&nationalityCode=PK&nationalityCode=TR"); check("array query rejected", x.status, 400);
   x = await get(base); check("informational catalog preserved", [x.status, x.body.meta.total], [200, 5]);
+  check("course finder cards use the catalogue type for legacy spellings", [...new Set(x.body.data.map((program: { universityType: string }) => program.universityType))], ["Private"]);
+  x = await get(base + "&universityType=Private");
+  check("selecting Private includes legacy and canonical records", [x.status, x.body.meta.total], [200, 5]);
+  x = await get(`/api/course-finder/filters?scope=public&search=${tag}`);
+  check("course finder lists the catalogue type once", [x.status, x.body.universityTypes], [200, ["Private"]]);
+  x = await get(`/api/universities/${ids.reject}`);
+  check("university detail resolves the legacy type to the catalogue option", [x.status, x.body.universityType], [200, "Private"]);
   x = await get(base + "&applicationSearch=1&nationalityCode=PK");
   check("only current verified exclusion hidden before count", [x.status, x.body.meta.total], [200, 4]);
   check("unknown stale malformed remain reviewable", x.body.data.map((p: any) => p.universityId).sort((a: number, b: number) => a - b), [ids.accept, ids.unknown, ids.stale, ids.malformed].sort((a, b) => a - b));

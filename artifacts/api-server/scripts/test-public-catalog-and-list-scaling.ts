@@ -29,6 +29,7 @@ const studentsPage = read("../../edcons/src/pages/staff/Students.tsx");
 const applicationsPage = read("../../edcons/src/pages/staff/Applications.tsx");
 const catalogPage = read("../../edcons/src/pages/admin/Catalog.tsx");
 const catalogRoute = read("../src/routes/catalog.ts");
+const universityTypeCatalog = read("../src/lib/universityTypeCatalog.ts");
 const destinationsRoute = read("../src/routes/destinations.ts");
 const universityTypeSeed = read("../../../lib/db/drizzle/0140_catalog_university_type_options.sql");
 
@@ -68,7 +69,8 @@ test("public visibility is persisted as first-class settings", () => {
 
 test("country public institution rules are edited from catalog-managed university types", () => {
   assert.match(catalogRoute, /\/countries\/:id\/public-university-types/);
-  assert.match(catalogRoute, /category, "university_type"/);
+  assert.match(catalogRoute, /universityTypeOptions\(tx\)/);
+  assert.match(universityTypeCatalog, /category, "university_type"/);
   assert.match(catalogPage, /country-public-university-types/);
   assert.match(catalogPage, /grouped\?\.university_type/);
   for (const value of ["Public", "Private", "Language School", "Vocational School", "Pathway Provider"]) {
@@ -168,7 +170,7 @@ test("applications API owns list filtering, sorting, and cross-page facets", () 
 });
 
 test("catalog university lists use a lightweight summary and lazy logo endpoint", () => {
-  assert.match(catalogPage, /summary:\s*"1"/);
+  assert.match(catalogPage, /\/api\/universities\?[^\x60]+&summary=1/);
   assert.match(universitiesRoute, /const \{[^}]*summary[^}]*\} = req\.query/);
   assert.match(universitiesRoute, /hasLogo:\s*sql<boolean>/);
   assert.match(universitiesRoute, /delete masked\.hasLogo/);

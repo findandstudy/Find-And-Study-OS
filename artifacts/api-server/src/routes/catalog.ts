@@ -10,7 +10,6 @@ import { eq, ilike, sql, and, or, asc, inArray, notInArray, isNotNull } from "dr
 import { requireAuth, requireRole, logAudit } from "../lib/auth";
 import { ADMIN_ROLES, MANAGER_ROLES } from "../lib/roles";
 import { invalidateDocCatalog as invalidateDocCatalogCache, loadDocCatalog, loadDocCatalogKeySet } from "../lib/docCatalog";
-import { invalidateCurrencyCatalog } from "../lib/currencyCatalog";
 import { normalizeDialCode } from "../lib/dialCodes";
 import { normalizeProgramImportRows, collectUniversitiesToCreate } from "../lib/programImportHeaders";
 import { CatalogOptionWriteError, catalogOptionCategories, createCatalogOption, invalidateCatalogOption, updateCatalogOption } from "../lib/catalogOptionWrites";
@@ -18,6 +17,7 @@ import { invalidatePublicCatalogRenderCache } from "../lib/publicCatalogRenderRe
 import { invalidatePublicWebDiscoveryCache } from "../lib/publicWebDiscoveryReadModel";
 import { canonicalCountryName, countryMatches } from "../lib/websiteCatalogFilters";
 import { clearPublicCatalogPolicyCache } from "../lib/publicCatalogQueryPolicy";
+import { loadUniversityTypeCatalog, universityTypeOptions, universityTypeForWrite, UniversityTypeSelectionError } from "../lib/universityTypeCatalog";
 import { normaliseCountryRules, normaliseStringList } from "../lib/publicCatalogPolicy";
 import { CATALOG_SOURCE_FIELDS, isCatalogSourceMetadataColumn, normalizeCatalogSourceMetadata, normalizeCatalogSourceMetadataFromRow, omitCatalogSourceMetadata } from "../lib/catalogSourceMetadata";
 import {
@@ -112,16 +112,13 @@ function parseDocCellValue(v: any): { value: "mandatory" | "optional" | null; in
 
 const router: IRouter = Router();
 
-async function activeUniversityTypeOptions(executor: Pick<typeof db, "select"> = db) {
-  return executor.select({
-    id: catalogOptionsTable.id,
-    value: catalogOptionsTable.value,
-    sortOrder: catalogOptionsTable.sortOrder,
-    metadata: catalogOptionsTable.metadata,
-  }).from(catalogOptionsTable).where(and(
-    eq(catalogOptionsTable.category, "university_type"),
-    eq(catalogOptionsTable.isActive, true),
-  )).orderBy(catalogOptionsTable.sortOrder, catalogOptionsTable.id);
+function invalidateCatalogOptionViews(category: string) {
+  invalidateCatalogOption(category);
+  if (category === "university_type") {
+    clearPublicCatalogPolicyCache();
+    invalidatePublicCatalogRenderCache({ entityType: "catalog" });
+    invalidatePublicWebDiscoveryCache();
+  }
 }
 
 function universityTypeOptionLabel(option: { value: string; metadata: Record<string, unknown> | null }) {
@@ -153,7 +150,7 @@ async function persistCountryUniversityTypeRule(
   input: CountryUniversityTypeInput,
 ) {
   const [optionRows, observedCountries] = await Promise.all([
-    activeUniversityTypeOptions(tx),
+    universityTypeOptions(tx),
     tx.selectDistinct({ value: universitiesTable.country }).from(universitiesTable),
   ]);
   const availableTypes = new Set(optionRows.map((option: { value: string }) => option.value));
@@ -306,7 +303,7 @@ router.get("/countries/:id/public-university-types", requireAuth, requireRole(..
       defaultTypes: settingsTable.publicCatalogAllowedUniversityTypes,
       countryRules: settingsTable.publicCatalogCountryRules,
     }).from(settingsTable).limit(1),
-    activeUniversityTypeOptions(),
+    universityTypeOptions(),
     db.selectDistinct({ value: universitiesTable.country }).from(universitiesTable),
   ]);
   const rules = normaliseCountryRules(settings?.countryRules);
@@ -932,17 +929,26 @@ router.post("/universities/bulk", bulkJson, requireAuth, requireRole(...MANAGER_
   })); } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
 
   if (values.length === 0) { res.status(400).json({ error: "No valid rows" }); return; }
-  const inserted = await db.transaction(async tx => {
-    const inserted = await tx.insert(universitiesTable).values(values).onConflictDoNothing().returning();
-    await writeAuditInTransaction(tx, req.user!.id, "bulk_import_universities", "university", undefined, { count: inserted.length }, req.ip);
-    return inserted;
-  });
-  if (inserted.length > 0) {
+  let insertedCount: number;
+  try {
+    insertedCount = await db.transaction(async tx => {
+      const types = await loadUniversityTypeCatalog(tx);
+      const normalized = values.map(row => ({ ...row, universityType: universityTypeForWrite(row.universityType, types) }));
+      const inserted = await tx.insert(universitiesTable).values(normalized).onConflictDoNothing().returning({ id: universitiesTable.id });
+      await writeAuditInTransaction(tx, req.user!.id, "bulk_import_universities", "university", undefined, { count: inserted.length }, req.ip);
+      return inserted.length;
+    });
+  } catch (error) {
+    if (!(error instanceof UniversityTypeSelectionError)) throw error;
+    res.status(400).json({ error: error.message, code: error.code });
+    return;
+  }
+  if (insertedCount > 0) {
     invalidatePublicCatalogRenderCache({ entityType: "catalog" });
     invalidatePublicWebDiscoveryCache();
   }
 
-  res.json({ inserted: inserted.length, skipped: rows.length - inserted.length });
+  res.json({ inserted: insertedCount, skipped: rows.length - insertedCount });
 });
 
 /* ─── PROGRAMS BULK ──────────────────────────────────────────── */
@@ -1261,7 +1267,7 @@ router.post("/programs/bulk", requireAuth, requireRole(...MANAGER_ROLES), bulkJs
       const UNI_CHUNK = 500;
       for (let off = 0; off < values.length; off += UNI_CHUNK) {
         const inserted = await tx.insert(universitiesTable)
-          .values(values.slice(off, off + UNI_CHUNK))
+          .values(values.slice(off, off + UNI_CHUNK).map(row => ({ ...row, universityType: null })))
           .returning({ id: universitiesTable.id, name: universitiesTable.name });
         for (const u of inserted) {
           uniNameMap[u.name.trim().toLowerCase()] = u.id;
@@ -1622,7 +1628,7 @@ router.post("/catalog-options", requireAuth, requireRole(...MANAGER_ROLES), asyn
   if (!category) { res.status(400).json({ error: "Invalid category" }); return; }
   try {
     const option = await db.transaction(tx => createCatalogOption(tx, category, req.body, { id: req.user!.id, ip: req.ip }));
-    invalidateCatalogOption(option.category);
+    invalidateCatalogOptionViews(option.category);
     res.status(201).json(option);
   } catch (error) {
     if (!(error instanceof CatalogOptionWriteError)) throw error;
@@ -1635,7 +1641,7 @@ router.patch("/catalog-options/:id", requireAuth, requireRole(...MANAGER_ROLES),
   if (!Number.isSafeInteger(id) || id < 1 || id > 2_147_483_647) { res.status(404).json({ error: "Not found" }); return; }
   try {
     const option = await db.transaction(tx => updateCatalogOption(tx, id, req.body, { id: req.user!.id, ip: req.ip }));
-    invalidateCatalogOption(option.category);
+    invalidateCatalogOptionViews(option.category);
     res.json(option);
   } catch (error) {
     if (!(error instanceof CatalogOptionWriteError)) throw error;
@@ -2003,8 +2009,7 @@ router.delete("/catalog-options/:id", requireAuth, requireRole(...MANAGER_ROLES)
   }
 
 
-  if (opt.category === "documents") invalidateDocCatalogCache();
-  if (opt.category === "currency") invalidateCurrencyCatalog();
+  invalidateCatalogOptionViews(opt.category);
   res.sendStatus(204);
 });
 

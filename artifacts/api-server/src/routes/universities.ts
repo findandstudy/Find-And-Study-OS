@@ -35,6 +35,13 @@ import { parseReminderDay, deadlineTiming, calendarFingerprint } from "../lib/de
 import { readDeadlinePolicy } from "../lib/deadlineReminderPolicyStore";
 import { resolveProgramApplicationCalendar } from "../lib/programApplicationCalendar";
 import { addPublicCatalogConditions, getPublicCatalogPolicy } from "../lib/publicCatalogQueryPolicy";
+import {
+  loadUniversityTypeCatalog,
+  resolveUniversityType,
+  universityTypeFilter,
+  universityTypeForWrite,
+  UniversityTypeSelectionError,
+} from "../lib/universityTypeCatalog";
 
 const router: IRouter = Router();
 const universityLogoObjectStorage = new ObjectStorageService();
@@ -359,12 +366,13 @@ router.get("/universities", async (req, res): Promise<void> => {
   const pageNum = Math.max(1, safeInt(page, 1));
   const limitNum = Math.min(100, Math.max(1, safeInt(limit, 20)));
   const offset = (pageNum - 1) * limitNum;
+  const types = await loadUniversityTypeCatalog();
 
   const conditions = req.user && MANAGER_ROLES.includes(req.user.role) ? adminCatalogConditions("universities", req.query) : [];
   if (!req.user || !MANAGER_ROLES.includes(req.user.role)) conditions.push(eq(universitiesTable.isActive, true));
   if (country) conditions.push(ilike(universitiesTable.country, `%${country}%`));
   if (city) conditions.push(ilike(universitiesTable.city, `%${city}%`));
-  if (type) conditions.push(ilike(universitiesTable.universityType, type));
+  if (type) conditions.push(await universityTypeFilter([type], types));
   if (status) conditions.push(ilike(universitiesTable.status, status));
   if (search) conditions.push(ilike(universitiesTable.name, `%${search}%`));
   if (name) conditions.push(ilike(universitiesTable.name, `%${name}%`));
@@ -392,7 +400,7 @@ router.get("/universities", async (req, res): Promise<void> => {
   const [[{ count }], rows] = await Promise.all([countQuery, rowsQuery]);
   const userRole = (req as any).user?.role;
   const data = rows.map(u => {
-    const masked = maskContacts(u as any, userRole);
+    const masked = maskContacts({ ...u, universityType: resolveUniversityType(u.universityType, types) }, userRole);
     if (summary === "1") {
       masked.logoUrl = masked.hasLogo ? `/api/universities/${masked.id}/logo` : null;
       delete masked.hasLogo;
@@ -528,7 +536,7 @@ router.post("/universities", requireAuth, requireRole(...MANAGER_ROLES), async (
   const universityValues = {
     name, country, city: city || null, website: website || null, logoUrl: logoUrl || null,
     description: description || null, ranking: ranking ? Number(ranking) : null, isActive,
-    universityType: universityType || null, taxType: taxType || null,
+    taxType: taxType || null,
     taxPercent: taxPercent ? Number(taxPercent) : null,
     qsRanking: qsRanking ? Number(qsRanking) : null,
     timesRanking: timesRanking ? Number(timesRanking) : null,
@@ -559,17 +567,19 @@ router.post("/universities", requireAuth, requireRole(...MANAGER_ROLES), async (
   try {
     const preparedLogo = await resolveUniversityLogoUpload(req.user!.id, logoUrl);
     uni = await db.transaction(async (tx) => {
+      const selectedType = universityTypeForWrite(universityType, await loadUniversityTypeCatalog(tx));
       if (preparedLogo && !await consumeFinalizedUploadGrantInDrizzle(tx, {
         objectPath: preparedLogo.objectPath,
         uploadedBy: req.user!.id,
         bytes: preparedLogo.bytes,
         contentType: preparedLogo.contentType,
       })) throw new Error("UNIVERSITY_LOGO_UPLOAD_GRANT_NOT_FINALIZED");
-      const [created] = await tx.insert(universitiesTable).values(universityValues).returning();
+      const [created] = await tx.insert(universitiesTable).values({ ...universityValues, universityType: selectedType }).returning();
       await writeAuditInTransaction(tx,req.user!.id,"create_university","university",created.id,{ name, country },req.ip);
       return created;
     });
   } catch (error) {
+    if (error instanceof UniversityTypeSelectionError) { res.status(400).json({ error: error.message, code: error.code }); return; }
     if (sendUniversityLogoError(res, error)) return;
     console.error("Create university error:", error);
     res.status(500).json({ error: "Failed to create university" });
@@ -606,7 +616,8 @@ router.get("/universities/:id", async (req, res): Promise<void> => {
   const [uni] = await db.select().from(universitiesTable).where(eq(universitiesTable.id, id));
   if (!uni) { res.status(404).json({ error: "University not found" }); return; }
   const userRole = (req as any).user?.role;
-  res.json(maskContacts(uni as any, userRole));
+  const types = await loadUniversityTypeCatalog();
+  res.json(maskContacts({ ...uni, universityType: resolveUniversityType(uni.universityType, types) }, userRole));
 });
 
 function applicationPeriodRevision(rows: (typeof universityApplicationPeriodsTable.$inferSelect)[]): string {
@@ -808,6 +819,8 @@ router.patch("/universities/:id", requireAuth, requireRole(...MANAGER_ROLES), as
   try {
     const preparedLogo = await resolveUniversityLogoUpload(req.user!.id, updates.logoUrl);
     uni = await db.transaction(async (tx) => {
+      const types = await loadUniversityTypeCatalog(tx);
+      if (updates.universityType !== undefined) updates.universityType = universityTypeForWrite(updates.universityType, types);
       if (preparedLogo && !await consumeFinalizedUploadGrantInDrizzle(tx, {
         objectPath: preparedLogo.objectPath,
         uploadedBy: req.user!.id,
@@ -815,10 +828,12 @@ router.patch("/universities/:id", requireAuth, requireRole(...MANAGER_ROLES), as
         contentType: preparedLogo.contentType,
       })) throw new Error("UNIVERSITY_LOGO_UPLOAD_GRANT_NOT_FINALIZED");
       const [saved] = await tx.update(universitiesTable).set(updates).where(eq(universitiesTable.id, id)).returning();
+      if (!saved) return undefined;
       await writeAuditInTransaction(tx,req.user!.id,"update_university","university",saved.id,{ changedFields: Object.keys(updates).sort() },req.ip);
-      return saved;
+      return { ...saved, universityType: resolveUniversityType(saved.universityType, types) };
     });
   } catch (error) {
+    if (error instanceof UniversityTypeSelectionError) { res.status(400).json({ error: error.message, code: error.code }); return; }
     if (sendUniversityLogoError(res, error)) return;
     console.error("Update university error:", error);
     res.status(500).json({ error: "Failed to update university" });

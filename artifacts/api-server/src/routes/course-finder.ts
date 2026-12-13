@@ -13,7 +13,8 @@ import { readPublicCatalogPrices } from "../lib/publicCatalogPriceReadModel";
 import { programWithCurrentPublicFees, projectPublicTuition } from "../lib/publicCatalogTuition";
 import { getPublicCatalogCacheGeneration, invalidatePublicCatalogRenderCache } from "../lib/publicCatalogRenderReadModel";
 import { db, programsTable, programTranslationsTable, universitiesTable, countriesTable, wishlistsTable, applicationsTable, commissionsTable, serviceFeesTable, studentsTable, pipelineStagesTable, settingsTable, documentsTable, auditLogsTable, catalogOptionsTable, applicationCreationRequestsTable, agentsTable } from "@workspace/db";
-import { eq, ne, ilike, sql, and, inArray, isNull, desc, or } from "drizzle-orm";
+import { eq, ne, ilike, sql, and, inArray, isNull, desc, or, type SQL } from "drizzle-orm";
+import { loadUniversityTypeCatalog, resolveUniversityType, universityTypeFilter } from "../lib/universityTypeCatalog";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { STAFF_ROLES, AGENT_ROLES, ADMIN_ROLES, isAgentRole } from "../lib/roles";
 import { usersTable } from "@workspace/db";
@@ -241,11 +242,6 @@ router.get("/course-finder", async (req, res): Promise<void> => {
     if (vals.length === 1) conditions.push(eq(universitiesTable.city, vals[0]));
     else if (vals.length > 1) conditions.push(inArray(universitiesTable.city, vals));
   }
-  if (universityType) {
-    const vals = universityType.split(",").map(s => s.trim()).filter(Boolean);
-    if (vals.length === 1) conditions.push(eq(universitiesTable.universityType, vals[0]));
-    else if (vals.length > 1) conditions.push(inArray(universitiesTable.universityType, vals));
-  }
   if (universityId) {
     const vals = universityId.split(",").map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n));
     if (vals.length === 1) conditions.push(eq(programsTable.universityId, vals[0]));
@@ -289,7 +285,6 @@ router.get("/course-finder", async (req, res): Promise<void> => {
     );
   }
 
-  const where = and(...conditions);
   const effectiveFee = sql`COALESCE(${programsTable.discountedFee}, ${programsTable.tuitionFee})`;
   const orderBy = sort === "price_asc"
     ? [sql`${effectiveFee} ASC NULLS LAST`, universitiesTable.name, programsTable.name]
@@ -357,6 +352,9 @@ router.get("/course-finder", async (req, res): Promise<void> => {
     key: cacheKey,
     enabled: true,
     execute: async (): Promise<CourseFinderListPayload> => {
+      const types = await loadUniversityTypeCatalog();
+      const typeCondition = universityType ? await universityTypeFilter(universityType.split(","), types) : undefined;
+      const where = and(...conditions, typeCondition);
       const countQuery = db
         .select({ count: sql<number>`count(*)` })
         .from(programsTable)
@@ -435,6 +433,7 @@ router.get("/course-finder", async (req, res): Promise<void> => {
       const sanitizedRows = rows.map(({ universityHasLogo, ...row }) => {
         const sanitized = sanitizeCourseFinderProgram({
           ...(publicDetailRequest || !req.user || req.user.role === "student" ? programWithCurrentPublicFees(row) : row),
+          universityType: resolveUniversityType(row.universityType, types),
           contentLocale,
           fallbackUsed: contentLocale !== "en" && row.translatedLocale !== contentLocale,
           translatedLocale: undefined,
@@ -498,7 +497,13 @@ export function buildProgramFacetConditions(
   excludeKey?:
     | "country" | "city" | "universityType" | "universityId"
     | "level" | "language" | "field" | "fee" | "search",
-  opts?: { fuzzyField?: boolean; publicPolicy?: PublicCatalogPolicy | null; detailScope?: Awaited<ReturnType<typeof detailReadScope>>; nationalityCondition?: import("drizzle-orm").SQL },
+  opts?: {
+    fuzzyField?: boolean;
+    publicPolicy?: PublicCatalogPolicy | null;
+    detailScope?: Awaited<ReturnType<typeof detailReadScope>>;
+    nationalityCondition?: SQL;
+    universityTypeCondition?: SQL;
+  },
 ) {
   const conditions = [eq(programsTable.isActive, true)];
   addPublicCatalogConditions(conditions, opts?.publicPolicy ?? null);
@@ -520,9 +525,13 @@ export function buildProgramFacetConditions(
     else if (vals.length > 1) conditions.push(or(...vals.map(v => ilike(universitiesTable.city, v)))!);
   }
   if (excludeKey !== "universityType" && params.universityType) {
-    const vals = params.universityType.split(",").map(s => s.trim()).filter(Boolean);
-    if (vals.length === 1) conditions.push(ilike(universitiesTable.universityType, vals[0]));
-    else if (vals.length > 1) conditions.push(or(...vals.map(v => ilike(universitiesTable.universityType, v)))!);
+    if (opts?.universityTypeCondition) {
+      conditions.push(opts.universityTypeCondition);
+    } else {
+      const vals = params.universityType.split(",").map(s => s.trim()).filter(Boolean);
+      if (vals.length === 1) conditions.push(ilike(universitiesTable.universityType, vals[0]));
+      else if (vals.length > 1) conditions.push(or(...vals.map(v => ilike(universitiesTable.universityType, v)))!);
+    }
   }
   if (excludeKey !== "universityId" && params.universityId) {
     const vals = params.universityId.split(",").map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n));
@@ -607,7 +616,11 @@ router.get("/course-finder/filters", async (req, res): Promise<void> => {
       enabled: true,
       execute: async (): Promise<CourseFinderFilterPayload> => {
         const join = eq(programsTable.universityId, universitiesTable.id);
-        const policyOpts = { publicPolicy, detailScope, nationalityCondition: nationalityScope?.condition };
+        const types = await loadUniversityTypeCatalog();
+        const policyOpts = {
+          publicPolicy, detailScope, nationalityCondition: nationalityScope?.condition,
+          universityTypeCondition: params.universityType ? await universityTypeFilter(params.universityType.split(","), types) : undefined,
+        };
         const wCountry = buildProgramFacetConditions(params, "country", policyOpts);
         const wCity = buildProgramFacetConditions(params, "city", policyOpts);
         const wType = buildProgramFacetConditions(params, "universityType", policyOpts);
@@ -648,6 +661,7 @@ router.get("/course-finder/filters", async (req, res): Promise<void> => {
             .where(and(wFee, sql`COALESCE(${programsTable.discountedFee}, ${programsTable.tuitionFee}) IS NOT NULL`)),
         ]);
 
+        const presentTypes = new Set(universityTypes.map(row => resolveUniversityType(row.type, types)));
         const payload: CourseFinderFilterPayload = {
           countries: countries
             .map(r => r.country)
@@ -655,9 +669,7 @@ router.get("/course-finder/filters", async (req, res): Promise<void> => {
           cities: cities
             .map(r => r.city)
             .filter((value): value is string => Boolean(value)),
-          universityTypes: universityTypes
-            .map(r => r.type)
-            .filter((value): value is string => Boolean(value)),
+          universityTypes: types.values.filter(type => presentTypes.has(type)),
           universities: universities.map(r => ({ id: r.id, name: r.name })),
           degrees: canonicalCourseFinderStudyLevels(
             degrees

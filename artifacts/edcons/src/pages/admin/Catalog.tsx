@@ -101,20 +101,28 @@ function findCatalogCountry(countries: Country[], value?: string | null) {
   ));
 }
 
+class CatalogRequestError extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message);
+  }
+}
+
 async function api(url: string, opts?: RequestInit) {
   const r = await apiFetch(url, opts);
   if (!r.ok) {
     let detail = "";
+    let code: string | undefined;
     try {
       const text = await r.text();
       try {
         const parsed = JSON.parse(text);
         detail = parsed?.error || parsed?.message || text;
+        if (typeof parsed?.code === "string") code = parsed.code;
       } catch {
         detail = text;
       }
     } catch { /* ignore */ }
-    throw new Error(detail ? `HTTP ${r.status}: ${detail}` : `HTTP ${r.status}`);
+    throw new CatalogRequestError(detail ? `HTTP ${r.status}: ${detail}` : `HTTP ${r.status}`, code);
   }
   if (r.status === 204) return undefined;
   return r.json();
@@ -1561,6 +1569,12 @@ function CitiesTab() {
 /* ═══════════════════════════════════════════════════════════
    UNIVERSITIES TAB
 ══════════════════════════════════════════════════════════ */
+function invalidateUniversityCatalog(queryClient: ReturnType<typeof useQueryClient>) {
+  for (const key of ["universities", "course-finder", "course-finder-filters"]) {
+    void queryClient.invalidateQueries({ queryKey: [key] });
+  }
+}
+
 function UniversitiesTab() {
   const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
@@ -1605,7 +1619,7 @@ function UniversitiesTab() {
   const dfQs = useDebounce(fQs);
 
   const { data: catOptsResp } = useQuery({ queryKey: ["catalog-options"], queryFn: () => api("/api/catalog-options") });
-  const uniTypeOpts = ((catOptsResp as any)?.grouped?.university_type || []).filter((o: any) => o.isActive).map((o: any) => o.value);
+  const uniTypeOpts: string[] = ((catOptsResp as any)?.grouped?.university_type || []).filter((o: any) => o.isActive).map((o: any) => o.value);
 
   const listParams = appendCatalogFilters(new URLSearchParams(), advanced);
   if (!listParams.has("duplicates")) listParams.set("duplicates", catalogEntry("universities").sourceId ? "all" : "primary");
@@ -1758,10 +1772,13 @@ function UniversitiesTab() {
 
   const save = useMutation({
     mutationFn: async (f: Partial<University>) => {
-      const { applicationPeriods = [], applicationPeriodsRevision, ...universityPayload } = f;
+      const { applicationPeriods = [], applicationPeriodsRevision, universityType, ...universityPayload } = f;
+      // A legacy value without a catalogue match reads as blank. Preserve the
+      // stored value when staff edit the rest of the university record.
+      const payload = JSON.stringify({ ...universityPayload, universityType: universityType ?? undefined });
       const university = f.id
-        ? await api(`/api/universities/${f.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(universityPayload) })
-        : await api("/api/universities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(universityPayload) });
+        ? await api(`/api/universities/${f.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: payload })
+        : await api("/api/universities", { method: "POST", headers: { "Content-Type": "application/json" }, body: payload });
       await api(`/api/universities/${university.id}/application-periods`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -1770,11 +1787,17 @@ function UniversitiesTab() {
       return university;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["universities"] });
+      invalidateUniversityCatalog(qc);
       setForm(null);
       toast({ title: t("common.saved"), description: t("catalogPage.universitySaved") });
     },
-    onError: (e: any) => toast({ title: t("catalogPage.saveFailed"), description: String(e?.message || e), variant: "destructive" }),
+    onError: (error: unknown) => toast({
+      title: t("catalogPage.saveFailed"),
+      description: error instanceof CatalogRequestError && error.code === "INVALID_UNIVERSITY_TYPE"
+        ? t("catalogPage.selectType")
+        : error instanceof Error ? error.message : String(error),
+      variant: "destructive",
+    }),
   });
 
   const del = useMutation({
@@ -1786,8 +1809,11 @@ function UniversitiesTab() {
     rows: Record<string, string>[],
     onProgress: (progress: BulkImportProgress) => void,
   ) => {
-    const res = await importRowsInChunks("/api/universities/bulk", rows, onProgress);
-    qc.invalidateQueries({ queryKey: ["universities"] });
+    const res = await importRowsInChunks("/api/universities/bulk", rows, onProgress).catch(error => {
+      if (error instanceof CatalogRequestError && error.code === "INVALID_UNIVERSITY_TYPE") throw new Error(t("catalogPage.selectType"));
+      throw error;
+    });
+    invalidateUniversityCatalog(qc);
     return res;
   };
 
@@ -1938,7 +1964,7 @@ function UniversitiesTab() {
               <ColumnHeader asTh label={t("catalogPage.type")}
                 sort={{ sortKey: "type", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
                 filter={{ type: "select", value: fType || "all", onChange: v => { setFType(v === "all" ? "" : v); setPage(1); setSelected(new Set()); },
-                  options: uniTypeOpts.map((ut: string) => ({ value: ut, label: ut.charAt(0).toUpperCase() + ut.slice(1) })), allLabel: t("catalogPage.allTypes"), label: t("catalogPage.type") }} />
+                   options: uniTypeOpts.map(ut => ({ value: ut, label: ut })), allLabel: t("catalogPage.allTypes"), label: t("catalogPage.type") }} />
               <ColumnHeader asTh label={t("catalogPage.qs")}
                 sort={{ sortKey: "qs", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
                 filter={{ type: "text", value: fQs, onChange: v => { setFQs(v.replace(/[^\d]/g, "")); setPage(1); setSelected(new Set()); }, placeholder: t("catalogPage.exactQsRank"), label: t("catalogPage.qsRanking") }} />
@@ -1972,15 +1998,7 @@ function UniversitiesTab() {
                 </td>
                 <td className="px-4 py-2.5 text-muted-foreground">{u.country ?? "—"}</td>
                 <td className="px-4 py-2.5 text-muted-foreground">{u.city ?? "—"}</td>
-                <td className="px-4 py-2.5 text-muted-foreground text-xs">
-                  {(() => {
-                    const ut = (u.universityType ?? "").toLowerCase();
-                    if (ut === "public" || ut === "state") return t("catalogPage.uniTypePublic");
-                    if (ut === "private") return t("catalogPage.uniTypePrivate");
-                    if (ut === "foundation") return t("catalogPage.uniTypeFoundation");
-                    return u.universityType ?? "—";
-                  })()}
-                </td>
+                <td className="px-4 py-2.5 text-muted-foreground text-xs">{u.universityType ?? "—"}</td>
                 <td className="px-4 py-2.5 text-muted-foreground">{u.qsRanking ?? "—"}</td>
                 <td className="px-4 py-2.5">
                   <div className="flex flex-col gap-0.5">
@@ -2101,11 +2119,11 @@ function UniversitiesTab() {
                   )}
                 </div>
                 <div>
-                  <Label>{t("catalogPage.universityType")}</Label>
-                  <Select value={form?.universityType ?? ""} onValueChange={v => setF({ universityType: v || null })}>
-                    <SelectTrigger className="mt-1"><SelectValue placeholder={t("catalogPage.selectType")} /></SelectTrigger>
+                  <Label htmlFor="catalog-university-type">{t("catalogPage.universityType")}</Label>
+                  <Select value={form?.universityType ?? ""} onValueChange={value => setF({ universityType: value })}>
+                    <SelectTrigger id="catalog-university-type" className="mt-1"><SelectValue placeholder={t("catalogPage.selectType")} /></SelectTrigger>
                     <SelectContent>
-                      {uniTypeOpts.map((t: string) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+                      {uniTypeOpts.map(type => <SelectItem key={type} value={type}>{type}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>
@@ -3842,6 +3860,7 @@ function OptionsTab() {
       setAddMode(false);
       qc.invalidateQueries({ queryKey: ["catalog-options"] });
       qc.invalidateQueries({ queryKey: ["catalog-options", "degree"] });
+      if (activeCategory === "university_type") invalidateUniversityCatalog(qc);
       toast({ title: t("catalogPage.added"), description: t("catalogPage.addedDesc", { value: trimmed, category: catLabel }) });
     } catch (err: any) {
       toast({ title: t("catalogPage.addFailed"), description: err?.message || t("catalogPage.tryAgain"), variant: "destructive" });
@@ -3857,6 +3876,7 @@ function OptionsTab() {
         body: JSON.stringify(updates),
       });
       qc.invalidateQueries({ queryKey: ["catalog-options"] });
+      if (item.category === "university_type") invalidateUniversityCatalog(qc);
       setEditItem(null);
       toast({ title: t("common.saved"), description: t("catalogPage.optionUpdated", { category: catLabel }) });
     } catch (err: any) {
@@ -3885,6 +3905,7 @@ function OptionsTab() {
         throw new Error(text || `HTTP ${r.status}`);
       }
       qc.invalidateQueries({ queryKey: ["catalog-options"] });
+      if (item.category === "university_type") invalidateUniversityCatalog(qc);
       qc.invalidateQueries({ queryKey: ["catalog-orphans"] });
       qc.invalidateQueries({ queryKey: ["document-type-catalog"] });
       setConfirmDelete(null);

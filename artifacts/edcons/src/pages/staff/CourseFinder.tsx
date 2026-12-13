@@ -1822,7 +1822,7 @@ export function UniversityInfoDialog({ program: p, onClose }: {
                     {p.universityStatus === "open" ? translateUi(uiLanguage, "Open for Applications") : translateUi(uiLanguage, "Closed")}
                   </Badge>
                 )}
-                {p.universityType && <Badge variant="secondary" className="text-[11px] h-5 px-2 capitalize">{p.universityType}</Badge>}
+                {p.universityType && <Badge variant="secondary" className="text-[11px] h-5 px-2">{p.universityType}</Badge>}
                 {(p.universityCountry || p.universityCity) && (
                   <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
                     <MapPin className="w-3 h-3" />
