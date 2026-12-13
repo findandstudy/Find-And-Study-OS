@@ -29,7 +29,7 @@ const chain = (read: () => Row[]) => {
 mock.method(db, "select", () => ({ from: (table: unknown) => chain(() => {
   if (table === schema.notificationRulesTable) return rules;
   if (table === schema.sessionsTable) return [{
-    sid: "synthetic-human-session",
+    sid: "synthetic-human-session", userId: 7,
     sess: { user: { id: 7, role: "super_admin", isActive: true }, issued_at: Date.now() },
     expire: new Date(Date.now() + 60_000),
   }];

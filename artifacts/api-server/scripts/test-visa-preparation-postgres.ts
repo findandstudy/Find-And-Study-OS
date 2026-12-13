@@ -115,10 +115,18 @@ test("visa configuration with real HTTP sessions, scoped PostgreSQL and syntheti
   });
   await once(server, "listening");
   const origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+  const issuedAt = Date.now();
+  await pool.query(`INSERT INTO users(id, role, email, is_active, email_verified) VALUES
+    (980001, 'admin', 'test-980001@example.invalid', true, true),
+    (980002, 'super_admin', 'test-980002@example.invalid', true, true),
+    (980003, 'manager', 'test-980003@example.invalid', true, true),
+    (980004, 'agent', 'test-980004@example.invalid', true, true)
+    ON CONFLICT (id) DO NOTHING`);
   const session = (id: number, role: string, originalSid?: string) =>
     createSession({
       access_token: "TEST-disabled",
       originalSid,
+      issued_at: issuedAt,
       user: {
         id,
         role,
@@ -131,7 +139,7 @@ test("visa configuration with real HTTP sessions, scoped PostgreSQL and syntheti
         isActive: true,
         emailVerified: true,
       },
-    });
+    }, originalSid ? undefined : id);
   const owner = await session(980001, "admin");
   const reviewer = await session(980002, "super_admin");
   const manager = await session(980003, "manager");

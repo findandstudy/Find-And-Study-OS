@@ -634,7 +634,7 @@ try {
     },
     actor.id,
   );
-  const outsiderSid = await createSession(
+  const startStaffSession = () => createSession(
     {
       access_token: "synthetic",
       user: {
@@ -649,6 +649,7 @@ try {
     },
     outsider.id,
   );
+  const outsiderSid = await startStaffSession();
   const post = async (cookie?: string, csrf = true) => {
     const res = await originalFetch(
       origin + `/api/work-pipelines/${board}/email-campaigns`,
@@ -685,6 +686,8 @@ try {
     await pool.query("UPDATE users SET role='staff' WHERE id=$1", [
       outsider.id,
     ]);
+    check("restoring the role does not revive the revoked session", await post(outsiderSid), 401);
+    const restoredSid = await startStaffSession();
     const adminSid = await createSession({
       access_token: "synthetic", user: { ...superAdmin, isActive: true, language: "en", email: "synthetic3@findandstudy.com" },
     }, superAdmin.id);
@@ -708,14 +711,14 @@ try {
       headers: { cookie: `sid=${cookie}` },
     });
     check("pipeline member sees the same catalogue", await (await workChannels(sid)).json(), { channels: expectedChannels });
-    check("pipeline catalogue is denied to a non-member", (await workChannels(outsiderSid)).status, 404);
+    check("pipeline catalogue is denied to a non-member", (await workChannels(restoredSid)).status, 404);
     const optionsResponse = await request("/email/options/agent", adminSid);
     check("manager email options endpoint works", optionsResponse.status, 200);
     check("email options return the verified account", (await optionsResponse.json()).accounts.some((account: { id: number }) => account.id === sender), true);
     check("staff agent email options are denied", (await request("/email/options/agent", sid)).status, 403);
     check("CRM email HTTP replay accepted", (await request("/email", sid, crmInput)).status, 201);
     check("CRM email HTTP denies out-of-scope audiences",
-      (await request("/email", outsiderSid, { ...crmInput, requestId: randomUUID() })).status, 404);
+      (await request("/email", restoredSid, { ...crmInput, requestId: randomUUID() })).status, 404);
 
     const providerAccount = `synthetic-${randomUUID()}`;
     waSender = (await sql(

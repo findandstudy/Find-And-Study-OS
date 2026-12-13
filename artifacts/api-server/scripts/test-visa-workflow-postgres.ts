@@ -62,6 +62,14 @@ test("separate disposable PostgreSQL and HTTP workflow with synthetic principals
     server.closeAllConnections();
   });
   let origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+  const issuedAt = Date.now();
+  await pool.query(`INSERT INTO users(id, role, email, is_active, email_verified) VALUES
+    (980001, 'admin', 'test-980001@example.invalid', true, true),
+    (980002, 'super_admin', 'test-980002@example.invalid', true, true),
+    (980101, 'student', 'test-980101@example.invalid', true, true),
+    (980102, 'student', 'test-980102@example.invalid', true, true),
+    (980201, 'agent', 'test-980201@example.invalid', true, true)
+    ON CONFLICT (id) DO NOTHING`);
   const session = (
     id: number,
     role: string,
@@ -71,6 +79,7 @@ test("separate disposable PostgreSQL and HTTP workflow with synthetic principals
     createSession({
       access_token: "TEST-disabled",
       originalSid,
+      issued_at: issuedAt,
       user: {
         id,
         role,
@@ -83,13 +92,14 @@ test("separate disposable PostgreSQL and HTTP workflow with synthetic principals
         isActive: true,
         emailVerified: true,
       },
-    });
+    }, originalSid ? undefined : id);
   const owner = await session(980001, "admin");
   const student = await session(980101, "student");
   const stranger = await session(980102, "student");
   const agent = await session(980201, "agent");
   const real = await session(980101, "student", "not-test@example.com");
-  const impersonated = await session(980001, "admin", undefined, owner);
+  const reviewer = await session(980002, "super_admin");
+  const impersonated = await session(980001, "admin", undefined, reviewer);
   const csrf = "986f5e9df20e69fcf350193d5c55b40d";
   async function req(
     status: number,

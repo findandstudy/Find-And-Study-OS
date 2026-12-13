@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { randomBytes } from "node:crypto";
 import express from "express";
 import cookieParser from "cookie-parser";
 import { once } from "node:events";
@@ -27,10 +28,10 @@ test("email library real HTTP/session/SQL contract on disposable PostgreSQL with
   const issued = Date.now();
   const users = (await pool.query("INSERT INTO users(first_name,last_name,role,email,email_verified) VALUES('Synthetic','Maker','admin',$1,true),('Synthetic','Checker','super_admin',$2,true),('Synthetic','Manager','manager',$3,true) RETURNING *",
     [`${key}_maker@example.test`, `${key}_checker@example.test`, `${key}_manager@example.test`])).rows;
-  const sids = users.map((user, i) => `${key}_session_${i}`);
+  const sids = users.map(() => randomBytes(32).toString("hex"));
   for (let i = 0; i < users.length; i++) await pool.query("INSERT INTO sessions(sid,sess,expire,user_id) VALUES($1,$2,now()+interval '1 hour',$3)",
     [sids[i], { user: { id: users[i].id, role: users[i].role }, access_token: "synthetic", issued_at: issued }, users[i].id]);
-  const impersonated = `${key}_impersonated`;
+  const impersonated = randomBytes(32).toString("hex");
   await pool.query("INSERT INTO sessions(sid,sess,expire) VALUES($1,$2,now()+interval '1 hour')", [impersonated,
     { user: { id: users[0].id, role: "admin" }, access_token: "synthetic", issued_at: issued, originalSid: sids[1] }]);
   const token = `fas_live_${key}_synthetic_only`;
@@ -49,6 +50,7 @@ test("email library real HTTP/session/SQL contract on disposable PostgreSQL with
       headers: { "Content-Type": "application/json", ...(auth === "token" ? { authorization: `Bearer ${token}` } : auth ? { cookie: `sid=${auth}` } : {}) }, body: JSON.stringify(body) });
     return { status: response.status, data: await response.json() as any };
   };
+  let ruleRevision: string;
   let templateId = 0, versionId = 0, senderId = 0, ruleId = 0, preservedRuleId = 0;
   const fields = { name: key, category: "applications", language: "en", subject: "Hello {{firstName}}", content: '<p>{{programName}}</p><script>evil()</script>' };
   try {
@@ -135,10 +137,13 @@ test("email library real HTTP/session/SQL contract on disposable PostgreSQL with
       const result = await apiRequest("/notification-rules", "POST", { event, name: key, channels: ["email"], template: binding });
       assert.equal(result.status, 201); ruleId = result.data.id;
       assert.equal(result.data.template.emailSenderRevision, 2, "client revision is never trusted");
-      const updated = await apiRequest(`/notification-rules/${ruleId}`, "PATCH", { template: binding, isActive: false });
+      const updated = await apiRequest(`/notification-rules/${ruleId}`, "PATCH", { template: binding, isActive: false, expectedUpdatedAt: result.data.updatedAt });
       assert.equal(updated.status, 200); assert.equal(updated.data.isActive, false);
+      ruleRevision = updated.data.updatedAt;
+      const stale = await apiRequest(`/notification-rules/${ruleId}`, "PATCH", { expectedUpdatedAt: result.data.updatedAt, isActive: true });
+      assert.equal(stale.status, 409); assert.equal(stale.data.code, "NOTIFICATION_RULE_VERSION_CONFLICT");
       assert.equal((await bindNotificationEmailTemplate(binding, event)).emailSenderRevision, 2);
-      const missing = await apiRequest(`/notification-rules/${ruleId}`, "PATCH", { template: { ...binding, emailSenderAccountId: 2147483647 } });
+      const missing = await apiRequest(`/notification-rules/${ruleId}`, "PATCH", { expectedUpdatedAt: ruleRevision, template: { ...binding, emailSenderAccountId: 2147483647 } });
       assert.equal(missing.status, 400); assert.equal(missing.data.error, "EMAIL_APPROVED_TEMPLATE_AND_VERIFIED_SENDER_REQUIRED");
     });
     await t.test("unknown producer and incompatible variables cannot become rule bindings", async () => {
@@ -146,7 +151,7 @@ test("email library real HTTP/session/SQL contract on disposable PostgreSQL with
       assert.equal(unknown.status, 400); assert.equal(unknown.data.error, "NOTIFICATION_EVENT_NOT_REGISTERED");
       await assert.rejects(bindNotificationEmailTemplate({ emailTemplateVersionId: versionId, emailSenderAccountId: senderId }, "message.new"), /EMAIL_VARIABLES_UNAVAILABLE_FOR_EVENT/);
       const bad = await request("/templates", "POST", { ...fields, name: `${key}_unapproved` });
-      const binding = await apiRequest(`/notification-rules/${ruleId}`, "PATCH", { template: { emailTemplateVersionId: bad.data.version.id, emailSenderAccountId: senderId } });
+      const binding = await apiRequest(`/notification-rules/${ruleId}`, "PATCH", { expectedUpdatedAt: ruleRevision, template: { emailTemplateVersionId: bad.data.version.id, emailSenderAccountId: senderId } });
       assert.equal(binding.status, 400); assert.equal(binding.data.error, "EMAIL_APPROVED_TEMPLATE_AND_VERIFIED_SENDER_REQUIRED");
     });
     await t.test("manager, API token and impersonation cannot mutate rules even channels-only", async () => {

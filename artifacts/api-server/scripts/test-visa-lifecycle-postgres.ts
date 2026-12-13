@@ -41,6 +41,7 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
     await writeVisaCatalog(c, scope, 0, f.catalog);
     await writeVisaWorkflow(c, scope, 0, f.state, 1, "rules");
     await c.query(`INSERT INTO users(id,role,email,is_active,email_verified) VALUES
+      (1,'admin','test-1@example.invalid',true,true),(9,'manager','test-9@example.invalid',true,true),
       (42,'student','test-student@example.invalid',true,true),(43,'student','test-stranger@example.invalid',true,true)`);
     await c.query(
       `INSERT INTO students(id,user_id,agent_id,first_name,last_name,email,deleted_at) VALUES(11,42,null,'TEST','Student','test-student@example.invalid',null)`,
@@ -92,7 +93,7 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
         isActive: true,
         emailVerified: true,
       },
-    });
+    }, id);
   }
   const admin = await login(1, "admin"),
     student = await login(42, "student"),
