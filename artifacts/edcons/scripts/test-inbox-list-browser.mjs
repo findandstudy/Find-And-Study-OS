@@ -269,6 +269,8 @@ try {
   let savedApplication = null;
   let failedSync = false;
   const calls = { replies: [], extracts: [], apps: [], documentSaves: [], generalMessages: [], providerBlocks: [], localBlocks: [] };
+  const localBlocksById = new Map();
+  const nativeDialogs = [];
   const testAccount = { id: 28, channel: "whatsapp", provider: "zernio", displayName: "Synthetic receiving line", isActive: true };
   const ordinaryConversation = { ...row(9, "Ordinary test conversation"), channel: "whatsapp", channelAccountId: testAccount.id, channelAccount: testAccount };
   const unreadConversation = {
@@ -284,6 +286,10 @@ try {
   await sandboxPage.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: sandboxOrigin });
   sandboxPage.on("pageerror", error => pageErrors.push(error.message));
   sandboxPage.on("console", message => { if (message.type() === "error") pageErrors.push(message.text()); });
+  sandboxPage.on("dialog", async dialog => {
+    nativeDialogs.push(dialog.type());
+    await dialog.dismiss();
+  });
   sandboxPage.setDefaultTimeout(12_000);
   await sandboxPage.clock.install();
   await sandboxPage.addInitScript(() => {
@@ -339,8 +345,11 @@ try {
       const matching = !search || messages.some(message => message.content.includes(search));
       json = rows([ordinaryConversation, unreadConversation, ...(synced && matching ? [conversation()] : [])]);
     } else if (pathname === "/api/inbox/conversations/9") {
-      json = { conversation: ordinaryConversation, externalContact: { id: 308, displayName: "Synthetic Contact", isBlocked: false },
+      json = { conversation: ordinaryConversation, externalContact: { id: 308, displayName: "Synthetic Contact", isBlocked: localBlocksById.get(9) ?? false },
         withinWindow: true, messages: [], providerBlock };
+    } else if (pathname === "/api/inbox/conversations/78") {
+      json = { conversation: unreadConversation, externalContact: { id: 309, displayName: "Synthetic Web Contact", isBlocked: localBlocksById.get(78) ?? false },
+        withinWindow: true, messages: [] };
     } else if (pathname === "/api/inbox/conversations/9/staff-assist") {
       json = {
         draft: false, review: false, snooze: { until: null, lastInboundId: 1 }, source: null, identity: null,
@@ -353,7 +362,11 @@ try {
       providerBlock = { blocked: payload.blocked, confirmedAt: new Date().toISOString() };
       json = { confirmed: true, confirmation: providerBlock };
     } else if (pathname.endsWith("/block") && request.method() === "PATCH") {
-      calls.localBlocks.push(pathname);
+      const id = Number(pathname.split("/").at(-2));
+      const payload = request.postDataJSON();
+      calls.localBlocks.push({ id, ...payload });
+      localBlocksById.set(id, payload.blocked);
+      json = { data: { isBlocked: payload.blocked } };
     } else if (pathname === thread) {
       json = {
         conversation: conversation(),
@@ -519,11 +532,29 @@ try {
   await assign.click();
   await sandboxPage.getByTestId("input-assign-staff-search").waitFor();
   await sandboxPage.keyboard.press("Escape");
-  sandboxPage.once("dialog", (dialog) => dialog.accept());
+  const blockDialog = sandboxPage.getByRole("alertdialog");
+  const confirmBlock = blockDialog.getByRole("button", { name: "Block", exact: true });
+  const confirmUnblock = blockDialog.getByRole("button", { name: "Unblock", exact: true });
   await blockOnWhatsApp.click();
+  await blockDialog.getByRole("heading", { name: "Block on WhatsApp", exact: true }).waitFor();
+  await blockDialog.getByText("Synthetic receiving line", { exact: true }).waitFor();
+  await blockDialog.getByText("Synthetic Contact", { exact: true }).waitFor();
+  await sandboxPage.waitForFunction(() => document.activeElement?.textContent.trim() === "Cancel");
+  await sandboxPage.setViewportSize({ width: 375, height: 720 });
+  const mobileDialogBounds = await blockDialog.boundingBox();
+  assert.ok(mobileDialogBounds && mobileDialogBounds.x > 0 && mobileDialogBounds.x + mobileDialogBounds.width < 375);
+  await sandboxPage.setViewportSize({ width: 1440, height: 900 });
+  await sandboxPage.keyboard.press("Escape");
+  await blockDialog.waitFor({ state: "hidden" });
+  assert.deepEqual(calls.providerBlocks, []);
+  await sandboxPage.waitForFunction(() => document.activeElement?.matches('[data-testid="button-toggle-whatsapp-block"]'));
+  await blockOnWhatsApp.click();
+  await confirmBlock.click();
   await unblockOnWhatsApp.waitFor({ state: "visible" });
-  sandboxPage.once("dialog", (dialog) => dialog.accept());
   await unblockOnWhatsApp.click();
+  await blockDialog.getByRole("heading", { name: "Unblock on WhatsApp", exact: true }).waitFor();
+  assert.match(await blockDialog.innerText(), /removal of the block/);
+  await confirmUnblock.click();
   await blockOnWhatsApp.waitFor({ state: "visible" });
   assert.deepEqual(calls.providerBlocks, [
     { blocked: true, confirm: "PROVIDER_BLOCK_CHANGE" },
@@ -646,8 +677,43 @@ try {
   await sandboxPage.clock.runFor(30_500);
   await sandboxRow.getByText("Reply after a temporary read error", { exact: true }).waitFor();
   assert.equal(await reply.getByRole("alert").count(), 0);
+  await unreadRow.click();
+  const localToggle = sandboxPage.getByTestId("button-toggle-contact-block");
+  await localToggle.click();
+  await blockDialog.getByRole("heading", { name: "Block contact", exact: true }).waitFor();
+  await blockDialog.getByText("Synthetic Web Contact", { exact: true }).waitFor();
+  assert.match(await blockDialog.innerText(), /only in Find & Study/);
+  await confirmBlock.click();
+  await blockDialog.waitFor({ state: "hidden" });
+  await localToggle.click();
+  await blockDialog.getByRole("heading", { name: "Unblock contact", exact: true }).waitFor();
+  await confirmUnblock.click();
+  await blockDialog.waitFor({ state: "hidden" });
+  assert.deepEqual(calls.localBlocks, [{ id: 78, blocked: true }, { id: 78, blocked: false }]);
+
+  await selectOnList.click();
+  await unreadRow.click();
+  await sandboxPage.getByTestId("inbox-conversation-item").filter({ hasText: "Ordinary test conversation" }).click();
+  const bulkBlock = sandboxPage.getByTestId("button-bulk-block");
+  await bulkBlock.click();
+  await sandboxPage.getByRole("menuitem", { name: "Block in this system", exact: true }).click();
+  await blockDialog.getByText("2 selected", { exact: true }).waitFor();
+  await sandboxPage.waitForFunction(() => document.activeElement?.textContent.trim() === "Cancel");
+  await blockDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await blockDialog.waitFor({ state: "hidden" });
+  assert.equal(calls.localBlocks.length, 2);
+  await bulkBlock.click();
+  await sandboxPage.getByRole("menuitem", { name: "Block in this system", exact: true }).click();
+  await confirmBlock.click();
+  await blockDialog.waitFor({ state: "hidden" });
+  assert.deepEqual(calls.localBlocks.slice(2).sort((a, b) => a.id - b.id), [
+    { id: 9, blocked: true },
+    { id: 78, blocked: true },
+  ]);
+  assert.equal(calls.providerBlocks.length, 2);
+  assert.deepEqual(nativeDialogs, []);
   await sandboxPage.close();
-  console.log("Inbox resizing and compact rows, draft dismissal, sandbox documents, application creation and card copying passed.");
+  console.log("Inbox resizing, block confirmation, draft dismissal, sandbox documents, application creation and card copying passed.");
 } catch (error) {
   await sandboxPage?.getByRole("button", { name: "Technical details" }).click({ timeout: 800 }).catch(() => {});
   await page?.getByRole("button", { name: "Technical details" }).click({ timeout: 800 }).catch(() => {});

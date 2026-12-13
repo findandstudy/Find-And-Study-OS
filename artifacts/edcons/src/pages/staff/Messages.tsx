@@ -43,6 +43,10 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
@@ -482,6 +486,13 @@ function readPinnedInboxTab(): InboxTabKey | null {
   }
 }
 
+type InboxBlockScope = "local" | "whatsapp";
+
+type InboxBlockConfirmation = { scope: InboxBlockScope; blocked: boolean } & (
+  | { target: "contact"; conversationId: number; contactId: number; name: string; account?: { id: number; name: string } }
+  | { target: "selection"; ids: number[]; filterKey: string | null }
+);
+
 function InboxTab() {
   const { lang: uiLanguage } = useUiLanguage();
   const { t, isRTL } = useI18n();
@@ -595,6 +606,9 @@ function InboxTab() {
   useEffect(() => () => replyReviewRequest.current?.abort(), [selectedId]);
   const [sending, setSending] = useState(false);
   const [blockingContact, setBlockingContact] = useState(false);
+  const [blockConfirmation, setBlockConfirmation] = useState<InboxBlockConfirmation | null>(null);
+  const blockTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const bulkBlockTriggerRef = useRef<HTMLButtonElement>(null);
   const [composeTab, setComposeTab] = useState<ComposeTab>("chat");
   const [noteDraft, setNoteDraft] = useState("");
   const [taskDraft, setTaskDraft] = useState<TaskDraft>({
@@ -1441,20 +1455,21 @@ function InboxTab() {
     }
   }
 
-  async function toggleContactBlock(blocked: boolean) {
-    if (!selectedId || blockingContact) return;
-    if (!window.confirm(blocked ? t("inboxActions.localConfirm", { count: 1 }) : t("messagesPage.confirmUnblockContact"))) return;
+  async function toggleContactBlock(id: number, blocked: boolean) {
     setBlockingContact(true);
     try {
-      await customFetch(`/api/inbox/conversations/${selectedId}/block`, {
+      await customFetch(`/api/inbox/conversations/${id}/block`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ blocked }),
       });
       toast({ title: blocked ? t("messagesPage.contactBlocked") : t("messagesPage.contactUnblocked"), description: t("inboxActions.localScope") });
-      setPendingFiles([]);
-      setReply("");
-      await Promise.all([fetchInbox(), fetchDetail(selectedId)]);
+      await fetchInbox();
+      if (selectedIdRef.current === id) {
+        setPendingFiles([]);
+        setReply("");
+        await fetchDetail(id);
+      }
     } catch (err: any) {
       toast({ title: err?.data?.error || t("messagesPage.contactBlockFailed"), variant: "destructive" });
     } finally {
@@ -1462,11 +1477,7 @@ function InboxTab() {
     }
   }
 
-  async function toggleWhatsAppBlock(blocked: boolean) {
-    if (!selectedId || detail?.conversation.id !== selectedId || !canBlockOnWhatsApp || blockingContact) return;
-    const id = selectedId;
-    const target = [receivingAccount?.displayName, ext?.displayName || ext?.phone].filter(Boolean).join(" · ");
-    if (!window.confirm(t("inboxActions.providerConfirm", { count: 1 }) + "\n\n" + target)) return;
+  async function toggleWhatsAppBlock(id: number, blocked: boolean) {
     setBlockingContact(true);
     try {
       const result = await customFetch<{ confirmed: boolean; confirmation?: NonNullable<InboxConversationDetailResponse["providerBlock"]> }>(
@@ -2254,24 +2265,21 @@ function InboxTab() {
     }
   }
 
-  async function runBulkBlock(mode: "local" | "provider" | "provider-unblock") {
-    const ids = [...selectedIds];
-    const startedFilter = inboxFilterKeyRef.current;
-    if (!ids.length || bulkBusy || ids.length > 100) return;
-    if (!window.confirm(t(mode === "local" ? "inboxActions.localConfirm" : "inboxActions.providerConfirm", { count: ids.length }))) return;
+  async function runBulkBlock({ ids, filterKey, scope, blocked }: Extract<InboxBlockConfirmation, { target: "selection" }>) {
+    const local = scope === "local";
     setBulkBusy(true);
     try {
       const { succeeded, failed } = await runInboxBulkBlock(ids, async id => {
-        const result: any = await customFetch(`/api/inbox/conversations/${id}/${mode === "local" ? "block" : "provider-block"}`, {
+        const result = await customFetch<{ confirmed?: boolean }>(`/api/inbox/conversations/${id}/${local ? "block" : "provider-block"}`, {
           method: "PATCH", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(mode === "local" ? { blocked: true } : { blocked: mode !== "provider-unblock", confirm: "PROVIDER_BLOCK_CHANGE" }),
+          body: JSON.stringify(local ? { blocked } : { blocked, confirm: "PROVIDER_BLOCK_CHANGE" }),
         });
-        if (mode !== "local" && result.confirmed !== true) throw new Error("Unconfirmed");
+        if (!local && result.confirmed !== true) throw new Error("Unconfirmed");
       });
-      toast({ title: t("inboxActions.results", { succeeded, failed: failed.length }), description: failed.length ? t("inboxActions.failureHelp") : t(mode === "local" ? "inboxActions.localScope" : "inboxActions.providerScope"), variant: failed.length ? "destructive" : "default" });
-      if (startedFilter === inboxFilterKeyRef.current) setSelectedIds(new Set(failed));
+      toast({ title: t("inboxActions.results", { succeeded, failed: failed.length }), description: failed.length ? t("inboxActions.failureHelp") : t(local ? "inboxActions.localScope" : "inboxActions.providerScope"), variant: failed.length ? "destructive" : "default" });
+      if (filterKey === inboxFilterKeyRef.current) setSelectedIds(new Set(failed));
       await fetchInbox();
-      if (selectedId) await fetchDetail(selectedId);
+      if (selectedIdRef.current) await fetchDetail(selectedIdRef.current);
     } finally { setBulkBusy(false); }
   }
 
@@ -2306,6 +2314,50 @@ function InboxTab() {
   const providerContactBlocked = conv?.channel === "whatsapp" && detail?.providerBlock?.blocked === true;
   const localContactBlocked = Boolean((ext as { isBlocked?: boolean } | null | undefined)?.isBlocked);
   const contactBlocked = localContactBlocked || providerContactBlocked;
+  const blockBusy = blockingContact || bulkBusy;
+  const blockOnWhatsApp = blockConfirmation?.scope === "whatsapp";
+
+  function requestContactBlock(scope: InboxBlockScope, blocked: boolean, trigger: HTMLButtonElement) {
+    if (blockBusy || !ext || selectedId === null || conv?.id !== selectedId) return;
+    if (scope === "whatsapp" && (!canBlockOnWhatsApp || !receivingAccount)) return;
+    blockTriggerRef.current = trigger;
+    setBlockConfirmation({
+      target: "contact", scope, blocked, conversationId: selectedId, contactId: ext.id,
+      name: ext.displayName || conv.title || ext.phone || t("common.unknown"),
+      account: scope === "whatsapp" && receivingAccount ? { id: receivingAccount.id, name: receivingAccount.displayName } : undefined,
+    });
+  }
+
+  function requestBulkBlock(scope: InboxBlockScope, blocked: boolean) {
+    if (blockBusy || !selectedIds.size || selectedIds.size > 100 || (scope === "whatsapp" && !providerBlockEnabled)) return;
+    blockTriggerRef.current = bulkBlockTriggerRef.current;
+    setBlockConfirmation({ target: "selection", scope, blocked, ids: [...selectedIds], filterKey: inboxFilterKeyRef.current });
+  }
+
+  async function confirmBlock() {
+    const action = blockConfirmation;
+    if (blockBusy || !action) return;
+    try {
+      if (action.target === "selection") {
+        if (action.filterKey !== inboxFilterKeyRef.current || (action.scope === "whatsapp" && !providerBlockEnabled)) {
+          throw new Error("Block selection changed");
+        }
+        await runBulkBlock(action);
+      } else {
+        const sameContact = selectedId === action.conversationId && conv?.id === action.conversationId && ext?.id === action.contactId;
+        if (!sameContact || (action.scope === "whatsapp" && (!canBlockOnWhatsApp || receivingAccount?.id !== action.account?.id))) {
+          throw new Error("Block target changed");
+        }
+        if (action.scope === "whatsapp") await toggleWhatsAppBlock(action.conversationId, action.blocked);
+        else await toggleContactBlock(action.conversationId, action.blocked);
+      }
+    } catch {
+      toast({ title: t("messagesPage.contactBlockFailed"), variant: "destructive" });
+    } finally {
+      setBlockConfirmation(null);
+    }
+  }
+
   composer.current = { selectedId, reply, pendingFiles, replyToMsg, blocked: contactBlocked, windowClosed: metaReplyWindowClosed };
   const linked = ext && (ext.leadId || ext.studentId || ext.agentId);
   // Student wins over lead (converted leads have both leadId and studentId set).
@@ -2561,12 +2613,18 @@ function InboxTab() {
                   </Button>
                 )}
                 <DropdownMenu>
-                  <DropdownMenuTrigger asChild><Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" disabled={!selectedIds.size || selectedIds.size > 100 || bulkBusy} data-testid="button-bulk-block">{t("inboxActions.blockMenu")}</Button></DropdownMenuTrigger>
-                  <DropdownMenuContent>
-                    <DropdownMenuItem disabled={!providerBlockEnabled} onClick={() => void runBulkBlock("provider")}>{t("inboxActions.providerBlock")}</DropdownMenuItem>
-                    <DropdownMenuItem disabled={!providerBlockEnabled} onClick={() => void runBulkBlock("provider-unblock")}>{t("inboxActions.providerUnblock")}</DropdownMenuItem>
+                  <DropdownMenuTrigger asChild>
+                    <Button ref={bulkBlockTriggerRef} size="sm" variant="outline" className="h-6 px-2 text-[11px]" disabled={!selectedIds.size || selectedIds.size > 100 || blockBusy} data-testid="button-bulk-block">
+                      {t("inboxActions.blockMenu")}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent onCloseAutoFocus={(event) => {
+                    if (blockConfirmation?.target === "selection") event.preventDefault();
+                  }}>
+                    <DropdownMenuItem disabled={!providerBlockEnabled} onSelect={() => requestBulkBlock("whatsapp", true)}>{t("inboxActions.providerBlock")}</DropdownMenuItem>
+                    <DropdownMenuItem disabled={!providerBlockEnabled} onSelect={() => requestBulkBlock("whatsapp", false)}>{t("inboxActions.providerUnblock")}</DropdownMenuItem>
                     {!providerBlockEnabled && <p className="max-w-64 px-2 py-1 text-xs text-muted-foreground">{t("inboxActions.providerDisabled")}</p>}
-                    <DropdownMenuItem onClick={() => void runBulkBlock("local")}>{t("inboxActions.localBlock")}</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => requestBulkBlock("local", true)}>{t("inboxActions.localBlock")}</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
                 {selectedIds.size > 100 && <p className="w-full text-xs" role="status">{t("inboxActions.limit")}</p>}
@@ -2889,8 +2947,8 @@ function InboxTab() {
                       <InboxActionButton
                         tone={providerContactBlocked ? "neutral" : "danger"}
                         className="px-0 min-[1800px]:px-2.5"
-                        onClick={() => void toggleWhatsAppBlock(!providerContactBlocked)}
-                        disabled={blockingContact || !canBlockOnWhatsApp}
+                        onClick={(event) => requestContactBlock("whatsapp", !providerContactBlocked, event.currentTarget)}
+                        disabled={blockBusy || !canBlockOnWhatsApp}
                         data-testid="button-toggle-whatsapp-block"
                         aria-label={t(providerContactBlocked ? "inboxActions.providerUnblock" : "inboxActions.providerBlock")}
                       >
@@ -2905,8 +2963,8 @@ function InboxTab() {
                     <InboxActionButton
                       tone={localContactBlocked ? "neutral" : "danger"}
                       className="px-0 min-[1800px]:px-2.5"
-                      onClick={() => void toggleContactBlock(!localContactBlocked)}
-                      disabled={blockingContact}
+                      onClick={(event) => requestContactBlock("local", !localContactBlocked, event.currentTarget)}
+                      disabled={blockBusy}
                       title={t("inboxActions.localScope")}
                       aria-label={localContactBlocked ? t("messagesPage.unblock") : t("inboxActions.localBlock")}
                       data-testid="button-toggle-contact-block"
@@ -2986,7 +3044,7 @@ function InboxTab() {
                     {localContactBlocked && <span className="block">{t("messagesPage.blockedContactNotice")}</span>}
                   </p>
                   {localContactBlocked && (
-                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => void toggleContactBlock(false)} disabled={blockingContact}>
+                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={(event) => requestContactBlock("local", false, event.currentTarget)} disabled={blockBusy}>
                       {t("messagesPage.unblock")}
                     </Button>
                   )}
@@ -4094,6 +4152,67 @@ function InboxTab() {
         onSend={handleNewWaConvSend}
         sending={newWaConvSending}
       />
+
+      <AlertDialog open={blockConfirmation !== null} onOpenChange={(open) => {
+        if (!open && !blockBusy) setBlockConfirmation(null);
+      }}>
+        {blockConfirmation && (
+          <AlertDialogContent className="max-w-md gap-5" aria-busy={blockBusy} onCloseAutoFocus={(event) => {
+            const trigger = blockTriggerRef.current;
+            const target = trigger?.isConnected && !trigger.disabled
+              ? trigger : listActionsRef.current?.querySelector<HTMLButtonElement>('[data-testid="button-inbox-select-mode"]');
+            if (target) {
+              event.preventDefault();
+              target.focus();
+            }
+          }}>
+            <div className="flex items-center gap-3">
+              <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", blockConfirmation.blocked ? "bg-destructive/10 text-destructive" : "bg-primary/10 text-primary")}>
+                {blockConfirmation.blocked ? <Ban aria-hidden="true" className="size-5" /> : <ShieldCheck aria-hidden="true" className="size-5" />}
+              </span>
+              <AlertDialogTitle className="min-w-0 break-words text-start leading-snug">
+                {blockOnWhatsApp
+                  ? t(blockConfirmation.blocked ? "inboxActions.providerBlock" : "inboxActions.providerUnblock")
+                  : t(blockConfirmation.blocked ? "messagesPage.blockContact" : "messagesPage.unblockContact")}
+              </AlertDialogTitle>
+            </div>
+            <div className="flex items-start gap-2.5 rounded-lg border bg-muted/50 p-3">
+              {blockConfirmation.target === "contact" ? <UserRound aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> : <Users aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+              <div className="min-w-0 space-y-1 text-sm">
+                {blockConfirmation.target === "contact" ? (
+                  <>
+                    <p dir="auto" className="break-words font-semibold [overflow-wrap:anywhere]">{blockConfirmation.name}</p>
+                    {blockConfirmation.account && (
+                      <p className="break-words text-xs text-muted-foreground">
+                        {t("inboxActions.receivingAccount")} · <bdi>{blockConfirmation.account.name}</bdi>
+                      </p>
+                    )}
+                  </>
+                ) : <p className="font-semibold">{t("inbox.bulk.selectedCount", { count: blockConfirmation.ids.length })}</p>}
+              </div>
+            </div>
+            <AlertDialogDescription className="leading-relaxed">
+              {blockOnWhatsApp
+                ? t(blockConfirmation.blocked ? "inboxActions.providerBlockEffect" : "inboxActions.providerUnblockEffect")
+                : t(blockConfirmation.blocked ? "inboxActions.localBlockEffect" : "inboxActions.localUnblockEffect")}
+            </AlertDialogDescription>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={blockBusy}>{t("common.cancel")}</AlertDialogCancel>
+              <AlertDialogAction
+                className={cn(blockConfirmation.blocked && "bg-destructive text-destructive-foreground hover:bg-destructive/90")}
+                disabled={blockBusy}
+                onClick={(event) => {
+                  event.preventDefault();
+                  void confirmBlock();
+                }}
+              >
+                {blockBusy && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
+                {t(blockConfirmation.blocked ? "messagesPage.block" : "messagesPage.unblock")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        )}
+      </AlertDialog>
 
       <Dialog open={bulkConfirm !== null} onOpenChange={(open) => { if (!open && !bulkBusy) setBulkConfirm(null); }}>
         <DialogContent className="max-w-md">
