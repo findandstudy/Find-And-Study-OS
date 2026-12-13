@@ -64,7 +64,7 @@ const embedLeadDedupSource = readFileSync(
 test("embed applications keep their source lead when auto-convert is disabled", () => {
   assert.match(publicApplySource, /sourceLeadId\?: number \| null/);
   assert.match(publicApplySource, /leadId: sourceLeadId \?\? null/);
-  assert.match(routeSource, /createApplicationForStudent\([\s\S]*?lead\.id,\s*"embed",\s*tx,\s*\);/);
+  assert.match(routeSource, /createApplicationForStudent\([\s\S]*?lead\.id,\s*"embed",\s*tx,\s*renewalReason \? \{ reason: renewalReason, consent: passportRenewalConsent\(req\.body\) \} : undefined,\s*\);/);
 });
 
 test("widget partner ownership flows from the lead to student and application", () => {

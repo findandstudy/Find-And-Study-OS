@@ -2,7 +2,7 @@
  * Public/Embed Apply flow regression test (Task #135).
  *
  * Verifies the lead-first + auto-convert behavior end-to-end against
- * a running api-server (default http://localhost:8080). Four flows
+ * a disposable staging database with an isolated API. Four flows
  * are exercised:
  *
  *   (a) Embed widget — POST /public/embed/:slug/lead then
@@ -50,7 +50,8 @@ import {
 } from "@workspace/db";
 import { eq } from "drizzle-orm";
 
-const BASE = process.env.API_BASE_URL || "http://localhost:8080";
+import { disposableHttpApi } from "./disposableHttpApi";
+const BASE = await disposableHttpApi();
 const RUN_ID = `t135_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
 interface Section { name: string; ok: boolean; details: string[] }

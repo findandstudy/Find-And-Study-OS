@@ -73,7 +73,10 @@ test("staff profile upload surfaces use canonical types and downstream lifecycle
 
   assert.match(studentDocumentsRoute, /const type = normalizeDocumentTypeKey\(requestedType\)/);
   assert.match(studentDocumentsRoute, /key === "type"[\s\S]*normalizeDocumentTypeKey\(req\.body\[key\]\)/);
-  assert.match(studentDocumentsRoute, /reEvaluateMandatoryDocsForStudent\(doc\.studentId\)/);
+  assert.match(studentDocumentsRoute, /await enqueueLegacyDocumentReconcile\(tx,\s*inserted\.id,\s*inserted\.studentId,\s*inserted\.applicationId,\s*type,\s*user\.id,\s*responseNoteId\)/);
+  const reconcile = readFileSync(new URL("../src/lib/legacyNotificationOutbox.ts", import.meta.url), "utf8");
+  assert.match(reconcile, /await reEvaluateMandatoryDocsForStudent\(data!\.studentId as number,\s*job\.actor_user_id\)/);
+  assert.match(reconcile, /await reEvaluateMandatoryDocs\(data!\.applicationId as number,\s*job\.actor_user_id\)/);
   assert.match(leadDocumentsRoute, /recompressStoredObjectIfNeeded\(fileKey, mimeType\)/);
   assert.match(leadDocumentsRoute, /db\.transaction\(async \(tx\) =>/);
   assert.match(leadDocumentsRoute, /recomputeStudentPhoto\(doc\.studentId\)/);
@@ -86,7 +89,8 @@ test("missing-document parking waits for every independent catalog request", () 
     "utf8",
   );
   const guardIndex = mandatoryDocs.indexOf("const openStageRequests");
-  const advanceIndex = mandatoryDocs.indexOf('.set({ stage: "inquiry"', guardIndex);
+  const advanceIndex = mandatoryDocs.search(/tx\.update\(applicationsTable\)\.set\(\{\s*stage:\s*"inquiry"/);
+  assert.match(mandatoryDocs, /eq\(applicationsTable\.stage,\s*"missing_docs"\),\s*isNull\(applicationsTable\.deletedAt\)/);
 
   assert.ok(guardIndex > 0, "open request guard must exist");
   assert.ok(advanceIndex > guardIndex, "open requests must be checked before advancing");
@@ -139,7 +143,7 @@ test("Add Student flows report partial document upload failures", () => {
     assert.match(source, /await createDocumentRecord\(/);
     assert.match(source, /result\.failed\.length > 0/);
     assert.match(source, /Student created, but document upload is incomplete/);
-    assert.match(source, /Failed: \$\{result\.failed\.join\(", "\)\}/);
+    assert.match(source, /Failed: \{value2\}[^"]+"[\s\S]*?value2: String\(result\.failed\.join\(", "\)\)/);
     assert.doesNotMatch(source, /\$\{docCount\} document\$\{docCount !== 1/);
   }
 });
@@ -158,7 +162,7 @@ test("Add Student flows keep documentless people in the lead workflow", () => {
     assert.doesNotMatch(source, /No documents\? Use <strong>"Skip to Form"<\/strong>/);
     assert.doesNotMatch(source, />\s*Skip to Form\s*</);
     assert.match(source, /Student profiles require documents/);
-    assert.match(source, /title:\s*"No documents uploaded"/);
+    assert.match(source, /title:\s*translateUi\(uiLanguage, "No documents uploaded"\)/);
     assert.match(source, /const canProceedToForm = [^;]*uploadedCount > 0/);
     assert.match(source, /disabled=\{!canProceedToForm\}/);
     assert.match(source, /Skip AI Analysis/);
@@ -174,8 +178,10 @@ test("application level persists as the editable interested level across intake 
     new URL("../../edcons/src/components/agent/AddStudentModal.tsx", import.meta.url),
     "utf8",
   );
+  const programsPage = readFileSync(new URL("../../edcons/src/pages/public/Programs.tsx", import.meta.url), "utf8");
+  assert.match(programsPage, /<PublicProgramApplicationDialog\b/);
   const publicPrograms = readFileSync(
-    new URL("../../edcons/src/pages/public/Programs.tsx", import.meta.url),
+    new URL("../../edcons/src/pages/public/PublicProgramApplicationDialog.tsx", import.meta.url),
     "utf8",
   );
   const publicApplyRoute = readFileSync(new URL("../src/routes/public-apply.ts", import.meta.url), "utf8");
@@ -264,7 +270,7 @@ test("all application intake surfaces combine document parts before AI or persis
     "../../edcons/src/components/AddStudentModal.tsx",
     "../../edcons/src/components/agent/AddStudentModal.tsx",
     "../../edcons/src/pages/staff/CourseFinder.tsx",
-    "../../edcons/src/pages/public/Programs.tsx",
+    "../../edcons/src/pages/public/PublicProgramApplicationDialog.tsx",
   ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8"));
   for (const source of sources) {
     assert.match(source, /mergeDocumentParts/);

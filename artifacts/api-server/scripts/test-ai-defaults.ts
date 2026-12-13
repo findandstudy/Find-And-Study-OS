@@ -6,11 +6,14 @@
  */
 import assert from "node:assert/strict";
 import http from "node:http";
-import https from "node:https";
-
-const BASE = process.env.API_BASE ?? "http://localhost:3000";
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? "admin@test.com";
-const ADMIN_PASS = process.env.ADMIN_PASS ?? "Admin1234!";
+import bcrypt from "bcryptjs";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { db, usersTable } from "@workspace/db";
+import { disposableHttpApi } from "./disposableHttpApi";
+const BASE = await disposableHttpApi();
+const ADMIN_EMAIL = `ai-defaults-${randomUUID()}@example.invalid`;
+const ADMIN_PASS = randomUUID();
 
 let authCookie = "";
 let csrfToken = "";
@@ -21,14 +24,12 @@ async function req<T = unknown>(
   body?: unknown,
 ): Promise<{ status: number; data: T }> {
   const url = new URL(BASE + path);
-  const isHttps = url.protocol === "https:";
-  const lib = isHttps ? https : http;
 
   return new Promise((resolve, reject) => {
     const payload = body != null ? JSON.stringify(body) : undefined;
     const options: http.RequestOptions = {
       hostname: url.hostname,
-      port: url.port || (isHttps ? 443 : 80),
+      port: url.port,
       path: url.pathname + url.search,
       method,
       headers: {
@@ -38,14 +39,17 @@ async function req<T = unknown>(
         ...(payload ? { "Content-Length": Buffer.byteLength(payload) } : {}),
       },
     };
-    const r = lib.request(options, (res) => {
+    const r = http.request(options, (res) => {
       let raw = "";
       res.on("data", (c) => (raw += c));
       res.on("end", () => {
         if (res.headers["set-cookie"]) {
-          authCookie = (res.headers["set-cookie"] as string[])
-            .map((c) => c.split(";")[0])
-            .join("; ");
+          const jar = new Map<string, string>();
+          for (const c of [authCookie, ...res.headers["set-cookie"].map(c => c.split(";")[0])].join("; ").split("; ")) {
+            const i = c.indexOf("=");
+            if (i > 0) jar.set(c.slice(0, i), c.slice(i + 1));
+          }
+          authCookie = Array.from(jar, ([name, value]) => name + "=" + value).join("; ");
           const csrf = (res.headers["set-cookie"] as string[])
             .find((c) => c.startsWith("csrf_token="));
           if (csrf) csrfToken = csrf.split("=")[1]?.split(";")[0] ?? "";
@@ -79,7 +83,10 @@ function ok(label: string, cond: boolean) {
 async function main() {
   console.log("=== AI Defaults + Persona Seeds Integration Test ===\n");
 
-  // ── Auth ──────────────────────────────────────────────────────────────────
+  await db.insert(usersTable).values({
+    role: "admin", email: ADMIN_EMAIL, emailVerified: true, isActive: true,
+    firstName: "Defaults", lastName: "Test", passwordHash: await bcrypt.hash(ADMIN_PASS, 10),
+  });
   console.log("Step 1: Login as admin");
   const init = await req<any>("GET", "/api/health");
   if (init.status === 200 && init.data?.ok) console.log("  server is up");
@@ -153,44 +160,30 @@ async function main() {
   const delUnknown = await req<any>("DELETE", "/api/ai-defaults/bad.key");
   ok("delete unknown key → 404", delUnknown.status === 404);
 
-  // ── PARÇA 2: Example persona seeds ───────────────────────────────────────
-  console.log("\nStep 7: Verify seeded example personas");
+  // Legacy examples lack ownership. Even the administrator must not see them.
   const personasRes = await req<any>("GET", "/api/ai-personas");
-  ok("personas list 200", personasRes.status === 200);
-  const personas: any[] = personasRes.data?.personas ?? [];
-  const slugs = personas.map((p: any) => p.slug);
-  ok("system-audit seeded", slugs.includes("system-audit"));
-  ok("blog-yazar-zeynep seeded", slugs.includes("blog-yazar-zeynep"));
-  ok("lead-summarizer seeded", slugs.includes("lead-summarizer"));
-  ok("followup-reminder seeded", slugs.includes("followup-reminder"));
-
-  const sysAudit = personas.find((p: any) => p.slug === "system-audit");
-  ok("system-audit is advisor", sysAudit?.personaType === "advisor");
-  ok("system-audit is inactive", !sysAudit?.isActive);
-
-  const blogZeynep = personas.find((p: any) => p.slug === "blog-yazar-zeynep");
-  ok("blog-yazar-zeynep is advisor", blogZeynep?.personaType === "advisor");
-  ok("blog-yazar-zeynep is inactive", !blogZeynep?.isActive);
-
-  const leadSum = personas.find((p: any) => p.slug === "lead-summarizer");
-  ok("lead-summarizer is advisor", leadSum?.personaType === "advisor");
-  ok("lead-summarizer trigger=manual", leadSum?.triggerMode === "manual");
-
-  const followup = personas.find((p: any) => p.slug === "followup-reminder");
-  ok("followup-reminder is operator", followup?.personaType === "operator");
-  ok("followup-reminder trigger=scheduled", followup?.triggerMode === "scheduled");
-  ok("followup-reminder cron set", Boolean(followup?.scheduleCron));
-  ok("followup-reminder is inactive", !followup?.isActive);
-
-  // ── Idempotency: seeds do not duplicate on re-run ─────────────────────────
-  console.log("\nStep 8: Idempotency — seeds are not duplicated");
-  ok("exactly 1 system-audit", personas.filter((p: any) => p.slug === "system-audit").length === 1);
-  ok("exactly 1 blog-yazar-zeynep", personas.filter((p: any) => p.slug === "blog-yazar-zeynep").length === 1);
+  assert.equal(personasRes.status, 409);
+  assert.deepEqual(personasRes.data, { error: "PERSONA_OWNERSHIP_ADOPTION_REQUIRED", executed: false });
+  const source = await readFile(new URL("../src/index.ts", import.meta.url), "utf8");
+  const seed = source.match(/INSERT INTO ai_personas\s+\(name, slug, persona_type,[\s\S]*?ON CONFLICT \(slug\) DO NOTHING/);
+  assert.ok(seed);
+  for (const [slug, role, trigger] of [
+    ["system-audit", "advisor", "manual"],
+    ["blog-yazar-zeynep", "advisor", "manual"],
+    ["lead-summarizer", "advisor", "manual"],
+    ["followup-reminder", "operator", "scheduled"],
+  ]) {
+    const blocks = seed[0].split(/\n\s*\(\s*\n/).filter(row => row.includes("'" + slug + "'"));
+    assert.equal(blocks.length, 1);
+    assert.ok(blocks[0].includes("'" + role + "'") && blocks[0].includes("'" + trigger + "'"));
+    assert.match(blocks[0], /::jsonb, false\s*\)/);
+    if (trigger === "scheduled") assert.ok(blocks[0].includes("0 9 * * MON"));
+  }
 
   // ── Summary ───────────────────────────────────────────────────────────────
   console.log(`\n${"─".repeat(50)}`);
   console.log(`Passed: ${passed}  Failed: ${failed}`);
-  if (failed > 0) process.exit(1);
+  process.exit(failed ? 1 : 0);
 }
 
 main().catch((e) => {

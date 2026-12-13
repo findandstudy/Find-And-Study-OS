@@ -22,7 +22,7 @@
  * session tagged with RUN_ID so reruns never collide. Full teardown runs even
  * on failure.
  *
- * Requires a running api-server (default http://localhost:8080).
+ * Requires the disposable staging database. Starts its own loopback API.
  * Run with:
  *   pnpm --filter @workspace/api-server test:contract-sign-smoke
  */
@@ -41,7 +41,8 @@ import {
 } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
 
-const BASE = process.env.API_BASE_URL || "http://localhost:8080";
+import { disposableHttpApi } from "./disposableHttpApi";
+const BASE = await disposableHttpApi();
 const RUN_ID = `t364_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
 // Minimal 1×1 white PNG (valid PNG file, tiny but real).
