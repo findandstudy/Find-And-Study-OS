@@ -187,16 +187,20 @@ import {
   sandboxInboxAttachment, sandboxInboxSetupId,
 } from "../lib/inbox/zernioSandboxInbox";
 import { ZernioSandboxError, ZERNIO_SANDBOX_STAGING_ORIGIN } from "../lib/inbox/zernioWhatsAppSandbox";
+import { inboxNonTestConversation, listAvailableInboxChannels } from "../lib/inbox/availableInboxChannels";
 
 const router: IRouter = Router();
 
 // Filter labels only: never expose provider configuration, tokens or metadata.
-router.get("/inbox/filter-accounts", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (_req, res) => {
-  const accounts = await db.select({ id: channelAccountsTable.id, channel: channelAccountsTable.channel,
-    displayName: channelAccountsTable.displayName, isActive: channelAccountsTable.isActive })
-    .from(channelAccountsTable).orderBy(asc(channelAccountsTable.channel), asc(channelAccountsTable.displayName));
+router.get("/inbox/filter-accounts", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res) => {
+  const [accounts, availableChannels] = await Promise.all([
+    db.select({ id: channelAccountsTable.id, channel: channelAccountsTable.channel,
+      displayName: channelAccountsTable.displayName, isActive: channelAccountsTable.isActive })
+      .from(channelAccountsTable).orderBy(asc(channelAccountsTable.channel), asc(channelAccountsTable.displayName)),
+    listAvailableInboxChannels(canManageZernioSandbox(req)),
+  ]);
   res.setHeader("Cache-Control", "private, no-store");
-  res.json({ accounts, providerBlockEnabled: process.env.INBOX_PROVIDER_BLOCK_ENABLED === "true" && isLiveIntegrationsEnabled(),
+  res.json({ accounts, availableChannels, providerBlockEnabled: process.env.INBOX_PROVIDER_BLOCK_ENABLED === "true" && isLiveIntegrationsEnabled(),
     staffInboxFeatures: staffInboxFeatures() });
 });
 
@@ -1282,19 +1286,15 @@ router.get(
     // Test/junk conversations are hidden by default: e2e-suite artifacts and
     // quick-contact WhatsApp stubs that never left the queue. Toggle with
     // showTests=true (used by the cleanup UI).
-    if (!showTests) {
-      where.push(sql`NOT (
-        COALESCE(${conversationsTable.title}, '') ILIKE 'Playwright Inbox%'
-        OR COALESCE(${conversationsTable.title}, '') ILIKE 'automated e2e webhook%'
-        OR (COALESCE(${conversationsTable.title}, '') ILIKE 'WhatsApp to %' AND ${conversationsTable.status} = 'queued')
-      )`);
-    }
+    if (!showTests) where.push(inboxNonTestConversation);
 
     // Channel filter has full parity, including the value 'internal'. When NO
     // channel is requested, default the inbox scope to external channels only
     // so user-DMs (internal conversations) don't pollute the staff inbox feed
     // — internal conversations remain reachable by passing channel=internal.
-    if (channel) {
+    if (channel === "messenger") {
+      where.push(inArray(conversationsTable.channel, ["messenger", "facebook"]));
+    } else if (channel) {
       where.push(eq(conversationsTable.channel, channel));
     } else {
       where.push(sql`${conversationsTable.channel} != 'internal'`);

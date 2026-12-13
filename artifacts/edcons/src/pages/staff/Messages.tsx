@@ -271,6 +271,13 @@ const channelIcon: Record<string, any> = {
   instagram: Instagram,
 };
 
+type InboxFilterOptions = {
+  accounts: { id: number; channel: string; displayName: string; isActive: boolean }[];
+  availableChannels: string[];
+  providerBlockEnabled: boolean;
+  staffInboxFeatures?: StaffInboxFeatures;
+};
+
 const channelColor: Record<string, string> = {
   internal: "bg-blue-500/10 text-blue-600",
   whatsapp: "bg-green-500/10 text-green-600",
@@ -555,23 +562,25 @@ function InboxTab() {
   const [assignmentMode, setAssignmentMode] = useState<"all" | "mine" | "unassigned">(
     initialTab === "mine" || initialTab === "unassigned" ? initialTab : "all",
   );
-  const [providerBlockEnabled, setProviderBlockEnabled] = useState(false);
-  const [staffInboxFeatures, setStaffInboxFeatures] = useState<StaffInboxFeatures>();
+  const inboxFilterOptions = useQuery({
+    queryKey: ["inbox-filter-options", user?.id],
+    queryFn: ({ signal }) => customFetch<InboxFilterOptions>("/api/inbox/filter-accounts", { signal }),
+    enabled: user?.id != null,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+    placeholderData: undefined,
+  });
+  const { accounts: filterAccounts = [], availableChannels, providerBlockEnabled = false, staffInboxFeatures } = inboxFilterOptions.data ?? {};
+  useEffect(() => {
+    if (channel !== "all" && availableChannels && !availableChannels.includes(channel)) {
+      setChannel("all");
+      setFilterAccountId("");
+    }
+  }, [availableChannels, channel]);
   const [snoozedOnly, setSnoozedOnly] = useState(false);
   const [nextWakeAt, setNextWakeAt] = useState<string | null>(null);
   const [staffAssistRefresh, setStaffAssistRefresh] = useState(0);
   const showSnoozed = Boolean(staffInboxFeatures?.snooze) && tab !== "archived" && snoozedOnly;
-  const [filterAccounts, setFilterAccounts] = useState<{ id: number; channel: string; displayName: string; isActive: boolean }[]>([]);
-  const [filterAccountsFailed, setFilterAccountsFailed] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    void customFetch("/api/inbox/filter-accounts", { signal: controller.signal }).then((value: any) => {
-      setFilterAccounts(value.accounts ?? []);
-      setProviderBlockEnabled(value.providerBlockEnabled === true);
-      setStaffInboxFeatures(value.staffInboxFeatures);
-    }).catch(() => { if (!controller.signal.aborted) setFilterAccountsFailed(true); });
-    return () => controller.abort();
-  }, []);
   const [inboxStaff, setInboxStaff] = useState<InboxStaffOption[]>([]);
   const [inboxStaffLoading, setInboxStaffLoading] = useState(true);
   const [convs, setConvs] = useState<InboxConversation[]>([]);
@@ -2105,7 +2114,8 @@ function InboxTab() {
     });
   }
 
-  const channelOptions = ["all", "whatsapp", "web_chat", "messenger", "instagram", "web_form", "email", "sms", "telegram"];
+  const channelOptions = ["all", ...["whatsapp", "web_chat", "messenger", "instagram", "web_form", "email", "sms", "telegram"]
+    .filter(option => availableChannels?.includes(option))];
   const tabs: Array<{ key: typeof tab; label: string; icon: any }> = [
     { key: "all", label: t("messagesPage.all"), icon: Hash },
     { key: "open", label: t("inbox.tabs.open"), icon: MessageCircle },
@@ -2513,7 +2523,7 @@ function InboxTab() {
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <DropdownMenu>
+            <DropdownMenu onOpenChange={open => { if (open && user?.id != null) void inboxFilterOptions.refetch({ cancelRefetch: false }); }}>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="sm" className="w-full justify-between gap-2 h-8">
                   <span className="flex items-center gap-2 min-w-0">
@@ -2572,9 +2582,9 @@ function InboxTab() {
             <select aria-label={t("inboxActions.receivingAccount")} className="h-8 w-full min-w-0 rounded-md border bg-background px-2 text-xs" value={filterAccountId} onChange={e => setFilterAccountId(e.target.value)} data-testid="select-inbox-account-filter">
               <option value="">{t("inboxActions.allReceivingAccounts")}</option>
               <option value="0">{t("inboxActions.unlinkedAccount")}</option>
-              {filterAccounts.filter(a => channel === "all" || a.channel === channel).map(a => <option key={a.id} value={a.id}>{a.channel} · {a.displayName}{a.isActive ? "" : translateUi(uiLanguage, " (inactive)")} · #{a.id}</option>)}
+              {filterAccounts.filter(a => channel === "all" || a.channel === channel || (channel === "messenger" && a.channel === "facebook")).map(a => <option key={a.id} value={a.id}>{a.channel} · {a.displayName}{a.isActive ? "" : translateUi(uiLanguage, " (inactive)")} · #{a.id}</option>)}
             </select>
-            {filterAccountsFailed && <p role="alert" className="text-xs text-destructive">{t("inboxActions.accountsFailed")}</p>}
+            {inboxFilterOptions.isError && <p role="alert" className="text-xs text-destructive">{t("inboxActions.accountsFailed")}</p>}
             <div className="flex items-center gap-1">
               <Button
                 variant="ghost"

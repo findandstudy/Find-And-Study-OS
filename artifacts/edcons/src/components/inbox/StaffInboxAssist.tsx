@@ -368,13 +368,13 @@ export function StaffInboxRecordDetails({ data }: { data: StaffInboxDetails }) {
     [tr("Lead status", "Lead durumu"), identity?.leadStage],
     [tr("Student status", "Öğrenci durumu"), identity?.studentStage],
   ] as const;
-  const items = source ? [
+  const items: Array<readonly [string, string | null]> = source ? [
     [tr("Website", "Site"), source.domain],
     [tr("Source page", "Kaynak sayfa"), source.page],
     [tr("Form", "Form"), source.form],
     [tr("Source", "Kaynak"), source.source],
     [tr("First recorded", "İlk kayıt"), new Date(source.firstSeenAt).toLocaleDateString(lang)],
-    ...Object.entries(source.utm).map(([key, value]) => ["UTM " + key, value]),
+    ...Object.entries(source.utm).map(([key, value]) => ["UTM " + key, value] as const),
   ] : [];
   return (
     <div className="space-y-3 border-t px-3 py-3 text-xs">

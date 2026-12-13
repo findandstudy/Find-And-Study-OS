@@ -29,6 +29,7 @@ const firstResponse = Promise.withResolvers();
 const olderResponse = Promise.withResolvers();
 let initialRequests = 0;
 let retryRequests = 0;
+let availableChannels = ["whatsapp", "web_form"];
 let browser;
 let page;
 let sandboxPage;
@@ -86,7 +87,7 @@ try {
     } else if (url.pathname === "/api/auth/me") {
       json = { id: 987654, firstName: "Test", lastName: "Admin", role: "super_admin", language: "en", isActive: true, emailVerified: true };
     } else if (url.pathname === "/api/inbox/filter-accounts") {
-      json = { accounts: [], staffInboxFeatures: { waiting: true, urgency: true } };
+      json = { accounts: [], availableChannels, staffInboxFeatures: { waiting: true, urgency: true } };
     } else if (url.pathname === "/api/settings/available-years") {
       json = { years: [2026] };
     } else if (url.pathname === "/api/notification-preferences") {
@@ -137,7 +138,29 @@ try {
   assert.equal(await page.getByText("Superseded conversation", { exact: true }).count(), 0);
   assert.equal(await page.getByTestId("inbox-list-loading").count(), 0);
   assert.equal(await page.getByTestId("button-load-more-conversations").count(), 0);
-  console.log("Inbox browser regression passed: Mine, live refresh, retry and filter changes during pagination.");
+  const allChannels = page.getByRole("button", { name: "All Channels", exact: true });
+  await allChannels.click();
+  const channelMenu = page.getByRole("menu");
+  const whatsAppOption = channelMenu.getByRole("menuitem", { name: "WhatsApp", exact: true });
+  await whatsAppOption.waitFor();
+  assert.deepEqual((await channelMenu.getByRole("menuitem").allTextContents()).map(label => label.trim()),
+    ["All Channels", "WhatsApp", "Web Form"]);
+  const filteredRequest = page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return url.pathname === "/api/inbox/conversations" && url.searchParams.get("channel") === "whatsapp";
+  });
+  await whatsAppOption.click();
+  const filteredUrl = new URL((await filteredRequest).url());
+  assert.equal(filteredUrl.searchParams.get("search"), "second filter");
+  assert.equal(filteredUrl.searchParams.get("assignment"), "mine");
+
+  availableChannels = [];
+  await page.getByRole("button", { name: "WhatsApp", exact: true }).click();
+  await whatsAppOption.waitFor({ state: "detached" });
+  assert.deepEqual((await channelMenu.getByRole("menuitem").allTextContents()).map(label => label.trim()), ["All Channels"]);
+  await page.keyboard.press("Escape");
+  await allChannels.waitFor();
+  console.log("Inbox browser regression passed: Mine, live refresh, retry, pagination and dynamic channel options.");
 
   // The sandbox adapter supplies the normal Inbox feed and conversation.
   // Every request to the staging-shaped origin is intercepted.
@@ -314,7 +337,7 @@ try {
     } else if (pathname === "/api/auth/me") {
       json = { id: 987654, firstName: "Test", lastName: "Admin", role: "super_admin", language: "en", isActive: true, emailVerified: true };
     } else if (pathname === "/api/inbox/filter-accounts") {
-      json = { accounts: [testAccount], providerBlockEnabled: true, staffInboxFeatures: { source: true, identityReview: true } };
+      json = { accounts: [testAccount], availableChannels: ["whatsapp"], providerBlockEnabled: true, staffInboxFeatures: { source: true, identityReview: true } };
     } else if (pathname === "/api/settings/available-years") {
       json = { years: [2026] };
     } else if (pathname === "/api/notification-preferences") {
