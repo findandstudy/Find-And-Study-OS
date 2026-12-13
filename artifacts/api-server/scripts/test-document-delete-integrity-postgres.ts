@@ -237,6 +237,65 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
       assert.equal((await call("DELETE", `/api/documents/${d.id}suffix`)).status, 400);
       assert.equal((await row(d.id)).deleted_at, null);
     });
+    await t.test("stale visibility, partial sets and mismatched applications cannot change documents", async () => {
+      const [foreignOwner] = await db.insert(studentsTable).values({firstName:"TEST",lastName:run,branchId:branchA.id,assignedToId:admin.id}).returning();
+      const denied = await doc(foreignOwner.id);
+      const first = await doc();
+      assert.equal((await call("DELETE", "/api/documents/"+denied.id, undefined, false, true)).status,403);
+      assert.equal((await call("POST","/api/documents/bulk-delete",{ids:[first.id,denied.id]},false,true)).status,403);
+      assert.equal((await call("POST","/api/documents/bulk-delete",{ids:[first.id,2147483647]})).status,404);
+      const [app] = await db.insert(applicationsTable).values({studentId:own.id,branchId:branchB.id}).returning();
+      const [wrong] = await db.insert(documentsTable).values({studentId:own.id,applicationId:app.id,name:"TEST",type:"other"}).returning();
+      assert.equal((await call("POST","/api/documents/bulk-delete",{ids:[first.id,wrong.id]})).status,403);
+      for (const item of [first,denied,wrong]) assert.equal((await row(item.id)).deleted_at,null);
+    });
+    await t.test("stage request replacements validate the complete list and current document catalog", async () => {
+      const { pipelineStagesTable } = await import("@workspace/db");
+      const entry = await stageFile();
+      const key = "test-" + run.slice(0,8);
+      await db.insert(pipelineStagesTable).values({key, label:"Test", entityType:"application", uploadPermissionLevel:"admin_only"});
+      const path = "/api/applications/" + entry.application.id + "/missing-doc-notes";
+      const send = (items: unknown) => call("POST",path,{stage:key,items},true);
+      const first = await send([{customTitle:"Doc A"}]);
+      assert.equal(first.status,200); assert.equal(first.body.length,1);
+      const note = first.body[0].id;
+      for (const bad of [null, {}, {documentType:"TEST-NOT-IN-CATALOG"}, {customTitle:"X",documentType:"passport"}])
+        assert.equal((await send([{customTitle:"Doc B"},bad])).status,400);
+      assert.equal((await call("PATCH",path+"/"+note,{fulfilled:"false"},true)).status,400);
+      assert.equal((await call("DELETE",path+"/"+note+"bad",undefined,true)).status,400);
+      const still = await pool.query("SELECT id,fulfilled_at FROM application_stage_documents WHERE id=$1",[note]);
+      assert.equal(still.rows[0].fulfilled_at,null);
+      const results = await Promise.all([send([{customTitle:"X"}]),send([{customTitle:"Y"}])]);
+      assert.deepEqual(results.map(r => r.status),[200,200]);
+      const final = await pool.query("SELECT id FROM application_stage_documents WHERE application_id=$1 AND stage=$2 AND is_missing_doc_note",[entry.application.id,key]);
+      assert.equal(final.rowCount,1);
+      assert.equal((await send([])).status,200);
+    });
+    await t.test("agency document authority is rechecked after reassignment and staff permission removal", async () => {
+      const { agentsTable } = await import("@workspace/db");
+      const { getAgentVisibleIds } = await import("../src/lib/agentVisibility");
+      const { lockDocumentActor, lockDocumentSubjects } = await import("../src/lib/documentWriteScope");
+      const { WriteAuthorityChanged } = await import("../src/lib/writeAuthority");
+      const [parent] = await db.insert(agentsTable).values({firstName:"TEST",lastName:run,status:"active"}).returning();
+      const [child] = await db.insert(agentsTable).values({firstName:"TEST",lastName:run,status:"active",parentAgentId:parent.id}).returning();
+      const [member] = await db.insert(usersTable).values({email:"agent-"+run+"@example.invalid",role:"agent_staff",isActive:true,
+        managingAgentId:parent.id,agentStaffPermissions:["documents"]}).returning();
+      const session = await fixtureSession(member);
+      const req = {user:member,headers:{},cookies:session.cookies} as any;
+      const check = (agentId: number) => db.transaction(async tx => {
+        const grants = await lockDocumentActor(tx,req,[]);
+        await lockDocumentSubjects(tx,req,grants,[{...own,agentId}]);
+      });
+      try {
+        assert.ok((await getAgentVisibleIds(member.id,member.role)).includes(child.id));
+        await check(child.id);
+        await pool.query("UPDATE agents SET parent_agent_id=NULL WHERE id=$1",[child.id]);
+        await assert.rejects(check(child.id),WriteAuthorityChanged);
+        await check(parent.id);
+        await pool.query("UPDATE users SET agent_staff_permissions='[]' WHERE id=$1",[member.id]);
+        await assert.rejects(check(parent.id),WriteAuthorityChanged);
+      } finally { await session.close(); }
+    });
     for (const bulk of [false, true]) await t.test(`${bulk ? "bulk" : "single"} delete cannot follow a concurrent ownership move`, async () => {
       const d = await doc(), peer = await doc();
       const blocker = await pool.connect(); let open = false; let pending: Promise<any> | undefined;

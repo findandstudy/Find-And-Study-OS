@@ -16,7 +16,11 @@ import { processUpload, UploadTooLargeError } from "../lib/uploads/processUpload
 import { buildDocNameFromParts } from "../lib/docNaming";
 import { getVisibleBranchIds, visibleRecordBranches } from "../lib/branchScope";
 import { getEffectivePermissionSet } from "../lib/permissions";
-import { handleWriteAuthorityError, lockWriteActor, lockActorGrants, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { lockDocumentActor, lockDocumentSubjects } from "../lib/documentWriteScope";
+import { lockDocumentTypes } from "../lib/documentRequirementInput";
+import { recordId } from "../lib/recordId";
+import { isDeepStrictEqual } from "node:util";
 import { assertCanAccessStudent } from "../lib/studentAccess";
 import { ObjectNotFoundError, ObjectStorageService } from "../lib/objectStorage";
 
@@ -34,8 +38,8 @@ interface StageBehavior {
   requiresValidUntil: boolean;
 }
 
-async function getStageBehavior(stageKey: string): Promise<StageBehavior | null> {
-  const [row] = await db.select({
+async function getStageBehavior(stageKey: string, tx?: Tx): Promise<StageBehavior | null> {
+  const query = (tx ?? db).select({
     uploadPermissionLevel: pipelineStagesTable.uploadPermissionLevel,
     tracksOfferExpiry: pipelineStagesTable.tracksOfferExpiry,
     requiresValidUntil: pipelineStagesTable.requiresValidUntil,
@@ -44,6 +48,7 @@ async function getStageBehavior(stageKey: string): Promise<StageBehavior | null>
       eq(pipelineStagesTable.entityType, "application"),
       eq(pipelineStagesTable.key, stageKey),
     ));
+  const [row] = await (tx ? query.for("share") : query);
   if (!row) return null;
   return {
     uploadPermissionLevel: row.uploadPermissionLevel || "none",
@@ -118,20 +123,15 @@ export async function verifyApplicationAccess(req: Request, applicationId: numbe
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 async function lockStageWrite(tx: Tx, req: Request, id: number, required: string[]) {
-  const grants = isStaffRole(req.user!.role) ? await lockWriteActor(tx, req, required) : undefined;
-  if (!grants) {
-    const { actor } = await lockActorGrants(tx, req, []);
-    if (actor.role === "agent_staff" && (!Array.isArray(actor.agentStaffPermissions) ||
-        !actor.agentStaffPermissions.includes("documents") ||
-        (actor.permissionOverrides as Record<string, boolean> | null)?.documents === false)) {
-      throw new WriteAuthorityChanged();
-    }
-  }
-  const [binding] = await tx.select({ studentId: applicationsTable.studentId }).from(applicationsTable)
+  const grants = await lockDocumentActor(tx, req, required);
+  const [binding] = await tx.select({ studentId: applicationsTable.studentId, stage: applicationsTable.stage,
+    applicationAgent: applicationsTable.agentId, agentId: studentsTable.agentId, userId: studentsTable.userId,
+    assignedToId: studentsTable.assignedToId, branchId: studentsTable.branchId }).from(applicationsTable)
     .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
-    .where(and(eq(applicationsTable.id, id), await stageScope(req, grants))).for("share");
+    .where(and(eq(applicationsTable.id, id), await stageScope(req, grants))).for("update");
   if (!binding) throw new WriteAuthorityChanged();
-  return binding;
+  await lockDocumentSubjects(tx, req, grants, [binding], false, binding.applicationAgent);
+  return { ...binding, grants };
 }
 
 async function scopedStageDocuments(req: Request) {
@@ -142,7 +142,8 @@ async function scopedStageDocuments(req: Request) {
 }
 
 router.get("/applications/:id/stage-documents", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant("documents.view"), async (req, res): Promise<void> => {
-  const applicationId = parseInt(String(req.params.id), 10);
+  const applicationId = recordId(req.params.id);
+  if (applicationId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const user = req.user!;
 
   const hasAccess = await verifyApplicationAccess(req, applicationId);
@@ -186,7 +187,7 @@ router.get("/applications/:id/stage-documents", requireAuth, requireAgentStaffPe
 router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res, next): Promise<void> => {
   const id = String(req.params.id);
   const applicationId = Number(id);
-  if (!/^\d{1,10}$/.test(id) || applicationId < 1 || applicationId > 2_147_483_647) {
+  if (recordId(id) === null) {
     res.status(400).json({ error: "Invalid application ID" });
     return;
   }
@@ -211,12 +212,12 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
   const { stage, fileName, fileUrl, validUntil, documentNameOverride, respondingToNoteId } = req.body;
   let { fileData, mimeType, sizeBytes } = req.body;
 
-  if (!stage || !fileName) {
+  if (typeof stage !== "string" || !stage.trim() || typeof fileName !== "string" || !fileName.trim()) {
     res.status(400).json({ error: "stage and fileName are required" });
     return;
   }
-  const parsedRespondingToNoteId = respondingToNoteId == null ? undefined : Number(respondingToNoteId);
-  if (parsedRespondingToNoteId !== undefined && (!Number.isInteger(parsedRespondingToNoteId) || parsedRespondingToNoteId <= 0)) {
+  const parsedRespondingToNoteId = respondingToNoteId == null ? undefined : recordId(respondingToNoteId);
+  if (parsedRespondingToNoteId === null) {
     res.status(400).json({ error: "respondingToNoteId must be a positive integer" });
     return;
   }
@@ -343,6 +344,14 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
     : stage;
   const doc = await db.transaction(async (tx) => {
     const appRow = await lockStageWrite(tx, req, applicationId, editGrants);
+    if (!isDeepStrictEqual(await getStageBehavior(stage, tx), behavior)) throw new WriteAuthorityChanged();
+    if (parsedRespondingToNoteId !== undefined) {
+      const [open] = await tx.select({ id: applicationStageDocumentsTable.id }).from(applicationStageDocumentsTable)
+        .where(and(eq(applicationStageDocumentsTable.id, parsedRespondingToNoteId),
+          eq(applicationStageDocumentsTable.applicationId, applicationId), eq(applicationStageDocumentsTable.isMissingDocNote, true),
+          isNull(applicationStageDocumentsTable.fulfilledAt), isNull(applicationStageDocumentsTable.respondedAt))).for("update");
+      if (!open) throw new WriteAuthorityChanged();
+    }
     const [inserted] = await tx.insert(applicationStageDocumentsTable).values({
       applicationId,
       stage,
@@ -388,7 +397,6 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
       ipAddress: req.ip || null,
     });
     await recordApplicationNotice(tx,{applicationId,actorId:user.id,event:"document.received",key:"stage-document:"+inserted.id,title:"Document uploaded",body:"A document is available for this application.",data:{documentId:inserted.id,stage}});
-    await recordApplicationNotice(tx,{applicationId,actorId:user.id,event:"document.received",key:"stage-document:"+inserted.id,title:"Application document uploaded",body:"A new document is available for review.",data:{documentId:inserted.id,stage}});
     return inserted;
   });
 
@@ -416,8 +424,10 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
 });
 
 router.patch("/applications/:id/stage-documents/:docId", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res): Promise<void> => {
-  const applicationId = parseInt(String(req.params.id), 10);
-  const docId = parseInt(String(req.params.docId), 10);
+  const applicationId = recordId(req.params.id);
+  if (applicationId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
+  const docId = recordId(req.params.docId);
+  if (docId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const user = req.user!;
 
   if (!await verifyApplicationAccess(req, applicationId)) {
@@ -459,6 +469,7 @@ router.patch("/applications/:id/stage-documents/:docId", requireAuth, requireAge
       .set(updates)
       .where(and(eq(applicationStageDocumentsTable.id, docId),
         eq(applicationStageDocumentsTable.applicationId, applicationId),
+        sql`${applicationStageDocumentsTable.sourceType} IS DISTINCT FROM 'portal_automation'`,
         eq(applicationStageDocumentsTable.isMissingDocNote, false)))
       .returning(stageMetadata);
     if (!saved) throw new WriteAuthorityChanged();
@@ -476,8 +487,10 @@ router.patch("/applications/:id/stage-documents/:docId", requireAuth, requireAge
 });
 
 router.delete("/applications/:id/stage-documents/:docId", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant(...deleteGrants), async (req, res): Promise<void> => {
-  const applicationId = parseInt(String(req.params.id), 10);
-  const docId = parseInt(String(req.params.docId), 10);
+  const applicationId = recordId(req.params.id);
+  if (applicationId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
+  const docId = recordId(req.params.docId);
+  if (docId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const user = req.user!;
 
   if (!await verifyApplicationAccess(req, applicationId)) {
@@ -500,7 +513,7 @@ router.delete("/applications/:id/stage-documents/:docId", requireAuth, requireAg
   }
 
   await db.transaction(async (tx) => {
-    await lockStageWrite(tx, req, applicationId, deleteGrants);
+    const locked = await lockStageWrite(tx, req, applicationId, deleteGrants);
     const [removed] = await tx.delete(applicationStageDocumentsTable)
       .where(and(eq(applicationStageDocumentsTable.id, docId),
         eq(applicationStageDocumentsTable.applicationId, applicationId),
@@ -513,6 +526,8 @@ router.delete("/applications/:id/stage-documents/:docId", requireAuth, requireAg
       .set({ deletedAt: new Date() })
       .where(and(
         eq(documentsTable.sourceStageDocumentId, docId),
+        eq(documentsTable.applicationId, applicationId),
+        eq(documentsTable.studentId, locked.studentId),
         isNull(documentsTable.deletedAt),
       ));
     await tx.insert(auditLogsTable).values({
@@ -528,7 +543,8 @@ router.delete("/applications/:id/stage-documents/:docId", requireAuth, requireAg
 });
 
 router.get("/applications/:id/missing-doc-notes", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant("documents.view"), async (req, res): Promise<void> => {
-  const applicationId = parseInt(String(req.params.id), 10);
+  const applicationId = recordId(req.params.id);
+  if (applicationId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const user = req.user!;
 
   const hasAccess = await verifyApplicationAccess(req, applicationId);
@@ -664,58 +680,36 @@ router.post("/applications/:id/missing-doc-notes", requireAuth, (req, res, next)
   if (req.user && req.user.role === "student") { res.status(403).json({ error: "Forbidden" }); return; }
   next();
 }, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res): Promise<void> => {
-  const applicationId = parseInt(String(req.params.id), 10);
+  const applicationId = recordId(req.params.id);
+  if (applicationId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const user = req.user!;
 
   // Task #167 — row-level authz before any read/write.
   const hasAccess = await verifyApplicationAccess(req, applicationId);
   if (!hasAccess) { res.status(403).json({ error: "Access denied" }); return; }
 
-  // Task #187 — new payload shape `items: [{documentType?, customTitle?, note?}]`
-  // with backwards-compat for the legacy `notes: string[]`. At least one of
-  // documentType / customTitle must be present per item.
-  type IncomingItem = { documentType?: unknown; customTitle?: unknown; note?: unknown };
-  const { notes, items, stage: stageParam } = req.body as { notes?: unknown; items?: unknown; stage?: string };
-
-  // Validate catalog `documentType` values against the live admin-managed
-  // catalog (catalog_options category=documents). Unknown keys would
-  // never auto-fulfill, so we reject them up front instead of silently
-  // creating a row that can only be closed manually.
-  const { loadDocCatalogKeySet } = await import("../lib/docCatalog");
-  let catalogKeys: Set<string> = new Set();
-  try { catalogKeys = await loadDocCatalogKeySet(); } catch { /* serve open if catalog unavailable */ }
-
-  let normalizedItems: { fileName: string; isCustom: boolean; note: string | null }[] = [];
-  if (Array.isArray(items)) {
-    const rejected: string[] = [];
-    for (const raw of items as IncomingItem[]) {
-      if (!raw || typeof raw !== "object") continue;
-      const docType = typeof raw.documentType === "string" ? raw.documentType.trim() : "";
-      const custom = typeof raw.customTitle === "string" ? raw.customTitle.trim() : "";
-      const note = typeof raw.note === "string" ? raw.note.trim() : "";
-      if (docType) {
-        if (catalogKeys.size > 0 && !catalogKeys.has(docType)) {
-          rejected.push(docType);
-          continue;
-        }
-        normalizedItems.push({ fileName: docType.slice(0, 128), isCustom: false, note: note ? note.slice(0, 500) : null });
-      } else if (custom) {
-        normalizedItems.push({ fileName: custom.slice(0, 128), isCustom: true, note: note ? note.slice(0, 500) : null });
-      }
-    }
-    if (rejected.length > 0) {
-      res.status(400).json({ error: `Geçersiz katalog belgesi: ${rejected.join(", ")}` });
-      return;
-    }
-  } else if (Array.isArray(notes)) {
-    // Legacy free-text payload — every line is a custom request.
-    normalizedItems = (notes as unknown[])
-      .filter((n): n is string => typeof n === "string" && !!n.trim())
-      .map(n => ({ fileName: n.trim().slice(0, 128), isCustom: true, note: null }));
-  } else {
-    res.status(400).json({ error: "items or notes array is required" });
-    return;
+  const { notes, items, stage: stageParam } = req.body ?? {};
+  const rawItems = items === undefined ? notes : items;
+  if (!Array.isArray(rawItems) || rawItems.length > 500 || (notes !== undefined && items !== undefined) ||
+      (stageParam !== undefined && typeof stageParam !== "string")) {
+    res.status(400).json({ error: "Provide a list of up to 500 document requests" }); return;
   }
+  const normalizedItems: { fileName: string; isCustom: boolean; note: string | null }[] = [];
+  for (const raw of rawItems) {
+    const item = items === undefined ? { customTitle: raw } : raw;
+    const type = typeof item?.documentType === "string" ? item.documentType.trim() : "";
+    const custom = typeof item?.customTitle === "string" ? item.customTitle.trim() : "";
+    const note = typeof item?.note === "string" ? item.note.trim() : "";
+    if (!!type === !!custom || (type || custom).length > 128 || note.length > 500 ||
+        (item?.note != null && typeof item.note !== "string") ||
+        (item?.documentType != null && typeof item.documentType !== "string") ||
+        (item?.customTitle != null && typeof item.customTitle !== "string")) {
+      res.status(400).json({ error: "Invalid document request" }); return;
+    }
+    normalizedItems.push({ fileName: type || custom, isCustom: !type, note: note || null });
+  }
+  const types = normalizedItems.filter(row => !row.isCustom).map(row => ({ documentType: row.fileName }));
+
 
   // Determine the action's source stage from the request, falling back to
   // the application's current stage. Notes are tied to that stage so custom
@@ -733,70 +727,53 @@ router.post("/applications/:id/missing-doc-notes", requireAuth, (req, res, next)
   // Also pull `actions` so we can snapshot the missing_docs action's
   // targetStageKey (the "waiting" stage staff moved the app to) onto
   // every created row — fulfillment uses it to gate auto-advance.
-  const isAdmin = ADMIN_ROLES.includes(user.role as any);
-  const [stageRow] = await db.select({
+  const policy = (client: Pick<typeof db, "select">) => client.select({
     uploadPermissionLevel: pipelineStagesTable.uploadPermissionLevel,
     actions: pipelineStagesTable.actions,
   })
     .from(pipelineStagesTable)
     .where(and(eq(pipelineStagesTable.entityType, "application"), eq(pipelineStagesTable.key, stageKey)));
-  const permLevel = stageRow?.uploadPermissionLevel || "admin_only";
+  const [stageRow] = await policy(db);
+  const permLevel = stageRow?.uploadPermissionLevel ?? "none";
   const missingDocsAction = Array.isArray(stageRow?.actions)
     ? (stageRow!.actions as any[]).find(a => a && a.type === "missing_docs")
     : null;
   const actionTargetStageKey: string | null = missingDocsAction && typeof missingDocsAction.targetStageKey === "string" && missingDocsAction.targetStageKey
     ? missingDocsAction.targetStageKey
     : null;
-  const isStaff = isStaffRole(user.role);
-  const isAgent = isAgentRole(user.role);
-  let allowed = false;
-  if (permLevel === "everyone") allowed = true;
-  else if (permLevel === "staff_and_agent") allowed = isStaff || isAgent;
-  else if (permLevel === "staff_only") allowed = isStaff;
-  else if (permLevel === "admin_only") allowed = isAdmin;
-  if (!allowed) {
+  if (!canUploadStageDocument(permLevel, user.role)) {
     res.status(403).json({ error: "Bu aşamada eksik belge notu eklemeye yetkiniz yok" });
     return;
   }
 
-  const result = await db.transaction(async tx=>{
-  await lockStageWrite(tx, req, applicationId, editGrants);
-  await tx.delete(applicationStageDocumentsTable).where(and(
-    eq(applicationStageDocumentsTable.applicationId, applicationId),
-    eq(applicationStageDocumentsTable.stage, stageKey),
-    eq(applicationStageDocumentsTable.isMissingDocNote, true),
-  ));
-
-  const uploaderName = `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.email;
-
-  const insertValues = normalizedItems.map((it) => ({
-    applicationId,
-    stage: stageKey,
-    fileName: it.fileName,
-    uploadedBy: user.id,
-    uploadedByRole: user.role,
-    uploadedByName: uploaderName,
-    isMissingDocNote: true,
-    isCustom: it.isCustom,
-    note: it.note,
-    actionTargetStageKey,
-  }));
-
-  if (insertValues.length > 0) {
-    await tx.insert(applicationStageDocumentsTable).values(insertValues);
-  }
-
-  const saved = await tx.select(stageMetadata).from(applicationStageDocumentsTable).where(and(
-    eq(applicationStageDocumentsTable.applicationId, applicationId),
-    eq(applicationStageDocumentsTable.stage, stageKey),
-    eq(applicationStageDocumentsTable.isMissingDocNote, true),
-  )).orderBy(desc(applicationStageDocumentsTable.createdAt));
-
-  if(saved.length) await recordApplicationNotice(tx,{applicationId,actorId:user.id,event:"document.requested",key:"requests:"+saved.map(row=>row.id).sort((a,b)=>a-b).join(":"),title:"Documents requested",body:"Review and upload the requested application documents.",data:{requestCount:saved.length,stage:stageKey}});
-  const auditResult = await (saved);
-    await writeAuditInTransaction(tx, user.id, "update_missing_doc_notes", "application", applicationId, { count: auditResult.length, stage: stageKey }, req.ip);
-    return auditResult;
+  const result = await db.transaction(async tx => {
+    const locked = await lockStageWrite(tx, req, applicationId, editGrants);
+    const [currentPolicy] = await policy(tx).for("share");
+    if (!currentPolicy || !isDeepStrictEqual(currentPolicy, stageRow) ||
+        (!stageParam?.trim() && locked.stage !== stageKey)) throw new WriteAuthorityChanged();
+    if (!await lockDocumentTypes(tx, types)) return null;
+    const target = and(eq(applicationStageDocumentsTable.applicationId, applicationId),
+      eq(applicationStageDocumentsTable.stage, stageKey), eq(applicationStageDocumentsTable.isMissingDocNote, true));
+    const prior = await tx.select({ id: applicationStageDocumentsTable.id }).from(applicationStageDocumentsTable)
+      .where(target).orderBy(applicationStageDocumentsTable.id).for("update");
+    if (prior.length && isStaffRole(user.role) && !locked.grants.has("documents.delete")) throw new WriteAuthorityChanged();
+    if (prior.length) await tx.delete(applicationStageDocumentsTable).where(target);
+    const uploaderName = `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.email;
+    const insertValues = normalizedItems.map(it => ({
+      applicationId, stage: stageKey, fileName: it.fileName, uploadedBy: user.id, uploadedByRole: user.role,
+      uploadedByName: uploaderName, isMissingDocNote: true, isCustom: it.isCustom, note: it.note, actionTargetStageKey,
+    }));
+    if (insertValues.length) await tx.insert(applicationStageDocumentsTable).values(insertValues);
+    const saved = await tx.select(stageMetadata).from(applicationStageDocumentsTable).where(target)
+      .orderBy(desc(applicationStageDocumentsTable.createdAt));
+    if (saved.length) await recordApplicationNotice(tx, { applicationId, actorId: user.id, event: "document.requested",
+      key: "requests:" + saved.map(row => row.id).sort((a, b) => a - b).join(":"), title: "Documents requested",
+      body: "Review and upload the requested application documents.", data: { requestCount: saved.length, stage: stageKey } });
+    await writeAuditInTransaction(tx, user.id, "update_missing_doc_notes", "application", applicationId,
+      { count: saved.length, replaced: prior.length, stage: stageKey }, req.ip);
+    return saved;
   });
+  if (result === null) { res.status(400).json({ error: "Invalid or inactive document type" }); return; }
 
 
   res.json(result);
@@ -817,8 +794,10 @@ function requireStaffOrAdmin(req: any, res: any, next: any) {
   next();
 }
 router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, requireStaffOrAdmin, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res): Promise<void> => {
-  const applicationId = parseInt(String(req.params.id), 10);
-  const noteId = parseInt(String(req.params.noteId), 10);
+  const applicationId = recordId(req.params.id);
+  if (applicationId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
+  const noteId = recordId(req.params.noteId);
+  if (noteId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const user = req.user!;
 
   const hasAccess = await verifyApplicationAccess(req, applicationId);
@@ -831,7 +810,8 @@ router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, require
   ));
   if (!row) { res.status(404).json({ error: "Request not found" }); return; }
 
-  const fulfilled = !!req.body?.fulfilled;
+  const fulfilled = req.body?.fulfilled;
+  if (typeof fulfilled !== "boolean") { res.status(400).json({ error: "fulfilled must be boolean" }); return; }
   const [updated] = await db.transaction(async (tx) => {
     await lockStageWrite(tx, req, applicationId, editGrants);
     const [updated] = await tx.update(applicationStageDocumentsTable)
@@ -849,8 +829,10 @@ router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, require
 
 // Task #187 — delete a single missing-doc request row (admin / staff).
 router.delete("/applications/:id/missing-doc-notes/:noteId", requireAuth, requireStaffOrAdmin, requireAgentStaffPermission("documents"), staffStageGrant(...deleteGrants), async (req, res): Promise<void> => {
-  const applicationId = parseInt(String(req.params.id), 10);
-  const noteId = parseInt(String(req.params.noteId), 10);
+  const applicationId = recordId(req.params.id);
+  if (applicationId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
+  const noteId = recordId(req.params.noteId);
+  if (noteId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const user = req.user!;
 
   const hasAccess = await verifyApplicationAccess(req, applicationId);
@@ -881,7 +863,8 @@ router.delete("/applications/:id/missing-doc-notes/:noteId", requireAuth, requir
 // applications, with university/program/stage context. Powers the
 // "Başvuru Belgeleri" section on the student detail page.
 router.get("/students/:id/application-documents", requireAuth, requireAgentStaffPermission("students", "documents"), staffStageGrant("documents.view"), async (req, res): Promise<void> => {
-  const studentId = parseInt(String(req.params.id), 10);
+  const studentId = recordId(req.params.id);
+  if (studentId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const access = await assertCanAccessStudent(req, studentId);
   if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
 
@@ -926,8 +909,10 @@ router.get("/students/:id/application-documents", requireAuth, requireAgentStaff
 });
 
 router.get("/applications/:id/stage-documents/:docId/download", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant("documents.view", "documents.download"), async (req, res): Promise<void> => {
-  const applicationId = parseInt(String(req.params.id), 10);
-  const docId = parseInt(String(req.params.docId), 10);
+  const applicationId = recordId(req.params.id);
+  if (applicationId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
+  const docId = recordId(req.params.docId);
+  if (docId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const user = req.user!;
 
   const hasAccess = await verifyApplicationAccess(req, applicationId);

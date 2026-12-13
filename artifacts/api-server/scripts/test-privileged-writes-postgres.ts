@@ -141,6 +141,91 @@ test("transactional authority on an isolated PostgreSQL database", { timeout: 45
       assert.ok(again.revokedAt);
     });
 
+    await t.test("identity, access and password changes retire the old sessions and credentials", async () => {
+      const [target] = await db.insert(usersTable).values({ role: "student", isActive: true, emailVerified: true,
+        email: `address-${randomUUID()}@example.invalid`, passwordResetToken: randomUUID(),
+        passwordResetExpires: new Date(Date.now()+60000), emailVerificationToken: randomUUID() }).returning();
+      const path = "/users/" + target.id;
+      const issue = async () => {
+        const session = await fixtureSession(target);
+        const [token] = await db.insert(apiTokensTable).values({ userId:target.id, createdBy:target.id,
+          name:"fixture", tokenHash:randomUUID().replaceAll("-","").repeat(2), tokenPrefix:"fixture", scopes:["students:read"] }).returning();
+        return async (active = false) => {
+          assert.equal((await db.select().from(sessionsTable).where(eq(sessionsTable.sid,session.cookies.sid))).length, active ? 1 : 0);
+          const [after] = await db.select().from(apiTokensTable).where(eq(apiTokensTable.id,token.id));
+          assert.equal(after.revokedAt === null, active);
+        };
+      };
+      const check = await issue();
+      assert.equal((await request(path + "bad", { firstName:"invalid" }, "PATCH")).status, 400);
+      assert.equal((await request(path, { email: " " }, "PATCH")).status, 400);
+      assert.equal((await request(path, { email: target.email }, "PATCH")).status, 200);
+      await check(true);
+      const address = `new-${randomUUID()}@example.invalid`;
+      assert.equal((await request(path,{email:address.toUpperCase()},"PATCH")).status,200);
+      await check();
+      const [updated] = await db.select().from(usersTable).where(eq(usersTable.id,target.id));
+      assert.equal(updated.email,address); assert.equal(updated.emailVerified,false);
+      assert.equal(updated.passwordResetToken,null); assert.equal(updated.emailVerificationToken,null);
+      const afterGrant = await issue();
+      assert.equal((await request(path,{permissionOverrides:{"documents.view":false}},"PATCH")).status,200);
+      await afterGrant();
+      const afterPassword = await issue();
+      assert.equal((await request(path+"/set-password",{ password:"TEST-Strong-Password-123!" })).status,200);
+      await afterPassword();
+    });
+    await t.test("ledger deletion validates the whole set and preserves transaction and payout history", async () => {
+      const { commissionsTable, financialTransactionsTable, staffCommissionPayoutsTable, serviceFeesTable } = await import("@workspace/db");
+      const name = "QA-" + randomUUID();
+      const [clean, paid, payout] = await db.insert(commissionsTable).values([
+        { universityName:name }, { universityName:name }, { universityName:name },
+      ]).returning();
+      await db.insert(financialTransactionsTable).values({type:"collection", commissionId:paid.id,amount:"1.00",currency:"USD"});
+      await db.insert(staffCommissionPayoutsTable).values({staffUserId:admin.id, commissionId:payout.id,amount:"1.00",currency:"USD"});
+      const bulk = "/commissions/bulk-delete";
+      for (const invalid of ["1bad", true, 1.25, {}, [paid.id], 2147483648]) {
+        assert.equal((await request(bulk, { ids:[clean.id,invalid] })).status,400);
+      }
+      assert.equal((await request(bulk, {ids:[clean.id,2147483647]})).status,404);
+      assert.equal((await request(bulk+"-by-university",{universityNames:[name, null]})).status,400);
+      assert.equal((await request(bulk+"-by-university",{universityNames:[name]})).status,409);
+      for (const target of [paid,payout]) {
+        assert.equal((await request("/commissions/"+target.id,{},"DELETE")).status,409);
+        assert.equal((await request(bulk,{ids:[clean.id,target.id]})).status,409);
+        assert.equal((await request("/commissions/"+target.id,{staffUserId:admin.id},"PATCH")).status,409);
+      }
+      assert.equal((await db.select().from(commissionsTable).where(eq(commissionsTable.universityName,name))).length,3);
+      const deleted = await request(bulk,{ids:[clean.id,String(clean.id)]});
+      assert.equal(deleted.status,200); assert.equal(deleted.data.deleted,1);
+      const [fee, protectedFee] = await db.insert(serviceFeesTable).values([
+        { totalAmount:"2.00" }, {totalAmount:"2.00",firstInstallmentPaidAt:new Date()},
+      ]).returning();
+      const fees = "/service-fees/bulk-delete";
+      assert.equal((await request(fees,{ids:[fee.id,String(fee.id)+"bad"]})).status,400);
+      assert.equal((await request(fees,{ids:[fee.id,2147483647]})).status,404);
+      assert.equal((await request(fees,{ids:[fee.id,protectedFee.id]})).status,409);
+      assert.equal((await request("/service-fees/"+protectedFee.id,{},"DELETE")).status,409);
+      assert.equal((await request(fees,{ids:[fee.id]})).data.deleted,1);
+    });
+    await t.test("posted fees, commission and invoice keep a live student/application binding", async () => {
+      const { applicationsTable, studentsTable, invoicesTable } = await import("@workspace/db");
+      const [student, unrelated] = await db.insert(studentsTable).values([
+        {firstName:"TEST",lastName:randomUUID()}, {firstName:"TEST",lastName:randomUUID()},
+      ]).returning();
+      const [app] = await db.insert(applicationsTable).values({studentId:student.id}).returning();
+      const payload = {applicationId:app.id,studentId:unrelated.id,programFee:100,universityCommissionRate:10};
+      assert.equal((await request("/commissions",payload)).status,409);
+      const created = await request("/commissions",{...payload,studentId:student.id});
+      assert.equal(created.status,201);
+      assert.equal((await request("/commissions/"+created.data.id,{studentId:unrelated.id},"PATCH")).status,409);
+      const invoice = await request("/invoices",{studentId:student.id,amount:10,status:"paid",currency:"USD"});
+      assert.equal(invoice.status,201);
+      assert.equal((await request("/invoices/"+invoice.data.id,{amount:1},"PATCH")).status,409);
+      const [saved] = await db.select().from(invoicesTable).where(eq(invoicesTable.id,invoice.data.id));
+      assert.equal(Number(saved.amount),10);
+      assert.equal((await request("/invoices",{studentId:true,amount:1})).status,400);
+    });
+
     await t.test("stale administrative grants cannot change users or open a child session", async () => {
       const [target] = await db.insert(usersTable).values({role:"staff",isActive:true,email:`deny-${randomUUID()}@example.invalid`}).returning();
       const path = "/users/" + target.id;

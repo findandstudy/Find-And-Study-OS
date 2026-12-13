@@ -245,7 +245,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/applicationStageDocuments.ts",
-      "sha256": "42f2661efc2e8884b64f37b163d0bb9b13a917c3dbbccd8d89ce3230439a5192",
+      "sha256": "f5152c2e2969d80c4f68db84b8366f1e3ef9f8f326260075f2b4014507da616d",
       "routeRegistrations": 10,
       "requireAuth": 11,
       "requireRole": 0,
@@ -530,7 +530,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/documents.ts",
-      "sha256": "d5de8827831a3cee7708b0f521b5809abd22b0d4af810f8c4e22f5ca3d06ba25",
+      "sha256": "85460460ea205ac8bc91850d90f6e1d41c143dc64a31ac881f3553cf34f5ab79",
       "routeRegistrations": 14,
       "requireAuth": 14,
       "requireRole": 6,
@@ -620,7 +620,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/finance.ts",
-      "sha256": "dd374367c0882778ba7e50ecf4cd587c9507f3235bc01ada8a34c1bfe0d54c45",
+      "sha256": "d77148b16c204bbab2bb74590714fc837666f18ab71944b70b420812c49fb71f",
       "routeRegistrations": 36,
       "requireAuth": 37,
       "requireRole": 36,
@@ -1355,7 +1355,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/users.ts",
-      "sha256": "a3c72d2c9814edbe16616460451cf1e5f3c09739ed91bd47205f81dd80465471",
+      "sha256": "4c12711fede5d10e34bf2cae0227fa1bc0ce7ac86313f5ddc5a804abc93e7425",
       "routeRegistrations": 10,
       "requireAuth": 11,
       "requireRole": 3,

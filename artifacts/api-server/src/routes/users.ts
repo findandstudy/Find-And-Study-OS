@@ -15,6 +15,8 @@ import { getSessionCookieOptions } from "../lib/cookieOptions";
 import { validatePassword } from "../lib/passwordPolicy";
 import { parsePaginationParams, buildPageMeta } from "@workspace/pagination";
 import { z } from "zod";
+import { isDeepStrictEqual } from "node:util";
+import { recordId } from "../lib/recordId";
 import { validate, getValidated } from "../middlewares/validate";
 import { userHasPermission } from "../lib/permissions";
 import { canAssignUserRole, canManageTargetAccount } from "../lib/userAccountSecurity";
@@ -114,8 +116,8 @@ async function lockUserChange(
   return target;
 }
 
-async function revokeAccountAccess(tx: UserTx, id: number) {
-  await deleteSessionsForUser(id, undefined, tx);
+async function revokeAccountAccess(tx: UserTx, id: number, keepSession?: string) {
+  await deleteSessionsForUser(id, keepSession, tx);
   await tx.update(apiTokensTable).set({ revokedAt: new Date() })
     .where(and(eq(apiTokensTable.userId, id), isNull(apiTokensTable.revokedAt)));
 }
@@ -442,7 +444,8 @@ router.post("/users", requireAuth, requirePermission("users.create"), validate({
 });
 
 router.get("/users/:id", requireAuth, requireRole(...MANAGER_ROLES), requirePermission("users.view"), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
+  const id = recordId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid user ID" }); return; }
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, id));
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
   const decision = await decideLegacyUserManagement(req, user, "read");
@@ -455,7 +458,8 @@ router.get("/users/:id", requireAuth, requireRole(...MANAGER_ROLES), requirePerm
 });
 
 router.patch("/users/:id", requireAuth, async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
+  const id = recordId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid user ID" }); return; }
   const isAdmin = await userHasPermission(req.user!, "users.edit");
   const isSelf = req.user!.id === id;
 
@@ -493,6 +497,10 @@ router.patch("/users/:id", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+    res.status(400).json({ error: "Invalid profile" });
+    return;
+  }
   const AGENT_IMMUTABLE_ROLES = ["agent", "sub_agent"];
   if (!isAdmin && AGENT_IMMUTABLE_ROLES.includes(req.user!.role)) {
     const IMMUTABLE_FIELDS = ["email", "firstName", "lastName"];
@@ -517,6 +525,11 @@ router.patch("/users/:id", requireAuth, async (req, res): Promise<void> => {
     if (req.body[key] !== undefined) updates[key] = req.body[key];
   }
 
+  if (updates.email !== undefined) {
+    const email = z.string().trim().toLowerCase().max(255).email().safeParse(updates.email);
+    if (!email.success) { res.status(400).json({ error: "Invalid email" }); return; }
+    updates.email = email.data;
+  }
   if (!isAdmin && updates.role !== undefined) {
     delete updates.role;
   }
@@ -665,7 +678,10 @@ router.patch("/users/:id", requireAuth, async (req, res): Promise<void> => {
       const current = await lockUserChange(tx, req, targetCheck, isAdmin ? ["users.edit"] : [], "update");
       if (branchAssignmentChanged) await lockAssignment(tx, (updates.role as string | undefined) ?? current.role,
         updates.branchId === undefined ? current.branchId : updates.branchId as number | null);
-      if (updates.email !== undefined && updates.email !== current.email) {
+      const addressChanged = updates.email !== undefined && updates.email !== current.email;
+      if (addressChanged) {
+        // A verified address and its recovery grants belong to the previous identity.
+        updates.emailVerified = false;
         updates.passwordResetToken = null;
         updates.passwordResetExpires = null;
         updates.emailVerificationToken = null;
@@ -681,7 +697,8 @@ router.patch("/users/:id", requireAuth, async (req, res): Promise<void> => {
       const [u] = await tx.update(usersTable).set(updates).where(eq(usersTable.id, id)).returning();
       if (!u) return;
       user = u;
-      if (!u.isActive || current.role !== u.role || current.branchId !== u.branchId) {
+      if (!u.isActive || addressChanged || current.role !== u.role || current.branchId !== u.branchId ||
+          !isDeepStrictEqual(current.permissionOverrides, u.permissionOverrides)) {
         await revokeAccountAccess(tx, id);
       }
       if (updates.phone !== undefined && AGENT_ROLES.includes(u.role as any)) {
@@ -746,7 +763,8 @@ router.patch("/users/:id", requireAuth, async (req, res): Promise<void> => {
 });
 
 router.delete("/users/:id", requireAuth, requirePermission("users.delete"), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
+  const id = recordId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid user ID" }); return; }
   if (req.user!.id === id) {
     res.status(400).json({ error: "Cannot delete your own account" });
     return;
@@ -800,7 +818,8 @@ router.delete("/users/:id", requireAuth, requirePermission("users.delete"), asyn
 // Hard-delete (purge) — super_admin only. Drops the row entirely; only run
 // after audit / commission references have been re-attributed.
 router.post("/users/:id/purge", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
+  const id = recordId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid user ID" }); return; }
   if (req.user!.id === id) {
     res.status(400).json({ error: "Cannot purge your own account" });
     return;
@@ -819,7 +838,8 @@ router.post("/users/:id/purge", requireAuth, requireRole("super_admin"), async (
 });
 
 router.post("/users/:id/set-password", requireAuth, requirePermission("users.edit"), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
+  const id = recordId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid user ID" }); return; }
   if (req.user!.id === id) {
     res.status(400).json({ error: "Use the authenticated change-password flow for your own account." });
     return;
@@ -849,8 +869,8 @@ router.post("/users/:id/set-password", requireAuth, requirePermission("users.edi
     const changed=await tx.update(usersTable).set({passwordHash:hash,passwordResetToken:null,passwordResetExpires:null})
       .where(and(eq(usersTable.id,id),user.passwordHash===null?isNull(usersTable.passwordHash):eq(usersTable.passwordHash,user.passwordHash))).returning({id:usersTable.id});
     if (!changed.length) throw Object.assign(new Error("Password state changed"),{status:409});
-    await deleteSessionsForUser(id,undefined,tx);
-  await writeAuditInTransaction(tx, req.user!.id, "auth.set_password", "user", id, { adminInitiated: true }, req.ip);
+    await revokeAccountAccess(tx, id);
+    await writeAuditInTransaction(tx, req.user!.id, "auth.set_password", "user", id, { adminInitiated: true }, req.ip);
   });
   res.json({ success: true });
 });
@@ -888,14 +908,15 @@ router.post("/users/me/change-password", requireAuth, async (req, res): Promise<
     const changed=await tx.update(usersTable).set({passwordHash:hash,passwordResetToken:null,passwordResetExpires:null})
       .where(and(eq(usersTable.id,req.user!.id),user.passwordHash===null?isNull(usersTable.passwordHash):eq(usersTable.passwordHash,user.passwordHash))).returning({id:usersTable.id});
     if (!changed.length) throw Object.assign(new Error("Password state changed"),{status:409});
-    await deleteSessionsForUser(req.user!.id,getSessionId(req),tx);
-  await writeAuditInTransaction(tx, req.user!.id, "auth.change_password", "user", req.user!.id, {}, req.ip);
+    await revokeAccountAccess(tx, req.user!.id, getSessionId(req));
+    await writeAuditInTransaction(tx, req.user!.id, "auth.change_password", "user", req.user!.id, {}, req.ip);
   });
   res.json({ success: true });
 });
 
 router.post("/users/:id/impersonate", requireAuth, requirePermission("users.edit"), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
+  const id = recordId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid user ID" }); return; }
   if (req.user!.id === id) {
     res.status(400).json({ error: "Cannot impersonate yourself" });
     return;
@@ -963,7 +984,7 @@ router.post("/users/:id/impersonate", requireAuth, requirePermission("users.edit
     const current = await lockUserChange(tx, req, targetUser, ["users.edit"], "impersonate");
     if (current.updatedAt.getTime() !== targetUser.updatedAt.getTime()) throw new WriteAuthorityChanged();
     const childSid = await createSession(sessionData, undefined, tx);
-    await writeAuditInTransaction(tx, req.user!.id, "auth.impersonate.start", "user", id, {
+      await writeAuditInTransaction(tx, req.user!.id, "auth.impersonate.start", "user", id, {
       targetRole: targetUser.role, targetBranchIds, policyReason: decision.reason,
     }, req.ip);
     return childSid;

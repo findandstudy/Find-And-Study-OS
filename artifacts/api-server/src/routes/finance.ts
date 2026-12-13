@@ -2,7 +2,8 @@ import { enqueueLegacyNotification } from "../lib/legacyNotificationOutbox";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { commissionNetByCurrency, mergeCurrencyAmounts, singleCurrencyAmount, addCurrencyAmount, type CurrencyAmounts } from "@workspace/api-zod";
 import { sparsePartial } from "../lib/zodPatch";
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type ErrorRequestHandler } from "express";
+import { recordId, recordIds } from "../lib/recordId";
 import { splitEvenMoneyInstallments } from "../lib/moneyInstallments";
 import { createHash } from "node:crypto";
 import { db, auditLogsTable, invoicesTable, commissionsTable, serviceFeesTable, financialTransactionsTable, financeMutationRequestsTable, agentsTable, programsTable, universitiesTable, usersTable, studentsTable, applicationsTable, settingsTable, staffCommissionsTable, staffCommissionPayoutsTable } from "@workspace/db";
@@ -67,7 +68,7 @@ async function prepareFinanceAttachment(actorUserId: number, fileUrl: string) {
 const CONFIRMED_COMMISSION_STATUSES = ["confirmed", "collected_partial", "collected_full", "settled"] as const;
 const INVOICE_STATUSES = ["draft", "sent", "paid", "overdue", "cancelled"] as const;
 const invoiceCreateSchema = z.object({
-  studentId: z.coerce.number().int().positive(),
+  studentId: z.union([z.number(), z.string()]).refine(v => recordId(v) !== null).transform(v => Number(v)),
   amount: z.coerce.number().finite().positive().max(1_000_000_000),
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).default("USD"),
   status: z.enum(INVOICE_STATUSES).default("draft"),
@@ -113,6 +114,89 @@ class FinanceMutationError extends Error {
   ) {
     super(message);
   }
+}
+
+type LedgerTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+// Keep attribution stable until the ledger entry and its audit are committed.
+async function lockLedgerParties(tx: LedgerTx, values: {
+  applicationId?: number | null; studentId?: number | null; agentId?: number | null;
+  subAgentId?: number | null; staffUserId?: number | null;
+}) {
+  const { applicationId, studentId, agentId, subAgentId, staffUserId } = values;
+  if ([applicationId, studentId, agentId, subAgentId, staffUserId].some(id => id != null && recordId(id) === null))
+    throw new FinanceMutationError(400, "Invalid finance reference");
+  if (studentId != null) {
+    const [student] = await tx.select({ id: studentsTable.id }).from(studentsTable)
+      .where(and(eq(studentsTable.id, studentId), isNull(studentsTable.deletedAt))).for("share");
+    if (!student) throw new FinanceMutationError(409, "Student is no longer available");
+  }
+  if (applicationId != null) {
+    const [app] = await tx.select({ studentId: applicationsTable.studentId, agentId: applicationsTable.agentId })
+      .from(applicationsTable).where(and(eq(applicationsTable.id, applicationId), isNull(applicationsTable.deletedAt))).for("share");
+    if (!app || app.studentId !== studentId || (agentId != null && app.agentId !== agentId && (subAgentId == null || app.agentId !== subAgentId)))
+      throw new FinanceMutationError(409, "Finance references do not match the application");
+  }
+  if (agentId != null || subAgentId != null) {
+    const ids = [agentId, subAgentId].filter((id): id is number => id != null);
+    const agents = await tx.select({ id: agentsTable.id, parent: agentsTable.parentAgentId }).from(agentsTable)
+      .where(and(inArray(agentsTable.id, ids), isNull(agentsTable.deletedAt), eq(agentsTable.status, "active")))
+      .orderBy(asc(agentsTable.id)).for("share");
+    if (agents.length !== ids.length || (subAgentId != null && (agentId == null || !agents.some(a => a.id === subAgentId && a.parent === agentId))))
+      throw new FinanceMutationError(409, "Invalid agency relationship");
+  }
+  if (staffUserId != null) {
+    const [staff] = await tx.select({ id: usersTable.id }).from(usersTable)
+      .where(and(eq(usersTable.id, staffUserId), isNull(usersTable.deletedAt), eq(usersTable.isActive, true),
+        inArray(usersTable.role, STAFF_ROLES))).for("share");
+    if (!staff) throw new FinanceMutationError(409, "Invalid staff assignment");
+  }
+}
+
+async function lockUnsettledCommissions(tx: LedgerTx, filter: { ids: number[] } | { names: string[] }) {
+  const rows = await tx.select({ id: commissionsTable.id, name: commissionsTable.universityName,
+    collected: commissionsTable.universityCollected, paid: commissionsTable.agentPaid,
+    subPaid: commissionsTable.subAgentPaid, offset: commissionsTable.offsetAmount, status: commissionsTable.status })
+    .from(commissionsTable).where("ids" in filter ? inArray(commissionsTable.id, filter.ids)
+      : inArray(commissionsTable.universityName, filter.names))
+    .orderBy(asc(commissionsTable.id)).limit(2001).for("update");
+  if (rows.length > 2000) throw new FinanceMutationError(400, "Select at most 2000 records");
+  if ("ids" in filter ? rows.length !== filter.ids.length : new Set(rows.map(r => r.name)).size !== filter.names.length)
+    throw new FinanceMutationError(404, "One or more commissions were not found");
+  const ids = rows.map(r => r.id);
+  // A row lock prevents a new referencing FK while both settlement histories are checked.
+  const [payment] = await tx.select({ id: financialTransactionsTable.id }).from(financialTransactionsTable)
+    .where(inArray(financialTransactionsTable.commissionId, ids)).limit(1);
+  const [payout] = await tx.select({ id: staffCommissionPayoutsTable.id }).from(staffCommissionPayoutsTable)
+    .where(inArray(staffCommissionPayoutsTable.commissionId, ids)).limit(1);
+  if (payment || payout || rows.some(r => [r.collected, r.paid, r.subPaid, r.offset].some(v => Number(v ?? 0) !== 0)
+    || ["collected_partial", "collected_full", "settled"].includes(r.status)))
+    throw new FinanceMutationError(409, "Reconcile recorded payments before deleting a commission");
+  return ids;
+}
+
+async function lockFeeDeletion(tx: LedgerTx, ids: number[]) {
+  const rows = await tx.select({ first: serviceFeesTable.firstInstallmentPaidAt, second: serviceFeesTable.secondInstallmentPaidAt,
+    status: serviceFeesTable.status }).from(serviceFeesTable).where(inArray(serviceFeesTable.id, ids))
+    .orderBy(asc(serviceFeesTable.id)).for("update");
+  if (rows.length !== ids.length) throw new FinanceMutationError(404, "One or more service fees were not found");
+  if (rows.some(r => r.first || r.second || ["partial", "paid", "partially_paid", "fully_paid"].includes(r.status)))
+    throw new FinanceMutationError(409, "Reconcile recorded installments before deleting a service fee");
+}
+
+function validatePartyChanges(updates: Record<string, unknown>, current: Record<string, unknown>, locked: boolean) {
+  let changed = false;
+  for (const key of ["studentId", "applicationId", "agentId", "subAgentId", "staffUserId"]) {
+    if (updates[key] === undefined) continue;
+    if (updates[key] !== null) {
+      const id = recordId(updates[key]);
+      if (id === null) throw new FinanceMutationError(400, "Invalid finance reference");
+      updates[key] = id;
+    }
+    if (updates[key] !== current[key]) changed = true;
+  }
+  if (changed && locked) throw new FinanceMutationError(409, "Reconcile payments before changing the recipient");
+  return changed;
 }
 
 function financeHash(value: string): string {
@@ -1063,6 +1147,7 @@ router.post("/commissions", requireAuth, requireRole(...FINANCE_ROLES), requireP
 
   const [commission] = await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageCommissions);
+    await lockLedgerParties(tx, { studentId, applicationId, agentId, subAgentId, staffUserId });
     const [commission] = await tx.insert(commissionsTable).values({
     applicationId: applicationId ?? null,
     studentId: studentId ?? null,
@@ -1111,17 +1196,18 @@ router.post("/commissions", requireAuth, requireRole(...FINANCE_ROLES), requireP
 });
 
 router.get("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const id = recordId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
   const [c] = await db.select().from(commissionsTable).where(eq(commissionsTable.id, id));
   if (!c) { res.status(404).json({ error: "Commission not found" }); return; }
   res.json(c);
 });
 
 router.patch("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageCommissions), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const id = recordId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
 
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) { res.status(400).json({ error: "Invalid update" }); return; }
   const result = await db.transaction(async tx => {
     await lockWriteActor(tx, req, manageCommissions);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance:commission:${id}`}, 0))`);
@@ -1148,7 +1234,11 @@ router.patch("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), req
     for (const key of COMMISSION_PATCH_FIELDS) {
       if (body[key] !== undefined) updates[key] = body[key];
     }
-
+    if (validatePartyChanges(updates, current, false)) {
+      // Recipient changes require the same settlement checks as removal.
+      await lockUnsettledCommissions(tx, { ids: [id] });
+      await lockLedgerParties(tx, { ...current, ...updates });
+    }
     if (req.body.universityCommissionRate !== undefined || req.body.programFee !== undefined || req.body.agentCommissionRate !== undefined || req.body.subAgentCommissionRate !== undefined) {
       const existing = await tx.select().from(commissionsTable).where(eq(commissionsTable.id, id)).for("update");
       if (existing[0]) {
@@ -1177,15 +1267,11 @@ router.patch("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), req
 });
 
 router.post("/commissions/bulk-delete", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageCommissions), async (req, res): Promise<void> => {
-  const { ids } = req.body;
-  if (!Array.isArray(ids) || ids.length === 0) {
-    res.status(400).json({ error: "ids array is required" });
-    return;
-  }
-  const numericIds = ids.map((id: any) => parseInt(id, 10)).filter((id: number) => !isNaN(id));
-  if (numericIds.length === 0) { res.status(400).json({ error: "No valid ids" }); return; }
+  const numericIds = recordIds(req.body?.ids);
+  if (!numericIds) { res.status(400).json({ error: "Provide 1 to 2000 valid IDs" }); return; }
   await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageCommissions);
+    await lockUnsettledCommissions(tx, { ids: numericIds });
     await tx.delete(commissionsTable).where(inArray(commissionsTable.id, numericIds));
     await writeAuditInTransaction(tx, req.user!.id, "bulk_delete_commissions", "commission", null as any, { count: numericIds.length, ids: numericIds }, req.ip);
 
@@ -1194,27 +1280,27 @@ router.post("/commissions/bulk-delete", requireAuth, requireRole(...FINANCE_ROLE
 });
 
 router.post("/commissions/bulk-delete-by-university", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageCommissions), async (req, res): Promise<void> => {
-  const { universityNames } = req.body;
-  if (!Array.isArray(universityNames) || universityNames.length === 0) {
-    res.status(400).json({ error: "universityNames array is required" });
-    return;
-  }
-  const names = (universityNames as any[]).filter((n: any) => typeof n === "string" && n.trim());
-  if (names.length === 0) { res.status(400).json({ error: "No valid university names" }); return; }
-  await db.transaction(async (tx) => {
+  const parsed = z.array(z.string().min(1).max(500).refine(s => s.trim() !== "")).min(1).max(2000)
+    .safeParse(req.body?.universityNames);
+  if (!parsed.success) { res.status(400).json({ error: "Provide valid university names" }); return; }
+  const names = [...new Set(parsed.data)];
+  const deleted = await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageCommissions);
-    await tx.delete(commissionsTable).where(inArray(commissionsTable.universityName, names));
-    await writeAuditInTransaction(tx, req.user!.id, "bulk_delete_commissions_by_university", "commission", null as any, { count: names.length, universityNames: names }, req.ip);
-
+    const ids = await lockUnsettledCommissions(tx, { names });
+    await tx.delete(commissionsTable).where(inArray(commissionsTable.id, ids));
+    await writeAuditInTransaction(tx, req.user!.id, "bulk_delete_commissions_by_university", "commission", null as any,
+      { count: ids.length, ids, universityNames: names }, req.ip);
+    return ids.length;
   });
-  res.json({ deleted: names.length });
+  res.json({ deleted });
 });
 
 router.delete("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageCommissions), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const id = recordId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
   await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageCommissions);
+    await lockUnsettledCommissions(tx, { ids: [id] });
     await tx.delete(commissionsTable).where(eq(commissionsTable.id, id));
     await writeAuditInTransaction(tx, req.user!.id, "delete_commission", "commission", id, {}, req.ip);
 
@@ -1291,14 +1377,15 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), require
     financeStatus = "potential",
     totalAmount, notes,
   } = req.body;
-  const parsedApplicationId = Number(applicationId);
-  const parsedStudentId = Number(studentId);
-  if (!Number.isInteger(parsedApplicationId) || parsedApplicationId <= 0 || !Number.isInteger(parsedStudentId) || parsedStudentId <= 0) {
+  const parsedApplicationId = recordId(applicationId);
+  const parsedStudentId = recordId(studentId);
+  if (parsedApplicationId === null || parsedStudentId === null) {
     res.status(400).json({ error: "A linked student and application are required" });
     return;
   }
 
   const [application] = await db.select({
+    updatedAt: applicationsTable.updatedAt,
     id: applicationsTable.id,
     studentId: applicationsTable.studentId,
     agentId: applicationsTable.agentId,
@@ -1355,6 +1442,11 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), require
 
   const [fee] = await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageFees);
+    await lockLedgerParties(tx, application);
+    const [snapshot] = await tx.select({ updatedAt: applicationsTable.updatedAt }).from(applicationsTable)
+      .where(eq(applicationsTable.id, application.id));
+    if (snapshot?.updatedAt?.getTime() !== application.updatedAt?.getTime())
+      throw new FinanceMutationError(409, "Application changed. Reload the fee before saving.");
     const [fee] = await tx.insert(serviceFeesTable).values({
     applicationId: application.id,
     studentId: student.id,
@@ -1386,8 +1478,8 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), require
 });
 
 router.patch("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageFees), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const id = recordId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
 
   const updates: Record<string, unknown> = {};
   for (const key of SERVICE_FEE_PATCH_FIELDS) {
@@ -1420,6 +1512,11 @@ router.patch("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), re
       const firstPaid = updates.firstInstallmentPaidAt !== undefined ? !!updates.firstInstallmentPaidAt : !!existing.firstInstallmentPaidAt;
       const secondPaid = updates.secondInstallmentPaidAt !== undefined ? !!updates.secondInstallmentPaidAt : !!existing.secondInstallmentPaidAt;
       const hasCollection = !!existing.firstInstallmentPaidAt || !!existing.secondInstallmentPaidAt || firstPaid || secondPaid;
+      if (validatePartyChanges(updates, existing, hasCollection)) {
+        const next = { ...existing, ...updates };
+        if (!next.studentId || !next.applicationId) throw new FinanceMutationError(400, "Student and application required");
+        await lockLedgerParties(tx, next);
+      }
       const money = (value: unknown, field: string) => {
         if ((typeof value !== "number" && typeof value !== "string") || String(value).trim() === "") {
           throw new FinanceMutationError(400, `${field} must be a positive two-decimal amount`);
@@ -1465,15 +1562,11 @@ router.patch("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), re
 });
 
 router.post("/service-fees/bulk-delete", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageFees), async (req, res): Promise<void> => {
-  const { ids } = req.body;
-  if (!Array.isArray(ids) || ids.length === 0) {
-    res.status(400).json({ error: "ids array is required" });
-    return;
-  }
-  const numericIds = ids.map((id: any) => parseInt(id, 10)).filter((id: number) => !isNaN(id));
-  if (numericIds.length === 0) { res.status(400).json({ error: "No valid ids" }); return; }
+  const numericIds = recordIds(req.body?.ids);
+  if (!numericIds) { res.status(400).json({ error: "Provide 1 to 2000 valid IDs" }); return; }
   await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageFees);
+    await lockFeeDeletion(tx, numericIds);
     await tx.delete(serviceFeesTable).where(inArray(serviceFeesTable.id, numericIds));
     await writeAuditInTransaction(tx, req.user!.id, "bulk_delete_service_fees", "service_fee", null as any, { count: numericIds.length, ids: numericIds }, req.ip);
 
@@ -1482,10 +1575,11 @@ router.post("/service-fees/bulk-delete", requireAuth, requireRole(...FINANCE_ROL
 });
 
 router.delete("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageFees), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const id = recordId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
   await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageFees);
+    await lockFeeDeletion(tx, [id]);
     await tx.delete(serviceFeesTable).where(eq(serviceFeesTable.id, id));
     await writeAuditInTransaction(tx, req.user!.id, "delete_service_fee", "service_fee", id, {}, req.ip);
 
@@ -1709,8 +1803,8 @@ router.post("/financial-transactions", requireAuth, requireRole(...FINANCE_ROLES
 });
 
 router.delete("/financial-transactions/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageCommissions), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const id = recordId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
 
   try {
     await db.transaction(async (databaseTx) => {
@@ -2220,6 +2314,7 @@ router.post("/invoices", requireAuth, requireRole(...FINANCE_ROLES), requirePerm
   if (!student) { res.status(404).json({ error: "Student not found" }); return; }
   const [invoice] = await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageFees);
+    await lockLedgerParties(tx, { studentId });
     const [invoice] = await tx.insert(invoicesTable).values({
     studentId, amount: amount.toFixed(2), currency, status, invoiceNumber: generateInvoiceNumber(),
     dueDate: dueDate ?? null, notes: notes ?? null,
@@ -2231,8 +2326,8 @@ router.post("/invoices", requireAuth, requireRole(...FINANCE_ROLES), requirePerm
 });
 
 router.patch("/invoices/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageFees), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const id = recordId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
   const parsed = invoiceUpdateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid invoice update", details: parsed.error.flatten() });
@@ -2242,6 +2337,13 @@ router.patch("/invoices/:id", requireAuth, requireRole(...FINANCE_ROLES), requir
   if (parsed.data.amount !== undefined) updates.amount = parsed.data.amount.toFixed(2);
   const invoice = await db.transaction(async tx => {
     await lockWriteActor(tx, req, manageFees);
+    const [current] = await tx.select().from(invoicesTable).where(eq(invoicesTable.id, id)).for("update");
+    if (!current) return undefined;
+    await lockLedgerParties(tx, current);
+    if ((current.status === "paid" || current.paidAt) &&
+        ((updates.amount !== undefined && Number(updates.amount) !== Number(current.amount)) ||
+         (updates.currency !== undefined && updates.currency !== current.currency)))
+      throw new FinanceMutationError(409, "Reconcile payment before editing a paid invoice");
     const [changed] = await tx.update(invoicesTable).set(updates).where(eq(invoicesTable.id,id)).returning();
     if (changed) await writeAuditInTransaction(tx,req.user!.id,"update_invoice","invoice",id,{changedFields:Object.keys(updates).sort()},req.ip);
     return changed;
@@ -2610,5 +2712,9 @@ router.get("/finance/export/service-fees", requireAuth, requireRole(...FINANCE_R
   sendXlsx(res, data, `service_fees_${season || "all"}_${new Date().toISOString().slice(0, 10)}.xlsx`, "Service Fees");
 });
 
+const handleLedgerError: ErrorRequestHandler = (error, _req, res, next) => {
+  if (!sendFinanceMutationError(res, error)) next(error);
+};
+router.use(handleLedgerError);
 router.use(handleWriteAuthorityError);
 export default router;
