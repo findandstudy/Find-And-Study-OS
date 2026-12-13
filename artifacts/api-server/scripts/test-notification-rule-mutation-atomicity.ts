@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, mock, test } from "node:test";
 import express from "express";
+import cookieParser from "cookie-parser";
 import http from "node:http";
 import { once } from "node:events";
 
@@ -61,7 +62,7 @@ mock.method(db, "transaction", async (callback: (tx: typeof db) => Promise<unkno
 });
 
 const app = express();
-app.use(express.json());
+app.use(cookieParser(), express.json());
 app.use((req, _res, next) => {
   req.user = { id: 7, role: "super_admin", isActive: true } as any;
   next();
@@ -77,7 +78,7 @@ function request(method: string, path: string, body?: unknown): Promise<{ status
   return new Promise((resolve, reject) => {
     const json = body === undefined ? undefined : JSON.stringify(body);
     const req = http.request({ hostname: "127.0.0.1", port, path: `/api${path}`, method,
-      headers: { "Content-Type": "application/json", Authorization: "Bearer synthetic-human-session",
+      headers: { "Content-Type": "application/json", Cookie: "sid=synthetic-human-session",
         ...(json ? { "Content-Length": Buffer.byteLength(json) } : {}) } }, res => {
       let text = "";
       res.on("data", chunk => { text += chunk; });

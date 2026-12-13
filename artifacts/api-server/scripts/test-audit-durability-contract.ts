@@ -47,7 +47,9 @@ for (const action of ["create_notification_rule", "update_notification_rule"]) {
 }
 assert.match(notifications, /changedFields: Object\.keys\(updates\)\.sort\(\)/,
   "notification rule update audit records bounded field names instead of template contents");
-assert.match(notifications, /eq\(notificationRulesTable\.updatedAt, expectedUpdatedAt\)/,
+assert.match(notifications, /date_trunc\('milliseconds', \$\{notificationRulesTable\.updatedAt\}\) \+ interval '1 millisecond'/,
+  "a successful update advances the observable rule revision even within one millisecond");
+assert.match(notifications, /date_trunc\('milliseconds', \$\{notificationRulesTable\.updatedAt\}\) = \$\{expectedUpdatedAt\.toISOString\(\)\}::timestamptz/,
   "notification rule updates are bound to the version displayed by the client");
 assert.match(notifications, /NOTIFICATION_RULE_VERSION_CONFLICT/,
   "notification rule lost updates return a deterministic conflict");

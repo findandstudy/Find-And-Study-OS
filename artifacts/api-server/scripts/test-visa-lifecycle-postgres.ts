@@ -36,7 +36,7 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
   f.catalog.sources["TEST-SOURCE"]!.versions[0]!.data.checkedOn = today;
   await visaTransaction(async (c, scope) => {
     await c.query(
-      "TRUNCATE users,agents,students,applications,application_stage_documents,documents,settings,leads",
+      "TRUNCATE notifications,audit_logs,users,agents,students,applications,application_stage_documents,documents,settings,leads",
     );
     await writeVisaCatalog(c, scope, 0, f.catalog);
     await writeVisaWorkflow(c, scope, 0, f.state, 1, "rules");
@@ -158,6 +158,10 @@ test("normal synthetic sessions and committed stage reconciliation on isolated P
           ),
         );
       await Promise.all([activate(), activate()]);
+      const notices = await pool.query("SELECT user_id FROM notifications WHERE type='visa.case_started'");
+      assert.deepEqual(notices.rows, [{ user_id: 42 }]);
+      const receipts = await pool.query("SELECT resource_id FROM audit_logs WHERE action='notification_delivery'");
+      assert.deepEqual(receipts.rows, [{ resource_id: 42 }]);
       await request(403, "/applications/6/reconcile", student, {
         revision: (await read()).revision,
       });

@@ -137,12 +137,19 @@ test("email library real HTTP/session/SQL contract on disposable PostgreSQL with
       const result = await apiRequest("/notification-rules", "POST", { event, name: key, channels: ["email"], template: binding });
       assert.equal(result.status, 201); ruleId = result.data.id;
       assert.equal(result.data.template.emailSenderRevision, 2, "client revision is never trusted");
+      // Simulate a seeded row with PostgreSQL microseconds beyond JSON precision.
+      await pool.query("UPDATE notification_rules SET updated_at=date_trunc('milliseconds',updated_at)+interval '777 microseconds' WHERE id=$1", [ruleId]);
       const updated = await apiRequest(`/notification-rules/${ruleId}`, "PATCH", { template: binding, isActive: false, expectedUpdatedAt: result.data.updatedAt });
       assert.equal(updated.status, 200); assert.equal(updated.data.isActive, false);
       ruleRevision = updated.data.updatedAt;
       const stale = await apiRequest(`/notification-rules/${ruleId}`, "PATCH", { expectedUpdatedAt: result.data.updatedAt, isActive: true });
       assert.equal(stale.status, 409); assert.equal(stale.data.code, "NOTIFICATION_RULE_VERSION_CONFLICT");
       assert.equal((await bindNotificationEmailTemplate(binding, event)).emailSenderRevision, 2);
+      const simultaneous = await Promise.all(["One", "Two"].map(name => apiRequest(
+        `/notification-rules/${ruleId}`, "PATCH", { isActive: name === "One", expectedUpdatedAt: ruleRevision },
+      )));
+      assert.deepEqual(simultaneous.map(response => response.status).sort(), [200, 409]);
+      ruleRevision = simultaneous.find(response => response.status === 200)!.data.updatedAt;
       const missing = await apiRequest(`/notification-rules/${ruleId}`, "PATCH", { expectedUpdatedAt: ruleRevision, template: { ...binding, emailSenderAccountId: 2147483647 } });
       assert.equal(missing.status, 400); assert.equal(missing.data.error, "EMAIL_APPROVED_TEMPLATE_AND_VERIFIED_SENDER_REQUIRED");
     });
@@ -184,15 +191,16 @@ test("email library real HTTP/session/SQL contract on disposable PostgreSQL with
       const waSender = (await pool.query("INSERT INTO channel_accounts(channel,provider,display_name,external_account_id,is_active,status) VALUES('whatsapp','zernio',$1,$1,true,'active') RETURNING id", [`${key}_wa`])).rows[0];
       const waConfig = { enabled: true, templateId: waTemplate.id, channelAccountId: waSender.id, originTypes: ["direct", "agent"] };
       const emailConfig = { enabled: true, templateVersionId: versionId, senderAccountId: senderId, originTypes: ["direct", "agent", "sub_agent"] };
+      const storedEmail = { ...emailConfig, configuredById: users[0].id, policyVersion: 2, recipientType: "auto" };
       const stageKey = `${key}_roundtrip`;
       try {
         await pool.query("INSERT INTO pipeline_stages(entity_type,key,label,automatic_message) VALUES('application',$1,'Synthetic existing WhatsApp stage',$2)", [stageKey, waConfig]);
         const saved = await apiRequest("/pipeline-stages/application", "PUT", { stages: [{ key: stageKey, label: "Synthetic email + WhatsApp", automaticMessage: waConfig, automaticEmail: emailConfig }] });
         assert.equal(saved.status, 200, JSON.stringify(saved.data));
-        assert.deepEqual(saved.data.stages[0].automaticEmail, emailConfig);
+        assert.deepEqual(saved.data.stages[0].automaticEmail, storedEmail);
         assert.deepEqual(saved.data.stages[0].automaticMessage, waConfig);
         const persisted = (await pool.query("SELECT automatic_email,automatic_message FROM pipeline_stages WHERE entity_type='application' AND key=$1", [stageKey])).rows[0];
-        assert.deepEqual(persisted, { automatic_email: emailConfig, automatic_message: waConfig });
+        assert.deepEqual(persisted, { automatic_email: storedEmail, automatic_message: waConfig });
 
         // An older client knows WhatsApp but has no automaticEmail property. A
         // manager may edit an unrelated label, but must not erase/change the email policy.
@@ -201,7 +209,7 @@ test("email library real HTTP/session/SQL contract on disposable PostgreSQL with
           stages: [{ ...oldClientStage, label: "Synthetic legacy editor" }],
         }, sids[2]);
         assert.equal(legacySave.status, 200, JSON.stringify(legacySave.data));
-        assert.deepEqual(legacySave.data.stages[0].automaticEmail, emailConfig);
+        assert.deepEqual(legacySave.data.stages[0].automaticEmail, storedEmail);
         assert.deepEqual(legacySave.data.stages[0].automaticMessage, waConfig);
         const roundtrip = (await pool.query("SELECT label,automatic_email,automatic_message FROM pipeline_stages WHERE entity_type='application' AND key=$1", [stageKey])).rows[0];
         assert.equal(roundtrip.label, "Synthetic legacy editor");

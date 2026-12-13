@@ -881,11 +881,18 @@ router.patch(
     const rule = await db.transaction(async (tx) => {
       const [updatedRule] = await tx
         .update(notificationRulesTable)
-        .set(updates)
+        // The API exposes milliseconds. Advance even on simultaneous saves or clock skew.
+        .set({
+          ...updates,
+          updatedAt: sql`greatest(
+            date_trunc('milliseconds', clock_timestamp()),
+            date_trunc('milliseconds', ${notificationRulesTable.updatedAt}) + interval '1 millisecond'
+          )`,
+        })
         .where(
           and(
             eq(notificationRulesTable.id, id),
-            eq(notificationRulesTable.updatedAt, expectedUpdatedAt),
+            sql`date_trunc('milliseconds', ${notificationRulesTable.updatedAt}) = ${expectedUpdatedAt.toISOString()}::timestamptz`,
           ),
         )
         .returning();
