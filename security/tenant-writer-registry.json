@@ -72,11 +72,13 @@
     },
     {
       "path": "artifacts/api-server/src/lib/apiTokenAuth.ts",
+      "reviewSha256": "da4aa934ecabe8688bac8b24616ad08a0f7ff054913e8edd188158e48e9251fa",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Only last_used_at telemetry. The update rechecks token id, hash, current owner id, active non-deleted owner, expiry and revocation. test-queue-authority-postgres.ts covers rejected scopes, a second owner and concurrent transfer, rotation, expiry and revocation. This does not approve token issuance or any resource grant."
     },
     {
       "path": "artifacts/api-server/src/lib/assignmentConsistencyChecker.ts",
@@ -112,6 +114,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/catalogDataConfidenceReadModel.ts",
+      "reviewSha256": "a947ca8572cb7d39d999ae776c80cc8ea1e0800448c3b37f06526e6cf95324f6",
       "ownership": "tenant_owned",
       "enforcement": "runtime_scoped",
       "risk": "medium",
@@ -261,6 +264,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/facetCache.ts",
+      "reviewSha256": "ccfe80db1c9ba829f62d85c1cfb3e8e971b0b11f6df33c04e7bceacda6742db6",
       "ownership": "tenant_owned",
       "enforcement": "runtime_scoped",
       "risk": "medium",
@@ -270,6 +274,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/facetCacheInvalidationBus.ts",
+      "reviewSha256": "3ac804e649e691f446cc8e3a9ffd9352f690535f6a960336a7986eef1827c32b",
       "ownership": "platform_global",
       "enforcement": "runtime_scoped",
       "risk": "medium",
@@ -506,6 +511,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/institutionAdmissionsStore.ts",
+      "reviewSha256": "2c3b618626d01c433a4cf0fd2ce0902d2d7edb2a7b42fc75cd44b96a6046b6a4",
       "ownership": "tenant_owned",
       "enforcement": "db_enforced",
       "risk": "high",
@@ -798,6 +804,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/portalLifecycleExecution.ts",
+      "reviewSha256": "433515288a96fca82d0c5a0dc2b78d48cef80f71fc75bea634960e42cad3a07d",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
@@ -935,6 +942,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/postgresInstitutionCaseIntakeStore.ts",
+      "reviewSha256": "3c8ca1ef1e172e512a7801eb31d241404d699ca95ce7c9c2878a26ea15620623",
       "ownership": "tenant_owned",
       "enforcement": "db_enforced",
       "risk": "high",
@@ -944,6 +952,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/postgresInstitutionEvidenceShareStore.ts",
+      "reviewSha256": "8b3a3625967be15fd4bb0f58e00e96b96d1db7cd8f42342e82516b974192b9ff",
       "ownership": "tenant_owned",
       "enforcement": "db_enforced",
       "risk": "high",
@@ -1092,6 +1101,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialAdvertisingQueue.ts",
+      "reviewSha256": "e6b8412fd7cf189309e6ab4e1d0dd9a0a8686fd844a2f4b27493a7b69edfa609",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
@@ -1101,6 +1111,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialCreativeQueue.ts",
+      "reviewSha256": "33ad49db367e43d8d2bdaa32fba2bbfe17e0e9d3757e169cc446fcca2b5530d5",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
@@ -1110,6 +1121,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialOperationsStore.ts",
+      "reviewSha256": "658fa2dd501f5bdca78eed59cc4261410d90f82f54da8bd24bb943786f044f4c",
       "ownership": "tenant_owned",
       "enforcement": "db_enforced",
       "risk": "high",
@@ -1119,6 +1131,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialPerformanceQueue.ts",
+      "reviewSha256": "fbd692fa755ea338405652f9bfda4f7d46a3bd9e0ee82a0fa6e4ef7013247954",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "high",
@@ -1128,6 +1141,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialPublicationQueue.ts",
+      "reviewSha256": "e4151f6d31182cb7932bde8898ed3d5a9cb6a2406b3be177039d714039959092",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
@@ -1146,6 +1160,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialWorkerRuntime.ts",
+      "reviewSha256": "8f8618dfc8c805fb135c95e9324eef941728f0edae5948af3be2f75ff35364d2",
       "ownership": "tenant_owned",
       "enforcement": "db_enforced",
       "risk": "high",
@@ -1691,6 +1706,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/institutionAdmissions.ts",
+      "reviewSha256": "fb69b6573b3759a4ddbc4f83ffd07f64a41b795a407efd5b57975e6524765d80",
       "ownership": "tenant_owned",
       "enforcement": "db_enforced",
       "risk": "critical",
@@ -1853,6 +1869,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/reporting.ts",
+      "reviewSha256": "2e20b3c713d48eca06448f7805584cdc1472b4b55efb13529151d610f2c46a84",
       "ownership": "mixed_legacy",
       "enforcement": "runtime_scoped",
       "risk": "high",
@@ -2063,6 +2080,7 @@
     },
     {
       "path": "artifacts/api-server/src/workers/portalLifecycleWorker.ts",
+      "reviewSha256": "49062454711df191b83540619b37bbc4a5ecedc3856df41100b1f5d1ba00c6d0",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
@@ -2072,6 +2090,7 @@
     },
     {
       "path": "artifacts/api-server/src/workers/portalStatusWorker.ts",
+      "reviewSha256": "277e6425d88848b60bcf5c0cc261a54913a628e0c74217c34113965daea7e3c9",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
@@ -2107,6 +2126,7 @@
     },
     {
       "path": "artifacts/portal-automation-worker/src/managementJobs.ts",
+      "reviewSha256": "284bd133ac2577bd0a7079bf8976e48d3db3af573dd0ddfbca596ae10ca935b5",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
@@ -2196,6 +2216,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/workMessageCampaigns.ts",
+      "reviewSha256": "5e9dc529dfddec0eb6daa2eab4761ab13e0d0b3484b4e8bc55e4014425c054b7",
       "ownership": "mixed_legacy",
       "enforcement": "runtime_scoped",
       "risk": "high",
@@ -2204,6 +2225,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/workEmailCampaigns.ts",
+      "reviewSha256": "3f17da4dab3bf841ca3390f0ef6af9a0a9c4a16ec9bc169f051ca152391165d2",
       "ownership": "mixed_legacy",
       "enforcement": "runtime_scoped",
       "risk": "high",

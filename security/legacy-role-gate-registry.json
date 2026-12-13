@@ -8,14 +8,14 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1127,
+    "routeRegistrations": 1128,
     "requireAuth": 857,
     "requireRole": 550,
     "requirePermission": 90,
     "requireScope": 0,
     "directRoleChecks": 45,
     "authOnlyRouteCandidates": 144,
-    "publicRouteCandidates": 372
+    "publicRouteCandidates": 373
   },
   "files": [
     {
@@ -291,14 +291,14 @@
     {
       "path": "artifacts/api-server/src/routes/blogCategories.ts",
       "sha256": "107b723520f23c859811b09bf60d467d1b453ed90414e0e6f1d44d1bc1bf6b86",
-      "routeRegistrations": 2,
+      "routeRegistrations": 3,
       "requireAuth": 2,
       "requireRole": 1,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
-      "publicRouteCandidates": 2,
+      "publicRouteCandidates": 3,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
       "note": "Route-local review required before corridor migration."

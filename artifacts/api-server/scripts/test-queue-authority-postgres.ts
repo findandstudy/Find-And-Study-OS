@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { eq } from "drizzle-orm";
 import { operationalQueueSummarySql } from "../src/lib/queueObservations";
@@ -10,6 +10,7 @@ assert.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
 assert.equal(process.env.ALLOW_LIVE_INTEGRATIONS, "false");
 assert.equal(process.env.EMAIL_DELIVERY_DISABLED, "true");
 const { db, pool, usersTable, apiTokensTable } = await import("@workspace/db");
+after(() => pool.end());
 const { requireAgentStaffPermission, requireRole, requirePermission, requireScope } = await import("../src/lib/auth");
 const { tokenScopeGuard } = await import("../src/middlewares/tokenScopeGuard");
 const { applyPermissionOverrides, getEffectivePermissionSet } = await import("../src/lib/permissions");
@@ -99,5 +100,65 @@ test("fresh agent switches, explicit revocation and token telemetry remain bound
     assert.equal(await lookupApiToken(plain), null);
   } finally {
     await db.delete(usersTable).where(eq(usersTable.id, user.id));
+  }
+});
+
+test("a delayed usage write cannot touch a changed credential or a second owner's token", async () => {
+  const owners = await db.insert(usersTable).values([1, 2].map(() => ({
+    role: "staff", isActive: true, email: `test-${randomUUID()}@example.invalid`, emailVerified: true,
+  }))).returning({ id: usersTable.id });
+  const ownerIds = owners.map(u => u.id);
+  const client = await pool.connect();
+  let inTransaction = false;
+  try {
+    const issue = async (userId: number, scopes = ["students:read"]) => {
+      const { plain, prefix, hash } = generateToken();
+      const [row] = await db.insert(apiTokensTable).values({
+        userId, name: "disposable", tokenHash: hash, tokenPrefix: prefix, scopes,
+      }).returning({ id: apiTokensTable.id });
+      return { id: row.id, plain };
+    };
+    await issue(ownerIds[1]);
+    for (const scopes of [[], ["documents:read", "invalid"]]) {
+      const invalid = await issue(ownerIds[0], scopes);
+      assert.equal(await lookupApiToken(invalid.plain), null);
+    }
+    const edits = {
+      revoke: ["revoked_at = now()"],
+      expire: ["expires_at = now() - interval '1 day'"],
+      rotate: ["token_hash = $2", generateToken().hash],
+      transfer: ["user_id = $2", ownerIds[1]],
+    } as const;
+    for (const [change, [assignment, ...args]] of Object.entries(edits)) {
+      const token = await issue(ownerIds[0]);
+      await client.query("BEGIN");
+      inTransaction = true;
+      await client.query("SET LOCAL lock_timeout = '2s'");
+      // The lookup sees the pre-commit version. Force its deferred UPDATE to
+      // wait for this transaction and re-evaluate the predicate on the new row.
+      await client.query("UPDATE api_tokens SET " + assignment + " WHERE id = $1", [token.id, ...args]);
+      assert.equal((await lookupApiToken(token.plain))?.dbUser.id, ownerIds[0]);
+      let blocked = false;
+      for (let i = 0; i < 80 && !blocked; i++) {
+        await delay(15);
+        const wait = await client.query(`SELECT EXISTS (
+          SELECT FROM pg_stat_activity WHERE datname = current_database()
+          AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        ) AS blocked`);
+        blocked = wait.rows[0].blocked;
+      }
+      assert.ok(blocked, `usage update was not queued for ${change}`);
+      await client.query("COMMIT");
+      inTransaction = false;
+      const result = await client.query("SELECT last_used_at FROM api_tokens WHERE id=$1 FOR UPDATE", [token.id]);
+      assert.equal(result.rows[0].last_used_at, null, change);
+      if (change !== "transfer") assert.equal(await lookupApiToken(token.plain), null);
+    }
+    const touched = await client.query("SELECT count(*)::int AS n FROM api_tokens WHERE user_id = ANY($1) AND last_used_at IS NOT NULL", [ownerIds]);
+    assert.equal(touched.rows[0].n, 0);
+  } finally {
+    if (inTransaction) await client.query("ROLLBACK");
+    client.release();
+    for (const id of ownerIds) await db.delete(usersTable).where(eq(usersTable.id, id));
   }
 });

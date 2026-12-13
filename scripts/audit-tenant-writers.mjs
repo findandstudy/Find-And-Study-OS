@@ -101,10 +101,12 @@ function lineNumber(source, index) {
 
 function discoverSurfaces() {
   const surfaces = [];
+  const digests = new Map();
   for (const sourceRoot of sourceRoots) {
     for (const absolute of walk(sourceRoot)) {
       const path = normalizedPath(absolute);
-      const source = readFileSync(absolute, "utf8");
+      const source = readFileSync(absolute, "utf8").replace(/\r\n?/g, "\n");
+      digests.set(path, createHash("sha256").update(source).digest("hex"));
       for (const pattern of surfacePatterns) {
         pattern.expression.lastIndex = 0;
         let match;
@@ -121,9 +123,10 @@ function discoverSurfaces() {
       }
     }
   }
-  return surfaces.sort((a, b) =>
+  surfaces.sort((a, b) =>
     a.path.localeCompare(b.path) || a.line - b.line || a.kind.localeCompare(b.kind),
   );
+  return { surfaces, digests };
 }
 
 function loadRegistry() {
@@ -135,7 +138,7 @@ function loadRegistry() {
   return parsed;
 }
 
-function validateRegistry(registry, discoveredFiles) {
+function validateRegistry(registry, discoveredFiles, digests) {
   const errors = [];
   const byPath = new Map();
   for (const entry of registry.files) {
@@ -150,6 +153,11 @@ function validateRegistry(registry, discoveredFiles) {
     }
     if (!allowedEnforcement.has(entry.enforcement)) {
       errors.push(`${entry.path}: invalid enforcement ${String(entry.enforcement)}`);
+    }
+    // A path alone cannot transfer a scoped review to a new or changed writer.
+    if (entry.enforcement !== "quarantine_required" &&
+        (!entry.reviewSha256 || entry.reviewSha256 !== digests.get(entry.path))) {
+      errors.push(`${entry.path}: writer review missing or changed`);
     }
     if (!allowedRisk.has(entry.risk)) {
       errors.push(`${entry.path}: invalid risk ${String(entry.risk)}`);
@@ -210,7 +218,7 @@ function summarize(surfaces, registry, byPath) {
 }
 
 const args = new Set(process.argv.slice(2));
-const surfaces = discoverSurfaces();
+const { surfaces, digests } = discoverSurfaces();
 const discoveredFiles = new Set(surfaces.map((surface) => surface.path));
 const registry = loadRegistry();
 
@@ -228,7 +236,7 @@ if (!registry) {
   process.exitCode = 2;
   }
 } else {
-  const { errors, byPath } = validateRegistry(registry, discoveredFiles);
+  const { errors, byPath } = validateRegistry(registry, discoveredFiles, digests);
   const summary = summarize(surfaces, registry, byPath);
   const strictErrors = args.has("--strict")
     ? registry.files

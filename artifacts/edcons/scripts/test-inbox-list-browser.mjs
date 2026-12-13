@@ -11,9 +11,11 @@ const { chromium } = requireApi("playwright-core");
 const root = fileURLToPath(new URL("../dist/public", import.meta.url));
 const mime = { ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
 const liveReady = Promise.withResolvers();
+let inboxConnections = 0;
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   if (url.pathname === "/api/inbox/events") {
+    inboxConnections++;
     await liveReady.promise;
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
     res.write("event: inbox_message\ndata: {}\n\n");
@@ -127,6 +129,7 @@ try {
   await empty.waitFor();
   await refreshResponse;
   assert.equal(initialRequests, 2, "one coalesced refresh follows the foreground load");
+  assert.equal(inboxConnections, 1, "sidebar and inbox share the open event stream");
   assert.equal(await page.getByTestId("inbox-list-loading").count(), 0);
 
   const toolbar = page.getByTestId("inbox-list-toolbar");
@@ -288,6 +291,7 @@ try {
   let swipeFixtures = [];
   const swipeRequests = [];
   let sandboxLanguage = "en";
+  const deferredAssets = new Set();
   sandboxPage = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block", hasTouch: true });
   await sandboxPage.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: sandboxOrigin });
   sandboxPage.on("pageerror", error => pageErrors.push(error.message));
@@ -317,6 +321,7 @@ try {
     const pathname = url.pathname;
     if (url.origin !== sandboxOrigin) return route.abort();
     if (!pathname.startsWith("/api/")) {
+      if (/^\/assets\/(?:pdf-|pdf\.worker|jspdf\.|vendor-excel-)/.test(pathname)) deferredAssets.add(pathname);
       const asset = path.resolve(root, path.extname(pathname) ? "." + pathname : "index.html");
       if (!asset.startsWith(root + path.sep)) return route.fulfill({ status: 404 });
       try {
@@ -649,7 +654,11 @@ try {
   await suggestionPanel.waitFor({ state: "detached" });
   assert.equal(await replyEditor.inputValue(), documentDraft);
 
+  assert.equal(deferredAssets.size, 0, "ordinary messages do not preload document tools");
   await sandboxRow.click();
+  await sandboxPage.locator('canvas[aria-label="Synthetic admission.pdf"]').first().waitFor({ state: "visible" });
+  assert.ok([...deferredAssets].some(asset => asset.startsWith("/assets/pdf.worker")));
+  assert.ok(![...deferredAssets].some(asset => /vendor-excel|jspdf/.test(asset)));
   await sandboxPage.getByTestId("button-toggle-whatsapp-block").waitFor({ state: "visible" });
   assert.equal(await sandboxPage.getByTestId("button-toggle-whatsapp-block").isDisabled(), true);
   assert.notEqual((await actionStyle(sandboxPage.getByTestId("button-toggle-whatsapp-block"))).background, dangerStyle.background);

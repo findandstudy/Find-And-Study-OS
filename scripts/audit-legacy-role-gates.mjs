@@ -24,7 +24,7 @@ function count(source, pattern) {
 }
 
 function routePrefixes(source) {
-  const starts = Array.from(source.matchAll(/\brouter\.(?:get|post|put|patch|delete)\s*\(/g));
+  const starts = Array.from(source.matchAll(/\brouter\s*\.\s*(?:get|post|put|patch|delete|all|options|head|route)\s*\(/g));
   return starts.map((match, index) => {
     const start = match.index ?? 0;
     const next = starts[index + 1]?.index ?? source.length;
@@ -68,7 +68,8 @@ function scanFile(path, previous) {
 const previousRegistry = existsSync(registryPath)
   ? JSON.parse(readFileSync(registryPath, "utf8"))
   : null;
-const previousByPath = new Map((previousRegistry?.files ?? []).map((file) => [file.path, file]));
+const previousFiles = Array.isArray(previousRegistry?.files) ? previousRegistry.files : [];
+const previousByPath = new Map(previousFiles.filter(file => typeof file?.path === "string").map(file => [file.path, file]));
 const files = walk(routesRoot)
   .map((path) => scanFile(path, previousByPath.get(relative(root, path).replaceAll("\\", "/"))))
   .sort((a, b) => a.path.localeCompare(b.path));
@@ -109,18 +110,38 @@ const registry = {
   files,
 };
 
-if (writeMode) {
-  writeFileSync(registryPath, `${JSON.stringify(registry, null, 2)}\n`, "utf8");
-}
-
 const errors = [];
+if (previousRegistry) {
+  if (previousRegistry.schemaVersion !== 1 || !Array.isArray(previousRegistry.files)) {
+    errors.push("invalid route registry schema");
+  }
+  if (previousByPath.size !== previousFiles.length) errors.push("duplicate route registry path or malformed entry");
+  for (const frozen of previousByPath.values()) {
+    if (!["legacy_quarantine", "corridor_migrated", "public_reviewed"].includes(frozen.enforcement)) {
+      errors.push(`invalid enforcement ${frozen.path}: ${frozen.enforcement}`);
+    }
+    if (typeof frozen.owner !== "string" || !frozen.owner.trim()) errors.push(`missing owner: ${frozen.path}`);
+  }
+}
+if (writeMode) {
+  // Generating an inventory must never extend a previous review to changed code.
+  for (const file of files) {
+    const previous = previousByPath.get(file.path);
+    if (previous && previous.enforcement !== "legacy_quarantine" && previous.sha256 !== file.sha256) {
+      errors.push(`review required before updating ${file.path}`);
+    }
+  }
+  if (errors.length === 0) writeFileSync(registryPath, `${JSON.stringify(registry, null, 2)}\n`, "utf8");
+}
 if (!previousRegistry && !writeMode) {
   errors.push("registry is missing; run with --write after review");
 } else if (!writeMode) {
   const actualByPath = new Map(files.map((file) => [file.path, file]));
-  const frozenByPath = new Map((previousRegistry.files ?? []).map((file) => [file.path, file]));
+  for (const [key, value] of Object.entries(totals)) {
+    if (previousRegistry.totals?.[key] !== value) errors.push(`drift route totals: ${key}`);
+  }
   for (const [path, actual] of actualByPath) {
-    const frozen = frozenByPath.get(path);
+    const frozen = previousByPath.get(path);
     if (!frozen) {
       errors.push(`unclassified route file: ${path}`);
       continue;
@@ -138,25 +159,19 @@ if (!previousRegistry && !writeMode) {
     ]) {
       if (actual[key] !== frozen[key]) errors.push(`drift ${path} ${key}: registry=${frozen[key]} actual=${actual[key]}`);
     }
-    if (!["legacy_quarantine", "corridor_migrated", "public_reviewed"].includes(frozen.enforcement)) {
-      errors.push(`invalid enforcement ${path}: ${frozen.enforcement}`);
-    }
-    if (!frozen.owner) errors.push(`missing owner: ${path}`);
   }
-  for (const path of frozenByPath.keys()) {
+  for (const path of previousByPath.keys()) {
     if (!actualByPath.has(path)) errors.push(`stale route registry entry: ${path}`);
   }
 }
 
-if (strictMode) {
-  const remaining = (writeMode ? files : previousRegistry?.files ?? [])
-    .filter((file) => file.routeRegistrations > 0 && file.enforcement === "legacy_quarantine");
-  if (remaining.length > 0) errors.push(`${remaining.length} route files remain in legacy quarantine`);
-}
+const remaining = files.filter((file) => file.routeRegistrations > 0 && file.enforcement === "legacy_quarantine");
+if (strictMode && remaining.length > 0) errors.push(`${remaining.length} route files remain in legacy quarantine`);
 
 const summary = {
   schemaVersion: registry.schemaVersion,
   routeFileCount: files.length,
+  ...(strictMode ? { pendingRoutes: remaining.map(({ path, routeRegistrations, owner }) => ({ path, routeRegistrations, owner })) } : {}),
   ...totals,
   enforcement: Object.fromEntries(
     ["legacy_quarantine", "corridor_migrated", "public_reviewed"].map((state) => [
