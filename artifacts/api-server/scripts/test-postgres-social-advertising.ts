@@ -52,7 +52,9 @@ await admin.query(
   "GRANT SELECT ON tenants,organizations,users,integrations TO fas_social_executor",
 );
 await admin.query(
-  `GRANT SELECT ON social_accounts,social_content_briefs TO fas_social_executor`,
+  // PostgreSQL requires a column UPDATE privilege for FOR UPDATE row locks.
+  // Limit this to metadata on the two locked tables in this disposable fixture.
+  `GRANT SELECT, UPDATE (updated_at) ON social_accounts,social_content_briefs TO fas_social_executor`,
 );
 // The scheduler serializes publishing, metrics refreshes and ads per account.
 // Expose only the conflict keys, never the publication payloads or provider tokens.

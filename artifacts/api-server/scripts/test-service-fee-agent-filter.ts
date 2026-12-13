@@ -29,26 +29,22 @@ import {
 
 import financeRouter from "../src/routes/finance.js";
 
-after(() => {
-  setImmediate(() => process.exit(process.exitCode ?? 0));
-});
 
 const RUN_ID = `sfaf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
-// ---------------------------------------------------------------------------
-// Auth stub
-// ---------------------------------------------------------------------------
-let currentUser: { id: number; role: string; isActive: boolean; branchId?: number | null } =
-  { id: 0, role: "super_admin", isActive: true };
+import { fixtureSession } from "./privileged-write-fixture";
+import { authMiddleware } from "../src/middlewares/authMiddleware";
+import cookieParser from "cookie-parser";
+import { before } from "node:test";
+let session: Awaited<ReturnType<typeof fixtureSession>>;
+before(async () => { session = await fixtureSession(); });
+after(async () => { await session?.close(); });
 
 function buildApp(): Express {
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => {
-    (req as any).user = currentUser;
-    if (!("cookies" in req)) (req as any).cookies = {};
-    next();
-  });
+  app.use(cookieParser());
+  app.use(authMiddleware);
   app.use("/api", financeRouter);
   return app;
 }
@@ -69,7 +65,7 @@ function sendReq(
         path,
         method,
         headers: {
-          "Content-Type": "application/json",
+          "Content-Type": "application/json", Cookie: "sid=" + session.cookies.sid,
           ...(json ? { "Content-Length": Buffer.byteLength(json) } : {}),
         },
       },
@@ -194,3 +190,5 @@ test("SF3 — agentId filter returns zero rows for unknown agent id", async () =
     assert.equal(seasonRows.length, 0, "No rows for bogus agentId in this season");
   });
 });
+
+after(async () => { await (await import("@workspace/db")).pool.end(); });

@@ -106,10 +106,26 @@ test("admin sessions use the durable persona workspace without a KMS/signing ser
         const preserved = ["users", "leads", "students", "applications", "website_pages", "ai_personas"];
         const snapshot = async () => Promise.all(preserved.map(async table => ({ table, rows: (await prefix.query(`SELECT to_jsonb(t) AS row FROM ${table} t ORDER BY id`)).rows })));
         const before = await snapshot();
+        // Isolate the workspace migration before later releases add columns.
+        const persona = journal.entries[canonicalIndex];
+        copyFileSync(join(migrationsFolder, persona.tag + ".sql"), join(prefixFolder, persona.tag + ".sql"));
+        writeFileSync(join(prefixFolder, "meta", "_journal.json"), JSON.stringify({ ...journal, entries: journal.entries.slice(0, canonicalIndex + 1) }));
+        await migrate(drizzle(prefix), { migrationsFolder: prefixFolder });
+        assert.equal((await prefix.query("SELECT count(*)::int n FROM drizzle.__drizzle_migrations")).rows[0].n, 134);
+        assert.deepEqual(await snapshot(), before);
         await migrate(drizzle(prefix), { migrationsFolder });
         await migrate(drizzle(prefix), { migrationsFolder });
         assert.equal((await prefix.query("SELECT count(*)::int n FROM drizzle.__drizzle_migrations")).rows[0].n, journal.entries.length);
-        assert.deepEqual(await snapshot(), before);
+        // Replay must preserve every original row, column and value including nulls.
+        const final = await snapshot();
+        for (const [index, snapshotTable] of before.entries()) {
+          const current = final[index];
+          assert.equal(current.table, snapshotTable.table);
+          assert.equal(current.rows.length, snapshotTable.rows.length);
+          for (const [i, { row }] of snapshotTable.rows.entries()) {
+            for (const key of Object.keys(row)) assert.deepEqual(current.rows[i].row[key], row[key], snapshotTable.table + "." + key);
+          }
+        }
         assert.equal((await prefix.query("SELECT count(*)::int n FROM ai_persona_ownership")).rows[0].n, 0);
         assert.equal((await prefix.query("SELECT count(*)::int n FROM ai_persona_project_assignments")).rows[0].n, 0);
       } finally { await prefix.end(); }

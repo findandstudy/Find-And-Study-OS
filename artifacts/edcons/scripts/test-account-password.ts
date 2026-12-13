@@ -18,7 +18,11 @@ test('admin student reset uses the shared policy and retains transaction-scoped 
   assert.match(menu, /validatePasswordPolicy\(password\)/);
   assert.match(menu, /customFetch\(\x60\/api\/students\/\$\{studentId\}\/set-password/);
   const students = read('../../api-server/src/routes/students.ts');
-  const setPassword = students.slice(students.indexOf('router.post("/students/:id/set-password"'), students.indexOf('router.post("/students/:id/set-password"') + 3000);
+  const start = students.indexOf('router.post("/students/:id/set-password"');
+  assert.ok(start >= 0);
+  const end = students.indexOf('\nrouter.', start + 1);
+  assert.ok(end > start);
+  const setPassword = students.slice(start, end);
   assert.match(setPassword, /validatePassword\(req.body\?\.password\)/);
   assert.match(setPassword, /bcrypt.hash\(password.value, 10\)/);
   assert.match(setPassword, /await revokeAccountAccess\(tx,\s*target\.id\)/);

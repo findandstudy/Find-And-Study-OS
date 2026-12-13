@@ -19,25 +19,24 @@ import { db, entityViewEventsTable, usersTable } from "@workspace/db";
 
 import activityV1Router from "../src/routes/activityV1.js";
 
-after(() => {
-  setImmediate(() => process.exit(process.exitCode ?? 0));
-});
 
 const RUN_ID = `dv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
-let testUserId = 1;
-
-function buildApp(userOverride?: Partial<{ id: number; role: string; isActive: boolean }>): Express {
+import { fixtureSession } from "./privileged-write-fixture";
+import { authMiddleware } from "../src/middlewares/authMiddleware";
+import cookieParser from "cookie-parser";
+import { before } from "node:test";
+let session: Awaited<ReturnType<typeof fixtureSession>>;
+before(async () => { session = await fixtureSession(); });
+after(async () => { await session?.close(); });
+const buildApp = (): Express => {
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => {
-    (req as any).user = { id: testUserId, role: "super_admin", isActive: true, ...userOverride };
-    if (!("cookies" in req)) (req as any).cookies = {};
-    next();
-  });
+  app.use(cookieParser());
+  app.use(authMiddleware);
   app.use("/api", activityV1Router);
   return app;
-}
+};
 
 function sendReq(
   server: http.Server,
@@ -52,7 +51,7 @@ function sendReq(
       port: addr.port,
       path,
       method,
-      headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Cookie: "sid=" + session.cookies.sid },
     };
     const req = http.request(opts, res => {
       let data = "";
@@ -78,11 +77,6 @@ function withServer(app: Express, fn: (s: http.Server) => Promise<void>): Promis
   });
 }
 
-async function getFirstUserId(): Promise<number> {
-  const [u] = await db.select({ id: usersTable.id }).from(usersTable).limit(1);
-  return u?.id ?? 1;
-}
-
 async function cleanup(userId: number, entityType: string, entityId: number) {
   await db.delete(entityViewEventsTable).where(
     and(
@@ -94,11 +88,11 @@ async function cleanup(userId: number, entityType: string, entityId: number) {
 }
 
 test("DV-1: POST /v1/activity/view records a new view event (201)", async () => {
-  testUserId = await getFirstUserId();
+  const testUserId = session.user.id;
   const entityId = 90000 + Math.floor(Math.random() * 9999);
   await cleanup(testUserId, "lead", entityId);
 
-  const app = buildApp({ id: testUserId });
+  const app = buildApp();
   await withServer(app, async (s) => {
     const r = await sendReq(s, "POST", "/api/v1/activity/view", { entityType: "lead", entityId });
     assert.equal(r.status, 201, `Expected 201, got ${r.status}: ${JSON.stringify(r.body)}`);
@@ -110,11 +104,11 @@ test("DV-1: POST /v1/activity/view records a new view event (201)", async () => 
 });
 
 test("DV-2: POST /v1/activity/view — 5-min dedup returns 200 deduplicated:true", async () => {
-  testUserId = await getFirstUserId();
+  const testUserId = session.user.id;
   const entityId = 91000 + Math.floor(Math.random() * 9999);
   await cleanup(testUserId, "student", entityId);
 
-  const app = buildApp({ id: testUserId });
+  const app = buildApp();
   await withServer(app, async (s) => {
     const r1 = await sendReq(s, "POST", "/api/v1/activity/view", { entityType: "student", entityId });
     assert.equal(r1.status, 201, `First call: Expected 201, got ${r1.status}`);
@@ -130,12 +124,12 @@ test("DV-2: POST /v1/activity/view — 5-min dedup returns 200 deduplicated:true
 });
 
 test("DV-3: POST /v1/activity/view — different entityType NOT deduplicated (201)", async () => {
-  testUserId = await getFirstUserId();
+  const testUserId = session.user.id;
   const entityId = 92000 + Math.floor(Math.random() * 9999);
   await cleanup(testUserId, "lead", entityId);
   await cleanup(testUserId, "application", entityId);
 
-  const app = buildApp({ id: testUserId });
+  const app = buildApp();
   await withServer(app, async (s) => {
     const r1 = await sendReq(s, "POST", "/api/v1/activity/view", { entityType: "lead", entityId });
     assert.equal(r1.status, 201);
@@ -158,7 +152,7 @@ test("DV-4: POST /v1/activity/view — missing entityType → 400", async () => 
 });
 
 test("DV-5: GET /v1/activity/summary?range=daily — returns correct shape", async () => {
-  const app = buildApp({ role: "super_admin" });
+  const app = buildApp();
   await withServer(app, async (s) => {
     const r = await sendReq(s, "GET", "/api/v1/activity/summary?range=daily");
     assert.equal(r.status, 200, `Expected 200, got ${r.status}: ${JSON.stringify(r.body)}`);
@@ -175,3 +169,5 @@ test("DV-5: GET /v1/activity/summary?range=daily — returns correct shape", asy
     assert.ok(b.activeDurationSeconds >= 0, "activeDurationSeconds must be >= 0");
   });
 });
+
+after(async () => { await (await import("@workspace/db")).pool.end(); });
