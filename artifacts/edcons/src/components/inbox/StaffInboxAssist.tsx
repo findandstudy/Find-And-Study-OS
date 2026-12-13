@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import type { InboxUrgency } from "./StaffInboxWorkflowControls";
 import { CopyableInboxValue } from "./CopyableInboxValue";
+import { InboxActionButton } from "./InboxActionButton";
 
 export interface StaffInboxFeatures {
   draft: boolean;
@@ -157,10 +158,10 @@ export function StaffInboxSnoozeControl({
     <div className="space-y-2">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" size="sm" variant="outline" className="h-7 gap-1.5 px-2 text-xs" disabled={busy}>
-            <Clock className="h-3.5 w-3.5" />
+          <InboxActionButton disabled={busy}>
+            <Clock aria-hidden="true" />
             {until ? tr("Snoozed", "Ertelendi") : tr("Snooze", "Ertele")}
-          </Button>
+          </InboxActionButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
           <DropdownMenuItem onSelect={() => void change("hour")}>{tr("For one hour", "Bir saat")}</DropdownMenuItem>

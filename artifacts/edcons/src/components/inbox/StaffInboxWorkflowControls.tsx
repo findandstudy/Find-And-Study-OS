@@ -4,6 +4,7 @@ import { customFetch } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
+import { InboxActionButton } from "./InboxActionButton";
 
 export type InboxUrgency = { messageId: number; category: "payment" | "visa_deadline" | "complaint" | "cancellation"; priority: 1 | 2 };
 export type InboxSourceBadge = { domain: string; form: string | null; branded: boolean };
@@ -95,9 +96,9 @@ export function StaffInboxDigestControl() {
     claimed: tr("Processing", "Hazırlanıyor"), unavailable: tr("Delivery unavailable", "Gönderim kullanılamıyor"),
   };
   return <>
-    <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" title={label} aria-label={label} onClick={() => setOpen(true)}>
-      <CalendarClock aria-hidden="true" className="h-4 w-4" />
-    </Button>
+    <InboxActionButton size="icon" title={label} aria-label={label} onClick={() => setOpen(true)}>
+      <CalendarClock aria-hidden="true" />
+    </InboxActionButton>
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
       <DialogHeader><DialogTitle>{label}</DialogTitle><DialogDescription>{tr("A preview of your current Inbox and follow-ups.", "Inbox ve takip görevlerinizin güncel özeti.")}</DialogDescription></DialogHeader>
       {error ? <p role="alert">{tr("The summary could not be loaded.", "Özet yüklenemedi.")}</p> : !digest

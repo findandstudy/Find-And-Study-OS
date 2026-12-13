@@ -23,6 +23,7 @@ import {
 } from "@workspace/api-client-react";
 import { LeadDetailSidebar } from "@/components/inbox/LeadDetailSidebar";
 import { AiSummaryCard } from "@/components/inbox/AiSummaryCard";
+import { InboxActionButton } from "@/components/inbox/InboxActionButton";
 import { InboxFilterMenu, InboxFilterOption } from "@/components/inbox/InboxFilterMenu";
 import {
   requestStaffReplyReview, StaffInboxDraftTools, StaffInboxReviewNotice, StaffInboxSnoozeControl,
@@ -111,6 +112,7 @@ interface MessageAttachment {
 type InboxConversationDetailResponse = ApiInboxDetail & {
   conversation: ApiInboxDetail["conversation"] & {
     channelAccount?: (NonNullable<ApiInboxDetail["conversation"]["channelAccount"]> & { provider?: string }) | null;
+    isSubscribed?: boolean;
   };
   workPipeline?: WorkConversationState;
   providerBlock?: { blocked: boolean; confirmedAt: string } | null;
@@ -2288,6 +2290,8 @@ function InboxTab() {
     ext?.agentId ? `/staff/agents/${ext.agentId}` : null;
   const staffInboxCopy = (en: string, turkish: string) => translateUi(uiLanguage, en, turkish);
   const selectedFeedRow = convs.find(row => row.id === selectedId);
+  const subscribed = Boolean(selectedFeedRow?.isSubscribed ?? conv?.isSubscribed);
+  const subscriptionLabel = t(subscribed ? "inbox.action.unsubscribe" : "inbox.action.subscribe");
   const selectedUrgency = selectedFeedRow ? selectedFeedRow.staffUrgency : staffAssist?.urgency;
   const urgencyPanel = selectedId !== null && selectedUrgency ? <StaffInboxUrgencyNotice key={selectedUrgency.messageId}
     conversationId={selectedId} urgency={selectedUrgency} onDismissed={() => {
@@ -2358,17 +2362,15 @@ function InboxTab() {
               </InboxFilterMenu>
               <div className="flex shrink-0 items-center gap-0.5">
                 {staffInboxFeatures?.digest && <StaffInboxDigestControl />}
-                <Button
-                  type="button"
-                  variant="outline"
+                <InboxActionButton
+                  tone="primary"
                   size="icon"
-                  className="h-8 w-8 shrink-0 text-primary"
                   onClick={() => setNewWaConvOpen(true)}
                   title={t("messagesPage.newConversation")}
                   aria-label={t("messagesPage.newConversation")}
                 >
                   <Plus aria-hidden="true" />
-                </Button>
+                </InboxActionButton>
                 <LiveStatusIndicator status={effectiveLiveStatus} onReconnect={reconnectLive} />
               </div>
             </div>
@@ -2791,7 +2793,7 @@ function InboxTab() {
                         rel="noopener noreferrer"
                         aria-label={translateUi(uiLanguage, "Open {value0} #{value1} in a new tab", undefined, { value0: String(linkedLabel), value1: String(ext.studentId || ext.leadId || ext.agentId) })}
                       >
-                        <Badge variant="outline" className="text-[10px] gap-1 cursor-pointer hover:bg-primary/10">
+                        <Badge variant="secondary" className="gap-1 text-[10px] hover:bg-primary/10 hover:text-primary">
                           <Link2 className="w-3 h-3" /> {linkedLabel} #{ext.studentId || ext.leadId || ext.agentId}
                         </Badge>
                       </a>
@@ -2821,7 +2823,7 @@ function InboxTab() {
                     )}
                   </div>
                 </div>
-                <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
+                <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1.5" data-testid="inbox-thread-actions">
                   {staffAssist?.snooze && selectedId === conv.id && (
                     <StaffInboxSnoozeControl key={conv.id} id={conv.id} state={staffAssist.snooze} onChanged={() => {
                       setStaffAssistRefresh(value => value + 1);
@@ -2835,53 +2837,50 @@ function InboxTab() {
                     </span>
                   )}
                   {externalAutoReplyAvailable && (
-                    <Button
-                      size="sm"
-                      variant={conv.botEnabled ? "default" : "outline"}
+                    <InboxActionButton
+                      aria-pressed={Boolean(conv.botEnabled)}
                       onClick={() => toggleBot(!conv.botEnabled)}
                       disabled={contactBlocked}
-                      className="h-7 text-xs gap-1"
                       title={conv.botEnabled ? t("messagesPage.aiOnHint") : t("messagesPage.aiOffHint")}
                       data-testid="button-toggle-bot"
                     >
-                      <Bot className="w-3 h-3" /> {conv.botEnabled ? t("messagesPage.aiOn") : t("messagesPage.aiOff")}
-                    </Button>
+                      <Bot aria-hidden="true" /> {conv.botEnabled ? t("messagesPage.aiOn") : t("messagesPage.aiOff")}
+                    </InboxActionButton>
                   )}
                   {conv.channel === "whatsapp" && ext && (
                     <span title={canBlockOnWhatsApp
                       ? [t(providerContactBlocked ? "inboxActions.providerUnblock" : "inboxActions.providerBlock"), receivingAccount?.displayName].filter(Boolean).join(" · ")
                       : t("inboxActions.providerDisabled")}>
-                      <Button
-                        size="sm"
-                        variant={providerContactBlocked ? "outline" : "destructive"}
+                      <InboxActionButton
+                        tone={providerContactBlocked ? "neutral" : "danger"}
+                        className="px-0 min-[1800px]:px-2.5"
                         onClick={() => void toggleWhatsAppBlock(!providerContactBlocked)}
                         disabled={blockingContact || !canBlockOnWhatsApp}
-                        className="h-7 text-xs gap-1"
                         data-testid="button-toggle-whatsapp-block"
                         aria-label={t(providerContactBlocked ? "inboxActions.providerUnblock" : "inboxActions.providerBlock")}
                       >
-                        {blockingContact ? <Loader2 className="w-3 h-3 animate-spin" /> : providerContactBlocked ? <ShieldCheck className="w-3 h-3" /> : <Ban className="w-3 h-3" />}
+                        {blockingContact ? <Loader2 aria-hidden="true" className="animate-spin" /> : providerContactBlocked ? <ShieldCheck aria-hidden="true" /> : <Ban aria-hidden="true" />}
                         <span className="hidden min-[1800px]:inline">
                           {t(providerContactBlocked ? "inboxActions.providerUnblock" : "inboxActions.providerBlock")}
                         </span>
-                      </Button>
+                      </InboxActionButton>
                     </span>
                   )}
                   {conv.channel !== "whatsapp" && conv.channel !== "internal" && ext && (
-                    <Button
-                      size="sm"
-                      variant={localContactBlocked ? "outline" : "destructive"}
+                    <InboxActionButton
+                      tone={localContactBlocked ? "neutral" : "danger"}
+                      className="px-0 min-[1800px]:px-2.5"
                       onClick={() => void toggleContactBlock(!localContactBlocked)}
                       disabled={blockingContact}
-                      className="h-7 text-xs gap-1"
                       title={t("inboxActions.localScope")}
+                      aria-label={localContactBlocked ? t("messagesPage.unblock") : t("inboxActions.localBlock")}
                       data-testid="button-toggle-contact-block"
                     >
-                      {blockingContact ? <Loader2 className="w-3 h-3 animate-spin" /> : localContactBlocked ? <ShieldCheck className="w-3 h-3" /> : <Ban className="w-3 h-3" />}
+                      {blockingContact ? <Loader2 aria-hidden="true" className="animate-spin" /> : localContactBlocked ? <ShieldCheck aria-hidden="true" /> : <Ban aria-hidden="true" />}
                       <span className="hidden min-[1800px]:inline">
                         {localContactBlocked ? t("messagesPage.unblock") : t("inboxActions.localBlock")}
                       </span>
-                    </Button>
+                    </InboxActionButton>
                   )}
                   {(user?.role === "super_admin" || user?.role === "admin") ? (
                     <AssignStaffDropdown
@@ -2893,45 +2892,43 @@ function InboxTab() {
                     />
                   ) : (
                     conv.assignedToId == null && (
-                      <Button size="sm" variant="outline" onClick={assignToMe} className="h-7 text-xs gap-1">
-                        <UserCheck className="w-3 h-3" /> {t("messagesPage.assignToMe")}
-                      </Button>
+                      <InboxActionButton onClick={assignToMe}>
+                        <UserCheck aria-hidden="true" /> {t("messagesPage.assignToMe")}
+                      </InboxActionButton>
                     )
                   )}
                   {assignedNotice && (
                     <span className="text-xs text-green-600 font-medium">{t("messagesPage.assignedToYou")}</span>
                   )}
-                  <Button
-                    size="sm"
-                    variant={(conv as any).isSubscribed ? "default" : "outline"}
+                  <InboxActionButton
                     onClick={() => toggleSubscribe(conv.id)}
-                    className="h-7 text-xs gap-1"
-                    title={(conv as any).isSubscribed ? t("inbox.action.unsubscribe") : t("inbox.action.subscribe")}
+                    className="px-0 min-[1800px]:px-2.5"
+                    aria-pressed={subscribed}
+                    aria-label={subscriptionLabel}
+                    title={subscriptionLabel}
                   >
-                    <Bell className="w-3 h-3" />
-                    <span className="hidden min-[1800px]:inline">{(conv as any).isSubscribed ? t("inbox.action.unsubscribe") : t("inbox.action.subscribe")}</span>
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
+                    <Bell aria-hidden="true" />
+                    <span className="hidden min-[1800px]:inline">{subscriptionLabel}</span>
+                  </InboxActionButton>
+                  <InboxActionButton
                     onClick={() => setConversationReadState(conv.id, true)}
-                    className="h-7 text-xs gap-1"
+                    className="px-0 min-[1800px]:px-2.5"
                     title={t("inbox.action.markUnread")}
+                    aria-label={t("inbox.action.markUnread")}
                     data-testid="button-mark-conversation-unread"
                   >
-                    <Mail className="w-3 h-3" />
+                    <Mail aria-hidden="true" />
                     <span className="hidden min-[1800px]:inline">{t("inbox.action.markUnread")}</span>
-                  </Button>
-                  <Button
+                  </InboxActionButton>
+                  <InboxActionButton
                     size="icon"
-                    variant="ghost"
-                    className="h-8 w-8 lg:hidden"
+                    className="lg:hidden"
                     onClick={() => setSidebarSheetOpen(true)}
                     aria-label={t("inbox.sidebar.openLeadInfo")}
                     data-testid="button-open-lead-info"
                   >
-                    <Info className="w-4 h-4" />
-                  </Button>
+                    <Info aria-hidden="true" />
+                  </InboxActionButton>
                 </div>
               </div>
 
@@ -6557,17 +6554,16 @@ function AssignStaffDropdown({
   const filtered = q
     ? eligibleStaff.filter((u) => `${u.firstName ?? ""} ${u.lastName ?? ""}`.toLowerCase().includes(q))
     : eligibleStaff;
+  const label = currentId != null && currentName ? currentName : t("messagesPage.assignOwner");
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <Button size="sm" variant="outline" className="h-7 text-xs gap-1" data-testid="button-assign-staff">
-          <UserCheck className="w-3 h-3" />
-          <span className="hidden max-w-[140px] truncate sm:inline">
-            {currentId != null && currentName ? currentName : t("messagesPage.assignOwner")}
-          </span>
-          <ChevronDown className="w-3 h-3" />
-        </Button>
+        <InboxActionButton data-testid="button-assign-staff" aria-label={label} title={label}>
+          <UserCheck aria-hidden="true" />
+          <span className="hidden max-w-[140px] truncate sm:inline">{label}</span>
+          <ChevronDown aria-hidden="true" className="text-muted-foreground" />
+        </InboxActionButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64 p-0">
         <div className="p-2 border-b">

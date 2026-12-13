@@ -31,6 +31,11 @@ const server = createServer(async (req, res) => {
 
 const row = (id, title) => ({ id, title, channel: "web_form", status: "open", unreadCount: 0 });
 const rows = (data = [], nextCursor = null) => ({ data, nextCursor, hasMore: !!nextCursor });
+const actionStyle = button => button.evaluate(element => {
+  const { height, width } = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  return { height, width, border: style.borderColor, background: style.backgroundColor, radius: style.borderRadius };
+});
 const firstResponse = Promise.withResolvers();
 const olderResponse = Promise.withResolvers();
 let initialRequests = 0;
@@ -146,6 +151,10 @@ try {
   assert.equal(await connection.innerText(), "");
   const newConversation = toolbar.getByRole("button", { name: "New Conversation", exact: true });
   assert.equal(await newConversation.innerText(), "");
+  const primaryStyle = await actionStyle(newConversation);
+  assert.equal(primaryStyle.height, filterStyles[0].height);
+  assert.equal(primaryStyle.width, primaryStyle.height);
+  assert.notEqual(primaryStyle.background, filterStyles[0].background);
   await newConversation.click();
   await page.getByRole("dialog", { name: "New WhatsApp Conversation" }).waitFor();
   await page.keyboard.press("Escape");
@@ -323,6 +332,8 @@ try {
     } else if (pathname === "/api/inbox/conversations/9") {
       json = { conversation: ordinaryConversation, externalContact: { id: 308, displayName: "Synthetic Contact", isBlocked: false },
         withinWindow: true, messages: [], providerBlock };
+    } else if (pathname === "/api/inbox/conversations/9/staff-assist") {
+      json = { draft: false, review: false, snooze: { until: null, lastInboundId: 1 }, requests: null, source: null, identity: null };
     } else if (pathname === "/api/inbox/conversations/9/provider-block") {
       assert.equal(request.method(), "PATCH");
       const payload = request.postDataJSON();
@@ -398,7 +409,7 @@ try {
     } else if (pathname === "/api/auth/me") {
       json = { id: 987654, firstName: "Test", lastName: "Admin", role: "super_admin", language: "en", isActive: true, emailVerified: true };
     } else if (pathname === "/api/inbox/filter-accounts") {
-      json = { accounts: [testAccount], availableChannels: ["whatsapp"], providerBlockEnabled: true, staffInboxFeatures: { source: true, identityReview: true, digest: true } };
+      json = { accounts: [testAccount], availableChannels: ["whatsapp"], providerBlockEnabled: true, staffInboxFeatures: { source: true, identityReview: true, digest: true, snooze: true } };
     } else if (pathname === "/api/settings/available-years") {
       json = { years: [2026] };
     } else if (pathname === "/api/notification-preferences") {
@@ -431,6 +442,29 @@ try {
   await sandboxPage.setViewportSize({ width: 1440, height: 900 });
   const blockOnWhatsApp = sandboxPage.getByRole("button", { name: "Block on WhatsApp", exact: true });
   const unblockOnWhatsApp = sandboxPage.getByRole("button", { name: "Unblock on WhatsApp", exact: true });
+  const threadActions = sandboxPage.getByTestId("inbox-thread-actions");
+  const snooze = threadActions.getByRole("button", { name: "Snooze", exact: true });
+  const assign = threadActions.getByTestId("button-assign-staff");
+  const markUnread = threadActions.getByTestId("button-mark-conversation-unread");
+  const subscribe = threadActions.getByRole("button", { name: "Subscribe", exact: true });
+  const neutralStyle = await actionStyle(markUnread);
+  assert.deepEqual(await actionStyle(subscribe), neutralStyle);
+  for (const action of [snooze, assign]) {
+    const { width, ...style } = await actionStyle(action);
+    const { width: iconWidth, ...reference } = neutralStyle;
+    assert.deepEqual(style, reference);
+    assert.ok(width >= iconWidth);
+  }
+  const dangerStyle = await actionStyle(blockOnWhatsApp);
+  assert.equal(dangerStyle.height, neutralStyle.height);
+  assert.equal(dangerStyle.width, neutralStyle.width);
+  assert.notEqual(dangerStyle.background, neutralStyle.background);
+  await snooze.click();
+  await sandboxPage.getByRole("menuitem", { name: "For one hour", exact: true }).waitFor();
+  await sandboxPage.keyboard.press("Escape");
+  await assign.click();
+  await sandboxPage.getByTestId("input-assign-staff-search").waitFor();
+  await sandboxPage.keyboard.press("Escape");
   sandboxPage.once("dialog", (dialog) => dialog.accept());
   await blockOnWhatsApp.click();
   await unblockOnWhatsApp.waitFor({ state: "visible" });
@@ -446,6 +480,7 @@ try {
   await sandboxRow.click();
   await sandboxPage.getByTestId("button-toggle-whatsapp-block").waitFor({ state: "visible" });
   assert.equal(await sandboxPage.getByTestId("button-toggle-whatsapp-block").isDisabled(), true);
+  assert.notEqual((await actionStyle(sandboxPage.getByTestId("button-toggle-whatsapp-block"))).background, dangerStyle.background);
   const sidebar = sandboxPage.getByTestId("lead-detail-sidebar").filter({ visible: true });
   async function verifyCopiedValue(label, value) {
     await sidebar.getByRole("button", { name: ["Copy", label, value].join(" · "), exact: true }).click();
