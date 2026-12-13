@@ -676,10 +676,10 @@ export default function Login() {
                 <button type="button" onClick={() => setMatchingProfile(null)} className="text-sm text-primary hover:underline mb-4">← {translateUi(lang, "Change recommendations", "Önerileri değiştir")}</button>
 
                 <form onSubmit={handleRegister} className="space-y-4">
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <Label className="text-sm font-semibold">{t("login.firstName")}</Label>
-                      <Input
+                      <Label htmlFor="register-first-name" className="text-sm font-semibold">{t("login.firstName")}</Label>
+                      <Input id="register-first-name" autoComplete="given-name"
                         value={registerForm.firstName}
                         onChange={e => setRegisterForm(f => ({ ...f, firstName: toLatinUpper(e.target.value) }))}
                         placeholder={translateUi(uiLanguage, "John")}
@@ -688,8 +688,8 @@ export default function Login() {
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-sm font-semibold">{t("login.lastName")}</Label>
-                      <Input
+                      <Label htmlFor="register-last-name" className="text-sm font-semibold">{t("login.lastName")}</Label>
+                      <Input id="register-last-name" autoComplete="family-name"
                         value={registerForm.lastName}
                         onChange={e => setRegisterForm(f => ({ ...f, lastName: toLatinUpper(e.target.value) }))}
                         placeholder={translateUi(uiLanguage, "Doe")}
@@ -699,8 +699,8 @@ export default function Login() {
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="flex items-center gap-1.5 text-sm font-semibold"><Mail className="w-3.5 h-3.5" /> {t("login.emailLabel")}</Label>
-                    <Input
+                    <Label htmlFor="register-email" className="flex items-center gap-1.5 text-sm font-semibold"><Mail className="w-3.5 h-3.5" /> {t("login.emailLabel")}</Label>
+                    <Input id="register-email" autoComplete="email"
                       type="email"
                       value={registerForm.email}
                       onChange={e => setRegisterForm(f => ({ ...f, email: e.target.value }))}
@@ -710,26 +710,26 @@ export default function Login() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="flex items-center gap-1.5 text-sm font-semibold"><Phone className="w-3.5 h-3.5" /> {t("login.phoneLabel")}</Label>
+                    <Label htmlFor="register-phone" className="flex items-center gap-1.5 text-sm font-semibold"><Phone className="w-3.5 h-3.5" /> {t("login.phoneLabel")}</Label>
                     <div className="flex gap-2">
                       <PhoneCodePicker
                         value={registerForm.phoneCode}
                         onChange={v => setRegisterForm(f => ({ ...f, phoneCode: v }))}
                         triggerClassName="h-11 rounded-xl w-[110px] shrink-0"
                       />
-                      <Input
+                      <Input id="register-phone" autoComplete="tel-national" type="tel" inputMode="numeric"
                         value={registerForm.phone}
                         onChange={e => setRegisterForm(f => ({ ...f, phone: digitsOnly(e.target.value) }))}
                         placeholder="555 123 4567"
-                        className="rounded-xl h-11 flex-1"
+                        className="rounded-xl h-11 min-w-0 flex-1"
                         required
                       />
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="flex items-center gap-1.5 text-sm font-semibold"><Lock className="w-3.5 h-3.5" /> {t("login.passwordLabel")}</Label>
+                    <Label htmlFor="register-password" className="flex items-center gap-1.5 text-sm font-semibold"><Lock className="w-3.5 h-3.5" /> {t("login.passwordLabel")}</Label>
                     <div className="relative">
-                      <Input
+                      <Input id="register-password" autoComplete="new-password"
                         type={showPassword ? "text" : "password"}
                         value={registerForm.password}
                         onChange={e => setRegisterForm(f => ({ ...f, password: e.target.value }))}
@@ -748,8 +748,8 @@ export default function Login() {
                     <PasswordStrengthIndicator password={registerForm.password} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="text-sm font-semibold">{t("login.confirmPassword")}</Label>
-                    <Input
+                    <Label htmlFor="register-confirm" className="text-sm font-semibold">{t("login.confirmPassword")}</Label>
+                    <Input id="register-confirm" autoComplete="new-password"
                       type="password"
                       value={registerForm.confirmPassword}
                       onChange={e => setRegisterForm(f => ({ ...f, confirmPassword: e.target.value }))}
@@ -794,8 +794,8 @@ export default function Login() {
 
                 <form onSubmit={handleVerify} className="space-y-5">
                   <div className="space-y-1.5">
-                    <Label className="text-sm font-semibold text-center block">{t("login.verificationCodeLabel")}</Label>
-                    <Input
+                    <Label htmlFor="verification-code" className="text-sm font-semibold text-center block">{t("login.verificationCodeLabel")}</Label>
+                    <Input id="verification-code" autoComplete="one-time-code"
                       value={verifyCode}
                       onChange={e => setVerifyCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                       placeholder="000000"
@@ -868,8 +868,8 @@ export default function Login() {
 
                     <form onSubmit={handleForgotPassword} className="space-y-5">
                       <div className="space-y-1.5">
-                        <Label className="flex items-center gap-1.5 text-sm font-semibold"><Mail className="w-3.5 h-3.5" /> {t("login.emailLabel")}</Label>
-                        <Input
+                        <Label htmlFor="recover-email" className="flex items-center gap-1.5 text-sm font-semibold"><Mail className="w-3.5 h-3.5" /> {t("login.emailLabel")}</Label>
+                        <Input id="recover-email" autoComplete="email"
                           type="email"
                           value={forgotEmail}
                           onChange={e => setForgotEmail(e.target.value)}
@@ -933,9 +933,9 @@ export default function Login() {
 
                     <form onSubmit={handleSetPassword} className="space-y-5">
                       <div className="space-y-1.5">
-                        <Label className="flex items-center gap-1.5 text-sm font-semibold"><Lock className="w-3.5 h-3.5" /> {t("login.newPassword")}</Label>
+                        <Label htmlFor="recover-password" className="flex items-center gap-1.5 text-sm font-semibold"><Lock className="w-3.5 h-3.5" /> {t("login.newPassword")}</Label>
                         <div className="relative">
-                          <Input
+                          <Input id="recover-password" autoComplete="new-password"
                             type={showPassword ? "text" : "password"}
                             value={setPasswordForm.password}
                             onChange={e => setSetPasswordForm(f => ({ ...f, password: e.target.value }))}
@@ -956,8 +956,8 @@ export default function Login() {
                         <PasswordStrengthIndicator password={setPasswordForm.password} />
                       </div>
                       <div className="space-y-1.5">
-                        <Label className="text-sm font-semibold">{t("login.confirmPassword")}</Label>
-                        <Input
+                        <Label htmlFor="recover-confirm" className="text-sm font-semibold">{t("login.confirmPassword")}</Label>
+                        <Input id="recover-confirm" autoComplete="new-password"
                           type="password"
                           value={setPasswordForm.confirmPassword}
                           onChange={e => setSetPasswordForm(f => ({ ...f, confirmPassword: e.target.value }))}

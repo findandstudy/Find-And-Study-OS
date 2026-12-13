@@ -75,11 +75,17 @@ try{
  check("ordinary-rule-edit-keeps-provider-approval",current.rules.documentAiFallbacks,keep.rules.documentAiFallbacks);
  check("ordinary-rule-edit-invalidates-preview",current.providerPolicyVersion!==keep.providerPolicyVersion,true);
  const parallel=await Promise.all(Array.from({length:4},()=>call(`/ai-extractors/${extractor.id}/document-ai-policy`,"PUT",command(current))));check("concurrent-policy-command-single-winner",parallel.filter(x=>x.status===200).length,1);check("concurrent-policy-command-stale-losers",parallel.filter(x=>x.status===409).length,3);
- const policy=await call("/students/me/document-intake/provider-policy","GET",undefined,2);check("student-sees-approved-provider-order",policy.body.providers.map((x:any)=>x.provider),["anthropic","openai"]);
- check("student-policy-never-exposes-keys",JSON.stringify(policy.body).includes("TEST SECRET"),false);
- check("closed-global-gate-rejects-intake",(await call("/students/me/document-intake/preview","POST",{documentIds:[doc.id],mode:"ai",consent:true,providerPolicyHash:policy.body.hash},2)).status,503);check("closed-gate-zero-transmissions",sends.length,0);
+ const closed=await call("/students/me/document-intake/provider-policy","GET",undefined,2);
+ check("closed-gate-rejects-policy",closed.status,503);
+ check("closed-gate-no-provider-metadata",closed.body.providers,undefined);
+ const approvedHash=(await resolveDocumentAiPlan({scope:"student_intake"})).plan.hash;
+ check("closed-global-gate-rejects-intake",(await call("/students/me/document-intake/preview","POST",{documentIds:[doc.id],mode:"ai",consent:true,providerPolicyHash:approvedHash},2)).status,503);check("closed-gate-zero-transmissions",sends.length,0);
  // Only this disposable process enables the gate; every network request is intercepted above.
  process.env.ALLOW_LIVE_INTEGRATIONS="true";mode="transient";
+ const policy=await call("/students/me/document-intake/provider-policy","GET",undefined,2);
+ check("open-mocked-policy-status",policy.status,200);
+ check("student-sees-approved-provider-order",policy.body.providers.map((x:any)=>x.provider),["anthropic","openai"]);
+ check("student-policy-never-exposes-keys",JSON.stringify(policy.body).includes("TEST SECRET"),false);
  const preview=await call("/students/me/document-intake/preview","POST",{documentIds:[doc.id],mode:"ai",consent:true,providerPolicyHash:policy.body.hash},2);
  check("student-intake-approved-fallback-preview",preview.status,200);check("student-intake-readable-field",preview.body.fields?.firstName,"TEST");check("exact-provider-order",sends,["api.anthropic.com","api.openai.com"]);
  check("preview-never-writes-profile",await db.select().from(studentsTable).where(eq(studentsTable.id,student.id)),before);
