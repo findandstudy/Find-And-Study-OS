@@ -1,4 +1,19 @@
 {
+  "proposalTools": {
+    "first": "Dastlabki {n} tasini tanlash",
+    "limit": "Har bir PDF uchun ko‘pi bilan {n} ta dastur tanlang.",
+    "adjust": "PDF to‘lovini sozlash",
+    "hide": "PDF da xizmat haqini yashirish",
+    "download": "Taklifni yuklab olish",
+    "scope": "Summa faqat shu PDF da tanlangan valyutadagi har bir dasturga qo‘llanadi. Katalog narxlari o‘zgarmaydi.",
+    "increase": "Oshirish",
+    "decrease": "Kamaytirish",
+    "range": "0 dan {max} gacha butun son kiriting.",
+    "unknown": "Valyutasi noma’lum dasturlarning to‘lovi o‘zgarmaydi.",
+    "zero": "Nolgacha kamaygan to‘lovlar PDF da ko‘rsatilmaydi.",
+    "apply": "PDF ga qo‘llash",
+    "invalid": "Yuklab olishdan oldin xizmat haqidagi o‘zgarishlarni tekshiring."
+  },
   "partnerIntake": {
     "catalogueProgrammeHint": "Taklif qilingan dasturlarni tanlang, tasdiqlang va katalogga saqlang.",
     "approveCatalogueProgrammes": "Tanlangan dasturlarni tasdiqlash",

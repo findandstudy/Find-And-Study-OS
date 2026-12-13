@@ -1,4 +1,19 @@
 {
+  "proposalTools": {
+    "first": "İlk {n} programı seç",
+    "limit": "Her PDF için en fazla {n} program seçebilirsiniz.",
+    "adjust": "PDF ücret ayarı",
+    "hide": "Hizmet bedelini PDF’te gizle",
+    "download": "Teklifi indir",
+    "scope": "Tutar yalnızca bu PDF’te, seçili para birimindeki her programa uygulanır. Katalog fiyatları değişmez.",
+    "increase": "Artır",
+    "decrease": "Azalt",
+    "range": "0 ile {max} arasında bir tam sayı girin.",
+    "unknown": "Para birimi bilinmeyen programların hizmet bedeli değişmez.",
+    "zero": "Sıfıra inen hizmet bedelleri PDF’te gösterilmez.",
+    "apply": "PDF’e uygula",
+    "invalid": "İndirmeden önce hizmet bedeli ayarlarını kontrol edin."
+  },
   "partnerIntake": {
     "catalogueProgrammeHint": "Program önerilerini seçin, onaylayın ve Katalog’a kaydedin.",
     "approveCatalogueProgrammes": "Seçilen programları onayla",

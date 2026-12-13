@@ -1,4 +1,19 @@
 {
+  "proposalTools": {
+    "first": "Select first {n}",
+    "limit": "Select up to {n} programs per PDF.",
+    "adjust": "PDF fee adjustment",
+    "hide": "Hide service fee in PDF",
+    "download": "Download proposal",
+    "scope": "Only this PDF changes. The amount applies to each program in the selected currency. Catalogue prices stay the same.",
+    "increase": "Increase",
+    "decrease": "Decrease",
+    "range": "Enter a whole amount from 0 to {max}.",
+    "unknown": "Programs with an unknown currency keep their original fee.",
+    "zero": "Fees reduced to zero are omitted from the PDF.",
+    "apply": "Apply to PDF",
+    "invalid": "Review the service fee adjustments before downloading."
+  },
   "partnerIntake": {
     "catalogueProgrammeHint": "Select the programme proposals, approve them, then save them to the Catalogue.",
     "approveCatalogueProgrammes": "Approve selected programmes",

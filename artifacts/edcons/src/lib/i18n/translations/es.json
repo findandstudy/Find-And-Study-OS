@@ -1,4 +1,19 @@
 {
+  "proposalTools": {
+    "first": "Seleccionar los primeros {n}",
+    "limit": "Selecciona hasta {n} programas por PDF.",
+    "adjust": "Ajustar la tarifa del PDF",
+    "hide": "Ocultar tarifa de servicio en el PDF",
+    "download": "Descargar propuesta",
+    "scope": "El importe se aplica a cada programa en la moneda elegida solo en este PDF. Los precios del catálogo no cambian.",
+    "increase": "Aumentar",
+    "decrease": "Reducir",
+    "range": "Introduce un número entero entre 0 y {max}.",
+    "unknown": "Los programas sin moneda conocida conservan la tarifa original.",
+    "zero": "Las tarifas reducidas a cero no aparecen en el PDF.",
+    "apply": "Aplicar al PDF",
+    "invalid": "Revisa los ajustes de la tarifa de servicio antes de descargar."
+  },
   "partnerIntake": {
     "catalogueProgrammeHint": "Selecciona las propuestas de programas, apruébalas y guárdalas en el catálogo.",
     "approveCatalogueProgrammes": "Aprobar los programas seleccionados",

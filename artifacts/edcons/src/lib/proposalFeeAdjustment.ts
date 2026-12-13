@@ -35,3 +35,47 @@ export function getProposalFeeAdjustmentContext(
     sampleFee,
   };
 }
+
+export const MAX_PROPOSAL_ADJUSTMENT = 100_000;
+export type ProposalAdjustments = Readonly<Record<string, number>>;
+
+export function parseProposalAdjustment(input: string, allowNegative: boolean): number | null {
+  const text = input.trim()
+    .replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15))
+    .replace(/^−/, "-");
+  if (!text) return 0;
+  if (!/^[+-]?\d+$/.test(text)) return null;
+  const value = Number(text);
+  if (Math.abs(value) > MAX_PROPOSAL_ADJUSTMENT || (!allowNegative && value < 0)) return null;
+  return value || 0;
+}
+
+export function getProposalServiceFee(
+  program: ProposalFeeAdjustmentProgram,
+  adjustment = 0,
+  hidden = false,
+): number | null {
+  if (hidden) return null;
+  const total = (program.serviceFeeAmount ?? 0) + adjustment;
+  return Number.isFinite(total) && total > 0 ? total : null;
+}
+
+// Flat amounts never cross a currency boundary. Apply them to PDF copies only.
+// Do not retain the original fee on a hidden row, even for derived summaries.
+export function prepareProposalFees<T extends ProposalFeeAdjustmentProgram>(
+  programs: readonly T[],
+  adjustments: ProposalAdjustments,
+  options: { hidden: boolean; canAdjust: boolean; allowNegative: boolean },
+): T[] | null {
+  if (options.hidden) return programs.map(program => ({ ...program, serviceFeeAmount: null }));
+  const currencies = new Set(programs.map(program => normalizeCourseFinderCurrency(program.currency)));
+  for (const [currency, amount] of Object.entries(adjustments)) {
+    if (!options.canAdjust || !currencies.has(currency) || !Number.isSafeInteger(amount) ||
+        parseProposalAdjustment(String(amount), options.allowNegative) === null) return null;
+  }
+  return programs.map(program => {
+    const currency = normalizeCourseFinderCurrency(program.currency);
+    const delta = currency ? adjustments[currency] ?? 0 : 0;
+    return { ...program, serviceFeeAmount: getProposalServiceFee(program, delta) };
+  });
+}

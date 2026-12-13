@@ -1,4 +1,19 @@
 {
+  "proposalTools": {
+    "first": "Pilih {n} pertama",
+    "limit": "Pilih maksimal {n} program per PDF.",
+    "adjust": "Sesuaikan biaya PDF",
+    "hide": "Sembunyikan biaya layanan di PDF",
+    "download": "Unduh penawaran",
+    "scope": "Jumlah ini berlaku untuk tiap program dalam mata uang yang dipilih, hanya di PDF ini. Harga katalog tetap sama.",
+    "increase": "Naikkan",
+    "decrease": "Turunkan",
+    "range": "Masukkan bilangan bulat dari 0 hingga {max}.",
+    "unknown": "Biaya program dengan mata uang yang tidak diketahui tetap sama.",
+    "zero": "Biaya yang turun menjadi nol tidak ditampilkan di PDF.",
+    "apply": "Terapkan ke PDF",
+    "invalid": "Periksa penyesuaian biaya layanan sebelum mengunduh."
+  },
   "partnerIntake": {
     "catalogueProgrammeHint": "Pilih dan setujui usulan program, lalu simpan ke katalog.",
     "approveCatalogueProgrammes": "Setujui program terpilih",

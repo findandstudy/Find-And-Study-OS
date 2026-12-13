@@ -1,3 +1,4 @@
+import { getProposalServiceFee } from "./proposalFeeAdjustment";
 import type { jsPDF } from "jspdf";
 import { formatCourseFinderCurrency, normalizeCourseFinderCurrency as normalizeCurrency } from "./courseFinderCurrency";
 
@@ -47,6 +48,7 @@ export type ProposalOptions = {
   companyWebsite?: string;
   showCommission?: boolean;
   agentShareRate?: number | null;
+  generalCatalogue?: boolean;
   serviceFeeMarkup?: number;
   hideServiceFee?: boolean;
   primaryColor?: string | null;
@@ -150,15 +152,7 @@ function proposalTotalLabel(program: Pick<ProposalProgramData, "feeType">): stri
   return isAnnualFee(program) ? "First year" : "Total incl. fees";
 }
 
-export function getProposalServiceFee(
-  program: Pick<ProposalProgramData, "serviceFeeAmount">,
-  serviceFeeMarkup = 0,
-  hideServiceFee = false,
-): number | null {
-  if (hideServiceFee) return null;
-  const total = Math.max(0, (program.serviceFeeAmount ?? 0) + serviceFeeMarkup);
-  return total > 0 ? total : null;
-}
+export { getProposalServiceFee };
 
 export function getProposalFirstYearTotal(
   program: Pick<
@@ -387,6 +381,8 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
     generatedAt = new Date(),
   } = options;
 
+  const currencyCodes = [...new Set(programs.map(p => normalizeCurrency(p.currency)))];
+  const sameCurrency = currencyCodes.length === 1 && !!currencyCodes[0];
   const primary = (primaryColor && hexToRgb(primaryColor)) || DEFAULT_PRIMARY;
   const secondary = (secondaryColor && hexToRgb(secondaryColor)) || DEFAULT_SECONDARY;
   const headerSecondary =
@@ -665,7 +661,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
     doc.setFont("helvetica", "bold");
     setReadableFontSize(5.6);
     const feeTypes = [...new Set(programs.map(getProposalFeeType))];
-    const comparableRange = !options.alternativeOffer || (feeTypes.length === 1 && feeTypes[0] !== "Unconfirmed fee period" && Boolean(displayCurrency));
+    const comparableRange = sameCurrency && (!options.alternativeOffer || (feeTypes.length === 1 && feeTypes[0] !== "Unconfirmed fee period"));
     const tuitionRangeLabel = feeTypes.length === 1
       ? `Tuition range (${feeTypes[0]})`
       : "Tuition range (mixed fee periods)";
@@ -724,6 +720,22 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
       doc.text(fitText("Same city first; price compared only within the same currency and fee period. Other fees are not included.", contentW - 8), marginX + 4, y + 9);
       setReadableFontSize(5);
       doc.text(`Snapshot SHA-256: ${offer.contentHash}`, marginX + 4, y + 13.5);
+      return;
+    }
+    if (!sameCurrency) {
+      // Comparing nominal totals in different currencies would imply an exchange rate.
+      const codes = currencyCodes.filter(Boolean).join(" / ");
+      setFill(LIGHT_BG);
+      setDraw(BORDER);
+      doc.roundedRect(marginX, y, contentW, 16, 2, 2, "FD");
+      setText(primary);
+      doc.setFont("helvetica", "bold");
+      setReadableFontSize(7);
+      doc.text(fitText(codes || "Currency unconfirmed", contentW - 8), marginX + 4, y + 6.5);
+      setText(BODY);
+      doc.setFont("helvetica", "normal");
+      setReadableFontSize(6.5);
+      doc.text("Amounts are listed in each program's currency. No exchange rates have been applied.", marginX + 4, y + 11.5);
       return;
     }
     const available = programs.filter((program) => effectiveTuition(program) != null);
@@ -923,7 +935,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
         ) + 1.2;
       }
       if (featured) {
-        drawPill(options.alternativeOffer ? "REVIEWED" : "LOWEST TOTAL", chipX, y + 10.2, 24, success, successSoft, 4.3);
+        drawPill(options.alternativeOffer ? "REVIEWED" : sameCurrency ? "LOWEST TUITION" : "SELECTED", chipX, y + 10.2, 24, success, successSoft, 4.3);
       } else if (discount) {
         drawPill(`${discount.percent}% DISCOUNT`, chipX, y + 10.2, 26, success, successSoft, 4.3);
       }
@@ -942,7 +954,11 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
     doc.text(getProposalFeePeriod(program), feeRight + 1.5, y + (compact ? 4.25 : 6.2));
 
     if (compact) {
-      if (discount) {
+      if (serviceFee != null) {
+        setText(MUTED);
+        setReadableFontSize(3.8);
+        doc.text(`Service fee ${fmt(serviceFee, currency)}`, feeRight, y + 7, { align: "right" });
+      } else if (discount) {
         setText(SUBTLE);
         setReadableFontSize(3.7);
         doc.text(`Was ${fmt(program.tuitionFee, currency)}`, feeRight, y + 7, {
@@ -954,13 +970,6 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
         doc.setFont("helvetica", "bold");
         setReadableFontSize(3.8);
         doc.text(`${proposalTotalLabel(program)} ${fmt(firstYearTotal, currency)}`, feeRight, y + 9.65, {
-          align: "right",
-        });
-      } else if (serviceFee != null) {
-        setText(MUTED);
-        doc.setFont("helvetica", "normal");
-        setReadableFontSize(3.8);
-        doc.text(`Service ${fmt(serviceFee, currency)}`, feeRight, y + 9.65, {
           align: "right",
         });
       }
@@ -1032,7 +1041,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
 
   function drawProgramsLabel(y: number, continued = false) {
     drawSectionLabel(
-      continued ? "Programs continued" : options.alternativeOffer ? "Alternatives in reviewed order" : "Programs sorted by listed tuition",
+      continued ? "Programs continued" : options.alternativeOffer ? "Alternatives in reviewed order" : sameCurrency ? "Programs sorted by listed tuition" : "Selected programs",
       marginX,
       y,
     );
@@ -1160,13 +1169,13 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
     doc.text(fitText(companyName.toUpperCase(), 45), marginX, footerLineY + 4);
     setText(MUTED);
     doc.setFont("helvetica", "normal");
-    doc.text("Program Proposal", marginX + 48, footerLineY + 4);
+    doc.text(options.generalCatalogue ? "General catalogue - applicant eligibility has not been checked." : "Program Proposal", marginX + 48, footerLineY + 4);
     doc.text(`Page ${pageNumber} / ${totalPages}`, pageW - marginX, footerLineY + 4, {
       align: "right",
     });
   }
 
-  const sortedPrograms = options.alternativeOffer ? [...programs] : [...programs].sort((a, b) => {
+  const sortedPrograms = options.alternativeOffer || !sameCurrency ? [...programs] : [...programs].sort((a, b) => {
     const left = effectiveTuition(a);
     const right = effectiveTuition(b);
     if (left == null && right == null) return a.name.localeCompare(b.name);

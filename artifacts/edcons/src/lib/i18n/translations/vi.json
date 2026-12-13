@@ -1,4 +1,19 @@
 {
+  "proposalTools": {
+    "first": "Chọn {n} chương trình đầu",
+    "limit": "Chọn tối đa {n} chương trình cho mỗi PDF.",
+    "adjust": "Điều chỉnh phí trên PDF",
+    "hide": "Ẩn phí dịch vụ trên PDF",
+    "download": "Tải đề xuất",
+    "scope": "Số tiền chỉ áp dụng trong PDF này cho từng chương trình có đơn vị tiền tệ đã chọn. Giá trong danh mục không đổi.",
+    "increase": "Tăng",
+    "decrease": "Giảm",
+    "range": "Nhập số nguyên từ 0 đến {max}.",
+    "unknown": "Chương trình chưa xác định tiền tệ sẽ giữ nguyên mức phí.",
+    "zero": "Phí giảm về 0 sẽ không hiển thị trong PDF.",
+    "apply": "Áp dụng cho PDF",
+    "invalid": "Kiểm tra các điều chỉnh phí dịch vụ trước khi tải."
+  },
   "partnerIntake": {
     "catalogueProgrammeHint": "Chọn và phê duyệt các đề xuất chương trình, sau đó lưu vào danh mục.",
     "approveCatalogueProgrammes": "Phê duyệt chương trình đã chọn",

@@ -17,7 +17,7 @@ import {
   collectProposalStudyLevels,
   loadProposalDocumentRequirements,
 } from "../src/lib/proposalDocumentRequirements";
-import { getProposalFeeAdjustmentContext } from "../src/lib/proposalFeeAdjustment";
+import { getProposalFeeAdjustmentContext, parseProposalAdjustment, prepareProposalFees } from "../src/lib/proposalFeeAdjustment";
 
 const sampleProgram: ProposalProgramData = {
   id: 1,
@@ -441,4 +441,50 @@ test("frozen alternatives retain reviewed order and never compare mixed currenci
   assert.match(text,/USD 12,000/);assert.match(text,/EUR 10/);
   const path=process.env.ALTERNATIVE_PROPOSAL_VISUAL_PATH;
   if(path){await mkdir(dirname(path),{recursive:true});await writeFile(path,bytes);}
+});
+
+test("fee drafts reject invalid amounts instead of rounding or clipping them", () => {
+  for (const input of ["1.1", "100001", "-100001", "1e2", "--2", "NaN", "1,2", "+"]) {
+    assert.equal(parseProposalAdjustment(input, true), null);
+  }
+  assert.equal(parseProposalAdjustment("", false), 0);
+  assert.equal(parseProposalAdjustment("−۱۲۰", true), -120);
+  assert.equal(parseProposalAdjustment("+١٢٥", false), 125);
+  assert.equal(parseProposalAdjustment("-100000", true), -100000);
+  assert.equal(parseProposalAdjustment("-1", false), null);
+  assert.equal(parseProposalAdjustment("100000", false), 100000);
+});
+
+test("proposal adjustments stay within the exact currency and never mutate catalogue data", () => {
+  const data = [sampleProgram, { ...sampleProgram, currency: " eur " }, { ...sampleProgram, currency: null }];
+  const snapshot = structuredClone(data);
+  const options = { hidden: false, canAdjust: true, allowNegative: true };
+  const changes = { USD: -100, EUR: 50 };
+  assert.deepEqual(prepareProposalFees(data, changes, options)?.map(p => p.serviceFeeAmount), [150, 300, 250]);
+  assert.deepEqual(prepareProposalFees(data, changes, { ...options, hidden: true })?.map(p => p.serviceFeeAmount), [null, null, null]);
+  assert.equal(prepareProposalFees(data, changes, { ...options, canAdjust: false }), null);
+  assert.equal(prepareProposalFees(data, changes, { ...options, allowNegative: false }), null);
+  assert.equal(prepareProposalFees(data, { GBP: 10 }, options), null);
+  assert.equal(prepareProposalFees(data, { USD: 100001 }, options), null);
+  assert.equal(prepareProposalFees(data, { USD: 0.5 }, options), null);
+  assert.deepEqual(data, snapshot);
+});
+
+test("compact catalogue proposals print adjusted service fees and do not rank different currencies", async () => {
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const rows = Array.from({ length: 11 }, (_, index) => ({
+    ...sampleProgram, id: index + 1, currency: index % 2 ? "CAD" : "USD",
+  }));
+  const programs = prepareProposalFees(rows, { USD: -25, CAD: 50 }, { canAdjust: true, allowNegative: true, hidden: false });
+  assert.ok(programs);
+  const doc = await buildProposalPdf({ programs, generalCatalogue: true });
+  const bytes = new Uint8Array(doc.output("arraybuffer"));
+  if (process.env.PROPOSAL_COMPACT_VISUAL_PATH) await writeFile(process.env.PROPOSAL_COMPACT_VISUAL_PATH, bytes);
+  const pdf = await getDocument({ data: bytes, disableWorker: true }).promise;
+  const content = await (await pdf.getPage(1)).getTextContent();
+  const text = content.items.map(item => "str" in item ? item.str : "").join(" ");
+  assert.equal((text.match(/Service fee \$225/g) ?? []).length, 6);
+  assert.equal((text.match(/Service fee CA\$300/g) ?? []).length, 5);
+  assert.match(text, /applicant eligibility has not been checked/);
+  assert.doesNotMatch(text, /Lowest listed tuition|Lowest first-year|LOWEST TOTAL|LOWEST TUITION/);
 });

@@ -1,4 +1,19 @@
 {
+  "proposalTools": {
+    "first": "选择前 {n} 个",
+    "limit": "每份 PDF 最多可选 {n} 个项目。",
+    "adjust": "调整 PDF 费用",
+    "hide": "在 PDF 中隐藏服务费",
+    "download": "下载方案",
+    "scope": "调整金额仅适用于本 PDF 中使用所选币种的每个项目。目录价格保持不变。",
+    "increase": "增加",
+    "decrease": "减少",
+    "range": "请输入 0 到 {max} 之间的整数。",
+    "unknown": "币种未知的项目将保留原服务费。",
+    "zero": "降至零的服务费不会在 PDF 中显示。",
+    "apply": "应用到 PDF",
+    "invalid": "下载前请核对服务费调整。"
+  },
   "partnerIntake": {
     "catalogueProgrammeHint": "选择并批准课程提案，然后保存到目录。",
     "approveCatalogueProgrammes": "批准所选课程",

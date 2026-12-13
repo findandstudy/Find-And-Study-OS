@@ -1,4 +1,19 @@
 {
+  "proposalTools": {
+    "first": "Sélectionner les {n} premiers",
+    "limit": "Sélectionnez au maximum {n} programmes par PDF.",
+    "adjust": "Ajuster les frais du PDF",
+    "hide": "Masquer les frais de service dans le PDF",
+    "download": "Télécharger la proposition",
+    "scope": "Ce montant s’applique à chaque programme dans la devise choisie, uniquement dans ce PDF. Les prix du catalogue restent inchangés.",
+    "increase": "Augmenter",
+    "decrease": "Réduire",
+    "range": "Saisissez un nombre entier entre 0 et {max}.",
+    "unknown": "Les programmes dont la devise est inconnue conservent leurs frais initiaux.",
+    "zero": "Les frais ramenés à zéro ne figurent pas dans le PDF.",
+    "apply": "Appliquer au PDF",
+    "invalid": "Vérifiez les frais de service ajustés avant le téléchargement."
+  },
   "partnerIntake": {
     "catalogueProgrammeHint": "Sélectionnez les programmes proposés, approuvez-les, puis enregistrez-les dans le catalogue.",
     "approveCatalogueProgrammes": "Approuver les programmes sélectionnés",

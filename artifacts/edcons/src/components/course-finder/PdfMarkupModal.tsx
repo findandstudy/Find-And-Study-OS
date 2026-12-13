@@ -1,168 +1,159 @@
-import { translateUi, useUiLanguage } from "@/lib/ui-localization";
-import { useState, useEffect } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useId, useState } from "react";
+import { ArrowRight, Check, Minus, Plus, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Info, DollarSign, ArrowRight, Eraser, AlertTriangle } from "lucide-react";
-import { normalizeCurrency } from "@/lib/currency";
+import { useI18n } from "@/hooks/use-i18n";
+import { cn } from "@/lib/utils";
+import { formatCourseFinderCurrency, normalizeCourseFinderCurrency } from "@/lib/courseFinderCurrency";
+import {
+  getProposalFeeAdjustmentContext, getProposalServiceFee, MAX_PROPOSAL_ADJUSTMENT,
+  parseProposalAdjustment, type ProposalAdjustments, type ProposalFeeAdjustmentProgram,
+} from "@/lib/proposalFeeAdjustment";
 
-const MAX_MARKUP = 100_000;
-
-type PdfMarkupModalProps = {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  currentMarkup: number;
-  onApply: (amount: number) => void;
-  currency?: string;
-  sampleFee?: number | null;
-  allowNegative?: boolean;
-  hasMultipleCurrencies?: boolean;
+type PreviewProgram = ProposalFeeAdjustmentProgram & { id: number; name: string; universityName: string };
+type Props = {
+  programs: PreviewProgram[];
+  adjustments: ProposalAdjustments;
+  allowNegative: boolean;
+  onClose: () => void;
+  onApply: (amounts: ProposalAdjustments) => void;
 };
 
-function formatCurrency(amount: number, currency = "USD"): string {
-  try {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: normalizeCurrency(currency),
-      maximumFractionDigits: 0,
-    }).format(amount);
-  } catch {
-    return `${normalizeCurrency(currency)} ${amount.toLocaleString("en-US")}`;
-  }
-}
+// The parent mounts a fresh draft on open. Closing the dialog never commits edits.
+export function PdfMarkupModal({ programs, adjustments, allowNegative, onClose, onApply }: Props) {
+  const { t, lang, dir } = useI18n();
+  const fieldId = useId();
+  const { currencies, hasUnknownCurrency } = getProposalFeeAdjustmentContext(programs);
+  const [currency, setCurrency] = useState(currencies[0]);
+  const [draft, setDraft] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(adjustments).map(([code, value]) => [code, String(value)])));
+  const input = draft[currency] ?? "";
+  const decrease = allowNegative && /^[-−]/.test(input);
+  const magnitude = decrease ? input.slice(1) : input;
+  const delta = parseProposalAdjustment(decrease && !magnitude ? "" : input, allowNegative);
+  const rows = programs.filter(program => normalizeCourseFinderCurrency(program.currency) === currency);
+  const update = (value: string) => setDraft(previous => ({ ...previous, [currency]: value }));
+  const limit = MAX_PROPOSAL_ADJUSTMENT.toLocaleString(lang);
+  const numberHint = t("proposalTools.range", { max: limit });
 
-export function PdfMarkupModal({
-  open,
-  onOpenChange,
-  currentMarkup,
-  onApply,
-  currency = "USD",
-  sampleFee,
-  allowNegative = false,
-  hasMultipleCurrencies = false,
-}: PdfMarkupModalProps) {
-  const { lang: uiLanguage } = useUiLanguage();
-  const [amount, setAmount] = useState("");
-
-  useEffect(() => {
-    if (open) {
-      setAmount(currentMarkup !== 0 ? String(currentMarkup) : "");
+  function apply() {
+    const next: Record<string, number> = {};
+    for (const [code, raw] of Object.entries(draft)) {
+      const value = parseProposalAdjustment(allowNegative && raw === "-" ? "" : raw, allowNegative);
+      if (value === null) {
+        setCurrency(code);
+        return;
+      }
+      if (value) next[code] = value;
     }
-  }, [open, currentMarkup]);
-
-  const parsed = Number(amount) || 0;
-  const minVal = allowNegative ? -MAX_MARKUP : 0;
-  const numericAmount = Math.min(Math.max(minVal, Math.floor(parsed)), MAX_MARKUP);
-  const preview = sampleFee != null && sampleFee > 0 ? sampleFee : 0;
-  const adjustedPreview = Math.max(0, preview + numericAmount);
-  const isNegative = numericAmount < 0;
-  const isPositive = numericAmount > 0;
-  const canApply = !hasMultipleCurrencies;
-
-  function handleApply() {
-    if (!canApply) return;
-    onApply(numericAmount);
-    onOpenChange(false);
-  }
-
-  function handleClear() {
-    onApply(0);
-    onOpenChange(false);
+    onApply(next);
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <DollarSign className="w-5 h-5 text-primary" /> {translateUi(uiLanguage, "PDF Fee Adjustment")} </DialogTitle>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+      <DialogContent dir={dir} closeLabel={t("common.close")}
+        className="max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-xl gap-0 overflow-y-auto rounded-2xl p-0 sm:rounded-2xl">
+        <DialogHeader className="gap-2 border-b p-5 pe-10 text-start sm:text-start">
+          <DialogTitle className="flex items-center gap-3 text-lg">
+            <span className="rounded-xl bg-primary/10 p-2 text-primary"><SlidersHorizontal className="size-5" /></span>
+            {t("proposalTools.adjust")}
+          </DialogTitle>
+          <DialogDescription className="text-sm leading-relaxed">{t("proposalTools.scope")}</DialogDescription>
         </DialogHeader>
-
-        <div className="space-y-5 pt-2">
-          <div className="flex items-start gap-2 p-3 bg-blue-50 dark:bg-blue-950/30 rounded-lg border border-blue-200 dark:border-blue-800">
-            <Info className="w-4 h-4 text-blue-600 dark:text-blue-400 mt-0.5 shrink-0" />
-            <p className="text-xs text-blue-700 dark:text-blue-300 leading-relaxed"> {translateUi(uiLanguage, "This adjustment applies")} <strong>{translateUi(uiLanguage, "only to the PDF export")}</strong>{translateUi(uiLanguage, ". On-screen prices and database records remain unchanged.")} </p>
-          </div>
-
-          {hasMultipleCurrencies && (
-            <div className="flex items-start gap-2 p-3 bg-amber-50 dark:bg-amber-950/30 rounded-lg border border-amber-200 dark:border-amber-800">
-              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
-              <p className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed"> {translateUi(uiLanguage, "Selected programs use different currencies. A flat fee adjustment can only be applied when all selected programs use the same currency.")} </p>
-            </div>
-          )}
-
-          <div className="space-y-2">
-            <Label className="text-sm font-medium">
-              {allowNegative ? translateUi(uiLanguage, "Service Fee Adjustment") : translateUi(uiLanguage, "Additional Service Fee")}
-              {!hasMultipleCurrencies && ` (${currency})`}
-            </Label>
-            <div className="relative">
-              <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                type="number"
-                min={minVal}
-                max={MAX_MARKUP}
-                step={1}
-                placeholder="0"
-                value={amount}
-                disabled={hasMultipleCurrencies}
-                onChange={e => {
-                  const v = e.target.value;
-                  if (v === "" || v === "-") {
-                    setAmount(v);
-                  } else {
-                    const n = Number(v);
-                    if (!isNaN(n) && (allowNegative || n >= 0)) setAmount(v);
-                  }
-                }}
-                className="pl-9 h-11 rounded-xl text-lg font-semibold"
-                autoFocus
-              />
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {allowNegative
-                ? translateUi(uiLanguage, "Enter a positive number to increase or a negative number to decrease the fee in the PDF (range: -{value0} to +{value1}). Enter 0 or leave empty to remove adjustment.", undefined, { value0: String(MAX_MARKUP.toLocaleString()), value1: String(MAX_MARKUP.toLocaleString()) })
-                : translateUi(uiLanguage, "Enter a whole number to add on top of each program's service fee in the PDF (max {value0}). Enter 0 or leave empty to remove markup.", undefined, { value0: String(MAX_MARKUP.toLocaleString()) })
-              }
-            </p>
-          </div>
-
-          {numericAmount !== 0 && !hasMultipleCurrencies && (
-            <div className="p-4 bg-muted/50 rounded-xl border space-y-2">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{translateUi(uiLanguage, "Preview (per program)")}</p>
-              <div className="flex items-center gap-3 flex-wrap">
-                <div className="text-center">
-                  <p className="text-xs text-muted-foreground">{translateUi(uiLanguage, "Original Fee")}</p>
-                  <p className="text-sm font-semibold">{formatCurrency(preview, currency)}</p>
-                </div>
-                <div className={`flex items-center gap-1 ${isNegative ? "text-red-600 dark:text-red-400" : "text-primary"}`}>
-                  <span className="text-sm font-bold">{isPositive ? "+" : ""}{formatCurrency(numericAmount, currency)}</span>
-                </div>
-                <ArrowRight className="w-4 h-4 text-muted-foreground" />
-                <div className="text-center">
-                  <p className="text-xs text-muted-foreground">{translateUi(uiLanguage, "PDF Fee")}</p>
-                  <p className={`text-sm font-bold ${isNegative ? "text-red-600 dark:text-red-400" : "text-green-600 dark:text-green-400"}`}>
-                    {formatCurrency(adjustedPreview, currency)}
-                  </p>
-                </div>
+        <form onSubmit={e => { e.preventDefault(); apply(); }} className="min-w-0">
+          <div className="min-w-0 space-y-4 p-5">
+            {hasUnknownCurrency && <p role="status" className="rounded-xl bg-muted p-3 text-sm">{t("proposalTools.unknown")}</p>}
+            {currencies.length > 1 && (
+              <div className="flex flex-wrap gap-1.5">
+                {currencies.map(code => (
+                  <Button type="button" size="sm" key={code} aria-pressed={currency === code}
+                    className="rounded-lg tabular-nums" variant={currency === code ? "default" : "secondary"}
+                    onClick={() => setCurrency(code)} disabled={delta === null && currency !== code}>
+                    <bdi dir="ltr">{code}{Number(draft[code]) ? ` · ${Number(draft[code]) > 0 ? "+" : ""}${draft[code]}` : ""}</bdi>
+                  </Button>
+                ))}
               </div>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between pt-2">
-            {currentMarkup !== 0 ? (
-              <Button variant="ghost" size="sm" onClick={handleClear} className="text-destructive hover:text-destructive gap-1.5">
-                <Eraser className="w-3.5 h-3.5" /> {translateUi(uiLanguage, "Clear Adjustment")} </Button>
-            ) : (
-              <div />
             )}
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => onOpenChange(false)}>{translateUi(uiLanguage, "Cancel")}</Button>
-              <Button onClick={handleApply} disabled={!canApply} className="gap-1.5"> {translateUi(uiLanguage, "Apply to PDF")} </Button>
-            </div>
+            {currency && (
+              <>
+                <div className="space-y-2">
+                  <label className="block text-sm font-semibold" htmlFor={fieldId}>{t("catalogPage.serviceFee")} · {currency}</label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {allowNegative && (
+                      <div className="flex min-h-11 max-w-full grow rounded-xl bg-muted p-1">
+                        {[false, true].map(negative => (
+                          <Button key={String(negative)} size="sm" type="button" variant="ghost"
+                            className={cn("min-w-0 flex-1 gap-1.5 whitespace-normal rounded-lg px-2", negative === decrease && "bg-background font-semibold text-primary shadow-sm")}
+                            aria-pressed={negative === decrease} onClick={() => update((negative ? "-" : "") + magnitude)}>
+                            {negative ? <Minus /> : <Plus />}{t(negative ? "proposalTools.decrease" : "proposalTools.increase")}
+                          </Button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="relative min-w-0 flex-[1_1_9rem]" dir="ltr">
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-muted-foreground">{decrease ? "−" : "+"}</span>
+                      <Input id={fieldId} autoFocus inputMode="numeric" autoComplete="off" value={magnitude}
+                        placeholder="0" className="h-11 rounded-xl ps-8 pe-14 text-base font-semibold tabular-nums"
+                        aria-describedby={fieldId + "-hint"} aria-invalid={delta === null}
+                        onChange={e => {
+                          const raw = e.target.value.trim();
+                          if (/^[−-]/.test(raw)) update("-" + raw.slice(1));
+                          else if (raw.startsWith("+")) update(raw.slice(1));
+                          else update((decrease ? "-" : "") + raw);
+                        }} />
+                      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground">{currency}</span>
+                    </div>
+                  </div>
+                  <p id={fieldId + "-hint"} role={delta === null ? "alert" : undefined}
+                    className={cn("text-xs", delta === null ? "font-medium text-destructive" : "text-muted-foreground")}>{numberHint}</p>
+                </div>
+                <section className="overflow-hidden rounded-xl border">
+                  <div className="flex flex-wrap items-center justify-between gap-1 bg-muted/60 px-3 py-2 text-xs font-semibold">
+                    <span>{t("common.preview")} · {rows.length}</span>
+                    <span className="flex items-center gap-2 text-muted-foreground">
+                      {t("catalogPage.serviceFee")} <ArrowRight className="size-3 rtl:rotate-180" /> PDF
+                    </span>
+                  </div>
+                  <ul className="max-h-[min(31dvh,15rem)] divide-y overflow-y-auto overscroll-contain" tabIndex={0}>
+                    {rows.map(program => {
+                      const fee = delta === null ? null : getProposalServiceFee(program, delta);
+                      return (
+                        <li key={program.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2.5 text-sm">
+                          <div className="min-w-0 flex-[1_1_12rem] break-words">
+                            <p className="font-medium">{program.name}</p>
+                            <p className="text-xs text-muted-foreground">{program.universityName}</p>
+                          </div>
+                          <div className="ms-auto flex items-center gap-2 tabular-nums">
+                            <bdi dir="ltr" className="text-xs text-muted-foreground">{formatCourseFinderCurrency(getProposalServiceFee(program), currency)}</bdi>
+                            <ArrowRight className="size-3.5 text-muted-foreground rtl:rotate-180" />
+                            <bdi dir="ltr" className="font-semibold text-primary">{formatCourseFinderCurrency(fee, currency)}</bdi>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+                {delta !== null && delta < 0 && rows.some(p => !getProposalServiceFee(p, delta)) && (
+                  <p className="text-xs text-muted-foreground" role="status">{t("proposalTools.zero")}</p>
+                )}
+              </>
+            )}
           </div>
-        </div>
+          <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t bg-card p-4">
+            {currency && (
+              <Button type="button" size="sm" variant="ghost" className="me-auto min-h-10 rounded-xl" onClick={() => setDraft({})}>
+                <RotateCcw />{t("columnSettings.reset")}
+              </Button>
+            )}
+            <Button type="button" variant="secondary" className="rounded-xl" onClick={onClose}>{t("common.cancel")}</Button>
+            {currency && (
+              <Button type="submit" className="whitespace-normal rounded-xl bg-primary text-primary-foreground" disabled={delta === null}>
+                <Check />{t("proposalTools.apply")}
+              </Button>
+            )}
+          </div>
+        </form>
       </DialogContent>
     </Dialog>
   );

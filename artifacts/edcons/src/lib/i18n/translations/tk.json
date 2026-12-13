@@ -1,4 +1,19 @@
 {
+  "proposalTools": {
+    "first": "Ilkinji {n} programmany saýlaň",
+    "limit": "Her PDF üçin iň köp {n} programma saýlaň.",
+    "adjust": "PDF tölegini sazlaň",
+    "hide": "PDF-de hyzmat tölegini gizle",
+    "download": "Teklibi ýükle",
+    "scope": "Möçber diňe şu PDF-de saýlanan pul birligindäki her programma ulanylýar. Katalogdaky bahalar üýtgemeýär.",
+    "increase": "Artdyr",
+    "decrease": "Azalt",
+    "range": "0 bilen {max} aralygynda bitin san giriziň.",
+    "unknown": "Pul birligi näbelli programmalaryň tölegi üýtgemeýär.",
+    "zero": "Nola çenli azaldylan tölegler PDF-de görkezilmeýär.",
+    "apply": "PDF-e ulan",
+    "invalid": "Ýüklemezden öň hyzmat töleginiň üýtgeşmelerini barlaň."
+  },
   "partnerIntake": {
     "catalogueProgrammeHint": "Maksatnama tekliplerini saýlaň, tassyklaň we kataloga ýazyň.",
     "approveCatalogueProgrammes": "Saýlanan maksatnamalary tassykla",

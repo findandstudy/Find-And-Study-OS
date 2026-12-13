@@ -1,4 +1,19 @@
 {
+  "proposalTools": {
+    "first": "Seleziona i primi {n}",
+    "limit": "Seleziona fino a {n} programmi per PDF.",
+    "adjust": "Modifica costi PDF",
+    "hide": "Nascondi i costi di servizio nel PDF",
+    "download": "Scarica proposta",
+    "scope": "L’importo si applica a ogni programma nella valuta scelta solo in questo PDF. I prezzi del catalogo non cambiano.",
+    "increase": "Aumenta",
+    "decrease": "Riduci",
+    "range": "Inserisci un numero intero tra 0 e {max}.",
+    "unknown": "I programmi con valuta sconosciuta mantengono il costo originale.",
+    "zero": "I costi ridotti a zero non compaiono nel PDF.",
+    "apply": "Applica al PDF",
+    "invalid": "Controlla le modifiche ai costi di servizio prima di scaricare."
+  },
   "partnerIntake": {
     "catalogueProgrammeHint": "Seleziona le proposte dei corsi, approvale e salvale nel catalogo.",
     "approveCatalogueProgrammes": "Approva i corsi selezionati",

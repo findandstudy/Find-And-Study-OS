@@ -1,4 +1,19 @@
 {
+  "proposalTools": {
+    "first": "Selecionar os primeiros {n}",
+    "limit": "Selecione até {n} programas por PDF.",
+    "adjust": "Ajustar taxa no PDF",
+    "hide": "Ocultar taxa de serviço no PDF",
+    "download": "Baixar proposta",
+    "scope": "O valor se aplica a cada programa na moeda escolhida apenas neste PDF. Os preços do catálogo não mudam.",
+    "increase": "Aumentar",
+    "decrease": "Reduzir",
+    "range": "Digite um número inteiro de 0 a {max}.",
+    "unknown": "Programas com moeda desconhecida mantêm a taxa original.",
+    "zero": "Taxas reduzidas a zero não aparecem no PDF.",
+    "apply": "Aplicar ao PDF",
+    "invalid": "Confira os ajustes da taxa de serviço antes de baixar."
+  },
   "partnerIntake": {
     "catalogueProgrammeHint": "Selecione as propostas de cursos, aprove-as e guarde-as no catálogo.",
     "approveCatalogueProgrammes": "Aprovar os cursos selecionados",

@@ -20,7 +20,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MultiSelectFilter } from "@/components/ui/multi-select-filter";
 import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
-import { BulkSelectionBar } from "@/components/BulkActionBar";
+import { ProposalToolbar } from "@/components/course-finder/ProposalToolbar";
+import { PROPOSAL_LIMIT, useProposalSelection } from "@/components/course-finder/useProposalSelection";
 import { ColumnHeader } from "@/components/ui/column-header";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
@@ -31,7 +32,7 @@ import {
   Languages, DollarSign, BookOpen, Building2, MapPin,
   ChevronLeft, ChevronRight, X, FileText, ExternalLink,
   Mail, Phone, User, Award, Calendar, Check, Loader2, UserSearch,
-  Download, FileDown, LayoutGrid, List, ArrowUpDown,
+  Download, LayoutGrid, List, ArrowUpDown,
   ArrowUp, ArrowDown, CheckCircle2, AlertCircle, Upload, UserPlus, Shield,
   Camera,
 } from "lucide-react";
@@ -43,10 +44,7 @@ import {
   loadProposalDocumentRequirements,
 } from "@/lib/proposalDocumentRequirements";
 import { resolveProposalBranding } from "@/lib/proposalBranding";
-import {
-  getProposalFeeAdjustmentContext,
-  type ProposalFeeAdjustmentContext,
-} from "@/lib/proposalFeeAdjustment";
+import { prepareProposalFees } from "@/lib/proposalFeeAdjustment";
 import { generateProposalPdf } from "@/lib/generateProposalPdf";
 import { StudentDocumentIntake } from "@/components/StudentDocumentIntake";
 import { ApplicationStudentIntakeButton } from "@/components/ApplicationStudentIntakeButton";
@@ -245,23 +243,11 @@ export default function CourseFinder() {
   const debouncedSearch = useDebouncedValue(filters.search.trim(), 400);
   const debouncedFeeMin = useDebouncedValue(filters.feeMin, 400);
   const debouncedFeeMax = useDebouncedValue(filters.feeMax, 400);
-  const [hideServiceFee, setHideServiceFee] = useState(false);
   const [page, setPage] = useState(1);
   const [selectedProgram, setSelectedProgram] = useState<Program | null>(null);
   const [selectedUniversity, setSelectedUniversity] = useState<Program | null>(null);
   const [applyProgram, setApplyProgram] = useState<Program | null>(null);
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [generatingPdf, setGeneratingPdf] = useState(false);
-  const [pdfMarkup, setPdfMarkup] = useState(0);
-  const [markupModalOpen, setMarkupModalOpen] = useState(false);
-  const [preparingPdfMarkup, setPreparingPdfMarkup] = useState(false);
-  const [pdfFeeContext, setPdfFeeContext] = useState<ProposalFeeAdjustmentContext>({
-    currency: "USD",
-    currencies: [],
-    hasMultipleCurrencies: false,
-    hasUnknownCurrency: false,
-    sampleFee: 0,
-  });
   const [viewMode, setViewMode] = useState<"grid" | "list">(getInitialCourseFinderViewMode);
   const [sortField, setSortField] = useState<string>("");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
@@ -396,9 +382,20 @@ export default function CourseFinder() {
   }, [filterParams, lang, sortField, sortDir, debouncedIntake, colStatus]);
 
   const queryParams = useMemo(() => buildQueryParams(page), [buildQueryParams, page]);
-  const currentSelectionQuery = useRef(queryParams);
-  currentSelectionQuery.current = queryParams;
-  const [selectingResults, setSelectingResults] = useState(false);
+  const viewer = `${user?.id}:${user?.role}:${!!showCommission}:${!!canViewServiceFee}`;
+  const proposal = useProposalSelection<Program>(
+    JSON.stringify([viewer, lang, applicantNationality.params, canLoadPrograms, filters, colIntakes, colStatus]),
+    () => toast({ title: t("proposalTools.limit", { n: PROPOSAL_LIMIT }), variant: "destructive" }),
+    () => toast({ title: t("common.error"), variant: "destructive" }),
+  );
+  const selectedIds = proposal.ids;
+  const changingFilters = debouncedSearch !== filters.search.trim() || debouncedFeeMin !== filters.feeMin ||
+    debouncedFeeMax !== filters.feeMax || debouncedIntake !== colIntakes.trim();
+  // Only a standalone internal catalogue can supply an indicative proposal.
+  // Never substitute it for a missing applicant context or for admission checks.
+  const subject = new URLSearchParams(applicantNationality.params);
+  const canDownload = applicantNationality.ready ||
+    (isCatalogueBrowse && !subject.has("studentId") && !subject.has("leadId"));
 
   const {
     data,
@@ -407,7 +404,7 @@ export default function CourseFinder() {
     isError,
     refetch,
   } = useQuery<CourseFinderPage>({
-    queryKey: ["course-finder", queryParams],
+    queryKey: ["course-finder", queryParams, viewer],
     enabled: canLoadPrograms,
     retry: false,
     queryFn: ({ signal }) => apiFetch(`${BASE_URL}/api/course-finder?${queryParams}`, { signal }),
@@ -431,7 +428,7 @@ export default function CourseFinder() {
     const nextQueryParams = buildQueryParams(meta.page + 1);
     const prefetchTimer = window.setTimeout(() => {
       void queryClient.prefetchQuery<CourseFinderPage>({
-        queryKey: ["course-finder", nextQueryParams],
+        queryKey: ["course-finder", nextQueryParams, viewer],
         retry: false,
         queryFn: ({ signal }) => apiFetch(
           `${BASE_URL}/api/course-finder?${nextQueryParams}`,
@@ -443,7 +440,7 @@ export default function CourseFinder() {
     }, 200);
 
     return () => window.clearTimeout(prefetchTimer);
-  }, [buildQueryParams, isFetching, meta, queryClient]);
+  }, [buildQueryParams, isFetching, meta, queryClient, viewer]);
 
   const { data: wishlistIds = [] } = useQuery<number[]>({
     queryKey: ["wishlists"],
@@ -468,94 +465,33 @@ export default function CourseFinder() {
   }
 
   function toggleSelect(programId: number) {
-    // A flat monetary adjustment belongs to the exact selection/currency set.
-    // Clear it before changing that set so a stale GBP adjustment cannot later
-    // be applied to a USD-only selection (or vice versa).
-    setPdfMarkup(0);
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(programId)) next.delete(programId);
-      else next.add(programId);
-      return next;
-    });
+    const program = programs.find(row => row.id === programId);
+    if (program && !changingFilters && !generatingPdf) proposal.toggle([program]);
+  }
+
+  function togglePageSelection() {
+    if (!changingFilters && !generatingPdf) proposal.toggle(programs);
   }
 
   function buildProposalSelectionParams(): URLSearchParams {
     const allParams = new URLSearchParams(buildQueryParams(1));
-    allParams.set("limit", "500");
+    allParams.set("limit", String(PROPOSAL_LIMIT));
     return allParams;
   }
 
-  async function loadSelectedPrograms(): Promise<Program[]> {
-    const selectedById = new Map<number, Program>();
-    for (const [cachedKey, cachedPage] of queryClient.getQueriesData<CourseFinderPage>({ queryKey: ["course-finder"] })) {
-      const cachedParams = Array.isArray(cachedKey) ? cachedKey[1] : null;
-      if (
-        typeof cachedParams !== "string" ||
-        new URLSearchParams(cachedParams).get("locale") !== lang ||
-        ["applicationSearch", "nationalityCode", "studentId", "leadId"].some(key => new URLSearchParams(cachedParams).get(key) !== new URLSearchParams(nationalitySearchParams).get(key))
-      ) {
-        continue;
-      }
-      for (const program of cachedPage?.data ?? []) {
-        if (selectedIds.has(program.id)) selectedById.set(program.id, program);
-      }
-    }
-    // The visible page is authoritative if a stale cache entry for the same ID
-    // exists from a previous query state.
-    for (const program of programs) {
-      if (selectedIds.has(program.id)) selectedById.set(program.id, program);
-    }
-
-    if (selectedById.size < selectedIds.size) {
-      const allData = await apiFetch(
-        `${BASE_URL}/api/course-finder?${buildProposalSelectionParams().toString()}`,
-      ) as { data: Program[] };
-      for (const program of allData.data) {
-        if (selectedIds.has(program.id)) selectedById.set(program.id, program);
-      }
-    }
-
-    const selected = [...selectedIds]
-      .map((id) => selectedById.get(id))
-      .filter((program): program is Program => Boolean(program));
-    if (selected.length !== selectedIds.size) {
-      throw new Error("Some selected programs are no longer available. Refresh the list and select them again.");
-    }
-    return selected;
-  }
-
-  function togglePageSelection() {
-    setPdfMarkup(0);
-    setSelectedIds(previous => {
-      const ids = programs.map(program => program.id);
-      const allSelected = pageSelectionState(ids, id => previous.has(id)) === true;
-      const next = new Set(previous);
-      for (const id of ids) {
-        if (allSelected) next.delete(id);
-        else next.add(id);
-      }
-      return next;
+  function selectMatchingResults() {
+    if (!meta || changingFilters || generatingPdf) return;
+    void proposal.selectAll(async signal => {
+      if (programs.length === meta.total) return programs;
+      const result = await apiFetch(
+        `${BASE_URL}/api/course-finder?${buildProposalSelectionParams()}`, { signal },
+      ) as CourseFinderPage;
+      if (result.data.length !== Math.min(result.meta.total, PROPOSAL_LIMIT)) throw new Error("Incomplete selection");
+      return result.data;
     });
   }
 
-  async function selectMatchingResults() {
-    const originalQuery = queryParams;
-    setSelectingResults(true);
-    try {
-      const result = await apiFetch(`${BASE_URL}/api/course-finder?${buildProposalSelectionParams().toString()}`) as CourseFinderPage;
-      if (originalQuery === currentSelectionQuery.current) {
-        setPdfMarkup(0);
-        setSelectedIds(new Set(result.data.map(program => program.id)));
-      }
-    } catch {
-      if (originalQuery === currentSelectionQuery.current) toast({ title: t("common.error"), variant: "destructive" });
-    } finally {
-      setSelectingResults(false);
-    }
-  }
-
-  const { data: agentProfile, isFetched: isAgentProfileFetched } = useQuery<{
+  const { data: agentProfile, isSuccess: isAgentProfileReady } = useQuery<{
     logoUrl?: string | null;
     companyName?: string;
     businessName?: string;
@@ -569,7 +505,8 @@ export default function CourseFinder() {
     hideServiceFees?: boolean;
     effectiveHideServiceFees?: boolean;
   }>({
-    queryKey: ["agent-me-pdf"],
+    queryKey: ["agent-me-pdf", viewer],
+    placeholderData: undefined,
     retry: false,
     queryFn: () => apiFetch(`${BASE_URL}/api/agents/me`),
     enabled: !!isAgentSide,
@@ -583,7 +520,7 @@ export default function CourseFinder() {
   // figure and force the PDF proposal to omit them, regardless of the manual
   // "Hide Service Fee" toggle.
   const forceHideServiceFee: boolean = !!isAgentSide && (
-    !isAgentProfileFetched || !!agentProfile?.effectiveHideServiceFees
+    !isAgentProfileReady || agentProfile?.effectiveHideServiceFees !== false
   );
   const effectiveForceHideServiceFee: boolean = forceHideServiceFee || (user?.role === "agent_staff" && !hasAgentStaffPermission("view_service_fee"));
 
@@ -595,39 +532,22 @@ export default function CourseFinder() {
     ? (agentProfile?.effectiveCommissionRate ?? undefined)
     : null;
 
-  async function handleOpenPdfMarkup() {
-    if (!applicantNationality.ready) return;
-    setPreparingPdfMarkup(true);
-    try {
-      const selected = await loadSelectedPrograms();
-      const context = getProposalFeeAdjustmentContext(selected);
-      if (context.hasUnknownCurrency) throw new Error("Confirm the selected programs' currencies before changing monetary fees.");
-      setPdfFeeContext(context);
-      setMarkupModalOpen(true);
-    } catch (err: any) {
-      toast({
-        title: t("courseFinderPage.pdfGenerationFailed"),
-        description: err.message || t("courseFinderPage.unknownError"),
-        variant: "destructive",
-      });
-    } finally {
-      setPreparingPdfMarkup(false);
-    }
-  }
+  const canHide = !!user && !isStudent && !!(canViewServiceFee || canUsePdfMarkup) && !effectiveForceHideServiceFee;
+  const canAdjust = canHide && !!canUsePdfMarkup;
+  const hidden = proposal.hidden || effectiveForceHideServiceFee;
 
   async function handleGeneratePdf() {
-    if (!applicantNationality.ready) return;
+    if (!canDownload || generatingPdf || proposal.selecting || changingFilters) return;
     if (selectedIds.size === 0) {
       toast({ title: t("courseFinderPage.noProgramsSelected"), description: t("courseFinderPage.noProgramsSelectedDesc"), variant: "destructive" });
       return;
     }
     setGeneratingPdf(true);
     try {
-      const selected = await loadSelectedPrograms();
-      const feeContext = getProposalFeeAdjustmentContext(selected);
-      if (pdfMarkup !== 0 && (feeContext.hasMultipleCurrencies || feeContext.hasUnknownCurrency)) {
-        throw new Error("PDF fee adjustment requires all selected programs to use the same currency.");
-      }
+      const selected = prepareProposalFees(proposal.programs, proposal.adjustments, {
+        hidden, canAdjust, allowNegative: !!canUseNegativeMarkup,
+      });
+      if (!selected) throw new Error(t("proposalTools.invalid"));
       const settings = await queryClient.fetchQuery<PdfSettings>({
         queryKey: ["settings-for-pdf"],
         retry: false,
@@ -677,8 +597,8 @@ export default function CourseFinder() {
         companyWebsite: proposalBranding.companyWebsite || window.location.origin,
         showCommission: !!showCommission,
         agentShareRate: agentShareRate ?? null,
-        serviceFeeMarkup: pdfMarkup !== 0 ? pdfMarkup : undefined,
-        hideServiceFee: hideServiceFee || effectiveForceHideServiceFee,
+        generalCatalogue: isCatalogueBrowse,
+        hideServiceFee: hidden,
         // A PDF-specific override wins. Otherwise white-label proposals inherit
         // the tenant theme automatically, with safe defaults in the generator.
         primaryColor: settings?.pdfPrimaryColor || settings?.themePrimary || undefined,
@@ -707,15 +627,13 @@ export default function CourseFinder() {
   }
 
   useEffect(() => {
-    setSelectedIds(new Set()); setPage(1); setPdfMarkup(0);
-    setSelectedProgram(null); setSelectedUniversity(null); setMarkupModalOpen(false);
+    setPage(1);
+    setSelectedProgram(null); setSelectedUniversity(null);
   }, [nationalitySearchParams]);
 
   function handleFilterChange(key: keyof Filters, value: any) {
     setFilters(prev => ({ ...prev, [key]: value }));
     setPage(1);
-    setSelectedIds(new Set());
-    setPdfMarkup(0);
   }
 
   function clearFilters() {
@@ -723,8 +641,6 @@ export default function CourseFinder() {
     setColStatus("all");
     setFilters({ country: [], city: [], universityType: [], universityId: [], level: [], language: [], field: [], search: "", feeMin: "", feeMax: "" });
     setPage(1);
-    setSelectedIds(new Set());
-    setPdfMarkup(0);
   }
 
   const hasActiveFilters = filters.country.length || filters.city.length || filters.universityType.length || filters.universityId.length || filters.level.length || filters.language.length || filters.field.length || filters.search || filters.feeMin || filters.feeMax || colIntakes.trim() || colStatus !== "all";
@@ -984,73 +900,6 @@ export default function CourseFinder() {
                   <X className="w-3 h-3 mr-1" /> {translateUi(uiLanguage, "Clear Filters")} </Button>
               )}
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              {programs.length > 0 && (
-                <div className={cn(
-                  "flex flex-wrap items-center gap-2",
-                  selectedIds.size > 0 && "rounded-xl border border-primary/20 bg-primary/[0.04] px-2 py-1.5",
-                )}>
-                  {(viewMode === "grid" || selectedIds.size > 0) && !!meta?.total && selectedIds.size < Math.min(meta.total, 500) && (
-                    <Button variant="ghost" size="sm" onClick={() => void selectMatchingResults()}
-                      disabled={selectingResults || isFetching} className="h-8 rounded-full text-xs">
-                      {t("catalogPage.selectAllItems", { n: Math.min(meta.total, 500) })}
-                    </Button>
-                  )}
-                  <BulkSelectionBar count={selectedIds.size}>
-                    <Button variant="ghost" size="sm" className="h-8 rounded-full" onClick={() => {
-                      setSelectedIds(new Set());
-                      setPdfMarkup(0);
-                    }}>{t("agentStudents.clearSelection")}</Button>
-                  </BulkSelectionBar>
-                  {selectedIds.size > 0 && applicantNationality.ready && (
-                    <>
-                      {canUsePdfMarkup && !effectiveForceHideServiceFee && !hideServiceFee && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={handleOpenPdfMarkup}
-                          disabled={preparingPdfMarkup}
-                          className="h-8 text-xs gap-1.5 rounded-lg"
-                        >
-                          {preparingPdfMarkup ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <DollarSign className="w-3.5 h-3.5" />
-                          )} {translateUi(uiLanguage, "PDF Fee Adjustment")} {pdfMarkup !== 0 && (
-                            <Badge variant="secondary" className={`ml-1 text-[10px] px-1.5 py-0 h-4 ${pdfMarkup > 0 ? "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300" : "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300"}`}>
-                              {pdfMarkup > 0 ? "+" : ""}{pdfMarkup.toLocaleString()} {pdfFeeContext.currency}
-                            </Badge>
-                          )}
-                        </Button>
-                      )}
-                      {!isStudent && !effectiveForceHideServiceFee && (
-                        <label className="flex h-8 items-center gap-1.5 rounded-lg border bg-background px-2.5 text-xs text-muted-foreground cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            checked={hideServiceFee}
-                            onChange={e => {
-                              const checked = e.target.checked;
-                              setHideServiceFee(checked);
-                              if (checked) setPdfMarkup(0);
-                            }}
-                            className="rounded border-gray-300 text-primary focus:ring-primary h-3.5 w-3.5"
-                          /> {translateUi(uiLanguage, "Hide Service Fee")} </label>
-                      )}
-                      <Button
-                        size="sm"
-                        onClick={handleGeneratePdf}
-                        disabled={generatingPdf}
-                        className="h-8 text-xs gap-1.5 bg-gradient-to-r from-primary to-blue-600 hover:from-primary/90 hover:to-blue-700 text-white border-0 rounded-lg"
-                      >
-                        {generatingPdf ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <FileDown className="w-3.5 h-3.5" />
-                        )} {translateUi(uiLanguage, "Download Proposal (")}{selectedIds.size})
-                      </Button>
-                    </>
-                  )}
-                </div>
-              )}
               {canExportExcel && programs.length > 0 && (
                 <Button
                   variant="outline"
@@ -1097,6 +946,26 @@ export default function CourseFinder() {
               nationalityTrigger.current?.click();
             }}>{t("applicantSearch.choose")}</Button>
           </div>
+        )}
+        {canLoadPrograms && (!!meta?.total || selectedIds.size > 0) && (
+          <ProposalToolbar
+            count={selectedIds.size}
+            total={meta?.total ?? 0}
+            limit={PROPOSAL_LIMIT}
+            selecting={proposal.selecting}
+            downloading={generatingPdf}
+            pending={isFetching || isError || changingFilters}
+            canDownload={canDownload}
+            canAdjust={canAdjust}
+            canHide={canHide}
+            hidden={hidden}
+            adjustments={canAdjust && !hidden ? proposal.adjustments : {}}
+            onSelect={selectMatchingResults}
+            onClear={proposal.clear}
+            onAdjust={() => proposal.setEditing(true)}
+            onHide={proposal.hide}
+            onDownload={() => void handleGeneratePdf()}
+          />
         )}
         {!canLoadPrograms ? (
           <div className="rounded-2xl border bg-card p-8 text-center">
@@ -1158,6 +1027,7 @@ export default function CourseFinder() {
                 showServiceFee={!!canViewServiceFee && !effectiveForceHideServiceFee}
                 agentShareRate={agentShareRate}
                 showWishlist={!!showWishlist}
+                selectionLabel={t("agentStudents.selectRow") + " " + prog.name}
                 isSelected={selectedIds.has(prog.id)}
                 onToggleSelect={() => toggleSelect(prog.id)}
               />
@@ -1186,21 +1056,21 @@ export default function CourseFinder() {
             filters={filters}
             setFilters={setFilters}
             colIntakes={colIntakes}
-            setColIntakes={(value: string) => { setColIntakes(value); setPage(1); setSelectedIds(new Set()); setPdfMarkup(0); }}
+            setColIntakes={(value: string) => { setColIntakes(value); setPage(1); }}
             colStatus={colStatus}
-            setColStatus={(value: string) => { setColStatus(value); setPage(1); setSelectedIds(new Set()); setPdfMarkup(0); }}
-            onResetPage={() => { setPage(1); setSelectedIds(new Set()); setPdfMarkup(0); }}
+            setColStatus={(value: string) => { setColStatus(value); setPage(1); }}
+            onResetPage={() => { setPage(1); }}
           />
         )}
 
         {meta && meta.totalPages > 1 && (
           <div className="flex items-center justify-center gap-2">
-            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => { setPage(p => p - 1); setSelectedIds(new Set()); }}>
+            <Button variant="outline" size="sm" aria-label={t("common.previous")} disabled={page <= 1} onClick={() => setPage(p => p - 1)}>
               <ChevronLeft className="w-4 h-4" />
             </Button>
             <span className="text-sm text-muted-foreground px-3"> {translateUi(uiLanguage, "Page")} {meta.page} {translateUi(uiLanguage, "of")} {meta.totalPages}
             </span>
-            <Button variant="outline" size="sm" disabled={page >= meta.totalPages} onClick={() => { setPage(p => p + 1); setSelectedIds(new Set()); }}>
+            <Button variant="outline" size="sm" aria-label={t("common.next")} disabled={page >= meta.totalPages} onClick={() => setPage(p => p + 1)}>
               <ChevronRight className="w-4 h-4" />
             </Button>
           </div>
@@ -1239,20 +1109,14 @@ export default function CourseFinder() {
         showCommission={!!showCommission}
       />}
 
-      {applicantNationality.ready && canUsePdfMarkup && !effectiveForceHideServiceFee && markupModalOpen && (
+      {canDownload && canAdjust && !hidden && proposal.editing && (
         <Suspense fallback={null}>
           <LazyPdfMarkupModal
-            open={markupModalOpen}
-            onOpenChange={setMarkupModalOpen}
-            currentMarkup={pdfMarkup}
-            onApply={(amount) => {
-              setPdfMarkup(amount);
-              if (amount !== 0) setHideServiceFee(false);
-            }}
-            currency={pdfFeeContext.currency}
-            sampleFee={pdfFeeContext.sampleFee}
+            programs={proposal.programs}
+            adjustments={proposal.adjustments}
             allowNegative={!!canUseNegativeMarkup}
-            hasMultipleCurrencies={pdfFeeContext.hasMultipleCurrencies}
+            onClose={() => proposal.setEditing(false)}
+            onApply={proposal.apply}
           />
         </Suspense>
       )}
