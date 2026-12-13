@@ -29,8 +29,11 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "http";
 import express, { type Express, type Request } from "express";
+import { fixtureSession } from "./privileged-write-fixture";
+import cookieParser from "cookie-parser";
+import { authMiddleware } from "../src/middlewares/authMiddleware";
 import {
-  db,
+  db, branchesTable,
   usersTable,
   leadsTable,
   studentsTable,
@@ -52,23 +55,13 @@ import { invalidateDocCatalog } from "../src/lib/docCatalog.js";
 // ---------------------------------------------------------------------------
 const RUN_ID = `cad_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
-// ---------------------------------------------------------------------------
-// Mutable auth injection — no real auth stack needed.
-// ---------------------------------------------------------------------------
-let currentUser: { id: number; role: string; isActive: boolean; emailVerified: boolean } = {
-  id: 0,
-  role: "staff",
-  isActive: true,
-  emailVerified: true,
-};
+let staffSession: Awaited<ReturnType<typeof fixtureSession>>;
+let staffBranchId: number;
 
 function buildApp(): Express {
   const app = express();
   app.use(express.json({ limit: "4mb" }));
-  app.use((req, _res, next) => {
-    (req as unknown as Record<string, unknown>).user = currentUser;
-    next();
-  });
+  app.use(cookieParser(), authMiddleware);
   app.use("/api", inboxRouter);
   app.use("/api", studentsRouter);
   return app;
@@ -81,6 +74,20 @@ let port = 0;
 let server: http.Server;
 
 before(async () => {
+  assert.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
+  assert.equal(process.env.DATABASE_URL, "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
+  await ensureStaffUser();
+  for (const value of ["diploma_certificate", "diploma_transcript"]) {
+    const [existing] = await db.select().from(catalogOptionsTable)
+      .where(and(eq(catalogOptionsTable.category, "documents"), eq(catalogOptionsTable.value, value)));
+    if (existing) { assert.equal(existing.isActive, true); continue; }
+    const [option] = await db.insert(catalogOptionsTable).values({
+      category: "documents", value, sortOrder: 9998, isActive: true,
+      metadata: { label: value, accept: ".pdf" },
+    }).returning({ id: catalogOptionsTable.id });
+    cleanupCatalogOptionIds.push(option.id);
+  }
+  invalidateDocCatalog();
   server = http.createServer(app as unknown as (req: Request, res: unknown) => void);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const addr = server.address();
@@ -98,7 +105,7 @@ async function api(
 ): Promise<{ status: number; body: unknown }> {
   const res = await fetch(`http://127.0.0.1:${port}${path}`, {
     method,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", cookie: `sid=${staffSession.cookies.sid}` },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   let json: unknown;
@@ -135,6 +142,8 @@ async function ensureChannelAccount(): Promise<number> {
 
 async function ensureStaffUser(): Promise<number> {
   if (sharedStaffUserId) return sharedStaffUserId;
+  const [branch] = await db.insert(branchesTable).values({ name: RUN_ID }).returning();
+  staffBranchId = branch.id;
   const [row] = await db
     .insert(usersTable)
     .values({
@@ -142,13 +151,13 @@ async function ensureStaffUser(): Promise<number> {
       firstName: "CAD",
       lastName: "Staff",
       role: "staff",
-      isActive: true,
+      isActive: true, branchId: staffBranchId,
       emailVerified: true,
       passwordHash: "x",
     })
     .returning({ id: usersTable.id });
   sharedStaffUserId = row.id;
-  currentUser = { id: row.id, role: "staff", isActive: true, emailVerified: true };
+  staffSession = await fixtureSession({ id: row.id, role: "staff" });
   return row.id;
 }
 
@@ -186,7 +195,7 @@ async function seedUnmatchedConversation(opts: {
       externalContactId: contact.id,
       externalThreadId: `cad_thread_${suffix}`,
       status: "open",
-      unmatched: true,
+      unmatched: true, assignedToId: sharedStaffUserId,
     })
     .returning({ id: conversationsTable.id });
   cleanupConvIds.push(conv.id);
@@ -215,7 +224,7 @@ async function seedStudent(): Promise<number> {
       email: `cad_stu_${RUN_ID}_${seedSeq}@test.invalid`,
       motherName: "Test Mother",
       fatherName: "Test Father",
-      status: "active",
+      status: "active", branchId: staffBranchId, assignedToId: sharedStaffUserId,
       origin: { source: "staff" },
     })
     .returning({ id: studentsTable.id });
@@ -538,50 +547,37 @@ test("POST /students — creates a student with required fields (modal entry poi
    * The modal calls POST /api/students with firstName, lastName, motherName,
    * fatherName as required fields. Verify the endpoint accepts those fields
    * and returns the created student id (used in the subsequent match call).
-   *
-   * NOTE: We use the super_admin role here because the branch guard
-   * (`resolveCreateBranchId`) returns null for branch-less users and blocks
-   * staff without a branch with 403. In production all staff users have a
-   * branch; tests don't replicate that setup. super_admin bypasses the branch
-   * scope check (returns null branchId which is valid — students without a
-   * branch are visible to super_admin everywhere).
+   * Keep the staff identity, branch and session from the preceding match flow.
    */
-  const staffUserId = await ensureStaffUser();
-  // Temporarily elevate to super_admin so the branch guard passes.
-  const savedUser = { ...currentUser };
-  currentUser = { id: staffUserId, role: "super_admin", isActive: true, emailVerified: true };
+  const payload = {
+    firstName: `ModalTest_F_${RUN_ID}`,
+    lastName: `ModalTest_L_${RUN_ID}`,
+    motherName: "Test Mother Name",
+    fatherName: "Test Father Name",
+    email: `modal_test_${RUN_ID}@test.invalid`,
+    status: "active",
+  };
 
-  try {
-    const payload = {
-      firstName: `ModalTest_F_${RUN_ID}`,
-      lastName: `ModalTest_L_${RUN_ID}`,
-      motherName: "Test Mother Name",
-      fatherName: "Test Father Name",
-      email: `modal_test_${RUN_ID}@test.invalid`,
-      status: "active",
-    };
+  const res = await api("POST", `/api/students`, payload);
+  assert.equal(res.status, 201, `Expected 201, got ${res.status}: ${JSON.stringify(res.body)}`);
+  const body = res.body as Record<string, unknown>;
+  assert.ok(typeof body.id === "number", `Expected numeric id, got ${JSON.stringify(body)}`);
+  const [created] = await db.select().from(studentsTable).where(eq(studentsTable.id, Number(body.id)));
+  assert.equal(created.branchId, staffBranchId);
+  // Students route normalizes names via normalizeAndValidateNames (toLatinUpper → ALL CAPS).
+  assert.equal(
+    String(body.firstName).toUpperCase(),
+    payload.firstName.toUpperCase(),
+    "firstName should match (case-normalized)",
+  );
+  assert.equal(
+    String(body.lastName).toUpperCase(),
+    payload.lastName.toUpperCase(),
+    "lastName should match (case-normalized)",
+  );
 
-    const res = await api("POST", `/api/students`, payload);
-    assert.equal(res.status, 201, `Expected 201, got ${res.status}: ${JSON.stringify(res.body)}`);
-    const body = res.body as Record<string, unknown>;
-    assert.ok(typeof body.id === "number", `Expected numeric id, got ${JSON.stringify(body)}`);
-    // Students route normalizes names via normalizeAndValidateNames (toLatinUpper → ALL CAPS).
-    assert.equal(
-      String(body.firstName).toUpperCase(),
-      payload.firstName.toUpperCase(),
-      "firstName should match (case-normalized)",
-    );
-    assert.equal(
-      String(body.lastName).toUpperCase(),
-      payload.lastName.toUpperCase(),
-      "lastName should match (case-normalized)",
-    );
-
-    // Track for cleanup
-    if (typeof body.id === "number") cleanupStudentIds.push(body.id);
-  } finally {
-    currentUser = savedUser;
-  }
+  // Track for cleanup
+  if (typeof body.id === "number") cleanupStudentIds.push(body.id);
 });
 
 // ---------------------------------------------------------------------------
@@ -611,8 +607,10 @@ test("cleanup", async () => {
   }
   // Staff user
   if (sharedStaffUserId) {
+    await staffSession.close();
     await db.delete(usersTable).where(eq(usersTable.id, sharedStaffUserId));
   }
+  if (staffBranchId) await db.delete(branchesTable).where(eq(branchesTable.id, staffBranchId));
   // Channel account
   if (sharedChannelAccountId) {
     await db.delete(channelAccountsTable).where(eq(channelAccountsTable.id, sharedChannelAccountId));

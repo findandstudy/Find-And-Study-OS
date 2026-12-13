@@ -5,6 +5,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
+import { fixtureSession } from "./privileged-write-fixture";
+import cookieParser from "cookie-parser";
+import { authMiddleware } from "../src/middlewares/authMiddleware";
 import { setTimeout as delay } from "node:timers/promises";
 
 // This suite never accepts a hosted database or a provider-enabled runtime.
@@ -57,7 +60,7 @@ test("document mutations authorize source AND target owner and preserve rejected
         lastName: "DOC SCOPE",
         isActive: true,
         emailVerified: true,
-        permissionOverrides: { "records.view_others": false },
+        permissionOverrides: { "records.view_others": false, "documents.upload": true, "documents.view": true },
       })
       .returning();
     return row;
@@ -65,7 +68,8 @@ test("document mutations authorize source AND target owner and preserve rejected
   const staff = await user("staff"),
     foreignStaff = await user("staff"),
     admin = await user("super_admin");
-  const actors = new Map([staff, foreignStaff, admin].map((x) => [x.id, x]));
+  const sessions = new Map<number, Awaited<ReturnType<typeof fixtureSession>>>();
+  for (const actor of [staff, foreignStaff, admin]) sessions.set(actor.id, await fixtureSession(actor));
   // Intentionally invalid image: the old staff bypass reached rejected-upload
   // cleanup and deleted another uploader's bytes before the grant was checked.
   const foreignObjectKey = `student-documents/TEST-${run}-foreign.png`;
@@ -124,22 +128,7 @@ test("document mutations authorize source AND target owner and preserve rejected
   const oldOwn = await document(own.id);
   const app = express();
   app.use(express.json());
-  // Authentication itself has a separate full-stack suite. Here we inject only
-  // server-owned fixture actors, then run the real route and real DB guards.
-  app.use((req, res, next) => {
-    const actor = actors.get(Number(req.header("x-fixture-actor")));
-    if (!actor) {
-      res.sendStatus(401);
-      return;
-    }
-    req.user = {
-      ...actor,
-      replitId: `TEST-${actor.id}`,
-      language: "en",
-      effectivePermissions: [],
-    } as any;
-    next();
-  });
+  app.use(cookieParser(), authMiddleware);
   app.use("/api", router);
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -155,7 +144,7 @@ test("document mutations authorize source AND target owner and preserve rejected
       method,
       headers: {
         "content-type": "application/json",
-        "x-fixture-actor": String(actorId),
+        cookie: `sid=${sessions.get(actorId)!.cookies.sid}`,
       },
       body: JSON.stringify(body),
     });
@@ -410,6 +399,7 @@ test("document mutations authorize source AND target owner and preserve rejected
     );
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    for (const session of sessions.values()) await session.close();
     await feedBus.shutdown();
     await pool.end();
   }

@@ -83,7 +83,8 @@ mock.method(net.Socket.prototype, "connect", function (this: net.Socket, ...args
   return originalConnect.apply(this, args as any);
 });
 const route = (router as any).stack.find((layer: any) => layer.route?.path === "/contract-templates/:id/unsigned-preview").route;
-const limiter = route.stack[3].handle;
+const limiter = route.stack.find((layer: any) => typeof layer.handle?.resetKey === "function")?.handle;
+assert.ok(limiter, "preview routes must keep their shared rate limiter");
 beforeEach(() => { current = template(); reads = 0; failure = null; closed = 0; lastHtml = ""; limiter.resetKey("unsigned-contract-preview"); });
 after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); await pool.end(); mock.restoreAll(); });
 

@@ -26,15 +26,16 @@ test("staff application list applies branch scope while admin roles stay global"
 });
 
 test("legacy and effective-assignee signals keep historical applications visible", () => {
-  const helperStart = routeSource.indexOf("function applicationInStaffBranchScope");
-  const helperEnd = routeSource.indexOf("async function isStageFileUploadMandatory");
+  const source = readFileSync(new URL("../src/lib/recordReadScope.ts", import.meta.url), "utf8");
+  const helperStart = source.indexOf("function applicationInStaffBranchScope");
+  const helperEnd = source.indexOf("\n}", helperStart);
   assert.ok(helperStart >= 0 && helperEnd > helperStart);
-  const helper = routeSource.slice(helperStart, helperEnd);
+  const helper = source.slice(helperStart, helperEnd);
 
   assert.match(helper, /isNull\(applicationsTable\.branchId\)/);
   assert.match(helper, /application_assignee\.branch_id/);
   assert.match(helper, /student_assignee\.branch_id/);
-  assert.match(helper, /studentsTable\.branchId/);
+  assert.match(helper, /scoped_student\.branch_id/);
   assert.match(helper, /NOT EXISTS[\s\S]*branch_staff/);
 });
 

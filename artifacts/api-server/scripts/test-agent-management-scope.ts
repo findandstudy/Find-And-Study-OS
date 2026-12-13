@@ -28,6 +28,7 @@
  *   pnpm --filter @workspace/api-server run test:agent-management-scope
  */
 import { test, after } from "node:test";
+import { fixtureSession } from "./privileged-write-fixture";
 import assert from "node:assert/strict";
 import http from "http";
 import express, { type Express, type Request } from "express";
@@ -60,15 +61,17 @@ let currentUser: {
   email?: string | null;
 } = { id: 0, role: "admin", isActive: true };
 
+let managerSession: Awaited<ReturnType<typeof fixtureSession>>;
+let managerBranch: number;
 function buildApp(): Express {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
     (req as unknown as { user: typeof currentUser }).user = currentUser;
-    // Ensure req.cookies exists so impersonate handler doesn't throw before its
-    // cookie-check branch when running without cookie-parser middleware.
-    if (!("cookies" in req)) {
-      (req as unknown as { cookies: Record<string, string> }).cookies = {};
+    req.cookies = {};
+    if (currentUser.role === "manager") {
+      req.user!.branchId = managerBranch;
+      if (/\/(set-password|resend-credentials)$/.test(req.path)) req.cookies = managerSession.cookies;
     }
     next();
   });
@@ -86,7 +89,7 @@ async function apiReq(
   const server = http.createServer(
     app as unknown as (req: Request, res: unknown) => void,
   );
-  await new Promise<void>((resolve) => server.listen(0, resolve));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const addr = server.address();
   if (!addr || typeof addr === "string") throw new Error("listen failed");
   const port = addr.port;
@@ -140,6 +143,7 @@ async function createUser(
       role,
       isActive: true,
       branchId: branchId ?? null,
+      ...(role === "manager" ? { permissionOverrides: { "agents.edit": true, "users.edit": true } } : {}),
     })
     .returning({ id: usersTable.id });
   cleanupUserIds.push(row.id);
@@ -176,14 +180,16 @@ async function linkAgentBranch(agentId: number, branchId: number): Promise<void>
 // Tests
 // ---------------------------------------------------------------------------
 test("Agent Management Scope — Faz S3", async (t) => {
-
+  assert.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
+  assert.equal(process.env.DATABASE_URL, "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
   // ── Create two branches ────────────────────────────────────────────────────
   const branchAId = await createBranch("A");
   const branchBId = await createBranch("B");
 
   // ── Manager for branchA (MANAGER_ROLES = [super_admin, admin, manager]) ───
   const managerUserId = await createUser("manager", branchAId);
-
+  managerBranch = branchAId;
+  managerSession = await fixtureSession({ id: managerUserId, role: "manager" });
   // ── AgentA: lives in branchA, has a linked user account ───────────────────
   const agentAUserId = await createUser("agent");
   const agentAId = await createAgent(agentAUserId, {
@@ -365,6 +371,7 @@ test("Agent Management Scope — Faz S3", async (t) => {
     },
   );
 
+  await managerSession.close();
   // ── Cleanup — respect FK order ─────────────────────────────────────────────
   // agentBranchesTable cascades from agentId, but explicit cleanup first
   // ensures no orphan branch rows block the final branchesTable delete.

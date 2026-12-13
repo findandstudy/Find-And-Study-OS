@@ -19,29 +19,21 @@ import http from "http";
 import express, { type Express } from "express";
 import { eq, and, isNull } from "drizzle-orm";
 import { db, studentsTable, studentEducationRecordsTable } from "@workspace/db";
-
+import { fixtureSession } from "./privileged-write-fixture";
+import cookieParser from "cookie-parser";
+import { authMiddleware } from "../src/middlewares/authMiddleware";
 import studentsRouter from "../src/routes/students.js";
-
-after(() => {
-  setImmediate(() => process.exit(process.exitCode ?? 0));
-});
 
 const RUN_ID = `se_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
-let currentUser: { id: number; role: string; isActive: boolean } = {
-  id: 1,
-  role: "super_admin",
-  isActive: true,
-};
+let educator: Awaited<ReturnType<typeof fixtureSession>>;
+let unrelated: Awaited<ReturnType<typeof fixtureSession>>;
+let actorSid: string;
 
 function buildApp(): Express {
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => {
-    (req as any).user = currentUser;
-    if (!("cookies" in req)) (req as any).cookies = {};
-    next();
-  });
+  app.use(cookieParser(), authMiddleware);
   app.use("/api", studentsRouter);
   return app;
 }
@@ -63,7 +55,7 @@ function apiReq(
         path,
         method,
         headers: {
-          "content-type": "application/json",
+          "content-type": "application/json", cookie: `sid=${actorSid}`,
           ...(payload ? { "content-length": Buffer.byteLength(payload) } : {}),
         },
       };
@@ -87,6 +79,9 @@ function apiReq(
 let studentId: number;
 
 before(async () => {
+  educator = await fixtureSession();
+  unrelated = await fixtureSession("agent");
+  actorSid = educator.cookies.sid;
   const [s] = await db.insert(studentsTable).values({
     firstName: `EDU${RUN_ID}`,
     lastName: "TEST",
@@ -100,6 +95,9 @@ after(async () => {
     await db.delete(studentEducationRecordsTable).where(eq(studentEducationRecordsTable.studentId, studentId));
     await db.delete(studentsTable).where(eq(studentsTable.id, studentId));
   }
+  await unrelated?.close();
+  await educator?.close();
+  setImmediate(() => process.exit(process.exitCode ?? 0));
 });
 
 test("SE-1 GET fresh student → empty records", async () => {
@@ -179,14 +177,13 @@ test("SE-7 high_school ignores program", async () => {
 });
 
 test("SE-8 agent without visibility → forbidden", async () => {
-  const prev = currentUser;
-  currentUser = { id: 999999, role: "agent", isActive: true };
+  actorSid = unrelated.cookies.sid;
   try {
     const r = await apiReq("PUT", `/api/students/${studentId}/education`, {
       records: [{ level: "bachelor", institution: "Nope" }],
     });
     assert.ok(r.status === 403 || r.status === 404, `expected 403/404, got ${r.status}`);
   } finally {
-    currentUser = prev;
+    actorSid = educator.cookies.sid;
   }
 });
