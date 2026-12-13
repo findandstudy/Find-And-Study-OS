@@ -92,7 +92,8 @@ try {
     } else if (url.pathname === "/api/auth/me") {
       json = { id: 987654, firstName: "Test", lastName: "Admin", role: "super_admin", language: "en", isActive: true, emailVerified: true };
     } else if (url.pathname === "/api/inbox/filter-accounts") {
-      json = { accounts: [], availableChannels, staffInboxFeatures: { waiting: true, urgency: true } };
+      json = { accounts: [{ id: 28, channel: "whatsapp", displayName: "Synthetic receiving line", isActive: true }],
+        availableChannels, staffInboxFeatures: { waiting: true, urgency: true } };
     } else if (url.pathname === "/api/settings/available-years") {
       json = { years: [2026] };
     } else if (url.pathname === "/api/notification-preferences") {
@@ -126,6 +127,19 @@ try {
   const toolbar = page.getByTestId("inbox-list-toolbar");
   assert.equal((await toolbar.innerText()).trim(), "All");
   assert.equal(await page.getByTestId("button-inbox-show-tests").count(), 0);
+  const filterButtons = ["button-inbox-tab-filter", "button-inbox-person-filter", "button-inbox-channel-filter", "select-inbox-account-filter"];
+  const filterStyles = await Promise.all(filterButtons.map(id => page.getByTestId(id).evaluate(button => {
+    const style = getComputedStyle(button);
+    return {
+      height: button.getBoundingClientRect().height,
+      border: style.border,
+      background: style.backgroundColor,
+      radius: style.borderRadius,
+      padding: style.paddingInline,
+      chevronInset: button.getBoundingClientRect().right - button.lastElementChild.getBoundingClientRect().right,
+    };
+  })));
+  for (const style of filterStyles.slice(1)) assert.deepEqual(style, filterStyles[0]);
   const connection = toolbar.getByRole("button", { name: "Live", exact: true });
   await connection.waitFor();
   assert.match(await connection.locator("span").getAttribute("class"), /bg-emerald-600/);
@@ -161,6 +175,7 @@ try {
   const channelMenu = page.getByRole("menu");
   const whatsAppOption = channelMenu.getByRole("menuitem", { name: "WhatsApp", exact: true });
   await whatsAppOption.waitFor();
+  assert.equal(await channelMenu.getByRole("menuitem", { name: "All Channels", exact: true }).getAttribute("aria-current"), "true");
   assert.deepEqual((await channelMenu.getByRole("menuitem").allTextContents()).map(label => label.trim()),
     ["All Channels", "WhatsApp", "Web Form"]);
   const filteredRequest = page.waitForRequest(request => {
@@ -178,6 +193,27 @@ try {
   assert.deepEqual((await channelMenu.getByRole("menuitem").allTextContents()).map(label => label.trim()), ["All Channels"]);
   await page.keyboard.press("Escape");
   await allChannels.waitFor();
+  const accountFilter = page.getByTestId("select-inbox-account-filter");
+  const normalShadow = await accountFilter.evaluate(button => getComputedStyle(button).boxShadow);
+  await accountFilter.press("Enter");
+  const allAccounts = page.getByRole("menuitem", { name: "All receiving accounts", exact: true });
+  await allAccounts.waitFor();
+  assert.equal(await allAccounts.getAttribute("aria-current"), "true");
+  const accountRequest = page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return url.pathname === "/api/inbox/conversations" && url.searchParams.get("channelAccountId") === "28";
+  });
+  const receivingOption = page.getByRole("menuitem", { name: "WhatsApp · Synthetic receiving line · #28", exact: true });
+  await receivingOption.press("Enter");
+  await accountRequest;
+  await accountFilter.waitFor();
+  assert.equal(await accountFilter.innerText(), "WhatsApp · Synthetic receiving line · #28");
+  await page.waitForFunction(() => document.activeElement?.matches('[data-testid="select-inbox-account-filter"]:focus-visible'));
+  const accountFocus = await accountFilter.evaluate(button => {
+    const style = getComputedStyle(button);
+    return { outline: style.outlineStyle, width: style.outlineWidth, shadow: style.boxShadow };
+  });
+  assert.deepEqual(accountFocus, { outline: "solid", width: "2px", shadow: normalShadow });
   await toolbar.getByTestId("button-inbox-tab-filter").click();
   const openInboxRequest = page.waitForRequest(request => {
     const url = new URL(request.url());
@@ -185,7 +221,7 @@ try {
   });
   await page.getByRole("menuitem", { name: "Open", exact: true }).click();
   await openInboxRequest;
-  console.log("Inbox browser regression passed: compact toolbar, status filter, live refresh, retry, pagination and dynamic channels.");
+  console.log("Inbox browser regression passed: aligned filters, account selection, keyboard focus, live refresh, retry and pagination.");
 
   // The sandbox adapter supplies the normal Inbox feed and conversation.
   // Every request to the staging-shaped origin is intercepted.

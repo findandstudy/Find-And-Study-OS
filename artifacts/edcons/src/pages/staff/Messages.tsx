@@ -23,6 +23,7 @@ import {
 } from "@workspace/api-client-react";
 import { LeadDetailSidebar } from "@/components/inbox/LeadDetailSidebar";
 import { AiSummaryCard } from "@/components/inbox/AiSummaryCard";
+import { InboxFilterMenu, InboxFilterOption } from "@/components/inbox/InboxFilterMenu";
 import {
   requestStaffReplyReview, StaffInboxDraftTools, StaffInboxReviewNotice, StaffInboxSnoozeControl,
   useStaffInboxDetails, type StaffInboxFeatures, type StaffReplyReview,
@@ -63,7 +64,8 @@ import {
   FileText, Edit, Trash2, Copy, Check, CheckCheck, X, Loader2, Eye, EyeOff, Globe, Download,
   Inbox as InboxIcon, AlertTriangle, UserCheck, Link2, Clock, FormInput, RefreshCw, Info, Filter, Bot,
   Facebook, Instagram, Archive, ArchiveRestore, ArrowDown, ArrowUpDown, ListChecks,
-  UserPlus, FilePlus2, SmilePlus, CornerUpLeft, Pin, Forward, Mic, Square, Ban, ShieldCheck,
+  UserPlus, UserRound, Unlink, FilePlus2, SmilePlus, CornerUpLeft, Pin, Forward, Mic, Square, Ban, ShieldCheck,
+  type LucideIcon,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -259,7 +261,7 @@ function inboxMediaValidationError(file: File, webChat = false): string | null {
   return `${file.name}: unsupported file type`;
 }
 
-const channelIcon: Record<string, any> = {
+const channelIcon: Partial<Record<string, LucideIcon>> = {
   internal: MessageSquare,
   whatsapp: MessageCircle,
   telegram: Send,
@@ -373,6 +375,10 @@ interface InboxStaffOption {
   lastName: string | null;
   email?: string | null;
   isActive?: boolean;
+}
+
+function inboxStaffName(staff: InboxStaffOption) {
+  return `${staff.firstName ?? ""} ${staff.lastName ?? ""}`.trim() || staff.email || `#${staff.id}`;
 }
 
 // If no event/heartbeat arrives within this window, the indicator switches
@@ -2052,7 +2058,8 @@ function InboxTab() {
 
   const channelOptions = ["all", ...["whatsapp", "web_chat", "messenger", "instagram", "web_form", "email", "sms", "telegram"]
     .filter(option => availableChannels?.includes(option))];
-  const tabs: Array<{ key: typeof tab; label: string; icon: any }> = [
+  const channelLabel = (option: string) => option === "all" ? t("messagesPage.allChannels") : t(`inbox.channels.${option}`);
+  const tabs: Array<{ key: typeof tab; label: string; icon: LucideIcon }> = [
     { key: "all", label: t("messagesPage.all"), icon: Hash },
     { key: "open", label: t("inbox.tabs.open"), icon: MessageCircle },
     { key: "unanswered", label: t("inbox.tabs.unanswered"), icon: Clock },
@@ -2064,13 +2071,28 @@ function InboxTab() {
     { key: "archived", label: t("inbox.tabs.archived"), icon: Archive },
   ];
   const currentTab = tabs.find(item => item.key === tab) ?? tabs[0];
-  const CurrentTabIcon = currentTab.icon;
   const selectedStaff = assignedStaffId === null
     ? null
     : inboxStaff.find((staffUser) => staffUser.id === assignedStaffId) ?? null;
-  const selectedStaffName = selectedStaff
-    ? `${selectedStaff.firstName ?? ""} ${selectedStaff.lastName ?? ""}`.trim() || selectedStaff.email || `#${selectedStaff.id}`
-    : null;
+  const assignments = [
+    { key: "all", label: t("inboxActions.allAssignedPeople"), icon: Users },
+    { key: "mine", label: t("messagesPage.mine"), icon: UserCheck },
+    { key: "unassigned", label: t("messagesPage.unassigned"), icon: UserRound },
+  ] as const;
+  const currentAssignment = assignments.find(option => option.key === assignmentMode) ?? assignments[0];
+  const receivingAccountOptions = [
+    { value: "", label: t("inboxActions.allReceivingAccounts"), icon: InboxIcon },
+    { value: "0", label: t("inboxActions.unlinkedAccount"), icon: Unlink },
+    ...filterAccounts
+      .filter(account => channel === "all" || account.channel === channel || (channel === "messenger" && account.channel === "facebook"))
+      .map(account => {
+        const accountChannel = account.channel === "facebook" ? "messenger" : account.channel;
+        const channelName = Object.hasOwn(channelIcon, accountChannel) && accountChannel !== "internal" ? channelLabel(accountChannel) : accountChannel;
+        const name = account.displayName + (account.isActive ? "" : translateUi(uiLanguage, " (inactive)"));
+        return { value: String(account.id), label: [channelName, name, `#${account.id}`].join(" · "), icon: InboxIcon };
+      }),
+  ];
+  const currentReceivingAccount = receivingAccountOptions.find(option => option.value === filterAccountId);
 
   // ── Thread helpers: windowed history, smart auto-scroll, retry ──────────
 
@@ -2303,52 +2325,37 @@ function InboxTab() {
         >
           <div className="p-3 border-b border-border/50 space-y-2">
             <div className="flex items-center gap-1.5" data-testid="inbox-list-toolbar">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-8 min-w-0 flex-1 justify-between gap-1.5 px-2"
-                    title={currentTab.label}
-                    data-testid="button-inbox-tab-filter"
-                  >
-                    <CurrentTabIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate text-start">{currentTab.label}</span>
-                    {pinnedTab === tab && <Pin className="!size-3 text-primary fill-current" />}
-                    <ChevronDown className="!size-3 opacity-60" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="min-w-52 w-[var(--radix-dropdown-menu-trigger-width)]">
-                  {tabs.map((tb) => {
-                    const Icon = tb.icon;
-                    const active = tab === tb.key;
-                    const pinned = pinnedTab === tb.key;
-                    return (
-                      <DropdownMenuItem key={tb.key} onClick={() => setTab(tb.key)} className={cn("flex items-center gap-2", active && "bg-accent")}>
-                        <Icon className={cn("w-3.5 h-3.5 shrink-0", !active && "opacity-60")} />
-                        <span className="flex-1 truncate">{tb.label}</span>
-                        {active && <Check className="w-3.5 h-3.5 shrink-0 opacity-70" />}
-                        <button
-                          type="button"
-                          aria-pressed={pinned}
-                          title={pinned ? t("inbox.tabs.unpinDefault") : t("inbox.tabs.pinDefault")}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            togglePinnedTab(tb.key);
-                          }}
-                          className={cn(
-                            "p-1 rounded hover:bg-muted shrink-0",
-                            pinned ? "text-primary" : "text-muted-foreground opacity-50 hover:opacity-100"
-                          )}
-                        >
-                          <Pin className={cn("w-3.5 h-3.5", pinned && "fill-current")} />
-                        </button>
-                      </DropdownMenuItem>
-                    );
-                  })}
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <InboxFilterMenu
+                label={currentTab.label}
+                accessibleLabel={t("common.status")}
+                icon={currentTab.icon}
+                indicator={pinnedTab === tab && <Pin aria-hidden="true" className="size-3 shrink-0 fill-current text-primary" />}
+                className="flex-1"
+                testId="button-inbox-tab-filter"
+              >
+                {tabs.map(option => {
+                  const pinned = pinnedTab === option.key;
+                  const pinLabel = pinned ? t("inbox.tabs.unpinDefault") : t("inbox.tabs.pinDefault");
+                  return (
+                    <InboxFilterOption key={option.key} label={option.label} icon={option.icon} selected={tab === option.key} onSelect={() => setTab(option.key)}>
+                      <button
+                        type="button"
+                        aria-pressed={pinned}
+                        aria-label={pinLabel}
+                        title={pinLabel}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          togglePinnedTab(option.key);
+                        }}
+                        className={cn("shrink-0 rounded p-1 hover:bg-muted", pinned ? "text-primary" : "text-muted-foreground")}
+                      >
+                        <Pin aria-hidden="true" className={cn("size-3.5", pinned && "fill-current")} />
+                      </button>
+                    </InboxFilterOption>
+                  );
+                })}
+              </InboxFilterMenu>
               <div className="flex shrink-0 items-center gap-0.5">
                 {staffInboxFeatures?.digest && <StaffInboxDigestControl />}
                 <Button
@@ -2388,112 +2395,74 @@ function InboxTab() {
               )}
             </div>
 
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="w-full justify-between h-8" data-testid="button-inbox-person-filter">
-                  <span className="truncate">{selectedStaffName || (assignmentMode === "mine" ? t("messagesPage.mine") : assignmentMode === "unassigned" ? t("messagesPage.unassigned") : t("inboxActions.allAssignedPeople"))}</span><ChevronDown className="w-3 h-3" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-[var(--radix-dropdown-menu-trigger-width)]">
-                <DropdownMenuItem onClick={() => { setAssignedStaffId(null); setAssignmentMode("all"); }}>{t("inboxActions.allAssignedPeople")}</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => { setAssignedStaffId(null); setAssignmentMode("mine"); }}>{t("messagesPage.mine")}</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => { setAssignedStaffId(null); setAssignmentMode("unassigned"); }}>{t("messagesPage.unassigned")}</DropdownMenuItem>
-                {inboxStaffLoading && (
-                  <div className="flex items-center gap-1.5 px-2 py-2 text-xs text-muted-foreground">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    {t("common.loading")}
-                  </div>
-                )}
-                {!inboxStaffLoading && inboxStaff.length === 0 && (
-                  <div className="px-2 py-2 text-xs text-muted-foreground">
-                    {t("messagesPage.noStaffFound")}
-                  </div>
-                )}
-                <div className="max-h-56 overflow-y-auto">
-                  {inboxStaff.map((staffUser) => {
-                    const staffName = `${staffUser.firstName ?? ""} ${staffUser.lastName ?? ""}`.trim() || staffUser.email || `#${staffUser.id}`;
-                    const active = staffUser.id === assignedStaffId;
-                    return (
-                      <DropdownMenuItem
-                        key={`staff-${staffUser.id}`}
-                        onClick={() => {
-                          setAssignedStaffId(staffUser.id);
-                          setAssignmentMode("all");
-                        }}
-                        className={cn("flex items-center gap-2", active && "bg-accent")}
-                        data-testid={`option-inbox-staff-${staffUser.id}`}
-                      >
-                        <UserCheck className={cn("h-3.5 w-3.5 shrink-0", !active && "opacity-60")} />
-                        <span className="flex-1 truncate">{staffName}</span>
-                        {active && <Check className="h-3.5 w-3.5 shrink-0 opacity-70" />}
-                      </DropdownMenuItem>
-                    );
-                  })}
+            <InboxFilterMenu
+              label={selectedStaff ? inboxStaffName(selectedStaff) : currentAssignment.label}
+              icon={selectedStaff ? UserCheck : currentAssignment.icon}
+              testId="button-inbox-person-filter"
+            >
+              {assignments.map(option => (
+                <InboxFilterOption
+                  key={option.key}
+                  label={option.label}
+                  icon={option.icon}
+                  selected={assignedStaffId === null && assignmentMode === option.key}
+                  onSelect={() => { setAssignedStaffId(null); setAssignmentMode(option.key); }}
+                />
+              ))}
+              {inboxStaffLoading && (
+                <div className="flex items-center gap-1.5 px-2 py-2 text-xs text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  {t("common.loading")}
                 </div>
-              </DropdownMenuContent>
-            </DropdownMenu>
+              )}
+              {!inboxStaffLoading && inboxStaff.length === 0 && (
+                <div className="px-2 py-2 text-xs text-muted-foreground">{t("messagesPage.noStaffFound")}</div>
+              )}
+              {inboxStaff.map(staffUser => (
+                <InboxFilterOption
+                  key={staffUser.id}
+                  label={inboxStaffName(staffUser)}
+                  icon={UserCheck}
+                  selected={staffUser.id === assignedStaffId}
+                  testId={`option-inbox-staff-${staffUser.id}`}
+                  onSelect={() => { setAssignedStaffId(staffUser.id); setAssignmentMode("all"); }}
+                />
+              ))}
+            </InboxFilterMenu>
 
-            <DropdownMenu onOpenChange={open => { if (open && user?.id != null) void inboxFilterOptions.refetch({ cancelRefetch: false }); }}>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="w-full justify-between gap-2 h-8">
-                  <span className="flex items-center gap-2 min-w-0">
-                    {channel !== "all" && (
-                      <span
-                        className={cn(
-                          "w-1.5 h-1.5 rounded-full shrink-0",
-                          channel === "whatsapp" && "bg-green-500",
-                          channel === "messenger" && "bg-blue-600",
-                          channel === "instagram" && "bg-pink-500",
-                          channel === "web_form" && "bg-indigo-500",
-                          channel === "web_chat" && "bg-cyan-600",
-                          channel === "email" && "bg-purple-500",
-                          channel === "sms" && "bg-amber-500",
-                          channel === "telegram" && "bg-sky-500"
-                        )}
-                      />
-                    )}
-                    <Filter className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">
-                      {channel === "all"
-                        ? t("messagesPage.allChannels")
-                        : t(`inbox.channels.${channel}`)}
-                    </span>
-                  </span>
-                  <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-[var(--radix-dropdown-menu-trigger-width)]">
-                {channelOptions.map((ch) => {
-                  const Icon = ch === "all" ? InboxIcon : (channelIcon[ch] || MessageCircle);
-                  return (
-                    <DropdownMenuItem key={ch} onClick={() => { setChannel(ch); setFilterAccountId(""); }}>
-                      <Icon
-                        className={cn(
-                          "w-4 h-4 me-2",
-                          ch === "whatsapp" && "text-green-600",
-                          ch === "messenger" && "text-blue-700",
-                          ch === "instagram" && "text-pink-600",
-                          ch === "web_form" && "text-indigo-600",
-                          ch === "web_chat" && "text-cyan-700",
-                          ch === "email" && "text-purple-600",
-                          ch === "sms" && "text-amber-600",
-                          ch === "telegram" && "text-sky-600"
-                        )}
-                      />
-                      {ch === "all"
-                        ? t("messagesPage.allChannels")
-                        : t(`inbox.channels.${ch}`)}
-                    </DropdownMenuItem>
-                  );
-                })}
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <InboxFilterMenu
+              label={channelLabel(channel)}
+              icon={channelIcon[channel] ?? Filter}
+              testId="button-inbox-channel-filter"
+              onOpenChange={open => { if (open && user?.id != null) void inboxFilterOptions.refetch({ cancelRefetch: false }); }}
+            >
+              {channelOptions.map(option => (
+                <InboxFilterOption
+                  key={option}
+                  label={channelLabel(option)}
+                  icon={channelIcon[option] ?? Filter}
+                  selected={channel === option}
+                  onSelect={() => { setChannel(option); setFilterAccountId(""); }}
+                />
+              ))}
+            </InboxFilterMenu>
 
-            <select aria-label={t("inboxActions.receivingAccount")} className="h-8 w-full min-w-0 rounded-md border bg-background px-2 text-xs" value={filterAccountId} onChange={e => setFilterAccountId(e.target.value)} data-testid="select-inbox-account-filter">
-              <option value="">{t("inboxActions.allReceivingAccounts")}</option>
-              <option value="0">{t("inboxActions.unlinkedAccount")}</option>
-              {filterAccounts.filter(a => channel === "all" || a.channel === channel || (channel === "messenger" && a.channel === "facebook")).map(a => <option key={a.id} value={a.id}>{a.channel} · {a.displayName}{a.isActive ? "" : translateUi(uiLanguage, " (inactive)")} · #{a.id}</option>)}
-            </select>
+            <InboxFilterMenu
+              label={currentReceivingAccount?.label ?? `#${filterAccountId}`}
+              icon={currentReceivingAccount?.icon ?? InboxIcon}
+              accessibleLabel={t("inboxActions.receivingAccount")}
+              testId="select-inbox-account-filter"
+            >
+              {receivingAccountOptions.map(option => (
+                <InboxFilterOption
+                  key={option.value}
+                  label={option.label}
+                  icon={option.icon}
+                  selected={filterAccountId === option.value}
+                  onSelect={() => setFilterAccountId(option.value)}
+                />
+              ))}
+            </InboxFilterMenu>
             {inboxFilterOptions.isError && <p role="alert" className="text-xs text-destructive">{t("inboxActions.accountsFailed")}</p>}
             <div className="flex items-center gap-1">
               <Button
