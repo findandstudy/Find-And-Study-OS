@@ -60,7 +60,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { useOggVoiceRecorder } from "@/hooks/use-ogg-voice-recorder";
@@ -69,7 +69,7 @@ import {
   MessageSquare, Smartphone, Hash, ArrowLeft, Paperclip, ChevronDown, Star, Bell,
   FileText, Edit, Trash2, Copy, Check, CheckCheck, X, Loader2, Eye, EyeOff, Globe, Download,
   Inbox as InboxIcon, AlertTriangle, UserCheck, Link2, Clock, FormInput, RefreshCw, Info, Filter, Bot,
-  Facebook, Instagram, Archive, ArchiveRestore, ArrowDown, ArrowUpDown, ListChecks,
+  Facebook, Instagram, Archive, ArchiveRestore, ArrowDown, ArrowUpDown, ListChecks, MoreHorizontal, SlidersHorizontal,
   UserPlus, UserRound, Unlink, FilePlus2, SmilePlus, CornerUpLeft, Pin, Forward, Mic, Square, Ban, ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
@@ -88,7 +88,9 @@ import {
 } from "@/components/inbox/attachmentMediaUrl";
 import { WhatsAppTemplatePicker } from "@/components/inbox/WhatsAppTemplatePicker";
 import { SYSTEM_LANGUAGE_OPTIONS } from "@/lib/i18n";
+import { useInboxViewport } from "./useInboxViewport";
 import "./inboxConversationList.css";
+import "./inboxViewport.css";
 
 interface Conversation {
   id: number;
@@ -499,6 +501,8 @@ type InboxBlockConfirmation = { scope: InboxBlockScope; blocked: boolean } & (
 );
 
 function InboxTab() {
+  const { viewportRef, layout } = useInboxViewport();
+  const compact = layout !== "desktop";
   const { lang: uiLanguage } = useUiLanguage();
   const { t, isRTL } = useI18n();
   const { user } = useAuth();
@@ -563,7 +567,7 @@ function InboxTab() {
     // Each button keeps its natural width while the sidebar is resized.
     buttons.forEach(button => observer.observe(button));
     return () => observer.disconnect();
-  }, [showSnoozeAction]);
+  }, [compact, showSnoozeAction]);
   useEffect(() => {
     if (channel !== "all" && availableChannels && !availableChannels.includes(channel)) {
       setChannel("all");
@@ -647,6 +651,9 @@ function InboxTab() {
     },
   });
   const [sidebarSheetOpen, setSidebarSheetOpen] = useState(false);
+  const infoTriggerRef = useRef<HTMLButtonElement>(null);
+  const [threadActionsOpen, setThreadActionsOpen] = useState(false);
+  const threadActionsTriggerRef = useRef<HTMLButtonElement>(null);
   const [createLeadOpen, setCreateLeadOpen] = useState(false);
   const [createLeadLoading, setCreateLeadLoading] = useState(false);
   const [createLeadSubmitting, setCreateLeadSubmitting] = useState(false);
@@ -841,10 +848,10 @@ function InboxTab() {
     return () => { cancelled = true; };
   }, []);
 
-  // Close the mobile lead-info drawer whenever the selected conversation changes
   useEffect(() => {
     setSidebarSheetOpen(false);
-  }, [selectedId]);
+    setThreadActionsOpen(false);
+  }, [compact, selectedId]);
 
   // Deep-link: /staff/messages?conversation=<id> opens the conversation directly
   // (used by quick-contact success toasts and failure notifications).
@@ -2196,6 +2203,17 @@ function InboxTab() {
     }
   }, [allMsgs]);
 
+  const threadReady = detail !== null && detail.conversation.id === selectedId;
+  useLayoutEffect(() => {
+    const thread = msgScrollRef.current;
+    if (!compact || !thread || !threadReady) return;
+    const observer = new ResizeObserver(() => {
+      if (atBottomRef.current) thread.scrollTop = thread.scrollHeight;
+    });
+    observer.observe(thread);
+    return () => observer.disconnect();
+  }, [compact, threadReady, selectedId]);
+
   const handleMsgScroll = () => {
     const el = msgScrollRef.current;
     if (!el) return;
@@ -2333,7 +2351,8 @@ function InboxTab() {
   function requestContactBlock(scope: InboxBlockScope, blocked: boolean, trigger: HTMLButtonElement) {
     if (blockBusy || !ext || selectedId === null || conv?.id !== selectedId) return;
     if (scope === "whatsapp" && (!canBlockOnWhatsApp || !receivingAccount)) return;
-    blockTriggerRef.current = trigger;
+    blockTriggerRef.current = threadActionsOpen ? threadActionsTriggerRef.current : trigger;
+    setThreadActionsOpen(false);
     setBlockConfirmation({
       target: "contact", scope, blocked, conversationId: selectedId, contactId: ext.id,
       name: ext.displayName || conv.title || ext.phone || t("common.unknown"),
@@ -2403,194 +2422,445 @@ function InboxTab() {
     && (tab === "all" || tab === "open") && (channel === "all" || channel === "whatsapp")
     && assignedStaffId === null && !filterAccountId && sandboxMatchesSearch;
 
+  const activeFilterCount = Number(tab !== "all") + Number(assignmentMode !== "all" || assignedStaffId !== null)
+    + Number(channel !== "all") + Number(Boolean(filterAccountId)) + Number(showSnoozed);
+  const filtersLabel = t("leadsPage.filters");
+  const statusFilter = (
+    <InboxFilterMenu
+      label={currentTab.label}
+      accessibleLabel={t("common.status")}
+      icon={currentTab.icon}
+      indicator={pinnedTab === tab && <Pin aria-hidden="true" className="size-3 shrink-0 fill-current text-primary" />}
+      className={compact ? undefined : "flex-1"}
+      testId="button-inbox-tab-filter"
+    >
+      {tabs.map(option => {
+      const pinned = pinnedTab === option.key;
+      const pinLabel = pinned ? t("inbox.tabs.unpinDefault") : t("inbox.tabs.pinDefault");
+      return (
+        <InboxFilterOption key={option.key} label={option.label} icon={option.icon} selected={tab === option.key} onSelect={() => setTab(option.key)}>
+          <button
+            type="button"
+            aria-pressed={pinned}
+            aria-label={pinLabel}
+            title={pinLabel}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              togglePinnedTab(option.key);
+            }}
+            className={cn("shrink-0 rounded p-1 hover:bg-muted", pinned ? "text-primary" : "text-muted-foreground")}
+          >
+            <Pin aria-hidden="true" className={cn("size-3.5", pinned && "fill-current")} />
+          </button>
+        </InboxFilterOption>
+      );
+    })}
+    </InboxFilterMenu>
+  );
+  const newConversationActions = (
+    <div className="flex shrink-0 items-center gap-0.5">
+      {!compact && staffInboxFeatures?.digest && <StaffInboxDigestControl />}
+      <InboxActionButton
+        tone="primary"
+        size="icon"
+        className={compact ? "size-10" : undefined}
+        onClick={() => setNewWaConvOpen(true)}
+        title={t("messagesPage.newConversation")}
+        aria-label={t("messagesPage.newConversation")}
+      >
+        <Plus aria-hidden="true" />
+      </InboxActionButton>
+      <LiveStatusIndicator status={effectiveLiveStatus} onReconnect={reconnectLive} />
+    </div>
+  );
+  const conversationSearch = (
+    <div className="relative min-w-0 flex-1">
+      <Search className="absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        value={inboxSearch}
+        onChange={(event) => setInboxSearch(event.target.value)}
+        placeholder={t("messagesPage.searchConversations")}
+        className={cn("px-8", compact ? "h-10 text-base" : "h-8 text-xs")}
+        data-testid="input-inbox-search"
+      />
+      {inboxSearch && (
+        <button
+          type="button"
+          onClick={() => setInboxSearch("")}
+          className="absolute end-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+          aria-label={t("messagesPage.cancel")}
+          data-testid="button-clear-inbox-search"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </div>
+  );
+  const receivingFilters = (
+    <>
+      <InboxFilterMenu
+        label={selectedStaff ? inboxStaffName(selectedStaff) : currentAssignment.label}
+        icon={selectedStaff ? UserCheck : currentAssignment.icon}
+        testId="button-inbox-person-filter"
+      >
+        {assignments.map(option => (
+          <InboxFilterOption
+            key={option.key}
+            label={option.label}
+            icon={option.icon}
+            selected={assignedStaffId === null && assignmentMode === option.key}
+            onSelect={() => { setAssignedStaffId(null); setAssignmentMode(option.key); }}
+          />
+        ))}
+        {inboxStaffLoading && (
+          <div className="flex items-center gap-1.5 px-2 py-2 text-xs text-muted-foreground">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            {t("common.loading")}
+          </div>
+        )}
+        {!inboxStaffLoading && inboxStaff.length === 0 && (
+          <div className="px-2 py-2 text-xs text-muted-foreground">{t("messagesPage.noStaffFound")}</div>
+        )}
+        {inboxStaff.map(staffUser => (
+          <InboxFilterOption
+            key={staffUser.id}
+            label={inboxStaffName(staffUser)}
+            icon={UserCheck}
+            selected={staffUser.id === assignedStaffId}
+            testId={`option-inbox-staff-${staffUser.id}`}
+            onSelect={() => { setAssignedStaffId(staffUser.id); setAssignmentMode("all"); }}
+          />
+        ))}
+      </InboxFilterMenu>
+
+      <InboxFilterMenu
+        label={channelLabel(channel)}
+        icon={channelIcon[channel] ?? Filter}
+        testId="button-inbox-channel-filter"
+        onOpenChange={open => { if (open && user?.id != null) void inboxFilterOptions.refetch({ cancelRefetch: false }); }}
+      >
+        {channelOptions.map(option => (
+          <InboxFilterOption
+            key={option}
+            label={channelLabel(option)}
+            icon={channelIcon[option] ?? Filter}
+            selected={channel === option}
+            onSelect={() => { setChannel(option); setFilterAccountId(""); }}
+          />
+        ))}
+      </InboxFilterMenu>
+
+      <InboxFilterMenu
+        label={currentReceivingAccount?.label ?? `#${filterAccountId}`}
+        icon={currentReceivingAccount?.icon ?? InboxIcon}
+        accessibleLabel={t("inboxActions.receivingAccount")}
+        testId="select-inbox-account-filter"
+      >
+        {receivingAccountOptions.map(option => (
+          <InboxFilterOption
+            key={option.value}
+            label={option.label}
+            icon={option.icon}
+            selected={filterAccountId === option.value}
+            onSelect={() => setFilterAccountId(option.value)}
+          />
+        ))}
+      </InboxFilterMenu>
+      {inboxFilterOptions.isError && <p role="alert" className="text-xs text-destructive">{t("inboxActions.accountsFailed")}</p>}
+    </>
+  );
+  const orderingActions = (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-7 shrink-0 gap-1 px-2 text-xs text-muted-foreground"
+        onClick={() => setSortOrder(activeSortOrder === "desc" ? "asc" : activeSortOrder === "asc" && staffInboxFeatures?.waiting ? "waiting" : "desc")}
+        title={t("inbox.sort.toggle")}
+        data-testid="button-inbox-sort"
+      >
+        <ArrowUpDown className="w-3.5 h-3.5" />
+        {activeSortOrder === "waiting" ? staffInboxCopy("Longest waiting", "En uzun bekleyen") : activeSortOrder === "desc" ? t("inbox.sort.newestFirst") : t("inbox.sort.oldestFirst")}
+      </Button>
+      {showSnoozeAction && (
+        <Button type="button" size="sm" variant={showSnoozed ? "secondary" : "ghost"} aria-pressed={showSnoozed}
+          className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={() => setSnoozedOnly(value => !value)}>
+          <Clock className="h-3.5 w-3.5" />{staffInboxCopy("Snoozed", "Ertelenenler")}
+        </Button>
+      )}
+    </>
+  );
+  const selectAction = (
+    <Button
+      variant={selectMode ? "secondary" : "ghost"}
+      size="sm"
+      className={cn("ms-auto shrink-0 gap-1 px-2 text-xs text-muted-foreground", compact ? "h-9" : "h-7")}
+      onClick={() => {
+        setSwipedRow(null);
+        if (selectMode) exitSelectMode();
+        else setSelectMode(true);
+      }}
+      data-testid="button-inbox-select-mode"
+    >
+      <ListChecks className="w-3.5 h-3.5" />
+      {selectMode ? t("inbox.bulk.cancel") : t("inbox.bulk.select")}
+    </Button>
+  );
+
+  const contactName = isSandboxConversation ? sandbox.title
+    : ext?.displayName || conv?.title || translateUi(uiLanguage, "(unknown)");
+  const contactAddress = ext?.phone || ext?.email;
+  const lineBadge = activeLineBrand && (
+    <Badge
+      variant="outline"
+      className="gap-1 text-[10px]"
+      style={{ color: activeLineBrand.color, borderColor: `${activeLineBrand.color}59`, backgroundColor: `${activeLineBrand.color}18` }}
+      title={translateUi(uiLanguage, "Gelen hat: {value0}", undefined, { value0: String(activeLineBrand.label) })}
+      data-testid="active-line-badge"
+    >
+      <span
+        className="h-1.5 w-1.5 rounded-full"
+        style={{ backgroundColor: activeLineBrand.color }}
+      />
+      {activeLineBrand.label}
+    </Badge>
+  );
+  const linkedBadge = linked && linkedHref && (
+    <a
+      href={linkedHref}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={translateUi(uiLanguage, "Open {value0} #{value1} in a new tab", undefined, { value0: String(linkedLabel), value1: String(ext.studentId || ext.leadId || ext.agentId) })}
+    >
+      <Badge variant="secondary" className="gap-1 text-[10px] hover:bg-primary/10 hover:text-primary">
+        <Link2 className="w-3 h-3" /> {linkedLabel} #{ext.studentId || ext.leadId || ext.agentId}
+      </Badge>
+    </a>
+  );
+  const assignedContact = conv?.assignedTo && (
+    <>
+      <span>{translateUi(uiLanguage, "assigned to")}</span>
+      <Avatar className="h-4 w-4">
+        {conv.assignedTo.avatarUrl ? (
+          <AvatarImage
+            src={conv.assignedTo.avatarUrl}
+            alt={`${conv.assignedTo.firstName} ${conv.assignedTo.lastName}`}
+          />
+        ) : null}
+        <AvatarFallback className="text-[8px] font-medium bg-primary/10 text-primary">
+          {((conv.assignedTo.firstName?.[0] ?? "") + (conv.assignedTo.lastName?.[0] ?? "")).toUpperCase() || "?"}
+        </AvatarFallback>
+      </Avatar>
+      <span className="truncate">{conv.assignedTo.firstName} {conv.assignedTo.lastName}</span>
+    </>
+  );
+  const backAction = (
+    <Button size="icon" variant="ghost" aria-label={t("common.back")} title={t("common.back")}
+      className={compact ? "size-10 shrink-0" : "size-8 min-[1180px]:hidden"}
+      onClick={() => setSelectedId(null)} data-testid="button-inbox-back">
+      <ArrowLeft aria-hidden="true" className="size-4 rtl:rotate-180" />
+    </Button>
+  );
+  const threadActions = detail && (
+    <div className={cn("flex flex-wrap items-center gap-1.5",
+      compact ? "[&_button]:min-h-10" : "ms-auto max-w-full justify-end")} data-testid="inbox-thread-actions">
+      {staffAssist?.snooze && selectedId === conv.id && (
+        <StaffInboxSnoozeControl key={conv.id} id={conv.id} state={staffAssist.snooze} onChanged={() => {
+          setStaffAssistRefresh(value => value + 1);
+          void fetchDetail(conv.id);
+          void fetchInbox();
+        }} />
+      )}
+      {conv.needsHuman && (
+        <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+          <AlertTriangle className="w-3 h-3" /> {t("messagesPage.needsHuman")}
+        </span>
+      )}
+      {externalAutoReplyAvailable && (
+        <InboxActionButton
+          aria-pressed={Boolean(conv.botEnabled)}
+          onClick={() => toggleBot(!conv.botEnabled)}
+          disabled={contactBlocked}
+          title={conv.botEnabled ? t("messagesPage.aiOnHint") : t("messagesPage.aiOffHint")}
+          data-testid="button-toggle-bot"
+        >
+          <Bot aria-hidden="true" /> {conv.botEnabled ? t("messagesPage.aiOn") : t("messagesPage.aiOff")}
+        </InboxActionButton>
+      )}
+      {conv.channel === "whatsapp" && ext && (
+        <span title={canBlockOnWhatsApp
+          ? [t(providerContactBlocked ? "inboxActions.providerUnblock" : "inboxActions.providerBlock"), receivingAccount?.displayName].filter(Boolean).join(" · ")
+          : t("inboxActions.providerDisabled")}>
+          <InboxActionButton
+            tone={providerContactBlocked ? "neutral" : "danger"}
+            className={compact ? undefined : "px-0 min-[1800px]:px-2.5"}
+            onClick={(event) => requestContactBlock("whatsapp", !providerContactBlocked, event.currentTarget)}
+            disabled={blockBusy || !canBlockOnWhatsApp}
+            data-testid="button-toggle-whatsapp-block"
+            aria-label={t(providerContactBlocked ? "inboxActions.providerUnblock" : "inboxActions.providerBlock")}
+          >
+            {blockingContact ? <Loader2 aria-hidden="true" className="animate-spin" /> : providerContactBlocked ? <ShieldCheck aria-hidden="true" /> : <Ban aria-hidden="true" />}
+            <span className={compact ? undefined : "hidden min-[1800px]:inline"}>
+              {t(providerContactBlocked ? "inboxActions.providerUnblock" : "inboxActions.providerBlock")}
+            </span>
+          </InboxActionButton>
+        </span>
+      )}
+      {conv.channel !== "whatsapp" && conv.channel !== "internal" && ext && (
+        <InboxActionButton
+          tone={localContactBlocked ? "neutral" : "danger"}
+          className={compact ? undefined : "px-0 min-[1800px]:px-2.5"}
+          onClick={(event) => requestContactBlock("local", !localContactBlocked, event.currentTarget)}
+          disabled={blockBusy}
+          title={t("inboxActions.localScope")}
+          aria-label={localContactBlocked ? t("messagesPage.unblock") : t("inboxActions.localBlock")}
+          data-testid="button-toggle-contact-block"
+        >
+          {blockingContact ? <Loader2 aria-hidden="true" className="animate-spin" /> : localContactBlocked ? <ShieldCheck aria-hidden="true" /> : <Ban aria-hidden="true" />}
+          <span className={compact ? undefined : "hidden min-[1800px]:inline"}>
+            {localContactBlocked ? t("messagesPage.unblock") : t("inboxActions.localBlock")}
+          </span>
+        </InboxActionButton>
+      )}
+      {(user?.role === "super_admin" || user?.role === "admin") ? (
+        <AssignStaffDropdown
+          currentId={conv.assignedToId ?? null}
+          currentName={conv.assignedTo ? `${conv.assignedTo.firstName ?? ""} ${conv.assignedTo.lastName ?? ""}`.trim() : null}
+          onSelect={assignTo}
+          showName={compact}
+          allowedIds={detail.workPipeline?.linked ? detail.workPipeline.items.flatMap(item => item.people.map(p => p.id)) : undefined}
+          t={t}
+        />
+      ) : (
+        conv.assignedToId == null && (
+          <InboxActionButton onClick={assignToMe}>
+            <UserCheck aria-hidden="true" /> {t("messagesPage.assignToMe")}
+          </InboxActionButton>
+        )
+      )}
+      {assignedNotice && (
+        <span className="text-xs text-green-600 font-medium">{t("messagesPage.assignedToYou")}</span>
+      )}
+      <InboxActionButton
+        onClick={() => toggleSubscribe(conv.id)}
+        className={compact ? undefined : "px-0 min-[1800px]:px-2.5"}
+        aria-pressed={subscribed}
+        aria-label={subscriptionLabel}
+        title={subscriptionLabel}
+      >
+        <Bell aria-hidden="true" />
+        <span className={compact ? undefined : "hidden min-[1800px]:inline"}>{subscriptionLabel}</span>
+      </InboxActionButton>
+      <InboxActionButton
+        onClick={() => setConversationReadState(conv.id, true)}
+        className={compact ? undefined : "px-0 min-[1800px]:px-2.5"}
+        title={t("inbox.action.markUnread")}
+        aria-label={t("inbox.action.markUnread")}
+        data-testid="button-mark-conversation-unread"
+      >
+        <Mail aria-hidden="true" />
+        <span className={compact ? undefined : "hidden min-[1800px]:inline"}>{t("inbox.action.markUnread")}</span>
+      </InboxActionButton>
+    </div>
+  );
+  const crmPanel = selectedId !== null && detail && (
+    <>
+      {urgencyPanel}
+      {!isSandboxConversation && detail.workPipeline?.linked ? (
+        <WorkPipelineInboxSidebar key={selectedId} state={detail.workPipeline} onUpdated={() => {
+          void fetchDetail(selectedId);
+          void fetchInbox();
+        }} />
+      ) : (
+        <LeadDetailSidebar
+          detail={detail}
+          staffAssistDetails={staffAssist}
+          conversationId={selectedId}
+          documentLevel={assignDocLevels[selectedId] ?? detail.student?.interestedLevel ?? detail.lead?.interestedLevel ?? null}
+          onDocumentLevelChange={rememberAssignDocLevel}
+          onOpenMatchDialog={() => {
+            if (compact) setSidebarSheetOpen(false);
+            loadSuggestions();
+          }}
+          onSummarize={isSandboxConversation ? undefined : handleSummarize}
+          isSummarizing={summarizeMutation.isPending}
+          onUpdated={() => { void fetchDetail(selectedId); }}
+          onSendApplicationDocument={sendApplicationDocument}
+          applicationDocumentSendingDisabled={isSandboxConversation || metaReplyWindowClosed || sending || uploading}
+        />
+      )}
+    </>
+  );
+
   return (
     <>
     <Card
-      className="overflow-hidden rounded-2xl border border-border/60 bg-card shadow-sm"
-      style={{
-        height: "calc(100dvh - 150px)",
-        maxHeight: "calc(100dvh - 150px)",
-        minHeight: "32rem",
-      }}
+      ref={viewportRef}
+      className="inbox-viewport overflow-hidden rounded-2xl border border-border/60 bg-card shadow-sm"
+      data-layout={layout}
+      data-testid="inbox-viewport"
     >
       <div className="flex h-full min-h-0">
         <div
-          className={`h-full min-h-0 min-w-0 overflow-hidden w-full lg:w-[var(--inbox-list-w)] lg:shrink-0 ${hasSelectedConversation ? "hidden min-[1180px]:flex min-[1180px]:!w-[var(--inbox-list-min-w)] min-[1180px]:flex-col min-[1440px]:!w-[var(--inbox-list-w)]" : "flex flex-col"}`}
+          className={cn(
+            "h-full min-h-0 min-w-0 overflow-hidden",
+            layout === "desktop"
+              ? cn("w-full lg:w-[var(--inbox-list-w)] lg:shrink-0", hasSelectedConversation
+                ? "hidden min-[1180px]:flex min-[1180px]:!w-[var(--inbox-list-min-w)] min-[1180px]:flex-col min-[1440px]:!w-[var(--inbox-list-w)]"
+                : "flex flex-col")
+              : cn("flex flex-col", layout === "split"
+                ? "w-[clamp(14rem,34%,18rem)] shrink-0 border-e border-border/50"
+                : hasSelectedConversation ? "hidden" : "w-full"),
+          )}
           style={{ "--inbox-list-w": `${Math.max(listWidth, listMinWidth)}px`, "--inbox-list-min-w": `${listMinWidth}px` } as React.CSSProperties}
           data-testid="inbox-conversation-list"
         >
-          <div className="p-3 border-b border-border/50 space-y-2">
+          <div className="space-y-2 border-b border-border/50 p-3">
             <div className="flex items-center gap-1.5" data-testid="inbox-list-toolbar">
-              <InboxFilterMenu
-                label={currentTab.label}
-                accessibleLabel={t("common.status")}
-                icon={currentTab.icon}
-                indicator={pinnedTab === tab && <Pin aria-hidden="true" className="size-3 shrink-0 fill-current text-primary" />}
-                className="flex-1"
-                testId="button-inbox-tab-filter"
-              >
-                {tabs.map(option => {
-                  const pinned = pinnedTab === option.key;
-                  const pinLabel = pinned ? t("inbox.tabs.unpinDefault") : t("inbox.tabs.pinDefault");
-                  return (
-                    <InboxFilterOption key={option.key} label={option.label} icon={option.icon} selected={tab === option.key} onSelect={() => setTab(option.key)}>
-                      <button
-                        type="button"
-                        aria-pressed={pinned}
-                        aria-label={pinLabel}
-                        title={pinLabel}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          togglePinnedTab(option.key);
-                        }}
-                        className={cn("shrink-0 rounded p-1 hover:bg-muted", pinned ? "text-primary" : "text-muted-foreground")}
-                      >
-                        <Pin aria-hidden="true" className={cn("size-3.5", pinned && "fill-current")} />
-                      </button>
-                    </InboxFilterOption>
-                  );
-                })}
-              </InboxFilterMenu>
-              <div className="flex shrink-0 items-center gap-0.5">
+              {compact ? conversationSearch : statusFilter}
+              {newConversationActions}
+            </div>
+            {compact ? (
+              <div className="flex flex-wrap items-center gap-1" data-testid="inbox-list-actions">
+                <Sheet>
+                  <SheetTrigger asChild>
+                    <InboxActionButton aria-label={filtersLabel} data-testid="button-inbox-filters"
+                      className="h-9" aria-pressed={activeFilterCount > 0}>
+                      <SlidersHorizontal aria-hidden="true" />
+                      {filtersLabel}
+                      {activeFilterCount > 0 && (
+                        <span className="rounded-full bg-primary/10 px-1.5 tabular-nums text-primary">{activeFilterCount}</span>
+                      )}
+                    </InboxActionButton>
+                  </SheetTrigger>
+                  <SheetContent side="bottom" className="mx-auto flex max-h-[90dvh] max-w-lg flex-col gap-3 overflow-y-auto rounded-t-2xl p-4"
+                    data-testid="inbox-filter-sheet">
+                    <SheetHeader className="pe-8 text-start">
+                      <SheetTitle className="text-sm">{filtersLabel}</SheetTitle>
+                    </SheetHeader>
+                    <div className="space-y-2 [&_button[data-state]]:min-h-10">
+                      {statusFilter}
+                      {receivingFilters}
+                    </div>
+                    <div className="flex flex-wrap gap-1 border-t border-border/60 pt-2">
+                      {orderingActions}
+                    </div>
+                  </SheetContent>
+                </Sheet>
+                {selectAction}
                 {staffInboxFeatures?.digest && <StaffInboxDigestControl />}
-                <InboxActionButton
-                  tone="primary"
-                  size="icon"
-                  onClick={() => setNewWaConvOpen(true)}
-                  title={t("messagesPage.newConversation")}
-                  aria-label={t("messagesPage.newConversation")}
-                >
-                  <Plus aria-hidden="true" />
-                </InboxActionButton>
-                <LiveStatusIndicator status={effectiveLiveStatus} onReconnect={reconnectLive} />
               </div>
-            </div>
-
-            <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={inboxSearch}
-                onChange={(event) => setInboxSearch(event.target.value)}
-                placeholder={t("messagesPage.searchConversations")}
-                className="h-8 pl-8 pr-8 text-xs"
-                data-testid="input-inbox-search"
-              />
-              {inboxSearch && (
-                <button
-                  type="button"
-                  onClick={() => setInboxSearch("")}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  aria-label={t("messagesPage.cancel")}
-                  data-testid="button-clear-inbox-search"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-
-            <InboxFilterMenu
-              label={selectedStaff ? inboxStaffName(selectedStaff) : currentAssignment.label}
-              icon={selectedStaff ? UserCheck : currentAssignment.icon}
-              testId="button-inbox-person-filter"
-            >
-              {assignments.map(option => (
-                <InboxFilterOption
-                  key={option.key}
-                  label={option.label}
-                  icon={option.icon}
-                  selected={assignedStaffId === null && assignmentMode === option.key}
-                  onSelect={() => { setAssignedStaffId(null); setAssignmentMode(option.key); }}
-                />
-              ))}
-              {inboxStaffLoading && (
-                <div className="flex items-center gap-1.5 px-2 py-2 text-xs text-muted-foreground">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  {t("common.loading")}
+            ) : (
+              <>
+                {conversationSearch}
+                {receivingFilters}
+                <div ref={listActionsRef} className="flex flex-wrap items-center gap-1" data-testid="inbox-list-actions">
+                  {orderingActions}
+                  {selectAction}
                 </div>
-              )}
-              {!inboxStaffLoading && inboxStaff.length === 0 && (
-                <div className="px-2 py-2 text-xs text-muted-foreground">{t("messagesPage.noStaffFound")}</div>
-              )}
-              {inboxStaff.map(staffUser => (
-                <InboxFilterOption
-                  key={staffUser.id}
-                  label={inboxStaffName(staffUser)}
-                  icon={UserCheck}
-                  selected={staffUser.id === assignedStaffId}
-                  testId={`option-inbox-staff-${staffUser.id}`}
-                  onSelect={() => { setAssignedStaffId(staffUser.id); setAssignmentMode("all"); }}
-                />
-              ))}
-            </InboxFilterMenu>
-
-            <InboxFilterMenu
-              label={channelLabel(channel)}
-              icon={channelIcon[channel] ?? Filter}
-              testId="button-inbox-channel-filter"
-              onOpenChange={open => { if (open && user?.id != null) void inboxFilterOptions.refetch({ cancelRefetch: false }); }}
-            >
-              {channelOptions.map(option => (
-                <InboxFilterOption
-                  key={option}
-                  label={channelLabel(option)}
-                  icon={channelIcon[option] ?? Filter}
-                  selected={channel === option}
-                  onSelect={() => { setChannel(option); setFilterAccountId(""); }}
-                />
-              ))}
-            </InboxFilterMenu>
-
-            <InboxFilterMenu
-              label={currentReceivingAccount?.label ?? `#${filterAccountId}`}
-              icon={currentReceivingAccount?.icon ?? InboxIcon}
-              accessibleLabel={t("inboxActions.receivingAccount")}
-              testId="select-inbox-account-filter"
-            >
-              {receivingAccountOptions.map(option => (
-                <InboxFilterOption
-                  key={option.value}
-                  label={option.label}
-                  icon={option.icon}
-                  selected={filterAccountId === option.value}
-                  onSelect={() => setFilterAccountId(option.value)}
-                />
-              ))}
-            </InboxFilterMenu>
-            {inboxFilterOptions.isError && <p role="alert" className="text-xs text-destructive">{t("inboxActions.accountsFailed")}</p>}
-            <div ref={listActionsRef} className="flex flex-wrap items-center gap-1" data-testid="inbox-list-actions">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 shrink-0 gap-1 px-2 text-xs text-muted-foreground"
-                onClick={() => setSortOrder(activeSortOrder === "desc" ? "asc" : activeSortOrder === "asc" && staffInboxFeatures?.waiting ? "waiting" : "desc")}
-                title={t("inbox.sort.toggle")}
-                data-testid="button-inbox-sort"
-              >
-                <ArrowUpDown className="w-3.5 h-3.5" />
-                {activeSortOrder === "waiting" ? staffInboxCopy("Longest waiting", "En uzun bekleyen") : activeSortOrder === "desc" ? t("inbox.sort.newestFirst") : t("inbox.sort.oldestFirst")}
-              </Button>
-              {showSnoozeAction && (
-                <Button type="button" size="sm" variant={showSnoozed ? "secondary" : "ghost"} aria-pressed={showSnoozed}
-                  className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={() => setSnoozedOnly(value => !value)}>
-                  <Clock className="h-3.5 w-3.5" />{staffInboxCopy("Snoozed", "Ertelenenler")}
-                </Button>
-              )}
-              <Button
-                variant={selectMode ? "secondary" : "ghost"}
-                size="sm"
-                className="ms-auto h-7 shrink-0 gap-1 px-2 text-xs text-muted-foreground"
-                onClick={() => {
-                  setSwipedRow(null);
-                  if (selectMode) exitSelectMode();
-                  else setSelectMode(true);
-                }}
-                data-testid="button-inbox-select-mode"
-              >
-                <ListChecks className="w-3.5 h-3.5" />
-                {selectMode ? t("inbox.bulk.cancel") : t("inbox.bulk.select")}
-              </Button>
-            </div>
+              </>
+            )}
 
             {selectMode && (
               <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border/60 bg-muted/40 px-2 py-1.5">
@@ -2882,12 +3152,16 @@ function InboxTab() {
           onPointerDown={startListResize}
           onDoubleClick={resetListWidth}
           title={t("inbox.resizer.resetHint")}
-          className="hidden min-[1440px]:flex shrink-0 w-[7px] -mx-[3px] z-10 cursor-col-resize items-stretch justify-center group touch-none"
+          className={cn("hidden shrink-0 w-[7px] -mx-[3px] z-10 cursor-col-resize items-stretch justify-center group touch-none",
+            !compact && "min-[1440px]:flex")}
         >
           <div className="w-px bg-border/50 group-hover:bg-primary/60 group-active:bg-primary transition-colors" />
         </div>
 
-        <div className={`flex-1 min-w-0 flex flex-col h-full min-h-0 overflow-hidden ${hasSelectedConversation ? "" : "hidden lg:flex lg:items-center lg:justify-center"}`}>
+        <div className={cn(
+          "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+          !hasSelectedConversation && (layout === "single" ? "hidden" : "items-center justify-center"),
+        )} data-testid="inbox-thread">
           {sandboxSelected ? (
             <ZernioSandboxInboxStarter sandbox={sandbox} onBack={() => setSandboxSelectedBy(null)} />
           ) : !selectedId ? (
@@ -2896,176 +3170,80 @@ function InboxTab() {
               <p className="font-medium">{t("messagesPage.selectConversation")}</p>
             </div>
           ) : !detail ? (
-            <div className="flex items-center justify-center w-full h-full"><Loader2 className="w-5 h-5 animate-spin text-primary" /></div>
+            <>
+              {layout === "single" && <div className="border-b border-border/60 p-2">{backAction}</div>}
+              <div className="flex h-full w-full items-center justify-center" role="status" aria-label={t("common.loading")}>
+                <Loader2 aria-hidden="true" className="size-5 animate-spin text-primary" />
+              </div>
+            </>
           ) : (
             <>
-              <div className="flex shrink-0 flex-wrap items-start gap-x-3 gap-y-2 border-b border-border/60 bg-background/95 px-3 py-2.5 sm:px-4">
-                <Button size="icon" variant="ghost" className="h-8 w-8 min-[1180px]:hidden" onClick={() => setSelectedId(null)}>
-                  <ArrowLeft className="w-4 h-4" />
-                </Button>
-                <div className="flex-1 basis-[18rem] min-w-0">
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <p className="font-semibold text-sm truncate">{isSandboxConversation ? sandbox.title : ext?.displayName || conv.title || translateUi(uiLanguage, "(unknown)")}</p>
-                    <Badge variant="secondary" className={`text-[10px] ${channelColor[conv.channel] || ""}`}>{conv.channel}</Badge>
-                    {activeLineBrand && (
-                      <Badge
-                        variant="outline"
-                        className="gap-1 text-[10px]"
-                        style={{ color: activeLineBrand.color, borderColor: `${activeLineBrand.color}59`, backgroundColor: `${activeLineBrand.color}18` }}
-                        title={translateUi(uiLanguage, "Gelen hat: {value0}", undefined, { value0: String(activeLineBrand.label) })}
-                        data-testid="active-line-badge"
-                      >
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: activeLineBrand.color }}
-                        />
-                        {activeLineBrand.label}
-                      </Badge>
+              <div className={cn(
+                "flex shrink-0 border-b border-border/60 bg-background/95",
+                compact ? "items-center gap-1 p-2" : "flex-wrap items-start gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4",
+              )}>
+                {layout !== "split" && backAction}
+                <div className={cn("min-w-0 flex-1", !compact && "basis-[18rem]")}>
+                  <div className={cn("flex min-w-0 items-center gap-1.5", !compact && "flex-wrap")}>
+                    <p className="truncate text-sm font-semibold" title={compact ? contactName : undefined}>{contactName}</p>
+                    {compact && conv.needsHuman && (
+                      <span aria-label={t("messagesPage.needsHuman")} title={t("messagesPage.needsHuman")}>
+                        <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0 text-amber-600" />
+                      </span>
                     )}
-                    {linked && linkedHref && (
-                      <a
-                        href={linkedHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={translateUi(uiLanguage, "Open {value0} #{value1} in a new tab", undefined, { value0: String(linkedLabel), value1: String(ext.studentId || ext.leadId || ext.agentId) })}
-                      >
-                        <Badge variant="secondary" className="gap-1 text-[10px] hover:bg-primary/10 hover:text-primary">
-                          <Link2 className="w-3 h-3" /> {linkedLabel} #{ext.studentId || ext.leadId || ext.agentId}
-                        </Badge>
-                      </a>
+                    {!compact && (
+                      <>
+                        <Badge variant="secondary" className={cn("text-[10px]", channelColor[conv.channel])}>{conv.channel}</Badge>
+                        {lineBadge}
+                        {linkedBadge}
+                      </>
                     )}
                   </div>
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground">
-                    {(ext?.phone || ext?.email) && (
-                      <span className="max-w-full truncate">{ext?.phone || ext?.email}</span>
-                    )}
-                    {conv.assignedTo && (
+                  <div className={cn("flex min-w-0 items-center text-[11px] text-muted-foreground",
+                    compact ? "gap-1.5" : "flex-wrap gap-x-1.5 gap-y-0.5")}>
+                    {compact && <span className="shrink-0">{channelLabel(conv.channel)}</span>}
+                    {contactAddress && (
                       <>
-                        {(ext?.phone || ext?.email) && <span aria-hidden>•</span>}
-                        <span>{translateUi(uiLanguage, "assigned to")}</span>
-                        <Avatar className="h-4 w-4">
-                          {conv.assignedTo.avatarUrl ? (
-                            <AvatarImage
-                              src={conv.assignedTo.avatarUrl}
-                              alt={`${conv.assignedTo.firstName} ${conv.assignedTo.lastName}`}
-                            />
-                          ) : null}
-                          <AvatarFallback className="text-[8px] font-medium bg-primary/10 text-primary">
-                            {((conv.assignedTo.firstName?.[0] ?? "") + (conv.assignedTo.lastName?.[0] ?? "")).toUpperCase() || "?"}
-                          </AvatarFallback>
-                        </Avatar>
-                        <span className="truncate">{conv.assignedTo.firstName} {conv.assignedTo.lastName}</span>
+                        {compact && <span aria-hidden="true">·</span>}
+                        <span className="max-w-full truncate">{contactAddress}</span>
+                      </>
+                    )}
+                    {!compact && assignedContact && (
+                      <>
+                        {contactAddress && <span aria-hidden="true">•</span>}
+                        {assignedContact}
                       </>
                     )}
                   </div>
                 </div>
-                <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1.5" data-testid="inbox-thread-actions">
-                  {staffAssist?.snooze && selectedId === conv.id && (
-                    <StaffInboxSnoozeControl key={conv.id} id={conv.id} state={staffAssist.snooze} onChanged={() => {
-                      setStaffAssistRefresh(value => value + 1);
-                      void fetchDetail(conv.id);
-                      void fetchInbox();
-                    }} />
-                  )}
-                  {conv.needsHuman && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
-                      <AlertTriangle className="w-3 h-3" /> {t("messagesPage.needsHuman")}
-                    </span>
-                  )}
-                  {externalAutoReplyAvailable && (
-                    <InboxActionButton
-                      aria-pressed={Boolean(conv.botEnabled)}
-                      onClick={() => toggleBot(!conv.botEnabled)}
-                      disabled={contactBlocked}
-                      title={conv.botEnabled ? t("messagesPage.aiOnHint") : t("messagesPage.aiOffHint")}
-                      data-testid="button-toggle-bot"
-                    >
-                      <Bot aria-hidden="true" /> {conv.botEnabled ? t("messagesPage.aiOn") : t("messagesPage.aiOff")}
+                {compact ? (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <InboxActionButton ref={infoTriggerRef} size="icon" className="size-10"
+                      onClick={() => setSidebarSheetOpen(true)} aria-label={t("inbox.sidebar.openLeadInfo")}
+                      title={t("inbox.sidebar.leadInfoTitle")} aria-haspopup="dialog"
+                      data-testid="button-open-lead-info">
+                      <Info aria-hidden="true" />
                     </InboxActionButton>
-                  )}
-                  {conv.channel === "whatsapp" && ext && (
-                    <span title={canBlockOnWhatsApp
-                      ? [t(providerContactBlocked ? "inboxActions.providerUnblock" : "inboxActions.providerBlock"), receivingAccount?.displayName].filter(Boolean).join(" · ")
-                      : t("inboxActions.providerDisabled")}>
-                      <InboxActionButton
-                        tone={providerContactBlocked ? "neutral" : "danger"}
-                        className="px-0 min-[1800px]:px-2.5"
-                        onClick={(event) => requestContactBlock("whatsapp", !providerContactBlocked, event.currentTarget)}
-                        disabled={blockBusy || !canBlockOnWhatsApp}
-                        data-testid="button-toggle-whatsapp-block"
-                        aria-label={t(providerContactBlocked ? "inboxActions.providerUnblock" : "inboxActions.providerBlock")}
-                      >
-                        {blockingContact ? <Loader2 aria-hidden="true" className="animate-spin" /> : providerContactBlocked ? <ShieldCheck aria-hidden="true" /> : <Ban aria-hidden="true" />}
-                        <span className="hidden min-[1800px]:inline">
-                          {t(providerContactBlocked ? "inboxActions.providerUnblock" : "inboxActions.providerBlock")}
-                        </span>
-                      </InboxActionButton>
-                    </span>
-                  )}
-                  {conv.channel !== "whatsapp" && conv.channel !== "internal" && ext && (
-                    <InboxActionButton
-                      tone={localContactBlocked ? "neutral" : "danger"}
-                      className="px-0 min-[1800px]:px-2.5"
-                      onClick={(event) => requestContactBlock("local", !localContactBlocked, event.currentTarget)}
-                      disabled={blockBusy}
-                      title={t("inboxActions.localScope")}
-                      aria-label={localContactBlocked ? t("messagesPage.unblock") : t("inboxActions.localBlock")}
-                      data-testid="button-toggle-contact-block"
-                    >
-                      {blockingContact ? <Loader2 aria-hidden="true" className="animate-spin" /> : localContactBlocked ? <ShieldCheck aria-hidden="true" /> : <Ban aria-hidden="true" />}
-                      <span className="hidden min-[1800px]:inline">
-                        {localContactBlocked ? t("messagesPage.unblock") : t("inboxActions.localBlock")}
-                      </span>
-                    </InboxActionButton>
-                  )}
-                  {(user?.role === "super_admin" || user?.role === "admin") ? (
-                    <AssignStaffDropdown
-                      currentId={conv.assignedToId ?? null}
-                      currentName={conv.assignedTo ? `${conv.assignedTo.firstName ?? ""} ${conv.assignedTo.lastName ?? ""}`.trim() : null}
-                      onSelect={assignTo}
-                      allowedIds={detail.workPipeline?.linked ? detail.workPipeline.items.flatMap(item => item.people.map(p => p.id)) : undefined}
-                      t={t}
-                    />
-                  ) : (
-                    conv.assignedToId == null && (
-                      <InboxActionButton onClick={assignToMe}>
-                        <UserCheck aria-hidden="true" /> {t("messagesPage.assignToMe")}
-                      </InboxActionButton>
-                    )
-                  )}
-                  {assignedNotice && (
-                    <span className="text-xs text-green-600 font-medium">{t("messagesPage.assignedToYou")}</span>
-                  )}
-                  <InboxActionButton
-                    onClick={() => toggleSubscribe(conv.id)}
-                    className="px-0 min-[1800px]:px-2.5"
-                    aria-pressed={subscribed}
-                    aria-label={subscriptionLabel}
-                    title={subscriptionLabel}
-                  >
-                    <Bell aria-hidden="true" />
-                    <span className="hidden min-[1800px]:inline">{subscriptionLabel}</span>
-                  </InboxActionButton>
-                  <InboxActionButton
-                    onClick={() => setConversationReadState(conv.id, true)}
-                    className="px-0 min-[1800px]:px-2.5"
-                    title={t("inbox.action.markUnread")}
-                    aria-label={t("inbox.action.markUnread")}
-                    data-testid="button-mark-conversation-unread"
-                  >
-                    <Mail aria-hidden="true" />
-                    <span className="hidden min-[1800px]:inline">{t("inbox.action.markUnread")}</span>
-                  </InboxActionButton>
-                  <InboxActionButton
-                    size="icon"
-                    className="lg:hidden"
-                    onClick={() => setSidebarSheetOpen(true)}
-                    aria-label={t("inbox.sidebar.openLeadInfo")}
-                    data-testid="button-open-lead-info"
-                  >
-                    <Info aria-hidden="true" />
-                  </InboxActionButton>
-                </div>
+                    <Sheet open={threadActionsOpen} onOpenChange={setThreadActionsOpen}>
+                      <SheetTrigger asChild>
+                        <InboxActionButton ref={threadActionsTriggerRef} size="icon" className="size-10" aria-label={t("common.actions")}
+                          title={t("common.actions")} data-testid="button-inbox-thread-more">
+                          <MoreHorizontal aria-hidden="true" />
+                        </InboxActionButton>
+                      </SheetTrigger>
+                      <SheetContent side="bottom" className="mx-auto flex max-h-[90dvh] max-w-lg flex-col gap-3 overflow-y-auto rounded-t-2xl p-4"
+                        data-testid="inbox-thread-action-sheet"
+                        onCloseAutoFocus={(event) => {
+                          if (blockConfirmation) event.preventDefault();
+                        }}>
+                        <SheetHeader className="pe-8 text-start">
+                          <SheetTitle className="text-sm">{t("common.actions")}</SheetTitle>
+                        </SheetHeader>
+                        {threadActions}
+                      </SheetContent>
+                    </Sheet>
+                  </div>
+                ) : threadActions}
               </div>
 
               {conv.unmatched && (
@@ -3121,7 +3299,7 @@ function InboxTab() {
                   </div>
                 </div>
               )}
-              <div ref={msgScrollRef} onScroll={handleMsgScroll} className="flex-1 min-h-0 space-y-3 overflow-y-auto bg-gradient-to-b from-muted/15 via-background to-background p-3 sm:p-4 xl:px-6" data-testid="inbox-message-scroll">
+              <div ref={msgScrollRef} onScroll={handleMsgScroll} className="inbox-message-scroll flex-1 min-h-0 space-y-3 overflow-y-auto bg-gradient-to-b from-muted/15 via-background to-background p-3 sm:p-4 xl:px-6" data-testid="inbox-message-scroll">
                 {hasMoreOlder && (
                   <div className="flex justify-center">
                     <Button
@@ -3226,7 +3404,7 @@ function InboxTab() {
                         </div>
                       </div>
                       )}
-                      <div className="flex max-w-[min(82%,42rem)] flex-col">
+                      <div className={cn("flex max-w-[min(82%,42rem)] flex-col", compact && "min-w-0")}>
                       <div className={`rounded-2xl px-3 py-2 text-sm ${out ? "bg-primary text-primary-foreground" : "bg-secondary"}`}>
                         {(m.metadata as any)?.forwarded && (
                           <div className={`flex items-center gap-1 text-[10px] italic mb-1 ${out ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
@@ -3332,14 +3510,14 @@ function InboxTab() {
                                 if (previewKind === "image") return (
                                   <div key={i} className="space-y-1">
                                     <button type="button" onClick={() => setAttachPreview({ url, name, isImage: true, isPdf: false })}>
-                                      <img src={url} alt={name} className="max-w-[240px] rounded-lg cursor-pointer hover:opacity-90 transition-opacity" loading="lazy" draggable={false} />
+                                      <img src={url} alt={name} className={cn("rounded-lg cursor-pointer hover:opacity-90 transition-opacity", compact ? "max-w-[min(100%,240px)]" : "max-w-[240px]")} loading="lazy" draggable={false} />
                                     </button>
                                     {actionRow}
                                   </div>
                                 );
                                 if (previewKind === "video") return (
                                   <div key={i} className="space-y-1">
-                                    <video src={url} controls className="max-w-[240px] rounded-lg" />
+                                    <video src={url} controls className={cn("rounded-lg", compact ? "max-w-[min(100%,240px)]" : "max-w-[240px]")} />
                                     {actionRow}
                                   </div>
                                 );
@@ -3468,48 +3646,51 @@ function InboxTab() {
               <ChatNoteTaskTabs
                 activeTab={composeTab}
                 onTabChange={setComposeTab}
+                compact={compact}
                 chatSlot={isSandboxConversation ? (
                   <ZernioSandboxReply key={conv.id} sandbox={sandbox} conversationId={conv.id} blocked={contactBlocked} />
                 ) : (
-                  <div className="flex flex-col gap-2 p-2.5 sm:p-3">
-                    {selectedId != null && selectedId === conv.id && staffAssist && (
-                      <StaffInboxDraftTools key={selectedId} id={selectedId} details={staffAssist} reply={reply}
-                        onDraft={(value) => { setReply(value); setReplyReview(null); }}
-                        blocked={contactBlocked} windowClosed={metaReplyWindowClosed}
-                        busy={sending || uploading || voiceRecorder.isRecording}
-                        onTemplate={conv.channel === "whatsapp" ? openTemplateDialog : undefined} />
-                    )}
-                    {activeReplyReview && (
-                      <StaffInboxReviewNotice review={activeReplyReview}
-                        onEdit={() => setReplyReview(null)}
-                        onUseCorrection={(text) => { setReply(text); setReplyReview(null); }}
-                        onSend={() => void sendReply(true)} />
-                    )}
-                    {replyToMsg && (
-                      <div className="flex items-center gap-2 rounded-lg bg-muted/60 border border-border px-2.5 py-1.5 text-xs">
-                        <CornerUpLeft className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
-                        <div className="flex-1 min-w-0 flex gap-1">
-                          <span className="font-medium text-foreground shrink-0">{replyToMsg.senderName}:</span>
-                          <span className="text-muted-foreground truncate">{replyToMsg.snippet.slice(0, 60)}</span>
-                        </div>
-                        <button type="button" onClick={() => setReplyToMsg(null)} className="shrink-0 rounded hover:text-destructive">
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
-                    {pendingFiles.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {pendingFiles.map((f, i) => (
-                          <div key={i} className="flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs max-w-[180px]">
-                            <Paperclip className="w-3 h-3 shrink-0" />
-                            <span className="truncate flex-1">{f.name}</span>
-                            <button type="button" onClick={() => setPendingFiles(prev => prev.filter((_, j) => j !== i))} className="rounded hover:text-destructive shrink-0">
-                              <X className="w-3 h-3" />
-                            </button>
+                  <div className={cn("flex flex-col gap-2", compact ? "p-2" : "p-2.5 sm:p-3")}>
+                    <div className={compact ? "inbox-compose-extras max-h-32 space-y-2 overflow-y-auto empty:hidden" : "contents"}>
+                      {selectedId != null && selectedId === conv.id && staffAssist && (
+                        <StaffInboxDraftTools key={selectedId} id={selectedId} details={staffAssist} reply={reply}
+                          onDraft={(value) => { setReply(value); setReplyReview(null); }}
+                          blocked={contactBlocked} windowClosed={metaReplyWindowClosed}
+                          busy={sending || uploading || voiceRecorder.isRecording}
+                          onTemplate={conv.channel === "whatsapp" ? openTemplateDialog : undefined} />
+                      )}
+                      {activeReplyReview && (
+                        <StaffInboxReviewNotice review={activeReplyReview}
+                          onEdit={() => setReplyReview(null)}
+                          onUseCorrection={(text) => { setReply(text); setReplyReview(null); }}
+                          onSend={() => void sendReply(true)} />
+                      )}
+                      {replyToMsg && (
+                        <div className="flex items-center gap-2 rounded-lg bg-muted/60 border border-border px-2.5 py-1.5 text-xs">
+                          <CornerUpLeft className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+                          <div className="flex-1 min-w-0 flex gap-1">
+                            <span className="font-medium text-foreground shrink-0">{replyToMsg.senderName}:</span>
+                            <span className="text-muted-foreground truncate">{replyToMsg.snippet.slice(0, 60)}</span>
                           </div>
-                        ))}
-                      </div>
-                    )}
+                          <button type="button" onClick={() => setReplyToMsg(null)} className="shrink-0 rounded hover:text-destructive">
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                      {pendingFiles.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {pendingFiles.map((f, i) => (
+                            <div key={i} className="flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs max-w-[180px]">
+                              <Paperclip className="w-3 h-3 shrink-0" />
+                              <span className="truncate flex-1">{f.name}</span>
+                              <button type="button" onClick={() => setPendingFiles(prev => prev.filter((_, j) => j !== i))} className="rounded hover:text-destructive shrink-0">
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                     <input
                       ref={fileInputRef}
                       type="file"
@@ -3522,8 +3703,8 @@ function InboxTab() {
                         e.target.value = "";
                       }}
                     />
-                    <div className="flex items-end gap-1.5 sm:gap-2">
-                      <div className="relative flex-1 min-w-0">
+                    <div className={cn("items-end gap-1.5", compact ? "grid grid-cols-[minmax(0,1fr)_auto]" : "flex sm:gap-2")}>
+                      <div className="relative min-w-0 flex-1">
                         {slashQuery !== null && (
                           <div className="absolute bottom-[calc(100%+0.4rem)] left-0 right-0 z-30 max-h-72 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 shadow-xl">
                             {slashTemplates.length === 0 ? (
@@ -3560,6 +3741,8 @@ function InboxTab() {
                           </div>
                         )}
                         <Textarea
+                          aria-label={t("messagesPage.replyPlaceholder")}
+                          data-testid="inbox-reply"
                           value={reply}
                           disabled={contactBlocked}
                           onChange={(e) => { setReply(e.target.value); setReplyReview(null); }}
@@ -3603,16 +3786,17 @@ function InboxTab() {
                             }
                           }}
                           placeholder={contactBlocked ? t("messagesPage.blockedReplyPlaceholder") : metaReplyWindowClosed ? (conv.channel === "whatsapp" ? t("messagesPage.outside24hUseTemplate") : t("messagesPage.outside24hReplyWindowMeta")) : t("messagesPage.replyPlaceholder")}
-                          rows={2}
-                          className="w-full rounded-lg text-sm"
+                          rows={compact ? 1 : 2}
+                          className={cn("w-full rounded-lg", compact ? "min-h-11 resize-none" : "text-sm")}
                         />
                       </div>
-                      <div className="flex flex-col gap-1">
+                      <div className={cn("flex gap-1", compact ? "col-span-2 row-start-2" : "flex-col")}>
                         <Button
                           size="icon"
                           variant="ghost"
                           className="h-8 w-8 shrink-0"
                           title={t("inbox.compose.attach")}
+                          aria-label={t("inbox.compose.attach")}
                           onClick={() => fileInputRef.current?.click()}
                           disabled={contactBlocked || metaReplyWindowClosed || voiceRecorder.isRecording}
                         >
@@ -3642,28 +3826,34 @@ function InboxTab() {
                         size="sm"
                         onClick={() => void sendReply()}
                         disabled={contactBlocked || sending || uploading || voiceRecorder.isRecording || Boolean(activeReplyReview) || (reply.trim() === "" && pendingFiles.length === 0) || metaReplyWindowClosed}
-                        className="h-9 shrink-0 gap-1 px-3"
+                        className={cn("shrink-0 gap-1 px-3", compact ? "col-start-2 row-start-1 size-11" : "h-9")}
+                        aria-label={t("inbox.send")}
+                        data-testid="inbox-send"
                       >
-                        {(sending || uploading) ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
-                        <span className="hidden sm:inline">{t("inbox.send") || translateUi(uiLanguage, "Send")}</span>
+                        {(sending || uploading)
+                          ? <Loader2 aria-hidden="true" className={cn("animate-spin", compact ? "size-4" : "size-3")} />
+                          : <Send aria-hidden="true" className={compact ? "size-4" : "size-3"} />}
+                        <span className={compact ? "sr-only" : "hidden sm:inline"}>{t("inbox.send") || translateUi(uiLanguage, "Send")}</span>
                       </Button>
                     </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-[10px] text-muted-foreground">
-                        {t("inbox.compose.enterToSend")} {translateUi(uiLanguage, "· Type / for templates · Paste files with Ctrl/Cmd+V")} </p>
-                      {voiceRecorder.isRecording && (
-                        <div className="flex items-center gap-2 text-xs font-medium text-red-600">
-                          <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />
-                          {String(Math.floor(voiceRecorder.seconds / 60)).padStart(2, "0")}:
-                          {String(voiceRecorder.seconds % 60).padStart(2, "0")}
-                          <button
-                            type="button"
-                            onClick={voiceRecorder.cancel}
-                            className="underline underline-offset-2"
-                          > {translateUi(uiLanguage, "Cancel")} </button>
-                        </div>
-                      )}
-                    </div>
+                    {(!compact || voiceRecorder.isRecording) && (
+                      <div className="flex items-center justify-between gap-2">
+                        {!compact && <p className="text-[10px] text-muted-foreground">
+                          {t("inbox.compose.enterToSend")} {translateUi(uiLanguage, "· Type / for templates · Paste files with Ctrl/Cmd+V")} </p>}
+                        {voiceRecorder.isRecording && (
+                          <div className="flex items-center gap-2 text-xs font-medium text-red-600">
+                            <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />
+                            {String(Math.floor(voiceRecorder.seconds / 60)).padStart(2, "0")}:
+                            {String(voiceRecorder.seconds % 60).padStart(2, "0")}
+                            <button
+                              type="button"
+                              onClick={voiceRecorder.cancel}
+                              className="underline underline-offset-2"
+                            > {translateUi(uiLanguage, "Cancel")} </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
                 noteDraft={noteDraft}
@@ -3681,63 +3871,37 @@ function InboxTab() {
           )}
         </div>
 
-        {selectedId !== null && detail && (
-          <div
-            className="hidden h-full min-h-0 overflow-hidden border-l border-border/50 bg-muted/20 lg:flex lg:shrink-0 lg:flex-col"
-            style={{ width: 238 }}
-          >
-            {urgencyPanel}
-            {(!isSandboxConversation && detail.workPipeline?.linked) ? <WorkPipelineInboxSidebar key={selectedId} state={detail.workPipeline} onUpdated={() => { if (selectedId) { void fetchDetail(selectedId); void fetchInbox(); } }} /> : <LeadDetailSidebar
-              detail={detail}
-              staffAssistDetails={staffAssist}
-              conversationId={selectedId}
-              documentLevel={
-                assignDocLevels[selectedId] ??
-                (detail as any)?.student?.interestedLevel ??
-                (detail as any)?.lead?.interestedLevel ??
-                null
-              }
-              onDocumentLevelChange={rememberAssignDocLevel}
-              onOpenMatchDialog={loadSuggestions}
-              onSummarize={isSandboxConversation ? undefined : handleSummarize}
-              isSummarizing={summarizeMutation.isPending}
-              onUpdated={() => { if (selectedId) fetchDetail(selectedId); }}
-              onSendApplicationDocument={sendApplicationDocument}
-              applicationDocumentSendingDisabled={isSandboxConversation || metaReplyWindowClosed || sending || uploading}
-            />}
+        {!compact && crmPanel && (
+          <div className="flex h-full min-h-0 w-[238px] shrink-0 flex-col overflow-hidden border-l border-border/50 bg-muted/20"
+            data-testid="inbox-pinned-info">
+            {crmPanel}
           </div>
         )}
       </div>
 
-      {detail && (
+      {compact && crmPanel && (
         <Sheet open={sidebarSheetOpen} onOpenChange={setSidebarSheetOpen}>
-          <SheetContent
-            side={isRTL ? "left" : "right"}
-            className="flex w-[92vw] max-w-md flex-col p-0 lg:hidden"
-          >
-            <SheetHeader className="px-4 py-3 border-b border-border/50 text-start">
+          <SheetContent side={isRTL ? "left" : "right"}
+            className="flex w-[min(94vw,28rem)] max-w-md flex-col gap-0 p-0 sm:max-w-md"
+            onCloseAutoFocus={(event) => {
+              if (infoTriggerRef.current?.isConnected) {
+                event.preventDefault();
+                infoTriggerRef.current.focus();
+              }
+            }}
+            data-testid="inbox-info-sheet">
+            <SheetHeader className="border-b border-border/50 px-4 py-3 pe-10 text-start">
               <SheetTitle className="text-sm">{t("inbox.sidebar.leadInfoTitle")}</SheetTitle>
+              {(lineBadge || linkedBadge || assignedContact) && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                  {lineBadge}
+                  {linkedBadge}
+                  {assignedContact}
+                </div>
+              )}
             </SheetHeader>
-            <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
-              {urgencyPanel}
-              {(!isSandboxConversation && detail.workPipeline?.linked) ? <WorkPipelineInboxSidebar key={selectedId} state={detail.workPipeline} onUpdated={() => { if (selectedId) { void fetchDetail(selectedId); void fetchInbox(); } }} /> : <LeadDetailSidebar
-                detail={detail}
-                staffAssistDetails={staffAssist}
-                conversationId={selectedId}
-                documentLevel={
-                  (selectedId ? assignDocLevels[selectedId] : null) ??
-                  (detail as any)?.student?.interestedLevel ??
-                  (detail as any)?.lead?.interestedLevel ??
-                  null
-                }
-                onDocumentLevelChange={rememberAssignDocLevel}
-                onOpenMatchDialog={() => { setSidebarSheetOpen(false); loadSuggestions(); }}
-                onSummarize={isSandboxConversation ? undefined : handleSummarize}
-                isSummarizing={summarizeMutation.isPending}
-                onUpdated={() => { if (selectedId) fetchDetail(selectedId); }}
-                onSendApplicationDocument={sendApplicationDocument}
-                applicationDocumentSendingDisabled={isSandboxConversation || metaReplyWindowClosed || sending || uploading}
-              />}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              {crmPanel}
             </div>
           </SheetContent>
         </Sheet>
@@ -6721,8 +6885,10 @@ function AssignStaffDropdown({
   onSelect,
   t,
   allowedIds,
+  showName,
 }: {
   allowedIds?: number[];
+  showName?: boolean;
   currentId: number | null;
   currentName: string | null;
   onSelect: (userId: number | null) => void;
@@ -6759,7 +6925,7 @@ function AssignStaffDropdown({
       <DropdownMenuTrigger asChild>
         <InboxActionButton data-testid="button-assign-staff" aria-label={label} title={label}>
           <UserCheck aria-hidden="true" />
-          <span className="hidden max-w-[140px] truncate sm:inline">{label}</span>
+          <span className={cn("max-w-[140px] truncate", !showName && "hidden sm:inline")}>{label}</span>
           <ChevronDown aria-hidden="true" className="text-muted-foreground" />
         </InboxActionButton>
       </DropdownMenuTrigger>

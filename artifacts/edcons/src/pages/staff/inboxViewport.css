@@ -1,0 +1,46 @@
+.inbox-viewport {
+  height: var(--inbox-visible-height, calc(100dvh - 128px));
+}
+
+.inbox-viewport[data-layout="desktop"] {
+  height: calc(100dvh - 150px);
+  max-height: calc(100dvh - 150px);
+  min-height: 32rem;
+}
+
+.inbox-viewport[data-focus-viewport] {
+  position: fixed;
+  inset-inline: 0;
+  top: var(--inbox-visible-top);
+  z-index: 40;
+  border-radius: 0;
+}
+
+.inbox-viewport:not([data-layout="desktop"]) :is(.inbox-conversation-feed, .inbox-message-scroll) {
+  overscroll-behavior-y: contain;
+}
+
+.inbox-viewport:not([data-layout="desktop"]) [data-inbox-composer] {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.inbox-viewport:not([data-layout="desktop"]) [data-inbox-composer]:not([data-compose-tab="chat"]) {
+  max-height: max(9rem, calc(100% - 6.5rem));
+  overflow-y: auto;
+}
+
+.inbox-viewport:not([data-layout="desktop"]) [data-inbox-composer] :is(textarea, input:not([type="file"])) {
+  font-size: 1rem;
+}
+
+.inbox-viewport[data-keyboard-open] [data-inbox-composer] {
+  padding-bottom: 0;
+}
+
+.inbox-viewport[data-keyboard-open] [data-compose-tab="chat"] .inbox-compose-tab-strip {
+  display: none;
+}
+
+.inbox-viewport[data-keyboard-open] .inbox-compose-extras {
+  max-height: min(5rem, calc(var(--inbox-visible-height) * 0.22));
+}

@@ -514,6 +514,8 @@ try {
     return route.fulfill({ json });
   };
   await sandboxPage.route("**/*", routeSandbox);
+  const device = await sandboxPage.context().newCDPSession(sandboxPage);
+  await device.send("Emulation.setTouchEmulationEnabled", { enabled: false });
 
   sandboxPage.on("requestfailed", request => { if (request.url().startsWith(sandboxOrigin)) pageErrors.push(new URL(request.url()).pathname + " " + request.failure()?.errorText); });
   await sandboxPage.goto(sandboxOrigin + "/staff/messages");
@@ -826,7 +828,6 @@ try {
   swipeFixtures = Array.from({ length: 8 }, (_, i) => row(800 + i, "Synthetic mobile row " + i));
   await sandboxPage.setViewportSize({ width: 375, height: 780 });
   await sandboxPage.goto(sandboxOrigin + "/staff/messages");
-  const device = await sandboxPage.context().newCDPSession(sandboxPage);
   const ordinaryRow = sandboxPage.getByTestId("inbox-conversation-item").filter({ hasText: ordinaryConversation.title });
   const swipeRow = rowItem => rowItem.locator("xpath=../..");
   const swipeAction = (rowItem, name) => swipeRow(rowItem).locator(".inbox-swipe-actions").getByRole("button", { name, exact: true });
@@ -917,27 +918,81 @@ try {
   await swipeAction(ordinaryRow, "Archive").click();
   await archiveDialog.getByTestId("button-bulk-confirm").click();
   await ordinaryRow.waitFor({ state: "hidden" });
-  const tabFilter = sandboxPage.getByTestId("button-inbox-tab-filter");
-  await tabFilter.click();
-  await sandboxPage.getByRole("menuitem", { name: "Archived", exact: true }).click();
-  await sandboxPage.locator('[role="menu"]').waitFor({ state: "detached" });
+  const filterSheet = sandboxPage.getByTestId("inbox-filter-sheet");
+  async function chooseMobileInboxTab(name) {
+    await sandboxPage.getByTestId("button-inbox-filters").tap();
+    await filterSheet.getByTestId("button-inbox-tab-filter").tap();
+    await sandboxPage.getByRole("menuitem", { name, exact: true }).tap();
+    await sandboxPage.locator('[role="menu"]').waitFor({ state: "detached" });
+    await filterSheet.getByRole("button", { name: "Close", exact: true }).tap();
+    await filterSheet.waitFor({ state: "hidden" });
+  }
+  await chooseMobileInboxTab("Archived");
   await swipe(ordinaryRow, -145);
   await swipeAction(ordinaryRow, "Restore").click();
   await sandboxPage.getByRole("dialog", { name: "Restore conversations?" }).getByTestId("button-bulk-confirm").click();
   await ordinaryRow.waitFor({ state: "hidden" });
   assert.deepEqual(swipeRequests.slice(3), [{ action: "archive", ids: [9] }, { action: "restore", ids: [9] }]);
-  await tabFilter.click();
-  await sandboxPage.getByRole("menuitem", { name: "All", exact: true }).click();
-  await sandboxPage.locator('[role="menu"]').waitFor({ state: "detached" });
+  await chooseMobileInboxTab("All");
   await selectOnList.click();
   await swipe(ordinaryRow, 145);
   assert.equal(await swipeRow(ordinaryRow).getAttribute("data-swipe-side"), null);
   await ordinaryRow.getByTestId("checkbox-conv-9").tap();
   assert.equal(await ordinaryRow.getByTestId("checkbox-conv-9").isChecked(), true);
   await selectOnList.click();
+  localBlocksById.set(ordinaryConversation.id, false);
+  providerBlock = null;
   await ordinaryRow.getByTestId("inbox-conversation-name").tap();
+  const inbox = sandboxPage.getByTestId("inbox-viewport");
+  const mobileReply = sandboxPage.getByTestId("inbox-reply");
+  await mobileReply.waitFor();
+  assert.equal(await inbox.getAttribute("data-layout"), "single");
+  assert.equal(await conversationList.isVisible(), false);
+  await sandboxPage.getByTestId("button-inbox-thread-more").tap();
   await threadActions.waitFor();
+  await sandboxPage.getByTestId("inbox-thread-action-sheet").getByRole("button", { name: "Close", exact: true }).tap();
+
+  await mobileReply.fill("Responsive inbox test draft");
+  for (const visibleHeight of [440, 315]) {
+    await sandboxPage.evaluate(height => {
+      Object.defineProperty(visualViewport, "height", { configurable: true, value: height });
+      visualViewport.dispatchEvent(new Event("resize"));
+    }, visibleHeight);
+    const send = sandboxPage.getByTestId("inbox-send");
+    await sandboxPage.waitForFunction(height => {
+      const panel = document.querySelector("[data-keyboard-open]");
+      return panel && panel.getBoundingClientRect().bottom <= height + 1;
+    }, visibleHeight);
+    for (const control of [mobileReply, send]) {
+      const bounds = await control.boundingBox();
+      assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= visibleHeight, "Composer fits over the keyboard");
+    }
+    assert.equal(await send.isEnabled(), true);
+    assert.equal(await mobileReply.evaluate(element => document.activeElement === element), true);
+  }
+  await sandboxPage.evaluate(() => {
+    Reflect.deleteProperty(visualViewport, "height");
+    visualViewport.dispatchEvent(new Event("resize"));
+  });
+
+  await sandboxPage.setViewportSize({ width: 768, height: 1024 });
+  assert.equal(await conversationList.isVisible(), false);
+  await sandboxPage.getByTestId("button-open-lead-info").tap();
+  const infoSheet = sandboxPage.getByTestId("inbox-info-sheet");
+  await infoSheet.getByTestId("lead-detail-sidebar").waitFor();
+  await infoSheet.getByRole("button", { name: "Close", exact: true }).tap();
+  await infoSheet.waitFor({ state: "hidden" });
+  await sandboxPage.setViewportSize({ width: 1024, height: 768 });
+  await sandboxPage.locator('[data-layout="split"]').waitFor();
+  assert.equal(await conversationList.isVisible(), true);
+  assert.equal(await sandboxPage.getByTestId("inbox-pinned-info").count(), 0);
+  assert.equal(await mobileReply.inputValue(), "Responsive inbox test draft");
+  await sandboxPage.setViewportSize({ width: 768, height: 1024 });
+  await sandboxPage.locator('[data-layout="single"]').waitFor();
+  await sandboxPage.getByTestId("button-inbox-back").tap();
+  await ordinaryRow.waitFor();
   await device.detach();
+  console.log("Inbox phone keyboard viewport, filters, actions and tablet rotation passed.");
 
   sandboxLanguage = "ar";
   const rtlPage = await browser.newPage({ viewport: { width: 375, height: 780 }, serviceWorkers: "block", hasTouch: true });

@@ -17,6 +17,7 @@ export interface TaskDraft {
 interface ChatNoteTaskTabsProps {
   activeTab: ComposeTab;
   onTabChange: (tab: ComposeTab) => void;
+  compact?: boolean;
 
   chatSlot: ReactNode;
 
@@ -40,6 +41,7 @@ const TASK_NOTES_MAX = 2000;
 export function ChatNoteTaskTabs({
   activeTab,
   onTabChange,
+  compact = false,
   chatSlot,
   noteDraft,
   onNoteDraftChange,
@@ -59,8 +61,10 @@ export function ChatNoteTaskTabs({
       value={activeTab}
       onValueChange={(v) => onTabChange(v as ComposeTab)}
       className="border-t border-border/50 shrink-0"
+      data-inbox-composer=""
+      data-compose-tab={activeTab}
     >
-      <div className="px-3 pt-2">
+      <div className="inbox-compose-tab-strip px-3 pt-2">
         <TabsList className="h-8" data-testid="compose-tabs-list">
           <TabsTrigger value="chat" className="text-xs px-3" data-testid="compose-tab-chat">
             {t("inbox.compose.chatTab")}
@@ -83,7 +87,7 @@ export function ChatNoteTaskTabs({
           value={noteDraft}
           onChange={(e) => onNoteDraftChange(e.target.value.slice(0, NOTE_MAX))}
           placeholder={t("inbox.compose.notePlaceholder")}
-          rows={4}
+          rows={compact ? 2 : 4}
           maxLength={NOTE_MAX}
           disabled={!noteEnabled || noteSubmitting}
           className="rounded-lg text-sm"
