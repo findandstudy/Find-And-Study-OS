@@ -53,22 +53,14 @@ interface LeadDetailSidebarProps {
 type LinkedType = "lead" | "student" | "agent";
 type SidebarTab = "lead" | "documents" | "student" | "application";
 
-function Field({
-  label,
-  value,
-  copyable = false,
-}: {
-  label: string;
-  value: string | null | undefined;
-  copyable?: boolean;
-}) {
+function Field({ label, value }: { label: string; value?: string | null }) {
   return (
     <div>
       <div className="text-[11px] text-muted-foreground uppercase tracking-wide">
         {label}
       </div>
       <div className="text-sm break-words">
-        {copyable ? <CopyableInboxValue label={label} value={value} /> : value}
+        <CopyableInboxValue label={label} value={value} />
       </div>
     </div>
   );
@@ -93,6 +85,7 @@ function EditableField({
   saving: boolean;
   type?: string;
 }) {
+  const { t } = useI18n();
   const [draft, setDraft] = useState("");
   const isEditing = editingKey === fieldKey;
 
@@ -141,11 +134,12 @@ function EditableField({
         </div>
       ) : (
         <div className="flex items-center gap-1 min-w-0">
-          <span className="text-sm break-words min-w-0">
-            {value?.trim() ? value : "—"}
-          </span>
+          <div className="min-w-0 text-sm">
+            <CopyableInboxValue label={label} value={value} />
+          </div>
           <button
             type="button"
+            aria-label={[t("common.edit"), label].join(" · ")}
             className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity shrink-0 text-muted-foreground hover:text-foreground"
             onClick={() => {
               setDraft(value ?? "");
@@ -387,30 +381,26 @@ export function LeadDetailSidebar({
                 <Field
                   label={t("inbox.sidebar.email")}
                   value={studentForTab.email}
-                  copyable
                 />
               )}
               {studentForTab.phone && (
                 <Field
                   label={t("inbox.sidebar.phone")}
                   value={studentForTab.phone}
-                  copyable
                 />
               )}
-              <Field label={t("inbox.sidebar.motherName")} value={studentForTab.motherName} copyable />
-              <Field label={t("inbox.sidebar.fatherName")} value={studentForTab.fatherName} copyable />
+              <Field label={t("inbox.sidebar.motherName")} value={studentForTab.motherName} />
+              <Field label={t("inbox.sidebar.fatherName")} value={studentForTab.fatherName} />
               {studentForTab.interestedLevel && (
                 <Field
                   label={t("inbox.sidebar.interestedLevel")}
                   value={studentForTab.interestedLevel}
-                  copyable
                 />
               )}
               {studentForTab.originDisplayName && (
                 <Field
                   label={t("inbox.sidebar.origin")}
                   value={studentForTab.originDisplayName}
-                  copyable
                 />
               )}
             </div>
@@ -761,7 +751,10 @@ export function LeadDetailSidebar({
         <div>
           <div className="mb-2">
             <h3 className="font-semibold text-base leading-tight break-words">
-              {entity.firstName} {entity.lastName}
+              <CopyableInboxValue
+                label={t("common.name")}
+                value={[entity.firstName, entity.lastName].filter(Boolean).join(" ")}
+              />
             </h3>
           </div>
           <Badge variant="secondary" className="text-[10px]">
@@ -778,6 +771,7 @@ export function LeadDetailSidebar({
                 status={lead.status}
                 label={`${t("inbox.sidebar.tabs.lead")} · ${t("common.status")}`}
                 onUpdated={onUpdated}
+                copyable
               />
             )}
             {student && (
@@ -787,6 +781,7 @@ export function LeadDetailSidebar({
                 status={student.status}
                 label={`${t("inbox.sidebar.tabs.student")} · ${t("common.status")}`}
                 onUpdated={onUpdated}
+                copyable
               />
             )}
           </div>
@@ -918,7 +913,9 @@ export function LeadDetailSidebar({
             {agent.companyName && (
               <div className="flex items-start gap-2 text-sm">
                 <Building className="w-3.5 h-3.5 text-muted-foreground shrink-0 mt-0.5" />
-                <span className="break-words">{agent.companyName}</span>
+                <div className="min-w-0">
+                  <CopyableInboxValue label={t("inbox.sidebar.companyName")} value={agent.companyName} />
+                </div>
               </div>
             )}
             {agent.entityType && (

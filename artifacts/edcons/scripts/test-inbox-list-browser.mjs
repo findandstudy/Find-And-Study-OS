@@ -148,7 +148,7 @@ try {
   const lead = {
     id: 321, firstName: "Synthetic", lastName: "Lead", email: "sandbox@example.invalid",
     phone: "+12025550167", interestedLevel: "Bachelor", interestedCountry: "Turkey",
-    interestedUniversity: "Synthetic University", interestedProgram: "Synthetic Management",
+    interestedUniversity: "Synthetic University", interestedProgram: "Synthetic Management", status: "new",
   };
   const student = {
     ...lead, id: 322, firstName: "SYNTHETIC", lastName: "REVIEW",
@@ -255,6 +255,12 @@ try {
       };
     } else if (pathname === thread + "/match-suggestions") {
       json = { candidates: [{ type: "lead", id: lead.id, name: "Synthetic Lead", firstName: "Synthetic", lastName: "Lead" }], outcome: "strong" };
+    } else if (pathname === thread + "/staff-assist") {
+      json = {
+        draft: false, review: false, snooze: null, requests: null,
+        source: { domain: "example.invalid", page: "https://example.invalid/admissions", source: "Website", form: null, firstSeenAt: "2026-12-13T06:00:00Z", utm: {} },
+        identity: { leadStage: "New", studentStage: linkedStudent ? "Active" : null, nameDifference: null },
+      };
     } else if (pathname === thread + "/match" && posting) {
       const body = request.postDataJSON();
       if (body.entityType === "student" || body.type === "student" || body.studentId === student.id) linkedStudent = true;
@@ -308,13 +314,15 @@ try {
     } else if (pathname === "/api/auth/me") {
       json = { id: 987654, firstName: "Test", lastName: "Admin", role: "super_admin", language: "en", isActive: true, emailVerified: true };
     } else if (pathname === "/api/inbox/filter-accounts") {
-      json = { accounts: [testAccount], providerBlockEnabled: true, staffInboxFeatures: {} };
+      json = { accounts: [testAccount], providerBlockEnabled: true, staffInboxFeatures: { source: true, identityReview: true } };
     } else if (pathname === "/api/settings/available-years") {
       json = { years: [2026] };
     } else if (pathname === "/api/notification-preferences") {
       json = { preferences: { popup: false, sound: false, browser: false } };
     } else if (pathname === "/api/pipeline-stages/student") {
       json = [{ key: "active", label: "Active", entityType: "student" }];
+    } else if (pathname === "/api/pipeline-stages/lead") {
+      json = [{ key: "new", label: "New", entityType: "lead" }];
     } else if (pathname.startsWith("/api/pipeline-stages/") || pathname.endsWith("/stage-documents") || pathname.includes("popup") || pathname.includes("notifications")) {
       json = [];
     }
@@ -345,6 +353,10 @@ try {
   await sandboxPage.getByTestId("button-toggle-whatsapp-block").waitFor({ state: "visible" });
   assert.equal(await sandboxPage.getByTestId("button-toggle-whatsapp-block").isDisabled(), true);
   const sidebar = sandboxPage.getByTestId("lead-detail-sidebar").filter({ visible: true });
+  async function verifyCopiedValue(label, value) {
+    await sidebar.getByRole("button", { name: ["Copy", label, value].join(" · "), exact: true }).click();
+    await sandboxPage.waitForFunction(expected => navigator.clipboard.readText().then(text => text === expected), value);
+  }
   // An unmatched test phone stays unlinked until staff chooses a record by name.
   await sandboxPage.getByTestId("lead-detail-sidebar-unmatched").waitFor();
   await sandboxPage.getByRole("button", { name: "Match", exact: true }).click();
@@ -383,12 +395,35 @@ try {
     ["Phone", student.phone],
     ["Interested level", student.interestedLevel],
     ["Origin", student.originDisplayName],
-    ["Status", "Active"],
+    ["Student · Status", "Active"],
   ]) {
-    await sidebar.getByRole("button", { name: ["Copy", label, value].join(" · "), exact: true }).click();
-    await sandboxPage.waitForFunction(expected => navigator.clipboard.readText().then(text => text === expected), value);
+    await verifyCopiedValue(label, value);
   }
   assert.equal(await sidebar.getByTestId("inbox-student-status-select").textContent(), "Active");
+  await sidebar.getByRole("button", { name: "Lead", exact: true }).click();
+  for (const [label, value] of [
+    ["Name", "Synthetic Lead"],
+    ["Lead · Status", "New"],
+    ["Student · Status", "Active"],
+    ["First Name", lead.firstName],
+    ["Last Name", lead.lastName],
+    ["Email", lead.email],
+    ["Phone", lead.phone],
+    ["Interested level", student.interestedLevel],
+    ["Origin", student.originDisplayName],
+  ]) {
+    await verifyCopiedValue(label, value);
+  }
+  await sidebar.getByText("Lead source", { exact: true }).click();
+  await verifyCopiedValue("Source page", "https://example.invalid/admissions");
+  await sidebar.getByText("CRM record check", { exact: true }).click();
+  await verifyCopiedValue("Lead status", "New");
+  await sidebar.getByRole("button", { name: "Edit · Email", exact: true }).click();
+  const emailInput = sidebar.getByTestId("sidebar-input-email");
+  assert.equal(await emailInput.inputValue(), lead.email);
+  await emailInput.press("Escape");
+  assert.equal(await emailInput.count(), 0);
+  assert.equal([...apiPaths].some(path => /^sandbox PATCH \/api\/(leads|students)\/\d+$/.test(path)), false);
   const reply = sandboxPage.getByTestId("inbox-sandbox-reply");
   await reply.getByRole("textbox", { name: "Test reply" }).fill("Synthetic reply from Inbox");
   await reply.getByRole("button", { name: "Send reply" }).click();
@@ -405,7 +440,7 @@ try {
   await sandboxRow.getByText("Reply after a temporary read error", { exact: true }).waitFor();
   assert.equal(await reply.getByRole("alert").count(), 0);
   await sandboxPage.close();
-  console.log("Sandbox documents, application creation and one-click student card copying passed.");
+  console.log("Sandbox documents, application creation and one-click Lead and Student card copying passed.");
 } catch (error) {
   await sandboxPage?.getByRole("button", { name: "Technical details" }).click({ timeout: 800 }).catch(() => {});
   await page?.getByRole("button", { name: "Technical details" }).click({ timeout: 800 }).catch(() => {});

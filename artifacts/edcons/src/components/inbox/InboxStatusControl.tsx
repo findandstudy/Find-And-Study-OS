@@ -173,7 +173,7 @@ export function InboxStatusControl({
       {copyable && currentStage?.label ? (
         <div className="flex items-center gap-1.5">
           <div className="min-w-0 flex-1">{statusControl}</div>
-          <CopyableInboxValue label={t("common.status")} value={currentStage.label} iconOnly />
+          <CopyableInboxValue label={label ?? t("common.status")} value={currentStage.label} iconOnly />
         </div>
       ) : (
         statusControl

@@ -6,6 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import type { InboxUrgency } from "./StaffInboxWorkflowControls";
+import { CopyableInboxValue } from "./CopyableInboxValue";
 
 export interface StaffInboxFeatures {
   draft: boolean;
@@ -363,6 +364,10 @@ export function StaffInboxRecordDetails({ data }: { data: StaffInboxDetails }) {
   if (!data.source && !data.identity) return null;
   const { source, identity } = data;
   const name = identity?.nameDifference;
+  const stages = [
+    [tr("Lead status", "Lead durumu"), identity?.leadStage],
+    [tr("Student status", "Öğrenci durumu"), identity?.studentStage],
+  ] as const;
   const items = source ? [
     [tr("Website", "Site"), source.domain],
     [tr("Source page", "Kaynak sayfa"), source.page],
@@ -376,9 +381,10 @@ export function StaffInboxRecordDetails({ data }: { data: StaffInboxDetails }) {
       {source && (
         <details>
           <summary className="cursor-pointer font-medium"><Globe className="me-1 inline h-3.5 w-3.5" />{tr("Lead source", "Lead kaynağı")}</summary>
-          <dl className="mt-2 grid grid-cols-[auto,1fr] gap-x-3 gap-y-1">
+          <dl className="mt-2 grid grid-cols-[auto,minmax(0,1fr)] gap-x-3 gap-y-1">
             {items.map(([label, value]) => value && <div key={label} className="contents">
-              <dt className="text-muted-foreground">{label}</dt><dd className="break-all">{value}</dd>
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="min-w-0"><CopyableInboxValue label={label} value={value} /></dd>
             </div>)}
           </dl>
         </details>
@@ -387,12 +393,14 @@ export function StaffInboxRecordDetails({ data }: { data: StaffInboxDetails }) {
         <details open={name ? true : undefined}>
           <summary className="cursor-pointer font-medium">{tr("CRM record check", "CRM kayıt kontrolü")}</summary>
           <dl className="mt-2 space-y-1">
-            {identity.leadStage && <div><dt className="inline text-muted-foreground">{tr("Lead status", "Lead durumu")} · </dt><dd className="inline">{identity.leadStage}</dd></div>}
-            {identity.studentStage && <div><dt className="inline text-muted-foreground">{tr("Student status", "Öğrenci durumu")} · </dt><dd className="inline">{identity.studentStage}</dd></div>}
+            {stages.map(([label, value]) => value && <div key={label}>
+              <dt className="inline text-muted-foreground">{label} · </dt>
+              <dd className="inline"><CopyableInboxValue label={label} value={value} /></dd>
+            </div>)}
             {name && <div className="rounded-md border border-amber-300 p-2">
               <dt className="font-medium">{tr("Verify the contact name", "İletişim adını doğrulayın")}</dt>
-              <dd>{tr("Inbox", "Gelen kutusu")} · {name.inboxName}</dd>
-              <dd>{tr("Student profile", "Öğrenci profili")} · {name.profileName}</dd>
+              <dd>{tr("Inbox", "Gelen kutusu")} · <CopyableInboxValue label={tr("Inbox", "Gelen kutusu")} value={name.inboxName} /></dd>
+              <dd>{tr("Student profile", "Öğrenci profili")} · <CopyableInboxValue label={tr("Student profile", "Öğrenci profili")} value={name.profileName} /></dd>
             </div>}
           </dl>
         </details>
