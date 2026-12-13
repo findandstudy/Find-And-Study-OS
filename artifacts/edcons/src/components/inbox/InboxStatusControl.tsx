@@ -13,12 +13,14 @@ import {
   type InboxStatusEntityType,
 } from "@/lib/inboxStatusPermissions";
 import { PipelineStageBadge } from "./PipelineStageBadge";
+import { CopyableInboxValue } from "./CopyableInboxValue";
 
 interface InboxStatusControlProps {
   entityType: InboxStatusEntityType;
   entityId: number;
   status: string;
   label?: string;
+  copyable?: boolean;
   onUpdated?: () => void;
 }
 
@@ -55,6 +57,7 @@ export function InboxStatusControl({
   entityId,
   status,
   label,
+  copyable = false,
   onUpdated,
 }: InboxStatusControlProps) {
   const { lang: uiLanguage } = useUiLanguage();
@@ -133,6 +136,33 @@ export function InboxStatusControl({
     }
   }
 
+  const statusControl = canChange ? (
+    <Select
+      value={status}
+      onValueChange={(value) => void changeStatus(value)}
+      disabled={saving || isLoading || stages.length === 0}
+    >
+      <SelectTrigger
+        className="h-8 w-full text-xs"
+        data-testid={`inbox-${entityType}-status-select`}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          {saving && <Loader2 className="h-3 w-3 shrink-0 animate-spin" />}
+          <SelectValue placeholder={t("common.status")} />
+        </div>
+      </SelectTrigger>
+      <SelectContent>
+        {stages.map((stage) => (
+          <SelectItem key={stage.key} value={stage.key}>
+            {stage.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  ) : (
+    <PipelineStageBadge stage={currentStage} size="md" />
+  );
+
   return (
     <div className="space-y-1" data-testid={`inbox-${entityType}-status-control`}>
       {label && (
@@ -140,31 +170,13 @@ export function InboxStatusControl({
           {label}
         </div>
       )}
-      {canChange ? (
-        <Select
-          value={status}
-          onValueChange={(value) => void changeStatus(value)}
-          disabled={saving || isLoading || stages.length === 0}
-        >
-          <SelectTrigger
-            className="h-8 w-full text-xs"
-            data-testid={`inbox-${entityType}-status-select`}
-          >
-            <div className="flex items-center gap-1.5 min-w-0">
-              {saving && <Loader2 className="h-3 w-3 shrink-0 animate-spin" />}
-              <SelectValue placeholder={t("common.status")} />
-            </div>
-          </SelectTrigger>
-          <SelectContent>
-            {stages.map((stage) => (
-              <SelectItem key={stage.key} value={stage.key}>
-                {stage.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      {copyable && currentStage?.label ? (
+        <div className="flex items-center gap-1.5">
+          <div className="min-w-0 flex-1">{statusControl}</div>
+          <CopyableInboxValue label={t("common.status")} value={currentStage.label} iconOnly />
+        </div>
       ) : (
-        <PipelineStageBadge stage={currentStage} size="md" />
+        statusControl
       )}
     </div>
   );

@@ -150,7 +150,12 @@ try {
     phone: "+12025550167", interestedLevel: "Bachelor", interestedCountry: "Turkey",
     interestedUniversity: "Synthetic University", interestedProgram: "Synthetic Management",
   };
-  const student = { ...lead, id: 322, firstName: "SYNTHETIC", lastName: "REVIEW" };
+  const student = {
+    ...lead, id: 322, firstName: "SYNTHETIC", lastName: "REVIEW",
+    motherName: "İpek Örnek", fatherName: "Emre Örnek",
+    email: "qa-inbox-student-20261213@example.invalid",
+    status: "active", originDisplayName: "Find And Study",
+  };
   const attachment = { name: "Synthetic admission.pdf", mimeType: "application/pdf", type: "file", url: "/api/inbox/media/703/0" };
   const policyHash = "a".repeat(64);
   const { PDFDocument } = requireApi("pdf-lib");
@@ -175,6 +180,7 @@ try {
   const ordinaryConversation = { ...row(9, "Ordinary test conversation"), channel: "whatsapp", channelAccountId: testAccount.id, channelAccount: testAccount };
   let providerBlock = null;
   sandboxPage = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+  await sandboxPage.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: sandboxOrigin });
   sandboxPage.on("pageerror", error => pageErrors.push(error.message));
   sandboxPage.on("console", message => { if (message.type() === "error") pageErrors.push(message.text()); });
   sandboxPage.setDefaultTimeout(12_000);
@@ -307,6 +313,8 @@ try {
       json = { years: [2026] };
     } else if (pathname === "/api/notification-preferences") {
       json = { preferences: { popup: false, sound: false, browser: false } };
+    } else if (pathname === "/api/pipeline-stages/student") {
+      json = [{ key: "active", label: "Active", entityType: "student" }];
     } else if (pathname.startsWith("/api/pipeline-stages/") || pathname.endsWith("/stage-documents") || pathname.includes("popup") || pathname.includes("notifications")) {
       json = [];
     }
@@ -366,6 +374,21 @@ try {
   assert.equal(calls.apps[0].sandboxConversationId, threadId);
   assert.equal(calls.apps[0].studentId, student.id);
   assert.equal(calls.apps[0].programId, 52);
+  await sidebar.getByRole("button", { name: "Student", exact: true }).click();
+  for (const [label, value] of [
+    ["Name", "SYNTHETIC REVIEW"],
+    ["Mother's Name", student.motherName],
+    ["Father's Name", student.fatherName],
+    ["Email", student.email],
+    ["Phone", student.phone],
+    ["Interested level", student.interestedLevel],
+    ["Origin", student.originDisplayName],
+    ["Status", "Active"],
+  ]) {
+    await sidebar.getByRole("button", { name: ["Copy", label, value].join(" · "), exact: true }).click();
+    await sandboxPage.waitForFunction(expected => navigator.clipboard.readText().then(text => text === expected), value);
+  }
+  assert.equal(await sidebar.getByTestId("inbox-student-status-select").textContent(), "Active");
   const reply = sandboxPage.getByTestId("inbox-sandbox-reply");
   await reply.getByRole("textbox", { name: "Test reply" }).fill("Synthetic reply from Inbox");
   await reply.getByRole("button", { name: "Send reply" }).click();
@@ -382,7 +405,7 @@ try {
   await sandboxRow.getByText("Reply after a temporary read error", { exact: true }).waitFor();
   assert.equal(await reply.getByRole("alert").count(), 0);
   await sandboxPage.close();
-  console.log("Sandbox documents followed normal Inbox matching, disclosure, document assignment, student review and application creation.");
+  console.log("Sandbox documents, application creation and one-click student card copying passed.");
 } catch (error) {
   await sandboxPage?.getByRole("button", { name: "Technical details" }).click({ timeout: 800 }).catch(() => {});
   await page?.getByRole("button", { name: "Technical details" }).click({ timeout: 800 }).catch(() => {});

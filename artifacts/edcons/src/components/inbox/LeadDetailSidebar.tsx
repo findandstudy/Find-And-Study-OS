@@ -18,6 +18,7 @@ import { useI18n } from "@/hooks/use-i18n";
 import { customFetch } from "@workspace/api-client-react";
 import type { InboxConversationDetailResponse } from "@workspace/api-client-react";
 import { AiSummaryCard } from "./AiSummaryCard";
+import { CopyableInboxValue } from "./CopyableInboxValue";
 import { InboxStatusControl } from "./InboxStatusControl";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -52,13 +53,23 @@ interface LeadDetailSidebarProps {
 type LinkedType = "lead" | "student" | "agent";
 type SidebarTab = "lead" | "documents" | "student" | "application";
 
-function Field({ label, value }: { label: string; value: string }) {
+function Field({
+  label,
+  value,
+  copyable = false,
+}: {
+  label: string;
+  value: string | null | undefined;
+  copyable?: boolean;
+}) {
   return (
     <div>
       <div className="text-[11px] text-muted-foreground uppercase tracking-wide">
         {label}
       </div>
-      <div className="text-sm break-words">{value}</div>
+      <div className="text-sm break-words">
+        {copyable ? <CopyableInboxValue label={label} value={value} /> : value}
+      </div>
     </div>
   );
 }
@@ -343,6 +354,7 @@ export function LeadDetailSidebar({
     }
     if (studentForTab) {
       // Person is already a student — show their existing profile card.
+      const fullName = [studentForTab.firstName, studentForTab.lastName].filter(Boolean).join(" ");
       return (
         <div
           className="flex flex-col h-full overflow-hidden"
@@ -353,7 +365,7 @@ export function LeadDetailSidebar({
             <div>
               <div className="mb-2">
                 <h3 className="font-semibold text-base leading-tight break-words">
-                  {studentForTab.firstName} {studentForTab.lastName}
+                  <CopyableInboxValue label={t("common.name")} value={fullName} />
                 </h3>
               </div>
               <Badge variant="secondary" className="text-[10px]">
@@ -367,6 +379,7 @@ export function LeadDetailSidebar({
                 status={studentForTab.status}
                 label={`${t("inbox.sidebar.tabs.student")} · ${t("common.status")}`}
                 onUpdated={onUpdated}
+                copyable
               />
             </div>
             <div className="space-y-2.5 border-t pt-3">
@@ -374,24 +387,30 @@ export function LeadDetailSidebar({
                 <Field
                   label={t("inbox.sidebar.email")}
                   value={studentForTab.email}
+                  copyable
                 />
               )}
               {studentForTab.phone && (
                 <Field
                   label={t("inbox.sidebar.phone")}
                   value={studentForTab.phone}
+                  copyable
                 />
               )}
+              <Field label={t("inbox.sidebar.motherName")} value={studentForTab.motherName} copyable />
+              <Field label={t("inbox.sidebar.fatherName")} value={studentForTab.fatherName} copyable />
               {studentForTab.interestedLevel && (
                 <Field
                   label={t("inbox.sidebar.interestedLevel")}
                   value={studentForTab.interestedLevel}
+                  copyable
                 />
               )}
               {studentForTab.originDisplayName && (
                 <Field
                   label={t("inbox.sidebar.origin")}
                   value={studentForTab.originDisplayName}
+                  copyable
                 />
               )}
             </div>
