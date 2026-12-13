@@ -2,7 +2,8 @@ import { StudentPhotoAvatar } from "@/components/StudentPhotoAvatar";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi } from "@/lib/ui-localization";
 import { useState, useEffect, useMemo } from "react";
-import { customFetch, useGetOverviewStats, useGetActivitySummary, useGetKommoSummary, useListUsers } from "@workspace/api-client-react";
+import { customFetch, useGetActivitySummary, useGetKommoSummary, useListUsers } from "@workspace/api-client-react";
+import { DashboardQueryError, useDashboardOverview } from "@/components/DashboardOverview";
 import { formatDate } from "@workspace/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
@@ -24,7 +25,6 @@ import {
   Bell, UserPlus, FileCheck, CreditCard, MessageCircle, Megaphone,
   AlertCircle, ArrowUpRight, Timer, Trophy, TrendingDown, Target, Zap,
 } from "lucide-react";
-import { formatMoney } from "@/lib/currency";
 import { formatDuration } from "@/lib/formatDuration";
 import { LeadApplicationTrends, type GrowthRange, type GrowthTrend } from "@/components/dashboard/LeadApplicationTrends";
 import { Link } from "wouter";
@@ -312,9 +312,7 @@ export default function AdminDashboard() {
   const selectedTrendDate = trendRange !== "yearly" && trendDate?.season === season ? trendDate.value : "";
   const trendStaffId = isAdmin && trendStaff !== "all" ? trendStaff : "";
 
-  const { data: stats, isLoading } = useGetOverviewStats({ season }, {
-    query: { queryKey: ["/api/stats/overview", { season }, user?.id, user?.role], enabled: !!user },
-  });
+  const { stats, isLoading, error: statsError, retry: retryStats } = useDashboardOverview(season, user);
 
   const growthQuery = useQuery<GrowthTrend>({
     queryKey: ["/api/stats/growth/trends", season, trendRange, trendStaffId, selectedTrendDate, user?.id, user?.role],
@@ -371,13 +369,13 @@ export default function AdminDashboard() {
   });
   const contractAgents: any[] = toArray(contractAgentsQuery.data);
 
-  const s: any = stats || {};
-  const revenue = s.monthlyRevenueByCurrency ?? (typeof s.monthlyRevenue === "number" ? { USD: s.monthlyRevenue } : null);
+  const revenue = stats?.revenueMonth ? stats.monthlyRevenueByCurrency : undefined;
+  const moneyRows = Object.entries(revenue ?? {});
   const statCards = [
-    { label: t("adminDash.totalLeads"), value: s.totalLeads || 0, icon: Users, color: "text-blue-500", bg: "bg-blue-500/10", href: "/staff/leads" },
-    { label: t("adminDash.activeApplications"), value: s.activeApplications || 0, icon: FileText, color: "text-purple-500", bg: "bg-purple-500/10", href: "/staff/applications" },
-    { label: t("adminDash.studentsEnrolled"), value: s.enrolledStudents || 0, icon: GraduationCap, color: "text-green-500", bg: "bg-green-500/10", href: "/staff/students" },
-    ...(revenue ? [{ label: t("adminDash.revenueMonth"), value: revenue, icon: DollarSign, color: "text-amber-500", bg: "bg-amber-500/10", isMoney: true, href: "/staff/finance" }] : []),
+    { label: t("adminDash.totalLeads"), value: stats?.totalLeads ?? "—", icon: Users, color: "text-blue-500", bg: "bg-blue-500/10", href: "/staff/leads" },
+    { label: t("adminDash.activeApplications"), value: stats?.activeApplications ?? "—", icon: FileText, color: "text-purple-500", bg: "bg-purple-500/10", href: "/staff/applications" },
+    { label: t("adminDash.studentsEnrolled"), value: stats?.enrolledStudents ?? "—", icon: GraduationCap, color: "text-green-500", bg: "bg-green-500/10", href: "/staff/students" },
+    ...(revenue ? [{ label: t("adminDash.revenueMonth"), value: null, icon: DollarSign, color: "text-amber-500", bg: "bg-amber-500/10", href: "/staff/finance" }] : []),
   ];
 
   const RANGE_LABELS: Record<ActivityRange, string> = {
@@ -401,8 +399,9 @@ export default function AdminDashboard() {
       </AdminPageHeader>
 
       {/* Stats */}
+      {statsError && <DashboardQueryError error={statsError} retry={retryStats} />}
       <div className={`grid grid-cols-1 gap-6 sm:grid-cols-2 ${revenue ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
-        {statCards.map((sc: any, i) => (
+        {statCards.map((sc, i) => (
           <Link key={i} href={sc.href}>
             <Card className="p-6 border-none shadow-lg shadow-black/5 hover:-translate-y-1 transition-transform duration-300 group cursor-pointer">
               <div className="flex items-start justify-between mb-4">
@@ -411,17 +410,18 @@ export default function AdminDashboard() {
                 </div>
               </div>
               <p className="text-sm font-medium text-muted-foreground">{sc.label}</p>
-              {sc.isMoney ? (
-                <div className="mt-1 space-y-0.5">
-                  {(() => {
-                    const entries = Object.entries(sc.value as Record<string, number>).filter(([, v]) => v !== 0);
-                    if (entries.length === 0) entries.push(["USD", 0]);
-                    return entries.map(([cur, v]) => (
-                      <p key={cur} className="text-2xl font-display font-bold text-foreground leading-tight">
-                        {isLoading ? "..." : formatMoney(v as number, cur)}
-                      </p>
-                    ));
-                  })()}
+              {sc.value === null ? (
+                <div className="mt-1 space-y-0.5" data-testid="monthly-revenue">
+                  <p className="text-xs text-muted-foreground"><bdi>{stats?.revenueMonth}</bdi></p>
+                  {stats?.monthlyRevenueNeedsReview ? (
+                    <p role="alert" className="text-sm text-destructive">{t("common.error")}</p>
+                  ) : moneyRows.length === 0 ? (
+                    <p className="text-2xl font-display font-bold">0</p>
+                  ) : moneyRows.map(([code, amount]) => (
+                    <p key={code} className="text-2xl font-display font-bold text-foreground leading-tight">
+                      <bdi dir="ltr">{code} {amount.toLocaleString(lang, { maximumFractionDigits: 2 })}</bdi>
+                    </p>
+                  ))}
                 </div>
               ) : (
                 <p className="text-3xl font-display font-bold text-foreground mt-1">

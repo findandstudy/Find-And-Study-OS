@@ -4,7 +4,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { QuickLinkLogo } from "@/components/QuickLinkLogo";
-import { useGetOverviewStats } from "@workspace/api-client-react";
+import { DashboardQueryError, useDashboardOverview } from "@/components/DashboardOverview";
 import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
 import { agentContractCopy } from "./agentContractCopy";
@@ -91,9 +91,7 @@ export default function AgentDashboard() {
   const [showAddStudent, setShowAddStudent] = useState(false);
   const { stages: pipelineStages } = usePipelineStages("student");
   const { season } = useSeason();
-  const { data: stats, isLoading: statsLoading } = useGetOverviewStats({ season }, {
-    query: { queryKey: ["/api/stats/overview", { season }, user?.id, user?.role], enabled: !!user },
-  });
+  const { stats, isLoading: statsLoading, error: statsError, retry: retryStats } = useDashboardOverview(season, user);
 
   const { data: growthData = [] } = useQuery<any[]>({
     queryKey: ["/api/stats/growth", season, user?.id, user?.role],
@@ -140,7 +138,6 @@ export default function AgentDashboard() {
   });
   const quickLinks: any[] = quickLinksData?.data || [];
 
-  const s: any = stats || {};
   const assignedStaff = agentProfile?.assignedStaff;
   const parentAgent = agentProfile?.parentAgent;
   const contactPerson = user?.role === "sub_agent" ? parentAgent : assignedStaff;
@@ -173,12 +170,13 @@ export default function AgentDashboard() {
           </Card>
         )}
 
+        {statsError && <DashboardQueryError error={statsError} retry={retryStats} />}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[
-            { label: t("agentDash.totalStudents"), value: s.totalStudents || 0, icon: Users, color: "text-blue-500", bg: "bg-blue-500/10", href: "/agent/students" },
-            { label: t("agentDash.activeApplications"), value: s.activeApplications || 0, icon: Clock, color: "text-amber-500", bg: "bg-amber-500/10", href: "/agent/applications" },
-            { label: t("agentDash.enrolled"), value: s.enrolledStudents || 0, icon: CheckCircle, color: "text-green-500", bg: "bg-green-500/10", href: "/agent/students" },
-            { label: t("agentDash.totalLeads"), value: s.totalLeads || 0, icon: TrendingUp, color: "text-purple-500", bg: "bg-purple-500/10", href: "/agent/leads" },
+            { label: t("agentDash.totalStudents"), value: stats?.totalStudents ?? "—", icon: Users, color: "text-blue-500", bg: "bg-blue-500/10", href: "/agent/students" },
+            { label: t("agentDash.activeApplications"), value: stats?.activeApplications ?? "—", icon: Clock, color: "text-amber-500", bg: "bg-amber-500/10", href: "/agent/applications" },
+            { label: t("agentDash.enrolled"), value: stats?.enrolledStudents ?? "—", icon: CheckCircle, color: "text-green-500", bg: "bg-green-500/10", href: "/agent/students" },
+            { label: t("agentDash.totalLeads"), value: stats?.totalLeads ?? "—", icon: TrendingUp, color: "text-purple-500", bg: "bg-purple-500/10", href: "/agent/leads" },
           ].map((st, i) => (
             <Card key={i} className="p-5 border-none shadow-md shadow-black/5 hover:-translate-y-1 transition-transform cursor-pointer" onClick={() => setLocation(st.href)}>
               <div className={`w-10 h-10 rounded-xl ${st.bg} flex items-center justify-center mb-3`}>

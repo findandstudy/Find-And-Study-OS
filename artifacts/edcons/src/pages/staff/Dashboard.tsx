@@ -2,13 +2,13 @@ import { StudentPhotoAvatar } from "@/components/StudentPhotoAvatar";
 import { AdminPageDescription, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { DashboardSkeleton } from "@/components/ui/page-skeleton";
-import { useGetOverviewStats } from "@workspace/api-client-react";
+import { customFetch } from "@workspace/api-client-react";
+import { DashboardQueryError, financialQueryOptions, useDashboardOverview } from "@/components/DashboardOverview";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { QuickLinkLogo } from "@/components/QuickLinkLogo";
 import { Users, FileText, GraduationCap, ArrowUpRight, Clock, CalendarClock, ExternalLink, Activity, Bell, UserPlus, FileCheck, CreditCard, DollarSign, MessageCircle, Megaphone, AlertCircle, AlertTriangle, Shield, Link as LinkIcon, ClipboardList, CheckCheck, Play, CheckCircle2 } from "lucide-react";
-import { formatMoney } from "@/lib/currency";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -67,19 +67,15 @@ export default function StaffDashboard() {
   const dateLoc = getLocale(lang);
   const showOfferDeadlines = user?.role !== "super_admin";
   const { season } = useSeason();
-  const { data: stats, isLoading } = useGetOverviewStats({ season }, {
-    query: { queryKey: ["/api/stats/overview", { season }, user?.id, user?.role], enabled: !!user },
-  });
+  const { stats, isLoading, error: statsError, retry: retryStats } = useDashboardOverview(season, user);
 
-  const { data: revenueMonth, isLoading: revenueLoading } = useQuery<{ pendingSalaryByCurrency: Record<string, number>; potentialBonus: number } | null>({
+  const personal = useQuery<{ pendingSalaryByCurrency: Record<string, number>; potentialBonus: number }>({
+    ...financialQueryOptions,
     queryKey: ["/api/staff-cards/me/revenue-month", user?.id, user?.role],
     enabled: !!user,
-    queryFn: async () => {
-      const r = await fetch(`${BASE}/api/staff-cards/me/revenue-month`, { credentials: "include" });
-      if (!r.ok) return null;
-      return r.json();
-    },
+    queryFn: ({ signal }) => customFetch("/api/staff-cards/me/revenue-month", { signal }),
   });
+  const revenueMonth = personal.isSuccess && personal.isFetchedAfterMount ? personal.data : undefined;
   const personalRevenue = revenueMonth ? {
     ...revenueMonth.pendingSalaryByCurrency,
     USD: (revenueMonth.pendingSalaryByCurrency?.USD ?? 0) + (revenueMonth.potentialBonus ?? 0),
@@ -193,11 +189,13 @@ export default function StaffDashboard() {
           <AdminPageDescription>{t("staffDash.welcomeSubtitle")}</AdminPageDescription>
         </div>
 
+        {statsError && <DashboardQueryError error={statsError} retry={retryStats} />}
+        {personal.isError && <DashboardQueryError error={personal.error} retry={personal.refetch} />}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           {[
-            { label: t("staffDash.totalLeads"), value: stats?.totalLeads || 0, icon: Users, color: "text-blue-500", bg: "bg-blue-500/10", href: "/staff/leads" },
-            { label: t("staffDash.activeApplications"), value: stats?.activeApplications || 0, icon: FileText, color: "text-purple-500", bg: "bg-purple-500/10", href: "/staff/applications" },
-            { label: t("staffDash.studentsEnrolled"), value: (stats as any)?.enrolledStudents || 0, icon: GraduationCap, color: "text-green-500", bg: "bg-green-500/10", href: "/staff/students" },
+            { label: t("staffDash.totalLeads"), value: stats?.totalLeads ?? "—", icon: Users, color: "text-blue-500", bg: "bg-blue-500/10", href: "/staff/leads" },
+            { label: t("staffDash.activeApplications"), value: stats?.activeApplications ?? "—", icon: FileText, color: "text-purple-500", bg: "bg-purple-500/10", href: "/staff/applications" },
+            { label: t("staffDash.studentsEnrolled"), value: stats?.enrolledStudents ?? "—", icon: GraduationCap, color: "text-green-500", bg: "bg-green-500/10", href: "/staff/students" },
             { label: t("staffDash.revenueMonth"), value: personalRevenue, icon: DollarSign, color: "text-emerald-500", bg: "bg-emerald-500/10", isMoney: true, href: "/staff/finance" },
           ].map((stat: any, i) => (
             <Link key={i} href={stat.href}>
@@ -206,13 +204,15 @@ export default function StaffDashboard() {
                   <div>
                     <p className="text-sm font-medium text-muted-foreground mb-1">{stat.label}</p>
                     {stat.isMoney ? (
-                      <div className="space-y-0.5">
+                      <div className="space-y-0.5" data-testid="personal-revenue">
                         {(() => {
-                          if (stat.value === null) return <h3 className="text-2xl font-display font-bold text-foreground leading-tight">{revenueLoading ? "…" : "—"}</h3>;
+                          if (stat.value === null) return <h3 className="text-2xl font-display font-bold text-foreground leading-tight">{personal.isLoading ? "…" : "—"}</h3>;
                           const entries = Object.entries(stat.value as Record<string, number>).filter(([, v]) => v !== 0);
-                          if (entries.length === 0) entries.push(["USD", 0]);
+                          if (entries.length === 0) return <h3 className="text-2xl font-display font-bold leading-tight">0</h3>;
                           return entries.map(([cur, v]) => (
-                            <h3 key={cur} className="text-2xl font-display font-bold text-foreground leading-tight">{formatMoney(v, cur)}</h3>
+                            <h3 key={cur} className="text-2xl font-display font-bold text-foreground leading-tight">
+                              <bdi dir="ltr">{cur} {v.toLocaleString(lang, { maximumFractionDigits: 2 })}</bdi>
+                            </h3>
                           ));
                         })()}
                       </div>

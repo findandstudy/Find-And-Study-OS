@@ -226,6 +226,8 @@ export * from './operationsWorkResponse';
 export * from './operationsWorkResponseMeta';
 export * from './operationsWorkSummary';
 export * from './overviewStats';
+export * from './overviewStatsMonthlyRevenueByCurrency';
+export * from './overviewStatsSeasonRevenueByCurrency';
 export * from './paginationMeta';
 export * from './patchAdapterSpecBody';
 export * from './patchAdapterSpecResponse';

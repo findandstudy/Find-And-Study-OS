@@ -2012,15 +2012,35 @@ export interface UniversityContractWriteBody {
   assignedUserIds?: number[];
 }
 
+/**
+ * Commission confirmed this month, additionally scoped to the selected season if supplied.
+ */
+export type OverviewStatsMonthlyRevenueByCurrency = {[key: string]: number};
+
+/**
+ * All confirmed commission in the requested season. Omitted without a season.
+ */
+export type OverviewStatsSeasonRevenueByCurrency = {[key: string]: number};
+
 export interface OverviewStats {
   totalLeads: number;
   totalStudents: number;
   totalApplications: number;
-  totalAgents: number;
   activeApplications: number;
-  pendingDocuments: number;
-  totalRevenue: number;
-  pendingCommissions: number;
+  enrolledStudents: number;
+  /** Current calendar month in Europe/Istanbul (YYYY-MM). Revenue fields require finance access. */
+  revenueMonth?: string;
+  /**
+     * Legacy single-currency amount. Null for mixed or unclassified currencies.
+     * @nullable
+     */
+  monthlyRevenue?: number | null;
+  /** Commission confirmed this month, additionally scoped to the selected season if supplied. */
+  monthlyRevenueByCurrency?: OverviewStatsMonthlyRevenueByCurrency;
+  monthlyRevenueNeedsReview?: boolean;
+  /** All confirmed commission in the requested season. Omitted without a season. */
+  seasonRevenueByCurrency?: OverviewStatsSeasonRevenueByCurrency;
+  seasonRevenueNeedsReview?: boolean;
 }
 
 export interface InboxAssignedUser {

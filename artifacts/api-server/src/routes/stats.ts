@@ -6,18 +6,18 @@ import {
   applicationsTable,
   agentsTable,
   documentsTable,
-  commissionsTable,
   pipelineStagesTable,
   channelAccountsTable,
   usersTable,
 } from "@workspace/db";
-import { sql, eq, and, isNull, inArray, or, gte, lt, ne, notInArray } from "drizzle-orm";
+import { sql, eq, and, isNull, inArray, or, ne, notInArray } from "drizzle-orm";
 import { requireAuth, requireRole } from "../lib/auth";
 import { STAFF_ROLES, AGENT_ROLES, FINANCE_ROLES } from "../lib/roles";
 import { isAgentRole, isAdminRole } from "../lib/roles";
 import { getAgentVisibleIds, getAgentRecord } from "../lib/agentVisibility";
 import { z } from "zod";
 import { validate, getValidated } from "../middlewares/validate";
+import { readDashboardRevenue } from "../lib/dashboardRevenue";
 import { dashboardGrowthQuery, dashboardGrowthQuerySchema, type DashboardGrowthRow } from "../lib/dashboardGrowthTrends";
 import { getVisibleBranchIds, visibleRecordBranches } from "../lib/branchScope";
 import { getAssignmentVisibility, getEffectivePermissionSet, userHasPermission } from "../lib/permissions";
@@ -74,37 +74,12 @@ async function dashboardRevenue(
     return;
   }
 
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
   const agent = isAgent ? await getAgentRecord(user.id, user.role) : undefined;
   const subAgent = user.role === "sub_agent" || Boolean(agent?.parentAgentId);
-  const revenueRows = await db.select({
-    currency: commissionsTable.currency,
-    university: commissionsTable.universityCommissionAmount,
-    agent: commissionsTable.agentCommissionAmount,
-    subAgent: commissionsTable.subAgentCommissionAmount,
-  }).from(commissionsTable).where(and(
-    inArray(commissionsTable.status, ["confirmed", "collected_partial", "collected_full", "settled"]),
-    season ? eq(commissionsTable.season, season) : and(gte(commissionsTable.confirmedAt, monthStart), lt(commissionsTable.confirmedAt, monthEnd)),
-    isAgent ? inArray(subAgent ? commissionsTable.subAgentId : commissionsTable.agentId, agentIds) : undefined,
-  ));
-
-  const supportedCurrencies = new Set(["USD", "EUR", "GBP", "TRY", "AED"]);
-  const monthlyRevenueByCurrency: Record<string, number> = {};
-  const amount = (value: string | number | null) => Number.parseFloat(String(value ?? 0)) || 0;
-  for (const row of revenueRows) {
-    const code = String(row.currency || "USD").toUpperCase();
-    const currency = supportedCurrencies.has(code) ? code : "USD";
-    const value = isAgent
-      ? subAgent ? amount(row.subAgent) : amount(row.agent) - amount(row.subAgent)
-      : amount(row.university) - amount(row.agent);
-    monthlyRevenueByCurrency[currency] = (monthlyRevenueByCurrency[currency] ?? 0) + value;
-  }
-  return {
-    monthlyRevenue: Object.values(monthlyRevenueByCurrency).reduce((sum, value) => sum + value, 0),
-    monthlyRevenueByCurrency,
-  };
+  return readDashboardRevenue(
+    isAgent ? { kind: subAgent ? "subAgent" : "agent", agentIds } : { kind: "company" },
+    season,
+  );
 }
 
 router.get("/stats/overview", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {

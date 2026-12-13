@@ -9,6 +9,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, use
 import { useLocation } from "wouter";
 import { inboxListFilters } from "@/lib/inboxListFilters";
 import { runInboxBulkBlock } from "@/lib/inboxBulkBlock";
+import { InternalMessageComposer, ThreadLoadError, formatFileSize, useInternalMessages, useMessageDrafts } from "@/components/inbox/InternalMessageComposer";
 import { uploadAndFinalizeObject } from "@/lib/finalizeObjectUpload";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDebouncedValue } from "@/hooks/use-countries";
@@ -4712,71 +4713,55 @@ function ConversationList({
 }
 
 function MessageThread({
-  conversationId, onBack
+  conversationId, drafts, onBack
 }: {
   conversationId: number;
+  drafts: Map<number, string>;
   onBack: () => void;
 }) {
   const { lang: uiLanguage } = useUiLanguage();
   const { user } = useAuth();
   const { toast } = useToast();
   const { t } = useI18n();
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [newMessage, setNewMessage] = useState("");
   const channel = "internal" as const;
-  const [sending, setSending] = useState(false);
-  const [participants, setParticipants] = useState<Array<{ userId: number; firstName: string; lastName: string; avatarUrl: string | null; role: string; lastReadAt?: string | null }>>([]);
+  const thread = useInternalMessages<Message>("staff", user?.id, conversationId);
+  const members = useQuery({
+    queryKey: ["internal-participants", user?.id, conversationId],
+    placeholderData: undefined,
+    enabled: !!user,
+    retry: false,
+    gcTime: 0,
+    refetchOnMount: "always",
+    queryFn: async ({ signal }) => {
+      type Participant = { userId: number; firstName: string; lastName: string; lastReadAt?: string | null };
+      const response = await customFetch<{ data: Participant[] } | Participant[]>(
+        `/api/conversations/${conversationId}/participants`, { signal },
+      );
+      const rows = Array.isArray(response) ? response : response?.data;
+      if (!Array.isArray(rows) || !rows.length) throw new Error("Missing participants");
+      return rows;
+    },
+  });
+  const failed = thread.isError || members.isError;
+  const ready = thread.isSuccess && thread.isFetchedAfterMount && members.isSuccess && members.isFetchedAfterMount;
+  const participants = ready ? members.data : [];
+  const messages = ready ? thread.data.data : [];
   const [readReceiptsEnabled, setReadReceiptsEnabled] = useState(true);
   const [togglingReceipts, setTogglingReceipts] = useState(false);
   const [botEnabled, setBotEnabled] = useState(false);
   const [needsHuman, setNeedsHuman] = useState(false);
   const [togglingBot, setTogglingBot] = useState(false);
   const [summary, setSummary] = useState<ConversationAiSummary | null>(null);
-  const [pendingFile, setPendingFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval>>(undefined);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const wasAtBottomRef = useRef(true);
   const justOpenedRef = useRef(true);
 
-  const fetchMessages = useCallback(async () => {
-    try {
-      const res = await customFetch(`/api/conversations/${conversationId}/messages?limit=100`);
-      setMessages((res as any)?.data || res || []);
-      if (typeof (res as any)?.readReceiptsEnabled === "boolean") {
-        setReadReceiptsEnabled((res as any).readReceiptsEnabled);
-      }
-      if (typeof (res as any)?.botEnabled === "boolean") {
-        setBotEnabled((res as any).botEnabled);
-      }
-      if (typeof (res as any)?.needsHuman === "boolean") {
-        setNeedsHuman((res as any).needsHuman);
-      }
-    } catch {}
-  }, [conversationId]);
-
   useEffect(() => {
-    setLoading(true);
-    justOpenedRef.current = true;
-    wasAtBottomRef.current = true;
-    // Reset the AI summary so a stale summary from the previous conversation
-    // doesn't leak across threads. The internal thread is self-contained and
-    // has no detail endpoint that returns aiSummary, so we seed it on demand
-    // from the summarize response below.
-    setSummary(null);
-    setReadReceiptsEnabled(true);
-    setBotEnabled(false);
-    setNeedsHuman(false);
-    Promise.all([
-      fetchMessages(),
-      customFetch(`/api/conversations/${conversationId}/participants`).then((r: any) => setParticipants(r?.data || r || [])),
-    ]).finally(() => setLoading(false));
-
-    pollRef.current = setInterval(fetchMessages, 5000);
-    return () => { if (pollRef.current) clearInterval(pollRef.current); };
-  }, [conversationId, fetchMessages]);
+    const data = thread.data;
+    if (typeof data?.readReceiptsEnabled === "boolean") setReadReceiptsEnabled(data.readReceiptsEnabled);
+    if (typeof data?.botEnabled === "boolean") setBotEnabled(data.botEnabled);
+    if (typeof data?.needsHuman === "boolean") setNeedsHuman(data.needsHuman);
+  }, [thread.data]);
 
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;
@@ -4825,74 +4810,6 @@ function MessageThread({
 
   const handleSummarize = () => {
     summarizeMutation.mutate({ id: conversationId });
-  };
-
-  const uploadFile = async (file: File): Promise<MessageAttachment | null> => {
-    try {
-      setUploading(true);
-      const urlRes = await customFetch("/api/storage/uploads/request-url", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: file.name, size: file.size, contentType: file.type }),
-      });
-      const { uploadURL, objectPath } = urlRes as any;
-      const uploadResp = await uploadAndFinalizeObject(uploadURL, objectPath, { body: file, headers: { "Content-Type": file.type } });
-      if (!uploadResp.ok) throw new Error(t("messagesPage.fileUploadFailed"));
-      return {
-        fileName: file.name,
-        fileUrl: `/api/storage${objectPath}`,
-        fileType: file.type,
-        fileSize: file.size,
-      };
-    } catch (err: any) {
-      toast({ title: t("messagesPage.uploadFailed"), description: err.message, variant: "destructive" });
-      return null;
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const sendMessage = async () => {
-    if ((!newMessage.trim() && !pendingFile) || sending) return;
-    setSending(true);
-    try {
-      let attachment: MessageAttachment | undefined;
-      if (pendingFile) {
-        const uploaded = await uploadFile(pendingFile);
-        if (!uploaded) { setSending(false); return; }
-        attachment = uploaded;
-      }
-      const metadata = attachment ? { attachment } : undefined;
-      await customFetch(`/api/conversations/${conversationId}/messages`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: newMessage.trim() || "", channel, metadata }),
-      });
-      setNewMessage("");
-      setPendingFile(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-      fetchMessages();
-    } catch (err: any) {
-      toast({ title: t("messagesPage.failedToSend"), description: err.message, variant: "destructive" });
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 25 * 1024 * 1024) {
-      toast({ title: t("messagesPage.fileTooLarge"), description: t("messagesPage.maxFileSize25mb"), variant: "destructive" });
-      return;
-    }
-    setPendingFile(file);
-  };
-
-  const formatFileSize = (bytes: number) => {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
 
   const isImage = (type: string) => type.startsWith("image/");
@@ -4980,7 +4897,7 @@ function MessageThread({
           size="sm"
           variant={botEnabled ? "default" : "outline"}
           onClick={() => toggleInternalBot(!botEnabled)}
-          disabled={togglingBot}
+          disabled={!ready || togglingBot}
           className="h-8 gap-1.5"
           title={botEnabled ? t("messagesPage.aiOnHint") : t("messagesPage.aiOffHint")}
           data-testid="button-toggle-internal-bot"
@@ -4993,7 +4910,7 @@ function MessageThread({
             <button
               type="button"
               onClick={toggleReadReceipts}
-              disabled={togglingReceipts}
+              disabled={!ready || togglingReceipts}
               className="p-1.5 rounded-lg hover:bg-secondary transition-colors text-muted-foreground"
               aria-label={readReceiptsEnabled ? t("messagesPage.readReceiptsOn") : t("messagesPage.readReceiptsOff")}
             >
@@ -5012,7 +4929,7 @@ function MessageThread({
 
       <div className="px-4 pt-3 shrink-0">
         <AiSummaryCard
-          summary={summary}
+          summary={ready ? summary : null}
           hasLink
           hasMessages={messages.length > 0}
           isSummarizing={summarizeMutation.isPending}
@@ -5022,7 +4939,12 @@ function MessageThread({
       </div>
 
       <div ref={scrollRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
-        {loading ? (
+        {failed ? (
+          <ThreadLoadError retry={() => {
+            void members.refetch();
+            void thread.refetch();
+          }} />
+        ) : !ready ? (
           <div className="flex justify-center py-12">
             <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
           </div>
@@ -5126,45 +5048,9 @@ function MessageThread({
         )}
       </div>
 
-      <div className="p-4 border-t border-border/50 shrink-0">
-        {pendingFile && (
-          <div className="flex items-center gap-2 mb-2 p-2 rounded-lg bg-secondary/50 text-sm">
-            <Paperclip className="w-4 h-4 text-muted-foreground shrink-0" />
-            <span className="truncate flex-1">{pendingFile.name}</span>
-            <span className="text-xs text-muted-foreground shrink-0">{formatFileSize(pendingFile.size)}</span>
-            <button onClick={() => { setPendingFile(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="text-muted-foreground hover:text-foreground">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-        <div className="flex gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            className="hidden"
-            onChange={handleFileSelect}
-            accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip,.rar"
-          />
-          <Button
-            variant="ghost"
-            size="icon"
-            className="shrink-0 rounded-xl"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={sending || uploading}
-          >
-            <Paperclip className="w-4 h-4" />
-          </Button>
-          <Input
-            value={newMessage}
-            onChange={e => setNewMessage(e.target.value)}
-            placeholder={t("messagesPage.typeMessage")}
-            className="flex-1 rounded-xl"
-            onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
-          />
-          <Button onClick={sendMessage} disabled={sending || uploading || (!newMessage.trim() && !pendingFile)} className="rounded-xl gap-1.5">
-            {(sending || uploading) ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {translateUi(uiLanguage, "Send")} </Button>
-        </div>
-      </div>
+      {user && ready && (
+        <InternalMessageComposer portal="staff" userId={user.id} conversationId={conversationId} drafts={drafts} />
+      )}
     </div>
     </>
   );
@@ -6491,6 +6377,7 @@ export default function MessagesPage() {
   const [creating, setCreating] = useState(false);
   const { toast } = useToast();
   const { user } = useAuth(true);
+  const internalDrafts = useMessageDrafts(user?.id);
   const canBroadcast = BROADCAST_ROLES.includes(user?.role || "");
   const [internalSort, setInternalSort] = useState<"desc" | "asc">(() => {
     try { return localStorage.getItem("internal_sort_order") === "asc" ? "asc" : "desc"; } catch { return "desc"; }
@@ -6749,7 +6636,8 @@ export default function MessagesPage() {
                   ) : (
                     <>
                       <MessageConvTracker convId={selectedConv} />
-                      <MessageThread conversationId={selectedConv} onBack={() => setSelectedConv(null)} />
+                      <MessageThread key={`${user?.id}:${selectedConv}`} conversationId={selectedConv}
+                        drafts={internalDrafts} onBack={() => setSelectedConv(null)} />
                     </>
                   )}
                 </div>

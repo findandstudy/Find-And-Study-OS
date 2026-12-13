@@ -2485,11 +2485,14 @@ export const GetOverviewStatsResponse = zod.object({
   "totalLeads": zod.number().int(),
   "totalStudents": zod.number().int(),
   "totalApplications": zod.number().int(),
-  "totalAgents": zod.number().int(),
   "activeApplications": zod.number().int(),
-  "pendingDocuments": zod.number().int(),
-  "totalRevenue": zod.number(),
-  "pendingCommissions": zod.number()
+  "enrolledStudents": zod.number().int(),
+  "revenueMonth": zod.string().optional().describe('Current calendar month in Europe\/Istanbul (YYYY-MM). Revenue fields require finance access.'),
+  "monthlyRevenue": zod.number().nullish().describe('Legacy single-currency amount. Null for mixed or unclassified currencies.'),
+  "monthlyRevenueByCurrency": zod.record(zod.string(), zod.number()).optional().describe('Commission confirmed this month, additionally scoped to the selected season if supplied.'),
+  "monthlyRevenueNeedsReview": zod.boolean().optional(),
+  "seasonRevenueByCurrency": zod.record(zod.string(), zod.number()).optional().describe('All confirmed commission in the requested season. Omitted without a season.'),
+  "seasonRevenueNeedsReview": zod.boolean().optional()
 })
 
 

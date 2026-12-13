@@ -13,6 +13,8 @@ assert.deepEqual((await pool.query("SELECT current_database() AS db, current_use
   db: "fasos_apply_local", role: "fas_migrator", port: 5433,
 });
 const { default: app } = await import("../src/app");
+const { readDashboardRevenue } = await import("../src/lib/dashboardRevenue");
+const { GetOverviewStatsResponse } = await import("@workspace/api-zod");
 const { createSession } = await import("../src/lib/replitAuth");
 const { feedBus } = await import("../src/lib/feedBus");
 const server = app.listen(0, "127.0.0.1");
@@ -62,8 +64,13 @@ try {
   const otherStaff = await actor("staff", foreignBranch.id);
   const admin = await actor("super_admin", null);
   const revoked = await actor("admin", localBranch.id, { "finance.view": false, "finance.commissions_view": false });
+  const parent = await actor("agent", null);
+  const child = await actor("sub_agent", null);
   const [sourceAgency] = await db.insert(agentsTable).values({
-    firstName: "Test", lastName: "Agency", country: "Turkey", status: "active",
+    userId: parent.id, firstName: "Test", lastName: "Agency", country: "Turkey", status: "active",
+  }).returning({ id: agentsTable.id });
+  const [childAgency] = await db.insert(agentsTable).values({
+    userId: child.id, parentAgentId: sourceAgency.id, firstName: "Test", lastName: "Child", country: "Turkey", status: "active",
   }).returning({ id: agentsTable.id });
 
   const lead = { firstName: "Dashboard", lastName: tag, season, branchId: localBranch.id, createdAt: inSeason };
@@ -88,7 +95,7 @@ try {
     { ...application, season: previousYear },
   ]);
   await db.insert(commissionsTable).values({
-    season, status: "confirmed", currency: "USD", universityCommissionAmount: "7432", agentCommissionAmount: "432",
+    season, status: "confirmed", currency: "USD", universityCommissionAmount: "7432", agentCommissionAmount: "432", confirmedAt: new Date(),
   });
 
   const overview = (cookie: string) => get(`/api/stats/overview?season=${season}`, cookie);
@@ -96,10 +103,74 @@ try {
   const staffOverview = await overview(staff.cookie);
   const managerOverview = await overview(manager.cookie);
   for (const result of [staffOverview, managerOverview, await overview(revoked.cookie)]) {
-    assert.equal(Object.hasOwn(result, "monthlyRevenue"), false);
-    assert.equal(Object.hasOwn(result, "monthlyRevenueByCurrency"), false);
+    GetOverviewStatsResponse.strict().parse(result);
+    assert.equal(Object.keys(result).some(key => /revenue/i.test(key)), false);
   }
-  assert.deepEqual((await overview(admin.cookie)).monthlyRevenueByCurrency, { USD: 7000 });
+  const authorized = GetOverviewStatsResponse.strict().parse(await overview(admin.cookie));
+  assert.deepEqual(authorized.monthlyRevenueByCurrency, { USD: 7000 });
+  assert.equal(authorized.monthlyRevenue, 7000);
+  await db.insert(commissionsTable).values([
+    { season, status: "confirmed", currency: "CAD", universityCommissionAmount: "15", confirmedAt: new Date() },
+    { season, status: "confirmed", currency: "EUR", universityCommissionAmount: "80", confirmedAt: priorYear },
+  ]);
+  const mixed = GetOverviewStatsResponse.strict().parse(await overview(admin.cookie));
+  assert.deepEqual(mixed.monthlyRevenueByCurrency, { USD: 7000, CAD: 15 });
+  assert.deepEqual(mixed.seasonRevenueByCurrency, { USD: 7000, CAD: 15, EUR: 80 });
+  assert.equal(mixed.monthlyRevenue, null);
+  const monthlyOnly = GetOverviewStatsResponse.strict().parse(await get("/api/stats/overview", admin.cookie));
+  assert.deepEqual(monthlyOnly.monthlyRevenueByCurrency, mixed.monthlyRevenueByCurrency);
+  assert.equal("seasonRevenueByCurrency" in monthlyOnly, false);
+  assert.equal("seasonRevenueNeedsReview" in monthlyOnly, false);
+  assert.deepEqual((await overview(parent.cookie)).monthlyRevenueByCurrency, {});
+
+  const fixture = { season: previousYear, status: "confirmed", confirmedAt: new Date("2026-12-05T12:00Z") };
+  const asOf = new Date("2026-12-13T12:00Z");
+  const read = () => readDashboardRevenue({ kind: "company" }, previousYear, asOf);
+  await db.insert(commissionsTable).values([
+    { ...fixture, currency: "USD", universityCommissionAmount: "100", confirmedAt: new Date("2026-01-05T12:00Z") },
+    { ...fixture, currency: "EUR", universityCommissionAmount: "80", confirmedAt: new Date("2026-11-30T21:00Z") },
+    { ...fixture, currency: " cad ", universityCommissionAmount: "14.90" },
+    { ...fixture, currency: "CAD", universityCommissionAmount: "0.10" },
+    { ...fixture, currency: "TRY", universityCommissionAmount: "50", confirmedAt: new Date("2026-12-31T21:00Z") },
+    { ...fixture, currency: "USD", universityCommissionAmount: "999", status: "potential" },
+  ]);
+  const december = await read();
+  assert.equal(december.revenueMonth, "2026-12");
+  assert.deepEqual(december.monthlyRevenueByCurrency, { EUR: 80, CAD: 15 });
+  assert.deepEqual(december.seasonRevenueByCurrency, { USD: 100, EUR: 80, CAD: 15, TRY: 50 });
+  assert.equal(december.monthlyRevenue, null);
+  await db.insert(commissionsTable).values({
+    ...fixture, currency: "EUR", universityCommissionAmount: "50", agentCommissionAmount: "20",
+    agentId: sourceAgency.id, subAgentId: childAgency.id, subAgentCommissionAmount: "5",
+    staffCommissionCurrency: "GBP", staffCommissionAmount: "3.25",
+  });
+  assert.deepEqual((await read()).monthlyRevenueByCurrency, { EUR: 105, CAD: 15, GBP: -3.25 });
+  const agency = await readDashboardRevenue({ kind: "agent", agentIds: [sourceAgency.id] }, previousYear, asOf);
+  assert.deepEqual(agency.monthlyRevenueByCurrency, { EUR: 15 });
+  const agentOverview = (cookie: string) => get(`/api/stats/overview?season=${previousYear}`, cookie);
+  assert.deepEqual((await agentOverview(parent.cookie)).seasonRevenueByCurrency, { EUR: 15 });
+  assert.deepEqual((await agentOverview(child.cookie)).seasonRevenueByCurrency, { EUR: 5 });
+  const january = await readDashboardRevenue({ kind: "company" }, previousYear, new Date("2026-12-31T21:00Z"));
+  assert.equal(january.revenueMonth, "2027-01");
+  assert.deepEqual(january.monthlyRevenueByCurrency, { TRY: 50 });
+  assert.deepEqual((await readDashboardRevenue({ kind: "agent", agentIds: [] }, previousYear, asOf)).monthlyRevenueByCurrency, {});
+  await db.insert(commissionsTable).values({ ...fixture, currency: " ", universityCommissionAmount: "500" });
+  const invalid = await read();
+  assert.equal(invalid.monthlyRevenueNeedsReview, true);
+  assert.equal(invalid.seasonRevenueNeedsReview, true);
+  assert.equal(invalid.monthlyRevenue, null);
+  assert.equal(invalid.monthlyRevenueByCurrency.USD, undefined);
+  const nextJanuary = await readDashboardRevenue({ kind: "company" }, previousYear, new Date("2027-01-05T00:00Z"));
+  assert.equal(nextJanuary.monthlyRevenueNeedsReview, false);
+  assert.equal(nextJanuary.seasonRevenueNeedsReview, true);
+  assert.equal(nextJanuary.monthlyRevenue, 50);
+  await db.insert(commissionsTable).values({
+    ...fixture, confirmedAt: new Date("2027-01-06T00:00Z"), currency: "NZD", universityCommissionAmount: "NaN",
+  });
+  const badAmount = await readDashboardRevenue({ kind: "company" }, previousYear, new Date("2027-01-07T00:00Z"));
+  assert.equal(badAmount.monthlyRevenueNeedsReview, true);
+  assert.equal(badAmount.monthlyRevenue, null);
+  assert.equal(badAmount.monthlyRevenueByCurrency.NZD, undefined);
 
   for (const [viewer, expected] of [[staff, [2, 2, 1]], [manager, [4, 2, 1]]] as const) {
     const [leads, applications, students] = await Promise.all([

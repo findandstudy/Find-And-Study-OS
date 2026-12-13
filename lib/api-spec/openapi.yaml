@@ -7504,25 +7504,36 @@ components:
           type: integer
         totalApplications:
           type: integer
-        totalAgents:
-          type: integer
         activeApplications:
           type: integer
-        pendingDocuments:
+        enrolledStudents:
           type: integer
-        totalRevenue:
-          type: number
-        pendingCommissions:
-          type: number
+        revenueMonth:
+          type: string
+          description: Current calendar month in Europe/Istanbul (YYYY-MM). Revenue fields require finance access.
+        monthlyRevenue:
+          type: [number, "null"]
+          description: Legacy single-currency amount. Null for mixed or unclassified currencies.
+        monthlyRevenueByCurrency:
+          type: object
+          description: Commission confirmed this month, additionally scoped to the selected season if supplied.
+          additionalProperties:
+            type: number
+        monthlyRevenueNeedsReview:
+          type: boolean
+        seasonRevenueByCurrency:
+          type: object
+          description: All confirmed commission in the requested season. Omitted without a season.
+          additionalProperties:
+            type: number
+        seasonRevenueNeedsReview:
+          type: boolean
       required:
         - totalLeads
         - totalStudents
         - totalApplications
-        - totalAgents
         - activeApplications
-        - pendingDocuments
-        - totalRevenue
-        - pendingCommissions
+        - enrolledStudents
 
     InboxAssignedUser:
       type: object
