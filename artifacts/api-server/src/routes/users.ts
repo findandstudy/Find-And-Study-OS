@@ -1,6 +1,7 @@
+import { handleWriteAuthorityError, lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter, type Request } from "express";
-import { db, usersTable, rolesTable, studentsTable, softDelete, agentsTable, branchesTable, auditLogsTable } from "@workspace/db";
+import { db, usersTable, rolesTable, studentsTable, getAllPermissions, apiTokensTable, agentsTable, branchesTable, auditLogsTable } from "@workspace/db";
 import { eq, ilike, or, sql, and, isNull, desc, inArray, notInArray } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { requireAuth, requireRole, requirePermission, logAudit } from "../lib/auth";
@@ -44,6 +45,80 @@ const createUserBodySchema = z.object({
 const branchIdBodySchema = z.number().int().positive().nullable();
 
 const router: IRouter = Router();
+router.use("/users", (_req, res, next) => { res.set("Cache-Control", "private, no-store"); next(); });
+
+// Only profile fields are returned. Authentication material is never part of the user API.
+function userProfile(u: typeof usersTable.$inferSelect) {
+  return {
+    id: u.id, email: u.email, firstName: u.firstName, lastName: u.lastName, role: u.role,
+    avatarUrl: u.avatarUrl, phone: u.phone, phoneE164: u.phoneE164, language: u.language,
+    isActive: u.isActive, activationPending: u.activationPending, emailVerified: u.emailVerified,
+    notificationPreferences: u.notificationPreferences, startDate: u.startDate, homeAddress: u.homeAddress,
+    passportNumber: u.passportNumber, contractUrl: u.contractUrl, passportUrl: u.passportUrl,
+    emergencyContactName: u.emergencyContactName, emergencyContactPhone: u.emergencyContactPhone,
+    locationCountry: u.locationCountry, locationCity: u.locationCity, timezone: u.timezone,
+    createdFromSource: u.createdFromSource, managingAgentId: u.managingAgentId, academyAccess: u.academyAccess,
+    agentStaffPermissions: u.agentStaffPermissions, permissionOverrides: u.permissionOverrides,
+    branchId: u.branchId, createdAt: u.createdAt, updatedAt: u.updatedAt,
+  };
+}
+
+type UserTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+const builtinRoles = ["super_admin", "admin", "manager", "staff", "consultant", "editor", "accountant", "student", "agent", "sub_agent", "pending"];
+
+async function lockAssignment(tx: UserTx, role: string, branchId: number | null) {
+  if (!builtinRoles.includes(role)) {
+    const [record] = await tx.select({ id: rolesTable.id }).from(rolesTable)
+      .where(eq(rolesTable.name, role)).for("share");
+    if (!record) throw new WriteAuthorityChanged();
+  }
+  if (branchId != null) {
+    const [branch] = await tx.select({ id: branchesTable.id }).from(branchesTable)
+      .where(and(eq(branchesTable.id, branchId), isNull(branchesTable.archivedAt))).for("share");
+    if (!branch) throw new WriteAuthorityChanged();
+  }
+}
+
+// Authority, target and managed branch must still match when the row is locked.
+// Lock the target first so simultaneous self-edits do not upgrade two share locks.
+async function lockUserChange(
+  tx: UserTx, req: Request, expected: LegacyUserScopeTarget,
+  required: readonly string[], action: LegacyUserManagementAction | "impersonate" | "self_password",
+) {
+  const [target] = await tx.select().from(usersTable).where(eq(usersTable.id, expected.id)).for("update");
+  if (!target || target.deletedAt || target.role !== expected.role || target.branchId !== expected.branchId)
+    throw new WriteAuthorityChanged();
+  await lockWriteActor(tx, req, required);
+  const actor = req.user!;
+  if (action === "self_password") {
+    if (actor.id !== target.id) throw new WriteAuthorityChanged();
+    return target;
+  }
+
+  const branchIds = new Set<number>();
+  if (target.branchId != null) branchIds.add(target.branchId);
+  if (target.role === "student" && actor.role !== "super_admin" && actor.id !== target.id) {
+    const rows = await tx.select({ branch: studentsTable.branchId }).from(studentsTable)
+      .where(and(eq(studentsTable.userId, target.id), isNull(studentsTable.deletedAt))).for("share");
+    for (const row of rows) {
+      if (row.branch == null) throw new WriteAuthorityChanged();
+      branchIds.add(row.branch);
+    }
+  }
+  const subject = { id: target.id, role: target.role, branchIds: [...branchIds], isDeleted: false, isActive: target.isActive };
+  const principal = { id: actor.id, role: actor.role, visibleBranchIds: actor.role === "super_admin" ? null : actor.branchId ? [actor.branchId] : [] };
+  const allowed = action === "impersonate"
+    ? evaluateLegacyUserImpersonation(principal, subject).allowed
+    : evaluateLegacyUserManagement(principal, subject, action).allowed;
+  if (!allowed) throw new WriteAuthorityChanged();
+  return target;
+}
+
+async function revokeAccountAccess(tx: UserTx, id: number) {
+  await deleteSessionsForUser(id, undefined, tx);
+  await tx.update(apiTokensTable).set({ revokedAt: new Date() })
+    .where(and(eq(apiTokensTable.userId, id), isNull(apiTokensTable.revokedAt)));
+}
 const userFileObjectStorage = new ObjectStorageService();
 
 type UserUploadField = "avatarUrl" | "contractUrl" | "passportUrl";
@@ -203,7 +278,7 @@ router.get("/users", requireAuth, requireRole(...STAFF_ROLES), async (req, res):
   // directory — id, name, role, active flag, avatar — so they can see WHO a
   // lead/student/application is assigned to. Contact details (email, phone) and
   // permission settings remain restricted to managers/admins.
-  const isManager = MANAGER_ROLES.includes(req.user!.role);
+  const isManager = MANAGER_ROLES.includes(req.user!.role) && await userHasPermission(req.user!, "users.view");
   const data = isManager
     ? await db
         .select({
@@ -236,7 +311,6 @@ router.get("/users", requireAuth, requireRole(...STAFF_ROLES), async (req, res):
     : await db
         .select({
           id: usersTable.id,
-          email: usersTable.email,
           firstName: usersTable.firstName,
           lastName: usersTable.lastName,
           role: usersTable.role,
@@ -256,9 +330,8 @@ router.post("/users", requireAuth, requirePermission("users.create"), validate({
   const { email: normalizedEmail, firstName, lastName, role, phone, language, password, avatarUrl, branchId } =
     getValidated<{ body: typeof createUserBodySchema }>(req).body;
 
-  const BUILTIN_ROLES = ["super_admin", "admin", "manager", "staff", "consultant", "editor", "accountant", "student", "agent", "sub_agent", "pending"];
   const dbRoles = await db.select({ name: rolesTable.name }).from(rolesTable);
-  const validRoles = [...new Set([...BUILTIN_ROLES, ...dbRoles.map(r => r.name)])];
+  const validRoles = [...new Set([...builtinRoles, ...dbRoles.map(r => r.name)])];
   if (!validRoles.includes(role)) {
     res.status(400).json({ error: "Invalid role" });
     return;
@@ -329,6 +402,8 @@ router.post("/users", requireAuth, requirePermission("users.create"), validate({
   let user: typeof usersTable.$inferSelect;
   try {
     user = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["users.create"]);
+      await lockAssignment(tx, role, branchId ?? null);
       if (preparedAvatar && !await consumeFinalizedUploadGrantInDrizzle(tx, {
         objectPath: preparedAvatar.objectPath,
         uploadedBy: req.user!.id,
@@ -363,11 +438,10 @@ router.post("/users", requireAuth, requirePermission("users.create"), validate({
     }
     throw error;
   }
-  const { passwordHash: _ph, replitId: _ri, ...safeNewUser } = user as any;
-  res.status(201).json(safeNewUser);
+  res.status(201).json(userProfile(user));
 });
 
-router.get("/users/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.get("/users/:id", requireAuth, requireRole(...MANAGER_ROLES), requirePermission("users.view"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, id));
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
@@ -377,8 +451,7 @@ router.get("/users/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req,
     res.status(403).json({ code: "USER_SCOPE_FORBIDDEN", error: "User is outside your management scope." });
     return;
   }
-  const { replitId: _r, passwordHash: _p, ...safeUser } = user as any;
-  res.json(safeUser);
+  res.json(userProfile(user));
 });
 
 router.patch("/users/:id", requireAuth, async (req, res): Promise<void> => {
@@ -449,9 +522,8 @@ router.patch("/users/:id", requireAuth, async (req, res): Promise<void> => {
   }
 
   if (updates.role !== undefined) {
-    const BUILTIN = ["super_admin", "admin", "manager", "staff", "consultant", "editor", "accountant", "student", "agent", "sub_agent", "pending"];
     const dbR = await db.select({ name: rolesTable.name }).from(rolesTable);
-    const valid = [...new Set([...BUILTIN, ...dbR.map(r => r.name)])];
+    const valid = [...new Set([...builtinRoles, ...dbR.map(r => r.name)])];
     if (!valid.includes(updates.role as string)) {
       res.status(400).json({ error: "Invalid role" });
       return;
@@ -487,6 +559,11 @@ router.patch("/users/:id", requireAuth, async (req, res): Promise<void> => {
     updates.branchId = parsedBranchId.data;
   }
 
+  if (isSelf && (updates.permissionOverrides !== undefined || updates.isActive !== undefined ||
+      (updates.branchId !== undefined && updates.branchId !== targetCheck.branchId))) {
+    res.status(403).json({ error: "You cannot change your own access" });
+    return;
+  }
   const branchAssignmentChanged = updates.role !== undefined || updates.branchId !== undefined;
   if (branchAssignmentChanged) {
     const finalRole = (updates.role as string | undefined) ?? targetCheck.role;
@@ -520,7 +597,11 @@ router.patch("/users/:id", requireAuth, async (req, res): Promise<void> => {
     } else {
       const cleaned: Record<string, boolean> = {};
       for (const [k, v] of Object.entries(po as Record<string, unknown>)) {
-        if (typeof v === "boolean") cleaned[k] = v;
+        if (typeof v !== "boolean" || !getAllPermissions().includes(k)) {
+          res.status(400).json({ error: "Unknown permission or invalid grant" });
+          return;
+        }
+        cleaned[k] = v;
       }
       updates.permissionOverrides = cleaned;
     }
@@ -581,6 +662,14 @@ router.patch("/users/:id", requireAuth, async (req, res): Promise<void> => {
   let syncedAgentId: number | null = null;
   try {
     await db.transaction(async (tx) => {
+      const current = await lockUserChange(tx, req, targetCheck, isAdmin ? ["users.edit"] : [], "update");
+      if (branchAssignmentChanged) await lockAssignment(tx, (updates.role as string | undefined) ?? current.role,
+        updates.branchId === undefined ? current.branchId : updates.branchId as number | null);
+      if (updates.email !== undefined && updates.email !== current.email) {
+        updates.passwordResetToken = null;
+        updates.passwordResetExpires = null;
+        updates.emailVerificationToken = null;
+      }
       for (const file of preparedFiles) {
         if (!await consumeFinalizedUploadGrantInDrizzle(tx, {
           objectPath: file.objectPath,
@@ -592,6 +681,9 @@ router.patch("/users/:id", requireAuth, async (req, res): Promise<void> => {
       const [u] = await tx.update(usersTable).set(updates).where(eq(usersTable.id, id)).returning();
       if (!u) return;
       user = u;
+      if (!u.isActive || current.role !== u.role || current.branchId !== u.branchId) {
+        await revokeAccountAccess(tx, id);
+      }
       if (updates.phone !== undefined && AGENT_ROLES.includes(u.role as any)) {
         const phoneE164 = toE164(u.phone ?? null);
         const [agentRow] = await tx.update(agentsTable)
@@ -650,8 +742,7 @@ router.patch("/users/:id", requireAuth, async (req, res): Promise<void> => {
       console.error("[users/patch] phone notification failed:", err);
     }
   }
-  const { passwordHash: _ph2, replitId: _ri2, ...safePatchUser } = user as any;
-  res.json(safePatchUser);
+  res.json(userProfile(user));
 });
 
 router.delete("/users/:id", requireAuth, requirePermission("users.delete"), async (req, res): Promise<void> => {
@@ -690,7 +781,11 @@ router.delete("/users/:id", requireAuth, requirePermission("users.delete"), asyn
     ? `${id}__deleted_${existing.email}`.slice(0, 255)
     : null;
   await db.transaction(async (tx) => {
+    const target = await lockUserChange(tx, req, existing, ["users.delete"], "delete");
+    if (target.email !== existing.email) throw new WriteAuthorityChanged();
+    await revokeAccountAccess(tx, id);
     await tx.update(usersTable).set({
+    passwordResetToken: null, passwordResetExpires: null, emailVerificationToken: null,
     deletedAt: sql`now()`,
     deletedBy: req.user!.id,
     isActive: false,
@@ -711,6 +806,11 @@ router.post("/users/:id/purge", requireAuth, requireRole("super_admin"), async (
     return;
   }
   const result = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["users.delete"]);
+    const [retired] = await tx.select({ deletedAt: usersTable.deletedAt, active: usersTable.isActive })
+      .from(usersTable).where(eq(usersTable.id, id)).for("update");
+    if (!retired?.deletedAt || retired.active !== false) throw new WriteAuthorityChanged();
+    await revokeAccountAccess(tx, id);
     const result = await tx.delete(usersTable).where(eq(usersTable.id, id));
     await writeAuditInTransaction(tx, req.user!.id, "purge_user", "user", id, { hard: true }, req.ip);
     return result;
@@ -745,6 +845,7 @@ router.post("/users/:id/set-password", requireAuth, requirePermission("users.edi
   }
   const hash = await bcrypt.hash(pwd.value, 10);
   await db.transaction(async tx => {
+    await lockUserChange(tx, req, user, ["users.edit"], "set_password");
     const changed=await tx.update(usersTable).set({passwordHash:hash,passwordResetToken:null,passwordResetExpires:null})
       .where(and(eq(usersTable.id,id),user.passwordHash===null?isNull(usersTable.passwordHash):eq(usersTable.passwordHash,user.passwordHash))).returning({id:usersTable.id});
     if (!changed.length) throw Object.assign(new Error("Password state changed"),{status:409});
@@ -757,8 +858,7 @@ router.post("/users/:id/set-password", requireAuth, requirePermission("users.edi
 router.get("/users/me/profile", requireAuth, async (req, res): Promise<void> => {
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, req.user!.id));
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
-  const { passwordHash: _ph, replitId: _rid, ...safe } = user as Record<string, unknown>;
-  res.json(safe);
+  res.json(userProfile(user));
 });
 
 router.post("/users/me/change-password", requireAuth, async (req, res): Promise<void> => {
@@ -784,6 +884,7 @@ router.post("/users/me/change-password", requireAuth, async (req, res): Promise<
   }
   const hash = await bcrypt.hash(pwd.value, 10);
   await db.transaction(async tx => {
+    await lockUserChange(tx, req, user, [], "self_password");
     const changed=await tx.update(usersTable).set({passwordHash:hash,passwordResetToken:null,passwordResetExpires:null})
       .where(and(eq(usersTable.id,req.user!.id),user.passwordHash===null?isNull(usersTable.passwordHash):eq(usersTable.passwordHash,user.passwordHash))).returning({id:usersTable.id});
     if (!changed.length) throw Object.assign(new Error("Password state changed"),{status:409});
@@ -858,13 +959,16 @@ router.post("/users/:id/impersonate", requireAuth, requirePermission("users.edit
     issued_at: currentSession.issued_at,
   };
 
-  const sid = await createSession(sessionData);
+  const sid = await db.transaction(async tx => {
+    const current = await lockUserChange(tx, req, targetUser, ["users.edit"], "impersonate");
+    if (current.updatedAt.getTime() !== targetUser.updatedAt.getTime()) throw new WriteAuthorityChanged();
+    const childSid = await createSession(sessionData, undefined, tx);
+    await writeAuditInTransaction(tx, req.user!.id, "auth.impersonate.start", "user", id, {
+      targetRole: targetUser.role, targetBranchIds, policyReason: decision.reason,
+    }, req.ip);
+    return childSid;
+  });
   res.cookie(SESSION_COOKIE, sid, getSessionCookieOptions(req, SESSION_TTL));
-  await logAudit(req.user!.id, "auth.impersonate.start", "user", id, {
-    targetRole: targetUser.role,
-    targetBranchIds,
-    policyReason: decision.reason,
-  }, req.ip);
   let redirectTo = "/staff";
   if (ADMIN_ROLES.includes(targetUser.role as any)) redirectTo = "/admin";
   else if (targetUser.role === "student") redirectTo = "/student";
@@ -873,4 +977,5 @@ router.post("/users/:id/impersonate", requireAuth, requirePermission("users.edit
   res.json({ success: true, redirectTo, role: targetUser.role });
 });
 
+router.use(handleWriteAuthorityError);
 export default router;

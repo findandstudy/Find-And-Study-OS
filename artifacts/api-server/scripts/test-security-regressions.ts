@@ -407,10 +407,12 @@ test("user and role routes enforce permission and hierarchy boundaries", () => {
   assert.doesNotMatch(authSource, /\.\.\.fromDb, \.\.\.fromDefault/);
   assert.match(permissionsSource, /ALL_PERMISSION_ROLES = new Set\(\["super_admin"\]\)/);
   assert.match(authMiddlewareSource, /ADMINISH_ROLES = new Set\(\["super_admin"\]\)/);
-  assert.match(authMiddlewareSource, /new Set\(\[\.\.\.effective, \.\.\.own\]\)/);
+  assert.match(authMiddlewareSource, /const switches = applyPermissionOverrides\(own, dbUser\.permissionOverrides/);
+  assert.match(authMiddlewareSource, /new Set\(\[\.\.\.effective, \.\.\.own\.filter\(p => switches\.has\(p\)\)\]\)/);
+  assert.doesNotMatch(authMiddlewareSource, /new Set\(\[\.\.\.effective, \.\.\.own\]\)/);
   assert.match(authMiddlewareSource, /isAuthoritativeImpersonationParent/);
   assert.match(authMiddlewareSource, /issuedAt: session\.issued_at/);
-  assert.match(authMiddlewareSource, /isActive: parentAuthRow\.dbUser\.isActive !== false/);
+  assert.match(authMiddlewareSource, /isActive: parentAuthRow\.dbUser\.isActive === true/);
   assert.doesNotMatch(authHookSource, /role === "super_admin" \|\| role === "admin"/);
   assert.doesNotMatch(protectedRouteSource, /effectiveUser\.role !== "super_admin" && effectiveUser\.role !== "admin"/);
   assert.doesNotMatch(agentsRouteSource, /user\.role === "super_admin" \|\| user\.role === "admin"/);
@@ -603,7 +605,8 @@ test("email verification links are random, hashed, expiring, and one-time", () =
   assert.match(emailVerificationSource, /createHash\("sha256"\)/);
   assert.match(emailVerificationSource, /EMAIL_VERIFICATION_LINK_TTL_MS = 24 \* 60 \* 60 \* 1000/);
   assert.match(emailVerificationSource, /eq\(emailVerificationCodesTable\.used, false\)/);
-  assert.match(emailVerificationSource, /gt\(emailVerificationCodesTable\.expiresAt, new Date\(\)\)/);
+  assert.equal(emailVerificationSource.match(/gt\(emailVerificationCodesTable\.expiresAt, sql`clock_timestamp\(\)`\)/g)?.length, 2);
+  assert.match(emailVerificationSource, /pg_advisory_xact_lock\(hashtextextended/);
   assert.match(emailVerificationSource, /\.set\(\{ used: true \}\)/);
 });
 

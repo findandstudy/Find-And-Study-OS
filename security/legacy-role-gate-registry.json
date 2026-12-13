@@ -11,7 +11,7 @@
     "routeRegistrations": 1128,
     "requireAuth": 857,
     "requireRole": 550,
-    "requirePermission": 124,
+    "requirePermission": 125,
     "requireScope": 0,
     "directRoleChecks": 46,
     "authOnlyRouteCandidates": 144,
@@ -1034,9 +1034,9 @@
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 2,
-      "enforcement": "legacy_quarantine",
+      "enforcement": "public_reviewed",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Two anonymous GET routes for public program and university details. Policy-filtered, bounded related items and explicit public fields. test-program-eligibility-postgres.ts verifies 200, 404 for hidden IDs, invalid identity and private field exclusions. test-public-catalog-route-contract.ts covers bounded projections."
     },
     {
       "path": "artifacts/api-server/src/routes/public-web.ts",
@@ -1259,9 +1259,9 @@
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 1,
-      "enforcement": "legacy_quarantine",
+      "enforcement": "public_reviewed",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Single rate-limited anonymous, no-store preview. Selected program, candidates and alternatives share the public catalogue visibility policy. test-program-eligibility-postgres.ts covers hidden direct IDs, omission, denial at registration and no account creation. No authenticated management surface."
     },
     {
       "path": "artifacts/api-server/src/routes/students.ts",
@@ -1355,11 +1355,11 @@
     },
     {
       "path": "artifacts/api-server/src/routes/users.ts",
-      "sha256": "f7b3e47bf2ce429c518fb6b89fd12d83f7d061f9076815e8f7d89dc7457293b8",
+      "sha256": "a3c72d2c9814edbe16616460451cf1e5f3c09739ed91bd47205f81dd80465471",
       "routeRegistrations": 10,
       "requireAuth": 11,
       "requireRole": 3,
-      "requirePermission": 4,
+      "requirePermission": 5,
       "requireScope": 0,
       "directRoleChecks": 2,
       "authOnlyRouteCandidates": 3,

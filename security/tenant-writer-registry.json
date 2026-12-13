@@ -675,10 +675,12 @@
     {
       "path": "artifacts/api-server/src/lib/objectAuthz.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Evidence & Storage",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "97439edd61514db36ed157ab07f6faefd67ac2b969f67463cad6eace51eed9fe",
+      "note": "Only writer is the upload owner binding. Same-uploader retries only, including reconstructed ownership. test-document-delete-integrity-postgres.ts proves concurrent single owner, no transfer of backfilled keys, and finance-receipt denials. test-object-authz-signed-contract.ts covers agency isolation. Does not authorize the external pilot."
     },
     {
       "path": "artifacts/api-server/src/lib/objectStorage.ts",

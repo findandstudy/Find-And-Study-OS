@@ -1,3 +1,4 @@
+import { fixtureSession } from "./privileged-write-fixture";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -24,7 +25,8 @@ test("legacy real HTTP mutations roll back their business and result audit toget
   const [program]=await db.insert(programsTable).values({name:"TEST",universityId:university.id,degree:"TEST",currency:"USD",isActive:true}).returning();
   const [invoice]=await db.insert(invoicesTable).values({studentId:student.id,amount:"10.00",currency:"USD",status:"draft",invoiceNumber:`TEST-${run}`}).returning();
   const [degree]=await db.insert(catalogOptionsTable).values({category:"degree",value:`TEST ${run}`}).returning();
-  const app=express();app.use(express.json());app.use((req,_res,next)=>{req.user=actor as any;next();});
+  const session=await fixtureSession(actor);
+  const app=express();app.use(express.json());app.use((req,_res,next)=>{req.user=actor as any;req.cookies=session.cookies;next();});
   for(const module of ["roles","branches","students","applications","finance","users","programDocumentRequirements","degreeDocumentRequirements"])
     app.use("/api",(await import(`../src/routes/${module}`)).default);
   app.use(operationalErrorHandler);
@@ -62,5 +64,5 @@ test("legacy real HTTP mutations roll back their business and result audit toget
       const id=JSON.parse(r.body).id;assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE action='create_application' AND resource_id=$1",[id])).rows[0].n,1);
       assert.equal((await pool.query("SELECT count(*)::int n FROM legacy_notification_outbox WHERE actor_user_id=$1 AND (payload->'data'->>'applicationId'=$2 OR payload->>'actionUrl'=$3)",[actor.id,String(id),`/staff/applications/${id}`])).rows[0].n,2);
     });
-  }finally{await new Promise<void>(r=>server.close(()=>r()));await feedBus.shutdown();await pool.end();}
+  }finally{await new Promise<void>(r=>server.close(()=>r()));await feedBus.shutdown();await session.close();await pool.end();}
 });

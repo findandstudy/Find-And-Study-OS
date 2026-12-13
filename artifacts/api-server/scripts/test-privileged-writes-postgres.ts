@@ -19,12 +19,12 @@ test("transactional authority on an isolated PostgreSQL database", { timeout: 45
   let current = owner;
   app.use((req, _res, next) => {
     // Stale claims model a revocation after authentication.
-    req.user = { ...current.user, effectivePermissions: ["documents.view", "documents.download", "finance.view",
+    req.user = { ...current.user, effectivePermissions: ["users.edit", "users.view", "users.delete", "documents.view", "documents.download", "finance.view",
       "finance.commissions_view", "finance.commissions_manage"] } as any;
     req.cookies = current.cookies;
     next();
   });
-  for (const router of [await import("../src/routes/apiTokens"), await import("../src/routes/roles"), await import("../src/routes/finance")]) {
+  for (const router of [await import("../src/routes/apiTokens"), await import("../src/routes/roles"), await import("../src/routes/finance"), await import("../src/routes/users")]) {
     app.use("/api", router.default);
   }
   app.use((_e: unknown, _r: express.Request, res: express.Response, _next: express.NextFunction) =>
@@ -109,6 +109,55 @@ test("transactional authority on an isolated PostgreSQL database", { timeout: 45
       await db.delete(usersTable).where(eq(usersTable.id, assigned.id));
       assert.equal((await request(path, {}, "DELETE")).status, 204);
     });
+    await t.test("account reads never expose credentials and account suspension revokes sessions and API tokens", async () => {
+      const [target] = await db.insert(usersTable).values({role:"staff",isActive:true,
+        email:`account-${randomUUID()}@example.invalid`, passwordHash:randomUUID(), replitId:randomUUID(),
+        passwordResetToken:randomUUID(), passwordResetExpires:new Date(Date.now()+60_000), emailVerificationToken:randomUUID()}).returning();
+      const targetSession = await fixtureSession(target);
+      const path = "/users/" + target.id;
+      await db.insert(apiTokensTable).values({
+        userId:target.id,createdBy:target.id,name:"fixture",tokenHash:randomUUID().replaceAll("-","").repeat(2),
+        tokenPrefix:"fixture",scopes:["students:read"],
+      });
+      const get = await request(path, {}, "GET");
+      assert.equal(get.status, 200); assert.match(get.cache ?? "", /no-store/);
+      const edited = await request(path,{firstName:"Scoped"},"PATCH");
+      assert.equal(edited.status, 200);
+      for (const result of [get.data, edited.data]) {
+        assert.equal(result.id, target.id);
+        for (const key of ["passwordHash","passwordResetToken","passwordResetExpires","emailVerificationToken","replitId"])
+          assert.equal(key in result, false, key);
+      }
+      assert.equal((await request(path,{permissionOverrides:{"documents.view":"false"}},"PATCH")).status,400);
+      assert.equal((await request(path,{permissionOverrides:{"arbitrary.action":true}},"PATCH")).status,400);
+      assert.equal((await request("/users/"+owner.user.id,{isActive:false},"PATCH")).status,403);
+      assert.equal((await request(path+"/purge")).status,403);
+      assert.equal((await request(path,{isActive:false},"PATCH")).status,200);
+      const [token] = await db.select({revokedAt:apiTokensTable.revokedAt}).from(apiTokensTable).where(eq(apiTokensTable.userId,target.id));
+      assert.ok(token.revokedAt);
+      assert.equal((await db.select().from(sessionsTable).where(eq(sessionsTable.sid,targetSession.cookies.sid))).length,0);
+      assert.equal((await request(path,{isActive:true},"PATCH")).status,200);
+      const [again] = await db.select().from(apiTokensTable).where(eq(apiTokensTable.userId,target.id));
+      assert.ok(again.revokedAt);
+    });
+
+    await t.test("stale administrative grants cannot change users or open a child session", async () => {
+      const [target] = await db.insert(usersTable).values({role:"staff",isActive:true,email:`deny-${randomUUID()}@example.invalid`}).returning();
+      const path = "/users/" + target.id;
+      const [sid] = await db.select().from(sessionsTable).where(eq(sessionsTable.sid,owner.cookies.sid));
+      await db.update(sessionsTable).set({expire:new Date(0)}).where(eq(sessionsTable.sid,owner.cookies.sid));
+      try {
+        assert.equal((await request(path,{firstName:"rejected"},"PATCH")).status,403);
+        assert.equal((await request(path,{},"DELETE")).status,403);
+        assert.equal((await request(path+"/impersonate")).status,403);
+        const [untouched] = await db.select().from(usersTable).where(eq(usersTable.id,target.id));
+        assert.equal(untouched.firstName,target.firstName);
+        assert.equal(untouched.deletedAt,null);
+      } finally {
+        await db.update(sessionsTable).set({expire:sid.expire}).where(eq(sessionsTable.sid,owner.cookies.sid));
+      }
+    });
+
     await t.test("expired, impersonated, reassigned or revoked sessions lose access before write", async () => {
       const sid = eq(sessionsTable.sid, owner.cookies.sid);
       await db.update(sessionsTable).set({ expire: new Date(0) }).where(sid);
