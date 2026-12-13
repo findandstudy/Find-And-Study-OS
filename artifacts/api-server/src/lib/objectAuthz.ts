@@ -15,6 +15,7 @@ import {
   universityContractsTable,
   quickLinksTable,
 } from "@workspace/db";
+import { boundSignature } from "./signedArtifactScope";
 import { contractScope } from "./sensitiveRecordAccess";
 import { isAgentInScope } from "./branchScope";
 import { ADMIN_ROLES, FINANCE_ROLES, isStaffRole } from "@workspace/roles";
@@ -168,14 +169,6 @@ export async function canAccessGenericObject(user: RequestUser, wildcardPath: st
   const role = user.role;
   const isAdmin = ADMIN_ROLES.includes(role);
 
-  // A linked payment receipt follows the transaction's current permissions,
-  // even when the caller originally uploaded it or it has a second reference.
-  if (await exists(matchKey(financialTransactionsTable.fileUrl, key), financialTransactionsTable)) {
-    if (!FINANCE_ROLES.includes(role)) return false;
-    const grants = await getEffectivePermissionSet(user);
-    return grants.has("finance.view") && grants.has("finance.commissions_view");
-  }
-
   // Dedicated contract downloads enforce their own lifecycle and viewer grants.
   // Protect these bindings before uploader and self-writable references, even
   // if a soft-deleted agreement or another object also points to the same key.
@@ -191,6 +184,7 @@ export async function canAccessGenericObject(user: RequestUser, wildcardPath: st
   if (signed.length) {
     const [pdf] = signed;
     if (user.indirect || signed.length !== 1 || canonicalizeKey(pdf.key ?? "") !== key) return false;
+    if (await exists(matchKey(financialTransactionsTable.fileUrl, key), financialTransactionsTable)) return false;
     if (isStaffRole(role)) {
       if (!(await getEffectivePermissionSet(user)).has("contracts.view")) return false;
       const scope = await contractScope(user);
@@ -198,8 +192,23 @@ export async function canAccessGenericObject(user: RequestUser, wildcardPath: st
         eq(signedContractsTable.pdfObjectKey, pdf.key!))!, signedContractsTable);
     }
     if (!pdf.agentId || (role !== "agent" && role !== "sub_agent")) return false;
-    return exists(and(eq(agentsTable.id, pdf.agentId), eq(agentsTable.userId, user.id),
-      isNull(agentsTable.deletedAt), eq(agentsTable.status, "active"))!, agentsTable);
+    return exists(and(
+      eq(signedContractsTable.id, pdf.id), eq(signedContractsTable.pdfObjectKey, pdf.key!),
+      eq(signedContractsTable.agentId, pdf.agentId), boundSignature,
+      inArray(signedContractsTable.agentId, db.select({ id: agentsTable.id }).from(agentsTable)
+        .where(and(eq(agentsTable.userId, user.id), isNull(agentsTable.deletedAt),
+          eq(agentsTable.status, "active")))),
+    )!, signedContractsTable);
+  }
+  // An orphaned or replaced PDF cannot be authorized by an old profile URL.
+  if (key.startsWith("signed-contracts/")) return false;
+
+  // A linked payment receipt follows the transaction's current permissions,
+  // even when the caller originally uploaded it or it has a second reference.
+  if (await exists(matchKey(financialTransactionsTable.fileUrl, key), financialTransactionsTable)) {
+    if (!FINANCE_ROLES.includes(role)) return false;
+    const grants = await getEffectivePermissionSet(user);
+    return grants.has("finance.view") && grants.has("finance.commissions_view");
   }
 
   const [trustDoc] = await db.select({ id: agentsTable.id, owner: agentsTable.userId,

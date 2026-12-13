@@ -673,8 +673,8 @@
       "risk": "critical",
       "owner": "Evidence & Storage",
       "externalPilot": "quarantine",
-      "reviewSha256": "4825987c5bf59e3581b06226deed4bdc1113d0ef5d7838cb742dceb8396126eb",
-      "note": "Only writer is the upload owner binding. Same-uploader retries only, including reconstructed ownership. test-document-delete-integrity-postgres.ts proves concurrent single owner, no transfer of backfilled keys, and finance-receipt denials. test-object-authz-signed-contract.ts covers agency isolation. Does not authorize the external pilot."
+      "reviewSha256": "8905bbd3ece1fe3e594e317096337403e023c6a753bbcb05551e69f8253e767d",
+      "note": "Only writer is the upload owner binding. Same-uploader retries only, including reconstructed ownership. test-document-delete-integrity-postgres.ts proves concurrent single owner, no transfer of backfilled keys, and finance-receipt denials. test-object-authz-signed-contract.ts covers agency isolation, shared session binding for staff and owners, revocation and orphaned PDF denial. No external pilot."
     },
     {
       "path": "artifacts/api-server/src/lib/objectStorage.ts",

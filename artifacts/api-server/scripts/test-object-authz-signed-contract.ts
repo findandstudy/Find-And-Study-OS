@@ -38,6 +38,8 @@ const {
   usersTable,
   agentsTable,
   signedContractsTable,
+  signingSessionsTable,
+  contractTemplatesTable,
 } = databaseModule;
 let canAccessGenericObject: typeof import("../src/lib/objectAuthz.js").canAccessGenericObject;
 try {
@@ -57,7 +59,7 @@ const requestPath = `signed-contracts/${pdfUuid}-contract-authz-test.pdf`;
 // A different key, to simulate a stale agents.contractUrl after a resend.
 const staleContractUrl = `https://example.test/api/storage/objects/signed-contracts/${crypto.randomUUID()}-contract-OLD.pdf`;
 
-const created = { userIds: [] as number[], agentIds: [] as number[], signedIds: [] as number[] };
+const created = { userIds: [] as number[], agentIds: [] as number[], signedIds: [] as number[], sessionIds: [] as number[], templateIds: [] as number[] };
 
 // Register cleanup before seeding so a partial fixture is still removed when a
 // later INSERT fails. Close the pool explicitly and let node:test preserve the
@@ -95,16 +97,23 @@ async function seed() {
   }).returning({ id: agentsTable.id });
   created.agentIds.push(otherAgent.id);
 
+  const [template] = await db.insert(contractTemplatesTable).values({ name: tag }).returning({id: contractTemplatesTable.id});
+  created.templateIds.push(template.id);
+  const binding = {
+    agentId: ownerAgent.id, templateId: template.id, signerEmail: `${tag}_owner@example.test`,
+    subjectType: "agent", subjectId: ownerAgent.id, signedAt: new Date(),
+  };
+  const [session] = await db.insert(signingSessionsTable).values({
+    ...binding, tokenHash: crypto.randomUUID(), status: "signed",
+    expiresAt: new Date(Date.now() + 60000),
+  }).returning({ id: signingSessionsTable.id });
+  created.sessionIds.push(session.id);
   const [signed] = await db.insert(signedContractsTable).values({
-    signingSessionId: 2_000_000_000 + Math.floor(Math.random() * 1_000_000),
-    agentId: ownerAgent.id,
-    templateId: 1,
-    pdfObjectKey,
-    signerEmail: `${tag}_owner@example.test`,
+    ...binding, signingSessionId: session.id, pdfObjectKey,
   }).returning({ id: signedContractsTable.id });
   created.signedIds.push(signed.id);
 
-  return { ownerUser, otherUser, adminUser, ownerAgent };
+  return { ownerUser, otherUser, adminUser, ownerAgent, session, signed };
 }
 
 async function cleanup() {
@@ -112,6 +121,12 @@ async function cleanup() {
 
   try {
     if (created.signedIds.length) await db.delete(signedContractsTable).where(inArray(signedContractsTable.id, created.signedIds));
+  } catch (error) {
+    errors.push(error);
+  }
+  try {
+    if (created.sessionIds.length) await db.delete(signingSessionsTable).where(inArray(signingSessionsTable.id, created.sessionIds));
+    if (created.templateIds.length) await db.delete(contractTemplatesTable).where(inArray(contractTemplatesTable.id, created.templateIds));
   } catch (error) {
     errors.push(error);
   }
@@ -166,4 +181,23 @@ test("a revoked viewer, unrelated manager, indirect session and raw signature ar
   const signatureImageObjectKey = "/objects/uploads/" + crypto.randomUUID();
   await db.update(signedContractsTable).set({ signatureImageObjectKey }).where(eq(signedContractsTable.id,created.signedIds[0]));
   assert.equal(await canAccessGenericObject({id:seeded.adminUser.id,role:"super_admin"},signatureImageObjectKey),false);
+});
+
+test("neither a profile link nor admin rights replace a valid original signing session", async () => {
+  const viewers = [{ id: seeded.ownerUser.id, role: "agent" }, { id: seeded.adminUser.id, role: "super_admin" }] as const;
+  const assertAccess = async (expected: boolean) => {
+    for (const viewer of viewers) assert.equal(await canAccessGenericObject(viewer, requestPath), expected);
+  };
+  await assertAccess(true);
+  for (const viewer of viewers) assert.equal(await canAccessGenericObject(viewer, staleContractUrl), false);
+  await db.update(agentsTable).set({contractUrl: pdfObjectKey}).where(eq(agentsTable.id, seeded.ownerAgent.id));
+  const session = eq(signingSessionsTable.id, seeded.session.id);
+  await db.update(signingSessionsTable).set({revokedAt: new Date()}).where(session);
+  await assertAccess(false);
+  await db.update(signingSessionsTable).set({revokedAt: null, signerEmail: `${tag}_other@example.test`}).where(session);
+  await assertAccess(false);
+  await db.update(signingSessionsTable).set({signerEmail: `${tag}_owner@example.test`}).where(session);
+  await assertAccess(true);
+  await db.update(signedContractsTable).set({pdfObjectKey: null}).where(eq(signedContractsTable.id, seeded.signed.id));
+  await assertAccess(false);
 });
