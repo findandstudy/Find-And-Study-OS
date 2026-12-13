@@ -2,9 +2,10 @@ import { enqueueLegacyNotification, enqueueLegacyDocumentReconcile } from "../li
 import { areEquivalentDocTypes } from "@workspace/doc-equivalence";
 import { Router, type IRouter, type Request, type RequestHandler, type ErrorRequestHandler } from "express";
 import { db, documentsTable, studentsTable, applicationsTable, applicationStageDocumentsTable, auditLogsTable } from "@workspace/db";
-import { eq, and, inArray, asc, desc, isNull, isNotNull, or, sql } from "drizzle-orm";
+import { eq, and, inArray, asc, desc, isNull, isNotNull, or, sql, getTableColumns } from "drizzle-orm";
 import { requireAuth, requireRole, requirePermission, requireAgentStaffPermission } from "../lib/auth";
 import { handleWriteAuthorityError, lockActorGrants, lockWriteActor } from "../lib/writeAuthority";
+import { getEffectivePermissionSet } from "../lib/permissions";
 import { logOperationalError } from "../lib/operationalLog";
 import { STAFF_ROLES, AGENT_ROLES, ADMIN_ROLES, isAgentRole } from "../lib/roles";
 import { assertCanAccessStudent } from "../lib/studentAccess";
@@ -47,6 +48,23 @@ function staffDocumentAccess(...keys: string[]): RequestHandler {
 const readDocument = staffDocumentAccess("documents.view");
 const downloadDocument = staffDocumentAccess("documents.view", "documents.download");
 const deleteDocument = staffDocumentAccess("documents.view", "documents.delete");
+
+// A list/detail response must not provide a second path to the file or its
+// extracted contents. Select only metadata for view-only staff, including on
+// write responses. New storage fields stay private until explicitly reviewed.
+const metadata = {
+  id: documentsTable.id, studentId: documentsTable.studentId, applicationId: documentsTable.applicationId,
+  type: documentsTable.type, name: documentsTable.name, status: documentsTable.status,
+  mimeType: documentsTable.mimeType, sizeBytes: documentsTable.sizeBytes,
+  createdAt: documentsTable.createdAt, updatedAt: documentsTable.updatedAt,
+};
+const fullDocument = getTableColumns(documentsTable);
+function documentFields(grants: ReadonlySet<string>) {
+  return grants.has("documents.view") && grants.has("documents.download") ? fullDocument : metadata;
+}
+async function readableFields(req: Request) {
+  return STAFF_ROLES.includes(req.user!.role) ? documentFields(await getEffectivePermissionSet(req.user!)) : fullDocument;
+}
 
 // A previously cached private response must not outlive an access revocation.
 router.use(["/documents", "/students/:id/documents"], (_req, res, next) => { res.setHeader("Cache-Control", "private, no-store"); next(); });
@@ -203,6 +221,7 @@ router.get("/documents", requireAuth, requireAgentStaffPermission("documents"), 
   } else {
     // Administrative roles may bypass assignment within their visible branches only.
     if (ADMIN_ROLES.includes(user.role)) {
+      if (user.role !== "super_admin") conditions.push(isNotNull(documentsTable.studentId));
       const branches = await getVisibleBranchIds(user.id, user.role, user);
       if (branches !== null) {
         conditions.push(inArray(documentsTable.studentId, db.select({ id: studentsTable.id }).from(studentsTable)
@@ -237,7 +256,7 @@ router.get("/documents", requireAuth, requireAgentStaffPermission("documents"), 
     : DEFAULT_DOC_LIMIT;
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
-  const docs = await db.select().from(documentsTable).where(whereClause)
+  const docs = await db.select(await readableFields(req)).from(documentsTable).where(whereClause)
     .orderBy(desc(documentsTable.createdAt), desc(documentsTable.id))
     .limit(limit);
   res.json(docs);
@@ -470,9 +489,11 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
   // the exact pattern that produced the 2026-06-02 data corruption.
   let requestClosed = false;
   const doc = await db.transaction(async (tx) => {
+    let fields: typeof metadata = fullDocument;
     if (isStaff) {
       const required = effectiveStatus === "pending" ? ["documents.upload"] : ["documents.upload", "documents.verify"];
-      await lockActorGrants(tx, req, required);
+      const { permissions } = await lockActorGrants(tx, req, required);
+      fields = documentFields(permissions);
     }
     if (binding.student) await lockDocumentStudentBindings(tx, new Map([[binding.student.id, binding.student]]));
     await lockApplicationOwner(tx, targetApplicationId, resolvedStudentId);
@@ -506,7 +527,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
       fileUrl: fileUrl || null, fileKey: fileKey || null,
       mimeType: mimeType || null, sizeBytes: sizeBytes ? Number(sizeBytes) : null,
       notes: notes || null,
-    }).returning();
+    }).returning(fields);
 
     if (responseNoteId !== null) await tx.update(applicationStageDocumentsTable).set({respondedAt:new Date(),respondedDocumentId:inserted.id}).where(eq(applicationStageDocumentsTable.id,responseNoteId));
     if (targetApplicationId && inserted.studentId && type) {
@@ -780,7 +801,7 @@ router.get("/students/:id/documents/:docId/download", requireAuth, requireAgentS
 router.get("/documents/:id", requireAuth, requireAgentStaffPermission("documents"), readDocument, async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const [doc] = await db.select().from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)));
+  const [doc] = await db.select(await readableFields(req)).from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)));
   if (!doc) { res.status(404).json({ error: "Document not found" }); return; }
 
   const user = req.user!;
@@ -915,11 +936,11 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), readDoc
     const required = ["documents.view"];
     if (updates.status !== undefined) required.push("documents.verify");
     if (Object.keys(updates).some(key => key !== "status")) required.push("documents.upload");
-    await lockWriteActor(tx, req, required);
+    const permissions = await lockWriteActor(tx, req, required);
     if (binding.student && !studentBindings.has(binding.student.id)) studentBindings.set(binding.student.id, binding.student);
     await lockDocumentStudentBindings(tx, studentBindings);
     await lockApplicationOwner(tx, binding.applicationId, binding.studentId);
-    const [changed] = await tx.update(documentsTable).set(updates).where(authorizedDocumentBinding(existingDoc)).returning();
+    const [changed] = await tx.update(documentsTable).set(updates).where(authorizedDocumentBinding(existingDoc)).returning(documentFields(permissions));
     if (!changed) throw new DocumentBindingChanged();
     await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "update_document", resource: "document", resourceId: id,
       changes: JSON.stringify({ changedFields: Object.keys(updates).sort(), studentId: changed.studentId, applicationId: changed.applicationId }), ipAddress: req.ip });

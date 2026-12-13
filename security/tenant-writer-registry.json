@@ -31,11 +31,12 @@
     {
       "path": "artifacts/api-server/src/lib/agentAcademyAccess.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Partner Platform",
       "externalPilot": "quarantine",
-      "note": "Updates legacy Academy permission overrides for agency-linked users. Role/grant mutation remains quarantined; classification is not permission to execute it."
+      "note": "The transaction re-reads the active full agency, its persisted plan and the linked active agency login. Explicit denials survive initialization. test-local-agent-academy.ts covers mismatched identities, deactivated logins, provisional staff, explicit overrides and rollback. No external pilot authorization.",
+      "reviewSha256": "c026f5590e5df74df264a8d89cc891254c141848d193548019d23a8c62ee91a8"
     },
     {
       "path": "artifacts/api-server/src/lib/agentApplicationLifecycle.ts",
@@ -257,10 +258,12 @@
     {
       "path": "artifacts/api-server/src/lib/emailVerificationToken.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "AI Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "b9efd7e46e159f218c7ba5d2b3a11b27b0400cf8db460edbe8834629a6dc2934",
+      "note": "Issuance serializes by normalized email and stores only a digest. Expiring single-use consumption requires the exact address. test-privileged-writes-postgres.ts covers concurrent issue and use, foreign recipients and manual-code separation. No delivery authorization."
     },
     {
       "path": "artifacts/api-server/src/lib/facetCache.ts",

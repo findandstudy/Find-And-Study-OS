@@ -21,7 +21,7 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
   const [staff, admin, branchAdmin] = await db.insert(usersTable).values([
     { email: `TEST-staff-${run}@findandstudy.com`, role: "staff", isActive: true, branchId: branchA.id, permissionOverrides: { "records.view_others": false, "documents.delete": true } },
     { email: `TEST-admin-${run}@findandstudy.com`, role: "super_admin", isActive: true },
-    { email: `TEST-branch-${run}@example.invalid`, role: "admin", isActive: true, branchId: branchA.id },
+    { email: `TEST-branch-${run}@example.invalid`, role: "admin", isActive: true, branchId: branchA.id, permissionOverrides: { "finance.view": true, "finance.commissions_view": false } },
   ]).returning();
   const [own, otherBranch, unassignedOtherBranch] = await db.insert(studentsTable).values([
     { firstName: "TEST", lastName: run, branchId: branchA.id, assignedToId: staff.id },
@@ -36,6 +36,7 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
   app.use((req, _res, next) => {
     const index = req.header("x-test-admin") ? 1 : req.header("x-branch-admin") ? 2 : 0;
     const permissions = ["documents.view", "documents.download", "documents.upload", "documents.verify", "documents.delete"];
+    if (req.header("x-test-no-download")) permissions.splice(permissions.indexOf("documents.download"), 1);
     if (req.header("x-test-view-others")) permissions.push("records.view_others");
     req.user = { ...[staff, admin, branchAdmin][index], effectivePermissions: permissions } as any;
     req.cookies = sessions[index].cookies;
@@ -52,6 +53,59 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
   }
   async function row(id: number) { return (await pool.query("SELECT student_id,deleted_at FROM documents WHERE id=$1", [id])).rows[0]; }
   try {
+    await t.test("view-only lists, individual responses and edits omit private file contents", async () => {
+      const [record] = await db.insert(documentsTable).values({ studentId: own.id,
+        name: "TEST metadata", type: "other", fileKey: "uploads/private-ref",
+        fileUrl: "https://example.invalid/private-ref", fileData: "cHJpdmF0ZQ==",
+        extractedData: "restricted", notes: "restricted" }).returning();
+      const endpoint = "/api/documents/" + record.id;
+      const headers = { "x-test-no-download": "1", "content-type": "application/json" };
+      const check = (value: Record<string, unknown>) => {
+        assert.equal(value.id, record.id);
+        for (const key of ["fileData","fileKey","fileUrl","extractedData","notes"]) assert.equal(key in value, false, key);
+      };
+      const list = await fetch(origin + "/api/documents?studentId=" + own.id, { headers });
+      assert.equal(list.status, 200);
+      const listed = (await list.json() as Record<string, unknown>[]).find(row => row.id === record.id);
+      assert.ok(listed); check(listed);
+      const single = await fetch(origin + endpoint, { headers });
+      assert.equal(single.status, 200); check(await single.json() as Record<string, unknown>);
+      assert.equal((await fetch(origin + endpoint + "/download", { headers })).status, 403);
+      assert.equal((await call("GET", endpoint, undefined, true)).body.fileData, record.fileData);
+
+      // Even with stale full grants in the request, PATCH uses current persisted grants.
+      await pool.query("UPDATE users SET permission_overrides=permission_overrides || $1::jsonb WHERE id=$2",
+        [JSON.stringify({"documents.upload":true,"documents.download":false}),staff.id]);
+      try {
+        const edit = await call("PATCH", endpoint, { notes: "updated" });
+        assert.equal(edit.status, 200); check(edit.body);
+      } finally {
+        await pool.query("UPDATE users SET permission_overrides=$1 WHERE id=$2", [staff.permissionOverrides,staff.id]);
+      }
+    });
+
+    await t.test("atomic upload binding never reports a competing owner as successful", async () => {
+      const { recordObjectOwner, callerOwnsObject, canAccessGenericObject } = await import("../src/lib/objectAuthz");
+      const { objectOwnersTable, financialTransactionsTable } = await import("@workspace/db");
+      const path = "uploads/" + randomUUID();
+      assert.equal(await recordObjectOwner(path, null), false);
+      const attempts = await Promise.all([recordObjectOwner("/objects/" + path, staff.id), recordObjectOwner(path, admin.id)]);
+      assert.equal(attempts.filter(Boolean).length, 1);
+      const [winner, loser] = attempts[0] ? [staff, admin] : [admin, staff];
+      assert.ok(await recordObjectOwner(path, winner.id));
+      assert.ok(await callerOwnsObject(winner.id, path));
+      assert.equal(await callerOwnsObject(loser.id, path), false);
+      const backfilled = "uploads/" + randomUUID();
+      await db.insert(objectOwnersTable).values({objectKey:backfilled,uploadedBy:staff.id,sourcePriority:5});
+      assert.equal(await recordObjectOwner(backfilled, admin.id), false);
+      assert.ok(await recordObjectOwner(backfilled, staff.id));
+      assert.ok(await canAccessGenericObject(staff, backfilled));
+      await db.insert(financialTransactionsTable).values({type:"agent_payment", amount:"10", fileUrl:"/objects/" + backfilled});
+      assert.equal(await canAccessGenericObject(staff, backfilled), false);
+      assert.equal(await canAccessGenericObject(branchAdmin, backfilled), false);
+      assert.ok(await canAccessGenericObject(admin, backfilled));
+    });
+
     await t.test("assigned and unassigned records cannot cross the staff branch boundary", async () => {
       for (const student of [otherBranch, unassignedOtherBranch]) {
         const d = await doc(student.id);

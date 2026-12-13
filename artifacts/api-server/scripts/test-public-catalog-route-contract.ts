@@ -180,15 +180,27 @@ test("public catalogue detail APIs are bounded and never select private CRM fiel
     "post /cities/:id/weather/refresh",
   ]);
   const observedRenderOnly = new Set<string>();
+  const optionWriters = new Set<string>();
   for (const source of [catalogAdmin, universitiesAdmin]) {
     const ast = ts.createSourceFile("catalog-route.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     let checkedRenderCalls = 0;
     const visit = (node: ts.Node): void => {
+      // University-type changes now refresh both caches via a shared helper.
+      if (ts.isFunctionDeclaration(node) && node.name?.text === "invalidateCatalogOptionViews") {
+        const body = node.getText(ast);
+        assert.match(body, /category === "university_type"/);
+        assert.match(body, /clearPublicCatalogPolicyCache\(\)/);
+        const calls = countCalls(body, /invalidatePublicCatalogRenderCache\(\{ entityType: "catalog" \}\)/g);
+        assert.equal(calls, 1);
+        assert.equal(countCalls(body, /invalidatePublicWebDiscoveryCache\(\)/g), calls);
+        checkedRenderCalls += calls;
+      }
       if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
           && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "router"
           && node.arguments[0] && ts.isStringLiteral(node.arguments[0])) {
         const routeKey = `${node.expression.name.text} ${node.arguments[0].text}`;
         const body = node.getText(ast);
+        if (/invalidateCatalogOptionViews\((?:opt|option)\.category\)/.test(body)) optionWriters.add(routeKey);
         const renderCalls = countCalls(body, /invalidatePublicCatalogRenderCache\(\{ entityType: "catalog" \}\)/g);
         const discoveryCalls = countCalls(body, /invalidatePublicWebDiscoveryCache\(\)/g);
         checkedRenderCalls += renderCalls;
@@ -204,6 +216,7 @@ test("public catalogue detail APIs are bounded and never select private CRM fiel
     assert.equal(checkedRenderCalls, countCalls(source, /invalidatePublicCatalogRenderCache\(\{ entityType: "catalog" \}\)/g));
   }
   assert.deepEqual(observedRenderOnly, renderOnlyRoutes);
+  assert.deepEqual(optionWriters, new Set(["post /catalog-options", "patch /catalog-options/:id", "delete /catalog-options/:id"]));
   assert.equal(
     countCalls(translationQueue, /invalidatePublicCatalogRenderCache\(\{ entityType: "catalog" \}\)/g),
     countCalls(translationQueue, /invalidatePublicWebDiscoveryCache\(\)/g),

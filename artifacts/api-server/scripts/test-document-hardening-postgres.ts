@@ -1,3 +1,4 @@
+import { fixtureSession } from "./privileged-write-fixture";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -22,7 +23,8 @@ test("real document routes: atomic receipts and bounded complete exports", async
   const restore = setOperationalLogTestSink(r => logs.push(r));
   const [admin] = await db.insert(usersTable).values({ email: `TEST-${run}@findandstudy.com`, role: "super_admin", isActive: true }).returning();
   const [student] = await db.insert(studentsTable).values({ firstName: "TEST", lastName: run }).returning();
-  const app = express(); app.use(express.json()); app.use((req, _res, next) => { req.user = admin as any; next(); }); app.use("/api", router); app.use(operationalErrorHandler);
+  const session = await fixtureSession(admin);
+  const app = express(); app.use(express.json()); app.use((req, _res, next) => { req.user = admin as any; req.cookies = session.cookies; next(); }); app.use("/api", router); app.use(operationalErrorHandler);
   const server = app.listen(0, "127.0.0.1"); await once(server, "listening");
   const origin = `http://127.0.0.1:${(server.address() as any).port}`;
   async function call(method: string, path: string, body?: unknown) {
@@ -94,5 +96,5 @@ test("real document routes: atomic receipts and bounded complete exports", async
       const r=await call("GET",`/api/documents/download-zip/${many.id}`); assert.equal(r.status,413); assert.equal((await r.json() as any).code,"DOCUMENT_OPERATION_LIMIT");
       assert.equal(documentExportSnapshot().active,0);
     });
-  } finally { restore(); await new Promise<void>(r=>server.close(()=>r())); await feedBus.shutdown(); await pool.end(); }
+  } finally { restore(); await new Promise<void>(r=>server.close(()=>r())); await feedBus.shutdown(); await session.close(); await pool.end(); }
 });

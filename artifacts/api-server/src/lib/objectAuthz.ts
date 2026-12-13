@@ -16,6 +16,7 @@ import {
 import { ADMIN_ROLES, FINANCE_ROLES } from "@workspace/roles";
 import { and, eq, inArray, isNull, or, sql, type SQL, type AnyColumn } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
+import { getEffectivePermissionSet } from "./permissions";
 import { getAgentVisibleIds } from "./agentVisibility";
 
 /**
@@ -123,23 +124,22 @@ async function lookupOwner(key: string): Promise<OwnerBinding> {
  */
 export async function recordObjectOwner(keyOrPath: string, userId: number | null): Promise<boolean> {
   const key = canonicalizeKey(keyOrPath);
-  if (!key) return false;
+  if (!key || userId == null || !Number.isSafeInteger(userId) || userId <= 0) return false;
   try {
-    // Upload-time binding is the most authoritative (sourcePriority 0). It may
-    // correct a weaker backfill-reconstructed row, but never overwrites another
-    // priority-0 row (a genuine upload key is unique, so that can't legitimately
-    // happen).
-    await db
+    // A generated upload name is never an instruction to transfer ownership.
+    // For an idempotent retry, only strengthen a binding to that same user.
+    const [bound] = await db
       .insert(objectOwnersTable)
       .values({ objectKey: key, uploadedBy: userId, sourcePriority: 0 })
       .onConflictDoUpdate({
         target: objectOwnersTable.objectKey,
-        set: { uploadedBy: userId, sourcePriority: 0 },
-        where: sql`${objectOwnersTable.sourcePriority} > 0`,
-      });
-    return true;
-  } catch (err) {
-    console.error("[objectAuthz] failed to record object owner:", err);
+        set: { sourcePriority: 0 },
+        where: eq(objectOwnersTable.uploadedBy, userId),
+      }).returning({ userId: objectOwnersTable.uploadedBy });
+    return bound?.userId === userId;
+  } catch {
+    // Database errors can include the private object key and user identifier.
+    console.error("[objectAuthz] failed to record object owner: database error");
     return false;
   }
 }
@@ -163,6 +163,14 @@ export async function canAccessGenericObject(user: RequestUser, wildcardPath: st
 
   const role = user.role;
   const isAdmin = ADMIN_ROLES.includes(role);
+
+  // A linked payment receipt follows the transaction's current permissions,
+  // even when the caller originally uploaded it or it has a second reference.
+  if (await exists(matchKey(financialTransactionsTable.fileUrl, key), financialTransactionsTable)) {
+    if (!FINANCE_ROLES.includes(role)) return false;
+    const grants = await getEffectivePermissionSet(user);
+    return grants.has("finance.view") && grants.has("finance.commissions_view");
+  }
 
   const { bound, uploadedBy } = await lookupOwner(key);
 
@@ -221,15 +229,6 @@ export async function canAccessGenericObject(user: RequestUser, wildcardPath: st
     .where(and(matchKey(staffDocumentsTable.objectPath, key), isNull(staffDocumentsTable.deletedAt)))
     .limit(1);
   if (staffDoc && (isAdmin || staffDoc.userId === user.id)) return true;
-
-  // 4. Finance attachments — finance roles only (finance-written reference).
-  if (FINANCE_ROLES.includes(role)) {
-    const financeMatch = await exists(
-      matchKey(financialTransactionsTable.fileUrl, key),
-      financialTransactionsTable as unknown as typeof usersTable,
-    );
-    if (financeMatch) return true;
-  }
 
   // 5. User PII (contract / passport) — SELF-WRITABLE. Admins always; the owner
   //    only when the binding is consistent (prevents pointing one's own field

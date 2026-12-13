@@ -1,21 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { and, eq, isNull } from "drizzle-orm";
-import { db, apiTokensTable, usersTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
+import { db, apiTokensTable, pool } from "@workspace/db";
 import { generateToken, validateScopes } from "../src/lib/apiToken";
 import { lookupApiToken } from "../src/lib/apiTokenAuth";
+import { fixtureSession } from "./privileged-write-fixture";
 
-// Integration test against the real (dev) DB. Exercises the exact persistence +
-// lookup paths the management routes use: generate → insert → lookup → revoke →
-// expiry. Every row created here is cleaned up in the finally block.
-test("api-token CRUD lifecycle (real DB)", async () => {
-  // Pick any existing active, non-deleted user to satisfy the FK.
-  const [owner] = await db
-    .select()
-    .from(usersTable)
-    .where(and(eq(usersTable.isActive, true), isNull(usersTable.deletedAt)))
-    .limit(1);
-  assert.ok(owner, "expected at least one active user to own the token");
+// Never attach test credentials to an existing user.
+test("api-token CRUD lifecycle (disposable PostgreSQL)", async t => {
+  t.after(async () => { await pool.end(); });
+  const session = await fixtureSession();
+  const owner = session.user;
 
   const createdIds: number[] = [];
   try {
@@ -77,5 +72,6 @@ test("api-token CRUD lifecycle (real DB)", async () => {
     for (const id of createdIds) {
       await db.delete(apiTokensTable).where(eq(apiTokensTable.id, id));
     }
+    await session.close();
   }
 });
