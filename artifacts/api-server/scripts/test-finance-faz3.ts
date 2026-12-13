@@ -1,3 +1,4 @@
+import { fixtureSession } from "./privileged-write-fixture";
 /**
  * Finance Sprint Faz 3 — regression tests.
  *
@@ -41,15 +42,16 @@ const SEASON = `2099-FAZ3-${RUN_ID}`;
 // ---------------------------------------------------------------------------
 // Auth stub
 // ---------------------------------------------------------------------------
-let currentUser: { id: number; role: string; isActive: boolean; branchId?: number | null } =
-  { id: 0, role: "super_admin", isActive: true };
+const session = await fixtureSession();
+const currentUser = session.user;
+after(() => session.close());
 
 function buildApp(): Express {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
     (req as any).user = currentUser;
-    if (!("cookies" in req)) (req as any).cookies = {};
+    req.cookies = session.cookies;
     next();
   });
   app.use("/api", financeRouter);
@@ -164,7 +166,6 @@ async function seedApplication(studentId: number) {
 // ---------------------------------------------------------------------------
 test("F3-1: POST /commissions with staffUserId+staffCommissionAmount saves both fields", async () => {
   const staffId = await seedStaffUser();
-  currentUser = { id: staffId, role: "super_admin", isActive: true };
 
   const payload = {
     season: SEASON,
@@ -214,7 +215,7 @@ test("F3-1: POST /commissions with staffUserId+staffCommissionAmount saves both 
         .from(auditLogsTable)
         .where(
           and(
-            eq(auditLogsTable.userId, staffId),
+            eq(auditLogsTable.userId, currentUser.id),
             eq(auditLogsTable.action, "create_commission"),
             eq(auditLogsTable.resourceId, row.id),
           ),

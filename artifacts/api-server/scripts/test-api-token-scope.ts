@@ -4,7 +4,7 @@ import { resolveScopeRule, tokenScopeGuard } from "../src/middlewares/tokenScope
 
 // Minimal Express req/res/next doubles.
 function run(reqOverrides: Record<string, unknown>) {
-  const req = { method: "GET", path: "/", ...reqOverrides } as any;
+  const req = { method: "GET", path: "/", user: { role: "super_admin", isActive: true }, ...reqOverrides } as any;
   let nextCalled = false;
   const res = {
     statusCode: 0,
@@ -122,4 +122,14 @@ test("student identity merge preview stays outside token authority", () => {
   assert.equal(resolveScopeRule("POST", "/admin/data-quality/student-merge/preview"), null);
   const {nextCalled,res}=run({apiTokenAuth:true,tokenScopes:["*","students:read","students:write"],method:"POST",path:"/admin/data-quality/student-merge/preview"});
   assert.equal(nextCalled,false);assert.equal(res.statusCode,403);assert.equal((res.body as any).code,"TOKEN_ENDPOINT_FORBIDDEN");
+});
+
+test("a stale scope cannot outlive the owner's role, active status or download grant", () => {
+  const request = { apiTokenAuth: true, tokenScopes: ["documents:read"], path: "/documents/5/download" };
+  const owner = { role: "admin", isActive: true, effectivePermissions: ["documents.view", "documents.download"] };
+  assert.equal(run({ ...request, user: owner }).nextCalled, true);
+  for (const user of [undefined, { ...owner, role: "student" }, { ...owner, isActive: false },
+    { ...owner, effectivePermissions: ["documents.view"] }, { ...owner, effectivePermissions: undefined }]) {
+    assert.equal(run({ ...request, user }).res.statusCode, 403);
+  }
 });

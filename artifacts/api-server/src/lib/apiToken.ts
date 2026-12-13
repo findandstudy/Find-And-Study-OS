@@ -22,6 +22,18 @@ export const AVAILABLE_SCOPES = [
 
 export type ApiScope = (typeof AVAILABLE_SCOPES)[number];
 
+// A token can exercise only the intersection of its scopes and the current
+// owner's grants. A download must retain both list and download permissions.
+export const SCOPE_PERMISSIONS: Record<ApiScope, readonly string[]> = {
+  "applications:read": ["applications.view"],
+  "applications:write": ["applications.create"],
+  "applications:patch": ["applications.edit"],
+  "documents:read": ["documents.view", "documents.download"],
+  "documents:write": ["documents.upload"],
+  "students:read": ["students.view"],
+  "universities:read": ["catalog.view"],
+};
+
 // Cryptographically secure base62 string via rejection sampling, so the
 // character distribution stays uniform regardless of the raw random bytes.
 function randomBase62(length: number): string {

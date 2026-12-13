@@ -23,7 +23,13 @@ const chain = (read: () => TokenRow[]) => {
   return result;
 };
 
-mock.method(db, "select", () => ({ from: (table: unknown) => chain(() => table === schema.apiTokensTable ? tokens : []) }));
+const actor = { id: 7, role: "super_admin", isActive: true, deletedAt: null, branchId: null, managingAgentId: null };
+mock.method(db, "select", () => ({ from: (table: unknown) => chain(() => {
+  if (table === schema.usersTable) return [actor];
+  if (table === schema.sessionsTable) return [{ userId: actor.id, expire: new Date(Date.now() + 60000),
+    sess: { user: actor, issued_at: Date.now() } }];
+  return table === schema.apiTokensTable ? tokens : [];
+}) }));
 mock.method(db, "insert", (table: unknown) => ({ values: (values: Record<string, any>) => {
   if (table === schema.auditLogsTable) {
     if (failAudit) return Promise.reject(new Error("SYNTHETIC_AUDIT_FAILURE"));
@@ -49,7 +55,8 @@ mock.method(db, "transaction", async (callback: (tx: typeof db) => Promise<unkno
 const app = express();
 app.use(express.json());
 app.use((req, _res, next) => {
-  req.user = { id: 7, role: "super_admin", isActive: true } as any;
+  req.user = actor as any;
+  req.cookies = { sid: "atomic-fixture" };
   next();
 });
 const router = (await import("../src/routes/apiTokens")).default;

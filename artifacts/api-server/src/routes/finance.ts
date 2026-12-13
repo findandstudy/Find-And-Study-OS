@@ -7,7 +7,8 @@ import { splitEvenMoneyInstallments } from "../lib/moneyInstallments";
 import { createHash } from "node:crypto";
 import { db, auditLogsTable, invoicesTable, commissionsTable, serviceFeesTable, financialTransactionsTable, financeMutationRequestsTable, agentsTable, programsTable, universitiesTable, usersTable, studentsTable, applicationsTable, settingsTable, staffCommissionsTable, staffCommissionPayoutsTable } from "@workspace/db";
 import { eq, sql, and, desc, asc, inArray, isNull, or } from "drizzle-orm";
-import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
+import { lockWriteActor, handleWriteAuthorityError } from "../lib/writeAuthority";
+import { requireAuth, requireRole, requirePermission, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { FINANCE_ROLES, STAFF_ROLES, AGENT_ROLES } from "../lib/roles";
 import { z } from "zod";
 import { validate, getValidated } from "../middlewares/validate";
@@ -24,6 +25,19 @@ import { consumeFinalizedUploadGrantInDrizzle } from "../lib/uploadGrant";
 import { effectiveCommissionStaff, withoutUnassignedAgentCommission } from "../lib/commissionFormPolicy";
 
 const router: IRouter = Router();
+
+const readFinance = ["finance.view"];
+const readCommissions = [...readFinance, "finance.commissions_view"];
+const manageCommissions = [...readCommissions, "finance.commissions_manage"];
+const readFees = [...readFinance, "finance.service_fees_view"];
+const manageFees = [...readFees, "finance.service_fees_manage"];
+const readSummary = [...readCommissions, "finance.service_fees_view"];
+
+router.use(["/finance", "/commissions", "/financial-transactions", "/service-fees", "/invoices",
+  "/currencies-in-use", "/agent/finance-summary", "/agent/commissions", "/agent/service-fees"], (_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+});
 const financeAttachmentStorage = new ObjectStorageService();
 
 async function prepareFinanceAttachment(actorUserId: number, fileUrl: string) {
@@ -116,6 +130,7 @@ function stableFinancePayload(value: unknown): string {
 
 async function prepareFinanceMutation(
   tx: any,
+  actorId: number,
   scope: string,
   rawKey: string,
   payload: unknown,
@@ -140,7 +155,7 @@ async function prepareFinanceMutation(
     .where(eq(financeMutationRequestsTable.keyHash, keyHash))
     .limit(1);
   if (!existing) return { keyHash, requestHash, replay: null };
-  if (existing.scope !== scope || existing.requestHash !== requestHash) {
+  if (existing.createdBy !== actorId || existing.scope !== scope || existing.requestHash !== requestHash) {
     throw new FinanceMutationError(409, "Idempotency-Key was already used for a different finance request");
   }
   return { keyHash, requestHash, replay: existing.response as Record<string, unknown> };
@@ -400,7 +415,7 @@ function calcCommissionAmounts(body: any) {
 
 /* ─── CURRENCIES IN USE ──────────────────────────────────────── */
 
-router.get("/currencies-in-use", requireAuth, requireRole(...FINANCE_ROLES), async (_req, res): Promise<void> => {
+router.get("/currencies-in-use", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readFinance), async (_req, res): Promise<void> => {
   try {
     const [progRows, commRows, feeRows, catalog] = await Promise.all([
       db.selectDistinct({ currency: programsTable.currency }).from(programsTable),
@@ -426,7 +441,7 @@ router.get("/currencies-in-use", requireAuth, requireRole(...FINANCE_ROLES), asy
 
 /* ─── FINANCE HELPER ENDPOINTS ──────────────────────────────── */
 
-router.get("/finance/student-search", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/finance/student-search", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readFinance), async (req, res): Promise<void> => {
   const q = String(req.query.q || "").trim();
   const limit = Math.min(parseInt(String(req.query.limit || "10"), 10), 20);
   if (q.length < 2) { res.json({ data: [] }); return; }
@@ -449,7 +464,7 @@ router.get("/finance/student-search", requireAuth, requireRole(...FINANCE_ROLES)
   res.json({ data: rows.map(r => ({ id: r.id, name: `${r.firstName || ""} ${r.lastName || ""}`.trim(), email: r.email, assignedToId: r.assignedToId, agentId: r.agentId })) });
 });
 
-router.get("/finance/student-applications/:studentId", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/finance/student-applications/:studentId", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readFinance), async (req, res): Promise<void> => {
   const studentId = parseInt(String(req.params.studentId), 10);
   if (isNaN(studentId)) { res.json({ data: [] }); return; }
   const [student] = await db.select({ assignedToId: studentsTable.assignedToId }).from(studentsTable)
@@ -484,7 +499,7 @@ router.get("/finance/student-applications/:studentId", requireAuth, requireRole(
 
 /* ─── UNIVERSITY RECEIVABLES & COLLECTION ───────────────────── */
 
-router.get("/finance/university-receivables", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/finance/university-receivables", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
   const { season } = req.query as Record<string, string>;
   const conditions: any[] = [
     sql`${commissionsTable.status} IN ('confirmed', 'collected_partial', 'collected_full', 'settled')`,
@@ -527,7 +542,7 @@ const uniCollectionBodySchema = z.object({
   season: z.string().optional(),
 });
 
-router.post("/finance/university-collection", requireAuth, requireRole(...FINANCE_ROLES), validate({ body: uniCollectionBodySchema }), async (req, res): Promise<void> => {
+router.post("/finance/university-collection", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageCommissions), validate({ body: uniCollectionBodySchema }), async (req, res): Promise<void> => {
   const { universityName, currency, amount, transactionDate, reference, notes, season } =
     getValidated<{ body: typeof uniCollectionBodySchema }>(req).body;
   const parsedDate = new Date(transactionDate);
@@ -540,8 +555,10 @@ router.post("/finance/university-collection", requireAuth, requireRole(...FINANC
   const payload = { universityName, currency, amount, transactionDate, reference: reference ?? null, notes: notes ?? null, season: season ?? null };
   try {
     const result = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, manageCommissions);
       const mutation = await prepareFinanceMutation(
         tx,
+        req.user!.id,
         scope,
         String(req.headers["idempotency-key"] ?? ""),
         payload,
@@ -615,7 +632,7 @@ router.post("/finance/university-collection", requireAuth, requireRole(...FINANC
 
 /* ─── AGENT PAYABLES & AGENT PAYMENT ────────────────────────── */
 
-router.get("/finance/agent-payables", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/finance/agent-payables", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
   const { season } = req.query as Record<string, string>;
 
   const rows = await db.execute<{
@@ -662,7 +679,7 @@ const agentPaymentBodySchema = z.object({
   season: z.string().optional(),
 });
 
-router.post("/finance/agent-payment", requireAuth, requireRole(...FINANCE_ROLES), validate({ body: agentPaymentBodySchema }), async (req, res): Promise<void> => {
+router.post("/finance/agent-payment", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageCommissions), validate({ body: agentPaymentBodySchema }), async (req, res): Promise<void> => {
   const { agentId, currency, amount, transactionDate, reference, notes, season } =
     getValidated<{ body: typeof agentPaymentBodySchema }>(req).body;
   const parsedDate = new Date(transactionDate);
@@ -675,8 +692,10 @@ router.post("/finance/agent-payment", requireAuth, requireRole(...FINANCE_ROLES)
   const payload = { agentId, currency, amount, transactionDate, reference: reference ?? null, notes: notes ?? null, season: season ?? null };
   try {
     const result = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, manageCommissions);
       const mutation = await prepareFinanceMutation(
         tx,
+        req.user!.id,
         scope,
         String(req.headers["idempotency-key"] ?? ""),
         payload,
@@ -755,7 +774,7 @@ router.post("/finance/agent-payment", requireAuth, requireRole(...FINANCE_ROLES)
 
 /* ─── STAFF COMMISSION PAYABLES ─────────────────────────────── */
 
-router.get("/finance/staff-payables", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/finance/staff-payables", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
   const { season } = req.query as Record<string, string>;
 
   const rows = await db.execute<{
@@ -807,7 +826,7 @@ const staffCommissionPaymentBodySchema = z.object({
   notes: z.string().optional().nullable(),
 });
 
-router.post("/finance/staff-commission-payment", requireAuth, requireRole(...FINANCE_ROLES), validate({ body: staffCommissionPaymentBodySchema }), async (req, res): Promise<void> => {
+router.post("/finance/staff-commission-payment", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageCommissions), validate({ body: staffCommissionPaymentBodySchema }), async (req, res): Promise<void> => {
   const { staffUserId, currency, amount, transactionDate, reference, attachmentUrl, notes } =
     getValidated<{ body: typeof staffCommissionPaymentBodySchema }>(req).body;
   const paidAt = new Date(transactionDate);
@@ -826,7 +845,8 @@ router.post("/finance/staff-commission-payment", requireAuth, requireRole(...FIN
   const payload = { staffUserId, currency, amount, transactionDate, reference: reference ?? null, attachmentUrl: attachmentUrl ?? null, notes: notes ?? null };
   try {
     const result = await db.transaction(async (tx) => {
-      const mutation = await prepareFinanceMutation(tx, scope, String(req.headers["idempotency-key"] ?? ""), payload);
+      await lockWriteActor(tx, req, manageCommissions);
+      const mutation = await prepareFinanceMutation(tx, req.user!.id, scope, String(req.headers["idempotency-key"] ?? ""), payload);
       if (mutation.replay) return { response: mutation.replay, replayed: true };
       // Serialize balance reads and all FIFO writes for this staff/currency,
       // including callers using different keys or no idempotency header.
@@ -892,7 +912,7 @@ const COMMISSION_PATCH_FIELDS = [
   "confirmedAt", "offsetAmount", "studentId", "agentId", "applicationId", "notes",
 ];
 
-router.get("/commissions", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/commissions", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
   const { agentId, staffUserId, status, season, search, page = "1", limit = "100", includeExcluded } = req.query as Record<string, string>;
   const pageNum = Math.max(1, parseInt(page, 10));
   const limitNum = Math.min(500, Math.max(1, parseInt(limit, 10)));
@@ -1018,7 +1038,7 @@ const postCommissionBodySchema = z.object({
   notes: z.string().optional().nullable(),
 });
 
-router.post("/commissions", requireAuth, requireRole(...FINANCE_ROLES), validate({ body: postCommissionBodySchema }), async (req, res): Promise<void> => {
+router.post("/commissions", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageCommissions), validate({ body: postCommissionBodySchema }), async (req, res): Promise<void> => {
   let body = getValidated<{ body: typeof postCommissionBodySchema }>(req).body;
   try { body = withoutUnassignedAgentCommission(body); }
   catch (error) { res.status(409).json({ error: (error as Error).message }); return; }
@@ -1042,6 +1062,7 @@ router.post("/commissions", requireAuth, requireRole(...FINANCE_ROLES), validate
   });
 
   const [commission] = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, manageCommissions);
     const [commission] = await tx.insert(commissionsTable).values({
     applicationId: applicationId ?? null,
     studentId: studentId ?? null,
@@ -1089,7 +1110,7 @@ router.post("/commissions", requireAuth, requireRole(...FINANCE_ROLES), validate
   res.status(201).json(commission);
 });
 
-router.get("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [c] = await db.select().from(commissionsTable).where(eq(commissionsTable.id, id));
@@ -1097,11 +1118,12 @@ router.get("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), async
   res.json(c);
 });
 
-router.patch("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.patch("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageCommissions), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
 
   const result = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, manageCommissions);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance:commission:${id}`}, 0))`);
     const [current] = await tx.select().from(commissionsTable).where(eq(commissionsTable.id, id)).for("update");
     if (!current) { throw new FinanceMutationError(404, "Commission not found"); }
@@ -1154,7 +1176,7 @@ router.patch("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), asy
   res.json(commission);
 });
 
-router.post("/commissions/bulk-delete", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.post("/commissions/bulk-delete", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageCommissions), async (req, res): Promise<void> => {
   const { ids } = req.body;
   if (!Array.isArray(ids) || ids.length === 0) {
     res.status(400).json({ error: "ids array is required" });
@@ -1163,6 +1185,7 @@ router.post("/commissions/bulk-delete", requireAuth, requireRole(...FINANCE_ROLE
   const numericIds = ids.map((id: any) => parseInt(id, 10)).filter((id: number) => !isNaN(id));
   if (numericIds.length === 0) { res.status(400).json({ error: "No valid ids" }); return; }
   await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, manageCommissions);
     await tx.delete(commissionsTable).where(inArray(commissionsTable.id, numericIds));
     await writeAuditInTransaction(tx, req.user!.id, "bulk_delete_commissions", "commission", null as any, { count: numericIds.length, ids: numericIds }, req.ip);
 
@@ -1170,7 +1193,7 @@ router.post("/commissions/bulk-delete", requireAuth, requireRole(...FINANCE_ROLE
   res.json({ deleted: numericIds.length });
 });
 
-router.post("/commissions/bulk-delete-by-university", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.post("/commissions/bulk-delete-by-university", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageCommissions), async (req, res): Promise<void> => {
   const { universityNames } = req.body;
   if (!Array.isArray(universityNames) || universityNames.length === 0) {
     res.status(400).json({ error: "universityNames array is required" });
@@ -1179,6 +1202,7 @@ router.post("/commissions/bulk-delete-by-university", requireAuth, requireRole(.
   const names = (universityNames as any[]).filter((n: any) => typeof n === "string" && n.trim());
   if (names.length === 0) { res.status(400).json({ error: "No valid university names" }); return; }
   await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, manageCommissions);
     await tx.delete(commissionsTable).where(inArray(commissionsTable.universityName, names));
     await writeAuditInTransaction(tx, req.user!.id, "bulk_delete_commissions_by_university", "commission", null as any, { count: names.length, universityNames: names }, req.ip);
 
@@ -1186,10 +1210,11 @@ router.post("/commissions/bulk-delete-by-university", requireAuth, requireRole(.
   res.json({ deleted: names.length });
 });
 
-router.delete("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.delete("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageCommissions), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, manageCommissions);
     await tx.delete(commissionsTable).where(eq(commissionsTable.id, id));
     await writeAuditInTransaction(tx, req.user!.id, "delete_commission", "commission", id, {}, req.ip);
 
@@ -1207,7 +1232,7 @@ const SERVICE_FEE_PATCH_FIELDS = [
   "studentId", "agentId", "applicationId", "notes",
 ];
 
-router.get("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readFees), async (req, res): Promise<void> => {
   const { studentId, agentId, staffUserId, status, financeStatus, season, page = "1", limit = "100", includeExcluded } = req.query as Record<string, string>;
   const pageNum = Math.max(1, parseInt(page, 10));
   const limitNum = Math.min(500, Math.max(1, parseInt(limit, 10)));
@@ -1259,7 +1284,7 @@ router.get("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), async (r
   res.json({ data, summary, meta: { total: Number(count), page: pageNum, limit: limitNum, totalPages: Math.ceil(Number(count) / limitNum) } });
 });
 
-router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageFees), async (req, res): Promise<void> => {
   const {
     applicationId, studentId,
     payerType = "student",
@@ -1329,6 +1354,7 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), async (
   }
 
   const [fee] = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, manageFees);
     const [fee] = await tx.insert(serviceFeesTable).values({
     applicationId: application.id,
     studentId: student.id,
@@ -1359,7 +1385,7 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), async (
   res.status(201).json(fee);
 });
 
-router.patch("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.patch("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageFees), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
 
@@ -1386,6 +1412,7 @@ router.patch("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), as
   if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No valid fields" }); return; }
   try {
     const fee = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, manageFees);
       // The payment markers and amount edit share one lock and one row snapshot.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance:service-fee:${id}`}, 0))`);
       const [existing] = await tx.select().from(serviceFeesTable).where(eq(serviceFeesTable.id, id)).for("update");
@@ -1437,7 +1464,7 @@ router.patch("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), as
   }
 });
 
-router.post("/service-fees/bulk-delete", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.post("/service-fees/bulk-delete", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageFees), async (req, res): Promise<void> => {
   const { ids } = req.body;
   if (!Array.isArray(ids) || ids.length === 0) {
     res.status(400).json({ error: "ids array is required" });
@@ -1446,6 +1473,7 @@ router.post("/service-fees/bulk-delete", requireAuth, requireRole(...FINANCE_ROL
   const numericIds = ids.map((id: any) => parseInt(id, 10)).filter((id: number) => !isNaN(id));
   if (numericIds.length === 0) { res.status(400).json({ error: "No valid ids" }); return; }
   await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, manageFees);
     await tx.delete(serviceFeesTable).where(inArray(serviceFeesTable.id, numericIds));
     await writeAuditInTransaction(tx, req.user!.id, "bulk_delete_service_fees", "service_fee", null as any, { count: numericIds.length, ids: numericIds }, req.ip);
 
@@ -1453,10 +1481,11 @@ router.post("/service-fees/bulk-delete", requireAuth, requireRole(...FINANCE_ROL
   res.json({ deleted: numericIds.length });
 });
 
-router.delete("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.delete("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageFees), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, manageFees);
     await tx.delete(serviceFeesTable).where(eq(serviceFeesTable.id, id));
     await writeAuditInTransaction(tx, req.user!.id, "delete_service_fee", "service_fee", id, {}, req.ip);
 
@@ -1497,7 +1526,7 @@ async function recalculateCommissionFinancials(commissionId: number, client: any
   }).where(eq(commissionsTable.id, commissionId));
 }
 
-router.get("/financial-transactions", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/financial-transactions", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
   const { commissionId, type, page = "1", limit = "100" } = req.query as Record<string, string>;
   const pageNum = Math.max(1, parseInt(page, 10));
   const limitNum = Math.min(500, Math.max(1, parseInt(limit, 10)));
@@ -1515,7 +1544,7 @@ router.get("/financial-transactions", requireAuth, requireRole(...FINANCE_ROLES)
   res.json({ data, meta: { total: Number(count), page: pageNum, limit: limitNum, totalPages: Math.ceil(Number(count) / limitNum) } });
 });
 
-router.post("/financial-transactions", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.post("/financial-transactions", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageCommissions), async (req, res): Promise<void> => {
   const {
     commissionId, type, amount, transactionDate,
     reference,
@@ -1572,8 +1601,10 @@ router.post("/financial-transactions", requireAuth, requireRole(...FINANCE_ROLES
   };
   try {
     result = await db.transaction(async (databaseTx) => {
+      await lockWriteActor(databaseTx, req, manageCommissions);
       const mutation = await prepareFinanceMutation(
         databaseTx,
+        req.user!.id,
         scope,
         String(req.headers["idempotency-key"] ?? ""),
         payload,
@@ -1677,12 +1708,13 @@ router.post("/financial-transactions", requireAuth, requireRole(...FINANCE_ROLES
   res.status(result.replayed ? 200 : 201).json({ ...result.response, replayed: result.replayed });
 });
 
-router.delete("/financial-transactions/:id", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.delete("/financial-transactions/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageCommissions), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
 
   try {
     await db.transaction(async (databaseTx) => {
+      await lockWriteActor(databaseTx, req, manageCommissions);
       const [financialTransaction] = await databaseTx.select().from(financialTransactionsTable)
         .where(eq(financialTransactionsTable.id, id));
       if (!financialTransaction) throw new FinanceMutationError(404, "Transaction not found");
@@ -1711,7 +1743,7 @@ router.delete("/financial-transactions/:id", requireAuth, requireRole(...FINANCE
 
 /* ─── UNIVERSITY BREAKDOWN ──────────────────────────────────── */
 
-router.get("/finance/university-breakdown", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/finance/university-breakdown", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
   const { season, currency } = req.query as Record<string, string>;
   const conditions: any[] = [sql`${commissionsTable.status} IN ('confirmed', 'collected_partial', 'collected_full', 'settled')`];
   if (season) conditions.push(eq(commissionsTable.season, season));
@@ -1951,7 +1983,7 @@ router.get("/finance/university-breakdown", requireAuth, requireRole(...FINANCE_
 
 /* ─── FINANCE SUMMARY ────────────────────────────────────────── */
 
-router.get("/finance/summary", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/finance/summary", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readSummary), async (req, res): Promise<void> => {
   const { season } = req.query as Record<string, string>;
   const conditions = [sql`${commissionsTable.status} != 'excluded'`];
   const sfConditions = [sql`${serviceFeesTable.financeStatus} != 'excluded'`];
@@ -2080,7 +2112,7 @@ router.get("/finance/summary", requireAuth, requireRole(...FINANCE_ROLES), async
 
 /* ─── STAFF BONUSES ─────────────────────────────────────────── */
 
-router.get("/finance/staff-bonuses", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/finance/staff-bonuses", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
   const { staffUserId, season } = req.query as Record<string, string>;
   const [settingsRow] = await db.select({ directStudentEnrollmentBonusRate: settingsTable.directStudentEnrollmentBonusRate }).from(settingsTable);
   const rate = Number(settingsRow?.directStudentEnrollmentBonusRate ?? 0) || 0;
@@ -2162,7 +2194,7 @@ router.get("/finance/staff-bonuses", requireAuth, requireRole(...FINANCE_ROLES),
   });
 });
 
-router.get("/invoices", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/invoices", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readFees), async (req, res): Promise<void> => {
   const { studentId, status, page = "1", limit = "20" } = req.query as Record<string, string>;
   const pageNum = Math.max(1, parseInt(page, 10));
   const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
@@ -2176,7 +2208,7 @@ router.get("/invoices", requireAuth, requireRole(...FINANCE_ROLES), async (req, 
   res.json({ data, meta: { total: Number(count), page: pageNum, limit: limitNum, totalPages: Math.ceil(Number(count) / limitNum) } });
 });
 
-router.post("/invoices", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.post("/invoices", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageFees), async (req, res): Promise<void> => {
   const parsed = invoiceCreateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid invoice", details: parsed.error.flatten() });
@@ -2187,6 +2219,7 @@ router.post("/invoices", requireAuth, requireRole(...FINANCE_ROLES), async (req,
     .where(and(eq(studentsTable.id, studentId), isNull(studentsTable.deletedAt)));
   if (!student) { res.status(404).json({ error: "Student not found" }); return; }
   const [invoice] = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, manageFees);
     const [invoice] = await tx.insert(invoicesTable).values({
     studentId, amount: amount.toFixed(2), currency, status, invoiceNumber: generateInvoiceNumber(),
     dueDate: dueDate ?? null, notes: notes ?? null,
@@ -2197,7 +2230,7 @@ router.post("/invoices", requireAuth, requireRole(...FINANCE_ROLES), async (req,
   res.status(201).json(invoice);
 });
 
-router.patch("/invoices/:id", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.patch("/invoices/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageFees), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const parsed = invoiceUpdateSchema.safeParse(req.body);
@@ -2208,6 +2241,7 @@ router.patch("/invoices/:id", requireAuth, requireRole(...FINANCE_ROLES), async 
   const updates: Record<string, unknown> = { ...parsed.data };
   if (parsed.data.amount !== undefined) updates.amount = parsed.data.amount.toFixed(2);
   const invoice = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, manageFees);
     const [changed] = await tx.update(invoicesTable).set(updates).where(eq(invoicesTable.id,id)).returning();
     if (changed) await writeAuditInTransaction(tx,req.user!.id,"update_invoice","invoice",id,{changedFields:Object.keys(updates).sort()},req.ip);
     return changed;
@@ -2377,7 +2411,7 @@ function xlsxDate(v: any): string {
   return isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-GB");
 }
 
-router.get("/finance/export/commissions", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/finance/export/commissions", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
   const { status, season, search, currency } = req.query as Record<string, string>;
   const conditions: any[] = [sql`${commissionsTable.status} != 'excluded'`];
   if (status && status !== "all") conditions.push(eq(commissionsTable.status, status));
@@ -2423,7 +2457,7 @@ router.get("/finance/export/commissions", requireAuth, requireRole(...FINANCE_RO
   sendXlsx(res, data, `commissions_${season || "all"}_${new Date().toISOString().slice(0, 10)}.xlsx`, "Commissions");
 });
 
-router.get("/finance/export/university-breakdown", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/finance/export/university-breakdown", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
   const { season, currency, universityName } = req.query as Record<string, string>;
   const conditions: any[] = [sql`${commissionsTable.status} IN ('confirmed', 'collected_partial', 'collected_full', 'settled')`];
   if (season) conditions.push(eq(commissionsTable.season, season));
@@ -2540,7 +2574,7 @@ router.get("/finance/export/university-breakdown", requireAuth, requireRole(...F
   ], `university_reconciliation_${suffix}_${season || "all"}_${new Date().toISOString().slice(0, 10)}.xlsx`);
 });
 
-router.get("/finance/export/service-fees", requireAuth, requireRole(...FINANCE_ROLES), async (req, res): Promise<void> => {
+router.get("/finance/export/service-fees", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readFees), async (req, res): Promise<void> => {
   const { season, status, financeStatus, currency } = req.query as Record<string, string>;
   const conditions: any[] = [sql`${serviceFeesTable.financeStatus} != 'excluded'`];
   if (season) conditions.push(eq(serviceFeesTable.season, season));
@@ -2576,4 +2610,5 @@ router.get("/finance/export/service-fees", requireAuth, requireRole(...FINANCE_R
   sendXlsx(res, data, `service_fees_${season || "all"}_${new Date().toISOString().slice(0, 10)}.xlsx`, "Service Fees");
 });
 
+router.use(handleWriteAuthorityError);
 export default router;

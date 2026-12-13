@@ -1,3 +1,4 @@
+import { fixtureSession } from "./privileged-write-fixture";
 /**
  * Finance Sprint FAZ 5 — Agent Payment (FIFO distribution) regression tests.
  *
@@ -31,14 +32,16 @@ const RUN_ID = `ap_${Date.now().toString(36)}_${Math.random().toString(36).slice
 const SEASON  = `2099-AP-${RUN_ID}`;
 
 // ── Auth stub ─────────────────────────────────────────────────────────────────
-const currentUser = { id: 1, role: "super_admin", isActive: true };
+const session = await fixtureSession();
+const currentUser = session.user;
+after(() => session.close());
 
 function buildApp(): Express {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
     (req as any).user = currentUser;
-    if (!("cookies" in req)) (req as any).cookies = {};
+    req.cookies = session.cookies;
     next();
   });
   app.use("/api", financeRouter);

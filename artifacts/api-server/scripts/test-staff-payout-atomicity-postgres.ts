@@ -1,3 +1,4 @@
+import { fixtureSession } from "./privileged-write-fixture";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -14,9 +15,10 @@ test("staff payouts serialize balances, replay exact requests and roll back on a
   const { rows } = await pool.query("SELECT current_database() name,current_user role");
   assert.deepEqual(rows[0], { name: "fasos_apply_local", role: "fas_migrator" });
   const [actor] = await db.insert(usersTable).values({ email: `payout-actor-${randomUUID()}@findandstudy.com`, role: "super_admin", isActive: true }).returning();
+  const session = await fixtureSession(actor);
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => { req.user = actor as any; next(); });
+  app.use((req, _res, next) => { req.user = actor as any; req.cookies = session.cookies; next(); });
   app.use("/api", (await import("../src/routes/finance")).default);
   app.use((_error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => { res.status(500).json({ error: "fixture_failure" }); });
   const server = app.listen(0, "127.0.0.1");
@@ -91,6 +93,7 @@ test("staff payouts serialize balances, replay exact requests and roll back on a
     });
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
+    await session.close();
     await pool.end();
   }
 });

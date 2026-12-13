@@ -1,9 +1,11 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { db, apiTokensTable, auditLogsTable } from "@workspace/db";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, sql, gt, isNull, or } from "drizzle-orm";
 import { requireAuth, requireRole } from "../lib/auth";
 import { ADMIN_ROLES } from "../lib/roles";
-import { generateToken, validateScopes, AVAILABLE_SCOPES } from "../lib/apiToken";
+import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { SESSION_COOKIE } from "../lib/replitAuth";
+import { generateToken, validateScopes, isScopeList, SCOPE_PERMISSIONS, AVAILABLE_SCOPES } from "../lib/apiToken";
 import { getClientIp } from "../lib/clientIp";
 
 const router: IRouter = Router();
@@ -28,7 +30,8 @@ function tokenExpiry(raw: unknown): { expiresAt?: Date; error?: string } {
 // must never be able to mint or revoke further tokens — that would let a leaked
 // token bootstrap persistent, broader access. Block Bearer-authed requests.
 function blockTokenAuth(req: Request, res: Response, next: NextFunction): void {
-  if (req.apiTokenAuth) {
+  res.set("Cache-Control", "private, no-store");
+  if (req.apiTokenAuth || req.headers.authorization || !req.cookies?.[SESSION_COOKIE]) {
     res.status(403).json({ error: "API tokens cannot manage API tokens" });
     return;
   }
@@ -51,17 +54,21 @@ function publicToken(t: typeof apiTokensTable.$inferSelect) {
 }
 
 // List of scopes a token may hold, for the management UI.
-router.get("/api-tokens/scopes", requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (_req, res): Promise<void> => {
-  res.json({ data: AVAILABLE_SCOPES });
+router.get("/api-tokens/scopes", requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
+  const grants = await db.transaction(tx => lockWriteActor(tx, req, []));
+  res.json({ data: AVAILABLE_SCOPES.filter(scope => SCOPE_PERMISSIONS[scope].every(key => grants.has(key))) });
 });
 
 // List the current user's own tokens (most recent first).
 router.get("/api-tokens", requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
-  const rows = await db
-    .select()
-    .from(apiTokensTable)
-    .where(eq(apiTokensTable.userId, req.user!.id))
-    .orderBy(desc(apiTokensTable.createdAt), desc(apiTokensTable.id));
+  const rows = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, []);
+    return tx
+      .select()
+      .from(apiTokensTable)
+      .where(eq(apiTokensTable.userId, req.user!.id))
+      .orderBy(desc(apiTokensTable.createdAt), desc(apiTokensTable.id));
+  });
   res.json({ data: rows.map(publicToken) });
 });
 
@@ -88,8 +95,8 @@ router.post("/api-tokens", requireAuth, requireRole(...ADMIN_ROLES), blockTokenA
     return;
   }
   const scopes = Array.from(new Set(rawScopes as string[]));
-  const { valid, invalid } = validateScopes(scopes);
-  if (!valid) {
+  if (!isScopeList(scopes)) {
+    const { invalid } = validateScopes(scopes);
     res.status(400).json({ error: "Unknown scope(s)", invalid });
     return;
   }
@@ -103,6 +110,8 @@ router.post("/api-tokens", requireAuth, requireRole(...ADMIN_ROLES), blockTokenA
 
   const { plain, prefix, hash } = generateToken();
   const row = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, scopes.flatMap(scope => SCOPE_PERMISSIONS[scope]));
+    if (expiresAt.getTime() <= Date.now()) throw new WriteAuthorityChanged();
     const [created] = await tx
       .insert(apiTokensTable)
       .values({
@@ -134,12 +143,13 @@ router.post("/api-tokens", requireAuth, requireRole(...ADMIN_ROLES), blockTokenA
 // owner may revoke their own token; revoking an already-revoked token is a no-op
 // returning the current state.
 router.post("/api-tokens/:id/revoke", requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) {
+  const id = Number(req.params.id);
+  if (!/^[1-9]\d*$/.test(String(req.params.id)) || !Number.isSafeInteger(id) || id > 2147483647) {
     res.status(400).json({ error: "Invalid id" });
     return;
   }
   const result = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, []);
     const [existing] = await tx
       .select()
       .from(apiTokensTable)
@@ -173,8 +183,8 @@ router.post("/api-tokens/:id/revoke", requireAuth, requireRole(...ADMIN_ROLES), 
 // transaction that creates its replacement, so rotation cannot leave two
 // indefinitely active credentials. The new plain token is returned once.
 router.post("/api-tokens/:id/rotate", requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) {
+  const id = Number(req.params.id);
+  if (!/^[1-9]\d*$/.test(String(req.params.id)) || !Number.isSafeInteger(id) || id > 2147483647) {
     res.status(400).json({ error: "Invalid id" });
     return;
   }
@@ -184,11 +194,20 @@ router.post("/api-tokens/:id/rotate", requireAuth, requireRole(...ADMIN_ROLES), 
     return;
   }
   const result = await db.transaction(async (tx) => {
-    const [existing] = await tx
-      .select()
-      .from(apiTokensTable)
-      .where(and(eq(apiTokensTable.id, id), eq(apiTokensTable.userId, req.user!.id)));
-    if (!existing || existing.revokedAt) return null;
+    const grants = await lockWriteActor(tx, req, []);
+    const active = and(eq(apiTokensTable.id, id), eq(apiTokensTable.userId, req.user!.id),
+      isNull(apiTokensTable.revokedAt), or(isNull(apiTokensTable.expiresAt),
+        gt(apiTokensTable.expiresAt, sql`clock_timestamp()`)));
+    const [existing] = await tx.select().from(apiTokensTable).where(active).for("update");
+    if (!existing || existing.revokedAt || !isScopeList(existing.scopes)) return null;
+    if (!existing.scopes.every(scope => SCOPE_PERMISSIONS[scope].every(key => grants.has(key)))) {
+      throw new WriteAuthorityChanged();
+    }
+    if (expiry.expiresAt!.getTime() <= Date.now()) return null;
+    // Recheck the expiry after waiting for a concurrent revoke or rotation.
+    const [retired] = await tx.update(apiTokensTable).set({ revokedAt: new Date() })
+      .where(active).returning({ id: apiTokensTable.id });
+    if (!retired) return null;
     const generated = generateToken();
     const [replacement] = await tx
       .insert(apiTokensTable)
@@ -197,12 +216,11 @@ router.post("/api-tokens/:id/rotate", requireAuth, requireRole(...ADMIN_ROLES), 
         name: `${existing.name} (rotated)`.slice(0, 100),
         tokenHash: generated.hash,
         tokenPrefix: generated.prefix,
-        scopes: (existing.scopes as string[] | null) ?? [],
+        scopes: existing.scopes,
         expiresAt: expiry.expiresAt,
         createdBy: req.user!.id,
       })
       .returning();
-    await tx.update(apiTokensTable).set({ revokedAt: new Date() }).where(eq(apiTokensTable.id, existing.id));
     await tx.insert(auditLogsTable).values({
       userId: req.user!.id,
       action: "rotate",
@@ -220,4 +238,5 @@ router.post("/api-tokens/:id/rotate", requireAuth, requireRole(...ADMIN_ROLES), 
   res.status(201).json({ token: result.plain, ...publicToken(result.replacement) });
 });
 
+router.use(handleWriteAuthorityError);
 export default router;

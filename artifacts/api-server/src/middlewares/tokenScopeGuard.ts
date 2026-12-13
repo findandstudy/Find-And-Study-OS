@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
-import { type ApiScope, isScopeList } from "../lib/apiToken";
+import { isAdminRole } from "../lib/roles";
+import { type ApiScope, isScopeList, SCOPE_PERMISSIONS } from "../lib/apiToken";
 
 type ScopeRule = { method: string; pattern: RegExp; scope: ApiScope };
 
@@ -60,7 +61,11 @@ export function tokenScopeGuard(req: Request, res: Response, next: NextFunction)
     return;
   }
   const granted = req.tokenScopes;
-  if (!isScopeList(granted) || !granted.includes(rule.scope)) {
+  const owner = req.user;
+  const permitted = owner?.isActive === true && isAdminRole(owner.role) &&
+    (owner.role === "super_admin" || (Array.isArray(owner.effectivePermissions) &&
+      SCOPE_PERMISSIONS[rule.scope].every(key => owner.effectivePermissions!.includes(key))));
+  if (!permitted || !isScopeList(granted) || !granted.includes(rule.scope)) {
     res.status(403).json({
       error: "Insufficient token scope",
       code: "INSUFFICIENT_SCOPE",

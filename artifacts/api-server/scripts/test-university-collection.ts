@@ -1,3 +1,4 @@
+import { fixtureSession } from "./privileged-write-fixture";
 /**
  * Finance Sprint FAZ 4 — University Collection regression tests.
  *
@@ -35,15 +36,16 @@ const UNI_NAME = `TestUniversity_${RUN_ID}`;
 // ---------------------------------------------------------------------------
 // Auth stub
 // ---------------------------------------------------------------------------
-let currentUser: { id: number; role: string; isActive: boolean; branchId?: number | null } =
-  { id: 0, role: "super_admin", isActive: true };
+const session = await fixtureSession();
+const currentUser = session.user;
+after(() => session.close());
 
-function buildApp(): Express {
+function buildApp(identity = session): Express {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as any).user = currentUser;
-    if (!("cookies" in req)) (req as any).cookies = {};
+    (req as any).user = identity.user;
+    req.cookies = identity.cookies;
     next();
   });
   app.use("/api", financeRouter);
@@ -128,9 +130,7 @@ after(async () => {
   if (createdCommissionIds.length) {
     await db.delete(commissionsTable).where(inArray(commissionsTable.id, createdCommissionIds));
   }
-  if (createdUserIds.length) {
-    await db.delete(usersTable).where(inArray(usersTable.id, createdUserIds));
-  }
+
 });
 
 // ---------------------------------------------------------------------------
@@ -293,13 +293,7 @@ test("UC-5: concurrent retries with one Idempotency-Key create one collection", 
     universityCollected: "0",
     confirmedAt: new Date("2099-04-01"),
   });
-  const [user] = await db.insert(usersTable).values({
-    email: `finance-idempotency-${RUN_ID}@example.test`,
-    role: "super_admin",
-    isActive: true,
-  }).returning({ id: usersTable.id });
-  createdUserIds.push(user.id);
-  currentUser = { id: user.id, role: "super_admin", isActive: true };
+  createdUserIds.push(currentUser.id);
 
   const app = buildApp();
   await withServer(app, async server => {
@@ -329,6 +323,15 @@ test("UC-5: concurrent retries with one Idempotency-Key create one collection", 
       .where(eq(commissionsTable.id, commissionId));
     assert.equal(toNum(updated.collected), 100);
 
+    const secondActor = await fixtureSession();
+    try {
+      await withServer(buildApp(secondActor), async other => {
+        const crossActor = await sendReq(other, "POST", "/api/finance/university-collection", body, headers);
+        assert.equal(crossActor.status, 409);
+        assert.equal(crossActor.body?.replayed, undefined);
+      });
+    } finally { await secondActor.close(); }
+
     const conflict = await sendReq(
       server,
       "POST",
@@ -338,5 +341,4 @@ test("UC-5: concurrent retries with one Idempotency-Key create one collection", 
     );
     assert.equal(conflict.status, 409, "reusing a key for another payload must be rejected");
   });
-  currentUser = { id: 0, role: "super_admin", isActive: true };
 });

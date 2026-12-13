@@ -19,11 +19,12 @@ function eligiblePilot(user: PilotUser | undefined): user is PilotUser & { email
     && !!user.passwordHash && adminMfaPilotAvailable() && isEncryptionKeyConfigured();
 }
 
-export async function adminMfaSessionAllowed(user: PilotUser, session: SessionData): Promise<boolean> {
+export async function adminMfaSessionAllowed(user: PilotUser, session: SessionData, tx?: Transaction): Promise<boolean> {
   if (!isAdminMfaPilot(user)) return true;
   if (!eligiblePilot(user) || !session.adminMfaVersion || session.originalSid) return false;
-  const [credential] = await db.select({ version: adminMfaCredentialsTable.version })
+  const query = (tx ?? db).select({ version: adminMfaCredentialsTable.version })
     .from(adminMfaCredentialsTable).where(eq(adminMfaCredentialsTable.userId, user.id));
+  const [credential] = await (tx ? query.for("share") : query);
   return credential?.version === session.adminMfaVersion;
 }
 

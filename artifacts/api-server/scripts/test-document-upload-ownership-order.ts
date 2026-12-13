@@ -23,13 +23,13 @@ mock.method(globalThis, "fetch", async () => { throw new Error("REAL_FETCH_FORBI
 // Expected denials contain only synthetic fixture IDs; keep test output compact.
 mock.method(console, "warn", () => {});
 
-const { db, pool, studentsTable, leadsTable, agentsTable, objectOwnersTable, documentsTable, auditLogsTable, applicationsTable, applicationStageDocumentsTable, notificationRulesTable } = await import("@workspace/db");
+const { db, pool, usersTable, rolesTable, studentsTable, leadsTable, agentsTable, objectOwnersTable, documentsTable, auditLogsTable, applicationsTable, applicationStageDocumentsTable, notificationRulesTable } = await import("@workspace/db");
 mock.method(pool, "connect", () => { throw new Error("REAL_DATABASE_FORBIDDEN"); });
 mock.method(pool, "query", () => { throw new Error("REAL_DATABASE_FORBIDDEN"); });
 
 const dialect = new PgDialect();
 const userId = 7001;
-const student = { id: 8001, userId, firstName: "SYNTHETIC", lastName: "FIXTURE", agentId: 9001 };
+const student = { id: 8001, userId, deletedAt: null, branchId: null, assignedToId: userId, firstName: "SYNTHETIC", lastName: "FIXTURE", agentId: 9001 };
 const agent = { id: 9001, userId, parentAgentId: 9000, planTier: "full", featureOverrides: { lead_document_upload: true } };
 const lead = { id: 6001, agentId: agent.id, assignedToId: userId, convertedStudentId: null, firstName: "SYNTHETIC", lastName: "FIXTURE" };
 const key = "/objects/student-documents/synthetic-known-key";
@@ -50,6 +50,8 @@ function queryRows(table: unknown, where: unknown): unknown[] {
     assert.ok(dialect.sqlToQuery(where as Parameters<PgDialect["sqlToQuery"]>[0]).params.includes(canonicalKey));
     return owner === undefined ? [] : [{ uploadedBy: owner }];
   }
+  if (table === usersTable) return [{ id: userId, role: "admin", isActive: true, deletedAt: null, branchId: null, managingAgentId: null }];
+  if (table === rolesTable) return [{ permissions: ["documents.view", "documents.upload"] }];
   if (table === studentsTable) return [student];
   if (table === leadsTable) return [lead];
   if (table === agentsTable) return [agent];
@@ -63,7 +65,7 @@ mock.method(db, "select", () => ({
   from: (table: unknown) => ({
     where: (where: unknown) => {
       const result = Promise.resolve(queryRows(table, where));
-      return Object.assign(result, { limit: () => result });
+      return Object.assign(result, { limit: () => result, orderBy: () => result, for: () => result });
     },
   }),
 }));
@@ -122,12 +124,10 @@ async function invoke(target: "document" | "lead", role: string, userPresent = t
   assert.ok(route);
   let body: any, status = 200;
   const req = {
-    user: userPresent ? { id: userId, role, isActive: true } : undefined,
+    user: userPresent ? { id: userId, role, isActive: true, branchId: null, effectivePermissions: ["documents.view", "documents.upload"] } : undefined,
     params: { id: String(lead.id) },
     ip: "127.0.0.1",
-    // No application/student target is needed for this object-boundary fixture;
-    // student identity is still resolved by the real student ownership branch.
-    body: { name: "Synthetic passport", type: "passport", fileKey: key, mimeType: "application/pdf", sizeBytes: storedBody.length, originalFileName: "fixture.pdf",...extra },
+    body: { ...(target === "document" ? { studentId: student.id } : {}), name: "Synthetic passport", type: "passport", fileKey: key, mimeType: "application/pdf", sizeBytes: storedBody.length, originalFileName: "fixture.pdf",...extra },
   } as unknown as Request;
   const res = {
     status(value: number) { status = value; return this; },

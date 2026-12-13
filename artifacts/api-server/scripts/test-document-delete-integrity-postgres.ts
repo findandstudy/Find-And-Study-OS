@@ -1,3 +1,4 @@
+import { fixtureSession } from "./privileged-write-fixture";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -17,9 +18,10 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
   const { feedBus } = await import("../src/lib/feedBus");
   const run = randomUUID();
   const [branchA, branchB] = await db.insert(branchesTable).values([{ name: `TEST A ${run}` }, { name: `TEST B ${run}` }]).returning();
-  const [staff, admin] = await db.insert(usersTable).values([
-    { email: `TEST-staff-${run}@findandstudy.com`, role: "staff", isActive: true, branchId: branchA.id, permissionOverrides: { "records.view_others": false } },
+  const [staff, admin, branchAdmin] = await db.insert(usersTable).values([
+    { email: `TEST-staff-${run}@findandstudy.com`, role: "staff", isActive: true, branchId: branchA.id, permissionOverrides: { "records.view_others": false, "documents.delete": true } },
     { email: `TEST-admin-${run}@findandstudy.com`, role: "super_admin", isActive: true },
+    { email: `TEST-branch-${run}@example.invalid`, role: "admin", isActive: true, branchId: branchA.id },
   ]).returning();
   const [own, otherBranch, unassignedOtherBranch] = await db.insert(studentsTable).values([
     { firstName: "TEST", lastName: run, branchId: branchA.id, assignedToId: staff.id },
@@ -30,7 +32,15 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
     return (await db.insert(documentsTable).values({ studentId, name: "TEST DOCUMENT", type: "other", status: "pending" }).returning())[0];
   }
   const app = express(); app.use(express.json());
-  app.use((req, _res, next) => { req.user = { ...(req.header("x-test-admin") ? admin : staff), effectivePermissions: req.header("x-test-view-others") ? ["records.view_others"] : [] } as any; next(); });
+  const sessions = await Promise.all([staff, admin, branchAdmin].map(user => fixtureSession(user)));
+  app.use((req, _res, next) => {
+    const index = req.header("x-test-admin") ? 1 : req.header("x-branch-admin") ? 2 : 0;
+    const permissions = ["documents.view", "documents.download", "documents.upload", "documents.verify", "documents.delete"];
+    if (req.header("x-test-view-others")) permissions.push("records.view_others");
+    req.user = { ...[staff, admin, branchAdmin][index], effectivePermissions: permissions } as any;
+    req.cookies = sessions[index].cookies;
+    next();
+  });
   app.use("/api", router);
   app.get("/api/test-unrelated", (_req, res) => res.json({ ok: true }));
   app.use((_err: unknown, _req: any, res: any, _next: any) => res.status(500).json({ error: "TEST INJECTED FAILURE" }));
@@ -57,6 +67,15 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
         assert.equal((await call("GET", `/api/documents/${d.id}`, undefined, true)).status, 200);
         assert.ok(!(await call("GET", "/api/documents")).body.some((listed: any) => listed.id === d.id));
       }
+    });
+    await t.test("branch administrators cannot read or move another branch's documents", async () => {
+      const d = await doc(otherBranch.id);
+      const url = origin + "/api/documents/" + d.id;
+      const headers = { "x-branch-admin": "1", "content-type": "application/json" };
+      assert.equal((await fetch(url, { headers })).status, 404);
+      assert.equal((await fetch(url, { headers, method: "PATCH", body: JSON.stringify({ studentId: own.id }) })).status, 404);
+      const list = await fetch(origin + "/api/documents?studentId=" + otherBranch.id, { headers });
+      assert.equal(list.status, 200); assert.deepEqual(await list.json(), []);
     });
     await t.test("private document responses cannot be reused from a browser cache", async () => {
       const d = await doc(); const r = await call("GET", `/api/documents/${d.id}`);
@@ -108,12 +127,13 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
         }
       } finally { await pool.query(`DROP TRIGGER ${fn} ON audit_logs; DROP FUNCTION ${fn}()`); }
     });
-    for (const bulk of [false, true]) await t.test(`${bulk ? "bulk" : "single"} delete rechecks a concurrent student branch transfer`, async () => {
+    for (const op of ["bulk", "delete", "patch"]) await t.test(`${op} rechecks a concurrent student branch transfer`, async () => {
       const d = await doc(); const blocker = await pool.connect(); let open = false; let pending: Promise<any> | undefined;
       try {
         await blocker.query("BEGIN"); open = true;
         await blocker.query("SELECT id FROM students WHERE id=$1 FOR UPDATE", [own.id]);
-        pending = bulk ? call("POST", "/api/documents/bulk-delete", { ids: [d.id] }) : call("DELETE", `/api/documents/${d.id}`);
+        pending = op === "patch" ? call("PATCH", `/api/documents/${d.id}`, { name: "bound" })
+          : op === "bulk" ? call("POST", "/api/documents/bulk-delete", { ids: [d.id] }) : call("DELETE", `/api/documents/${d.id}`);
         let waiting = false;
         for (let i = 0; i < 80; i++) {
           const q = await pool.query("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query ILIKE '%students%') waiting");
@@ -151,5 +171,5 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
       assert.equal(r.status, 200); assert.equal(r.body.deleted, 2);
       assert.ok((await row(a.id)).deleted_at); assert.ok((await row(b.id)).deleted_at);
     });
-  } finally { await new Promise<void>(r => server.close(() => r())); await feedBus.shutdown(); await pool.end(); }
+  } finally { await new Promise<void>(r => server.close(() => r())); await Promise.all(sessions.map(session => session.close())); await feedBus.shutdown(); await pool.end(); }
 });

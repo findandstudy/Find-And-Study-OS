@@ -1,9 +1,10 @@
 import { enqueueLegacyNotification, enqueueLegacyDocumentReconcile } from "../lib/legacyNotificationOutbox";
 import { areEquivalentDocTypes } from "@workspace/doc-equivalence";
-import { Router, type IRouter, type Request } from "express";
+import { Router, type IRouter, type Request, type RequestHandler, type ErrorRequestHandler } from "express";
 import { db, documentsTable, studentsTable, applicationsTable, applicationStageDocumentsTable, auditLogsTable } from "@workspace/db";
 import { eq, and, inArray, asc, desc, isNull, isNotNull, or, sql } from "drizzle-orm";
-import { requireAuth, requireRole, requireAgentStaffPermission } from "../lib/auth";
+import { requireAuth, requireRole, requirePermission, requireAgentStaffPermission } from "../lib/auth";
+import { handleWriteAuthorityError, lockActorGrants, lockWriteActor } from "../lib/writeAuthority";
 import { logOperationalError } from "../lib/operationalLog";
 import { STAFF_ROLES, AGENT_ROLES, ADMIN_ROLES, isAgentRole } from "../lib/roles";
 import { assertCanAccessStudent } from "../lib/studentAccess";
@@ -37,6 +38,15 @@ async function fetchFileKeyBytes(fileKey: string): Promise<Buffer> {
 }
 
 const router: IRouter = Router();
+
+// Student ownership and agency membership are independent of staff grants.
+function staffDocumentAccess(...keys: string[]): RequestHandler {
+  const check = requirePermission(...keys);
+  return (req, res, next) => STAFF_ROLES.includes(req.user!.role) ? check(req, res, next) : next();
+}
+const readDocument = staffDocumentAccess("documents.view");
+const downloadDocument = staffDocumentAccess("documents.view", "documents.download");
+const deleteDocument = staffDocumentAccess("documents.view", "documents.delete");
 
 // A previously cached private response must not outlive an access revocation.
 router.use(["/documents", "/students/:id/documents"], (_req, res, next) => { res.setHeader("Cache-Control", "private, no-store"); next(); });
@@ -81,6 +91,13 @@ async function lockDocumentStudentBindings(tx: Pick<typeof db, "select">, expect
   })) throw new DocumentBindingChanged();
 }
 
+async function lockApplicationOwner(tx: Pick<typeof db, "select">, id: number | null, studentId: number | null) {
+  if (id === null) return;
+  const [application] = await tx.select({ studentId: applicationsTable.studentId })
+    .from(applicationsTable).where(and(eq(applicationsTable.id, id), isNull(applicationsTable.deletedAt))).for("share");
+  if (!application || application.studentId !== studentId) throw new DocumentBindingChanged();
+}
+
 const DOC_PATCH_FIELDS = ["name", "type", "status", "studentId", "applicationId", "notes"];
 
 /** A source record being visible does not authorize moving it to another owner. */
@@ -90,7 +107,7 @@ async function checkDocumentMutationBinding(
   applicationValue: unknown,
   resolveStudentFromApplication = false,
 ): Promise<
-  | { ok: true; studentId: number | null; applicationId: number | null }
+  | { ok: true; studentId: number | null; applicationId: number | null; student: StudentBinding | null }
   | { ok: false; status: number; error: string; code?: string }
 > {
   const ownerId = (value: unknown): number | null | undefined => {
@@ -113,11 +130,10 @@ async function checkDocumentMutationBinding(
       return { ok: false, status: 409, error: "Student and application do not match", code: "DOCUMENT_APPLICATION_MISMATCH" };
     }
   }
-  if (!(ADMIN_ROLES as readonly string[]).includes(req.user!.role) && studentId !== null) {
-    const access = await assertCanAccessStudent(req, studentId);
-    if (!access.ok) return access;
-  }
-  return { ok: true, studentId, applicationId };
+  if (studentId === null) return { ok: true, studentId, applicationId, student: null };
+  const access = await assertCanAccessStudent(req, studentId);
+  if (!access.ok) return access;
+  return { ok: true, studentId, applicationId, student: access.student };
 }
 
 function isValidHttpUrl(value: string): boolean {
@@ -146,7 +162,7 @@ function isValidHttpUrl(value: string): boolean {
   }
 }
 
-router.get("/documents", requireAuth, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.get("/documents", requireAuth, requireAgentStaffPermission("documents"), readDocument, async (req, res): Promise<void> => {
   const { studentId, applicationId, type, status } = req.query as Record<string, string>;
 
   const conditions = [isNull(documentsTable.deletedAt)];
@@ -185,11 +201,14 @@ router.get("/documents", requireAuth, requireAgentStaffPermission("documents"), 
       return;
     }
   } else {
-    // Admin-level staff see all documents unconditionally.
-    // Non-admin staff are scoped to students they can access (same rules as
-    // GET /students/:id via assertCanAccessStudent).
-    const isAdmin = ADMIN_ROLES.includes(user.role as any);
-    if (!isAdmin) {
+    // Administrative roles may bypass assignment within their visible branches only.
+    if (ADMIN_ROLES.includes(user.role)) {
+      const branches = await getVisibleBranchIds(user.id, user.role, user);
+      if (branches !== null) {
+        conditions.push(inArray(documentsTable.studentId, db.select({ id: studentsTable.id }).from(studentsTable)
+          .where(and(isNull(studentsTable.deletedAt), visibleRecordBranches(studentsTable.branchId, branches)))));
+      }
+    } else {
       if (studentId) {
         // Per-student access gate — closes the IDOR for ?studentId=<victim>.
         const access = await assertCanAccessStudent(req, parseInt(studentId, 10));
@@ -224,7 +243,7 @@ router.get("/documents", requireAuth, requireAgentStaffPermission("documents"), 
   res.json(docs);
 });
 
-router.post("/documents", requireAuth, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.post("/documents", requireAuth, requireAgentStaffPermission("documents"), staffDocumentAccess("documents.upload"), async (req, res): Promise<void> => {
   const user = req.user!;
   const isStaff = STAFF_ROLES.includes(user.role as any);
   const { name, type: requestedType, status = "pending", studentId, applicationId, fileUrl, fileKey, notes, originalFileName, respondingToNoteId } = req.body;
@@ -235,6 +254,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
     return;
   }
 
+  let uploadStudentId = studentId;
   if (!isStaff) {
     if (user.role === "student") {
       const [studentRec] = await db.select().from(studentsTable).where(eq(studentsTable.userId, user.id));
@@ -242,6 +262,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
         res.status(403).json({ error: "Students can only upload documents for themselves" });
         return;
       }
+      uploadStudentId = studentRec.id;
       // Task #187 — IDOR guard. The fulfillment hook runs against the
       // request's applicationId even when stored doc.applicationId is
       // null for students. A malicious student could guess another
@@ -291,20 +312,16 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
     }
   }
 
-  // Staff uploads must use the same student scope as document reads. Check before
-  // storage validation/recompression and before retiring an earlier document.
-  if (isStaff && !(ADMIN_ROLES as readonly string[]).includes(user.role)) {
-    const binding = await checkDocumentMutationBinding(req, studentId, applicationId, true);
-    if (!binding.ok) {
-      res.status(binding.status).json({ error: binding.error, ...(binding.code ? { code: binding.code } : {}) });
-      return;
-    }
+  // Resolve the exact pair once, before reading storage. Never resolve an
+  // application a second time to silently switch to a new owner.
+  const binding = await checkDocumentMutationBinding(req, uploadStudentId, applicationId, true);
+  if (!binding.ok) {
+    res.status(binding.status).json({ error: binding.error, ...(binding.code ? { code: binding.code } : {}) });
+    return;
   }
-
-  // An authorized student and an authorized application must still be the same pair.
-  if (applicationId && studentId) {
-    const [boundApp] = await db.select({studentId: applicationsTable.studentId}).from(applicationsTable).where(and(eq(applicationsTable.id,Number(applicationId)),isNull(applicationsTable.deletedAt)));
-    if (!boundApp || boundApp.studentId !== Number(studentId)) {res.status(409).json({error:"Student and application do not match",code:"DOCUMENT_APPLICATION_MISMATCH"});return;}
+  if (!binding.student && user.role !== "super_admin") {
+    res.status(403).json({ error: "Document ownership is required" });
+    return;
   }
   const responseNoteId = respondingToNoteId == null ? null : Number(respondingToNoteId);
   if (responseNoteId !== null && (!Number.isSafeInteger(responseNoteId) || responseNoteId <= 0 || !Number.isSafeInteger(applicationId) || applicationId <= 0)) {
@@ -342,18 +359,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
   }
 
   let descriptiveName: string | null = null;
-  let resolvedStudentId: number | null = studentId ?? null;
-  if (!resolvedStudentId && applicationId) {
-    try {
-      const [appRec] = await db
-        .select({ studentId: applicationsTable.studentId })
-        .from(applicationsTable)
-        .where(eq(applicationsTable.id, applicationId));
-      if (appRec?.studentId) resolvedStudentId = appRec.studentId;
-    } catch (e) {
-      logOperationalError("documents.operation_failed", e);
-    }
-  }
+  const resolvedStudentId = binding.studentId;
   if (resolvedStudentId) {
     try {
       const [studentRec] = await db
@@ -447,7 +453,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
 
   // Preserve the authorized explicit application scope for every uploader.
   // Uploads without an application remain profile-level.
-  const targetApplicationId = applicationId ? Number(applicationId) : null;
+  const targetApplicationId = binding.applicationId;
 
   // Student uploads append evidence and preserve prior documents. Staff/agent
   // version replacement remains limited to the SAME scope only.
@@ -464,6 +470,12 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
   // the exact pattern that produced the 2026-06-02 data corruption.
   let requestClosed = false;
   const doc = await db.transaction(async (tx) => {
+    if (isStaff) {
+      const required = effectiveStatus === "pending" ? ["documents.upload"] : ["documents.upload", "documents.verify"];
+      await lockActorGrants(tx, req, required);
+    }
+    if (binding.student) await lockDocumentStudentBindings(tx, new Map([[binding.student.id, binding.student]]));
+    await lockApplicationOwner(tx, targetApplicationId, resolvedStudentId);
     let responseIsCustom = false;
     if (responseNoteId !== null) {
       await tx.execute(sql`SELECT id FROM application_stage_documents WHERE id=${responseNoteId} AND application_id=${applicationId} FOR UPDATE`);
@@ -554,7 +566,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
   res.status(201).json(doc);
 });
 
-router.get("/documents/:id/download", requireAuth, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.get("/documents/:id/download", requireAuth, requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [doc] = await db.select().from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)));
@@ -579,9 +591,8 @@ router.get("/documents/:id/download", requireAuth, requireAgentStaffPermission("
       res.status(403).json({ error: "Access denied" }); return;
     }
   } else {
-    // Non-admin staff: row-level check against the document's student.
-    const isAdmin = ADMIN_ROLES.includes(user.role as any);
-    if (!isAdmin && doc.studentId) {
+    if (!doc.studentId && user.role !== "super_admin") { res.status(403).json({ error: "Access denied" }); return; }
+    if (doc.studentId) {
       const access = await assertCanAccessStudent(req, doc.studentId);
       if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
     }
@@ -687,7 +698,7 @@ function buildPublicApiUrl(req: import("express").Request, path: string): string
 // gated by assertCanAccessStudent, which for an agent (API-token owner) enforces
 // that the student belongs to the token's agency — closing the IDOR. Only
 // content-bearing documents are returned so every downloadUrl is downloadable.
-router.get("/students/:id/documents", requireAuth, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.get("/students/:id/documents", requireAuth, requireAgentStaffPermission("documents"), readDocument, async (req, res): Promise<void> => {
   const studentId = parseInt(String(req.params.id), 10);
   if (isNaN(studentId)) { res.status(400).json({ error: "Invalid id" }); return; }
 
@@ -729,7 +740,7 @@ router.get("/students/:id/documents", requireAuth, requireAgentStaffPermission("
 // GET /students/:id/documents/:docId/download — stream a single document's
 // binary content. Same agency IDOR gate as the listing; the document is also
 // re-bound to :id so a doc from another student cannot be fetched via this path.
-router.get("/students/:id/documents/:docId/download", requireAuth, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.get("/students/:id/documents/:docId/download", requireAuth, requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
   const studentId = parseInt(String(req.params.id), 10);
   const docId = parseInt(String(req.params.docId), 10);
   if (isNaN(studentId) || isNaN(docId)) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -766,7 +777,7 @@ router.get("/students/:id/documents/:docId/download", requireAuth, requireAgentS
   }
 });
 
-router.get("/documents/:id", requireAuth, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.get("/documents/:id", requireAuth, requireAgentStaffPermission("documents"), readDocument, async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [doc] = await db.select().from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)));
@@ -794,9 +805,8 @@ router.get("/documents/:id", requireAuth, requireAgentStaffPermission("documents
       res.status(403).json({ error: "Access denied" }); return;
     }
   } else {
-    // Non-admin staff: row-level check against the document's student.
-    const isAdmin = ADMIN_ROLES.includes(user.role as any);
-    if (!isAdmin && doc.studentId) {
+    if (!doc.studentId && user.role !== "super_admin") { res.status(403).json({ error: "Access denied" }); return; }
+    if (doc.studentId) {
       const access = await assertCanAccessStudent(req, doc.studentId);
       if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
     }
@@ -805,7 +815,7 @@ router.get("/documents/:id", requireAuth, requireAgentStaffPermission("documents
   res.json(doc);
 });
 
-router.get("/documents/:id/versions", requireAuth, requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.get("/documents/:id/versions", requireAuth, requireAgentStaffPermission("documents"), readDocument, async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (!Number.isFinite(id) || id <= 0) { res.status(400).json({ error: "Invalid id" }); return; }
 
@@ -848,9 +858,9 @@ router.get("/documents/:id/versions", requireAuth, requireAgentStaffPermission("
   });
 });
 
-router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), readDocument, async (req, res): Promise<void> => {
+  const id = documentDeleteId(req.params.id);
+  if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
 
   if (req.body.fileUrl !== undefined) {
     if (!isValidHttpUrl(req.body.fileUrl)) {
@@ -875,11 +885,13 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), async (
   }
   const [existingDoc] = await db.select().from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)));
   if (!existingDoc) { res.status(404).json({ error: "Document not found" }); return; }
-  // Non-admin staff: row-level check before applying any mutation.
-  const isAdmin = ADMIN_ROLES.includes(req.user!.role as any);
-  if (!isAdmin && existingDoc.studentId) {
+  const studentBindings = new Map<number, StudentBinding>();
+  const isAdmin = req.user!.role === "super_admin";
+  if (!existingDoc.studentId && !isAdmin) { res.status(403).json({ error: "Access denied" }); return; }
+  if (existingDoc.studentId) {
     const access = await assertCanAccessStudent(req, existingDoc.studentId);
     if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
+    studentBindings.set(access.student.id, access.student);
   }
   const targetStudentId = updates.studentId !== undefined ? updates.studentId : existingDoc.studentId;
   const targetApplicationId = updates.applicationId !== undefined ? updates.applicationId : existingDoc.applicationId;
@@ -900,6 +912,13 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), async (
   // administrator can move the document while this request waits on its row;
   // a stale authorization must not mutate that new owner's document.
   const doc = await db.transaction(async tx => {
+    const required = ["documents.view"];
+    if (updates.status !== undefined) required.push("documents.verify");
+    if (Object.keys(updates).some(key => key !== "status")) required.push("documents.upload");
+    await lockWriteActor(tx, req, required);
+    if (binding.student && !studentBindings.has(binding.student.id)) studentBindings.set(binding.student.id, binding.student);
+    await lockDocumentStudentBindings(tx, studentBindings);
+    await lockApplicationOwner(tx, binding.applicationId, binding.studentId);
     const [changed] = await tx.update(documentsTable).set(updates).where(authorizedDocumentBinding(existingDoc)).returning();
     if (!changed) throw new DocumentBindingChanged();
     await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "update_document", resource: "document", resourceId: id,
@@ -935,7 +954,7 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), async (
   res.json(doc);
 });
 
-router.post("/documents/bulk-delete", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.post("/documents/bulk-delete", requireAuth, requireRole(...STAFF_ROLES), deleteDocument, async (req, res): Promise<void> => {
   const { ids } = req.body;
   if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_DOCUMENT_DELETE_IDS) {
     res.status(400).json({ error: "ids array is required" });
@@ -953,8 +972,8 @@ router.post("/documents/bulk-delete", requireAuth, requireRole(...STAFF_ROLES), 
     res.status(404).json({ error: "No documents found" });
     return;
   }
-  // Non-admin staff: verify each targeted document's student is accessible.
-  const isAdmin = ADMIN_ROLES.includes(req.user!.role as any);
+  // Verify each targeted document's student is accessible.
+  const isAdmin = req.user!.role === "super_admin";
   const studentBindings = new Map<number, StudentBinding>();
   if (!isAdmin) {
     for (const doc of docs) {
@@ -967,6 +986,7 @@ router.post("/documents/bulk-delete", requireAuth, requireRole(...STAFF_ROLES), 
   }
   try {
     await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["documents.view", "documents.delete"]);
       await lockDocumentStudentBindings(tx, studentBindings);
       // Deterministic order avoids opposing bulk commands taking row locks in
       // opposite orders. Recheck every binding after acquiring those locks;
@@ -989,7 +1009,7 @@ router.post("/documents/bulk-delete", requireAuth, requireRole(...STAFF_ROLES), 
   res.json({ deleted: docs.length });
 });
 
-router.delete("/documents/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.delete("/documents/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), deleteDocument, async (req, res): Promise<void> => {
   const id = documentDeleteId(req.params.id);
   if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
   const [doc] = await db.select({ id: documentsTable.id, studentId: documentsTable.studentId, applicationId: documentsTable.applicationId, type: documentsTable.type })
@@ -998,7 +1018,7 @@ router.delete("/documents/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGEN
 
   const user = req.user!;
   const studentBindings = new Map<number, StudentBinding>();
-  if (!ADMIN_ROLES.includes(user.role as any)) {
+  if (user.role !== "super_admin") {
     if (!doc.studentId) { res.status(403).json({ error: "Access denied" }); return; }
     const access = await assertCanAccessStudent(req, doc.studentId);
     if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
@@ -1007,6 +1027,7 @@ router.delete("/documents/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGEN
 
   try {
     await db.transaction(async tx => {
+      if (STAFF_ROLES.includes(user.role)) await lockWriteActor(tx, req, ["documents.view", "documents.delete"]);
       await lockDocumentStudentBindings(tx, studentBindings);
       const changed = await tx.update(documentsTable).set({ deletedAt: new Date() })
         .where(authorizedDocumentBinding(doc)).returning({ id: documentsTable.id });
@@ -1023,26 +1044,13 @@ router.delete("/documents/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGEN
   res.sendStatus(204);
 });
 
-router.get("/documents/download-zip/:studentId", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.get("/documents/download-zip/:studentId", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
   const studentId = parseInt(String(req.params.studentId), 10);
   if (isNaN(studentId)) { res.status(400).json({ error: "Invalid studentId" }); return; }
 
-  const [student] = await db.select().from(studentsTable).where(eq(studentsTable.id, studentId));
-  if (!student) { res.status(404).json({ error: "Student not found" }); return; }
-
-  if (isAgentRole(req.user!.role)) {
-    const visibleIds = await getAgentVisibleIds(req.user!.id, req.user!.role);
-    if (!student.agentId || !visibleIds.includes(student.agentId)) {
-      res.status(403).json({ error: "Access denied" }); return;
-    }
-  } else {
-    // Non-admin staff: row-level check for this specific student.
-    const isAdmin = ADMIN_ROLES.includes(req.user!.role as any);
-    if (!isAdmin) {
-      const access = await assertCanAccessStudent(req, studentId);
-      if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
-    }
-  }
+  const access = await assertCanAccessStudent(req, studentId);
+  if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
+  const student = access.student;
 
   // When profileOnly is requested, exclude application-scoped documents so the
   // ZIP matches the student's profile-documents list shown in the UI.
@@ -1078,7 +1086,7 @@ router.get("/documents/download-zip/:studentId", requireAuth, requireRole(...STA
   await sendDocumentExport(req, res, "zip", docs.map(doc => ({ ...doc, exportName: exportDocumentName(student.firstName, student.lastName, doc.type, doc.mimeType, doc.id, seenNames) })), `${studentName}_documents.zip`);
 });
 
-router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
   const { documentIds } = req.body;
 
   if (!Array.isArray(documentIds) || documentIds.length < 2) {
@@ -1118,8 +1126,7 @@ router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...
     }
   } else {
     // Non-admin staff: check each document's student.
-    const isAdmin = ADMIN_ROLES.includes(user.role as any);
-    if (!isAdmin) {
+    if (user.role !== "super_admin") {
       for (const doc of docs) {
         if (!doc.studentId) { res.status(403).json({ error: "Access denied" }); return; }
         const access = await assertCanAccessStudent(req, doc.studentId);
@@ -1134,7 +1141,7 @@ router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...
   await sendDocumentExport(req, res, "pdf", ordered, "merged_documents.pdf");
 });
 
-router.post("/documents/:id/extract", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), async (req, res): Promise<void> => {
+router.post("/documents/:id/extract", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
   const id = documentDeleteId(req.params.id);
   if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
   const [doc] = await db.select({ id:documentsTable.id, studentId:documentsTable.studentId, fileKey:documentsTable.fileKey, fileUrl:documentsTable.fileUrl,
@@ -1150,8 +1157,7 @@ router.post("/documents/:id/extract", requireAuth, requireRole(...STAFF_ROLES, .
       res.status(403).json({ error: "Access denied" }); return;
     }
   } else {
-    const isAdmin = ADMIN_ROLES.includes(user.role as any);
-    if (!isAdmin && doc.studentId) {
+    if (doc.studentId) {
       const access = await assertCanAccessStudent(req, doc.studentId);
       if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
     }
@@ -1165,10 +1171,19 @@ router.post("/documents/:id/extract", requireAuth, requireRole(...STAFF_ROLES, .
   if (!doc.studentId) { res.status(422).json({ error: "INTAKE_PROFILE_REQUIRED" }); return; }
   const access = await assertCanAccessStudent(req, doc.studentId);
   if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
-  const requestId = await db.transaction(tx => requestDocumentProfileReview(tx, doc.studentId!, doc.id, user.id));
+  const requestId = await db.transaction(async tx => {
+    if (STAFF_ROLES.includes(user.role)) await lockWriteActor(tx, req, ["documents.view", "documents.download"]);
+    await lockDocumentStudentBindings(tx, new Map([[access.student.id, access.student]]));
+    return requestDocumentProfileReview(tx, doc.studentId!, doc.id, user.id);
+  });
   if (!requestId) { res.status(409).json({ error: "INTAKE_REFRESH_REQUIRED" }); return; }
   res.status(202).json({ requestId, documentId: id, requiresStudentApproval: true, profileUpdated: false,
     actionUrl: `/student/documents?reviewDoc=${id}` });
 });
 
+const handleDocumentBindingError: ErrorRequestHandler = (error, _req, res, next) => {
+  if (!(error instanceof DocumentBindingChanged)) return next(error);
+  res.status(409).json({ error: "Document ownership changed; reload before editing", code: "DOCUMENT_BINDING_CHANGED" });
+};
+router.use(handleDocumentBindingError, handleWriteAuthorityError);
 export default router;

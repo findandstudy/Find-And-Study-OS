@@ -1,3 +1,4 @@
+import { fixtureSession } from "./privileged-write-fixture";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -12,9 +13,10 @@ test("service fee policy: real PostgreSQL locking, history and atomic audit",{ti
  const {db,pool,usersTable,serviceFeesTable,commissionsTable}=await import("@workspace/db");
  assert.deepEqual((await pool.query("select current_database() name,current_user role")).rows[0],{name:"fasos_apply_local",role:"fas_migrator"});
  const [actor]=await db.insert(usersTable).values({email:`fee-policy-${randomUUID()}@findandstudy.com`,role:"super_admin",isActive:true,isEmailVerified:true}).returning();
+ const session = await fixtureSession(actor);
  const feeIds:number[]=[];const commissionIds:number[]=[];const triggers:string[]=[];
  const {default:router}=await import("../src/routes/finance");
- const app=express();app.use(express.json());app.use((req,_res,next)=>{(req as any).user=actor;(req as any).cookies={};next();});app.use("/api",router);app.use((_e:unknown,_q:express.Request,res:express.Response,_n:express.NextFunction)=>res.status(500).json({error:"fixture"}));
+ const app=express();app.use(express.json());app.use((req,_res,next)=>{(req as any).user=actor;req.cookies=session.cookies;next();});app.use("/api",router);app.use((_e:unknown,_q:express.Request,res:express.Response,_n:express.NextFunction)=>res.status(500).json({error:"fixture"}));
  const server=app.listen(0,"127.0.0.1");await once(server,"listening");const port=(server.address() as any).port;
  function staffPayables():Promise<any>{return new Promise((resolve,reject)=>{http.get({hostname:"127.0.0.1",port,path:"/api/finance/staff-payables"},res=>{let text="";res.on("data",c=>text+=c);res.on("end",()=>resolve(JSON.parse(text)));}).on("error",reject);});}
  function staffPayment(body:unknown):Promise<{status:number;data:any}>{return new Promise((resolve,reject)=>{const json=JSON.stringify(body);const req=http.request({hostname:"127.0.0.1",port,path:"/api/finance/staff-commission-payment",method:"POST",headers:{"Content-Type":"application/json","Content-Length":Buffer.byteLength(json)}},res=>{let text="";res.on("data",c=>text+=c);res.on("end",()=>resolve({status:res.statusCode!,data:JSON.parse(text)}));});req.on("error",reject);req.end(json);});}
@@ -56,5 +58,5 @@ test("service fee policy: real PostgreSQL locking, history and atomic audit",{ti
     }
   });
   await t.test("audit insertion error rolls back total and both installments",async()=>{const f=await fixture();const name="test_fee_audit_"+randomUUID().replaceAll("-","");triggers.push(name);await pool.query(`CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture audit failure'; END $$; CREATE TRIGGER ${name} BEFORE INSERT ON audit_logs FOR EACH ROW WHEN (NEW.user_id=${actor.id} AND NEW.resource_id=${f.id} AND NEW.resource='service_fee') EXECUTE FUNCTION ${name}()`);assert.equal((await request(f.id,{totalAmount:101})).status,500);const row=await read(f.id);assert.equal(row.total_amount,"100.00");assert.equal(row.first_installment_amount,"50.00");assert.equal(row.second_installment_amount,"50.00");});
- }finally{for(const name of triggers)await pool.query(`DROP TRIGGER IF EXISTS ${name} ON audit_logs; DROP FUNCTION IF EXISTS ${name}()`);await pool.query("delete from staff_commission_payouts where commission_id=ANY($1::int[])",[commissionIds]);await pool.query("delete from finance_mutation_requests where created_by=$1",[actor.id]);await pool.query("delete from audit_logs where user_id=$1",[actor.id]);await pool.query("delete from commissions where id=ANY($1::int[])",[commissionIds]);await pool.query("delete from service_fees where id=ANY($1::int[])",[feeIds]);await pool.query("delete from users where id=$1",[actor.id]);await new Promise<void>(resolve=>server.close(()=>resolve()));await pool.end();}
+ }finally{await session.close();for(const name of triggers)await pool.query(`DROP TRIGGER IF EXISTS ${name} ON audit_logs; DROP FUNCTION IF EXISTS ${name}()`);await pool.query("delete from staff_commission_payouts where commission_id=ANY($1::int[])",[commissionIds]);await pool.query("delete from finance_mutation_requests where created_by=$1",[actor.id]);await pool.query("delete from audit_logs where user_id=$1",[actor.id]);await pool.query("delete from commissions where id=ANY($1::int[])",[commissionIds]);await pool.query("delete from service_fees where id=ANY($1::int[])",[feeIds]);await pool.query("delete from users where id=$1",[actor.id]);await new Promise<void>(resolve=>server.close(()=>resolve()));await pool.end();}
 });

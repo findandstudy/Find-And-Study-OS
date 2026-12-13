@@ -46,12 +46,11 @@ export async function assertCanAccessStudent(
     return { ok: true, student };
   }
 
+  // An administrative assignment bypass does not grant another branch.
+  if (isStaff && !await isInBranchScope(user.id, user.role, student.branchId, user)) {
+    return { ok: false, status: 404, error: "Student not found" };
+  }
   if (isStaff && !isAdmin) {
-    // Assignment (including an unassigned record) never widens branch scope.
-    // Apply this before every staff visibility path, not only view_others.
-    if (!await isInBranchScope(user.id, user.role, student.branchId, user)) {
-      return { ok: false, status: 404, error: "Student not found" };
-    }
     const perms = await getEffectivePermissionSet(user);
     // view_others grants full record visibility within the same branch scope (Task #494)
     if (perms.has("records.view_others")) {
