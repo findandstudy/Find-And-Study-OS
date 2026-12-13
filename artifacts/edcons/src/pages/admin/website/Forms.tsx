@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState } from "react";
@@ -107,6 +108,7 @@ function slugify(s: string) {
 }
 
 export default function WebsiteForms() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { toast } = useToast();
   const { t } = useI18n();
@@ -367,7 +369,7 @@ export default function WebsiteForms() {
                       </div>
                       <div className="flex gap-1">
                         <Button variant="ghost" size="sm" onClick={e => { e.stopPropagation(); openFormDialog(form); }}><Pencil className="w-4 h-4" /></Button>
-                        <Button variant="ghost" size="sm" onClick={e => { e.stopPropagation(); if (confirm(t("websiteForms.confirmDeleteForm"))) deleteFormMutation.mutate(form.id); }}>
+                        <Button variant="ghost" size="sm" onClick={async e => { e.stopPropagation(); if ((await confirmAction(t("websiteForms.confirmDeleteForm"), { destructive: true }))) deleteFormMutation.mutate(form.id); }}>
                           <Trash2 className="w-4 h-4 text-destructive" />
                         </Button>
                       </div>
@@ -425,7 +427,7 @@ export default function WebsiteForms() {
                           <Button variant="ghost" size="sm" disabled={i === 0} onClick={() => moveField(field, "up")}><ChevronUp className="w-3 h-3" /></Button>
                           <Button variant="ghost" size="sm" disabled={i === fields.length - 1} onClick={() => moveField(field, "down")}><ChevronDown className="w-3 h-3" /></Button>
                           <Button variant="ghost" size="sm" onClick={() => openFieldDialog(field)}><Pencil className="w-3 h-3" /></Button>
-                          <Button variant="ghost" size="sm" onClick={() => { if (confirm(t("websiteForms.confirmRemoveField"))) deleteFieldMutation.mutate(field.id); }}>
+                          <Button variant="ghost" size="sm" onClick={async () => { if ((await confirmAction(t("websiteForms.confirmRemoveField")))) deleteFieldMutation.mutate(field.id); }}>
                             <Trash2 className="w-3 h-3 text-destructive" />
                           </Button>
                         </div>

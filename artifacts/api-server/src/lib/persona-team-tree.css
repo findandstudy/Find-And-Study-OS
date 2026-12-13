@@ -1,6 +1,23 @@
 [hidden] {
   display: none !important;
 }
+#org-confirmation {
+  box-sizing: border-box;
+  width: min(28rem, calc(100% - 2rem));
+  margin: auto;
+  padding: 1.25rem;
+  border: 1px solid #cbd5e1;
+  border-radius: .875rem;
+  background: #fff;
+  color: #17233a;
+  box-shadow: 0 18px 45px #0f172a33;
+}
+#org-confirmation::backdrop { background: #0f172a80; }
+#org-confirmation h2 { margin: 0 0 .5rem; font-size: 1.125rem; }
+#org-confirmation p { margin: 0; }
+#org-confirmation form { display: flex; flex-wrap: wrap; justify-content: end; gap: .5rem; margin-top: 1rem; }
+#org-confirmation button { margin: 0; border-radius: .5rem; }
+#org-confirmation button[value="confirm"] { background: #193f90; border-color: #193f90; color: #fff; }
 .org-tabs {
   display: flex;
   gap: 8px;

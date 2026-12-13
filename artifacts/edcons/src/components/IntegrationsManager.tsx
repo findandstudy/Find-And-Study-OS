@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { smtpDiagnosticCode, smtpDiagnosticMessage } from "@/lib/smtpDiagnostics";
 import { SmtpTestEmail } from "./notifications/SmtpTestEmail";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -893,6 +894,7 @@ function ChannelAccountsDialog({
   liveMode: { live: boolean; reason: string } | null;
   onClose: () => void;
 }) {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { toast } = useToast();
   const { t, lang, dir } = useI18n();
@@ -1043,8 +1045,8 @@ function ChannelAccountsDialog({
     action(() => customFetch(`/api/channel-accounts/${id}/toggle-active`, { method: "PATCH" }), id, ca("toggled"));
   }
 
-  function remove(id: number) {
-    if (!window.confirm(ca("deleteConfirm"))) return;
+  async function remove(id: number) {
+    if (!(await confirmAction(ca("deleteConfirm")))) return;
     action(() => customFetch(`/api/channel-accounts/${id}`, { method: "DELETE" }), id, ca("deleted"));
   }
 

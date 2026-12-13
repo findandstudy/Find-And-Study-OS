@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { Table } from "@/components/ui/table";
 import { AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -84,6 +85,7 @@ interface Props {
 }
 
 export default function LeadDetail({ id, basePath = "/staff" }: Props) {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { t, lang } = useI18n();
   const { stages: leadStages } = usePipelineStages("lead");
@@ -348,8 +350,8 @@ export default function LeadDetail({ id, basePath = "/staff" }: Props) {
     );
   }
 
-  function handleConvert() {
-    if (!confirm(t("leadDetailPage.convertConfirm"))) return;
+  async function handleConvert() {
+    if (!(await confirmAction(t("leadDetailPage.convertConfirm")))) return;
     convertLead.mutate(
       { id },
       {
@@ -414,8 +416,8 @@ export default function LeadDetail({ id, basePath = "/staff" }: Props) {
     },
   });
 
-  function handleDeleteNote(noteId: number) {
-    if (!window.confirm("Delete this note? This action will be recorded in the audit log.")) return;
+  async function handleDeleteNote(noteId: number) {
+    if (!(await confirmAction("Delete this note? This action will be recorded in the audit log.", { destructive: true }))) return;
     deleteNote.mutate(noteId);
   }
 

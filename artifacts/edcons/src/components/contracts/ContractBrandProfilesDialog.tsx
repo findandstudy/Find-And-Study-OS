@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useEffect, useState } from "react";
 import { Edit, FileCheck2, Loader2, Plus, Power, ShieldCheck, Trash2, Upload } from "lucide-react";
@@ -49,6 +50,7 @@ type Props = {
 };
 
 export function ContractBrandProfilesDialog({ open, onOpenChange, profiles, onChanged }: Props) {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { toast } = useToast();
   const [editing, setEditing] = useState<ContractBrandProfile | null>(null);
@@ -124,7 +126,7 @@ export function ContractBrandProfilesDialog({ open, onOpenChange, profiles, onCh
   }
 
   async function deactivate(profile: ContractBrandProfile) {
-    if (!confirm(`Deactivate ${profile.name}? Existing contracts keep their saved branding snapshot.`)) return;
+    if (!(await confirmAction(`Deactivate ${profile.name}? Existing contracts keep their saved branding snapshot.`, { destructive: true }))) return;
     try {
       await customFetch(`/api/contract-brands/${profile.id}`, { method: "DELETE" });
       await onChanged();

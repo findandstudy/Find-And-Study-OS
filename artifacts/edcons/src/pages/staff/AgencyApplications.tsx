@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ColumnHeader } from "@/components/ui/column-header";
@@ -96,6 +97,7 @@ function list(value: unknown): string {
 }
 
 export default function AgencyApplications() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { lang } = useI18n();
   const tr = lang === "tr";
@@ -194,7 +196,7 @@ export default function AgencyApplications() {
 
   async function sendContract() {
     if (!selected) return;
-    if (!window.confirm(tr ? "Seçili sözleşmeyi başvuru sahibinin imza portalına göndermek istiyor musunuz?" : "Send the selected contract to the applicant's signing portal?")) return;
+    if (!(await confirmAction(tr ? "Seçili sözleşmeyi başvuru sahibinin imza portalına göndermek istiyor musunuz?" : "Send the selected contract to the applicant's signing portal?"))) return;
     setSaving(true); setError(""); setPortalPath("");
     try {
       const response = await customFetch<{ data: { application: AgencyApplication; dispatched: boolean; portalPath: string } }>(`/api/agent-applications/${selected.id}/send-contract`, { method: "POST" });
@@ -250,7 +252,7 @@ export default function AgencyApplications() {
       setError(tr ? "0 ile 100 arasında geçerli bir komisyon oranı girin." : "Enter a valid commission rate between 0 and 100.");
       return;
     }
-    if (!window.confirm(tr ? "İmzalı başvuruyu onaylayıp acentenin ticari erişimini etkinleştirmek istiyor musunuz?" : "Approve the signed application and activate the agent's commercial access?")) return;
+    if (!(await confirmAction(tr ? "İmzalı başvuruyu onaylayıp acentenin ticari erişimini etkinleştirmek istiyor musunuz?" : "Approve the signed application and activate the agent's commercial access?"))) return;
     setSaving(true); setError("");
     try {
       const response = await customFetch<{ data: { application: AgencyApplication; invitationDispatched: boolean; alreadyApproved: boolean } }>(`/api/agent-applications/${selected.id}/approve`, {

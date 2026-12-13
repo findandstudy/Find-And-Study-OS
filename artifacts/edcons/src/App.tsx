@@ -3,6 +3,7 @@ import { useCustomBrowserLocation, getSavedNavPath } from "@/lib/navigation";
 import { getAuthCache, setAuthCache, clearAuthCache, getStickyUser, setStickyUser } from "@/lib/auth-cache";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { AppDialogsProvider } from "@/components/AppDialogsProvider";
 import { Switch, Route, Router as WouterRouter, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SeasonProvider } from "@/contexts/SeasonContext";
@@ -993,7 +994,7 @@ function App() {
               <ErrorBoundary>
                 <Suspense fallback={<PageLoader />}><ImportedPublicPage page={importedPublicPage} /></Suspense>
               </ErrorBoundary>
-            ) : <RouteScopeProviders><Router /></RouteScopeProviders>}
+            ) : <AppDialogsProvider><RouteScopeProviders><Router /></RouteScopeProviders></AppDialogsProvider>}
           </WouterRouter>
         </I18nProvider>
       </ThemeProvider>

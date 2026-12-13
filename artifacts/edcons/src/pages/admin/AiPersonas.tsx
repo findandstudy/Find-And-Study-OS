@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useEffect, useMemo, useState } from "react";
@@ -52,6 +53,7 @@ const PERSONA_DEFAULT_FIELDS: DefaultFieldDef[] = [
 ];
 
 export default function AiPersonas() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { t, lang } = useI18n();
   const copy = (english: string, turkish: string) => translateUi(lang, english, turkish);
@@ -100,7 +102,7 @@ export default function AiPersonas() {
   };
 
   const remove = async (p: Persona) => {
-    if (!confirm(t("aiPersona.confirmDelete", { name: p.name }))) return;
+    if (!(await confirmAction(t("aiPersona.confirmDelete", { name: p.name }), { destructive: true }))) return;
     try {
       await customFetch(`/api/ai-personas/${p.id}`, { method: "DELETE" });
       setPersonas((prev) => prev.filter((x) => x.id !== p.id));

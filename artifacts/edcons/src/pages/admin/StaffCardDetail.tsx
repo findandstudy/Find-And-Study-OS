@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { Table } from "@/components/ui/table";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
@@ -408,6 +409,7 @@ function CountriesSection({ countries, userId, onSaved }: { countries: Array<{ i
 
 // ─── Section: Documents ─────────────────────────────────────────────────────
 function DocumentsSection({ documents, userId, onSaved }: { documents: any[]; userId: number; onSaved: () => void }) {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
   const { toast } = useToast();
@@ -450,7 +452,7 @@ function DocumentsSection({ documents, userId, onSaved }: { documents: any[]; us
   };
 
   const remove = async (docId: number) => {
-    if (!confirm(t("staffCards.documents.confirmDelete"))) return;
+    if (!(await confirmAction(t("staffCards.documents.confirmDelete"), { destructive: true }))) return;
     try {
       await customFetch(`/api/staff-cards/${userId}/documents/${docId}`, { method: "DELETE" });
       onSaved();

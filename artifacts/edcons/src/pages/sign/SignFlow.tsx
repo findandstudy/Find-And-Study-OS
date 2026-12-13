@@ -112,6 +112,7 @@ export default function SignFlow({ token }: { token: string }) {
   const forceIntakeRef = useRef(false);
   const [signerName, setSignerName] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
+  const [signatureError, setSignatureError] = useState("");
   const [brand, setBrand] = useState<Brand>({ companyName: "", hasLogo: false });
 
   // Sign-step footer wiring: the signature action button lives in the sticky
@@ -385,6 +386,7 @@ export default function SignFlow({ token }: { token: string }) {
   }
 
   async function submitSignature(signaturePngBase64: string) {
+    setSignatureError("");
     // The edge WAF blocks JSON bodies containing a >~4 KB "data:" URI with an
     // opaque 403 HTML page before the request reaches Express. Always send bare
     // base64 (strip the "data:image/...;base64," prefix); bare base64 passes.
@@ -407,7 +409,10 @@ export default function SignFlow({ token }: { token: string }) {
         setIntakeError(body.error || t("saveError"));
         setStep("loading");
         setSessionRefresh(value => value + 1);
-      } else alert(body?.error || err?.message || t("signError"));
+      } else {
+        const message = body?.error || err?.message;
+        setSignatureError(typeof message === "string" ? message : t("signError"));
+      }
     }
     setSubmitting(false);
   }
@@ -736,6 +741,11 @@ export default function SignFlow({ token }: { token: string }) {
               emailLocked={session.mode === "admin_driven"}
             />
           </div>
+        )}
+        {signatureError && (
+          <p role="alert" className="mb-3 rounded-lg border border-destructive/25 bg-destructive/10 p-3 text-sm text-destructive">
+            {signatureError}
+          </p>
         )}
         <SignaturePad
           onSubmit={submitSignature}

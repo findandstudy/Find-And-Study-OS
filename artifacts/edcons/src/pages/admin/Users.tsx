@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
 import { clearAuthCache } from "@/lib/auth-cache";
 import { AdminPageHeader, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
@@ -152,6 +153,7 @@ type UserSortKey = "user" | "email" | "role" | "status";
 type SortDir = "asc" | "desc";
 
 function UsersTab() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const [search, setSearch] = useState("");
   const [branchFilters, setBranchFilters] = useState<string[]>([]);
@@ -295,7 +297,7 @@ function UsersTab() {
   };
 
   async function handleDelete(id: number) {
-    if (!confirm("Are you sure you want to delete this user? This action cannot be undone.")) return;
+    if (!(await confirmAction("Are you sure you want to delete this user? This action cannot be undone.", { destructive: true }))) return;
     try {
       await customFetch(`/api/users/${id}`, { method: "DELETE" });
       toast({ title: translateUi(uiLanguage, "User deleted") });
@@ -344,7 +346,7 @@ function UsersTab() {
   }
 
   async function handleImpersonate(user: any) {
-    if (!confirm(`Login as ${user.firstName} ${user.lastName}? You will be logged out of your current session.`)) return;
+    if (!(await confirmAction(`Login as ${user.firstName} ${user.lastName}? You will be logged out of your current session.`))) return;
     try {
       const res = await customFetch(`/api/users/${user.id}/impersonate`, {
         method: "POST",
@@ -941,6 +943,7 @@ function UsersTab() {
 }
 
 function RolesTab() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const [roles, setRoles] = useState<RoleData[]>([]);
   const [permSchema, setPermSchema] = useState<PermSchema>({});
@@ -1074,7 +1077,7 @@ function RolesTab() {
       toast({ title: translateUi(uiLanguage, "System roles cannot be deleted"), variant: "destructive" });
       return;
     }
-    if (!window.confirm(`Delete role "${role.displayName}"? Users with this role will need to be reassigned.`)) return;
+    if (!(await confirmAction(`Delete role "${role.displayName}"? Users with this role will need to be reassigned.`, { destructive: true }))) return;
     try {
       await customFetch(`/api/roles/${role.id}`, { method: "DELETE" });
       toast({ title: translateUi(uiLanguage, "Role deleted") });

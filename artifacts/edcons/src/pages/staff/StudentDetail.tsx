@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { splitGpa } from "@workspace/api-zod/grades";
 import { GpaInput } from "@/components/GpaInput";
 import { GpaPairInput } from "@/components/GpaInput";
@@ -328,6 +329,7 @@ function AcademicInfoCard({
 
 
 export default function StudentDetail({ id, basePath = "/staff" }: Props) {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { t, lang } = useI18n();
   const { stages: studentStages } = usePipelineStages("student");
@@ -581,8 +583,8 @@ export default function StudentDetail({ id, basePath = "/staff" }: Props) {
     },
   });
 
-  function handleDeleteNote(noteId: number) {
-    if (!window.confirm("Delete this note? This action will be recorded in the audit log.")) return;
+  async function handleDeleteNote(noteId: number) {
+    if (!(await confirmAction("Delete this note? This action will be recorded in the audit log.", { destructive: true }))) return;
     deleteNote.mutate(noteId);
   }
 
@@ -816,7 +818,7 @@ export default function StudentDetail({ id, basePath = "/staff" }: Props) {
   }
   async function handleDeleteApplication(app: any) {
     const label = app.universityName ? `\n\n${app.universityName}${app.programName ? ` \u2013 ${app.programName}` : ""}` : "";
-    if (!window.confirm(`Delete this application?${label}\n\nThis action will be recorded in the audit log.`)) return;
+    if (!(await confirmAction(`Delete this application?${label}\n\nThis action will be recorded in the audit log.`, { destructive: true }))) return;
     setDeletingAppId(app.id);
     try {
       await customFetch(`/api/applications/${app.id}`, { method: "DELETE" });
@@ -2168,6 +2170,7 @@ function StudentDocumentsSection({ studentId, student, documents, applications, 
   canUpload: boolean;
   qc: any;
 }) {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { toast } = useToast();
   const { t } = useI18n();
@@ -2429,7 +2432,7 @@ function StudentDocumentsSection({ studentId, student, documents, applications, 
                       )}
                       <button
                         onClick={async () => {
-                          if (!confirm(t("studentDetailPage.deleteConfirm"))) return;
+                          if (!(await confirmAction(t("studentDetailPage.deleteConfirm")))) return;
                           const resp = await apiFetch(`${BASE_URL}/api/documents/${doc.id}`, { method: "DELETE" });
                           if (resp.ok) {
                             await qc.invalidateQueries({ predicate: (q: any) => q.queryKey.some((k: any) => typeof k === "string" && (k.includes("document") || k.includes("student"))) });

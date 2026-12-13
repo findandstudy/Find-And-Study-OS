@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { useEffect, useState, useRef } from "react";
 import { useAuth } from "@/hooks/use-auth";
@@ -88,6 +89,7 @@ const emptyForm: FormState = {
 };
 
 export default function BranchesPage() {
+  const { confirmAction } = useAppDialogs();
   const { user } = useAuth(true);
   const { toast } = useToast();
   const { t } = useI18n();
@@ -268,7 +270,7 @@ export default function BranchesPage() {
 
   async function handleArchive(b: Branch) {
     const action = b.archivedAt ? t("branches.actionRestore") : t("branches.actionArchive");
-    if (!confirm(t("branches.archiveConfirm", { name: b.name, action }))) return;
+    if (!(await confirmAction(t("branches.archiveConfirm", { name: b.name, action })))) return;
     try {
       await customFetch(`/api/branches/${b.id}/${b.archivedAt ? "unarchive" : "archive"}`, { method: "POST" });
       toast({ title: b.archivedAt ? t("branches.branchRestored") : t("branches.branchArchived") });

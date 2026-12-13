@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { ADMIN_FORM_WIDTH } from "@/components/layout/adminFormWidth";
@@ -92,6 +93,7 @@ const RADIUS_OPTIONS = [
 ];
 
 export default function WebsiteThemeBuilder() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -191,8 +193,8 @@ export default function WebsiteThemeBuilder() {
     },
   });
 
-  function handleReset() {
-    if (window.confirm("Reset every website theme override? Published pages will immediately use the branding defaults.")) resetMutation.mutate();
+  async function handleReset() {
+    if ((await confirmAction("Reset every website theme override? Published pages will immediately use the branding defaults.", { destructive: true }))) resetMutation.mutate();
   }
 
   function selectVal(group: string, key: string): string | undefined {

@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { translateUi } from "@/lib/ui-localization";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -39,6 +40,7 @@ const textToReplacements = (value: string) => Object.fromEntries(value.split(/\r
 }).slice(0, 80));
 
 const DetailTemplates = forwardRef<DetailTemplatesHandle>(function DetailTemplates(_props, ref) {
+  const { confirmAction } = useAppDialogs();
   const { lang, t } = useI18n();
   const copy = (en: string, tr: string) => translateUi(lang, en, tr);
   const label = (key: string) => detailTemplateLabel(key, lang);
@@ -112,9 +114,9 @@ const DetailTemplates = forwardRef<DetailTemplatesHandle>(function DetailTemplat
   navigationState.current = { dirty, busy, message: copy("Discard unsaved layout changes and leave this page?", "Kaydedilmemiş şablon değişikliklerini silip bu sayfadan ayrılmak istiyor musunuz?") };
   useEffect(() => installPageEditorNavigationGuard(window,
     () => navigationState.current.dirty,
-    () => window.confirm(navigationState.current.message),
+    () => confirmAction(navigationState.current.message, { destructive: true }),
     () => navigationState.current.busy,
-  ), []);
+  ), [confirmAction]);
   const requestAction = (run: () => void) => {
     if (busy || query.isFetching) {
       setNotice(copy("Wait until the current operation finishes before leaving or reloading.", "Ayrılmadan veya yenilemeden önce devam eden işlemin tamamlanmasını bekleyin."));
@@ -214,7 +216,7 @@ const DetailTemplates = forwardRef<DetailTemplatesHandle>(function DetailTemplat
       setNotice(copy("Add the English shared section text before generating another language.", "Başka bir dil oluşturmadan önce İngilizce ortak bölüm metinlerini ekleyin."));
       return;
     }
-    if (Object.keys(editingLayout.copy[previewLocale] ?? {}).length && !window.confirm(copy("Replace this language's current template text with a new AI draft?", "Bu dildeki mevcut şablon metinleri yeni AI taslağıyla değiştirilsin mi?"))) return;
+    if (Object.keys(editingLayout.copy[previewLocale] ?? {}).length && !(await confirmAction(copy("Replace this language's current template text with a new AI draft?", "Bu dildeki mevcut şablon metinleri yeni AI taslağıyla değiştirilsin mi?")))) return;
     setTranslationBusy(true);
     setNotice("");
     try {

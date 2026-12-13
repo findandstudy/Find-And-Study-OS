@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { sharedPageHeaderBlocks } from "@/lib/website/pageHeader";
 import { useState, useCallback, useEffect, useRef } from "react";
@@ -165,6 +166,7 @@ interface PublicationPreflight {
 }
 
 function PageEditorSession({ id }: { id: number }) {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { lang } = useI18n();
   const copy = (en: string, tr?: string) => pageEditorText(lang, en, tr);
@@ -249,7 +251,12 @@ function PageEditorSession({ id }: { id: number }) {
   unsavedRef.current = dirty || seoDirty;
   const leaveMessageRef = useRef("");
   leaveMessageRef.current = copy("You have unsaved changes. Leave this page and discard them?", "Kaydedilmemiş değişiklikleriniz var. Bu sayfadan ayrılıp değişiklikleri silmek istiyor musunuz?");
-  useEffect(() => installPageEditorNavigationGuard(window, () => unsavedRef.current, () => window.confirm(leaveMessageRef.current), () => savingRef.current), []);
+  useEffect(() => installPageEditorNavigationGuard(
+    window,
+    () => unsavedRef.current,
+    () => confirmAction(leaveMessageRef.current, { destructive: true }),
+    () => savingRef.current,
+  ), [confirmAction]);
   useEffect(() => {
     const host = previewHostRef.current;
     const canvas = previewCanvasRef.current;
@@ -284,9 +291,9 @@ function PageEditorSession({ id }: { id: number }) {
       window.removeEventListener("resize", schedulePreviewGeometry);
     };
   }, [mobilePane, previewSize]);
-  function leaveEditor() {
+  async function leaveEditor() {
     if (savingRef.current) return;
-    if (unsavedRef.current && !window.confirm(leaveMessageRef.current)) return;
+    if (unsavedRef.current && !(await confirmAction(leaveMessageRef.current))) return;
     unsavedRef.current = false;
     setLocation("/admin/website/pages");
   }
@@ -629,7 +636,7 @@ function PageEditorSession({ id }: { id: number }) {
 
   async function generateLocaleTranslation() {
     if (editLocale === sourceLocale || translationBusy) return;
-    if ((translationsRef.current[editLocale]?.length ?? 0) > 0 && !window.confirm(copy("Replace this language's current page translation with a new AI draft?", "Bu dildeki mevcut sayfa çevirisi yeni AI taslağıyla değiştirilsin mi?"))) return;
+    if ((translationsRef.current[editLocale]?.length ?? 0) > 0 && !(await confirmAction(copy("Replace this language's current page translation with a new AI draft?", "Bu dildeki mevcut sayfa çevirisi yeni AI taslağıyla değiştirilsin mi?")))) return;
     setTranslationBusy(true);
     try {
       const sourceBlocks = JSON.parse(JSON.stringify(defaultBlocksRef.current)) as PageBlock[];
@@ -852,7 +859,7 @@ function PageEditorSession({ id }: { id: number }) {
 
   async function refreshEditorContent() {
     if (savingRef.current) return;
-    if (unsavedRef.current && !window.confirm(copy("Reload the saved page and discard unsaved changes in this editor?", "Kayıtlı sayfa yeniden yüklensin ve bu editördeki kaydedilmemiş değişiklikler silinsin mi?"))) return;
+    if (unsavedRef.current && !(await confirmAction(copy("Reload the saved page and discard unsaved changes in this editor?", "Kayıtlı sayfa yeniden yüklensin ve bu editördeki kaydedilmemiş değişiklikler silinsin mi?"), { destructive: true }))) return;
     const [pageResult, blockResult] = await Promise.all([reloadPage(), reloadBlocks()]);
     const latestPage = pageResult.data || page;
     if (!latestPage || blockResult.error || !Array.isArray(blockResult.data)) {
@@ -927,7 +934,12 @@ function PageEditorSession({ id }: { id: number }) {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={() => window.open(`/admin/website/pages/${id}/edit`, "_blank", "noopener,noreferrer")}>{copy("Open saved copy", "Kayıtlı kopyayı aç")}</Button>
-            <Button variant="destructive" size="sm" onClick={() => { if (window.confirm(copy("Reload and discard the local edits in this tab?", "Bu sekmedeki yerel düzenlemeler silinerek sayfa yenilensin mi?"))) window.location.reload(); }}>{copy("Reload this editor", "Bu editörü yenile")}</Button>
+            <Button variant="destructive" size="sm" onClick={async () => {
+              const reload = await confirmAction(copy("Reload and discard the local edits in this tab?", "Bu sekmedeki yerel düzenlemeler silinerek sayfa yenilensin mi?"), { destructive: true });
+              if (!reload || savingRef.current) return;
+              unsavedRef.current = false;
+              window.location.reload();
+            }}>{copy("Reload this editor", "Bu editörü yenile")}</Button>
           </div>
         </div>}
         {(dirty || seoDirty || saving) && typeof window !== "undefined" && !supportsPageEditorHistoryGuard(window) && <div role="alert" className="border-b border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
@@ -1132,8 +1144,8 @@ function PageEditorSession({ id }: { id: number }) {
                             variant="outline"
                             size="sm"
                             className="h-7 text-xs gap-1"
-                            onClick={() => {
-                              if (dirty && !window.confirm(copy("Restore this version and replace unsaved block edits?", "Bu sürüm geri yüklenip kaydedilmemiş blok değişiklikleri silinsin mi?"))) return;
+                            onClick={async () => {
+                              if (dirty && !(await confirmAction(copy("Restore this version and replace unsaved block edits?", "Bu sürüm geri yüklenip kaydedilmemiş blok değişiklikleri silinsin mi?"), { destructive: true }))) return;
                               restoreMutation.mutate(v.id);
                             }}
                             disabled={saving}

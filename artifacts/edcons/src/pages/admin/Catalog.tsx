@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
 import { CatalogFilterPanel, type CatalogFilterValues } from "@/components/catalog/CatalogFilterPanel";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
@@ -1561,6 +1562,7 @@ function CitiesTab() {
    UNIVERSITIES TAB
 ══════════════════════════════════════════════════════════ */
 function UniversitiesTab() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { label, presence } = useCatalogFilterLanguage();
   const { t } = useI18n();
@@ -1655,7 +1657,7 @@ function UniversitiesTab() {
   async function changeUniversityStatus(isActive: boolean) {
     const ids = [...selected];
     if (!ids.length || universityStatusBusy || !canChangeUniversityStatus) return;
-    if (!window.confirm(t(isActive ? "universityStatus.activateConfirm" : "universityStatus.deactivateConfirm", { count: ids.length }))) return;
+    if (!(await confirmAction(t(isActive ? "universityStatus.activateConfirm" : "universityStatus.deactivateConfirm", { count: ids.length })))) return;
     setUniversityStatusBusy(true);
     try {
       const result = await api("/api/universities/bulk-status", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, isActive }) });

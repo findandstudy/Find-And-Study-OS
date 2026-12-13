@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { AdminPageDescription, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -72,6 +73,7 @@ export default function TeamWorkspace({ project }: { project?: string }) {
 }
 
 function LoadedWorkspace({ project, path }: { project: string; path: string }) {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { lang } = useI18n();
   const copy = (tr: string, en: string) => (translateUi(lang, en, tr));
@@ -174,15 +176,16 @@ function LoadedWorkspace({ project, path }: { project: string; path: string }) {
       active.current = null;
     };
   }, [path]);
-  const reload = () => {
+  const reload = async () => {
     if (
       (dirty || pendingFields) &&
-      !window.confirm(
+      !(await confirmAction(
         copy(
           "Açık değişiklikler sunucudaki kayıtla değiştirilecek. Devam edilsin mi?",
           "Replace your open changes with the server copy?",
         ),
-      )
+        { destructive: true },
+      ))
     )
       return;
     void load();

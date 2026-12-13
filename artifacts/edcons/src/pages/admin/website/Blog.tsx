@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { blogArticleStructuredData, blogCategoryPath, blogCategoryTrail, blogEditorialSchema, readBlogEditorial, type BlogEditorial } from "@workspace/api-zod";
@@ -225,6 +226,7 @@ const EMPTY_AI_BRIEF: AiBlogBrief = {
 };
 
 export default function WebsiteBlog({ embedded = false }: { embedded?: boolean } = {}) {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
   const qc = useQueryClient();
@@ -697,13 +699,13 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
                                   {p.status === "published" ? <EyeOff /> : <Eye />}
                                   {p.status === "published" ? translateUi(uiLanguage, "Unpublish") : translateUi(uiLanguage, "Publish")}
                                 </DropdownMenuItem>
-                                <DropdownMenuItem onSelect={() => { if (confirm("Archive this post?")) archiveMut.mutate(p.id); }}>
+                                <DropdownMenuItem onSelect={async () => { if ((await confirmAction("Archive this post?", { destructive: true }))) archiveMut.mutate(p.id); }}>
                                   <Archive /> {translateUi(uiLanguage, "Archive")}
                                 </DropdownMenuItem>
                               </>
                             )}
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => { if (confirm("Delete this post?")) deleteMut.mutate(p.id); }}>
+                            <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={async () => { if ((await confirmAction("Delete this post?", { destructive: true }))) deleteMut.mutate(p.id); }}>
                               <Trash2 /> {translateUi(uiLanguage, "Delete")}
                             </DropdownMenuItem>
                           </TableRowActions>
@@ -741,7 +743,7 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
                         <td className="py-3 px-4 text-right">
                           <div className="flex gap-1 justify-end">
                             <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => { setEditCat(c); setCatForm({ name: c.name, slug: c.slug, description: c.description || "", parentId: c.parentId ? String(c.parentId) : "" }); setCatDialog(true); }}><Edit className="w-3.5 h-3.5" /></Button>
-                            <Button size="icon" variant="ghost" className="w-7 h-7 text-destructive" onClick={() => { if (confirm("Delete?")) catDelMut.mutate(c.id); }}><Trash2 className="w-3.5 h-3.5" /></Button>
+                            <Button size="icon" variant="ghost" className="w-7 h-7 text-destructive" onClick={async () => { if ((await confirmAction("Delete?", { destructive: true }))) catDelMut.mutate(c.id); }}><Trash2 className="w-3.5 h-3.5" /></Button>
                           </div>
                         </td>
                       </tr>
@@ -766,7 +768,7 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
                   <span className="text-sm font-medium">{t.name}</span>
                   <span className="text-xs text-muted-foreground">({t.slug})</span>
                   <Button size="icon" variant="ghost" className="w-6 h-6 ml-1" onClick={() => { setEditTag(t); setTagForm({ name: t.name, slug: t.slug }); setTagDialog(true); }}><Edit className="w-3 h-3" /></Button>
-                  <Button size="icon" variant="ghost" className="w-6 h-6 text-destructive" onClick={() => { if (confirm("Delete?")) tagDelMut.mutate(t.id); }}><Trash2 className="w-3 h-3" /></Button>
+                  <Button size="icon" variant="ghost" className="w-6 h-6 text-destructive" onClick={async () => { if ((await confirmAction("Delete?", { destructive: true }))) tagDelMut.mutate(t.id); }}><Trash2 className="w-3 h-3" /></Button>
                 </Card>
               ))}
             </div>

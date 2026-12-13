@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { useToast } from "@/hooks/use-toast";
 import {
   uploadSocialMediaFile,
@@ -342,6 +343,7 @@ function requestKey(prefix: string): string {
 }
 
 export default function SocialOperations() {
+  const { requestText } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { user, hasPermission } = useAuth(true);
   const { lang } = useI18n();
@@ -1458,9 +1460,10 @@ export default function SocialOperations() {
                                 size="sm"
                                 variant="outline"
                                 disabled={reviewCreative.isPending}
-                                onClick={() => {
-                                  const reason = window.prompt(
-                                    tr ? "Ret nedeni" : "Rejection reason",
+                                onClick={async () => {
+                                  const reason = await requestText(
+                                    translateUi(uiLanguage, "Rejection reason", "Ret nedeni"),
+                                    { actionLabel: translateUi(uiLanguage, "Reject", "Reddet") },
                                   );
                                   if (reason?.trim())
                                     reviewCreative.mutate({

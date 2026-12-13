@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { commissionNetByCurrency, compareCurrencyAmounts, type CurrencyAmounts } from "@workspace/api-zod";
@@ -1890,6 +1891,7 @@ function UniversityCollectionModal({ open, onClose }: { open: boolean; onClose: 
 }
 
 export default function FinancePage() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
   const qc = useQueryClient();
@@ -2162,7 +2164,7 @@ export default function FinancePage() {
   async function bulkDeleteCommissions() {
     const ids = Array.from(commSelected);
     if (ids.length === 0) return;
-    if (!confirm(`Delete ${ids.length} selected commission${ids.length > 1 ? "s" : ""}?`)) return;
+    if (!(await confirmAction(`Delete ${ids.length} selected commission${ids.length > 1 ? "s" : ""}?`, { destructive: true }))) return;
     setBulkDeleting(true);
     try {
       await fetch(`${BASE}/api/commissions/bulk-delete`, {
@@ -2190,7 +2192,7 @@ export default function FinancePage() {
   async function bulkDeleteServiceFees() {
     const ids = Array.from(feeSelected);
     if (ids.length === 0) return;
-    if (!confirm(`Delete ${ids.length} selected service fee${ids.length > 1 ? "s" : ""}?`)) return;
+    if (!(await confirmAction(`Delete ${ids.length} selected service fee${ids.length > 1 ? "s" : ""}?`, { destructive: true }))) return;
     setFeeBulkDeleting(true);
     try {
       await fetch(`${BASE}/api/service-fees/bulk-delete`, {
@@ -2217,7 +2219,7 @@ export default function FinancePage() {
   async function bulkDeleteUniversities() {
     const names = Array.from(uniSelected);
     if (names.length === 0) return;
-    if (!confirm(`Delete all commissions for ${names.length} selected universit${names.length > 1 ? "ies" : "y"}?`)) return;
+    if (!(await confirmAction(`Delete all commissions for ${names.length} selected universit${names.length > 1 ? "ies" : "y"}?`, { destructive: true }))) return;
     setUniBulkDeleting(true);
     try {
       await fetch(`${BASE}/api/commissions/bulk-delete-by-university`, {

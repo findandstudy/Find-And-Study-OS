@@ -295,11 +295,11 @@ try {
   await popup.getByLabel("Email me if my passport needs attention").check();
   await popup.getByLabel("Message me on WhatsApp if my passport needs attention").check();
   await popup.locator('textarea[name="address"]').fill("Test address");
-  const firstFailure = page.waitForEvent("dialog").then(async dialog => {
-    assert.equal(dialog.message(), "Retry your application.");
-    await dialog.accept();
-  });
-  await Promise.all([firstFailure, popup.getByRole("button", { name: "Submit Application" }).click()]);
+  await popup.getByRole("button", { name: "Submit Application" }).click();
+  const retryNotice = catalogueFrame.getByRole("alertdialog", { name: "Check this step" });
+  await retryNotice.getByText("Retry your application.", { exact: true }).waitFor();
+  await retryNotice.getByRole("button", { name: "Close", exact: true }).click();
+  await retryNotice.waitFor({ state: "hidden" });
   await popup.getByRole("button", { name: "Submit Application" }).click();
   await popup.locator(".ew-success").waitFor();
 

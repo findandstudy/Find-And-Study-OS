@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { customFetch } from "@workspace/api-client-react";
@@ -87,6 +88,7 @@ function botScopedUrl(path: string, aiBotId: number) {
 }
 
 export default function KnowledgeSourcesRag({ aiBotId }: { aiBotId: number }) {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
   const { toast } = useToast();
@@ -251,7 +253,7 @@ export default function KnowledgeSourcesRag({ aiBotId }: { aiBotId: number }) {
   };
 
   const remove = async (source: RagSource) => {
-    if (!window.confirm(t("aiAgentAdmin.ragSources.deleteConfirm", { name: source.name }))) return;
+    if (!(await confirmAction(t("aiAgentAdmin.ragSources.deleteConfirm", { name: source.name })))) return;
     try {
       await customFetch(botScopedUrl(`/api/inbox/knowledge-sources/rag/${source.id}`, aiBotId), {
         method: "DELETE",

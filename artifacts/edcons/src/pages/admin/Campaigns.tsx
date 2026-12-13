@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
 import { useEffect, useMemo, useState } from "react";
 import { customFetch, ApiError } from "@workspace/api-client-react";
@@ -67,6 +68,7 @@ function toastApiError(toast: ReturnType<typeof useToast>["toast"], err: unknown
 }
 
 export default function CampaignsPage() {
+  const { confirmAction } = useAppDialogs();
   const { t } = useI18n();
   const { toast } = useToast();
   const [showArchived, setShowArchived] = useState(false);
@@ -118,7 +120,7 @@ export default function CampaignsPage() {
   }
 
   async function archive(c: Campaign) {
-    if (!confirm(t("campaigns.archiveConfirm", { name: c.name }))) return;
+    if (!(await confirmAction(t("campaigns.archiveConfirm", { name: c.name })))) return;
     try {
       await customFetch(`/api/campaigns/${c.id}`, { method: "DELETE" });
       toast({ title: t("campaigns.archived") });

@@ -268,8 +268,9 @@ try {
   let savedDocument = null;
   let savedApplication = null;
   let savedApplicationDocument = null;
+  let taskArchived = false;
   let failedSync = false;
-  const calls = { replies: [], extracts: [], apps: [], stageDocuments: [], stageChanges: [], documentSaves: [], generalMessages: [], providerBlocks: [], localBlocks: [] };
+  const calls = { replies: [], extracts: [], apps: [], stageDocuments: [], stageChanges: [], documentSaves: [], generalMessages: [], providerBlocks: [], localBlocks: [], taskArchives: [] };
   const localBlocksById = new Map();
   const nativeDialogs = [];
   const testAccount = { id: 28, channel: "whatsapp", provider: "zernio", displayName: "Synthetic receiving line", isActive: true };
@@ -443,6 +444,12 @@ try {
     } else if (pathname === "/api/applications/991" && request.method() === "PATCH") {
       calls.stageChanges.push(request.postDataJSON());
       json = savedApplication;
+    } else if (pathname === "/api/tasks") {
+      json = { data: taskArchived ? [] : [{ id: 91, title: "Synthetic task for confirmation", priority: "medium", status: "todo", createdAt: new Date().toISOString() }] };
+    } else if (pathname === "/api/tasks/91" && request.method() === "DELETE") {
+      taskArchived = true;
+      calls.taskArchives.push(91);
+      json = { ok: true };
     } else if (pathname === "/api/integrations/live-mode") {
       json = { live: false, zernioWhatsAppSandbox: true };
     } else if (pathname === "/api/auth/me") {
@@ -767,6 +774,17 @@ try {
     { id: 78, blocked: true },
   ]);
   assert.equal(calls.providerBlocks.length, 2);
+  await sandboxPage.goto(sandboxOrigin + "/staff/tasks");
+  const archiveTask = sandboxPage.getByTestId("button-archive-91");
+  await archiveTask.click();
+  await blockDialog.getByText("Archive this task?", { exact: true }).waitFor();
+  await blockDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await blockDialog.waitFor({ state: "hidden" });
+  assert.deepEqual(calls.taskArchives, []);
+  await archiveTask.click();
+  await blockDialog.getByRole("button", { name: "Confirm", exact: true }).click();
+  await archiveTask.waitFor({ state: "hidden" });
+  assert.deepEqual(calls.taskArchives, [91]);
   assert.deepEqual(nativeDialogs, []);
   await sandboxPage.close();
   console.log("Inbox resizing, block confirmation, draft dismissal, sandbox documents, application creation and card copying passed.");

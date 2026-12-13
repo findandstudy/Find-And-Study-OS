@@ -4306,6 +4306,13 @@ export function generateWidgetHTML(slug: string, baseUrl: string, widget: any, d
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:${fontFamily};background:transparent;color:#1f2937;line-height:1.5}
 .ew-root{max-width:1200px;margin:0 auto;padding:16px}
+.ew-form-alert{box-sizing:border-box;width:min(28rem,calc(100% - 2rem));max-height:calc(100dvh - 2rem);margin:auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;color:#1f2937;box-shadow:0 16px 40px #0f172a33}
+.ew-form-alert::backdrop{background:#0f172a80}
+.ew-form-alert h2{margin-bottom:8px;font-size:1.125rem}
+.ew-form-alert p{color:#475569;white-space:pre-wrap;overflow-wrap:anywhere}
+.ew-form-alert form{display:flex;justify-content:flex-end;margin-top:16px}
+.ew-form-alert button{padding:8px 16px;border:0;border-radius:8px;background:${primaryColor};color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.ew-form-alert button:focus-visible{outline:2px solid ${primaryColor};outline-offset:2px}
 .ew-header{margin-bottom:20px}
 .ew-header h2{font-size:1.5rem;font-weight:700;color:${primaryColor}}
 .ew-filters{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:20px;padding:16px;background:#f8fafc;border-radius:${borderRadius};border:1px solid #e2e8f0}
@@ -4560,6 +4567,11 @@ body{font-family:${fontFamily};background:transparent;color:#1f2937;line-height:
 ${preview ? '<aside role="status" style="max-width:1200px;margin:12px auto 0;padding:10px 16px;background:#eff6ff;color:#1e3a8a;border-radius:8px">' +
   (locale === "tr" ? "Salt okunur önizleme. Başvuru ve form gönderimi kapalı." : "Read-only preview. Applications and form submissions are disabled.") + '</aside>' : ''}
 <div class="ew-root" id="ew-app"></div>
+<dialog id="ew-form-alert" class="ew-form-alert" role="alertdialog" aria-labelledby="ew-alert-title" aria-describedby="ew-alert-message">
+  <h2 id="ew-alert-title">${leadCopy.noticeTitle}</h2>
+  <p id="ew-alert-message"></p>
+  <form method="dialog"><button type="submit" autofocus>${leadCopy.dismissNotice}</button></form>
+</dialog>
 <script>
 (function(){
 var API='${baseUrl}/api/public/embed/${slug}';
@@ -4572,6 +4584,11 @@ var fetch=function(url,options){
   return window.fetch(url,options);
 };
 var LC=${JSON.stringify(leadCopy).replace(/<\//g, "<\\/").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029")};
+function showFormAlert(message){
+  var dialog=document.getElementById('ew-form-alert');
+  document.getElementById('ew-alert-message').textContent=String(message||LC.genericFailed);
+  if(!dialog.open)dialog.showModal();
+}
 // Read the HMAC token the loader script placed in the iframe URL (?t=...).
 // The token is required by restricted widgets; for open widgets it is ignored.
 var TOKEN=(typeof URLSearchParams!=='undefined'?(new URLSearchParams(window.location.search)).get('t')||'':'');
@@ -4696,14 +4713,14 @@ function missingRequiredDocs(){
 // Documents step when any required document is missing. Returns true when OK.
 function enforceDocGate(){
   if(programDocsLoadError||!Array.isArray(programDocs)){
-    alert('Document requirements could not be loaded. Please retry before submitting.');
+    showFormAlert('Document requirements could not be loaded. Please retry before submitting.');
     formStep='documents';
     render();
     return false;
   }
   var miss=missingRequiredDocs();
   if(miss.length>0){
-    alert(REQUIRED_DOCS_MSG.replace('{docs}',miss.map(function(d){return d.label;}).join(', ')));
+    showFormAlert(REQUIRED_DOCS_MSG.replace('{docs}',miss.map(function(d){return d.label;}).join(', ')));
     formStep='documents';
     if(formOpen)showModal();else render(false);
     return false;
@@ -5083,7 +5100,7 @@ function openScanner(baseName,onCapture,onFallback){
       var blob=pdf.output('blob');
       var f=new File([blob],(baseName||'scan')+'.pdf',{type:'application/pdf'});
       destroy();onCapture(f);
-    }catch(e){alert('PDF build failed: '+e.message);}
+    }catch(e){showFormAlert('PDF build failed: '+e.message);}
   }
   loadScanLibs().then(startLive).catch(function(){showErr('Could not load the scanner. Check connection and retry.');});
 }
@@ -5094,7 +5111,7 @@ function handleScanForKey(key){
   if(prefersNativeCameraCapture()&&nativeInput){openNative();return;}
   openScanner(key,function(file){
     var vErr=validateFileUpload(file);
-    if(vErr){alert(vErr);return;}
+    if(vErr){showFormAlert(vErr);return;}
     handleDocumentFiles(key,[file]);
   },openNative);
 }
@@ -5120,17 +5137,17 @@ function handleDocumentFiles(key,files){
   if(documentMergeInFlight[key])return documentMergeInFlight[key];
   for(var i=0;i<files.length;i++){
     var validationError=validateFileUpload(files[i]);
-    if(validationError){alert(validationError);return Promise.resolve(null);}
+    if(validationError){showFormAlert(validationError);return Promise.resolve(null);}
   }
   if(isPhotoDocumentKey(key)&&files.length>1){
     var photoError='Photograph accepts only one PDF, JPG, JPEG or PNG file.';
-    alert(photoError);return Promise.resolve(null);
+    showFormAlert(photoError);return Promise.resolve(null);
   }
   var existing=uploadedDocs[key]||null;
   var currentPartCount=existing?(existing.partCount||1):0;
   if(!isPhotoDocumentKey(key)&&currentPartCount+files.length>6){
     var countError='You can combine up to 6 parts in one document box.';
-    alert(countError);return Promise.resolve(null);
+    showFormAlert(countError);return Promise.resolve(null);
   }
   documentMergeInFlight[key]=Promise.all(files.map(fileToBase64)).then(function(results){
     if(isPhotoDocumentKey(key)){
@@ -5173,7 +5190,7 @@ function handleDocumentFiles(key,files){
     if(formOpen)showModal();else render(false);
     return result;
   }).catch(function(error){
-    alert(error&&error.message?error.message:'Document parts could not be combined.');
+    showFormAlert(error&&error.message?error.message:'Document parts could not be combined.');
     return null;
   }).finally(function(){delete documentMergeInFlight[key];});
   return documentMergeInFlight[key];
@@ -6123,7 +6140,7 @@ function bindModalEvents(modal,overlay){
       formStep='review';if(formOpen)showModal();else render(false);
     }).catch(function(err){
       formStep='documents';if(formOpen)showModal();else render(false);
-      alert(err.message||'Documents could not be saved. Please try again.');
+      showFormAlert(err.message||'Documents could not be saved. Please try again.');
     });
   });
   var backUploadBtn=$('#ew-back-upload',modal);
@@ -6427,12 +6444,12 @@ function handleNextPersonal(scope){
       ewFireEarlyLead();
     }
     handleNextPersonalInFlight=false;
-    alert(MODE==='lead_form'?LC.requiredAlert:'Please fill in all required fields, including the phone country code.');
+    showFormAlert(MODE==='lead_form'?LC.requiredAlert:'Please fill in all required fields, including the phone country code.');
     return;
   }
   if(ewFirstNonLatinName()){
     handleNextPersonalInFlight=false;
-    alert(MODE==='lead_form'?LC.latinNameAlert:'Names must use Latin letters only. Please remove non-Latin characters (e.g. Arabic, Cyrillic).');
+    showFormAlert(MODE==='lead_form'?LC.latinNameAlert:'Names must use Latin letters only. Please remove non-Latin characters (e.g. Arabic, Cyrillic).');
     return;
   }
   // If a lead was already issued during this session (user clicked Next,
@@ -6476,7 +6493,7 @@ function handleNextPersonal(scope){
       // Lead-form widgets only collect contact info — show success now.
       if(!res.ok){
         formLoading=false;
-        alert(MODE==='lead_form'?LC.submissionFailed:'Submission failed. Please try again.');
+        showFormAlert(MODE==='lead_form'?LC.submissionFailed:'Submission failed. Please try again.');
         if(formOpen)showModal();else render(false);
         return;
       }
@@ -6494,7 +6511,7 @@ function handleNextPersonal(scope){
     handleNextPersonalInFlight=false;
     if(MODE==='lead_form'){
       formLoading=false;
-      alert(MODE==='lead_form'?LC.submissionFailed:'Submission failed. Please try again.');
+      showFormAlert(MODE==='lead_form'?LC.submissionFailed:'Submission failed. Please try again.');
       if(formOpen)showModal();else render(false);
       return;
     }
@@ -6651,11 +6668,11 @@ function handleFormSubmit(e){
   savedFormData.passportRenewalEmail=!!(form.elements.passportRenewalEmail&&form.elements.passportRenewalEmail.checked);
   savedFormData.passportRenewalWhatsApp=!!(form.elements.passportRenewalWhatsApp&&form.elements.passportRenewalWhatsApp.checked);
   if(!savedFormData.firstName||!savedFormData.lastName||!savedFormData.email){
-    alert(MODE==='lead_form'?LC.requiredAlert:'Please fill in all required fields.');
+    showFormAlert(MODE==='lead_form'?LC.requiredAlert:'Please fill in all required fields.');
     return;
   }
   if(savedFormData.phone&&!savedFormData.countryCode){
-    alert(MODE==='lead_form'?LC.countryCodeAlert:'Please select the phone country code.');
+    showFormAlert(MODE==='lead_form'?LC.countryCodeAlert:'Please select the phone country code.');
     return;
   }
   if(!enforceDocGate())return;
@@ -6724,7 +6741,7 @@ function handleFormSubmit(e){
     if(!message||/failed to fetch|networkerror|load failed/i.test(message)){
       message=MODE==='lead_form'?LC.genericFailed:'The connection was interrupted while submitting. Please check your internet connection and press Submit again.';
     }
-    alert(message);
+    showFormAlert(message);
   });
 }
 
@@ -6859,7 +6876,7 @@ function bindEvents(){
     var payload=ewBuildDocumentPayload();
     formStep='analyzing';render(false);
     ewPersistLeadDocuments(payload).then(function(){formStep='review';render(false);}).catch(function(err){
-      formStep='documents';render(false);alert(err.message||'Documents could not be saved. Please try again.');
+      formStep='documents';render(false);showFormAlert(err.message||'Documents could not be saved. Please try again.');
     });
   });
   var inlineBackUploadBtn=$('#ew-back-upload');

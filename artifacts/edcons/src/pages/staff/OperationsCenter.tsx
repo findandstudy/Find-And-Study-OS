@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
@@ -282,6 +283,7 @@ function QueueTable({
 }
 
 export default function OperationsCenter() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { user } = useAuth(true);
   const { lang } = useI18n();
@@ -476,11 +478,9 @@ export default function OperationsCenter() {
     if (taskId === null) return;
     if (
       action === "complete" &&
-      !window.confirm(
-        tr
+      !(await confirmAction(tr
           ? "Bu görevi tamamlandı olarak işaretlemek istiyor musunuz?"
-          : "Mark this task as completed?",
-      )
+          : "Mark this task as completed?"))
     ) {
       return;
     }

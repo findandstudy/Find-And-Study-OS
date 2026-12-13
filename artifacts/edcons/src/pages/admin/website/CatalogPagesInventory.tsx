@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
 import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -182,6 +183,7 @@ const generationErrorText = (code: string | undefined, tr: boolean) => {
 };
 
 export default function CatalogPagesInventory() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { lang, t } = useI18n();
   const { toast } = useToast();
@@ -536,13 +538,11 @@ export default function CatalogPagesInventory() {
       ) : (
         <DropdownMenuItem
           disabled={enqueue.isPending}
-          onSelect={() => {
+          onSelect={async () => {
             if (
-              window.confirm(
-                tr
+              (await confirmAction(tr
                   ? `${item.locale.toUpperCase()} çeviri taslağı güncel İngilizce section ve SEO alanlarından yeniden oluşturulsun mu? Canlı sayfa inceleme ve yayınlama yapılana kadar değişmez.`
-                  : `Regenerate the ${item.locale.toUpperCase()} translation draft from the current English sections and SEO? The live page will not change until review and publication.`,
-              )
+                  : `Regenerate the ${item.locale.toUpperCase()} translation draft from the current English sections and SEO? The live page will not change until review and publication.`))
             )
               enqueue.mutate({
                 sourceIds: [item.sourceId],
@@ -558,13 +558,11 @@ export default function CatalogPagesInventory() {
       )}
       <DropdownMenuItem
         disabled={enqueue.isPending}
-        onSelect={() => {
+        onSelect={async () => {
           if (
-            window.confirm(
-              tr
+            (await confirmAction(tr
                 ? "Tüm dil taslakları güncel İngilizce section ve SEO alanlarından yeniden oluşturulsun mu? Canlı sayfalar inceleme ve yayınlama yapılana kadar değişmez."
-                : "Regenerate every language draft from the current English sections and SEO? Live pages will not change until review and publication.",
-            )
+                : "Regenerate every language draft from the current English sections and SEO? Live pages will not change until review and publication."))
           )
             enqueue.mutate({
               sourceIds: [item.sourceId],
@@ -1024,13 +1022,11 @@ export default function CatalogPagesInventory() {
                       <Button
                         size="sm"
                         disabled={reapply.isPending}
-                        onClick={() => {
+                        onClick={async () => {
                           if (
-                            window.confirm(
-                              tr
+                            (await confirmAction(tr
                                 ? `${selectedRows.length} sayfanın İngilizce içerik, SEO ve görselleri yeniden oluşturulsun mu? Sonuçlar yalnız taslak olur; elle yüklenen yerel görseller korunur, önceki otomatik görseller yenilenir.`
-                                : `Regenerate English content, SEO and images for ${selectedRows.length} page(s)? Results remain drafts; manually uploaded local images are preserved and previous generated images are refreshed.`,
-                            )
+                                : `Regenerate English content, SEO and images for ${selectedRows.length} page(s)? Results remain drafts; manually uploaded local images are preserved and previous generated images are refreshed.`))
                           )
                             reapply.mutate({
                               sourceIds: selectedRows.map(
@@ -1052,13 +1048,11 @@ export default function CatalogPagesInventory() {
                       <Button
                         size="sm"
                         disabled={enqueue.isPending}
-                        onClick={() => {
+                        onClick={async () => {
                           if (
-                            window.confirm(
-                              tr
+                            (await confirmAction(tr
                                 ? `${selectedRows.length} sayfanın ${locale.toUpperCase()} section ve SEO çeviri taslağı yeniden oluşturulsun mu? Canlı sayfalar değişmez.`
-                                : `Regenerate ${locale.toUpperCase()} section and SEO translation drafts for ${selectedRows.length} page(s)? Live pages will not change.`,
-                            )
+                                : `Regenerate ${locale.toUpperCase()} section and SEO translation drafts for ${selectedRows.length} page(s)? Live pages will not change.`))
                           )
                             enqueue.mutate({
                               sourceIds: selectedRows.map(
@@ -1078,13 +1072,11 @@ export default function CatalogPagesInventory() {
                       size="sm"
                       variant="outline"
                       disabled={enqueue.isPending}
-                      onClick={() => {
+                      onClick={async () => {
                         if (
-                          window.confirm(
-                            tr
+                          (await confirmAction(tr
                               ? `${selectedRows.length} sayfanın tüm dil taslakları güncel İngilizce section ve SEO alanlarından yeniden oluşturulsun mu? Canlı sayfalar değişmez.`
-                              : `Regenerate every language draft for ${selectedRows.length} page(s) from the current English sections and SEO? Live pages will not change.`,
-                          )
+                              : `Regenerate every language draft for ${selectedRows.length} page(s) from the current English sections and SEO? Live pages will not change.`))
                         )
                           enqueue.mutate({
                             sourceIds: selectedRows.map(

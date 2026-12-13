@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@/hooks/use-i18n";
@@ -14,6 +15,7 @@ type SatProof = {
 };
 
 export function VerifiedSatCard({ studentId, canVerify }: { studentId: number; canVerify: boolean }) {
+  const { confirmAction } = useAppDialogs();
   const { t } = useI18n();
   const qc = useQueryClient();
   const base = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
@@ -83,7 +85,7 @@ export function VerifiedSatCard({ studentId, canVerify }: { studentId: number; c
       </>}
       <div className="flex flex-wrap items-center gap-2">
         {query.data.documents.length > 0 && <Button size="sm" disabled={busy || !selected || !validTotal || !confirmed} onClick={() => void record()}>{t("studentSat.verify")}</Button>}
-        {query.data.version && <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (window.confirm(t("studentSat.revokeConfirm"))) void record(true); }}>{t("studentSat.revoke")}</Button>}
+        {query.data.version && <Button size="sm" variant="outline" disabled={busy} onClick={async () => { if ((await confirmAction(t("studentSat.revokeConfirm")))) void record(true); }}>{t("studentSat.revoke")}</Button>}
       </div>
     </div>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

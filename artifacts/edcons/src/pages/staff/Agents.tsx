@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
 import { BulkSelectionBar, SendTemplateButton } from "@/components/BulkActionBar";
 import { BulkMessageDialog } from "@/components/BulkMessageDialog";
@@ -185,6 +186,7 @@ function splitPhone(phone: string | null) {
 }
 
 export default function AgentsPage() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
   const { user } = useAuth(true);
@@ -529,7 +531,7 @@ export default function AgentsPage() {
   }
 
   async function handleDelete(id: number) {
-    if (!confirm("Are you sure you want to delete this agent?")) return;
+    if (!(await confirmAction("Are you sure you want to delete this agent?", { destructive: true }))) return;
     try {
       await customFetch(`/api/agents/${id}`, { method: "DELETE" });
       toast({ title: translateUi(uiLanguage, "Agent deleted") });
@@ -544,7 +546,7 @@ export default function AgentsPage() {
 
   async function handleBulkDelete(ids: Set<number>) {
     if (ids.size === 0) return;
-    if (!confirm(`Are you sure you want to delete ${ids.size} agent(s)?`)) return;
+    if (!(await confirmAction(`Are you sure you want to delete ${ids.size} agent(s)?`, { destructive: true }))) return;
     try {
       await customFetch(`/api/agents/bulk-delete`, {
         method: "POST",
@@ -597,7 +599,7 @@ export default function AgentsPage() {
   }
 
   async function handleImpersonate(agent: Agent) {
-    if (!confirm(`Login as ${agent.firstName} ${agent.lastName}? You will be logged out of your current session.`)) return;
+    if (!(await confirmAction(`Login as ${agent.firstName} ${agent.lastName}? You will be logged out of your current session.`))) return;
     try {
       const res: any = await customFetch(`/api/agents/${agent.id}/impersonate`, {
         method: "POST",
@@ -613,7 +615,7 @@ export default function AgentsPage() {
   }
 
   async function handleResendCredentials(agent: Agent) {
-    if (!confirm(t("staffAgents.resendCredentialsConfirm", { name: `${agent.firstName} ${agent.lastName}` }))) return;
+    if (!(await confirmAction(t("staffAgents.resendCredentialsConfirm", { name: `${agent.firstName} ${agent.lastName}` })))) return;
     setResendingCredentials(prev => new Set(prev).add(agent.id));
     try {
       const res: any = await customFetch(`/api/agents/${agent.id}/resend-credentials`, {

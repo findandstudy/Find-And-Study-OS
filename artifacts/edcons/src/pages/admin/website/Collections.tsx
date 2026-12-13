@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { AdminPageDescription, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
@@ -68,6 +69,7 @@ function CollectionTable<T extends CollectionItem>({ items, columns, onEdit, onD
   onEdit: (item: T) => void;
   onDelete: (id: number) => void;
 }) {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   return (
     <Card className="border-none shadow-lg shadow-black/5 overflow-hidden">
@@ -91,7 +93,7 @@ function CollectionTable<T extends CollectionItem>({ items, columns, onEdit, onD
                   <TableRowActions recordLabel={String(item.id)}>
                     <DropdownMenuItem onSelect={() => onEdit(item)}><Edit /> {translateUi(uiLanguage, "Edit")}</DropdownMenuItem>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => { if (confirm("Delete this item?")) onDelete(item.id); }}>
+                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={async () => { if ((await confirmAction("Delete this item?", { destructive: true }))) onDelete(item.id); }}>
                       <Trash2 /> {translateUi(uiLanguage, "Delete")}
                     </DropdownMenuItem>
                   </TableRowActions>

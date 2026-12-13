@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { ColumnHeader } from "@/components/ui/column-header";
@@ -58,6 +59,7 @@ const SUBJECT_LABELS: Record<string, string> = {
 };
 
 export default function ContractsPage() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { toast } = useToast();
   const { t } = useI18n();
@@ -253,7 +255,7 @@ export default function ContractsPage() {
   }
 
   async function revoke(id: number) {
-    if (!confirm(t("contracts.confirmRevoke"))) return;
+    if (!(await confirmAction(t("contracts.confirmRevoke"), { destructive: true }))) return;
     try {
       await customFetch(`/api/contracts/sessions/${id}/revoke`, { method: "POST" });
       toast({ title: t("contracts.revokedTitle") });
@@ -261,7 +263,7 @@ export default function ContractsPage() {
     } catch (err: any) { toast({ title: t("contracts.error"), description: err.message, variant: "destructive" }); }
   }
   async function resendOnboarding(agentId: number) {
-    if (!confirm(t("contracts.confirmResendOnboarding"))) return;
+    if (!(await confirmAction(t("contracts.confirmResendOnboarding")))) return;
     try {
       const res: any = await customFetch(`/api/contracts/agent/${agentId}/resend-onboarding`, { method: "POST" });
       toast({ title: t(res.data?.emailSent === true ? "contracts.onboardingResentTitle" : "contracts.deliveryUnconfirmed"), description: t("contracts.onboardingResentDesc", { date: fmtDateTime(res.data?.expiresAt) }), variant: res.data?.emailSent === true ? "default" : "destructive" });
@@ -279,7 +281,7 @@ export default function ContractsPage() {
   async function deleteSession(id: number) {
     const session = sessions.find(s => s.id === id);
     if (session?.status === "signed") return;
-    if (!confirm(t("contracts.confirmDeleteSession"))) return;
+    if (!(await confirmAction(t("contracts.confirmDeleteSession"), { destructive: true }))) return;
     try {
       await customFetch(`/api/contracts/sessions/${id}`, { method: "DELETE" });
       toast({ title: t("contracts.sessionDeleted") });
@@ -305,7 +307,7 @@ export default function ContractsPage() {
   }
 
   async function bulkDelete() {
-    if (!confirm(t("common.confirmBulkDelete", { n: selected.size }))) return;
+    if (!(await confirmAction(t("common.confirmBulkDelete", { n: selected.size }), { destructive: true }))) return;
     setBulkDeleting(true);
     let failed = 0;
     for (const id of Array.from(selected)) {

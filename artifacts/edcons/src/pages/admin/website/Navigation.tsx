@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { AdminPageDescription, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useEffect } from "react";
@@ -79,6 +80,7 @@ const DEFAULT_MENUS = [
 ];
 
 export default function WebsiteNavigation() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -253,7 +255,7 @@ export default function WebsiteNavigation() {
               {item.isVisible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-muted-foreground" />}
             </Button>
             <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => openEdit(item)}><Edit className="w-3.5 h-3.5" /></Button>
-            <Button size="icon" variant="ghost" className="w-7 h-7 text-destructive" onClick={() => { if (confirm("Delete this item?")) deleteMut.mutate(item.id); }}><Trash2 className="w-3.5 h-3.5" /></Button>
+            <Button size="icon" variant="ghost" className="w-7 h-7 text-destructive" onClick={async () => { if ((await confirmAction("Delete this item?", { destructive: true }))) deleteMut.mutate(item.id); }}><Trash2 className="w-3.5 h-3.5" /></Button>
           </div>
         </div>
         {children.map(c => renderItem(c, depth + 1))}

@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { useEffect, useState, useCallback } from "react";
 import { customFetch } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -67,6 +68,7 @@ function SingleDefault({ entry, fieldDef, onSaved, onReset }: {
   onSaved: (key: string, newEntry: DefaultEntry) => void;
   onReset: (key: string) => void;
 }) {
+  const { confirmAction } = useAppDialogs();
   const { t } = useI18n();
   const { toast } = useToast();
   const [editing, setEditing] = useState(false);
@@ -103,7 +105,7 @@ function SingleDefault({ entry, fieldDef, onSaved, onReset }: {
   };
 
   const reset = async () => {
-    if (!confirm(t("aiDefault.confirmReset", { key: fieldDef.label }))) return;
+    if (!(await confirmAction(t("aiDefault.confirmReset", { key: fieldDef.label })))) return;
     setResetting(true);
     try {
       await customFetch(`/api/ai-defaults/${entry.key}`, {

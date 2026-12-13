@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { ColumnHeader } from "@/components/ui/column-header";
@@ -79,6 +80,7 @@ function toBrowserSignUrl(serverUrl?: string | null): string {
 }
 
 export default function SelfFillLinksPage() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { toast } = useToast();
   const { t, lang } = useI18n();
@@ -148,7 +150,7 @@ export default function SelfFillLinksPage() {
   }
 
   async function revoke(id: number) {
-    if (!confirm(t("selfFill.confirmRevoke"))) return;
+    if (!(await confirmAction(t("selfFill.confirmRevoke"), { destructive: true }))) return;
     try { await customFetch(`/api/contracts/sessions/${id}/revoke`, { method: "POST" }); await load(); }
     catch (err: any) { toast({ title: t("common.error"), description: err.message, variant: "destructive" }); }
   }
@@ -197,7 +199,7 @@ export default function SelfFillLinksPage() {
   }
 
   async function deleteSession(id: number) {
-    if (!confirm(t("selfFill.confirmDelete"))) return;
+    if (!(await confirmAction(t("selfFill.confirmDelete"), { destructive: true }))) return;
     try {
       await customFetch(`/api/contracts/sessions/${id}`, { method: "DELETE" });
       toast({ title: t("selfFill.toast.deleted") });
@@ -223,7 +225,7 @@ export default function SelfFillLinksPage() {
   }
 
   async function bulkDelete() {
-    if (!confirm(t("common.confirmBulkDelete", { n: selected.size }))) return;
+    if (!(await confirmAction(t("common.confirmBulkDelete", { n: selected.size }), { destructive: true }))) return;
     setBulkDeleting(true);
     let failed = 0;
     for (const id of Array.from(selected)) {

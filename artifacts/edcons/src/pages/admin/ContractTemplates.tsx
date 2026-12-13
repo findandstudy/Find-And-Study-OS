@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
@@ -155,6 +156,7 @@ function FieldMappingPanel({ schema, bodyHtml, t }: { schema: IntakeField[]; bod
 }
 
 export default function ContractTemplatesPage() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { toast } = useToast();
   const { t, lang } = useI18n();
@@ -330,7 +332,7 @@ export default function ContractTemplatesPage() {
   }
 
   async function remove(id: number) {
-    if (!confirm(t("contractTemplates.confirmDelete"))) return;
+    if (!(await confirmAction(t("contractTemplates.confirmDelete"), { destructive: true }))) return;
     try {
       await customFetch(`/api/contract-templates/${id}`, { method: "DELETE" });
       toast({ title: t("contractTemplates.deleted") });
@@ -357,7 +359,7 @@ export default function ContractTemplatesPage() {
   }
 
   async function bulkDelete() {
-    if (!confirm(t("common.confirmBulkDelete", { n: selected.size }))) return;
+    if (!(await confirmAction(t("common.confirmBulkDelete", { n: selected.size }), { destructive: true }))) return;
     setBulkDeleting(true);
     let failed = 0;
     for (const id of Array.from(selected)) {

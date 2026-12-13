@@ -37,7 +37,21 @@ const COPY: Partial<Record<EmbedChatLocale, EmbedLeadFormCopy>> & { en: EmbedLea
   fa: { dir: "rtl", apply: "درخواست خود را بفرستید", intro: "اطلاعات تماس را وارد کنید تا تیم مربوط پاسخ دهد.", personalInfo: "اطلاعات تماس", personalInfoHelp: "اطلاعات دقیق وارد کنید. این داده‌ها فقط برای پاسخ به درخواست استفاده می‌شوند.", firstName: "نام", lastName: "نام خانوادگی", email: "نشانی ایمیل", phone: "شماره تلفن", countryCode: "کد کشور", countrySearch: "جستجوی کشور یا کد", countryNoMatches: "نتیجه‌ای نیست", phonePlaceholder: "شماره تلفن", phoneInvalid: "برای کشور انتخاب‌شده شماره معتبر وارد کنید.", submit: "ارسال درخواست", submitting: "در حال ارسال…", cancel: "لغو", successTitle: "درخواست دریافت شد", successText: "سپاسگزاریم. تیم مربوط اطلاعات را بررسی و با شما تماس می‌گیرد.", requiredAlert: "همه موارد ضروری، از جمله کد کشور تلفن، را کامل کنید.", countryCodeAlert: "کد کشور تلفن را انتخاب کنید.", latinNameAlert: "نام و نام خانوادگی را با حروف لاتین وارد کنید.", submissionFailed: "درخواست ارسال نشد. دوباره تلاش کنید.", genericFailed: "خطایی رخ داد. دوباره تلاش کنید." },
 };
 
-export function getEmbedLeadFormCopy(locale: EmbedChatLocale): EmbedLeadFormCopy {
+const NOTICE_COPY: Record<EmbedChatLocale, readonly [title: string, dismiss: string]> = {
+  en: ["Check this step", "Close"],
+  tr: ["Bu adımı kontrol edin", "Kapat"],
+  ar: ["تحقق من هذه الخطوة", "إغلاق"],
+  fa: ["این مرحله را بررسی کنید", "بستن"],
+  fr: ["Vérifiez cette étape", "Fermer"],
+  es: ["Revisa este paso", "Cerrar"],
+  ru: ["Проверьте этот шаг", "Закрыть"],
+  zh: ["请检查此步骤", "关闭"],
+  hi: ["इस चरण की जाँच करें", "बंद करें"],
+  id: ["Periksa langkah ini", "Tutup"],
+};
+
+export function getEmbedLeadFormCopy(locale: EmbedChatLocale): EmbedLeadFormCopy & { noticeTitle: string; dismissNotice: string } {
   const message:Partial<Record<string,string>>={en:"Message",tr:"Mesaj",ar:"الرسالة",fa:"پیام",fr:"Message",ru:"Сообщение",zh:"留言",hi:"संदेश",es:"Mensaje",id:"Pesan",ur:"پیغام",tk:"Habar",ky:"Билдирүү",kk:"Хабарлама",uz:"Xabar",tg:"Паём",bn:"বার্তা",pt:"Mensagem",ne:"सन्देश",vi:"Lời nhắn",ko:"메시지",uk:"Повідомлення",it:"Messaggio"};
-  return {...(COPY[locale] ?? COPY.en),message:message[locale]||message.en};
+  const [noticeTitle, dismissNotice] = NOTICE_COPY[locale] ?? NOTICE_COPY.en;
+  return {...(COPY[locale] ?? COPY.en),message:message[locale]||message.en, noticeTitle, dismissNotice};
 }

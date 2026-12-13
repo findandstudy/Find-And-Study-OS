@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
 import { AccountPasswordForm } from "@/components/AccountPasswordForm";
 import { Table } from "@/components/ui/table";
@@ -2046,6 +2047,7 @@ type LeadFormWidget = {
 };
 
 function WebToLeadTab() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
   const { toast } = useToast();
@@ -2067,7 +2069,7 @@ function WebToLeadTab() {
   const widgets = list?.data || [];
 
   const deleteWidget = async (id: number) => {
-    if (!confirm("Bu form silinsin mi?")) return;
+    if (!(await confirmAction("Bu form silinsin mi?", { destructive: true }))) return;
     try {
       await customFetch(`/api/embed/widgets/${id}`, { method: "DELETE" });
       toast({ title: translateUi(uiLanguage, "Form silindi") });

@@ -212,11 +212,13 @@ export function useCustomBrowserLocation({ base = "" }: { base?: string } = {}) 
       }
 
       // ── Normal mode: real history navigation ──
+      const destination = new URL(absolute, window.location.href);
       if (replace) {
         history.replaceState(state, "", absolute);
       } else {
         history.pushState(state, "", absolute);
       }
+      if (window.location.href !== destination.href) return;
       startTransition(() => {
         setPathname(result);
       });

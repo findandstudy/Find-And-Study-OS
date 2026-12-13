@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { BulkSelectionBar } from "@/components/BulkActionBar";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
@@ -212,6 +213,7 @@ const EMPTY_FORM: TaskFormState = {
 };
 
 function TasksTabContent() {
+  const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { user } = useAuth(true);
   const { t } = useI18n();
@@ -451,7 +453,7 @@ function TasksTabContent() {
   }
 
   async function archiveTask(task: Task) {
-    if (!confirm(t("tasks.confirmArchive"))) return;
+    if (!(await confirmAction(t("tasks.confirmArchive")))) return;
     try {
       await customFetch(`/api/tasks/${task.id}`, { method: "DELETE" });
       toast({ title: t("tasks.archived") });
@@ -474,7 +476,7 @@ function TasksTabContent() {
   async function archiveSelectedTasks() {
     if (!isAdmin || selectedIds.size === 0) return;
     const count = selectedIds.size;
-    if (!confirm(`Archive ${count} selected task${count === 1 ? "" : "s"}?`)) return;
+    if (!(await confirmAction(`Archive ${count} selected task${count === 1 ? "" : "s"}?`, { destructive: true }))) return;
     setBulkArchiving(true);
     try {
       const result = await customFetch<{ archived: number }>("/api/tasks/bulk-archive", {

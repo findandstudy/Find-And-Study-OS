@@ -112,6 +112,29 @@ export function initializePersonaTeamEditor({ designPreviewTemplate } = {}) {
     parent.append(n);
     return n;
   }
+  const confirmation = make("dialog", "org-confirmation", "", main);
+  confirmation.setAttribute("role", "alertdialog");
+  confirmation.setAttribute("aria-labelledby", "org-confirmation-title");
+  confirmation.setAttribute("aria-describedby", "org-confirmation-message");
+  make("h2", "org-confirmation-title", "Taslağı değiştir", confirmation);
+  const confirmationMessage = make("p", "org-confirmation-message", "", confirmation);
+  const confirmationActions = make("form", "", "", confirmation);
+  confirmationActions.method = "dialog";
+  const cancelConfirmation = make("button", "", "İptal", confirmationActions);
+  cancelConfirmation.value = "cancel";
+  cancelConfirmation.autofocus = true;
+  const approveConfirmation = make("button", "", "Değiştir", confirmationActions);
+  approveConfirmation.value = "confirm";
+
+  function confirmDraftChange(message) {
+    if (confirmation.open) return Promise.resolve(false);
+    confirmationMessage.textContent = message;
+    confirmation.returnValue = "cancel";
+    confirmation.showModal();
+    return new Promise(resolve => {
+      confirmation.addEventListener("close", () => resolve(confirmation.returnValue === "confirm"), { once: true });
+    });
+  }
   const normal = make("button", "operations-tab", "Teknik test kayıtları", nav),
     treeTab = make("button", "organization-tab", "Organizasyon ağacı", nav);
   const tasksTab = make(
@@ -463,11 +486,12 @@ export function initializePersonaTeamEditor({ designPreviewTemplate } = {}) {
     if (
       ask &&
       (dirty || formDirty || workspacePending) &&
-      !window.confirm(
+      !(await confirmDraftChange(
         "Açık düzenlemeyi sunucudaki son kayıtla değiştirmek istiyor musunuz?",
-      )
+      ))
     )
       return;
+    if (workspaceBusy || workspaceLoading || saving || pointer) return;
     clearTimeout(workspaceTimer);
     workspaceLoading = true;
     controls();
@@ -584,9 +608,9 @@ export function initializePersonaTeamEditor({ designPreviewTemplate } = {}) {
       )
         throw Error("Yedek biçimi veya proje eşleşmesi geçersiz.");
       if (
-        !window.confirm(
-          "Bu yedek, sizin düzenleme taslağınızın yerini alacak. Onaylar ve kurulu takımlar değişmeyecek. Devam edilsin mi?",
-        )
+        !(await confirmDraftChange(
+          "Açık düzenleme taslağını bu yedekteki taslakla değiştirmek istiyor musunuz?",
+        ))
       )
         return;
       sent = true;
@@ -742,11 +766,11 @@ export function initializePersonaTeamEditor({ designPreviewTemplate } = {}) {
     if (formDirty)
       commit(editorDraft(), "Kart değişiklikleri taslağa uygulandı.");
   }
-  function replace(value, message, storageKey = "template") {
+  async function replace(value, message, storageKey = "template") {
     checkForm();
     if (
       dirty &&
-      !window.confirm("Kaydedilmemiş takım taslağını bırakmak istiyor musunuz?")
+      !(await confirmDraftChange("Kaydedilmemiş takım taslağını değiştirmek istiyor musunuz?"))
     )
       return;
     draft = orderedTeam(value);
@@ -767,7 +791,7 @@ export function initializePersonaTeamEditor({ designPreviewTemplate } = {}) {
     try {
       checkForm();
       if (designPreview) {
-        replace(
+        await replace(
           designPreviewTemplate,
           "Örnek tasarım yüklendi. Kalıcı kayıt yok; yenileme veya kapatma bütün değişiklikleri siler.",
         );
@@ -775,7 +799,7 @@ export function initializePersonaTeamEditor({ designPreviewTemplate } = {}) {
       }
       const r = await fetch(panelBase + "/team-template");
       if (!r.ok) throw Error("Şablon yüklenemedi.");
-      replace(
+      await replace(
         await r.json(),
         "Şablon taslağı — çalışan takım değildir. Düzenleyip yeni sürüm olarak onaya gönderin.",
       );
@@ -1557,11 +1581,11 @@ export function initializePersonaTeamEditor({ designPreviewTemplate } = {}) {
       load.disabled = false;
     }
   };
-  open.onclick = () => {
+  open.onclick = async () => {
     try {
       const r = rows.find((r) => String(r.action_id) === saved.value);
       if (!r) throw Error("Önce kayıtlı taslakları yükleyip seçin.");
-      replace(
+      await replace(
         r.document,
         "#" +
           r.action_id +

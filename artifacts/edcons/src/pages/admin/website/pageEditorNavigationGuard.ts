@@ -1,21 +1,29 @@
+type EditorNavigation = EventTarget & {
+  traverseTo: (key: string) => { finished: Promise<unknown> };
+};
+
 export function supportsPageEditorHistoryGuard(target: Window): boolean {
-  return typeof (target as Window & { navigation?: EventTarget }).navigation?.addEventListener === "function";
+  const navigation = (target as Window & { navigation?: EditorNavigation }).navigation;
+  return typeof navigation?.addEventListener === "function" && typeof navigation.traverseTo === "function";
 }
 
 /** Page-editor lifetime only; no routing policy or persisted content is changed. */
 export function installPageEditorNavigationGuard(
   target: Window,
   hasUnsavedChanges: () => boolean,
-  confirmLeave: () => boolean,
+  confirmLeave: () => Promise<boolean>,
   isSaving: () => boolean = () => false,
 ): () => void {
   const history = target.history;
-  const navigation = supportsPageEditorHistoryGuard(target) ? (target as Window & { navigation?: EventTarget }).navigation : undefined;
+  const navigation = supportsPageEditorHistoryGuard(target) ? (target as Window & { navigation?: EditorNavigation }).navigation : undefined;
   const pushState = history.pushState;
   const replaceState = history.replaceState;
   let currentUrl = target.location.href;
   let currentState = history.state;
   let approvedClick = false;
+  let approvedTraversal: string | null = null;
+  let pending = false;
+  let disposed = false;
 
   const changesPage = (url?: string | URL | null) => {
     if (url == null) return false;
@@ -23,12 +31,36 @@ export function installPageEditorNavigationGuard(
     const current = new URL(currentUrl);
     return next.origin !== current.origin || next.pathname !== current.pathname || next.search !== current.search;
   };
-  const canLeave = () => !isSaving() && (!hasUnsavedChanges() || approvedClick || confirmLeave());
-  const wrap = (original: History["pushState"]): History["pushState"] => function (state, title, url) {
-    if (changesPage(url) && !canLeave()) return;
+  function requestLeave(resume: () => void) {
+    if (pending || isSaving()) return;
+    const origin = currentUrl;
+    pending = true;
+    void Promise.resolve().then(confirmLeave).then(approved => {
+      if (approved && !disposed && !isSaving() && currentUrl === origin && target.location.href === origin) resume();
+    }).catch(() => {
+      // A cancelled dialog or failed navigation leaves the draft available.
+    }).finally(() => { pending = false; });
+  }
+
+  function writeHistory(original: History["pushState"], state: unknown, title: string, url?: string | URL | null) {
     original.call(history, state, title, url);
     currentUrl = target.location.href;
     currentState = history.state;
+  }
+
+  const wrap = (original: History["pushState"]): History["pushState"] => function (state, title, url) {
+    if (changesPage(url)) {
+      if (isSaving()) return;
+      if (hasUnsavedChanges() && !approvedClick) {
+        const destination = new URL(String(url), currentUrl);
+        requestLeave(() => {
+          writeHistory(original, state, title, destination);
+          target.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+        });
+        return;
+      }
+    }
+    writeHistory(original, state, title, url);
   };
   const guardedPush = wrap(pushState);
   const guardedReplace = wrap(replaceState);
@@ -48,43 +80,55 @@ export function installPageEditorNavigationGuard(
     const url = new URL(anchor.href, target.location.href);
     // Cross-document links use the browser's native beforeunload confirmation.
     if (url.origin !== target.location.origin || !changesPage(url)) return;
-    if (!canLeave()) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    } else {
+    if (!isSaving() && (!hasUnsavedChanges() || approvedClick)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    requestLeave(() => {
+      if (!anchor.isConnected || anchor.href !== url.href) return;
       approvedClick = true;
-      target.setTimeout(() => { approvedClick = false; }, 0);
-    }
+      try { anchor.click(); }
+      finally { target.setTimeout(() => { approvedClick = false; }, 0); }
+    });
   };
   const popState = (event: PopStateEvent) => {
-    if (changesPage(target.location.href) && !canLeave()) {
-      // Best effort only on older browsers: an earlier router listener may have
-      // unmounted the editor before this callback runs. Editors show that limit.
-      // If still mounted, cancellation starts a new branch of browser history.
+    if (!navigation && changesPage(target.location.href) && (hasUnsavedChanges() || isSaving())) {
+      // Older browsers do not expose a pre-navigation event for traversals.
+      const destination = target.location.href;
       event.stopImmediatePropagation();
       pushState.call(history, currentState, "", currentUrl);
-      return false;
+      requestLeave(() => {
+        writeHistory(pushState, event.state, "", destination);
+        target.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+      });
+      return;
     }
     currentUrl = target.location.href;
     currentState = history.state;
-    return true;
   };
   const navigate = (event: Event) => {
-    const traversal = event as Event & { navigationType?: string; destination?: { sameDocument?: boolean } };
+    const traversal = event as Event & { navigationType?: string; destination?: { sameDocument?: boolean; key?: string } };
     if (traversal.navigationType !== "traverse" || !traversal.destination?.sameDocument || !event.cancelable) return;
-    // This fires before URL/history state changes or any router subscription,
-    // including when the editor itself was lazy-loaded after the router.
-    if (!canLeave()) event.preventDefault();
+    const key = traversal.destination.key;
+    if (!isSaving() && (!hasUnsavedChanges() || (key && key === approvedTraversal))) return;
+    event.preventDefault();
+    if (!navigation || !key) return;
+    requestLeave(() => {
+      approvedTraversal = key;
+      void navigation.traverseTo(key).finished.catch(() => {}).finally(() => {
+        if (approvedTraversal === key) approvedTraversal = null;
+      });
+    });
   };
   target.addEventListener("beforeunload", beforeUnload);
   target.addEventListener("click", click, true);
   if (navigation) navigation.addEventListener("navigate", navigate);
-  else target.addEventListener("popstate", popState, true);
+  target.addEventListener("popstate", popState, true);
   return () => {
+    disposed = true;
     target.removeEventListener("beforeunload", beforeUnload);
     target.removeEventListener("click", click, true);
     if (navigation) navigation.removeEventListener("navigate", navigate);
-    else target.removeEventListener("popstate", popState, true);
+    target.removeEventListener("popstate", popState, true);
     if (history.pushState === guardedPush) history.pushState = pushState;
     if (history.replaceState === guardedReplace) history.replaceState = replaceState;
   };

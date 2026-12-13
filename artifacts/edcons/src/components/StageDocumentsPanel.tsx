@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -549,6 +550,7 @@ function MissingDocsSection({
   canUpload: boolean;
   onUpload: (file: File, note: any) => Promise<void>;
 }) {
+  const { confirmAction } = useAppDialogs();
   const { t, lang } = useI18n();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -576,7 +578,7 @@ function MissingDocsSection({
   }
 
   async function removeNote(noteId: number) {
-    if (!window.confirm(t("stageDocs.confirmDelete"))) return;
+    if (!(await confirmAction(t("stageDocs.confirmDelete"), { destructive: true }))) return;
     try {
       await customFetch(`${BASE_URL}/api/applications/${applicationId}/missing-doc-notes/${noteId}`, {
         method: "DELETE",

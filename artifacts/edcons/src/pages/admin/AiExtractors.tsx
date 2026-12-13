@@ -1,3 +1,4 @@
+import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
@@ -48,6 +49,7 @@ const EXTRACTOR_DEFAULT_FIELDS: DefaultFieldDef[] = [
 ];
 
 export default function AiExtractors() {
+  const { confirmAction } = useAppDialogs();
   const { t } = useI18n();
   const [, setLocation] = useLocation();
   const [items, setItems] = useState<Extractor[]>([]);
@@ -84,7 +86,7 @@ export default function AiExtractors() {
   };
 
   const remove = async (e: Extractor) => {
-    if (!confirm(t("aiExtractor.confirmDelete", { name: e.name }))) return;
+    if (!(await confirmAction(t("aiExtractor.confirmDelete", { name: e.name }), { destructive: true }))) return;
     try {
       await customFetch(`/api/ai-extractors/${e.id}`, { method: "DELETE" });
       toast({ title: t("aiExtractor.toastDeleted") });
