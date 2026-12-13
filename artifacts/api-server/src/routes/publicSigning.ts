@@ -1,8 +1,8 @@
 import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import express, { Router, type IRouter } from "express";
 import rateLimit from "express-rate-limit";
-import { agentApplicationsTable, db, contractTemplatesTable, signingSessionsTable, signedContractsTable, agentsTable, usersTable, emailVerificationCodesTable } from "@workspace/db";
-import { and, eq, gt, inArray } from "drizzle-orm";
+import { agentApplicationsTable, db, contractTemplatesTable, signingSessionsTable, signedContractsTable, agentsTable, emailVerificationCodesTable } from "@workspace/db";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import crypto from "crypto";
 import { hashToken } from "../lib/signingTokens";
 import { renderTemplate, buildAgentContext, cleanupSignatureImages, SIG_PLACEHOLDER, toSignatureDataUrl, contractNumber, signedContractFilename, documentShell } from "../lib/contractRenderer";
@@ -32,7 +32,11 @@ const router: IRouter = Router();
 // req.body.  The sign step carries a base64 PNG that can approach 2 MB; the
 // other steps carry small JSON but must also be covered since the global parser
 // is now bypassed for the whole prefix.
-router.use("/public/sign", express.json({ limit: "3mb" }));
+router.use("/public/sign", (_req, res, next) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  next();
+}, express.json({ limit: "3mb" }));
 
 const SIGN_WINDOW_MS = 15 * 60 * 1000;
 const signLimiter = rateLimit({
@@ -66,26 +70,15 @@ function generateVerificationCode(): string {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// Roles that should receive a copy of every signed contract. "admin" accounts
-// as shown in the system: super_admin + admin.
-const SIGNED_CONTRACT_ADMIN_ROLES = ["super_admin", "admin"];
-
-async function getAdminRecipientEmails(excludeEmail?: string | null): Promise<string[]> {
-  const rows = await db.select({ email: usersTable.email })
-    .from(usersTable)
-    .where(and(inArray(usersTable.role, SIGNED_CONTRACT_ADMIN_ROLES), eq(usersTable.isActive, true)));
-  const exclude = (excludeEmail || "").trim().toLowerCase();
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const row of rows) {
-    const email = (row.email || "").trim();
-    if (!email || !EMAIL_RE.test(email)) continue;
-    const key = email.toLowerCase();
-    if (key === exclude || seen.has(key)) continue;
-    seen.add(key);
-    out.push(email);
-  }
-  return out;
+// Serialize code issuance, verification and intake with edits, revocations and
+// link rotation. A request already in flight must still own the current link.
+type SigningTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+async function lockPendingLink(tx: SigningTx, prior: typeof signingSessionsTable.$inferSelect) {
+  const [current] = await tx.select().from(signingSessionsTable)
+    .where(eq(signingSessionsTable.id, prior.id)).for("update");
+  return !!current && current.tokenHash === prior.tokenHash && !current.revokedAt && !current.signedAt &&
+    current.expiresAt.getTime() > Date.now() && ["intake_pending","review_pending"].includes(current.status) &&
+    signingSnapshotIdentity(current) === signingSnapshotIdentity(prior);
 }
 
 const objectStorage = new ObjectStorageService();
@@ -104,11 +97,15 @@ async function resolveByToken(rawToken: string): Promise<ResolvedSession | { err
   const tokenHash = hashToken(rawToken);
   let [session] = await db.select().from(signingSessionsTable).where(eq(signingSessionsTable.tokenHash, tokenHash));
   if (!session) return { error: "Signing link not found", status: 404 };
+  if (session.status === "revoked" || session.revokedAt) {
+    return { error: "This signing link has been revoked", status: 410, code: "revoked" };
+  }
   // Backward compatibility for agency signing links created before verified
   // application emails were copied into the signing session. This is safe only
   // when the linked application has a verification timestamp and every email
   // on the session matches that application.
-  if (!session.verifiedEmail && session.subjectType === "agent_application" && session.subjectId) {
+  if (["intake_pending","review_pending"].includes(session.status) && session.expiresAt.getTime() > Date.now()
+      && !session.verifiedEmail && session.subjectType === "agent_application" && session.subjectId) {
     const [application] = await db.select({
       email: agentApplicationsTable.email,
       emailVerifiedAt: agentApplicationsTable.emailVerifiedAt,
@@ -117,38 +114,41 @@ async function resolveByToken(rawToken: string): Promise<ResolvedSession | { err
     const signerEmail = session.signerEmail.trim().toLowerCase();
     const expectedEmail = (session.expectedEmail || session.signerEmail).trim().toLowerCase();
     if (application?.emailVerifiedAt && applicationEmail && applicationEmail === signerEmail && applicationEmail === expectedEmail) {
-      await db.update(signingSessionsTable).set({
+      const [verified] = await db.update(signingSessionsTable).set({
         verifiedEmail: application.email,
         emailVerificationMethod: "verified_agent_application",
         emailVerifiedAt: application.emailVerifiedAt,
         updatedAt: new Date(),
       })
-        .where(eq(signingSessionsTable.id, session.id));
-      session = {
-        ...session,
-        verifiedEmail: application.email,
-        emailVerificationMethod: "verified_agent_application",
-        emailVerifiedAt: application.emailVerifiedAt,
-      };
+        .where(and(eq(signingSessionsTable.id, session.id), eq(signingSessionsTable.tokenHash, tokenHash),
+          eq(signingSessionsTable.status, session.status), eq(signingSessionsTable.signerEmail, session.signerEmail),
+          eq(signingSessionsTable.subjectId, session.subjectId), eq(signingSessionsTable.subjectType, "agent_application"),
+          isNull(signingSessionsTable.verifiedEmail), gt(signingSessionsTable.expiresAt, new Date())))
+        .returning();
+      if (!verified) return { error: "Signing link changed. Please reload.", status: 409 };
+      session = verified;
     }
   }
-  if (session.status === "revoked") return { error: "This signing link has been revoked", status: 410, code: "revoked" };
   // Lazy expire: if past expiresAt and still in a non-terminal state, persist
   // status=expired so admin lists/badges/filters reflect reality without
   // waiting for the next sweep tick.
-  const isPastDue = new Date(session.expiresAt).getTime() < Date.now();
+  const isPastDue = session.expiresAt.getTime() <= Date.now();
   if (isPastDue && (session.status === "intake_pending" || session.status === "review_pending")) {
     try {
       await db.update(signingSessionsTable).set({ status: "expired" }).where(and(
         eq(signingSessionsTable.id, session.id),
-        eq(signingSessionsTable.status, session.status),
+        eq(signingSessionsTable.status, session.status), eq(signingSessionsTable.tokenHash, tokenHash),
       ));
       session = { ...session, status: "expired" };
     } catch (e) {
       console.error("[public-sign] lazy expire failed:", e);
     }
   }
-  if (session.status === "expired") return { error: "This signing link has expired", status: 410, code: "expired" };
+  // Expire access to the page, previews and PDF together without changing a signed record.
+  if (isPastDue || session.status === "expired") return { error: "This signing link has expired", status: 410, code: "expired" };
+  if (!["intake_pending", "review_pending", "signed"].includes(session.status)) {
+    return { error: "Signing link unavailable", status: 410 };
+  }
   const expired = isPastDue;
   const [template] = await db.select().from(contractTemplatesTable).where(eq(contractTemplatesTable.id, session.templateId));
   if (!template) return { error: "Template missing", status: 404 };
@@ -174,28 +174,18 @@ router.get("/public/sign/:token", signLimiter, async (req, res): Promise<void> =
   try {
     const r = await resolveByToken(String(req.params.token));
     if ("error" in r) { res.status(r.status).json({ error: r.error, code: r.code }); return; }
-    // Signed sessions are terminal — surface success even if past expiresAt
-    // so the signer can re-open the page and see the success state / PDF link
-    // rather than getting an "expired" message after they already signed.
-    if (r.session.status !== "signed" && r.expired) {
-      res.status(410).json({ error: "This signing link has expired.", code: "expired" });
-      return;
-    }
     if (!r.session.openedAt && r.session.status !== "signed") {
       try {
         await db.transaction(async tx => {
-    await tx.update(signingSessionsTable).set({ openedAt: new Date() }).where(eq(signingSessionsTable.id, r.session.id));
-    await writeAuditObjectInTransaction(tx, {
-          userId: r.session.createdByUserId ?? null,
-          action: "contract.opened",
-          resource: "signing_session",
-          resourceId: r.session.id,
-          changes: { signerEmail: r.session.signerEmail },
-          ipAddress: req.ip,
+          const [opened] = await tx.update(signingSessionsTable).set({ openedAt: new Date() }).where(and(
+            eq(signingSessionsTable.id, r.session.id), eq(signingSessionsTable.tokenHash, r.session.tokenHash),
+            eq(signingSessionsTable.status, r.session.status), isNull(signingSessionsTable.openedAt),
+          )).returning({id:signingSessionsTable.id});
+          if (opened) await writeAuditObjectInTransaction(tx, {
+            userId: r.session.createdByUserId ?? null,
+            action: "contract.opened", resource: "signing_session", resourceId: opened.id, ipAddress: req.ip,
+          });
         });
-
-  });
-
       } catch (auditErr) {
         console.error("[public-sign] failed to record open:", auditErr);
       }
@@ -370,18 +360,22 @@ router.post("/public/sign/:token/send-code", codeLimiter, async (req, res): Prom
     // hash used for the session, so a code issued for one link cannot be
     // replayed against another link/flow for the same email.
     const tokenHash = hashToken(String(req.params.token));
-    // Invalidate previous unused codes for this email+link so only the newest works.
-    await db.update(emailVerificationCodesTable)
-      .set({ used: true })
-      .where(and(
-        eq(emailVerificationCodesTable.email, email),
-        eq(emailVerificationCodesTable.token, tokenHash),
+    if (r.session.verifiedEmail && r.session.verifiedEmail.trim().toLowerCase() !== email) {
+      res.status(409).json({ error: "The signer is already verified", code: "email_mismatch" }); return;
+    }
+    const code = generateVerificationCode();
+    const issued = await db.transaction(async tx => {
+      if (!await lockPendingLink(tx, r.session)) return false;
+      await tx.update(emailVerificationCodesTable).set({ used: true }).where(and(
+        eq(emailVerificationCodesTable.email, email), eq(emailVerificationCodesTable.token, tokenHash),
         eq(emailVerificationCodesTable.used, false),
       ));
-    const code = generateVerificationCode();
-    await db.insert(emailVerificationCodesTable).values({
-      email, code, token: tokenHash, expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+      await tx.insert(emailVerificationCodesTable).values({
+        email, code, token: tokenHash, expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+      });
+      return true;
     });
+    if (!issued) { res.status(409).json({ error: "Signing link changed. Please reload." }); return; }
     // Route verification-code delivery through the notification-rule system so
     // Settings > Notification Rules > Contracts > Email Verification Code controls
     // both activation (isActive) and template customization (channels/body).
@@ -391,6 +385,7 @@ router.post("/public/sign/:token/send-code", codeLimiter, async (req, res): Prom
     try {
       const delivery = await dispatchNotification({
         event: "contract.verification_code",
+        recipientUserIds: [],
         title: "Your verification code",
         body: `Your verification code for "${r.template.name}": ${code}`,
         templateVars: {
@@ -460,28 +455,26 @@ router.post("/public/sign/:token/verify-code", codeLimiter, async (req, res): Pr
     }
     // The code must have been issued for THIS signing link (token hash bound).
     const tokenHash = hashToken(String(req.params.token));
-    const [record] = await db.select().from(emailVerificationCodesTable).where(and(
-      eq(emailVerificationCodesTable.email, email),
-      eq(emailVerificationCodesTable.code, code),
-      eq(emailVerificationCodesTable.token, tokenHash),
-      eq(emailVerificationCodesTable.used, false),
-      gt(emailVerificationCodesTable.expiresAt, new Date()),
-    ));
-    if (!record) {
+    if (r.session.verifiedEmail && r.session.verifiedEmail.trim().toLowerCase() !== email) {
+      res.status(409).json({ error: "The signer is already verified", code: "email_mismatch" }); return;
+    }
+    const verified = await db.transaction(async tx => {
+      if (!await lockPendingLink(tx, r.session)) return false;
+      const [consumed] = await tx.update(emailVerificationCodesTable).set({used: true}).where(and(
+        eq(emailVerificationCodesTable.email, email), eq(emailVerificationCodesTable.code, code),
+        eq(emailVerificationCodesTable.token, tokenHash), eq(emailVerificationCodesTable.used, false),
+        gt(emailVerificationCodesTable.expiresAt, new Date()),
+      )).returning({id:emailVerificationCodesTable.id});
+      if (!consumed) return false;
+      await tx.update(signingSessionsTable).set({
+        verifiedEmail: email, emailVerificationMethod: "one_time_code", emailVerifiedAt: new Date(),
+        ...(r.session.mode === "self_fill" ? { signerEmail: email, expectedEmail: email } : {}),
+      }).where(eq(signingSessionsTable.id, r.session.id));
+      return true;
+    });
+    if (!verified) {
       res.status(400).json({ error: "Invalid or expired code", code: "invalid_code" }); return;
     }
-    await db.update(emailVerificationCodesTable).set({ used: true })
-      .where(eq(emailVerificationCodesTable.id, record.id));
-    // self_fill: adopt the verified email as the signer email (signer supplies
-    // their own identity). admin_driven: signerEmail is fixed at dispatch time
-    // and must NEVER be overwritten — only mark the email as verified.
-    const sessionUpdate: Record<string, unknown> = {
-      verifiedEmail: email,
-      emailVerificationMethod: "one_time_code",
-      emailVerifiedAt: new Date(),
-    };
-    if (r.session.mode === "self_fill") sessionUpdate.signerEmail = email;
-    await db.update(signingSessionsTable).set(sessionUpdate).where(eq(signingSessionsTable.id, r.session.id));
     res.json({ success: true, verifiedEmail: email });
   } catch (err) {
     console.error("[public-sign] verify-code:", err);
@@ -540,10 +533,8 @@ router.post("/public/sign/:token/intake", signLimiter, async (req, res): Promise
       sessionUpdate.signerEmail = signerEmail;
     }
     const saved = await db.transaction(async tx => {
-      const [current] = await tx.select().from(signingSessionsTable).where(eq(signingSessionsTable.id,r.session.id)).for('update');
-      if (!current || !['intake_pending','review_pending'].includes(current.status)
-        || signingSnapshotIdentity(current) !== signingSnapshotIdentity(r.session)) return false;
-      await tx.update(signingSessionsTable).set(sessionUpdate).where(eq(signingSessionsTable.id,current.id));
+      if (!await lockPendingLink(tx, r.session)) return false;
+      await tx.update(signingSessionsTable).set(sessionUpdate).where(eq(signingSessionsTable.id, r.session.id));
       return true;
     });
     if (!saved) { res.status(409).json({ error:'Contract details changed. Reload before continuing.' }); return; }
@@ -567,7 +558,10 @@ router.post("/public/sign/:token/sign", signLimiter, async (req, res): Promise<v
     if (r.session.mode === "self_fill" && !r.session.intakeData) {
       res.status(400).json({ error: "Intake must be completed first" }); return;
     }
-    if (contractRequiresEmailVerification(r.template.signingPageConfig) && !r.session.verifiedEmail) {
+    const verified = r.session.verifiedEmail?.trim().toLowerCase();
+    if (contractRequiresEmailVerification(r.template.signingPageConfig) && (!verified
+        || verified !== r.session.signerEmail.trim().toLowerCase()
+        || (r.session.expectedEmail && verified !== r.session.expectedEmail.trim().toLowerCase()))) {
       res.status(403).json({ error: "Email verification required before signing", code: "email_not_verified" }); return;
     }
     const { signatureImagePngBase64, signerName } = req.body || {};
@@ -593,6 +587,7 @@ router.post("/public/sign/:token/sign", signLimiter, async (req, res): Promise<v
     // the sign POST cannot OOM-crash the autoscale instance.
     const result = await finalizeSign({
       sessionId: r.session.id,
+      publicSession: r.session,
       signatureImagePngBase64,
       signerName: finalSignerName,
       signerIp,
@@ -645,8 +640,10 @@ router.get("/public/sign/:token/pdf", signLimiter, async (req, res): Promise<voi
       res.status(404).json({ error: "Signed PDF not available" });
       return;
     }
-    const [signed] = await db.select().from(signedContractsTable)
-      .where(eq(signedContractsTable.signingSessionId, r.session.id));
+    const [signed] = await db.select({
+      pdfObjectKey: signedContractsTable.pdfObjectKey,
+      signedAt: signedContractsTable.signedAt, createdAt: signedContractsTable.createdAt,
+    }).from(signedContractsTable).where(eq(signedContractsTable.signingSessionId, r.session.id));
     if (!signed) { res.status(404).json({ error: "Signed PDF not found" }); return; }
     const pdfKey = signed.pdfObjectKey;
     if (!pdfKey) {

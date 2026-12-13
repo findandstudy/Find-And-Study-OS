@@ -62,7 +62,7 @@ import {
 import { logAudit, requireAuth, requireRole } from "../lib/auth";
 import {
   portalRead, portalWrite, portalFanout, portalSettingsRead, portalSettingsWrite,
-  portalOperationsRead, portalOperationsWrite, portalApplicationScope, portalSubmissionScope, portalProjection,
+  portalOperationsRead, portalOperationsWrite, portalApplicationScope, portalSubmissionScope, portalProjection, portalReadFields,
 } from "../lib/portalAccess";
 import { ADMIN_ROLES, STAFF_ROLES } from "../lib/roles";
 import { transliterateToLatin } from "../lib/textNormalize";
@@ -641,6 +641,7 @@ router.get(
     const universityKeyList = universityKeys
       ? universityKeys.split(",").map((k) => k.trim()).filter(Boolean)
       : [];
+    const { staff, technical, studentScope } = await portalReadFields(user);
 
     // Student-name filter as an EXISTS subquery so the count query needs no join.
     // TR-fold both sides (İ/I/ı/i, dotted/dotless) for accent-insensitive match.
@@ -648,10 +649,9 @@ router.get(
       sql`lower(translate(${sql.raw(col)}, 'İIıçÇğĞöÖşŞüÜ', 'iiicCgGoOsSuU'))`;
     const studentNameCond = studentName
       ? sql`exists (
-          select 1 from ${applicationsTable} a
-          join ${studentsTable} s on s.id = a.student_id
-          where a.id = ${portalSubmissionsTable.applicationId}
-            and ${nameFold("concat_ws(' ', s.first_name, s.last_name)")}
+          select 1 from ${studentsTable}
+          where ${studentsTable.id} = ${portalSubmissionsTable.studentId} and ${studentScope}
+            and ${nameFold("concat_ws(' ', students.first_name, students.last_name)")}
                 like ${"%" + studentName.toLocaleLowerCase("tr-TR")
                   .replace(/İ/g, "i").replace(/I/g, "i").replace(/ı/g, "i")
                   .replace(/ç/g, "c").replace(/Ç/g, "c")
@@ -707,7 +707,7 @@ router.get(
       )
       .leftJoin(
         studentsTable,
-        eq(studentsTable.id, portalSubmissionsTable.studentId),
+        and(eq(studentsTable.id, portalSubmissionsTable.studentId), studentScope),
       )
       .where(where)
       .orderBy(sortDirFn(sortColumn), desc(portalSubmissionsTable.id))
@@ -731,7 +731,12 @@ router.get(
           (r.mainApplicationId == null || r.mainApplicationId === r.applicationId
             ? "X1"
             : "Y1");
-      return { ...portalProjection(user, r), fallbackStep };
+      return {
+        ...portalProjection(technical, r),
+        ...(staff ? { studentName: r.studentName, programName: r.programName,
+          programLanguage: r.programLanguage, programLevel: r.programLevel } : {}),
+        fallbackStep: typeof fallbackStep === "string" && /^[XY][123]$/.test(fallbackStep) ? fallbackStep : null,
+      };
     });
 
     res.json({ data, ...buildPageMeta(total, pageParams) });
@@ -796,7 +801,7 @@ router.get(
       return;
     }
 
-    res.json(portalProjection(user, row));
+    res.json(portalProjection((await portalReadFields(user)).technical, row));
   },
 );
 

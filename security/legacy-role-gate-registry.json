@@ -425,7 +425,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/contracts.ts",
-      "sha256": "fc7cc04921de73f7a278380a3b59b39efb38e54de3c86e03d1d3e44b4b392092",
+      "sha256": "bbb878dfbe470d9efa48bf22b8dd99c54b4d441a0c7fd860f5a07a7952b7d46c",
       "routeRegistrations": 13,
       "requireAuth": 14,
       "requireRole": 0,
@@ -935,7 +935,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalAutomation.ts",
-      "sha256": "6dc9cb3a54c76f3c20f3163f21dadbc56b88a7b5d399c393ad7da07222b1df92",
+      "sha256": "09d315bb5cd25109f9c125f6104f4528db995b31449e7710ad0b9bda0ae755e8",
       "routeRegistrations": 44,
       "requireAuth": 45,
       "requireRole": 40,
@@ -1055,7 +1055,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/publicSigning.ts",
-      "sha256": "d194f014ff1b8304ac17b655510146b128cbe3b190c6257b9590ca29790eb302",
+      "sha256": "424373c4b78050c3fb3dcff2da9e27f9a69b49d5e33b1b714b96e033d59a501c",
       "routeRegistrations": 8,
       "requireAuth": 0,
       "requireRole": 0,

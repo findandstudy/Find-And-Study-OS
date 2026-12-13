@@ -1,6 +1,6 @@
 import type { Request } from "express";
 import { AGENT_ROLES, STAFF_ROLES, isAgentRole, isStaffRole } from "@workspace/roles";
-import { applicationsTable as apps, portalSubmissionsTable as submissions } from "@workspace/db";
+import { applicationsTable as apps, portalSubmissionsTable as submissions, studentsTable } from "@workspace/db";
 import { and, isNull, sql, type SQL } from "drizzle-orm";
 import { requireAgentStaffPermission, requirePermission, requireRole } from "./auth";
 import { getVisibleBranchIds } from "./branchScope";
@@ -54,8 +54,18 @@ export async function portalSubmissionScope(user: Actor): Promise<SQL> {
       and (${submissions.studentId} is null or ${apps.studentId} = ${submissions.studentId}) and ${scope})`)!;
 }
 
-export function portalProjection<T extends typeof submissions.$inferSelect>(user: Actor, row: T) {
-  if (user.role === "super_admin" || user.role === "admin") return row;
+export async function portalReadFields(user: Actor) {
+  const staff = isStaffRole(user.role);
+  const permissions = await getEffectivePermissionSet(user);
+  const technical = user.role === "super_admin" || (user.role === "admin" && permissions.has("settings.view"));
+  const studentScope = staff && permissions.has("students.view")
+    ? recordScope(studentsTable, user.id, await getVisibleBranchIds(user.id, user.role, user), permissions)
+    : sql`false`;
+  return { staff, technical, studentScope };
+}
+
+export function portalProjection<T extends typeof submissions.$inferSelect>(technical: boolean, row: T) {
+  if (technical) return row;
   const { id, applicationId, universityKey, universityName, status, mode, createdAt, updatedAt, attempts } = row;
   return { id, applicationId, universityKey, universityName, status, mode, createdAt, updatedAt, attempts };
 }

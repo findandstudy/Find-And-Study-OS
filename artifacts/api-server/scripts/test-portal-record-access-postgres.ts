@@ -7,6 +7,7 @@ import {
   agentsTable, applicationsTable, branchesTable, companyContractsTable,
   db, pool, portalSubmissionsTable, portalUniversitiesTable, studentsTable, usersTable,
 } from "@workspace/db";
+import { visibleNotifications } from "../src/lib/notifications/notificationScope.js";
 import portal from "../src/routes/portalAutomation.js";
 import management from "../src/routes/portalMgmt.js";
 import contracts from "../src/routes/companyContracts.js";
@@ -28,7 +29,7 @@ test("private portals and contracts use the same scope for lists, counts, detail
     })),
   ).returning();
   const [owner] = await db.insert(agentsTable).values({firstName:"Agency",lastName:"Fixture",userId:agency.id}).returning();
-  const [student] = await db.insert(studentsTable).values({firstName:"Synthetic",lastName:tag,email:tag+"@example.test"}).returning();
+  const [student] = await db.insert(studentsTable).values({firstName:"Synthetic",branchId:a.id,assignedToId:staff.id,lastName:tag,email:tag+"@example.test"}).returning();
   const [own,other] = await db.insert(applicationsTable).values([
     {studentId:student.id, branchId:a.id, agentId:owner.id, assignedToId:staff.id},
     {studentId:student.id, branchId:b.id, assignedToId:foreign.id},
@@ -72,6 +73,20 @@ test("private portals and contracts use the same scope for lists, counts, detail
   assert.equal((await call(detail)).status,200);
   const page=await call(filtered);
   assert.deepEqual(page.body.data.map((r:any)=>r.id),[local.id]);
+  assert.equal(page.body.data[0].studentName,null);
+  assert.ok(!("meta" in page.body.data[0]) && !("resultJson" in page.body.data[0]));
+  assert.deepEqual((await call(filtered+"&studentName=Synthetic")).body.data,[]);
+  user={...user,effectivePermissions:[...grants,"students.view"]};
+  const authorized = await call(filtered+"&studentName=Synthetic");
+  assert.equal(authorized.body.data[0].studentName,"Synthetic "+tag);
+  user={...user,effectivePermissions:grants};
+  const notices = [mine,theirs].map(c=>({type:"company_contract.expiring",data:{contractId:c.id}}));
+  await db.update(usersTable).set({permissionOverrides:{"company_contracts.view":true}}).where(eq(usersTable.id,staff.id));
+  assert.deepEqual(await visibleNotifications(staff.id,notices),[notices[0]]);
+  await db.update(usersTable).set({permissionOverrides:{"company_contracts.view":false}}).where(eq(usersTable.id,staff.id));
+  assert.deepEqual(await visibleNotifications(staff.id,notices),[]);
+  assert.deepEqual(await visibleNotifications(staff.id,[{type:"contract.verification_code"},{type:"contract.sent"}]),[]);
+  await db.update(usersTable).set({permissionOverrides:null}).where(eq(usersTable.id,staff.id));
   assert.equal((await call(list+"/"+scoped.id)).status,404);
   assert.equal((await call(list+"/"+remote.id)).status,404);
   assert.equal((await call(list+"/"+remote.id+"/cancel","POST",{})).status,404);

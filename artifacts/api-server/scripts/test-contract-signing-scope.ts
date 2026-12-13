@@ -536,7 +536,7 @@ test("C3-2: admin-send can associate an agent and use its stored identity", asyn
 });
 
 // ---------------------------------------------------------------------------
-// Teardown
+// Standalone sessions and link lifetime
 // ---------------------------------------------------------------------------
 test("standalone signing requests are creator-only, mode-specific and free of secrets", async () => {
   const templateId = await createTemplate();
@@ -580,6 +580,66 @@ test("standalone signing requests are creator-only, mode-specific and free of se
   assert.equal((await apiReq("PATCH",sessionPath,{subjectType:"agent",subjectId:foreign})).status,403);
   assert.equal((await apiReq("POST",sessionPath+"/revoke")).status,200);
   assert.equal((await apiReq("PATCH",sessionPath,{signerName:"Reopen"})).status,409);
+});
+
+test("an expired public URL cannot reopen a signed page, preview or PDF", async () => {
+  const templateId = await createTemplate();
+  const signerEmail = "expired@example.test";
+  const signed = await createSession({ templateId, mode: "admin_driven", signerEmail, status: "signed" });
+  await createSignedContract({ sessionId: signed.id, templateId, signerEmail });
+  const url = "/api/public/sign/" + signed.rawToken;
+  assert.equal((await apiReq("GET", url + "/pdf")).status, 202);
+  await db.update(signingSessionsTable).set({ expiresAt: new Date(Date.now() - 60000) })
+    .where(eq(signingSessionsTable.id, signed.id));
+  for (const suffix of ["", "/preview", "/preview.html", "/pdf"]) {
+    assert.equal((await apiReq("GET", url + suffix)).status, 410);
+  }
+  const [row] = await db.select({status:signingSessionsTable.status}).from(signingSessionsTable)
+    .where(eq(signingSessionsTable.id, signed.id));
+  assert.equal(row.status, "signed");
+});
+
+test("changing the recipient retires the previous URL and cannot transfer saved intake", async () => {
+  const templateId = await createTemplate();
+  const owner = await createUser("super_admin");
+  currentUser = {id:owner, role:"super_admin", isActive:true};
+  const item = await createSession({templateId, mode:"self_fill", signerEmail:"first@example.test"});
+  const path = "/api/contracts/sessions/" + item.id;
+  const changed = await apiReq("PATCH", path, {signerEmail:"next@example.test"});
+  assert.equal(changed.status, 200);
+  assert.equal((changed.data as any).resendRequired, true);
+  assert.equal((await apiReq("GET","/api/public/sign/" + item.rawToken)).status, 404);
+  await db.update(signingSessionsTable).set({intakeData:{fullName:"Synthetic"}})
+    .where(eq(signingSessionsTable.id,item.id));
+  assert.equal((await apiReq("PATCH", path, {signerEmail:"third@example.test"})).status, 409);
+  const [saved] = await db.select({email:signingSessionsTable.signerEmail}).from(signingSessionsTable)
+    .where(eq(signingSessionsTable.id,item.id));
+  assert.equal(saved.email, "next@example.test");
+});
+
+test("only one concurrent code confirmation can succeed and the confirmed recipient is locked", async () => {
+  const templateId = await createTemplate();
+  const email = "concurrent@example.test";
+  const item = await createSession({templateId, mode:"self_fill", signerEmail:email});
+  const {hashToken} = await import("../src/lib/signingTokens.js");
+  const token = hashToken(item.rawToken);
+  const code = "912385";
+  await db.insert(emailVerificationCodesTable).values({email,code,token,expiresAt:new Date(Date.now()+60000)});
+  try {
+    const verify = () => apiReq("POST","/api/public/sign/"+item.rawToken+"/verify-code",{email,code});
+    const results = await Promise.all([verify(),verify()]);
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,400]);
+    const owner = await createUser("super_admin");
+    currentUser = {id:owner,role:"super_admin",isActive:true};
+    const path = "/api/contracts/sessions/" + item.id;
+    assert.equal((await apiReq("PATCH",path,{signerEmail:"other@example.test"})).status,409);
+    assert.equal((await apiReq("PATCH",path,{signerEmail:email})).status,200);
+    const [row] = await db.select().from(signingSessionsTable).where(eq(signingSessionsTable.id,item.id));
+    assert.equal(row.verifiedEmail,email);
+    assert.equal(row.tokenHash,token);
+  } finally {
+    await db.delete(emailVerificationCodesTable).where(eq(emailVerificationCodesTable.token,token));
+  }
 });
 
 after(async () => {

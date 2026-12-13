@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import { isStaffRole, STAFF_ROLES } from "@workspace/roles";
 import {
   agentBranchesTable, agentsTable, applicationsTable, companyContractsTable, db, leadsTable,
-  signedContractsTable, signingSessionsTable, studentsTable, universitiesTable, usersTable,
+  signedContractsTable, signingSessionsTable, studentsTable, universitiesTable, universityContractsTable, usersTable,
 } from "@workspace/db";
 import { and, eq, inArray, isNull, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { getVisibleBranchIds } from "./branchScope";
@@ -118,4 +118,30 @@ export async function allowedContractRecipients(user: Actor, ids: number[] | und
     branches === null ? undefined : or(eq(usersTable.id, user.id), inArray(usersTable.branchId, branches)),
   ));
   return rows.length === ids.length;
+}
+
+/** Notifications can be read after a transfer. Reapply the current list policy at dispatch and read time. */
+export async function canReceiveContractNotice(user: Actor, event: string, id: unknown): Promise<boolean> {
+  if (!isStaffRole(user.role) || typeof id !== "number" || !Number.isSafeInteger(id) || id < 1 || id > 2147483647) return false;
+  const grants = await getEffectivePermissionSet(user);
+  if (event === "contract.sent" || event === "contract.signed") {
+    const scope = await contractScope({ ...user, effectivePermissions: Array.from(grants) });
+    if (event === "contract.signed") {
+      if (!grants.has("contracts.view")) return false;
+      const [record] = await db.select({ id: signedContractsTable.id }).from(signedContractsTable)
+        .where(and(eq(signedContractsTable.id, id), scope.signed));
+      return !!record;
+    }
+    const t = signingSessionsTable;
+    const [session] = await db.select({ mode: t.mode }).from(t).where(and(eq(t.id, id), scope.sessions));
+    return session?.mode === "self_fill" ? grants.has("self_fill_links.view")
+      : session?.mode === "admin_driven" && grants.has("contracts.view");
+  }
+  const company = /^company_contract\.(expiring|expired)$/.test(event);
+  if (!company && !/^university_contract\.(expiring|expired)$/.test(event)) return false;
+  if (!grants.has(company ? "company_contracts.view" : "university_contracts.view")) return false;
+  const t = company ? companyContractsTable : universityContractsTable;
+  const [record] = await db.select({ id: t.id }).from(t)
+    .where(and(eq(t.id, id), isNull(t.deletedAt), managedContractScope(user, t.uploadedByUserId)));
+  return !!record;
 }

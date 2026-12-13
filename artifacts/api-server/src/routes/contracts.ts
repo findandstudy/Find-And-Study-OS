@@ -473,11 +473,12 @@ router.post("/contracts/admin-send", requireAuth, contractStaff, requirePermissi
     }
 
     const actorUserId = (req as any).user?.id ?? undefined;
-    const sentVars = { signerName: signerName || "", signerEmail, contractName: tpl.name || "", contractLink: signUrl };
+    const sentVars = { signerName: signerName || "", signerEmail, contractName: tpl.name || "", contractLink: `${getAppBaseUrl()}/admin/contracts` };
     if (emailSent) (async () => {
       try {
         await dispatchNotification({
           event: "contract.sent",
+          data: { signingSessionId: session.id },
           title: "Contract Sent",
           body: `Contract "${sentVars.contractName}" sent to ${sentVars.signerName || sentVars.signerEmail}.`,
           actorUserId,
@@ -601,11 +602,12 @@ router.post("/contracts/self-fill-link", requireAuth, contractStaff, requirePerm
     }
 
     const sfActorId = (req as any).user?.id ?? undefined;
-    const sfVars = { signerName: signerName || "", signerEmail: normalizedEmail || "", contractName: tpl.name || "", contractLink: signUrl };
-    (async () => {
+    const sfVars = { signerName: signerName || "", signerEmail: normalizedEmail || "", contractName: tpl.name || "", contractLink: `${getAppBaseUrl()}/admin/contracts` };
+    if (emailSent) (async () => {
       try {
         await dispatchNotification({
           event: "contract.sent",
+          data: { signingSessionId: session.id },
           title: "Contract Sent",
           body: `Contract "${sfVars.contractName}" sent to ${sfVars.signerName || sfVars.signerEmail}.`,
           actorUserId: sfActorId,
@@ -653,27 +655,40 @@ async function gateSessionMutate(req: any, res: any, next: any) {
 router.patch("/contracts/sessions/:id", requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
   try {
     const id = Number(req.params.id);
-    const [existing] = await db.select({ status: signingSessionsTable.status, mode: signingSessionsTable.mode }).from(signingSessionsTable).where(eq(signingSessionsTable.id, id));
+    const [existing] = await db.select({
+      status: signingSessionsTable.status, mode: signingSessionsTable.mode, email: signingSessionsTable.signerEmail,
+    }).from(signingSessionsTable).where(eq(signingSessionsTable.id, id));
     if (!existing) { res.status(404).json({ error: "Not found" }); return; }
     if (existing.mode !== "self_fill") { res.status(409).json({ error: "Signer identity is fixed on admin-driven sessions and cannot be edited" }); return; }
     if (existing.status === "signed" || existing.status === "revoked") {
       res.status(409).json({ error: "This session is final" }); return;
     }
-    const { signerName, signerEmail } = req.body as { signerName?: string; signerEmail?: string };
-    const updates: Record<string, any> = {};
-    if (signerName !== undefined) updates.signerName = signerName || null;
+    const { signerName, signerEmail } = req.body ?? {};
+    const updates: Partial<typeof signingSessionsTable.$inferInsert> = {};
+    let redirect = false;
+    if (signerName !== undefined) {
+      if (signerName !== null && (typeof signerName !== "string" || signerName.length > 200)) {
+        res.status(400).json({ error: "Invalid signerName" }); return;
+      }
+      updates.signerName = signerName || null;
+    }
     if (signerEmail !== undefined) {
-      const normalizedEmail = signerEmail.trim().toLowerCase();
-      if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      const normalizedEmail = typeof signerEmail === "string" ? signerEmail.trim().toLowerCase() : "";
+      if (normalizedEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
         res.status(400).json({ error: "Invalid signerEmail" }); return;
       }
+      redirect = normalizedEmail !== existing.email.trim().toLowerCase();
       updates.signerEmail = normalizedEmail;
-      updates.expectedEmail = normalizedEmail;
-      updates.verifiedEmail = null;
-      updates.emailVerifiedAt = null;
-      updates.emailVerificationMethod = null;
+      if (redirect) {
+        // Revoke the old invitation and its token-bound codes. Only an explicit
+        // resend can issue a usable link to the new address.
+        updates.expectedEmail = normalizedEmail;
+        updates.tokenHash = createSigningToken().tokenHash;
+        updates.lastSentAt = null;
+        updates.lastReminderAt = null;
+      }
     }
-    if (req.body.subjectType !== undefined || req.body.subjectId !== undefined || req.body.subjectLabel !== undefined) {
+    if (req.body?.subjectType !== undefined || req.body?.subjectId !== undefined || req.body?.subjectLabel !== undefined) {
       try {
         const subject = parseSubject(req.body as Record<string, unknown>);
         if (!await (await contractScope(req.user!)).accepts(subject)) {
@@ -689,15 +704,21 @@ router.patch("/contracts/sessions/:id", requireAuth, contractStaff, gateSessionM
     if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No fields to update" }); return; }
     const row = await db.transaction(async tx => {
       const [saved] = await tx.update(signingSessionsTable).set(updates)
-        .where(res.locals.sessionCondition).returning(sessionSummary);
+        .where(and(res.locals.sessionCondition, redirect ? and(
+          isNull(signingSessionsTable.verifiedEmail), isNull(signingSessionsTable.emailVerifiedAt),
+          isNull(signingSessionsTable.intakeData),
+        ) : undefined)).returning(sessionSummary);
       if (saved) await writeAuditObjectInTransaction(tx, {
         userId: req.user!.id, action: "contract.session_updated", resource: "signing_session",
         resourceId: id, changes: { changedFields: Object.keys(updates) }, ipAddress: req.ip,
       });
       return saved;
     });
-    if (!row) { res.status(409).json({ error: "Session changed" }); return; }
-    res.json({ data: row });
+    if (!row) {
+      res.status(409).json({ error: redirect ? "The session changed or already contains signer data. Create a new invitation." : "Session changed" });
+      return;
+    }
+    res.json({ data: row, resendRequired: redirect });
   } catch (err) {
     console.error("[contracts] patch session:", err);
     res.status(500).json({ error: "Failed to update session" });
@@ -775,7 +796,9 @@ router.post("/contracts/sessions/:id/resend", requireAuth, contractStaff, gateSe
     const { rawToken, tokenHash } = createSigningToken();
     const expiresAt = new Date(Date.now() + DEFAULT_EXPIRY_DAYS * 24 * 60 * 60 * 1000);
     const [rotated] = await db.update(signingSessionsTable)
-      .set({ tokenHash, expiresAt })
+      .set({ tokenHash, expiresAt, ...(session.status === "expired" ? {
+        status: session.mode === "self_fill" && !session.intakeData ? "intake_pending" : "review_pending",
+      } : {}) })
       .where(res.locals.sessionCondition).returning({ id: signingSessionsTable.id });
     if (!rotated) { res.status(409).json({ error: "Session changed" }); return; }
     const [tpl] = await db.select().from(contractTemplatesTable).where(eq(contractTemplatesTable.id, session.templateId));
@@ -797,11 +820,12 @@ router.post("/contracts/sessions/:id/resend", requireAuth, contractStaff, gateSe
       }
     }
     const resendActorId = (req as any).user?.id ?? undefined;
-    const resendVars = { signerName: session.signerName || "", signerEmail: session.signerEmail || "", contractName: tpl?.name || "", contractLink: signUrl };
+    const resendVars = { signerName: session.signerName || "", signerEmail: session.signerEmail || "", contractName: tpl?.name || "", contractLink: `${getAppBaseUrl()}/admin/contracts` };
     if (emailSent) (async () => {
       try {
         await dispatchNotification({
           event: "contract.sent",
+          data: { signingSessionId: session.id },
           title: "Contract Resent",
           body: `Contract "${resendVars.contractName}" resent to ${resendVars.signerName || resendVars.signerEmail}.`,
           actorUserId: resendActorId,

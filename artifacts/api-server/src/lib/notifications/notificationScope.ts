@@ -4,6 +4,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { notificationResource } from "@workspace/api-zod";
 import { isInBranchScope } from "../branchScope";
 import { getEffectivePermissionSet } from "../permissions";
+import { canReceiveContractNotice } from "../sensitiveRecordAccess";
 import { STAFF_ROLES } from "../roles";
 import { workPipelineTenant } from "../workPipelines";
 
@@ -17,6 +18,7 @@ type Viewer = Pick<
   typeof usersTable.$inferSelect,
   "id" | "role" | "branchId" | "managingAgentId" | "notificationPreferences"
 >;
+const contractEvent = (event: string) => /^(contract|company_contract|university_contract)\./.test(event);
 const dataOf = (row: NoticeScopeInput) =>
   row.data && typeof row.data === "object" && !Array.isArray(row.data)
     ? (row.data as Record<string, unknown>)
@@ -29,6 +31,20 @@ export async function notificationScope(
   const data = dataOf(row),
     event = row.type ?? row.event ?? "";
   const resource = notificationResource(row.actionUrl, data);
+  if (contractEvent(event)) {
+    // A verification code is only for the external signer. Old notices with
+    // no trustworthy record ID cannot establish access.
+    if (event === "contract.verification_code") return async () => false;
+    const id = event === "contract.sent" ? data.signingSessionId : data.contractId;
+    const { rows: [rule] } = await pool.query(
+      "SELECT recipient_type,recipient_roles FROM notification_rules WHERE event=$1", [event],
+    );
+    return async user => {
+      if (rule?.recipient_type === "role" && (!Array.isArray(rule.recipient_roles)
+          || !rule.recipient_roles.includes(user.role))) return false;
+      return canReceiveContractNotice(user, event, id);
+    };
+  }
   if (event.startsWith("task.")) {
     const id = Number(
       data.taskId ?? /[?&]taskId=([0-9]+)/.exec(row.actionUrl ?? "")?.[1],
@@ -215,7 +231,7 @@ export async function visibleNotifications<T extends NoticeScopeInput>(
     const recipientRole=dataOf(row)._notificationRecipientRole;
     if(typeof recipientRole==="string"&&recipientRole!==user.role)continue;
     const resource = notificationResource(row.actionUrl, dataOf(row));
-    const key = resource
+    const key = resource && !contractEvent(row.type ?? row.event ?? "")
       ? `${resource.kind}:${resource.id}`
       : JSON.stringify([row.type ?? row.event, row.actionUrl, dataOf(row)]);
     if (!decisions.has(key))

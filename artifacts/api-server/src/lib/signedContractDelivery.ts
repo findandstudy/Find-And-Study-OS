@@ -292,6 +292,7 @@ export async function deliverPendingSignedContracts(effects: SignedContractDeliv
           try {
             await effects.notify({
               event: "contract.signed",
+              data: { contractId: row.id },
               title: "Contract Signed",
               body: `${row.signerName || signerEmail || "A signer"} signed "${templateName}".`,
               templateVars: {

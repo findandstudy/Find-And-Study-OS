@@ -86,6 +86,8 @@ export function validateSignatureImage(input: string): SignatureValidation {
  */
 export async function finalizeSign(opts: {
   sessionId: number;
+  /** Required by the public route to bind the validated link and signer to the locked write. */
+  publicSession?: typeof signingSessionsTable.$inferSelect;
   signatureImagePngBase64: string;
   signerName: string | null;
   signerIp: string | null;
@@ -95,13 +97,18 @@ export async function finalizeSign(opts: {
 }): Promise<FinalizeSignResult> {
   const [session] = await db.select().from(signingSessionsTable).where(eq(signingSessionsTable.id, opts.sessionId));
   if (!session) return { ok: false, status: 404, error: "Session not found" };
+  if (opts.publicSession && (opts.publicSession.tokenHash !== session.tokenHash ||
+      signingSnapshotIdentity(opts.publicSession) !== signingSnapshotIdentity(session))) {
+    return { ok: false, status: 409, error: "Signing link changed. Please reload." };
+  }
   if (session.status === "signed") return { ok: false, status: 409, error: "Already signed" };
   if (session.status === "revoked") return { ok: false, status: 410, error: "Session revoked" };
   if (session.status === "expired") return { ok: false, status: 410, error: "Session expired" };
-  if (new Date(session.expiresAt).getTime() < Date.now()) {
+  if (new Date(session.expiresAt).getTime() <= Date.now()) {
     try {
       await db.update(signingSessionsTable).set({ status: "expired" }).where(and(
         eq(signingSessionsTable.id, session.id), eq(signingSessionsTable.status, session.status),
+        eq(signingSessionsTable.tokenHash, session.tokenHash),
       ));
     } catch {}
     return { ok: false, status: 410, error: "Session expired" };
@@ -151,7 +158,8 @@ export async function finalizeSign(opts: {
   try {
     outcome = await db.transaction(async (tx): Promise<Outcome> => {
       const [current] = await tx.select().from(signingSessionsTable).where(eq(signingSessionsTable.id, session.id)).for('update');
-      if (!current || signingSnapshotIdentity(current) !== signingSnapshotIdentity(session)) {
+      if (!current || current.tokenHash !== session.tokenHash || current.expiresAt.getTime() <= Date.now() ||
+          signingSnapshotIdentity(current) !== signingSnapshotIdentity(session)) {
         return { ok: false, status: 409, error: 'Contract details changed. Reload and review before signing.' };
       }
       const [statusUpdate] = await tx.update(signingSessionsTable).set({
