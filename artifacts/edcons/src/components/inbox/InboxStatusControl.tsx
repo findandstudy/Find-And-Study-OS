@@ -140,18 +140,22 @@ export function InboxStatusControl({
       disabled={saving || isLoading || stages.length === 0}
     >
       <SelectTrigger
-        className="h-8 w-full text-xs"
+        className="h-auto min-h-8 w-full gap-2 whitespace-normal text-start text-xs [&>svg]:shrink-0"
+        aria-label={label || t("common.status")}
+        title={currentStage?.label}
         data-testid={`inbox-${entityType}-status-select`}
       >
         <div className="flex items-center gap-1.5 min-w-0">
           {saving && <Loader2 className="h-3 w-3 shrink-0 animate-spin" />}
-          <SelectValue placeholder={t("common.status")} />
+          <SelectValue placeholder={t("common.status")}>
+            {currentStage?.label || currentStage?.key}
+          </SelectValue>
         </div>
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent align="start" className="w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-1rem)]">
         {stages.map((stage) => (
-          <SelectItem key={stage.key} value={stage.key}>
-            {stage.label}
+          <SelectItem key={stage.key} value={stage.key} className="whitespace-normal [overflow-wrap:anywhere]">
+            {stage.label || stage.key}
           </SelectItem>
         ))}
       </SelectContent>

@@ -9,7 +9,9 @@ import { usePipelineStages } from "@/hooks/use-pipeline-stages";
 import { applicationCreationErrorToast } from "@/components/ApplicationCreationErrorToast";
 import type { InboxConversationDetailResponse } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
+  ChevronDown,
   Loader2,
   Plus,
   GraduationCap,
@@ -101,11 +103,11 @@ function ApplicationStageDocuments({
   const { t } = useI18n();
   const [sendingId, setSendingId] = useState<number | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploadStage, setUploadStage] = useState(application.stage || "inquiry");
   const queryClient = useQueryClient();
   const { stages: pipelineStages } = usePipelineStages("application");
   const uploadableStages = pipelineStages.filter((stage) => (stage.uploadPermissionLevel ?? "none") !== "none");
-  const uploadStageMeta = pipelineStages.find((stage) => stage.key === uploadStage);
+  const uploadStage = uploadableStages.find(stage => stage.key === application.stage)?.key
+    ?? (uploadableStages.length === 1 ? uploadableStages[0].key : undefined);
   const currentStageMeta = pipelineStages.find((stage) => stage.key === application.stage);
   const { data, isLoading } = useQuery<StageDocumentRow[]>({
     // Fetch every process-stage document, not only the current stage. Offer,
@@ -120,18 +122,20 @@ function ApplicationStageDocuments({
     (document) =>
       !document.isMissingDocNote && Boolean(document.fileUrl || document.hasFileData),
   );
+  if (documents.length === 0 && (isLoading || uploadableStages.length === 0)) return null;
 
   return (
-    <div className="mt-2 space-y-1.5 border-t border-border/60 pt-2">
+    <div className="space-y-2 border-t border-border/60 pt-2.5">
+      <p className="text-xs font-medium text-muted-foreground">{t("common.applicationDocuments")}</p>
       {documents.map((document) => {
         const stageLabel = pipelineStages.find((stage) => stage.key === document.stage)?.label || document.stage;
         return (
           <div key={document.id} className="flex min-w-0 items-center gap-1.5">
             <FileText className="h-3.5 w-3.5 shrink-0 text-primary/70" />
-            <span className="min-w-0 flex-1 truncate text-[10px]" title={document.fileName}>
-              {document.fileName}
-              <span className="ms-1 text-[9px] text-muted-foreground">· {stageLabel}</span>
-            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs" title={document.fileName}>{document.fileName}</p>
+              <p className="break-words text-[11px] text-muted-foreground">{stageLabel}</p>
+            </div>
             {onSendDocument && (
               <button
                 type="button"
@@ -164,29 +168,17 @@ function ApplicationStageDocuments({
         );
       })}
       {!isLoading && uploadableStages.length > 0 && (
-        <div className="flex min-w-0 items-center gap-1.5 pt-1">
-          <select
-            value={uploadStage}
-            onChange={(event) => setUploadStage(event.target.value)}
-            className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-1.5 text-[10px]"
-            aria-label={t("stageDocUpload.uploadDocuments")}
-          >
-            {uploadableStages.map((stage) => (
-              <option key={stage.key} value={stage.key}>{stage.label || stage.key}</option>
-            ))}
-          </select>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-7 shrink-0 gap-1 px-2 text-[10px]"
-            onClick={() => setUploadOpen(true)}
-            data-testid={"button-upload-process-document-" + application.id}
-          >
-            <Upload className="h-3 w-3" />
-            {t("stageDocUpload.quickTitle")}
-          </Button>
-        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-auto min-h-8 w-full gap-1.5 whitespace-normal text-xs"
+          onClick={() => setUploadOpen(true)}
+          data-testid={"button-upload-process-document-" + application.id}
+        >
+          <Upload aria-hidden="true" className="size-3.5" />
+          {t("stageDocUpload.quickTitle")}
+        </Button>
       )}
       <StageDocUploadDialog
         open={uploadOpen}
@@ -194,11 +186,9 @@ function ApplicationStageDocuments({
         applicationId={application.id}
         targetStage={application.stage || "inquiry"}
         targetStageLabel={currentStageMeta?.label || application.stage || "inquiry"}
-        uploadStage={uploadStageMeta?.key || uploadStage}
+        uploadStage={uploadStage}
+        uploadStageOptions={uploadableStages}
         moveAfterUpload={false}
-        // Offer stages can require a validity date; keep the full dialog for
-        // those stages so the backend requirement is satisfiable.
-        quickMode={uploadStageMeta?.requiresValidUntil !== true}
         onUploaded={() => {
           queryClient.invalidateQueries({ queryKey: ["inbox-application-stage-documents", application.id] });
           onUpdated?.();
@@ -228,6 +218,7 @@ export function InboxApplicationTab({
   const [selectedUniversityName, setSelectedUniversityName] = useState("");
   const [selectedProgramId, setSelectedProgramId] = useState("");
   const [selectedProgramName, setSelectedProgramName] = useState("");
+  const [addFormOpen, setAddFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const sandboxConversation = typeof detail.conversation?.metadata?.sandboxSetupId === "string";
   const [deletingId, setDeletingId] = useState<number | null>(null);
@@ -360,8 +351,8 @@ export function InboxApplicationTab({
     program: false,
   });
 
-  const canAdd =
-    !!selectedCountry && !!studentId && !submitting && !docsBlocked && (!sandboxConversation || !!selectedProgramId);
+  const hasApplicationSelection = !!selectedCountry && !!studentId && (!sandboxConversation || !!selectedProgramId);
+  const canAdd = hasApplicationSelection && !submitting && !docsBlocked;
 
   // Preserve the original lead intent after lead -> student conversion. Each
   // selector is prefilled only when the catalog contains exactly one canonical
@@ -380,6 +371,7 @@ export function InboxApplicationTab({
     setSelectedUniversityName("");
     setSelectedProgramId("");
     setSelectedProgramName("");
+    setAddFormOpen(false);
     onProgramSelected?.(null);
   }, [onProgramSelected, prefillKey]);
 
@@ -485,7 +477,7 @@ export function InboxApplicationTab({
   }
 
   async function handleAdd() {
-    if (!studentId || !selectedCountry || submitting || (sandboxConversation && !selectedProgramId)) return;
+    if (!studentId || !canAdd) return;
     setSubmitting(true);
     try {
       const season = String(new Date().getFullYear());
@@ -517,6 +509,7 @@ export function InboxApplicationTab({
       setSelectedUniversityName("");
       setSelectedProgramId("");
       setSelectedProgramName("");
+      setAddFormOpen(false);
       prefillStateRef.current.country = true;
       prefillStateRef.current.university = true;
       prefillStateRef.current.program = true;
@@ -569,134 +562,141 @@ export function InboxApplicationTab({
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* ── Form section ─────────────────────────────────────────────────── */}
-      <div className="px-3 pt-3 pb-3 border-b space-y-2.5 shrink-0">
-        {/* Country */}
-        <div>
-          <div className="text-[11px] text-muted-foreground uppercase tracking-wide mb-1">
-            {t("inbox.applicationTab.country")}
-          </div>
-          <SearchableSelect
-            value={selectedCountry}
-            onChange={handleCountryChange}
-            options={countryOptions}
-            placeholder={t("inbox.applicationTab.selectCountry")}
-            searchPlaceholder={t("inbox.applicationTab.searchCountry")}
-            clearable
-          />
-        </div>
-
-        {/* University */}
-        <div>
-          <div className="text-[11px] text-muted-foreground uppercase tracking-wide mb-1">
-            {t("inbox.applicationTab.university")}
-          </div>
-          {unisLoading && selectedCountry ? (
-            <div className="h-10 flex items-center px-3 rounded-md border border-input bg-muted/30 gap-2">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-muted-foreground" />
-              <span className="text-sm text-muted-foreground">…</span>
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <Collapsible open={addFormOpen} onOpenChange={setAddFormOpen} className="border-b px-3 py-3">
+        <CollapsibleTrigger asChild>
+          <Button variant="outline" size="sm" className="group h-auto min-h-8 w-full justify-start gap-1.5 whitespace-normal text-start text-xs">
+            <Plus aria-hidden="true" className="size-3.5" />
+            <span className="min-w-0 flex-1">{t("inbox.applicationTab.addBtn")}</span>
+            <ChevronDown aria-hidden="true" className="size-3.5 transition-transform group-data-[state=open]:rotate-180" />
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="space-y-2.5 pt-3">
+          {/* Country */}
+          <div>
+            <div className="text-[11px] text-muted-foreground uppercase tracking-wide mb-1">
+              {t("inbox.applicationTab.country")}
             </div>
-          ) : (
             <SearchableSelect
-              value={selectedUniversityId}
-              onChange={handleUniversityChange}
-              options={uniOptions}
-              placeholder={
-                !selectedCountry
-                  ? t("inbox.applicationTab.selectCountryFirst")
-                  : uniOptions.length === 0
-                    ? t("inbox.applicationTab.noUniversities")
-                    : t("inbox.applicationTab.selectUniversity")
-              }
-              searchPlaceholder={t("inbox.applicationTab.searchUniversity")}
-              disabled={!selectedCountry || uniOptions.length === 0}
+              value={selectedCountry}
+              onChange={handleCountryChange}
+              options={countryOptions}
+              placeholder={t("inbox.applicationTab.selectCountry")}
+              searchPlaceholder={t("inbox.applicationTab.searchCountry")}
               clearable
             />
-          )}
-        </div>
+          </div>
 
-        {/* Level — read-only, from student */}
-        <div>
-          <div className="text-[11px] text-muted-foreground uppercase tracking-wide mb-1 flex items-center gap-1">
-            {t("inbox.applicationTab.level")}
-            <Lock className="w-2.5 h-2.5 text-muted-foreground/60" />
-          </div>
-          <div className="h-10 px-3 flex items-center gap-2 rounded-md border border-input bg-muted/40 cursor-default">
-            <span className="text-sm flex-1 truncate text-muted-foreground">
-              {level || t("inbox.applicationTab.levelNotSet")}
-            </span>
-            <span className="text-[10px] text-muted-foreground/60 bg-muted rounded px-1.5 py-0.5 shrink-0">
-              {t("inbox.applicationTab.levelAuto")}
-            </span>
-          </div>
-        </div>
-
-        {/* Program */}
-        <div>
-          <div className="text-[11px] text-muted-foreground uppercase tracking-wide mb-1">
-            {t("inbox.applicationTab.program")}
-          </div>
-          {progsLoading && selectedUniversityId ? (
-            <div className="h-10 flex items-center px-3 rounded-md border border-input bg-muted/30 gap-2">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-muted-foreground" />
-              <span className="text-sm text-muted-foreground">…</span>
+          {/* University */}
+          <div>
+            <div className="text-[11px] text-muted-foreground uppercase tracking-wide mb-1">
+              {t("inbox.applicationTab.university")}
             </div>
-          ) : (
-            <SearchableSelect
-              value={selectedProgramId}
-              onChange={handleProgramChange}
-              options={progOptions}
-              placeholder={
-                !selectedUniversityId
-                  ? t("inbox.applicationTab.selectUniversityFirst")
-                  : progOptions.length === 0
-                    ? t("inbox.applicationTab.noPrograms")
-                    : t("inbox.applicationTab.selectProgram")
-              }
-              searchPlaceholder={t("inbox.applicationTab.searchProgram")}
-              disabled={!selectedUniversityId || progOptions.length === 0}
-              clearable
-            />
-          )}
-        </div>
+            {unisLoading && selectedCountry ? (
+              <div className="h-10 flex items-center px-3 rounded-md border border-input bg-muted/30 gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-muted-foreground" />
+                <span className="text-sm text-muted-foreground">…</span>
+              </div>
+            ) : (
+              <SearchableSelect
+                value={selectedUniversityId}
+                onChange={handleUniversityChange}
+                options={uniOptions}
+                placeholder={
+                  !selectedCountry
+                    ? t("inbox.applicationTab.selectCountryFirst")
+                    : uniOptions.length === 0
+                      ? t("inbox.applicationTab.noUniversities")
+                      : t("inbox.applicationTab.selectUniversity")
+                }
+                searchPlaceholder={t("inbox.applicationTab.searchUniversity")}
+                disabled={!selectedCountry || uniOptions.length === 0}
+                clearable
+              />
+            )}
+          </div>
 
-        {/* Missing mandatory documents pre-warning */}
-        {docsBlocked && !preflightLoading && (
-          <div
-            className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-2 space-y-0.5"
-            data-testid="app-missing-docs-warning"
+          {/* Level — read-only, from student */}
+          <div>
+            <div className="text-[11px] text-muted-foreground uppercase tracking-wide mb-1 flex items-center gap-1">
+              {t("inbox.applicationTab.level")}
+              <Lock className="w-2.5 h-2.5 text-muted-foreground/60" />
+            </div>
+            <div className="h-10 px-3 flex items-center gap-2 rounded-md border border-input bg-muted/40 cursor-default">
+              <span className="text-sm flex-1 truncate text-muted-foreground">
+                {level || t("inbox.applicationTab.levelNotSet")}
+              </span>
+              <span className="text-[10px] text-muted-foreground/60 bg-muted rounded px-1.5 py-0.5 shrink-0">
+                {t("inbox.applicationTab.levelAuto")}
+              </span>
+            </div>
+          </div>
+
+          {/* Program */}
+          <div>
+            <div className="text-[11px] text-muted-foreground uppercase tracking-wide mb-1">
+              {t("inbox.applicationTab.program")}
+            </div>
+            {progsLoading && selectedUniversityId ? (
+              <div className="h-10 flex items-center px-3 rounded-md border border-input bg-muted/30 gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-muted-foreground" />
+                <span className="text-sm text-muted-foreground">…</span>
+              </div>
+            ) : (
+              <SearchableSelect
+                value={selectedProgramId}
+                onChange={handleProgramChange}
+                options={progOptions}
+                placeholder={
+                  !selectedUniversityId
+                    ? t("inbox.applicationTab.selectUniversityFirst")
+                    : progOptions.length === 0
+                      ? t("inbox.applicationTab.noPrograms")
+                      : t("inbox.applicationTab.selectProgram")
+                }
+                searchPlaceholder={t("inbox.applicationTab.searchProgram")}
+                disabled={!selectedUniversityId || progOptions.length === 0}
+                clearable
+              />
+            )}
+          </div>
+
+          {/* Missing mandatory documents pre-warning */}
+          {hasApplicationSelection && docsBlocked && !preflightLoading && (
+            <div
+              className="space-y-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-900 dark:text-amber-100"
+              role="status"
+              data-testid="app-missing-docs-warning"
+            >
+              <p className="font-semibold">
+                {t("inbox.applicationTab.missingDocsBlocked")}
+              </p>
+              <ul className="list-disc space-y-0.5 ps-4">
+                {missingDocs.map((doc) => <li key={doc.type}>{doc.label}</li>)}
+              </ul>
+            </div>
+          )}
+
+          {/* Add button */}
+          <Button
+            className="w-full h-8 text-xs gap-1.5"
+            onClick={() => {
+              void handleAdd();
+            }}
+            disabled={!canAdd}
           >
-            <p className="text-[11px] font-semibold text-rose-700">
-              {t("inbox.applicationTab.missingDocsBlocked")}
-            </p>
-            <p className="text-[11px] text-rose-600">
-              {t("inbox.applicationTab.missingDocsWarning", {
-                docs: missingDocs.map((d) => d.label).join(", "),
-              })}
-            </p>
-          </div>
-        )}
-
-        {/* Add button */}
-        <Button
-          className="w-full h-8 text-xs gap-1.5"
-          onClick={() => {
-            void handleAdd();
-          }}
-          disabled={!canAdd}
-        >
-          {submitting ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Plus className="w-3.5 h-3.5" />
-          )}
-          {t("inbox.applicationTab.addBtn")}
-        </Button>
-      </div>
+            {submitting ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Plus className="w-3.5 h-3.5" />
+            )}
+            {t("courseFinderPage.createApplication")}
+          </Button>
+        </CollapsibleContent>
+      </Collapsible>
 
       {/* ── Applications list ─────────────────────────────────────────────── */}
-      <div className="flex-1 overflow-y-auto px-3 pt-3 pb-3 space-y-2">
+      <section className="space-y-2 px-3 py-3">
         <div className="text-[11px] text-muted-foreground uppercase tracking-wide">
           {t("inbox.applicationTab.applications")}
           {apps.length > 0 && (
@@ -717,69 +717,70 @@ export function InboxApplicationTab({
           </p>
         ) : (
           apps.map((app) => (
-            <div
+            <article
               key={app.id}
-              className="flex items-start gap-2 p-2.5 rounded-lg border bg-muted/20 group"
+              className="group space-y-2.5 rounded-lg border bg-card p-2.5"
+              data-testid={`inbox-application-card-${app.id}`}
             >
-              <GraduationCap className="w-4 h-4 text-primary/60 shrink-0 mt-0.5" />
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-medium truncate leading-tight">
-                  {app.programName ??
-                    app.universityName ??
-                    t("inbox.applicationTab.unknownProgram")}
-                </p>
-                {(app.universityName || app.country) && (
-                  <p className="text-[10px] text-muted-foreground truncate mt-0.5">
-                    {[app.universityName, app.country]
-                      .filter(Boolean)
-                      .join(" · ")}
+              <div className="flex items-start gap-2">
+                <GraduationCap className="w-4 h-4 text-primary/60 shrink-0 mt-0.5" />
+                <div className="flex-1 min-w-0">
+                  <p className="break-words text-xs font-medium leading-snug">
+                    {app.programName ??
+                      app.universityName ??
+                      t("inbox.applicationTab.unknownProgram")}
                   </p>
-                )}
-                {app.season && (
-                  <p className="text-[10px] text-muted-foreground mt-0.5">
-                    {app.season}
-                  </p>
-                )}
-                <div className="mt-2">
-                  <InboxStatusControl
-                    entityType="application"
-                    entityId={app.id}
-                    status={app.stage ?? "inquiry"}
-                    label={t("common.status")}
-                    onUpdated={async () => {
-                      await queryClient.invalidateQueries({
-                        queryKey: ["inbox-student-apps", studentId],
-                      });
-                      onUpdated?.();
-                    }}
-                  />
+                  {(app.universityName || app.country) && (
+                    <p className="mt-0.5 break-words text-[11px] text-muted-foreground">
+                      {[app.universityName, app.country]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
+                  {app.season && (
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {app.season}
+                    </p>
+                  )}
                 </div>
-                <ApplicationStageDocuments
-                  application={app}
-                  onSendDocument={onSendDocument}
-                  sendingDisabled={documentSendingDisabled}
-                  onUpdated={onUpdated}
-                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleDelete(app.id);
+                  }}
+                  disabled={deletingId === app.id}
+                  className="mt-0.5 shrink-0 text-muted-foreground opacity-0 transition-colors hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
+                  aria-label={translateUi(uiLanguage, "Delete")}
+                >
+                  {deletingId === app.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  void handleDelete(app.id);
+              <InboxStatusControl
+                entityType="application"
+                entityId={app.id}
+                status={app.stage ?? "inquiry"}
+                label={t("common.status")}
+                onUpdated={async () => {
+                  await queryClient.invalidateQueries({
+                    queryKey: ["inbox-student-apps", studentId],
+                  });
+                  onUpdated?.();
                 }}
-                disabled={deletingId === app.id}
-                className="shrink-0 text-muted-foreground hover:text-destructive transition-colors mt-0.5 opacity-0 group-hover:opacity-100"
-                aria-label={translateUi(uiLanguage, "Delete")}
-              >
-                {deletingId === app.id ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="w-3.5 h-3.5" />
-                )}
-              </button>
-            </div>
+              />
+              <ApplicationStageDocuments
+                application={app}
+                onSendDocument={onSendDocument}
+                sendingDisabled={documentSendingDisabled}
+                onUpdated={onUpdated}
+              />
+            </article>
           ))
         )}
-      </div>
+      </section>
     </div>
   );
 }

@@ -1,12 +1,13 @@
-import { useState, useRef } from "react";
+import { useId, useState, useRef } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Upload, FileCheck, Loader2, AlertTriangle, X, Camera } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useI18n } from "@/hooks/use-i18n";
-import { usePipelineStages } from "@/hooks/use-pipeline-stages";
+import { usePipelineStages, type PipelineStage } from "@/hooks/use-pipeline-stages";
 import { DocumentScanner } from "@/components/DocumentScanner";
 
 const BASE_URL = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
@@ -46,14 +47,20 @@ interface StageDocUploadDialogProps {
   targetStageLabel: string;
   onUploaded: () => void;
   uploadStage?: string;
+  uploadStageOptions?: ReadonlyArray<Pick<PipelineStage, "key" | "label">>;
   documentNameOverride?: string | null;
   moveAfterUpload?: boolean;
   quickMode?: boolean;
 }
 
-export function StageDocUploadDialog({ open, onClose, applicationId, targetStage, targetStageLabel, onUploaded, uploadStage, documentNameOverride, moveAfterUpload = true, quickMode = false }: StageDocUploadDialogProps) {
+export function StageDocUploadDialog({ open, onClose, applicationId, targetStage, targetStageLabel, onUploaded, uploadStage, uploadStageOptions, documentNameOverride, moveAfterUpload = true, quickMode = false }: StageDocUploadDialogProps) {
   const { t } = useI18n();
-  const docStage = uploadStage || targetStage;
+  const stageSelectId = useId();
+  const [selectedUploadStage, setSelectedUploadStage] = useState("");
+  const docStage = uploadStageOptions
+    ? uploadStageOptions.find(stage => stage.key === (selectedUploadStage || uploadStage))?.key || ""
+    : uploadStage || targetStage;
+  const uploadOnly = !moveAfterUpload;
   const [files, setFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [validUntil, setValidUntil] = useState("");
@@ -77,6 +84,7 @@ export function StageDocUploadDialog({ open, onClose, applicationId, targetStage
   }
 
   async function handleUploadAndMove() {
+    if (!docStage) return;
     if (files.length === 0) {
       toast({ title: t("stageDocUpload.toastSelectAtLeastOne"), variant: "destructive" });
       return;
@@ -148,6 +156,7 @@ export function StageDocUploadDialog({ open, onClose, applicationId, targetStage
       }
       setFiles([]);
       setValidUntil("");
+      setSelectedUploadStage("");
       onUploaded();
       onClose();
     } catch (err: any) {
@@ -161,6 +170,7 @@ export function StageDocUploadDialog({ open, onClose, applicationId, targetStage
     if (!uploading) {
       setFiles([]);
       setValidUntil("");
+      setSelectedUploadStage("");
       onClose();
     }
   }
@@ -170,18 +180,18 @@ export function StageDocUploadDialog({ open, onClose, applicationId, targetStage
       <DialogContent className="sm:max-w-md overflow-x-hidden">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            {quickMode ? (
+            {quickMode || uploadOnly ? (
               <Upload className="w-5 h-5 text-primary" />
             ) : (
               <AlertTriangle className="w-5 h-5 text-amber-500" />
             )}
-            {quickMode
+            {quickMode || uploadOnly
               ? (documentNameOverride ? t("stageDocUpload.quickTitleNamed", { name: documentNameOverride }) : t("stageDocUpload.quickTitle"))
               : t("stageDocUpload.requiredTitle")}
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2 min-w-0 w-full">
-          {quickMode ? (
+          {quickMode || uploadOnly ? (
             <p className="text-sm text-muted-foreground">
               {renderTemplate(
                 documentNameOverride
@@ -198,6 +208,26 @@ export function StageDocUploadDialog({ open, onClose, applicationId, targetStage
             </p>
           )}
 
+          {uploadStageOptions && (
+            <div className="space-y-1.5">
+              <Label htmlFor={stageSelectId} className="text-xs font-semibold">{t("common.stage")}</Label>
+              <Select value={docStage} disabled={uploading} onValueChange={(stage) => {
+                setSelectedUploadStage(stage);
+                setValidUntil("");
+              }}>
+                <SelectTrigger id={stageSelectId} className="w-full">
+                  <SelectValue placeholder={t("common.select")} />
+                </SelectTrigger>
+                <SelectContent align="start" className="w-[var(--radix-select-trigger-width)]">
+                  {uploadStageOptions.map(stage => (
+                    <SelectItem key={stage.key} value={stage.key} className="whitespace-normal [overflow-wrap:anywhere]">
+                      {stage.label || stage.key}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div className="space-y-2">
             <Label className="text-xs font-semibold">{t("stageDocUpload.uploadDocuments")}</Label>
             <div
@@ -269,8 +299,9 @@ export function StageDocUploadDialog({ open, onClose, applicationId, targetStage
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={uploading}>{t("stageDocUpload.cancel")}</Button>
-          <Button onClick={handleUploadAndMove} disabled={uploading || files.length === 0}>
-            {uploading ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> {t("stageDocUpload.uploadingBtn")}</> : t("stageDocUpload.uploadAndMove", { stage: targetStageLabel })}
+          <Button onClick={handleUploadAndMove} disabled={uploading || files.length === 0 || !docStage}>
+            {uploading ? <><Loader2 className="w-4 h-4 me-2 animate-spin" /> {t("stageDocUpload.uploadingBtn")}</>
+              : uploadOnly ? t("stageDocUpload.quickTitle") : t("stageDocUpload.uploadAndMove", { stage: targetStageLabel })}
           </Button>
         </DialogFooter>
       </DialogContent>

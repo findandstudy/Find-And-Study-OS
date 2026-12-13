@@ -267,8 +267,9 @@ try {
   let linkedStudent = false;
   let savedDocument = null;
   let savedApplication = null;
+  let savedApplicationDocument = null;
   let failedSync = false;
-  const calls = { replies: [], extracts: [], apps: [], documentSaves: [], generalMessages: [], providerBlocks: [], localBlocks: [] };
+  const calls = { replies: [], extracts: [], apps: [], stageDocuments: [], stageChanges: [], documentSaves: [], generalMessages: [], providerBlocks: [], localBlocks: [] };
   const localBlocksById = new Map();
   const nativeDialogs = [];
   const testAccount = { id: 28, channel: "whatsapp", provider: "zernio", displayName: "Synthetic receiving line", isActive: true };
@@ -349,7 +350,7 @@ try {
         withinWindow: true, messages: [], providerBlock };
     } else if (pathname === "/api/inbox/conversations/78") {
       json = { conversation: unreadConversation, externalContact: { id: 309, displayName: "Synthetic Web Contact", isBlocked: localBlocksById.get(78) ?? false },
-        withinWindow: true, messages: [] };
+        withinWindow: true, messages: [], student: { ...student, id: 88 } };
     } else if (pathname === "/api/inbox/conversations/9/staff-assist") {
       json = {
         draft: false, review: false, snooze: { until: null, lastInboundId: 1 }, source: null, identity: null,
@@ -415,6 +416,8 @@ try {
       json = { requirements: [{ id: 55, documentType: "passport", label: "Passport", mandatory: true, sortOrder: 0 }] };
     } else if (/^\/api\/(?:students|leads)\/\d+\/documents$/.test(pathname)) {
       json = savedDocument ? [savedDocument] : [];
+    } else if (pathname === "/api/students/88/application-doc-preflight") {
+      json = { missingDocs: [{ type: "passport", label: "Passport" }, { type: "transcript", label: "Academic transcript" }], mandatoryCount: 2 };
     } else if (pathname.endsWith("/application-doc-preflight")) {
       json = { missingDocs: savedDocument ? [] : [{ type: "passport", label: "Passport" }], mandatoryCount: 1 };
     } else if (pathname === "/api/course-finder/filters") {
@@ -425,10 +428,21 @@ try {
       json = { data: [{ id: 52, name: "Synthetic Management" }] };
     } else if (pathname === "/api/applications" && posting) {
       calls.apps.push(request.postDataJSON());
-      savedApplication = { id: 991, programName: "Synthetic Management", universityName: "Synthetic University", stage: "inquiry" };
+      savedApplication = { id: 991, programName: "Synthetic Management", universityName: "Synthetic University", stage: "review_pending_legacy" };
       return route.fulfill({ status: 201, json: savedApplication });
     } else if (pathname === "/api/applications") {
-      json = { data: savedApplication ? [savedApplication] : [] };
+      json = { data: savedApplication && url.searchParams.get("studentId") === String(student.id) ? [savedApplication] : [] };
+    } else if (pathname === "/api/applications/991/stage-documents") {
+      if (posting) {
+        const payload = request.postDataJSON();
+        calls.stageDocuments.push({ stage: payload.stage, validUntil: payload.validUntil, fileName: payload.fileName });
+        savedApplicationDocument = { id: 81, stage: payload.stage, fileName: payload.fileName, hasFileData: true };
+        return route.fulfill({ status: 201, json: savedApplicationDocument });
+      }
+      json = savedApplicationDocument ? [savedApplicationDocument] : [];
+    } else if (pathname === "/api/applications/991" && request.method() === "PATCH") {
+      calls.stageChanges.push(request.postDataJSON());
+      json = savedApplication;
     } else if (pathname === "/api/integrations/live-mode") {
       json = { live: false, zernioWhatsAppSandbox: true };
     } else if (pathname === "/api/auth/me") {
@@ -443,6 +457,12 @@ try {
       json = [{ key: "active", label: "Active", entityType: "student" }];
     } else if (pathname === "/api/pipeline-stages/lead") {
       json = [{ key: "new", label: "New", entityType: "lead" }];
+    } else if (pathname === "/api/pipeline-stages/application") {
+      json = [
+        { key: "inquiry", label: "Inquiry", uploadPermissionLevel: "none" },
+        { key: "application_fee_paid", label: "Application Fee Paid", uploadPermissionLevel: "staff_only" },
+        { key: "offer_received", label: "Offer Letter", uploadPermissionLevel: "admin_only", requiresValidUntil: true },
+      ];
     } else if (pathname.startsWith("/api/pipeline-stages/") || pathname.endsWith("/stage-documents") || pathname.includes("popup") || pathname.includes("notifications")) {
       json = [];
     }
@@ -611,14 +631,40 @@ try {
   await sidebar.locator("input").filter({ visible: true }).first().waitFor();
   assert.deepEqual(calls.extracts, [{ docType: "passport", providerPolicyHash: policyHash, providerConsent: true }]);
   await sidebar.getByRole("button", { name: "Create Student", exact: true }).click();
+  const addApplication = sidebar.getByRole("button", { name: "Add Application", exact: true });
+  await addApplication.waitFor();
+  assert.equal(await addApplication.getAttribute("aria-expanded"), "false");
+  await addApplication.click();
   await sidebar.getByText("Synthetic Management", { exact: true }).waitFor();
-  await sidebar.getByRole("button", { name: "Add Application", exact: true }).click();
-  await sidebar.getByText("Synthetic Management", { exact: true }).waitFor();
+  await sidebar.getByRole("button", { name: "Create Application", exact: true }).click();
+  const applicationCard = sidebar.getByTestId("inbox-application-card-991");
+  await applicationCard.getByText("Synthetic Management", { exact: true }).waitFor();
+  assert.equal(await addApplication.getAttribute("aria-expanded"), "false");
   assert.equal(calls.documentSaves[0]?.ownerId, lead.id);
   assert.equal(calls.apps.length, 1);
   assert.equal(calls.apps[0].sandboxConversationId, threadId);
   assert.equal(calls.apps[0].studentId, student.id);
   assert.equal(calls.apps[0].programId, 52);
+  const applicationStatus = applicationCard.getByTestId("inbox-application-status-select");
+  assert.equal((await applicationStatus.textContent()).trim(), "review pending legacy");
+  await applicationStatus.click();
+  await sandboxPage.getByRole("option", { name: "Inquiry", exact: true }).waitFor();
+  await sandboxPage.keyboard.press("Escape");
+
+  await applicationCard.getByRole("button", { name: "Upload Document", exact: true }).click();
+  const stageUpload = sandboxPage.getByRole("dialog", { name: "Upload Document", exact: true });
+  const upload = stageUpload.getByRole("button", { name: "Upload Document", exact: true });
+  await stageUpload.locator('input[type="file"]').setInputFiles({ name: "Synthetic offer.pdf", mimeType: "application/pdf", buffer: pdfBytes });
+  assert.equal(await upload.isDisabled(), true, "An upload without an eligible selected stage is blocked");
+  await stageUpload.getByRole("combobox", { name: "Stage", exact: true }).click();
+  await sandboxPage.getByRole("option", { name: "Offer Letter", exact: true }).click();
+  await stageUpload.locator('input[type="date"]').fill("2035-01-01");
+  await upload.click();
+  await stageUpload.waitFor({ state: "hidden" });
+  await applicationCard.getByText("Synthetic offer.pdf", { exact: true }).waitFor();
+  assert.deepEqual(calls.stageDocuments, [{ stage: "offer_received", validUntil: "2035-01-01", fileName: "Synthetic offer.pdf" }]);
+  assert.deepEqual(calls.stageChanges, []);
+  assert.equal((await applicationStatus.textContent()).trim(), "review pending legacy");
   await sidebar.getByRole("button", { name: "Student", exact: true }).click();
   for (const [label, value] of [
     ["Name", "SYNTHETIC REVIEW"],
@@ -690,6 +736,16 @@ try {
   await confirmUnblock.click();
   await blockDialog.waitFor({ state: "hidden" });
   assert.deepEqual(calls.localBlocks, [{ id: 78, blocked: true }, { id: 78, blocked: false }]);
+
+  await sidebar.getByRole("button", { name: "Application", exact: true }).click();
+  await addApplication.click();
+  const missingDocuments = sidebar.getByTestId("app-missing-docs-warning");
+  assert.equal(await missingDocuments.count(), 0);
+  await sidebar.getByRole("button", { name: "Select country", exact: true }).click();
+  await sandboxPage.getByRole("button", { name: "Turkey", exact: true }).click();
+  await missingDocuments.waitFor();
+  assert.deepEqual(await missingDocuments.getByRole("listitem").allTextContents(), ["Passport", "Academic transcript"]);
+  assert.equal(await sidebar.getByRole("button", { name: "Create Application", exact: true }).isDisabled(), true);
 
   await selectOnList.click();
   await unreadRow.click();
