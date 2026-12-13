@@ -50,10 +50,10 @@ export function CopyableInboxValue({
       type="button"
       aria-label={[copyLabel, text].join(" · ")}
       title={copyLabel}
-      className="group -ms-1 inline-flex max-w-full items-start gap-1.5 rounded-md px-1 py-0.5 text-start hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="group inline-flex min-w-0 max-w-full items-start gap-1.5 rounded-md py-0.5 pe-1 text-start hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onClick={() => void copy()}
     >
-      <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+      <span className="min-w-0 whitespace-normal break-words">{text}</span>
       <Copy aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" />
     </button>
   );

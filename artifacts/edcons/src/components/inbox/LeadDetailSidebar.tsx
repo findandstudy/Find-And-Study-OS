@@ -134,7 +134,7 @@ function EditableField({
         </div>
       ) : (
         <div className="flex items-center gap-1 min-w-0">
-          <div className="min-w-0 text-sm">
+          <div className="min-w-0 flex-1 text-sm">
             <CopyableInboxValue label={label} value={value} />
           </div>
           <button

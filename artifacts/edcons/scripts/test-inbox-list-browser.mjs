@@ -267,6 +267,7 @@ try {
   let linkedStudent = false;
   let savedDocument = null;
   let savedApplication = null;
+  let profileApplications = null;
   let savedApplicationDocument = null;
   let taskArchived = false;
   let failedSync = false;
@@ -430,6 +431,10 @@ try {
       json = { hash: policyHash, providers: [{ provider: "openai", model: "gpt-4.1" }] };
     } else if (pathname === "/api/students" && posting) {
       return route.fulfill({ status: 201, json: student });
+    } else if (pathname === "/api/students/" + student.id) {
+      json = student;
+    } else if (pathname === "/api/students/" + student.id + "/portal-readiness") {
+      json = { applicable: false, supported: true, ready: false, missing: [], incompatible: [] };
     } else if (pathname === "/api/students") {
       json = { data: [student] };
     } else if (pathname === "/api/leads") {
@@ -450,6 +455,13 @@ try {
       json = { countries: ["Turkey"] };
     } else if (pathname === "/api/universities") {
       json = { data: [{ id: 51, name: "Synthetic University" }] };
+    } else if (pathname === "/api/universities/51/logo") {
+      return route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="navy"/></svg>',
+      });
+    } else if (pathname === "/api/universities/53/logo") {
+      return route.fulfill({ status: 404, json: { error: "Logo not found" } });
     } else if (pathname === "/api/programs") {
       json = { data: [{ id: 52, name: "Synthetic Management" }] };
     } else if (pathname === "/api/applications" && posting) {
@@ -457,7 +469,8 @@ try {
       savedApplication = { id: 991, programName: "Synthetic Management", universityName: "Synthetic University", stage: "review_pending_legacy" };
       return route.fulfill({ status: 201, json: savedApplication });
     } else if (pathname === "/api/applications") {
-      json = { data: savedApplication && url.searchParams.get("studentId") === String(student.id) ? [savedApplication] : [] };
+      const studentApps = url.searchParams.get("studentId") === String(student.id);
+      json = { data: studentApps ? profileApplications ?? (savedApplication ? [savedApplication] : []) : [] };
     } else if (pathname === "/api/applications/991/stage-documents") {
       if (posting) {
         const payload = request.postDataJSON();
@@ -639,8 +652,17 @@ try {
   assert.equal(await sandboxPage.getByTestId("button-toggle-whatsapp-block").isDisabled(), true);
   assert.notEqual((await actionStyle(sandboxPage.getByTestId("button-toggle-whatsapp-block"))).background, dangerStyle.background);
   const sidebar = sandboxPage.getByTestId("lead-detail-sidebar").filter({ visible: true });
-  async function verifyCopiedValue(label, value) {
-    await sidebar.getByRole("button", { name: ["Copy", label, value].join(" · "), exact: true }).click();
+  async function verifyCopiedValue(label, value, singleLine = false) {
+    const copyButton = sidebar.getByRole("button", { name: ["Copy", label, value].join(" · "), exact: true });
+    if (singleLine) {
+      const lines = await copyButton.locator("span").evaluate(span => {
+        const range = document.createRange();
+        range.selectNodeContents(span);
+        return new Set(Array.from(range.getClientRects(), rect => rect.top)).size;
+      });
+      assert.equal(lines, 1, label + " should use the available width");
+    }
+    await copyButton.click();
     await sandboxPage.waitForFunction(expected => navigator.clipboard.readText().then(text => text === expected), value);
   }
   // An unmatched test phone stays unlinked until staff chooses a record by name.
@@ -726,7 +748,7 @@ try {
     ["Interested level", student.interestedLevel],
     ["Origin", student.originDisplayName],
   ]) {
-    await verifyCopiedValue(label, value);
+    await verifyCopiedValue(label, value, ["First Name", "Last Name", "Email", "Phone"].includes(label));
   }
   await sidebar.getByText("Lead source", { exact: true }).click();
   await verifyCopiedValue("Source page", "https://example.invalid/admissions");
@@ -921,6 +943,33 @@ try {
   await blockDialog.getByRole("button", { name: "Confirm", exact: true }).click();
   await archiveTask.waitFor({ state: "hidden" });
   assert.deepEqual(calls.taskArchives, [91]);
+  await sandboxPage.setViewportSize({ width: 1440, height: 900 });
+  profileApplications = [
+    { id: 991, universityId: 51, universityName: "Synthetic University", createdSource: "staff" },
+    { id: 992, universityId: 53, universityName: "Synthetic University Without Logo", createdSource: "student" },
+    { id: 993, universityId: null, universityName: "Manual University Record", createdSource: "automation" },
+  ].map(application => ({
+    studentId: student.id, programName: "Synthetic Management", stage: "inquiry",
+    createdAt: new Date().toISOString(), ...application,
+  }));
+  await sandboxPage.goto(sandboxOrigin + "/staff/students/" + student.id);
+  const profileTab = sandboxPage.getByRole("tab", { name: "Profile", exact: true });
+  await profileTab.waitFor();
+  const profileTabs = sandboxPage.getByRole("tablist").filter({ has: profileTab });
+  assert.deepEqual(
+    (await profileTabs.getByRole("tab").allTextContents()).map(text => text.replace(/\s*\(\d+\)$/, "").trim()),
+    ["Profile", "Documents", "Applications", "Messages", "Follow-ups", "Notes"],
+  );
+  await profileTabs.getByRole("tab", { name: "Applications (3)", exact: true }).click();
+  const profileApplicationRow = name => sandboxPage.getByRole("tabpanel").getByText(name, { exact: true }).locator("xpath=../..");
+  const universityImage = profileApplicationRow("Synthetic University").locator('img[src="/api/universities/51/logo"]');
+  await universityImage.waitFor();
+  assert.equal(await universityImage.evaluate(image => image.complete && image.naturalWidth > 0), true);
+  for (const name of ["Synthetic University Without Logo", "Manual University Record"]) {
+    await profileApplicationRow(name).locator("svg.lucide-graduation-cap").waitFor();
+    assert.equal(await profileApplicationRow(name).locator("img").count(), 0);
+  }
+  console.log("Student detail tab order, university logos, and missing-logo fallbacks passed.");
   assert.deepEqual(nativeDialogs, []);
   await sandboxPage.close();
   console.log("Inbox resizing, block confirmation, draft dismissal, sandbox documents, application creation and card copying passed.");

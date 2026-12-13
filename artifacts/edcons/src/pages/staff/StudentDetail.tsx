@@ -22,6 +22,7 @@ import { formatDate } from "@workspace/i18n";
 import { fmtDate } from "@/lib/formatDate";
 import { useDateFormat } from "@/hooks/use-date-format";
 import { Button } from "@/components/ui/button";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs";
@@ -1064,18 +1065,18 @@ export default function StudentDetail({ id, basePath = "/staff" }: Props) {
             <TabsTrigger value="documents">
               {t("studentDetailPage.documents")} {documents.length > 0 && `(${documents.length})`}
             </TabsTrigger>
-            <TabsTrigger value="notes">
-              {t("studentDetailPage.notes")} ({generalNotes.length + internalNotes.length})
-            </TabsTrigger>
             <TabsTrigger value="applications">
               {t("studentDetailPage.applications")} {applications.length > 0 && `(${applications.length})`}
             </TabsTrigger>
+            <TabsTrigger value="messaging">{t("messagesPage.messages")}</TabsTrigger>
             {isStaffUser && (
               <TabsTrigger value="followups">
                 {t("studentDetailPage.followUps")} {(followUps as any[]).length > 0 && `(${(followUps as any[]).length})`}
               </TabsTrigger>
             )}
-            <TabsTrigger value="messaging">{t("studentDetailPage.allMessaging")}</TabsTrigger>
+            <TabsTrigger value="notes">
+              {t("studentDetailPage.notes")} ({generalNotes.length + internalNotes.length})
+            </TabsTrigger>
           </AdminTabsList>
 
           <TabsContent value="profile" className="mt-4">
@@ -1423,9 +1424,18 @@ export default function StudentDetail({ id, basePath = "/staff" }: Props) {
                             key={app.id}
                             className="flex items-center gap-3 sm:gap-4 px-4 py-3 hover:bg-primary/5 transition-colors"
                           >
-                            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-                              <GraduationCap className="w-5 h-5 text-primary" />
-                            </div>
+                            <Avatar className="rounded-xl bg-primary/10" aria-hidden="true">
+                              <AvatarImage
+                                src={Number.isSafeInteger(app.universityId) && app.universityId > 0
+                                  ? `${BASE_URL}/api/universities/${app.universityId}/logo`
+                                  : undefined}
+                                alt=""
+                                className="object-contain p-1"
+                              />
+                              <AvatarFallback className="bg-transparent">
+                                <GraduationCap className="w-5 h-5 text-primary" />
+                              </AvatarFallback>
+                            </Avatar>
                             <div className="min-w-0 flex-1">
                               <p className="font-medium text-foreground truncate">{app.universityName ?? app.universityId ?? "\u2014"}</p>
                               <p className="text-sm text-muted-foreground truncate">{app.programName ?? app.programId ?? "\u2014"}</p>
