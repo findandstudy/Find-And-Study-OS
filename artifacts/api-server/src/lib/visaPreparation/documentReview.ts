@@ -1,7 +1,7 @@
 import { z } from "zod/v4";
 import { publishedVisaVersion, visaRequirementTopic, type VisaCase, type VisaCatalog } from "@workspace/api-zod";
 import { VisaPreparationError } from "./catalog";
-import { currentVisaRules, visaHash } from "./workflow";
+import { assessVisaCase, currentVisaRules, visaHash } from "./workflow";
 
 export const VISA_DOCUMENT_REVIEW_POLICY = "TEST-DOCUMENT-REVIEW-2" as const;
 export const VISA_REVIEW_AREAS = ["completeness", "currency", "consistency", "requirements"] as const;
@@ -33,13 +33,17 @@ export function visaReviewEnabled(env: NodeJS.ProcessEnv) {
 }
 export function validateReviewDocuments(documents: ReviewDocument[], env: NodeJS.ProcessEnv) {
   if (!visaReviewEnabled(env)) throw new VisaPreparationError(503, "document_review_disabled");
-  const allowed = (env.VISA_PREPARATION_SYNTHETIC_HASHES ?? "").split(",").filter(Boolean);
+  const manifest = env.VISA_PREPARATION_SYNTHETIC_HASHES ?? "";
+  if (!manifest || manifest.length > 40 * 65) throw new VisaPreparationError(503, "synthetic_manifest_required");
+  const allowed = manifest.split(",");
   if (!allowed.length || allowed.length > 40 || allowed.some(hash => !/^[a-f0-9]{64}$/.test(hash)))
     throw new VisaPreparationError(503, "synthetic_manifest_required");
   let bytes = 0;
   if (!documents.length || documents.length > 40 || new Set(documents.map(d => d.requirementCode)).size !== documents.length)
     throw new VisaPreparationError(422, "workflow_limit");
   for (const doc of documents) {
+    if (!Buffer.isBuffer(doc.bytes) || !/^TEST-[A-Z0-9][A-Z0-9_-]{0,60}$/.test(doc.requirementCode))
+      throw new VisaPreparationError(422, "synthetic_document_required");
     bytes += doc.bytes.length;
     if (doc.bytes.length > 2 * 1024 * 1024 || bytes > 8 * 1024 * 1024 ||
         !allowed.includes(doc.hash) || doc.hash !== visaHash(doc.bytes.toString("base64")))
@@ -108,12 +112,30 @@ export function parseVisaDocumentReview(raw: string, payload: VisaReviewPayload,
   });
 }
 
-export async function runVisaDocumentReview(catalog: VisaCatalog, item: VisaCase, documents: ReviewDocument[], today: string, env: NodeJS.ProcessEnv = process.env) {
+// Keep a private snapshot across asynchronous provider resolution. Bound
+// cases require the same pending, consented submission and exact evidence.
+export function visaReviewSnapshot(catalog: VisaCatalog, item: VisaCase, documents: ReviewDocument[], today: string, env: NodeJS.ProcessEnv) {
   validateReviewDocuments(documents, env);
-  const payload = visaReviewPayload(catalog,item,documents,today);
+  if (item.application.recordBinding) {
+    const assessment = assessVisaCase(catalog, item, today);
+    const pending = item.evaluations?.some(job => job.policy === VISA_DOCUMENT_REVIEW_POLICY &&
+      job.status === "pending" && job.inputHash === assessment.inputHash);
+    const latest = new Map(item.documents.filter(row => !row.deleted).map(row => [row.requirementCode, row]));
+    if (!pending || latest.size !== documents.length || documents.some(doc => {
+      const row = latest.get(doc.requirementCode);
+      return !row?.sourceDocumentId || row.hash !== doc.hash;
+    })) throw new VisaPreparationError(409, "application_binding_changed");
+  }
+  return documents.map(doc => ({ requirementCode: doc.requirementCode, hash: doc.hash, bytes: Buffer.from(doc.bytes) }));
+}
+
+export async function runVisaDocumentReview(catalog: VisaCatalog, item: VisaCase, documents: ReviewDocument[], today: string, env: NodeJS.ProcessEnv = process.env) {
+  documents = visaReviewSnapshot(catalog, item, documents, today, env);
+  const payload = structuredClone(visaReviewPayload(catalog,item,documents,today));
   const { resolveWebsiteAiIntegration } = await import("../websiteAiIntegration");
   const config = await resolveWebsiteAiIntegration();
-  if (!config) throw new VisaPreparationError(503,"ai_unavailable");
+  if (!config || !["openai", "anthropic"].includes(config.provider)) throw new VisaPreparationError(503,"ai_unavailable");
+  validateReviewDocuments(documents, env);
   if (config.provider === "openai") {
     const blocks: object[] = [{type:"input_text",text:JSON.stringify(payload)}];
     for (const doc of documents) {
@@ -142,7 +164,7 @@ export async function runVisaDocumentReview(catalog: VisaCatalog, item: VisaCase
     return parseVisaDocumentReview(text,payload,documents);
   }
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
-  const client = new Anthropic({apiKey:config.apiKey,timeout:60000,maxRetries:0});
+  const client = new Anthropic({apiKey:config.apiKey,baseURL:"https://api.anthropic.com",timeout:60000,maxRetries:0,fetchOptions:{redirect:"error"}});
   const content: import("@anthropic-ai/sdk/resources/messages").ContentBlockParam[] = [
     { type: "text", text: JSON.stringify(payload) },
     ...documents.flatMap(doc => {

@@ -86,13 +86,14 @@ export function visaCaseAccess(
       ? bound && membership!.agency
       : actor.id === item.application.agentActorId);
   if (
-    !item.active ||
+    !item.active || !Number.isSafeInteger(actor.id) || actor.id < 1 ||
     (operation === "consent" || operation === "submit"
       ? !student
       : operation === "document"
         ? !(
             student ||
-            (agent && membership?.agencyDocuments !== false) ||
+            (agent && (binding ? membership?.agencyDocuments === true :
+              actor.role !== "agent_staff" && membership?.agencyDocuments !== false)) ||
             admin(actor)
           )
         : !(student || agent || admin(actor)))

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateReviewDocuments, parseVisaDocumentReview, visaReviewEnabled, VISA_REVIEW_SYSTEM } from "../src/lib/visaPreparation/documentReview";
+import { visaReviewSnapshot, validateReviewDocuments, parseVisaDocumentReview, visaReviewEnabled, VISA_REVIEW_SYSTEM } from "../src/lib/visaPreparation/documentReview";
 import { visaHash } from "../src/lib/visaPreparation/workflow";
 const bytes=Buffer.from("%PDF-1.7 TEST ONLY arbitrary synthetic contents"),hash=visaHash(bytes.toString("base64"));
 const docs=[{requirementCode:"TEST-PASSPORT",hash,bytes}];
@@ -38,4 +38,21 @@ test("conditional applicability can be evidenced by a different uploaded documen
   assert.equal(run({consistency:"fail"}).conditionEffects?.[0]?.value,"unknown");
   assert.ok(!JSON.stringify(run()).includes("2000-01-01"));
   for(const effects of [[{...effect,requirementCode:"OTHER"}],[{...effect,sourceCode:"OTHER"}],[{...effect,sourceQuote:"fabricated applicability quote"}],[effect,effect]])assert.throws(()=>run({},effects));
+});
+
+test("synthetic evidence is snapshotted and an empty, unapproved or malformed input is refused", async () => {
+  const { workflowFixture } = await import("./visa-workflow-fixture");
+  const { activateVisaCase } = await import("../src/lib/visaPreparation/workflow");
+  const { catalog, state, application } = workflowFixture();
+  const item = activateVisaCase(state, catalog, application, {id:980001, role:"admin", synthetic:false}, "2026-11-29T12:00:00.000Z", true);
+  const source = [{...docs[0]!,bytes: Buffer.from(bytes)}];
+  const frozen = visaReviewSnapshot(catalog, item, source, "2026-11-29", env);
+  source[0]!.bytes.fill(0);
+  assert.deepEqual(frozen[0]!.bytes, bytes);
+  for (const requirementCode of ["", "123", "TEST-X\nName", "TEST-" + "X".repeat(65)])
+    assert.throws(() => validateReviewDocuments([{...docs[0]!, requirementCode}],env));
+  assert.throws(() => validateReviewDocuments(docs,{...env,VISA_PREPARATION_SYNTHETIC_HASHES:hash+","}));
+  item.application.recordBinding = { applicationId: 6, studentId: 11, finalDocumentId: 3,
+    finalDocumentHash: "a".repeat(64), confirmedBy: 1, confirmedAt: "2026-11-29T12:00:00.000Z" } as NonNullable<typeof item.application.recordBinding>;
+  assert.throws(() => visaReviewSnapshot(catalog, item, docs, "2026-11-29", env), /student_submission_required/);
 });

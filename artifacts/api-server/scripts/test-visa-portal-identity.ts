@@ -215,3 +215,23 @@ test("current consistent agency relationship replaces historical agency authorit
   assert.throws(() => visaCaseAccess(item, who, "consent"), /forbidden/);
   assert.throws(() => visaCaseAccess(item, who, "submit"), /forbidden/);
 });
+
+test("a bound visa case requires an explicit document grant in addition to agency visibility", () => {
+  const { item } = fixture();
+  const recordAccess = { applicationId: 6, studentId: 11, student: false, agency: true };
+  for (const role of ["agent", "agent_staff", "sub_agent"]) {
+    const actor = { id: 44, role, synthetic: true, recordAccess };
+    assert.doesNotThrow(() => visaCaseAccess(item, actor, "read"));
+    for (const agencyDocuments of [undefined, false]) {
+      assert.throws(() => visaCaseAccess(item, {
+        ...actor, recordAccess: { ...recordAccess, agencyDocuments },
+      }, "document"), /forbidden/);
+    }
+    const granted = { ...actor, recordAccess: { ...recordAccess, agencyDocuments: true } };
+    assert.doesNotThrow(() => visaCaseAccess(item, granted, "document"));
+    assert.throws(() => visaCaseAccess(item, { ...granted, id: 0 }, "document"), /forbidden/);
+    assert.throws(() => visaCaseAccess(item, {
+      ...granted, recordAccess: { ...granted.recordAccess, studentId: 12 },
+    }, "document"), /forbidden/);
+  }
+});

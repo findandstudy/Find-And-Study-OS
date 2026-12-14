@@ -4,10 +4,11 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { recordApplicationNotice } from "../notifications/applicationNotice";
 import { emptyVisaWorkflow, type VisaWorkflowState } from "@workspace/api-zod";
 import { VisaPreparationError } from "./catalog";
-import { readVisaCatalog } from "./store";
+import { assertVisaTransaction, readVisaCatalog } from "./store";
 import { reconcileVisaProgressNotices } from "./progressNotices";
 
 export async function readVisaWorkflow(client: PoolClient, tenant: string) {
+  assertVisaTransaction(client, tenant);
   const { rows } = await client.query<{
     revision: number;
     document: VisaWorkflowState;
@@ -26,6 +27,10 @@ export async function writeVisaWorkflow(
   operation: string,
 ) {
   const previous = await readVisaWorkflow(client, tenant);
+  if (!Number.isSafeInteger(actorId) || actorId < 1)
+    throw new VisaPreparationError(403, "forbidden");
+  if (!Number.isSafeInteger(expected) || expected < 0 || expected !== previous.revision)
+    throw new VisaPreparationError(409, "stale_revision");
   if (
     Object.values(document.cases).some((item) => item.application.recordBinding)
   ) {

@@ -50,6 +50,14 @@ export function visaDisposableWorkflowEnvironment(
   }
 }
 
+// A pooled connection can serve different tenants over its lifetime. Only
+// the current guarded callback is allowed to use a catalogue or workflow store.
+const activeVisaTransactions = new WeakMap<PoolClient, string>();
+export function assertVisaTransaction(client: PoolClient, tenant: string) {
+  if (!tenant || activeVisaTransactions.get(client) !== tenant)
+    throw new VisaPreparationError(403, "visa_scope_mismatch");
+}
+
 export async function visaTransaction<T>(
   run: (client: PoolClient, tenant: string) => Promise<T>,
 ): Promise<T> {
@@ -98,9 +106,14 @@ export async function visaTransaction<T>(
       "SELECT pg_advisory_xact_lock(hashtextextended('visa-preparation:' || $1, 0))",
       [tenant],
     );
-    const result = await run(client, tenant);
-    await client.query("COMMIT");
-    return result;
+    activeVisaTransactions.set(client, tenant);
+    try {
+      const result = await run(client, tenant);
+      await client.query("COMMIT");
+      return result;
+    } finally {
+      activeVisaTransactions.delete(client);
+    }
   } catch (error) {
     discardConnection = await discardAfterRollback(client);
     throw error;
@@ -110,6 +123,7 @@ export async function visaTransaction<T>(
 }
 
 export async function readVisaCatalog(client: PoolClient, tenant: string) {
+  assertVisaTransaction(client, tenant);
   const result = await client.query<{
     revision: number;
     document: VisaCatalog;
@@ -126,6 +140,8 @@ export async function writeVisaCatalog(
   expected: number,
   document: VisaCatalog,
 ): Promise<number> {
+  assertVisaTransaction(client, tenant);
+  if (!Number.isSafeInteger(expected) || expected < 0) throw new VisaPreparationError(409, "stale_revision");
   const json = JSON.stringify(document);
   if (
     Buffer.byteLength(json) > VISA_MAX_CATALOG_BYTES ||

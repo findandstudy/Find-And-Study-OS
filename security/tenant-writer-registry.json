@@ -570,11 +570,12 @@
     {
       "path": "artifacts/api-server/src/lib/localUploadPublication.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Immutable local PUT publication after route ownership validation. Exact-byte/MIME retry is a no-op; changed content conflicts. Cross-process lock and exclusive publication do not authorize a tenant pilot or replace scoped upload grants."
+      "note": "Exclusive local publication of one validated key under a pinned private root. test-local-upload-publication.ts covers alias, symlink, parent and staged replacement, retry and contention. test-upload-boundaries-postgres.ts verifies the caller holds the owner and grant and cannot replace an existing file.",
+      "reviewSha256": "cb00c873759951cc2a88fa2383d4dd473d483103b7227f3f48c2bc1d5052ef8e"
     },
     {
       "path": "artifacts/api-server/src/lib/mandatoryDocs.ts",
@@ -1296,19 +1297,22 @@
     {
       "path": "artifacts/api-server/src/lib/uploadGrant.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "db_enforced",
       "risk": "high",
       "owner": "Evidence & Storage",
       "externalPilot": "quarantine",
-      "note": "Short-lived authenticated upload intent and atomic metadata/digest finalization foundation. It does not authorize external pilot activation or make legacy attachment consumers safe until every consumer requires and consumes a finalized grant."
+      "note": "Grant transitions require current active owner, bounded declared and stored metadata and exact content hash. Conditional SQL claims, DB constraints and one-use consumption in SQL and Drizzle. test-postgres-upload-grants.ts verifies missing owner, mismatched metadata, expiration, suspension, conflict and both consume paths.",
+      "reviewSha256": "033cd2cbd942bbbe03561216c07ee911903873ba5beb571dbf5a236317cb0037"
     },
     {
       "path": "artifacts/api-server/src/lib/uploads/processUpload.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Evidence & Storage",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "5565c81648514fb97bfad152ad9153496b37852ef748a6d2c3109312949d454a",
+      "note": "One private temporary directory per job, minimal child environment, isolated passes, size bounds, no-follow output reads and cleanup. test-upload-renderer.ts checks concurrent inputs, environment isolation, link, stale and invalid outputs and a two-page Ghostscript round trip."
     },
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/applicationBridge.ts",
@@ -2010,10 +2014,12 @@
     {
       "path": "artifacts/api-server/src/routes/storage.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Evidence & Storage",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "596a1c364cab7b5d1fc7b852039a011648d97c68ceeed8015918b116fb979dee",
+      "note": "Mutating paths bind issuance, owner and grant in one transaction, reauthorize before finalization and publish immutable local bytes only after the grant claim. test-upload-boundaries-postgres.ts covers other actor, expired, wrong size, revoked session, replay and disk conflict rollback. Read surfaces remain in the separate legacy role review."
     },
     {
       "path": "artifacts/api-server/src/routes/student-document-intake.ts",
@@ -2265,18 +2271,22 @@
     {
       "path": "artifacts/api-server/src/routes/legacyOutboxOperator.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "c767ec9bfd15a921b878bee9022d07bf87457c4534caedd29225f5c18d467af5",
+      "note": "Queue reads and commands revalidate the actor inside the bounded transaction. A request-key lock precedes live authorization, receipt replay and job state checks. test-legacy-outbox-operator-postgres.ts verifies one retry, wrong audience, replay after revocation, ambiguous delivery refusal and atomic audit. The legacy role review remains open."
     },
     {
       "path": "artifacts/api-server/src/lib/legacyOutboxOperator.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "db2ff63436441885f1eeec5465210b045094cc9b9908cf6db6738c94bf72867a",
+      "note": "Only the direct central operator session with current settings permissions, MFA and a matching request ceiling can issue a command receipt. The receipt and audit share the job transaction. test-legacy-outbox-operator-postgres.ts covers revoked permissions, indirect credentials, replay, rollback and concurrent callers."
     },
     {
       "path": "artifacts/api-server/src/lib/reportingExport.ts",
