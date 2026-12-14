@@ -29,6 +29,7 @@ import { portalExecutionAdmissionGate } from "./admission/portalAdmissionEligibi
  */
 
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import {
   resolveAdapterByKey,
@@ -112,6 +113,7 @@ export async function runSubmission(
   creds?: ResolvedCreds,
   opts?: {
     headless?: boolean;
+    revalidateWorker?: () => Promise<void>;
     adapterKey?: string;
     /** Program-mapping key override (multi-portal account key when routed). */
     programMappingKey?: string;
@@ -120,6 +122,7 @@ export async function runSubmission(
   },
 ): Promise<RunResult> {
   async function requireCurrentAdmission() {
+    await opts?.revalidateWorker?.();
     if (submission.mode !== "real") return;
     const gate = await portalExecutionAdmissionGate(submission.id,submission.universityKey,profile);
     if (!gate.ready) throw new Error(`ADMISSION_REVIEW_REQUIRED: ${gate.code}`);
@@ -178,10 +181,11 @@ export async function runSubmission(
   const resolved = await resolveAdapterKey(submission.universityKey);
   const resolvedAdapterKey = opts?.adapterKey ?? resolved.adapterKey;
 
-  const adapter =
-    (await resolveAdapterByKey(resolvedAdapterKey)) ??
-    (await resolveAdapterByKey(submission.universityKey)) ??
-    (await resolveAdapterForUniversity(submission.universityName));
+  const primary = await resolveAdapterByKey(resolvedAdapterKey);
+  const adapter = opts?.revalidateWorker
+    ? (primary?.key === resolvedAdapterKey && resolved.adapterKey === resolvedAdapterKey ? primary : null)
+    : primary ?? (await resolveAdapterByKey(submission.universityKey)) ??
+      (await resolveAdapterForUniversity(submission.universityName));
 
   if (!adapter) {
     await cleanup(tempDir);
@@ -300,7 +304,7 @@ export async function runSubmission(
 
   try {
     await requireCurrentAdmission();
-    session = await adapter.login({ headless: opts?.headless ?? true });
+    session = await adapter.login({ headless: opts?.headless ?? true, credentials: creds });
 
     // Inject panel-managed mapping (synonyms / program & country overrides)
     // keyed by universityKey. Empty/missing row → fields omitted → the adapter
@@ -410,6 +414,11 @@ export async function runSubmission(
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-async function cleanup(tempDir: string): Promise<void> {
+export async function cleanupPortalProfile(tempDir: string): Promise<void> {
+  if (path.dirname(tempDir) !== path.resolve(os.tmpdir()) ||
+      !/^portal-(?:sub|app)-[1-9][0-9]*-[a-zA-Z0-9]{6}$/.test(path.basename(tempDir))) return;
+  const stat = await fs.lstat(tempDir).catch(() => null);
+  if (!stat?.isDirectory() || (process.getuid && stat.uid !== process.getuid())) return;
   await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
 }
+const cleanup = cleanupPortalProfile;

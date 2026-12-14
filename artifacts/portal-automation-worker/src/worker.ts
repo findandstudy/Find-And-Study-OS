@@ -23,7 +23,8 @@ import { db, pool, pipelineStagesTable, portalUniversitiesTable, portalAutomatio
 import { claimNextWithLaneLease, type ClaimedSubmission, type ClaimedSubmissionLease, cancelStaleIneligibleQueued, releaseStale, requeueStuck, buildStudentProfile, runSubmission, writebackResult, handleNeedsFallback, resolveAdapterKey, getNonGraduatedExperimentalAdapterKeys, portalEvidenceFromError, getApplicationMandatoryDocumentStatus, getPortalExecutionVerification, loadPortalPartnerVerificationStates, recordPortalPartnerVerificationReceipt, samePortalPartnerVerificationBinding, claimNextPortalWorkerJob, currentPortalRuntimeReleaseId, parsePortalWorkerExecutionModes, recordPortalWorkerHeartbeat } from "@workspace/portal-runner";
 import { isSitFamilyKey } from "@workspace/portal-adapters";
 import { requireGhostscript, resolveWritebackTarget } from "@workspace/portal-runner";
-import { resolvePortalCreds } from "./credResolver.js";
+import { cleanupPortalProfile, requirePortalWorkerScope } from "@workspace/portal-runner";
+import { resolveVerifiedPortalCreds } from "./credResolver.js";
 import { loadPortalLanePolicy } from "./portalLanePolicy.js";
 import { buildPortalWorkerTargetSets } from "./targetPolicy.js";
 import { processPortalManagementJob } from "./managementJobs.js";
@@ -73,17 +74,19 @@ let wakeSleep: (() => void) | null = null;
 // (topkapi-portal-state.json, sit-login-state.png), DB dumps, or Node caches.
 // Called at the top of every tick (cheap — synchronous readdir, no await).
 // ---------------------------------------------------------------------------
-const SWEEP_PATTERNS = [/^portal-sub-/, /^portal-shot-/, /-step\d*\.png$/i, /^playwright_chromiumdev_profile-/];
+const SUBMISSION_DIRECTORY = /^portal-sub-([1-9][0-9]*)-[a-zA-Z0-9]{6}$/;
 
 function sweepTmp(maxAgeMin = 180): void {
   const dir = os.tmpdir();
   const cutoff = Date.now() - maxAgeMin * 60_000;
   try {
     for (const name of fs.readdirSync(dir)) {
-      if (!SWEEP_PATTERNS.some((p) => p.test(name))) continue;
+      const match = SUBMISSION_DIRECTORY.exec(name);
+      if (!match || activeJobs.has(Number(match[1]))) continue;
       const full = path.join(dir, name);
       try {
-        const st = fs.statSync(full);
+        const st = fs.lstatSync(full);
+        if (!st.isDirectory() || (process.getuid && st.uid !== process.getuid())) continue;
         if (st.mtimeMs < cutoff) {
           fs.rmSync(full, { recursive: true, force: true });
           console.log(`[portal-worker] sweepTmp: removed stale ${name}`);
@@ -220,6 +223,7 @@ async function loadQueuePolicy(): Promise<{
 async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
   console.log(`[portal-worker] Claimed submission #${sub.id} (attempt ${sub.attempts}/${sub.maxAttempts})` + ` app=${sub.applicationId} uni=${sub.universityKey} mode=${sub.mode}`);
 
+  let profileDirectory: string | undefined;
   let runResult = null;
   let verificationBefore: Awaited<ReturnType<typeof getPortalExecutionVerification>> = null;
   let adapterRunStarted = false;
@@ -238,9 +242,7 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
       return;
     }
 
-    const profileResult = await buildStudentProfile(sub.id);
-
-    // Resolve credentials (DB-first, env fallback) — worker-specific resolver.
+    // Verify the destination before reading private profile or document content.
     // Both dry AND real modes need credentials because dry mode still performs
     // a real browser login to smoke-test the full form-fill flow; only the
     // final submit click is skipped (doSubmit=false).
@@ -270,7 +272,21 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
       await writebackResult(sub.id, null, reason, WORKER_ID);
       return;
     }
-    const creds = await resolvePortalCreds(routedVia ?? sub.universityKey, adapterKey);
+    const binding = verificationBefore?.binding;
+    if (!binding) throw new Error("PORTAL_VERIFICATION_REQUIRED");
+    const revision = await requirePortalWorkerScope(sub, WORKER_ID, binding);
+    const revalidateWorker = async () => {
+      await requirePortalWorkerScope(sub, WORKER_ID, binding, revision);
+      const current = await getPortalExecutionVerification({ universityKey: executionUniversityKey, adapterKey });
+      if (!current?.testLoginPassed || !samePortalPartnerVerificationBinding(binding, current.binding) ||
+          (sub.mode === "dry" ? !current.binding?.strictDryRunCapable : !current.strictDryRunPassed)) {
+        throw new Error("PORTAL_VERIFICATION_CHANGED");
+      }
+    };
+    const profileResult = await buildStudentProfile(sub.id);
+    profileDirectory = profileResult.tempDir;
+    await revalidateWorker();
+    const creds = await resolveVerifiedPortalCreds(binding);
 
     // Guard: browser-upload adapters (everything except "sit", which submits
     // via a create-webhook + URL references, not a local-file upload widget)
@@ -289,7 +305,7 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
     }
 
     adapterRunStarted = true;
-    runResult = await runSubmission(sub, profileResult.profile, profileResult.files, profileResult.tempDir, creds);
+    runResult = await runSubmission(sub, profileResult.profile, profileResult.files, profileResult.tempDir, creds, { adapterKey, revalidateWorker });
 
     if (sub.mode === "dry" && runResult.meta["dryRun"] === true) {
       const verificationAfter = await getPortalExecutionVerification({
@@ -326,7 +342,8 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
 
     console.log(`[portal-worker] Submission #${sub.id} run complete —` + ` submitted=${runResult.result.submitted}` + ` alreadyExists=${runResult.result.alreadyExists}` + ` programMissing=${runResult.result.programMissing}` + ` programFull=${runResult.result.programFull ?? false}`);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = err instanceof Error && /^(PORTAL_[A-Z_]+|STRICT_DRY_RUN_BINDING_CHANGED)$/.test(err.message)
+      ? err.message : "PORTAL_EXECUTION_FAILED";
     if (sub.mode === "dry" && adapterRunStarted && verificationBefore?.binding) {
       const verificationAfter = await getPortalExecutionVerification({
         universityKey: executionUniversityKey,
@@ -357,6 +374,8 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
     console.error(`[portal-worker] Submission #${sub.id} failed: ${msg}`);
     await writebackResult(sub.id, null, msg, WORKER_ID, portalEvidenceFromError(err));
     return;
+  } finally {
+    if (profileDirectory) await cleanupPortalProfile(profileDirectory);
   }
 
   await writebackResult(sub.id, runResult, undefined, WORKER_ID);

@@ -2,6 +2,7 @@ export * from "./queue.js";
 export * from "./statusQueue.js";
 export * from "./queueReconcilePolicy.js";
 export * from "./profile.js";
+export * from "./workerScope.js";
 export { requireGhostscript } from "./ghostscript.js";
 export * from "./runner.js";
 export * from "./portalEvidence.js";

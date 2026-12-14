@@ -2224,7 +2224,7 @@
     },
     {
       "path": "artifacts/portal-automation-worker/src/managementJobs.ts",
-      "reviewSha256": "284bd133ac2577bd0a7079bf8976e48d3db3af573dd0ddfbca596ae10ca935b5",
+      "reviewSha256": "c46515407645368ec34f6dd9e621868d09688b3e06ee405eacc92c40b1b81628",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",

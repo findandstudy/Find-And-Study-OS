@@ -32,7 +32,7 @@ import {
   educationRecordsTable,
   studentEducationRecordsTable,
 } from "@workspace/db";
-import { eq, and, isNull, isNotNull, or, desc } from "drizzle-orm";
+import { eq, and, isNull, isNotNull, ne, or, desc } from "drizzle-orm";
 import { buildProfile, mapDocType, REQUIRED_DOCS, extractStudentDocumentRefs, selectPriorSchoolName, buildSignedStudentPhotoPath, buildSignedDocumentPath, docFetchUrl, validateIdentityFields, formatIdentityErrors, portalPreflightManifest, sitPassportIdentityProofFromDocument } from "@workspace/portal-adapters";
 import type { SubmitProfile, SubmitFiles, StudentDocumentRef } from "@workspace/portal-adapters";
 import {
@@ -144,6 +144,12 @@ export interface DraftApplicationPreflightInput {
   universityName: string | null;
 }
 
+function eligibleDocument(studentId: number, applicationId: number | null) {
+  return and(eq(documentsTable.studentId, studentId), isNull(documentsTable.deletedAt), ne(documentsTable.status, "rejected"),
+    applicationId === null ? isNull(documentsTable.applicationId)
+      : or(isNull(documentsTable.applicationId), eq(documentsTable.applicationId, applicationId)));
+}
+
 async function buildPreflightSnapshotFromRecords(
   applicationId: number | null,
   student: StudentRow,
@@ -161,8 +167,7 @@ async function buildPreflightSnapshotFromRecords(
     db.select({ type: documentsTable.type })
       .from(documentsTable)
       .where(and(
-        eq(documentsTable.studentId, student.id),
-        isNull(documentsTable.deletedAt),
+        eligibleDocument(student.id, applicationId),
         or(
           isNotNull(documentsTable.fileUrl),
           isNotNull(documentsTable.fileKey),
@@ -327,6 +332,9 @@ export async function buildApplicationPreflightSnapshot(
       isNull(studentsTable.deletedAt),
     ));
   if (!student) throw new Error(`Student ${app.studentId} not found`);
+  if (!app.branchId || app.studentId !== student.id || app.branchId !== student.branchId || app.agentId !== student.agentId) {
+    throw new Error("PORTAL_TARGET_CHANGED");
+  }
 
   return buildPreflightSnapshotFromRecords(
     applicationId,
@@ -712,12 +720,24 @@ async function ensureUploadFormat(
  */
 async function downloadStudentDocuments(
   studentId: number,
+  applicationId: number,
   tempPrefix: string,
   logLabel: string,
   options: { deduplicateMappedSlots?: boolean } = {},
 ): Promise<DownloadedDocs> {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), `${tempPrefix}-`));
+  try {
+    return await collectDocuments(studentId, applicationId, tempDir, logLabel, options);
+  } catch (error) {
+    await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
+}
 
+async function collectDocuments(
+  studentId: number, applicationId: number, tempDir: string, logLabel: string,
+  options: { deduplicateMappedSlots?: boolean },
+): Promise<DownloadedDocs> {
   const docs = await db
     .select({
       id:        documentsTable.id,
@@ -732,12 +752,7 @@ async function downloadStudentDocuments(
       confidenceScore: documentsTable.confidenceScore,
     })
     .from(documentsTable)
-    .where(
-      and(
-        eq(documentsTable.studentId, studentId),
-        isNull(documentsTable.deletedAt),
-      ),
-    )
+    .where(eligibleDocument(studentId, applicationId))
     .orderBy(desc(documentsTable.createdAt));
 
   // Sort: content-bearing records first so they win the first-wins slot race
@@ -792,36 +807,10 @@ async function downloadStudentDocuments(
       }
 
       try {
-        // --- path A: URL download (same resolution SIT already uses) ---------
-        // Never trust a raw fileUrl/fileKey path directly — unknown
-        // /objects/... paths are served the SPA shell (200 text/html), not the
-        // file. docFetchUrl() resolves either the doc's own public URL or the
-        // signed /api/documents/:id/file path.
-        //
-        // KÖK NEDEN düzeltmesi: eskiden path A'daki İLK indirme hatası doğrudan
-        // catch'e düşüyor ve base64 fileData yedeği HİÇ denenmiyordu — süresi
-        // geçmiş/kırık bir public fileUrl (403/404/HTML) tek başına slotu
-        // kaybettiriyor, SIT de "sıfır belgeli create engellendi" ile submit'i
-        // blokluyordu. Artık: public URL başarısız olursa imzalı
-        // /api/documents/:id/file yolu, o da olmazsa base64 denenir; her deneme
-        // hangi doc/URL/HTTP status ile düştüğünü ayrı ayrı loglar.
-        const primaryUrl = docFetchUrl(doc);
-        const candidates: string[] = [];
-        if (primaryUrl) candidates.push(primaryUrl);
-        // Public fileUrl seçildiyse imzalı yolu da yedek aday olarak ekle.
-        if (primaryUrl && /^https?:\/\//i.test(primaryUrl) && doc.id != null) {
-          const signed = buildSignedDocumentPath(doc.id);
-          if (signed && signed !== primaryUrl) candidates.push(signed);
-        }
-        if (!primaryUrl) {
-          docKeyStatus[docKey] = docKeyStatus[docKey] ?? "docKey-null";
-          console.warn(
-            `[portal-profile] ${logLabel} doc #${doc.id} slot=${docKey} type=${doc.type}: ` +
-            `indirilebilir URL üretilemedi (public fileUrl yok ve imzalı URL üretilemedi — ` +
-            `ASSET_URL_SIGNING_SECRET/SESSION_SECRET yapılandırmasını kontrol edin); base64 yedeğe geçiliyor`,
-          );
-        }
-
+        // Only the configured object origin can serve CRM bytes. A row's public
+        // URL may be obsolete or external. Prefer the short-lived document path.
+        const signed = buildSignedDocumentPath(doc.id);
+        const candidates = [...new Set([signed, docFetchUrl(doc)].filter((u): u is string => !!u))];
         const attemptErrors: string[] = [];
         for (const url of candidates) {
           try {
@@ -831,22 +820,16 @@ async function downloadStudentDocuments(
             files[docKey] = await ensureUploadFormat(dest, docKey, logLabel);
             docKeyStatus[docKey] = "ok";
             continue docsLoop;
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            attemptErrors.push(msg);
-            console.warn(
-              `[portal-profile] ${logLabel} doc #${doc.id} slot=${docKey} type=${doc.type} ` +
-              `URL indirme başarısız — ${msg}` +
-              (doc.fileData || candidates.indexOf(url) < candidates.length - 1
-                ? " (sonraki yedek denenecek)"
-                : ""),
-            );
+          } catch {
+            attemptErrors.push("DOCUMENT_FETCH_FAILED");
           }
         }
 
         // --- path B: base64 fileData fallback --------------------------------
         if (doc.fileData) {
+          if (doc.fileData.length > Math.ceil(MAX_DOCUMENT_BYTES / 3) * 4) throw new Error("PORTAL_DOCUMENT_SIZE_INVALID");
           const buf = Buffer.from(doc.fileData, "base64");
+          if (!buf.length || buf.length > MAX_DOCUMENT_BYTES) throw new Error("PORTAL_DOCUMENT_SIZE_INVALID");
           const dest = path.join(tempDir, `${docKey}.bin`);
           await fs.writeFile(dest, buf);
           files[docKey] = await ensureUploadFormat(dest, docKey, logLabel);
@@ -854,23 +837,11 @@ async function downloadStudentDocuments(
           continue;
         }
 
-        // Tüm adaylar tükendi ve base64 yok → hatayı slot bazında kaydet.
-        if (attemptErrors.length > 0) {
-          downloadErrors[docKey] = `doc #${doc.id} type=${doc.type} fileKey=${doc.fileKey ?? "-"}: ${attemptErrors.join(" | ")}`;
-          docKeyStatus[docKey] = "err";
-          console.warn(
-            `[portal-profile] ${logLabel} doc download failed (tüm yollar tükendi)` +
-            ` — slot=${docKey} doc #${doc.id} type=${doc.type} fileKey=${doc.fileKey ?? "-"}: ${attemptErrors.join(" | ")}`,
-          );
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        downloadErrors[docKey] = `doc #${doc.id} type=${doc.type} fileKey=${doc.fileKey ?? "-"}: ${msg}`;
+        downloadErrors[docKey] = attemptErrors[0] ?? "DOCUMENT_UNAVAILABLE";
         docKeyStatus[docKey] = "err";
-        console.warn(
-          `[portal-profile] ${logLabel} doc download failed` +
-          ` — slot=${docKey} doc #${doc.id} type=${doc.type} fileKey=${doc.fileKey ?? "-"}: ${msg}`,
-        );
+      } catch {
+        downloadErrors[docKey] = "DOCUMENT_PROCESSING_FAILED";
+        docKeyStatus[docKey] = "err";
       }
   }
 
@@ -930,7 +901,7 @@ export async function buildStudentProfile(
   const [sub] = await db
     .select()
     .from(portalSubmissionsTable)
-    .where(eq(portalSubmissionsTable.id, submissionId));
+    .where(and(eq(portalSubmissionsTable.id, submissionId), isNull(portalSubmissionsTable.organizationId), isNull(portalSubmissionsTable.deletedAt)));
 
   if (!sub) throw new Error(`Submission ${submissionId} not found`);
 
@@ -953,9 +924,12 @@ export async function buildStudentProfile(
   const [student] = await db
     .select()
     .from(studentsTable)
-    .where(eq(studentsTable.id, sub.studentId));
+    .where(and(eq(studentsTable.id, sub.studentId), isNull(studentsTable.deletedAt)));
 
   if (!student) throw new Error(`Student ${sub.studentId} not found`);
+  if (!app.branchId || app.studentId !== student.id || app.branchId !== student.branchId || app.agentId !== student.agentId) {
+    throw new Error("PORTAL_TARGET_CHANGED");
+  }
 
   // ----- 3b. Load education records ----------------------------------------
   const educationRecords = await db
@@ -1072,6 +1046,7 @@ export async function buildStudentProfile(
 
   const dl = await downloadStudentDocuments(
     sub.studentId,
+    app.id,
     `portal-sub-${submissionId}`,
     `#${submissionId}`,
     { deduplicateMappedSlots: deduplicateDocumentSlots },
@@ -1123,9 +1098,12 @@ export async function buildProfileFromApplication(
   const [student] = await db
     .select()
     .from(studentsTable)
-    .where(eq(studentsTable.id, app.studentId));
+    .where(and(eq(studentsTable.id, app.studentId), isNull(studentsTable.deletedAt)));
 
   if (!student) throw new Error(`Student ${app.studentId} not found`);
+  if (!app.branchId || app.studentId !== student.id || app.branchId !== student.branchId || app.agentId !== student.agentId) {
+    throw new Error("PORTAL_TARGET_CHANGED");
+  }
 
   const educationRecords = await db
     .select()
@@ -1153,6 +1131,7 @@ export async function buildProfileFromApplication(
   (profile as any).phone_e164 = student.phoneE164 ?? null;
   const dl = await downloadStudentDocuments(
     app.studentId,
+    app.id,
     `portal-app-${applicationId}`,
     `app#${applicationId}`,
   );
@@ -1212,12 +1191,16 @@ function redactedUrl(u: string): string {
   return q === -1 ? u : u.slice(0, q) + "?<redacted>";
 }
 
+const MAX_DOCUMENT_BYTES = 32 * 1024 * 1024;
 async function downloadFile(url: string, dest: string): Promise<void> {
   // Relative /api/documents/... or /objects/... URLs must be absolutized —
   // fetch() cannot parse relative URLs. The api-server serves both on its own
   // origin.
   const base = (process.env.OBJECT_BASE_URL || `http://127.0.0.1:${process.env.PORT || "5057"}`).replace(/\/$/, "");
   const absUrl = /^https?:\/\//i.test(url) ? url : base + (url.startsWith("/") ? url : "/" + url);
+  const target = new URL(absUrl);
+  if (target.origin !== new URL(base).origin || target.username || target.password ||
+      !/^\/api\/documents\/[1-9][0-9]*\/file$/.test(target.pathname)) throw new Error("PORTAL_DOCUMENT_ORIGIN_INVALID");
   // Retry transient failures (network errors, 5xx, 404 races) with a short
   // backoff before giving up — a single hiccup must not cost the upload slot.
   const MAX_ATTEMPTS = 3;
@@ -1231,6 +1214,7 @@ async function downloadFile(url: string, dest: string): Promise<void> {
     try {
       res = await fetch(absUrl, {
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        redirect: "error",
       });
       if (res.ok) break;
       lastErr = new Error(`HTTP ${res.status} downloading ${redactedUrl(absUrl)}`);
@@ -1258,7 +1242,26 @@ async function downloadFile(url: string, dest: string): Promise<void> {
     throw new Error(`refusing HTML response (content-type: ${contentType || "unknown"}) from ${redactedUrl(absUrl)} — likely SPA fallback, not the file`);
   }
 
-  const buf = Buffer.from(await res.arrayBuffer());
+  const limit = MAX_DOCUMENT_BYTES;
+  if (!res.body || Number(res.headers.get("content-length")) > limit) {
+    await res.body?.cancel();
+    throw new Error("PORTAL_DOCUMENT_SIZE_INVALID");
+  }
+  const reader = res.body.getReader();
+  let length = 0;
+  const chunks: Uint8Array[] = [];
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    length += value.byteLength;
+    if (length > limit) {
+      await reader.cancel();
+      throw new Error("PORTAL_DOCUMENT_SIZE_INVALID");
+    }
+    chunks.push(value);
+  }
+  if (!length) throw new Error("PORTAL_DOCUMENT_EMPTY");
+  const buf = Buffer.concat(chunks, length);
 
   if (looksLikeHtmlShell(buf)) {
     throw new Error(`refusing HTML/SPA-shell body from ${redactedUrl(absUrl)} — not real file content`);

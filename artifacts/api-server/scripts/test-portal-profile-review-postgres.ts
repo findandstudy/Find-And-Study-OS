@@ -7,7 +7,7 @@ import { and, eq, sql } from "drizzle-orm";
 assert.equal(process.env.DATABASE_URL,"postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
 assert.equal(process.env.STAGING_AUDIT_DISPOSABLE,"1");
 for(const [key,value] of Object.entries({ALLOW_LIVE_INTEGRATIONS:"false",EMAIL_DELIVERY_DISABLED:"true",BACKGROUND_JOBS_ENABLED:"false"}))assert.equal(process.env[key],value);
-const {db,pool,branchesTable,applicationsTable,usersTable,studentsTable,documentsTable,universitiesTable,programsTable,portalUniversitiesTable,documentProfileReviewsTable,auditLogsTable}=await import("@workspace/db");
+const {db,pool,branchesTable,applicationsTable,usersTable,studentsTable,documentsTable,universitiesTable,programsTable,portalUniversitiesTable,portalSubmissionsTable,documentProfileReviewsTable,auditLogsTable}=await import("@workspace/db");
 const {autoFillMissingProfileFromPassport,autoSyncProfileIdentityFromPassport,autoRepairInvalidProfileDatesFromPassport,verifyStudentIdentityAgainstPassport}=await import("../src/lib/portalProfileAutoExtract");
 const {autoFillMissingAddressCity}=await import("../src/lib/portalAddressAutoExtract");
 const {autoFillMissingBirthCityFromDocuments}=await import("../src/lib/portalBirthCityAutoExtract");
@@ -25,7 +25,7 @@ const [student,other]=await db.insert(studentsTable).values([{branchId:branch.id
 const proof={firstName:"NEW",lastName:"NAME",passportNumber:newPassport,identityConfidence:"high",confidence:"high",cityOfBirth:"Lahore",cityOfBirthConfidence:"high",dateOfBirth:"1999-01-01",passportIssueDate:"2021-01-01",passportExpiry:"2031-01-01"};
 const [document]=await db.insert(documentsTable).values({studentId:student.id,name:"TEST passport.png",type:"passport",fileData:"OPAQUE INTENTIONALLY NOT AN IMAGE",mimeType:"image/png",status:"pending",confidenceScore:1,extractedData:JSON.stringify(proof)}).returning();
 const sessions=await Promise.all(actors.map(user=>createSession({user:user as any,access_token:"TEST ONLY"},user.id)));
-const request={user:actors[0],cookies:{sid:sessions[0]}} as unknown as express.Request;
+const request={user:actors[0],headers:{},cookies:{sid:sessions[0]}} as unknown as express.Request;
 const options={studentId:student.id,actorUserId:actors[0].id,authority:{draft:"applications" as const,request}};
 const original=await db.select().from(studentsTable).where(eq(studentsTable.id,student.id));
 const originalDoc=await db.select().from(documentsTable).where(eq(documentsTable.id,document.id));
@@ -65,6 +65,47 @@ try{
  await assert.rejects(db.transaction(tx=>lockFanoutDestination(tx,guard)),WriteAuthorityChanged);
  await assert.rejects(autoFillMissingBirthCityFromDocuments(options),WriteAuthorityChanged);
  await db.update(usersTable).set({permissionOverrides:actors[0].permissionOverrides}).where(eq(usersTable.id,actors[0].id));
+ const {requirePortalWorkerScope,loadPortalPartnerVerificationBinding,cleanupPortalProfile}=await import("@workspace/portal-runner");
+ const worker=await import("../../portal-automation-worker/src/credResolver");
+ const {setPortalCredentials}=await import("../src/lib/portalCredentials");
+ process.env.ENCRYPTION_KEY=randomUUID();
+ process.env.RELEASE_ID="test-"+tag;
+ const synthetic={username:randomUUID(),password:randomUUID()};
+ await db.transaction(tx=>setPortalCredentials(null,destination.adapterKey,synthetic,tx));
+ const binding=await loadPortalPartnerVerificationBinding(destination.id);
+ assert.ok(binding);
+ assert.ok((await worker.resolveVerifiedPortalCreds(binding)).user===synthetic.username);
+ await assert.rejects(worker.resolvePortalCreds(destination.universityKey,"different"),/BINDING_UNAVAILABLE/);
+ await assert.rejects(worker.resolveVerifiedPortalCreds({...binding,credentialId:binding.credentialId+5}),/BINDING_UNAVAILABLE/);
+ await assert.rejects(worker.resolveVerifiedPortalCreds({...binding,credentialUpdatedAt:new Date(0)}),/BINDING_UNAVAILABLE/);
+ const [workerApp]=await db.insert(applicationsTable).values({studentId:student.id,branchId:branch.id,universityId:university.id,programId:program.id}).returning();
+ const [job]=await db.insert(portalSubmissionsTable).values({studentId:student.id,applicationId:workerApp.id,
+   universityKey:destination.universityKey,universityName:destination.universityName,adapterKey:destination.adapterKey,
+   lockedBy:tag,lockedAt:new Date(),status:"running",attempts:1,mode:"dry"}).returning();
+ const claim={...job,studentId:student.id,attempts:0,mode:"dry" as const};
+ const rev=await requirePortalWorkerScope(claim,tag,binding);
+ await assert.rejects(requirePortalWorkerScope(claim,"another",binding),/TARGET_CHANGED/);
+ await assert.rejects(requirePortalWorkerScope({...claim,attempts:1},tag,binding),/TARGET_CHANGED/);
+ await db.update(portalSubmissionsTable).set({organizationId:12}).where(eq(portalSubmissionsTable.id,job.id));
+ await assert.rejects(requirePortalWorkerScope(claim,tag,binding),/TARGET_CHANGED/);
+ await db.update(portalSubmissionsTable).set({organizationId:null}).where(eq(portalSubmissionsTable.id,job.id));
+ await db.update(applicationsTable).set({branchId:otherBranch.id}).where(eq(applicationsTable.id,workerApp.id));
+ await assert.rejects(requirePortalWorkerScope(claim,tag,binding),/TARGET_CHANGED/);
+ await db.update(applicationsTable).set({branchId:branch.id}).where(eq(applicationsTable.id,workerApp.id));
+ await assert.rejects(requirePortalWorkerScope(claim,tag,binding,rev),/TARGET_CHANGED/);
+ checks.push("portal credentials and lease require the verified account, live office, exact job, current version and shared scope");
+ const {mkdtemp,stat,rm}=await import("node:fs/promises");
+ const {tmpdir}=await import("node:os");
+ const {join}=await import("node:path");
+ const scratch=await mkdtemp(join(tmpdir(),"portal-sub-"+job.id+"-"));
+ const otherScratch=await mkdtemp(join(tmpdir(),"review-"+tag+"-"));
+ try {
+   await cleanupPortalProfile(otherScratch);
+   assert.ok((await stat(otherScratch)).isDirectory());
+   await cleanupPortalProfile(scratch);
+   await assert.rejects(stat(scratch),{code:"ENOENT"});
+ } finally { await rm(otherScratch,{recursive:true,force:true});await rm(scratch,{recursive:true,force:true}); }
+ checks.push("cleanup removes a worker temp directory and leaves unrelated folders alone");
  await db.update(programsTable).set({isActive:false}).where(eq(programsTable.id,program.id));
  await assert.rejects(db.transaction(tx=>lockFanoutDestination(tx,guard)),WriteAuthorityChanged);
  checks.push("fanout checks current office, app, staff grants, aggregator membership, verification generation and program");

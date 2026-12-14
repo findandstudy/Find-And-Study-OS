@@ -163,6 +163,7 @@ export async function getApplicationMandatoryDocumentStatus(
       .where(
         and(
           eq(documentsTable.studentId, application.studentId),
+          or(isNull(documentsTable.applicationId), eq(documentsTable.applicationId, application.id)),
           isNull(documentsTable.deletedAt),
           or(
             isNull(documentsTable.status),

@@ -15,7 +15,7 @@ import {
   samePortalPartnerVerificationBinding,
   type ClaimedPortalWorkerJob,
 } from "@workspace/portal-runner";
-import { resolvePortalCreds } from "./credResolver.js";
+import { resolveVerifiedPortalCreds } from "./credResolver.js";
 
 const PORTAL_LOGIN_TIMEOUT_MS = 30_000;
 const PROGRAM_DISCOVERY_TIMEOUT_MS = 90_000;
@@ -80,10 +80,7 @@ async function processTestLoginJob(job: ClaimedPortalWorkerJob, workerId: string
   let outcome: "PASSED" | "FAILED" = "FAILED";
   let failureCode: string | undefined = "PORTAL_LOGIN_FAILED";
   try {
-    const creds = await resolvePortalCreds(
-      beforeBinding.universityKey,
-      beforeBinding.adapterKey,
-    );
+    const creds = await resolveVerifiedPortalCreds(beforeBinding);
     // Keep the compatibility override for older adapters, but also pass the
     // credentials through the session-local contract used by current ones.
     setCredsOverride(adapter.key, creds);
@@ -158,7 +155,7 @@ async function processProgramCatalogSyncJob(
     universityKey: binding.universityKey,
     adapterKey: binding.adapterKey,
   });
-  if (!verification?.testLoginPassed) {
+  if (!verification?.testLoginPassed || !samePortalPartnerVerificationBinding(binding, verification.binding)) {
     await failPortalWorkerJob({ job, workerId, errorCode: "PARTNER_VERIFICATION_REQUIRED" });
     return;
   }
@@ -170,7 +167,7 @@ async function processProgramCatalogSyncJob(
 
   let session: Awaited<ReturnType<typeof adapter.login>> | null = null;
   try {
-    const creds = await resolvePortalCreds(binding.universityKey, binding.adapterKey);
+    const creds = await resolveVerifiedPortalCreds(binding);
     setCredsOverride(adapter.key, creds);
     session = await loginWithTimeout(
       adapter.login({ headless: true, credentials: creds }),

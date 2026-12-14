@@ -1,19 +1,15 @@
 /**
  * credResolver.ts — portal-automation-worker
  *
- * DB-first credential resolver (mirrors api-server/lib/portalCreds.ts logic).
- * Uses inline AES-256-GCM decrypt (same algorithm as lib/encryption.ts in
- * api-server) to avoid cross-package coupling.
- *
- * Resolution order:
- *  1. portal_credentials DB row (decrypted)
- *  2. env vars: ${portalKey}_EMAIL/_USER + _PASSWORD
- *  3. env vars: ${adapterKey}_EMAIL/_USER + _PASSWORD  (legacy fallback)
+ * Worker jobs must resolve the exact shared credential revision that was
+ * verified for the current adapter. Legacy maintenance scripts resolve the
+ * registered mapping but can never select a different organization.
  */
 
 import crypto from "node:crypto";
 import { and, eq, isNull, isNotNull } from "drizzle-orm";
 import { db, pool, portalCredentialsTable } from "@workspace/db";
+import type { PortalPartnerVerificationBinding } from "@workspace/portal-runner";
 
 // ---------------------------------------------------------------------------
 // Inline decrypt — same AES-256-GCM scheme as api-server/lib/encryption.ts
@@ -50,53 +46,45 @@ export interface ResolvedCreds {
   extra?: Record<string, unknown>;
 }
 
-// ---------------------------------------------------------------------------
-// Internal: env-based lookup
-// ---------------------------------------------------------------------------
-function envCreds(key: string): ResolvedCreds | null {
-  const K    = key.toUpperCase().replace(/-/g, "_");
-  const user = process.env[`${K}_EMAIL`] ?? process.env[`${K}_USER`] ?? "";
-  const pass = process.env[`${K}_PASSWORD`] ?? "";
-  return user && pass ? { user, password: pass } : null;
+export async function resolveVerifiedPortalCreds(binding: PortalPartnerVerificationBinding): Promise<ResolvedCreds> {
+  return resolveRegistered(binding.universityKey, binding.adapterKey, binding);
 }
 
-// ---------------------------------------------------------------------------
-// resolvePortalCreds — DB-first, env fallback, throws when nothing found
-// ---------------------------------------------------------------------------
-export async function resolvePortalCreds(
-  portalKey: string,
-  adapterKey?: string,
-): Promise<ResolvedCreds> {
-  // Shared management jobs cannot consume a partner organization's account.
-  // Resolve the canonical key first, even for legacy callers without an adapter.
-  let canonical = adapterKey;
-  if (!canonical) {
-    const mapping = await pool.query(
-      "select adapter_key from portal_universities where university_key = $1 and deleted_at is null limit 2",
-      [portalKey],
-    );
-    if (mapping.rows.length > 1) throw new Error("Ambiguous portal binding");
-    canonical = mapping.rows[0]?.adapter_key ?? portalKey;
-  }
-  for (const key of new Set([canonical || portalKey, portalKey])) {
+export async function resolvePortalCreds(portalKey: string, adapterKey?: string): Promise<ResolvedCreds> {
+  return resolveRegistered(portalKey, adapterKey);
+}
+
+async function resolveRegistered(portalKey: string, adapterKey?: string, binding?: PortalPartnerVerificationBinding) {
+  const unavailable = () => new Error("PORTAL_CREDENTIAL_BINDING_UNAVAILABLE");
+  if (!portalKey.trim()) throw unavailable();
+  // Never trust a caller-supplied adapter name as authority for another account.
+  const mapping = await pool.query(
+    "select id,adapter_key,verification_generation from portal_universities where university_key=$1 and deleted_at is null limit 2",
+    [portalKey],
+  );
+  const partner = mapping.rows[0];
+  if (mapping.rows.length !== 1 || !partner?.adapter_key?.trim() ||
+      (adapterKey != null && partner.adapter_key !== adapterKey)) throw unavailable();
+  if (binding && (binding.portalUniversityId !== partner.id ||
+      binding.verificationGeneration !== partner.verification_generation ||
+      !binding.runtimeReleaseId || binding.runtimeReleaseId !== process.env.RELEASE_ID?.trim())) throw unavailable();
+
+  for (const key of new Set<string>([partner.adapter_key, portalKey])) {
     const [row, second] = await db.select().from(portalCredentialsTable)
       .where(and(isNull(portalCredentialsTable.organizationId), eq(portalCredentialsTable.portalKey, key)))
       .orderBy(isNotNull(portalCredentialsTable.deletedAt)).limit(2);
     if (!row) continue;
-    if (row.deletedAt || !row.isActive || second?.deletedAt === null) throw new Error("Portal credentials unavailable");
-    const user = decrypt(row.usernameEnc);
-    const password = decrypt(row.passwordEnc);
-    const extra = row.extraEnc !== null ? JSON.parse(decrypt(row.extraEnc)) : undefined;
-    if (!user.trim() || !password || (extra !== undefined &&
-        (!extra || typeof extra !== "object" || Array.isArray(extra)))) throw new Error("Invalid portal credentials");
-    return { user, password, extra };
+    if (row.deletedAt || !row.isActive || second?.deletedAt === null ||
+        (binding && (row.id !== binding.credentialId ||
+          row.updatedAt.getTime() !== binding.credentialUpdatedAt.getTime()))) throw unavailable();
+    try {
+      const user = decrypt(row.usernameEnc);
+      const password = decrypt(row.passwordEnc);
+      const extra = row.extraEnc !== null ? JSON.parse(decrypt(row.extraEnc)) : undefined;
+      if (!user.trim() || !password || (extra !== undefined &&
+          (!extra || typeof extra !== "object" || Array.isArray(extra)))) throw unavailable();
+      return { user, password, extra };
+    } catch { throw unavailable(); }
   }
-
-  const c = envCreds(canonical || portalKey) ?? envCreds(portalKey);
-  if (c) return c;
-
-  throw new Error(
-    `[credResolver] No credentials for portal key "${portalKey}". ` +
-    `Configure via the admin panel or set ${portalKey.toUpperCase()}_EMAIL + _PASSWORD in .env`,
-  );
+  throw unavailable();
 }
