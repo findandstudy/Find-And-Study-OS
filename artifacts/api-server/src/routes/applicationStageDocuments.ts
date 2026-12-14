@@ -1,3 +1,4 @@
+import { validAgencyStaff } from "../lib/agencyStaff";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { recordApplicationNotice } from "../lib/notifications/applicationNotice";
 import { maybeReconcileVisaApplication } from "../lib/visaPreparation/lifecycle";
@@ -101,7 +102,8 @@ async function stageScope(req: Request, lockedGrants?: ReadonlySet<string>) {
         eq(studentsTable.assignedToId, user.id),
         grants.has("records.view_unassigned") ? isNull(studentsTable.assignedToId) : undefined,
         inArray(studentsTable.agentId, db.select({ id: agencyAssignedStaffTable.agentId })
-          .from(agencyAssignedStaffTable).where(eq(agencyAssignedStaffTable.userId, user.id))),
+          .from(agencyAssignedStaffTable).where(and(eq(agencyAssignedStaffTable.userId, user.id),
+            validAgencyStaff(agencyAssignedStaffTable.agentId, user.id, true)))),
       ),
     );
   }

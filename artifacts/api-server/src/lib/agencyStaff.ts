@@ -1,6 +1,46 @@
 import { db, agencyAssignedStaffTable, agentsTable, usersTable } from "@workspace/db";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql, type AnyColumn } from "drizzle-orm";
+import { activeAgencyBranches } from "./branchAssignment";
+import { WriteAuthorityChanged } from "./writeAuthority";
+import { recordId } from "./recordId";
 import { STAFF_ROLES } from "@workspace/roles";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+// Assignment is a relationship, not a grant to bypass a branch. Re-check it
+// on reads as well as writes, since either endpoint may have moved since.
+export function validAgencyStaff(agentId: number | AnyColumn, staffId: number | AnyColumn, fullAccess = false) {
+  return sql`exists (
+    select 1 from agents a
+    join agent_branches l on l.agent_id = a.id
+    join branches b on b.id = l.branch_id and b.archived_at is null
+    join users u on u.id = ${staffId}
+    where a.id = ${agentId} and a.deleted_at is null
+      ${fullAccess ? sql`and a.status = 'active' and a.access_tier = 'full'` : sql``}
+      and u.is_active and u.deleted_at is null
+      and u.role in (${sql.join(STAFF_ROLES.map(role => sql`${role}`), sql`, `)})
+      and (u.role = 'super_admin' or u.branch_id = b.id)
+  )`;
+}
+
+export async function lockAgencyStaff(tx: Tx, ids: number[], branches: number[]) {
+  if (!branches.length || ids.some(id => !recordId(id))) throw new WriteAuthorityChanged();
+  if (!ids.length) return;
+  const rows = await tx.select({ id: usersTable.id }).from(usersTable).where(and(
+    inArray(usersTable.id, ids), eq(usersTable.isActive, true), isNull(usersTable.deletedAt),
+    inArray(usersTable.role, STAFF_ROLES), or(eq(usersTable.role, "super_admin"), inArray(usersTable.branchId, branches)),
+  )).orderBy(usersTable.id).for("share");
+  if (rows.length !== new Set(ids).size) throw new WriteAuthorityChanged();
+}
+
+export async function lockAgencyAssignmentTarget(tx: Tx, agentId: number, actor: { role: string; branchId?: number | null }) {
+  const [agency] = await tx.select({ id: agentsTable.id }).from(agentsTable)
+    .where(and(eq(agentsTable.id, agentId), isNull(agentsTable.deletedAt))).for("update");
+  if (!agency) return null;
+  const branches = await activeAgencyBranches(tx, agentId);
+  if (!branches.length || (actor.role !== "super_admin" && branches.some(id => id !== actor.branchId))) return null;
+  return branches;
+}
 
 export interface StaffEntry { userId: number; isPrimary?: boolean }
 
@@ -15,26 +55,16 @@ export interface NormalizedStaff {
   role: string | null;
 }
 
-export function parseStaffInput(input: unknown, fallbackPrimaryId?: number | null): StaffEntry[] {
-  // Accept array of {userId,isPrimary} OR array of numbers OR single {assignedStaffId}.
-  if (Array.isArray(input)) {
-    const out: StaffEntry[] = [];
-    for (const it of input) {
-      if (it == null) continue;
-      if (typeof it === "number") {
-        if (!isNaN(it)) out.push({ userId: it, isPrimary: false });
-      } else if (typeof it === "object") {
-        const uid = (it as any).userId;
-        const n = typeof uid === "number" ? uid : parseInt(String(uid), 10);
-        if (!isNaN(n)) out.push({ userId: n, isPrimary: !!(it as any).isPrimary });
-      }
-    }
-    return dedupeAndEnsurePrimary(out);
+export function parseStaffInput(input: unknown, fallbackPrimaryId?: number | null): StaffEntry[] | null {
+  if (input == null) return fallbackPrimaryId == null ? [] : [{ userId: fallbackPrimaryId, isPrimary: true }];
+  if (!Array.isArray(input) || input.length > 200) return null;
+  const entries: StaffEntry[] = [];
+  for (const item of input) {
+    const uid = recordId(typeof item === "object" && item ? item.userId : item);
+    if (!uid || (item?.isPrimary !== undefined && typeof item.isPrimary !== "boolean")) return null;
+    entries.push({ userId: uid, isPrimary: item?.isPrimary ?? false });
   }
-  if (typeof fallbackPrimaryId === "number" && !isNaN(fallbackPrimaryId)) {
-    return [{ userId: fallbackPrimaryId, isPrimary: true }];
-  }
-  return [];
+  return dedupeAndEnsurePrimary(entries);
 }
 
 function dedupeAndEnsurePrimary(list: StaffEntry[]): StaffEntry[] {
@@ -61,20 +91,21 @@ function dedupeAndEnsurePrimary(list: StaffEntry[]): StaffEntry[] {
  * `agents.assigned_staff_id` synced to the primary user (back-compat for
  * notification/contract checkers). Pass empty array to clear all.
  */
-export async function setAgencyStaff(agentId: number, staff: StaffEntry[], executor?: Parameters<Parameters<typeof db.transaction>[0]>[0]): Promise<void> {
-  if (!executor) return db.transaction(tx => setAgencyStaff(agentId,staff,tx));
-  const tx = executor;
+export async function setAgencyStaff(agentId: number, staff: StaffEntry[], tx: Tx) {
   const normalized = dedupeAndEnsurePrimary(staff);
-  const primary = normalized.find(s => s.isPrimary) || normalized[0] || null;
+  const [agent] = await tx.select({ id: agentsTable.id }).from(agentsTable)
+    .where(and(eq(agentsTable.id, agentId), isNull(agentsTable.deletedAt))).for("update");
+  if (!agent) throw new WriteAuthorityChanged();
+  await lockAgencyStaff(tx, normalized.map(s => s.userId), await activeAgencyBranches(tx, agentId));
+  const primary = normalized.find(s => s.isPrimary)?.userId ?? null;
   await tx.delete(agencyAssignedStaffTable).where(eq(agencyAssignedStaffTable.agentId, agentId));
-    if (normalized.length > 0) {
-      await tx.insert(agencyAssignedStaffTable).values(
-        normalized.map(s => ({ agentId, userId: s.userId, isPrimary: !!s.isPrimary })),
-      );
-    }
-    await tx.update(agentsTable)
-      .set({ assignedStaffId: primary ? primary.userId : null })
-      .where(eq(agentsTable.id, agentId));
+  if (normalized.length) {
+    await tx.insert(agencyAssignedStaffTable).values(
+      normalized.map(s => ({ agentId, userId: s.userId, isPrimary: !!s.isPrimary })),
+    );
+  }
+  await tx.update(agentsTable).set({ assignedStaffId: primary }).where(eq(agentsTable.id, agentId));
+  return primary;
 }
 
 /**
@@ -93,7 +124,7 @@ export async function getAgencyStaffWithLegacy(agentId: number, legacyStaffId: n
     phone: usersTable.phone,
     avatarUrl: usersTable.avatarUrl,
     role: usersTable.role,
-  }).from(usersTable).where(eq(usersTable.id, legacyStaffId));
+  }).from(usersTable).where(and(eq(usersTable.id, legacyStaffId), validAgencyStaff(agentId, usersTable.id)));
   if (!u) return [];
   return [{
     userId: u.id,
@@ -121,7 +152,7 @@ export async function getAgencyStaff(agentId: number): Promise<NormalizedStaff[]
   })
     .from(agencyAssignedStaffTable)
     .leftJoin(usersTable, eq(agencyAssignedStaffTable.userId, usersTable.id))
-    .where(eq(agencyAssignedStaffTable.agentId, agentId));
+    .where(and(eq(agencyAssignedStaffTable.agentId, agentId), validAgencyStaff(agentId, agencyAssignedStaffTable.userId)));
   return rows.sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
 }
 
@@ -142,7 +173,8 @@ export async function getAgencyStaffMap(agentIds: number[]): Promise<Map<number,
   })
     .from(agencyAssignedStaffTable)
     .leftJoin(usersTable, eq(agencyAssignedStaffTable.userId, usersTable.id))
-    .where(inArray(agencyAssignedStaffTable.agentId, agentIds));
+    .where(and(inArray(agencyAssignedStaffTable.agentId, agentIds),
+      validAgencyStaff(agencyAssignedStaffTable.agentId, agencyAssignedStaffTable.userId)));
   for (const r of rows) {
     const arr = map.get(r.agentId) || [];
     arr.push({
@@ -173,7 +205,7 @@ export async function getAgencyMemberAgentIds(userId: number): Promise<number[]>
   if (!userId || isNaN(userId)) return [];
   const rows = await db.select({ agentId: agencyAssignedStaffTable.agentId })
     .from(agencyAssignedStaffTable)
-    .where(eq(agencyAssignedStaffTable.userId, userId));
+    .where(and(eq(agencyAssignedStaffTable.userId, userId), validAgencyStaff(agencyAssignedStaffTable.agentId, userId, true)));
   const set = new Set<number>();
   for (const r of rows) if (r.agentId != null) set.add(r.agentId);
   return Array.from(set);
@@ -201,6 +233,7 @@ export async function resolveAgencyPlatformAssignee(agentId: number): Promise<nu
     const ordered = [...staff].sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
     for (const candidate of ordered) {
       const [active] = await db.select({ id: usersTable.id }).from(usersTable).where(and(
+        validAgencyStaff(agentId, usersTable.id),
         eq(usersTable.id, candidate.userId),
         eq(usersTable.isActive, true),
         isNull(usersTable.deletedAt),

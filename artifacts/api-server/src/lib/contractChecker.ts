@@ -7,6 +7,7 @@ import {
   signingSessionsTable,
   usersTable,
 } from "@workspace/db";
+import { validAgencyStaff } from "./agencyStaff";
 import { and, eq, isNotNull, isNull, inArray, lt, or, sql } from "drizzle-orm";
 import { revokeAccountAccess } from "./replitAuth";
 import { dispatchNotification } from "./notificationDispatcher";
@@ -271,6 +272,12 @@ export async function checkContractExpiries(): Promise<void> {
         .from(usersTable)
         .where(and(
           inArray(usersTable.id, Array.from(recipientUserIds)),
+          agent.assignedStaffId ? or(
+            sql`${usersTable.id} <> ${agent.assignedStaffId}`,
+            and(validAgencyStaff(agent.id, usersTable.id),
+              sql`exists (select 1 from agents current_agency where current_agency.id = ${agent.id}
+                 and current_agency.assigned_staff_id = ${usersTable.id})`),
+          ) : undefined,
           eq(usersTable.isActive, true), isNull(usersTable.deletedAt),
         ));
       const activeIds = activeRecipients.map(u => u.id);

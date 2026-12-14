@@ -57,8 +57,13 @@ export async function lockDocumentSubjects(tx: Tx, req: Request, grants: Readonl
       needed.add(s.agentId);
     }
     if (needed.size) {
+      if (!user.branchId) throw new WriteAuthorityChanged();
       const rows = await tx.select({ id: agencyAssignedStaffTable.agentId }).from(agencyAssignedStaffTable)
-        .where(and(eq(agencyAssignedStaffTable.userId, user.id), inArray(agencyAssignedStaffTable.agentId, [...needed])))
+        .innerJoin(agentsTable, eq(agentsTable.id, agencyAssignedStaffTable.agentId))
+        .innerJoin(agentBranchesTable, eq(agentBranchesTable.agentId, agentsTable.id))
+        .where(and(eq(agencyAssignedStaffTable.userId, user.id), inArray(agencyAssignedStaffTable.agentId, [...needed]),
+          eq(agentBranchesTable.branchId, user.branchId), isNull(agentsTable.deletedAt),
+          eq(agentsTable.status, "active"), eq(agentsTable.accessTier, "full")))
         .orderBy(asc(agencyAssignedStaffTable.agentId)).for("share");
       if (new Set(rows.map(r => r.id)).size !== needed.size) throw new WriteAuthorityChanged();
     }

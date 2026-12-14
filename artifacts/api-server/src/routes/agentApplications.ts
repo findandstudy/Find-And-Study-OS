@@ -1,6 +1,8 @@
-import { intakeBranch } from "../lib/branchAssignment";
+import { handleWriteAuthorityError, lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { writeAuditInTransaction } from "../lib/transactionAudit";
+import { activeAgencyBranches, requireActiveBranch, intakeBranch } from "../lib/branchAssignment";
 import { syncAgentAcademyPermission } from "../lib/agentAcademyAccess";
-import { Router, raw as rawBody, type IRouter } from "express";
+import { Router, raw as rawBody, type IRouter, type Request } from "express";
 import rateLimit from "express-rate-limit";
 import crypto from "crypto";
 import { z } from "zod";
@@ -17,7 +19,7 @@ import {
   usersTable,
 } from "@workspace/db";
 import { and, desc, eq, gt, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { requireAuth, requireRole } from "../lib/auth";
+import { requireAuth, requirePermission, requireRole } from "../lib/auth";
 import { MANAGER_ROLES, STAFF_ROLES } from "../lib/roles";
 import { createSigningToken, hashToken } from "../lib/signingTokens";
 import { resolveContractTemplateBranding } from "../lib/contractTemplateBranding";
@@ -34,8 +36,9 @@ import {
   pickLatestRegistrationTemplates,
 } from "../lib/agentApplicationPolicy";
 import { reconcileAgentApplicationSignature } from "../lib/agentApplicationLifecycle";
-import { setAgencyStaff } from "../lib/agencyStaff";
+import { setAgencyStaff, lockAgencyStaff } from "../lib/agencyStaff";
 import { buildAgencyPortalInvitationEmail, getAppBaseUrl, sendEmail } from "../lib/email";
+import { recordId } from "../lib/recordId";
 import { writeAudit } from "../lib/auditLog";
 import { ObjectStorageService } from "../lib/objectStorage";
 import {
@@ -976,7 +979,86 @@ router.patch("/public/agent-applications/:token", publicLimiter, async (req, res
   }
 });
 
-router.get("/agent-applications/contract-options", requireAuth, requireRole(...MANAGER_ROLES), async (_req, res): Promise<void> => {
+type ReviewRow = typeof agentApplicationsTable.$inferSelect;
+type ReviewTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function applicationBranchScope() {
+  const a = agentApplicationsTable;
+  return and(
+    sql`exists (select 1 from branches b where b.id = ${a.branchId} and b.archived_at is null)`,
+    sql`(${a.approvedAgentId} is null or ${a.approvedAgentId} = ${a.provisionalAgentId})`,
+    sql`((${a.provisionalAgentId} is null and ${a.provisionalUserId} is null) or exists (
+      select 1 from agents ag join agent_branches ab on ab.agent_id = ag.id
+      where ag.id = ${a.provisionalAgentId} and ag.user_id = ${a.provisionalUserId}
+        and ag.deleted_at is null and ab.branch_id = ${a.branchId}
+    ))`,
+  );
+}
+
+function reviewScope(req: Request, id?: number) {
+  return and(applicationBranchScope(), id === undefined ? undefined : eq(agentApplicationsTable.id, id),
+    req.user!.role === "super_admin" ? undefined : req.user!.branchId
+      ? eq(agentApplicationsTable.branchId, req.user!.branchId) : sql`false`);
+}
+
+// The browser only needs to know whether each document is available.
+function reviewData(row: ReviewRow) {
+  const { accessTokenHash, idempotencyKeyHash, consentIpHash, contractDataHash, documentMetadata,
+    logoFileKey, representativeIdFileKey, businessRegistrationFileKey, ...data } = row;
+  return { ...data, logoFileKey: !!logoFileKey, representativeIdFileKey: !!representativeIdFileKey,
+    businessRegistrationFileKey: !!businessRegistrationFileKey };
+}
+
+async function lockReview(tx: ReviewTx, req: Request, id: number, permissions: string[], expected?: ReviewRow) {
+  await lockWriteActor(tx, req, ["agents.view", ...permissions]);
+  const [row] = await tx.select().from(agentApplicationsTable).where(reviewScope(req, id)).for("update");
+  if (!row?.branchId || (expected && (expected.updatedAt.getTime() !== row.updatedAt.getTime() ||
+      expected.branchId !== row.branchId || expected.status !== row.status ||
+      expected.contractTemplateId !== row.contractTemplateId || expected.provisionalAgentId !== row.provisionalAgentId)))
+    throw new WriteAuthorityChanged();
+  await requireActiveBranch(tx, row.branchId);
+  if (row.provisionalAgentId) {
+    const [agency] = await tx.select().from(agentsTable)
+      .where(and(eq(agentsTable.id, row.provisionalAgentId), isNull(agentsTable.deletedAt))).for("update");
+    if (!agency || !row.provisionalUserId || agency.userId !== row.provisionalUserId ||
+        (!row.approvedAgentId && agency.accessTier === "full")) throw new WriteAuthorityChanged();
+    const links = await activeAgencyBranches(tx, agency.id);
+    if (!links.includes(row.branchId) || (!row.approvedAgentId && links.length !== 1))
+      throw new WriteAuthorityChanged();
+  }
+  return row;
+}
+
+async function assignReview(tx: ReviewTx, req: Request, current: ReviewRow, branchId: number | null,
+  assignedStaffId: number | null) {
+  if (!current.branchId || !branchId || current.approvedAgentId || current.status === "approved")
+    throw new WriteAuthorityChanged();
+  if (current.branchId !== branchId) {
+    if (req.user!.role !== "super_admin") throw new WriteAuthorityChanged();
+    await requireActiveBranch(tx, branchId);
+    if (current.provisionalAgentId) {
+      const agentId = current.provisionalAgentId;
+      const linked = await tx.execute(sql`SELECT 1 WHERE
+        EXISTS (SELECT 1 FROM students WHERE agent_id=${agentId} AND deleted_at IS NULL) OR
+        EXISTS (SELECT 1 FROM leads WHERE agent_id=${agentId} AND deleted_at IS NULL) OR
+        EXISTS (SELECT 1 FROM applications WHERE agent_id=${agentId} AND deleted_at IS NULL) OR
+        EXISTS (SELECT 1 FROM agents WHERE parent_agent_id=${agentId} AND deleted_at IS NULL) OR
+        EXISTS (SELECT 1 FROM agents WHERE id=${agentId} AND parent_agent_id IS NOT NULL)`);
+      if (linked.rows.length) throw new WriteAuthorityChanged();
+      await tx.update(agentBranchesTable).set({ branchId }).where(and(
+        eq(agentBranchesTable.agentId, agentId), eq(agentBranchesTable.branchId, current.branchId)));
+    }
+  }
+  await lockAgencyStaff(tx, assignedStaffId ? [assignedStaffId] : [], [branchId]);
+  if (current.provisionalAgentId) {
+    await setAgencyStaff(current.provisionalAgentId,
+      assignedStaffId ? [{ userId: assignedStaffId, isPrimary: true }] : [], tx);
+  }
+  await writeAuditInTransaction(tx, req.user!.id, "agent_application.assignment_changed", "agent_application",
+    current.id, { branchId, previousBranchId: current.branchId, assignedStaffId }, req.ip);
+}
+
+router.get("/agent-applications/contract-options", requireAuth, requireRole(...MANAGER_ROLES), requirePermission("agents.view"), async (_req, res): Promise<void> => {
   try {
     const templates = await usableTemplates();
     res.json({ data: templates.map((template) => ({
@@ -994,12 +1076,12 @@ router.get("/agent-applications/contract-options", requireAuth, requireRole(...M
   }
 });
 
-router.get("/agent-applications", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.get("/agent-applications", requireAuth, requireRole(...MANAGER_ROLES), requirePermission("agents.view"), async (req, res): Promise<void> => {
   const status = String(req.query.status || "all");
   const search = String(req.query.search || "").trim().slice(0, 200);
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 25));
-  const conditions = [] as any[];
+  const conditions = [reviewScope(req)];
   if (status !== "all") conditions.push(eq(agentApplicationsTable.status, status));
   if (search) conditions.push(or(
     ilike(agentApplicationsTable.referenceCode, `%${search}%`),
@@ -1014,79 +1096,93 @@ router.get("/agent-applications", requireAuth, requireRole(...MANAGER_ROLES), as
     db.select().from(agentApplicationsTable).where(where).orderBy(desc(agentApplicationsTable.createdAt)).limit(limit).offset((page - 1) * limit),
     db.select({ count: sql<number>`count(*)::int` }).from(agentApplicationsTable).where(where),
   ]);
-  res.json({ data: rows, pagination: { page, limit, total: countRows[0]?.count || 0 } });
+  res.json({ data: rows.map(reviewData), pagination: { page, limit, total: countRows[0]?.count || 0 } });
 });
 
-router.get("/agent-applications/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id)) { res.status(400).json({ error: "Invalid application id" }); return; }
+router.get("/agent-applications/:id", requireAuth, requireRole(...MANAGER_ROLES), requirePermission("agents.view"), async (req, res): Promise<void> => {
+  const id = recordId(req.params.id);
+  if (!id) { res.status(400).json({ error: "Invalid application id" }); return; }
+  const [visible] = await db.select({ id: agentApplicationsTable.id }).from(agentApplicationsTable).where(reviewScope(req, id));
+  if (!visible) { res.status(404).json({ error: "Application not found" }); return; }
   await reconcileAgentApplicationSignature(id);
-  const [row] = await db.select().from(agentApplicationsTable).where(eq(agentApplicationsTable.id, id));
+  const [row] = await db.select().from(agentApplicationsTable).where(reviewScope(req, id));
   if (!row) { res.status(404).json({ error: "Application not found" }); return; }
   const [template] = await db.select({ id: contractTemplatesTable.id, name: contractTemplatesTable.name, title: contractTemplatesTable.title, version: contractTemplatesTable.version })
     .from(contractTemplatesTable).where(eq(contractTemplatesTable.id, row.contractTemplateId));
-  res.json({ data: { ...row, template: template || null } });
+  res.json({ data: { ...reviewData(row), template: template || null } });
 });
 
-router.get("/agent-applications/:id/documents/:kind", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id)) { res.status(400).json({ error: "Invalid application id" }); return; }
-  const [application] = await db.select().from(agentApplicationsTable).where(eq(agentApplicationsTable.id, id));
+router.get("/agent-applications/:id/documents/:kind", requireAuth, requireRole(...MANAGER_ROLES), requirePermission("agents.view", "documents.download"), async (req, res): Promise<void> => {
+  const id = recordId(req.params.id);
+  if (!id) { res.status(400).json({ error: "Invalid application id" }); return; }
+  const [application] = await db.select().from(agentApplicationsTable).where(reviewScope(req, id));
   if (!application) { res.status(404).json({ error: "Application not found" }); return; }
-  const document = applicationDocument(application, String(req.params.kind || ""));
-  if (!document?.key) { res.status(404).json({ error: "Document not found" }); return; }
-  try {
-    const file = await objectStorageService.getObjectEntityFile(document.key);
-    const [[buffer], [metadata]] = await Promise.all([file.download(), file.getMetadata()]);
-    const contentType = String(document.metadata?.contentType || metadata.contentType || "application/octet-stream");
-    const name = safeDownloadName(document.metadata?.name);
-    res.setHeader("Content-Type", contentType);
-    res.setHeader("Content-Length", String(buffer.length));
-    res.setHeader("Content-Disposition", `inline; filename="${name}"`);
-    res.setHeader("Cache-Control", "private, no-store");
-    res.send(buffer);
-  } catch (error) {
-    console.error("[agent-applications] document download", error);
-    res.status(404).json({ error: "Document not found" });
-  }
+  await deliverReviewDocument(req, res, application);
 });
 
 router.get("/agents/me/agency-application/documents/:kind", requireAuth, async (req, res): Promise<void> => {
   if (req.user!.role !== "agent") { res.status(403).json({ error: "Forbidden" }); return; }
   const [agent] = await db.select({ id: agentsTable.id }).from(agentsTable)
-    .where(eq(agentsTable.userId, req.user!.id));
+    .where(and(eq(agentsTable.userId, req.user!.id), isNull(agentsTable.deletedAt)));
   if (!agent) { res.status(404).json({ error: "Agency application not found" }); return; }
   const [application] = await db.select().from(agentApplicationsTable)
-    .where(or(
-      eq(agentApplicationsTable.provisionalAgentId, agent.id),
-      eq(agentApplicationsTable.approvedAgentId, agent.id),
-    ))
+    .where(and(applicationBranchScope(), eq(agentApplicationsTable.provisionalAgentId, agent.id),
+      eq(agentApplicationsTable.provisionalUserId, req.user!.id)))
     .orderBy(desc(agentApplicationsTable.createdAt))
     .limit(1);
   if (!application) { res.status(404).json({ error: "Agency application not found" }); return; }
-  const document = applicationDocument(application, String(req.params.kind || ""));
+  await deliverReviewDocument(req, res, application, agent.id);
+});
+
+async function deliverReviewDocument(req: Request, res: import("express").Response, application: ReviewRow, ownerId?: number) {
+  const kind = String(req.params.kind || "");
+  const document = applicationDocument(application, kind);
   if (!document?.key) { res.status(404).json({ error: "Document not found" }); return; }
   try {
     const file = await objectStorageService.getObjectEntityFile(document.key);
     const [[buffer], [metadata]] = await Promise.all([file.download(), file.getMetadata()]);
+    // Re-check after storage I/O. Do not hold database locks during a slow download.
+    await db.transaction(async tx => {
+      let current: ReviewRow;
+      if (ownerId) {
+        await lockWriteActor(tx, req, []);
+        const [row] = await tx.select().from(agentApplicationsTable).where(and(
+          eq(agentApplicationsTable.id, application.id), applicationBranchScope(),
+          eq(agentApplicationsTable.provisionalAgentId, ownerId),
+          eq(agentApplicationsTable.provisionalUserId, req.user!.id))).for("share");
+        if (!row?.branchId) throw new WriteAuthorityChanged();
+        const [owner] = await tx.select({ id: agentsTable.id }).from(agentsTable).where(and(
+          eq(agentsTable.id, ownerId), eq(agentsTable.userId, req.user!.id), isNull(agentsTable.deletedAt))).for("share");
+        if (!owner || !(await activeAgencyBranches(tx, ownerId)).includes(row.branchId)) throw new WriteAuthorityChanged();
+        current = row;
+      } else {
+        current = await lockReview(tx, req, application.id, ["documents.download"], application);
+      }
+      if (applicationDocument(current, kind)?.key !== document.key || current.branchId !== application.branchId)
+        throw new WriteAuthorityChanged();
+      await writeAuditInTransaction(tx, req.user!.id, "agent_application.document.view", "agent_application",
+        current.id, { branchId: current.branchId, kind }, req.ip);
+    });
     const contentType = String(document.metadata?.contentType || metadata.contentType || "application/octet-stream");
     const name = safeDownloadName(document.metadata?.name);
-    res.setHeader("Content-Type", contentType);
+    const inline = /^(application\/pdf|image\/(jpeg|png|webp))$/i.test(contentType);
+    res.setHeader("Content-Type", inline ? contentType : "application/octet-stream");
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Content-Length", String(buffer.length));
-    res.setHeader("Content-Disposition", `inline; filename="${name}"`);
+    res.setHeader("Content-Disposition", `${inline ? "inline" : "attachment"}; filename="${name}"`);
     res.setHeader("Cache-Control", "private, no-store");
     res.send(buffer);
   } catch (error) {
-    console.error("[agent-applications] applicant document download", error);
+    if (error instanceof WriteAuthorityChanged) throw error;
     res.status(404).json({ error: "Document not found" });
   }
-});
+}
 
-router.patch("/agent-applications/:id/contract-template", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const id = Number(req.params.id);
+router.patch("/agent-applications/:id/contract-template", requireAuth, requireRole(...MANAGER_ROLES), requirePermission("agents.view", "agents.edit", "contracts.manage"), async (req, res): Promise<void> => {
+  const id = recordId(req.params.id);
   const parsed = z.object({ templateId: z.number().int().positive() }).safeParse(req.body || {});
-  if (!Number.isInteger(id) || !parsed.success) { res.status(400).json({ error: "Invalid contract template update" }); return; }
-  const [application] = await db.select().from(agentApplicationsTable).where(eq(agentApplicationsTable.id, id));
+  if (!id || !parsed.success) { res.status(400).json({ error: "Invalid contract template update" }); return; }
+  const [application] = await db.select().from(agentApplicationsTable).where(reviewScope(req, id));
   if (!application) { res.status(404).json({ error: "Application not found" }); return; }
   if (!["submitted", "under_review", "changes_requested", "awaiting_signature"].includes(application.status)) {
     res.status(409).json({ error: "A signed or approved application cannot change its contract template" });
@@ -1103,6 +1199,7 @@ router.patch("/agent-applications/:id/contract-template", requireAuth, requireRo
   const contractDataHash = computeAgentApplicationContractHash(contractFields(body, template.id));
   const now = new Date();
   const [updated] = await db.transaction(async (tx) => {
+    await lockReview(tx, req, id, ["agents.edit", "contracts.manage"], application);
     if (application.signingSessionId) {
       await tx.update(signingSessionsTable).set({ status: "cancelled", updatedAt: now })
         .where(and(eq(signingSessionsTable.id, application.signingSessionId), ne(signingSessionsTable.status, "signed")));
@@ -1124,85 +1221,52 @@ router.patch("/agent-applications/:id/contract-template", requireAuth, requireRo
     }).where(eq(agentApplicationsTable.id, id)).returning();
   });
   await writeAudit({ userId: req.user!.id, action: "agent_application.contract_template_changed", resource: "agent_application", resourceId: id, changes: { templateId: template.id }, ipAddress: req.ip });
-  res.json({ data: updated });
+  res.json({ data: reviewData(updated) });
 });
 
-router.patch("/agent-applications/:id/assignment", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const id = Number(req.params.id);
+router.patch("/agent-applications/:id/assignment", requireAuth, requireRole(...MANAGER_ROLES), requirePermission("agents.view", "agents.edit"), async (req, res): Promise<void> => {
+  const id = recordId(req.params.id);
   const parsed = z.object({
     assignedStaffId: z.number().int().positive().nullable(),
     branchId: z.number().int().positive().nullable(),
   }).safeParse(req.body || {});
-  if (!Number.isInteger(id) || !parsed.success) {
+  if (!id || !parsed.success) {
     res.status(400).json({ error: "Invalid assignment update" });
     return;
   }
 
-  const [application] = await db.select({
-    id: agentApplicationsTable.id,
-    status: agentApplicationsTable.status,
-    provisionalAgentId: agentApplicationsTable.provisionalAgentId,
-  })
-    .from(agentApplicationsTable).where(eq(agentApplicationsTable.id, id));
-  if (!application) {
-    res.status(404).json({ error: "Application not found" });
-    return;
+  if (!parsed.data.branchId) { res.status(422).json({ error: "An active branch is required" }); return; }
+  const [application] = await db.select().from(agentApplicationsTable).where(reviewScope(req, id));
+  if (!application) { res.status(404).json({ error: "Application not found" }); return; }
+  if (application.status === "approved" || application.approvedAgentId) {
+    res.status(409).json({ error: "An approved application must be reassigned from the agent record" }); return;
   }
-  if (application.status === "approved") {
-    res.status(409).json({ error: "An approved application must be reassigned from the agent record" });
-    return;
+  if (req.user!.role !== "super_admin" && application.branchId !== parsed.data.branchId) {
+    res.status(403).json({ error: "Branch out of scope" }); return;
   }
-
   if (parsed.data.assignedStaffId !== null) {
     const [staffUser] = await db.select({ id: usersTable.id }).from(usersTable).where(and(
-      eq(usersTable.id, parsed.data.assignedStaffId),
-      eq(usersTable.isActive, true),
-      isNull(usersTable.deletedAt),
-      inArray(usersTable.role, STAFF_ROLES),
+      eq(usersTable.id, parsed.data.assignedStaffId), eq(usersTable.isActive, true),
+      isNull(usersTable.deletedAt), inArray(usersTable.role, STAFF_ROLES),
+      or(eq(usersTable.role, "super_admin"), eq(usersTable.branchId, parsed.data.branchId)),
     ));
     if (!staffUser) {
-      res.status(409).json({ error: "The selected staff member is not available" });
-      return;
+      res.status(409).json({ error: "The selected staff member is not available" }); return;
     }
   }
-
-  if (parsed.data.branchId !== null) {
-    const [branch] = await db.select({ id: branchesTable.id }).from(branchesTable).where(and(
-      eq(branchesTable.id, parsed.data.branchId),
-      isNull(branchesTable.archivedAt),
-    ));
-    if (!branch) {
-      res.status(409).json({ error: "The selected branch is not available" });
-      return;
-    }
-  }
-
-  const [updated] = await db.update(agentApplicationsTable).set({
-    assignedStaffId: parsed.data.assignedStaffId,
-    branchId: parsed.data.branchId,
-    updatedAt: new Date(),
-  }).where(eq(agentApplicationsTable.id, id)).returning();
-  if (application.provisionalAgentId) {
-    await setAgencyStaff(
-      application.provisionalAgentId,
-      parsed.data.assignedStaffId ? [{ userId: parsed.data.assignedStaffId, isPrimary: true }] : [],
-    );
-  }
-  await writeAudit({
-    userId: req.user!.id,
-    action: "agent_application.assignment_changed",
-    resource: "agent_application",
-    resourceId: id,
-    changes: parsed.data,
-    ipAddress: req.ip,
+  const [updated] = await db.transaction(async tx => {
+    const current = await lockReview(tx, req, id, ["agents.edit"], application);
+    await assignReview(tx, req, current, parsed.data.branchId, parsed.data.assignedStaffId);
+    return tx.update(agentApplicationsTable).set({ ...parsed.data, updatedAt: new Date() })
+      .where(eq(agentApplicationsTable.id, current.id)).returning();
   });
-  res.json({ data: updated });
+  res.json({ data: reviewData(updated) });
 });
 
-router.post("/agent-applications/:id/send-contract", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id)) { res.status(400).json({ error: "Invalid application id" }); return; }
-  const [application] = await db.select().from(agentApplicationsTable).where(eq(agentApplicationsTable.id, id));
+router.post("/agent-applications/:id/send-contract", requireAuth, requireRole(...MANAGER_ROLES), requirePermission("agents.view", "agents.edit", "contracts.manage"), async (req, res): Promise<void> => {
+  const id = recordId(req.params.id);
+  if (!id) { res.status(400).json({ error: "Invalid application id" }); return; }
+  const [application] = await db.select().from(agentApplicationsTable).where(reviewScope(req, id));
   if (!application) { res.status(404).json({ error: "Application not found" }); return; }
   if (!["submitted", "under_review", "awaiting_signature"].includes(application.status)) {
     res.status(409).json({ error: "This application is not ready for a contract" });
@@ -1226,6 +1290,7 @@ router.post("/agent-applications/:id/send-contract", requireAuth, requireRole(..
   const now = new Date();
   const contractDeadlineAt = new Date(now.getTime() + CONTRACT_SIGNING_TTL_MS);
   const [updated] = await db.transaction(async (tx) => {
+    await lockReview(tx, req, id, ["agents.edit", "contracts.manage"], application);
     const rows = await tx.update(agentApplicationsTable).set({
       status: "awaiting_signature",
       accessTokenHash: hashToken(rawAccessToken),
@@ -1262,11 +1327,11 @@ router.post("/agent-applications/:id/send-contract", requireAuth, requireRole(..
     });
   }
   await writeAudit({ userId: req.user!.id, action: "agent_application.contract_sent", resource: "agent_application", resourceId: id, changes: { templateId: application.contractTemplateId, contractDeadlineAt, dispatched }, ipAddress: req.ip });
-  res.json({ data: { application: updated, dispatched, portalPath } });
+  res.json({ data: { application: reviewData(updated), dispatched, portalPath } });
 });
 
-router.patch("/agent-applications/:id/review", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const id = Number(req.params.id);
+router.patch("/agent-applications/:id/review", requireAuth, requireRole(...MANAGER_ROLES), requirePermission("agents.view", "agents.edit"), async (req, res): Promise<void> => {
+  const id = recordId(req.params.id);
   const schema = z.object({
     status: z.enum(["under_review", "changes_requested", "rejected"]),
     reviewNotes: z.string().trim().max(4000).optional().nullable(),
@@ -1275,12 +1340,16 @@ router.patch("/agent-applications/:id/review", requireAuth, requireRole(...MANAG
     branchId: z.number().int().positive().optional().nullable(),
   });
   const parsed = schema.safeParse(req.body || {});
-  if (!Number.isInteger(id) || !parsed.success) { res.status(400).json({ error: "Invalid review update" }); return; }
+  if (!id || !parsed.success) { res.status(400).json({ error: "Invalid review update" }); return; }
   const now = new Date();
   const [updated] = await db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT id FROM agent_applications WHERE id = ${id} FOR UPDATE`);
-    const [current] = await tx.select().from(agentApplicationsTable).where(eq(agentApplicationsTable.id, id));
-    if (!current || !["submitted", "under_review", "changes_requested"].includes(current.status)) return [];
+    const current = await lockReview(tx, req, id, ["agents.edit"]);
+    if (!["submitted", "under_review", "changes_requested"].includes(current.status)) return [];
+    if (parsed.data.assignedStaffId !== undefined || parsed.data.branchId !== undefined) {
+      await assignReview(tx, req, current,
+        parsed.data.branchId === undefined ? current.branchId : parsed.data.branchId,
+        parsed.data.assignedStaffId === undefined ? current.assignedStaffId : parsed.data.assignedStaffId);
+    }
     const rejected = parsed.data.status === "rejected";
     const rows = await tx.update(agentApplicationsTable).set({
       status: parsed.data.status,
@@ -1314,25 +1383,21 @@ router.patch("/agent-applications/:id/review", requireAuth, requireRole(...MANAG
     return rows;
   });
   if (!updated) { res.status(409).json({ error: "Application state changed or cannot be reviewed" }); return; }
-  if (updated.provisionalAgentId && parsed.data.assignedStaffId !== undefined) {
-    await setAgencyStaff(
-      updated.provisionalAgentId,
-      parsed.data.assignedStaffId ? [{ userId: parsed.data.assignedStaffId, isPrimary: true }] : [],
-    );
-  }
   await writeAudit({ userId: req.user!.id, action: `agent_application.${parsed.data.status}`, resource: "agent_application", resourceId: id, changes: parsed.data, ipAddress: req.ip });
-  res.json({ data: updated });
+  res.json({ data: reviewData(updated) });
 });
 
-router.post("/agent-applications/:id/approve", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const id = Number(req.params.id);
+router.post("/agent-applications/:id/approve", requireAuth, requireRole(...MANAGER_ROLES), requirePermission("agents.view", "agents.edit", "contracts.manage", "agents.create"), async (req, res): Promise<void> => {
+  const id = recordId(req.params.id);
   const parsed = z.object({
     reviewNotes: z.string().trim().max(4000).optional().nullable(),
     commissionRate: z.coerce.number().min(0).max(100).optional(),
     assignedStaffId: z.coerce.number().int().positive().optional().nullable(),
     branchId: z.coerce.number().int().positive().optional().nullable(),
   }).safeParse(req.body || {});
-  if (!Number.isInteger(id) || !parsed.success) { res.status(400).json({ error: "Invalid approval data" }); return; }
+  if (!id || !parsed.success) { res.status(400).json({ error: "Invalid approval data" }); return; }
+  const [visible] = await db.select({ id: agentApplicationsTable.id }).from(agentApplicationsTable).where(reviewScope(req, id));
+  if (!visible) { res.status(404).json({ error: "Application not found" }); return; }
   await reconcileAgentApplicationSignature(id);
   const passwordSetup = createPasswordSetupToken();
   let result: {
@@ -1343,9 +1408,7 @@ router.post("/agent-applications/:id/approve", requireAuth, requireRole(...MANAG
   } | null = null;
   try {
     result = await db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT id FROM agent_applications WHERE id = ${id} FOR UPDATE`);
-      const [application] = await tx.select().from(agentApplicationsTable).where(eq(agentApplicationsTable.id, id));
-      if (!application) throw Object.assign(new Error("NOT_FOUND"), { status: 404 });
+      const application = await lockReview(tx, req, id, ["agents.edit", "agents.create", "contracts.manage"]);
       if (application.approvedAgentId) {
         const [agent] = await tx.select().from(agentsTable).where(eq(agentsTable.id, application.approvedAgentId));
         if (!agent) throw Object.assign(new Error("APPROVED_AGENT_MISSING"), { status: 409 });
@@ -1394,6 +1457,7 @@ router.post("/agent-applications/:id/approve", requireAuth, requireRole(...MANAG
       const commissionRate = parsed.data.commissionRate ?? application.approvedCommissionRate ?? existingAgentForRate?.commissionRate;
       if (!assignedStaffId) throw Object.assign(new Error("STAFF_REQUIRED"), { status: 409 });
       if (!branchId) throw Object.assign(new Error("BRANCH_REQUIRED"), { status: 409 });
+      if (branchId !== application.branchId) throw new WriteAuthorityChanged();
       if (commissionRate == null || !Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100) {
         throw Object.assign(new Error("COMMISSION_REQUIRED"), { status: 409 });
       }
@@ -1408,10 +1472,15 @@ router.post("/agent-applications/:id/approve", requireAuth, requireRole(...MANAG
       if (!branch) throw Object.assign(new Error("BRANCH_INVALID"), { status: 409 });
 
       let [user] = application.provisionalUserId
-        ? await tx.select().from(usersTable).where(eq(usersTable.id, application.provisionalUserId))
+        ? await tx.select().from(usersTable).where(eq(usersTable.id, application.provisionalUserId)).for("update")
         : [];
-      if (!user) [user] = await tx.select().from(usersTable).where(ilike(usersTable.email, application.email));
-      if (user && user.role !== "agent") throw Object.assign(new Error("EMAIL_EXISTS"), { status: 409 });
+      if (application.provisionalUserId && (!user || user.role !== "agent" || user.deletedAt || !user.isActive ||
+          user.email?.trim().toLowerCase() !== application.email.trim().toLowerCase())) throw new WriteAuthorityChanged();
+      if (!user) {
+        const [taken] = await tx.select({ id: usersTable.id }).from(usersTable)
+          .where(sql`lower(btrim(${usersTable.email})) = ${application.email.trim().toLowerCase()}`);
+        if (taken) throw Object.assign(new Error("EMAIL_EXISTS"), { status: 409 });
+      }
       if (!user) {
         [user] = await tx.insert(usersTable).values({
           email: application.email,
@@ -1448,7 +1517,7 @@ router.post("/agent-applications/:id/approve", requireAuth, requireRole(...MANAG
       let [agent] = application.provisionalAgentId
         ? await tx.select().from(agentsTable).where(eq(agentsTable.id, application.provisionalAgentId))
         : [];
-      if (!agent) [agent] = await tx.select().from(agentsTable).where(eq(agentsTable.userId, user.id));
+      if (application.provisionalAgentId && (!agent || agent.userId !== user.id)) throw new WriteAuthorityChanged();
       const now = new Date();
       if (!agent) {
         [agent] = await tx.insert(agentsTable).values({
@@ -1509,11 +1578,8 @@ router.post("/agent-applications/:id/approve", requireAuth, requireRole(...MANAG
       }).where(eq(agentsTable.id, agent.id)).returning();
       await syncAgentAcademyPermission(tx,activatedAgent);
       agent = activatedAgent;
-      if (application.provisionalAgentId === agent.id) {
-        await tx.delete(agentBranchesTable).where(and(eq(agentBranchesTable.agentId, agent.id),
-          ne(agentBranchesTable.branchId, branchId)));
-      }
       await tx.insert(agentBranchesTable).values({ agentId: agent.id, branchId }).onConflictDoNothing();
+      await setAgencyStaff(agent.id, [{ userId: assignedStaffId, isPrimary: true }], tx);
       await tx.update(signingSessionsTable).set({ agentId: agent.id, updatedAt: now }).where(eq(signingSessionsTable.id, session.id));
       await tx.update(signedContractsTable).set({ agentId: agent.id }).where(eq(signedContractsTable.id, signed.id));
       const [approved] = await tx.update(agentApplicationsTable).set({
@@ -1539,6 +1605,7 @@ router.post("/agent-applications/:id/approve", requireAuth, requireRole(...MANAG
     });
   } catch (error: any) {
     const status = Number(error?.status) || (error?.code === "23505" ? 409 : 500);
+    if (error instanceof WriteAuthorityChanged) throw error;
     const messages: Record<string, string> = {
       NOT_FOUND: "Application not found",
       NOT_READY: "Application must have a verified signed contract before approval",
@@ -1560,9 +1627,6 @@ router.post("/agent-applications/:id/approve", requireAuth, requireRole(...MANAG
     return;
   }
   if (!result) { res.status(500).json({ error: "Application could not be approved" }); return; }
-  if (!result.alreadyApproved && result.application.assignedStaffId) {
-    await setAgencyStaff(result.agent.id, [{ userId: result.application.assignedStaffId, isPrimary: true }]).catch((error) => console.error("[agent-applications] assign staff", error));
-  }
   let invitationDispatched = false;
   const passwordSetupPath = `/${result.application.preferredLanguage || "en"}/login?token=${encodeURIComponent(passwordSetup.rawToken)}`;
   if (!result.alreadyApproved && result.passwordSetupRequired && isLiveIntegrationsEnabled()) {
@@ -1578,12 +1642,13 @@ router.post("/agent-applications/:id/approve", requireAuth, requireRole(...MANAG
   }
   await writeAudit({ userId: req.user!.id, action: "agent_application.approved", resource: "agent_application", resourceId: id, changes: { agentId: result.agent.id, invitationDispatched, commissionRate: result.application.approvedCommissionRate, assignedStaffId: result.application.assignedStaffId, branchId: result.application.branchId }, ipAddress: req.ip });
   res.json({ data: {
-    application: result.application,
-    agent: result.agent,
+    application: reviewData(result.application),
+    agent: { id: result.agent.id, agencyCode: result.agent.agencyCode },
     invitationDispatched,
     alreadyApproved: result.alreadyApproved,
     ...(process.env.NODE_ENV !== "production" && result.passwordSetupRequired && !invitationDispatched ? { passwordSetupPath } : {}),
   } });
 });
 
+router.use(handleWriteAuthorityError);
 export default router;

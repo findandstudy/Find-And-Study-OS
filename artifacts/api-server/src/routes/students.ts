@@ -786,7 +786,12 @@ async function lockStudentWrite(tx: CreationTx, req: Request, expected: typeof s
     if (!STAFF_ROLES.includes(user.role) || (user.role !== "super_admin" &&
         row.branchId != null && row.branchId !== user.branchId)) throw new WriteAuthorityChanged();
     if (!ADMIN_ROLES.includes(user.role) && !canAccessAssignedRecord(grants, row.assignedToId, user.id)) {
-      if (row.agentId == null) throw new WriteAuthorityChanged();
+      if (row.agentId == null || !row.branchId || user.branchId !== row.branchId) throw new WriteAuthorityChanged();
+      const [agency] = await tx.select({ id: agentsTable.id }).from(agentsTable).where(and(
+        eq(agentsTable.id, row.agentId), isNull(agentsTable.deletedAt), eq(agentsTable.status, "active"),
+        eq(agentsTable.accessTier, "full"))).for("share");
+      if (!agency) throw new WriteAuthorityChanged();
+      await requireBranchLinks(tx, [row.branchId], row.agentId);
       const [member] = await tx.select().from(agencyAssignedStaffTable).where(and(
         eq(agencyAssignedStaffTable.agentId, row.agentId), eq(agencyAssignedStaffTable.userId, user.id))).for("share");
       if (!member) throw new WriteAuthorityChanged();

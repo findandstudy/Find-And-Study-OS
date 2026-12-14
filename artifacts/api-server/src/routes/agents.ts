@@ -26,7 +26,7 @@ import {
   toAgentInsertValues,
   type AgentCatalog,
 } from "../lib/exportImportExcel";
-import { db, agentsTable, agentIntegrationsTable, usersTable, rolesTable, DEFAULT_ROLE_PERMISSIONS, getAllPermissions, commissionsTable, agentBranchesTable, contractTemplatesTable, signingSessionsTable, settingsTable, emailVerificationCodesTable, conversationsTable, messagesTable, broadcastsTable, messageTemplatesTable, notesTable, applicationStageDocumentsTable, auditLogsTable } from "@workspace/db";
+import { db, agentsTable, agencyAssignedStaffTable, agentIntegrationsTable, usersTable, rolesTable, DEFAULT_ROLE_PERMISSIONS, getAllPermissions, commissionsTable, agentBranchesTable, contractTemplatesTable, signingSessionsTable, settingsTable, emailVerificationCodesTable, conversationsTable, messagesTable, broadcastsTable, messageTemplatesTable, notesTable, applicationStageDocumentsTable, auditLogsTable } from "@workspace/db";
 import { loadNewestSignedContractForAgent } from "../lib/signContract";
 import { agentSignedContractSummary } from "../lib/agentSignedContractSummary";
 import { readContractDeliveryStatus } from "../lib/contractDeliveryStatus";
@@ -47,7 +47,7 @@ import { resolveContractTemplateBranding } from "../lib/contractTemplateBranding
 import { dispatchAgentProfileChangedNotif } from "../lib/agentProfileNotif";
 import { toE164 } from "../lib/inbox/phone";
 import { getCurrentSeason } from "../lib/season";
-import { setAgencyStaff, getAgencyStaff, getAgencyStaffWithLegacy, getAgencyStaffMap, parseStaffInput, staffDisplayName } from "../lib/agencyStaff";
+import { setAgencyStaff, getAgencyStaff, getAgencyStaffWithLegacy, getAgencyStaffMap, parseStaffInput, staffDisplayName, validAgencyStaff, lockAgencyStaff as lockPlatformStaff, lockAgencyAssignmentTarget } from "../lib/agencyStaff";
 import { validatePassword } from "../lib/passwordPolicy";
 import { callerOwnsObject, canonicalizeKey } from "../lib/objectAuthz";
 import { ObjectStorageService } from "../lib/objectStorage";
@@ -665,6 +665,7 @@ router.get("/agents/me", requireAuth, requireRole(...AGENT_ROLES), async (req, r
 
   const browserAgent = {
     ...agent,
+    assignedStaffId: primaryEntry?.userId ?? null,
     signedContract,
     logoUrl: browserStorageUrl(agent.logoUrl),
     agentIdProofUrl: browserStorageUrl(agent.agentIdProofUrl),
@@ -1720,6 +1721,7 @@ router.get("/agents", requireAuth, requireRole(...STAFF_ROLES), async (req, res)
   }
   if (legacyOnlyIds.size > 0) {
     const legacyUsers = await db.select({
+      agentId: agentsTable.id,
       id: usersTable.id,
       firstName: usersTable.firstName,
       lastName: usersTable.lastName,
@@ -1727,11 +1729,11 @@ router.get("/agents", requireAuth, requireRole(...STAFF_ROLES), async (req, res)
       phone: usersTable.phone,
       avatarUrl: usersTable.avatarUrl,
       role: usersTable.role,
-    }).from(usersTable).where(inArray(usersTable.id, Array.from(new Set(legacyOnlyIds.values()))));
-    const userMap = new Map(legacyUsers.map(u => [u.id, u]));
-    for (const [agentId, uid] of legacyOnlyIds) {
-      const u = userMap.get(uid);
-      if (u) staffByAgent.set(agentId, [{
+    }).from(agentsTable).innerJoin(usersTable, eq(usersTable.id, agentsTable.assignedStaffId))
+      .where(and(inArray(agentsTable.id, Array.from(legacyOnlyIds.keys())), validAgencyStaff(agentsTable.id, usersTable.id)));
+    for (const u of legacyUsers) {
+      const agentId = u.agentId;
+      staffByAgent.set(agentId, [{
         userId: u.id, isPrimary: true,
         firstName: u.firstName, lastName: u.lastName, email: u.email,
         phone: u.phone, avatarUrl: u.avatarUrl, role: u.role,
@@ -1748,7 +1750,7 @@ router.get("/agents", requireAuth, requireRole(...STAFF_ROLES), async (req, res)
       agentIdProofUrl: browserStorageUrl(r.agentIdProofUrl),
       businessCertUrl: browserStorageUrl(r.businessCertUrl),
       branchIds: branchesByAgent.get(r.id) || [],
-      assignedStaffId: primary ? primary.userId : r.assignedStaffId,
+      assignedStaffId: primary?.userId ?? null,
       assignedStaffName: primary ? staffDisplayName(primary) : null,
       assignedStaffList: list,
     };
@@ -1936,6 +1938,7 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
     res.status(400).json({error:"Invalid agency assignment"});return;
   }
   const staff = parseStaffInput(assigned,recordId(assignedStaffId));
+  if (!staff) { res.status(400).json({ error: "Invalid agency assignment" }); return; }
 
   // An email address alone is never authority to relink or reset another account.
   const [existingUser] = await db.select({ id: usersTable.id }).from(usersTable)
@@ -1960,13 +1963,7 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
           isNull(agentsTable.deletedAt),isNull(agentsTable.parentAgentId),eq(agentsTable.status,"active"))).for("share");
         if (!parent) throw new WriteAuthorityChanged();
       }
-      if (staff.length) {
-        const available = await tx.select({id:usersTable.id}).from(usersTable).where(and(
-          inArray(usersTable.id,staff.map(s => s.userId)),eq(usersTable.isActive,true),isNull(usersTable.deletedAt),
-          inArray(usersTable.role,[...STAFF_ROLES]),or(eq(usersTable.role,"super_admin"), inArray(usersTable.branchId,links)),
-        )).for("share");
-        if (available.length !== staff.length) throw new WriteAuthorityChanged();
-      }
+      if (staff.length) await lockPlatformStaff(tx, staff.map(s => s.userId), links);
       if (template) {
         const [active] = await tx.select().from(contractTemplatesTable).where(and(eq(contractTemplatesTable.id,template.id),
           eq(contractTemplatesTable.publicationStatus,"published"),eq(contractTemplatesTable.isActive,true),
@@ -2142,13 +2139,15 @@ router.get("/agents/:id", requireAuth, requireRole(...STAFF_ROLES), async (req, 
     businessCertUrl: browserStorageUrl(agent.businessCertUrl),
     academyAccess,
     branchIds: links.map(l => l.branchId),
+    assignedStaffId: primary?.userId ?? null,
     assignedStaffList,
     assignedStaffName: primary ? staffDisplayName(primary) : null,
   });
 });
 
 router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
+  const id = recordId(req.params.id);
+  if (!id) { res.status(400).json({ error: "Invalid agency id" }); return; }
   if (!(await isAgentInScope(req.user!.id, req.user!.role, id))) {
     res.status(403).json({ error: "Agent not in your branch scope" });
     return;
@@ -2176,8 +2175,7 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
         }
         updates[key] = parent;
       } else if (key === "assignedStaffId") {
-        // Handled out-of-band by setAgencyStaff below to keep the
-        // agency_assigned_staff join table in sync.
+        // setAgencyStaff updates both representations inside the profile transaction.
       } else if (key === "contractStartDate" || key === "contractEndDate") {
         const v = req.body[key];
         if (v === null || v === "" || v === undefined) {
@@ -2194,6 +2192,11 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
     }
   }
   const hasStaffUpdate = req.body.assignedStaff !== undefined || req.body.assignedStaffId !== undefined;
+  const primaryId = recordId(req.body.assignedStaffId);
+  const staff = parseStaffInput(req.body.assignedStaff, primaryId);
+  if (!staff || (req.body.assignedStaffId != null && req.body.assignedStaffId !== "" && !primaryId)) {
+    res.status(400).json({ error: "Invalid agency assignment" }); return;
+  }
   if (Object.keys(updates).length === 0 && req.body.branchIds === undefined && !hasStaffUpdate) {
     res.status(400).json({ error: "No valid fields to update" });
     return;
@@ -2254,7 +2257,7 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
         // Match activation's user-before-agent lock order.
         if(oldAgent.userId) await tx.execute(sql`SELECT id FROM users WHERE id=${oldAgent.userId} FOR UPDATE`);
         const [beforeSave] = await tx.select().from(agentsTable).where(eq(agentsTable.id,id)).for("update");
-        if(!beforeSave) throw new Error("AGENT_NOT_FOUND");
+        if (!beforeSave || beforeSave.deletedAt || beforeSave.userId !== oldAgent.userId) throw new WriteAuthorityChanged();
         const previous = await activeAgencyBranches(tx, id);
         const next = requestedBranches ?? previous;
         if (req.user!.role !== "super_admin" && (!previous.length ||
@@ -2270,6 +2273,13 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
         if (requestedBranches) {
           const removed = previous.filter(branch => !next.includes(branch));
           if (removed.length) {
+            if (!hasStaffUpdate) {
+              const existing = await tx.select().from(agencyAssignedStaffTable)
+                .where(eq(agencyAssignedStaffTable.agentId, id)).for("share");
+              const staffIds = existing.map(row => row.userId);
+              if (beforeSave.assignedStaffId) staffIds.push(beforeSave.assignedStaffId);
+              await lockPlatformStaff(tx, staffIds, next);
+            }
             const ids = sql.join(removed.map(b => sql`${b}`), sql`, `);
             const dependencies = await tx.execute(sql`
               SELECT 1 FROM (
@@ -2291,6 +2301,17 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
           ? await tx.update(agentsTable).set(updates).where(eq(agentsTable.id, id)).returning()
           : [beforeSave];
         if (!saved) throw new Error("AGENT_NOT_FOUND");
+        if (hasStaffUpdate) {
+          const primary = await setAgencyStaff(id, staff, tx);
+          fieldChanges.assignedStaff = { from: beforeSave.assignedStaffId, to: staff };
+          saved.assignedStaffId = primary;
+        }
+        if (beforeSave.userId && Object.prototype.hasOwnProperty.call(updates, "phone")) {
+          const [synced] = await tx.update(usersTable).set({ phone: saved.phone, phoneE164: saved.phoneE164 })
+            .where(and(eq(usersTable.id, beforeSave.userId), inArray(usersTable.role, ["agent", "sub_agent"]),
+              isNull(usersTable.deletedAt))).returning({ id: usersTable.id });
+          if (!synced) throw new WriteAuthorityChanged();
+        }
         if (Object.keys(fieldChanges).length > 0) {
           await tx.insert(auditLogsTable).values({
             userId: req.user!.id,
@@ -2312,22 +2333,6 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
       }
       throw error;
     }
-  }
-  if (hasStaffUpdate) {
-    const staff = parseStaffInput(
-      req.body.assignedStaff,
-      req.body.assignedStaffId === null || req.body.assignedStaffId === undefined || req.body.assignedStaffId === ""
-        ? null
-        : parseInt(String(req.body.assignedStaffId), 10),
-    );
-    await setAgencyStaff(id, staff);
-    [agent] = await db.select().from(agentsTable).where(eq(agentsTable.id, id));
-  }
-  if (oldAgent.userId && Object.prototype.hasOwnProperty.call(updates, "phone")) {
-    await db.update(usersTable).set({
-      phone: (updates as any).phone,
-      phoneE164: (updates as any).phoneE164,
-    }).where(eq(usersTable.id, oldAgent.userId));
   }
 
   const commissionRateChanged = updates.commissionRate !== undefined && updates.commissionRate !== oldAgent.commissionRate;
@@ -2370,21 +2375,6 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
     if (recalculated > 0) {
       console.log(`[Commission Recalc] Agent ${id} rate changed to ${newRate}% → recalculated ${recalculated} commission(s) for season ${currentSeason}`);
     }
-  }
-
-  const auditChanges: Record<string, { from: unknown; to: unknown }> = {};
-  if (hasStaffUpdate) {
-    auditChanges["assignedStaff"] = { from: null, to: String(req.body.assignedStaff ?? req.body.assignedStaffId ?? null) };
-  }
-  if (Object.keys(auditChanges).length > 0) {
-    await writeAudit({
-      userId: req.user!.id,
-      action: "agent_profile_field_changed",
-      resource: "agent_profile",
-      resourceId: id,
-      changes: auditChanges,
-      ipAddress: req.ip ?? null,
-    });
   }
 
   res.json(agent);
@@ -2475,25 +2465,28 @@ router.post("/agents/bulk-delete", requireAuth, requireRole(...MANAGER_ROLES), a
 });
 
 router.post("/agents/bulk-assign", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const { ids, assignedStaffId } = req.body;
-  if (!Array.isArray(ids) || ids.length === 0) {
-    res.status(400).json({ error: "ids array is required" });
+  const numIds = recordIds(req.body?.ids);
+  const raw = req.body?.assignedStaffId;
+  const staffId = recordId(raw);
+  if (!numIds || (raw !== null && staffId === null)) {
+    res.status(400).json({ error: "Invalid agency or staff selection" });
     return;
   }
-  const numIds = ids.map((id: any) => parseInt(id, 10)).filter((id: number) => !isNaN(id));
-  if (numIds.length === 0) {
-    res.status(400).json({ error: "No valid IDs provided" });
-    return;
-  }
-  const staffVal = assignedStaffId === null || assignedStaffId === undefined ? null : parseInt(assignedStaffId, 10);
-  const newStaff = staffVal && !isNaN(staffVal) ? [{ userId: staffVal, isPrimary: true }] : [];
-  // Branch-scope enforcement: silently skip out-of-scope agent IDs.
-  const scoped: number[] = [];
-  for (const aid of numIds) {
-    if (await isAgentInScope(req.user!.id, req.user!.role, aid)) scoped.push(aid);
-  }
-  for (const aid of scoped) await setAgencyStaff(aid, newStaff);
-  res.json({ success: true, count: scoped.length, skipped: numIds.length - scoped.length });
+  const newStaff = staffId ? [{ userId: staffId, isPrimary: true }] : [];
+  const count = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["agents.edit"]);
+    let changed = 0;
+    for (const aid of numIds) {
+      const branches = await lockAgencyAssignmentTarget(tx, aid, req.user!);
+      if (!branches) continue;
+      await setAgencyStaff(aid, newStaff, tx);
+      await writeAuditInTransaction(tx, req.user!.id, "agent.assignment.update", "agent", aid,
+        { assignedStaffId: staffId, branchIds: branches }, req.ip);
+      changed++;
+    }
+    return changed;
+  });
+  res.json({ success: true, count, skipped: numIds.length - count });
 });
 
 router.patch("/agents/:id/status", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {

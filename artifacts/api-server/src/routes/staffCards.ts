@@ -27,6 +27,8 @@ import {
 } from "@workspace/db";
 import { and, eq, gte, lt, lte, sql, desc, isNull, ilike, or, inArray } from "drizzle-orm";
 import { requireAuth, requireRole, logAudit } from "../lib/auth";
+import { handleWriteAuthorityError, lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { lockAgencyAssignmentTarget, lockAgencyStaff, validAgencyStaff } from "../lib/agencyStaff";
 import { userHasPermission } from "../lib/permissions";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
 import { recompressStoredObjectIfNeeded } from "../lib/documentBytes";
@@ -215,7 +217,8 @@ router.get("/staff-cards/:userId", requireAuth, requireStaffCardAdmin, async (re
   })
     .from(agencyAssignedStaffTable)
     .innerJoin(agentsTable, eq(agencyAssignedStaffTable.agentId, agentsTable.id))
-    .where(and(eq(agencyAssignedStaffTable.userId, userId), isNull(agentsTable.deletedAt)))
+    .where(and(eq(agencyAssignedStaffTable.userId, userId), isNull(agentsTable.deletedAt), validAgencyStaff(agentsTable.id, userId),
+      req.user!.role === "super_admin" ? undefined : validAgencyStaff(agentsTable.id, req.user!.id)))
     .orderBy(agentsTable.companyName);
 
   const assignedStudents = await db.select({
@@ -546,6 +549,10 @@ router.post("/staff-cards/:userId/assigned-agents", requireAuth, requireStaffCar
   if (!parsed.success) { res.status(400).json({ error: "Invalid body" }); return; }
   const { agentId, isPrimary } = parsed.data;
   await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["agents.edit"]);
+    const branches = await lockAgencyAssignmentTarget(tx, agentId, req.user!);
+    if (!branches) throw new WriteAuthorityChanged();
+    await lockAgencyStaff(tx, [userId], branches);
     const inserted = await tx.insert(agencyAssignedStaffTable)
       .values({ userId, agentId, isPrimary: !!isPrimary })
       .onConflictDoNothing()
@@ -562,10 +569,16 @@ router.delete("/staff-cards/:userId/assigned-agents/:agentId", requireAuth, requ
   const agentId = parsePositiveRouteId(req.params.agentId);
   if (!userId || !agentId) { res.status(400).json({ error: "Invalid id" }); return; }
   await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["agents.edit"]);
+    const branches = await lockAgencyAssignmentTarget(tx, agentId, req.user!);
+    if (!branches) throw new WriteAuthorityChanged();
+    if (req.user!.role !== "super_admin") await lockAgencyStaff(tx, [userId], branches);
     const deleted = await tx.delete(agencyAssignedStaffTable)
       .where(and(eq(agencyAssignedStaffTable.userId, userId), eq(agencyAssignedStaffTable.agentId, agentId)))
       .returning({ agentId: agencyAssignedStaffTable.agentId });
     if (deleted.length > 0) {
+      await tx.update(agentsTable).set({ assignedStaffId: null })
+        .where(and(eq(agentsTable.id, agentId), eq(agentsTable.assignedStaffId, userId)));
       await writeStaffCardAudit(tx, req, "staff_card.assigned_agent.remove", userId, { agentId });
     }
   });
@@ -1005,4 +1018,5 @@ router.get("/staff-cards/:userId/activity", requireAuth, requireStaffCardAdmin, 
   });
 });
 
+router.use(handleWriteAuthorityError);
 export default router;

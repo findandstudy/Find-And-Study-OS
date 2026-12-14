@@ -141,8 +141,8 @@
       "risk": "critical",
       "owner": "Finance & Contracts",
       "externalPilot": "quarantine",
-      "note": "Expiry restriction locks the matching provisional identity, application, agency and unsigned session and revokes access in the audited transaction. Reminder claims and retries recheck deadlines and recipients. Agent notices are limited to the current agency and authorised staff. test-critical-writes-postgres covers concurrent claims, renewal, signing, upgrade, expiry and stale owners. No external pilot.",
-      "reviewSha256": "871968df42253721aafbf44da092b552e2ba7ed8ee71d710c2998eb27ae26673"
+      "note": "Expiry restriction locks the matching provisional identity, application, agency and unsigned session and revokes access in the audited transaction. Reminder claims and retries recheck deadlines and recipients. Agent notices are limited to the current agency and authorised staff. test-critical-writes-postgres covers concurrent claims, renewal, signing, upgrade, expiry and stale owners. No external pilot. Re-check active agency branch, current primary staff and current user eligibility before selecting contact recipients.",
+      "reviewSha256": "a3a36106939c12853060d994347f034f953a573f547455fa35edd1b8aa5792e0"
     },
     {
       "path": "artifacts/api-server/src/lib/contractDeliveryStatus.ts",

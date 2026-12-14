@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -40,9 +41,9 @@ type AgencyApplication = {
   operatingCountries: unknown;
   recruitmentMarkets: unknown;
   emailVerifiedAt: string | null;
-  logoFileKey: string | null;
-  representativeIdFileKey: string | null;
-  businessRegistrationFileKey: string | null;
+  logoFileKey: boolean;
+  representativeIdFileKey: boolean;
+  businessRegistrationFileKey: boolean;
   contractTemplateId: number;
   contractTemplateSelection: string;
   contractPreparedAt: string | null;
@@ -65,7 +66,7 @@ type AgencyApplication = {
   template?: { id: number; name: string; title: string | null; version: number } | null;
 };
 
-type Staff = { id: number; email?: string | null; firstName: string | null; lastName: string | null; role: string; isActive?: boolean };
+type Staff = { id: number; branchId: number | null; email?: string | null; firstName: string | null; lastName: string | null; role: string; isActive?: boolean };
 type Branch = { id: number; name: string };
 type ContractOption = {
   id: number;
@@ -97,6 +98,7 @@ function list(value: unknown): string {
 }
 
 export default function AgencyApplications() {
+  const { user } = useAuth(true);
   const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { lang } = useI18n();
@@ -166,6 +168,14 @@ export default function AgencyApplications() {
   }, [tr]);
 
   const counts = useMemo(() => rows.reduce<Record<string, number>>((result, row) => ({ ...result, [row.status]: (result[row.status] || 0) + 1 }), {}), [rows]);
+  const eligibleStaff = staff.filter(person => person.role === "super_admin" || String(person.branchId) === branchId);
+  const assignmentValid = branchId !== "none" &&
+    (assignedStaffId === "none" || eligibleStaff.some(person => String(person.id) === assignedStaffId));
+  function validateAssignment() {
+    if (!assignmentValid) setError(tr ? "Şube ve bu şubede görevli bir personel seçin ya da atamayı kaldırın."
+      : "Choose a branch and an eligible staff member, or clear the staff assignment.");
+    return assignmentValid;
+  }
   const selectedContractOption = contractOptions.find(option => String(option.id) === selectedTemplateId) || null;
 
   async function openDetails(row: AgencyApplication) {
@@ -207,7 +217,7 @@ export default function AgencyApplications() {
   }
 
   async function saveAssignment() {
-    if (!selected) return;
+    if (!selected || !validateAssignment()) return;
     setSaving(true); setError("");
     try {
       const response = await customFetch<{ data: AgencyApplication }>(`/api/agent-applications/${selected.id}/assignment`, {
@@ -228,7 +238,7 @@ export default function AgencyApplications() {
   }
 
   async function review(nextStatus: "under_review" | "changes_requested" | "rejected") {
-    if (!selected) return;
+    if (!selected || !validateAssignment()) return;
     if (nextStatus === "changes_requested" && !changeMessage.trim()) { setError(tr ? "Düzeltme açıklaması zorunludur." : "A change request message is required."); return; }
     setSaving(true); setError("");
     try {
@@ -245,6 +255,10 @@ export default function AgencyApplications() {
 
   async function approve() {
     if (!selected) return;
+    if (!validateAssignment()) return;
+    if (branchId !== String(selected.branchId)) {
+      setError(tr ? "Önce yeni şube atamasını kaydedin." : "Save the new branch assignment first."); return;
+    }
     if (assignedStaffId === "none") { setError(tr ? "Ticari erişimi açmadan önce bir personel atayın." : "Assign a staff member before activating commercial access."); return; }
     if (branchId === "none") { setError(tr ? "Ticari erişimi açmadan önce bir şube seçin." : "Select a branch before activating commercial access."); return; }
     const parsedCommissionRate = Number(commissionRate);
@@ -306,7 +320,31 @@ export default function AgencyApplications() {
           <div className="flex flex-wrap gap-2 text-xs text-muted-foreground"><Badge variant="outline">{selected.contractTemplateSelection === "manual" ? (tr ? translateUi(uiLanguage, "Personel seçimi") : translateUi(uiLanguage, "Staff override")) : (tr ? translateUi(uiLanguage, "Otomatik seçim") : translateUi(uiLanguage, "Automatic selection"))}</Badge>{selected.emailVerifiedAt ? <Badge variant="outline" className="text-emerald-700"><CheckCircle2 className="mr-1 h-3 w-3" />{tr ? translateUi(uiLanguage, "E-posta doğrulandı") : translateUi(uiLanguage, "Email verified")}</Badge> : null}{selected.contractSentAt ? <Badge variant="outline">{tr ? translateUi(uiLanguage, "İmzaya gönderildi") : translateUi(uiLanguage, "Sent for signature")}</Badge> : null}</div>
         </div>
         <div className="rounded-xl border p-4 space-y-3"><strong>{tr ? translateUi(uiLanguage, "Başvuru belgeleri") : translateUi(uiLanguage, "Application documents")}</strong><div className="flex flex-wrap gap-2">{selected.logoFileKey ? <DocumentButton id={selected.id} kind="logo" label={tr ? "Logo" : "Logo"} /> : null}{selected.representativeIdFileKey ? <DocumentButton id={selected.id} kind="representative-id" label={tr ? "Yetkili kimliği" : "Representative ID"} /> : null}{selected.businessRegistrationFileKey ? <DocumentButton id={selected.id} kind="business-registration" label={tr ? "Şirket kayıt belgesi" : "Business registration"} /> : null}</div></div>
-        <div className="space-y-3"><div className="grid md:grid-cols-3 gap-4"><div className="space-y-2"><Label>{tr ? translateUi(uiLanguage, "Atanan personel") : translateUi(uiLanguage, "Assigned staff")}</Label><Select value={assignedStaffId} onValueChange={setAssignedStaffId} disabled={saving || staff.length === 0}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">—</SelectItem>{staff.map((person) => <SelectItem key={person.id} value={String(person.id)}>{[person.firstName, person.lastName].filter(Boolean).join(" ") || person.email || `#${person.id}`}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label>{tr ? translateUi(uiLanguage, "Şube") : translateUi(uiLanguage, "Branch")}</Label><Select value={branchId} onValueChange={setBranchId} disabled={saving || branches.length === 0}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">—</SelectItem>{branches.map((branch) => <SelectItem key={branch.id} value={String(branch.id)}>{branch.name}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label>{tr ? translateUi(uiLanguage, "Komisyon oranı (%)") : translateUi(uiLanguage, "Commission rate (%)")}</Label><Input type="number" min="0" max="100" step="0.01" value={commissionRate} onChange={(event) => setCommissionRate(event.target.value)} disabled={saving || selected.status === "approved"} placeholder="15" /></div></div><div className="flex justify-end"><Button type="button" variant="outline" onClick={saveAssignment} disabled={saving || !selected || selected.status === "approved"}>{saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}{tr ? translateUi(uiLanguage, "Atamayı kaydet") : translateUi(uiLanguage, "Save assignment")}</Button></div></div>
+        <div className="space-y-3"><div className="grid md:grid-cols-3 gap-4">
+          <div className="space-y-2">
+            <Label>{tr ? translateUi(uiLanguage, "Şube") : translateUi(uiLanguage, "Branch")}</Label>
+            <Select value={branchId} onValueChange={id => { setBranchId(id); setAssignedStaffId("none"); }}
+              disabled={user?.role !== "super_admin" || saving || selected.status === "approved" || !branches.length}>
+              <SelectTrigger><SelectValue placeholder={tr ? "Şube seçin" : "Choose branch"} /></SelectTrigger>
+              <SelectContent>{branches.map(branch => <SelectItem key={branch.id} value={String(branch.id)}>{branch.name}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label>{tr ? translateUi(uiLanguage, "Atanan personel") : translateUi(uiLanguage, "Assigned staff")}</Label>
+            <Select value={assignedStaffId} onValueChange={setAssignedStaffId} disabled={saving || selected.status === "approved" || branchId === "none"}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">{tr ? "Atanmadı" : "Unassigned"}</SelectItem>
+                {!assignmentValid && assignedStaffId !== "none" && <SelectItem value={assignedStaffId} disabled>
+                  {tr ? "Atamayı kontrol edin" : "Review assignment"}
+                </SelectItem>}
+                {eligibleStaff.map(person => <SelectItem key={person.id} value={String(person.id)}>
+                  {[person.firstName, person.lastName].filter(Boolean).join(" ") || person.email || `#${person.id}`}
+                </SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2"><Label>{tr ? translateUi(uiLanguage, "Komisyon oranı (%)") : translateUi(uiLanguage, "Commission rate (%)")}</Label><Input type="number" min="0" max="100" step="0.01" value={commissionRate} onChange={(event) => setCommissionRate(event.target.value)} disabled={saving || selected.status === "approved"} placeholder="15" /></div></div><div className="flex justify-end"><Button type="button" variant="outline" onClick={saveAssignment} disabled={saving || !selected || selected.status === "approved"}>{saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}{tr ? translateUi(uiLanguage, "Atamayı kaydet") : translateUi(uiLanguage, "Save assignment")}</Button></div></div>
         <div className="space-y-2"><Label>{tr ? translateUi(uiLanguage, "İnceleme notu") : translateUi(uiLanguage, "Review notes")}</Label><Textarea value={reviewNotes} onChange={(event) => setReviewNotes(event.target.value)} rows={3} /></div>
         <div className="space-y-2"><Label>{tr ? translateUi(uiLanguage, "Başvuru sahibinden istenecek düzeltmeler") : translateUi(uiLanguage, "Changes requested from applicant")}</Label><Textarea value={changeMessage} onChange={(event) => setChangeMessage(event.target.value)} rows={3} /></div>
       </div> : null}

@@ -35,7 +35,7 @@ import { toE164 } from "../lib/inbox/phone";
 import { isAgentSourcedAndBlockedForStaff } from "../lib/rbac/agentSourceScope";
 import { maybeAutoReply } from "../lib/inbox/botAutoReply";
 import { invalidateNotificationCounts } from "../lib/notificationCountCache";
-import { getAgencyStaffWithLegacy } from "../lib/agencyStaff";
+import { getAgencyStaffWithLegacy, validAgencyStaff } from "../lib/agencyStaff";
 import { getAgentRecord, getAgentVisibleIds } from "../lib/agentVisibility";
 import { resolveAgentFeatures } from "../lib/agentFeatures";
 import { decryptConfig } from "../lib/encryption";
@@ -130,19 +130,24 @@ async function persistInternalMessage(input: {
 
 const STAFF_ROLE_LIST = ["super_admin", "admin", "manager", "staff", "consultant", "accountant", "editor"];
 
-async function getVisibleUserIdsForStaff(staffUserId: number): Promise<number[]> {
+async function getVisibleUserIdsForStaff(staffUserId: number, role: string): Promise<number[]> {
+  const branches = await getVisibleBranchIds(staffUserId, role);
+  if (!branches?.length) return [staffUserId];
+  const manager = ADMIN_ROLES.includes(role);
   const visibleStudents = await db
     .select({ userId: studentsTable.userId, agentId: studentsTable.agentId })
     .from(studentsTable)
     .where(and(
-      or(eq(studentsTable.assignedToId, staffUserId), isNull(studentsTable.assignedToId)),
+      inArray(studentsTable.branchId, branches),
+      manager ? undefined : or(eq(studentsTable.assignedToId, staffUserId), isNull(studentsTable.assignedToId)),
       isNull(studentsTable.deletedAt)
     ));
 
   const visibleLeads = await db
     .select({ agentId: leadsTable.agentId })
     .from(leadsTable)
-    .where(or(eq(leadsTable.assignedToId, staffUserId), isNull(leadsTable.assignedToId)));
+    .where(and(inArray(leadsTable.branchId, branches), isNull(leadsTable.deletedAt),
+      manager ? undefined : or(eq(leadsTable.assignedToId, staffUserId), isNull(leadsTable.assignedToId))));
 
   const studentUserIds = visibleStudents.map(s => s.userId).filter(Boolean) as number[];
   const agentIds = new Set<number>();
@@ -152,7 +157,8 @@ async function getVisibleUserIdsForStaff(staffUserId: number): Promise<number[]>
   const assignedAgents = await db
     .select({ id: agentsTable.id, userId: agentsTable.userId })
     .from(agentsTable)
-    .where(eq(agentsTable.assignedStaffId, staffUserId));
+    .where(and(manager ? undefined : eq(agentsTable.assignedStaffId, staffUserId),
+      validAgencyStaff(agentsTable.id, staffUserId, true)));
   for (const a of assignedAgents) { agentIds.add(a.id); }
 
   let agentUserIds: number[] = [];
@@ -160,7 +166,7 @@ async function getVisibleUserIdsForStaff(staffUserId: number): Promise<number[]>
     const agents = await db
       .select({ userId: agentsTable.userId })
       .from(agentsTable)
-      .where(inArray(agentsTable.id, Array.from(agentIds)));
+      .where(and(inArray(agentsTable.id, Array.from(agentIds)), validAgencyStaff(agentsTable.id, staffUserId, true)));
     agentUserIds = agents.map(a => a.userId).filter(Boolean) as number[];
   }
 
@@ -337,9 +343,9 @@ router.post("/conversations", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_
     return;
   }
 
-  const isAdminUser = (ADMIN_ROLES as readonly string[]).includes(req.user!.role);
+  const isAdminUser = req.user!.role === "super_admin";
   if (!isAdminUser) {
-    const visibleIds = await getVisibleUserIdsForStaff(userId);
+    const visibleIds = await getVisibleUserIdsForStaff(userId, req.user!.role);
     const unauthorized = participantIds.filter((pid: number) => !visibleIds.includes(pid));
     if (unauthorized.length > 0) {
       res.status(403).json({ error: "You cannot start a conversation with one or more of these users" });
@@ -736,7 +742,7 @@ router.patch("/conversations/:id/read-receipts", requireAuth, requireRole(...STA
 router.get("/users-search", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res): Promise<void> => {
   const { search, limit = "20" } = req.query as Record<string, string>;
   const user = req.user!;
-  const isAdminUser = (ADMIN_ROLES as readonly string[]).includes(user.role);
+  const isAdminUser = user.role === "super_admin";
 
   const conditions = [eq(usersTable.isActive, true)];
   if (search) {
@@ -750,7 +756,7 @@ router.get("/users-search", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_RO
   }
 
   if (!isAdminUser) {
-    const visibleIds = await getVisibleUserIdsForStaff(user.id);
+    const visibleIds = await getVisibleUserIdsForStaff(user.id, user.role);
     if (visibleIds.length > 0) {
       conditions.push(inArray(usersTable.id, visibleIds));
     } else {
@@ -1795,9 +1801,6 @@ async function getAgentContactUserIds(userId: number, userRole: string): Promise
       .where(and(eq(studentsTable.agentId, agentRec.id), isNull(studentsTable.deletedAt)));
     for (const s of myStudents) { if (s.userId) contactUserIds.add(s.userId); }
   } else {
-    if (agentRec.assignedStaffId) {
-      contactUserIds.add(agentRec.assignedStaffId);
-    }
     const agentIds = [agentRec.id];
     const subAgents = await db.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.parentAgentId, agentRec.id));
     for (const sa of subAgents) agentIds.push(sa.id);

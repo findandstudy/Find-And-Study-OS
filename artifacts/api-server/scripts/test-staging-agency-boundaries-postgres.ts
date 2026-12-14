@@ -9,7 +9,7 @@ for (const [name, value] of Object.entries({
   STAGING_AUDIT_DISPOSABLE: "1", ALLOW_LIVE_INTEGRATIONS: "false", NODE_ENV: "test",
   EMAIL_DELIVERY_DISABLED: "true", BACKGROUND_JOBS_ENABLED: "false",
 })) assert.equal(process.env[name], value);
-const { db, pool, agentsTable, branchesTable, agentBranchesTable, usersTable, applicationsTable, documentsTable,
+const { db, pool, agentsTable, agencyAssignedStaffTable, agentApplicationsTable, branchesTable, agentBranchesTable, usersTable, applicationsTable, documentsTable,
   studentsTable, notesTable, commissionsTable, serviceFeesTable, contractTemplatesTable, signingSessionsTable, signedContractsTable } = await import("@workspace/db");
 assert.deepEqual((await pool.query("select current_database() db, current_user u, inet_server_port() p")).rows[0],
   { db: "fasos_apply_local", u: "fas_migrator", p: 5433 });
@@ -283,6 +283,101 @@ test("staging access boundaries with disposable organisations and sessions", asy
     await db.update(signingSessionsTable).set({subjectId:first.id,revokedAt:new Date()}).where(eq(signingSessionsTable.id,session.id));
     await db.update(signedContractsTable).set({subjectId:first.id}).where(eq(signedContractsTable.id,contract.id));
     assert.equal((await request(manager,file)).status,403);
+  });
+  await t.test("a retained assignment loses effect on a branch mismatch without deleting the relationship", async () => {
+    const { getAgencyMemberAgentIds, getAgencyStaffWithLegacy, resolveAgencyPlatformAssignee } = await import("../src/lib/agencyStaff");
+    const holder = await actor("staff"), root = await actor("super_admin"), sample = await agency("agent");
+    const [student] = await db.insert(studentsTable).values({ ...person(), branchId: local.id,
+      agentId: sample.id, assignedToId: manager.id }).returning();
+    const [file] = await db.insert(documentsTable).values({ studentId: student.id, name: "TEST SCOPE",
+      type: "other", fileData: "dGVzdA==", mimeType: "text/plain" }).returning();
+    const url = "/agents/" + sample.id;
+    assert.equal((await request(root, url, "PATCH", { assignedStaffId: holder.id })).status, 200);
+    const read = () => db.select().from(agencyAssignedStaffTable).where(eq(agencyAssignedStaffTable.agentId, sample.id));
+    const initial = await read();
+    assert.deepEqual(initial.map(row => row.userId), [holder.id]);
+    assert.deepEqual(await getAgencyMemberAgentIds(holder.id), [sample.id]);
+    assert.equal(await resolveAgencyPlatformAssignee(sample.id), holder.id);
+    assert.equal((await request(holder, path(student.id))).status, 200);
+    const contacts = async () => {
+      const result = await request(sample.owner, "/agent/staff-contacts");
+      assert.equal(result.status, 200);
+      return result.data.data.map((item: {id: number}) => item.id);
+    };
+    assert.ok((await contacts()).includes(holder.id));
+    // Reproduce an older record in the disposable database only.
+    await db.update(agentBranchesTable).set({ branchId: away.id }).where(eq(agentBranchesTable.agentId, sample.id));
+    assert.deepEqual(await getAgencyMemberAgentIds(holder.id), []);
+    assert.deepEqual(await getAgencyStaffWithLegacy(sample.id, holder.id), []);
+    assert.equal(await resolveAgencyPlatformAssignee(sample.id), null);
+    assert.equal((await request(holder, path(student.id))).status, 403);
+    assert.equal((await request(holder, "/documents/" + file.id)).status, 403);
+    assert.ok(!(await contacts()).includes(holder.id));
+    assert.equal((await request(sample.owner, "/agent/conversations", "POST", { staffUserId: holder.id })).status, 403);
+    assert.equal((await request(holder, "/conversations", "POST", { participantIds: [sample.owner.id] })).status, 403);
+    assert.deepEqual(await read(), initial);
+    const [preserved] = await db.select().from(agentsTable).where(eq(agentsTable.id, sample.id));
+    assert.equal(preserved.assignedStaffId, holder.id);
+  });
+  await t.test("profile, bulk and staff card assignment enforce the same branch and roll back invalid writes", async () => {
+    const root = await actor("super_admin"), holder = await actor("staff");
+    const ok = await agency("agent"), remote = await agency("agent");
+    await db.update(agentBranchesTable).set({ branchId: away.id }).where(eq(agentBranchesTable.agentId, remote.id));
+    const read = async (id: number) => (await db.select().from(agencyAssignedStaffTable)
+      .where(eq(agencyAssignedStaffTable.agentId, id))).map(s => s.userId);
+    assert.equal((await request(root, "/agents/" + remote.id, "PATCH",
+      { assignedStaff: [{ userId: holder.id }], firstName: "REJECTED" })).status, 403);
+    assert.equal((await db.select().from(agentsTable).where(eq(agentsTable.id, remote.id)))[0].firstName, "Test");
+    assert.equal((await request(root, "/agents/bulk-assign", "POST", {ids:[ok.id, remote.id], assignedStaffId: holder.id})).status, 403);
+    assert.deepEqual(await read(ok.id), []);
+    const card = "/staff-cards/" + holder.id + "/assigned-agents";
+    assert.equal((await request(root, card, "POST", { agentId: remote.id })).status, 403);
+    assert.deepEqual(await read(remote.id), []);
+    assert.equal((await request(root, card, "POST", { agentId: ok.id })).status, 200);
+    assert.deepEqual(await read(ok.id), [holder.id]);
+    assert.equal((await request(root, card + "/" + ok.id, "DELETE")).status, 204);
+    assert.equal((await request(root, "/agents/bulk-assign", "POST", {ids:[ok.id], assignedStaffId: holder.id})).status, 200);
+    assert.equal((await request(root, "/agents/bulk-assign", "POST", {ids:[ok.id], assignedStaffId: "invalid"})).status, 400);
+    assert.deepEqual(await read(ok.id), [holder.id]);
+  });
+  await t.test("branch-scoped agency review, files, permission revocation and reassignment", async () => {
+    const reviewer = await actor("manager"), root = await actor("super_admin"), holder = await actor("staff");
+    const [template] = await db.insert(contractTemplatesTable).values({ name: randomUUID(), entityType: "individual",
+      language: "en", bodyHtml: "<p>TEST ONLY</p>", isActive: true }).returning();
+    const prefix = randomUUID();
+    const sample = await agency("agent");
+    await db.update(agentsTable).set({ status:"provisional", accessTier:"provisional" }).where(eq(agentsTable.id, sample.id));
+    const [own, other] = await db.insert(agentApplicationsTable).values([local, away].map((b, i) => ({
+      ...person(), referenceCode: prefix + i, accessTokenHash: randomUUID(), entityType:"individual",
+      contractTemplateId: template.id, contractDataHash: randomUUID(), preferredLanguage:"en", consentedAt:new Date(),
+      branchId:b.id, representativeIdFileKey:randomUUID(),
+      ...(i ? {} : { provisionalAgentId: sample.id, provisionalUserId: sample.owner.id }),
+    }))).returning();
+    const base = "/agent-applications/", url = base + own.id, foreignUrl = base + other.id;
+    const list = await request(reviewer,"/agent-applications?search=" + prefix);
+    assert.equal(list.status, 200);
+    assert.equal(list.data.pagination.total, 1);
+    assert.deepEqual(list.data.data.map((r:{id:number}) => r.id), [own.id]);
+    const detail = await request(reviewer, url);
+    assert.equal(detail.status, 200);
+    for (const k of ["accessTokenHash","idempotencyKeyHash","consentIpHash","contractDataHash","documentMetadata"])
+      assert.ok(!(k in detail.data.data));
+    assert.equal(detail.data.data.representativeIdFileKey, true);
+    assert.equal((await request(reviewer, foreignUrl)).status, 404);
+    assert.equal((await request(reviewer, foreignUrl + "/documents/representative-id")).status, 404);
+    assert.equal((await request(reviewer, foreignUrl + "/review","PATCH",{status:"under_review"})).status, 403);
+    assert.equal((await request(reviewer, url + "/assignment","PATCH",{branchId:null,assignedStaffId:null})).status, 422);
+    assert.equal((await request(reviewer, url + "/assignment","PATCH",{branchId:away.id,assignedStaffId:null})).status, 403);
+    assert.equal((await request(reviewer, url + "/assignment","PATCH",{branchId:local.id,assignedStaffId:holder.id})).status, 200);
+    assert.equal((await request(root, url + "/review","PATCH",{status:"under_review",branchId:away.id,assignedStaffId:holder.id})).status, 403);
+    const links = async () => (await db.select().from(agentBranchesTable).where(eq(agentBranchesTable.agentId,sample.id))).map(a => a.branchId);
+    assert.deepEqual(await links(), [local.id]);
+    assert.equal((await request(reviewer,url)).data.data.assignedStaffId, holder.id);
+    await db.update(usersTable).set({permissionOverrides:{"agents.edit":false}}).where(eq(usersTable.id,reviewer.id));
+    assert.equal((await request(reviewer, url + "/assignment","PATCH",{branchId:local.id,assignedStaffId:null})).status, 403);
+    assert.equal((await request(root, url + "/assignment","PATCH",{branchId:away.id,assignedStaffId:null})).status, 200);
+    assert.deepEqual(await links(), [away.id]);
+    assert.equal((await request(reviewer, url)).status, 404);
   });
   await t.test("same-role agency and branch transfers invalidate the prior session",async()=>{
     assert.equal((await request(first.member,path(mine.id))).status,200);
