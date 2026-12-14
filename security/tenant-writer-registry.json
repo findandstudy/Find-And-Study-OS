@@ -336,20 +336,22 @@
     {
       "path": "artifacts/api-server/src/lib/inbox/applicationIntakeActions.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Live-first surface requires route/domain review before corridor migration."
+      "note": "Staff grant or explicit automation plus active turn, agency membership and exact owner under transaction locks. Approved evidence and programme rechecked at creation with atomic finance. Staging covered withdrawal, disabled programme and retries.",
+      "reviewSha256": "d438a328f7bd132803573a6185ed21908d6584421ee8255d15d62270e0c8ebb0"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/applicationIntakeOrchestrator.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Live-first surface requires route/domain review before corridor migration."
+      "note": "Metadata writes require the active matching thread and exact owner and latest inbound version. Staff resync requires previous state. Staging covers pending review and stale turns.",
+      "reviewSha256": "64c6845af67fe264feb8a9332611ef801d39a00dd660d8a6ca85523872dbc812"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/assignmentSync.ts",
@@ -467,10 +469,12 @@
     {
       "path": "artifacts/api-server/src/lib/inbox/leadCapture.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Lock and recheck contact, current owner, active branch, thread and collision candidates on one transaction before enrichment. Staging covers identity change, disabled branch and active student.",
+      "reviewSha256": "11344011b944750ca126d54a40a0d20239feb6890f7dac5a1a156fb4f4f08800"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/messageCampaignWorker.ts",

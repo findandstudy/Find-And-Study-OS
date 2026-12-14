@@ -633,6 +633,47 @@ test("changing the recipient retires the previous URL and cannot transfer saved 
   assert.equal(saved.email, "next@example.test");
 });
 
+test("changing the subject retires a link and cannot transfer existing intake", async () => {
+  const templateId = await createTemplate();
+  const branchId = await createBranch("transfer");
+  const first = await createAgent(await createUser("agent", branchId));
+  const second = await createAgent(await createUser("agent", branchId));
+  await linkAgentBranch(first, branchId);
+  await linkAgentBranch(second, branchId);
+  currentUser = { id: await createUser("super_admin"), role: "super_admin", isActive: true };
+  const item = await createSession({ templateId, mode: "self_fill", signerEmail: "subject@example.test" });
+  const path = "/api/contracts/sessions/" + item.id;
+  const changed = await apiReq("PATCH", path, { subjectType: "agent", subjectId: first });
+  assert.equal(changed.status, 200);
+  assert.equal((changed.data as any).resendRequired, true);
+  assert.equal((await apiReq("GET", "/api/public/sign/" + item.rawToken)).status, 404);
+  const label = await apiReq("PATCH", path, { subjectLabel: "Same agency" });
+  assert.equal(label.status, 200);
+  assert.equal((label.data as any).resendRequired, false);
+  await db.update(signingSessionsTable).set({ intakeData: { fullName: "Synthetic" } })
+    .where(eq(signingSessionsTable.id, item.id));
+  assert.equal((await apiReq("PATCH", path, { subjectId: second })).status, 409);
+  assert.equal((await apiReq("PATCH", path, { subjectType: null, subjectId: null })).status, 409);
+  const [saved] = await db.select().from(signingSessionsTable).where(eq(signingSessionsTable.id, item.id));
+  assert.equal(saved.subjectType, "agent");
+  assert.equal(saved.subjectId, first);
+  assert.equal(saved.subjectLabel, "Same agency");
+});
+
+test("invalid self-fill recipients and malformed subjects never create a session", async () => {
+  const templateId = await createTemplate();
+  currentUser = { id: await createUser("super_admin"), role: "super_admin", isActive: true };
+  for (const input of [
+    { signerEmail: "not-an-email" }, { signerEmail: ["other@example.test"] },
+    { subjectType: "agent", subjectId: true }, { subjectId: 4 }, { subjectType: "other", subjectId: 4 },
+  ]) {
+    assert.equal((await apiReq("POST", "/api/contracts/self-fill-link", { templateId, ...input })).status, 400);
+  }
+  const rows = await db.select({ id: signingSessionsTable.id }).from(signingSessionsTable)
+    .where(eq(signingSessionsTable.templateId, templateId));
+  assert.equal(rows.length, 0);
+});
+
 test("only one concurrent code confirmation can succeed and the confirmed recipient is locked", async () => {
   const templateId = await createTemplate();
   const email = "concurrent@example.test";

@@ -557,42 +557,58 @@ export function __setAiAgentConfigOverrideForTests(patch: Partial<AiAgentConfig>
   __configOverride = patch ? mergeWithDefaults(patch as Record<string, unknown>) : null;
 }
 
-function parseBotConfig(configEncrypted: string | null | undefined): AiAgentConfig | null {
+function parseBotConfig(configEncrypted: string | null | undefined, delivery = false): AiAgentConfig | null {
   if (!configEncrypted) return null;
   try {
     const encrypted = JSON.parse(configEncrypted) as Record<string, any>;
-    return mergeWithDefaults(decryptConfig(encrypted));
+    const decoded = decryptConfig(encrypted);
+    return delivery && decoded?.enabled !== true ? null : mergeWithDefaults(decoded);
   } catch {
     return null;
   }
 }
 
-async function readRawConfig(aiBotId?: number | null, executor: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0] = db, strict = false): Promise<AiAgentConfig> {
+type ConfigTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function disabledDelivery(): AiAgentConfig {
+  return mergeWithDefaults({ enabled: false, externalAutoReplyEnabled: false });
+}
+
+async function readRawConfig(aiBotId?: number | null, executor: typeof db | ConfigTx = db, strict = false, delivery = false): Promise<AiAgentConfig> {
   try {
     if (aiBotId != null) {
-      const [bot] = await executor
-        .select({ configEncrypted: aiBotsTable.configEncrypted })
+      const query = executor
+        .select({ configEncrypted: aiBotsTable.configEncrypted, active: aiBotsTable.isActive })
         .from(aiBotsTable)
         .where(eq(aiBotsTable.id, aiBotId));
-      const scoped = parseBotConfig(bot?.configEncrypted);
+      const [bot] = await (delivery && executor !== db ? query.for("share") : query);
+      if (delivery && !bot?.active) return disabledDelivery();
+      const scoped = parseBotConfig(bot?.configEncrypted, delivery);
       // A named bot is an isolation boundary. Never fall through to the
       // legacy global integration when its configuration is empty or the id
       // no longer exists; doing so would make two bots silently share state.
-      return scoped ?? mergeWithDefaults(null);
+      return scoped ?? (delivery ? disabledDelivery() : mergeWithDefaults(null));
     }
-    const [row] = await executor
-      .select()
-      .from(integrationsTable)
+    const query = executor.select().from(integrationsTable)
       .where(eq(integrationsTable.key, AI_AGENT_INTEGRATION_KEY));
+    const [row] = await (delivery && executor !== db ? query.for("share") : query);
+    if (delivery && (!row?.isEnabled || !row.config)) return disabledDelivery();
     if (row?.config) {
       const decrypted = decryptConfig(row.config as Record<string, any>);
-      return mergeWithDefaults(decrypted);
+      return delivery && decrypted?.enabled !== true ? disabledDelivery() : mergeWithDefaults(decrypted);
     }
   } catch (error) {
     if (strict) throw error;
     // DB unavailable — fall back to safe defaults.
   }
   return mergeWithDefaults(null);
+}
+
+/** Delivery cannot use a disabled bot, even if its saved settings say enabled.
+ * Editors continue to see the saved configuration of an inactive bot. */
+export async function getAiDeliveryConfig(aiBotId?: number | null, tx?: ConfigTx): Promise<AiAgentConfig> {
+  if (__configOverride) return __configOverride;
+  return readRawConfig(aiBotId, tx ?? db, true, true);
 }
 
 /** Load the live AI agent config, merged over safe defaults. */

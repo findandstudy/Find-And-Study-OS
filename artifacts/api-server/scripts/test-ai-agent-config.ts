@@ -29,6 +29,7 @@ import {
   externalContactsTable,
   channelAccountsTable,
   integrationsTable,
+  aiBotsTable,
 } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
 import {
@@ -41,6 +42,7 @@ import {
 import {
   aiAgentConfigSchema,
   getAiAgentConfig,
+  getAiDeliveryConfig,
   writeAiAgentConfig,
   __setAiAgentConfigOverrideForTests,
   aiAgentPatchRequiresSuperAdmin,
@@ -221,6 +223,25 @@ test("writeAiAgentConfig persists a patch; getAiAgentConfig reads it merged", as
 // ---------------------------------------------------------------------------
 // Config-driven escalation
 // ---------------------------------------------------------------------------
+test("dispatch rechecks disabled and unreadable named bots on the writing connection", async () => {
+  __setAiAgentConfigOverrideForTests(null);
+  await db.transaction(async tx => {
+    const [bot] = await tx.insert(aiBotsTable).values({
+      name: "Synthetic", slug: "test-bot-" + RUN_ID, isActive: true,
+    }).returning();
+    const byId = eq(aiBotsTable.id, bot.id);
+    await writeAiAgentConfig({ enabled: true, externalAutoReplyEnabled: true }, bot.id, tx);
+    assert.equal((await getAiDeliveryConfig(bot.id, tx)).externalAutoReplyEnabled, true);
+    await tx.update(aiBotsTable).set({ isActive: false }).where(byId);
+    assert.equal((await getAiDeliveryConfig(bot.id, tx)).enabled, false);
+    assert.equal((await getAiDeliveryConfig(bot.id, tx)).externalAutoReplyEnabled, false);
+    await tx.update(aiBotsTable).set({ isActive: true, configEncrypted: "{invalid" }).where(byId);
+    assert.equal((await getAiDeliveryConfig(bot.id, tx)).enabled, false);
+    await tx.delete(aiBotsTable).where(byId);
+    assert.equal((await getAiDeliveryConfig(bot.id, tx)).enabled, false);
+  });
+});
+
 test("detectEscalation uses the supplied keyword sets", () => {
   const custom = {
     contract: [`zzcustom_${RUN_ID}`],

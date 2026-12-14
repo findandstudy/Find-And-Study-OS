@@ -32,18 +32,48 @@ function parseExpiryDays(value: unknown): number {
 
 function parseSubject(input: Record<string, unknown>) {
   const rawType = typeof input.subjectType === "string" ? input.subjectType.trim().toLowerCase() : "";
-  if (!rawType) return { subjectType: null, subjectId: null, subjectLabel: null };
+  if (!rawType) {
+    if (input.subjectId != null && input.subjectId !== "") throw new Error("INVALID_SUBJECT_ID");
+    return { subjectType: null, subjectId: null, subjectLabel: null };
+  }
   if (!CONTRACT_SUBJECT_TYPES.has(rawType)) throw new Error("INVALID_SUBJECT_TYPE");
   const parsedId = input.subjectId === undefined || input.subjectId === null || input.subjectId === ""
     ? null
     : Number(input.subjectId);
-  if (rawType !== "other" && (!Number.isSafeInteger(parsedId) || Number(parsedId) <= 0 || Number(parsedId) > 2147483647)) {
+  if (rawType === "other" ? parsedId !== null :
+      (!(typeof input.subjectId === "number" || (typeof input.subjectId === "string" && /^[1-9]\d*$/.test(input.subjectId))) ||
+        !Number.isSafeInteger(parsedId) || Number(parsedId) <= 0 || Number(parsedId) > 2147483647)) {
     throw new Error("INVALID_SUBJECT_ID");
   }
   const subjectLabel = typeof input.subjectLabel === "string" && input.subjectLabel.trim()
     ? input.subjectLabel.trim().slice(0, 250)
     : null;
   return { subjectType: rawType, subjectId: parsedId ? Number(parsedId) : null, subjectLabel };
+}
+
+type Invitation = typeof signingSessionsTable.$inferSelect;
+
+// No transaction spans SMTP. Revalidate both the initiating session and this
+// exact invitation immediately before dispatch, and before returning a link.
+async function checkInvitationRelease(req: Request, session: Invitation, tokenHash: string) {
+  const need = session.mode === "self_fill" ? "self_fill_links.manage" : "contracts.manage";
+  const t = signingSessionsTable;
+  await db.transaction(async tx => {
+    const grants = await lockWriteActor(tx, req, [need]);
+    const scope = await contractScope(req.user!, { tx, grants });
+    const [live] = await tx.select({ id: t.id }).from(t).where(and(
+      scope.sessions, eq(t.id, session.id), eq(t.mode, session.mode), eq(t.tokenHash, tokenHash),
+      eq(t.templateId, session.templateId), eq(t.signerEmail, session.signerEmail),
+      sql`${t.subjectType} is not distinct from ${session.subjectType}::text`,
+      sql`${t.subjectId} is not distinct from ${session.subjectId}::integer`,
+      sql`${t.agentId} is not distinct from ${session.agentId}::integer`,
+      sql`${t.signerName} is not distinct from ${session.signerName}::text`,
+      inArray(t.status, ["review_pending", "intake_pending"]), isNull(t.revokedAt), isNull(t.signedAt),
+      sql`${t.expiresAt} > now()`,
+      sql`not exists (select 1 from signed_contracts sc where sc.signing_session_id = ${session.id})`,
+    )).for("share");
+    if (!live) throw new WriteAuthorityChanged();
+  });
 }
 
 async function markEmailSent(sessionId: number, tokenHash: string, reminder = false) {
@@ -390,7 +420,8 @@ router.post("/contracts/admin-send", requireAuth, contractStaff, requirePermissi
     const legacyAgentId = agentId === undefined || agentId === null || agentId === ""
       ? null
       : Number(agentId);
-    if (legacyAgentId !== null && (!Number.isInteger(legacyAgentId) || legacyAgentId <= 0)) {
+    if (legacyAgentId !== null && (!Number.isSafeInteger(legacyAgentId) || legacyAgentId <= 0 || legacyAgentId > 2147483647 ||
+        (typeof agentId !== "number" && typeof agentId !== "string") || (subject.subjectType && subject.subjectType !== "agent"))) {
       res.status(400).json({ error: "Invalid agentId" }); return;
     }
     const subjectAgentId = subject.subjectType === "agent" ? subject.subjectId : null;
@@ -510,8 +541,10 @@ router.post("/contracts/admin-send", requireAuth, contractStaff, requirePermissi
         expiresAt,
         selfFill: false,
       });
+      await checkInvitationRelease(req, session, tokenHash);
       emailSent = await recordContractInvitationAcceptance(() => sendEmail(signerEmail, email), () => markEmailSent(session.id, tokenHash));
     } catch (err) {
+      if (err instanceof WriteAuthorityChanged) throw err;
       console.error("[contracts] failed to send sign request email");
     }
 
@@ -547,6 +580,7 @@ router.post("/contracts/admin-send", requireAuth, contractStaff, requirePermissi
       ipAddress: req.ip,
     });
 
+    await checkInvitationRelease(req, session, tokenHash);
     res.status(201).json({ data: { sessionId: session.id, signUrl, templateId: tpl.id, expiresAt, emailSent } });
   } catch (err) {
     if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
@@ -570,6 +604,10 @@ router.post("/contracts/self-fill-link", requireAuth, contractStaff, requirePerm
       res.status(403).json({ error: "Subject unavailable" }); return;
     }
     const hasEmail = typeof signerEmail === "string" && signerEmail.trim().length > 0;
+    if ((signerEmail != null && typeof signerEmail !== "string") ||
+        (hasEmail && (signerEmail.trim().length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signerEmail.trim())))) {
+      res.status(400).json({ error: "Invalid signerEmail" }); return;
+    }
     let tpl: Awaited<ReturnType<typeof pickTemplate>> | Awaited<ReturnType<typeof loadTemplateById>> | null = null;
     if (templateId !== undefined && templateId !== null && templateId !== "") {
       const tid = typeof templateId === "number" ? templateId : parseInt(String(templateId), 10);
@@ -647,8 +685,10 @@ router.post("/contracts/self-fill-link", requireAuth, contractStaff, requirePerm
           expiresAt,
           selfFill: true,
         });
+        await checkInvitationRelease(req, session, tokenHash);
         emailSent = await recordContractInvitationAcceptance(() => sendEmail(session.signerEmail!, email), () => markEmailSent(session.id, tokenHash));
       } catch (err) {
+        if (err instanceof WriteAuthorityChanged) throw err;
         console.error("[contracts] failed to send self-fill email");
       }
     }
@@ -677,6 +717,7 @@ router.post("/contracts/self-fill-link", requireAuth, contractStaff, requirePerm
       ipAddress: req.ip,
     });
 
+    await checkInvitationRelease(req, session, tokenHash);
     res.status(201).json({ data: { sessionId: session.id, signUrl, templateId: tpl.id, expiresAt, emailSent } });
   } catch (err) {
     if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
@@ -690,7 +731,8 @@ async function gateSessionMutate(req: any, res: any, next: any) {
   if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
   const scope = (await contractScope(req.user)).sessions;
   const t = signingSessionsTable;
-  const [row] = await db.select({ mode: t.mode, status: t.status, tokenHash: t.tokenHash, signerEmail: t.signerEmail })
+  const [row] = await db.select({ mode: t.mode, status: t.status, tokenHash: t.tokenHash, signerEmail: t.signerEmail,
+    signerName: t.signerName, subjectType: t.subjectType, subjectId: t.subjectId, agentId: t.agentId })
     .from(t).where(and(eq(t.id, id), scope));
   if (!row || !["self_fill", "admin_driven"].includes(row.mode)) {
     res.status(403).json({ error: "Session unavailable" }); return;
@@ -699,6 +741,10 @@ async function gateSessionMutate(req: any, res: any, next: any) {
   // signature, revocation, recipient edit or link rotation invalidates this operation.
   res.locals.sessionCondition = and(scope, eq(t.id, id), eq(t.mode, row.mode), eq(t.status, row.status),
     eq(t.signerEmail, row.signerEmail), eq(t.tokenHash, row.tokenHash), isNull(t.signedAt),
+    sql`${t.signerName} is not distinct from ${row.signerName}::text`,
+    sql`${t.subjectType} is not distinct from ${row.subjectType}::text`,
+    sql`${t.subjectId} is not distinct from ${row.subjectId}::integer`,
+    sql`${t.agentId} is not distinct from ${row.agentId}::integer`,
     sql`not exists (select 1 from signed_contracts ledger where ledger.signing_session_id = ${id})`);
   const need = row.mode === "self_fill" ? "self_fill_links.manage" : "contracts.manage";
   res.locals.contractGrant = need;
@@ -718,6 +764,8 @@ router.patch("/contracts/sessions/:id", requireAuth, contractStaff, gateSessionM
     const id = Number(req.params.id);
     const [existing] = await db.select({
       status: signingSessionsTable.status, mode: signingSessionsTable.mode, email: signingSessionsTable.signerEmail,
+      subjectType: signingSessionsTable.subjectType, subjectId: signingSessionsTable.subjectId,
+      subjectLabel: signingSessionsTable.subjectLabel, agentId: signingSessionsTable.agentId,
     }).from(signingSessionsTable).where(eq(signingSessionsTable.id, id));
     if (!existing) { res.status(404).json({ error: "Not found" }); return; }
     if (existing.mode !== "self_fill") { res.status(409).json({ error: "Signer identity is fixed on admin-driven sessions and cannot be edited" }); return; }
@@ -751,9 +799,21 @@ router.patch("/contracts/sessions/:id", requireAuth, contractStaff, gateSessionM
     }
     if (req.body?.subjectType !== undefined || req.body?.subjectId !== undefined || req.body?.subjectLabel !== undefined) {
       try {
-        const subject = parseSubject(req.body as Record<string, unknown>);
+        const subject = parseSubject({
+          subjectType: existing.subjectType, subjectId: existing.subjectId, subjectLabel: existing.subjectLabel,
+          ...req.body,
+        });
         if (!await (await contractScope(req.user!)).accepts(subject)) {
           res.status(403).json({ error: "Subject unavailable" }); return;
+        }
+        if (existing.agentId && (subject.subjectType !== "agent" || subject.subjectId !== existing.agentId)) {
+          res.status(409).json({ error: "Create a new invitation for a different agent." }); return;
+        }
+        if (existing.subjectType !== subject.subjectType || existing.subjectId !== subject.subjectId) {
+          redirect = true;
+          updates.tokenHash = createSigningToken().tokenHash;
+          updates.lastSentAt = null;
+          updates.lastReminderAt = null;
         }
         Object.assign(updates, subject);
       } catch (err: any) {
@@ -765,7 +825,7 @@ router.patch("/contracts/sessions/:id", requireAuth, contractStaff, gateSessionM
     if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No fields to update" }); return; }
     const row = await db.transaction(async tx => {
       const condition = await currentSessionCondition(tx, req, res,
-        updates.subjectType !== undefined ? parseSubject(req.body) : undefined);
+        updates.subjectType !== undefined ? parseSubject(updates as Record<string, unknown>) : undefined);
       const [saved] = await tx.update(signingSessionsTable).set(updates)
         .where(and(condition, redirect ? and(
           isNull(signingSessionsTable.verifiedEmail), isNull(signingSessionsTable.emailVerifiedAt),
@@ -888,8 +948,10 @@ router.post("/contracts/sessions/:id/resend", requireAuth, contractStaff, gateSe
           expiresAt,
           selfFill: session.mode === "self_fill",
         });
+        await checkInvitationRelease(req, session, tokenHash);
         emailSent = await recordContractInvitationAcceptance(() => sendEmail(session.signerEmail!, email), () => markEmailSent(id, tokenHash));
       } catch (err) {
+        if (err instanceof WriteAuthorityChanged) throw err;
         console.error("[contracts] failed to resend email");
       }
     }
@@ -915,6 +977,7 @@ router.post("/contracts/sessions/:id/resend", requireAuth, contractStaff, gateSe
       changes: { resent: true, emailSent },
       ipAddress: req.ip,
     });
+    await checkInvitationRelease(req, session, tokenHash);
     res.json({ data: { signUrl, expiresAt, emailSent } });
   } catch (err) {
     if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
@@ -944,7 +1007,7 @@ router.post("/contracts/sessions/:id/remind", requireAuth, contractStaff, gateSe
       const condition = await currentSessionCondition(tx, req, res);
       const [rotated] = await tx.update(signingSessionsTable).set({
         tokenHash, expiresAt,
-        ...(expired ? { status: session.mode === "self_fill" ? "intake_pending" : "review_pending" } : {}),
+        ...(expired || session.status === "expired" ? { status: session.mode === "self_fill" && !session.intakeData ? "intake_pending" : "review_pending" } : {}),
       }).where(condition).returning({ id: signingSessionsTable.id });
       if (rotated) await writeAuditObjectInTransaction(tx, {
         userId: req.user!.id, action: "contract.invitation_rotated", resource: "signing_session",
@@ -963,6 +1026,7 @@ router.post("/contracts/sessions/:id/remind", requireAuth, contractStaff, gateSe
       expiresAt,
       selfFill: session.mode === "self_fill",
     });
+    await checkInvitationRelease(req, session, tokenHash);
     const emailSent = await recordContractInvitationAcceptance(() => sendEmail(session.signerEmail!, email), () => markEmailSent(id, tokenHash, true));
     await writeAudit({
       userId: (req as any).user?.id ?? null,
@@ -972,6 +1036,7 @@ router.post("/contracts/sessions/:id/remind", requireAuth, contractStaff, gateSe
       changes: { expiresAt: expiresAt.toISOString(), emailSent },
       ipAddress: req.ip,
     });
+    await checkInvitationRelease(req, session, tokenHash);
     res.json({ data: { signUrl, expiresAt, emailSent } });
   } catch (err) {
     if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }

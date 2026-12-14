@@ -4,6 +4,8 @@ import {
   messagesTable,
   externalContactsTable,
   channelAccountsTable,
+  communicationPipelinesTable,
+  communicationPipelineAccountsTable,
   countriesTable,
   universitiesTable,
   canonicalCountry,
@@ -49,6 +51,7 @@ import {
 import {
   getExternalAiDeliveryBlockReason,
   getAiAgentConfig,
+  getAiDeliveryConfig,
   isExternalAutoReplyEmergencyStopped,
   DEFAULT_BOT_MODEL,
   type AiAgentConfig,
@@ -321,7 +324,28 @@ export function classifyNonStudentContact(contact: {
 
 // The model can take seconds. Bind both the prompt and its eventual reply to
 // the same inbound turn and destination, including a late human takeover.
-type ReplyFence = (phase?: "generation" | "handoff") => Promise<boolean>;
+type ReplyTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type ReplyFence = (phase?: "generation" | "handoff", tx?: ReplyTx) => Promise<boolean>;
+
+// Commit the message only while its original recipient, assignment and
+// triggering message still belong to this turn. Provider I/O stays outside.
+async function recordBotMessage(
+  current: ReplyFence,
+  values: typeof messagesTable.$inferInsert,
+  phase: "generation" | "handoff" = "generation",
+) {
+  return db.transaction(async tx => {
+    if (!await current(phase, tx)) return null;
+    const [row] = await tx.insert(messagesTable).values(values).returning();
+    return row;
+  });
+}
+
+function pendingReceipt(row: typeof messagesTable.$inferSelect) {
+  return and(eq(messagesTable.id, row.id), eq(messagesTable.conversationId, row.conversationId),
+    eq(messagesTable.channel, row.channel), eq(messagesTable.direction, row.direction),
+    eq(messagesTable.status, "pending"));
+}
 
 function sameBotThread(conv: typeof conversationsTable.$inferSelect) {
   return and(
@@ -350,14 +374,41 @@ async function createReplyFence(
     key: channelAccountsTable.externalAccountId,
   }).from(channelAccountsTable).where(eq(channelAccountsTable.id, conv.channelAccountId)))[0];
 
-  return async (phase = "generation") => {
+  return async (phase = "generation", tx) => {
     const internal = conv.channel === "internal";
-    const live = await getAiAgentConfig(conv.aiBotId);
+    const client = tx ?? db;
+    if (tx) {
+      const [thread] = await tx.select({ id: conversationsTable.id }).from(conversationsTable)
+        .where(sameBotThread(conv)).for("update");
+      if (!thread) return false;
+      if (contact) await tx.select({ id: externalContactsTable.id }).from(externalContactsTable)
+        .where(eq(externalContactsTable.id, contact.id)).for("share");
+      if (conv.channelAccountId != null) await tx.select({ id: channelAccountsTable.id }).from(channelAccountsTable)
+        .where(eq(channelAccountsTable.id, conv.channelAccountId)).for("share");
+      await tx.select({ id: messagesTable.id }).from(messagesTable)
+        .where(eq(messagesTable.id, trigger.id)).for("share");
+    }
+    if (conv.communicationPipelineId != null) {
+      if (conv.aiBotId == null) return false;
+      const pipeline = client.select({ id: communicationPipelinesTable.id }).from(communicationPipelinesTable)
+        .where(and(eq(communicationPipelinesTable.id, conv.communicationPipelineId),
+          eq(communicationPipelinesTable.aiBotId, conv.aiBotId), eq(communicationPipelinesTable.isActive, true)));
+      if (!(await (tx ? pipeline.for("share") : pipeline)).length) return false;
+      if (conv.channelAccountId != null) {
+        const mapping = client.select({ id: communicationPipelineAccountsTable.pipelineId })
+          .from(communicationPipelineAccountsTable).where(and(
+            eq(communicationPipelineAccountsTable.pipelineId, conv.communicationPipelineId),
+            eq(communicationPipelineAccountsTable.channelAccountId, conv.channelAccountId),
+            eq(communicationPipelineAccountsTable.canReceive, true)));
+        if (!(await (tx ? mapping.for("share") : mapping)).length) return false;
+      }
+    }
+    const live = await getAiDeliveryConfig(conv.aiBotId, tx);
     if (!live.enabled || !isAiAgentWithinWorkingHours(live)
       || (!internal && getExternalAiDeliveryBlockReason(live.externalAutoReplyEnabled))) return false;
     if (!internal && (!contact || contact.id !== conv.externalContactId)) return false;
     if (conv.channelAccountId !== null && !account) return false;
-    const [current] = await db.select({ id: conversationsTable.id }).from(conversationsTable)
+    const [current] = await client.select({ id: conversationsTable.id }).from(conversationsTable)
       .innerJoin(messagesTable, eq(messagesTable.conversationId, conversationsTable.id))
       .leftJoin(externalContactsTable, eq(externalContactsTable.id, conversationsTable.externalContactId))
       .leftJoin(channelAccountsTable, eq(channelAccountsTable.id, conversationsTable.channelAccountId))
@@ -766,8 +817,8 @@ async function handoffConversation(input: {
 
   const handoffText = localizedHandoff(input.config, input.language);
   let sendOk = false;
-  if (handoffText && await input.current("handoff")) {
-    const [pending] = await db.insert(messagesTable).values({
+  if (handoffText) {
+    const pending = await recordBotMessage(input.current, {
       conversationId: input.conv.id,
       senderId: null,
       content: handoffText,
@@ -775,7 +826,8 @@ async function handoffConversation(input: {
       direction: "outbound",
       status: "pending",
       metadata: { botSent: true, botHandoff: true, language: input.language, topic: input.topic },
-    }).returning();
+    }, "handoff");
+    if (!pending) return { acted: true, reason: "handoff" };
     const result: BotSendResult = !await input.current("handoff") ? { ok: false, error: "delivery_revoked" } : await sendBotReply({
       channel: input.conv.channel,
       recipient: input.recipient,
@@ -799,11 +851,10 @@ async function handoffConversation(input: {
         simulated: result.simulated,
         ...(result.ok ? {} : { error: result.error }),
       },
-    }).where(eq(messagesTable.id, pending.id));
+    }).where(pendingReceipt(pending));
   }
 
-  if (!await input.current("handoff")) return { acted: true, reason: "handoff" };
-  await db.insert(messagesTable).values({
+  const note = await recordBotMessage(input.current, {
     conversationId: input.conv.id,
     senderId: null,
     content: `AI devir notu: neden=${input.topic}; dil=${input.language}; açık konu son gelen mesajdır.`,
@@ -818,7 +869,8 @@ async function handoffConversation(input: {
       topic: input.topic,
       language: input.language,
     },
-  });
+  }, "handoff");
+  if (!note || !await input.current("handoff")) return { acted: true, reason: "handoff" };
   if (sendOk && handoffText) {
     await db.update(conversationsTable).set({
       lastMessageAt: new Date(), lastMessagePreview: handoffText.slice(0, 200),
@@ -986,7 +1038,7 @@ export async function maybeAutoReply(opts: {
 
   // Each conversation is pinned to one bot at creation time. Legacy rows with
   // no pin keep using the historical default configuration.
-  const config = await getAiAgentConfig(conv.aiBotId);
+  const config = await getAiDeliveryConfig(conv.aiBotId);
 
   const [contact] = conv.externalContactId
     ? await db
@@ -1253,19 +1305,16 @@ export async function maybeAutoReply(opts: {
     const template = await resolveReengagementTemplate();
     if (!template) return { acted: false, reason: "outside_window" };
 
-    if (!await current()) return { acted: false, reason: "bot_disabled" };
-    const [pendingTemplate] = await db
-      .insert(messagesTable)
-      .values({
-        conversationId,
-        senderId: null,
-        content: template.content,
-        channel: conv.channel,
-        direction: "outbound",
-        status: "pending",
-        metadata: { botSent: true, botTemplate: true, templateName: template.externalTemplateName },
-      })
-      .returning();
+    const pendingTemplate = await recordBotMessage(current, {
+      conversationId,
+      senderId: null,
+      content: template.content,
+      channel: conv.channel,
+      direction: "outbound",
+      status: "pending",
+      metadata: { botSent: true, botTemplate: true, templateName: template.externalTemplateName },
+    });
+    if (!pendingTemplate) return { acted: false, reason: "bot_disabled" };
     const templateResult: BotSendResult = !await current() ? { ok: false, error: "delivery_revoked" } : await sendBotTemplate({
       channel: conv.channel,
       toPhoneE164: toPhone,
@@ -1289,7 +1338,7 @@ export async function maybeAutoReply(opts: {
           ...(templateResult.ok ? {} : { error: templateResult.error }),
         },
       })
-      .where(eq(messagesTable.id, pendingTemplate.id));
+      .where(pendingReceipt(pendingTemplate));
     if (!await current()) return templateResult.ok
       ? { acted: true, reason: "template_sent" } : { acted: false, reason: "send_failed" };
     if (templateResult.ok) {
@@ -1625,27 +1674,23 @@ export async function maybeAutoReply(opts: {
   // Strip any Markdown that WhatsApp renders as literal characters (**, ##, ---, etc.)
   const replyText = sanitizeWhatsAppText(rawReplyText);
 
-  if (!await current()) return { acted: false, reason: "bot_disabled" };
-  // Persist a pending outbound row first so the lifecycle is observable.
-  const [pending] = await db
-    .insert(messagesTable)
-    .values({
-      conversationId,
-      senderId: null,
-      content: replyText,
-      channel: conv.channel,
-      direction: isInternal ? "internal" : "outbound",
-      status: "pending",
-      metadata: {
-        botSent: true,
-        model: config.model,
-        language: scopedReplyLanguage,
-        anthropicUsage: generationUsage,
-        outputValidationRetried: validationRetried,
-        outputValidationRejectedRules: validationRejectedRules,
-      },
-    })
-    .returning();
+  const pending = await recordBotMessage(current, {
+    conversationId,
+    senderId: null,
+    content: replyText,
+    channel: conv.channel,
+    direction: isInternal ? "internal" : "outbound",
+    status: "pending",
+    metadata: {
+      botSent: true,
+      model: config.model,
+      language: scopedReplyLanguage,
+      anthropicUsage: generationUsage,
+      outputValidationRetried: validationRetried,
+      outputValidationRejectedRules: validationRejectedRules,
+    },
+  });
+  if (!pending) return { acted: false, reason: "bot_disabled" };
 
   const sendResult: BotSendResult = !await current() ? { ok: false, error: "delivery_revoked" } : await sendBotReply({
     channel: conv.channel,
@@ -1675,7 +1720,7 @@ export async function maybeAutoReply(opts: {
         ...(sendResult.ok ? {} : { error: sendResult.error }),
       },
     })
-    .where(eq(messagesTable.id, pending.id));
+    .where(pendingReceipt(pending));
 
   if (!await current()) return sendResult.ok
     ? { acted: true, reason: "sent" } : { acted: false, reason: "send_failed" };
