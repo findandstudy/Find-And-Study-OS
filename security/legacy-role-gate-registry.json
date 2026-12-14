@@ -1295,7 +1295,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/tasks.ts",
-      "sha256": "bd35d06023c5a6cf3f474d31459415a8a93a0bc98a74a927d98e1849c5f200fc",
+      "sha256": "5aa4ad239e9164fd8e5dfbce3a2e68b91f5264948a6acf1940d8563c31123ef8",
       "routeRegistrations": 9,
       "requireAuth": 10,
       "requireRole": 9,

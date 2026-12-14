@@ -5,7 +5,7 @@ import { requireAuth, requireRole, requireAgentStaffPermission } from "../lib/au
 import { ADMIN_ROLES, STAFF_ROLES } from "../lib/roles";
 import { taskScope } from "../lib/taskScope";
 import { getEffectivePermissionSet } from "../lib/permissions";
-import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { lockWriteActor, WriteAuthorityChanged, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { dispatchNotification } from "../lib/notificationDispatcher";
 
 const router: IRouter = Router();
@@ -478,4 +478,5 @@ router.delete("/tasks/:id/notes/:noteId", requireAuth, requireRole(...ADMIN_ROLE
   res.json(updated);
 });
 
+router.use(handleWriteAuthorityError);
 export default router;
