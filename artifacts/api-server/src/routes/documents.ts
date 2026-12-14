@@ -163,7 +163,7 @@ async function lockDocumentTargets(tx: DocTx, req: Request, grants: ReadonlySet<
         byId.get(d.applicationId)?.studentId !== d.studentId)) throw new DocumentBindingChanged();
     const user = req.user!;
     for (const app of apps) {
-      if (!app.branchId || students.get(app.studentId)?.branchId !== app.branchId) throw new DocumentBindingChanged();
+      if (!app.branchId || students.get(app.studentId)?.branchId !== app.branchId) throw new WriteAuthorityChanged();
       applicationBranches.push(app.branchId);
       if (isAgentRole(user.role)) applicationAgent = app.agentId;
       if (STAFF_ROLES.includes(user.role) && user.role !== "super_admin" &&

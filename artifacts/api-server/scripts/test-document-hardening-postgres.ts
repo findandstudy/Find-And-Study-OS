@@ -11,7 +11,7 @@ assert.equal(process.env.ALLOW_LIVE_INTEGRATIONS, "false");
 assert.equal(process.env.EMAIL_DELIVERY_DISABLED, "true");
 
 test("real document routes: atomic receipts and bounded complete exports", async t => {
-  const { db, pool, usersTable, studentsTable, documentsTable, applicationsTable, applicationStageDocumentsTable } = await import("@workspace/db");
+  const { db, pool, branchesTable, usersTable, studentsTable, documentsTable, applicationsTable, applicationStageDocumentsTable } = await import("@workspace/db");
   assert.equal((await pool.query("SELECT current_database() n")).rows[0].n, "fasos_apply_local");
   const { default: express } = await import("express");
   const { default: router } = await import("../src/routes/documents");
@@ -22,7 +22,8 @@ test("real document routes: atomic receipts and bounded complete exports", async
   const run = randomUUID(), logs: unknown[] = [];
   const restore = setOperationalLogTestSink(r => logs.push(r));
   const [admin] = await db.insert(usersTable).values({ email: `TEST-${run}@findandstudy.com`, role: "super_admin", isActive: true }).returning();
-  const [student] = await db.insert(studentsTable).values({ firstName: "TEST", lastName: run }).returning();
+  const [branch] = await db.insert(branchesTable).values({ name: "TEST "+run }).returning();
+  const [student] = await db.insert(studentsTable).values({ branchId: branch.id, firstName: "TEST", lastName: run }).returning();
   const session = await fixtureSession(admin);
   const app = express(); app.use(express.json()); app.use((req, _res, next) => { req.user = admin as any; req.cookies = session.cookies; next(); }); app.use("/api", router); app.use(operationalErrorHandler);
   const server = app.listen(0, "127.0.0.1"); await once(server, "listening");
@@ -34,7 +35,7 @@ test("real document routes: atomic receipts and bounded complete exports", async
   const [old] = await db.insert(documentsTable).values({ ...body, status: "pending" }).returning();
   const fn = `test_doc_atomic_${run.replaceAll("-", "")}`;
   try {
-    const [application] = await db.insert(applicationsTable).values({studentId:student.id}).returning();
+    const [application] = await db.insert(applicationsTable).values({branchId:branch.id,studentId:student.id}).returning();
     const [request] = await db.insert(applicationStageDocumentsTable).values({applicationId:application.id,stage:"inquiry",fileName:"TEST CUSTOM",isMissingDocNote:true,isCustom:true,uploadedByRole:"super_admin",uploadedBy:admin.id}).returning();
     await t.test("audit insertion failure rolls back create, retirement and patch", async () => {
       const before = (await pool.query("SELECT row_to_json(d)::text v FROM documents d WHERE student_id=$1 ORDER BY id", [student.id])).rows;
@@ -91,7 +92,7 @@ test("real document routes: atomic receipts and bounded complete exports", async
       assert.equal(documentExportSnapshot().active,0); assert.equal(documentExportSnapshot().reservedBytes,0); assert.equal(documentOperationWorkerSnapshot().active,0);
     });
     await t.test("51 stored files are rejected as a whole before ZIP processing", async () => {
-      const [many] = await db.insert(studentsTable).values({firstName:"TEST",lastName:run}).returning();
+      const [many] = await db.insert(studentsTable).values({branchId:branch.id,firstName:"TEST",lastName:run}).returning();
       await db.insert(documentsTable).values(Array.from({length:51},(_,i)=>({studentId:many.id,name:`TEST-${i}`,type:"other",fileData:"eA=="})));
       const r=await call("GET",`/api/documents/download-zip/${many.id}`); assert.equal(r.status,413); assert.equal((await r.json() as any).code,"DOCUMENT_OPERATION_LIMIT");
       assert.equal(documentExportSnapshot().active,0);

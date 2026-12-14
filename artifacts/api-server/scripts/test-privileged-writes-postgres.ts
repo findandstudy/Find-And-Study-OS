@@ -417,12 +417,15 @@ test("transactional authority on an isolated PostgreSQL database", { timeout: 45
       assert.equal((await db.select().from(usersTable).where(eq(usersTable.email,email))).length,0);
       assert.equal((await db.select().from(agencies).where(eq(agencies.email,email))).length,0);
       assert.equal((await request("/agents",{...body,branchIds:["bad"]})).status,400);
-      const created=await request("/agents",body);
+      assert.equal((await request("/agents",body)).status,422);
+      assert.equal((await request("/agents",{...body,branchIds:[]})).status,422);
+      const [open]=await db.insert(branches).values({name:randomUUID()}).returning();
+      const created=await request("/agents",{...body,branchIds:[open.id]});
       assert.equal(created.status,201);
       const [user]=await db.select().from(usersTable).where(eq(usersTable.email,email));
       assert.equal(user.passwordHash,null);assert.ok(user.passwordResetToken);
       assert.equal(user.id,created.data.userId);
-      assert.equal((await request("/agents",{...body,branchIds:[]})).status,409);
+      assert.equal((await request("/agents",{...body,branchIds:[open.id]})).status,409);
     });
 
     await t.test("only the current agency owner can submit pending contract intake",async()=>{

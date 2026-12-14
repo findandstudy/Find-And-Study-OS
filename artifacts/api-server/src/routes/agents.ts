@@ -1,4 +1,4 @@
-import { activeAgencyBranches, branchRequired, intakeBranch, requireBranchLinks } from "../lib/branchAssignment";
+import { activeAgencyBranches, intakeBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { recordId, recordIds } from "../lib/recordId";
 import { buildPasswordResetEmail, generateSecureToken } from "../lib/email";
@@ -26,7 +26,7 @@ import {
   toAgentInsertValues,
   type AgentCatalog,
 } from "../lib/exportImportExcel";
-import { db, agentsTable, agentIntegrationsTable, usersTable, rolesTable, DEFAULT_ROLE_PERMISSIONS, getAllPermissions, commissionsTable, agentBranchesTable, branchesTable, contractTemplatesTable, signingSessionsTable, settingsTable, emailVerificationCodesTable, conversationsTable, messagesTable, broadcastsTable, messageTemplatesTable, notesTable, applicationStageDocumentsTable, auditLogsTable } from "@workspace/db";
+import { db, agentsTable, agentIntegrationsTable, usersTable, rolesTable, DEFAULT_ROLE_PERMISSIONS, getAllPermissions, commissionsTable, agentBranchesTable, contractTemplatesTable, signingSessionsTable, settingsTable, emailVerificationCodesTable, conversationsTable, messagesTable, broadcastsTable, messageTemplatesTable, notesTable, applicationStageDocumentsTable, auditLogsTable } from "@workspace/db";
 import { loadNewestSignedContractForAgent } from "../lib/signContract";
 import { agentSignedContractSummary } from "../lib/agentSignedContractSummary";
 import { readContractDeliveryStatus } from "../lib/contractDeliveryStatus";
@@ -1923,10 +1923,13 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
   const branches = branchIds === undefined && req.user!.role !== "super_admin" && req.user!.branchId
     ? [req.user!.branchId] : recordIds(branchIds);
   if (!branches?.length) {
+    if (branchIds !== undefined && (!Array.isArray(branchIds) || branchIds.length)) {
+      res.status(400).json({ error: "Invalid branch selection" }); return;
+    }
     res.status(422).json({ error: "Select at least one active branch.", code: "BRANCH_REQUIRED" }); return;
   }
   const assigned = req.body.assignedStaff;
-  if (!branches || (parentAgentId != null && parentAgentId !== "" && !parentId) ||
+  if ((parentAgentId != null && parentAgentId !== "" && !parentId) ||
       (assignedStaffId != null && assignedStaffId !== "" && !recordId(assignedStaffId)) ||
       (assigned != null && (!Array.isArray(assigned) || assigned.length > 200 ||
         assigned.some((item: any) => !recordId(typeof item === "number" ? item : item?.userId))))) {
@@ -2080,6 +2083,7 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
       return created;
     });
   } catch (error) {
+    if ((error as {code?:string})?.code === "BRANCH_REQUIRED") throw new WriteAuthorityChanged();
     if (error instanceof Error && error.message === "AGENT_PROFILE_UPLOAD_GRANT_NOT_FINALIZED") {
       res.status(409).json({ error: "Uploaded file is not finalized or has already been used", code: "UPLOAD_GRANT_NOT_FINALIZED" });
       return;
@@ -2301,6 +2305,7 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
         return saved;
       });
     } catch (error) {
+      if ((error as {code?:string})?.code === "BRANCH_REQUIRED") throw new WriteAuthorityChanged();
       if (error instanceof Error && error.message === "AGENT_PROFILE_UPLOAD_GRANT_NOT_FINALIZED") {
         res.status(409).json({ error: "Uploaded file is not finalized or has already been used", code: "UPLOAD_GRANT_NOT_FINALIZED" });
         return;

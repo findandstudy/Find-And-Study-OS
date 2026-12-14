@@ -50,12 +50,13 @@ test("document mutations authorize source AND target owner and preserve rejected
   const { default: router } = await import("../src/routes/documents");
   const { feedBus } = await import("../src/lib/feedBus");
   const run = randomUUID();
+  const [branch] = await db.insert(schema.branchesTable).values({ name: "TEST "+run }).returning();
   async function user(role: string) {
     const [row] = await db
       .insert(usersTable)
       .values({
         email: `TEST-doc-scope-${randomUUID()}@findandstudy.com`,
-        role,
+        role, branchId: role === "staff" ? branch.id : null,
         firstName: "TEST",
         lastName: "DOC SCOPE",
         isActive: true,
@@ -92,7 +93,7 @@ test("document mutations authorize source AND target owner and preserve rejected
         firstName: "TEST",
         lastName: "DOC SCOPE " + run,
         email: `TEST-doc-student-${randomUUID()}@findandstudy.com`,
-        assignedToId,
+        assignedToId, branchId: branch.id,
       })
       .returning();
     return row;
@@ -103,7 +104,7 @@ test("document mutations authorize source AND target owner and preserve rejected
   async function application(studentId: number) {
     const [row] = await db
       .insert(applicationsTable)
-      .values({ studentId, stage: "inquiry", notes: "TEST ONLY " + run })
+      .values({ branchId: branch.id, studentId, stage: "inquiry", notes: "TEST ONLY " + run })
       .returning();
     return row;
   }

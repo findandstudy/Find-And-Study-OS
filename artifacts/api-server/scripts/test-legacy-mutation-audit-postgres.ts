@@ -19,6 +19,7 @@ test("legacy real HTTP mutations roll back their business and result audit toget
   const [targetUser]=await db.insert(usersTable).values({email:`TEST-password-${run}@findandstudy.com`,role:"student",isActive:true,passwordHash:"TEST-ORIGINAL-HASH"}).returning();
   await pool.query("INSERT INTO sessions(sid,sess,expire,user_id) VALUES($1,$2,now()+interval '1 day',$3)",[run,JSON.stringify({userId:targetUser.id}),targetUser.id]);
   const [branch]=await db.insert(branchesTable).values({name:`TEST ${run}`}).returning();
+  const [emptyBranch]=await db.insert(branchesTable).values({name:`TEST empty ${run}`}).returning();
   // The admission check resolves stored nationality through the country
   // catalog. Seed it here so this test works on an empty database.
   await db.insert(countriesTable).values({name:"Türkiye",code:"TR"}).onConflictDoNothing();
@@ -40,14 +41,14 @@ test("legacy real HTTP mutations roll back their business and result audit toget
   async function snapshot(){const values=[];for(const table of tables)values.push((await pool.query(`SELECT count(*)::int n,md5(COALESCE(string_agg(md5(row_to_json(t)::text),'' ORDER BY id),'')) h FROM ${table} t`)).rows[0]);values.push((await pool.query("SELECT count(*)::int n,md5(COALESCE(string_agg(md5(row_to_json(t)::text),'' ORDER BY sid),'')) h FROM sessions t")).rows[0]);return values;}
   async function call(method:string,path:string,body?:unknown){const r=await fetch(origin+path,{method,headers:{"content-type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,body:await r.text()};}
   const cases:[string,string,string,unknown][]=[
-    ["create_student","POST","/api/students",{firstName:"TEST",lastName:run,email:`TEST-created-${run}@findandstudy.com`,phone:"+12025550124",nationality:"Turkey",passportNumber:`NEW${run.slice(0,8)}`}],
+    ["create_student","POST","/api/students",{branchId:branch.id,firstName:"TEST",lastName:run,email:`TEST-created-${run}@findandstudy.com`,phone:"+12025550124",nationality:"Turkey",passportNumber:`NEW${run.slice(0,8)}`}],
     ["set_password","POST",`/api/students/${student.id}/set-password`,{password:"TEST-Strong-Password-123!"}],
     ["auth.set_password","POST",`/api/users/${targetUser.id}/set-password`,{password:"TEST-Strong-Password-123!"}],
     ["create_role","POST","/api/roles",{name:`new_${run}`,displayName:"TEST"}],
     ["update_role","PATCH",`/api/roles/${role.id}`,{displayName:"TEST CHANGED"}],
     ["delete_role","DELETE",`/api/roles/${role.id}`,undefined],
-    ["platform_config.branch.archive","POST",`/api/branches/${branch.id}/archive`,{}],
-    ["platform_config.branch.unarchive","POST",`/api/branches/${branch.id}/unarchive`,{}],
+    ["platform_config.branch.archive","POST",`/api/branches/${emptyBranch.id}/archive`,{}],
+    ["platform_config.branch.unarchive","POST",`/api/branches/${emptyBranch.id}/unarchive`,{}],
     ["update_student","PATCH",`/api/students/${student.id}`,{notes:"TEST CHANGED"}],
     ["create_application","POST","/api/applications",{studentId:student.id,stage:"inquiry",universityName:"TEST",currency:"USD"}],
     ["create_commission","POST","/api/commissions",{studentId:student.id,studentName:"TEST",universityName:"TEST",currency:"USD",programFee:1000,universityCommissionRate:10}],

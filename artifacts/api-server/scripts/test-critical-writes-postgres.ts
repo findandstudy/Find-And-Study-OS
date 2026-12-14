@@ -10,7 +10,7 @@ test("critical writes and session binding on isolated PostgreSQL", { timeout: 60
   // Verifies the disposable database identity and outbound switches before seeding.
   const owner = await fixtureSession();
   const other = await fixtureSession();
-  const { db, pool, usersTable, sessionsTable, universitiesTable, programsTable, studentsTable,
+  const { db, pool, branchesTable, usersTable, sessionsTable, universitiesTable, programsTable, studentsTable,
     catalogOptionsTable, degreeDocumentRequirementsTable: degrees, programDocumentRequirementsTable: programs,
     contractTemplatesTable: templates } = await import("@workspace/db");
   const auth = await import("../src/lib/replitAuth");
@@ -19,7 +19,8 @@ test("critical writes and session binding on isolated PostgreSQL", { timeout: 60
   const [uni] = await db.insert(universitiesTable).values({ name: run, country: "Turkey" }).returning();
   const [program] = await db.insert(programsTable).values({ name: run, universityId: uni.id, degree: "TEST", currency: "USD" }).returning();
   const [degree] = await db.insert(catalogOptionsTable).values({ category: "degree", value: run }).returning();
-  const [student] = await db.insert(studentsTable).values({ firstName: "Test", lastName: run, email: run + "@example.invalid" }).returning();
+  const [branch] = await db.insert(branchesTable).values({ name: "TEST "+run }).returning();
+  const [student] = await db.insert(studentsTable).values({ branchId: branch.id, firstName: "Test", lastName: run, email: run + "@example.invalid" }).returning();
   const key = run.slice(0, 12);
   for (const suffix of ["a", "b", "inactive"]) {
     await db.insert(catalogOptionsTable).values({ category: "documents", value: key + suffix, isActive: suffix !== "inactive" });
@@ -93,7 +94,7 @@ test("critical writes and session binding on isolated PostgreSQL", { timeout: 60
     });
 
     await t.test("revoked grants beat stale claims with a valid cookie", async () => {
-      const [admin] = await db.insert(usersTable).values({ role: "admin", isActive: true,
+      const [admin] = await db.insert(usersTable).values({ role: "admin", branchId: branch.id, isActive: true,
         email: "admin-" + run + "@example.invalid", permissionOverrides: { "catalog.edit": false, "students.edit": false,
           "contract_templates.manage": false, "settings.edit": false } }).returning();
       const limited = await fixtureSession(admin);

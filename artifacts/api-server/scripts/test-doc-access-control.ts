@@ -33,7 +33,7 @@ import { eq, inArray } from "drizzle-orm";
 import {
   db,
   usersTable,
-  agentsTable,
+  branchesTable, agentBranchesTable, agentsTable,
   studentsTable,
   documentsTable,
   applicationsTable,
@@ -114,7 +114,7 @@ const cleanupDocIds: number[]     = [];
 const cleanupStudentIds: number[] = [];
 const cleanupAgentIds: number[]   = [];
 const cleanupUserIds: number[]    = [];
-
+let branchId: number;
 async function createUser(
   role: string,
   extra?: { agentStaffPermissions?: string[]; managingAgentId?: number },
@@ -143,6 +143,7 @@ async function createAgent(userId: number): Promise<number> {
     .values({ userId, firstName: "DAC", lastName: `Agent_${RUN_ID}` })
     .returning({ id: agentsTable.id });
   cleanupAgentIds.push(row.id);
+  await db.insert(agentBranchesTable).values({agentId: row.id, branchId});
   return row.id;
 }
 
@@ -154,7 +155,7 @@ async function createStudent(agentId: number): Promise<number> {
       firstName: "DAC",
       lastName:  `Stu_${suffix}`,
       email:     `stu_${RUN_ID}_${suffix}@dac-test.local`,
-      agentId,
+      agentId, branchId,
     })
     .returning({ id: studentsTable.id });
   cleanupStudentIds.push(row.id);
@@ -184,7 +185,7 @@ async function createPdfDoc(studentId: number): Promise<number> {
 async function createApp(studentId: number, agentId: number): Promise<number> {
   const [row] = await db
     .insert(applicationsTable)
-    .values({ studentId, agentId })
+    .values({ studentId, agentId, branchId })
     .returning({ id: applicationsTable.id });
   cleanupAppIds.push(row.id);
   return row.id;
@@ -194,6 +195,8 @@ async function createApp(studentId: number, agentId: number): Promise<number> {
 // Tests
 // ---------------------------------------------------------------------------
 test("Document Access Control — Faz S2", async (t) => {
+  const [branch] = await db.insert(branchesTable).values({name: "TEST DAC "+RUN_ID}).returning();
+  branchId = branch.id;
   // ── Agent A: parent agent with one student and two PDF docs ────────────────
   const agentAUserId = await createUser("agent");
   const agentAId     = await createAgent(agentAUserId);
@@ -337,4 +340,5 @@ test("Document Access Control — Faz S2", async (t) => {
       .delete(usersTable)
       .where(inArray(usersTable.id, cleanupUserIds));
   }
+  if (branchId) await db.delete(branchesTable).where(eq(branchesTable.id,branchId));
 });

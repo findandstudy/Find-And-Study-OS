@@ -8,7 +8,7 @@ for (const [key, value] of Object.entries({ ALLOW_LIVE_INTEGRATIONS: "false", EM
   assert.equal(process.env[key], value);
 }
 
-const { db, pool, branchesTable, usersTable, agentsTable, leadsTable, studentsTable, applicationsTable, commissionsTable } = await import("@workspace/db");
+const { db, pool, branchesTable, agentBranchesTable, usersTable, agentsTable, leadsTable, studentsTable, applicationsTable, commissionsTable } = await import("@workspace/db");
 assert.deepEqual((await pool.query("SELECT current_database() AS db, current_user AS role, inet_server_port() AS port")).rows[0], {
   db: "fasos_apply_local", role: "fas_migrator", port: 5433,
 });
@@ -73,7 +73,7 @@ try {
   const [childAgency] = await db.insert(agentsTable).values({
     userId: child.id, parentAgentId: sourceAgency.id, firstName: "Test", lastName: "Child", country: "Turkey", status: "active",
   }).returning({ id: agentsTable.id });
-
+  await db.insert(agentBranchesTable).values([sourceAgency,childAgency].map(a=>({agentId:a.id,branchId:localBranch.id})));
   const lead = { firstName: "Dashboard", lastName: tag, season, branchId: localBranch.id, createdAt: inSeason };
   await db.insert(leadsTable).values([
     { ...lead, assignedToId: staff.id },

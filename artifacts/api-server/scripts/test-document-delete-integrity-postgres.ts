@@ -92,7 +92,7 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
     });
     await t.test("stage uploads, metadata edits, note changes and deletes respect both branch boundaries", async () => {
       const headers = { "x-branch-admin": "1", "content-type": "application/json" };
-      for (const entry of [await stageFile(otherBranch.id), await stageFile(own.id, branchB.id)]) {
+      for (const entry of [await stageFile(otherBranch.id, branchB.id), await stageFile(own.id, branchB.id)]) {
         const note = entry.list.replace("stage-documents", "missing-doc-notes");
         for (const [method, url] of [["GET", entry.list], ["GET", entry.url + "/download"],
           ["POST", entry.list], ["PATCH", entry.url], ["DELETE", entry.url],
@@ -100,7 +100,8 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
           const response = await fetch(url, { headers, method, body: method === "GET" ? undefined : "{}" });
           assert.equal(response.status, 403, method + " " + url);
         }
-        assert.equal((await fetch(entry.url + "/download", { headers: { "x-test-admin": "1" } })).status, 200);
+        const central = await fetch(entry.url + "/download", { headers: { "x-test-admin": "1" } });
+        assert.equal(central.status, entry.application.studentId === otherBranch.id ? 200 : 403);
       }
       const ownEntry = await stageFile();
       const edit = await fetch(ownEntry.url, { method: "PATCH", headers: { ...headers, "x-test-no-download": "1" },
