@@ -10,11 +10,12 @@ assert.equal(process.env.ALLOW_LIVE_INTEGRATIONS, "false");
 assert.equal(process.env.EMAIL_DELIVERY_DISABLED, "true");
 
 test("website translation leases, direct reviewers and atomic publication", async t => {
-  const { pool, db, usersTable, branchesTable, countriesTable, websitePagesTable: pages,
+  const { pool, db, auditLogsTable, settingsTable, usersTable, branchesTable, countriesTable, websitePagesTable: pages,
     websitePageBlocksTable: blocks, websiteTranslationJobsTable: jobs } = await import("@workspace/db");
   assert.deepEqual((await pool.query("SELECT current_database() n, current_user u, inet_server_port() p")).rows[0],
     { n: "fasos_apply_local", u: "fas_migrator", p: 5433 });
-  const { claimWebsiteTranslation, processWebsiteTranslation, enqueueWebsiteTranslations } = await import("../src/lib/websiteTranslationQueue");
+  const { publicationReceipt } = await import("../src/lib/websiteTranslationAuthority");
+  const { claimWebsiteTranslation, processWebsiteTranslation, enqueueWebsiteTranslations, reserveDirectWebsiteBudget } = await import("../src/lib/websiteTranslationQueue");
   const { detailContentSlug, readDetailContentDraft, publishDetailContentDraft } = await import("../src/lib/websiteDetailContent");
   const { parseDetailContent } = await import("../src/lib/websiteDetailContentContract");
   const run = randomUUID();
@@ -39,11 +40,13 @@ test("website translation leases, direct reviewers and atomic publication", asyn
     assert.ok(review.digest);
     return { country, page, digest: review.digest };
   }
-  async function queued() {
+  async function queued(proof: "both" | "approve" | "publish" = "both", publisher = reviewer.id) {
     const info = await draft();
     const [row] = await db.insert(jobs).values({ batchId: randomUUID(), kind: "destination", entityId: info.country.id,
       locale: "tr", status: "publish_queued", createdBy: author.id, reviewedBy: reviewer.id, reviewedAt: new Date(),
       generatedPageId: info.page.id, generatedDigest: info.digest }).returning();
+    if (proof !== "publish") await db.insert(auditLogsTable).values(publicationReceipt(row, "approve", reviewer.id));
+    if (proof !== "approve") await db.insert(auditLogsTable).values(publicationReceipt(row, "publish", publisher));
     const claim = await claimWebsiteTranslation(worker);
     assert.ok(claim);
     assert.equal(claim.id, row.id);
@@ -86,11 +89,28 @@ test("website translation leases, direct reviewers and atomic publication", asyn
         assert.ok(claim && claim.phase === "translate" && claim.entityId === country.id);
         await db.transaction(tx => lockTranslationLease(tx, claim));
         await db.update(jobs).set({ batchId: randomUUID() }).where(eq(jobs.id, claim.id));
-        await assert.rejects(db.transaction(tx => lockTranslationLease(tx, claim)), /MANUAL_REQUEST_REQUIRED/);
+        await assert.rejects(db.transaction(tx => lockTranslationLease(tx, claim)), /TRANSLATION_LEASE_LOST/);
+        const [changed] = await db.select().from(jobs).where(eq(jobs.id, claim.id));
+        await assert.rejects(db.transaction(tx => lockTranslationLease(tx, { ...claim, batchId: changed.batchId })), /MANUAL_REQUEST_REQUIRED/);
       } finally {
         await db.update(jobs).set({ status: "cancelled", workerId: null, leasedAt: null, leaseExpiresAt: null }).where(eq(jobs.entityId, country.id));
         await own.close();
       }
+    });
+    for (const one of ["approve", "publish"] as const) {
+      await t.test("a " + one + " receipt alone cannot publish", async () => {
+        const { page, claim } = await queued(one);
+        await processWebsiteTranslation(claim,worker);
+        assert.deepEqual(await outcome(page.id,claim.id),held);
+      });
+    }
+    await t.test("a removed publisher cannot use a still-active reviewer's approval", async () => {
+      const { page, claim } = await queued("both", author.id);
+      await db.update(usersTable).set({ isActive:false }).where(eq(usersTable.id, author.id));
+      try {
+        await processWebsiteTranslation(claim, worker);
+        assert.deepEqual(await outcome(page.id, claim.id), held);
+      } finally { await db.update(usersTable).set({ isActive:true }).where(eq(usersTable.id, author.id)); }
     });
     for (const change of ["suspended", "demoted", "archived branch", "changed content", "wrong entity", "review removed"]) {
       await t.test(change + " cannot publish", async () => {
@@ -154,6 +174,23 @@ test("website translation leases, direct reviewers and atomic publication", asyn
         const approved = await publishDetailContentDraft(page.id,digest,reviewer.id,{request:request(reviewer,other)});
         assert.equal(approved.locale,"tr");
       } finally { await own.close(); await other.close(); }
+    });
+    await t.test("concurrent requests cannot reserve the same remaining allowance", async () => {
+      const { readWebsiteAiSettings } = await import("../src/lib/websiteAiContentPolicy");
+      const [row] = await db.select({ flags: settingsTable.featureFlags }).from(settingsTable).limit(1);
+      const policy = readWebsiteAiSettings(row?.flags);
+      const own = await fixtureSession(author);
+      const req = { user: author, cookies: own.cookies, headers: {} } as any;
+      const cost = { requests: 1, estimatedTokens: Math.floor(policy.dailyEstimatedTokenLimit * 0.6) };
+      try {
+        await assert.rejects(reserveDirectWebsiteBudget(req, { ...policy, enabled:false }, "translate", cost));
+        const results = await Promise.allSettled([reserveDirectWebsiteBudget(req, policy, "translate", cost),
+          reserveDirectWebsiteBudget(req, policy, "reapply", cost)]);
+        assert.equal(results.filter(x => x.status === "fulfilled").length, 1);
+        const rejected = results.find(x => x.status === "rejected");
+        assert.ok(rejected?.status === "rejected" && rejected.reason.message === "BUDGET_EXCEEDED");
+      } finally { await own.close(); }
+      await assert.rejects(reserveDirectWebsiteBudget(req, policy, "translate", { requests: 1, estimatedTokens: 1 }));
     });
   } finally { await pool.end(); }
 });

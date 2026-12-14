@@ -1,3 +1,6 @@
+import { reserveDirectWebsiteBudget } from "../lib/websiteTranslationQueue";
+import { WriteAuthorityChanged } from "../lib/writeAuthority";
+import { lockWebsiteAdmin } from "../lib/websiteTranslationAuthority";
 import express, { Router, json, type Request, type Response, type RequestHandler } from "express";
 import { publicFormLimiter } from "../lib/limiters";
 import { allowStagingEditorialSelfReview } from "../lib/websiteEditorialReview";
@@ -285,17 +288,18 @@ router.post("/website/catalog-pages/reapply", ...adminOnly, async (req, res) => 
       res.status(409).json({ error: "AI_PROVIDER_UNAVAILABLE", message: aiIntegrationMessage(aiStatus.reason), settingsPath: "/admin/settings?tab=integrations#ai-provider-integrations" });
       return;
     }
+    await reserveDirectWebsiteBudget(req, policy, "reapply", { requests: reservedRequests, estimatedTokens: reservedTokens });
     const ai = aiConfig ? new (await import("../lib/aiService")).AiContentService(aiConfig) : null;
     const layoutKind = (kind === "country" ? "destination" : kind) as "destination" | "city" | "university" | "program";
     const results = [];
     for (const sourceId of sourceIds) for (const locale of locales) {
+      await db.transaction(tx => lockWebsiteAdmin(tx, req.user!.id, req));
       results.push(await regenerateDetailContentDraft({ authority: { request: req }, kind: layoutKind, entityId: sourceId, locale, actorId: req.user!.id, ai, mode }));
     }
     invalidatePublishedDetailLayout(layoutKind);
     const evicted = invalidatePublicCatalogRenderCache({ detailTemplate: layoutKind });
     const summary = results.reduce((acc, item) => { acc[item.status] += 1; return acc; }, { created: 0, completed: 0, preserved: 0, failed: 0 });
     res.setHeader("Cache-Control", "private, no-store");
-    const estimatedTokens = reservedTokens;
     const generatedImages = results.reduce((sum, item) => sum + (item.generatedImages ?? 0), 0);
     const imageFailures = results.reduce((sum, item) => sum + (item.imageFailures ?? 0), 0);
     const qualityReports = results.flatMap(item => item.quality ? [item.quality] : []);
@@ -306,10 +310,11 @@ router.post("/website/catalog-pages/reapply", ...adminOnly, async (req, res) => 
       averageScore: qualityReports.length ? Math.round(qualityReports.reduce((sum, item) => sum + item.score, 0) / qualityReports.length) : null,
       averageSourceCoverage: qualityReports.length ? Math.round(qualityReports.reduce((sum, item) => sum + item.sourceCoverage, 0) / qualityReports.length) : null,
     };
-    await db.insert(auditLogsTable).values({ userId: req.user!.id, action: "website_ai_content_execute", resource: "website_page", changes: JSON.stringify({ operation: "reapply", mode, kind, locales, requests: results.length + generatedImages + imageFailures, reservedProviderRequests: reservedRequests, estimatedTokens, generatedImages, imageFailures, succeeded: summary.created + summary.completed + summary.preserved, failed: summary.failed, quality: qualitySummary, provider: aiConfig?.provider || "none", publication: "draft_only" }) });
+    await db.insert(auditLogsTable).values({ userId: req.user!.id, action: "website_ai_content_execute", resource: "website_page", changes: JSON.stringify({ operation: "reapply", mode, kind, locales, requests: 0, estimatedTokens: 0, actualRequests: results.length + generatedImages + imageFailures, reservedProviderRequests: reservedRequests, generatedImages, imageFailures, succeeded: summary.created + summary.completed + summary.preserved, failed: summary.failed, quality: qualitySummary, provider: aiConfig?.provider || "none", publication: "draft_only" }) });
     res.json({ kind, locales, sourceIds, requested: results.length, summary, results, evicted, publication: "draft_review_required", completedAt: new Date().toISOString() });
   } catch (error) {
-    console.error("[website-reapply] Page regeneration failed", error);
+    if (error instanceof WriteAuthorityChanged) return void res.status(403).json({ error: "Permission denied" });
+    if (error instanceof Error && error.message === "BUDGET_EXCEEDED") return void res.status(429).json({ error: "Daily AI content budget has been reached" });
     res.status(503).json({ error: "Page regeneration is temporarily unavailable" });
   }
 });
@@ -2083,12 +2088,15 @@ router.post("/website/ai/translate", ...adminOnly, async (req: Request, res: Res
     if (usage.requests >= policy.dailyRequestLimit || usage.estimatedTokens + estimatedTokens > policy.dailyEstimatedTokenLimit) return void res.status(429).json({ error: "Daily AI content budget has been reached" });
     const { AiContentService } = await import("../lib/aiService");
     const aiService = new AiContentService(aiConfig);
+    await reserveDirectWebsiteBudget(req, policy, "translate", { requests: 1, estimatedTokens });
     const translations = await aiService.translateTextMap({ sourceLocale, targetLocale, texts, mode, editorialGuidance });
-    await db.insert(auditLogsTable).values({ userId: req.user!.id, action: "website_ai_content_execute", resource: "website_page", changes: JSON.stringify({ operation: "translate", sourceLocale, targetLocale, requests: 1, estimatedTokens, succeeded: 1, failed: 0, provider: aiService.getProvider(), publication: "draft_only" }) });
+    await db.transaction(tx => lockWebsiteAdmin(tx, req.user!.id, req));
+    await db.insert(auditLogsTable).values({ userId: req.user!.id, action: "website_ai_content_execute", resource: "website_page", changes: JSON.stringify({ operation: "translate", sourceLocale, targetLocale, requests: 0, estimatedTokens: 0, succeeded: 1, failed: 0, provider: aiService.getProvider(), publication: "draft_only" }) });
     res.json({ translations, provider: aiService.getProvider(), sourceLocale, targetLocale });
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Translation draft could not be generated";
-    res.status(502).json({ error: msg });
+    if (e instanceof WriteAuthorityChanged) return void res.status(403).json({ error: "Permission denied" });
+    if (e instanceof Error && e.message === "BUDGET_EXCEEDED") return void res.status(429).json({ error: "Daily AI content budget has been reached" });
+    res.status(502).json({ error: "Translation draft could not be generated" });
   }
 });
 

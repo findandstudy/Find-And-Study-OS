@@ -8,7 +8,7 @@ import { auditLogsTable, db, integrationsTable, pool, settingsTable, websiteTran
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { decryptConfig, isEncrypted } from "./encryption";
 import { AiContentService } from "./aiService";
-import { readWebsiteAiSettings } from "./websiteAiContentPolicy";
+import { readWebsiteAiSettings, type WebsiteAiContentSettings } from "./websiteAiContentPolicy";
 import { regenerateDetailContentDraft } from "./websiteDetailRegeneration";
 import { publishDetailContentDraft, readDetailContentDraft } from "./websiteDetailContent";
 import { invalidatePublicCatalogRenderCache } from "./publicCatalogRenderReadModel";
@@ -52,6 +52,70 @@ export async function readWebsiteTranslationProviderStatus(): Promise<{
   };
 }
 
+type Budget = { requests: number; estimatedTokens: number };
+type BudgetTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function sumBudget(entries: Array<{ changes: string | null }>): Budget {
+  let requests = 0, estimatedTokens = 0;
+  for (const entry of entries) {
+    let value;
+    try { value = JSON.parse(entry.changes ?? "{}"); } catch { throw new Error("BUDGET_EXCEEDED"); }
+    const count = value?.requests ?? 1, tokens = value?.estimatedTokens ?? 0;
+    if (!Number.isSafeInteger(count) || count < 0 || !Number.isSafeInteger(tokens) || tokens < 0)
+      throw new Error("BUDGET_EXCEEDED");
+    requests += count;
+    estimatedTokens += tokens;
+  }
+  return { requests, estimatedTokens };
+}
+
+// Reserve before dispatch, including fallback and retries. A crash or an
+// ambiguous provider timeout must not return the same allowance to the pool.
+// Direct requests and worker attempts share the same UTC day and lock.
+async function reserveBudget(tx: BudgetTx, policy: WebsiteAiContentSettings, cost: Budget,
+  actorId: number, operation: string, claim?: Claimed) {
+  if (!Number.isSafeInteger(cost.requests) || cost.requests < 1 ||
+      !Number.isSafeInteger(cost.estimatedTokens) || cost.estimatedTokens < 0)
+    throw new Error("BUDGET_EXCEEDED");
+  const [flags] = await tx.select({ value: settingsTable.featureFlags }).from(settingsTable).limit(1).for("share");
+  if (!policy.enabled || JSON.stringify(readWebsiteAiSettings(flags?.value)) !== JSON.stringify(policy))
+    throw new WriteAuthorityChanged();
+  const now = new Date();
+  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const entries = await tx.select({ changes: auditLogsTable.changes }).from(auditLogsTable)
+    .where(and(eq(auditLogsTable.action, "website_ai_content_execute"), gte(auditLogsTable.createdAt, since)));
+  const receipt = {
+    operation, reserved: true, requests: cost.requests, estimatedTokens: cost.estimatedTokens,
+    ...(claim ? { generation: claim.generation, attempt: claim.attempts } : {}),
+  };
+  if (claim) {
+    const [existing] = await tx.select({ id: auditLogsTable.id }).from(auditLogsTable).where(and(
+      eq(auditLogsTable.action, "website_ai_content_execute"),
+      eq(auditLogsTable.resource, "website_translation_job"), eq(auditLogsTable.resourceId, claim.id),
+      eq(auditLogsTable.changes, JSON.stringify(receipt)),
+    )).limit(1);
+    if (existing) throw new Error("RESERVATION_EXISTS");
+  }
+  const used = sumBudget(entries);
+  if (used.requests + cost.requests > policy.dailyRequestLimit ||
+      used.estimatedTokens + cost.estimatedTokens > policy.dailyEstimatedTokenLimit)
+    throw new Error("BUDGET_EXCEEDED");
+  await tx.insert(auditLogsTable).values({ userId: actorId, action: "website_ai_content_execute",
+    resource: claim ? "website_translation_job" : "website_page", resourceId: claim?.id,
+    changes: JSON.stringify(receipt), createdAt: now });
+}
+
+export async function reserveDirectWebsiteBudget(request: Request, policy: WebsiteAiContentSettings,
+  operation: "reapply" | "translate", cost: Budget) {
+  const actorId = request.user?.id;
+  if (!actorId) throw new WriteAuthorityChanged();
+  await db.transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('website-translation-enqueue-budget'))`);
+    await lockWebsiteAdmin(tx, actorId, request);
+    await reserveBudget(tx, policy, cost, actorId, operation);
+  });
+}
+
 export async function enqueueWebsiteTranslations(input: { request: Request; kind: QueueKind; entityIds: number[]; locales: string[]; actorId: number }) {
   if (!input.request || input.request.user?.id !== input.actorId) throw new WriteAuthorityChanged();
   return db.transaction(async tx => {
@@ -73,8 +137,7 @@ export async function enqueueWebsiteTranslations(input: { request: Request; kind
            and manual.action='website_translation_manual_request')`,
       )),
     ]);
-    let requests = 0, estimatedTokens = 0;
-    for (const entry of recent) try { const value = JSON.parse(entry.changes || "{}"); requests += Number(value.requests ?? 1); estimatedTokens += Number(value.estimatedTokens ?? 0); } catch { requests += 1; }
+    const { requests, estimatedTokens } = sumBudget(recent);
     const requested = input.entityIds.length * input.locales.length;
     const callsPerJob = settings.fallbackModel ? 2 : 1;
     const reserved = Number(pending?.count || 0) * callsPerJob;
@@ -111,9 +174,9 @@ export async function claimWebsiteTranslation(workerId: string): Promise<Claimed
     UPDATE website_translation_jobs job SET status='failed',error_code='WORKER_LEASE_EXPIRED',leased_at=NULL,lease_expires_at=NULL,worker_id=NULL,updated_at=now()
     FROM expired WHERE job.id=expired.id RETURNING job.id
   ) UPDATE website_translation_jobs job SET status=CASE WHEN candidate.original_status IN ('publish_queued','publishing') THEN 'publishing' ELSE 'processing' END, attempts=CASE WHEN candidate.original_status IN ('publish_queued','publishing') THEN job.attempts ELSE job.attempts+1 END, leased_at=now(), lease_expires_at=now()+interval '3 minutes', worker_id=$1, error_code=NULL, updated_at=now()
-    FROM candidate WHERE job.id=candidate.id RETURNING extract(epoch from job.leased_at)::text AS generation, job.id, job.kind, job.entity_id, job.locale, job.attempts, job.created_by, job.provider, job.model, CASE WHEN candidate.original_status IN ('publish_queued','publishing') THEN 'publish' ELSE 'translate' END AS phase, job.reviewed_by, job.generated_page_id, job.generated_digest`, [workerId]);
+    FROM candidate WHERE job.id=candidate.id RETURNING extract(epoch from job.leased_at)::text AS generation, job.id, job.batch_id, job.kind, job.entity_id, job.locale, job.attempts, job.created_by, job.provider, job.model, CASE WHEN candidate.original_status IN ('publish_queued','publishing') THEN 'publish' ELSE 'translate' END AS phase, job.reviewed_by, job.generated_page_id, job.generated_digest`, [workerId]);
   const row = result.rows[0];
-  return row ? { workerId, generation: row.generation, id: row.id, kind: row.kind, entityId: row.entity_id, locale: row.locale, attempts: row.attempts, createdBy: row.created_by, provider: row.provider, model: row.model, phase: row.phase, reviewedBy: row.reviewed_by, generatedPageId: row.generated_page_id, generatedDigest: row.generated_digest } : null;
+  return row ? { workerId, generation: row.generation, batchId: row.batch_id, id: row.id, kind: row.kind, entityId: row.entity_id, locale: row.locale, attempts: row.attempts, createdBy: row.created_by, provider: row.provider, model: row.model, phase: row.phase, reviewedBy: row.reviewed_by, generatedPageId: row.generated_page_id, generatedDigest: row.generated_digest } : null;
 }
 
 async function markFailure(job: Claimed, workerId: string, code: string, retryable: boolean, maxAttempts: number, providerCalls: number) {
@@ -126,16 +189,21 @@ async function markFailure(job: Claimed, workerId: string, code: string, retryab
       ...(status === "retrying" ? { nextAttemptAt: sql`now() + make_interval(secs=>${delay})` } : {}),
     }).where(currentTranslationLease(job)).returning({ id: websiteTranslationJobsTable.id });
     if (updated) await writeAuditInTransaction(tx, job.createdBy, "website_ai_content_execute", "website_translation_job", job.id, {
-      operation: "queued_translation", kind: job.kind, locales: [job.locale], requests: providerCalls,
-      estimatedTokens: providerCalls * 4_000, succeeded: 0, failed: 1, provider: job.provider, model: job.model,
+      operation: "queued_translation", kind: job.kind, locales: [job.locale], requests: 0, providerCalls,
+      estimatedTokens: 0, succeeded: 0, failed: 1, provider: job.provider, model: job.model,
       errorCode: code, retrying: status === "retrying", publication: "draft_only",
     });
   });
 }
 
-async function bindProvider(job: Claimed, provider: string | null, model: string | null) {
+async function bindProvider(job: Claimed, resolved: Awaited<ReturnType<typeof settingsAndProvider>>, fallback: boolean) {
+  const { provider, model, settings } = resolved;
   await db.transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('website-translation-enqueue-budget'))`);
     await lockTranslationLease(tx, job);
+    if (!provider || !model || job.attempts > settings.maxAttempts) throw new WriteAuthorityChanged();
+    await reserveBudget(tx, settings, { requests: 1, estimatedTokens: 4_000 }, job.createdBy,
+      fallback ? "queued_fallback" : "queued_primary", job);
     const [saved] = await tx.update(websiteTranslationJobsTable).set({ provider, model, updatedAt: new Date() })
       .where(currentTranslationLease(job)).returning({ id: websiteTranslationJobsTable.id });
     if (!saved) throw new Error("TRANSLATION_LEASE_LOST");
@@ -173,7 +241,7 @@ export async function processWebsiteTranslation(job: Claimed, workerId: string) 
   if (!resolved.settings.enabled || !resolved.service) { await markFailure(job, workerId, "PROVIDER_UNAVAILABLE", true, resolved.settings.maxAttempts, 0); return; }
   let providerCalls = 0;
   try {
-    await bindProvider(job, resolved.provider, resolved.model);
+    await bindProvider(job, resolved, false);
     providerCalls += 1;
     let result = await regenerateDetailContentDraft({ authority: { lease: job }, kind: job.kind, entityId: job.entityId, locale: job.locale, actorId: job.createdBy, ai: resolved.service, mode: "regenerate" });
     if (result.status === "preserved" || result.error === "SOURCE_NOT_FOUND") providerCalls = 0;
@@ -181,7 +249,7 @@ export async function processWebsiteTranslation(job: Claimed, workerId: string) 
     if (fallbackEligible && resolved.settings.fallbackModel && resolved.model !== resolved.settings.fallbackModel) {
       resolved = await settingsAndProvider(job, true);
       if (!resolved.service) throw new Error(result.error || "GENERATION_FAILED");
-      await bindProvider(job, resolved.provider, resolved.model);
+      await bindProvider(job, resolved, true);
       providerCalls += 1;
       result = await regenerateDetailContentDraft({ authority: { lease: job }, kind: job.kind, entityId: job.entityId, locale: job.locale, actorId: job.createdBy, ai: resolved.service, mode: "regenerate" });
     }
@@ -196,19 +264,21 @@ export async function processWebsiteTranslation(job: Claimed, workerId: string) 
       }).where(currentTranslationLease(job)).returning({ id: websiteTranslationJobsTable.id });
       if (!updated) throw new Error("TRANSLATION_LEASE_LOST");
       await writeAuditInTransaction(tx, job.createdBy, "website_ai_content_execute", "website_translation_job", job.id, {
-        operation: "queued_translation", kind: job.kind, locales: [job.locale], requests: providerCalls,
-        estimatedTokens: providerCalls * 4_000, succeeded: 1, failed: 0, provider: resolved.provider,
+        operation: "queued_translation", kind: job.kind, locales: [job.locale], requests: 0, providerCalls,
+        estimatedTokens: 0, succeeded: 1, failed: 0, provider: resolved.provider,
         model: resolved.model, publication: "draft_only",
       });
     });
   } catch (error) {
+    // A duplicate delivery has no right to finish or fail another running attempt.
+    if (error instanceof Error && error.message === "RESERVATION_EXISTS") return;
     const message = error instanceof WriteAuthorityChanged ? "POLICY_DENIED" :
-      error instanceof Error && /^(?:SOURCE_NOT_FOUND|ENGLISH_SOURCE_NOT_PUBLISHED|INVALID_CONTENT|INVALID_GENERATED_CONTENT|POLICY_DENIED|QUALITY_BLOCKED|CONFLICT|DRAFT_MISSING|UNAVAILABLE|TRANSLATION_LEASE_LOST)$/.test(error.message)
+      error instanceof Error && /^(?:SOURCE_NOT_FOUND|ENGLISH_SOURCE_NOT_PUBLISHED|INVALID_CONTENT|INVALID_GENERATED_CONTENT|BUDGET_EXCEEDED|POLICY_DENIED|QUALITY_BLOCKED|CONFLICT|DRAFT_MISSING|UNAVAILABLE|TRANSLATION_LEASE_LOST)$/.test(error.message)
         ? error.message : "GENERATION_FAILED";
     // A quality gate decision is deterministic for the generated draft and is
     // not a transient provider failure. Retrying it automatically burns model
     // budget and can repeat the same rejected output without human action.
-    const retryable = !["SOURCE_NOT_FOUND", "ENGLISH_SOURCE_NOT_PUBLISHED", "INVALID_CONTENT", "INVALID_GENERATED_CONTENT", "POLICY_DENIED", "QUALITY_BLOCKED", "TRANSLATION_LEASE_LOST", "CONFLICT"].includes(message);
+    const retryable = !["BUDGET_EXCEEDED", "SOURCE_NOT_FOUND", "ENGLISH_SOURCE_NOT_PUBLISHED", "INVALID_CONTENT", "INVALID_GENERATED_CONTENT", "POLICY_DENIED", "QUALITY_BLOCKED", "TRANSLATION_LEASE_LOST", "CONFLICT"].includes(message);
     await markFailure(job, workerId, message.slice(0, 120), retryable, resolved.settings.maxAttempts, providerCalls);
   }
 }

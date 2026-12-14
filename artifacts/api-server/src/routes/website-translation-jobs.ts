@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { draftRequestReceipt, lockWebsiteAdmin } from "../lib/websiteTranslationAuthority";
+import { draftRequestReceipt, lockWebsiteAdmin, publicationReceipt } from "../lib/websiteTranslationAuthority";
 import { WriteAuthorityChanged } from "../lib/writeAuthority";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import {
@@ -141,6 +141,7 @@ router.post("/", async (req, res) => {
 });
 
 router.get("/", async (req, res) => {
+  if (!(await direct(req, res))) return;
   const status = typeof req.query.status === "string" ? req.query.status : "";
   const batchId = typeof req.query.batchId === "string" ? req.query.batchId : "";
   const page = Math.max(1, Math.min(100_000, Number(req.query.page) || 1));
@@ -155,6 +156,12 @@ router.get("/", async (req, res) => {
     ...row,
     errorCode: !row.errorCode || /^[A-Z][A-Z0-9_]{1,63}$/.test(row.errorCode) ? row.errorCode : "UNAVAILABLE",
   }));
+  try {
+    await db.transaction(tx => lockWebsiteAdmin(tx, req.user!.id, req));
+  } catch (err) {
+    if (err instanceof WriteAuthorityChanged) return void res.status(403).json({ error: "Permission denied" });
+    throw err;
+  }
   res.json({ items, summary: Object.fromEntries(totals.map(item => [item.status, Number(item.count)])), pagination: { page, pageSize, hasMore: items.length === pageSize } });
 });
 
@@ -178,14 +185,14 @@ router.post("/bulk-action", async (req, res) => {
               eq(websiteTranslationJobsTable.id, job.id),
               eq(websiteTranslationJobsTable.status, job.status),
               sql`${websiteTranslationJobsTable.updatedAt}::text = ${job.writeVersion}`,
-            )).returning({ id: websiteTranslationJobsTable.id, status: websiteTranslationJobsTable.status });
+            )).returning();
             if (!saved) throw new Error("JOB_CHANGED");
-            if (action === "retry") await tx.insert(auditLogsTable).values(draftRequestReceipt({
-              ...job, createdBy: req.user!.id,
-            }));
+            if (action === "retry") await tx.insert(auditLogsTable).values(draftRequestReceipt(saved));
+            if (action === "approve" || action === "publish")
+              await tx.insert(auditLogsTable).values(publicationReceipt(saved, action, req.user!.id));
             await writeAuditInTransaction(tx, req.user!.id, `website_translation_bulk_${action}`, "website_translation_job",
               job.id, { from: job.status, to: saved.status, previousActor: job.createdBy, digest: values.generatedDigest ?? job.generatedDigest }, req.ip);
-            return saved;
+            return { id: saved.id, status: saved.status };
           });
           results.push(updated);
         };

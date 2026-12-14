@@ -9,6 +9,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export type TranslationLease = {
   id: number;
+  batchId: string;
   workerId: string;
   generation: string;
   phase: "translate" | "publish";
@@ -52,7 +53,7 @@ export async function lockWebsiteAdmin(tx: Tx, id: number, request?: Request) {
 // A retry can use the same worker ID. Use the full PostgreSQL lease timestamp
 // (microseconds, no JS Date truncation) together with the attempt number.
 export function currentTranslationLease(lease: TranslationLease) {
-  return and(eq(jobs.id, lease.id), eq(jobs.workerId, lease.workerId),
+  return and(eq(jobs.id, lease.id), eq(jobs.batchId, lease.batchId), eq(jobs.workerId, lease.workerId),
     eq(jobs.status, lease.phase === "publish" ? "publishing" : "processing"),
     eq(jobs.attempts, lease.attempts), eq(jobs.kind, lease.kind), eq(jobs.entityId, lease.entityId),
     eq(jobs.locale, lease.locale), eq(jobs.createdBy, lease.createdBy),
@@ -75,13 +76,41 @@ export function draftRequestReceipt(job: DraftRequest) {
   };
 }
 
+// Review and permission to publish are separate human actions. A receipt for
+// another revision or a previous review of the same page cannot be reused.
+export function publicationReceipt(job: typeof jobs.$inferSelect, action: "approve" | "publish", userId: number) {
+  if (!job.reviewedAt || !job.reviewedBy || !job.generatedPageId || !job.generatedDigest ||
+      (action === "approve" && job.reviewedBy !== userId)) throw new Error("APPROVAL_MISSING");
+  return {
+    action: "website_translation_authorized_" + action, resource: "website_translation_job",
+    resourceId: job.id, userId,
+    changes: JSON.stringify({
+      batch: job.batchId, kind: job.kind, entity: job.entityId, locale: job.locale,
+      author: job.createdBy, reviewer: job.reviewedBy, reviewedAt: job.reviewedAt.toISOString(),
+      page: job.generatedPageId, digest: job.generatedDigest,
+    }),
+  };
+}
+
+async function publicationActor(tx: Tx, job: typeof jobs.$inferSelect, action: "approve" | "publish") {
+  const expected = publicationReceipt(job, action, job.reviewedBy!);
+  const rows = await tx.select({ id: auditLogsTable.userId }).from(auditLogsTable).where(and(
+    eq(auditLogsTable.action, expected.action), eq(auditLogsTable.resource, expected.resource),
+    eq(auditLogsTable.resourceId, expected.resourceId), eq(auditLogsTable.changes, expected.changes),
+  )).limit(2).for("share");
+  if (rows.length !== 1 || !rows[0].id || (action === "approve" && rows[0].id !== job.reviewedBy))
+    throw new Error("APPROVAL_MISSING");
+  return lockWebsiteAdmin(tx, rows[0].id);
+}
+
 export async function lockTranslationLease(tx: Tx, lease: TranslationLease) {
   const [row] = await tx.select().from(jobs).where(currentTranslationLease(lease)).for("update");
   if (!row) throw new Error("TRANSLATION_LEASE_LOST");
   if (lease.phase === "publish") {
     if (!row.reviewedAt || !row.reviewedBy || !row.generatedPageId || !row.generatedDigest)
       throw new Error("APPROVAL_MISSING");
-    const role = await lockWebsiteAdmin(tx, row.reviewedBy);
+    const role = await publicationActor(tx, row, "approve");
+    await publicationActor(tx, row, "publish");
     if (row.createdBy === row.reviewedBy && role !== "super_admin") throw new Error("REVIEWER_REQUIRED");
     return role;
   }
