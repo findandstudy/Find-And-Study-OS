@@ -1,15 +1,17 @@
 import { Router, type IRouter } from "express";
 import { db, auditLogsTable, usersTable, studentsTable, leadsTable, applicationsTable, documentsTable, programsTable, agentsTable } from "@workspace/db";
-import { sql, desc, ilike, or, eq, and, inArray, isNotNull, isNull, notInArray } from "drizzle-orm";
+import { sql, desc, ilike, or, eq, and, inArray, isNull } from "drizzle-orm";
 import { requireAuth, requireRole } from "../lib/auth";
 import { AGENT_ROLES, MANAGER_ROLES, STAFF_ROLES } from "../lib/roles";
-import { getAgentVisibleIds } from "../lib/agentVisibility";
+import { auditReadScope, auditSummaryColumns } from "../lib/auditReadScope";
+import { getVisibleBranchIds, visibleRecordBranches } from "../lib/branchScope";
+import { getEffectivePermissionSet } from "../lib/permissions";
 import { checkAssignmentConsistency } from "../lib/assignmentConsistencyChecker";
 
 const router: IRouter = Router();
 
 async function resolveResourceNames(logs: any[]): Promise<Map<string, Map<number, string>>> {
-  const resourceGroups: Record<string, Set<number>> = {};
+  const resourceGroups: Record<string, Set<number>> = Object.create(null);
   for (const log of logs) {
     if (!log.resourceId) continue;
     const r = (log.resource || "").toLowerCase();
@@ -219,122 +221,28 @@ router.get("/audit/dashboard", requireAuth, requireRole(...STAFF_ROLES, ...AGENT
   const user = req.user!;
   const requestedLimit = parseInt(String(req.query.limit ?? "20"), 10);
   const limit = Math.min(20, Math.max(1, Number.isFinite(requestedLimit) ? requestedLimit : 20));
-  const isAgentViewer = (AGENT_ROLES as readonly string[]).includes(user.role);
-  const visibleAgentIds = isAgentViewer ? await getAgentVisibleIds(user.id, user.role) : [];
-  if (isAgentViewer && visibleAgentIds.length === 0) {
-    res.json({ data: [] });
-    return;
-  }
-
-  // A document event follows the same ownership boundary as its parent.
-  // Agents own records through the agent/child-agent relation; staff own them
-  // through direct assignment. This prevents admin or worker uploads from
-  // leaking into another agency dashboard.
-  const visibleAgentIdsSql = isAgentViewer
-    ? sql.join(visibleAgentIds.map((id) => sql`${id}`), sql`, `)
-    : null;
-  const documentOwner = isAgentViewer
-    ? or(
-        sql<boolean>`EXISTS (
-          SELECT 1 FROM ${studentsTable} AS dashboard_document_student
-          WHERE dashboard_document_student.id = ${documentsTable.studentId}
-            AND dashboard_document_student.agent_id IN (${visibleAgentIdsSql!})
-            AND dashboard_document_student.deleted_at IS NULL
-        )`,
-        sql<boolean>`EXISTS (
-          SELECT 1 FROM ${leadsTable} AS dashboard_document_lead
-          WHERE dashboard_document_lead.id = ${documentsTable.leadId}
-            AND dashboard_document_lead.agent_id IN (${visibleAgentIdsSql!})
-            AND dashboard_document_lead.deleted_at IS NULL
-        )`,
-        sql<boolean>`EXISTS (
-          SELECT 1 FROM ${applicationsTable} AS dashboard_document_application
-          WHERE dashboard_document_application.id = ${documentsTable.applicationId}
-            AND dashboard_document_application.agent_id IN (${visibleAgentIdsSql!})
-            AND dashboard_document_application.deleted_at IS NULL
-        )`,
-      )
-    : or(
-        sql<boolean>`EXISTS (
-          SELECT 1 FROM ${studentsTable} AS dashboard_document_student
-          WHERE dashboard_document_student.id = ${documentsTable.studentId}
-            AND dashboard_document_student.assigned_to_id = ${user.id}
-            AND dashboard_document_student.deleted_at IS NULL
-        )`,
-        sql<boolean>`EXISTS (
-          SELECT 1 FROM ${leadsTable} AS dashboard_document_lead
-          WHERE dashboard_document_lead.id = ${documentsTable.leadId}
-            AND dashboard_document_lead.assigned_to_id = ${user.id}
-            AND dashboard_document_lead.deleted_at IS NULL
-        )`,
-        sql<boolean>`EXISTS (
-          SELECT 1 FROM ${applicationsTable} AS dashboard_document_application
-          WHERE dashboard_document_application.id = ${documentsTable.applicationId}
-            AND dashboard_document_application.assigned_to_id = ${user.id}
-            AND dashboard_document_application.deleted_at IS NULL
-        )`,
-      );
-  const ownedDocument = and(isNotNull(documentsTable.id), documentOwner);
-
-  const data = await db
-    .select({
-      id: auditLogsTable.id,
-      userId: auditLogsTable.userId,
-      action: auditLogsTable.action,
-      resource: auditLogsTable.resource,
-      resourceId: auditLogsTable.resourceId,
-      changes: auditLogsTable.changes,
-      createdAt: auditLogsTable.createdAt,
-      userName: sql<string>`COALESCE(NULLIF(CONCAT_WS(' ', ${usersTable.firstName}, ${usersTable.lastName}), ''), 'System')`,
-    })
-    .from(auditLogsTable)
-    .leftJoin(usersTable, eq(auditLogsTable.userId, usersTable.id))
-    .leftJoin(leadsTable, and(
-      eq(auditLogsTable.resource, "lead"),
-      eq(auditLogsTable.resourceId, leadsTable.id),
-      isAgentViewer ? inArray(leadsTable.agentId, visibleAgentIds) : eq(leadsTable.assignedToId, user.id),
-      isNull(leadsTable.deletedAt),
-    ))
-    .leftJoin(studentsTable, and(
-      eq(auditLogsTable.resource, "student"),
-      eq(auditLogsTable.resourceId, studentsTable.id),
-      isAgentViewer ? inArray(studentsTable.agentId, visibleAgentIds) : eq(studentsTable.assignedToId, user.id),
-      isNull(studentsTable.deletedAt),
-    ))
-    .leftJoin(applicationsTable, and(
-      eq(auditLogsTable.resource, "application"),
-      eq(auditLogsTable.resourceId, applicationsTable.id),
-      isAgentViewer ? inArray(applicationsTable.agentId, visibleAgentIds) : eq(applicationsTable.assignedToId, user.id),
-      isNull(applicationsTable.deletedAt),
-    ))
-    .leftJoin(documentsTable, and(
-      eq(auditLogsTable.resource, "document"),
-      eq(auditLogsTable.resourceId, documentsTable.id),
-      isNull(documentsTable.deletedAt),
-    ))
-    .where(and(
-      or(
-        isNotNull(leadsTable.id),
-        isNotNull(studentsTable.id),
-        isNotNull(applicationsTable.id),
-        ownedDocument,
-      ),
-      ...(isAgentViewer ? [notInArray(auditLogsTable.action, ["create_note", "delete_note", "conversation_note_create"])] : []),
-    ))
-    .orderBy(desc(auditLogsTable.createdAt))
+  res.setHeader("Cache-Control", "private, no-store");
+  const scope = await auditReadScope(user, true);
+  if (!scope) { res.status(403).json({ error: "Forbidden" }); return; }
+  const data = await db.select(auditSummaryColumns).from(auditLogsTable)
+    .leftJoin(usersTable, scope.actor)
+    .where(scope.predicate)
+    .orderBy(desc(auditLogsTable.createdAt), desc(auditLogsTable.id))
     .limit(limit);
-
-  res.json({ data: await enrichAuditRows(data) });
+  res.json({ data });
 });
 
 router.get("/audit", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const user = req.user!;
+  res.setHeader("Cache-Control", "private, no-store");
+  const scope = await auditReadScope(user, false);
+  if (!scope) { res.status(403).json({ error: "Forbidden" }); return; }
   const { search, resource, resourceId, actionName, resourceName, page = "1", limit = "50" } = req.query as Record<string, string>;
-  const pageNum = Math.max(1, parseInt(page, 10));
-  const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
+  const pageNum = Math.min(1000000, Math.max(1, parseInt(page, 10) || 1));
+  const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 50));
   const offset = (pageNum - 1) * limitNum;
 
-  const conditions = [];
+  const conditions = [scope.predicate];
 
   // Resource-scoped audit log access is admin-only (super_admin / admin).
   const isStrictAdmin = user.role === "super_admin" || user.role === "admin";
@@ -371,26 +279,16 @@ router.get("/audit", requireAuth, requireRole(...MANAGER_ROLES), async (req, res
     .from(auditLogsTable)
     .where(where);
 
-  const data = await db
-    .select({
-      id: auditLogsTable.id,
-      userId: auditLogsTable.userId,
-      action: auditLogsTable.action,
-      resource: auditLogsTable.resource,
-      resourceId: auditLogsTable.resourceId,
-      changes: auditLogsTable.changes,
-      ipAddress: auditLogsTable.ipAddress,
-      createdAt: auditLogsTable.createdAt,
-      userName: sql<string>`COALESCE(NULLIF(CONCAT_WS(' ', ${usersTable.firstName}, ${usersTable.lastName}), ''), 'System')`,
-    })
-    .from(auditLogsTable)
-    .leftJoin(usersTable, eq(auditLogsTable.userId, usersTable.id))
+  const columns = scope.global ? {
+    ...auditSummaryColumns, userId: auditLogsTable.userId,
+    changes: auditLogsTable.changes, ipAddress: auditLogsTable.ipAddress,
+  } : auditSummaryColumns;
+  const data = await db.select(columns).from(auditLogsTable)
+    .leftJoin(usersTable, scope.actor)
     .where(where)
-    .orderBy(desc(auditLogsTable.createdAt))
-    .limit(limitNum)
-    .offset(offset);
-
-  const enriched = await enrichAuditRows(data);
+    .orderBy(desc(auditLogsTable.createdAt), desc(auditLogsTable.id))
+    .limit(limitNum).offset(offset);
+  const enriched = scope.global ? await enrichAuditRows(data) : data;
 
   res.json({
     data: enriched,
@@ -403,9 +301,16 @@ router.get("/audit", requireAuth, requireRole(...MANAGER_ROLES), async (req, res
   });
 });
 
-router.get("/audit/assignment-inconsistencies", requireAuth, requireRole("super_admin", "admin"), async (_req, res): Promise<void> => {
+router.get("/audit/assignment-inconsistencies", requireAuth, requireRole("super_admin", "admin"), async (req, res): Promise<void> => {
+  res.setHeader("Cache-Control", "private, no-store");
   try {
-    const inconsistencies = await checkAssignmentConsistency();
+    const user = req.user!;
+    const permissions = await getEffectivePermissionSet(user);
+    if (!["audit.view","students.view","leads.view","applications.view","users.view"].every(p => permissions.has(p))) {
+      res.status(403).json({ error: "Forbidden" }); return;
+    }
+    const branches = await getVisibleBranchIds(user.id, user.role, user);
+    const inconsistencies = await checkAssignmentConsistency(branches);
 
     const allUserIds = new Set<number>();
     for (const inc of inconsistencies) {
@@ -419,14 +324,17 @@ router.get("/audit/assignment-inconsistencies", requireAuth, requireRole("super_
       const users = await db
         .select({ id: usersTable.id, firstName: usersTable.firstName, lastName: usersTable.lastName, email: usersTable.email })
         .from(usersTable)
-        .where(inArray(usersTable.id, [...allUserIds]));
+        .where(and(inArray(usersTable.id, [...allUserIds]), visibleRecordBranches(usersTable.branchId, branches),
+          eq(usersTable.isActive, true), isNull(usersTable.deletedAt)));
       for (const u of users) {
         const name = [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email || `User #${u.id}`;
         userNames.set(u.id, name);
       }
     }
 
-    const enriched = inconsistencies.map(inc => ({
+    const enriched = inconsistencies.filter(inc => branches === null ||
+      [inc.studentAssignedToId, inc.leadAssignedToId, inc.applicationAssignedToId]
+        .every(id => id == null || userNames.has(id))).map(inc => ({
       ...inc,
       studentAssignedToName: inc.studentAssignedToId ? (userNames.get(inc.studentAssignedToId) ?? null) : null,
       leadAssignedToName: inc.leadAssignedToId != null ? (userNames.get(inc.leadAssignedToId) ?? null) : undefined,

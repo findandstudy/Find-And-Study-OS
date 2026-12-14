@@ -260,7 +260,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/audit.ts",
-      "sha256": "c42465f69613c0b5bba507aa69be6adbe703ea1363260e8a9fc3b45734e666fe",
+      "sha256": "be4490af0f7ac65d8b57dd06ff1af4e1f9f23008444d954a805f30446104a4be",
       "routeRegistrations": 3,
       "requireAuth": 4,
       "requireRole": 3,

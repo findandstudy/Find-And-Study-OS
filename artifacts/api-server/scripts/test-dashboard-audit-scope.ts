@@ -2,7 +2,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import {
-  applicationsTable, auditLogsTable,
+  applicationsTable, auditLogsTable, branchesTable,
   db,
   documentsTable,
   leadsTable,
@@ -27,13 +27,14 @@ let colleague: typeof session;
 let cleanup = async () => {};
 before(async () => {
   const admin = await fixtureSession();
+  const [branch] = await db.insert(branchesTable).values({ name: "Audit " + randomUUID() }).returning();
   const staff = await db.insert(usersTable).values([0,1].map(() => ({
-    email: randomUUID()+"@example.invalid", isActive:true, role:"staff",
+    email: randomUUID()+"@example.invalid", isActive:true, role:"staff", branchId:branch.id, emailVerified:true,
   }))).returning({id:usersTable.id,role:usersTable.role});
   session = await fixtureSession(staff[0]);
   colleague = await fixtureSession(staff[1]);
   const leads = await db.insert(leadsTable).values([staff[0].id,admin.user.id].map(assignedToId => ({
-    firstName:"Synthetic", lastName:"Dashboard", assignedToId,
+    firstName:"Synthetic", lastName:"Dashboard", assignedToId, branchId:branch.id,
   }))).returning({id:leadsTable.id});
   await db.insert(auditLogsTable).values(leads.map(lead => ({
     userId:admin.user.id, resource:"lead", action:"create_lead", resourceId:lead.id,
@@ -44,6 +45,7 @@ before(async () => {
     await session.close();
     await colleague.close();
     await db.delete(usersTable).where(inArray(usersTable.id,staff.map(row=>row.id)));
+    await db.delete(branchesTable).where(eq(branchesTable.id,branch.id));
     await admin.close();
   };
 });

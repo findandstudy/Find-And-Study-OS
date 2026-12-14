@@ -1,5 +1,6 @@
 import { db, pool, leadsTable, studentsTable, applicationsTable, usersTable } from "@workspace/db";
 import { and, eq, isNull, inArray } from "drizzle-orm";
+import { visibleRecordBranches } from "./branchScope";
 import { logAudit } from "./auth";
 import { dispatchNotification } from "./notificationDispatcher";
 
@@ -18,7 +19,7 @@ export interface AssignmentInconsistency {
   type: "lead_mismatch" | "application_mismatch";
 }
 
-export async function checkAssignmentConsistency(): Promise<AssignmentInconsistency[]> {
+export async function checkAssignmentConsistency(branches: number[] | null = null): Promise<AssignmentInconsistency[]> {
   try {
     const students = await db
       .select({
@@ -28,7 +29,7 @@ export async function checkAssignmentConsistency(): Promise<AssignmentInconsiste
         assignedToId: studentsTable.assignedToId,
       })
       .from(studentsTable)
-      .where(isNull(studentsTable.deletedAt));
+      .where(and(isNull(studentsTable.deletedAt), visibleRecordBranches(studentsTable.branchId, branches)));
 
     if (students.length === 0) return [];
 
@@ -45,6 +46,7 @@ export async function checkAssignmentConsistency(): Promise<AssignmentInconsiste
       .where(
         and(
           isNull(leadsTable.deletedAt),
+          visibleRecordBranches(leadsTable.branchId, branches),
           inArray(leadsTable.convertedStudentId, studentIds)
         )
       );
@@ -59,6 +61,7 @@ export async function checkAssignmentConsistency(): Promise<AssignmentInconsiste
       .where(
         and(
           isNull(applicationsTable.deletedAt),
+          visibleRecordBranches(applicationsTable.branchId, branches),
           inArray(applicationsTable.studentId, studentIds)
         )
       );

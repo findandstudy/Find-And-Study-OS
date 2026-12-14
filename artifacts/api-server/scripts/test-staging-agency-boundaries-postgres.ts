@@ -68,6 +68,58 @@ test("staging access boundaries with disposable organisations and sessions", asy
   const [note]=await db.insert(notesTable).values({
     resourceId:foreign.id,resourceType:"student",content:"branch-only",authorId:manager.id,isInternal:true
   }).returning();
+  await t.test("audit counts and summaries enforce current branch, assignment, all document parents and module access", async () => {
+    const { auditLogsTable } = await import("@workspace/db");
+    const reviewer = await actor("staff");
+    const localAdmin = await actor("admin");
+    const direct = await actor("super_admin");
+    const clerk = await actor("agent_staff", first.id, ["students"]);
+    const [own, remote] = await db.insert(studentsTable).values([
+      { ...person(), assignedToId: reviewer.id, branchId: local.id, agentId: first.id },
+      { ...person(), assignedToId: reviewer.id, branchId: away.id, agentId: first.id },
+    ]).returning();
+    const [app] = await db.insert(applicationsTable).values({
+      branchId: away.id, studentId: remote.id, assignedToId: reviewer.id, agentId: first.id,
+    }).returning();
+    const [doc, mixed] = await db.insert(documentsTable).values([
+      { studentId: own.id, name: "sensitive-test-name", type:"passport" },
+      { studentId: own.id, applicationId: app.id, name:"sensitive-mixed", type:"passport" },
+    ]).returning();
+    const action = "check_" + randomUUID().replaceAll("-", "");
+    const [ownLog, remoteLog, docLog, mixedLog, unknownLog] = await db.insert(auditLogsTable).values([
+      { resource:"student", resourceId:own.id }, { resource:"student", resourceId:remote.id },
+      { resource:"document", resourceId:doc.id }, { resource:"document", resourceId:mixed.id },
+      { resource:"system", resourceId:1 },
+    ].map(row => ({ ...row, action, userId:direct.id, changes: JSON.stringify({ note:"sensitive-private-value" }), ipAddress:"192.0.2.1" }))).returning();
+    const audit = "/audit?actionName=" + action;
+    const dashboard = "/audit/dashboard?limit=20";
+    const ids = (r: {data: any}) => r.data.data.filter((e:{action:string}) => e.action === action)
+      .map((e:{id:number}) => e.id).sort((a:number,b:number)=>a-b);
+    const branch = await request(localAdmin, audit);
+    assert.equal(branch.status, 200);
+    assert.equal(branch.cache, "private, no-store");
+    assert.equal(branch.data.meta.total, 2);
+    assert.deepEqual(ids(branch), [ownLog.id, docLog.id]);
+    assert.doesNotMatch(JSON.stringify(branch.data), /sensitive-|192\.0\.2\.1/);
+    assert.equal((await request(localAdmin, audit + "&resource=student&resourceId=" + remote.id)).data.meta.total, 0);
+    assert.deepEqual(ids(await request(manager, audit)), [ownLog.id, docLog.id]);
+    assert.deepEqual(ids(await request(direct, audit)), [ownLog.id, remoteLog.id, docLog.id, mixedLog.id, unknownLog.id]);
+    assert.equal((await request(reviewer, audit)).status, 403);
+    assert.deepEqual(ids(await request(reviewer, dashboard)), [ownLog.id, docLog.id]);
+    assert.deepEqual(ids(await request(clerk, dashboard)), [ownLog.id]);
+    assert.deepEqual(ids(await request(second.owner, dashboard)), []);
+    assert.deepEqual(ids(await request(first.owner, dashboard)), [ownLog.id, docLog.id]);
+    await db.update(usersTable).set({permissionOverrides:{"documents.view":false}}).where(eq(usersTable.id,reviewer.id));
+    assert.deepEqual(ids(await request(reviewer, dashboard)), [ownLog.id]);
+    await db.update(usersTable).set({agentStaffPermissions:[]}).where(eq(usersTable.id,clerk.id));
+    assert.deepEqual(ids(await request(clerk, dashboard)), []);
+    await db.update(usersTable).set({permissionOverrides:{"audit.view":false}}).where(eq(usersTable.id,localAdmin.id));
+    assert.equal((await request(localAdmin, audit)).status, 403);
+    assert.equal((await request(localAdmin, "/audit/assignment-inconsistencies")).status, 403);
+    await db.update(studentsTable).set({assignedToId:null}).where(eq(studentsTable.id,own.id));
+    assert.deepEqual(ids(await request(reviewer, dashboard)), []);
+  });
+
   await t.test("AI suggestions, summaries and cache hits require the current assigned thread and branch", async () => {
     const { externalContactsTable, conversationsTable, messagesTable } = await import("@workspace/db");
     const { __setAiSummaryOverrideForTests, __setAiLeadSuggestionOverrideForTests } = await import("../src/routes/inbox");
