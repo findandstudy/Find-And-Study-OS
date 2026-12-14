@@ -1274,7 +1274,7 @@ function FilterPopover({ filters, onChange, stages, apps, facets, staffUsersList
 
   return (
     <ListFilterPanel active={hasActive} onClear={() => onChange({ ...DEFAULT_FILTERS, assignedTo: clearAssignedTo })}>
-      <ListFilterField label={translateUi(uiLanguage, "Stage")}>
+      <ListFilterField label={t("leadsPage.stage")}>
         <RecordMultiSelect value={filters.stage}
           onChange={v => onChange({ ...filters, stage: v })}
           options={stages.map(s => ({ value: s.key, label: s.label }))}
@@ -1302,7 +1302,7 @@ function FilterPopover({ filters, onChange, stages, apps, facets, staffUsersList
           </SelectContent>
         </Select>
       </ListFilterField>
-      <ListFilterField label={translateUi(uiLanguage, "Agent")}>
+      <ListFilterField label={t("leadsPage.agentLabel")}>
         <Select value={filters.agent} onValueChange={v => onChange({ ...filters, agent: v })}>
           <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
           <SelectContent className="max-h-60">
@@ -1312,18 +1312,18 @@ function FilterPopover({ filters, onChange, stages, apps, facets, staffUsersList
           </SelectContent>
         </Select>
       </ListFilterField>
-      <ListFilterField label={translateUi(uiLanguage, "Origin")}>
+      <ListFilterField label={t("leadsPage.origin")}>
         <Select value={filters.originType} onValueChange={v => onChange({ ...filters, originType: v })}>
           <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">{translateUi(uiLanguage, "All")}</SelectItem>
-            <SelectItem value="direct">{translateUi(uiLanguage, "Direct")}</SelectItem>
-            <SelectItem value="agent">{translateUi(uiLanguage, "Agent")}</SelectItem>
-            <SelectItem value="sub_agent">{translateUi(uiLanguage, "Sub-Agent")}</SelectItem>
+            <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
+            <SelectItem value="direct">{t("leadsPage.direct")}</SelectItem>
+            <SelectItem value="agent">{t("leadsPage.agentLabel")}</SelectItem>
+            <SelectItem value="sub_agent">{t("leadsPage.subAgent")}</SelectItem>
           </SelectContent>
         </Select>
       </ListFilterField>
-      <ListFilterField label={translateUi(uiLanguage, "Assigned To")}>
+      <ListFilterField label={t("leadsPage.assignedTo")}>
         <RecordMultiSelect value={assignmentFilterValues(filters.assignedTo)}
           onChange={v => onChange({ ...filters, assignedTo: saveAssignmentFilter(v) })}
           options={[
@@ -1344,7 +1344,7 @@ function FilterPopover({ filters, onChange, stages, apps, facets, staffUsersList
           </SelectContent>
         </Select>
       </ListFilterField>
-      <ListFilterField label={translateUi(uiLanguage, "Created Date")}>
+      <ListFilterField label={t("leadsPage.createdDate")}>
         <Select value={filters.dateRange} onValueChange={v => onChange({ ...filters, dateRange: v })}>
           <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
           <SelectContent>

@@ -48,7 +48,7 @@ async function run(width, height, language, theme) {
     ];
     else if (["/api/leads", "/api/applications", "/api/students"].includes(p))
       json = { data: [], meta: { page: 1, total: 0, limit: 25, totalPages: 1 } };
-    else if (p === "/api/notification-preferences") json = { popup: false };
+    else if (p === "/api/notification-preferences") json = { preferences: { popup: false, sound: false, browser: false } };
     else if (p.includes("/branding/logo")) return route.fulfill({ status: 404 });
     return route.fulfill({ json });
   });
@@ -58,6 +58,12 @@ async function run(width, height, language, theme) {
       role = route.startsWith("/agent/") ? "agent" : "super_admin";
       await page.goto(origin + route);
       const trigger = page.locator("[data-list-filter-trigger]");
+      // First visit resets legacy preferences. Start measurements as a returning user.
+      if (!reference) {
+        await trigger.waitFor();
+        if (await page.evaluate(() => !localStorage.getItem("edcons_theme"))) await page.reload();
+      }
+      await page.waitForFunction(wanted => document.documentElement.classList.contains("dark") === wanted, theme === "dark");
       await trigger.click();
       const panel = page.locator("[data-list-filter-panel]");
       await panel.waitFor();

@@ -1153,7 +1153,7 @@ function StuFilterPopover({ filters, onChange, stages, staffUsers, currentUserId
           options={uniqueNationalities.map(value => ({ value, label: value }))}
           placeholder={t("studentsPage.all")} />
       </ListFilterField>
-      <ListFilterField label={t("studentsPage.agentLabel")}>
+      <ListFilterField label={t("leadsPage.agentLabel")}>
         <Select value={filters.agent} onValueChange={v => onChange({ ...filters, agent: v })}>
           <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
           <SelectContent className="max-h-60">
@@ -1163,18 +1163,18 @@ function StuFilterPopover({ filters, onChange, stages, staffUsers, currentUserId
           </SelectContent>
         </Select>
       </ListFilterField>
-      <ListFilterField label={t("studentsPage.origin")}>
+      <ListFilterField label={t("leadsPage.origin")}>
         <Select value={filters.originType} onValueChange={v => onChange({ ...filters, originType: v })}>
           <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{t("studentsPage.all")}</SelectItem>
-            <SelectItem value="direct">{t("studentsPage.direct")}</SelectItem>
-            <SelectItem value="agent">{t("studentsPage.agentLabel")}</SelectItem>
-            <SelectItem value="sub_agent">{t("studentsPage.subAgent")}</SelectItem>
+            <SelectItem value="direct">{t("leadsPage.direct")}</SelectItem>
+            <SelectItem value="agent">{t("leadsPage.agentLabel")}</SelectItem>
+            <SelectItem value="sub_agent">{t("leadsPage.subAgent")}</SelectItem>
           </SelectContent>
         </Select>
       </ListFilterField>
-      <ListFilterField label={t("studentsPage.assignedToLabel")}>
+      <ListFilterField label={t("leadsPage.assignedTo")}>
         <RecordMultiSelect value={assignmentFilterValues(filters.assignment)}
           onChange={v => onChange({ ...filters, assignment: saveAssignmentFilter(v) })}
           options={[
@@ -1185,17 +1185,17 @@ function StuFilterPopover({ filters, onChange, stages, staffUsers, currentUserId
           ]}
           placeholder={t("studentsPage.all")} />
       </ListFilterField>
-      <ListFilterField label={t("studentsPage.applications")}>
+      <ListFilterField label={t("leadsPage.applications")}>
         <Select value={filters.appSource} onValueChange={v => onChange({ ...filters, appSource: v })}>
           <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{t("studentsPage.all")}</SelectItem>
-            <SelectItem value="agent">{t("studentsPage.agentLabel")}</SelectItem>
+            <SelectItem value="agent">{t("leadsPage.agentLabel")}</SelectItem>
             <SelectItem value="staff">{t("studentsPage.staffLabel")}</SelectItem>
           </SelectContent>
         </Select>
       </ListFilterField>
-      <ListFilterField label={t("studentsPage.createdDate")}>
+      <ListFilterField label={t("leadsPage.createdDate")}>
         <Select value={filters.dateRange} onValueChange={v => onChange({ ...filters, dateRange: v })}>
           <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -1208,7 +1208,7 @@ function StuFilterPopover({ filters, onChange, stages, staffUsers, currentUserId
           </SelectContent>
         </Select>
       </ListFilterField>
-      <ListFilterField label={t("studentsPage.nextFollowup")}>
+      <ListFilterField label={t("leadsPage.nextFollowup")}>
         <Select value={filters.followupRange} onValueChange={v => onChange({ ...filters, followupRange: v })}>
           <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
           <SelectContent>
