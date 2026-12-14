@@ -584,7 +584,12 @@ try {
     return buttons.every(button => button.left >= bounds.left - 0.5 && button.right <= bounds.right + 0.5
       && Math.abs(button.top - buttons[0].top) < 1);
   });
+  const waitForToolbarLayout = () => sandboxPage.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
   await selectOnList.waitFor();
+  await waitForToolbarLayout();
   assert.equal(await listActionsFit(), true, "Select fits at the compact breakpoint");
   const compactListWidth = (await conversationList.boundingBox()).width;
   const offlineStatus = compactToolbar.getByRole("button", { name: "Offline · Retry", exact: true });
@@ -595,13 +600,16 @@ try {
   await offlineStatus.click();
   await reconnect;
   await sandboxPage.setViewportSize({ width: 1440, height: 900 });
-  const handle = await sandboxPage.getByTestId("inbox-list-resizer").boundingBox();
-  assert.ok(handle);
+  const resizeHandle = sandboxPage.getByTestId("inbox-list-resizer");
+  await resizeHandle.waitFor();
+  await waitForToolbarLayout();
   assert.ok((await conversationList.boundingBox()).width > compactListWidth);
   const unreadRow = sandboxPage.getByTestId("inbox-conversation-item").filter({ hasText: unreadConversation.title });
   await unreadRow.scrollIntoViewIfNeeded();
   const unreadLabel = unreadRow.getByText("Unread", { exact: true });
   assert.equal(await unreadLabel.isVisible(), true);
+  const handle = await resizeHandle.boundingBox();
+  assert.ok(handle);
   await sandboxPage.mouse.move(handle.x + handle.width / 2, handle.y + 50);
   await sandboxPage.mouse.down();
   await sandboxPage.mouse.move(Math.max(1, handle.x - 360), handle.y + 50, { steps: 6 });
@@ -831,6 +839,24 @@ try {
   await testInput.press("Enter");
   await sandboxPage.waitForFunction(() => document.querySelector('[data-testid="inbox-reply"]').value === "Draft Hello there");
   await testInput.fill("/unknown");
+  await testInput.press("Enter");
+  assert.equal(calls.replies.length, 0);
+  await testInput.press("Escape");
+  await list.waitFor({ state: "hidden" });
+  assert.equal(await testInput.inputValue(), "/unknown");
+  await testInput.fill("Next /greeting");
+  await list.getByText("/greeting", { exact: true }).click();
+  await sandboxPage.waitForFunction(() => document.querySelector('[data-testid="inbox-reply"]').value === "Next Hello there");
+  // Simulate selecting the inserted text for immediate replacement. No pending
+  // focus callback may collapse that selection before the next input event.
+  await testInput.evaluate(async field => {
+    field.select();
+    await new Promise(resolve => requestAnimationFrame(() => resolve()));
+    if (field.selectionStart !== 0 || field.selectionEnd !== field.value.length) {
+      throw new Error("Template insertion stole the user's new selection");
+    }
+  });
+  await sandboxPage.keyboard.insertText("/unknown");
   await testInput.press("Enter");
   assert.equal(calls.replies.length, 0);
   await testInput.press("Escape");

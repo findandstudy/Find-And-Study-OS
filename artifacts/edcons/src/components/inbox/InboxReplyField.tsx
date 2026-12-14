@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { FileText, Loader2, Paperclip, Search, X } from "lucide-react";
@@ -136,6 +136,20 @@ export function InboxReplyField({
     }
   }, [disabled, sandbox, windowClosed]);
 
+  // Restore selection in the commit that installs the preview. A later animation
+  // frame could otherwise collapse a new selection just before the next paste.
+  const insertion = useRef<{ text: string; caret: number } | null>(null);
+  useLayoutEffect(() => {
+    const pending = insertion.current;
+    if (!pending) return;
+    insertion.current = null;
+    const field = input.current;
+    if (!field || disabled || field.value !== pending.text) return;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(pending.caret, pending.caret);
+    setCursor(pending.caret);
+  });
+
   function insert(content: string) {
     if (!input.current || input.current.value !== value) return;
     const end = Math.min(cursor, value.length);
@@ -143,14 +157,9 @@ export function InboxReplyField({
     const before = value.slice(0, start);
     const after = value.slice(end);
     const next = before + content + after;
+    insertion.current = { text: next, caret: before.length + content.length };
     setValue(next);
     close();
-    requestAnimationFrame(() => {
-      const field = input.current;
-      if (!field || field.value !== next) return;
-      field.focus({ preventScroll: true });
-      field.setSelectionRange(before.length + content.length, before.length + content.length);
-    });
   }
 
   async function choose(tpl: ReplyTemplate) {
@@ -193,7 +202,7 @@ export function InboxReplyField({
       input.current?.focus();
     } else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (event.repeat) return;
+      if (event.repeat || disabled || insertion.current) return;
       const field = input.current;
       if (field && event.currentTarget === field) {
         // Selection events and the async template preview can lag behind a paste or keypress.
@@ -301,6 +310,7 @@ export function InboxReplyField({
         onSelect={e => setCursor(e.currentTarget.selectionStart)}
         onChange={e => {
           previewRequest.current?.abort();
+          insertion.current = null;
           literalDraft.current = null;
           setValue(e.target.value);
           setCursor(e.target.selectionStart);

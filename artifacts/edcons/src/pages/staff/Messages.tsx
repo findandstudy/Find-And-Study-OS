@@ -1965,6 +1965,8 @@ function InboxTab() {
   }
 
   function startListResize(e: React.PointerEvent<HTMLDivElement>) {
+    if (!e.isPrimary || e.button !== 0) return;
+    const pointer = e.pointerId;
     e.preventDefault();
     if (listResizeCleanupRef.current) listResizeCleanupRef.current();
     const startX = e.clientX;
@@ -1974,9 +1976,12 @@ function InboxTab() {
     const prevSelect = document.body.style.userSelect;
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
-    const onMove = (ev: PointerEvent) => {
+    const widthAt = (ev: PointerEvent) => {
       const delta = isRTL ? startX - ev.clientX : ev.clientX - startX;
-      setListWidth(Math.min(maxW, Math.max(listMinWidth, startW + delta)));
+      return Math.min(maxW, Math.max(listMinWidth, Math.round(startW + delta)));
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId === pointer) setListWidth(widthAt(ev));
     };
     const cleanup = () => {
       document.removeEventListener("pointermove", onMove);
@@ -1986,16 +1991,21 @@ function InboxTab() {
       document.body.style.userSelect = prevSelect;
       listResizeCleanupRef.current = null;
     };
-    const onEnd = () => {
+    const onEnd = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointer) return;
       cleanup();
-      setListWidth((w) => {
-        try {
-          localStorage.setItem(INBOX_LIST_WIDTH_STORAGE_KEY, String(w));
-        } catch {
-          // localStorage unavailable — width just won't persist
-        }
-        return w;
-      });
+      if (ev.type === "pointercancel") {
+        setListWidth(listWidth);
+        return;
+      }
+      // A final pointermove state update can still be queued at pointerup.
+      const finalWidth = widthAt(ev);
+      setListWidth(finalWidth);
+      try {
+        localStorage.setItem(INBOX_LIST_WIDTH_STORAGE_KEY, String(finalWidth));
+      } catch {
+        // The in-memory width still applies when storage is unavailable.
+      }
     };
     listResizeCleanupRef.current = cleanup;
     document.addEventListener("pointermove", onMove);
