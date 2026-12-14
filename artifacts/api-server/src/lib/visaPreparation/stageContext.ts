@@ -17,6 +17,15 @@ export async function readVisaStageContext(
   actor?: VisaWorkflowActor,
 ): Promise<{ stageKey: string; trigger: VisaTestApplication["trigger"] }> {
   const kind = binding?.entityType ?? "application";
+  if (kind === "application" || kind === "work") {
+    const result = await client.query(
+      `SELECT a.id FROM applications a JOIN students s ON s.id=a.student_id AND s.branch_id=a.branch_id
+        JOIN branches b ON b.id=a.branch_id AND b.archived_at IS NULL
+        WHERE a.id=$1 AND s.id=$2 AND a.stage=$3 AND a.deleted_at IS NULL AND s.deleted_at IS NULL
+        FOR SHARE OF a,s,b`, [app.id, app.studentId, app.stage],
+    );
+    if (result.rowCount !== 1) fail();
+  }
   if (kind === "application") {
     if (binding && binding.recordId !== String(app.id)) fail();
     return { stageKey: app.stage, trigger: undefined };

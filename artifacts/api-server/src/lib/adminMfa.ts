@@ -30,7 +30,7 @@ function challengeBinding(user: Account): string {
     user.role, user.branchId, user.managingAgentId]));
 }
 
-export async function adminMfaSessionAllowed(user: Account, session: SessionData, tx?: Transaction): Promise<boolean> {
+export async function adminMfaSessionAllowed(user: Account, session: SessionData, tx?: Pick<Transaction, "select">): Promise<boolean> {
   if (!adminMfaRequired(user)) return session.adminMfaVersion === undefined;
   if (!eligible(user) || !session.adminMfaVersion || session.originalSid !== undefined
     || session.user.id !== user.id || session.user.role !== user.role || session.user.email !== user.email) return false;

@@ -36,6 +36,23 @@ function imported(catalog: VisaCatalog = emptyVisaCatalog()) {
     saveVisaDraft(catalog.sources, source, 101, now.toISOString());
   return catalog;
 }
+test("publishing requires intact editor history and an independent positive account", () => {
+  const state = imported();
+  const draft = state.sources[sourceCode]!.draft!;
+  const when = now.toISOString();
+  for (const invalid of [0, -1, Number.NaN, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => saveVisaDraft(state.sources, draft.data, invalid, when), /invalid_editor/);
+    assert.throws(() => publishVisaRecord(state, "sources", sourceCode, invalid, when), /invalid_editor/);
+  }
+  for (const invalid of [[], [101, 0], [102, 101]]) {
+    draft.editors = invalid;
+    assert.throws(() => publishVisaRecord(state, "sources", sourceCode, 102, when), /independent_reviewer/);
+    assert.equal(state.sources[sourceCode]!.versions.length, 0);
+  }
+  draft.editors = [101];
+  publishVisaRecord(state, "sources", sourceCode, 102, when);
+  assert.equal(state.sources[sourceCode]!.versions.length, 1);
+});
 function approval(catalog: VisaCatalog) {
   saveVisaDraft(catalog.instructions, instructions, 101, now.toISOString());
   publishVisaRecord(

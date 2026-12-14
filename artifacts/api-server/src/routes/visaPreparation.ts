@@ -33,7 +33,6 @@ import {
 import {
   readVisaCatalog,
   visaPreparationScope,
-  visaTransaction,
   writeVisaCatalog,
 } from "../lib/visaPreparation/store";
 import {
@@ -43,6 +42,7 @@ import {
   visaTestWorkbook,
 } from "../lib/visaPreparation/workbook";
 
+import { visaRequestTransaction } from "../lib/visaPreparation/requestAuthority";
 import { readVisaCatalogDestinations } from "../lib/visaPreparation/destinations";
 
 const router: IRouter = Router();
@@ -114,7 +114,7 @@ router.get(
       revision,
       document: catalog,
       availableDestinations,
-    } = await visaTransaction(async (client, tenant) => ({
+    } = await visaRequestTransaction(req, async (client, tenant) => ({
       ...(await readVisaCatalog(client, tenant)),
       availableDestinations: await readVisaCatalogDestinations(client),
     }));
@@ -163,7 +163,7 @@ router.put(
   handle(async (req, res) => {
     const expected = revisionInput.parse(req.body?.revision),
       data = visaDestination.parse(req.body?.data);
-    const revision = await visaTransaction(async (client, tenant) => {
+    const revision = await visaRequestTransaction(req, async (client, tenant) => {
       const current = await readVisaCatalog(client, tenant);
       expectRevision(current.revision, expected);
       if (
@@ -195,7 +195,7 @@ router.put(
     const expected = revisionInput.parse(req.body?.revision);
     const actor = req.user!.id;
     const now = new Date().toISOString();
-    const revision = await visaTransaction(async (client, tenant) => {
+    const revision = await visaRequestTransaction(req, async (client, tenant) => {
       const { revision, document } = await readVisaCatalog(client, tenant);
       expectRevision(revision, expected);
       let changed: boolean;
@@ -251,7 +251,7 @@ router.post(
     if (!reviewer(req.user!.role))
       throw new VisaPreparationError(403, "forbidden");
     const actor = req.user!.id;
-    const revision = await visaTransaction(async (client, tenant) => {
+    const revision = await visaRequestTransaction(req, async (client, tenant) => {
       const { revision, document } = await readVisaCatalog(client, tenant);
       expectRevision(revision, input.revision);
       if (input.action === "publish") {
@@ -289,7 +289,7 @@ router.post(
         scenario: z.enum(["complete", "missing", "unresolved"]),
       })
       .parse(req.body);
-    const { document } = await visaTransaction(readVisaCatalog);
+    const { document } = await visaRequestTransaction(req, readVisaCatalog);
     res.json(
       previewVisaPreparation(document, input.code, input.scenario, visaToday()),
     );
@@ -303,7 +303,7 @@ router.get(
     const file =
       kind === "template"
         ? visaTestWorkbook(new Date())
-        : createVisaWorkbook((await visaTransaction(readVisaCatalog)).document);
+        : createVisaWorkbook((await visaRequestTransaction(req, readVisaCatalog)).document);
     res
       .attachment("visa-preparation-" + kind + ".xlsx")
       .type(xlsx)
@@ -319,7 +319,7 @@ router.post(
     if (!Buffer.isBuffer(req.body))
       throw new VisaPreparationError(400, "invalid_workbook");
     const file = req.body as Buffer;
-    const result = await visaTransaction(async (client, tenant) => {
+    const result = await visaRequestTransaction(req, async (client, tenant) => {
       const { document, revision } = await readVisaCatalog(client, tenant);
       const plan = prepareVisaWorkbook(file, document, revision);
       if (operation === "preview") return plan.preview;
@@ -366,7 +366,7 @@ router.put(
     )
       throw new VisaPreparationError(422, "invalid_pdf");
     const hash = createHash("sha256").update(file).digest("hex");
-    const revision = await visaTransaction(async (client, tenant) => {
+    const revision = await visaRequestTransaction(req, async (client, tenant) => {
       const { document, revision } = await readVisaCatalog(client, tenant);
       expectRevision(revision, expected);
       const record = document.sources[code];
@@ -400,7 +400,7 @@ router.get(
   base + "/pdf/:id",
   handle(async (req, res) => {
     const id = z.uuid().parse(req.params.id);
-    const stored = await visaTransaction(
+    const stored = await visaRequestTransaction(req,
       async (client, tenant) =>
         (
           await client.query<{

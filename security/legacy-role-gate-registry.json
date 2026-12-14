@@ -1370,7 +1370,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/visaPreparation.ts",
-      "sha256": "dee2c29f593d6817cd2b0f4096b6e12ff4fb7a3fd9193ba47342c53002cf228d",
+      "sha256": "b957c67994834d5404dadfb93931ae4109a09d76a13fe741dad3644045379833",
       "routeRegistrations": 9,
       "requireAuth": 2,
       "requireRole": 1,
@@ -1385,7 +1385,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/visaWorkflow.ts",
-      "sha256": "cb0d7ab7e60fdff1abf26d9f0a5d680883183e1d65dbbe211fecce44a5cd19d8",
+      "sha256": "3d4e74372727879941f1df0ef3d257ff4df45c6a264491228f62878f86a52edb",
       "routeRegistrations": 15,
       "requireAuth": 2,
       "requireRole": 0,
@@ -1460,7 +1460,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/workPipelines.ts",
-      "sha256": "bbdb915c1da657d16c19d843b46a09798bca4932b96300948dcdb7887f4674a8",
+      "sha256": "ffd44b15474e18844dadf979f0d10edba09ca0cec1feaf603138c9dacfbc0337",
       "routeRegistrations": 22,
       "requireAuth": 2,
       "requireRole": 1,

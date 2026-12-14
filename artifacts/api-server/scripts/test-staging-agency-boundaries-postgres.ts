@@ -68,6 +68,80 @@ test("staging access boundaries with disposable organisations and sessions", asy
   const [note]=await db.insert(notesTable).values({
     resourceId:foreign.id,resourceType:"student",content:"branch-only",authorId:manager.id,isInternal:true
   }).returning();
+  await t.test("translation job reads and writes require a current human website administrator", async () => {
+    const websiteAdmin = await actor("admin");
+    const root = await actor("super_admin");
+    const base = "/website/translation-jobs";
+    for (const who of [root, websiteAdmin]) {
+      const view = await request(who, base);
+      assert.equal(view.status, 200);
+      assert.match(view.cache ?? "", /no-store/);
+      assert.equal((await request(who, base+"/bulk-action","POST",{ action:"publish", ids:[] })).status,400);
+    }
+    for (const who of [staff, manager, first.member]) {
+      assert.equal((await request(who, base)).status,403);
+      assert.equal((await request(who, base+"/bulk-action","POST",{ action:"publish",ids:[1] })).status,403);
+      assert.equal((await request(who, base,"POST",{})).status,403);
+    }
+    await db.update(usersTable).set({isActive:false}).where(eq(usersTable.id,websiteAdmin.id));
+    assert.ok([401,403].includes((await request(websiteAdmin,base)).status));
+  });
+
+  await t.test("visa and work boundaries bind the direct session, role, branch, application, evidence and eligible members", async () => {
+    const {lockInteractiveActor,WriteAuthorityChanged} = await import("../src/lib/writeAuthority");
+    const {managerApplicationInScope,requireVisaCaseScope,requestVisaActor} = await import("../src/lib/visaPreparation/requestAuthority");
+    const {readVisaStageContext} = await import("../src/lib/visaPreparation/stageContext");
+    const {snapshotVisaLogo,resolveVisaReportBranding} = await import("../src/lib/visaPreparation/reportBranding");
+    const {lockWorkRequest,withWorkRequest,validateWorkMembers,WorkError} = await import("../src/lib/workPipelines");
+    const m = await actor("manager"), other = await actor("staff");
+    await db.update(usersTable).set({branchId:away.id}).where(eq(usersTable.id,other.id));
+    const [who] = await db.select().from(usersTable).where(eq(usersTable.id,m.id));
+    const req={user:who,cookies:{sid:m.sid},headers:{}} as any;
+    const c=await pool.connect();
+    try {
+      await c.query("BEGIN");
+      await lockInteractiveActor(c, req);
+      await withWorkRequest(req, async () => {
+        await lockWorkRequest(c);
+        await validateWorkMembers(c, [staff.id]);
+        await assert.rejects(validateWorkMembers(c, [other.id]), WorkError);
+        await assert.rejects(validateWorkMembers(c, [first.member.id]), WorkError);
+      });
+      await assert.rejects(lockInteractiveActor(c, {...req,headers:{authorization:"Bearer disabled"}}),WriteAuthorityChanged);
+      await assert.rejects(lockInteractiveActor(c, {...req,cookies:{sid:staff.sid}}),WriteAuthorityChanged);
+      const add = async (studentId:number,branchId:number) => (await c.query(
+        "INSERT INTO applications (student_id,branch_id,agent_id,stage) VALUES ($1,$2,$3,'submitted') RETURNING id",
+        [studentId,branchId,first.id])).rows[0].id as number;
+      const homeId=await add(mine.id,local.id), otherId=await add(foreign.id,away.id);
+      const dossier = (applicationId:number,studentId:number) =>
+        ({application:{recordBinding:{applicationId,studentId,agentId:first.id}}} as any);
+      const home=dossier(homeId,mine.id), remote=dossier(otherId,foreign.id);
+      const subject={id:homeId,studentId:mine.id,stage:"submitted"};
+      assert.equal(await managerApplicationInScope(c,req,homeId,mine.id), true);
+      assert.equal(await managerApplicationInScope(c,req,homeId,foreign.id), false);
+      assert.equal(await managerApplicationInScope(c,req,otherId,foreign.id), false);
+      assert.equal(await managerApplicationInScope(c,{...req,user:{...who,role:"staff"}},homeId,mine.id),false);
+      await requireVisaCaseScope(c,req,home);
+      await assert.rejects(requireVisaCaseScope(c,req,remote), /not_found/);
+      await assert.rejects(requestVisaActor(c,req,home,{id:staff.id,role:"manager",synthetic:false}),/forbidden/);
+      assert.equal((await readVisaStageContext(c,undefined,subject)).stageKey,subject.stage);
+      await assert.rejects(readVisaStageContext(c,undefined,{...subject,studentId:foreign.id}),/application_binding_changed/);
+      await assert.rejects(readVisaStageContext(c,undefined,{...subject,stage:"new"}),/application_binding_changed/);
+      assert.equal((await resolveVisaReportBranding(c,home)).ownerId,first.id);
+      assert.equal((await resolveVisaReportBranding(c,remote)).owner,"platform");
+      await assert.rejects(resolveVisaReportBranding(c,dossier(homeId,foreign.id)),/branding_owner_unavailable/);
+      for(const logo of ["/objects/signed-contracts/test.png","/api/storage/objects/uploads/"+randomUUID(),
+        "/objects/student-documents/private.png","/objects/uploads/../file.png"]) {
+        await assert.rejects(snapshotVisaLogo(logo,{client:c,agencyUser:first.owner.id}),/branding_logo_(local_required|invalid)/);
+      }
+      await c.query("ROLLBACK");
+      await db.update(usersTable).set({branchId:away.id}).where(eq(usersTable.id,m.id));
+      await c.query("BEGIN");
+      await assert.rejects(lockInteractiveActor(c,req),WriteAuthorityChanged);
+      await assert.rejects(withWorkRequest(req,()=>lockWorkRequest(c)),(err:any)=>err instanceof WorkError && err.status===403);
+    } finally { await c.query("ROLLBACK"); c.release(); }
+  });
+
   await t.test("audit counts and summaries enforce current branch, assignment, all document parents and module access", async () => {
     const { auditLogsTable } = await import("@workspace/db");
     const reviewer = await actor("staff");

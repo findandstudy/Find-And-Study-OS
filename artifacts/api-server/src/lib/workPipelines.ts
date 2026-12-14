@@ -1,3 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { Request } from "express";
+import { discardAfterRollback } from "./rollbackConnection";
 import { randomUUID, createHash } from "node:crypto";
 import { pool } from "@workspace/db";
 import type { PoolClient } from "pg";
@@ -138,34 +141,59 @@ export function workPipelineTenant(): string | null {
     );
   return WP_UUID.parse(process.env.WORK_PIPELINES_TENANT_ID);
 }
+// Interactive callers include transfer, message and activity helpers which
+// create their own transactions. Bind the original server-side actor across
+// asynchronous calls without lending their session to a timer or worker.
+const workRequests = new AsyncLocalStorage<Request>();
+export function withWorkRequest<T>(request: Request, fn: () => Promise<T>): Promise<T> {
+  return workRequests.run(request, fn);
+}
+
+export async function lockWorkRequest(client: PoolClient) {
+  const request = workRequests.getStore();
+  if (!request) return; // background work uses its existing tenant/worker policy
+  const { lockInteractiveActor, WriteAuthorityChanged } = await import("./writeAuthority");
+  try {
+    const { actor } = await lockInteractiveActor(client, request);
+    if (!STAFF_ROLES.includes(actor.role) || request.aborted) throw new WriteAuthorityChanged();
+  } catch (error) {
+    if (error instanceof WriteAuthorityChanged) throw new WorkError(403, "Internal active session required");
+    throw error;
+  }
+}
+
 export async function workTx<T>(
   fn: (client: PoolClient, tenant: string) => Promise<T>,
 ): Promise<T> {
   const tenant = workPipelineTenant();
   if (!tenant) throw new WorkError(404, "Work pipelines are disabled");
-  const c = await pool.connect();
+  const client = await pool.connect();
+  let discard = false;
   try {
-    await c.query("BEGIN");
+    await client.query("BEGIN");
     if (process.env.WORK_PIPELINES_ENV === "staging") {
-      const identity = await c.query("SELECT current_database() AS name, current_user AS actor, inet_server_port() AS port");
+      const identity = await client.query("SELECT current_database() AS name, current_user AS actor, inet_server_port() AS port");
       const row = identity.rows[0];
       if (row?.name !== "fasos_staging" || row?.actor !== "fas_app" || row?.port !== 5432)
         throw new WorkError(503, "Work pipeline database identity mismatch");
     }
-    await c.query("SELECT set_config('app.work_pipeline_tenant',$1,true)", [
+    await client.query("SELECT set_config('app.work_pipeline_tenant',$1,true)", [
       tenant,
     ]);
-    await c.query("SET LOCAL statement_timeout='8000ms'");
-    const result = await fn(c, tenant);
-    await c.query("COMMIT");
+    await client.query("SET LOCAL statement_timeout='8000ms'");
+    await lockWorkRequest(client);
+    const result = await fn(client, tenant);
+    await lockWorkRequest(client);
+    await client.query("COMMIT");
     return result;
   } catch (e) {
-    await c.query("ROLLBACK");
+    discard = await discardAfterRollback(client);
     throw e;
   } finally {
-    c.release();
+    client.release(discard);
   }
 }
+export const canManageAllWorkBranches = (actor: WorkActor) => actor.role === "super_admin";
 export const isWorkAdmin = (a: WorkActor) =>
   ["super_admin", "admin"].includes(a.role);
 export function canUseWorkBoard(a: WorkActor, b: WorkBoard): boolean {
@@ -205,9 +233,12 @@ export function event(
 }
 export async function validateWorkMembers(c: PoolClient, ids: number[]) {
   if (!ids.length) return;
+  const request = workRequests.getStore();
+  if (request && !request.user) throw new WorkError(403, "Internal active session required");
   const r = await c.query(
-    "SELECT id FROM users WHERE id=ANY($1::int[]) AND is_active=true AND role=ANY($2::text[])",
-    [ids, STAFF_ROLES],
+    `SELECT id FROM users WHERE id=ANY($1::int[]) AND is_active=true AND deleted_at IS NULL
+       AND role=ANY($2::text[]) AND ($3::boolean OR branch_id=$4) ORDER BY id FOR SHARE`,
+    [ids, STAFF_ROLES, !request || canManageAllWorkBranches(request.user!), request?.user?.branchId ?? null],
   );
   if (new Set(ids).size !== r.rowCount)
     throw new WorkError(400, "Choose active internal team members");

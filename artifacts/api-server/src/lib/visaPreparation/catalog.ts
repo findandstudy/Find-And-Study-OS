@@ -57,6 +57,11 @@ export function sameVisaContent(a: unknown, b: unknown): boolean {
   return JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
 }
 
+function assertVisaEditor(actorId: number) {
+  if (!Number.isSafeInteger(actorId) || actorId < 1)
+    throw new VisaPreparationError(403, "invalid_editor");
+}
+
 export function saveVisaDraft<T extends { code: string }>(
   records: Record<string, VisaRecord<T>>,
   data: T,
@@ -64,7 +69,10 @@ export function saveVisaDraft<T extends { code: string }>(
   now: string,
   reopen = false,
 ): boolean {
-  const record = records[data.code];
+  assertVisaEditor(actorId);
+  const record = Object.hasOwn(records, data.code) ? records[data.code] : undefined;
+  if (["__proto__", "prototype", "constructor"].includes(data.code))
+    throw new VisaPreparationError(422, "invalid_code");
   if (
     record &&
     sameVisaContent(data, visaEditableData(record)) &&
@@ -97,7 +105,8 @@ function publishRecord<T>(
   },
 ): void {
   if (!record?.draft) throw new VisaPreparationError(409, "missing_draft");
-  if (record.draft.editors.includes(actorId))
+  if (!Array.isArray(record.draft.editors) || !record.draft.editors.length ||
+      record.draft.editors.some(id => !Number.isSafeInteger(id) || id < 1 || id === actorId))
     throw new VisaPreparationError(403, "independent_reviewer");
   if (record.versions.length >= 100)
     throw new VisaPreparationError(422, "catalog_limit");
@@ -171,9 +180,11 @@ export function publishVisaRecord(
   now: string,
 ): void {
   const today = now.slice(0, 10);
-  const record = catalog[kind][code];
+  assertVisaEditor(actorId);
+  const record = Object.hasOwn(catalog[kind], code) ? catalog[kind][code] : undefined;
   if (!record?.draft) throw new VisaPreparationError(409, "missing_draft");
-  if (record.draft.editors.includes(actorId))
+  if (!Array.isArray(record.draft.editors) || !record.draft.editors.length ||
+      record.draft.editors.some(id => !Number.isSafeInteger(id) || id < 1 || id === actorId))
     throw new VisaPreparationError(403, "independent_reviewer");
   if (kind === "routes") {
     const route = catalog.routes[code]!.draft!.data;
@@ -278,6 +289,7 @@ export function saveVisaDestination(
   actorId: number,
   now: string,
 ): boolean {
+  assertVisaEditor(actorId);
   const entries = (catalog.destinations ??= {}),
     previous = entries[data.country];
   if (previous && sameVisaContent(previous.data, data)) return false;

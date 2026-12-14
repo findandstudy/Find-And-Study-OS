@@ -8,7 +8,7 @@ import { isAgentRole, isStaffRole } from "./roles";
 import { ADMIN_MFA_ORIGIN, adminMfaStagingAvailable } from "./adminMfaPolicy";
 import { agencyMemberSwitches, applyPermissionOverrides, defaultRoleGrants } from "./permissions";
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Tx = Pick<Parameters<Parameters<typeof db.transaction>[0]>[0], "execute">;
 type User = Pick<typeof usersTable.$inferSelect,"id"|"role"|"branchId"|"managingAgentId"|"permissionOverrides"|"agentStaffPermissions">;
 export const tenant = "01a1c851-cdc5-7a1c-b716-f46b6636d426";
 export const organization = "01a1c851-cdc5-7a1c-b716-f46b6636d427";

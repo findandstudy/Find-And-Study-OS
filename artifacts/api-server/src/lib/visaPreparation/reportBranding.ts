@@ -15,7 +15,8 @@ export function reportColor(value: unknown, fallback: string): string {
 
 /** Reads only the server-selected owner's configured logo, never a request URL.
  * No HTTP request or remote storage SDK is permitted in this staging slice. */
-export async function snapshotVisaLogo(raw: string | null | undefined) {
+export async function snapshotVisaLogo(raw: string | null | undefined,
+  owner?: { client: PoolClient; agencyUser: number | null }) {
   if (!raw) return undefined;
   if (raw.length > 1500000)
     throw new VisaPreparationError(422, "branding_logo_limit");
@@ -29,8 +30,11 @@ export async function snapshotVisaLogo(raw: string | null | undefined) {
     if (!match) throw new VisaPreparationError(422, "branding_logo_invalid");
     bytes = Buffer.from(match[1], "base64");
   } else {
-    const url = new URL(raw, origin);
-    if (url.origin !== origin || url.search || url.hash)
+    if (!/^(?:\/[^/]|https:\/\/)/.test(raw) || /[%\\\s]|\/\.{1,2}(?:\/|$)/.test(raw))
+      throw new VisaPreparationError(422, "branding_logo_local_required");
+    let url: URL;
+    try { url = new URL(raw, origin); } catch { throw new VisaPreparationError(422, "branding_logo_local_required"); }
+    if (url.origin !== origin || url.search || url.hash || url.username || url.password)
       throw new VisaPreparationError(422, "branding_logo_local_required");
     if (
       url.pathname.startsWith(
@@ -45,15 +49,18 @@ export async function snapshotVisaLogo(raw: string | null | undefined) {
         throw new VisaPreparationError(422, "branding_logo_invalid");
       return snapshot;
     }
-    if (process.env.STORAGE_DRIVER !== "local")
+    // A configured logo cannot grant a general read of private storage.
+    // Only a direct upload owned by this agency account is eligible here.
+    const match = /^\/(?:api\/storage\/)?objects\/(uploads\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.exec(url.pathname);
+    if (!match || !owner?.agencyUser || process.env.STORAGE_DRIVER !== "local")
       throw new VisaPreparationError(422, "branding_logo_local_required");
+    const proof = await owner.client.query(
+      "SELECT 1 FROM object_owners WHERE object_key=$1 AND uploaded_by=$2 AND source_priority=0 FOR SHARE",
+      [match[1],owner.agencyUser],
+    );
+    if (proof.rowCount !== 1) throw new VisaPreparationError(422, "branding_logo_invalid");
     const storage = new ObjectStorageService();
-    const path = url.pathname.startsWith("/api/storage/objects/")
-      ? "/objects/" + url.pathname.slice("/api/storage/objects/".length)
-      : storage.normalizeObjectEntityPath(url.pathname);
-    if (!path.startsWith("/objects/") || /[\\%]|\.\./.test(path))
-      throw new VisaPreparationError(422, "branding_logo_invalid");
-    const file = await storage.getObjectEntityFile(path, {
+    const file = await storage.getObjectEntityFile("/objects/" + match[1], {
       requireCancellableRead: true,
     });
     bytes = Buffer.from(
@@ -101,11 +108,18 @@ export async function resolveVisaReportBranding(
   let agentRecordId = binding?.agentId;
   if (binding) {
     const { rows } = await client.query<{ agentId: number | null }>(
-      `SELECT CASE WHEN a.agent_id=s.agent_id THEN g.id ELSE NULL END AS "agentId"
-       FROM applications a JOIN students s ON s.id=a.student_id
-       LEFT JOIN agents g ON g.id=a.agent_id AND g.status='active' AND g.deleted_at IS NULL
+      `SELECT CASE WHEN a.agent_id=s.agent_id THEN (
+          SELECT g.id FROM agents g JOIN agent_branches ab ON ab.agent_id=g.id AND ab.branch_id=a.branch_id
+          WHERE g.id=a.agent_id AND g.status='active' AND g.deleted_at IS NULL AND g.access_tier='full'
+            AND (g.parent_agent_id IS NULL OR EXISTS (
+              SELECT 1 FROM agents p JOIN agent_branches pb ON pb.agent_id=p.id AND pb.branch_id=a.branch_id
+              WHERE p.id=g.parent_agent_id AND p.parent_agent_id IS NULL AND p.deleted_at IS NULL
+                AND p.status='active' AND p.access_tier='full' FOR SHARE OF p,pb))
+          FOR SHARE OF g,ab) ELSE NULL END AS "agentId"
+       FROM applications a JOIN students s ON s.id=a.student_id AND a.branch_id=s.branch_id
+       JOIN branches b ON b.id=s.branch_id AND b.archived_at IS NULL
        WHERE a.id=$1 AND s.id=$2 AND a.deleted_at IS NULL AND s.deleted_at IS NULL
-       FOR SHARE OF a,s`,
+       FOR SHARE OF a,s,b`,
       [binding.applicationId, binding.studentId],
     );
     if (rows.length !== 1)
@@ -117,9 +131,9 @@ export async function resolveVisaReportBranding(
       ? null
       : (
           await client.query(
-            `SELECT id, company_name AS name, business_name AS business, logo_url AS logo,
+            `SELECT id,user_id AS "agencyUser", company_name AS name, business_name AS business, logo_url AS logo,
       primary_brand_color AS primary, secondary_brand_color AS accent
-     FROM agents WHERE ${agentRecordId ? "id" : "user_id"}=$1 AND deleted_at IS NULL AND status='active'`,
+     FROM agents WHERE ${agentRecordId ? "id" : "user_id"}=$1 AND deleted_at IS NULL AND status='active' AND access_tier='full' FOR SHARE`,
             [agentRecordId ?? agentActorId],
           )
         ).rows;
@@ -135,7 +149,7 @@ export async function resolveVisaReportBranding(
       COALESCE(pdf_accent_color,theme_accent) AS accent FROM settings ORDER BY id LIMIT 1`,
         )
       ).rows[0] || {};
-  const logo = await snapshotVisaLogo(row.logo);
+  const logo = await snapshotVisaLogo(row.logo, { client, agencyUser: agency ? row.agencyUser : null });
   return {
     owner: agency ? "agency" : "platform",
     ownerId: agency ? row.id : null,

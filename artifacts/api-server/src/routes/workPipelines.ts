@@ -23,11 +23,13 @@ import { resolveAgentFeatures } from "../lib/agentFeatures";
 import {
   workPipelineTenant,
   workTx,
+  withWorkRequest,
   WorkError,
   workBoardInput,
   workCardInput,
   readWorkBoard,
   isWorkAdmin,
+  canManageAllWorkBranches,
   canUseWorkBoard,
   validateWorkMembers,
   assertWorkRevision,
@@ -44,7 +46,7 @@ router.use(
   requireRole(...STAFF_ROLES),
   (req, res, next) => {
     res.setHeader("Cache-Control", "private, no-store");
-    if (req.apiTokenAuth) {
+    if (req.apiTokenAuth || req.headers.authorization !== undefined) {
       res.status(403).json({ error: "Internal session required" });
       return;
     }
@@ -53,7 +55,7 @@ router.use(
 );
 const wrap = (fn: any) => async (req: any, res: any) => {
   try {
-    await fn(req, res);
+    await withWorkRequest(req, () => fn(req, res));
   } catch (e: any) {
     const status =
       e instanceof WorkError
@@ -112,10 +114,10 @@ router.get(
   "/work-pipelines/options",
   wrap(async (req: any, res: any) =>
     res.json(
-      await workTx(async (c) => {
+      await workTx(async (c, tenant) => {
         const people = await c.query(
-          "SELECT id,trim(coalesce(first_name,'')||' '||coalesce(last_name,'')) AS name,role FROM users WHERE is_active=true AND role=ANY($1::text[]) ORDER BY first_name,id LIMIT 500",
-          [STAFF_ROLES],
+          "SELECT id,trim(coalesce(first_name,'')||' '||coalesce(last_name,'')) AS name,role FROM users WHERE is_active=true AND deleted_at IS NULL AND role=ANY($1::text[]) AND ($2::boolean OR branch_id=$3) ORDER BY first_name,id LIMIT 500",
+          [STAFF_ROLES, canManageAllWorkBranches(req.user!), req.user.branchId],
         );
         if (!isWorkAdmin(req.user))
           return { people: people.rows, sources: [], canManage: false };
@@ -126,10 +128,12 @@ router.get(
           "SELECT id,name,slug FROM embed_widgets WHERE is_active=true AND mode='lead_form' ORDER BY id LIMIT 500",
         );
         const forms = await c.query(
-          "SELECT id,company_name,plan_tier,feature_overrides FROM agents WHERE status='active' AND embed_token IS NOT NULL ORDER BY id LIMIT 500",
+          "SELECT id,company_name,plan_tier,feature_overrides FROM agents g WHERE status='active' AND deleted_at IS NULL AND embed_token IS NOT NULL AND ($1::boolean OR EXISTS (SELECT 1 FROM agent_branches ab WHERE ab.agent_id=g.id AND ab.branch_id=$2)) ORDER BY id LIMIT 500",
+          [canManageAllWorkBranches(req.user!), req.user.branchId],
         );
         const bindings = await c.query(
-          "SELECT s.kind,s.source_key,s.board_id,b.document->>'name' AS board_name FROM local_work_pipelines.sources s JOIN local_work_pipelines.boards b ON b.tenant_id=s.tenant_id AND b.id=s.board_id",
+          "SELECT s.kind,s.source_key,s.board_id,b.document->>'name' AS board_name FROM local_work_pipelines.sources s JOIN local_work_pipelines.boards b ON b.tenant_id=s.tenant_id AND b.id=s.board_id WHERE s.tenant_id=$1 AND ($2::boolean OR s.kind<>'web' OR EXISTS (SELECT 1 FROM agent_branches ab JOIN agents g ON g.id=ab.agent_id AND g.deleted_at IS NULL AND g.status='active' WHERE ab.agent_id::text=s.source_key AND ab.branch_id=$3))",
+          [tenant, canManageAllWorkBranches(req.user!), req.user.branchId],
         );
         return {
           bindings: bindings.rows,
@@ -216,15 +220,15 @@ router.get(
     ),
   ),
 );
-async function sourceExists(c: any, s: { kind: string; key: string }) {
-  if (!/^\d+$/.test(s.key)) throw new WorkError(400, "Invalid source");
+async function sourceExists(c: any, req: Request, s: { kind: string; key: string }) {
+  if (!/^[1-9]\d*$/.test(s.key) || !Number.isSafeInteger(Number(s.key)) || Number(s.key) > 2147483647) throw new WorkError(400, "Invalid source");
   const r = await c.query(
     s.kind === "channel"
-      ? "SELECT id FROM channel_accounts WHERE id=$1 AND is_active=true"
+      ? "SELECT id FROM channel_accounts WHERE id=$1 AND is_active=true FOR SHARE"
       : s.kind === "web"
-        ? "SELECT id FROM agents WHERE id=$1 AND status='active' AND embed_token IS NOT NULL"
-        : "SELECT id FROM embed_widgets WHERE id=$1 AND mode='lead_form' AND is_active=true",
-    [Number(s.key)],
+        ? "SELECT id FROM agents g WHERE id=$1 AND status='active' AND deleted_at IS NULL AND embed_token IS NOT NULL AND ($2::boolean OR EXISTS (SELECT 1 FROM agent_branches ab WHERE ab.agent_id=g.id AND ab.branch_id=$3 FOR SHARE)) FOR SHARE"
+        : "SELECT id FROM embed_widgets WHERE id=$1 AND mode='lead_form' AND is_active=true FOR SHARE",
+    s.kind === "web" ? [Number(s.key), canManageAllWorkBranches(req.user!), req.user!.branchId] : [Number(s.key)],
   );
   if (!r.rowCount)
     throw new WorkError(
@@ -256,7 +260,7 @@ router.post(
     for(const stage of input.stages)for(const channel of ['email','whatsapp'] as const){const key=channel==='email'?'automaticEmail':'automaticMessage';try{stage[key]=await configurePipelineNotice(req,'work',channel,stage[key],null);}catch{throw new WorkError(400,'Invalid stage notification configuration');}}
     const result = await workTx(async (c, t) => {
       await validateWorkMembers(c, input.memberIds);
-      for (const s of input.sources) await sourceExists(c, s);
+      for (const s of input.sources) await sourceExists(c, req, s);
       const b: WorkBoard = {
         ...input,
         id: randomUUID(),
@@ -292,7 +296,7 @@ router.put(
         for(const stage of input.stages)for(const channel of ['email','whatsapp'] as const){const key=channel==='email'?'automaticEmail':'automaticMessage';try{const previous=old.document.stages.find(x=>x.id===stage.id)?.[key];stage[key]=await configurePipelineNotice(req,'work',channel,stage[key]===undefined?previous:stage[key],previous);}catch{throw new WorkError(400,'Invalid stage notification configuration');}}
         if(old.document.stages.some(s=>!input.stages.some(x=>x.id===s.id)&&(s.automaticEmail?.enabled||s.automaticMessage?.enabled))&&!await emailAutomationHumanAllowed(req))throw new WorkError(403,'Human administrator required');
         await validateWorkMembers(c, input.memberIds);
-        for (const s of input.sources) await sourceExists(c, s);
+        for (const s of input.sources) await sourceExists(c, req, s);
         const invalid = await c.query(
           "SELECT id FROM local_work_pipelines.cards WHERE tenant_id=$1 AND board_id=$2 AND document->>'removedAt' IS NULL AND NOT(document->>'stageId'=ANY($3::text[])) LIMIT 1",
           [t, req.params.id, input.stages.map((s) => s.id)],

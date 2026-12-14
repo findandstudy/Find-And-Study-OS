@@ -173,7 +173,7 @@
       "owner": "Platform Security",
       "externalPilot": "quarantine",
       "note": "Staging-only CRM read guard. Signed principal and exact version constrained by live branch, self or partner joins under transaction-local RLS. Disposable enrollment checks tampered capabilities, revoked assignments, suspended principals and changed subjects. No enrollment endpoint.",
-      "reviewSha256": "30211caecf2b103ce3ee19f0fd425eee75ee0adc62baf9d6b3957ddb73f7db69"
+      "reviewSha256": "0a44eee5a99689667e1813ede0e03163a1e2c455200256ef70316aad70c3d869"
     },
     {
       "path": "artifacts/api-server/src/lib/crmExcelExport.ts",
@@ -1422,11 +1422,12 @@
     {
       "path": "artifacts/api-server/src/lib/websiteDetailContent.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "high",
       "owner": "Content Platform",
       "externalPilot": "quarantine",
-      "note": "Writes shared website detail drafts/publication state, audits and cache invalidation under locks. Legacy content publication remains quarantined."
+      "note": "Catalogue detail mutation and audit share the direct administrator or current translation lease transaction. Staging editorial PostgreSQL checks reject changed content, missing approval and expired worker ownership. Publication uses the pinned page digest. No external pilot.",
+      "reviewSha256": "caf0f08bb97dc2016af0e37bcabb92a1fe3db43b804eda653c7759b9e1884922"
     },
     {
       "path": "artifacts/api-server/src/lib/websiteDetailSourceDocuments.ts",
@@ -1449,11 +1450,12 @@
     {
       "path": "artifacts/api-server/src/lib/websiteTranslationQueue.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "critical",
       "owner": "Content Platform",
       "externalPilot": "quarantine",
-      "note": "Enqueues, claims and retries translation jobs with provider calls and draft/publication follow-up. Budget/idempotency checks remain required; pilot execution stays denied."
+      "note": "Manual admin draft request, UTC quota reservation and exact current lease/attempt required. Publication is locked to batch, digest, human review and a separate live publish request. Staging editorial PostgreSQL cases deny missing or stale proof, revoked principals and repeated leases. Automatic scheduling and external pilot remain off.",
+      "reviewSha256": "844f00096ab4b102afe6c3ddc7e5a2f8f29ddc105e3f3980936ff444fe2e733c"
     },
     {
       "path": "artifacts/api-server/src/lib/workPipelineReminderWorker.ts",
@@ -2351,7 +2353,7 @@
       "owner": "Platform Security",
       "externalPilot": "quarantine",
       "note": "Bound to a locked, eligible account and current credential. The isolated staging test-admin-mfa-postgres suite verifies password-only and bearer denial, interrupted setup, concurrent verification, one-use recovery, rate limiting and revocation for both admin roles. No external pilot.",
-      "reviewSha256": "0f69d17306b44c10f1d43f2b214b6d751938b935ee0011c2715bafad3620afb6"
+      "reviewSha256": "9245a7dc040eb521cdbdcb4a13a1fac3d42e969a27414a6eac6d0529aa47a6a9"
     },
     {
       "path": "artifacts/api-server/src/lib/catalogOptionWrites.ts",
@@ -2513,6 +2515,24 @@
       "externalPilot": "quarantine",
       "note": "Transaction cleanup only. The only SQL command is ROLLBACK. A failed rollback signals release(true), covered by the disposable agency boundary tests.",
       "reviewSha256": "87af39470018108b80a9792a6d295b10d1e785ef3d9d57366cf76802f0ad7d56"
+    },
+    {
+      "path": "artifacts/api-server/src/lib/visaPreparation/requestAuthority.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "high",
+      "owner": "Visa Preparation",
+      "externalPilot": "quarantine",
+      "note": "Interactive actor, manager branch and agency switches are checked on the visa transaction client. Negative branch and identity tests pending."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/workPipelines.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Admissions Platform",
+      "externalPilot": "quarantine",
+      "note": "Work board transactions, background capture and interactive session guards. Existing boards may have historical mixed-branch membership. Cross-branch policy review remains open."
     }
   ]
 }

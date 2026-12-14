@@ -1,4 +1,6 @@
 import type { ErrorRequestHandler, Request } from "express";
+import type { PoolClient } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
 import {
   db, usersTable, apiTokensTable, rolesTable, sessionsTable, branchesTable, DEFAULT_ROLE_PERMISSIONS, getAllPermissions,
 } from "@workspace/db";
@@ -25,7 +27,7 @@ export const handleWriteAuthorityError: ErrorRequestHandler = (err, _req, res, n
 /** The route authenticates and checks the resource first. Keep the actor and
  * current grant locked through the business write and its audit, including
  * when an administrator revoked access after the initial request check. */
-export async function lockActorGrants(tx: Tx, req: Request, required: readonly string[]) {
+export async function lockActorGrants(tx: Pick<Tx, "select" | "execute">, req: Request, required: readonly string[]) {
   const user = req.user;
   if (!user || !user.isActive || !matchesRequestPackage(user)) throw new WriteAuthorityChanged();
   const [actor] = await tx.select().from(usersTable).where(eq(usersTable.id, user.id)).for("share");
@@ -98,7 +100,7 @@ export async function lockTokenGrant(tx: Tx, req: Request, scope: "documents:wri
       !isScopeList(live.scopes) || !live.scopes.includes(scope)) throw new WriteAuthorityChanged();
 }
 
-async function lockDirectSession(tx: Tx, req: Request, actor: typeof usersTable.$inferSelect) {
+async function lockDirectSession(tx: Pick<Tx, "select">, req: Request, actor: typeof usersTable.$inferSelect) {
   // Privileged writes require a fresh, first-party interactive session.
   const sid = req.cookies?.[SESSION_COOKIE];
   if (req.apiTokenAuth || typeof sid !== "string" || !sid || req.headers.authorization !== undefined) throw new WriteAuthorityChanged();
@@ -112,4 +114,15 @@ async function lockDirectSession(tx: Tx, req: Request, actor: typeof usersTable.
       isAbsoluteSessionExpired(data.issued_at, now) || !await adminMfaSessionAllowed(actor, data, tx)) {
     throw new WriteAuthorityChanged();
   }
+}
+
+// Only for a PoolClient already inside the caller's BEGIN/COMMIT. No second
+// checkout and no nested BEGIN: the caller retains the locks through its write.
+export async function lockInteractiveActor(client: PoolClient, req: Request) {
+  if (!req.user || req.apiTokenAuth || req.headers.authorization !== undefined)
+    throw new WriteAuthorityChanged();
+  const result = await lockActorGrants(drizzle(client), req, []);
+  if (result.actor.emailVerified !== true || result.actor.email !== req.user.email)
+    throw new WriteAuthorityChanged();
+  return result;
 }
