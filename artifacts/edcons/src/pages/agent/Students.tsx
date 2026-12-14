@@ -1,3 +1,4 @@
+import { ListFilterField, ListFilterPanel } from "@/components/ui/list-filter-panel";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ColumnHeader } from "@/components/ui/column-header";
@@ -23,7 +24,6 @@ import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkb
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PhoneCodePicker } from "@/components/ui/phone-code-picker";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Progress } from "@/components/ui/progress";
 import { TablePagination, useTablePagination } from "@/components/TablePagination";
 import {
@@ -31,7 +31,7 @@ import {
   User, GraduationCap, X, CheckCircle2, AlertCircle,
   Users, Loader2, LayoutGrid, List, Eye,
   Trash2, Pencil,
-  Filter, UserCheck, UserX, UserMinus, UserPlus,
+  UserCheck, UserX, UserMinus, UserPlus,
   Trophy, XCircle, Download, ArrowRightLeft,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -1479,73 +1479,53 @@ function StuFilterPopover({ filters, onChange, stages, nationalities }: {
   onChange: (f: AgentStuFilters) => void;
 }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
   const hasActive = filters.status !== "all" || filters.nationality !== "all" || filters.dateRange !== "all" || filters.followupRange !== "all";
   return (
-    <>
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button variant="outline" size="icon" aria-label={t("agentStudents.filter.title")} className={`rounded-full relative ${hasActive ? "border-primary text-primary bg-primary/5" : ""}`}>
-          <Filter className="w-4 h-4" />
-          {hasActive && <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-primary" />}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-64 p-4 space-y-3 max-h-[70vh] overflow-y-auto" align="end">
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-semibold">{t("agentStudents.filter.title")}</p>
-          {hasActive && <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => onChange({ ...DEFAULT_AGENT_STU_FILTERS })}>{t("agentStudents.filter.clear")}</Button>}
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">{t("agentStudents.filter.status")}</Label>
-          <Select value={filters.status} onValueChange={v => onChange({ ...filters, status: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("agentStudents.filter.all")}</SelectItem>
-              {stages.map(s => <SelectItem key={s.key} value={s.key}>{s.label}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">{t("agentStudents.filter.nationality")}</Label>
-          <Select value={filters.nationality} onValueChange={v => onChange({ ...filters, nationality: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("agentStudents.filter.all")}</SelectItem>
-              {nationalities.map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">{t("studentsPage.createdDate")}</Label>
-          <Select value={filters.dateRange} onValueChange={v => onChange({ ...filters, dateRange: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("studentsPage.all")}</SelectItem>
-              <SelectItem value="today">{t("studentsPage.today")}</SelectItem>
-              <SelectItem value="yesterday">{t("studentsPage.yesterday")}</SelectItem>
-              <SelectItem value="last7">{t("studentsPage.last7days")}</SelectItem>
-              <SelectItem value="thisMonth">{t("studentsPage.thisMonth")}</SelectItem>
-              <SelectItem value="thisYear">{t("studentsPage.thisYear")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">{t("studentsPage.nextFollowup")}</Label>
-          <Select value={filters.followupRange} onValueChange={v => onChange({ ...filters, followupRange: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("studentsPage.all")}</SelectItem>
-              <SelectItem value="overdue">{t("studentsPage.overdue")}</SelectItem>
-              <SelectItem value="today">{t("studentsPage.today")}</SelectItem>
-              <SelectItem value="upcoming7">{t("studentsPage.next7days")}</SelectItem>
-              <SelectItem value="none">{t("studentsPage.notSet")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <Button size="sm" className="w-full" onClick={() => setOpen(false)}>{t("agentStudents.filter.apply")}</Button>
-      </PopoverContent>
-    </Popover>
-    </>
+    <ListFilterPanel active={hasActive} onClear={() => onChange({ ...DEFAULT_AGENT_STU_FILTERS })}>
+      <ListFilterField label={t("agentStudents.filter.status")}>
+        <Select value={filters.status} onValueChange={v => onChange({ ...filters, status: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t("agentStudents.filter.all")}</SelectItem>
+            {stages.map(s => <SelectItem key={s.key} value={s.key}>{s.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </ListFilterField>
+      <ListFilterField label={t("agentStudents.filter.nationality")}>
+        <Select value={filters.nationality} onValueChange={v => onChange({ ...filters, nationality: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t("agentStudents.filter.all")}</SelectItem>
+            {nationalities.map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </ListFilterField>
+      <ListFilterField label={t("studentsPage.createdDate")}>
+        <Select value={filters.dateRange} onValueChange={v => onChange({ ...filters, dateRange: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t("studentsPage.all")}</SelectItem>
+            <SelectItem value="today">{t("studentsPage.today")}</SelectItem>
+            <SelectItem value="yesterday">{t("studentsPage.yesterday")}</SelectItem>
+            <SelectItem value="last7">{t("studentsPage.last7days")}</SelectItem>
+            <SelectItem value="thisMonth">{t("studentsPage.thisMonth")}</SelectItem>
+            <SelectItem value="thisYear">{t("studentsPage.thisYear")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </ListFilterField>
+      <ListFilterField label={t("studentsPage.nextFollowup")}>
+        <Select value={filters.followupRange} onValueChange={v => onChange({ ...filters, followupRange: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t("studentsPage.all")}</SelectItem>
+            <SelectItem value="overdue">{t("studentsPage.overdue")}</SelectItem>
+            <SelectItem value="today">{t("studentsPage.today")}</SelectItem>
+            <SelectItem value="upcoming7">{t("studentsPage.next7days")}</SelectItem>
+            <SelectItem value="none">{t("studentsPage.notSet")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </ListFilterField>
+    </ListFilterPanel>
   );
 }
 

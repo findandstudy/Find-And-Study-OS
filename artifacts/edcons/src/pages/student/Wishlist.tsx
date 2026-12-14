@@ -460,7 +460,7 @@ export function StudentWishlistContent({ userId, currentUser }: { userId: number
                 disabled={busy}
               />
               <select
-                className="h-9 max-w-full rounded-md border bg-background px-3 text-sm"
+                className="select-frame"
                 aria-label={t("common.country")}
                 value={country}
                 onChange={(e) => setCountry(e.target.value)}
@@ -480,7 +480,7 @@ export function StudentWishlistContent({ userId, currentUser }: { userId: number
                   ))}
               </select>
               <select
-                className="h-9 max-w-full rounded-md border bg-background px-3 text-sm"
+                className="select-frame"
                 aria-label={t("staffCards.filters.sortBy")}
                 value={sort}
                 onChange={(e) => setSort(e.target.value)}

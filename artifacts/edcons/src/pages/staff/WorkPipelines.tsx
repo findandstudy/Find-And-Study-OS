@@ -1,3 +1,4 @@
+import { ListFilterField, ListFilterPanel } from "@/components/ui/list-filter-panel";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { BulkMessageDialog } from "@/components/BulkMessageDialog";
@@ -73,7 +74,6 @@ import { AssignPopover } from "@/components/AssignPopover";
 import {
   Plus,
   Search,
-  Filter,
   LayoutGrid,
   List,
   Settings2,
@@ -570,14 +570,15 @@ export default function WorkPipelines() {
               onChange={(e) => { clearSelection(); m.setQuery(e.target.value); }}
             />
           </div>
-          <Popover>
-            <PopoverTrigger asChild><Button variant="outline" size="icon" aria-label={l.filters} className={`rounded-full relative ${stageFilter.length || assignment.length ? "border-primary text-primary bg-primary/5" : ""}`}><Filter className="w-4 h-4" />{(stageFilter.length + assignment.length > 0) && <span className="absolute -top-1 -end-1 size-2 rounded-full bg-primary" />}</Button></PopoverTrigger>
-            <PopoverContent className="w-72 p-4 space-y-3 max-h-[70vh] overflow-y-auto" align="end">
-              <div className="flex justify-between items-center"><p className="text-sm font-semibold">{l.filters}</p><Button variant="ghost" size="sm" onClick={()=>{clearSelection();setStageFilter([]);setAssignment([]);}}>{m.t("leadsPage.clear")}</Button></div>
-              <div className="space-y-1.5"><Label className="text-xs">{l.stage}</Label><MultiSelectFilter options={b?.stages.map(s=>({value:s.id,label:s.name}))??[]} value={stageFilter} onChange={v=>{clearSelection();setStageFilter(v);}} placeholder={l.allStages} searchPlaceholder={l.search} emptyText={l.noCards} selectedText={n=>m.t("common.selectedCount",{n})} /></div>
-              <div className="space-y-1.5"><Label className="text-xs">{l.assignee}</Label><MultiSelectFilter options={[{value:"none",label:l.none},...people.map(p=>({value:String(p.id),label:p.name}))]} value={assignment} onChange={v=>{clearSelection();setAssignment(v);}} placeholder={l.everyone} searchPlaceholder={l.search} emptyText={l.noCards} selectedText={n=>m.t("common.selectedCount",{n})} /></div>
-            </PopoverContent>
-          </Popover>
+          <ListFilterPanel active={stageFilter.length + assignment.length > 0}
+            onClear={() => { clearSelection(); setStageFilter([]); setAssignment([]); }}>
+            <ListFilterField label={l.stage}>
+              <MultiSelectFilter options={b?.stages.map(s=>({value:s.id,label:s.name}))??[]} value={stageFilter} onChange={v=>{clearSelection();setStageFilter(v);}} placeholder={l.allStages} searchPlaceholder={l.search} emptyText={l.noCards} selectedText={n=>m.t("common.selectedCount",{n})} />
+            </ListFilterField>
+            <ListFilterField label={l.assignee}>
+              <MultiSelectFilter options={[{value:"none",label:l.none},...people.map(p=>({value:String(p.id),label:p.name}))]} value={assignment} onChange={v=>{clearSelection();setAssignment(v);}} placeholder={l.everyone} searchPlaceholder={l.search} emptyText={l.noCards} selectedText={n=>m.t("common.selectedCount",{n})} />
+            </ListFilterField>
+          </ListFilterPanel>
           <BulkActionBar
             selectedCount={selectedCount}
             onSendMessage={() => setMessageDraft(selectionSnapshot())}

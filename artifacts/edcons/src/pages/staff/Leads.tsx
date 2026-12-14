@@ -1,3 +1,4 @@
+import { ListFilterField, ListFilterPanel } from "@/components/ui/list-filter-panel";
 import { RecordMultiSelect } from "@/components/admin/RecordMultiSelect";
 import { assignmentFilterValues, encodeRecordListFilters, saveAssignmentFilter } from "@/lib/record-list-filters";
 import { importLeadBatches } from "@/lib/bulkLeadImport";
@@ -20,7 +21,7 @@ import { useSeason } from "@/contexts/SeasonContext";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import {
-  Plus, Search, Filter, Eye, TrendingUp, X, UserCheck2,
+  Plus, Search, Eye, TrendingUp, X, UserCheck2,
   ChevronDown, GripVertical, Check, Trophy, XCircle, LayoutGrid, List,
   ArrowUpDown, ArrowUp, ArrowDown, Trash2, Pencil,
   MessageSquare, Mail, UserPlus, Download, Building2,
@@ -30,7 +31,6 @@ import { TablePagination, useTablePagination } from "@/components/TablePaginatio
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PhoneField, isPhoneFieldValid, toPhoneFieldValue } from "@/components/ui/phone-field";
 import { Badge } from "@/components/ui/badge";
@@ -449,7 +449,6 @@ function FilterPopoverBody({ filters, onChange, columns, staffUsers, currentUser
   facetNationalities?: string[];
   facetAgents?: Array<{ id: number; name: string }>;
 }) {
-  const [open, setOpen] = useState(false);
   const hasActive = Object.entries(filters).some(([, value]) => Array.isArray(value) ? value.length > 0 : value !== "all");
 
   const uniqueNationalities = useMemo(() => {
@@ -467,143 +466,104 @@ function FilterPopoverBody({ filters, onChange, columns, staffUsers, currentUser
   }, [leads, facetAgents]);
 
   return (
-    <>
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button variant="outline" size="icon" className={`rounded-full relative ${hasActive ? "border-primary text-primary bg-primary/5" : ""}`}>
-          <Filter className="w-4 h-4" />
-          {hasActive && <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-primary" />}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-72 p-4 space-y-3 max-h-[70vh] overflow-y-auto" align="end">
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-semibold">{t("leadsPage.filters")}</p>
-          {hasActive && <Button variant="ghost" size="sm" className="h-6 text-xs text-muted-foreground" onClick={() => onChange({ ...DEFAULT_LEAD_FILTERS })}>{t("leadsPage.clear")}</Button>}
-        </div>
+    <ListFilterPanel active={hasActive} onClear={() => onChange({ ...DEFAULT_LEAD_FILTERS })}>
+      <ListFilterField label={t("leadsPage.source")}>
+        <RecordMultiSelect value={filters.source}
+          onChange={v => onChange({ ...filters, source: v })}
+          options={sourceOptions}
+          placeholder={t("leadsPage.all")} />
+      </ListFilterField>
 
-        <div className="space-y-1.5">
-          <Label className="text-xs">{t("leadsPage.source")}</Label>
-          <RecordMultiSelect value={filters.source}
-            onChange={v => onChange({ ...filters, source: v })}
-            options={sourceOptions}
-            placeholder={t("leadsPage.all")} />
-        </div>
+      <ListFilterField label={t("leadsPage.stage")}>
+        <RecordMultiSelect value={filters.status}
+          onChange={v => onChange({ ...filters, status: v })}
+          options={columns.map(c => ({ value: c.id, label: c.title }))}
+          placeholder={t("leadsPage.all")} />
+      </ListFilterField>
 
-        <div className="space-y-1.5">
-          <Label className="text-xs">{t("leadsPage.stage")}</Label>
-          <RecordMultiSelect value={filters.status}
-            onChange={v => onChange({ ...filters, status: v })}
-            options={columns.map(c => ({ value: c.id, label: c.title }))}
-            placeholder={t("leadsPage.all")} />
-        </div>
+      <ListFilterField label={t("leadsPage.nationality")}>
+        <Select value={filters.nationality} onValueChange={v => onChange({ ...filters, nationality: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent className="max-h-60">
+            <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
+            {uniqueNationalities.map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </ListFilterField>
 
-        <div className="space-y-1.5">
-          <Label className="text-xs">{t("leadsPage.nationality")}</Label>
-          <Select value={filters.nationality} onValueChange={v => onChange({ ...filters, nationality: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent className="max-h-60">
-              <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
-              {uniqueNationalities.map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
+      <ListFilterField label={t("leadsPage.agentLabel")}>
+        <Select value={filters.agent} onValueChange={v => onChange({ ...filters, agent: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent className="max-h-60">
+            <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
+            <SelectItem value="none">{t("leadsPage.noAgent")}</SelectItem>
+            {uniqueAgents.map(([id, name]) => <SelectItem key={id} value={String(id)}>{name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </ListFilterField>
 
-        <div className="space-y-1.5">
-          <Label className="text-xs">{t("leadsPage.agentLabel")}</Label>
-          <Select value={filters.agent} onValueChange={v => onChange({ ...filters, agent: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent className="max-h-60">
-              <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
-              <SelectItem value="none">{t("leadsPage.noAgent")}</SelectItem>
-              {uniqueAgents.map(([id, name]) => <SelectItem key={id} value={String(id)}>{name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
+      <ListFilterField label={t("leadsPage.origin")}>
+        <Select value={filters.originType} onValueChange={v => onChange({ ...filters, originType: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
+            <SelectItem value="direct">{t("leadsPage.direct")}</SelectItem>
+            <SelectItem value="agent">{t("leadsPage.agentLabel")}</SelectItem>
+            <SelectItem value="sub_agent">{t("leadsPage.subAgent")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </ListFilterField>
 
-        <div className="space-y-1.5">
-          <Label className="text-xs">{t("leadsPage.origin")}</Label>
-          <Select value={filters.originType} onValueChange={v => onChange({ ...filters, originType: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
-              <SelectItem value="direct">{t("leadsPage.direct")}</SelectItem>
-              <SelectItem value="agent">{t("leadsPage.agentLabel")}</SelectItem>
-              <SelectItem value="sub_agent">{t("leadsPage.subAgent")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+      <ListFilterField label={t("leadsPage.assignedTo")}>
+        <RecordMultiSelect value={assignmentFilterValues(filters.assignment)}
+          onChange={v => onChange({ ...filters, assignment: saveAssignmentFilter(v) })}
+          options={[
+            { value: "mine", label: t("leadsPage.me") },
+            { value: "unassigned", label: t("leadsPage.unassigned") },
+            { value: "mine_unassigned", label: t("leadsPage.meUnassigned") },
+            ...staffUsers.filter(u => u.id !== currentUserId).map(u => ({ value: String(u.id), label: [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email })),
+          ]}
+          placeholder={t("leadsPage.all")} />
+      </ListFilterField>
 
-        <div className="space-y-1.5">
-          <Label className="text-xs">{t("leadsPage.assignedTo")}</Label>
-          <RecordMultiSelect value={assignmentFilterValues(filters.assignment)}
-            onChange={v => onChange({ ...filters, assignment: saveAssignmentFilter(v) })}
-            options={[
-              { value: "mine", label: t("leadsPage.me") },
-              { value: "unassigned", label: t("leadsPage.unassigned") },
-              { value: "mine_unassigned", label: t("leadsPage.meUnassigned") },
-              ...staffUsers.filter(u => u.id !== currentUserId).map(u => ({ value: String(u.id), label: [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email })),
-            ]}
-            placeholder={t("leadsPage.all")} />
-        </div>
+      <ListFilterField label={t("leadsPage.applications")}>
+        <Select value={filters.appSource} onValueChange={v => onChange({ ...filters, appSource: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
+            <SelectItem value="agent">{t("leadsPage.agentLabel")}</SelectItem>
+            <SelectItem value="staff">{t("leadsPage.staff")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </ListFilterField>
 
-        <div className="space-y-1.5">
-          <Label className="text-xs">{t("leadsPage.applications")}</Label>
-          <Select value={filters.appSource} onValueChange={v => onChange({ ...filters, appSource: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
-              <SelectItem value="agent">{t("leadsPage.agentLabel")}</SelectItem>
-              <SelectItem value="staff">{t("leadsPage.staff")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+      <ListFilterField label={t("leadsPage.createdDate")}>
+        <Select value={filters.dateRange} onValueChange={v => onChange({ ...filters, dateRange: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
+            <SelectItem value="today">{t("leadsPage.today")}</SelectItem>
+            <SelectItem value="yesterday">{t("leadsPage.yesterday")}</SelectItem>
+            <SelectItem value="last7">{t("leadsPage.last7Days")}</SelectItem>
+            <SelectItem value="thisMonth">{t("leadsPage.thisMonth")}</SelectItem>
+            <SelectItem value="thisYear">{t("leadsPage.thisYear")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </ListFilterField>
 
-        <div className="space-y-1.5">
-          <Label className="text-xs">{t("leadsPage.origin")}</Label>
-          <Select value={filters.originType} onValueChange={v => onChange({ ...filters, originType: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
-              <SelectItem value="direct">{t("leadsPage.direct")}</SelectItem>
-              <SelectItem value="agent">{t("leadsPage.agentLabel")}</SelectItem>
-              <SelectItem value="sub_agent">{t("leadsPage.subAgent")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="space-y-1.5">
-          <Label className="text-xs">{t("leadsPage.createdDate")}</Label>
-          <Select value={filters.dateRange} onValueChange={v => onChange({ ...filters, dateRange: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
-              <SelectItem value="today">{t("leadsPage.today")}</SelectItem>
-              <SelectItem value="yesterday">{t("leadsPage.yesterday")}</SelectItem>
-              <SelectItem value="last7">{t("leadsPage.last7Days")}</SelectItem>
-              <SelectItem value="thisMonth">{t("leadsPage.thisMonth")}</SelectItem>
-              <SelectItem value="thisYear">{t("leadsPage.thisYear")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="space-y-1.5">
-          <Label className="text-xs">{t("leadsPage.nextFollowup")}</Label>
-          <Select value={filters.followupRange} onValueChange={v => onChange({ ...filters, followupRange: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
-              <SelectItem value="overdue">{t("leadsPage.overdue")}</SelectItem>
-              <SelectItem value="today">{t("leadsPage.today")}</SelectItem>
-              <SelectItem value="upcoming7">{t("leadsPage.next7Days")}</SelectItem>
-              <SelectItem value="none">{t("leadsPage.notSet")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <Button size="sm" className="w-full" onClick={() => setOpen(false)}>{t("leadsPage.apply")}</Button>
-      </PopoverContent>
-    </Popover>
-    </>
+      <ListFilterField label={t("leadsPage.nextFollowup")}>
+        <Select value={filters.followupRange} onValueChange={v => onChange({ ...filters, followupRange: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t("leadsPage.all")}</SelectItem>
+            <SelectItem value="overdue">{t("leadsPage.overdue")}</SelectItem>
+            <SelectItem value="today">{t("leadsPage.today")}</SelectItem>
+            <SelectItem value="upcoming7">{t("leadsPage.next7Days")}</SelectItem>
+            <SelectItem value="none">{t("leadsPage.notSet")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </ListFilterField>
+    </ListFilterPanel>
   );
 }
 

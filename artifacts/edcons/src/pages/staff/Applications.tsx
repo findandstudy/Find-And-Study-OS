@@ -1,3 +1,4 @@
+import { ListFilterField, ListFilterPanel } from "@/components/ui/list-filter-panel";
 import { RecordMultiSelect } from "@/components/admin/RecordMultiSelect";
 import { assignmentFilterValues, encodeRecordListFilters, saveAssignmentFilter } from "@/lib/record-list-filters";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
@@ -40,7 +41,7 @@ import {
 import { useStudyLevels } from "@/hooks/useStudyLevels";
 import {
   Search, Plus, LayoutGrid, List, ArrowUpDown, ArrowUp, ArrowDown,
-  Trash2, Pencil, ChevronLeft, ChevronRight, TrendingUp, Filter,
+  Trash2, Pencil, ChevronLeft, ChevronRight, TrendingUp,
   User, X, Check, GraduationCap, BookOpen, FileCheck, Send,
   Eye, Stamp, CheckCircle, XCircle, Trophy, MessageSquare, Mail,
   UserPlus, UserCheck2, Download, Building2, MapPin, Award, ExternalLink, Globe, DollarSign, CalendarDays,
@@ -1242,7 +1243,6 @@ function FilterPopover({ filters, onChange, stages, apps, facets, staffUsersList
 }) {
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
   const hasActive = Object.entries(filters).some(([key, value]) => Array.isArray(value) ? value.length > 0 : value !== (key === "assignedTo" ? clearAssignedTo : "all"));
   const { data: allCountries = [] } = useCountries();
 
@@ -1273,115 +1273,91 @@ function FilterPopover({ filters, onChange, stages, apps, facets, staffUsersList
   }, [apps, facets?.agents]);
 
   return (
-    <>
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button variant="outline" size="icon" className={`rounded-full relative ${hasActive ? "border-primary text-primary bg-primary/5" : ""}`}>
-          <Filter className="w-4 h-4" />
-          {hasActive && <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-primary" />}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-72 p-4 space-y-3 max-h-[70vh] overflow-y-auto" align="end">
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-semibold">{translateUi(uiLanguage, "Filters")}</p>
-          {hasActive && <Button variant="ghost" size="sm" className="h-6 text-xs text-muted-foreground" onClick={() => onChange({ ...DEFAULT_FILTERS, assignedTo: clearAssignedTo })}>{translateUi(uiLanguage, "Clear")}</Button>}
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">{translateUi(uiLanguage, "Stage")}</Label>
-          <RecordMultiSelect value={filters.stage}
-            onChange={v => onChange({ ...filters, stage: v })}
-            options={stages.map(s => ({ value: s.key, label: s.label }))}
-            placeholder={t("applicationsPage.all")} />
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">{translateUi(uiLanguage, "Study Country")}</Label>
-          <RecordMultiSelect value={filters.country}
-            onChange={v => onChange({ ...filters, country: v })}
-            options={countriesInApps.map(c => ({ value: c.name, label: c.name }))}
-            placeholder={t("applicationsPage.all")} />
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">{translateUi(uiLanguage, "University")}</Label>
-          <RecordMultiSelect value={filters.university}
-            onChange={v => onChange({ ...filters, university: v })}
-            options={uniqueUniversities.map(([id, name]) => ({ value: String(id), label: name }))}
-            placeholder={t("applicationsPage.all")} />
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">{translateUi(uiLanguage, "University Type")}</Label>
-          <Select value={filters.universityType} onValueChange={v => onChange({ ...filters, universityType: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("applicationsPage.all")}</SelectItem>
-              <SelectItem value="state">{t("applicationsPage.state")}</SelectItem>
-              <SelectItem value="private">{t("applicationsPage.privateLabel")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">{translateUi(uiLanguage, "Agent")}</Label>
-          <Select value={filters.agent} onValueChange={v => onChange({ ...filters, agent: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent className="max-h-60">
-              <SelectItem value="all">{t("applicationsPage.all")}</SelectItem>
-              <SelectItem value="none">{t("leadsPage.noAgent")}</SelectItem>
-              {uniqueAgents.map(([id, name]) => <SelectItem key={id} value={String(id)}>{name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">{translateUi(uiLanguage, "Origin")}</Label>
-          <Select value={filters.originType} onValueChange={v => onChange({ ...filters, originType: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{translateUi(uiLanguage, "All")}</SelectItem>
-              <SelectItem value="direct">{translateUi(uiLanguage, "Direct")}</SelectItem>
-              <SelectItem value="agent">{translateUi(uiLanguage, "Agent")}</SelectItem>
-              <SelectItem value="sub_agent">{translateUi(uiLanguage, "Sub-Agent")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">{translateUi(uiLanguage, "Assigned To")}</Label>
-          <RecordMultiSelect value={assignmentFilterValues(filters.assignedTo)}
-            onChange={v => onChange({ ...filters, assignedTo: saveAssignmentFilter(v) })}
-            options={[
-              { value: "mine", label: t("applicationsPage.me") },
-              { value: "unassigned", label: t("applicationsPage.unassigned") },
-              { value: "mine_unassigned", label: t("applicationsPage.meUnassigned") },
-              ...(canViewOthers ? staffUsersList.filter(u => u.id !== currentUserId).map(u => ({ value: String(u.id), label: u.name })) : []),
-            ]}
-            placeholder={t("applicationsPage.all")} />
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">{t("applicationsPage.source")}</Label>
-          <Select value={filters.createdSource} onValueChange={v => onChange({ ...filters, createdSource: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("applicationsPage.all")}</SelectItem>
-              <SelectItem value="exclude_automation">{t("applicationsPage.excludeAutomation")}</SelectItem>
-              <SelectItem value="only_automation">{t("applicationsPage.onlyAutomation")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">{translateUi(uiLanguage, "Created Date")}</Label>
-          <Select value={filters.dateRange} onValueChange={v => onChange({ ...filters, dateRange: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("applicationsPage.allTime")}</SelectItem>
-              <SelectItem value="today">{t("applicationsPage.today")}</SelectItem>
-              <SelectItem value="yesterday">{t("applicationsPage.yesterday")}</SelectItem>
-              <SelectItem value="last7">{translateUi(uiLanguage, "Last 7 Days")}</SelectItem>
-              <SelectItem value="thisMonth">{t("applicationsPage.thisMonth")}</SelectItem>
-              <SelectItem value="thisYear">{t("applicationsPage.thisYear")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <Button size="sm" className="w-full" onClick={() => setOpen(false)}>{translateUi(uiLanguage, "Apply")}</Button>
-      </PopoverContent>
-    </Popover>
-    </>
+    <ListFilterPanel active={hasActive} onClear={() => onChange({ ...DEFAULT_FILTERS, assignedTo: clearAssignedTo })}>
+      <ListFilterField label={translateUi(uiLanguage, "Stage")}>
+        <RecordMultiSelect value={filters.stage}
+          onChange={v => onChange({ ...filters, stage: v })}
+          options={stages.map(s => ({ value: s.key, label: s.label }))}
+          placeholder={t("applicationsPage.all")} />
+      </ListFilterField>
+      <ListFilterField label={translateUi(uiLanguage, "Study Country")}>
+        <RecordMultiSelect value={filters.country}
+          onChange={v => onChange({ ...filters, country: v })}
+          options={countriesInApps.map(c => ({ value: c.name, label: c.name }))}
+          placeholder={t("applicationsPage.all")} />
+      </ListFilterField>
+      <ListFilterField label={translateUi(uiLanguage, "University")}>
+        <RecordMultiSelect value={filters.university}
+          onChange={v => onChange({ ...filters, university: v })}
+          options={uniqueUniversities.map(([id, name]) => ({ value: String(id), label: name }))}
+          placeholder={t("applicationsPage.all")} />
+      </ListFilterField>
+      <ListFilterField label={translateUi(uiLanguage, "University Type")}>
+        <Select value={filters.universityType} onValueChange={v => onChange({ ...filters, universityType: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t("applicationsPage.all")}</SelectItem>
+            <SelectItem value="state">{t("applicationsPage.state")}</SelectItem>
+            <SelectItem value="private">{t("applicationsPage.privateLabel")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </ListFilterField>
+      <ListFilterField label={translateUi(uiLanguage, "Agent")}>
+        <Select value={filters.agent} onValueChange={v => onChange({ ...filters, agent: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent className="max-h-60">
+            <SelectItem value="all">{t("applicationsPage.all")}</SelectItem>
+            <SelectItem value="none">{t("leadsPage.noAgent")}</SelectItem>
+            {uniqueAgents.map(([id, name]) => <SelectItem key={id} value={String(id)}>{name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </ListFilterField>
+      <ListFilterField label={translateUi(uiLanguage, "Origin")}>
+        <Select value={filters.originType} onValueChange={v => onChange({ ...filters, originType: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{translateUi(uiLanguage, "All")}</SelectItem>
+            <SelectItem value="direct">{translateUi(uiLanguage, "Direct")}</SelectItem>
+            <SelectItem value="agent">{translateUi(uiLanguage, "Agent")}</SelectItem>
+            <SelectItem value="sub_agent">{translateUi(uiLanguage, "Sub-Agent")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </ListFilterField>
+      <ListFilterField label={translateUi(uiLanguage, "Assigned To")}>
+        <RecordMultiSelect value={assignmentFilterValues(filters.assignedTo)}
+          onChange={v => onChange({ ...filters, assignedTo: saveAssignmentFilter(v) })}
+          options={[
+            { value: "mine", label: t("applicationsPage.me") },
+            { value: "unassigned", label: t("applicationsPage.unassigned") },
+            { value: "mine_unassigned", label: t("applicationsPage.meUnassigned") },
+            ...(canViewOthers ? staffUsersList.filter(u => u.id !== currentUserId).map(u => ({ value: String(u.id), label: u.name })) : []),
+          ]}
+          placeholder={t("applicationsPage.all")} />
+      </ListFilterField>
+      <ListFilterField label={t("applicationsPage.source")}>
+        <Select value={filters.createdSource} onValueChange={v => onChange({ ...filters, createdSource: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t("applicationsPage.all")}</SelectItem>
+            <SelectItem value="exclude_automation">{t("applicationsPage.excludeAutomation")}</SelectItem>
+            <SelectItem value="only_automation">{t("applicationsPage.onlyAutomation")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </ListFilterField>
+      <ListFilterField label={translateUi(uiLanguage, "Created Date")}>
+        <Select value={filters.dateRange} onValueChange={v => onChange({ ...filters, dateRange: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t("applicationsPage.allTime")}</SelectItem>
+            <SelectItem value="today">{t("applicationsPage.today")}</SelectItem>
+            <SelectItem value="yesterday">{t("applicationsPage.yesterday")}</SelectItem>
+            <SelectItem value="last7">{translateUi(uiLanguage, "Last 7 Days")}</SelectItem>
+            <SelectItem value="thisMonth">{t("applicationsPage.thisMonth")}</SelectItem>
+            <SelectItem value="thisYear">{t("applicationsPage.thisYear")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </ListFilterField>
+    </ListFilterPanel>
   );
 }
 

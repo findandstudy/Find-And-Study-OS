@@ -1,3 +1,4 @@
+import { ListFilterField, ListFilterPanel } from "@/components/ui/list-filter-panel";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ColumnHeader } from "@/components/ui/column-header";
@@ -12,7 +13,7 @@ import { useSeason } from "@/contexts/SeasonContext";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import {
-  Plus, Search, Filter, Eye, TrendingUp, X,
+  Plus, Search, Eye, TrendingUp, X,
   ChevronDown, GripVertical, Check, Trophy, XCircle, LayoutGrid, List,
   Trash2, Pencil, Download,
 } from "lucide-react";
@@ -20,7 +21,6 @@ import { TablePagination, useTablePagination } from "@/components/TablePaginatio
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PhoneCodePicker } from "@/components/ui/phone-code-picker";
 import { Badge } from "@/components/ui/badge";
@@ -295,67 +295,34 @@ function FilterPopover({ filters, onChange, columns, sourceOptions }: {
   sourceOptions: LeadSourceOption[];
 }) {
   const { lang: uiLanguage } = useUiLanguage();
-  const [open, setOpen] = useState(false);
   const hasActive = filters.source !== "all" || filters.status !== "all";
 
   return (
-    <>
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          size="icon"
-          className={`rounded-full relative ${hasActive ? "border-primary text-primary bg-primary/5" : ""}`}
-        >
-          <Filter className="w-4 h-4" />
-          {hasActive && (
-            <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-primary" />
-          )}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-64 p-4 space-y-4" align="end">
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-semibold">{translateUi(uiLanguage, "Filtreler")}</p>
-          {hasActive && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 text-xs text-muted-foreground"
-              onClick={() => onChange({ source: "all", status: "all" })}
-            > {translateUi(uiLanguage, "Temizle")} </Button>
-          )}
-        </div>
+    <ListFilterPanel active={hasActive} onClear={() => onChange({ source: "all", status: "all" })}>
+      <ListFilterField label={translateUi(uiLanguage, "Source")}>
+        <Select value={filters.source} onValueChange={v => onChange({ ...filters, source: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{translateUi(uiLanguage, "All")}</SelectItem>
+            {sourceOptions.map(source => (
+              <SelectItem key={source.value} value={source.value}>{source.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </ListFilterField>
 
-        <div className="space-y-1.5">
-          <Label className="text-xs">{translateUi(uiLanguage, "Source")}</Label>
-          <Select value={filters.source} onValueChange={v => onChange({ ...filters, source: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{translateUi(uiLanguage, "All")}</SelectItem>
-              {sourceOptions.map(source => (
-                <SelectItem key={source.value} value={source.value}>{source.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="space-y-1.5">
-          <Label className="text-xs">{translateUi(uiLanguage, "Stage")}</Label>
-          <Select value={filters.status} onValueChange={v => onChange({ ...filters, status: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{translateUi(uiLanguage, "All")}</SelectItem>
-              {columns.map(c => (
-                <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <Button size="sm" className="w-full" onClick={() => setOpen(false)}> {translateUi(uiLanguage, "Uygula")} </Button>
-      </PopoverContent>
-    </Popover>
-    </>
+      <ListFilterField label={translateUi(uiLanguage, "Stage")}>
+        <Select value={filters.status} onValueChange={v => onChange({ ...filters, status: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{translateUi(uiLanguage, "All")}</SelectItem>
+            {columns.map(c => (
+              <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </ListFilterField>
+    </ListFilterPanel>
   );
 }
 

@@ -38,7 +38,7 @@ export function CatalogFilterPanel({ fields, values, onApply }: {
           <label key={field.key} className="min-w-36 flex-1 basis-40 space-y-1 text-xs font-medium">
             <span>{field.label}</span>
             {field.options ? (
-              <select className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" value={draft[field.key] ?? ""}
+              <select className="select-frame w-full" value={draft[field.key] ?? ""}
                 onChange={e => setDraft(current => ({ ...current, [field.key]: e.target.value }))}>
                 <option value="">{field.emptyLabel ?? t("common.all")}</option>
                 {field.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}

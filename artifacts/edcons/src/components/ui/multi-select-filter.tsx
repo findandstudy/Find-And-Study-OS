@@ -181,17 +181,17 @@ export function MultiSelectFilter({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen(!open)}
-        className={`flex items-center justify-between w-full h-9 px-3 rounded-lg border text-sm transition-colors ${
+        className={`select-frame flex items-center justify-between w-full h-9 px-3 text-sm transition-colors ${
           values.length > 0
             ? "bg-primary/10 border-primary/30 hover:bg-primary/15"
-            : "border-input bg-background hover:bg-accent/50"
+            : "hover:bg-accent/50"
         }`}
       >
-        <span className={`flex min-w-0 items-center gap-2 truncate text-left ${values.length === 0 ? "text-muted-foreground" : "text-primary font-medium"}`}>
+        <span className={`flex min-w-0 items-center gap-2 truncate text-start ${values.length === 0 ? "text-muted-foreground" : "text-primary font-medium"}`}>
           {singleSelectedOption?.icon ? <span className="shrink-0" aria-hidden="true">{singleSelectedOption.icon}</span> : null}
           {displayText}
         </span>
-        <div className="flex items-center gap-1 shrink-0 ml-1">
+        <div className="flex items-center gap-1 shrink-0 ms-1">
           {values.length > 0 && (
             <span
               role="button"
@@ -201,7 +201,7 @@ export function MultiSelectFilter({
               <X className="w-3 h-3" />
             </span>
           )}
-          <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
+          <ChevronDown className={`select-chevron motion-safe:transition-transform ${open ? "rotate-180" : ""}`} />
         </div>
       </button>
 
@@ -256,7 +256,7 @@ export function MultiSelectFilter({
                     key={opt.value}
                     type="button"
                     onClick={() => toggle(opt.value)}
-                    className={`flex items-center gap-2 w-full px-2.5 py-1.5 text-xs rounded-md transition-colors text-left ${
+                    className={`flex items-center gap-2 w-full px-2.5 py-1.5 text-xs rounded-md transition-colors text-start ${
                       selected ? "bg-primary/10 text-primary font-medium" : "hover:bg-primary/10 text-foreground"
                     }`}
                   >
@@ -277,7 +277,7 @@ export function MultiSelectFilter({
               <button
                 type="button"
                 onClick={() => { onChange([]); setOpen(false); }}
-                className="w-full px-2.5 py-1.5 text-xs text-muted-foreground hover:text-destructive rounded-md hover:bg-primary/10 transition-colors text-left"
+                className="w-full px-2.5 py-1.5 text-xs text-muted-foreground hover:text-destructive rounded-md hover:bg-primary/10 transition-colors text-start"
               >
                 {clearAllText}
               </button>

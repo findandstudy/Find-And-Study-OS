@@ -394,7 +394,7 @@ export function PortalMembersDialog({ portal, onClose, onSaved }: PortalMembersD
                           <select
                             value={filterCountry}
                             onChange={(e) => setFilterCountry(e.target.value)}
-                            className="flex-1 h-8 px-2 text-xs rounded border border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring"
+                            className="select-frame flex-1 h-8 text-xs"
                           >
                             <option value="">{t("portalAutomation.members.allCountries")}</option>
                             {filterOptions.countries.map((c) => (
@@ -404,7 +404,7 @@ export function PortalMembersDialog({ portal, onClose, onSaved }: PortalMembersD
                           <select
                             value={filterType}
                             onChange={(e) => setFilterType(e.target.value)}
-                            className="flex-1 h-8 px-2 text-xs rounded border border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring"
+                            className="select-frame flex-1 h-8 text-xs"
                           >
                             <option value="">{t("portalAutomation.members.allTypes")}</option>
                             {filterOptions.types.map((ty) => (

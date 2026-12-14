@@ -39,7 +39,7 @@ export function VisaCountrySelect({
       <select
         id={id}
         disabled={disabled}
-        className="h-9 w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-ring disabled:opacity-60"
+        className="select-frame w-full disabled:opacity-60"
         value={value}
         onChange={(e) => onChange(e.target.value)}
       >

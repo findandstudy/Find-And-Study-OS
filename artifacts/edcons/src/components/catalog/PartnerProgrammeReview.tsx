@@ -153,7 +153,7 @@ export function PartnerProgrammeList({ view, preview, tr, edit, publication, sel
           placeholder={copy("Search name, level, language or intake", "Ad, seviye, dil veya dönem ara")}
           value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} />
       </div>
-      <select className="h-9 rounded-md border bg-background px-2.5 text-sm" value={filter}
+      <select className="select-frame" value={filter}
         aria-label={copy("Filter programme proposals", "Program önerilerini filtrele")}
         onChange={event => { setFilter(event.target.value as ProgrammeFilter); setPage(0); }}>
         <option value="all">{copy("All programmes", "Tüm programlar")} ({rows.length})</option>

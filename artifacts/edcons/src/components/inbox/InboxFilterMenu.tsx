@@ -27,7 +27,7 @@ export function InboxFilterMenu({
         title={label}
         data-testid={testId}
         className={cn(
-          "group flex h-8 w-full min-w-0 items-center gap-2 rounded-md border border-input bg-background px-2.5 text-xs font-medium shadow-xs transition-colors",
+          "select-frame group flex h-8 w-full items-center gap-2 px-2.5 text-xs font-medium transition-colors",
           "hover:bg-muted/60 data-[state=open]:border-primary/50 data-[state=open]:bg-muted/60",
           className,
         )}
@@ -35,7 +35,7 @@ export function InboxFilterMenu({
         <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-start">{label}</span>
         {indicator}
-        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform group-data-[state=open]:rotate-180" />
+        <ChevronDown aria-hidden="true" className="select-chevron motion-safe:transition-transform group-data-[state=open]:rotate-180" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"

@@ -3924,7 +3924,7 @@ function OptionsTab() {
         aria-label={t("adminCatalog.optionsTitle")}
         value={activeCategory}
         onChange={event => { setActiveCategory(event.target.value); setAddMode(false); setEditItem(null); }}
-        className="h-10 min-w-0 w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+        className="select-frame h-10 w-full md:hidden"
       >
         {OPTIONS_PANEL_CATEGORIES.map(cat => <option key={cat.key} value={cat.key}>{optionTitle(cat)}</option>)}
       </select>}

@@ -77,7 +77,7 @@ const optionCategories: Record<PartnerCatalogueSelection["category"], [string, s
   intake: ["Başlangıç dönemleri", "Intake options"], periods: ["Üniversitenin başvuru dönemleri", "University application periods"],
 };
 
-const selectClass = "h-9 w-full rounded-md border bg-background px-2.5 text-sm shadow-sm sm:w-auto";
+const selectClass = "select-frame w-full sm:w-auto";
 const columns = "md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_9rem]";
 const statusColor = {
   attention: "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200",

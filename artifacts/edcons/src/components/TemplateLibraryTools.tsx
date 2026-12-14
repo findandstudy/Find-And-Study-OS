@@ -142,7 +142,7 @@ export function TemplateLibraryTools({
         </div>
         <select
           aria-label={copy("Category", "Kategori")}
-          className="h-9 min-w-0 rounded-md border bg-background px-2 text-sm"
+          className="select-frame"
           value={tools.category}
           onChange={(e) => tools.setCategory(e.target.value)}
         >
@@ -157,7 +157,7 @@ export function TemplateLibraryTools({
         </select>
         <select
           aria-label={copy("Status", "Durum")}
-          className="h-9 min-w-0 rounded-md border bg-background px-2 text-sm"
+          className="select-frame"
           value={tools.status}
           onChange={(e) => tools.setStatus(e.target.value)}
         >
@@ -203,7 +203,7 @@ export function TemplateLibraryTools({
         </select>
         <select
           aria-label={copy("Language", "Dil")}
-          className="h-9 min-w-0 rounded-md border bg-background px-2 text-sm"
+          className="select-frame"
           value={tools.language}
           onChange={(e) => tools.setLanguage(e.target.value)}
         >

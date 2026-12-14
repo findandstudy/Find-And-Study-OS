@@ -196,13 +196,13 @@ export function SearchableSelect({
                       key={opt.value}
                       type="button"
                       onClick={() => { emitChange(opt.value); setOpen(false); }}
-                      className={`flex items-center justify-between gap-2 w-full px-2.5 py-2 text-sm rounded-md transition-colors text-left ${
+                      className={`flex items-center justify-between gap-2 w-full px-2.5 py-2 text-sm rounded-md transition-colors text-start ${
                         isSelected
                           ? "bg-primary/10 text-primary font-medium"
                           : "hover:bg-primary/10 text-foreground"
                       }`}
                     >
-                      <span className={wrapItems ? "flex-1 whitespace-normal break-words text-left" : "truncate flex-1"}>
+                      <span className={wrapItems ? "flex-1 whitespace-normal break-words text-start" : "truncate flex-1"}>
                         {opt.node ?? (
                           <span className="inline-flex items-center gap-1.5">
                             {opt.icon}
@@ -229,13 +229,13 @@ export function SearchableSelect({
         type="button"
         disabled={disabled}
         onClick={() => !disabled && setOpen(!open)}
-        className={`flex items-center justify-between w-full h-10 px-3 rounded-md border text-sm transition-colors ${
+        className={`select-frame flex items-center justify-between w-full h-10 px-3 text-sm transition-colors ${
           disabled
             ? "border-input bg-muted/50 text-muted-foreground cursor-not-allowed"
-            : "border-input bg-background hover:bg-accent/30"
+            : "hover:bg-accent/30"
         }`}
       >
-        <span className={`truncate text-left ${selected ? "text-foreground" : "text-muted-foreground"}`}>
+        <span className={`truncate text-start ${selected ? "text-foreground" : "text-muted-foreground"}`}>
           {selected
             ? (selected.node ?? (
                 <span className="inline-flex items-center gap-1.5">
@@ -245,7 +245,7 @@ export function SearchableSelect({
               ))
             : placeholder}
         </span>
-        <div className="flex items-center gap-1 shrink-0 ml-1">
+        <div className="flex items-center gap-1 shrink-0 ms-1">
           {clearable && value && !disabled && (
             <span
               role="button"
@@ -255,7 +255,7 @@ export function SearchableSelect({
               <X className="w-3.5 h-3.5" />
             </span>
           )}
-          <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
+          <ChevronDown className={`select-chevron motion-safe:transition-transform ${open ? "rotate-180" : ""}`} />
         </div>
       </button>
 

@@ -719,7 +719,7 @@ export default function OperationsCenter() {
                     onChange={(event) =>
                       setSeverity(event.target.value as typeof severity)
                     }
-                    className="h-9 rounded-md border bg-background px-3 text-sm"
+                    className="select-frame"
                   >
                     <option value="all">
                       {tr ? translateUi(uiLanguage, "Tüm önemler") : translateUi(uiLanguage, "All severities")}
@@ -734,7 +734,7 @@ export default function OperationsCenter() {
                     onChange={(event) =>
                       setSource(event.target.value as typeof source)
                     }
-                    className="h-9 rounded-md border bg-background px-3 text-sm"
+                    className="select-frame"
                   >
                     <option value="all">
                       {tr ? translateUi(uiLanguage, "Tüm kaynaklar") : translateUi(uiLanguage, "All sources")}

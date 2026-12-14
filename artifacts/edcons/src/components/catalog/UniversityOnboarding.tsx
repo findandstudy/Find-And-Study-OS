@@ -140,7 +140,7 @@ export function UniversityOnboarding({ universityId, year, onBack, preferPending
   return <OnboardingReview key={universityId + ":" + activeYear} universityId={universityId} year={activeYear} onBack={onBack}
     periodControl={<label className="flex flex-wrap items-center gap-2 text-sm font-medium">
       {lang === "tr" ? "Akademik dönem" : "Academic year"}
-      <select className="h-9 rounded-md border bg-background px-2 font-normal" value={activeYear} onChange={event => setSelectedYear(event.target.value)}>
+      <select className="select-frame" value={activeYear} onChange={event => setSelectedYear(event.target.value)}>
         {years.map(option => <option key={option} value={option}>{option}–{option + 1}
           {periods.some(period => period.year === option && period.pending) ? (lang === "tr" ? " · İnceleme bekliyor" : " · Awaiting review") : ""}</option>)}
       </select>
@@ -528,7 +528,7 @@ function OnboardingReview({ universityId, year, onBack, periodControl }: Onboard
         <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-semibold">{t("universityOnboarding.reviewQueue")}</h3>
           {data.canManage && <Button variant="outline" size="sm" disabled={busy || !!data.publishedAt || !approvable.length} onClick={() => void mutate("decision", { fields: approvable.map(field => field.key), decision: "approve" })}><Check className="size-4" />{t("universityOnboarding.approveValid", { count: approvable.length })}</Button>}
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2"><Input className="w-full sm:w-52" aria-label={t("common.search")} placeholder={t("common.searchPlaceholder")} value={search} onChange={e => { setSearch(e.target.value); setPage(0); }} /><select className="h-9 rounded-md border bg-background px-2 text-sm" aria-label={t("common.status")} value={filter} onChange={e => { setFilter(e.target.value as Status | "all"); setPage(0); }}><option value="all">{t("common.all")}</option>{Object.entries(statusLabel).map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}</select></div>
+        <div className="mt-3 flex flex-wrap items-center gap-2"><Input className="w-full sm:w-52" aria-label={t("common.search")} placeholder={t("common.searchPlaceholder")} value={search} onChange={e => { setSearch(e.target.value); setPage(0); }} /><select className="select-frame" aria-label={t("common.status")} value={filter} onChange={e => { setFilter(e.target.value as Status | "all"); setPage(0); }}><option value="all">{t("common.all")}</option>{Object.entries(statusLabel).map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}</select></div>
         <div className="mt-3 overflow-x-auto rounded-lg border">
           <table className="w-full min-w-[590px] text-start text-xs"><thead className="bg-muted/60 text-muted-foreground"><tr>{["common.name", "common.current", "universityOnboarding.proposed", "common.source", "common.status", "common.actions"].map(key => <th scope="col" key={key} className="p-2 text-start font-semibold">{t(key)}</th>)}</tr></thead>
             <tbody className="divide-y">

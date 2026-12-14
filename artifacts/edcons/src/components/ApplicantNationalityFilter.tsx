@@ -37,9 +37,9 @@ export function ApplicantNationalityFilter({ value, appearance = "panel", allowC
       <PopoverTrigger asChild>
         <button ref={triggerRef} id={id} type="button" role="combobox" aria-required={!allowCatalogueBrowsing} aria-expanded={open && !disabled}
           aria-labelledby={`${id}-label`} aria-describedby={descriptionId} disabled={disabled} data-has-value={Boolean(value.code)}
-          className={`flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70 ${value.code ? "border-primary/30 bg-primary/10 text-primary font-medium hover:bg-primary/15" : "border-input bg-background text-muted-foreground hover:bg-accent/50"}`}>
+          className={`select-frame flex h-9 w-full items-center justify-between gap-2 px-3 text-sm transition-colors disabled:opacity-70 ${value.code ? "border-primary/30 bg-primary/10 text-primary font-medium hover:bg-primary/15" : "text-muted-foreground hover:bg-accent/50"}`}>
           <span className="truncate text-start">{selected?.name ?? (value.code || emptyLabel)}</span>
-          <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
+          <ChevronDown aria-hidden="true" className={`select-chevron motion-safe:transition-transform ${open ? "rotate-180" : ""}`} />
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" collisionPadding={12} className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-24px)] overflow-hidden rounded-lg border-border bg-popover p-0 shadow-lg" data-nationality-menu>

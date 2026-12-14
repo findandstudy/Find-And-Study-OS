@@ -1,3 +1,4 @@
+import { ListFilterField, ListFilterPanel } from "@/components/ui/list-filter-panel";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation } from "wouter";
@@ -23,7 +24,7 @@ import {
 } from "@/components/ui/select";
 import {
   Search, Plus, LayoutGrid, List, ArrowUpDown, ArrowUp, ArrowDown,
-  Trash2, Pencil, ChevronLeft, ChevronRight, TrendingUp, Filter,
+  Trash2, Pencil, ChevronLeft, ChevronRight, TrendingUp,
   User, X, Check, GraduationCap, BookOpen, FileCheck, Send,
   Eye, Stamp, CheckCircle, XCircle, Trophy,
 } from "lucide-react";
@@ -629,49 +630,31 @@ function FilterPopover({ filters, onChange, stages }: {
   onChange: (f: { stage: string; country: string }) => void;
 }) {
   const { lang: uiLanguage } = useUiLanguage();
-  const [open, setOpen] = useState(false);
   const hasActive = filters.stage !== "all" || filters.country !== "all";
   const { data: allCountries = [] } = useCountries();
   const activeDestinations = useMemo(() => allCountries.filter(c => c.isActive), [allCountries]);
 
   return (
-    <>
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button variant="outline" size="icon" className={`rounded-full relative ${hasActive ? "border-primary text-primary bg-primary/5" : ""}`}>
-          <Filter className="w-4 h-4" />
-          {hasActive && <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-primary" />}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-64 p-4 space-y-4" align="end">
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-semibold">{translateUi(uiLanguage, "Filters")}</p>
-          {hasActive && <Button variant="ghost" size="sm" className="h-6 text-xs text-muted-foreground" onClick={() => onChange({ stage: "all", country: "all" })}>{translateUi(uiLanguage, "Clear")}</Button>}
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">{translateUi(uiLanguage, "Stage")}</Label>
-          <Select value={filters.stage} onValueChange={v => onChange({ ...filters, stage: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{translateUi(uiLanguage, "All")}</SelectItem>
-              {stages.map(s => <SelectItem key={s.key} value={s.key}>{s.label}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">{translateUi(uiLanguage, "Country")}</Label>
-          <Select value={filters.country} onValueChange={v => onChange({ ...filters, country: v })}>
-            <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent className="max-h-60">
-              <SelectItem value="all">{translateUi(uiLanguage, "All")}</SelectItem>
-              {activeDestinations.map(c => <SelectItem key={c.id} value={c.name}><span className="inline-flex items-center gap-1.5"><CountryFlag code={c.code} size="sm" />{c.name}</span></SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <Button size="sm" className="w-full" onClick={() => setOpen(false)}>{translateUi(uiLanguage, "Apply")}</Button>
-      </PopoverContent>
-    </Popover>
-    </>
+    <ListFilterPanel active={hasActive} onClear={() => onChange({ stage: "all", country: "all" })}>
+      <ListFilterField label={translateUi(uiLanguage, "Stage")}>
+        <Select value={filters.stage} onValueChange={v => onChange({ ...filters, stage: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{translateUi(uiLanguage, "All")}</SelectItem>
+            {stages.map(s => <SelectItem key={s.key} value={s.key}>{s.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </ListFilterField>
+      <ListFilterField label={translateUi(uiLanguage, "Country")}>
+        <Select value={filters.country} onValueChange={v => onChange({ ...filters, country: v })}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent className="max-h-60">
+            <SelectItem value="all">{translateUi(uiLanguage, "All")}</SelectItem>
+            {activeDestinations.map(c => <SelectItem key={c.id} value={c.name}><span className="inline-flex items-center gap-1.5"><CountryFlag code={c.code} size="sm" />{c.name}</span></SelectItem>)}
+          </SelectContent>
+        </Select>
+      </ListFilterField>
+    </ListFilterPanel>
   );
 }
 
