@@ -107,7 +107,10 @@ async function stageScope(req: Request, lockedGrants?: ReadonlySet<string>) {
   if (user.role === "student") return and(active, eq(studentsTable.userId, user.id));
   if (isAgentRole(user.role)) {
     const visible = await getAgentVisibleIds(user.id, user.role);
-    return and(active, inArray(applicationsTable.agentId, visible));
+    const branches = await getVisibleBranchIds(user.id, user.role, user);
+    return and(active, inArray(applicationsTable.agentId, visible), inArray(studentsTable.agentId, visible),
+      visibleRecordBranches(applicationsTable.branchId, branches),
+      visibleRecordBranches(studentsTable.branchId, branches));
   }
   return sql`false`;
 }
@@ -865,7 +868,7 @@ router.delete("/applications/:id/missing-doc-notes/:noteId", requireAuth, requir
 router.get("/students/:id/application-documents", requireAuth, requireAgentStaffPermission("students", "documents"), staffStageGrant("documents.view"), async (req, res): Promise<void> => {
   const studentId = recordId(req.params.id);
   if (studentId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
-  const access = await assertCanAccessStudent(req, studentId);
+  const access = await assertCanAccessStudent(req, studentId, "document");
   if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
 
   const rows = await db

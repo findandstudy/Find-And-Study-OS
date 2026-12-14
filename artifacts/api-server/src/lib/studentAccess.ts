@@ -15,10 +15,13 @@ export type StudentAccessResult =
  * Centralized authorization check for per-student endpoints.
  * Mirrors the visibility logic of GET /students/:id so endpoints like
  * /students/:id/photo cannot leak data via id-enumeration (IDOR).
+ * Document routes check their action grants before using the same record
+ * boundary. A document grant must never grant access to the profile itself.
  */
 export async function assertCanAccessStudent(
   req: Request,
   studentId: number,
+  purpose: "profile" | "document" = "profile",
 ): Promise<StudentAccessResult> {
   const user = req.user;
   if (!user) return { ok: false, status: 403, error: "Access denied" };
@@ -41,7 +44,7 @@ export async function assertCanAccessStudent(
   if (isOwnProfile) return { ok: true, student };
   if (!isStaff && !isAgent) return { ok: false, status: 403, error: "Access denied" };
   const perms = await getEffectivePermissionSet(user);
-  if (!perms.has("students.view")) return { ok: false, status: 403, error: "Access denied" };
+  if (purpose !== "document" && !perms.has("students.view")) return { ok: false, status: 403, error: "Access denied" };
 
   if (isAgent) {
     const visibleIds = await getAgentVisibleIds(user.id, user.role);

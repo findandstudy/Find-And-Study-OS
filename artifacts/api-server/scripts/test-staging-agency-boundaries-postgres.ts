@@ -9,7 +9,7 @@ for (const [name, value] of Object.entries({
   STAGING_AUDIT_DISPOSABLE: "1", ALLOW_LIVE_INTEGRATIONS: "false", NODE_ENV: "test",
   EMAIL_DELIVERY_DISABLED: "true", BACKGROUND_JOBS_ENABLED: "false",
 })) assert.equal(process.env[name], value);
-const { db, pool, agentsTable, branchesTable, agentBranchesTable, usersTable, leadsTable,
+const { db, pool, agentsTable, branchesTable, agentBranchesTable, usersTable, documentsTable,
   studentsTable, notesTable, commissionsTable, serviceFeesTable, contractTemplatesTable, signingSessionsTable, signedContractsTable } = await import("@workspace/db");
 assert.deepEqual((await pool.query("select current_database() db, current_user u, inet_server_port() p")).rows[0],
   { db: "fasos_apply_local", u: "fas_migrator", p: 5433 });
@@ -30,7 +30,7 @@ test("staging access boundaries with disposable organisations and sessions", asy
   assert.ok(address && typeof address === "object");
   const origin = "http://127.0.0.1:" + address.port;
   process.env.ALLOWED_ORIGINS = origin;
-  const [local, away] = await db.insert(branchesTable).values([{name:"TEST INTAKE"}, {name:"TEST AWAY"}]).returning();
+  const [local, away] = await db.insert(branchesTable).values([{name:"TEST ACCESS "+randomUUID()}, {name:"TEST AWAY "+randomUUID()}]).returning();
   const person = () => ({ firstName:"Test", lastName:"Intake", email:randomUUID()+"@example.invalid" });
   async function actor(role:string, managingAgentId?:number, switches = ["students","applications","commissions"]) {
     const [u] = await db.insert(usersTable).values({ ...person(), role, isActive:true, emailVerified:true,
@@ -84,6 +84,53 @@ test("staging access boundaries with disposable organisations and sessions", asy
     assert.equal((await request(manager,notePath(mine.id)+"?internal=true")).data.length,1);
     assert.deepEqual((await request(first.member,notePath(mine.id)+"?internal=true")).data,[]);
     assert.equal((await request(first.member,path(mine.id),"PATCH",{cityOfBirth:"Test City"})).status,200);
+  });
+  await t.test("one normal assignment covers profile, document list and file; explicit overrides remain independent", async()=>{
+    const [doc] = await db.insert(documentsTable).values({
+      studentId:mine.id,name:"TEST assignment",type:"other",fileData:"dGVzdA==",mimeType:"text/plain"
+    }).returning();
+    const profile=path(mine.id), list=profile+"/documents", file=list+"/"+doc.id+"/download";
+    const override=(permissionOverrides:Record<string,boolean>)=>db.update(usersTable).set({permissionOverrides}).where(eq(usersTable.id,staff.id));
+    assert.equal((await request(staff,profile)).status,200);
+    const listed=await request(staff,list);
+    assert.equal(listed.status,200);
+    assert.ok(listed.data.some((d:{id:number})=>d.id===doc.id));
+    assert.equal((await request(staff,file)).status,200);
+    await override({"documents.download":false});
+    assert.equal((await request(staff,profile)).status,200);
+    assert.equal((await request(staff,list)).status,200);
+    assert.equal((await request(staff,file)).status,403);
+    assert.equal((await request(staff,"/documents/"+doc.id)).data.fileData,undefined);
+    await override({"documents.view":false});
+    assert.equal((await request(staff,profile)).status,200);
+    assert.equal((await request(staff,list)).status,403);
+    assert.equal((await request(staff,file)).status,403);
+    await override({"students.view":false,"documents.view":true,"documents.download":true});
+    assert.equal((await request(staff,profile)).status,403);
+    assert.equal((await request(staff,profile+"/photo")).status,403);
+    assert.equal((await request(staff,list)).status,200);
+    assert.equal((await request(staff,file)).status,200);
+    assert.equal((await request(staff,path(foreign.id)+"/documents")).status,404);
+    await override({});
+  });
+  await t.test("agency documents remain within both the organisation and the visible branches",async()=>{
+    const clerk=await actor("agent_staff",first.id,["documents"]);
+    const [otherBranch,otherAgency]=await db.insert(documentsTable).values([foreign,theirs].map(s=>({
+      studentId:s.id,name:"TEST scope",type:"other",fileData:"dGVzdA==",mimeType:"text/plain"
+    }))).returning();
+    assert.equal((await request(clerk,path(mine.id))).status,403);
+    assert.equal((await request(clerk,path(mine.id)+"/documents")).status,200);
+    const docs=await request(clerk,"/documents");
+    assert.equal(docs.status,200);
+    assert.ok(docs.data.some((d:{studentId:number})=>d.studentId===mine.id));
+    for(const [record,status] of [[otherBranch,404],[otherAgency,403]] as const) {
+      assert.ok(!docs.data.some((d:{id:number})=>d.id===record.id));
+      assert.deepEqual((await request(clerk,"/documents?studentId="+record.studentId)).data,[]);
+      assert.equal((await request(clerk,"/documents/"+record.id)).status,status);
+      assert.equal((await request(clerk,"/documents/"+record.id+"/download")).status,status);
+    }
+    await db.update(usersTable).set({agentStaffPermissions:[]}).where(eq(usersTable.id,clerk.id));
+    assert.equal((await request(clerk,path(mine.id)+"/documents")).status,403);
   });
   await t.test("independent assignment and edit grants, including revocation while logged in",async()=>{
     await db.update(usersTable).set({permissionOverrides:{"records.view_unassigned":false,"records.view_others":true,
