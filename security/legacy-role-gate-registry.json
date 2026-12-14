@@ -1019,9 +1019,9 @@
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 4,
-      "enforcement": "legacy_quarantine",
+      "enforcement": "public_reviewed",
       "owner": "Platform Engineering",
-      "note": "Review public intake replay and passport holds separately from consent for document processing."
+      "note": "Four deliberately public entry points with no role-derived grant. test-public-apply-passport.ts checks identity collisions, duplicate requests, branch and lead ownership, rollback and renewal. test-document-ai-runtime-postgres.ts verifies disclosure, consent and widget session binding using fakes. test-document-part-merge.ts covers ordered parts, invalid types and size. Public write scope and external delivery are reviewed independently."
     },
     {
       "path": "artifacts/api-server/src/routes/public-catalog.ts",

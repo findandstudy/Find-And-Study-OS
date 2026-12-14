@@ -3,7 +3,8 @@ import { Readable } from "stream";
 import { pipeline } from "node:stream/promises";
 import { createHash, randomUUID } from "crypto";
 import * as fsPromises from "node:fs/promises";
-import { createReadStream as fsCreateReadStream } from "node:fs";
+import { close, constants, createReadStream as fsCreateReadStream, fstat, open, read, type Stats } from "node:fs";
+import { isValidLocalUploadPath, publishLocalUpload } from "./localUploadPublication";
 import * as nodePath from "node:path";
 import type { Request, Response as ExpressResponse } from "express";
 import {
@@ -70,28 +71,46 @@ function isWithinRoot(root: string, candidate: string): boolean {
   return relative === "" || (!relative.startsWith(`..${nodePath.sep}`) && relative !== ".." && !nodePath.isAbsolute(relative));
 }
 
-async function resolveExistingLocalPath(relativePath: string): Promise<string> {
-  if (
-    !relativePath ||
-    relativePath.includes("\0") ||
-    relativePath.includes("\\") ||
-    nodePath.isAbsolute(relativePath) ||
-    relativePath.split("/").some((part) => part === "" || part === "." || part === "..")
-  ) {
-    throw new ObjectNotFoundError();
-  }
-  const root = await fsPromises.realpath(getLocalStorageDir());
-  const candidate = nodePath.resolve(root, relativePath);
-  if (!isWithinRoot(root, candidate)) throw new ObjectNotFoundError();
-  let realCandidate: string;
+type FileIdentity = Pick<Stats, "dev" | "ino" | "birthtimeMs">;
+const readFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+function matchesFile(stat: Stats, expected?: FileIdentity) {
+  return stat.isFile() && stat.nlink === 1 && (!expected ||
+    (expected.dev === stat.dev && expected.ino === stat.ino && expected.birthtimeMs === stat.birthtimeMs));
+}
+
+function checkLocalKey(key: string) {
+  if (!isValidLocalUploadPath(key) || key.toLowerCase().endsWith(".ct")) throw new ObjectNotFoundError();
+}
+
+async function localPublish(key: string, buffer: Buffer, contentType: string) {
+  checkLocalKey(key);
+  if (!buffer.length || buffer.length > 25 * 1024 * 1024) throw new Error("Invalid local object size");
+  // Own the bytes across awaits. The caller can reuse or modify the original
+  // buffer without changing an immutable or content-addressed object.
+  await publishLocalUpload({
+    root: getLocalStorageDir(), relativePath: key, body: Buffer.from(buffer),
+    contentType: contentType.split(";")[0]!.trim().toLowerCase(),
+  });
+}
+
+async function resolveExistingLocalFile(relativePath: string): Promise<LocalStorageFile> {
+  checkLocalKey(relativePath);
+  const configured = getLocalStorageDir();
+  if (!nodePath.isAbsolute(configured)) throw new ObjectNotFoundError();
   try {
-    realCandidate = await fsPromises.realpath(candidate);
+    const root = await fsPromises.realpath(configured);
+    if (!(await fsPromises.lstat(configured)).isDirectory()) throw new ObjectNotFoundError();
+    const candidate = nodePath.resolve(root, relativePath);
+    if (!isWithinRoot(root, candidate) || await fsPromises.realpath(candidate) !== candidate) {
+      throw new ObjectNotFoundError();
+    }
+    const stat = await fsPromises.lstat(candidate);
+    if (!matchesFile(stat)) throw new ObjectNotFoundError();
+    return new LocalStorageFile(candidate, relativePath, stat);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new ObjectNotFoundError();
+    if (["ENOENT","ELOOP","ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw new ObjectNotFoundError();
     throw error;
   }
-  if (!isWithinRoot(root, realCandidate)) throw new ObjectNotFoundError();
-  return realCandidate;
 }
 
 // ── LocalStorageFile ──────────────────────────────────────────────────────────
@@ -103,15 +122,35 @@ export class LocalStorageFile {
   constructor(
     public readonly localPath: string,
     public readonly relPath: string,
+    private readonly identity?: FileIdentity,
   ) {}
 
+  private async current() {
+    const stat = await fsPromises.lstat(this.localPath);
+    if (!matchesFile(stat, this.identity) || await fsPromises.realpath(this.localPath) !== this.localPath) {
+      throw new ObjectNotFoundError();
+    }
+    return stat;
+  }
+
   async getMetadata(): Promise<[{ contentType?: string; size?: number | string }]> {
-    const stats = await fsPromises.stat(this.localPath);
+    const stats = await this.current();
     const ctFile = `${this.localPath}.ct`;
     let contentType = "application/octet-stream";
     try {
-      contentType = (await fsPromises.readFile(ctFile, "utf8")).trim();
-    } catch {
+      const typeFile = await fsPromises.open(ctFile, readFlags);
+      try {
+        const info = await typeFile.stat();
+        if (!matchesFile(info) || info.size > 255) throw new ObjectNotFoundError();
+        const bytes = Buffer.alloc(256);
+        const { bytesRead } = await typeFile.read(bytes, 0, bytes.length, 0);
+        contentType = bytes.toString("utf8", 0, bytesRead).split(";")[0]!.trim();
+        if (bytesRead !== info.size || !/^[a-zA-Z0-9!#      contentType = (await fsPromises.readFile(ctFile, "utf8")).trim();
+    } catch {^_.+-]+\/[a-zA-Z0-9!#      contentType = (await fsPromises.readFile(ctFile, "utf8")).trim();
+    } catch {^_.+-]+$/.test(contentType)) throw new ObjectNotFoundError();
+      } finally { await typeFile.close(); }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new ObjectNotFoundError();
       const ext = nodePath.extname(this.localPath).toLowerCase();
       const MIME: Record<string, string> = {
         ".pdf": "application/pdf",
@@ -147,13 +186,33 @@ export class LocalStorageFile {
     const streamOpts: { start?: number; end?: number } = {};
     if (opts?.start !== undefined) streamOpts.start = opts.start;
     if (opts?.end !== undefined) streamOpts.end = opts.end;
-    return fsCreateReadStream(this.localPath, streamOpts);
+    // Preserve the regular cancellable ReadStream and inclusive range API.
+    // Check the actual descriptor, including on a delayed stream open.
+    return fsCreateReadStream(this.localPath, {
+      ...streamOpts, fs: {
+        read, close,
+        open: (_path, _flags, _mode, done) => {
+          open(this.localPath, readFlags, (error, fd) => {
+            if (error) return done(error);
+            fstat(fd, (statError, stat) => {
+              if (!statError && matchesFile(stat, this.identity)) return done(null, fd);
+              close(fd, () => done(new ObjectNotFoundError()));
+            });
+          });
+        },
+      },
+    });
   }
 
   // GCS File.download() compatibility — downloads the whole file (or a range)
   // into a Buffer and returns it as a one-element tuple, just like the GCS SDK.
   async download(opts?: { start?: number; end?: number }): Promise<[Buffer]> {
-    const raw = await fsPromises.readFile(this.localPath);
+    const handle = await fsPromises.open(this.localPath, readFlags);
+    let raw: Buffer;
+    try {
+      if (!matchesFile(await handle.stat(), this.identity)) throw new ObjectNotFoundError();
+      raw = await handle.readFile();
+    } finally { await handle.close(); }
     if (opts?.start !== undefined || opts?.end !== undefined) {
       const s = opts.start ?? 0;
       const e = opts.end !== undefined ? opts.end + 1 : raw.length;
@@ -165,6 +224,7 @@ export class LocalStorageFile {
   // GCS File.delete() compatibility — removes the file and its sidecar.
   async delete(opts?: { ignoreNotFound?: boolean }): Promise<void> {
     try {
+      await this.current();
       await fsPromises.unlink(this.localPath);
       try { await fsPromises.unlink(`${this.localPath}.ct`); } catch { /* no sidecar is fine */ }
     } catch (err) {
@@ -175,7 +235,7 @@ export class LocalStorageFile {
 
   async exists(): Promise<[boolean]> {
     try {
-      await fsPromises.access(this.localPath);
+      await this.current();
       return [true];
     } catch {
       return [false];
@@ -290,14 +350,13 @@ export class ObjectStorageService {
       // actually stored; keep the legacy "public/" join as a fallback in case
       // some deployment did place files there.
       try {
-        const bareLocalPath = await resolveExistingLocalPath(filePath);
-        return new LocalStorageFile(bareLocalPath, filePath);
+        return await resolveExistingLocalFile(filePath);
       } catch {
         // fall through to legacy "public/" location below
       }
       try {
-        const publicLocalPath = await resolveExistingLocalPath(nodePath.posix.join("public", filePath));
-        return new LocalStorageFile(publicLocalPath, nodePath.join("public", filePath));
+        checkLocalKey(filePath);
+        return await resolveExistingLocalFile("public/" + filePath);
       } catch {
         return null;
       }
@@ -431,12 +490,8 @@ export class ObjectStorageService {
     const filename = opts.filename.replace(/[^A-Za-z0-9._-]/g, "_");
 
     if (isLocalDriver()) {
-      const localDir = getLocalStorageDir();
       const relPath = `${subdir}/${objectId}-${filename}`;
-      const localPath = nodePath.join(localDir, relPath);
-      await fsPromises.mkdir(nodePath.dirname(localPath), { recursive: true });
-      await fsPromises.writeFile(localPath, opts.buffer);
-      await fsPromises.writeFile(`${localPath}.ct`, opts.contentType);
+      await localPublish(relPath, opts.buffer, opts.contentType);
       return `/objects/${relPath}`;
     }
 
@@ -494,6 +549,9 @@ export class ObjectStorageService {
     if (!/^[0-9a-f]{64}$/.test(opts.contentSha256)) {
       throw new Error("content_addressed_hash_invalid");
     }
+    if (![".pdf", ".jpg", ".png", ".webp", ".mp4"].includes(opts.extension)) {
+      throw new Error("content_addressed_extension_invalid");
+    }
     const actualHash = createHash("sha256").update(opts.buffer).digest("hex");
     if (actualHash !== opts.contentSha256) {
       throw new Error("content_addressed_hash_mismatch");
@@ -501,40 +559,7 @@ export class ObjectStorageService {
     const relPath = `${subdir}/${opts.contentSha256}${opts.extension}`;
 
     if (isLocalDriver()) {
-      const storageRoot = nodePath.resolve(getLocalStorageDir());
-      const localPath = nodePath.resolve(storageRoot, ...relPath.split("/"));
-      if (!isWithinRoot(storageRoot, localPath)) {
-        throw new Error("content_addressed_path_escape");
-      }
-      await fsPromises.mkdir(nodePath.dirname(localPath), { recursive: true });
-      let created = false;
-      try {
-        await fsPromises.writeFile(localPath, opts.buffer, { flag: "wx" });
-        created = true;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        const existing = await fsPromises.readFile(localPath);
-        const existingHash = createHash("sha256").update(existing).digest("hex");
-        if (existingHash !== opts.contentSha256) {
-          throw new Error("content_addressed_existing_hash_mismatch");
-        }
-      }
-      try {
-        const sidecar = `${localPath}.ct`;
-        if (created) {
-          await fsPromises.writeFile(sidecar, opts.contentType, { flag: "wx" });
-        } else {
-          const existingType = (await fsPromises.readFile(sidecar, "utf8")).trim();
-          if (existingType !== opts.contentType) {
-            throw new Error("content_addressed_existing_type_mismatch");
-          }
-        }
-      } catch (error) {
-        if (created) {
-          await fsPromises.unlink(localPath).catch(() => {});
-        }
-        throw error;
-      }
+      await localPublish(relPath, opts.buffer, opts.contentType);
       return `/objects/${relPath}`;
     }
 
@@ -556,6 +581,7 @@ export class ObjectStorageService {
       return `/objects/${relPath}`;
     }
     await file.save(opts.buffer, {
+      preconditionOpts: { ifGenerationMatch: 0 },
       metadata: { contentType: opts.contentType },
       resumable: false,
       timeout: UPLOAD_TIMEOUT_MS,
@@ -604,9 +630,7 @@ export class ObjectStorageService {
 
     if (isLocalDriver()) {
       const relPath = objectPath.slice("/objects/".length);
-      const localPath = await resolveExistingLocalPath(relPath);
-      const localFile = new LocalStorageFile(localPath, relPath);
-      return localFile;
+      return resolveExistingLocalFile(relPath);
     }
 
     // The installed GCS SDK can close its returned stream while a pre-response
@@ -631,11 +655,9 @@ export class ObjectStorageService {
   }
 
   // ── overwriteObjectBuffer ─────────────────────────────────────────────────
-  // Replaces the bytes at an already-existing object path in place (same
-  // key). Used by the upload-time compression chokepoint (processUpload) to
-  // shrink a file that was already written via a signed PUT URL, without
-  // changing the fileKey any caller has already persisted.
-
+  // The remote PUT flow can compress before registration. Local uploads
+  // are already processed at publication. New local onboarding keys can
+  // be created or replayed, never replaced in place.
   async overwriteObjectBuffer(objectPath: string, buffer: Buffer, contentType: string): Promise<void> {
     if (!objectPath.startsWith("/objects/")) {
       throw new ObjectNotFoundError();
@@ -643,14 +665,7 @@ export class ObjectStorageService {
 
     if (isLocalDriver()) {
       const relPath = objectPath.slice("/objects/".length);
-      if (relPath.includes("..") || relPath.includes("\\")) {
-        throw new ObjectNotFoundError();
-      }
-      const localDir = getLocalStorageDir();
-      const localPath = nodePath.join(localDir, relPath);
-      await fsPromises.mkdir(nodePath.dirname(localPath), { recursive: true });
-      await fsPromises.writeFile(localPath, buffer);
-      await fsPromises.writeFile(`${localPath}.ct`, contentType);
+      await localPublish(relPath, buffer, contentType);
       return;
     }
 

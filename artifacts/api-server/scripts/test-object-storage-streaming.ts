@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer, get as httpGet, type Server } from "node:http";
 import { Readable } from "node:stream";
-import { mkdtemp, rm, symlink, truncate, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { buffer as collect } from "node:stream/consumers";
+import { recompressStoredObjectIfNeeded } from "../src/lib/documentBytes";
 import path from "node:path";
 import test, { after, before } from "node:test";
 import type { Request, Response } from "express";
@@ -198,4 +200,88 @@ test("concurrent large downloads stay streaming instead of retaining file-sized 
   const rssGrowth = process.memoryUsage().rss - beforeRss;
   console.log(`[object-storage-test] 4 x ${largeSize} bytes; RSS growth=${rssGrowth} bytes`);
   assert(rssGrowth < largeSize * 3, `RSS grew by ${rssGrowth} bytes for ${largeSize * 4} streamed bytes`);
+});
+
+test("a server-issued local object is private, immutable and cannot expose metadata as a second object", async () => {
+  const key = "/objects/university-onboarding/session-3/fixture";
+  const data = Buffer.from("%PDF-synthetic");
+  await storage.overwriteObjectBuffer(key,data,"application/pdf");
+  await storage.overwriteObjectBuffer(key,data,"application/pdf");
+  await assert.rejects(storage.overwriteObjectBuffer(key,Buffer.from("changed"),"application/pdf"));
+  await assert.rejects(storage.overwriteObjectBuffer(key,data,"text/plain"));
+  await assert.rejects(storage.getObjectEntityFile(key+".ct"),ObjectNotFoundError);
+  assert.equal(await storage.searchPublicObject("../university-onboarding/session-3/fixture"),null);
+  const file = await storage.getObjectEntityFile(key);
+  assert.deepEqual((await file.download())[0],data);
+  assert.deepEqual(await recompressStoredObjectIfNeeded(key,"text/plain"),{
+    recompressed:false,sizeBytes:data.length,mimeType:"application/pdf",
+  });
+  if (process.platform!=="win32") {
+    const disk = path.join(directory,key.substring(9));
+    for(const name of [disk,disk+".ct"]) assert.equal((await stat(name)).mode & 0o077,0);
+  }
+});
+
+test("publishing owns the payload, rejects unsafe locations and preserves audio ranges", async()=>{
+  const data = Buffer.from("0123456789");
+  const opts = {buffer:data,subdir:"inbox/web-chat/42",filename:"voice.webm",contentType:"audio/webm; codecs=opus"};
+  const pending = storage.uploadBuffer(opts);
+  data.fill(0);
+  const key = await pending;
+  const file = await storage.getObjectEntityFile(key);
+  assert.equal((await file.getMetadata())[0].contentType,"audio/webm");
+  assert.equal((await collect(file.createReadStream({start:1,end:3}))).toString(),"123");
+  assert.equal((await file.download())[0].toString(),"0123456789");
+  await assert.rejects(storage.uploadBuffer({...opts,subdir:"../wrong"}));
+  await assert.rejects(storage.uploadBuffer({...opts,subdir:"folder/.local-upload-private"}));
+  await assert.rejects(storage.uploadBuffer({...opts,contentType:"audio/webm\r\nInvalid"}));
+  await file.delete();
+  assert.deepEqual(await file.exists(),[false]);
+});
+
+test("content keys are pinned to the original bytes and exact file type",async()=>{
+  const data=Buffer.from("immutable");
+  const opts={subdir:"portal-artifacts/application-91",contentSha256:createHash("sha256").update(data).digest("hex"),
+    buffer:data,contentType:"application/pdf",extension:".pdf" as const};
+  const first=storage.uploadContentAddressedBuffer(opts);
+  data.fill(0);
+  const key=await first;
+  await assert.rejects(storage.uploadContentAddressedBuffer(opts), /hash_mismatch/);
+  const replay={...opts,buffer:Buffer.from("immutable")};
+  assert.equal(await storage.uploadContentAddressedBuffer(replay),key);
+  await assert.rejects(storage.uploadContentAddressedBuffer({...replay,contentType:"image/png"}));
+  await assert.rejects(storage.uploadContentAddressedBuffer({...replay,extension:".other" as ".pdf"}));
+  assert.equal((await (await storage.getObjectEntityFile(key)).download())[0].toString(),"immutable");
+});
+
+test("an old handle cannot serve or remove a replacement",async()=>{
+  const name=path.join(directory,"replaced");
+  await writeFile(name,"first");
+  const file=await storage.getObjectEntityFile("/objects/replaced");
+  await rename(name,name+"-old");
+  await writeFile(name,"successor");
+  await assert.rejects(file.download(),ObjectNotFoundError);
+  await assert.rejects(file.getMetadata(),ObjectNotFoundError);
+  await assert.rejects(collect(file.createReadStream()),ObjectNotFoundError);
+  await assert.rejects(file.delete(),ObjectNotFoundError);
+  assert.equal(await readFile(name,"utf8"),"successor");
+});
+
+test("a key cannot follow an internal file alias, metadata alias or directory alias",async()=>{
+  const existing=path.join(directory,"small.pdf");
+  await link(existing,path.join(directory,"duplicate"));
+  await assert.rejects(storage.getObjectEntityFile("/objects/duplicate"),ObjectNotFoundError);
+  await rm(path.join(directory,"duplicate"));
+  if(process.platform==="win32")return;
+  await symlink(existing,path.join(directory,"alias"));
+  await assert.rejects(storage.getObjectEntityFile("/objects/alias"),ObjectNotFoundError);
+  await mkdir(path.join(directory,"another"));
+  await symlink(path.join(directory,"another"),path.join(directory,"redirect"));
+  await assert.rejects(storage.overwriteObjectBuffer("/objects/redirect/try",Buffer.from("fixture"),"image/png"));
+  await assert.rejects(stat(path.join(directory,"another","try")),{code:"ENOENT"});
+  await writeFile(path.join(directory,"metadata"),"body");
+  await symlink(existing,path.join(directory,"metadata.ct"));
+  const aliased = await storage.getObjectEntityFile("/objects/metadata");
+  await assert.rejects(aliased.getMetadata(),ObjectNotFoundError);
+  assert.equal(await readFile(existing,"utf8"),"%PDF-stream-fixture");
 });

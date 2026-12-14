@@ -1,7 +1,7 @@
 import type { Response } from "express";
 import { Readable } from "stream";
-import { ObjectStorageService, ObjectNotFoundError, normalizeObjectReadError } from "./objectStorage";
-import { processUpload, UploadTooLargeError, type ProcessUploadMeta } from "./uploads/processUpload";
+import { LocalStorageFile, ObjectStorageService, ObjectNotFoundError, normalizeObjectReadError } from "./objectStorage";
+import { getMaxUploadBytes, processUpload, UploadTooLargeError, type ProcessUploadMeta } from "./uploads/processUpload";
 import { decodeBoundedDocumentBase64, readBoundedDocumentStream, validateDocumentByteLimits, type DocumentByteLimits } from "./documentByteLimits";
 
 export interface DocBytesSource {
@@ -52,6 +52,15 @@ export async function recompressStoredObjectIfNeeded(
 
   const [metadata] = await file.getMetadata();
   const mime = declaredMimeType || metadata.contentType || "application/octet-stream";
+  if (file instanceof LocalStorageFile) {
+    // Local PUT has already validated and compressed the bytes. Replacing
+    // them here would invalidate the consumed grant's stored digest.
+    const bytes = Number(metadata.size);
+    if (!Number.isSafeInteger(bytes) || bytes <= 0) throw new Error("Invalid object size");
+    const limit = getMaxUploadBytes();
+    if (bytes > limit) throw new UploadTooLargeError(bytes, limit);
+    return { recompressed:false, sizeBytes:bytes, mimeType:metadata.contentType ?? mime };
+  }
   const [buffer] = await file.download();
 
   try {
