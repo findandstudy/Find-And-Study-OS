@@ -84,6 +84,7 @@ function checkLocalKey(key: string) {
 
 async function localPublish(key: string, buffer: Buffer, contentType: string) {
   checkLocalKey(key);
+  if (/[\r\n\0]/.test(contentType)) throw new Error("Invalid local object type");
   if (!buffer.length || buffer.length > 25 * 1024 * 1024) throw new Error("Invalid local object size");
   // Own the bytes across awaits. The caller can reuse or modify the original
   // buffer without changing an immutable or content-addressed object.
@@ -145,9 +146,7 @@ export class LocalStorageFile {
         const bytes = Buffer.alloc(256);
         const { bytesRead } = await typeFile.read(bytes, 0, bytes.length, 0);
         contentType = bytes.toString("utf8", 0, bytesRead).split(";")[0]!.trim();
-        if (bytesRead !== info.size || !/^[a-zA-Z0-9!#      contentType = (await fsPromises.readFile(ctFile, "utf8")).trim();
-    } catch {^_.+-]+\/[a-zA-Z0-9!#      contentType = (await fsPromises.readFile(ctFile, "utf8")).trim();
-    } catch {^_.+-]+$/.test(contentType)) throw new ObjectNotFoundError();
+        if (bytesRead !== info.size || !/^[a-zA-Z0-9!#$&^_.+-]+\/[a-zA-Z0-9!#$&^_.+-]+$/.test(contentType)) throw new ObjectNotFoundError();
       } finally { await typeFile.close(); }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new ObjectNotFoundError();
